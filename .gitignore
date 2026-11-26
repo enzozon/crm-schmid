@@ -1,0 +1,19 @@
+# segredos e dados
+.env*
+mise.local.toml
+dados-reais/
+
+# agentes
+.tasks/
+
+# python
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# node
+node_modules/
+dist/
+.pnpm-store/

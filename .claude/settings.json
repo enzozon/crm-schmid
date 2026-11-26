@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "defaultMode": "auto",
+    "deny": [
+      "Read(./dados-reais/**)",
+      "Edit(./dados-reais/**)",
+      "Read(//**/.env*)",
+      "Read(~/.config/secrets/**)",
+      "Bash(git push --force *)",
+      "Bash(git push -f *)",
+      "Bash(git push * main)",
+      "Bash(git push origin main*)",
+      "Bash(gh pr merge * --admin*)"
+    ]
+  }
+}
