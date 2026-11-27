@@ -1,0 +1,311 @@
+"""Spec 005 no banco: privilégios de crm_app, funções SECURITY DEFINER e concorrência
+(conexões separadas do papel crm_app)."""
+
+import os
+import threading
+import time
+import uuid
+from collections.abc import Callable, Iterator
+from typing import Any
+
+import pytest
+from sqlalchemy import Connection, Engine, text
+from sqlalchemy.exc import DBAPIError
+
+from app.auth.seguranca import gerar_hash_senha, hash_token
+from app.db import make_app_engine
+from tests.conftest import SENHA, criar_usuario
+
+
+@pytest.fixture
+def engine_concorrente(limpa_auth: None) -> Iterator[Engine]:
+    engine = make_app_engine(os.environ["DATABASE_URL"], pool_size=3, max_overflow=0)
+    yield engine
+    engine.dispose()
+
+
+def com_gestor(conn: Connection, tenant: uuid.UUID, usuario: uuid.UUID) -> None:
+    conn.execute(
+        text("SELECT set_config('app.tenant', :t, true), set_config('app.usuario', :u, true)"),
+        {"t": str(tenant), "u": str(usuario)},
+    )
+
+
+def corrida(
+    engine: Engine,
+    primeiro: Callable[[Connection], Any],
+    segundo: Callable[[Connection], Any],
+) -> tuple[Any, Any]:
+    """1º roda e segura os locks; 2º roda em outra conexão e espera; 1º confirma; 2º termina."""
+    resultado: dict[str, Any] = {}
+
+    def rodar_segundo() -> None:
+        try:
+            with engine.begin() as conn2:
+                resultado["valor"] = segundo(conn2)
+        except DBAPIError as erro:
+            resultado["erro"] = erro
+
+    with engine.connect() as conn1, engine.connect() as observador:
+        tx = conn1.begin()
+        r1 = primeiro(conn1)
+        thread = threading.Thread(target=rodar_segundo)
+        thread.start()
+        prazo = time.monotonic() + 5
+        while time.monotonic() < prazo:  # espera o 2º ficar bloqueado num lock
+            esperando = observador.execute(
+                text(
+                    "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'"
+                    " AND datname = current_database()"
+                )
+            ).scalar_one()
+            observador.rollback()
+            if esperando:
+                break
+            time.sleep(0.02)
+        else:
+            pytest.fail("a segunda transação não esperou o lock")
+        tx.commit()
+        thread.join(10)
+    return r1, resultado.get("erro", resultado.get("valor"))
+
+
+# --- privilégios ---
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT senha_hash FROM usuarios",
+        "SELECT * FROM usuarios",
+        "SELECT * FROM sessoes",
+        "SELECT * FROM convites",
+        "SELECT * FROM login_tentativas",
+        "SELECT * FROM auditoria_auth",
+        "INSERT INTO usuarios (tenant_id, email, nome, papel) VALUES "
+        "(gen_random_uuid(), 'x@exemplo.test', 'X', 'gestor')",
+        "UPDATE usuarios SET senha_hash = 'x'",
+        "DELETE FROM usuarios",
+        "INSERT INTO inquilinos (nome) VALUES ('X')",
+        "DELETE FROM sessoes",
+        "SELECT auth_exige_gestor()",
+        "SELECT auth_novo_convite(gen_random_uuid(), gen_random_uuid(), '\\x00')",
+        "SELECT auth_auditar(gen_random_uuid(), gen_random_uuid(), 'x', null)",
+    ],
+)
+def test_crm_app_sem_permissao(app_engine: Engine, limpa_auth: None, sql: str) -> None:
+    with app_engine.begin() as conn, pytest.raises(DBAPIError, match="permission denied"):
+        conn.execute(text(sql))
+
+
+def test_crm_app_le_colunas_permitidas(app_engine: Engine, limpa_auth: None) -> None:
+    with app_engine.begin() as conn:
+        conn.execute(
+            text("SELECT id, tenant_id, email, nome, papel, ativo, pendente FROM usuarios")
+        )
+        conn.execute(text("SELECT id, nome FROM inquilinos"))
+
+
+def test_funcoes_endurecidas(owner_engine: Engine) -> None:
+    with owner_engine.connect() as conn:
+        funcoes = conn.execute(
+            text(
+                "SELECT p.proname, p.prosecdef, p.proconfig, p.proacl::text[],"
+                " pg_get_userbyid(p.proowner) AS dono,"
+                " has_function_privilege('public', p.oid, 'EXECUTE') AS publico,"
+                " has_function_privilege('crm_app', p.oid, 'EXECUTE') AS app"
+                " FROM pg_proc p WHERE p.proname LIKE 'auth\\_%'"
+            )
+        ).all()
+    assert len(funcoes) == 18
+    internas = {
+        "auth_mascarar_email",
+        "auth_auditar",
+        "auth_exige_gestor",
+        "auth_exige_gestor_restante",
+        "auth_novo_convite",
+    }
+    for f in funcoes:
+        assert f.dono == "crm_owner"
+        assert "search_path=pg_catalog, public, pg_temp" in f.proconfig
+        assert f.publico is False, f.proname  # papel sem grant não executa
+        assert f.app is (f.proname not in internas), f.proname
+        assert f.prosecdef or f.proname == "auth_mascarar_email"
+
+
+def test_rls_isola_usuarios_por_inquilino(
+    app_engine: Engine, owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    from tests.conftest import criar_inquilino
+
+    outro = criar_inquilino(owner_engine, "B")
+    criar_usuario(owner_engine, tenant, "a@exemplo.test")
+    criar_usuario(owner_engine, outro, "b@exemplo.test")
+    with app_engine.begin() as conn:
+        assert conn.execute(text("SELECT count(*) FROM usuarios")).scalar_one() == 0
+        conn.execute(text("SELECT set_config('app.tenant', :t, true)"), {"t": str(tenant)})
+        emails = conn.execute(text("SELECT email FROM usuarios")).scalars().all()
+        assert emails == ["a@exemplo.test"]
+        assert (
+            conn.execute(
+                text("UPDATE usuarios SET nome = 'X' WHERE tenant_id = :o"), {"o": outro}
+            ).rowcount
+            == 0
+        )
+
+
+# --- limite de tentativas ---
+
+
+def tentar(conn: Connection, chave: bytes, ip: str) -> tuple[bool, int]:
+    linha = conn.execute(
+        text("SELECT bloqueado, retry_after FROM auth_registrar_tentativa(:c, :ip)"),
+        {"c": chave, "ip": ip},
+    ).one()
+    return linha.bloqueado, linha.retry_after
+
+
+def test_limites_por_email_e_por_ip(app_engine: Engine, limpa_auth: None) -> None:
+    with app_engine.begin() as conn:
+        for i in range(20):  # 4 IPs x 5 = 20 por e-mail
+            assert tentar(conn, b"email-1", f"10.0.{i // 5}.1") == (False, 0)
+        bloqueado, retry = tentar(conn, b"email-1", "10.9.9.9")
+        assert bloqueado and 1 <= retry <= 900
+        for i in range(30):
+            assert not tentar(conn, f"outro-{i}".encode(), "192.0.2.1")[0]
+        assert tentar(conn, b"novo", "192.0.2.1")[0]
+        assert not tentar(conn, b"novo", "192.0.2.2")[0]
+
+
+def test_limpar_remove_expirados(app_engine: Engine, owner_engine: Engine) -> None:
+    with owner_engine.begin() as conn:
+        conn.execute(text("TRUNCATE login_tentativas"))
+        conn.execute(
+            text(
+                "INSERT INTO login_tentativas (chave_email, ip, em) VALUES "
+                "('\\x01', '1', now() - interval '2 days'), ('\\x02', '1', now())"
+            )
+        )
+    with app_engine.begin() as conn:
+        conn.execute(text("SELECT auth_limpar()"))
+    with owner_engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM login_tentativas")).scalar_one() == 1
+    with owner_engine.begin() as conn:
+        conn.execute(text("TRUNCATE login_tentativas"))
+
+
+# --- concorrência ---
+
+
+def test_dois_aceites_simultaneos_so_um_cria_sessao(
+    engine_concorrente: Engine, owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    usuario = criar_usuario(owner_engine, tenant, "par@exemplo.test", senha=None)
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("INSERT INTO convites (token_hash, tenant_id, usuario_id) VALUES (:h, :t, :u)"),
+            {"h": hash_token("tok"), "t": tenant, "u": usuario},
+        )
+    senha_hash = gerar_hash_senha(SENHA)
+
+    def aceitar(conn: Connection) -> Any:
+        return conn.execute(
+            text("SELECT usuario_id FROM auth_aceitar_convite(:t, :s, :h, null, 'ua')"),
+            {"t": hash_token("tok"), "s": senha_hash, "h": hash_token(str(uuid.uuid4()))},
+        ).first()
+
+    primeiro, segundo = corrida(engine_concorrente, aceitar, aceitar)
+    assert primeiro is not None and primeiro.usuario_id == usuario
+    assert segundo is None
+    with owner_engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM sessoes")).scalar_one() == 1
+
+
+def test_aceite_concorrente_com_reemissao(
+    engine_concorrente: Engine, owner_engine: Engine, tenant: uuid.UUID, gestor: uuid.UUID
+) -> None:
+    usuario = criar_usuario(owner_engine, tenant, "corre@exemplo.test", senha=None)
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("INSERT INTO convites (token_hash, tenant_id, usuario_id) VALUES (:h, :t, :u)"),
+            {"h": hash_token("velho"), "t": tenant, "u": usuario},
+        )
+
+    def reemitir(conn: Connection) -> Any:
+        com_gestor(conn, tenant, gestor)
+        return conn.execute(
+            text("SELECT auth_reemitir_convite(:u, :h, null)"),
+            {"u": usuario, "h": hash_token("novo")},
+        ).scalar_one()
+
+    def aceitar(conn: Connection) -> Any:
+        return conn.execute(
+            text("SELECT usuario_id FROM auth_aceitar_convite(:t, 'h', :h, null, 'ua')"),
+            {"t": hash_token("velho"), "h": hash_token("sessao")},
+        ).first()
+
+    _, aceite = corrida(engine_concorrente, reemitir, aceitar)
+    assert aceite is None
+
+
+def test_dois_ultimos_gestores_se_desativam_ao_mesmo_tempo(
+    engine_concorrente: Engine, owner_engine: Engine, tenant: uuid.UUID, gestor: uuid.UUID
+) -> None:
+    outro = criar_usuario(owner_engine, tenant, "gestor2@exemplo.test", "gestor")
+
+    def desativar_a_si(usuario: uuid.UUID) -> Callable[[Connection], Any]:
+        def rodar(conn: Connection) -> Any:
+            com_gestor(conn, tenant, usuario)
+            return conn.execute(
+                text("SELECT auth_alterar_usuario(:u, null, null, false, null)"), {"u": usuario}
+            ).scalar()
+
+        return rodar
+
+    _, segundo = corrida(engine_concorrente, desativar_a_si(gestor), desativar_a_si(outro))
+    assert isinstance(segundo, DBAPIError)
+    assert getattr(segundo.orig, "sqlstate", None) == "CR409"
+    with owner_engine.connect() as conn:
+        ativos = conn.execute(
+            text("SELECT count(*) FROM usuarios WHERE papel = 'gestor' AND ativo")
+        ).scalar_one()
+    assert ativos == 1
+
+
+def test_criar_gestor_em_paralelo_so_um(engine_concorrente: Engine, owner_engine: Engine) -> None:
+    def criar(email: str) -> Callable[[Connection], Any]:
+        def rodar(conn: Connection) -> Any:
+            return conn.execute(
+                text("SELECT auth_criar_primeiro_gestor(:e, 'G', 'hash')"), {"e": email}
+            ).scalar_one()
+
+        return rodar
+
+    _, segundo = corrida(engine_concorrente, criar("g1@exemplo.test"), criar("g2@exemplo.test"))
+    assert getattr(getattr(segundo, "orig", None), "sqlstate", None) == "CR409"
+    with owner_engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM inquilinos")).scalar_one() == 1
+
+
+def test_funcoes_de_gestor_recusam_quem_nao_e_gestor(
+    app_engine: Engine, owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    comercial = criar_usuario(owner_engine, tenant, "com@exemplo.test")
+    with app_engine.begin() as conn, pytest.raises(DBAPIError) as erro:
+        com_gestor(conn, tenant, comercial)
+        conn.execute(
+            text("SELECT auth_convidar('n@exemplo.test', 'N', 'comercial', '\\x01', null)")
+        )
+    assert getattr(erro.value.orig, "sqlstate", None) == "42501"
+    with app_engine.begin() as conn, pytest.raises(DBAPIError) as erro:
+        conn.execute(text("SELECT auth_redefinir_acesso(:u, '\\x01', null)"), {"u": comercial})
+    assert getattr(erro.value.orig, "sqlstate", None) == "42501"
+
+
+def test_convidar_corretor_no_banco_da_cr422(
+    app_engine: Engine, tenant: uuid.UUID, gestor: uuid.UUID
+) -> None:
+    with app_engine.begin() as conn, pytest.raises(DBAPIError) as erro:
+        com_gestor(conn, tenant, gestor)
+        conn.execute(text("SELECT auth_convidar('n@exemplo.test', 'N', 'corretor', '\\x01', null)"))
+    assert getattr(erro.value.orig, "sqlstate", None) == "CR422"

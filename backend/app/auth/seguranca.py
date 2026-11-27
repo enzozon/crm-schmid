@@ -12,7 +12,8 @@ from fastapi import Request
 
 from app.settings import get_settings
 
-EMAIL_PADRAO = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+# Aceita espaços nas pontas: o e-mail é canonizado (lower(trim)) antes de gravar.
+EMAIL_PADRAO = r"^\s*[^@\s]+@[^@\s]+\.[^@\s]+\s*$"
 SESSAO_MAX_AGE = 7 * 24 * 3600
 
 _hasher = PasswordHasher()

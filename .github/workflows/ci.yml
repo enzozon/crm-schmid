@@ -60,6 +60,9 @@ jobs:
       # papéis de teste iguais aos de dev: app sem dono/superusuário (RLS vale), migrações como dono
       DATABASE_URL: postgresql://crm_app:crm_app@localhost:5432/app_test
       MIGRATION_DATABASE_URL: postgresql://crm_owner:crm_owner@localhost:5432/app_test
+      # valores fictícios só para os testes de autenticação (spec 005)
+      AUTH_SECRET: segredo-de-teste-do-ci
+      FRONTEND_ORIGIN: http://localhost:5173
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6

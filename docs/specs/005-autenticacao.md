@@ -189,3 +189,15 @@ Permitir que a equipe interna da Schmid entre no CRM com e-mail e senha. Cada re
 - **Ajustados:**
   - "papel dedicado NOLOGIN para as funções" virou funções com dono `crm_owner` e política explícita `TO crm_owner`. Criar papel exige `CREATEROLE`, que o `crm_owner` não tem, e o `crm_owner` já é o dono do schema.
   - "componente de autenticação com credencial própria" ficou fora: `auth_credencial` devolve o hash só de usuário ativo, e o Argon2 roda no app.
+
+## Notas de implementação (backend)
+- **E-mail sem `citext`:** `email text unique` com `CHECK (email = lower(btrim(email)))`. Criar a extensão exigiria `CREATE` no banco, que o `crm_owner` não tem no CI. A canonização `lower(trim)` vale no app e nas funções.
+- **`usuarios.pendente`:** coluna gerada (`senha_hash IS NULL`) com `SELECT` para `crm_app`, para `GET /usuarios` mostrar o estado sem expor `senha_hash`.
+- **Assinaturas:** `auth_criar_sessao` recebe também `chave_email` (para limpar as tentativas; o banco não conhece o `AUTH_SECRET`); `auth_aceitar_convite` recebe o `token_anterior_hash` opcional (rotação); as funções de gestor recebem o IP truncado para a auditoria.
+- **CLI:** `criar-gestor` chama `auth_criar_primeiro_gestor` como `crm_app` (sem credencial de dono). A função usa `pg_advisory_xact_lock` e recusa (`CR409`) se já existir qualquer gestor, então só serve no bootstrap.
+- **Funções internas** (`auth_auditar`, `auth_exige_gestor`, `auth_exige_gestor_restante`, `auth_novo_convite`, `auth_mascarar_email`) não têm `EXECUTE` para `crm_app`.
+- **Erros:** as funções levantam `CR404`/`CR409`/`CR422` e `42501`; `app.auth.deps.erros_de_negocio` traduz em 404/409/422/403.
+- **Locks:** ordem fixa advisory do inquilino → usuário → convite (aceite, reemissão, redefinição e alteração), sem deadlock.
+- **Limite de tentativas:** a tentativa bloqueada não é gravada (não estende o bloqueio); `Retry-After` = segundos até a tentativa mais antiga da janela sair dela (aproximação conservadora).
+- `Cache-Control: no-store` e `Referrer-Policy: no-referrer` vão em todas as respostas da API, não só nas de convite.
+- O login também valida a senha (12–256) e responde 422 sem eco para senha curta, conforme o critério de aceite.

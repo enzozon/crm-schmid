@@ -1,10 +1,15 @@
 import os
+import uuid
 from collections.abc import Iterator
 
 import pytest
-from sqlalchemy import Engine, create_engine
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine, create_engine, text
 
+from app.auth.seguranca import gerar_hash_senha
 from app.db import make_app_engine, sqlalchemy_url
+from app.main import app
+from app.settings import get_settings
 
 
 def db_url(var: str) -> str:
@@ -32,3 +37,89 @@ def app_engine() -> Iterator[Engine]:
     engine = make_app_engine(db_url("DATABASE_URL"), pool_size=1, max_overflow=0)
     yield engine
     engine.dispose()
+
+
+# --- autenticação (spec 005): só dados fictícios (@exemplo.test) ---
+
+SENHA = "senha-ficticia-123"
+TABELAS_AUTH = "login_tentativas, auditoria_auth, convites, sessoes, usuarios, inquilinos"
+
+
+@pytest.fixture
+def limpa_auth(owner_engine: Engine) -> Iterator[None]:
+    def limpar() -> None:
+        with owner_engine.begin() as conn:
+            conn.execute(text(f"TRUNCATE {TABELAS_AUTH}"))
+
+    limpar()
+    yield
+    limpar()
+
+
+def criar_inquilino(owner_engine: Engine, nome: str) -> uuid.UUID:
+    with owner_engine.begin() as conn:
+        tenant: uuid.UUID = conn.execute(
+            text("INSERT INTO inquilinos (nome) VALUES (:n) RETURNING id"), {"n": nome}
+        ).scalar_one()
+    return tenant
+
+
+def criar_usuario(
+    owner_engine: Engine,
+    tenant: uuid.UUID,
+    email: str,
+    papel: str = "comercial",
+    senha: str | None = SENHA,
+    ativo: bool = True,
+) -> uuid.UUID:
+    """Grava como crm_owner (política TO crm_owner), como as funções SECURITY DEFINER."""
+    with owner_engine.begin() as conn:
+        usuario: uuid.UUID = conn.execute(
+            text(
+                "INSERT INTO usuarios (tenant_id, email, nome, papel, senha_hash, ativo)"
+                " VALUES (:t, :e, :n, CAST(:p AS papel_usuario), :h, :a) RETURNING id"
+            ),
+            {
+                "t": tenant,
+                "e": email,
+                "n": email.split("@")[0].title(),
+                "p": papel,
+                "h": gerar_hash_senha(senha) if senha else None,
+                "a": ativo,
+            },
+        ).scalar_one()
+    return usuario
+
+
+@pytest.fixture
+def tenant(owner_engine: Engine, limpa_auth: None) -> uuid.UUID:
+    return criar_inquilino(owner_engine, "Schmid")
+
+
+@pytest.fixture
+def gestor(owner_engine: Engine, tenant: uuid.UUID) -> uuid.UUID:
+    return criar_usuario(owner_engine, tenant, "gestora@exemplo.test", "gestor")
+
+
+def novo_cliente() -> TestClient:
+    origem = get_settings().frontend_origin
+    if not origem:
+        pytest.skip("FRONTEND_ORIGIN não definida")
+    return TestClient(app, headers={"Origin": origem, "X-Requested-With": "crm"})
+
+
+@pytest.fixture
+def cliente(limpa_auth: None) -> Iterator[TestClient]:
+    with novo_cliente() as c:
+        yield c
+
+
+def logar(cliente: TestClient, email: str, senha: str = SENHA) -> TestClient:
+    resposta = cliente.post("/auth/login", json={"email": email, "senha": senha})
+    assert resposta.status_code == 204, resposta.text
+    return cliente
+
+
+@pytest.fixture
+def gestor_logado(cliente: TestClient, gestor: uuid.UUID) -> TestClient:
+    return logar(cliente, "gestora@exemplo.test")
