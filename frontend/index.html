@@ -1,8 +1,10 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#1B2028" />
     <title>CRM Schmid</title>
     <link rel="icon" type="image/jpeg" href="/logo-schmid.jpg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -11,6 +13,22 @@
       href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
+    <script>
+      (function initTheme() {
+        var saved = null;
+        try {
+          saved = localStorage.getItem('schmid-crm-theme');
+        } catch (_e) {
+          saved = null;
+        }
+        var theme = saved === 'light' || saved === 'dark' ? saved : 'dark';
+        document.documentElement.setAttribute('data-theme', theme);
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) {
+          meta.setAttribute('content', theme === 'light' ? '#F1F1EC' : '#1B2028');
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
