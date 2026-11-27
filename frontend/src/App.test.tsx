@@ -68,7 +68,7 @@ describe('App — sessão e navegação', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: /Ana Gestora/i }));
-    const sairBtn = screen.getByRole('menuitem', { name: 'Sair' });
+    const sairBtn = screen.getByRole('button', { name: 'Sair' });
     fireEvent.click(sairBtn);
 
     expect(await screen.findByRole('heading', { name: 'Entrar' })).toBeInTheDocument();

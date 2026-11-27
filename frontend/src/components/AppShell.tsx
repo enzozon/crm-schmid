@@ -40,6 +40,7 @@ export function AppShell({ sectionTitle, children }: AppShellProps) {
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        event.preventDefault();
         setUserMenuOpen(false);
         userMenuTriggerRef.current?.focus();
       }
@@ -226,7 +227,6 @@ export function AppShell({ sectionTitle, children }: AppShellProps) {
                   ref={userMenuTriggerRef}
                   type="button"
                   className="user-menu-trigger"
-                  aria-haspopup="menu"
                   aria-expanded={userMenuOpen}
                   aria-controls={userMenuId}
                   onClick={() => setUserMenuOpen((prev) => !prev)}
@@ -239,12 +239,7 @@ export function AppShell({ sectionTitle, children }: AppShellProps) {
                 </button>
 
                 {userMenuOpen ? (
-                  <div
-                    id={userMenuId}
-                    role="menu"
-                    aria-label="Menu do usuário"
-                    className="user-menu-dropdown"
-                  >
+                  <div id={userMenuId} className="user-menu-dropdown">
                     <div className="user-menu-header">
                       <span className="user-menu-name">{user.nome}</span>
                       <span className="user-menu-email">{user.email}</span>
@@ -255,7 +250,6 @@ export function AppShell({ sectionTitle, children }: AppShellProps) {
 
                     <button
                       type="button"
-                      role="menuitem"
                       className="user-menu-item user-menu-item-danger"
                       disabled={signingOut}
                       onClick={handleSignOut}
