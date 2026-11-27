@@ -15,7 +15,7 @@ Esta skill é versionada no repositório do projeto (`.claude/skills/maestro/SKI
 - `agy --version` responde e existe a sessão tmux com o painel `agy` (`tmux list-panes -s -t "${AGY_SESSION:-crm-dev}" -F '#{@role}'` mostra `agy`). Se não existir, peça ao usuário para rodar `crm-dev` (ou `tmux-dev <sessão> <dir>`).
 - `agy-task` e `agy-wait` estão no PATH (instalados pelo agentes-hub em `~/.local/bin`).
 - `gh auth status` ok e o repositório tem remoto no GitHub (para PR e merge automático).
-- `.tasks/` está no `.gitignore`.
+- `.tasks/` e `.worktrees/` estão ignorados **no checkout principal antes de criar qualquer worktree**: confira com `git check-ignore -q .worktrees/x && git check-ignore -q .tasks/x`. Se faltar, acrescente as regras em `.git/info/exclude` (vale na hora, sem commit) e inclua-as no `.gitignore` no PR da tarefa.
 - Se algo faltar, avise em uma linha e siga só com o que existe. Nunca instale nada sem pedir.
 
 ## 1. Classificar a tarefa
@@ -54,8 +54,8 @@ Tarefa crítica: rode `/codex:adversarial-review` sobre a spec e o plano (uma ro
 
 ## 5. Execução
 
-- Cada tarefa delegada roda no próprio worktree e banco:
-  - `git worktree add ../<repo>-<id> -b feat/<id>`
+- Cada tarefa delegada roda no próprio worktree e banco, **dentro do repositório** (o sandbox do Codex só grava na pasta do repo onde ele roda; uma pasta vizinha `../<repo>-<id>` fica só leitura para ele):
+  - `git worktree add .worktrees/<id> -b feat/<issue>-<slug>-<id>` (a partir da raiz do repositório principal)
   - `wt-db create <repo>_<id>` → cole o bloco `[env]` impresso no `mise.local.toml` do worktree (nunca copie `.env`).
 - **Codex:** via plugin (`/codex:rescue` ou o subagente `codex:codex-rescue`), com instrução autocontida.
 - **agy:** escreva a instrução em `.tasks/<Tn>.md` na raiz do repositório principal e rode:
@@ -95,7 +95,7 @@ Depois da validação (passo 6) e da revisão cruzada (passo 7) verdes, **não p
      Se o repositório não tiver auto-merge (privado sem GitHub Pro: `gh api repos/{owner}/{repo} -q .allow_auto_merge` é `false`), espere `gh pr checks <n> --watch` terminar com tudo verde e rode `gh pr merge <n> --squash --delete-branch`.
    - **Crítica — PORTÃO 2:** não faça merge. Avise o usuário com o link do PR e o resumo, e espere o ok explícito; só então rode o comando acima.
    - Nunca use `--admin` nem desligue a proteção da `main` para forçar o merge.
-7. Limpeza: `git worktree remove` e `wt-db drop` de cada tarefa, `.tasks/<Tn>.*` apagados, `git switch main && git pull`.
+7. Limpeza: `git worktree remove .worktrees/<id>` e `wt-db drop` de cada tarefa, `.tasks/<Tn>.*` apagados, `git switch main && git pull`.
 
 Ao final, mostre ao usuário um resumo curto com o link do PR e o estado do merge.
 
