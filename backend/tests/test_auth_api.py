@@ -1,6 +1,7 @@
 """Spec 005 pela API: login, sessão, convites, papéis, CSRF e 422 sem eco."""
 
 import logging
+import threading
 import uuid
 from collections.abc import Iterator
 from typing import Any
@@ -15,6 +16,7 @@ from app.auth import seguranca
 from app.auth.deps import DbDep, UsuarioAtualDep
 from app.settings import get_settings
 from tests.conftest import SENHA, criar_inquilino, criar_usuario, logar, novo_cliente
+from tests.test_auth_db import com_gestor
 
 GESTORA = "gestora@exemplo.test"
 
@@ -399,6 +401,112 @@ def test_ultimo_gestor_da_409(gestor_logado: TestClient, gestor: uuid.UUID, corp
     assert gestor_logado.patch(f"/usuarios/{gestor}", json=corpo).status_code == 409
     assert gestor_logado.post(f"/usuarios/{gestor}/redefinir-acesso").status_code == 409
     assert gestor_logado.get("/auth/me").status_code == 200
+
+
+@pytest.mark.parametrize("corpo", [{"ativo": False}, {"papel": "comercial"}])
+def test_dois_ultimos_gestores_em_paralelo_pela_api(
+    gestor_logado: TestClient,
+    owner_engine: Engine,
+    tenant: uuid.UUID,
+    gestor: uuid.UUID,
+    corpo: Any,
+) -> None:
+    outro = criar_usuario(owner_engine, tenant, "gestor2@exemplo.test", "gestor")
+    clientes = {gestor: gestor_logado, outro: logar(novo_cliente(), "gestor2@exemplo.test")}
+    barreira = threading.Barrier(2)
+    status: dict[uuid.UUID, int] = {}
+
+    def a_si_mesmo(usuario: uuid.UUID) -> None:
+        barreira.wait(5)
+        status[usuario] = clientes[usuario].patch(f"/usuarios/{usuario}", json=corpo).status_code
+
+    threads = [threading.Thread(target=a_si_mesmo, args=(u,)) for u in clientes]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(15)
+    assert sorted(status.values()) == [200, 409]
+    restantes = contar(
+        owner_engine,
+        "SELECT count(*) FROM usuarios WHERE papel = 'gestor' AND ativo AND senha_hash IS NOT NULL",
+    )
+    assert restantes == 1
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT auth_redefinir_acesso(:u, '\\x01', null)",
+        "SELECT auth_alterar_usuario(:u, null, 'comercial', null, null)",
+        "SELECT auth_alterar_usuario(:u, null, null, false, null)",
+    ],
+)
+def test_credencial_muda_entre_senha_e_sessao_nao_cria_sessao(
+    cliente: TestClient,
+    owner_engine: Engine,
+    app_engine: Engine,
+    tenant: uuid.UUID,
+    gestor: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+    sql: str,
+) -> None:
+    alvo = criar_usuario(owner_engine, tenant, "alvo@exemplo.test", "gestor")
+    real = seguranca.verificar_senha
+
+    def gestor_age_no_meio(senha_hash: str | None, senha: str) -> bool:
+        ok = real(senha_hash, senha)
+        with app_engine.begin() as conn:  # outra transação, confirmada antes da sessão
+            com_gestor(conn, tenant, gestor)
+            conn.execute(text(sql), {"u": alvo})
+        return ok
+
+    monkeypatch.setattr(seguranca, "verificar_senha", gestor_age_no_meio)
+    r = cliente.post("/auth/login", json={"email": "alvo@exemplo.test", "senha": SENHA})
+    assert r.status_code == 401
+    assert r.json()["detail"] == "E-mail ou senha inválidos"
+    assert contar(owner_engine, "SELECT count(*) FROM sessoes WHERE usuario_id = :u", u=alvo) == 0
+
+
+def test_requisicao_autenticada_x_desativacao_sem_deadlock(
+    gestor_logado: TestClient,
+    owner_engine: Engine,
+    tenant: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Logout do alvo para depois de validar a sessão; o gestor desativa o alvo nesse meio."""
+    alvo = criar_usuario(owner_engine, tenant, "alvo@exemplo.test")
+    sessao = logar(novo_cliente(), "alvo@exemplo.test")
+    pausado, seguir = threading.Event(), threading.Event()
+    real = seguranca.hash_token
+
+    def pausa(token: str) -> bytes:  # só a rota de logout chama seguranca.hash_token aqui
+        pausado.set()
+        seguir.wait(10)
+        return real(token)
+
+    monkeypatch.setattr(seguranca, "hash_token", pausa)
+    status: dict[str, int] = {}
+
+    def logout() -> None:
+        status["logout"] = sessao.post("/auth/logout").status_code
+
+    def desativar() -> None:
+        status["desativar"] = gestor_logado.patch(
+            f"/usuarios/{alvo}", json={"ativo": False}
+        ).status_code
+
+    t_logout = threading.Thread(target=logout)
+    t_logout.start()
+    assert pausado.wait(5)
+    t_desativar = threading.Thread(target=desativar)
+    t_desativar.start()
+    t_desativar.join(3)  # a requisição pausada não segura lock que a desativação precise
+    seguir.set()
+    t_logout.join(10)
+    assert not t_desativar.is_alive() and not t_logout.is_alive()
+    assert status == {"desativar": 200, "logout": 204}
+    monkeypatch.undo()
+    assert sessao.get("/auth/me").status_code == 401
 
 
 def test_papel_corretor_da_422(gestor_logado: TestClient, gestor: uuid.UUID) -> None:

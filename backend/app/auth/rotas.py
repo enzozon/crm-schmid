@@ -70,7 +70,7 @@ def login(dados: LoginIn, request: Request, response: Response, db: DbDep) -> No
             headers={"Retry-After": str(limite.retry_after)},
         )
     credencial = db.execute(
-        text("SELECT usuario_id, senha_hash FROM auth_credencial(:e)"),
+        text("SELECT usuario_id, senha_hash, credencial_versao FROM auth_credencial(:e)"),
         {"e": seguranca.canonizar_email(dados.email)},
     ).first()
     senha_hash = credencial.senha_hash if credencial else None
@@ -79,9 +79,10 @@ def login(dados: LoginIn, request: Request, response: Response, db: DbDep) -> No
     token = seguranca.novo_token()
     anterior = token_do_cookie(request)
     sessao = db.execute(
-        text("SELECT tenant_id FROM auth_criar_sessao(:u, :h, :a, :ip, :ua, :c)"),
+        text("SELECT tenant_id FROM auth_criar_sessao(:u, :v, :h, :a, :ip, :ua, :c)"),
         {
             "u": credencial.usuario_id,
+            "v": credencial.credencial_versao,
             "h": seguranca.hash_token(token),
             "a": seguranca.hash_token(anterior) if anterior else None,
             "ip": seguranca.truncar_ip(ip),
@@ -89,7 +90,7 @@ def login(dados: LoginIn, request: Request, response: Response, db: DbDep) -> No
             "c": chave,
         },
     ).first()
-    if sessao is None:  # desativado entre a credencial e a sessão
+    if sessao is None:  # credencial mudou (desativado, rebaixado, redefinido) no meio do login
         raise HTTPException(401, detail=_CREDENCIAIS_INVALIDAS)
     gravar_cookie(response, token)
 

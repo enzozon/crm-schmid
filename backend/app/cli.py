@@ -1,7 +1,8 @@
 """uv run python -m app.cli criar-gestor --email ... --nome ...  (senha pedida via getpass).
 
 Atômico e único: auth_criar_primeiro_gestor usa pg_advisory_xact_lock e recusa se já existir
-qualquer gestor; cria o inquilino Schmid se faltar.
+qualquer gestor; cria o inquilino Schmid se faltar. Só o operador roda: conecta como crm_owner
+(MIGRATION_DATABASE_URL); crm_app não tem EXECUTE na função.
 """
 
 import argparse
@@ -9,15 +10,20 @@ import getpass
 import re
 import sys
 
-from sqlalchemy import text
+from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.auth.seguranca import EMAIL_PADRAO, canonizar_email, gerar_hash_senha
-from app.db import get_engine
+from app.db import sqlalchemy_url
+from app.settings import get_settings
 
 
 def criar_gestor(email: str, nome: str) -> int:
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
     email = canonizar_email(email)
     if not re.match(EMAIL_PADRAO, email) or not nome.strip():
         print("E-mail ou nome inválido.", file=sys.stderr)
@@ -29,8 +35,9 @@ def criar_gestor(email: str, nome: str) -> int:
     if getpass.getpass("Confirme a senha: ") != senha:
         print("As senhas não conferem.", file=sys.stderr)
         return 2
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
     try:
-        with Session(get_engine()) as session, session.begin():
+        with Session(engine) as session, session.begin():
             session.execute(
                 text("SELECT auth_criar_primeiro_gestor(:e, :n, :h)"),
                 {"e": email, "n": nome.strip(), "h": gerar_hash_senha(senha)},
@@ -42,6 +49,8 @@ def criar_gestor(email: str, nome: str) -> int:
             )
             return 1
         raise
+    finally:
+        engine.dispose()
     print("Gestor criado.")
     return 0
 

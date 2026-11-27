@@ -73,13 +73,19 @@ def _nao_autenticado() -> HTTPException:
 
 
 def usuario_atual(request: Request, db: DbDep) -> UsuarioAtual:
-    """Valida a sessão, fixa app.tenant/app.usuario/app.papel (SET LOCAL) e relê o usuário."""
+    """Valida a sessão, fixa app.tenant/app.usuario/app.papel (SET LOCAL) e relê o usuário.
+
+    Ordem de locks (ver migração 0002): advisory de gestores -> usuarios -> sessoes. O toque da
+    sessão (auth_sessao trava a linha em sessoes) confirma numa transação própria, então o resto
+    da requisição não segura sessão enquanto uma função de gestor pede o advisory ou o usuário.
+    """
     token = token_do_cookie(request)
     if token is None:
         raise _nao_autenticado()
     sessao = db.execute(
         text("SELECT usuario_id, tenant_id FROM auth_sessao(:h)"), {"h": hash_token(token)}
     ).first()
+    db.commit()
     if sessao is None:
         raise _nao_autenticado()
     db.execute(

@@ -6,6 +6,8 @@ from pydantic_settings import BaseSettings
 class Settings(BaseSettings):
     app_env: str = "development"
     database_url: str | None = None
+    # Só a CLI (bootstrap do operador, crm_owner); o app nunca usa.
+    migration_database_url: str | None = None
     # Chave do HMAC do limite de tentativas (nunca versionada).
     auth_secret: str | None = None
     # Origem exata do frontend: CSRF (Origin) e CORS com credenciais.

@@ -9,11 +9,11 @@ from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
-from sqlalchemy import Connection, Engine, text
+from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.exc import DBAPIError
 
 from app.auth.seguranca import gerar_hash_senha, hash_token
-from app.db import make_app_engine
+from app.db import make_app_engine, sqlalchemy_url
 from tests.conftest import SENHA, criar_usuario
 
 
@@ -85,6 +85,9 @@ def corrida(
         "INSERT INTO usuarios (tenant_id, email, nome, papel) VALUES "
         "(gen_random_uuid(), 'x@exemplo.test', 'X', 'gestor')",
         "UPDATE usuarios SET senha_hash = 'x'",
+        "UPDATE usuarios SET papel = 'gestor'",
+        "UPDATE usuarios SET nome = 'X', ativo = false, atualizado_em = now()",
+        "SELECT auth_criar_primeiro_gestor('x@exemplo.test', 'X', 'hash')",
         "DELETE FROM usuarios",
         "INSERT INTO inquilinos (nome) VALUES ('X')",
         "DELETE FROM sessoes",
@@ -124,6 +127,7 @@ def test_funcoes_endurecidas(owner_engine: Engine) -> None:
         "auth_exige_gestor",
         "auth_exige_gestor_restante",
         "auth_novo_convite",
+        "auth_criar_primeiro_gestor",  # bootstrap só do operador (crm_owner)
     }
     for f in funcoes:
         assert f.dono == "crm_owner"
@@ -146,12 +150,6 @@ def test_rls_isola_usuarios_por_inquilino(
         conn.execute(text("SELECT set_config('app.tenant', :t, true)"), {"t": str(tenant)})
         emails = conn.execute(text("SELECT email FROM usuarios")).scalars().all()
         assert emails == ["a@exemplo.test"]
-        assert (
-            conn.execute(
-                text("UPDATE usuarios SET nome = 'X' WHERE tenant_id = :o"), {"o": outro}
-            ).rowcount
-            == 0
-        )
 
 
 # --- limite de tentativas ---
@@ -192,6 +190,25 @@ def test_limpar_remove_expirados(app_engine: Engine, owner_engine: Engine) -> No
         assert conn.execute(text("SELECT count(*) FROM login_tentativas")).scalar_one() == 1
     with owner_engine.begin() as conn:
         conn.execute(text("TRUNCATE login_tentativas"))
+
+
+def test_limpar_retem_auditoria_por_5_anos(
+    app_engine: Engine, owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO auditoria_auth (tenant_id, evento, em) VALUES"
+                " (:t, 'fica', now() - interval '5 years' + interval '1 day'),"
+                " (:t, 'sai', now() - interval '5 years' - interval '1 day')"
+            ),
+            {"t": tenant},
+        )
+    with app_engine.begin() as conn:
+        conn.execute(text("SELECT auth_limpar()"))
+    with owner_engine.connect() as conn:
+        eventos = conn.execute(text("SELECT evento FROM auditoria_auth")).scalars().all()
+    assert eventos == ["fica"]
 
 
 # --- concorrência ---
@@ -272,7 +289,9 @@ def test_dois_ultimos_gestores_se_desativam_ao_mesmo_tempo(
     assert ativos == 1
 
 
-def test_criar_gestor_em_paralelo_so_um(engine_concorrente: Engine, owner_engine: Engine) -> None:
+def test_criar_gestor_em_paralelo_so_um(
+    migration_url: str, owner_engine: Engine, limpa_auth: None
+) -> None:
     def criar(email: str) -> Callable[[Connection], Any]:
         def rodar(conn: Connection) -> Any:
             return conn.execute(
@@ -281,7 +300,11 @@ def test_criar_gestor_em_paralelo_so_um(engine_concorrente: Engine, owner_engine
 
         return rodar
 
-    _, segundo = corrida(engine_concorrente, criar("g1@exemplo.test"), criar("g2@exemplo.test"))
+    dono = create_engine(sqlalchemy_url(migration_url), pool_size=3, max_overflow=0)
+    try:
+        _, segundo = corrida(dono, criar("g1@exemplo.test"), criar("g2@exemplo.test"))
+    finally:
+        dono.dispose()
     assert getattr(getattr(segundo, "orig", None), "sqlstate", None) == "CR409"
     with owner_engine.connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM inquilinos")).scalar_one() == 1

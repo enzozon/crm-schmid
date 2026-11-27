@@ -8,6 +8,16 @@ crm_app não lê senha_hash, não cria usuário e não toca em sessões/convites
 tudo passa pelas funções SECURITY DEFINER (dono crm_owner). Como FORCE RLS vale para o dono,
 as tabelas de autenticação têm uma política extra TO crm_owner para essas funções buscarem
 antes de existir inquilino (login, sessão, convite).
+
+crm_app também não altera usuarios direto: toda mudança passa por auth_alterar_usuario (último
+gestor, revogação de sessões, auditoria). O bootstrap (auth_criar_primeiro_gestor) é só do
+operador: a CLI conecta como crm_owner.
+
+Ordem única de locks (todas as funções e app/auth/deps.py), para não haver deadlock:
+  (a) advisory lock de gestores do inquilino -> (b) linha de usuarios -> (c) linhas de sessoes.
+Convites só são tocados com a linha do usuário (b) já travada. A validação de sessão por
+requisição (auth_sessao) confirma numa transação própria antes do resto da requisição, então
+nenhuma requisição segura (c) enquanto pede (a) ou (b).
 """
 
 from collections.abc import Sequence
@@ -47,6 +57,8 @@ LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $
     DELETE FROM public.sessoes
      WHERE expira_em_absoluto <= now() OR ultimo_uso <= now() - interval '12 hours';
     DELETE FROM public.convites WHERE expira_em <= now();
+    -- retenção da auditoria: 5 anos
+    DELETE FROM public.auditoria_auth WHERE em < now() - interval '5 years';
 $$;
 
 -- Conta e grava a tentativa antes do Argon2. Bloqueada: não grava (não estende o bloqueio).
@@ -84,22 +96,25 @@ END;
 $$;
 
 CREATE FUNCTION public.auth_credencial(p_email text)
-RETURNS TABLE (usuario_id uuid, tenant_id uuid, senha_hash text)
+RETURNS TABLE (usuario_id uuid, tenant_id uuid, senha_hash text, credencial_versao integer)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-    SELECT u.id, u.tenant_id, u.senha_hash FROM public.usuarios u
+    SELECT u.id, u.tenant_id, u.senha_hash, u.credencial_versao FROM public.usuarios u
      WHERE u.email = lower(btrim(p_email)) AND u.ativo AND u.senha_hash IS NOT NULL
 $$;
 
+-- Recusa se a credencial mudou (papel, ativo, redefinição, aceite) desde auth_credencial.
 CREATE FUNCTION public.auth_criar_sessao(
-    p_usuario_id uuid, p_token_hash bytea, p_token_anterior_hash bytea,
-    p_ip text, p_ua text, p_chave_email bytea
+    p_usuario_id uuid, p_credencial_versao integer, p_token_hash bytea,
+    p_token_anterior_hash bytea, p_ip text, p_ua text, p_chave_email bytea
 ) RETURNS TABLE (tenant_id uuid, expira_em_absoluto timestamptz)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
     v_tenant uuid;
 BEGIN
     SELECT u.tenant_id INTO v_tenant FROM public.usuarios u
-     WHERE u.id = p_usuario_id AND u.ativo AND u.senha_hash IS NOT NULL;
+     WHERE u.id = p_usuario_id AND u.ativo AND u.senha_hash IS NOT NULL
+       AND u.credencial_versao = p_credencial_versao
+       FOR UPDATE;
     IF NOT FOUND THEN
         RETURN;
     END IF;
@@ -130,11 +145,20 @@ CREATE FUNCTION public.auth_encerrar_sessao(p_token_hash bytea) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
     v_s record;
+    v_ip text;
 BEGIN
+    SELECT s.tenant_id, s.usuario_id INTO v_s FROM public.sessoes s
+     WHERE s.token_hash = p_token_hash;
+    IF NOT FOUND THEN
+        RETURN;
+    END IF;
+    -- (b) antes de (c): a FK da auditoria trava o usuário; pegá-lo depois da sessão inverteria
+    PERFORM 1 FROM public.usuarios u
+     WHERE u.tenant_id = v_s.tenant_id AND u.id = v_s.usuario_id FOR KEY SHARE;
     DELETE FROM public.sessoes s WHERE s.token_hash = p_token_hash
-    RETURNING s.tenant_id, s.usuario_id, s.ip_truncado INTO v_s;
+    RETURNING s.ip_truncado INTO v_ip;
     IF FOUND THEN
-        PERFORM public.auth_auditar(v_s.tenant_id, v_s.usuario_id, 'logout', v_s.ip_truncado);
+        PERFORM public.auth_auditar(v_s.tenant_id, v_s.usuario_id, 'logout', v_ip);
     END IF;
 END;
 $$;
@@ -147,7 +171,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
        AND u.ativo AND u.senha_hash IS NULL
 $$;
 
--- Ordem de locks em todas as funções: (advisory do inquilino) -> usuário -> convite.
+-- Ordem de locks: (a) advisory do inquilino -> (b) usuário -> convite -> (c) sessões.
 CREATE FUNCTION public.auth_aceitar_convite(
     p_token_hash bytea, p_senha_hash text, p_token_sessao_hash bytea,
     p_ip text, p_ua text, p_token_anterior_hash bytea DEFAULT NULL
@@ -174,7 +198,8 @@ BEGIN
     IF NOT FOUND THEN
         RETURN;
     END IF;
-    UPDATE public.usuarios u SET senha_hash = p_senha_hash, atualizado_em = now()
+    UPDATE public.usuarios u SET senha_hash = p_senha_hash, atualizado_em = now(),
+           credencial_versao = u.credencial_versao + 1
      WHERE u.tenant_id = v_tenant AND u.id = v_usuario;
     UPDATE public.convites c SET usado_em = now() WHERE c.token_hash = p_token_hash;
     IF p_token_anterior_hash IS NOT NULL THEN
@@ -291,7 +316,8 @@ BEGIN
     IF NOT v_u.ativo OR v_u.pendente THEN
         RAISE EXCEPTION 'só usuário ativo' USING ERRCODE = 'CR409';
     END IF;
-    UPDATE public.usuarios u SET senha_hash = NULL, atualizado_em = now()
+    UPDATE public.usuarios u SET senha_hash = NULL, atualizado_em = now(),
+           credencial_versao = u.credencial_versao + 1
      WHERE u.tenant_id = v_tenant AND u.id = p_usuario_id;
     DELETE FROM public.sessoes s WHERE s.tenant_id = v_tenant AND s.usuario_id = p_usuario_id;
     PERFORM public.auth_exige_gestor_restante(v_tenant);
@@ -319,7 +345,10 @@ BEGIN
     END IF;
     UPDATE public.usuarios u
        SET nome = coalesce(p_nome, u.nome), papel = coalesce(p_papel, u.papel),
-           ativo = coalesce(p_ativo, u.ativo), atualizado_em = now()
+           ativo = coalesce(p_ativo, u.ativo), atualizado_em = now(),
+           credencial_versao = u.credencial_versao + CASE
+               WHEN coalesce(p_papel, u.papel) <> u.papel
+                 OR coalesce(p_ativo, u.ativo) <> u.ativo THEN 1 ELSE 0 END
      WHERE u.tenant_id = v_tenant AND u.id = p_usuario_id;
     IF (p_papel IS NOT NULL AND p_papel <> v_u.papel) OR p_ativo IS FALSE THEN
         DELETE FROM public.sessoes s
@@ -336,7 +365,7 @@ BEGIN
 END;
 $$;
 
--- Bootstrap (CLI criar-gestor): só funciona enquanto não existe nenhum gestor.
+-- Bootstrap (CLI criar-gestor, como crm_owner): só funciona enquanto não existe nenhum gestor.
 CREATE FUNCTION public.auth_criar_primeiro_gestor(p_email text, p_nome text, p_senha_hash text)
 RETURNS uuid
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
@@ -370,7 +399,7 @@ FUNCOES_APP = (
     "auth_limpar()",
     "auth_registrar_tentativa(bytea, text)",
     "auth_credencial(text)",
-    "auth_criar_sessao(uuid, bytea, bytea, text, text, bytea)",
+    "auth_criar_sessao(uuid, integer, bytea, bytea, text, text, bytea)",
     "auth_sessao(bytea)",
     "auth_encerrar_sessao(bytea)",
     "auth_convite_preview(bytea)",
@@ -379,9 +408,10 @@ FUNCOES_APP = (
     "auth_reemitir_convite(uuid, bytea, text)",
     "auth_redefinir_acesso(uuid, bytea, text)",
     "auth_alterar_usuario(uuid, text, public.papel_usuario, boolean, text)",
-    "auth_criar_primeiro_gestor(text, text, text)",
 )
+# Sem EXECUTE para crm_app: internas e o bootstrap do operador (CLI como crm_owner).
 FUNCOES_INTERNAS = (
+    "auth_criar_primeiro_gestor(text, text, text)",
     "auth_mascarar_email(text)",
     "auth_auditar(uuid, uuid, text, text)",
     "auth_exige_gestor()",
@@ -412,6 +442,8 @@ def upgrade() -> None:
             nome text NOT NULL CHECK (btrim(nome) <> ''),
             papel papel_usuario NOT NULL,
             senha_hash text,
+            -- muda com papel, ativo, redefinição e aceite: login em curso não cria sessão
+            credencial_versao integer NOT NULL DEFAULT 0,
             pendente boolean GENERATED ALWAYS AS (senha_hash IS NULL) STORED,
             ativo boolean NOT NULL DEFAULT true,
             criado_em timestamptz NOT NULL DEFAULT now(),
@@ -495,7 +527,6 @@ def upgrade() -> None:
         "GRANT SELECT (id, tenant_id, email, nome, papel, ativo, pendente, criado_em, "
         "atualizado_em) ON usuarios TO crm_app"
     )
-    op.execute("GRANT UPDATE (nome, papel, ativo, atualizado_em) ON usuarios TO crm_app")
     op.execute("GRANT INSERT ON auditoria_auth TO crm_app")
 
     op.execute(FUNCOES)

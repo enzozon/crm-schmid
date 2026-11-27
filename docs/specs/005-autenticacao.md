@@ -80,8 +80,8 @@ Permitir que a equipe interna da Schmid entre no CRM com e-mail e senha. Cada re
   - políticas extras `TO crm_owner` (só nas tabelas de autenticação) permitem a busca **antes** de existir inquilino. `crm_owner` já é dono e só é usado por migrações e por essas funções;
   - funções:
     - `auth_registrar_tentativa(chave_email, ip)`: grava e devolve se está bloqueado e o `retry_after`, de forma atômica;
-    - `auth_credencial(email)`: devolve `usuario_id, tenant_id, senha_hash` **só** para usuário `ativo` com senha; caso contrário, nada;
-    - `auth_criar_sessao(usuario_id, token_hash, token_anterior_hash, ip, ua)`: revoga a anterior, limpa as tentativas daquele e-mail e devolve os prazos;
+    - `auth_credencial(email)`: devolve `usuario_id, tenant_id, senha_hash, credencial_versao` **só** para usuário `ativo` com senha; caso contrário, nada;
+    - `auth_criar_sessao(usuario_id, credencial_versao, token_hash, token_anterior_hash, ip, ua)`: recusa se a versão mudou, revoga a anterior, limpa as tentativas daquele e-mail e devolve os prazos;
     - `auth_sessao(token_hash)`: valida pelos prazos (`now()`), renova `ultimo_uso` com `greatest`, sem passar do absoluto, e devolve `usuario_id, tenant_id`;
     - `auth_encerrar_sessao(token_hash)`;
     - `auth_convite_preview(token_hash)`: devolve **só o nome** se o convite for válido;
@@ -194,10 +194,13 @@ Permitir que a equipe interna da Schmid entre no CRM com e-mail e senha. Cada re
 - **E-mail sem `citext`:** `email text unique` com `CHECK (email = lower(btrim(email)))`. Criar a extensão exigiria `CREATE` no banco, que o `crm_owner` não tem no CI. A canonização `lower(trim)` vale no app e nas funções.
 - **`usuarios.pendente`:** coluna gerada (`senha_hash IS NULL`) com `SELECT` para `crm_app`, para `GET /usuarios` mostrar o estado sem expor `senha_hash`.
 - **Assinaturas:** `auth_criar_sessao` recebe também `chave_email` (para limpar as tentativas; o banco não conhece o `AUTH_SECRET`); `auth_aceitar_convite` recebe o `token_anterior_hash` opcional (rotação); as funções de gestor recebem o IP truncado para a auditoria.
-- **CLI:** `criar-gestor` chama `auth_criar_primeiro_gestor` como `crm_app` (sem credencial de dono). A função usa `pg_advisory_xact_lock` e recusa (`CR409`) se já existir qualquer gestor, então só serve no bootstrap.
+- **CLI (bootstrap só do operador):** `criar-gestor` conecta com `MIGRATION_DATABASE_URL` (`crm_owner`); `crm_app` não tem `EXECUTE` em `auth_criar_primeiro_gestor`. A função usa `pg_advisory_xact_lock` e recusa (`CR409`) se já existir qualquer gestor.
+- **Sem escrita direta em `usuarios`:** `crm_app` só tem `SELECT` de colunas; toda alteração passa por `auth_alterar_usuario` (último gestor, revogação de sessões, auditoria).
+- **Versão da credencial:** `usuarios.credencial_versao` sobe em mudança de papel, (des)ativação, redefinição e aceite. `auth_credencial` devolve a versão; `auth_criar_sessao(usuario_id, versao, ...)` trava o usuário (`FOR UPDATE`) e não cria sessão se a versão mudou (login → 401 genérico).
+- **Retenção da auditoria:** `auth_limpar()` apaga `auditoria_auth` com mais de 5 anos.
 - **Funções internas** (`auth_auditar`, `auth_exige_gestor`, `auth_exige_gestor_restante`, `auth_novo_convite`, `auth_mascarar_email`) não têm `EXECUTE` para `crm_app`.
 - **Erros:** as funções levantam `CR404`/`CR409`/`CR422` e `42501`; `app.auth.deps.erros_de_negocio` traduz em 404/409/422/403.
-- **Locks:** ordem fixa advisory do inquilino → usuário → convite (aceite, reemissão, redefinição e alteração), sem deadlock.
+- **Locks:** ordem única (a) advisory de gestores do inquilino → (b) linha de `usuarios` → (c) linhas de `sessoes`; convites só com (b) já travado. `auth_encerrar_sessao` trava o usuário (`FOR KEY SHARE`) antes de apagar a sessão. Em `app/auth/deps.py`, o toque da sessão (`auth_sessao`) confirma numa transação própria antes do resto da requisição, então nenhuma requisição segura (c) enquanto pede (a) ou (b).
 - **Limite de tentativas:** a tentativa bloqueada não é gravada (não estende o bloqueio); `Retry-After` = segundos até a tentativa mais antiga da janela sair dela (aproximação conservadora).
 - `Cache-Control: no-store` e `Referrer-Policy: no-referrer` vão em todas as respostas da API, não só nas de convite.
 - O login também valida a senha (12–256) e responde 422 sem eco para senha curta, conforme o critério de aceite.
