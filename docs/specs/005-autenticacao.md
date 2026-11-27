@@ -1,6 +1,6 @@
 # Spec 005 — Autenticação e papéis de usuário
 
-- **Status:** rascunho
+- **Status:** aprovada (2026-11-27)
 - **Issue:** #13
 - **Tamanho (/maestro):** crítica (autenticação, permissões, dados pessoais)
 - **Autor / data:** orquestrador — 2026-11-27
