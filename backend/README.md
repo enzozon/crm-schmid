@@ -22,7 +22,7 @@ O app conecta como `crm_app` (`DATABASE_URL`, sujeito a RLS); as migrações rod
 `crm_owner`. O `alembic/env.py` usa `MIGRATION_DATABASE_URL` e, se não existir, `DATABASE_URL`.
 
 ```sh
-mise exec -- bash -c 'DATABASE_URL="$MIGRATION_DATABASE_URL" uv run alembic upgrade head'
+mise exec -- uv run alembic upgrade head
 mise exec -- uv run pytest -q   # testes de RLS precisam do banco migrado
 ```
 
