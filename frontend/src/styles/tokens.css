@@ -1,9 +1,10 @@
 :root {
-  color-scheme: light dark;
+  color-scheme: dark;
 
   /* Paleta Schmid */
-  --schmid-amarelo: #ffe600;
-  --schmid-amarelo-texto: #111;
+  --schmid-dourado: #e8b734;
+  --schmid-grafite: #3f4753;
+  --schmid-branco: #fbfcfb;
   --tinta: #1a1a19;
 
   /* Cinzas quentes */
@@ -22,32 +23,29 @@
   /* Tipografia */
   --fonte-principal: 'Hanken Grotesk', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 
-  /* Tokens semânticos — modo claro */
+  /* Tema escuro por padrão. */
+  --cor-fundo: #292f38;
+  --cor-superficie: var(--schmid-grafite);
+  --cor-borda: #56606e;
+  --cor-texto: var(--schmid-branco);
+  --cor-texto-secundario: var(--cinza-200);
+  --cor-destaque: var(--schmid-dourado);
+  --cor-sucesso-fundo: color-mix(in srgb, var(--sucesso) 12%, transparent);
+  --cor-sucesso-texto: #b1edc3;
+  --cor-erro-fundo: color-mix(in srgb, var(--erro) 20%, transparent);
+  --cor-erro-texto: #ffc2bd;
+}
+
+/* Defina data-theme="light" no elemento html para ativar o tema claro. */
+:root[data-theme="light"] {
+  color-scheme: light;
   --cor-fundo: var(--cinza-50);
-  --cor-superficie: var(--cinza-100);
+  --cor-superficie: var(--schmid-branco);
   --cor-borda: var(--cinza-200);
   --cor-texto: var(--tinta);
   --cor-texto-secundario: var(--cinza-600);
-  --cor-destaque: var(--schmid-amarelo);
-  --cor-destaque-texto: var(--schmid-amarelo-texto);
   --cor-sucesso-fundo: color-mix(in srgb, var(--sucesso) 28%, transparent);
   --cor-sucesso-texto: var(--tinta);
-  --cor-erro-fundo: color-mix(in srgb, var(--erro) 12%, transparent);
+  --cor-erro-fundo: color-mix(in srgb, var(--erro) 8%, transparent);
   --cor-erro-texto: var(--erro);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --cor-fundo: var(--tinta);
-    --cor-superficie: var(--cinza-900);
-    --cor-borda: var(--cinza-800);
-    --cor-texto: var(--cinza-50);
-    --cor-texto-secundario: var(--cinza-400);
-    --cor-destaque: var(--schmid-amarelo);
-    --cor-destaque-texto: var(--schmid-amarelo-texto);
-    --cor-sucesso-fundo: color-mix(in srgb, var(--sucesso) 20%, transparent);
-    --cor-sucesso-texto: var(--sucesso);
-    --cor-erro-fundo: color-mix(in srgb, var(--erro) 28%, transparent);
-    --cor-erro-texto: #f5a39e;
-  }
 }

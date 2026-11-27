@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" href="data:,">
+<link rel="icon" href="../assets/logo-schmid.jpg">
 <title>Schmid · Portal</title>
 <script>
   // Tema antes do primeiro paint (evita flash).
@@ -14,7 +14,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,300;1,400&display=swap" rel="stylesheet">
 <style>
 :root{
-  --y:#FFE600; --on-y:#111;
+  --y:#E8B734; --on-y:#1A1A19; --gr:#3F4753;
   --ink:#1A1A19;
   --g50:#F1F1EC; --g100:#ECECE8; --g200:#D8D8D4; --g300:#B2B2AB; --g500:#5D5D58; --g700:#3B3B38; --g800:#262624;
   --err:#B3261E; --ok:#7FD69A;
@@ -60,9 +60,9 @@ button,input,select,textarea{font:inherit;color:inherit}
 .mast-top .kicker{font-weight:600;letter-spacing:.12em}
 .mast-tools{display:flex;gap:8px;align-items:center}
 .mast-main{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;padding:14px 0 12px;flex-wrap:wrap}
-.brand{display:flex;align-items:baseline;gap:14px;text-decoration:none}
+.brand{display:flex;align-items:center;gap:14px;text-decoration:none}
+.brand img{width:clamp(44px,6vw,72px);height:auto;border-radius:22%;flex:none}
 .brand b{font-size:clamp(40px,6vw,72px);font-weight:900;letter-spacing:-.06em;line-height:.8}
-.brand b i{font-style:normal;background:var(--y);color:#111;padding:0 .06em;margin-left:.02em}
 .brand span{font-size:13px;font-weight:500;max-width:14ch;line-height:1.15}
 .nav{display:flex;gap:0;flex-wrap:wrap}
 .nav a{display:flex;align-items:baseline;gap:8px;padding:8px 14px;text-decoration:none;font-weight:700;font-size:15px;border-left:1px solid var(--line);transition:background .15s,color .15s}
@@ -116,7 +116,7 @@ footer.foot{border-top:6px solid var(--line);margin-top:48px}
 .hero-day .outline-num{-webkit-text-stroke:2px #111}
 .hero .lede{margin-top:22px}
 .hero-meta{display:flex;justify-content:space-between;border-bottom:1px solid #111;padding-bottom:8px;grid-column:1/-1;gap:10px;flex-wrap:wrap}
-.ticker{background:#111;color:var(--y);overflow:hidden;white-space:nowrap;border-top:2px solid #111}
+.ticker{background:var(--gr);color:var(--y);overflow:hidden;white-space:nowrap;border-top:2px solid #111}
 .ticker-track{display:inline-flex;padding:10px 0;animation:tick 38s linear infinite}
 .ticker-track span{font-weight:800;letter-spacing:.08em;text-transform:uppercase;font-size:14px;padding:0 22px}
 .ticker-track span::before{content:"■";margin-right:22px;font-size:9px;vertical-align:2px}
@@ -208,7 +208,7 @@ td small{display:block;font-size:12px}
 .crumb{display:inline-flex;gap:8px;align-items:center;margin-top:24px;font-weight:700;text-decoration:none}
 .crumb:hover{text-decoration:underline}
 .c-head{margin-top:14px;padding:26px clamp(18px,3vw,40px);display:grid;grid-template-columns:auto 1fr;gap:clamp(18px,3vw,36px);align-items:end}
-.avatar{width:clamp(96px,12vw,150px);aspect-ratio:1;background:#111;color:var(--y);display:grid;place-items:center;font-size:clamp(40px,5.5vw,68px);font-weight:900;letter-spacing:-.05em}
+.avatar{width:clamp(96px,12vw,150px);aspect-ratio:1;background:var(--gr);color:var(--y);display:grid;place-items:center;font-size:clamp(40px,5.5vw,68px);font-weight:900;letter-spacing:-.05em}
 .c-head h1{font-size:clamp(38px,6.4vw,96px);font-weight:900;letter-spacing:-.05em;line-height:.88;margin:6px 0 12px}
 .c-head h1:focus{outline:none}
 .c-doc{font-weight:700;font-size:16px;letter-spacing:.02em}
@@ -291,7 +291,7 @@ body.dragging,body.dragging *{cursor:grabbing!important;user-select:none}
 
 /* ---------- Toast ---------- */
 .toasts{position:fixed;right:16px;bottom:16px;z-index:95;display:grid;gap:8px;max-width:min(420px,calc(100vw - 32px))}
-.toast{background:#111;color:var(--g50);border-left:8px solid var(--y);padding:12px 14px;display:flex;gap:12px;align-items:center;justify-content:space-between;
+.toast{background:var(--gr);color:var(--g50);border-left:8px solid var(--y);padding:12px 14px;display:flex;gap:12px;align-items:center;justify-content:space-between;
   font-weight:600;box-shadow:6px 6px 0 rgba(17,17,17,.25);animation:rise .25s var(--ease)}
 .toast .btn{color:var(--y);border-color:var(--y);padding:5px 10px;font-size:13px}
 .toast .btn:hover{box-shadow:3px 3px 0 var(--y)}
@@ -347,7 +347,7 @@ body.dragging,body.dragging *{cursor:grabbing!important;user-select:none}
       </div>
     </div>
     <div class="mast-main">
-      <a class="brand" href="#home" aria-label="Schmid — início"><b>Schmid<i>.</i></b><span>Corretora de seguros · portal interno</span></a>
+      <a class="brand" href="#home" aria-label="Schmid — início"><img src="../assets/logo-schmid.jpg" alt="" width="72" height="72"><b>Schmid</b><span>Corretora de seguros · portal interno</span></a>
       <nav class="nav" aria-label="Seções">
         <a href="#home" data-nav="home"><small>01</small>Início</a>
         <a href="#dashboard" data-nav="dashboard"><small>02</small>Painel</a>
