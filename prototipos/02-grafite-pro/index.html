@@ -1,0 +1,4498 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark light" />
+  <title>Schmid CRM · Grafite Pro</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23FFE600'/%3E%3Cpath d='M10 11.5C10 9.6 11.8 8.5 16 8.5c3.2 0 5.4.9 6.2 2.4l-2.6 1.5c-.5-.8-1.8-1.3-3.6-1.3-2 0-2.9.5-2.9 1.2 0 .9 1.1 1.2 3.8 1.7 3.7.7 5.6 1.8 5.6 4.4 0 2.9-2.5 4.6-6.6 4.6-3.7 0-6.2-1.2-7-3.1l2.7-1.5c.6 1.2 2.1 2 4.3 2 2.2 0 3.4-.6 3.4-1.6 0-.9-.9-1.4-3.7-1.9-3.7-.7-5.6-1.9-5.6-4.4Z' fill='%23111111'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    (function initThemeEarly() {
+      var saved = null;
+      try { saved = localStorage.getItem('schmid-p2-theme'); } catch (e) {}
+      if (saved === 'light' || saved === 'dark') {
+        document.documentElement.setAttribute('data-theme', saved);
+      } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
+        document.documentElement.setAttribute('data-theme', 'light');
+      } else {
+        document.documentElement.setAttribute('data-theme', 'dark');
+      }
+    })();
+  </script>
+  <style>
+    /* =========================================================================
+       02 — GRAFITE PRO · Design Tokens (Paleta Schmid)
+       ========================================================================= */
+    :root {
+      /* Tokens base da marca Schmid */
+      --schmid-yellow: #FFE600;
+      --schmid-yellow-ink: #111111;
+      --schmid-ink: #1A1A19;
+      --schmid-gray-50: #F1F1EC;
+      --schmid-gray-100: #ECECE8;
+      --schmid-gray-200: #D8D8D4;
+      --schmid-gray-300: #B2B2AB;
+      --schmid-gray-500: #5D5D58;
+      --schmid-gray-700: #3B3B38;
+      --schmid-gray-800: #262624;
+      --schmid-error: #B3261E;
+      --schmid-success: #7FD69A;
+
+      /* Tokens semânticos — Grafite Pro (Escuro por padrão) */
+      --bg-canvas: #1A1A19;
+      --bg-sidebar: #161615;
+      --bg-surface: #262624;
+      --bg-surface-subtle: #20201E;
+      --bg-surface-hover: #2E2E2B;
+      --bg-elevated: #2A2A27;
+      --bg-input: #1E1E1C;
+      --bg-hover: rgba(241, 241, 236, 0.045);
+      --bg-active: rgba(241, 241, 236, 0.08);
+      --bg-overlay: rgba(12, 12, 11, 0.72);
+
+      --border-hairline: rgba(216, 216, 212, 0.085);
+      --border-subtle: rgba(216, 216, 212, 0.13);
+      --border-strong: #3B3B38;
+
+      --text-primary: #F1F1EC;
+      --text-secondary: #B2B2AB;
+      --text-muted: #93938C;
+
+      --accent: var(--schmid-yellow);
+      --accent-ink: var(--schmid-yellow-ink);
+      --accent-soft: rgba(255, 230, 0, 0.11);
+      --accent-border: rgba(255, 230, 0, 0.30);
+
+      --success-text: #7FD69A;
+      --success-bg: rgba(127, 214, 154, 0.12);
+      --success-border: rgba(127, 214, 154, 0.28);
+
+      --error-text: #F6A49E;
+      --error-bg: rgba(179, 38, 30, 0.24);
+      --error-border: rgba(179, 38, 30, 0.50);
+      --error-solid-bg: #B3261E;
+      --error-solid-text: #F1F1EC;
+
+      --warn-text: #FFE600;
+      --warn-bg: rgba(255, 230, 0, 0.10);
+      --warn-border: rgba(255, 230, 0, 0.28);
+
+      --info-text: #D8D8D4;
+      --info-bg: rgba(216, 216, 212, 0.10);
+      --info-border: rgba(216, 216, 212, 0.20);
+
+      --skeleton-base: #262624;
+      --skeleton-shine: #343431;
+
+      --hero-glow: radial-gradient(720px 280px at 14% -10%, rgba(255, 230, 0, 0.065), transparent 68%),
+                   radial-gradient(560px 260px at 88% 0%, rgba(241, 241, 236, 0.03), transparent 70%);
+      --grid-line: rgba(216, 216, 212, 0.035);
+
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+      --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.45);
+      --shadow-modal: 0 24px 60px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(216, 216, 212, 0.14);
+      --shadow-lift: 0 24px 48px rgba(0, 0, 0, 0.68), 0 0 0 1.5px rgba(255, 230, 0, 0.55);
+
+      --font-sans: 'Hanken Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+
+      --radius-xs: 4px;
+      --radius-sm: 6px;
+      --radius-md: 8px;
+      --radius-lg: 11px;
+      --radius-pill: 999px;
+
+      --sidebar-w: 232px;
+      --sidebar-w-collapsed: 58px;
+      --topbar-h: 46px;
+      --statusbar-h: 28px;
+      --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    [data-theme="light"] {
+      --bg-canvas: #F1F1EC;
+      --bg-sidebar: #ECECE8;
+      --bg-surface: #FAF9F5;
+      --bg-surface-subtle: #ECECE8;
+      --bg-surface-hover: #E5E5DF;
+      --bg-elevated: #FFFFFF;
+      --bg-input: #FFFFFF;
+      --bg-hover: rgba(26, 26, 25, 0.045);
+      --bg-active: rgba(26, 26, 25, 0.085);
+      --bg-overlay: rgba(26, 26, 25, 0.45);
+
+      --border-hairline: rgba(26, 26, 25, 0.085);
+      --border-subtle: #D8D8D4;
+      --border-strong: #B2B2AB;
+
+      --text-primary: #1A1A19;
+      --text-secondary: #3B3B38;
+      --text-muted: #5D5D58;
+
+      --accent-soft: rgba(255, 230, 0, 0.34);
+      --accent-border: rgba(145, 128, 0, 0.45);
+
+      --success-text: #14532D;
+      --success-bg: rgba(127, 214, 154, 0.32);
+      --success-border: rgba(20, 83, 45, 0.28);
+
+      --error-text: #991B1B;
+      --error-bg: rgba(179, 38, 30, 0.11);
+      --error-border: rgba(179, 38, 30, 0.32);
+
+      --warn-text: #594B00;
+      --warn-bg: rgba(255, 230, 0, 0.38);
+      --warn-border: rgba(130, 110, 0, 0.36);
+
+      --info-text: #3B3B38;
+      --info-bg: rgba(26, 26, 25, 0.06);
+      --info-border: rgba(26, 26, 25, 0.14);
+
+      --skeleton-base: #E4E4DE;
+      --skeleton-shine: #F4F4EF;
+
+      --hero-glow: radial-gradient(720px 280px at 14% -10%, rgba(255, 230, 0, 0.18), transparent 68%),
+                   radial-gradient(560px 260px at 88% 0%, rgba(26, 26, 25, 0.03), transparent 70%);
+      --grid-line: rgba(26, 26, 25, 0.045);
+
+      --shadow-sm: 0 1px 2px rgba(26, 26, 25, 0.06);
+      --shadow-md: 0 8px 24px rgba(26, 26, 25, 0.09);
+      --shadow-modal: 0 24px 60px rgba(26, 26, 25, 0.22), 0 0 0 1px rgba(26, 26, 25, 0.12);
+      --shadow-lift: 0 20px 42px rgba(26, 26, 25, 0.22), 0 0 0 1.5px #1A1A19;
+    }
+
+    /* =========================================================================
+       Reset & Base
+       ========================================================================= */
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      text-rendering: optimizeLegibility;
+    }
+
+    a { color: inherit; text-decoration: none; }
+
+    button, input, select, textarea {
+      font-family: inherit;
+      font-size: inherit;
+      color: inherit;
+    }
+
+    button {
+      background: none;
+      border: none;
+      padding: 0;
+      cursor: pointer;
+      transition: background-color 140ms var(--ease-out),
+                  border-color 140ms var(--ease-out),
+                  color 140ms var(--ease-out),
+                  transform 110ms var(--ease-out),
+                  opacity 140ms var(--ease-out);
+    }
+
+    button:active:not(:disabled) {
+      transform: scale(0.97);
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    [data-theme="light"] :focus-visible {
+      outline: 2px solid var(--schmid-ink);
+      outline-offset: 2px;
+    }
+
+    .tabular { font-variant-numeric: tabular-nums; }
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    /* Scrollbars sutis */
+    ::-webkit-scrollbar { width: 7px; height: 7px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb {
+      background: var(--border-strong);
+      border-radius: 99px;
+    }
+    ::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
+
+    /* =========================================================================
+       App Shell (Linear-like Sidebar + Workspace + Statusbar)
+       ========================================================================= */
+    .app-shell {
+      display: grid;
+      grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+      height: 100vh;
+      overflow: hidden;
+      transition: grid-template-columns 180ms var(--ease-out);
+    }
+
+    .app-shell.sidebar-collapsed {
+      grid-template-columns: var(--sidebar-w-collapsed) minmax(0, 1fr);
+    }
+
+    /* Sidebar */
+    .sidebar {
+      background: var(--bg-sidebar);
+      border-right: 1px solid var(--border-hairline);
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      user-select: none;
+      z-index: 30;
+    }
+
+    .sidebar-head {
+      height: var(--topbar-h);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      border-bottom: 1px solid var(--border-hairline);
+      gap: 8px;
+    }
+
+    .brand-link {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+      padding: 4px 5px;
+      border-radius: var(--radius-sm);
+    }
+    .brand-link:hover { background: var(--bg-hover); }
+
+    .brand-mark {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      background: var(--schmid-yellow);
+      color: var(--schmid-yellow-ink);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      box-shadow: inset 0 0 0 1px rgba(17, 17, 17, 0.14);
+    }
+
+    .brand-text {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      line-height: 1.15;
+    }
+    .brand-name {
+      font-weight: 700;
+      font-size: 13.5px;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .brand-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    .icon-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: var(--radius-sm);
+      display: inline-grid;
+      place-items: center;
+      color: var(--text-secondary);
+      flex-shrink: 0;
+    }
+    .icon-btn:hover {
+      background: var(--bg-hover);
+      color: var(--text-primary);
+    }
+
+    .sidebar-search-wrap {
+      padding: 10px 10px 6px;
+    }
+
+    .cmd-trigger {
+      width: 100%;
+      height: 31px;
+      padding: 0 9px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-surface-subtle);
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12.5px;
+    }
+    .cmd-trigger:hover {
+      border-color: var(--border-subtle);
+      color: var(--text-secondary);
+      background: var(--bg-surface);
+    }
+    .cmd-trigger-left {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+    }
+
+    .kbd {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      line-height: 1;
+      padding: 3px 5px;
+      border-radius: 4px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-canvas);
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    .sidebar-nav {
+      flex: 1;
+      overflow-y: auto;
+      padding: 6px 8px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .nav-group-label {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      padding: 0 8px 4px;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+
+    .nav-list {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .nav-item {
+      position: relative;
+      height: 31px;
+      padding: 0 9px;
+      border-radius: var(--radius-sm);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 9px;
+      color: var(--text-secondary);
+      font-size: 13px;
+      font-weight: 500;
+      width: 100%;
+      text-align: left;
+    }
+    .nav-item-left {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+    .nav-item svg { flex-shrink: 0; opacity: 0.82; }
+    .nav-item:hover {
+      background: var(--bg-hover);
+      color: var(--text-primary);
+    }
+    .nav-item:hover svg { opacity: 1; }
+    .nav-item.active {
+      background: var(--bg-active);
+      color: var(--text-primary);
+    }
+    .nav-item.active::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      top: 6px;
+      bottom: 6px;
+      width: 2.5px;
+      border-radius: 0 2px 2px 0;
+      background: var(--accent);
+    }
+    [data-theme="light"] .nav-item.active::before {
+      background: var(--schmid-ink);
+    }
+    .nav-item.active svg { color: var(--accent); opacity: 1; }
+    [data-theme="light"] .nav-item.active svg { color: var(--schmid-ink); }
+
+    .nav-label {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .nav-badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: var(--radius-pill);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      color: var(--text-muted);
+    }
+    .nav-badge.accent {
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+      color: var(--warn-text);
+    }
+
+    .sidebar-foot {
+      border-top: 1px solid var(--border-hairline);
+      padding: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .user-chip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .user-avatar {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-primary);
+      font-size: 11px;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .user-meta {
+      min-width: 0;
+      line-height: 1.2;
+    }
+    .user-name {
+      font-size: 12.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .user-role {
+      font-size: 11px;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    /* Collapsed Sidebar */
+    .app-shell.sidebar-collapsed .brand-text,
+    .app-shell.sidebar-collapsed .nav-group-label,
+    .app-shell.sidebar-collapsed .nav-label,
+    .app-shell.sidebar-collapsed .nav-badge,
+    .app-shell.sidebar-collapsed .cmd-trigger span,
+    .app-shell.sidebar-collapsed .cmd-trigger .kbd,
+    .app-shell.sidebar-collapsed .user-meta {
+      display: none;
+    }
+    .app-shell.sidebar-collapsed .sidebar-head {
+      justify-content: center;
+      padding: 0 6px;
+    }
+    .app-shell.sidebar-collapsed .sidebar-head .collapse-btn {
+      display: none;
+    }
+    .app-shell.sidebar-collapsed .cmd-trigger {
+      justify-content: center;
+      padding: 0;
+    }
+    .app-shell.sidebar-collapsed .nav-item {
+      justify-content: center;
+      padding: 0;
+    }
+    .app-shell.sidebar-collapsed .sidebar-foot {
+      flex-direction: column;
+      padding: 8px 6px;
+    }
+
+    /* Main Column */
+    .main-col {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      background: var(--bg-canvas);
+    }
+
+    .topbar {
+      height: var(--topbar-h);
+      border-bottom: 1px solid var(--border-hairline);
+      padding: 0 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-shrink: 0;
+      background: var(--bg-canvas);
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .mobile-menu-btn { display: none; }
+
+    .breadcrumb {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .crumb-muted { color: var(--text-muted); }
+    .crumb-sep { color: var(--border-strong); }
+    .crumb-current { font-weight: 600; color: var(--text-primary); }
+    .crumb-link {
+      color: var(--text-muted);
+      padding: 2px 5px;
+      border-radius: var(--radius-xs);
+    }
+    .crumb-link:hover {
+      background: var(--bg-hover);
+      color: var(--text-primary);
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    /* Buttons */
+    .btn {
+      height: 31px;
+      padding: 0 12px;
+      border-radius: var(--radius-sm);
+      font-size: 12.5px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      white-space: nowrap;
+      border: 1px solid transparent;
+    }
+    .btn-sm { height: 27px; padding: 0 9px; font-size: 12px; }
+    .btn-primary {
+      background: var(--schmid-yellow);
+      color: var(--schmid-yellow-ink);
+      border-color: rgba(17, 17, 17, 0.12);
+    }
+    .btn-primary:hover {
+      filter: brightness(0.95);
+    }
+    .btn-secondary {
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      border-color: var(--border-subtle);
+    }
+    .btn-secondary:hover {
+      background: var(--bg-surface-hover);
+      border-color: var(--border-strong);
+    }
+    .btn-ghost {
+      background: transparent;
+      color: var(--text-secondary);
+      border-color: transparent;
+    }
+    .btn-ghost:hover {
+      background: var(--bg-hover);
+      color: var(--text-primary);
+    }
+
+    /* Viewport */
+    .viewport {
+      flex: 1;
+      overflow-y: auto;
+      overflow-x: hidden;
+      min-height: 0;
+      position: relative;
+    }
+
+    .page-container {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 24px 28px 36px;
+    }
+
+    /* Status bar / Footer */
+    .statusbar {
+      height: var(--statusbar-h);
+      border-top: 1px solid var(--border-hairline);
+      background: var(--bg-sidebar);
+      padding: 0 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: var(--text-muted);
+      flex-shrink: 0;
+      gap: 12px;
+    }
+    .status-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--schmid-success);
+      flex-shrink: 0;
+    }
+    .status-right {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      white-space: nowrap;
+    }
+
+    /* =========================================================================
+       Common Surfaces, Badges, Inputs, Animations
+       ========================================================================= */
+    .card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .section-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: var(--text-primary);
+      margin: 0;
+    }
+    .section-sub {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin: 2px 0 0;
+    }
+
+    .page-header {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 20px;
+      flex-wrap: wrap;
+    }
+    .page-title {
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      margin: 0;
+      line-height: 1.2;
+    }
+    .page-desc {
+      margin: 4px 0 0;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    /* Badges */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: var(--radius-pill);
+      font-size: 11.5px;
+      font-weight: 600;
+      border: 1px solid var(--border-subtle);
+      background: var(--info-bg);
+      color: var(--info-text);
+      white-space: nowrap;
+      line-height: 1.4;
+    }
+    .badge-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+      flex-shrink: 0;
+    }
+    .badge-success {
+      background: var(--success-bg);
+      border-color: var(--success-border);
+      color: var(--success-text);
+    }
+    .badge-warn {
+      background: var(--warn-bg);
+      border-color: var(--warn-border);
+      color: var(--warn-text);
+    }
+    .badge-error {
+      background: var(--error-bg);
+      border-color: var(--error-border);
+      color: var(--error-text);
+    }
+    .badge-neutral {
+      background: var(--bg-surface-subtle);
+      border-color: var(--border-subtle);
+      color: var(--text-secondary);
+    }
+
+    /* Inputs */
+    .input, .select, .textarea {
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      color: var(--text-primary);
+      padding: 7px 10px;
+      font-size: 13px;
+      transition: border-color 140ms var(--ease-out), background-color 140ms var(--ease-out);
+    }
+    .input:hover, .select:hover, .textarea:hover {
+      border-color: var(--border-strong);
+    }
+    .input:focus, .select:focus, .textarea:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px var(--accent-soft);
+    }
+    [data-theme="light"] .input:focus,
+    [data-theme="light"] .select:focus,
+    [data-theme="light"] .textarea:focus {
+      border-color: var(--schmid-ink);
+      box-shadow: 0 0 0 2px rgba(26, 26, 25, 0.08);
+    }
+
+    /* Cascade entrance (subtle Linear style) */
+    @keyframes cascadeIn {
+      from {
+        opacity: 0;
+        transform: translateY(7px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .cascade {
+      opacity: 0;
+      animation: cascadeIn 300ms var(--ease-out) forwards;
+      animation-delay: calc(var(--i, 0) * 45ms);
+    }
+
+    /* Skeleton Shimmer */
+    @keyframes shimmer {
+      0% { background-position: -240% 0; }
+      100% { background-position: 240% 0; }
+    }
+
+    .skel {
+      border-radius: var(--radius-sm);
+      background: linear-gradient(
+        100deg,
+        var(--skeleton-base) 25%,
+        var(--skeleton-shine) 48%,
+        var(--skeleton-base) 72%
+      );
+      background-size: 240% 100%;
+      animation: shimmer 1.25s linear infinite;
+    }
+
+    /* =========================================================================
+       SCREEN 1 — HOME / HERO
+       ========================================================================= */
+    .hero-banner {
+      position: relative;
+      overflow: hidden;
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-surface);
+      padding: 26px 28px;
+      margin-bottom: 18px;
+    }
+    .hero-banner::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: var(--hero-glow);
+      pointer-events: none;
+    }
+    .hero-banner::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+      background-size: 36px 36px;
+      mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.7), transparent 90%);
+      pointer-events: none;
+    }
+    .hero-inner {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+    .hero-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-muted);
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+    .hero-eyebrow-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--schmid-yellow);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+    .hero-title {
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: -0.035em;
+      margin: 0;
+      line-height: 1.15;
+    }
+    .hero-subtitle {
+      margin: 7px 0 0;
+      font-size: 14px;
+      color: var(--text-secondary);
+      max-width: 60ch;
+    }
+    .hero-pills {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .hero-stat-pill {
+      padding: 8px 12px;
+      border-radius: var(--radius-md);
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-hairline);
+      min-width: 116px;
+    }
+    .hero-stat-val {
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .hero-stat-lbl {
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    .shortcuts-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+    .shortcut-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      padding: 14px 15px;
+      text-align: left;
+      display: flex;
+      align-items: flex-start;
+      gap: 11px;
+      width: 100%;
+    }
+    .shortcut-card:hover {
+      background: var(--bg-surface-hover);
+      border-color: var(--border-strong);
+      transform: translateY(-1px);
+    }
+    .shortcut-card.featured {
+      border-color: var(--accent-border);
+    }
+    .shortcut-card.featured .shortcut-icon {
+      background: var(--schmid-yellow);
+      color: var(--schmid-yellow-ink);
+    }
+    .shortcut-icon {
+      width: 32px;
+      height: 32px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-primary);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .shortcut-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-primary);
+      display: block;
+    }
+    .shortcut-desc {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      display: block;
+      margin-top: 2px;
+    }
+
+    .home-grid {
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 14px;
+    }
+
+    .panel {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-lg);
+      padding: 16px 18px;
+    }
+
+    .list-rows {
+      display: flex;
+      flex-direction: column;
+    }
+    .list-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 9px 8px;
+      border-radius: var(--radius-sm);
+      border-top: 1px solid var(--border-hairline);
+    }
+    .list-row:first-child { border-top: none; }
+    .list-row.clickable { cursor: pointer; }
+    .list-row.clickable:hover { background: var(--bg-hover); }
+
+    .task-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 9px 8px;
+      border-radius: var(--radius-sm);
+      border-top: 1px solid var(--border-hairline);
+      width: 100%;
+      text-align: left;
+    }
+    .task-row:first-child { border-top: none; }
+    .task-row:hover { background: var(--bg-hover); }
+    .task-check {
+      width: 16px;
+      height: 16px;
+      margin-top: 2px;
+      border-radius: 4px;
+      border: 1.5px solid var(--border-strong);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      color: var(--schmid-yellow-ink);
+    }
+    .task-row.done .task-check {
+      background: var(--schmid-yellow);
+      border-color: var(--schmid-yellow);
+    }
+    .task-row.done .task-text {
+      text-decoration: line-through;
+      color: var(--text-muted);
+    }
+    .task-text { font-size: 13px; color: var(--text-primary); }
+    .task-meta { font-size: 11.5px; color: var(--text-muted); margin-top: 2px; }
+
+    /* =========================================================================
+       SCREEN 2 — DASHBOARD
+       ========================================================================= */
+    .segment-control {
+      display: inline-flex;
+      padding: 3px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      gap: 2px;
+    }
+    .segment-btn {
+      padding: 5px 10px;
+      border-radius: 4px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+    .segment-btn:hover { color: var(--text-primary); }
+    .segment-btn.active {
+      background: var(--bg-canvas);
+      color: var(--text-primary);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .kpi-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-lg);
+      padding: 16px 17px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      position: relative;
+    }
+    .kpi-card:hover { border-color: var(--border-subtle); }
+    .kpi-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+    .kpi-value {
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+    }
+    .kpi-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .kpi-delta {
+      font-size: 11.5px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .kpi-delta.up { color: var(--success-text); }
+    .kpi-delta.down { color: var(--error-text); }
+    .kpi-delta.neutral { color: var(--warn-text); }
+
+    .charts-grid {
+      display: grid;
+      grid-template-columns: 1.3fr 1fr;
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+
+    .bar-chart {
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+      margin-top: 6px;
+    }
+    .bar-row {
+      display: grid;
+      grid-template-columns: 142px minmax(0, 1fr) 108px;
+      align-items: center;
+      gap: 12px;
+      padding: 5px 6px;
+      border-radius: var(--radius-sm);
+      width: 100%;
+      text-align: left;
+    }
+    .bar-row:hover { background: var(--bg-hover); }
+    .bar-label {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .bar-track {
+      height: 8px;
+      border-radius: 99px;
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-hairline);
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      border-radius: 99px;
+      background: var(--text-secondary);
+      transition: width 550ms var(--ease-out);
+    }
+    .bar-fill.top { background: var(--schmid-yellow); }
+    .bar-val {
+      text-align: right;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .donut-layout {
+      display: grid;
+      grid-template-columns: 152px minmax(0, 1fr);
+      align-items: center;
+      gap: 18px;
+      margin-top: 4px;
+    }
+    .legend-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .legend-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12.5px;
+      padding: 3px 6px;
+      border-radius: var(--radius-xs);
+      width: 100%;
+      text-align: left;
+    }
+    .legend-item:hover { background: var(--bg-hover); }
+    .legend-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .legend-swatch {
+      width: 9px;
+      height: 9px;
+      border-radius: 2px;
+      flex-shrink: 0;
+    }
+
+    /* =========================================================================
+       SCREEN 3 — CLIENTES (Dense Table + Filter Chips)
+       ========================================================================= */
+    .filter-toolbar {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .search-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .search-box {
+      position: relative;
+      flex: 1;
+      min-width: 240px;
+    }
+    .search-box svg {
+      position: absolute;
+      left: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--text-muted);
+      pointer-events: none;
+    }
+    .search-box .input {
+      width: 100%;
+      padding-left: 33px;
+      height: 34px;
+    }
+
+    .chips-strip {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .chips-group-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin-right: 2px;
+    }
+    .chips-divider {
+      width: 1px;
+      height: 16px;
+      background: var(--border-subtle);
+      margin: 0 4px;
+    }
+    .chip {
+      height: 26px;
+      padding: 0 9px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-surface);
+      color: var(--text-secondary);
+      font-size: 12px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .chip:hover {
+      background: var(--bg-surface-hover);
+      color: var(--text-primary);
+    }
+    .chip.active {
+      background: var(--schmid-yellow);
+      border-color: var(--schmid-yellow);
+      color: var(--schmid-yellow-ink);
+      font-weight: 600;
+    }
+
+    .table-wrap {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+    }
+    .table-scroll {
+      overflow-x: auto;
+      max-height: calc(100vh - 290px);
+    }
+    table.data-table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 820px;
+    }
+    .data-table thead th {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      background: var(--bg-surface-subtle);
+      border-bottom: 1px solid var(--border-hairline);
+      padding: 9px 14px;
+      text-align: left;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-muted);
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+    }
+    .th-sort {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      color: inherit;
+      font-weight: inherit;
+      font-size: inherit;
+    }
+    .th-sort:hover { color: var(--text-primary); }
+    .th-sort.active { color: var(--text-primary); }
+
+    .data-table tbody tr {
+      border-bottom: 1px solid var(--border-hairline);
+      cursor: pointer;
+      transition: background-color 110ms ease;
+    }
+    .data-table tbody tr:last-child { border-bottom: none; }
+    .data-table tbody tr:hover { background: var(--bg-hover); }
+    .data-table td {
+      padding: 10px 14px;
+      vertical-align: middle;
+      font-size: 13px;
+    }
+
+    .client-cell {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .avatar-initials {
+      width: 28px;
+      height: 28px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-primary);
+      font-size: 11.5px;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .client-name {
+      font-weight: 600;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 230px;
+    }
+    .client-doc {
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    .vigencia-cell {
+      min-width: 118px;
+    }
+    .vigencia-text {
+      font-size: 12px;
+      color: var(--text-secondary);
+      margin-bottom: 4px;
+    }
+    .vigencia-bar {
+      height: 4px;
+      border-radius: 99px;
+      background: var(--bg-canvas);
+      overflow: hidden;
+    }
+    .vigencia-fill {
+      height: 100%;
+      border-radius: 99px;
+      background: var(--schmid-success);
+    }
+    .vigencia-fill.soon { background: var(--schmid-yellow); }
+    .vigencia-fill.urgent { background: var(--schmid-error); }
+
+    .empty-state {
+      padding: 48px 24px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+    .empty-title { font-size: 15px; font-weight: 600; margin: 0; }
+    .empty-desc { font-size: 13px; color: var(--text-muted); margin: 0; max-width: 40ch; }
+
+    /* =========================================================================
+       SCREEN 4 — DETALHE DO CLIENTE (Attio + Linear Inspector)
+       ========================================================================= */
+    .detail-header {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-lg);
+      padding: 18px 20px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+    .detail-id-block {
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+      min-width: 0;
+    }
+    .detail-avatar {
+      width: 46px;
+      height: 46px;
+      border-radius: var(--radius-md);
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-strong);
+      font-size: 16px;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .detail-name-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .detail-name {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      margin: 0;
+    }
+    .detail-meta-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-top: 5px;
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+    .tag-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-top: 9px;
+    }
+    .tag-pill {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: var(--radius-xs);
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-secondary);
+    }
+    .detail-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .detail-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 310px;
+      gap: 16px;
+      align-items: start;
+    }
+
+    .tabs-bar {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      border-bottom: 1px solid var(--border-hairline);
+      margin-bottom: 14px;
+    }
+    .tab-btn {
+      position: relative;
+      padding: 9px 12px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+    .tab-btn:hover { color: var(--text-primary); }
+    .tab-btn.active { color: var(--text-primary); }
+    .tab-btn.active::after {
+      content: '';
+      position: absolute;
+      left: 8px;
+      right: 8px;
+      bottom: -1px;
+      height: 2px;
+      background: var(--accent);
+      border-radius: 2px 2px 0 0;
+    }
+    [data-theme="light"] .tab-btn.active::after {
+      background: var(--schmid-ink);
+    }
+
+    .note-composer {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-lg);
+      padding: 12px 14px;
+      margin-bottom: 14px;
+    }
+    .note-composer textarea {
+      width: 100%;
+      min-height: 62px;
+      resize: vertical;
+      background: transparent;
+      border: none;
+      padding: 0;
+      font-size: 13.5px;
+      line-height: 1.45;
+    }
+    .note-composer textarea:focus { outline: none; }
+    .note-composer-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border-hairline);
+      flex-wrap: wrap;
+    }
+
+    .timeline {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .timeline-item {
+      display: grid;
+      grid-template-columns: 30px minmax(0, 1fr);
+      gap: 12px;
+      align-items: start;
+    }
+    .timeline-icon {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      display: grid;
+      place-items: center;
+      color: var(--text-secondary);
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+    .timeline-icon.tipo-sinistro {
+      background: var(--error-bg);
+      border-color: var(--error-border);
+      color: var(--error-text);
+    }
+    .timeline-icon.tipo-whatsapp {
+      background: var(--success-bg);
+      border-color: var(--success-border);
+      color: var(--success-text);
+    }
+    .timeline-icon.tipo-nota {
+      background: var(--warn-bg);
+      border-color: var(--warn-border);
+      color: var(--warn-text);
+    }
+    .timeline-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      padding: 11px 14px;
+    }
+    .timeline-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 4px;
+      flex-wrap: wrap;
+    }
+    .timeline-type {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+    .timeline-date {
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+    .timeline-body {
+      font-size: 13px;
+      color: var(--text-secondary);
+      margin: 0;
+      white-space: pre-wrap;
+    }
+
+    .inspector {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-lg);
+      padding: 15px 16px;
+    }
+    .inspector-title {
+      font-size: 11.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      margin: 0 0 12px;
+    }
+    .attr-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .attr-row {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding-bottom: 9px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+    .attr-row:last-child { border-bottom: none; padding-bottom: 0; }
+    .attr-key { font-size: 11.5px; color: var(--text-muted); }
+    .attr-val { font-size: 13px; font-weight: 500; color: var(--text-primary); word-break: break-word; }
+
+    /* =========================================================================
+       SCREEN 5 — PIPELINE KANBAN (Drag-and-Drop Pointer Events)
+       ========================================================================= */
+    .pipeline-summary {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+      padding: 10px 14px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      font-size: 12.5px;
+    }
+    .pipeline-board {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(236px, 1fr));
+      gap: 12px;
+      overflow-x: auto;
+      padding-bottom: 10px;
+      align-items: start;
+    }
+    .kanban-col {
+      background: var(--bg-surface-subtle);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-lg);
+      padding: 10px;
+      min-height: 430px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      transition: border-color 140ms ease, background-color 140ms ease;
+    }
+    .kanban-col.drop-target {
+      border-color: var(--accent);
+      background: var(--bg-surface);
+    }
+    [data-theme="light"] .kanban-col.drop-target {
+      border-color: var(--schmid-ink);
+    }
+    .kanban-col-head {
+      padding: 4px 4px 8px;
+      border-bottom: 1px solid var(--border-hairline);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .kanban-col-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .kanban-stage-name {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12.5px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .stage-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+    }
+    .kanban-sum {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+    .kanban-cards {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex: 1;
+      min-height: 80px;
+    }
+
+    .deal-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 11px 12px;
+      cursor: grab;
+      user-select: none;
+      touch-action: none;
+      transition: border-color 120ms ease, transform 140ms var(--ease-out), box-shadow 140ms ease;
+    }
+    .deal-card:hover {
+      border-color: var(--border-strong);
+      background: var(--bg-elevated);
+    }
+    .deal-card.highlight-pulse {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px var(--accent-soft);
+    }
+    .deal-card-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+    .deal-client {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-primary);
+      line-height: 1.25;
+    }
+    .deal-title {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-bottom: 9px;
+    }
+    .deal-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border-hairline);
+    }
+    .deal-premium {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+    .deal-stage-move {
+      display: inline-flex;
+      gap: 2px;
+    }
+    .deal-mini-btn {
+      width: 22px;
+      height: 22px;
+      border-radius: 4px;
+      display: grid;
+      place-items: center;
+      color: var(--text-muted);
+    }
+    .deal-mini-btn:hover {
+      background: var(--bg-hover);
+      color: var(--text-primary);
+    }
+
+    /* Elevated floating card while dragging */
+    .deal-drag-ghost {
+      position: fixed;
+      z-index: 999;
+      pointer-events: none;
+      transform: scale(1.025) rotate(0.7deg);
+      box-shadow: var(--shadow-lift);
+      border-color: var(--accent) !important;
+      opacity: 0.98;
+      cursor: grabbing;
+    }
+    .deal-placeholder {
+      border: 1.5px dashed var(--accent);
+      border-radius: var(--radius-md);
+      background: var(--accent-soft);
+      transition: height 120ms ease;
+    }
+    [data-theme="light"] .deal-placeholder {
+      border-color: var(--schmid-ink);
+      background: rgba(255, 230, 0, 0.22);
+    }
+
+    /* =========================================================================
+       COMMAND PALETTE (Ctrl+K) & MODALS & TOASTS
+       ========================================================================= */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: var(--bg-overlay);
+      backdrop-filter: blur(4px);
+      z-index: 100;
+      display: none;
+      align-items: flex-start;
+      justify-content: center;
+      padding: 12vh 16px 24px;
+    }
+    .modal-backdrop.open { display: flex; }
+
+    .cmd-dialog {
+      width: 100%;
+      max-width: 580px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-modal);
+      overflow: hidden;
+      animation: cascadeIn 150ms var(--ease-out);
+    }
+    .cmd-input-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+    .cmd-input-row input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      font-size: 14.5px;
+      color: var(--text-primary);
+    }
+    .cmd-input-row input:focus { outline: none; }
+    .cmd-results {
+      max-height: 360px;
+      overflow-y: auto;
+      padding: 6px;
+    }
+    .cmd-group-title {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      padding: 8px 10px 4px;
+    }
+    .cmd-item {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      text-align: left;
+      color: var(--text-secondary);
+      font-size: 13px;
+    }
+    .cmd-item-left {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+    .cmd-item-sub {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .cmd-item.selected {
+      background: var(--bg-active);
+      color: var(--text-primary);
+    }
+    .cmd-item.selected svg { color: var(--accent); }
+    [data-theme="light"] .cmd-item.selected svg { color: var(--schmid-ink); }
+    .cmd-foot {
+      padding: 8px 14px;
+      border-top: 1px solid var(--border-hairline);
+      background: var(--bg-surface-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    /* Action Modal */
+    .form-dialog {
+      width: 100%;
+      max-width: 470px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-modal);
+      overflow: hidden;
+      animation: cascadeIn 150ms var(--ease-out);
+    }
+    .form-dialog-head {
+      padding: 15px 18px;
+      border-bottom: 1px solid var(--border-hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .form-dialog-title { font-size: 15px; font-weight: 700; margin: 0; }
+    .form-dialog-body {
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .field label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+    .field-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .form-dialog-foot {
+      padding: 12px 18px;
+      border-top: 1px solid var(--border-hairline);
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      background: var(--bg-surface-subtle);
+    }
+
+    /* Toast */
+    .toast-stack {
+      position: fixed;
+      right: 18px;
+      bottom: 40px;
+      z-index: 120;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .toast {
+      pointer-events: auto;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-md);
+      padding: 10px 13px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 12.5px;
+      color: var(--text-primary);
+      animation: cascadeIn 180ms var(--ease-out);
+    }
+    .toast-accent {
+      width: 3px;
+      height: 18px;
+      border-radius: 2px;
+      background: var(--schmid-yellow);
+      flex-shrink: 0;
+    }
+
+    /* Mobile Sidebar Drawer */
+    .mobile-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: var(--bg-overlay);
+      z-index: 25;
+    }
+
+    /* =========================================================================
+       Responsive
+       ========================================================================= */
+    @media (max-width: 1120px) {
+      .kpi-grid, .shortcuts-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .charts-grid, .home-grid, .detail-grid { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 820px) {
+      .app-shell, .app-shell.sidebar-collapsed {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .sidebar {
+        position: fixed;
+        top: 0;
+        left: 0;
+        bottom: 0;
+        width: 248px;
+        transform: translateX(-100%);
+        transition: transform 200ms var(--ease-out);
+      }
+      .sidebar.mobile-open { transform: translateX(0); }
+      .mobile-backdrop.open { display: block; }
+      .mobile-menu-btn { display: inline-grid; }
+      .page-container { padding: 18px 16px 28px; }
+      .status-right { display: none; }
+      .donut-layout { grid-template-columns: 1fr; justify-items: center; }
+      .bar-row { grid-template-columns: 116px minmax(0, 1fr) 92px; }
+    }
+
+    /* =========================================================================
+       Reduced Motion (obrigatório)
+       ========================================================================= */
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+      .cascade { opacity: 1 !important; transform: none !important; }
+      .skel { animation: none !important; background: var(--skeleton-base) !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <div class="mobile-backdrop" id="mobileBackdrop" aria-hidden="true"></div>
+
+    <!-- SIDEBAR -->
+    <aside class="sidebar" id="sidebar" aria-label="Navegação principal">
+      <div class="sidebar-head">
+        <a href="#home" class="brand-link" aria-label="Schmid Corretora — Início">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+              <path d="M5.5 7.8C5.5 5.4 7.8 4 12.2 4c3.6 0 6.1 1 7.1 2.9l-3 1.7c-.6-1-2.1-1.6-4.1-1.6-2.3 0-3.4.6-3.4 1.4 0 1 1.3 1.4 4.4 2 4.2.8 6.4 2.1 6.4 5 0 3.3-2.9 5.3-7.6 5.3-4.2 0-7.1-1.4-8-3.6l3.1-1.7c.7 1.4 2.4 2.3 4.9 2.3 2.5 0 3.9-.7 3.9-1.8 0-1-1-1.6-4.2-2.2-4.2-.8-6.2-2.2-6.2-4.9Z" fill="currentColor"/>
+            </svg>
+          </span>
+          <span class="brand-text">
+            <span class="brand-name">Schmid CRM</span>
+            <span class="brand-sub">Grafite Pro</span>
+          </span>
+        </a>
+        <button type="button" class="icon-btn collapse-btn" id="btnCollapseSidebar" aria-label="Recolher barra lateral" title="Recolher barra lateral ([)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+        </button>
+      </div>
+
+      <div class="sidebar-search-wrap">
+        <button type="button" class="cmd-trigger" id="btnOpenCmd" aria-label="Abrir paleta de comandos (Ctrl+K)">
+          <span class="cmd-trigger-left">
+            <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>
+            <span>Buscar ou comando…</span>
+          </span>
+          <kbd class="kbd">Ctrl K</kbd>
+        </button>
+      </div>
+
+      <nav class="sidebar-nav" aria-label="Seções do portal">
+        <div>
+          <div class="nav-group-label">Portal</div>
+          <div class="nav-list">
+            <a href="#home" class="nav-item" data-nav="home">
+              <span class="nav-item-left">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/></svg>
+                <span class="nav-label">Início</span>
+              </span>
+            </a>
+            <a href="#dashboard" class="nav-item" data-nav="dashboard">
+              <span class="nav-item-left">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+                <span class="nav-label">Dashboard</span>
+              </span>
+            </a>
+          </div>
+        </div>
+
+        <div>
+          <div class="nav-group-label">Operação</div>
+          <div class="nav-list">
+            <a href="#clientes" class="nav-item" data-nav="clientes">
+              <span class="nav-item-left">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                <span class="nav-label">Clientes</span>
+              </span>
+              <span class="nav-badge tabular" id="navCountClientes">26</span>
+            </a>
+            <a href="#pipeline" class="nav-item" data-nav="pipeline">
+              <span class="nav-item-left">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/><rect x="17" y="4" width="4" height="14" rx="1"/></svg>
+                <span class="nav-label">Pipeline</span>
+              </span>
+              <span class="nav-badge tabular" id="navCountPipeline">15</span>
+            </a>
+          </div>
+        </div>
+
+        <div>
+          <div class="nav-group-label">Atalhos de carteira</div>
+          <div class="nav-list">
+            <button type="button" class="nav-item" id="navQuickRenovacoes">
+              <span class="nav-item-left">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+                <span class="nav-label">A renovar</span>
+              </span>
+              <span class="nav-badge accent tabular" id="navCountRenovar">0</span>
+            </button>
+            <button type="button" class="nav-item" id="navQuickSinistros">
+              <span class="nav-item-left">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                <span class="nav-label">Sinistros ativos</span>
+              </span>
+              <span class="nav-badge tabular" id="navCountSinistros">0</span>
+            </button>
+          </div>
+        </div>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div class="user-chip">
+          <div class="user-avatar" aria-hidden="true">AC</div>
+          <div class="user-meta">
+            <div class="user-name">Ana Carvalho</div>
+            <div class="user-role">Corretora · SUSEP fict.</div>
+          </div>
+        </div>
+        <button type="button" class="icon-btn" id="btnExpandSidebar" aria-label="Alternar barra lateral" title="Alternar barra lateral ([)" style="display:none;">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+        </button>
+      </div>
+    </aside>
+
+    <!-- MAIN WORKSPACE -->
+    <div class="main-col">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="icon-btn mobile-menu-btn" id="btnMobileMenu" aria-label="Abrir menu lateral">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+          </button>
+          <div class="breadcrumb" id="breadcrumb" aria-label="Localização atual">
+            <span class="crumb-muted">Schmid</span>
+            <span class="crumb-sep">/</span>
+            <span class="crumb-current">Início</span>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <button type="button" class="btn btn-secondary btn-sm" id="btnTopCmd" aria-label="Abrir busca rápida">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>
+            <span>Comandos</span>
+            <kbd class="kbd">⌘K</kbd>
+          </button>
+          <button type="button" class="icon-btn" id="btnThemeToggle" aria-label="Alternar modo claro e escuro" title="Alternar tema claro/escuro">
+            <span id="themeIconWrap"></span>
+          </button>
+          <button type="button" class="btn btn-primary btn-sm" id="btnTopNewClient">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            <span>Novo cliente</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="viewport" id="viewport" tabindex="-1"></main>
+
+      <footer class="statusbar">
+        <div class="status-left">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span>Protótipo 02 — Grafite Pro · dados fictícios</span>
+        </div>
+        <div class="status-right">
+          <span><kbd class="kbd">Ctrl K</kbd> Comandos</span>
+          <span><kbd class="kbd">G</kbd> + <kbd class="kbd">H/D/C/P</kbd> Telas</span>
+          <span><kbd class="kbd">[</kbd> Sidebar</span>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <!-- COMMAND PALETTE (Ctrl+K) -->
+  <div class="modal-backdrop" id="cmdBackdrop" role="dialog" aria-modal="true" aria-labelledby="cmdDialogTitle">
+    <div class="cmd-dialog">
+      <h2 id="cmdDialogTitle" class="sr-only">Paleta de comandos</h2>
+      <div class="cmd-input-row">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--text-muted);flex-shrink:0;"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>
+        <input type="text" id="cmdInput" placeholder="Buscar cliente, seguradora ou ação (ex.: Pipeline, Tema)…" autocomplete="off" aria-label="Buscar comandos e clientes" />
+        <kbd class="kbd">ESC</kbd>
+      </div>
+      <div class="cmd-results" id="cmdResults" role="listbox"></div>
+      <div class="cmd-foot">
+        <span>Use <kbd class="kbd">↑</kbd> <kbd class="kbd">↓</kbd> para navegar e <kbd class="kbd">Enter</kbd> para abrir</span>
+        <span>Schmid · Grafite Pro</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- GENERIC ACTION MODAL (Novo cliente / Nova apólice / Sinistro / Importar / Cotação) -->
+  <div class="modal-backdrop" id="actionBackdrop" role="dialog" aria-modal="true" aria-labelledby="actionModalTitle">
+    <div class="form-dialog" id="actionDialog"></div>
+  </div>
+
+  <!-- TOAST STACK -->
+  <div class="toast-stack" id="toastStack" aria-live="polite" aria-atomic="true"></div>
+
+  <script>
+    'use strict';
+
+    /* =========================================================================
+       1. FORMATADORES & UTILITÁRIOS (pt-BR)
+       ========================================================================= */
+    const BRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+    const BRL_COMPACT = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+    const NUM_INT = new Intl.NumberFormat('pt-BR');
+    const DATE_BR = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    const DATE_LONG = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+
+    function fmtCurrency(val) { return BRL.format(Number(val) || 0); }
+    function fmtCurrencyRound(val) { return BRL_COMPACT.format(Number(val) || 0); }
+    function fmtDate(d) { return DATE_BR.format(d instanceof Date ? d : new Date(d)); }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function prefersReducedMotion() {
+      return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    }
+
+    function daysFromNow(offsetDays) {
+      const d = new Date();
+      d.setHours(10, 0, 0, 0);
+      d.setDate(d.getDate() + offsetDays);
+      return d;
+    }
+
+    function hoursAgo(h) {
+      return new Date(Date.now() - h * 3600 * 1000);
+    }
+
+    function fmtRelative(dateInput) {
+      const dt = dateInput instanceof Date ? dateInput : new Date(dateInput);
+      const diffSec = Math.max(0, Math.floor((Date.now() - dt.getTime()) / 1000));
+      if (diffSec < 60) return 'agora mesmo';
+      const min = Math.floor(diffSec / 60);
+      if (min < 60) return `há ${min} min`;
+      const hrs = Math.floor(min / 60);
+      if (hrs < 24) return `há ${hrs}h`;
+      const days = Math.floor(hrs / 24);
+      if (days === 1) return 'ontem';
+      if (days < 14) return `há ${days} dias`;
+      const weeks = Math.floor(days / 7);
+      if (weeks < 6) return `há ${weeks} sem.`;
+      return fmtDate(dt);
+    }
+
+    function getInitials(name) {
+      const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+      if (parts.length === 0) return 'SC';
+      if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+      return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+    }
+
+    function maskDoc(raw, tipo) {
+      const digits = String(raw || '').replace(/\D/g, '');
+      if (tipo === 'PJ' || digits.length > 11) {
+        const d = (digits + '00000000000100').slice(0, 14);
+        return `${d.slice(0,2)}.${d.slice(2,5)}.${d.slice(5,8)}/${d.slice(8,12)}-**`;
+      }
+      const d = (digits + '00000000000').slice(0, 11);
+      return `***.${d.slice(3,6)}.${d.slice(6,9)}-**`;
+    }
+
+    /* =========================================================================
+       2. ÍCONES SVG INLINE
+       ========================================================================= */
+    const ICONS = {
+      sun: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>',
+      moon: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg>',
+      phone: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92Z"/></svg>',
+      whatsapp: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5Z"/></svg>',
+      mail: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><polyline points="3 7 12 13 21 7"/></svg>',
+      sinistro: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+      note: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>',
+      shield: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg>',
+      upload: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>',
+      userPlus: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>',
+      plus: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
+      copy: '<svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+      check: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+      arrowLeft: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>',
+      arrowRight: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>',
+      arrowPrev: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>',
+      search: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>',
+      close: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+      spark: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>'
+    };
+
+    /* =========================================================================
+       3. DADOS 100% FICTÍCIOS (Clientes, Apólices, Interações, Pipeline, Tarefas)
+       ========================================================================= */
+    const SEGURADORAS = [
+      'Seguradora Aurora',
+      'Atlântica Seguros',
+      'Horizonte Seguros',
+      'Vértice Seguradora',
+      'Solis Proteção'
+    ];
+
+    const RAMOS = ['Auto', 'Empresarial', 'Vida', 'Residencial', 'Frota', 'RC Profissional'];
+    const STATUS_LIST = ['Ativa', 'A renovar', 'Em cotação', 'Sinistro', 'Vencida'];
+
+    const PIPELINE_STAGES = [
+      { id: 'lead', label: 'Lead', color: '#B2B2AB' },
+      { id: 'cotacao', label: 'Cotação', color: '#FFE600' },
+      { id: 'proposta', label: 'Proposta enviada', color: '#D8D8D4' },
+      { id: 'emitida', label: 'Emitida', color: '#7FD69A' },
+      { id: 'renovacao', label: 'Renovação', color: '#FFE600' }
+    ];
+
+    const RAW_CLIENTS = [
+      ['CLI-101', 'Helena Vasconcelos', 'PF', '***.412.839-**', 'Auto', 'Seguradora Aurora', 'A renovar', 4890, 5, 'Vitória/ES', '(27) 99***-4102', 'helena.vasconcelos@exemplo.com.br', ['VIP', 'Renovação 7d'], 'Ana Carvalho'],
+      ['CLI-102', 'Metalúrgica Serra Clara Ltda', 'PJ', '14.820.391/0001-**', 'Empresarial', 'Atlântica Seguros', 'Ativa', 42600, 68, 'Serra/ES', '(27) 32**-8810', 'financeiro@serraclara.exemplo.com.br', ['Corporate', 'Multi-ramo'], 'Ana Carvalho'],
+      ['CLI-103', 'Ricardo Nogueira', 'PF', '***.583.104-**', 'Vida', 'Horizonte Seguros', 'Ativa', 3120, 142, 'Vila Velha/ES', '(27) 98***-7721', 'ricardo.nogueira@exemplo.com.br', ['Vida + Prev'], 'Bruno Lima'],
+      ['CLI-104', 'Clínica Bem-Viver Odonto', 'PJ', '28.914.052/0001-**', 'RC Profissional', 'Vértice Seguradora', 'A renovar', 12450, 9, 'Vitória/ES', '(27) 33**-4419', 'adm@bemviver.exemplo.com.br', ['Saúde', 'Prioridade'], 'Ana Carvalho'],
+      ['CLI-105', 'Transportadora Rio Verde S.A.', 'PJ', '31.409.778/0001-**', 'Frota', 'Seguradora Aurora', 'Sinistro', 86400, 34, 'Cariacica/ES', '(27) 30**-9012', 'frota@rioverde.exemplo.com.br', ['VIP', 'Frota 18 veíc.'], 'Ana Carvalho'],
+      ['CLI-106', 'Camila Peixoto', 'PF', '***.904.217-**', 'Residencial', 'Solis Proteção', 'Ativa', 1980, 210, 'Vitória/ES', '(27) 99***-3318', 'camila.peixoto@exemplo.com.br', ['Residencial Plus'], 'Carla Mendes'],
+      ['CLI-107', 'Eduardo Bastos', 'PF', '***.228.651-**', 'Auto', 'Atlântica Seguros', 'Em cotação', 5400, 18, 'Vila Velha/ES', '(27) 99***-6120', 'eduardo.bastos@exemplo.com.br', ['Indicação'], 'Bruno Lima'],
+      ['CLI-108', 'Padaria Trigo Dourado ME', 'PJ', '45.120.884/0001-**', 'Empresarial', 'Solis Proteção', 'A renovar', 6780, 4, 'Vitória/ES', '(27) 32**-5124', 'contato@trigodourado.exemplo.com.br', ['PME', 'Renovação 7d'], 'Ana Carvalho'],
+      ['CLI-109', 'Fernanda Alencar', 'PF', '***.771.309-**', 'Auto', 'Horizonte Seguros', 'Ativa', 3850, 115, 'Guarapari/ES', '(27) 98***-1940', 'fernanda.alencar@exemplo.com.br', ['Auto Zero'], 'Carla Mendes'],
+      ['CLI-110', 'Construtora Pedra Alta Ltda', 'PJ', '19.633.210/0001-**', 'Empresarial', 'Seguradora Aurora', 'Ativa', 58900, 92, 'Serra/ES', '(27) 33**-7020', 'obras@pedraalta.exemplo.com.br', ['Corporate', 'Risco Eng.'], 'Ana Carvalho'],
+      ['CLI-111', 'Marcelo Tavares', 'PF', '***.316.982-**', 'Vida', 'Vértice Seguradora', 'Ativa', 4200, 185, 'Vitória/ES', '(27) 99***-8251', 'marcelo.tavares@exemplo.com.br', ['VIP'], 'Bruno Lima'],
+      ['CLI-112', 'Beatriz Lacerda', 'PF', '***.649.120-**', 'Residencial', 'Seguradora Aurora', 'A renovar', 2640, 11, 'Vila Velha/ES', '(27) 99***-2044', 'beatriz.lacerda@exemplo.com.br', ['Condomínio'], 'Carla Mendes'],
+      ['CLI-113', 'Studio Forma Arquitetura', 'PJ', '52.018.445/0001-**', 'RC Profissional', 'Horizonte Seguros', 'Ativa', 9150, 160, 'Vitória/ES', '(27) 30**-1198', 'projetos@studioforma.exemplo.com.br', ['PME'], 'Ana Carvalho'],
+      ['CLI-114', 'Gustavo Medeiros', 'PF', '***.105.774-**', 'Auto', 'Atlântica Seguros', 'Sinistro', 4320, 47, 'Serra/ES', '(27) 98***-5503', 'gustavo.medeiros@exemplo.com.br', ['Sinistro Vidro'], 'Bruno Lima'],
+      ['CLI-115', 'Farmácia Vida Plena Ltda', 'PJ', '61.337.902/0001-**', 'Empresarial', 'Vértice Seguradora', 'Ativa', 14800, 130, 'Cachoeiro/ES', '(28) 35**-2211', 'gestao@vidaplena.exemplo.com.br', ['Varejo'], 'Carla Mendes'],
+      ['CLI-116', 'Patrícia Cordeiro', 'PF', '***.842.519-**', 'Auto', 'Solis Proteção', 'Vencida', 3690, -3, 'Vitória/ES', '(27) 99***-7410', 'patricia.cordeiro@exemplo.com.br', ['Resgate'], 'Ana Carvalho'],
+      ['CLI-117', 'Agropecuária Vale Sul Ltda', 'PJ', '23.774.119/0001-**', 'Frota', 'Atlântica Seguros', 'Ativa', 64200, 81, 'Linhares/ES', '(27) 33**-6090', 'adm@valesul.exemplo.com.br', ['Corporate', 'Agro'], 'Ana Carvalho'],
+      ['CLI-118', 'Rafael Siqueira', 'PF', '***.498.063-**', 'Vida', 'Seguradora Aurora', 'Em cotação', 2950, 25, 'Vitória/ES', '(27) 99***-9811', 'rafael.siqueira@exemplo.com.br', ['Lead quente'], 'Bruno Lima'],
+      ['CLI-119', 'Juliana Rezende', 'PF', '***.730.448-**', 'Residencial', 'Horizonte Seguros', 'Ativa', 2210, 244, 'Vila Velha/ES', '(27) 98***-3042', 'juliana.rezende@exemplo.com.br', ['Alto Padrão'], 'Carla Mendes'],
+      ['CLI-120', 'Logística Costa Leste Ltda', 'PJ', '39.501.662/0001-**', 'Frota', 'Vértice Seguradora', 'A renovar', 71500, 6, 'Cariacica/ES', '(27) 30**-4480', 'operacoes@costa-leste.exemplo.com.br', ['VIP', 'Renovação 7d'], 'Ana Carvalho'],
+      ['CLI-121', 'Thiago Drumond', 'PF', '***.261.895-**', 'Auto', 'Seguradora Aurora', 'Ativa', 5120, 97, 'Vitória/ES', '(27) 99***-1175', 'thiago.drumond@exemplo.com.br', ['Bônus 10'], 'Bruno Lima'],
+      ['CLI-122', 'Larissa Fontes', 'PF', '***.915.340-**', 'RC Profissional', 'Solis Proteção', 'Ativa', 3480, 174, 'Vitória/ES', '(27) 99***-6629', 'larissa.fontes@exemplo.com.br', ['Médica'], 'Carla Mendes'],
+      ['CLI-123', 'TechNova Sistemas Ltda', 'PJ', '48.209.513/0001-**', 'Empresarial', 'Horizonte Seguros', 'Em cotação', 28400, 21, 'Vitória/ES', '(27) 32**-9930', 'ops@technova.exemplo.com.br', ['Cyber', 'Corporate'], 'Ana Carvalho'],
+      ['CLI-124', 'André Coutinho', 'PF', '***.554.201-**', 'Auto', 'Atlântica Seguros', 'A renovar', 4150, 14, 'Serra/ES', '(27) 98***-4820', 'andre.coutinho@exemplo.com.br', ['Bônus 7'], 'Bruno Lima'],
+      ['CLI-125', 'Vanessa Moraes', 'PF', '***.682.917-**', 'Vida', 'Solis Proteção', 'Ativa', 2790, 203, 'Vila Velha/ES', '(27) 99***-5091', 'vanessa.moraes@exemplo.com.br', ['Familiar'], 'Carla Mendes'],
+      ['CLI-126', 'Hotel Mirante da Serra Ltda', 'PJ', '17.940.286/0001-**', 'Empresarial', 'Seguradora Aurora', 'A renovar', 37800, 19, 'Domingos Martins/ES', '(27) 32**-3100', 'diretoria@mirantedaserra.exemplo.com.br', ['Hotelaria', 'VIP'], 'Ana Carvalho']
+    ];
+
+    function buildInitialState() {
+      const clients = RAW_CLIENTS.map((c, idx) => {
+        const [id, nome, tipo, doc, ramo, seguradora, status, premio, venceEmDias, cidade, telefone, email, tags, responsavel] = c;
+        const comissaoPct = ramo === 'Vida' ? 22 : ramo === 'RC Profissional' ? 18 : ramo === 'Empresarial' ? 15 : 14;
+        const apoliceNum = `${seguradora.slice(0, 3).toUpperCase()}-2026-${String(41200 + idx * 137)}`;
+        const fimVigencia = daysFromNow(venceEmDias);
+        const iniVigencia = daysFromNow(venceEmDias - 365);
+
+        const policies = [
+          {
+            numero: apoliceNum,
+            ramo,
+            seguradora,
+            premio,
+            comissaoPct,
+            inicio: iniVigencia,
+            fim: fimVigencia,
+            status
+          }
+        ];
+        if (idx % 4 === 0) {
+          policies.push({
+            numero: `SOL-2026-${String(78100 + idx * 91)}`,
+            ramo: tipo === 'PJ' ? 'Vida' : 'Residencial',
+            seguradora: SEGURADORAS[(idx + 2) % SEGURADORAS.length],
+            premio: Math.round(premio * 0.28),
+            comissaoPct: 16,
+            inicio: daysFromNow(-180),
+            fim: daysFromNow(185),
+            status: 'Ativa'
+          });
+        }
+
+        const timeline = [
+          {
+            id: `ev-${id}-1`,
+            tipo: status === 'Sinistro' ? 'sinistro' : 'whatsapp',
+            autor: responsavel,
+            quando: hoursAgo(idx % 5 === 0 ? 2 : 6 + idx * 3),
+            texto: status === 'Sinistro'
+              ? `Aberto acompanhamento do sinistro #SIN-${20260 + idx}. Vistoria agendada junto à ${seguradora}; cliente recebeu checklist de documentos.`
+              : `Enviado comparativo de renovação pelo WhatsApp com 3 cenários (${seguradora} manteve classe de bônus).`
+          },
+          {
+            id: `ev-${id}-2`,
+            tipo: 'ligacao',
+            autor: 'Ana Carvalho',
+            quando: hoursAgo(28 + idx * 4),
+            texto: `Ligação de alinhamento sobre cobertura de ${ramo.toLowerCase()} e parcelamento sem juros em 6x.`
+          },
+          {
+            id: `ev-${id}-3`,
+            tipo: 'email',
+            autor: 'Sistema Schmid',
+            quando: hoursAgo(96 + idx * 5),
+            texto: `E-mail enviado com apólice ${apoliceNum} e boleto de referência para ${email}.`
+          },
+          {
+            id: `ev-${id}-4`,
+            tipo: 'nota',
+            autor: responsavel,
+            quando: hoursAgo(190 + idx * 4),
+            texto: `Cliente prefere retorno pela manhã. Próximo ponto de contato programado para 15 dias antes do vencimento.`
+          }
+        ];
+
+        return {
+          id, nome, tipo, doc, ramo, seguradora, status, premio,
+          comissaoPct, venceEmDias, cidade, telefone, email, tags,
+          responsavel, policies, timeline
+        };
+      });
+
+      const deals = [
+        { id: 'DL-01', clientId: 'CLI-118', title: 'Seguro de Vida Executiva', ramo: 'Vida', seguradora: 'Seguradora Aurora', premio: 2950, stage: 'lead', updatedAt: 'há 3h' },
+        { id: 'DL-02', clientId: 'CLI-107', title: 'Auto SUV + Franquia Reduzida', ramo: 'Auto', seguradora: 'Atlântica Seguros', premio: 5400, stage: 'lead', updatedAt: 'há 5h' },
+        { id: 'DL-03', clientId: 'CLI-116', title: 'Reativação Auto + Assistência 24h', ramo: 'Auto', seguradora: 'Solis Proteção', premio: 3890, stage: 'lead', updatedAt: 'ontem' },
+
+        { id: 'DL-04', clientId: 'CLI-123', title: 'Empresarial + Cobertura Cyber', ramo: 'Empresarial', seguradora: 'Horizonte Seguros', premio: 28400, stage: 'cotacao', updatedAt: 'há 1h' },
+        { id: 'DL-05', clientId: 'CLI-102', title: 'Ampliação Galpão Industrial', ramo: 'Empresarial', seguradora: 'Atlântica Seguros', premio: 19200, stage: 'cotacao', updatedAt: 'há 4h' },
+        { id: 'DL-06', clientId: 'CLI-113', title: 'RC Profissional Obras 2027', ramo: 'RC Profissional', seguradora: 'Horizonte Seguros', premio: 11600, stage: 'cotacao', updatedAt: 'ontem' },
+
+        { id: 'DL-07', clientId: 'CLI-104', title: 'Renovação RC Clínico (3 dentistas)', ramo: 'RC Profissional', seguradora: 'Vértice Seguradora', premio: 12450, stage: 'proposta', updatedAt: 'há 2h' },
+        { id: 'DL-08', clientId: 'CLI-126', title: 'Multirrisco Hotelaria + RC', ramo: 'Empresarial', seguradora: 'Seguradora Aurora', premio: 37800, stage: 'proposta', updatedAt: 'há 6h' },
+        { id: 'DL-09', clientId: 'CLI-124', title: 'Auto Sedan Bônus Classe 7', ramo: 'Auto', seguradora: 'Atlântica Seguros', premio: 4150, stage: 'proposta', updatedAt: 'ontem' },
+
+        { id: 'DL-10', clientId: 'CLI-110', title: 'Risco de Engenharia Torre Norte', ramo: 'Empresarial', seguradora: 'Seguradora Aurora', premio: 58900, stage: 'emitida', updatedAt: 'há 3h' },
+        { id: 'DL-11', clientId: 'CLI-117', title: 'Frota Agro 12 Caminhões', ramo: 'Frota', seguradora: 'Atlântica Seguros', premio: 64200, stage: 'emitida', updatedAt: 'ontem' },
+        { id: 'DL-12', clientId: 'CLI-121', title: 'Auto Premium Cobertura Total', ramo: 'Auto', seguradora: 'Seguradora Aurora', premio: 5120, stage: 'emitida', updatedAt: 'há 2 dias' },
+
+        { id: 'DL-13', clientId: 'CLI-120', title: 'Renovação Frota Costa Leste', ramo: 'Frota', seguradora: 'Vértice Seguradora', premio: 71500, stage: 'renovacao', updatedAt: 'vence em 6d' },
+        { id: 'DL-14', clientId: 'CLI-101', title: 'Renovação Auto Helena', ramo: 'Auto', seguradora: 'Seguradora Aurora', premio: 4890, stage: 'renovacao', updatedAt: 'vence em 5d' },
+        { id: 'DL-15', clientId: 'CLI-108', title: 'Renovação Empresarial Trigo Dourado', ramo: 'Empresarial', seguradora: 'Solis Proteção', premio: 6780, stage: 'renovacao', updatedAt: 'vence em 4d' }
+      ];
+
+      const tasks = [
+        { id: 't1', text: 'Fechar renovação da Frota Logística Costa Leste (vence em 6 dias)', meta: 'Vértice Seguradora · R$ 71.500,00', clientId: 'CLI-120', done: false },
+        { id: 't2', text: 'Validar vistoria de sinistro da Transportadora Rio Verde', meta: 'Seguradora Aurora · Sinistro aberto', clientId: 'CLI-105', done: false },
+        { id: 't3', text: 'Enviar proposta revisada para Padaria Trigo Dourado ME', meta: 'Solis Proteção · Vence em 4 dias', clientId: 'CLI-108', done: false },
+        { id: 't4', text: 'Confirmar assinatura digital do RC da Clínica Bem-Viver', meta: 'Vértice Seguradora · Proposta enviada', clientId: 'CLI-104', done: false },
+        { id: 't5', text: 'Conferir repasse de comissões de novembro (Aurora e Atlântica)', meta: 'Financeiro interno · Concluído às 08h40', clientId: null, done: true }
+      ];
+
+      return {
+        clients,
+        deals,
+        tasks,
+        dashboardPeriod: 'mes',
+        clientFilters: {
+          q: '',
+          status: '',
+          ramo: '',
+          seguradora: '',
+          sortBy: 'venceEmDias',
+          sortDir: 'asc'
+        },
+        detailTab: 'timeline',
+        detailTimelineFilter: 'all',
+        highlightDealId: null
+      };
+    }
+
+    const STATE = buildInitialState();
+
+    /* =========================================================================
+       4. ELEMENTOS & ESTADO DE UI
+       ========================================================================= */
+    const appShell = document.getElementById('appShell');
+    const sidebar = document.getElementById('sidebar');
+    const mobileBackdrop = document.getElementById('mobileBackdrop');
+    const viewport = document.getElementById('viewport');
+    const breadcrumb = document.getElementById('breadcrumb');
+    const themeIconWrap = document.getElementById('themeIconWrap');
+    const cmdBackdrop = document.getElementById('cmdBackdrop');
+    const cmdInput = document.getElementById('cmdInput');
+    const cmdResults = document.getElementById('cmdResults');
+    const actionBackdrop = document.getElementById('actionBackdrop');
+    const actionDialog = document.getElementById('actionDialog');
+    const toastStack = document.getElementById('toastStack');
+
+    let currentRoute = { screen: 'home', param: null };
+    let navToken = 0;
+    let cmdSelectedIdx = 0;
+    let cmdFlatItems = [];
+    let gChordTimer = null;
+    let gChordActive = false;
+
+    function getClientById(id) {
+      return STATE.clients.find((c) => c.id === id) || null;
+    }
+
+    function updateNavBadges() {
+      const renovar = STATE.clients.filter((c) => c.status === 'A renovar' || (c.venceEmDias >= 0 && c.venceEmDias <= 15)).length;
+      const sinistros = STATE.clients.filter((c) => c.status === 'Sinistro').length;
+      document.getElementById('navCountClientes').textContent = String(STATE.clients.length);
+      document.getElementById('navCountPipeline').textContent = String(STATE.deals.length);
+      document.getElementById('navCountRenovar').textContent = String(renovar);
+      document.getElementById('navCountSinistros').textContent = String(sinistros);
+    }
+
+    /* =========================================================================
+       5. TEMA CLARO / ESCURO
+       ========================================================================= */
+    function getTheme() {
+      return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+    }
+
+    function syncThemeIcon() {
+      const isLight = getTheme() === 'light';
+      themeIconWrap.innerHTML = isLight ? ICONS.moon : ICONS.sun;
+      const btn = document.getElementById('btnThemeToggle');
+      btn.setAttribute('aria-label', isLight ? 'Mudar para modo escuro' : 'Mudar para modo claro');
+      btn.title = isLight ? 'Modo escuro (Grafite Pro)' : 'Modo claro';
+    }
+
+    function toggleTheme() {
+      const next = getTheme() === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      try { localStorage.setItem('schmid-p2-theme', next); } catch (e) {}
+      syncThemeIcon();
+      showToast(next === 'dark' ? 'Modo escuro ativado (Grafite Pro)' : 'Modo claro ativado');
+    }
+
+    /* =========================================================================
+       6. TOASTS & CLIPBOARD
+       ========================================================================= */
+    function showToast(message, options) {
+      const opts = options || {};
+      const el = document.createElement('div');
+      el.className = 'toast';
+      el.innerHTML = `
+        <span class="toast-accent" aria-hidden="true"></span>
+        <span>${escapeHtml(message)}</span>
+      `;
+      if (opts.undoLabel && typeof opts.onUndo === 'function') {
+        const undoBtn = document.createElement('button');
+        undoBtn.type = 'button';
+        undoBtn.className = 'btn btn-secondary btn-sm';
+        undoBtn.textContent = opts.undoLabel;
+        undoBtn.addEventListener('click', () => {
+          opts.onUndo();
+          el.remove();
+        });
+        el.appendChild(undoBtn);
+      }
+      toastStack.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(4px)';
+        setTimeout(() => el.remove(), 180);
+      }, opts.duration || 4200);
+    }
+
+    function copyText(text, btnEl) {
+      const finish = () => {
+        if (btnEl) {
+          const prev = btnEl.innerHTML;
+          btnEl.innerHTML = `${ICONS.check} <span>Copiado ✓</span>`;
+          setTimeout(() => { btnEl.innerHTML = prev; }, 1600);
+        }
+        showToast(`Copiado: ${text}`);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(finish).catch(finish);
+      } else {
+        finish();
+      }
+    }
+
+    /* =========================================================================
+       7. ROTEADOR POR HASH + SKELETON LOADING (~450 ms)
+       ========================================================================= */
+    function parseHash() {
+      const raw = (window.location.hash || '#home').replace(/^#/, '');
+      if (raw.startsWith('cliente/')) {
+        const id = decodeURIComponent(raw.slice('cliente/'.length));
+        return { screen: 'cliente', param: id };
+      }
+      if (raw === 'dashboard' || raw === 'clientes' || raw === 'pipeline' || raw === 'home') {
+        return { screen: raw, param: null };
+      }
+      return { screen: 'home', param: null };
+    }
+
+    function setActiveNav(screen) {
+      const match = screen === 'cliente' ? 'clientes' : screen;
+      document.querySelectorAll('.nav-item[data-nav]').forEach((el) => {
+        const active = el.getAttribute('data-nav') === match;
+        el.classList.toggle('active', active);
+        if (active) el.setAttribute('aria-current', 'page');
+        else el.removeAttribute('aria-current');
+      });
+    }
+
+    function updateBreadcrumb(route) {
+      if (route.screen === 'home') {
+        breadcrumb.innerHTML = `<span class="crumb-muted">Schmid</span><span class="crumb-sep">/</span><span class="crumb-current">Início</span>`;
+      } else if (route.screen === 'dashboard') {
+        breadcrumb.innerHTML = `<a href="#home" class="crumb-link">Schmid</a><span class="crumb-sep">/</span><span class="crumb-current">Dashboard</span>`;
+      } else if (route.screen === 'clientes') {
+        breadcrumb.innerHTML = `<a href="#home" class="crumb-link">Schmid</a><span class="crumb-sep">/</span><span class="crumb-current">Clientes</span>`;
+      } else if (route.screen === 'pipeline') {
+        breadcrumb.innerHTML = `<a href="#home" class="crumb-link">Schmid</a><span class="crumb-sep">/</span><span class="crumb-current">Pipeline</span>`;
+      } else if (route.screen === 'cliente') {
+        const cl = getClientById(route.param);
+        breadcrumb.innerHTML = `<a href="#home" class="crumb-link">Schmid</a><span class="crumb-sep">/</span><a href="#clientes" class="crumb-link">Clientes</a><span class="crumb-sep">/</span><span class="crumb-current">${escapeHtml(cl ? cl.nome : route.param)}</span>`;
+      }
+    }
+
+    function renderSkeletonFor(screen) {
+      if (screen === 'home') {
+        return `
+          <div class="page-container" aria-busy="true" aria-label="Carregando início">
+            <div class="skel" style="height:146px;margin-bottom:18px;border-radius:11px;"></div>
+            <div class="shortcuts-grid">
+              <div class="skel" style="height:68px;"></div>
+              <div class="skel" style="height:68px;"></div>
+              <div class="skel" style="height:68px;"></div>
+              <div class="skel" style="height:68px;"></div>
+            </div>
+            <div class="home-grid">
+              <div class="skel" style="height:280px;border-radius:11px;"></div>
+              <div class="skel" style="height:280px;border-radius:11px;"></div>
+            </div>
+          </div>`;
+      }
+      if (screen === 'dashboard') {
+        return `
+          <div class="page-container" aria-busy="true" aria-label="Carregando dashboard">
+            <div style="display:flex;justify-content:space-between;margin-bottom:20px;">
+              <div class="skel" style="width:210px;height:32px;"></div>
+              <div class="skel" style="width:200px;height:32px;"></div>
+            </div>
+            <div class="kpi-grid">
+              <div class="skel" style="height:112px;border-radius:11px;"></div>
+              <div class="skel" style="height:112px;border-radius:11px;"></div>
+              <div class="skel" style="height:112px;border-radius:11px;"></div>
+              <div class="skel" style="height:112px;border-radius:11px;"></div>
+            </div>
+            <div class="charts-grid">
+              <div class="skel" style="height:250px;border-radius:11px;"></div>
+              <div class="skel" style="height:250px;border-radius:11px;"></div>
+            </div>
+            <div class="skel" style="height:200px;border-radius:11px;"></div>
+          </div>`;
+      }
+      if (screen === 'clientes') {
+        return `
+          <div class="page-container" aria-busy="true" aria-label="Carregando clientes">
+            <div class="skel" style="width:180px;height:30px;margin-bottom:16px;"></div>
+            <div class="skel" style="height:36px;margin-bottom:10px;"></div>
+            <div style="display:flex;gap:8px;margin-bottom:16px;">
+              <div class="skel" style="width:74px;height:26px;border-radius:99px;"></div>
+              <div class="skel" style="width:86px;height:26px;border-radius:99px;"></div>
+              <div class="skel" style="width:92px;height:26px;border-radius:99px;"></div>
+              <div class="skel" style="width:80px;height:26px;border-radius:99px;"></div>
+            </div>
+            <div class="card" style="padding:14px;display:flex;flex-direction:column;gap:12px;">
+              ${Array.from({ length: 8 }).map(() => '<div class="skel" style="height:40px;"></div>').join('')}
+            </div>
+          </div>`;
+      }
+      if (screen === 'cliente') {
+        return `
+          <div class="page-container" aria-busy="true" aria-label="Carregando detalhe do cliente">
+            <div class="skel" style="height:126px;border-radius:11px;margin-bottom:16px;"></div>
+            <div class="detail-grid">
+              <div style="display:flex;flex-direction:column;gap:12px;">
+                <div class="skel" style="height:118px;border-radius:11px;"></div>
+                <div class="skel" style="height:82px;border-radius:8px;"></div>
+                <div class="skel" style="height:82px;border-radius:8px;"></div>
+              </div>
+              <div class="skel" style="height:340px;border-radius:11px;"></div>
+            </div>
+          </div>`;
+      }
+      return `
+        <div class="page-container" aria-busy="true" aria-label="Carregando pipeline">
+          <div class="skel" style="width:220px;height:30px;margin-bottom:14px;"></div>
+          <div class="skel" style="height:42px;margin-bottom:14px;"></div>
+          <div class="pipeline-board">
+            ${Array.from({ length: 5 }).map(() => `
+              <div class="kanban-col">
+                <div class="skel" style="height:44px;margin-bottom:6px;"></div>
+                <div class="skel" style="height:104px;"></div>
+                <div class="skel" style="height:104px;"></div>
+              </div>`).join('')}
+          </div>
+        </div>`;
+    }
+
+    function navigate(skipSkeleton) {
+      closeMobileSidebar();
+      const route = parseHash();
+      const changedScreen = route.screen !== currentRoute.screen || route.param !== currentRoute.param;
+      currentRoute = route;
+      setActiveNav(route.screen);
+      updateBreadcrumb(route);
+      updateNavBadges();
+
+      const token = ++navToken;
+      viewport.scrollTop = 0;
+
+      const delay = skipSkeleton ? 0 : (prefersReducedMotion() ? 60 : 440);
+      if (delay > 0 && changedScreen) {
+        viewport.innerHTML = renderSkeletonFor(route.screen);
+        setTimeout(() => {
+          if (token !== navToken) return;
+          renderCurrentScreen();
+        }, delay);
+      } else {
+        renderCurrentScreen();
+      }
+    }
+
+    function renderCurrentScreen() {
+      if (currentRoute.screen === 'home') renderHome();
+      else if (currentRoute.screen === 'dashboard') renderDashboard();
+      else if (currentRoute.screen === 'clientes') renderClientes();
+      else if (currentRoute.screen === 'cliente') renderClienteDetail(currentRoute.param);
+      else if (currentRoute.screen === 'pipeline') renderPipeline();
+      else renderHome();
+    }
+
+    /* =========================================================================
+       8. TELA 1 — HOME / HERO DO PORTAL
+       ========================================================================= */
+    function renderHome() {
+      const renov7 = STATE.clients.filter((c) => c.venceEmDias >= 0 && c.venceEmDias <= 7);
+      const renov30 = STATE.clients.filter((c) => c.venceEmDias >= 0 && c.venceEmDias <= 30);
+      const sinistros = STATE.clients.filter((c) => c.status === 'Sinistro');
+      const openTasks = STATE.tasks.filter((t) => !t.done).length;
+
+      const todayStr = DATE_LONG.format(new Date());
+      const todayCap = todayStr.charAt(0).toUpperCase() + todayStr.slice(1);
+
+      viewport.innerHTML = `
+        <div class="page-container">
+          <section class="hero-banner cascade" style="--i:0" aria-label="Resumo do dia">
+            <div class="hero-inner">
+              <div>
+                <div class="hero-eyebrow">
+                  <span class="hero-eyebrow-dot" aria-hidden="true"></span>
+                  <span>${escapeHtml(todayCap)}</span>
+                </div>
+                <h1 class="hero-title">Bom dia, Ana</h1>
+                <p class="hero-subtitle">
+                  Você tem <strong class="tabular" style="color:var(--text-primary);">${renov7.length} renovações</strong> nos próximos 7 dias,
+                  <strong class="tabular" style="color:var(--text-primary);">${sinistros.length} sinistros</strong> em acompanhamento e
+                  <strong class="tabular" style="color:var(--text-primary);">${openTasks} tarefas</strong> abertas hoje.
+                </p>
+              </div>
+              <div class="hero-pills">
+                <div class="hero-stat-pill">
+                  <div class="hero-stat-val tabular">${renov7.length} <span style="font-size:12px;color:var(--text-muted);font-weight:500;">/ ${renov30.length}</span></div>
+                  <div class="hero-stat-lbl">Renovações 7d / 30d</div>
+                </div>
+                <div class="hero-stat-pill">
+                  <div class="hero-stat-val tabular">${sinistros.length}</div>
+                  <div class="hero-stat-lbl">Sinistros ativos</div>
+                </div>
+                <div class="hero-stat-pill">
+                  <div class="hero-stat-val tabular">${STATE.deals.length}</div>
+                  <div class="hero-stat-lbl">Negócios no pipeline</div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="shortcuts-grid" aria-label="Atalhos rápidos">
+            <button type="button" class="shortcut-card featured cascade" style="--i:1" data-action="novo-cliente">
+              <span class="shortcut-icon">${ICONS.userPlus}</span>
+              <span>
+                <span class="shortcut-title">Novo cliente</span>
+                <span class="shortcut-desc">Cadastrar PF ou PJ na carteira</span>
+              </span>
+            </button>
+            <button type="button" class="shortcut-card cascade" style="--i:2" data-action="nova-apolice">
+              <span class="shortcut-icon">${ICONS.shield}</span>
+              <span>
+                <span class="shortcut-title">Nova apólice</span>
+                <span class="shortcut-desc">Vincular emissão e comissão</span>
+              </span>
+            </button>
+            <button type="button" class="shortcut-card cascade" style="--i:3" data-action="registrar-sinistro">
+              <span class="shortcut-icon">${ICONS.sinistro}</span>
+              <span>
+                <span class="shortcut-title">Registrar sinistro</span>
+                <span class="shortcut-desc">Abrir ocorrência na linha do tempo</span>
+              </span>
+            </button>
+            <button type="button" class="shortcut-card cascade" style="--i:4" data-action="importar-planilha">
+              <span class="shortcut-icon">${ICONS.upload}</span>
+              <span>
+                <span class="shortcut-title">Importar planilha</span>
+                <span class="shortcut-desc">CSV ou XLSX de renovações</span>
+              </span>
+            </button>
+          </section>
+
+          <div class="home-grid">
+            <section class="panel cascade" style="--i:5" aria-label="Renovações prioritárias">
+              <div class="section-head">
+                <div>
+                  <h2 class="section-title">Renovações prioritárias (próximos 15 dias)</h2>
+                  <p class="section-sub">Clique em um cliente para revisar apólice e histórico</p>
+                </div>
+                <button type="button" class="btn btn-ghost btn-sm" id="homeVerRenovacoes">Ver todas</button>
+              </div>
+              <div class="list-rows">
+                ${STATE.clients
+                  .filter((c) => c.venceEmDias <= 15)
+                  .sort((a, b) => a.venceEmDias - b.venceEmDias)
+                  .slice(0, 6)
+                  .map((c) => `
+                    <div class="list-row clickable" role="button" tabindex="0" data-open-client="${escapeHtml(c.id)}">
+                      <div class="client-cell">
+                        <span class="avatar-initials">${escapeHtml(getInitials(c.nome))}</span>
+                        <div>
+                          <div class="client-name">${escapeHtml(c.nome)}</div>
+                          <div class="client-doc">${escapeHtml(c.ramo)} · ${escapeHtml(c.seguradora)}</div>
+                        </div>
+                      </div>
+                      <div style="text-align:right;flex-shrink:0;">
+                        <div class="tabular" style="font-weight:600;font-size:13px;">${fmtCurrency(c.premio)}</div>
+                        <span class="badge ${c.venceEmDias < 0 ? 'badge-error' : c.venceEmDias <= 7 ? 'badge-warn' : 'badge-neutral'}">
+                          ${c.venceEmDias < 0 ? `Vencida há ${Math.abs(c.venceEmDias)}d` : `Vence em ${c.venceEmDias}d`}
+                        </span>
+                      </div>
+                    </div>`).join('')}
+              </div>
+            </section>
+
+            <section class="panel cascade" style="--i:6" aria-label="Tarefas do dia">
+              <div class="section-head">
+                <div>
+                  <h2 class="section-title">Agenda operacional</h2>
+                  <p class="section-sub"><span class="tabular">${openTasks}</span> pendentes · clique para concluir</p>
+                </div>
+                <a href="#pipeline" class="btn btn-ghost btn-sm">Ir ao Pipeline</a>
+              </div>
+              <div>
+                ${STATE.tasks.map((t) => `
+                  <button type="button" class="task-row ${t.done ? 'done' : ''}" data-toggle-task="${escapeHtml(t.id)}">
+                    <span class="task-check" aria-hidden="true">${t.done ? ICONS.check : ''}</span>
+                    <span>
+                      <div class="task-text">${escapeHtml(t.text)}</div>
+                      <div class="task-meta">${escapeHtml(t.meta)}</div>
+                    </span>
+                  </button>`).join('')}
+              </div>
+            </section>
+          </div>
+        </div>
+      `;
+
+      viewport.querySelectorAll('[data-action]').forEach((btn) => {
+        btn.addEventListener('click', () => openActionModal(btn.getAttribute('data-action')));
+      });
+      viewport.querySelectorAll('[data-open-client]').forEach((row) => {
+        const go = () => { window.location.hash = `#cliente/${row.getAttribute('data-open-client')}`; };
+        row.addEventListener('click', go);
+        row.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+      });
+      viewport.querySelectorAll('[data-toggle-task]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const t = STATE.tasks.find((item) => item.id === btn.getAttribute('data-toggle-task'));
+          if (t) {
+            t.done = !t.done;
+            renderHome();
+            showToast(t.done ? 'Tarefa marcada como concluída' : 'Tarefa reaberta');
+          }
+        });
+      });
+      const verRenov = document.getElementById('homeVerRenovacoes');
+      if (verRenov) {
+        verRenov.addEventListener('click', () => {
+          STATE.clientFilters.status = 'A renovar';
+          STATE.clientFilters.ramo = '';
+          STATE.clientFilters.seguradora = '';
+          window.location.hash = '#clientes';
+        });
+      }
+    }
+
+    /* =========================================================================
+       9. TELA 2 — DASHBOARD (KPIs com count-up + gráficos SVG/CSS)
+       ========================================================================= */
+    function animateCountUp(el, targetVal, formatter) {
+      if (prefersReducedMotion()) {
+        el.textContent = formatter(targetVal);
+        return;
+      }
+      const duration = 720;
+      const start = performance.now();
+      function tick(now) {
+        const t = Math.min(1, (now - start) / duration);
+        const eased = 1 - Math.pow(1 - t, 3);
+        el.textContent = formatter(targetVal * eased);
+        if (t < 1) requestAnimationFrame(tick);
+        else el.textContent = formatter(targetVal);
+      }
+      requestAnimationFrame(tick);
+    }
+
+    function buildSparkline(values, accent) {
+      const w = 72, h = 24;
+      const min = Math.min(...values), max = Math.max(...values);
+      const span = max - min || 1;
+      const pts = values.map((v, i) => {
+        const x = (i / (values.length - 1)) * (w - 4) + 2;
+        const y = h - 3 - ((v - min) / span) * (h - 6);
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      }).join(' ');
+      return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true">
+        <polyline fill="none" stroke="${accent}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" points="${pts}"/>
+      </svg>`;
+    }
+
+    function renderDashboard() {
+      const mult = STATE.dashboardPeriod === 'ano' ? 11.4 : STATE.dashboardPeriod === 'trimestre' ? 2.95 : 1;
+      const basePremio = STATE.clients.reduce((sum, c) => sum + c.policies.reduce((s, p) => s + p.premio, 0), 0);
+      const baseComissao = STATE.clients.reduce((sum, c) => sum + c.policies.reduce((s, p) => s + (p.premio * p.comissaoPct) / 100, 0), 0);
+      const totalPremio = Math.round(basePremio * mult);
+      const totalComissao = Math.round(baseComissao * mult);
+      const apolicesAtivas = STATE.clients.reduce((n, c) => n + c.policies.filter((p) => p.status !== 'Vencida').length, 0) + (STATE.dashboardPeriod === 'ano' ? 98 : STATE.dashboardPeriod === 'trimestre' ? 32 : 0);
+      const renovacoesSemana = STATE.clients.filter((c) => c.venceEmDias >= 0 && c.venceEmDias <= 7).length;
+
+      // Comissões por seguradora
+      const bySeg = SEGURADORAS.map((seg) => {
+        const total = STATE.clients.reduce((sum, c) => {
+          return sum + c.policies.filter((p) => p.seguradora === seg).reduce((s, p) => s + (p.premio * p.comissaoPct) / 100, 0);
+        }, 0) * mult;
+        const count = STATE.clients.filter((c) => c.seguradora === seg).length;
+        return { seg, total: Math.round(total), count };
+      }).sort((a, b) => b.total - a.total);
+      const maxSeg = Math.max(...bySeg.map((x) => x.total), 1);
+
+      // Prêmio por ramo
+      const ramoColors = ['#FFE600', '#7FD69A', '#D8D8D4', '#B2B2AB', '#8C8C85', '#5D5D58'];
+      const byRamo = RAMOS.map((ramo, i) => {
+        const total = STATE.clients.reduce((sum, c) => {
+          return sum + c.policies.filter((p) => p.ramo === ramo).reduce((s, p) => s + p.premio, 0);
+        }, 0) * mult;
+        return { ramo, total: Math.round(total), color: ramoColors[i % ramoColors.length] };
+      }).sort((a, b) => b.total - a.total);
+      const sumRamo = byRamo.reduce((s, x) => s + x.total, 0) || 1;
+
+      // SVG Donut segments
+      const radius = 56;
+      const circumference = 2 * Math.PI * radius;
+      let offset = 0;
+      const donutSlices = byRamo.map((item) => {
+        const frac = item.total / sumRamo;
+        const dash = frac * circumference;
+        const segSvg = `<circle cx="72" cy="72" r="${radius}" fill="none" stroke="${item.color}" stroke-width="15"
+          stroke-dasharray="${dash.toFixed(2)} ${(circumference - dash).toFixed(2)}"
+          stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 72 72)"/>`;
+        offset += dash;
+        return segSvg;
+      }).join('');
+
+      const upcoming = STATE.clients
+        .filter((c) => c.venceEmDias >= -5 && c.venceEmDias <= 30)
+        .sort((a, b) => a.venceEmDias - b.venceEmDias);
+
+      viewport.innerHTML = `
+        <div class="page-container">
+          <div class="page-header cascade" style="--i:0">
+            <div>
+              <h1 class="page-title">Dashboard executivo</h1>
+              <p class="page-desc">Produção consolidada, comissões por seguradora e vencimentos da carteira</p>
+            </div>
+            <div class="segment-control" role="tablist" aria-label="Período do dashboard">
+              <button type="button" class="segment-btn ${STATE.dashboardPeriod === 'mes' ? 'active' : ''}" data-period="mes">Este mês</button>
+              <button type="button" class="segment-btn ${STATE.dashboardPeriod === 'trimestre' ? 'active' : ''}" data-period="trimestre">Trimestre</button>
+              <button type="button" class="segment-btn ${STATE.dashboardPeriod === 'ano' ? 'active' : ''}" data-period="ano">Acumulado ano</button>
+            </div>
+          </div>
+
+          <section class="kpi-grid" aria-label="Indicadores principais">
+            <div class="kpi-card cascade" style="--i:1">
+              <div class="kpi-top"><span>Prêmio total</span><span class="badge badge-neutral">Carteira</span></div>
+              <div class="kpi-value tabular" id="kpiPremio">${fmtCurrency(0)}</div>
+              <div class="kpi-foot">
+                <span class="kpi-delta up tabular">▲ 12,4% vs mês anterior</span>
+                ${buildSparkline([34, 38, 36, 44, 49, 53, 59], '#FFE600')}
+              </div>
+            </div>
+
+            <div class="kpi-card cascade" style="--i:2">
+              <div class="kpi-top"><span>Comissões do mês</span><span class="badge badge-success">Repasse</span></div>
+              <div class="kpi-value tabular" id="kpiComissao">${fmtCurrency(0)}</div>
+              <div class="kpi-foot">
+                <span class="kpi-delta up tabular">▲ 8,9% vs mês anterior</span>
+                ${buildSparkline([22, 25, 24, 29, 31, 35, 38], '#7FD69A')}
+              </div>
+            </div>
+
+            <div class="kpi-card cascade" style="--i:3">
+              <div class="kpi-top"><span>Apólices ativas</span><span class="badge badge-neutral">Vigentes</span></div>
+              <div class="kpi-value tabular" id="kpiApolices">0</div>
+              <div class="kpi-foot">
+                <span class="kpi-delta up tabular">▲ 5,2% vs mês anterior</span>
+                ${buildSparkline([18, 20, 21, 23, 25, 28, 31], '#B2B2AB')}
+              </div>
+            </div>
+
+            <div class="kpi-card cascade" style="--i:4">
+              <div class="kpi-top"><span>Renovações da semana</span><span class="badge badge-warn">Próx. 7d</span></div>
+              <div class="kpi-value tabular" id="kpiRenovacoes">0</div>
+              <div class="kpi-foot">
+                <span class="kpi-delta neutral tabular">▼ 2 vs semana ant.</span>
+                ${buildSparkline([9, 7, 11, 8, 6, 5, 4], '#FFE600')}
+              </div>
+            </div>
+          </section>
+
+          <section class="charts-grid" aria-label="Gráficos de produção">
+            <div class="panel cascade" style="--i:5">
+              <div class="section-head">
+                <div>
+                  <h2 class="section-title">Comissões por seguradora</h2>
+                  <p class="section-sub">Clique em uma seguradora para filtrar a lista de clientes</p>
+                </div>
+                <span class="badge badge-neutral tabular">Top 5</span>
+              </div>
+              <div class="bar-chart">
+                ${bySeg.map((item, idx) => `
+                  <button type="button" class="bar-row" data-filter-seg="${escapeHtml(item.seg)}">
+                    <span class="bar-label">${escapeHtml(item.seg)}</span>
+                    <span class="bar-track" aria-hidden="true">
+                      <span class="bar-fill ${idx === 0 ? 'top' : ''}" style="width:${Math.max(8, Math.round((item.total / maxSeg) * 100))}%"></span>
+                    </span>
+                    <span class="bar-val tabular">${fmtCurrencyRound(item.total)}</span>
+                  </button>`).join('')}
+              </div>
+            </div>
+
+            <div class="panel cascade" style="--i:6">
+              <div class="section-head">
+                <div>
+                  <h2 class="section-title">Prêmio por ramo</h2>
+                  <p class="section-sub">Distribuição proporcional da carteira ativa</p>
+                </div>
+                <span class="badge badge-neutral tabular">${RAMOS.length} ramos</span>
+              </div>
+              <div class="donut-layout">
+                <svg width="144" height="144" viewBox="0 0 144 144" role="img" aria-label="Gráfico de rosca de prêmio por ramo">
+                  <circle cx="72" cy="72" r="${radius}" fill="none" stroke="var(--bg-canvas)" stroke-width="15"/>
+                  ${donutSlices}
+                  <text x="72" y="69" text-anchor="middle" fill="var(--text-primary)" font-size="14" font-weight="700" class="tabular">${fmtCurrencyRound(sumRamo)}</text>
+                  <text x="72" y="85" text-anchor="middle" fill="var(--text-muted)" font-size="10.5">prêmio total</text>
+                </svg>
+                <div class="legend-list">
+                  ${byRamo.map((item) => {
+                    const pct = Math.round((item.total / sumRamo) * 100);
+                    return `
+                      <button type="button" class="legend-item" data-filter-ramo="${escapeHtml(item.ramo)}">
+                        <span class="legend-left">
+                          <span class="legend-swatch" style="background:${item.color};"></span>
+                          <span>${escapeHtml(item.ramo)}</span>
+                        </span>
+                        <span class="tabular" style="color:var(--text-muted);">${pct}% · <strong style="color:var(--text-primary);">${fmtCurrencyRound(item.total)}</strong></span>
+                      </button>`;
+                  }).join('')}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel cascade" style="--i:7" aria-label="Vencimentos próximos">
+            <div class="section-head">
+              <div>
+                <h2 class="section-title">Vencimentos nos próximos 30 dias</h2>
+                <p class="section-sub">${upcoming.length} apólices exigem atenção de renovação</p>
+              </div>
+              <a href="#clientes" class="btn btn-secondary btn-sm">Abrir lista completa</a>
+            </div>
+            <div class="table-scroll" style="max-height:280px;">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Cliente</th>
+                    <th>Ramo</th>
+                    <th>Seguradora</th>
+                    <th>Apólice</th>
+                    <th>Prêmio</th>
+                    <th>Vigência</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${upcoming.map((c) => {
+                    const pol = c.policies[0];
+                    const fillPct = c.venceEmDias <= 0 ? 100 : Math.max(12, Math.min(100, Math.round(((365 - c.venceEmDias) / 365) * 100)));
+                    const fillCls = c.venceEmDias <= 5 ? 'urgent' : c.venceEmDias <= 15 ? 'soon' : '';
+                    return `
+                      <tr data-open-client="${escapeHtml(c.id)}">
+                        <td>
+                          <div class="client-name">${escapeHtml(c.nome)}</div>
+                          <div class="client-doc mono">${escapeHtml(c.doc)}</div>
+                        </td>
+                        <td>${escapeHtml(c.ramo)}</td>
+                        <td>${escapeHtml(c.seguradora)}</td>
+                        <td class="mono" style="font-size:12px;color:var(--text-secondary);">${escapeHtml(pol.numero)}</td>
+                        <td class="tabular" style="font-weight:600;">${fmtCurrency(c.premio)}</td>
+                        <td class="vigencia-cell">
+                          <div class="vigencia-text tabular">${c.venceEmDias < 0 ? `Vencida há ${Math.abs(c.venceEmDias)}d` : `Vence em ${c.venceEmDias}d`}</div>
+                          <div class="vigencia-bar"><div class="vigencia-fill ${fillCls}" style="width:${fillPct}%"></div></div>
+                        </td>
+                      </tr>`;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      `;
+
+      // Animar contadores KPI
+      animateCountUp(document.getElementById('kpiPremio'), totalPremio, fmtCurrency);
+      animateCountUp(document.getElementById('kpiComissao'), totalComissao, fmtCurrency);
+      animateCountUp(document.getElementById('kpiApolices'), apolicesAtivas, (v) => NUM_INT.format(Math.round(v)));
+      animateCountUp(document.getElementById('kpiRenovacoes'), renovacoesSemana, (v) => NUM_INT.format(Math.round(v)));
+
+      viewport.querySelectorAll('[data-period]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          STATE.dashboardPeriod = btn.getAttribute('data-period');
+          renderDashboard();
+        });
+      });
+      viewport.querySelectorAll('[data-filter-seg]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          STATE.clientFilters.seguradora = btn.getAttribute('data-filter-seg');
+          STATE.clientFilters.ramo = '';
+          STATE.clientFilters.status = '';
+          window.location.hash = '#clientes';
+        });
+      });
+      viewport.querySelectorAll('[data-filter-ramo]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          STATE.clientFilters.ramo = btn.getAttribute('data-filter-ramo');
+          STATE.clientFilters.seguradora = '';
+          STATE.clientFilters.status = '';
+          window.location.hash = '#clientes';
+        });
+      });
+      viewport.querySelectorAll('[data-open-client]').forEach((tr) => {
+        tr.addEventListener('click', () => {
+          window.location.hash = `#cliente/${tr.getAttribute('data-open-client')}`;
+        });
+      });
+    }
+
+    /* =========================================================================
+       10. TELA 3 — LISTA DE CLIENTES (Busca + Chips + Ordenação)
+       ========================================================================= */
+    function statusBadgeClass(status) {
+      if (status === 'Ativa') return 'badge-success';
+      if (status === 'A renovar') return 'badge-warn';
+      if (status === 'Sinistro' || status === 'Vencida') return 'badge-error';
+      return 'badge-neutral';
+    }
+
+    function getFilteredClients() {
+      const f = STATE.clientFilters;
+      const q = f.q.trim().toLowerCase();
+      let list = STATE.clients.filter((c) => {
+        if (f.status && c.status !== f.status) return false;
+        if (f.ramo && c.ramo !== f.ramo) return false;
+        if (f.seguradora && c.seguradora !== f.seguradora) return false;
+        if (q) {
+          const hay = `${c.nome} ${c.doc} ${c.ramo} ${c.seguradora} ${c.cidade} ${c.email} ${c.tags.join(' ')} ${c.policies.map((p) => p.numero).join(' ')}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      const dir = f.sortDir === 'desc' ? -1 : 1;
+      list = list.slice().sort((a, b) => {
+        if (f.sortBy === 'nome') return a.nome.localeCompare(b.nome, 'pt-BR') * dir;
+        if (f.sortBy === 'premio') return (a.premio - b.premio) * dir;
+        if (f.sortBy === 'seguradora') return a.seguradora.localeCompare(b.seguradora, 'pt-BR') * dir;
+        if (f.sortBy === 'status') return a.status.localeCompare(b.status, 'pt-BR') * dir;
+        if (f.sortBy === 'ramo') return a.ramo.localeCompare(b.ramo, 'pt-BR') * dir;
+        return (a.venceEmDias - b.venceEmDias) * dir;
+      });
+      return list;
+    }
+
+    function renderClientes(focusSearch) {
+      const f = STATE.clientFilters;
+      const filtered = getFilteredClients();
+      const hasAnyFilter = Boolean(f.q || f.status || f.ramo || f.seguradora);
+
+      const sortArrow = (col) => {
+        if (f.sortBy !== col) return '<span style="opacity:0.35;">↕</span>';
+        return f.sortDir === 'asc' ? '<span>↑</span>' : '<span>↓</span>';
+      };
+
+      viewport.innerHTML = `
+        <div class="page-container">
+          <div class="page-header cascade" style="--i:0">
+            <div>
+              <h1 class="page-title">Clientes</h1>
+              <p class="page-desc"><span class="tabular">${filtered.length}</span> de <span class="tabular">${STATE.clients.length}</span> clientes na carteira fictícia Schmid</p>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              ${hasAnyFilter ? '<button type="button" class="btn btn-ghost btn-sm" id="btnClearFilters">Limpar filtros</button>' : ''}
+              <button type="button" class="btn btn-primary btn-sm" id="btnClientesNew">${ICONS.plus}<span>Novo cliente</span></button>
+            </div>
+          </div>
+
+          <div class="filter-toolbar cascade" style="--i:1">
+            <div class="search-row">
+              <div class="search-box">
+                ${ICONS.search}
+                <input type="search" class="input" id="clientSearchInput" value="${escapeHtml(f.q)}" placeholder="Buscar por nome, CPF/CNPJ mascarado, seguradora, apólice ou cidade…" aria-label="Buscar clientes" />
+              </div>
+              <select class="select" id="clientSortSelect" aria-label="Ordenar clientes">
+                <option value="venceEmDias:asc" ${f.sortBy === 'venceEmDias' && f.sortDir === 'asc' ? 'selected' : ''}>Renovação mais próxima</option>
+                <option value="premio:desc" ${f.sortBy === 'premio' && f.sortDir === 'desc' ? 'selected' : ''}>Maior prêmio anual</option>
+                <option value="premio:asc" ${f.sortBy === 'premio' && f.sortDir === 'asc' ? 'selected' : ''}>Menor prêmio anual</option>
+                <option value="nome:asc" ${f.sortBy === 'nome' && f.sortDir === 'asc' ? 'selected' : ''}>Nome (A–Z)</option>
+              </select>
+            </div>
+
+            <div class="chips-strip" role="group" aria-label="Filtros por status">
+              <span class="chips-group-label">Status</span>
+              ${STATUS_LIST.map((st) => `
+                <button type="button" class="chip ${f.status === st ? 'active' : ''}" data-chip-status="${escapeHtml(st)}">${escapeHtml(st)}</button>
+              `).join('')}
+              <span class="chips-divider" aria-hidden="true"></span>
+              <span class="chips-group-label">Ramo</span>
+              ${RAMOS.map((rm) => `
+                <button type="button" class="chip ${f.ramo === rm ? 'active' : ''}" data-chip-ramo="${escapeHtml(rm)}">${escapeHtml(rm)}</button>
+              `).join('')}
+            </div>
+
+            <div class="chips-strip" role="group" aria-label="Filtros por seguradora">
+              <span class="chips-group-label">Seguradora</span>
+              ${SEGURADORAS.map((sg) => `
+                <button type="button" class="chip ${f.seguradora === sg ? 'active' : ''}" data-chip-seg="${escapeHtml(sg)}">${escapeHtml(sg)}</button>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="table-wrap cascade" style="--i:2">
+            ${filtered.length === 0 ? `
+              <div class="empty-state">
+                <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="1.3" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/><line x1="8" y1="11" x2="14" y2="11"/>
+                </svg>
+                <h2 class="empty-title">Nenhum cliente encontrado</h2>
+                <p class="empty-desc">Nenhum registro corresponde à combinação atual de busca e filtros.</p>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnEmptyReset">Limpar filtros</button>
+              </div>
+            ` : `
+              <div class="table-scroll">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th><button type="button" class="th-sort ${f.sortBy === 'nome' ? 'active' : ''}" data-sort="nome">Cliente ${sortArrow('nome')}</button></th>
+                      <th><button type="button" class="th-sort ${f.sortBy === 'ramo' ? 'active' : ''}" data-sort="ramo">Ramo ${sortArrow('ramo')}</button></th>
+                      <th><button type="button" class="th-sort ${f.sortBy === 'seguradora' ? 'active' : ''}" data-sort="seguradora">Seguradora ${sortArrow('seguradora')}</button></th>
+                      <th><button type="button" class="th-sort ${f.sortBy === 'status' ? 'active' : ''}" data-sort="status">Status ${sortArrow('status')}</button></th>
+                      <th><button type="button" class="th-sort ${f.sortBy === 'premio' ? 'active' : ''}" data-sort="premio">Prêmio anual ${sortArrow('premio')}</button></th>
+                      <th><button type="button" class="th-sort ${f.sortBy === 'venceEmDias' ? 'active' : ''}" data-sort="venceEmDias">Vigência ${sortArrow('venceEmDias')}</button></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${filtered.map((c) => {
+                      const fillPct = c.venceEmDias <= 0 ? 100 : Math.max(10, Math.min(100, Math.round(((365 - c.venceEmDias) / 365) * 100)));
+                      const fillCls = c.venceEmDias <= 5 ? 'urgent' : c.venceEmDias <= 15 ? 'soon' : '';
+                      return `
+                        <tr tabindex="0" data-open-client="${escapeHtml(c.id)}">
+                          <td>
+                            <div class="client-cell">
+                              <span class="avatar-initials">${escapeHtml(getInitials(c.nome))}</span>
+                              <div>
+                                <div class="client-name">${escapeHtml(c.nome)}</div>
+                                <div class="client-doc mono">${escapeHtml(c.doc)} · ${escapeHtml(c.cidade)}</div>
+                              </div>
+                            </div>
+                          </td>
+                          <td>${escapeHtml(c.ramo)}</td>
+                          <td style="color:var(--text-secondary);">${escapeHtml(c.seguradora)}</td>
+                          <td>
+                            <span class="badge ${statusBadgeClass(c.status)}">
+                              <span class="badge-dot" aria-hidden="true"></span>${escapeHtml(c.status)}
+                            </span>
+                          </td>
+                          <td class="tabular" style="font-weight:600;">${fmtCurrency(c.premio)}</td>
+                          <td class="vigencia-cell">
+                            <div class="vigencia-text tabular">${c.venceEmDias < 0 ? `Vencida há ${Math.abs(c.venceEmDias)}d` : `Vence em ${c.venceEmDias}d`}</div>
+                            <div class="vigencia-bar"><div class="vigencia-fill ${fillCls}" style="width:${fillPct}%"></div></div>
+                          </td>
+                        </tr>`;
+                    }).join('')}
+                  </tbody>
+                </table>
+              </div>
+            `}
+          </div>
+        </div>
+      `;
+
+      const searchEl = document.getElementById('clientSearchInput');
+      if (searchEl) {
+        if (focusSearch) {
+          searchEl.focus();
+          searchEl.setSelectionRange(searchEl.value.length, searchEl.value.length);
+        }
+        searchEl.addEventListener('input', (e) => {
+          STATE.clientFilters.q = e.target.value;
+          renderClientes(true);
+        });
+      }
+
+      const sortSel = document.getElementById('clientSortSelect');
+      if (sortSel) {
+        sortSel.addEventListener('change', (e) => {
+          const [col, dir] = e.target.value.split(':');
+          STATE.clientFilters.sortBy = col;
+          STATE.clientFilters.sortDir = dir;
+          renderClientes(false);
+        });
+      }
+
+      viewport.querySelectorAll('[data-chip-status]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const v = btn.getAttribute('data-chip-status');
+          STATE.clientFilters.status = STATE.clientFilters.status === v ? '' : v;
+          renderClientes(false);
+        });
+      });
+      viewport.querySelectorAll('[data-chip-ramo]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const v = btn.getAttribute('data-chip-ramo');
+          STATE.clientFilters.ramo = STATE.clientFilters.ramo === v ? '' : v;
+          renderClientes(false);
+        });
+      });
+      viewport.querySelectorAll('[data-chip-seg]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const v = btn.getAttribute('data-chip-seg');
+          STATE.clientFilters.seguradora = STATE.clientFilters.seguradora === v ? '' : v;
+          renderClientes(false);
+        });
+      });
+      viewport.querySelectorAll('[data-sort]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const col = btn.getAttribute('data-sort');
+          if (STATE.clientFilters.sortBy === col) {
+            STATE.clientFilters.sortDir = STATE.clientFilters.sortDir === 'asc' ? 'desc' : 'asc';
+          } else {
+            STATE.clientFilters.sortBy = col;
+            STATE.clientFilters.sortDir = col === 'premio' ? 'desc' : 'asc';
+          }
+          renderClientes(false);
+        });
+      });
+
+      const resetAll = () => {
+        STATE.clientFilters.q = '';
+        STATE.clientFilters.status = '';
+        STATE.clientFilters.ramo = '';
+        STATE.clientFilters.seguradora = '';
+        renderClientes(false);
+      };
+      const btnClear = document.getElementById('btnClearFilters');
+      if (btnClear) btnClear.addEventListener('click', resetAll);
+      const btnEmpty = document.getElementById('btnEmptyReset');
+      if (btnEmpty) btnEmpty.addEventListener('click', resetAll);
+
+      const btnNew = document.getElementById('btnClientesNew');
+      if (btnNew) btnNew.addEventListener('click', () => openActionModal('novo-cliente'));
+
+      viewport.querySelectorAll('tbody tr[data-open-client]').forEach((tr) => {
+        const go = () => { window.location.hash = `#cliente/${tr.getAttribute('data-open-client')}`; };
+        tr.addEventListener('click', go);
+        tr.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+      });
+    }
+
+    /* =========================================================================
+       11. TELA 4 — DETALHE DO CLIENTE
+       ========================================================================= */
+    function timelineMeta(tipo) {
+      if (tipo === 'ligacao') return { label: 'Ligação', icon: ICONS.phone, cls: 'tipo-ligacao' };
+      if (tipo === 'whatsapp') return { label: 'WhatsApp', icon: ICONS.whatsapp, cls: 'tipo-whatsapp' };
+      if (tipo === 'email') return { label: 'E-mail', icon: ICONS.mail, cls: 'tipo-email' };
+      if (tipo === 'sinistro') return { label: 'Sinistro', icon: ICONS.sinistro, cls: 'tipo-sinistro' };
+      return { label: 'Nota interna', icon: ICONS.note, cls: 'tipo-nota' };
+    }
+
+    function renderClienteDetail(clientId) {
+      const c = getClientById(clientId) || STATE.clients[0];
+      if (!c) return;
+
+      const totalPremio = c.policies.reduce((s, p) => s + p.premio, 0);
+      const totalComissao = c.policies.reduce((s, p) => s + (p.premio * p.comissaoPct) / 100, 0);
+      const sinistrosEv = c.timeline.filter((ev) => ev.tipo === 'sinistro');
+      const visibleTimeline = STATE.detailTimelineFilter === 'all'
+        ? c.timeline
+        : c.timeline.filter((ev) => ev.tipo === STATE.detailTimelineFilter);
+
+      viewport.innerHTML = `
+        <div class="page-container">
+          <div class="cascade" style="margin-bottom:12px;--i:0">
+            <a href="#clientes" class="btn btn-ghost btn-sm">${ICONS.arrowLeft}<span>Voltar para Clientes</span></a>
+          </div>
+
+          <section class="detail-header cascade" style="--i:1" aria-label="Cabeçalho do cliente">
+            <div class="detail-id-block">
+              <div class="detail-avatar" aria-hidden="true">${escapeHtml(getInitials(c.nome))}</div>
+              <div style="min-width:0;">
+                <div class="detail-name-row">
+                  <h1 class="detail-name">${escapeHtml(c.nome)}</h1>
+                  <span class="badge ${statusBadgeClass(c.status)}"><span class="badge-dot"></span>${escapeHtml(c.status)}</span>
+                  <span class="badge badge-neutral">${escapeHtml(c.tipo)}</span>
+                </div>
+                <div class="detail-meta-row">
+                  <span class="mono">${escapeHtml(c.doc)}</span>
+                  <button type="button" class="btn btn-ghost btn-sm" id="btnCopyDoc" aria-label="Copiar documento mascarado">${ICONS.copy}<span>Copiar</span></button>
+                  <span>·</span>
+                  <span>${escapeHtml(c.cidade)}</span>
+                  <span>·</span>
+                  <span>${escapeHtml(c.seguradora)}</span>
+                </div>
+                <div class="tag-row">
+                  ${c.tags.map((t) => `<span class="tag-pill">${escapeHtml(t)}</span>`).join('')}
+                </div>
+              </div>
+            </div>
+
+            <div class="detail-actions">
+              <button type="button" class="btn btn-secondary" id="btnCallClient">${ICONS.phone}<span>Ligar</span></button>
+              <button type="button" class="btn btn-secondary" id="btnWhatsClient">${ICONS.whatsapp}<span>WhatsApp</span></button>
+              <button type="button" class="btn btn-primary" id="btnNewQuote">${ICONS.spark}<span>Nova cotação</span></button>
+            </div>
+          </section>
+
+          <div class="detail-grid">
+            <div class="cascade" style="--i:2">
+              <div class="tabs-bar" role="tablist">
+                <button type="button" class="tab-btn ${STATE.detailTab === 'timeline' ? 'active' : ''}" data-detail-tab="timeline" role="tab">Linha do tempo (${c.timeline.length})</button>
+                <button type="button" class="tab-btn ${STATE.detailTab === 'apolices' ? 'active' : ''}" data-detail-tab="apolices" role="tab">Apólices (${c.policies.length})</button>
+                <button type="button" class="tab-btn ${STATE.detailTab === 'sinistros' ? 'active' : ''}" data-detail-tab="sinistros" role="tab">Sinistros (${sinistrosEv.length})</button>
+              </div>
+
+              ${STATE.detailTab === 'timeline' ? `
+                <form class="note-composer" id="quickNoteForm">
+                  <label for="quickNoteInput" class="sr-only">Adicionar nota ou registro à linha do tempo</label>
+                  <textarea id="quickNoteInput" placeholder="Registrar nota rápida, resumo de ligação ou retorno do segurado… (Ctrl+Enter para salvar)"></textarea>
+                  <div class="note-composer-foot">
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                      <select class="select" id="quickNoteType" aria-label="Tipo de registro" style="height:29px;padding:0 8px;font-size:12px;">
+                        <option value="nota">Nota interna</option>
+                        <option value="ligacao">Ligação</option>
+                        <option value="whatsapp">WhatsApp</option>
+                        <option value="email">E-mail</option>
+                        <option value="sinistro">Sinistro</option>
+                      </select>
+                      <span style="font-size:11.5px;color:var(--text-muted);">Entra no topo da linha do tempo</span>
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-sm">Registrar nota</button>
+                  </div>
+                </form>
+
+                <div class="chips-strip" style="margin-bottom:12px;" role="group" aria-label="Filtrar linha do tempo">
+                  ${[
+                    ['all', 'Tudo'],
+                    ['ligacao', 'Ligações'],
+                    ['whatsapp', 'WhatsApp'],
+                    ['email', 'E-mails'],
+                    ['sinistro', 'Sinistros'],
+                    ['nota', 'Notas']
+                  ].map(([k, lbl]) => `
+                    <button type="button" class="chip ${STATE.detailTimelineFilter === k ? 'active' : ''}" data-tl-filter="${k}">${lbl}</button>
+                  `).join('')}
+                </div>
+
+                <div class="timeline">
+                  ${visibleTimeline.length === 0 ? `
+                    <div class="panel empty-state" style="padding:30px;">
+                      <p class="empty-desc">Nenhum registro deste tipo na linha do tempo.</p>
+                    </div>
+                  ` : visibleTimeline.map((ev) => {
+                    const meta = timelineMeta(ev.tipo);
+                    return `
+                      <article class="timeline-item">
+                        <div class="timeline-icon ${meta.cls}" aria-hidden="true">${meta.icon}</div>
+                        <div class="timeline-card">
+                          <div class="timeline-card-head">
+                            <span class="timeline-type">${meta.label} <span style="font-weight:400;color:var(--text-muted);">· ${escapeHtml(ev.autor)}</span></span>
+                            <span class="timeline-date tabular" title="${fmtDate(ev.quando)}">${fmtRelative(ev.quando)} · ${fmtDate(ev.quando)}</span>
+                          </div>
+                          <p class="timeline-body">${escapeHtml(ev.texto)}</p>
+                        </div>
+                      </article>`;
+                  }).join('')}
+                </div>
+              ` : STATE.detailTab === 'apolices' ? `
+                <div class="panel" style="padding:0;overflow:hidden;">
+                  <div class="table-scroll">
+                    <table class="data-table" style="min-width:600px;">
+                      <thead>
+                        <tr>
+                          <th>Nº Apólice</th>
+                          <th>Ramo</th>
+                          <th>Seguradora</th>
+                          <th>Vigência</th>
+                          <th>Prêmio</th>
+                          <th>Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        ${c.policies.map((p) => `
+                          <tr style="cursor:default;">
+                            <td>
+                              <button type="button" class="btn btn-ghost btn-sm mono" data-copy-pol="${escapeHtml(p.numero)}" style="padding:0 4px;">
+                                ${escapeHtml(p.numero)} ${ICONS.copy}
+                              </button>
+                            </td>
+                            <td>${escapeHtml(p.ramo)}</td>
+                            <td>${escapeHtml(p.seguradora)}</td>
+                            <td class="tabular" style="font-size:12px;color:var(--text-secondary);">${fmtDate(p.inicio)} – ${fmtDate(p.fim)}</td>
+                            <td class="tabular" style="font-weight:600;">${fmtCurrency(p.premio)}</td>
+                            <td><span class="badge ${statusBadgeClass(p.status)}">${escapeHtml(p.status)}</span></td>
+                          </tr>`).join('')}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ` : `
+                ${sinistrosEv.length === 0 ? `
+                  <div class="panel empty-state">
+                    <h2 class="empty-title">Nenhum sinistro registrado</h2>
+                    <p class="empty-desc">Este cliente não possui ocorrências de sinistro abertas ou encerradas.</p>
+                    <button type="button" class="btn btn-secondary btn-sm" id="btnLogSinistroHere">${ICONS.sinistro}<span>Registrar sinistro</span></button>
+                  </div>
+                ` : `
+                  <div class="timeline">
+                    ${sinistrosEv.map((ev) => `
+                      <article class="timeline-item">
+                        <div class="timeline-icon tipo-sinistro">${ICONS.sinistro}</div>
+                        <div class="timeline-card">
+                          <div class="timeline-card-head">
+                            <span class="timeline-type">Sinistro · ${escapeHtml(ev.autor)}</span>
+                            <span class="timeline-date tabular">${fmtRelative(ev.quando)} · ${fmtDate(ev.quando)}</span>
+                          </div>
+                          <p class="timeline-body">${escapeHtml(ev.texto)}</p>
+                        </div>
+                      </article>`).join('')}
+                  </div>
+                `}
+              `}
+            </div>
+
+            <aside class="inspector cascade" style="--i:3" aria-label="Atributos do cliente">
+              <h2 class="inspector-title">Atributos da carteira</h2>
+              <div class="attr-list">
+                <div class="attr-row">
+                  <span class="attr-key">Status da conta</span>
+                  <select class="select" id="attrStatusSelect" aria-label="Alterar status do cliente" style="margin-top:3px;height:30px;padding:0 8px;">
+                    ${STATUS_LIST.map((st) => `<option value="${escapeHtml(st)}" ${c.status === st ? 'selected' : ''}>${escapeHtml(st)}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="attr-row">
+                  <span class="attr-key">${c.tipo === 'PJ' ? 'CNPJ (mascarado)' : 'CPF (mascarado)'}</span>
+                  <span class="attr-val mono">${escapeHtml(c.doc)}</span>
+                </div>
+                <div class="attr-row">
+                  <span class="attr-key">Telefone</span>
+                  <span class="attr-val tabular">${escapeHtml(c.telefone)}</span>
+                </div>
+                <div class="attr-row">
+                  <span class="attr-key">E-mail</span>
+                  <span class="attr-val">${escapeHtml(c.email)}</span>
+                </div>
+                <div class="attr-row">
+                  <span class="attr-key">Cidade / UF</span>
+                  <span class="attr-val">${escapeHtml(c.cidade)}</span>
+                </div>
+                <div class="attr-row">
+                  <span class="attr-key">Corretor responsável</span>
+                  <span class="attr-val">${escapeHtml(c.responsavel)}</span>
+                </div>
+                <div class="attr-row">
+                  <span class="attr-key">Prêmio total vigente</span>
+                  <span class="attr-val tabular">${fmtCurrency(totalPremio)}</span>
+                </div>
+                <div class="attr-row">
+                  <span class="attr-key">Comissão estimada</span>
+                  <span class="attr-val tabular" style="color:var(--success-text);">${fmtCurrency(totalComissao)}</span>
+                </div>
+                <div class="attr-row">
+                  <span class="attr-key">Próxima renovação</span>
+                  <span class="attr-val tabular">${fmtDate(daysFromNow(c.venceEmDias))} (${c.venceEmDias < 0 ? `vencida há ${Math.abs(c.venceEmDias)}d` : `em ${c.venceEmDias}d`})</span>
+                </div>
+              </div>
+            </aside>
+          </div>
+        </div>
+      `;
+
+      document.getElementById('btnCopyDoc').addEventListener('click', (e) => copyText(c.doc, e.currentTarget));
+
+      document.getElementById('btnCallClient').addEventListener('click', () => {
+        const ev = { id: `ev-${Date.now()}`, tipo: 'ligacao', autor: 'Ana Carvalho', quando: new Date(), texto: `Ligação iniciada para ${c.telefone} (registro rápido).` };
+        c.timeline.unshift(ev);
+        STATE.detailTab = 'timeline';
+        renderClienteDetail(c.id);
+        showToast(`Ligação registrada para ${c.nome}`, {
+          undoLabel: 'Desfazer',
+          onUndo: () => { c.timeline = c.timeline.filter((x) => x.id !== ev.id); renderClienteDetail(c.id); }
+        });
+      });
+
+      document.getElementById('btnWhatsClient').addEventListener('click', () => {
+        const ev = { id: `ev-${Date.now()}`, tipo: 'whatsapp', autor: 'Ana Carvalho', quando: new Date(), texto: `Mensagem rápida de WhatsApp enviada para ${c.telefone} confirmando atendimento.` };
+        c.timeline.unshift(ev);
+        STATE.detailTab = 'timeline';
+        renderClienteDetail(c.id);
+        showToast(`WhatsApp registrado na linha do tempo`, {
+          undoLabel: 'Desfazer',
+          onUndo: () => { c.timeline = c.timeline.filter((x) => x.id !== ev.id); renderClienteDetail(c.id); }
+        });
+      });
+
+      document.getElementById('btnNewQuote').addEventListener('click', () => openActionModal('nova-cotacao', c));
+
+      viewport.querySelectorAll('[data-detail-tab]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          STATE.detailTab = btn.getAttribute('data-detail-tab');
+          renderClienteDetail(c.id);
+        });
+      });
+
+      viewport.querySelectorAll('[data-tl-filter]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          STATE.detailTimelineFilter = btn.getAttribute('data-tl-filter');
+          renderClienteDetail(c.id);
+        });
+      });
+
+      viewport.querySelectorAll('[data-copy-pol]').forEach((btn) => {
+        btn.addEventListener('click', () => copyText(btn.getAttribute('data-copy-pol'), btn));
+      });
+
+      const logSinBtn = document.getElementById('btnLogSinistroHere');
+      if (logSinBtn) logSinBtn.addEventListener('click', () => openActionModal('registrar-sinistro', c));
+
+      const statusSel = document.getElementById('attrStatusSelect');
+      if (statusSel) {
+        statusSel.addEventListener('change', (e) => {
+          const prev = c.status;
+          c.status = e.target.value;
+          updateNavBadges();
+          renderClienteDetail(c.id);
+          showToast(`Status atualizado para "${c.status}"`, {
+            undoLabel: 'Desfazer',
+            onUndo: () => { c.status = prev; updateNavBadges(); renderClienteDetail(c.id); }
+          });
+        });
+      }
+
+      const noteForm = document.getElementById('quickNoteForm');
+      const noteInput = document.getElementById('quickNoteInput');
+      if (noteForm && noteInput) {
+        const submitNote = () => {
+          const text = noteInput.value.trim();
+          if (!text) { noteInput.focus(); return; }
+          const tipo = document.getElementById('quickNoteType').value;
+          const ev = { id: `ev-${Date.now()}`, tipo, autor: 'Ana Carvalho', quando: new Date(), texto: text };
+          c.timeline.unshift(ev);
+          STATE.detailTimelineFilter = 'all';
+          renderClienteDetail(c.id);
+          showToast('Registro adicionado à linha do tempo', {
+            undoLabel: 'Desfazer',
+            onUndo: () => { c.timeline = c.timeline.filter((x) => x.id !== ev.id); renderClienteDetail(c.id); }
+          });
+        };
+        noteForm.addEventListener('submit', (e) => { e.preventDefault(); submitNote(); });
+        noteInput.addEventListener('keydown', (e) => {
+          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); submitNote(); }
+        });
+      }
+    }
+
+    /* =========================================================================
+       12. TELA 5 — PIPELINE KANBAN (Drag-and-Drop Pointer Events + Placeholder)
+       ========================================================================= */
+    function renderPipeline() {
+      const totalAll = STATE.deals.reduce((s, d) => s + d.premio, 0);
+      const emitidaSum = STATE.deals.filter((d) => d.stage === 'emitida').reduce((s, d) => s + d.premio, 0);
+
+      viewport.innerHTML = `
+        <div class="page-container">
+          <div class="page-header cascade" style="--i:0">
+            <div>
+              <h1 class="page-title">Pipeline comercial</h1>
+              <p class="page-desc">Arraste os cards entre colunas para atualizar a soma de prêmios em tempo real</p>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" id="btnPipelineNew">${ICONS.plus}<span>Nova oportunidade</span></button>
+          </div>
+
+          <div class="pipeline-summary cascade" style="--i:1">
+            <span>Total em carteira no funil: <strong class="tabular">${fmtCurrency(totalAll)}</strong></span>
+            <span style="color:var(--border-strong);">|</span>
+            <span>Emitidas no ciclo: <strong class="tabular" style="color:var(--success-text);">${fmtCurrency(emitidaSum)}</strong></span>
+            <span style="color:var(--border-strong);">|</span>
+            <span style="color:var(--text-muted);"><span class="tabular">${STATE.deals.length}</span> oportunidades · clique no nome para abrir o cliente</span>
+          </div>
+
+          <div class="pipeline-board" id="pipelineBoard">
+            ${PIPELINE_STAGES.map((stage, sIdx) => {
+              const colDeals = STATE.deals.filter((d) => d.stage === stage.id);
+              const colSum = colDeals.reduce((s, d) => s + d.premio, 0);
+              return `
+                <section class="kanban-col cascade" style="--i:${sIdx + 2}" data-stage="${stage.id}" aria-label="Coluna ${stage.label}">
+                  <header class="kanban-col-head">
+                    <div class="kanban-col-top">
+                      <span class="kanban-stage-name">
+                        <span class="stage-dot" style="background:${stage.color};" aria-hidden="true"></span>
+                        <span>${stage.label}</span>
+                      </span>
+                      <span class="nav-badge tabular" data-col-count="${stage.id}">${colDeals.length}</span>
+                    </div>
+                    <div class="kanban-sum tabular" data-col-sum="${stage.id}">${fmtCurrency(colSum)}</div>
+                  </header>
+                  <div class="kanban-cards" data-stage-list="${stage.id}">
+                    ${colDeals.map((deal) => renderDealCard(deal, sIdx)).join('')}
+                  </div>
+                </section>`;
+            }).join('')}
+          </div>
+        </div>
+      `;
+
+      document.getElementById('btnPipelineNew').addEventListener('click', () => openActionModal('nova-cotacao'));
+      attachKanbanInteractions();
+
+      if (STATE.highlightDealId) {
+        const hi = viewport.querySelector(`[data-deal-id="${STATE.highlightDealId}"]`);
+        if (hi) {
+          hi.classList.add('highlight-pulse');
+          hi.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center', inline: 'center' });
+          setTimeout(() => hi.classList.remove('highlight-pulse'), 2400);
+        }
+        STATE.highlightDealId = null;
+      }
+    }
+
+    function renderDealCard(deal, stageIndex) {
+      const cl = getClientById(deal.clientId);
+      const clientName = cl ? cl.nome : 'Cliente Schmid';
+      const hasPrev = stageIndex > 0;
+      const hasNext = stageIndex < PIPELINE_STAGES.length - 1;
+      return `
+        <article class="deal-card" data-deal-id="${escapeHtml(deal.id)}" data-client-id="${escapeHtml(deal.clientId)}">
+          <div class="deal-card-top">
+            <a href="#cliente/${escapeHtml(deal.clientId)}" class="deal-client" data-no-drag="true">${escapeHtml(clientName)}</a>
+            <span class="badge badge-neutral" style="font-size:10.5px;padding:1px 6px;">${escapeHtml(deal.ramo)}</span>
+          </div>
+          <div class="deal-title">${escapeHtml(deal.title)} · ${escapeHtml(deal.seguradora)}</div>
+          <div class="deal-foot">
+            <div>
+              <div class="deal-premium tabular">${fmtCurrency(deal.premio)}</div>
+              <div style="font-size:11px;color:var(--text-muted);">${escapeHtml(deal.updatedAt)}</div>
+            </div>
+            <div class="deal-stage-move" data-no-drag="true">
+              <button type="button" class="deal-mini-btn" data-move-deal="${escapeHtml(deal.id)}" data-move-dir="-1" ${hasPrev ? '' : 'disabled'} aria-label="Mover para coluna anterior" title="Mover para coluna anterior">${ICONS.arrowPrev}</button>
+              <button type="button" class="deal-mini-btn" data-move-deal="${escapeHtml(deal.id)}" data-move-dir="1" ${hasNext ? '' : 'disabled'} aria-label="Mover para próxima coluna" title="Mover para próxima coluna">${ICONS.arrowRight}</button>
+            </div>
+          </div>
+        </article>
+      `;
+    }
+
+    function moveDealToStage(dealId, targetStageId, insertBeforeDealId) {
+      const idx = STATE.deals.findIndex((d) => d.id === dealId);
+      if (idx === -1) return;
+      const deal = STATE.deals[idx];
+      const prevStage = deal.stage;
+      const prevIdx = idx;
+
+      STATE.deals.splice(idx, 1);
+      deal.stage = targetStageId;
+      deal.updatedAt = 'agora mesmo';
+
+      if (insertBeforeDealId) {
+        const targetIdx = STATE.deals.findIndex((d) => d.id === insertBeforeDealId);
+        if (targetIdx !== -1) STATE.deals.splice(targetIdx, 0, deal);
+        else STATE.deals.push(deal);
+      } else {
+        STATE.deals.push(deal);
+      }
+
+      renderPipeline();
+
+      if (prevStage !== targetStageId) {
+        const stageObj = PIPELINE_STAGES.find((s) => s.id === targetStageId);
+        showToast(`Movido para ${stageObj ? stageObj.label : targetStageId}`, {
+          undoLabel: 'Desfazer',
+          onUndo: () => {
+            const cur = STATE.deals.findIndex((d) => d.id === dealId);
+            if (cur !== -1) STATE.deals.splice(cur, 1);
+            deal.stage = prevStage;
+            STATE.deals.splice(Math.min(prevIdx, STATE.deals.length), 0, deal);
+            renderPipeline();
+          }
+        });
+      }
+    }
+
+    function attachKanbanInteractions() {
+      // Botões acessíveis de mover etapa
+      viewport.querySelectorAll('[data-move-deal]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const dealId = btn.getAttribute('data-move-deal');
+          const dir = Number(btn.getAttribute('data-move-dir'));
+          const deal = STATE.deals.find((d) => d.id === dealId);
+          if (!deal) return;
+          const sIdx = PIPELINE_STAGES.findIndex((s) => s.id === deal.stage);
+          const next = PIPELINE_STAGES[sIdx + dir];
+          if (next) moveDealToStage(dealId, next.id, null);
+        });
+      });
+
+      // Drag-and-drop nativo com Pointer Events (card "levantado" + placeholder tracejado)
+      const board = document.getElementById('pipelineBoard');
+      if (!board) return;
+
+      board.querySelectorAll('.deal-card').forEach((card) => {
+        card.addEventListener('pointerdown', (ev) => {
+          if (ev.button !== 0) return;
+          if (ev.target.closest('[data-no-drag="true"]')) return;
+
+          const startX = ev.clientX;
+          const startY = ev.clientY;
+          const rect = card.getBoundingClientRect();
+          const offsetX = startX - rect.left;
+          const offsetY = startY - rect.top;
+          const dealId = card.getAttribute('data-deal-id');
+
+          let dragging = false;
+          let ghost = null;
+          let placeholder = null;
+          let activeCol = null;
+
+          function startDrag() {
+            dragging = true;
+            placeholder = document.createElement('div');
+            placeholder.className = 'deal-placeholder';
+            placeholder.style.height = `${rect.height}px`;
+
+            ghost = card.cloneNode(true);
+            ghost.classList.add('deal-drag-ghost');
+            ghost.style.width = `${rect.width}px`;
+            ghost.style.left = `${rect.left}px`;
+            ghost.style.top = `${rect.top}px`;
+            document.body.appendChild(ghost);
+
+            card.parentNode.insertBefore(placeholder, card);
+            card.style.display = 'none';
+          }
+
+          function onMove(moveEv) {
+            const dx = moveEv.clientX - startX;
+            const dy = moveEv.clientY - startY;
+            if (!dragging && Math.hypot(dx, dy) > 5) startDrag();
+            if (!dragging) return;
+
+            ghost.style.left = `${moveEv.clientX - offsetX}px`;
+            ghost.style.top = `${moveEv.clientY - offsetY}px`;
+
+            const under = document.elementFromPoint(moveEv.clientX, moveEv.clientY);
+            const col = under ? under.closest('.kanban-col') : null;
+            if (activeCol && activeCol !== col) activeCol.classList.remove('drop-target');
+            activeCol = col;
+
+            if (col) {
+              col.classList.add('drop-target');
+              const list = col.querySelector('.kanban-cards');
+              const siblings = Array.from(list.querySelectorAll('.deal-card')).filter((el) => el !== card);
+              let placed = false;
+              for (const sib of siblings) {
+                const sRect = sib.getBoundingClientRect();
+                if (moveEv.clientY < sRect.top + sRect.height / 2) {
+                  list.insertBefore(placeholder, sib);
+                  placed = true;
+                  break;
+                }
+              }
+              if (!placed) list.appendChild(placeholder);
+            }
+          }
+
+          function onUp() {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            window.removeEventListener('pointercancel', onUp);
+
+            if (!dragging) return;
+
+            if (activeCol) activeCol.classList.remove('drop-target');
+            const targetList = placeholder && placeholder.parentElement ? placeholder.parentElement : null;
+            const targetStage = targetList ? targetList.getAttribute('data-stage-list') : null;
+            let nextCard = placeholder ? placeholder.nextElementSibling : null;
+            while (nextCard && (nextCard === card || !nextCard.hasAttribute('data-deal-id'))) {
+              nextCard = nextCard.nextElementSibling;
+            }
+            const beforeDealId = nextCard ? nextCard.getAttribute('data-deal-id') : null;
+
+            if (ghost) ghost.remove();
+            if (placeholder) placeholder.remove();
+            card.style.display = '';
+
+            if (targetStage) {
+              moveDealToStage(dealId, targetStage, beforeDealId);
+            }
+          }
+
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
+          window.addEventListener('pointercancel', onUp);
+        });
+      });
+    }
+
+    /* =========================================================================
+       13. PALETA DE COMANDOS (Ctrl+K / Cmd+K)
+       ========================================================================= */
+    function buildCommandItems(query) {
+      const q = (query || '').trim().toLowerCase();
+      const actions = [
+        { group: 'Navegação & Ações', label: 'Ir para Início', sub: 'Portal Schmid · resumo do dia', kbd: 'G H', run: () => { window.location.hash = '#home'; } },
+        { group: 'Navegação & Ações', label: 'Ir para Dashboard', sub: 'KPIs, comissões e gráficos', kbd: 'G D', run: () => { window.location.hash = '#dashboard'; } },
+        { group: 'Navegação & Ações', label: 'Ir para Clientes', sub: `${STATE.clients.length} clientes fictícios`, kbd: 'G C', run: () => { window.location.hash = '#clientes'; } },
+        { group: 'Navegação & Ações', label: 'Ir para Pipeline', sub: 'Kanban de cotações e renovações', kbd: 'G P', run: () => { window.location.hash = '#pipeline'; } },
+        { group: 'Navegação & Ações', label: 'Alternar tema claro/escuro', sub: `Atual: ${getTheme() === 'dark' ? 'Escuro' : 'Claro'}`, kbd: '', run: () => toggleTheme() },
+        { group: 'Navegação & Ações', label: 'Novo cliente', sub: 'Cadastrar PF ou PJ na carteira', kbd: '', run: () => openActionModal('novo-cliente') },
+        { group: 'Navegação & Ações', label: 'Nova apólice', sub: 'Registrar apólice em cliente existente', kbd: '', run: () => openActionModal('nova-apolice') },
+        { group: 'Navegação & Ações', label: 'Registrar sinistro', sub: 'Abrir sinistro na linha do tempo', kbd: '', run: () => openActionModal('registrar-sinistro') },
+        { group: 'Navegação & Ações', label: 'Importar planilha', sub: 'Simular importação CSV/XLSX', kbd: '', run: () => openActionModal('importar-planilha') }
+      ];
+
+      const clientItems = STATE.clients.map((c) => ({
+        group: 'Clientes',
+        label: c.nome,
+        sub: `${c.ramo} · ${c.seguradora} · ${c.doc}`,
+        kbd: c.status,
+        run: () => { window.location.hash = `#cliente/${c.id}`; }
+      }));
+
+      const dealItems = STATE.deals.map((d) => {
+        const cl = getClientById(d.clientId);
+        return {
+          group: 'Pipeline',
+          label: `${cl ? cl.nome : d.clientId} — ${d.title}`,
+          sub: `${fmtCurrency(d.premio)} · ${d.seguradora}`,
+          kbd: d.stage,
+          run: () => {
+            STATE.highlightDealId = d.id;
+            if (currentRoute.screen === 'pipeline') renderPipeline();
+            else window.location.hash = '#pipeline';
+          }
+        };
+      });
+
+      const all = [...actions, ...clientItems, ...dealItems];
+      if (!q) return [...actions, ...clientItems.slice(0, 6)];
+      return all.filter((item) => `${item.label} ${item.sub} ${item.group}`.toLowerCase().includes(q)).slice(0, 14);
+    }
+
+    function renderCommandResults() {
+      cmdFlatItems = buildCommandItems(cmdInput.value);
+      if (cmdSelectedIdx >= cmdFlatItems.length) cmdSelectedIdx = Math.max(0, cmdFlatItems.length - 1);
+
+      if (cmdFlatItems.length === 0) {
+        cmdResults.innerHTML = `<div class="empty-state" style="padding:26px;"><p class="empty-desc">Nenhum comando ou cliente encontrado.</p></div>`;
+        return;
+      }
+
+      let html = '';
+      let lastGroup = null;
+      cmdFlatItems.forEach((item, idx) => {
+        if (item.group !== lastGroup) {
+          html += `<div class="cmd-group-title">${escapeHtml(item.group)}</div>`;
+          lastGroup = item.group;
+        }
+        html += `
+          <button type="button" class="cmd-item ${idx === cmdSelectedIdx ? 'selected' : ''}" role="option" aria-selected="${idx === cmdSelectedIdx}" data-cmd-idx="${idx}">
+            <span class="cmd-item-left">
+              ${item.group === 'Clientes' ? ICONS.userPlus : item.group === 'Pipeline' ? ICONS.spark : ICONS.arrowRight}
+              <span style="min-width:0;">
+                <div style="font-weight:600;">${escapeHtml(item.label)}</div>
+                <div class="cmd-item-sub">${escapeHtml(item.sub)}</div>
+              </span>
+            </span>
+            ${item.kbd ? `<kbd class="kbd">${escapeHtml(item.kbd)}</kbd>` : ''}
+          </button>`;
+      });
+      cmdResults.innerHTML = html;
+
+      cmdResults.querySelectorAll('[data-cmd-idx]').forEach((el) => {
+        el.addEventListener('mouseenter', () => {
+          cmdSelectedIdx = Number(el.getAttribute('data-cmd-idx'));
+          syncCmdSelection();
+        });
+        el.addEventListener('click', () => executeCommand(Number(el.getAttribute('data-cmd-idx'))));
+      });
+    }
+
+    function syncCmdSelection() {
+      cmdResults.querySelectorAll('[data-cmd-idx]').forEach((el) => {
+        const active = Number(el.getAttribute('data-cmd-idx')) === cmdSelectedIdx;
+        el.classList.toggle('selected', active);
+        el.setAttribute('aria-selected', String(active));
+        if (active) el.scrollIntoView({ block: 'nearest' });
+      });
+    }
+
+    function executeCommand(idx) {
+      const item = cmdFlatItems[idx];
+      closeCmdPalette();
+      if (item && typeof item.run === 'function') item.run();
+    }
+
+    function openCmdPalette() {
+      closeActionModal();
+      cmdBackdrop.classList.add('open');
+      cmdInput.value = '';
+      cmdSelectedIdx = 0;
+      renderCommandResults();
+      setTimeout(() => cmdInput.focus(), 10);
+    }
+
+    function closeCmdPalette() {
+      cmdBackdrop.classList.remove('open');
+    }
+
+    /* =========================================================================
+       14. MODAIS DE AÇÕES RÁPIDAS (Novo cliente, Apólice, Sinistro, Importar, Cotação)
+       ========================================================================= */
+    function closeActionModal() {
+      actionBackdrop.classList.remove('open');
+      actionDialog.innerHTML = '';
+    }
+
+    function openActionModal(type, presetClient) {
+      closeCmdPalette();
+      const clientOpts = STATE.clients.map((c) => `<option value="${escapeHtml(c.id)}" ${presetClient && presetClient.id === c.id ? 'selected' : ''}>${escapeHtml(c.nome)}</option>`).join('');
+      const ramoOpts = RAMOS.map((r) => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join('');
+      const segOpts = SEGURADORAS.map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+
+      if (type === 'novo-cliente') {
+        actionDialog.innerHTML = `
+          <div class="form-dialog-head">
+            <h2 id="actionModalTitle" class="form-dialog-title">Novo cliente (fictício)</h2>
+            <button type="button" class="icon-btn" id="btnCloseAction" aria-label="Fechar">${ICONS.close}</button>
+          </div>
+          <form id="actionForm">
+            <div class="form-dialog-body">
+              <div class="field">
+                <label for="fNome">Nome completo ou Razão social</label>
+                <input class="input" id="fNome" required placeholder="Ex.: Marina Queiroz ou Gráfica Sol Ltda" />
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="fTipo">Tipo</label>
+                  <select class="select" id="fTipo"><option value="PF">Pessoa Física (PF)</option><option value="PJ">Pessoa Jurídica (PJ)</option></select>
+                </div>
+                <div class="field">
+                  <label for="fDoc">CPF/CNPJ fictício</label>
+                  <input class="input mono" id="fDoc" placeholder="Apenas números fictícios" value="12345678900" />
+                </div>
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="fRamo">Ramo principal</label>
+                  <select class="select" id="fRamo">${ramoOpts}</select>
+                </div>
+                <div class="field">
+                  <label for="fSeg">Seguradora</label>
+                  <select class="select" id="fSeg">${segOpts}</select>
+                </div>
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="fPremio">Prêmio anual estimado (R$)</label>
+                  <input class="input tabular" id="fPremio" type="number" min="500" step="50" value="4600" required />
+                </div>
+                <div class="field">
+                  <label for="fCidade">Cidade / UF</label>
+                  <input class="input" id="fCidade" value="Vitória/ES" />
+                </div>
+              </div>
+            </div>
+            <div class="form-dialog-foot">
+              <button type="button" class="btn btn-secondary" id="btnCancelAction">Cancelar</button>
+              <button type="submit" class="btn btn-primary">Cadastrar cliente</button>
+            </div>
+          </form>
+        `;
+      } else if (type === 'nova-apolice') {
+        actionDialog.innerHTML = `
+          <div class="form-dialog-head">
+            <h2 id="actionModalTitle" class="form-dialog-title">Emitir nova apólice</h2>
+            <button type="button" class="icon-btn" id="btnCloseAction" aria-label="Fechar">${ICONS.close}</button>
+          </div>
+          <form id="actionForm">
+            <div class="form-dialog-body">
+              <div class="field">
+                <label for="fClientId">Cliente</label>
+                <select class="select" id="fClientId">${clientOpts}</select>
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="fRamo">Ramo</label>
+                  <select class="select" id="fRamo">${ramoOpts}</select>
+                </div>
+                <div class="field">
+                  <label for="fSeg">Seguradora</label>
+                  <select class="select" id="fSeg">${segOpts}</select>
+                </div>
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="fPremio">Prêmio anual (R$)</label>
+                  <input class="input tabular" id="fPremio" type="number" min="300" step="50" value="5200" required />
+                </div>
+                <div class="field">
+                  <label for="fComissao">Comissão (%)</label>
+                  <input class="input tabular" id="fComissao" type="number" min="5" max="35" value="16" required />
+                </div>
+              </div>
+            </div>
+            <div class="form-dialog-foot">
+              <button type="button" class="btn btn-secondary" id="btnCancelAction">Cancelar</button>
+              <button type="submit" class="btn btn-primary">Vincular apólice</button>
+            </div>
+          </form>
+        `;
+      } else if (type === 'registrar-sinistro') {
+        actionDialog.innerHTML = `
+          <div class="form-dialog-head">
+            <h2 id="actionModalTitle" class="form-dialog-title">Registrar sinistro</h2>
+            <button type="button" class="icon-btn" id="btnCloseAction" aria-label="Fechar">${ICONS.close}</button>
+          </div>
+          <form id="actionForm">
+            <div class="form-dialog-body">
+              <div class="field">
+                <label for="fClientId">Cliente</label>
+                <select class="select" id="fClientId">${clientOpts}</select>
+              </div>
+              <div class="field">
+                <label for="fDesc">Resumo da ocorrência</label>
+                <textarea class="textarea" id="fDesc" rows="3" required placeholder="Ex.: Colisão leve em estacionamento, boletim enviado para análise da seguradora."></textarea>
+              </div>
+            </div>
+            <div class="form-dialog-foot">
+              <button type="button" class="btn btn-secondary" id="btnCancelAction">Cancelar</button>
+              <button type="submit" class="btn btn-primary">Abrir sinistro</button>
+            </div>
+          </form>
+        `;
+      } else if (type === 'nova-cotacao') {
+        actionDialog.innerHTML = `
+          <div class="form-dialog-head">
+            <h2 id="actionModalTitle" class="form-dialog-title">Nova cotação no Pipeline</h2>
+            <button type="button" class="icon-btn" id="btnCloseAction" aria-label="Fechar">${ICONS.close}</button>
+          </div>
+          <form id="actionForm">
+            <div class="form-dialog-body">
+              <div class="field">
+                <label for="fClientId">Cliente</label>
+                <select class="select" id="fClientId">${clientOpts}</select>
+              </div>
+              <div class="field">
+                <label for="fTitle">Descrição da oportunidade</label>
+                <input class="input" id="fTitle" required placeholder="Ex.: Renovação Empresarial + Vidros" value="Cotação Multi-cobertura 2027" />
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="fRamo">Ramo</label>
+                  <select class="select" id="fRamo">${ramoOpts}</select>
+                </div>
+                <div class="field">
+                  <label for="fSeg">Seguradora</label>
+                  <select class="select" id="fSeg">${segOpts}</select>
+                </div>
+              </div>
+              <div class="field">
+                <label for="fPremio">Prêmio estimado (R$)</label>
+                <input class="input tabular" id="fPremio" type="number" min="500" step="100" value="8900" required />
+              </div>
+            </div>
+            <div class="form-dialog-foot">
+              <button type="button" class="btn btn-secondary" id="btnCancelAction">Cancelar</button>
+              <button type="submit" class="btn btn-primary">Criar no Pipeline</button>
+            </div>
+          </form>
+        `;
+      } else {
+        // importar-planilha
+        actionDialog.innerHTML = `
+          <div class="form-dialog-head">
+            <h2 id="actionModalTitle" class="form-dialog-title">Importar planilha de renovações</h2>
+            <button type="button" class="icon-btn" id="btnCloseAction" aria-label="Fechar">${ICONS.close}</button>
+          </div>
+          <form id="actionForm">
+            <div class="form-dialog-body">
+              <div style="border:1.5px dashed var(--border-strong);border-radius:8px;padding:24px;text-align:center;background:var(--bg-canvas);">
+                <div style="color:var(--accent);margin-bottom:8px;">${ICONS.upload}</div>
+                <div style="font-weight:600;font-size:13.5px;">Arraste um arquivo .CSV ou .XLSX aqui</div>
+                <div style="font-size:12px;color:var(--text-muted);margin-top:4px;">Simulação offline · valida colunas Cliente, CPF/CNPJ, Ramo, Prêmio e Vigência</div>
+              </div>
+              <div style="font-size:12px;color:var(--text-secondary);background:var(--bg-surface-subtle);padding:10px 12px;border-radius:6px;border:1px solid var(--border-hairline);">
+                Lote fictício pronto para teste: <strong>renovacoes-lote-ficticio.csv</strong> (2 clientes válidos, 0 erros de máscara).
+              </div>
+            </div>
+            <div class="form-dialog-foot">
+              <button type="button" class="btn btn-secondary" id="btnCancelAction">Cancelar</button>
+              <button type="submit" class="btn btn-primary">Simular importação</button>
+            </div>
+          </form>
+        `;
+      }
+
+      actionBackdrop.classList.add('open');
+      document.getElementById('btnCloseAction').addEventListener('click', closeActionModal);
+      document.getElementById('btnCancelAction').addEventListener('click', closeActionModal);
+
+      const firstInput = actionDialog.querySelector('input, textarea, select');
+      if (firstInput) setTimeout(() => firstInput.focus(), 20);
+
+      document.getElementById('actionForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (type === 'novo-cliente') {
+          const nome = document.getElementById('fNome').value.trim();
+          const tipo = document.getElementById('fTipo').value;
+          const doc = maskDoc(document.getElementById('fDoc').value, tipo);
+          const ramo = document.getElementById('fRamo').value;
+          const seguradora = document.getElementById('fSeg').value;
+          const premio = Number(document.getElementById('fPremio').value) || 3500;
+          const cidade = document.getElementById('fCidade').value.trim() || 'Vitória/ES';
+          const newId = `CLI-${101 + STATE.clients.length}`;
+          const apoliceNum = `${seguradora.slice(0, 3).toUpperCase()}-2026-${Math.floor(50000 + Math.random() * 40000)}`;
+          STATE.clients.unshift({
+            id: newId, nome, tipo, doc, ramo, seguradora, status: 'Em cotação', premio,
+            comissaoPct: 15, venceEmDias: 365, cidade,
+            telefone: '(27) 99***-0000',
+            email: `${nome.toLowerCase().replace(/[^a-z0-9]+/g, '.').slice(0, 18)}@exemplo.com.br`,
+            tags: ['Novo cadastro'], responsavel: 'Ana Carvalho',
+            policies: [{ numero: apoliceNum, ramo, seguradora, premio, comissaoPct: 15, inicio: new Date(), fim: daysFromNow(365), status: 'Em cotação' }],
+            timeline: [{ id: `ev-${Date.now()}`, tipo: 'nota', autor: 'Ana Carvalho', quando: new Date(), texto: `Cadastro inicial criado na carteira Schmid (${ramo} · ${seguradora}).` }]
+          });
+          updateNavBadges();
+          closeActionModal();
+          showToast(`Cliente "${nome}" cadastrado com sucesso`);
+          window.location.hash = `#cliente/${newId}`;
+        } else if (type === 'nova-apolice') {
+          const cl = getClientById(document.getElementById('fClientId').value);
+          const ramo = document.getElementById('fRamo').value;
+          const seguradora = document.getElementById('fSeg').value;
+          const premio = Number(document.getElementById('fPremio').value) || 4000;
+          const comissaoPct = Number(document.getElementById('fComissao').value) || 15;
+          if (cl) {
+            const num = `${seguradora.slice(0, 3).toUpperCase()}-2026-${Math.floor(60000 + Math.random() * 30000)}`;
+            cl.policies.unshift({ numero: num, ramo, seguradora, premio, comissaoPct, inicio: new Date(), fim: daysFromNow(365), status: 'Ativa' });
+            cl.premio += premio;
+            cl.timeline.unshift({ id: `ev-${Date.now()}`, tipo: 'email', autor: 'Ana Carvalho', quando: new Date(), texto: `Nova apólice ${num} (${ramo} · ${seguradora}) vinculada no valor de ${fmtCurrency(premio)}.` });
+            closeActionModal();
+            showToast(`Apólice ${num} emitida para ${cl.nome}`);
+            STATE.detailTab = 'apolices';
+            window.location.hash = `#cliente/${cl.id}`;
+          }
+        } else if (type === 'registrar-sinistro') {
+          const cl = getClientById(document.getElementById('fClientId').value);
+          const desc = document.getElementById('fDesc').value.trim();
+          if (cl && desc) {
+            cl.status = 'Sinistro';
+            cl.timeline.unshift({ id: `ev-${Date.now()}`, tipo: 'sinistro', autor: 'Ana Carvalho', quando: new Date(), texto: desc });
+            updateNavBadges();
+            closeActionModal();
+            showToast(`Sinistro registrado para ${cl.nome}`);
+            STATE.detailTab = 'timeline';
+            window.location.hash = `#cliente/${cl.id}`;
+          }
+        } else if (type === 'nova-cotacao') {
+          const clientId = document.getElementById('fClientId').value;
+          const cl = getClientById(clientId);
+          const title = document.getElementById('fTitle').value.trim();
+          const ramo = document.getElementById('fRamo').value;
+          const seguradora = document.getElementById('fSeg').value;
+          const premio = Number(document.getElementById('fPremio').value) || 6000;
+          const dealId = `DL-${Date.now().toString().slice(-4)}`;
+          STATE.deals.unshift({ id: dealId, clientId, title, ramo, seguradora, premio, stage: 'cotacao', updatedAt: 'agora mesmo' });
+          if (cl) {
+            cl.timeline.unshift({ id: `ev-${Date.now()}`, tipo: 'nota', autor: 'Ana Carvalho', quando: new Date(), texto: `Nova cotação aberta no Pipeline: "${title}" (${seguradora} · ${fmtCurrency(premio)}).` });
+          }
+          STATE.highlightDealId = dealId;
+          updateNavBadges();
+          closeActionModal();
+          showToast(`Cotação adicionada ao Pipeline`);
+          if (currentRoute.screen === 'pipeline') renderPipeline();
+          else window.location.hash = '#pipeline';
+        } else {
+          closeActionModal();
+          showToast('Importação fictícia concluída: 2 registros validados sem erros');
+        }
+      });
+    }
+
+    /* =========================================================================
+       15. SIDEBAR COLLAPSE, MOBILE DRAWER & ATALHOS GLOBAIS
+       ========================================================================= */
+    function toggleSidebarCollapse() {
+      const collapsed = appShell.classList.toggle('sidebar-collapsed');
+      const expandBtn = document.getElementById('btnExpandSidebar');
+      expandBtn.style.display = collapsed ? 'inline-grid' : 'none';
+    }
+
+    function openMobileSidebar() {
+      sidebar.classList.add('mobile-open');
+      mobileBackdrop.classList.add('open');
+    }
+
+    function closeMobileSidebar() {
+      sidebar.classList.remove('mobile-open');
+      mobileBackdrop.classList.remove('open');
+    }
+
+    document.getElementById('btnCollapseSidebar').addEventListener('click', toggleSidebarCollapse);
+    document.getElementById('btnExpandSidebar').addEventListener('click', toggleSidebarCollapse);
+    document.getElementById('btnMobileMenu').addEventListener('click', openMobileSidebar);
+    mobileBackdrop.addEventListener('click', closeMobileSidebar);
+
+    document.getElementById('btnThemeToggle').addEventListener('click', toggleTheme);
+    document.getElementById('btnOpenCmd').addEventListener('click', openCmdPalette);
+    document.getElementById('btnTopCmd').addEventListener('click', openCmdPalette);
+    document.getElementById('btnTopNewClient').addEventListener('click', () => openActionModal('novo-cliente'));
+
+    document.getElementById('navQuickRenovacoes').addEventListener('click', () => {
+      STATE.clientFilters.status = 'A renovar';
+      STATE.clientFilters.ramo = '';
+      STATE.clientFilters.seguradora = '';
+      if (currentRoute.screen === 'clientes') renderClientes(false);
+      else window.location.hash = '#clientes';
+    });
+
+    document.getElementById('navQuickSinistros').addEventListener('click', () => {
+      STATE.clientFilters.status = 'Sinistro';
+      STATE.clientFilters.ramo = '';
+      STATE.clientFilters.seguradora = '';
+      if (currentRoute.screen === 'clientes') renderClientes(false);
+      else window.location.hash = '#clientes';
+    });
+
+    // Command Palette events
+    cmdBackdrop.addEventListener('click', (e) => { if (e.target === cmdBackdrop) closeCmdPalette(); });
+    actionBackdrop.addEventListener('click', (e) => { if (e.target === actionBackdrop) closeActionModal(); });
+
+    cmdInput.addEventListener('input', () => {
+      cmdSelectedIdx = 0;
+      renderCommandResults();
+    });
+
+    cmdInput.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (cmdFlatItems.length) {
+          cmdSelectedIdx = (cmdSelectedIdx + 1) % cmdFlatItems.length;
+          syncCmdSelection();
+        }
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (cmdFlatItems.length) {
+          cmdSelectedIdx = (cmdSelectedIdx - 1 + cmdFlatItems.length) % cmdFlatItems.length;
+          syncCmdSelection();
+        }
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        executeCommand(cmdSelectedIdx);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        closeCmdPalette();
+      }
+    });
+
+    // Global Keyboard Shortcuts (Ctrl+K / Cmd+K, Esc, [, G+H/D/C/P)
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (cmdBackdrop.classList.contains('open')) closeCmdPalette();
+        else openCmdPalette();
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        if (cmdBackdrop.classList.contains('open')) { closeCmdPalette(); return; }
+        if (actionBackdrop.classList.contains('open')) { closeActionModal(); return; }
+        closeMobileSidebar();
+        return;
+      }
+
+      const tag = document.activeElement ? document.activeElement.tagName : '';
+      const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+      if (inInput || cmdBackdrop.classList.contains('open') || actionBackdrop.classList.contains('open')) return;
+
+      if (e.key === '[') {
+        e.preventDefault();
+        toggleSidebarCollapse();
+        return;
+      }
+
+      const k = e.key.toLowerCase();
+      if (gChordActive) {
+        gChordActive = false;
+        clearTimeout(gChordTimer);
+        if (k === 'h') window.location.hash = '#home';
+        else if (k === 'd') window.location.hash = '#dashboard';
+        else if (k === 'c') window.location.hash = '#clientes';
+        else if (k === 'p') window.location.hash = '#pipeline';
+        return;
+      }
+
+      if (k === 'g') {
+        gChordActive = true;
+        clearTimeout(gChordTimer);
+        gChordTimer = setTimeout(() => { gChordActive = false; }, 900);
+      }
+    });
+
+    // Init
+    window.addEventListener('hashchange', () => navigate(false));
+    syncThemeIcon();
+    updateNavBadges();
+    if (!window.location.hash) {
+      window.location.replace('#home');
+    }
+    navigate(true);
+  </script>
+</body>
+</html>
