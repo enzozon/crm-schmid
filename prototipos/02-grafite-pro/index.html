@@ -2737,6 +2737,11 @@
         </div>`;
     }
 
+    // atribuir o mesmo hash não dispara hashchange: re-renderiza na hora
+    function goTo(hash) {
+      if (window.location.hash === hash) navigate(true);
+      else window.location.hash = hash;
+    }
     function navigate(skipSkeleton) {
       closeMobileSidebar();
       const route = parseHash();
@@ -2906,7 +2911,7 @@
         btn.addEventListener('click', () => openActionModal(btn.getAttribute('data-action')));
       });
       viewport.querySelectorAll('[data-open-client]').forEach((row) => {
-        const go = () => { window.location.hash = `#cliente/${row.getAttribute('data-open-client')}`; };
+        const go = () => { goTo(`#cliente/${row.getAttribute('data-open-client')}`); };
         row.addEventListener('click', go);
         row.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
       });
@@ -2926,7 +2931,7 @@
           STATE.clientFilters.status = 'A renovar';
           STATE.clientFilters.ramo = '';
           STATE.clientFilters.seguradora = '';
-          window.location.hash = '#clientes';
+          goTo('#clientes');
         });
       }
     }
@@ -3182,7 +3187,7 @@
           STATE.clientFilters.seguradora = btn.getAttribute('data-filter-seg');
           STATE.clientFilters.ramo = '';
           STATE.clientFilters.status = '';
-          window.location.hash = '#clientes';
+          goTo('#clientes');
         });
       });
       viewport.querySelectorAll('[data-filter-ramo]').forEach((btn) => {
@@ -3190,12 +3195,12 @@
           STATE.clientFilters.ramo = btn.getAttribute('data-filter-ramo');
           STATE.clientFilters.seguradora = '';
           STATE.clientFilters.status = '';
-          window.location.hash = '#clientes';
+          goTo('#clientes');
         });
       });
       viewport.querySelectorAll('[data-open-client]').forEach((tr) => {
         tr.addEventListener('click', () => {
-          window.location.hash = `#cliente/${tr.getAttribute('data-open-client')}`;
+          goTo(`#cliente/${tr.getAttribute('data-open-client')}`);
         });
       });
     }
@@ -3425,7 +3430,7 @@
       if (btnNew) btnNew.addEventListener('click', () => openActionModal('novo-cliente'));
 
       viewport.querySelectorAll('tbody tr[data-open-client]').forEach((tr) => {
-        const go = () => { window.location.hash = `#cliente/${tr.getAttribute('data-open-client')}`; };
+        const go = () => { goTo(`#cliente/${tr.getAttribute('data-open-client')}`); };
         tr.addEventListener('click', go);
         tr.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
       });
@@ -3985,10 +3990,10 @@
     function buildCommandItems(query) {
       const q = (query || '').trim().toLowerCase();
       const actions = [
-        { group: 'Navegação & Ações', label: 'Ir para Início', sub: 'Portal Schmid · resumo do dia', kbd: 'G H', run: () => { window.location.hash = '#home'; } },
-        { group: 'Navegação & Ações', label: 'Ir para Dashboard', sub: 'KPIs, comissões e gráficos', kbd: 'G D', run: () => { window.location.hash = '#dashboard'; } },
-        { group: 'Navegação & Ações', label: 'Ir para Clientes', sub: `${STATE.clients.length} clientes fictícios`, kbd: 'G C', run: () => { window.location.hash = '#clientes'; } },
-        { group: 'Navegação & Ações', label: 'Ir para Pipeline', sub: 'Kanban de cotações e renovações', kbd: 'G P', run: () => { window.location.hash = '#pipeline'; } },
+        { group: 'Navegação & Ações', label: 'Ir para Início', sub: 'Portal Schmid · resumo do dia', kbd: 'G H', run: () => { goTo('#home'); } },
+        { group: 'Navegação & Ações', label: 'Ir para Dashboard', sub: 'KPIs, comissões e gráficos', kbd: 'G D', run: () => { goTo('#dashboard'); } },
+        { group: 'Navegação & Ações', label: 'Ir para Clientes', sub: `${STATE.clients.length} clientes fictícios`, kbd: 'G C', run: () => { goTo('#clientes'); } },
+        { group: 'Navegação & Ações', label: 'Ir para Pipeline', sub: 'Kanban de cotações e renovações', kbd: 'G P', run: () => { goTo('#pipeline'); } },
         { group: 'Navegação & Ações', label: 'Alternar tema claro/escuro', sub: `Atual: ${getTheme() === 'dark' ? 'Escuro' : 'Claro'}`, kbd: '', run: () => toggleTheme() },
         { group: 'Navegação & Ações', label: 'Novo cliente', sub: 'Cadastrar PF ou PJ na carteira', kbd: '', run: () => openActionModal('novo-cliente') },
         { group: 'Navegação & Ações', label: 'Nova apólice', sub: 'Registrar apólice em cliente existente', kbd: '', run: () => openActionModal('nova-apolice') },
@@ -4001,7 +4006,7 @@
         label: c.nome,
         sub: `${c.ramo} · ${c.seguradora} · ${c.doc}`,
         kbd: c.status,
-        run: () => { window.location.hash = `#cliente/${c.id}`; }
+        run: () => { goTo(`#cliente/${c.id}`); }
       }));
 
       const dealItems = STATE.deals.map((d) => {
@@ -4014,7 +4019,7 @@
           run: () => {
             STATE.highlightDealId = d.id;
             if (currentRoute.screen === 'pipeline') renderPipeline();
-            else window.location.hash = '#pipeline';
+            else goTo('#pipeline');
           }
         };
       });
@@ -4310,7 +4315,7 @@
           updateNavBadges();
           closeActionModal();
           showToast(`Cliente "${nome}" cadastrado com sucesso`);
-          window.location.hash = `#cliente/${newId}`;
+          goTo(`#cliente/${newId}`);
         } else if (type === 'nova-apolice') {
           const cl = getClientById(document.getElementById('fClientId').value);
           const ramo = document.getElementById('fRamo').value;
@@ -4325,7 +4330,7 @@
             closeActionModal();
             showToast(`Apólice ${num} emitida para ${cl.nome}`);
             STATE.detailTab = 'apolices';
-            window.location.hash = `#cliente/${cl.id}`;
+            goTo(`#cliente/${cl.id}`);
           }
         } else if (type === 'registrar-sinistro') {
           const cl = getClientById(document.getElementById('fClientId').value);
@@ -4337,7 +4342,7 @@
             closeActionModal();
             showToast(`Sinistro registrado para ${cl.nome}`);
             STATE.detailTab = 'timeline';
-            window.location.hash = `#cliente/${cl.id}`;
+            goTo(`#cliente/${cl.id}`);
           }
         } else if (type === 'nova-cotacao') {
           const clientId = document.getElementById('fClientId').value;
@@ -4356,7 +4361,7 @@
           closeActionModal();
           showToast(`Cotação adicionada ao Pipeline`);
           if (currentRoute.screen === 'pipeline') renderPipeline();
-          else window.location.hash = '#pipeline';
+          else goTo('#pipeline');
         } else {
           closeActionModal();
           showToast('Importação fictícia concluída: 2 registros validados sem erros');
@@ -4398,7 +4403,7 @@
       STATE.clientFilters.ramo = '';
       STATE.clientFilters.seguradora = '';
       if (currentRoute.screen === 'clientes') renderClientes(false);
-      else window.location.hash = '#clientes';
+      else goTo('#clientes');
     });
 
     document.getElementById('navQuickSinistros').addEventListener('click', () => {
@@ -4406,7 +4411,7 @@
       STATE.clientFilters.ramo = '';
       STATE.clientFilters.seguradora = '';
       if (currentRoute.screen === 'clientes') renderClientes(false);
-      else window.location.hash = '#clientes';
+      else goTo('#clientes');
     });
 
     // Command Palette events
@@ -4470,10 +4475,10 @@
       if (gChordActive) {
         gChordActive = false;
         clearTimeout(gChordTimer);
-        if (k === 'h') window.location.hash = '#home';
-        else if (k === 'd') window.location.hash = '#dashboard';
-        else if (k === 'c') window.location.hash = '#clientes';
-        else if (k === 'p') window.location.hash = '#pipeline';
+        if (k === 'h') goTo('#home');
+        else if (k === 'd') goTo('#dashboard');
+        else if (k === 'c') goTo('#clientes');
+        else if (k === 'p') goTo('#pipeline');
         return;
       }
 
