@@ -89,7 +89,7 @@ Depois da validação (passo 6) e da revisão cruzada (passo 7) verdes, **não p
    - resultado de cada etapa da validação; apontamentos da revisão e a decisão sobre cada um;
    - riscos e como testar em staging; `Closes #<issue>` quando houver issue.
 4. `gh pr checks <n> --watch` até o check `ci` terminar. Se falhar: corrija na mesma branch (até 3 tentativas), depois pare e avise.
-5. A revisão do Codex na nuvem comenta o PR. Leia os comentários (`gh pr view <n> --comments`), corrija o que for **corrigir** com novo commit na branch, registre os **rejeitados (com motivo)** num comentário do PR. No máximo 2 rodadas.
+5. A revisão do Codex na nuvem comenta o PR. Leia os comentários (`gh pr view <n> --comments`), corrija o que for **corrigir** com novo commit na branch e, **a cada push de correção**, comente `gh pr comment <n> --body "@codex review"` (a nuvem só revisa sozinha na abertura do PR; espere a revisão do commit novo antes do merge), registre os **rejeitados (com motivo)** num comentário do PR. No máximo 2 rodadas.
 6. Merge:
    - **Pequena e média:** `gh pr merge <n> --auto --squash --delete-branch` (o GitHub faz o merge quando o `ci` passa).
      Se o repositório não tiver auto-merge (privado sem GitHub Pro: `gh api repos/{owner}/{repo} -q .allow_auto_merge` é `false`), espere `gh pr checks <n> --watch` terminar com tudo verde e rode `gh pr merge <n> --squash --delete-branch`.
