@@ -1,0 +1,543 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Schmid — Central de operações</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&display=swap');
+:root{color-scheme:light;--yellow:#FFE600;--black:#111;--ink:#1A1A19;--warm:#F1F1EC;--cloud:#ECECE8;--line:#D8D8D4;--silver:#B2B2AB;--muted:#5D5D58;--charcoal:#3B3B38;--coal:#262624;--error:#B3261E;--success:#7FD69A;--surface:#fff;--paper:#f8f8f5;--fg:var(--ink);--soft:var(--warm);--stroke:var(--line);--sub:var(--muted)}
+:root[data-theme=dark]{color-scheme:dark;--surface:var(--ink);--paper:#20201e;--fg:var(--warm);--soft:var(--coal);--stroke:#484842;--sub:var(--silver)}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--fg);font:14px 'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums}button,input,select{font:inherit;color:inherit}button,a,input,select{outline-offset:3px} :focus-visible{outline:2px solid #867900}a{color:inherit;text-decoration:none}button{cursor:pointer;background:var(--surface);border:1px solid var(--stroke);border-radius:6px;padding:7px 11px;white-space:nowrap;transition:background .15s,transform .15s}button:hover,a.nav:hover{background:var(--soft)}button:active{transform:scale(.97)}button.primary,.chip[aria-pressed=true]{background:var(--yellow);color:#111;border-color:#b9a900;font-weight:800}button.primary:hover{background:#f0d800}button.link{border:0;background:transparent;padding:0;text-align:left;font-weight:800}button.link:hover{text-decoration:underline}input,select{background:var(--surface);border:1px solid var(--stroke);border-radius:6px;padding:8px 10px;min-width:0}h1,h2,h3,p{margin:0}h1{font-size:34px;line-height:1.08;letter-spacing:-.045em}h2{font-size:17px;letter-spacing:-.015em}h3{font-size:14px}small,.muted{color:var(--sub)}small,kbd{font-size:11px}kbd{border:1px solid var(--stroke);padding:1px 4px;border-radius:4px;background:var(--surface);color:var(--sub);white-space:nowrap}svg{vertical-align:middle}
+.shell{min-height:100vh;display:grid;grid-template-columns:204px minmax(0,1fr)}aside{background:var(--surface);border-right:1px solid var(--stroke);padding:21px 13px;display:flex;flex-direction:column;gap:24px}.brand{display:flex;align-items:center;gap:9px;padding:0 6px;font-size:23px;letter-spacing:-.06em;font-weight:800}.logo{background:var(--yellow);color:#111;width:31px;height:31px;border-radius:7px;display:grid;place-items:center;font-size:20px}.label{color:var(--sub);font-size:10px;font-weight:800;letter-spacing:.13em;text-transform:uppercase}.nav{display:flex;align-items:center;gap:9px;padding:9px;border-radius:6px;font-weight:700;color:var(--sub)}.nav kbd{margin-left:auto}.nav[aria-current=page]{background:var(--soft);color:var(--fg);box-shadow:inset 3px 0 var(--yellow)}.profile{margin-top:auto;display:flex;gap:9px;align-items:center;border-top:1px solid var(--stroke);padding:14px 5px 0}.avatar{display:grid;place-items:center;border-radius:8px;background:var(--yellow);color:#111;font-weight:800;width:36px;height:36px;flex:none}.top{height:57px;border-bottom:1px solid var(--stroke);background:var(--surface);display:flex;align-items:center;justify-content:space-between;padding:0 25px;gap:12px}.toolbar,.actions,.split{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.split{justify-content:space-between}.main{padding:22px 25px;max-width:1440px;margin:auto;min-height:calc(100vh - 100px)}.page-head{margin:0 0 17px}.page-head p{margin-top:5px}.stack{display:grid;gap:15px}.panel,.metric{background:var(--surface);border:1px solid var(--stroke);border-radius:9px;overflow:hidden}.panel-head{padding:12px 14px;border-bottom:1px solid var(--stroke)}.pad{padding:14px}.hero{background:radial-gradient(ellipse at right top,#4b4621,transparent 65%),#1a1a19;color:#fff;padding:26px;border:1px solid #3b3b38;position:relative}.hero p{color:#ddddd1;margin:8px 0 20px}.hero .label{color:#ffe600}.hero h1{margin-top:8px}.hero button:not(.primary){--surface:#262624;--soft:#3b3b38;--stroke:#67675d}.entrance{animation:enter .25s both;animation-delay:calc(var(--i,0)*45ms)}@keyframes enter{from{opacity:0;transform:translateY(6px)}}
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.metric{padding:8px 10px;min-width:0}.metric h2{font-size:13px}.metric strong{display:block;margin:3px 0;font-size:clamp(17px,2vw,24px);letter-spacing:-.045em}.spark{display:block;width:100%;height:18px;margin-top:5px;color:#867900}.delta,.badge.good{color:#164729;background:var(--success);border-radius:4px;padding:2px 5px;font-weight:800}.badge{font-size:11px;border-radius:4px;padding:3px 6px;font-weight:800;white-space:nowrap;background:var(--soft)}.badge.warn{background:#fff1a3;color:#594900}.badge.bad{background:#fce1df;color:var(--error)}.twocol{display:grid;grid-template-columns:minmax(0,1fr) minmax(245px,.55fr);gap:12px}.bar-row{display:grid;grid-template-columns:140px minmax(35px,1fr) 105px;gap:10px;align-items:center;margin:10px 0}.bar-track{height:12px;border-radius:3px;background:var(--soft);overflow:hidden}.bar-fill{height:100%;background:var(--yellow);border-right:2px solid #948500}.table-wrap{overflow:auto;max-height:58vh}table{width:100%;border-collapse:separate;border-spacing:0;text-align:left;white-space:nowrap}td,th{height:32px;padding:5px 10px;border-bottom:1px solid var(--stroke)}.numeric{text-align:right;font-variant-numeric:tabular-nums}thead th.numeric button{text-align:right}tbody tr:nth-child(even):not(:hover):not(.selected){background:var(--paper)}th{position:sticky;top:0;background:var(--soft);z-index:1;font-size:11px;color:var(--sub)}th button{font-size:inherit}tbody tr:hover,tbody tr.selected{background:var(--soft)}tbody tr.selected td:first-child{box-shadow:inset 3px 0 #a39000}tr:last-child td{border-bottom:0}.filter-row{padding:6px 0;display:flex;gap:6px;align-items:center;flex-wrap:wrap}.filter-row .label{min-width:76px}.chip{font-size:12px;padding:3px 8px}.detail-avatar{width:53px;height:53px;font-size:22px}.timeline{padding:0 14px;list-style:none;margin:0}.timeline li{display:flex;gap:9px;padding:10px 0;border-bottom:1px solid var(--stroke)}.timeline li:last-child{border:0}.event-icon{display:grid;place-items:center;width:27px;height:27px;background:var(--soft);border-radius:5px;flex:none}.timeline p{overflow-wrap:anywhere}dl{margin:0}dt{font-size:11px;color:var(--sub)}dd{margin:1px 0 11px;font-weight:700}
+.dashboard{gap:10px}.dashboard .panel-head{padding:8px 10px}.dashboard .panel-head h2{font-size:14px}.dashboard .pad{padding:4px 10px}.dashboard .bar-row{margin:5px 0}.dashboard-tables{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.dashboard .table-wrap{max-height:225px}.validity{display:grid;gap:3px;min-width:80px}.validity progress{width:100%;height:6px;accent-color:#948500}
+.board{display:grid;grid-template-columns:repeat(5,minmax(170px,1fr));gap:9px;overflow:auto;padding-bottom:8px}.column{background:var(--soft);border:1px solid var(--stroke);border-radius:8px;min-height:275px;padding:8px}.column-head{border-bottom:1px solid var(--stroke);padding:3px 2px 8px;margin-bottom:7px}.deal{background:var(--surface);border:1px solid var(--stroke);border-radius:6px;padding:5px 7px;margin-bottom:4px;cursor:grab}.deal-summary{display:block;line-height:1.25}.deal select{display:block;width:100%;padding:1px 3px;font-size:11px;margin-top:3px;opacity:0;pointer-events:none}.deal:hover select,.deal:focus-within select{opacity:1;pointer-events:auto}.deal.lifted{opacity:.65;transform:scale(1.02) rotate(-1deg);box-shadow:0 6px 14px #0005}.drop-guide{display:none;border:1px dashed #877900;border-radius:5px;padding:9px;color:var(--sub);font-size:12px}.column.over .drop-guide{display:block}.empty{padding:24px;text-align:center;color:var(--sub)}footer{padding:9px 25px 14px;color:var(--sub);font-size:11px}
+dialog{background:var(--surface);color:var(--fg);border:1px solid var(--stroke);border-radius:11px;padding:15px;width:min(520px,92vw);box-shadow:0 20px 65px #0005}dialog::backdrop{background:#0008}dialog input{width:100%}.commands{display:grid;gap:4px;max-height:290px;overflow:auto}.command{text-align:left;display:flex;justify-content:space-between;gap:8px}.command[aria-pressed=true]{background:var(--yellow);color:#111;border-color:#b9a900}.toast{position:fixed;right:16px;bottom:16px;background:var(--ink);color:#fff;border:1px solid #777;border-radius:8px;padding:10px 14px;z-index:5}.skeleton{pointer-events:none}.ghost{height:12px;border-radius:4px;background:linear-gradient(100deg,var(--soft) 25%,var(--stroke) 48%,var(--soft) 72%);background-size:220% 100%;animation:shimmer .9s linear infinite;margin:8px 0}.ghost.big{height:34px}.ghost.short{width:40%}@keyframes shimmer{to{background-position:-220% 0}}
+@media(max-width:850px){.shell{grid-template-columns:57px minmax(0,1fr)}aside{padding:13px 6px}.brand{padding:0 6px}.brand-name,.nav span,.nav kbd,aside .label,.profile div+div{display:none}.nav{justify-content:center}.profile{justify-content:center;padding-inline:0}.main{padding:17px 13px}.top{padding:0 13px}.bar-row{grid-template-columns:105px minmax(20px,1fr) 90px}}
+@media(max-width:580px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.twocol,.dashboard-tables{grid-template-columns:1fr}.top .toolbar button{padding-inline:6px}.top kbd{display:none}h1{font-size:27px}.hero{padding:16px}.bar-row{grid-template-columns:minmax(0,1fr) minmax(12px,.55fr) auto;gap:6px;font-size:12px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<div class="shell">
+<aside>
+<a class="brand" href="#home" aria-label="Schmid, início"><span class="logo" aria-hidden="true">S</span><span class="brand-name">schmid.</span></a>
+<nav id="nav" aria-label="Navegação principal"></nav>
+<div class="profile"><div class="avatar" aria-hidden="true">AM</div><div><strong>Ana Martins</strong><br><small>Operações</small></div></div>
+</aside>
+<div>
+<header class="top"><div><strong>Operações</strong> <span class="muted" id="crumb"></span></div><div class="toolbar"><button data-do="commands">Buscar <kbd>Ctrl K</kbd></button><button data-do="shortcuts" aria-label="Atalhos do teclado">?</button><button id="theme" data-do="theme" aria-label="Alternar tema"></button></div></header>
+<main class="main" id="main" tabindex="-1"></main>
+<footer>Protótipo 05 — Denso Operacional · dados fictícios</footer>
+</div>
+</div>
+<dialog id="modal" aria-labelledby="dialog-title"></dialog>
+<div id="toast" class="toast" role="status" hidden></div>
+<script>
+'use strict';
+const main = document.querySelector('#main');
+const modal = document.querySelector('#modal');
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const colorPreference = matchMedia('(prefers-color-scheme: dark)');
+const money = new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
+const number = new Intl.NumberFormat('pt-BR',{maximumFractionDigits:0});
+const percent = new Intl.NumberFormat('pt-BR',{style:'percent',minimumFractionDigits:1});
+const date = new Intl.DateTimeFormat('pt-BR',{dateStyle:'short'});
+const relative = new Intl.RelativeTimeFormat('pt-BR',{numeric:'auto'});
+const today = new Date();
+const onDay = offset => new Date(today.getFullYear(),today.getMonth(),today.getDate()+offset);
+const esc = value => String(value).replace(/[&<>"']/g,char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+const normalize = value => value.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu,'');
+const paths = {
+ home:'M3 11l9-8 9 8v9H3z M9 20v-6h6v6', dashboard:'M4 20V4m0 16h16M8 16v-4m5 4V8m5 8V5',
+ clientes:'M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2m11-14a4 4 0 11-8 0 4 4 0 018 0zm5 8a4 4 0 014 4v2m-5-18a4 4 0 010 8',
+ pipeline:'M3 5h18v14H3z M9 5v14m6-14v14M5 9h2m4 3h2m4-3h2',
+ phone:'M6 3h4l1 5-3 2a13 13 0 006 6l2-3 5 1v4a3 3 0 01-3 3C10 20 4 14 3 6a3 3 0 013-3z',
+ mail:'M3 5h18v14H3z M3 6l9 7 9-7', chat:'M3 4h18v13H9l-6 4z M7 9h10m-10 4h6',
+ claim:'M12 3l10 18H2z M12 9v5m0 3v1', note:'M5 3h14v18H5z M8 8h8m-8 4h8m-8 4h6',
+ sun:'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2m0-14-2 2M7 17l-2 2m12-7a5 5 0 11-10 0 5 5 0 0110 0z',
+ moon:'M20 15A8 8 0 019 4a9 9 0 1011 11z'
+};
+const icon = name => '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[name]+'"/></svg>';
+const pages = [
+ ['home','Início','g h'],['dashboard','Dashboard','g d'],['clientes','Clientes','g c'],['pipeline','Pipeline','g p']
+];
+document.querySelector('#nav').innerHTML = '<div class="label" style="padding:0 8px 6px">Área de trabalho</div>'+pages.map(([route,label,key])=>'<a class="nav" aria-label="'+label+'" href="#'+route+'">'+icon(route)+'<span>'+label+'</span><kbd>'+key+'</kbd></a>').join('');
+const branches = ['Auto','Vida','Residencial','Empresarial'];
+const insurers = ['Seguradora Aurora','Atlântica Seguros','Horizonte Proteção'];
+const statuses = ['Ativa','A renovar','Vencida'];
+const names = ['Adélia Verano','Breno Altamar','Célia Venturo','Dário Campeluz','Érica Valeclaro','Fábio Noraz','Geisa Riosel','Heitor Montelume','Iara Fontelva','Joana Estreluz','Lúcio Arvessol','Mara Brisamar','Nélio Ventalto','Olívia Solverde','Paulo Altovale','Quitéria Luzcampo','Ravi Coralume','Sílvia Nascimar','Téo Maralto','Úrsula Nuvial','Vítor Cantoazul','Wanda Porteluz','Yara Penhalva','Zeca Arvoredo','Oficina Alto Cedro'];
+const clients = names.map((name,i)=>({
+ id:i+1,name,branch:branches[i%4],insurer:insurers[(i+Math.floor(i/4))%3],status:statuses[i%7===0?2:i%4===1?1:0],
+ doc:i===24?'12.345.678/0001-**':'***.456.'+String(789+i).padStart(3,'0')+'-**',
+ renewal:i%7===0?-i-1:i%4===1?i%6+1:18+i*3,
+ premium:780+i*327.47,
+ notes:[]
+}));
+const stages = ['Lead','Cotação','Proposta enviada','Emitida','Renovação'];
+const deals = clients.slice(0,12).map((client,i)=>({id:i+1,client:client.id,stage:i%5,premium:client.premium}));
+const filter = {branch:'',status:'',insurer:'',query:'',sort:'name',direction:1};
+let selected = -1;
+let current = {page:'home'};
+let ready = false;
+let renderToken = 0;
+let keyboardRoute = false;
+let themeOverride;
+let toastTimer;
+let dragged;
+let commandIndex = 0;
+let commandMatches = [];
+let dialogMode;
+function theme(){
+ const dark = themeOverride ?? colorPreference.matches;
+ document.documentElement.dataset.theme = dark?'dark':'light';
+ const button = document.querySelector('#theme');
+ button.innerHTML = icon(dark?'sun':'moon');
+ button.setAttribute('aria-pressed',String(dark));
+}
+theme();
+colorPreference.addEventListener('change',theme);
+function notify(message){
+ const toast = document.querySelector('#toast');
+ toast.textContent = message;
+ toast.hidden = false;
+ clearTimeout(toastTimer);
+ toastTimer = setTimeout(()=>{toast.hidden=true},3200);
+}
+function go(page){location.hash = page}
+function heading(title,description,extra=''){
+ return '<div class="page-head split"><div><h1>'+title+'</h1><p class="muted">'+description+'</p></div>'+extra+'</div>';
+}
+const quickActions = [
+ ['new-client','Novo cliente'],['new-policy','Nova apólice'],['new-claim','Registrar sinistro'],['import','Importar planilha']
+];
+const action = (id,label,primary=false)=>'<button type="button" data-do="'+id+'"'+(primary?' class="primary"':'')+'>'+label+'</button>';
+const clientLink = client => '<a href="#cliente/'+client.id+'"><strong>'+esc(client.name)+'</strong></a>';
+const badge = status => '<span class="badge '+({Ativa:'good','A renovar':'warn',Vencida:'bad'}[status]||'')+'">'+esc(status)+'</span>';
+function spark(i){
+ const lines = ['0,22 14,19 26,21 39,11 51,16 63,8 74,10 88,3 100,5','0,21 14,16 26,18 39,19 51,8 63,13 74,6 88,8 100,3','0,22 14,20 26,15 39,16 51,11 63,13 74,6 88,7 100,2','0,20 14,20 26,11 39,15 51,12 63,5 74,9 88,4 100,2','0,6 14,6 26,11 39,9 51,15 63,15 74,19 88,19 100,22','0,22 14,18 26,19 39,14 51,16 63,9 74,11 88,5 100,2','0,5 14,9 26,7 39,14 51,11 63,17 74,15 88,20 100,22'];
+ return '<svg class="spark" viewBox="0 0 100 25" preserveAspectRatio="none" aria-hidden="true"><polygon points="0,25 '+lines[i]+' 100,25" fill="currentColor" opacity=".14"/><polyline points="'+lines[i]+'" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>';
+}
+function home(){
+ const renewals = clients.filter(client=>client.renewal>=0&&client.renewal<=7).sort((a,b)=>a.renewal-b.renewal);
+ return '<div class="stack"><section class="panel hero entrance"><div class="label">'+date.format(today)+'</div><h1>Bom dia, Ana</h1><p>'+renewals.length+' renovações nos próximos 7 dias, 3 sinistros abertos e 5 tarefas pendentes.</p><div class="actions">'+quickActions.map(([id,label],i)=>action(id,label,i===0)).join('')+'</div></section><div class="twocol entrance" style="--i:1"><section class="panel"><div class="panel-head split"><h2>Próximas renovações</h2><a href="#pipeline">Abrir pipeline →</a></div><div class="table-wrap"><table><thead><tr><th>Cliente</th><th>Ramo</th><th>Vigência</th></tr></thead><tbody>'+renewals.map(client=>'<tr><td>'+clientLink(client)+'</td><td>'+client.branch+'</td><td>'+date.format(onDay(client.renewal))+'</td></tr>').join('')+'</tbody></table></div></section><section class="panel"><div class="panel-head"><h2>Fila de trabalho</h2></div><table><tbody><tr><td>Sinistros abertos</td><td><strong>3</strong></td></tr><tr><td>Tarefas pendentes</td><td><strong>5</strong></td></tr><tr><td>Propostas enviadas</td><td><strong>'+deals.filter(deal=>deal.stage===2).length+'</strong></td></tr></tbody></table></section></div></div>';
+}
+function dashboardTable(title,columns,rows){
+ return '<section class="panel"><div class="panel-head"><h2>'+title+'</h2></div><div class="table-wrap"><table aria-label="'+title+'"><thead><tr>'+columns.map(([label,numeric])=>'<th scope="col"'+(numeric?' class="numeric"':'')+'>'+label+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map((cell,i)=>'<td'+(columns[i][1]?' class="numeric"':'')+'>'+cell+'</td>').join('')+'</tr>').join('')+'</tbody></table></div></section>';
+}
+function dashboard(){
+ const renewals = clients.filter(client=>client.renewal>=0&&client.renewal<=30).sort((a,b)=>a.renewal-b.renewal);
+ const metrics = [
+  ['Prêmio total',186420.75,money,'↑ 12,4%'],
+  ['Comissões do mês',24890.30,money,'↑ 8,1%'],
+  ['Apólices ativas',318,number,'↑ 5,3%'],
+  ['Renovações da semana',renewals.filter(client=>client.renewal<=7).length,number,'↑ 20,0%'],
+  ['Sinistros abertos',3,number,'↓ 1'],
+  ['Taxa de renovação',.924,percent,'↑ 2,1 p.p.'],
+  ['Inadimplência',.018,percent,'↓ 0,4 p.p.']
+ ];
+ const cards = metrics.map(([label,value,format,delta],i)=>'<section class="metric"><h2>'+label+'</h2><strong data-metric="'+i+'">'+format.format(value)+'</strong><small><span class="delta">'+delta+'</span> vs. mês anterior</small>'+spark(i)+'</section>').join('');
+ const commission = [10650.10,7840.20,6400];
+ const chart = '<section class="panel"><div class="panel-head"><h2>Comissões por seguradora</h2></div><div class="pad">'+insurers.map((name,i)=>'<div class="bar-row"><strong>'+name+'</strong><div class="bar-track" aria-hidden="true"><div class="bar-fill" style="width:'+commission[i]/commission[0]*100+'%"></div></div><span class="numeric">'+money.format(commission[i])+'</span></div>').join('')+'</div></section>';
+ const renewalTable = dashboardTable('Renovações nos próximos 30 dias',[['Cliente'],['Ramo'],['Fim da vigência',true]],renewals.map(client=>[
+  clientLink(client),client.branch,'<div class="validity"><span>'+date.format(onDay(client.renewal))+'</span><progress max="365" value="'+(365-client.renewal)+'" aria-label="Dias decorridos da vigência anual"></progress></div>'
+ ]));
+ const policies = [
+  {id:1048,client:clients[4],day:-1},{id:1047,client:clients[6],day:-2},
+  {id:1046,client:clients[8],day:-3},{id:1045,client:clients[9],day:-4},
+  {id:1044,client:clients[11],day:-5}
+ ];
+ const policyTable = dashboardTable('Últimas apólices emitidas',[['Apólice',true],['Cliente'],['Emissão',true],['Prêmio',true]],policies.map(({id,client,day})=>[
+  id,clientLink(client),date.format(onDay(day)),money.format(client.premium)
+ ]));
+ const productionTable = dashboardTable('Produção por ramo',[['Ramo'],['Apólices ativas',true],['Prêmio',true]],[
+  ['Auto',142,82780.50],['Vida',76,41320.25],['Residencial',61,24850],['Empresarial',39,37470]
+ ].map(([branch,total,premium])=>[branch,number.format(total),money.format(premium)]));
+ if(!reduceMotion.matches) animateMetrics(metrics,renderToken);
+ return heading('Dashboard','Indicadores da carteira e produção do mês','<span class="badge">'+date.format(today)+'</span>')+
+  '<div class="stack dashboard"><div class="metrics">'+cards+'</div>'+chart+'<div class="dashboard-tables">'+renewalTable+policyTable+'</div>'+productionTable+'</div>';
+}
+function animateMetrics(metrics,token){
+ const start = performance.now();
+ const duration = 700;
+ let frameId;
+ const renderValues = progress=>{
+  metrics.forEach(([,value,format],i)=>{
+   const element = main.querySelector('[data-metric="'+i+'"]');
+   if(element) element.textContent = format.format(value*(1-(1-progress)**3));
+  });
+ };
+ const finish = ()=>{
+  cancelAnimationFrame(frameId);
+  if(token===renderToken) renderValues(1);
+ };
+ const fallback = setTimeout(finish,800);
+ const frame = now=>{
+  if(token!==renderToken||reduceMotion.matches||now-start>=duration){
+   clearTimeout(fallback);
+   finish();
+   return;
+  }
+  renderValues(Math.max(0,(now-start)/duration));
+  frameId = requestAnimationFrame(frame);
+ };
+ frameId = requestAnimationFrame(frame);
+}
+function clientList(){
+ const groups = [['branch','Ramo',branches],['status','Status',statuses],['insurer','Seguradora',insurers]];
+ return heading('Clientes','Carteira de clientes e vigências',action('new-client','Novo cliente',true))+'<section class="panel"><div class="panel-head"><div class="split"><div class="toolbar"><input id="client-search" type="search" aria-label="Buscar clientes" placeholder="Nome, documento ou seguradora" value="'+esc(filter.query)+'"><kbd>/</kbd></div><span id="result-count" class="muted" role="status"></span></div>'+groups.map(([field,label,choices])=>'<div class="filter-row" role="group" aria-label="'+label+'"><span class="label">'+label+'</span>'+['',...choices].map(choice=>'<button class="chip" data-field="'+field+'" data-value="'+choice+'" aria-pressed="'+(filter[field]===choice)+'">'+(choice||'Todos')+'</button>').join('')+'</div>').join('')+'</div><div class="table-wrap"><table><thead><tr>'+[['name','Cliente'],['branch','Ramo'],['insurer','Seguradora'],['status','Status'],['renewal','Vigência'],['premium','Prêmio']].map(([field,label])=>'<th scope="col"'+(['renewal','premium'].includes(field)?' class="numeric"':'')+'><button class="link" data-sort="'+field+'" data-label="'+label+'">'+label+'</button></th>').join('')+'</tr></thead><tbody id="client-rows"></tbody></table></div><div class="panel-head muted"><kbd>j</kbd> <kbd>k</kbd> percorrem a lista · <kbd>Enter</kbd> abre o cliente</div></section>';
+}
+function visibleClients(){
+ const query = normalize(filter.query.trim());
+ return clients.filter(client=>['branch','status','insurer'].every(field=>!filter[field]||client[field]===filter[field])&&normalize([client.name,client.doc,client.insurer].join(' ')).includes(query)).sort((a,b)=>{
+  const x=a[filter.sort], y=b[filter.sort];
+  return filter.direction*(typeof x==='number'?x-y:x.localeCompare(y,'pt-BR'));
+ });
+}
+function updateClients(){
+ const rows = visibleClients();
+ const target = document.querySelector('#client-rows');
+ if(!target) return;
+ document.querySelector('#result-count').textContent = rows.length+' de '+clients.length+' clientes';
+ target.innerHTML = rows.map(client=>'<tr data-client="'+client.id+'"'+(client.id===selected?' class="selected"':'')+'><td>'+clientLink(client)+'<br><small>'+client.doc+'</small></td><td>'+client.branch+'</td><td>'+client.insurer+'</td><td>'+badge(client.status)+'</td><td class="numeric">'+date.format(onDay(client.renewal))+'</td><td class="numeric">'+money.format(client.premium)+'</td></tr>').join('')||'<tr><td colspan="6" class="empty">Nenhum cliente encontrado. '+action('clear','Limpar filtros')+'</td></tr>';
+ main.querySelectorAll('[data-sort]').forEach(button=>{
+  const active = button.dataset.sort===filter.sort;
+  button.parentElement.setAttribute('aria-sort',active?(filter.direction===1?'ascending':'descending'):'none');
+  button.textContent = button.dataset.label+(active?(filter.direction===1?' ↑':' ↓'):'');
+ });
+ main.querySelectorAll('[data-field]').forEach(button=>button.setAttribute('aria-pressed',String(filter[button.dataset.field]===button.dataset.value)));
+}
+function timeline(client){
+ const defaults = [
+  ['phone','Ligação','Conferência da vigência e dos dados da apólice.',-1],
+  ['mail','E-mail','Resumo das coberturas enviado para revisão.',-3],
+  ['chat','WhatsApp','Cliente confirmou o recebimento da proposta.',-5],
+  ['claim','Sinistro','Triagem interna concluída.',-12]
+ ];
+ return '<ul class="timeline">'+[...client.notes,...defaults].map(([type,label,note,offset])=>'<li><span class="event-icon">'+icon(type)+'</span><div><strong>'+label+'</strong> <small>'+relative.format(offset,'day')+'</small><p>'+esc(note)+'</p></div></li>').join('')+'</ul>';
+}
+function detail(client){
+ if(!client) return heading('Cliente indisponível','Verifique o código do cliente.')+'<a href="#clientes">Voltar para clientes</a>';
+ const initials = client.name.split(' ').slice(0,2).map(word=>word[0]).join('');
+ return '<div class="stack"><a href="#clientes" class="muted">← Clientes</a><section class="panel pad split"><div class="toolbar"><div class="avatar detail-avatar">'+esc(initials)+'</div><div><h1>'+esc(client.name)+'</h1><div class="toolbar">'+client.doc+' '+badge(client.status)+' <span class="badge">'+client.branch+'</span></div></div></div><div class="actions">'+action('call',icon('phone')+' Ligar')+action('whatsapp',icon('chat')+' WhatsApp')+action('quote','Nova cotação',true)+'</div></section><div class="twocol"><section class="panel"><div class="panel-head"><h2>Linha do tempo</h2></div><form id="note-form" class="toolbar pad"><input name="note" style="flex:1" maxlength="300" required aria-label="Nota rápida" placeholder="Escreva uma nota rápida"><button class="primary">Adicionar nota</button></form><div id="timeline">'+timeline(client)+'</div></section><section class="panel"><div class="panel-head"><h2>Atributos do cliente</h2></div><dl class="pad"><dt>Documento</dt><dd>'+client.doc+'</dd><dt>Seguradora</dt><dd>'+client.insurer+'</dd><dt>Ramo</dt><dd>'+client.branch+'</dd><dt>Fim da vigência</dt><dd>'+date.format(onDay(client.renewal))+'</dd><dt>Prêmio</dt><dd>'+money.format(client.premium)+'</dd><dt>Responsável</dt><dd>Ana Martins</dd></dl></section></div></div>';
+}
+function pipeline(){
+ return heading('Pipeline','Arraste os negócios ou escolha uma etapa no cartão.',action('new-deal','Novo negócio',true))+'<div class="board" id="board" aria-label="Etapas do pipeline">'+boardMarkup()+'</div>';
+}
+function boardMarkup(){
+ return stages.map((stage,i)=>{
+  const cards = deals.filter(deal=>deal.stage===i);
+  const total = cards.reduce((sum,deal)=>sum+deal.premium,0);
+  return '<section class="column" data-stage="'+i+'"><div class="column-head"><div class="split"><h2 style="font-size:14px">'+stage+'</h2><span class="badge">'+cards.length+'</span></div><small>'+money.format(total)+'</small></div>'+cards.map(deal=>{
+   const client = clients.find(item=>item.id===deal.client);
+   return '<article class="deal" draggable="true" data-deal="'+deal.id+'">'+clientLink(client)+'<small class="deal-summary">'+client.branch+' · '+money.format(deal.premium)+'</small><select data-move="'+deal.id+'" aria-label="Etapa de '+esc(client.name)+'">'+stages.map((name,index)=>'<option value="'+index+'"'+(index===i?' selected':'')+'>'+name+'</option>').join('')+'</select></article>';
+  }).join('')+'<div class="drop-guide" aria-hidden="true">Soltar negócio aqui</div></section>';
+ }).join('');
+}
+function moveDeal(id,stage,focus=false){
+ const deal = deals.find(item=>item.id===id);
+ if(!deal||!stages[stage]||deal.stage===stage) return;
+ deal.stage = stage;
+ document.querySelector('#board').innerHTML = boardMarkup();
+ if(focus) main.querySelector('[data-move="'+id+'"]').focus();
+ notify('Negócio movido para '+stages[stage]+'.');
+}
+function skeleton(page){
+ const ghost = (className='')=>'<div class="ghost '+className+'"></div>';
+ const panel = (count)=>'<div class="panel pad">'+ghost('short')+ghost().repeat(count)+'</div>';
+ const layout = {
+  home:'<div class="panel pad">'+ghost('short big')+ghost()+ghost('short')+'</div><div class="twocol">'+panel(5)+panel(3)+'</div>',
+  dashboard:'<div class="metrics">'+panel(3).repeat(4)+'</div>'+panel(5),
+  clientes:panel(11),
+  cliente:'<div class="twocol">'+panel(8)+panel(6)+'</div>',
+  pipeline:'<div class="board">'+panel(6).repeat(5)+'</div>'
+ };
+ return '<div class="stack skeleton" aria-hidden="true">'+ghost('big short')+layout[page]+'</div>';
+}
+function renderRoute(){
+ const [name,id] = location.hash.slice(1).split('/');
+ const page = ['home','dashboard','clientes','cliente','pipeline'].includes(name)?name:'home';
+ const client = clients.find(item=>item.id===Number(id));
+ current = {page,client};
+ ready = false;
+ selected = -1;
+ const token = ++renderToken;
+ const active = page==='cliente'?'clientes':page;
+ document.querySelectorAll('.nav').forEach(link=>{
+  if(link.hash==='#'+active) link.setAttribute('aria-current','page');
+  else link.removeAttribute('aria-current');
+ });
+ document.querySelector('#crumb').textContent = '/ '+(page==='cliente'?'Ficha do cliente':pages.find(item=>item[0]===page)[1]);
+ main.setAttribute('aria-busy','true');
+ main.innerHTML = skeleton(page);
+ setTimeout(()=>{
+  if(token!==renderToken) return;
+  main.innerHTML = ({home,dashboard,clientes:clientList,cliente:()=>detail(client),pipeline})[page]();
+  if(page==='clientes') updateClients();
+  ready = true;
+  main.setAttribute('aria-busy','false');
+  if(keyboardRoute){keyboardRoute=false;main.focus();}
+ },450);
+}
+function showDialog(title,body,mode){
+ dialogMode = mode;
+ modal.innerHTML = '<div class="split" style="margin-bottom:12px"><h2 id="dialog-title">'+title+'</h2><button data-do="close">Fechar</button></div>'+body;
+ if(!modal.open) modal.showModal();
+ (modal.querySelector('input, select')||modal.querySelector('button')).focus();
+}
+function commandOptions(){
+ const query = normalize(modal.querySelector('#command-search').value.trim());
+ const options = [
+  ...pages.map(([route,label,key])=>({label:'Ir para '+label,key,run:()=>navigateKeyboard(route)})),
+  {label:'Alternar tema',run:()=>perform('theme')},
+  ...quickActions.map(([id,label])=>({label,run:()=>perform(id)})),
+  ...clients.map(client=>({label:client.name,detail:client.doc,run:()=>navigateKeyboard('cliente/'+client.id)}))
+ ];
+ commandMatches = options.filter(option=>normalize(option.label+' '+(option.detail||'')).includes(query));
+ commandIndex = 0;
+ updateCommands();
+}
+function updateCommands(){
+ const list = modal.querySelector('#commands');
+ list.innerHTML = commandMatches.map((item,i)=>'<button class="command" data-command="'+i+'" aria-pressed="'+(i===commandIndex)+'">'+esc(item.label)+' '+(item.key?'<kbd>'+item.key+'</kbd>':item.detail?'<small>'+esc(item.detail)+'</small>':'')+'</button>').join('')||'<div class="empty">Nenhum comando encontrado.</div>';
+}
+function executeCommand(index){
+ if(!commandMatches[index]) return;
+ modal.close();
+ commandMatches[index].run();
+}
+function navigateKeyboard(route){
+ if(location.hash==='#'+route&&ready){main.focus();return;}
+ keyboardRoute = true;
+ go(route);
+}
+const clientSelect = () => '<select name="client" aria-label="Cliente" required>'+clients.map(client=>'<option value="'+client.id+'">'+esc(client.name)+'</option>').join('')+'</select>';
+function formDialog(id,title,fields){
+ showDialog(title,'<form id="quick-form" class="stack" data-form="'+id+'">'+fields+'<div><button class="primary">Confirmar</button></div></form>',id);
+}
+function perform(id){
+ switch(id){
+  case 'theme':
+   themeOverride = document.documentElement.dataset.theme!=='dark';
+   theme();
+   break;
+  case 'commands':
+   showDialog('Buscar clientes e ações','<input id="command-search" type="search" placeholder="Digite um nome ou comando" aria-label="Buscar clientes e ações"><div id="commands" class="commands" style="margin-top:8px"></div>','commands');
+   commandOptions();
+   break;
+  case 'shortcuts':
+   showDialog('Atalhos do teclado','<table><tbody>'+[...pages.map(([,label,key])=>[key,label]),['Ctrl / ⌘ + K','Paleta de comandos'],['/','Buscar na lista ou abrir comandos'],['j / k','Próximo / anterior na lista'],['↑ / ↓','Percorrer comandos'],['Enter','Abrir seleção'],['Esc','Fechar diálogo'],['?','Mostrar atalhos']].map(([key,label])=>'<tr><td><kbd>'+key+'</kbd></td><td>'+label+'</td></tr>').join('')+'</tbody></table>','shortcuts');
+   break;
+  case 'close': modal.close();break;
+  case 'clear':
+   Object.assign(filter,{branch:'',status:'',insurer:'',query:''});
+   document.querySelector('#client-search').value='';
+   selected=-1;
+   updateClients();
+   document.querySelector('#client-search').focus();
+   break;
+  case 'new-client':
+   formDialog(id,'Novo cliente fictício','<label>Nome fictício<input name="name" required maxlength="64" placeholder="Ex. Lara Ventoluz"></label><label>Ramo <select name="branch">'+branches.map(branch=>'<option>'+branch+'</option>').join('')+'</select></label>');
+   break;
+  case 'new-deal':
+  case 'new-policy':
+  case 'quote':
+   formDialog(id,id==='new-policy'?'Nova apólice':id==='quote'?'Nova cotação':'Novo negócio',(id==='quote'?'<p>'+esc(current.client.name)+'</p>':'<label>Cliente '+clientSelect()+'</label>')+'<label>Prêmio em R$<input type="number" name="premium" min="0.01" step="0.01" required placeholder="0,00"></label>');
+   break;
+  case 'new-claim':
+   formDialog(id,'Registrar sinistro','<label>Cliente '+clientSelect()+'</label><label>Descrição fictícia<input name="description" maxlength="300" required></label>');
+   break;
+  case 'import':
+   showDialog('Importar planilha','<p>Simule a importação de uma planilha fictícia de demonstração.</p><div style="margin-top:12px">'+action('import-demo','Importar exemplo',true)+'</div>','import');
+   break;
+  case 'import-demo':
+   modal.close();
+   if(clients.some(client=>client.name==='Estúdio Vento Cedro')){notify('A planilha de exemplo já foi importada.');break;}
+   addClient('Estúdio Vento Cedro','Empresarial');
+   addClient('Cássia Campovento','Vida');
+   notify('2 clientes fictícios importados.');
+   if(current.page==='clientes') updateClients();
+   else go('clientes');
+   break;
+  case 'call':
+  case 'whatsapp':
+   showDialog(id==='call'?'Ligar':'WhatsApp','<p>Registre uma interação simulada com '+esc(current.client.name)+'.</p><div style="margin-top:12px">'+action(id==='call'?'log-call':'log-chat','Registrar interação',true)+'</div>',id);
+   break;
+  case 'log-call':
+  case 'log-chat':
+   modal.close();
+   addEvent(current.client,id==='log-call'?'phone':'chat',id==='log-call'?'Ligação':'WhatsApp','Interação simulada registrada.');
+   notify('Interação registrada.');
+   break;
+ }
+}
+function addClient(name,branch){
+ const client = {id:clients.length+1,name,branch,insurer:insurers[0],status:'Ativa',doc:'***.456.789-**',renewal:30,premium:0,notes:[]};
+ clients.push(client);
+ return client;
+}
+function addEvent(client,type,label,note){
+ client.notes.unshift([type,label,note,0]);
+ if(current.client===client&&ready) document.querySelector('#timeline').innerHTML=timeline(client);
+}
+document.addEventListener('click',event=>{
+ const button = event.target.closest('button');
+ if(button?.hasAttribute('data-do')){perform(button.dataset.do);return;}
+ if(button?.hasAttribute('data-command')){executeCommand(Number(button.dataset.command));return;}
+ if(button?.hasAttribute('data-field')){
+  filter[button.dataset.field]=button.dataset.value;
+  selected=-1;
+  updateClients();
+  return;
+ }
+ if(button?.hasAttribute('data-sort')){
+  filter.direction=filter.sort===button.dataset.sort?-filter.direction:1;
+  filter.sort=button.dataset.sort;
+  updateClients();
+  return;
+ }
+ const row = event.target.closest('tr[data-client]');
+ if(row&&!event.target.closest('a')) go('cliente/'+row.dataset.client);
+});
+document.addEventListener('input',event=>{
+ if(event.target.id==='client-search'){filter.query=event.target.value;selected=-1;updateClients();}
+ if(event.target.id==='command-search') commandOptions();
+});
+document.addEventListener('submit',event=>{
+ const form = event.target;
+ if(form.id!=='note-form'&&form.id!=='quick-form') return;
+ event.preventDefault();
+ const data = new FormData(form);
+ if(form.id==='note-form'){
+  const note = data.get('note').trim();
+  if(!note){notify('Digite uma nota.');return;}
+  addEvent(current.client,'note','Nota',note);
+  form.reset();
+  notify('Nota adicionada.');
+  return;
+ }
+ const formType = form.dataset.form;
+ if(formType==='new-client'){
+  const name = data.get('name').trim();
+  if(!name){notify('Digite um nome fictício.');return;}
+  const created = addClient(name,data.get('branch'));
+  modal.close();
+  go('cliente/'+created.id);
+  notify('Cliente fictício cadastrado.');
+  return;
+ }
+ const client = formType==='quote'?current.client:clients.find(item=>item.id===Number(data.get('client')));
+ if(formType==='new-claim'){
+  const description = data.get('description').trim();
+  if(!description){notify('Digite uma descrição fictícia.');return;}
+  addEvent(client,'claim','Sinistro',description);
+  modal.close();
+  go('cliente/'+client.id);
+  notify('Sinistro registrado.');
+  return;
+ }
+ const stage = formType==='new-policy'?3:formType==='quote'?1:0;
+ deals.push({id:deals.length+1,client:client.id,stage,premium:Number(data.get('premium'))});
+ modal.close();
+ if(current.page==='pipeline') document.querySelector('#board').innerHTML=boardMarkup();
+ else go('pipeline');
+ notify('Negócio incluído em '+stages[stage]+'.');
+});
+document.addEventListener('change',event=>{
+ if(event.target.matches('[data-move]')) moveDeal(Number(event.target.dataset.move),Number(event.target.value),true);
+});
+function clearDrag(){
+ main.querySelectorAll('.over,.lifted').forEach(element=>element.classList.remove('over','lifted'));
+ dragged=undefined;
+}
+main.addEventListener('dragstart',event=>{
+ const card=event.target.closest('.deal');
+ if(!card||event.target!==card) return;
+ dragged=Number(card.dataset.deal);
+ event.dataTransfer.setData('text/plain',String(dragged));
+ event.dataTransfer.effectAllowed='move';
+ card.classList.add('lifted');
+});
+main.addEventListener('dragover',event=>{
+ const column=event.target.closest('.column');
+ if(!column||!dragged) return;
+ event.preventDefault();
+ event.dataTransfer.dropEffect='move';
+ main.querySelector('.over')?.classList.remove('over');
+ column.classList.add('over');
+});
+main.addEventListener('dragleave',event=>{
+ const column=event.target.closest('.column');
+ if(column&&!column.contains(event.relatedTarget)) column.classList.remove('over');
+});
+main.addEventListener('drop',event=>{
+ const column=event.target.closest('.column');
+ if(!column||!dragged) return;
+ event.preventDefault();
+ const id=dragged;
+ clearDrag();
+ moveDeal(id,Number(column.dataset.stage));
+});
+main.addEventListener('dragend',clearDrag);
+let goUntil = 0;
+document.addEventListener('keydown',event=>{
+ const key=event.key;
+ if((event.ctrlKey||event.metaKey)&&key.toLowerCase()==='k'){
+  event.preventDefault();
+  if(modal.open&&dialogMode==='commands') modal.close();
+  else if(!modal.open) perform('commands');
+  return;
+ }
+ if(modal.open){
+  if(dialogMode!=='commands'||!commandMatches.length) return;
+  if(key==='ArrowDown'||key==='ArrowUp'){
+   event.preventDefault();
+   commandIndex=(commandIndex+(key==='ArrowDown'?1:-1)+commandMatches.length)%commandMatches.length;
+   const restoreFocus=event.target.matches('[data-command]');
+   updateCommands();
+   const active=modal.querySelector('[data-command="'+commandIndex+'"]');
+   if(restoreFocus) active.focus();
+   active.scrollIntoView({block:'nearest'});
+  }
+  if(key==='Enter'&&event.target.id==='command-search'){event.preventDefault();executeCommand(commandIndex);}
+  return;
+ }
+ if(event.altKey||event.ctrlKey||event.metaKey||event.target.matches('input, textarea, select, [contenteditable]')) return;
+ if(key==='?'){event.preventDefault();perform('shortcuts');return;}
+ if(key==='/'){
+  event.preventDefault();
+  const search=document.querySelector('#client-search');
+  if(search) search.focus();
+  else perform('commands');
+  return;
+ }
+ if(key==='g'){goUntil=Date.now()+950;return;}
+ if(Date.now()<goUntil){
+  goUntil=0;
+  const page=pages.find(([, , shortcut])=>shortcut.endsWith(' '+key));
+  if(page){event.preventDefault();navigateKeyboard(page[0]);return;}
+ }
+ if(!ready||current.page!=='clientes') return;
+ if(key==='j'||key==='k'){
+  const rows=visibleClients();
+  if(!rows.length) return;
+  event.preventDefault();
+  const index=rows.findIndex(client=>client.id===selected);
+  selected=rows[index<0?(key==='j'?0:rows.length-1):Math.max(0,Math.min(rows.length-1,index+(key==='j'?1:-1)))].id;
+  main.querySelector('.selected')?.classList.remove('selected');
+  const row=main.querySelector('[data-client="'+selected+'"]');
+  row.classList.add('selected');
+  row.querySelector('a').focus();
+  row.scrollIntoView({block:'nearest'});
+ }else if(key==='Enter'&&selected>0&&!event.target.closest('button,a')){
+  event.preventDefault();
+  navigateKeyboard('cliente/'+selected);
+ }
+});
+window.addEventListener('hashchange',()=>{clearDrag();renderRoute();});
+if(!location.hash) history.replaceState(null,'','#home');
+renderRoute();
+</script>
+</body>
+</html>
