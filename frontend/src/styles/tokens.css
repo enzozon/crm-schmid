@@ -1,0 +1,53 @@
+:root {
+  color-scheme: light dark;
+
+  /* Paleta Schmid */
+  --schmid-amarelo: #ffe600;
+  --schmid-amarelo-texto: #111;
+  --tinta: #1a1a19;
+
+  /* Cinzas quentes */
+  --cinza-50: #f1f1ec;
+  --cinza-100: #ecece8;
+  --cinza-200: #d8d8d4;
+  --cinza-400: #b2b2ab;
+  --cinza-600: #5d5d58;
+  --cinza-800: #3b3b38;
+  --cinza-900: #262624;
+
+  /* Estados */
+  --erro: #b3261e;
+  --sucesso: #7fd69a;
+
+  /* Tipografia */
+  --fonte-principal: 'Hanken Grotesk', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+
+  /* Tokens semânticos — modo claro */
+  --cor-fundo: var(--cinza-50);
+  --cor-superficie: var(--cinza-100);
+  --cor-borda: var(--cinza-200);
+  --cor-texto: var(--tinta);
+  --cor-texto-secundario: var(--cinza-600);
+  --cor-destaque: var(--schmid-amarelo);
+  --cor-destaque-texto: var(--schmid-amarelo-texto);
+  --cor-sucesso-fundo: color-mix(in srgb, var(--sucesso) 28%, transparent);
+  --cor-sucesso-texto: var(--tinta);
+  --cor-erro-fundo: color-mix(in srgb, var(--erro) 12%, transparent);
+  --cor-erro-texto: var(--erro);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --cor-fundo: var(--tinta);
+    --cor-superficie: var(--cinza-900);
+    --cor-borda: var(--cinza-800);
+    --cor-texto: var(--cinza-50);
+    --cor-texto-secundario: var(--cinza-400);
+    --cor-destaque: var(--schmid-amarelo);
+    --cor-destaque-texto: var(--schmid-amarelo-texto);
+    --cor-sucesso-fundo: color-mix(in srgb, var(--sucesso) 20%, transparent);
+    --cor-sucesso-texto: var(--sucesso);
+    --cor-erro-fundo: color-mix(in srgb, var(--erro) 28%, transparent);
+    --cor-erro-texto: #f5a39e;
+  }
+}
