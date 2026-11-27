@@ -15,6 +15,14 @@ const STATUS_CLASS: Record<ApiStatus, string> = {
   error: 'status-erro',
 };
 
+const cabecalho = (
+  <header className="cabecalho">
+    <img className="logo" src="/logo-schmid.jpg" alt="Schmid" width={56} height={56} />
+    <h1 className="titulo">CRM Schmid</h1>
+    <p className="subtitulo">Painel interno da corretora</p>
+  </header>
+);
+
 export function App() {
   const [apiStatus, setApiStatus] = useState<ApiStatus>('loading');
 
@@ -39,11 +47,7 @@ export function App() {
   return (
     <main className="pagina">
       <div className="container">
-        <header className="cabecalho">
-          <span className="selo">Schmid</span>
-          <h1 className="titulo">CRM Schmid</h1>
-          <p className="subtitulo">Painel interno da corretora</p>
-        </header>
+        {cabecalho}
 
         <section className="card" aria-labelledby="status-api-titulo">
           <h2 id="status-api-titulo" className="card-rotulo">
