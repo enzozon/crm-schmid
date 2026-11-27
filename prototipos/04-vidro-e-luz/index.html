@@ -1,0 +1,562 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Schmid — Portal interno</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&display=swap">
+<style>
+:root{--yellow:#FFE600;--on-yellow:#111;--ink:#1A1A19;--paper:#F1F1EC;--mist:#ECECE8;--line:#D8D8D4;--stone:#B2B2AB;--muted:#5D5D58;--coal:#3B3B38;--charcoal:#262624;--error:#B3261E;--success:#7FD69A;--bg:var(--paper);--surface:#fffefa;--text:var(--ink);--sub:var(--muted);--border:var(--line);--green:#235b36;--accent:var(--ink);color-scheme:light}
+:root[data-theme=dark]{--bg:var(--ink);--surface:var(--charcoal);--text:var(--paper);--sub:var(--stone);--border:var(--coal);--green:var(--success);--accent:var(--yellow);color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:500 15px 'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums}
+h1,h2,h3,p{margin:0} h1{font-size:clamp(32px,5vw,54px);line-height:1.03;letter-spacing:-.055em} h2{font-size:24px;letter-spacing:-.035em} h3{font-size:16px}
+button,input,select,textarea{font:inherit;color:inherit} button,a{ -webkit-tap-highlight-color:transparent } button{cursor:pointer;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:9px 13px;transition:transform .15s,box-shadow .15s,background .15s} button:hover{box-shadow:0 0 0 1px var(--sub)}button:active{transform:scale(.97)} :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+button.primary{background:var(--yellow);color:var(--on-yellow);border-color:transparent;font-weight:800} input,textarea,select{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:9px 12px;min-width:0} textarea{resize:vertical;width:100%}
+a{color:inherit;text-decoration:none} a:hover{text-decoration:underline}
+.shell{max-width:1280px;margin:auto;padding-inline:clamp(16px,4vw,56px)}
+.top{border-bottom:1px solid var(--border);background:var(--surface)} .top .shell{display:flex;align-items:center;min-height:73px;gap:22px;flex-wrap:wrap}
+.brand{display:inline-flex;align-items:center;gap:10px;font-size:22px;font-weight:800;letter-spacing:-.06em;margin-right:12px}.mark{display:grid;place-items:center;background:var(--yellow);color:#111;width:33px;height:33px;border-radius:10px}.mark svg{width:19px;height:19px}
+nav{display:flex;gap:4px;flex:1;flex-wrap:wrap} nav a{padding:7px 10px;border-radius:8px;color:var(--sub);font-weight:700}nav a[aria-current=page]{background:var(--bg);color:var(--text)}
+.tools{display:flex;gap:8px;margin-left:auto;align-items:center}.key{font-size:12px;color:var(--sub);margin-left:8px}.icon{width:19px;height:19px;vertical-align:middle;flex-shrink:0}.avatar{display:grid;place-items:center;width:38px;height:38px;border-radius:11px;font-weight:800;background:var(--bg);color:var(--text);border:1px solid var(--border)}
+main{min-height:70vh;padding-block:34px 56px}.pagehead{display:grid;gap:8px;margin-bottom:24px}.sub{color:var(--sub)} .kicker{font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.13em}.lineup{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.spread{justify-content:space-between}
+.hero{color:#faf9f1;position:relative;isolation:isolate;overflow:hidden;border-radius:26px;background:#20201b;box-shadow:0 14px 42px #1112;padding:clamp(23px,5vw,62px);display:grid;grid-template-columns:minmax(0,1.45fr) minmax(240px,1fr);gap:24px;align-items:center;min-height:350px}
+.hero:before{content:"";position:absolute;inset:-35%;z-index:-2;background:radial-gradient(ellipse at 71% 39%,#e5af25 0%,#9b621f 14%,transparent 43%),radial-gradient(ellipse at 82% 56%,#fff155 0%,transparent 43%);animation:light 13s ease-in-out infinite alternate}
+.hero:after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(95deg,#151512 5%,#191813eb 37%,#19181324 100%),repeating-linear-gradient(113deg,transparent 0 45px,#fff1 46px,transparent 47px)}
+@keyframes light{to{transform:translate(-6%,8%) rotate(-12deg) scale(1.1)}}
+.hero :focus-visible{outline-color:var(--yellow)} .hero h1{font-size:clamp(40px,6.5vw,86px);margin:15px 0 12px}.hero p{max-width:38ch;color:#eeeadb;font-size:17px}.hero .kicker{color:var(--yellow)} .hero .primary{margin-top:24px}
+.glass{padding:21px;border-radius:19px;background:#151512b8;border:1px solid #fff5;backdrop-filter:blur(16px);box-shadow:0 15px 35px #0003}.glass h2{margin-bottom:8px}.glass .lineup{padding-block:12px;border-bottom:1px solid #fff3}.glass .lineup:last-child{border:0;padding-bottom:0}.glass b{font-size:23px;color:#fff8b1}
+.section{margin-top:27px}.section h2{margin-bottom:12px}.grid{display:grid;gap:12px}.four{grid-template-columns:repeat(4,minmax(0,1fr))}.panel,.shortcut{border:1px solid var(--border);background:var(--surface);border-radius:15px;padding:17px}.shortcut{text-align:left;display:grid;gap:10px;font-weight:800}.shortcut .tile-icon{display:grid;place-items:center;background:var(--yellow);color:#111;border-radius:9px;width:34px;height:34px}.shortcut small{font-weight:500;color:var(--sub)}
+.metric strong{display:block;font-size:clamp(20px,3vw,34px);letter-spacing:-.05em;margin:9px 0 3px}.gain{color:var(--green);font-weight:800}.loss{color:var(--error);font-weight:800}:root[data-theme=dark] .loss{color:#ffada8}
+.chart{display:grid;gap:11px}.chartrow{display:grid;grid-template-columns:minmax(95px,1fr) minmax(80px,3fr) auto;align-items:center;gap:12px}.track{background:var(--bg);height:12px;border-radius:30px;overflow:hidden}.fill{display:block;height:100%;background:linear-gradient(90deg,#f2ad29,var(--yellow));border-radius:inherit}
+.filters{display:grid;gap:10px;margin-bottom:16px}.filters fieldset{border:0;padding:0;margin:0;min-width:0}.filters legend{float:left;padding:6px 10px 6px 0;color:var(--sub);min-width:88px}.chip{border-radius:999px;padding:4px 10px}.chip[aria-pressed=true]{background:var(--yellow);color:#111;border-color:transparent}.search{width:min(100%,360px)}
+.scroll{overflow:auto}.tablepanel{padding:0} table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap}th,td{padding:11px 15px;border-bottom:1px solid var(--border)}tr:last-child td{border-bottom:0}th{background:var(--surface);font-size:13px;color:var(--sub)}th button{padding:4px 8px} tbody tr:hover{background:var(--bg)} .person{font-weight:800;text-decoration:underline;text-underline-offset:3px}.badge{display:inline-block;background:var(--bg);border:1px solid var(--border);padding:2px 8px;border-radius:999px;font-size:13px}.badge.active{color:var(--green)} .empty{padding:20px;color:var(--sub)}
+.detailhead{margin-bottom:18px}.detailhead h1{font-size:clamp(28px,4vw,47px)}.detailhead .avatar{width:58px;height:58px;font-size:23px}.detail{grid-template-columns:minmax(200px,1fr) minmax(0,2.3fr);align-items:start}.detail dl{margin:12px 0 0}.detail dt{color:var(--sub);font-size:13px}.detail dd{margin:1px 0 12px;font-weight:700}.noteform{display:grid;gap:8px;margin:12px 0 14px}.noteform button{justify-self:start}.timeline{list-style:none;margin:0;padding:0}.timeline li{display:flex;gap:11px;padding:12px 0;border-top:1px solid var(--border)}.timeline p{overflow-wrap:anywhere}.timeline time{display:block;color:var(--sub);font-size:13px}
+.board{display:grid;grid-template-columns:repeat(5,minmax(175px,1fr));gap:10px;overflow:auto;padding-bottom:10px}.lane{background:var(--surface);border:1px solid var(--border);border-radius:15px;padding:10px;min-height:310px}.lane header{padding:4px 3px 10px}.lane header p{color:var(--sub);margin-top:3px}.deal{position:relative;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:8px;cursor:grab}.deal strong{display:block}.deal select{width:100%;font-size:12px;margin-top:7px;padding:5px}.deal.lifted{transform:scale(1.03) rotate(-2deg);box-shadow:0 8px 20px #0005;opacity:.6;cursor:grabbing}.placeholder{height:44px;border:2px dashed var(--sub);border-radius:9px;margin-bottom:8px}
+footer{border-top:1px solid var(--border);color:var(--sub);font-size:13px}footer .shell{padding-block:16px}
+dialog{width:min(94vw,500px);border:1px solid var(--border);border-radius:17px;background:var(--surface);color:var(--text);padding:18px;box-shadow:0 16px 55px #0006}dialog::backdrop{background:#1119;backdrop-filter:blur(5px)}dialog input{width:100%}.dialoghead{margin-bottom:12px}.options{display:grid;gap:4px;margin-top:10px;max-height:48vh;overflow:auto;padding:3px}.options button{text-align:left;display:flex;justify-content:space-between;gap:8px}.options [aria-selected=true]{background:var(--yellow);color:#111}.options small{white-space:nowrap}.quickform{display:grid;gap:10px}.quickform label{display:grid;gap:4px}#toast{position:fixed;right:15px;bottom:15px;padding:10px 15px;background:var(--text);color:var(--bg);border-radius:10px;max-width:min(90vw,400px);z-index:2}#toast:empty{display:none}
+.sk{border-radius:14px;background:linear-gradient(110deg,var(--border) 25%,var(--surface) 50%,var(--border) 75%);background-size:220% 100%;animation:shimmer 1.25s linear infinite}.sk + .grid,.sk + .board{margin-top:12px}@keyframes shimmer{to{background-position:-220% 0}}.reveal{animation:appear .3s both;animation-delay:calc(var(--i,0)*45ms)}@keyframes appear{from{opacity:0;transform:translateY(6px)}}
+@media(max-width:780px){.top .shell{gap:8px;padding-block:8px}.top nav{order:3;flex-basis:100%}.four{grid-template-columns:repeat(2,minmax(0,1fr))}.hero{grid-template-columns:1fr}.detail{grid-template-columns:1fr}}
+@media(max-width:400px){.key{display:none}.chartrow{gap:5px;font-size:12px}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header class="top">
+<div class="shell">
+<a class="brand" href="#home"><span class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="m13 1-9 13h7l-1 9 10-14h-8z"/></svg></span>Schmid</a>
+<nav aria-label="Navegação principal"><a href="#home">Início</a><a href="#dashboard">Dashboard</a><a href="#clientes">Clientes</a><a href="#pipeline">Pipeline</a></nav>
+<div class="tools"><button id="open-command" aria-keyshortcuts="Control+K Meta+K">Buscar<span class="key" id="key"></span></button><button id="theme" aria-label="Alternar tema"></button><span class="avatar" title="Ana">AN</span></div>
+</div>
+</header>
+<main id="view" class="shell" tabindex="-1"></main>
+<footer><div class="shell">Protótipo 04 — Vidro e Luz · dados fictícios</div></footer>
+<dialog id="command" aria-labelledby="command-title">
+<div class="lineup spread dialoghead"><h2 id="command-title">Busca e comandos</h2><button type="button" data-close>Fechar</button></div>
+<input id="command-search" type="search" placeholder="Digite um nome ou uma ação…" aria-label="Buscar clientes e ações" role="combobox" aria-controls="command-options" aria-expanded="true" autocomplete="off">
+<div id="command-options" class="options" role="listbox" aria-label="Resultados"></div>
+</dialog>
+<dialog id="quick" aria-labelledby="quick-title">
+<div class="lineup spread dialoghead"><h2 id="quick-title"></h2><button type="button" data-close>Fechar</button></div>
+<form class="quickform" id="quick-form"><div id="quick-fields" class="quickform"></div><button type="submit" class="primary" id="quick-submit">Salvar</button></form>
+</dialog>
+<div id="toast" role="status"></div>
+<script>
+'use strict';
+const $ = selector => document.querySelector(selector);
+const view = $('#view');
+const theme = $('#theme');
+const command = $('#command');
+const commandSearch = $('#command-search');
+const commandOptions = $('#command-options');
+const quick = $('#quick');
+const quickFields = $('#quick-fields');
+const motion = matchMedia('(prefers-reduced-motion: reduce)');
+const systemTheme = matchMedia('(prefers-color-scheme: dark)');
+const money = new Intl.NumberFormat('pt-BR', {style:'currency', currency:'BRL'});
+const number = new Intl.NumberFormat('pt-BR');
+const date = new Intl.DateTimeFormat('pt-BR', {day:'2-digit', month:'2-digit', year:'numeric'});
+const relative = new Intl.RelativeTimeFormat('pt-BR', {numeric:'auto'});
+const normalize = value => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim();
+const esc = value => String(value).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+const paths = {
+  sun:'M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4m0-12.8L17 7M7 17l-1.4 1.4M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z',
+  moon:'M20 15a8 8 0 1 1-11-11 7 7 0 0 0 11 11Z',
+  person:'M15 9a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm-9 11v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2',
+  file:'M6 3h8l4 4v14H6zM14 3v5h4m-9 4h6m-6 4h6',
+  alert:'M12 3 2.5 20h19ZM12 9v4m0 3v.2',
+  upload:'M12 17V4m-5 5 5-5 5 5M4 16v4h16v-4',
+  phone:'M5 4h4l2 5-3 2c1 2 3 4 5 5l2-3 5 2v4c0 2-3 2-5 1C9 18 6 15 4 9 3 7 3 4 5 4Z',
+  mail:'M3 5h18v14H3Zm0 1 9 7 9-7',
+  chat:'M4 4h16v13H9l-5 4Z',
+  note:'M5 4h14v16H5zm4 5h6m-6 4h6m-6 4h3'
+};
+const icon = name => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]}"/></svg>`;
+let chosenTheme;
+function updateTheme() {
+  const dark = chosenTheme ? chosenTheme === 'dark' : systemTheme.matches;
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  theme.innerHTML = icon(dark ? 'sun' : 'moon');
+  theme.setAttribute('aria-label', dark ? 'Ativar tema claro' : 'Ativar tema escuro');
+}
+function toggleTheme() {
+  chosenTheme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  updateTheme();
+}
+theme.onclick = toggleTheme;
+systemTheme.addEventListener('change', updateTheme);
+updateTheme();
+$('#key').textContent = /Mac|iPhone|iPad/i.test(navigator.platform) ? '⌘ K' : 'Ctrl K';
+
+const branches = ['Auto','Residencial','Vida','Empresarial'];
+const statuses = ['Ativa','A renovar','Em cotação','Vencida'];
+const insurers = ['Aurora Fictícia','Horizonte Fictícia','Cedro Fictícia','Lume Fictícia'];
+const stages = ['Lead','Cotação','Proposta enviada','Emitida','Renovação'];
+const names = [
+  'Adélia Montebrisa','Bruno Clarovale','Célia Jardeluz','Davi Serraponte','Eva Solnobre',
+  'Franco Vilamaré','Gaia Rioserra','Heitor Ventofino','Íris Pedralume','Jonas Nuvilar',
+  'Lara Rosavento','Mercado Vilarrocha','Nina Colinar','Oficina Pinhaluna','Paula Valeclaro',
+  'Ravi Campodouro','Sara Lunodias','Téo Solponte','Úrsula Marfeliz','Vinícius Pradoalto',
+  'Estúdio Brisavale','Yara Pedraazul','Zeca Riolume','Padaria Nuviflor','Flora Montesol'
+];
+const day = offset => {
+  const value = new Date();
+  value.setDate(value.getDate() + offset);
+  return value;
+};
+const clients = names.map((name, index) => ({
+  id:index+1, name, branch:branches[index%4], status:statuses[Math.floor(index/2)%4],
+  insurer:insurers[Math.floor(index/3)%4], premium:1850+index*275,
+  doc:[11,13,20,23].includes(index) ? '00.000.000/0000-**' : '***.456.789-**',
+  since:new Date(2024,index%12,5+index%15), activity:[]
+}));
+const deals = [
+  ...[0,2,4,5,7,8,10,11,13,16,19,23].map((index,i) => ({
+    id:i+1, client:clients[index], stage:i%5, value:clients[index].premium, title:clients[index].branch
+  }))
+];
+const policies = [];
+const reports = [];
+const shortcuts = [
+  ['client','Novo cliente','Cadastrar um contato','person'],
+  ['policy','Nova apólice','Adicionar uma cobertura','file'],
+  ['claim','Registrar sinistro','Anotar uma ocorrência','alert'],
+  ['import','Importar planilha','Adicionar clientes por CSV','upload']
+];
+const initialActivity = [
+  ['phone','Ligação','Revisão de coberturas e próximas etapas.',-1],
+  ['mail','E-mail','Resumo da renovação compartilhado.',-3],
+  ['chat','WhatsApp','Recebimento de documentos confirmado.',-5],
+  ['alert','Sinistro','Ocorrência simulada registrada para acompanhamento.',-9]
+];
+function activity(type, title, message, offset=0) {
+  return {type,title,message,when:day(offset)};
+}
+function clientById(id) { return clients.find(client => client.id === Number(id)); }
+function heading(title, description) {
+  return `<header class="pagehead"><h1>${title}</h1><p class="sub">${description}</p></header>`;
+}
+function notify(message) {
+  const toast = $('#toast');
+  toast.textContent = message;
+  clearTimeout(notify.timer);
+  notify.timer = setTimeout(() => { toast.textContent = ''; }, 3500);
+}
+function home() {
+  return `<section class="hero">
+    <div><div class="kicker">${date.format(new Date())} · Portal interno</div><h1>Bom dia, Ana</h1><p>Acompanhe as renovações, os sinistros e as propostas que pedem atenção hoje.</p><button class="primary" data-route="pipeline">Abrir pipeline →</button></div>
+    <div class="glass"><h2>Resumo do dia</h2>
+      <div class="lineup spread"><span>Renovações em 7 dias</span><b>08</b></div>
+      <div class="lineup spread"><span>Sinistros abertos</span><b>${number.format(3+reports.length)}</b></div>
+      <div class="lineup spread"><span>Propostas enviadas</span><b>${number.format(deals.filter(deal => deal.stage === 2).length)}</b></div>
+    </div></section>
+    <section class="section"><h2>Atalhos rápidos</h2><div class="grid four">${shortcuts.map(([key,title,help,symbol], i) => `<button class="shortcut reveal" style="--i:${i}" data-quick="${key}"><span class="tile-icon">${icon(symbol)}</span><span>${title}</span><small>${help}</small></button>`).join('')}</div></section>`;
+}
+const commissions = [9120,6930,4280,3130];
+function dashboard() {
+  const premium = 240350 + policies.reduce((sum, policy) => sum+policy.value, 0);
+  const metrics = [
+    ['Prêmio total',premium,true,'+12,4%'],
+    ['Comissões do mês',commissions.reduce((sum,value) => sum+value,0),true,'+8,2%'],
+    ['Apólices ativas',142+policies.length,false,'+4,5%'],
+    ['Renovações da semana',8,false,'−2,1%']
+  ];
+  return `${heading('Dashboard','Desempenho da carteira de seguros')}
+    <div class="grid four">${metrics.map(([label,value,currency,change],i) => `<article class="panel metric reveal" style="--i:${i}"><h3>${label}</h3><strong data-count="${value}" data-currency="${currency}">${(currency ? money : number).format(value)}</strong><p class="sub"><span class="${change.startsWith('+')?'gain':'loss'}">${change}</span> vs. mês anterior</p></article>`).join('')}</div>
+    <section class="panel section"><h2>Comissões por seguradora</h2><div class="chart">${insurers.map((name,i) => `<div class="chartrow"><span>${name}</span><span class="track" aria-hidden="true"><span class="fill" style="width:${commissions[i]/Math.max(...commissions)*100}%"></span></span><b>${money.format(commissions[i])}</b></div>`).join('')}</div></section>`;
+}
+function animateMetrics() {
+  if (motion.matches) return;
+  const metrics = [...view.querySelectorAll('[data-count]')];
+  if (!metrics.length) return;
+  const start = performance.now();
+  function frame(now) {
+    if (!metrics[0].isConnected) return;
+    const progress = motion.matches ? 1 : Math.min(1, (now-start)/760);
+    metrics.forEach(el => {
+      const currency = el.dataset.currency === 'true';
+      const scale = currency ? 100 : 1;
+      const value = Math.round(Number(el.dataset.count)*(1-Math.pow(1-progress,3))*scale)/scale;
+      el.textContent = (currency ? money : number).format(value);
+    });
+    if (progress < 1) requestAnimationFrame(frame);
+  }
+  frame(start);
+}
+const listing = {query:'',branch:'',status:'',insurer:'',key:'name',direction:1};
+const filterGroups = [['branch','Ramo',branches],['status','Status',statuses],['insurer','Seguradora',insurers]];
+const columns = [['name','Cliente'],['branch','Ramo'],['status','Status'],['insurer','Seguradora'],['premium','Prêmio']];
+function clientList() {
+  return `${heading('Clientes','Consulte a carteira e o histórico de atendimento.')}
+    <div class="filters"><div class="lineup spread"><input type="search" id="client-search" class="search" aria-label="Buscar na lista de clientes" placeholder="Buscar cliente…" value="${esc(listing.query)}"><button class="primary" data-quick="client">Novo cliente</button></div>
+    ${filterGroups.map(([key,title,values]) => `<fieldset><legend>${title}</legend><div class="lineup">${['',...values].map(value => `<button class="chip" data-filter="${key}" data-value="${value}" aria-pressed="${listing[key]===value}">${value||'Todos'}</button>`).join('')}</div></fieldset>`).join('')}</div>
+    <p class="sub" id="client-total" role="status"></p>
+    <div class="panel tablepanel scroll" tabindex="0" aria-label="Tabela de clientes"><table><thead><tr>${columns.map(([key,label]) => `<th scope="col" data-column="${key}"><button data-sort="${key}">${label}<span aria-hidden="true"></span></button></th>`).join('')}</tr></thead><tbody id="client-rows"></tbody></table></div>`;
+}
+const collator = new Intl.Collator('pt-BR');
+function updateList() {
+  const query = normalize(listing.query);
+  const rows = clients.filter(client => normalize(client.name).includes(query) &&
+    filterGroups.every(([key]) => !listing[key] || client[key] === listing[key]));
+  rows.sort((a,b) => listing.direction*(listing.key === 'premium' ? a.premium-b.premium : collator.compare(a[listing.key],b[listing.key])));
+  $('#client-total').textContent = `${rows.length} ${rows.length===1?'cliente':'clientes'}`;
+  $('#client-rows').innerHTML = rows.map(client => `<tr><td><a class="person" href="#cliente/${client.id}">${esc(client.name)}</a></td><td>${client.branch}</td><td><span class="badge ${client.status==='Ativa'?'active':''}">${client.status}</span></td><td>${client.insurer}</td><td>${money.format(client.premium)}</td></tr>`).join('') || '<tr><td class="empty" colspan="5">Nenhum cliente corresponde à busca e aos filtros.</td></tr>';
+  view.querySelectorAll('[data-column]').forEach(th => {
+    const selected = th.dataset.column === listing.key;
+    if (selected) th.setAttribute('aria-sort',listing.direction===1?'ascending':'descending');
+    else th.removeAttribute('aria-sort');
+    th.querySelector('span').textContent = selected ? (listing.direction===1?' ↑':' ↓') : '';
+  });
+}
+function timeline(client) {
+  const today = new Date();
+  const utcDay = value => Date.UTC(value.getFullYear(), value.getMonth(), value.getDate());
+  const entries = [...client.activity,...(client.id <= names.length ? initialActivity.map(entry => activity(...entry)) : [])];
+  return entries.map(entry => {
+    const offset = (utcDay(entry.when)-utcDay(today))/86400000;
+    return `<li>${icon(entry.type)}<div><strong>${entry.title}</strong><p>${esc(entry.message)}</p><time datetime="${entry.when.getFullYear()}-${String(entry.when.getMonth()+1).padStart(2,'0')}-${String(entry.when.getDate()).padStart(2,'0')}">${relative.format(offset,'day')} · ${date.format(entry.when)}</time></div></li>`;
+  }).join('') || '<li class="sub">Nenhuma atividade registrada.</li>';
+}
+function detail(client) {
+  if (!client) return heading('Cliente indisponível','Volte à lista para selecionar um cliente.')+'<a class="person" href="#clientes">Voltar para clientes</a>';
+  const initials = client.name.split(/\s+/).slice(0,2).map(word => word[0]).join('').toUpperCase();
+  return `<p class="sub" style="margin-bottom:12px"><a class="person" href="#clientes">← Clientes</a></p>
+    <div class="panel detailhead lineup spread"><div class="lineup"><span class="avatar" aria-hidden="true">${esc(initials)}</span><div><h1>${esc(client.name)}</h1><p class="lineup sub">${client.doc} <span class="badge">${client.branch}</span><span class="badge">${client.status}</span></p></div></div>
+    <div class="lineup"><button data-quick="call">${icon('phone')} Ligar</button><button data-quick="whatsapp">${icon('chat')} WhatsApp</button><button class="primary" data-quick="quote">Nova cotação</button></div></div>
+    <div class="grid detail"><aside class="panel"><h2>Carteira</h2><dl><dt>Cliente desde</dt><dd>${date.format(client.since)}</dd><dt>Seguradora</dt><dd>${client.insurer}</dd><dt>Ramo principal</dt><dd>${client.branch}</dd><dt>Prêmio anual</dt><dd>${money.format(client.premium)}</dd></dl></aside>
+    <section class="panel"><h2>Linha do tempo</h2><form class="noteform" id="note-form"><label for="note">Nota rápida</label><textarea id="note" name="note" rows="2" maxlength="500" required></textarea><button class="primary">Adicionar nota</button></form><ol class="timeline" id="timeline">${timeline(client)}</ol></section></div>`;
+}
+function pipeline() {
+  return `${heading('Pipeline','Arraste um negócio ou selecione a etapa no cartão.')}
+    <div class="board" id="board" tabindex="0" aria-label="Quadro do pipeline">${stages.map((stage,index) => {
+      const group = deals.filter(deal => deal.stage===index);
+      const sum = group.reduce((total,deal) => total+deal.value,0);
+      return `<section class="lane" data-stage="${index}"><header><h3>${stage} <span class="badge">${group.length}</span></h3><p>${money.format(sum)}</p></header>${group.map(deal => `<article class="deal" draggable="true" data-deal="${deal.id}"><strong><a class="person" href="#cliente/${deal.client.id}">${esc(deal.client.name)}</a></strong><div class="sub">${esc(deal.title)}</div><b>${money.format(deal.value)}</b><select data-move="${deal.id}" aria-label="Etapa de ${esc(deal.client.name)}">${stages.map((name,i) => `<option value="${i}" ${i===index?'selected':''}>${name}</option>`).join('')}</select></article>`).join('')}</section>`;
+    }).join('')}</div>`;
+}
+let dragged;
+let ghost;
+function clearDrag() {
+  ghost?.remove();
+  ghost = undefined;
+  dragged?.classList.remove('lifted');
+  dragged = undefined;
+}
+function moveDeal(id, stage, focus=false) {
+  const deal = deals.find(item => item.id===Number(id));
+  if (!deal || !stages[stage] || deal.stage===stage) return;
+  deal.stage = stage;
+  const scroll = $('#board').scrollLeft;
+  view.innerHTML = pipeline();
+  $('#board').scrollLeft = scroll;
+  if (focus) view.querySelector(`[data-move="${deal.id}"]`).focus();
+  notify(`${deal.client.name} · ${stages[stage]}`);
+}
+view.addEventListener('dragstart', event => {
+  if (event.target.closest('a, select')) { event.preventDefault(); return; }
+  dragged = event.target.closest('.deal');
+  if (!dragged) return;
+  event.dataTransfer.effectAllowed = 'move';
+  event.dataTransfer.setData('text/plain', dragged.dataset.deal);
+  const card = dragged;
+  requestAnimationFrame(() => { if (dragged===card) card.classList.add('lifted'); });
+});
+view.addEventListener('dragover', event => {
+  const lane = event.target.closest('.lane');
+  if (!dragged || !lane) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = 'move';
+  if (!ghost) {
+    ghost = document.createElement('div');
+    ghost.className = 'placeholder';
+    ghost.setAttribute('aria-hidden','true');
+  }
+  if (ghost.parentElement!==lane) lane.append(ghost);
+});
+view.addEventListener('dragleave', event => {
+  const lane = event.target.closest('.lane');
+  if (ghost?.parentElement===lane && !lane.contains(event.relatedTarget)) ghost.remove();
+});
+view.addEventListener('drop', event => {
+  const lane = event.target.closest('.lane');
+  if (!lane || !dragged) return;
+  event.preventDefault();
+  const id = dragged.dataset.deal;
+  clearDrag();
+  moveDeal(id, Number(lane.dataset.stage));
+});
+view.addEventListener('dragend', clearDrag);
+view.addEventListener('change', event => {
+  if (event.target.matches('[data-move]')) moveDeal(event.target.dataset.move, Number(event.target.value), true);
+});
+function skeleton(route) {
+  const block = height => `<div class="sk" style="height:${height}px"></div>`;
+  const group = (className, count, height) => `<div class="${className}">${block(height).repeat(count)}</div>`;
+  const layouts = {
+    home:()=>block(350)+group('grid four',4,95),
+    dashboard:()=>block(65)+group('grid four',4,115)+'<div class="section">'+block(190)+'</div>',
+    clientes:()=>block(65)+'<div class="section grid">'+block(105)+block(320)+'</div>',
+    cliente:()=>block(105)+'<div class="grid detail">'+block(224)+block(310)+'</div>',
+    pipeline:()=>block(65)+group('board',5,310)
+  };
+  return `<div aria-hidden="true">${(Object.hasOwn(layouts,route)?layouts[route]:layouts.home)()}</div>`;
+}
+let timer;
+const currentRoute = () => (location.hash.slice(1)||'home').split('/');
+function navigate(route) { location.hash=route; }
+function renderRoute(focus=false) {
+  clearTimeout(timer);
+  clearDrag();
+  const [route,id] = currentRoute();
+  document.querySelectorAll('nav a').forEach(link => {
+    if (link.hash === '#'+(route==='cliente'?'clientes':route)) link.setAttribute('aria-current','page');
+    else link.removeAttribute('aria-current');
+  });
+  view.setAttribute('aria-busy','true');
+  view.innerHTML = skeleton(route);
+  timer = setTimeout(() => {
+    const pages = {home,dashboard,clientes:clientList,cliente:()=>detail(clientById(id)),pipeline};
+    view.innerHTML = (Object.hasOwn(pages,route)?pages[route]:home)();
+    if (route==='clientes') updateList();
+    if (route==='dashboard') animateMetrics();
+    view.removeAttribute('aria-busy');
+    if (focus && !document.querySelector('dialog[open]')) view.focus({preventScroll:true});
+  }, 460);
+}
+view.addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  const {route,quick:action,filter,value,sort} = button.dataset;
+  if (route) navigate(route);
+  if (action) openQuick(action);
+  if (filter) {
+    listing[filter] = value;
+    view.querySelectorAll(`[data-filter="${filter}"]`).forEach(chip => chip.setAttribute('aria-pressed',String(chip.dataset.value===value)));
+    updateList();
+  }
+  if (sort) {
+    listing.direction = listing.key===sort ? -listing.direction : 1;
+    listing.key = sort;
+    updateList();
+  }
+});
+view.addEventListener('input', event => {
+  if (event.target.id==='client-search') {
+    listing.query = event.target.value;
+    updateList();
+  }
+});
+view.addEventListener('submit', event => {
+  if (event.target.id!=='note-form') return;
+  event.preventDefault();
+  const note = $('#note');
+  const message = note.value.trim();
+  if (!message) return;
+  const client = clientById(currentRoute()[1]);
+  client.activity.unshift(activity('note','Nota',message));
+  $('#timeline').innerHTML = timeline(client);
+  note.value = '';
+  notify('Nota adicionada.');
+});
+
+const actions = [
+  ['Ir para Início',()=>navigate('home')], ['Ir para Dashboard',()=>navigate('dashboard')],
+  ['Ir para Clientes',()=>navigate('clientes')], ['Ir para Pipeline',()=>navigate('pipeline')],
+  ['Alternar tema',toggleTheme],
+  ...shortcuts.map(([key,title]) => [title,()=>openQuick(key)])
+];
+let matches = [];
+let selected = 0;
+function updateCommands() {
+  const query = normalize(commandSearch.value);
+  matches = [
+    ...actions.map(([name,run]) => ({name,run,type:'Ação'})),
+    ...clients.map(client => ({name:client.name,run:()=>navigate('cliente/'+client.id),type:'Cliente'}))
+  ].filter(item => normalize(item.name).includes(query)).slice(0,12);
+  selected = 0;
+  commandOptions.innerHTML = matches.map((item,i) => `<button type="button" role="option" tabindex="-1" id="command-item-${i}" data-option="${i}"><span>${esc(item.name)}</span><small>${item.type}</small></button>`).join('') || '<p role="status" class="empty">Nenhum resultado.</p>';
+  markCommand();
+}
+function markCommand() {
+  [...commandOptions.querySelectorAll('[role=option]')].forEach((option,i) => option.setAttribute('aria-selected',String(i===selected)));
+  if (matches.length) {
+    const id = 'command-item-'+selected;
+    commandSearch.setAttribute('aria-activedescendant',id);
+    document.getElementById(id).scrollIntoView({block:'nearest'});
+  } else commandSearch.removeAttribute('aria-activedescendant');
+}
+function openCommands() {
+  if (quick.open) quick.close();
+  if (!command.open) command.showModal();
+  commandSearch.value = '';
+  updateCommands();
+  commandSearch.focus();
+}
+function runCommand(index) {
+  if (!matches[index]) return;
+  command.close();
+  matches[index].run();
+}
+$('#open-command').onclick = openCommands;
+commandSearch.addEventListener('input', updateCommands);
+command.addEventListener('keydown', event => {
+  if (!matches.length) return;
+  if (event.key==='ArrowDown' || event.key==='ArrowUp') {
+    event.preventDefault();
+    selected = (selected+(event.key==='ArrowDown'?1:-1)+matches.length)%matches.length;
+    commandSearch.focus();
+    markCommand();
+  }
+  if (event.key==='Enter' && event.target===commandSearch) {
+    event.preventDefault();
+    runCommand(selected);
+  }
+});
+commandOptions.addEventListener('click', event => {
+  const option = event.target.closest('[data-option]');
+  if (option) runCommand(Number(option.dataset.option));
+});
+document.addEventListener('keydown', event => {
+  if ((event.ctrlKey||event.metaKey) && event.key.toLowerCase()==='k') {
+    event.preventDefault();
+    if (command.open) command.close();
+    else openCommands();
+  }
+});
+document.querySelectorAll('[data-close]').forEach(button => {button.onclick = () => button.closest('dialog').close();});
+
+const choices = (list, selectedValue) => list.map(value => `<option${selectedValue===value?' selected':''}>${value}</option>`).join('');
+const nameField = '<label>Nome fictício<input name="name" maxlength="90" required></label>';
+const branchField = '<label>Ramo<select name="branch">'+choices(branches)+'</select></label>';
+const insurerField = '<label>Seguradora<select name="insurer">'+choices(insurers)+'</select></label>';
+const valueField = '<label>Prêmio (R$)<input type="number" name="value" min="0.01" max="99999999" step="0.01" required></label>';
+const messageField = '<label>Descrição<textarea name="message" rows="3" maxlength="500" required></textarea></label>';
+const titles = Object.fromEntries(shortcuts.map(([key,title]) => [key,title]));
+Object.assign(titles,{call:'Registrar ligação simulada',whatsapp:'Registrar WhatsApp simulado',quote:'Nova cotação'});
+let quickAction;
+let quickClient;
+function openQuick(action) {
+  const [route,id] = currentRoute();
+  quickAction = action;
+  quickClient = route==='cliente' ? clientById(id) : undefined;
+  const clientField = '<label>Cliente<select name="client">'+clients.map(client => `<option value="${client.id}" ${client===quickClient?'selected':''}>${esc(client.name)}</option>`).join('')+'</select></label>';
+  const fields = {
+    client:nameField+branchField+insurerField,
+    policy:clientField+valueField,
+    claim:clientField+messageField,
+    import:'<p class="sub">Use um CSV UTF-8 com uma coluna <strong>nome</strong>, um cliente fictício por linha.</p><label>Arquivo CSV<input type="file" name="csv" accept=".csv,text/csv" required></label>',
+    call:messageField,whatsapp:messageField,quote:valueField
+  };
+  $('#quick-title').textContent = titles[action];
+  $('#quick-submit').textContent = action==='import'?'Importar':'Salvar';
+  quickFields.innerHTML = fields[action]+'<p id="quick-error" role="alert" class="loss"></p>';
+  quick.showModal();
+  quickFields.querySelector('input, select, textarea').focus();
+}
+function addClient(name, branch=branches[0], insurer=insurers[0]) {
+  const client = {id:clients.length+1,name,branch,insurer,status:'Em cotação',premium:0,doc:'***.456.789-**',since:new Date(),activity:[]};
+  clients.push(client);
+  return client;
+}
+function parseNames(text) {
+  const lines = text.replace(/^\uFEFF/,'').split(/\r\n|\n|\r/).map(line=>line.trim()).filter(Boolean);
+  if (!/^"?nome"?$/i.test(lines.shift()||'') || !lines.length || lines.length>100) throw new Error('Informe de 1 a 100 nomes e o cabeçalho nome.');
+  return lines.map(line => {
+    if (!/^(?:"(?:[^"]|"")*"|[^";,]+)$/.test(line)) throw new Error('O arquivo precisa ter uma única coluna.');
+    const name = (line.startsWith('"') ? line.slice(1,-1).replace(/""/g,'"') : line).trim();
+    if (!name || name.length>90) throw new Error('Cada nome deve ter de 1 a 90 caracteres.');
+    return name;
+  });
+}
+$('#quick-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const data = new FormData(event.target);
+  const name = (data.get('name')||'').trim();
+  const message = (data.get('message')||'').trim();
+  const value = Number(data.get('value'));
+  const client = clientById(data.get('client')) || quickClient;
+  const action = quickAction;
+  const error = $('#quick-error');
+  const submit = $('#quick-submit');
+  let destination;
+  let confirmation;
+  submit.disabled = true;
+  try {
+    switch (action) {
+      case 'client':
+        if (!name) throw new Error('Informe o nome fictício.');
+        destination = 'cliente/'+addClient(name,data.get('branch'),data.get('insurer')).id;
+        confirmation = 'Cliente cadastrado.';
+        break;
+      case 'policy':
+        policies.push({client,value});
+        client.premium += value;
+        client.status = 'Ativa';
+        client.activity.unshift(activity('file','Apólice',`Cobertura incluída com prêmio de ${money.format(value)}.`));
+        destination = 'cliente/'+client.id;
+        confirmation = 'Apólice adicionada.';
+        break;
+      case 'claim':
+      case 'call':
+      case 'whatsapp': {
+        if (!message) throw new Error('Informe a descrição.');
+        const [type,title] = {claim:['alert','Sinistro'],call:['phone','Ligação'],whatsapp:['chat','WhatsApp']}[action];
+        if (action==='claim') reports.push({client,message});
+        client.activity.unshift(activity(type,title,message));
+        destination = 'cliente/'+client.id;
+        confirmation = 'Atividade registrada.';
+        break;
+      }
+      case 'quote':
+        deals.push({id:deals.length+1,client,stage:1,value,title:client.branch});
+        client.activity.unshift(activity('file','Cotação',`Cotação criada com prêmio de ${money.format(value)}.`));
+        destination = 'pipeline';
+        confirmation = 'Cotação criada.';
+        break;
+      case 'import': {
+        const file = data.get('csv');
+        if (file.size>65536) throw new Error('O limite do arquivo é 64 KB.');
+        const imported = parseNames(await file.text());
+        if (!quick.open || !error.isConnected) return;
+        imported.forEach(importedName => addClient(importedName));
+        Object.assign(listing,{query:'',branch:'',status:'',insurer:''});
+        destination = 'clientes';
+        confirmation = `${imported.length} ${imported.length===1?'cliente importado':'clientes importados'}.`;
+        break;
+      }
+    }
+    quick.close();
+    if (location.hash==='#'+destination) renderRoute(true);
+    else navigate(destination);
+    notify(confirmation);
+  } catch (failure) {
+    error.textContent = failure.message;
+  } finally {
+    submit.disabled = false;
+  }
+});
+addEventListener('hashchange', () => renderRoute(true));
+renderRoute();
+</script>
+</body>
+</html>
