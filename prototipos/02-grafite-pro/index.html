@@ -15,9 +15,7 @@
       try { saved = localStorage.getItem('schmid-p2-theme'); } catch (e) {}
       if (saved === 'light' || saved === 'dark') {
         document.documentElement.setAttribute('data-theme', saved);
-      } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
-        document.documentElement.setAttribute('data-theme', 'light');
-      } else {
+      } else { // Grafite Pro: escuro por padrão (a direção visual é escura); o botão alterna
         document.documentElement.setAttribute('data-theme', 'dark');
       }
     })();
@@ -1177,6 +1175,7 @@
       overflow: hidden;
     }
     .bar-fill {
+      display: block;
       height: 100%;
       border-radius: 99px;
       background: var(--text-secondary);
