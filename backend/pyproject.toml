@@ -3,9 +3,12 @@ name = "crm-schmid-backend"
 version = "0.1.0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "alembic>=1.20.1",
     "fastapi",
+    "psycopg[binary]>=3.3.9",
     "pydantic",
     "pydantic-settings",
+    "sqlalchemy>=2.1.9",
     "uvicorn",
 ]
 
