@@ -1,6 +1,6 @@
 # Visão do produto — CRM Schmid
 
-- **Origem:** entrevista de descoberta (issue #10) com o Enzo, em 27/11/2026. As respostas consideram o que já se sabe do Lucas. Itens marcados **(confirmar com o Lucas)** ainda precisam de validação.
+- **Origem:** entrevista de descoberta (issue #10) com o Enzo e o Lucas, em 27/11/2026.
 - **Direção visual:** 02 Grafite Pro (`docs/design/revisao-skills.md`).
 
 ## O negócio
@@ -17,10 +17,11 @@ A Schmid é uma **assessoria de corretores de seguros**. Os corretores parceiros
 | **Corretor (externo)** | Corretor parceiro | **Depois do MVP**: portal com os próprios dados, solicitações e documentos. |
 
 ## Isolamento (regra de RLS)
-- O sistema atende uma assessoria só (a Schmid). O `tenant_id` da base (#12) é a Schmid, o que deixa o banco pronto caso surja outra operação no futuro **(confirmar com o Lucas)**.
+- O sistema atende **só a Schmid** (confirmado pelo Lucas). O `tenant_id` da base (#12) é a Schmid; o isolamento que importa é por carteira e, no futuro, por corretor.
 - Dentro da Schmid, o acesso é **por carteira**:
   - o comercial enxerga só os corretores dos quais é responsável;
-  - administrativo e gestor enxergam todos.
+  - administrativo e gestor enxergam todos;
+  - **não há supervisor** intermediário: só comercial e gestor (confirmado pelo Lucas).
   - Essa regra fica no banco (política de RLS por papel + responsável), não só na tela.
 - Portal do corretor, depois do MVP: o corretor vê só os próprios registros. O modelo já nasce com `corretor_id` em produção, comissões e documentos.
 
@@ -43,7 +44,8 @@ Ordem de entrega sugerida, uma por semana:
 ## Fontes de dados
 - **Hoje:**
   - planilhas internas;
-  - extratos das seguradoras baixados dos portais. Os formatos (PDF, CSV, XLSX, TXT de layout fixo) variam por seguradora **(levantar quais seguradoras e formatos)**.
+  - extratos das seguradoras baixados dos portais, **mensais, em planilha**.
+- **Seguradoras do MVP:** **Bradesco Seguros** e **Zurich**. Os relatórios delas, extraídos no site, trazem as vendas completas por corretor e produto.
 - **Import no MVP:**
   - planilhas e extratos com mapeamento por seguradora e conferência antes de gravar;
   - os arquivos de exemplo nos testes são **anonimizados** (`tests/fixtures/`).
@@ -58,7 +60,7 @@ Ordem de entrega sugerida, uma por semana:
 | Dados dos segurados | nome, CPF nas apólices e extratos | quem vê a apólice/corretor | mínimo necessário; mascarado em logs e relatórios exportados |
 
 - **Finalidade:** gestão da parceria e cálculo/pagamento de comissões.
-- **Retenção:** **(definir com o Lucas)**, considerando as obrigações fiscais sobre comissões.
+- **Retenção:** **5 anos** após o fim da parceria. Depois disso, apagar contato e dados bancários e anonimizar o resto.
 - **Dados reais** de corretores e segurados **nunca** entram no repositório, em issues, em logs nem em prompts.
 
 ## Impacto nas fundações
@@ -67,8 +69,5 @@ Ordem de entrega sugerida, uma por semana:
 - **#16 (logs LGPD):** mascarar CPF/CNPJ, telefone, e-mail e dados bancários; o SQL já sai sem parâmetros nos erros (`hide_parameters`).
 - **#15 (staging):** necessário antes de a equipe testar o módulo 1.
 
-## Perguntas em aberto (para o Lucas)
-- Há gestores de equipe comercial (supervisor que vê as carteiras do time)?
-- Quais seguradoras entram primeiro no import e com que frequência chegam os extratos?
-- Quais são as regras de repasse: percentual fixo por corretor, por seguradora/ramo, faixas, estornos?
-- Por quanto tempo guardar os dados de corretores que saem da parceria?
+## Pendente
+- **Repasse de comissão:** o percentual é fixo por corretor e também varia por seguradora/ramo. O Lucas vai confirmar com o gestor **como esse percentual é combinado com cada comercial** antes do módulo 3 (comissões).
