@@ -1,3 +1,7 @@
+# ci.yml — check obrigatório para merge ("ci"). Copie para .github/workflows/ci.yml.
+# Backend (backend/pyproject.toml): ruff, mypy, pytest com Postgres 16 + pgvector de serviço.
+# Frontend (frontend/package.json): pnpm lint, typecheck, test.
+# Cada parte só roda se a pasta existir; o job "ci" agrega tudo e é o único check exigido na proteção da main.
 name: ci
 on:
   pull_request:
@@ -5,8 +9,24 @@ on:
     branches: [main]
 permissions:
   contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  ci:
+  detectar:
+    runs-on: ubuntu-24.04
+    outputs:
+      backend: ${{ steps.d.outputs.backend }}
+      frontend: ${{ steps.d.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: d
+        run: |
+          echo "backend=$([ -f backend/pyproject.toml ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "frontend=$([ -f frontend/package.json ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+  gitleaks:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -18,4 +38,86 @@ jobs:
         run: |
           curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" | tar -xz gitleaks
           ./gitleaks git --redact --no-banner -v .
-      # lint, typecheck e testes do backend (Postgres de serviço) e do frontend (pnpm) entram com o template da Fase 5
+
+  backend:
+    needs: detectar
+    if: needs.detectar.outputs.backend == 'true'
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: app_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      # papéis de teste iguais aos de dev: app sem dono/superusuário (RLS vale), migrações como dono
+      DATABASE_URL: postgresql://crm_app:crm_app@localhost:5432/app_test
+      MIGRATION_DATABASE_URL: postgresql://crm_owner:crm_owner@localhost:5432/app_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - name: papéis e extensão
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d app_test -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE crm_owner LOGIN PASSWORD 'crm_owner' NOSUPERUSER NOBYPASSRLS;
+          CREATE ROLE crm_app   LOGIN PASSWORD 'crm_app'   NOSUPERUSER NOBYPASSRLS;
+          CREATE EXTENSION IF NOT EXISTS vector;
+          ALTER SCHEMA public OWNER TO crm_owner;
+          GRANT USAGE ON SCHEMA public TO crm_app;
+          ALTER DEFAULT PRIVILEGES FOR ROLE crm_owner IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO crm_app;
+          ALTER DEFAULT PRIVILEGES FOR ROLE crm_owner IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO crm_app;
+          SQL
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy .
+      - name: migrações (sobe, desce, sobe)
+        if: hashFiles('backend/alembic.ini') != ''
+        run: |
+          DATABASE_URL="$MIGRATION_DATABASE_URL" uv run alembic upgrade head
+          DATABASE_URL="$MIGRATION_DATABASE_URL" uv run alembic downgrade base
+          DATABASE_URL="$MIGRATION_DATABASE_URL" uv run alembic upgrade head
+      - run: uv run pytest -q
+
+  frontend:
+    needs: detectar
+    if: needs.detectar.outputs.frontend == 'true'
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          # versão do pnpm vem do campo packageManager do frontend/package.json
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+
+  ci:
+    # único check obrigatório: falha se qualquer parte falhar; partes puladas (pasta ausente) contam como ok
+    if: always()
+    needs: [detectar, gitleaks, backend, frontend]
+    runs-on: ubuntu-24.04
+    steps:
+      - run: |
+          echo '${{ toJSON(needs) }}' | jq -e 'to_entries | all(.value.result == "success" or .value.result == "skipped")'

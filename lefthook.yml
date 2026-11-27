@@ -1,0 +1,23 @@
+# lefthook.yml — pre-commit: segredos + lint + typecheck só nos arquivos staged.
+pre-commit:
+  parallel: true
+  commands:
+    gitleaks:
+      # bloqueia o commit se houver segredo no que está staged
+      run: gitleaks git --staged --redact --no-banner -v .
+
+    # ---------------- Python (backend com uv) ----------------
+    # autofix ANTES do typecheck no mesmo comando (em paralelo, o mypy poderia ler o arquivo antes do ruff corrigir)
+    python:
+      root: backend/
+      glob: "*.py"
+      run: uv run ruff check --fix {staged_files} && uv run ruff format {staged_files} && uv run mypy {staged_files}
+      stage_fixed: true
+
+    # ---------------- Node/TS (frontend com pnpm) ----------------
+    # eslint --fix ANTES do tsc (o tsc checa o projeto inteiro com o tsconfig, não a lista de arquivos)
+    frontend:
+      root: frontend/
+      glob: "*.{ts,tsx,js,jsx}"
+      run: pnpm exec eslint --fix {staged_files} && pnpm exec tsc --noEmit -p .
+      stage_fixed: true

@@ -1,0 +1,18 @@
+# Segredos NUNCA aqui: vêm de ~/.config/secrets/crm-schmid.env (fora do repo).
+# O banco do worktree vem do `wt-db create <nome>`, que imprime um bloco para o mise.local.toml
+# (não versionado; o mise carrega mise.local.toml automaticamente depois deste arquivo).
+
+[tools]
+node = "lts"
+pnpm = "latest"
+uv = "latest"
+# Python: gerenciado pelo uv (pyproject.toml / .python-version), não pelo mise
+
+[env]
+_.file = "{{env.HOME}}/.config/secrets/crm-schmid.env"
+APP_ENV = "development"
+# DATABASE_URL / MIGRATION_DATABASE_URL: no mise.local.toml do worktree (gerado pelo wt-db)
+
+[settings]
+# lê .python-version / .nvmrc se existirem
+idiomatic_version_file_enable_tools = ["python", "node"]
