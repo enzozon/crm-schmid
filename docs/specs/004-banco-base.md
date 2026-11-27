@@ -53,3 +53,9 @@ Criar a estrutura que toda tabela do CRM vai seguir, antes de existir tabela de 
 ## Fora do escopo
 - Tabelas de negócio (clientes, apólices, comissões) e o modelo final de inquilino (depende de #10).
 - Autenticação e de onde vem o `tenant_id` do usuário (#13).
+
+## Notas de implementação
+- `app_current_tenant()` devolve NULL para `app.tenant` ausente, vazio ou não-uuid (captura o erro de cast), e a política usa essa função: falha fechada sem erro na leitura.
+- `downgrade` da 0001 remove `rls_probe` e a função; mantém a extensão `vector` e os privilégios padrão, que também são aplicados pelo `wt-db`/CI.
+- `app.db.sqlalchemy_url` converte `postgresql://` para `postgresql+psycopg://` (psycopg 3), usado pelo app, pelo Alembic e pelos testes.
+- Testes (`tests/test_rls.py`) também cobrem `UPDATE` movendo linha para outro inquilino, `ALTER TABLE ... DISABLE/NO FORCE` e `SET row_security = off` como `crm_app`.
