@@ -69,3 +69,14 @@ def tenant_session(tenant_id: uuid.UUID, engine: Engine | None = None) -> Iterat
             {"tenant": str(tenant_id)},
         )
         yield session
+
+
+def sessao_db() -> Iterator[Session]:
+    """Uma transação por requisição: commit no fim, rollback em qualquer exceção."""
+    with Session(get_engine()) as session:
+        try:
+            yield session
+            session.commit()
+        except BaseException:
+            session.rollback()
+            raise

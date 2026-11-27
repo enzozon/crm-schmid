@@ -1,7 +1,64 @@
-from fastapi import FastAPI
+from collections.abc import Awaitable, Callable
+
+from fastapi import FastAPI, Request, Response
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from app.auth.rotas import router as auth_router
+from app.settings import get_settings
+from app.usuarios.rotas import router as usuarios_router
+
 app = FastAPI(title="CRM Schmid API")
+
+METODOS_SEGUROS = {"GET", "HEAD", "OPTIONS"}
+
+
+@app.exception_handler(RequestValidationError)
+async def validacao_sem_eco(_request: Request, exc: RequestValidationError) -> JSONResponse:
+    """422 sem o valor enviado (senhas, tokens): remove input/ctx/url de cada erro."""
+    erros = [
+        {k: v for k, v in erro.items() if k not in ("input", "ctx", "url")} for erro in exc.errors()
+    ]
+    return JSONResponse(status_code=422, content={"detail": jsonable_encoder(erros)})
+
+
+@app.middleware("http")
+async def csrf_e_cabecalhos(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """CSRF em todo método não seguro (inclusive login/aceite): Origin exata + X-Requested-With."""
+    if request.method not in METODOS_SEGUROS:
+        origem = get_settings().frontend_origin
+        if (
+            not origem
+            or request.headers.get("origin") != origem
+            or request.headers.get("x-requested-with") != "crm"
+        ):
+            resposta: Response = JSONResponse({"detail": "Requisição recusada"}, status_code=403)
+        else:
+            resposta = await call_next(request)
+    else:
+        resposta = await call_next(request)
+    resposta.headers["Cache-Control"] = "no-store"
+    resposta.headers["Referrer-Policy"] = "no-referrer"
+    return resposta
+
+
+# Por último = mais externo: o preflight e as respostas 403 do CSRF levam os cabeçalhos CORS.
+_origem = get_settings().frontend_origin
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[_origem] if _origem else [],
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
+    allow_headers=["Content-Type", "X-Requested-With"],
+)
+
+app.include_router(auth_router)
+app.include_router(usuarios_router)
 
 
 class HealthOut(BaseModel):
