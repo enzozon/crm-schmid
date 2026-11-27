@@ -19,7 +19,9 @@ uv run python -m scripts.export_openapi
 ## Banco e migrações
 
 O app conecta como `crm_app` (`DATABASE_URL`, sujeito a RLS); as migrações rodam como
-`crm_owner`. O `alembic/env.py` usa `MIGRATION_DATABASE_URL` e, se não existir, `DATABASE_URL`.
+`crm_owner`. O `alembic/env.py` exige `MIGRATION_DATABASE_URL` (sem fallback) e recusa
+`crm_app` ou papel que não seja dono do schema `public`. A engine do app recusa papel
+superusuário, com BYPASSRLS ou dono do schema `public`.
 
 ```sh
 mise exec -- uv run alembic upgrade head

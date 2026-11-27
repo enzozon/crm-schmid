@@ -1,4 +1,4 @@
-"""Migrações rodam como crm_owner: MIGRATION_DATABASE_URL, senão DATABASE_URL.
+"""Migrações rodam como crm_owner via MIGRATION_DATABASE_URL (sem fallback para DATABASE_URL).
 
 Sem autogenerate: as migrações são escritas à mão (SQL explícito de RLS).
 """
@@ -6,20 +6,30 @@ Sem autogenerate: as migrações são escritas à mão (SQL explícito de RLS).
 import os
 from logging.config import fileConfig
 
-from sqlalchemy import create_engine, pool
+from sqlalchemy import Connection, create_engine, pool, text
 
 from alembic import context
-from app.db import sqlalchemy_url
+from app.db import ROLE_CHECK_SQL, sqlalchemy_url
 
 if context.config.config_file_name:
     fileConfig(context.config.config_file_name, disable_existing_loggers=False)
 
 
 def database_url() -> str:
-    url = os.environ.get("MIGRATION_DATABASE_URL") or os.environ.get("DATABASE_URL")
+    url = os.environ.get("MIGRATION_DATABASE_URL")
     if not url:
-        raise RuntimeError("Defina MIGRATION_DATABASE_URL (ou DATABASE_URL) para migrar")
+        raise RuntimeError("Defina MIGRATION_DATABASE_URL (papel crm_owner) para migrar")
     return sqlalchemy_url(url)
+
+
+def exige_papel_de_migracao(connection: Connection) -> None:
+    rolname, _, _, dono_public = connection.execute(text(ROLE_CHECK_SQL)).one()
+    if rolname == "crm_app" or not dono_public:
+        raise RuntimeError(
+            f"Migração recusada: papel {rolname!r} não é o dono do schema public "
+            "(use MIGRATION_DATABASE_URL com crm_owner, nunca crm_app)"
+        )
+    connection.rollback()
 
 
 def run_migrations_offline() -> None:
@@ -31,6 +41,7 @@ def run_migrations_offline() -> None:
 def run_migrations_online() -> None:
     engine = create_engine(database_url(), poolclass=pool.NullPool)
     with engine.connect() as connection:
+        exige_papel_de_migracao(connection)
         context.configure(connection=connection, transaction_per_migration=True)
         with context.begin_transaction():
             context.run_migrations()

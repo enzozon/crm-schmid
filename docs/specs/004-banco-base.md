@@ -59,3 +59,7 @@ Criar a estrutura que toda tabela do CRM vai seguir, antes de existir tabela de 
 - `downgrade` da 0001 remove `rls_probe` e a função; mantém a extensão `vector` e os privilégios padrão, que também são aplicados pelo `wt-db`/CI.
 - `app.db.sqlalchemy_url` converte `postgresql://` para `postgresql+psycopg://` (psycopg 3), usado pelo app, pelo Alembic e pelos testes.
 - Testes (`tests/test_rls.py`) também cobrem `UPDATE` movendo linha para outro inquilino, `ALTER TABLE ... DISABLE/NO FORCE` e `SET row_security = off` como `crm_app`.
+- Guardas (revisão do PR #24): `make_app_engine` (evento `connect`) recusa papel superusuário,
+  com BYPASSRLS ou dono do schema `public`, e usa `hide_parameters=True`; o `alembic/env.py`
+  exige `MIGRATION_DATABASE_URL` (sem fallback) e recusa `crm_app` ou papel que não seja dono
+  do `public`. Testes em `backend/tests/test_db_guard.py`.
