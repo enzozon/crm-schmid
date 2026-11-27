@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Protótipos — Portal Schmid</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --amarelo: #FFE600; --sobre-amarelo: #111; --tinta: #1A1A19;
+    --c50: #F1F1EC; --c100: #ECECE8; --c200: #D8D8D4; --c300: #B2B2AB; --c500: #5D5D58; --c700: #3B3B38; --c800: #262624;
+    --bg: var(--c50); --fg: var(--tinta); --card: #fff; --borda: var(--c200); --suave: var(--c500);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: var(--tinta); --fg: var(--c50); --card: var(--c800); --borda: var(--c700); --suave: var(--c300); }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Hanken Grotesk", system-ui, sans-serif; background: var(--bg); color: var(--fg); }
+  header { background: var(--amarelo); color: var(--sobre-amarelo); padding: 48px 24px 40px; }
+  header .wrap, main { max-width: 1200px; margin: 0 auto; }
+  h1 { font-size: clamp(2rem, 5vw, 3.5rem); font-weight: 800; margin: 0 0 8px; letter-spacing: -0.02em; }
+  header p { margin: 0; font-size: 1.1rem; max-width: 60ch; }
+  main { padding: 32px 16px 64px; display: grid; gap: 24px; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
+  .card { background: var(--card); border: 1px solid var(--borda); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column;
+          transition: transform .15s ease, box-shadow .15s ease; text-decoration: none; color: inherit; }
+  .card:hover, .card:focus-visible { transform: translateY(-3px); box-shadow: 0 12px 28px rgb(0 0 0 / .12); }
+  .card:focus-visible { outline: 3px solid var(--amarelo); outline-offset: 2px; }
+  .mini { position: relative; aspect-ratio: 16 / 10; overflow: hidden; background: var(--c100); border-bottom: 1px solid var(--borda); }
+  .mini iframe { position: absolute; top: 0; left: 0; width: 1440px; height: 900px; border: 0; transform-origin: 0 0; pointer-events: none; }
+  .info { padding: 16px 18px 20px; }
+  .num { display: inline-block; background: var(--amarelo); color: var(--sobre-amarelo); font-weight: 800; padding: 2px 8px; border-radius: 6px; font-size: .85rem; }
+  h2 { margin: 10px 0 6px; font-size: 1.3rem; }
+  .info p { margin: 0; color: var(--suave); line-height: 1.45; }
+  footer { text-align: center; color: var(--suave); padding: 0 16px 40px; font-size: .9rem; }
+  @media (prefers-reduced-motion: reduce) { .card { transition: none; } .card:hover { transform: none; } }
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <h1>Portal Schmid — 5 direções</h1>
+  <p>Mesmas telas (home, dashboard, clientes, detalhe com linha do tempo, pipeline kanban), cinco linguagens visuais. Abra cada uma, teste Ctrl+K e o modo escuro, e escolha a direção.</p>
+</div></header>
+<main id="galeria"></main>
+<footer>Somente dados fictícios · protótipos estáticos, sem backend</footer>
+<script>
+  const prototipos = [
+    ["01-amarelo-editorial", "Amarelo Editorial", "Blocos amarelos fortes, tipografia grande de revista, muito contraste."],
+    ["02-grafite-pro", "Grafite Pro", "Escuro, acentos amarelos pontuais, denso e silencioso no estilo Linear."],
+    ["03-papel-quente", "Papel Quente", "Claro, cinzas quentes, cards suaves e muito respiro no estilo Attio."],
+    ["04-vidro-e-luz", "Vidro e Luz", "Hero com gradientes animados e glassmorphism discreto."],
+    ["05-denso-operacional", "Denso Operacional", "Muitos dados, tabelas compactas e atalhos de teclado no estilo Stripe."],
+  ];
+  const galeria = document.getElementById("galeria");
+  for (const [i, [pasta, nome, desc]] of prototipos.entries()) {
+    const a = document.createElement("a");
+    a.className = "card";
+    a.href = `${pasta}/index.html`;
+    a.innerHTML = `<div class="mini"><iframe src="${pasta}/index.html" loading="lazy" tabindex="-1" aria-hidden="true" title=""></iframe></div>
+      <div class="info"><span class="num">0${i + 1}</span><h2>${nome}</h2><p>${desc}</p></div>`;
+    galeria.append(a);
+  }
+  // escala a miniatura (1440x900) para a largura do card
+  const escala = () => document.querySelectorAll(".mini").forEach((m) => {
+    m.querySelector("iframe").style.transform = `scale(${m.clientWidth / 1440})`;
+  });
+  new ResizeObserver(escala).observe(galeria);
+</script>
+</body>
+</html>
