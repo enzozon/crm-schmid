@@ -1,0 +1,292 @@
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { getIniciais, PAPEL_LABEL } from '../api/types';
+import { useAuth } from '../auth/AuthContext';
+import { useTheme } from '../hooks/useTheme';
+import { Link, useRouter } from '../router';
+import {
+  IconChevronDown,
+  IconHome,
+  IconLogout,
+  IconMenu,
+  IconMoon,
+  IconSidebar,
+  IconSun,
+  IconUsers,
+} from './Icons';
+
+interface AppShellProps {
+  sectionTitle: string;
+  children: ReactNode;
+}
+
+export function AppShell({ sectionTitle, children }: AppShellProps) {
+  const { user, signOut } = useAuth();
+  const { location } = useRouter();
+  const { theme, toggleTheme } = useTheme();
+
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState(false);
+
+  const userMenuId = useId();
+  const userMenuWrapRef = useRef<HTMLDivElement | null>(null);
+  const userMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!userMenuOpen) {
+      return;
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setUserMenuOpen(false);
+        userMenuTriggerRef.current?.focus();
+      }
+    };
+
+    const handlePointerDown = (event: MouseEvent) => {
+      if (
+        userMenuWrapRef.current &&
+        event.target instanceof Node &&
+        !userMenuWrapRef.current.contains(event.target)
+      ) {
+        setUserMenuOpen(false);
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('mousedown', handlePointerDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('mousedown', handlePointerDown);
+    };
+  }, [userMenuOpen]);
+
+  if (!user) {
+    return null;
+  }
+
+  const isGestor = user.papel === 'gestor';
+  const initials = getIniciais(user.nome);
+  const papelLabel = PAPEL_LABEL[user.papel];
+
+  const handleSignOut = async () => {
+    setSigningOut(true);
+    setSignOutError(false);
+    try {
+      await signOut();
+    } catch {
+      setSignOutError(true);
+      setSigningOut(false);
+    }
+  };
+
+  return (
+    <>
+      <a href="#conteudo-principal" className="skip-link">
+        Pular para o conteúdo principal
+      </a>
+
+      <div className={sidebarCollapsed ? 'app-shell sidebar-collapsed' : 'app-shell'}>
+        <div
+          className={mobileMenuOpen ? 'mobile-backdrop open' : 'mobile-backdrop'}
+          aria-hidden="true"
+          onClick={() => setMobileMenuOpen(false)}
+        />
+
+        <aside
+          className={mobileMenuOpen ? 'sidebar mobile-open' : 'sidebar'}
+          aria-label="Navegação principal"
+        >
+          <div className="sidebar-head">
+            <Link
+              to="/"
+              className="brand-link"
+              aria-label="CRM Schmid — Início"
+              onClick={() => setMobileMenuOpen(false)}
+            >
+              <img
+                className="brand-mark"
+                src="/logo-schmid.jpg"
+                alt=""
+                aria-hidden="true"
+                width={26}
+                height={26}
+              />
+              <span className="brand-text">
+                <span className="brand-name">Schmid</span>
+                <span className="brand-sub">CRM interno</span>
+              </span>
+            </Link>
+
+            <button
+              type="button"
+              className="icon-btn collapse-btn"
+              onClick={() => setSidebarCollapsed((prev) => !prev)}
+              aria-label="Recolher barra lateral"
+            >
+              {IconSidebar}
+            </button>
+          </div>
+
+          <nav className="sidebar-nav" aria-label="Seções do sistema">
+            <div>
+              <div className="nav-group-label">Portal</div>
+              <ul className="nav-list">
+                <li>
+                  <Link
+                    to="/"
+                    className="nav-item"
+                    aria-current={location.pathname === '/' ? 'page' : undefined}
+                    onClick={() => setMobileMenuOpen(false)}
+                  >
+                    {IconHome}
+                    <span className="nav-label">Início</span>
+                  </Link>
+                </li>
+              </ul>
+            </div>
+
+            {isGestor ? (
+              <div>
+                <div className="nav-group-label">Administração</div>
+                <ul className="nav-list">
+                  <li>
+                    <Link
+                      to="/usuarios"
+                      className="nav-item"
+                      aria-current={location.pathname === '/usuarios' ? 'page' : undefined}
+                      onClick={() => setMobileMenuOpen(false)}
+                    >
+                      {IconUsers}
+                      <span className="nav-label">Usuários</span>
+                    </Link>
+                  </li>
+                </ul>
+              </div>
+            ) : null}
+          </nav>
+
+          <div className="sidebar-foot">
+            <div className="user-chip">
+              <div className="user-avatar" aria-hidden="true">
+                {initials}
+              </div>
+              <div className="user-meta">
+                <div className="user-name">{user.nome}</div>
+                <div className="user-role">{papelLabel}</div>
+              </div>
+            </div>
+
+            {sidebarCollapsed ? (
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setSidebarCollapsed(false)}
+                aria-label="Expandir barra lateral"
+              >
+                {IconSidebar}
+              </button>
+            ) : null}
+          </div>
+        </aside>
+
+        <div className="main-col">
+          <header className="topbar">
+            <div className="topbar-left">
+              <button
+                type="button"
+                className="icon-btn mobile-menu-btn"
+                onClick={() => setMobileMenuOpen((prev) => !prev)}
+                aria-label={mobileMenuOpen ? 'Fechar menu lateral' : 'Abrir menu lateral'}
+                aria-expanded={mobileMenuOpen}
+              >
+                {IconMenu}
+              </button>
+              <div className="breadcrumb" aria-label="Localização atual">
+                <span className="crumb-muted">Schmid</span>
+                <span className="crumb-sep" aria-hidden="true">
+                  /
+                </span>
+                <span className="crumb-current">{sectionTitle}</span>
+              </div>
+            </div>
+
+            <div className="topbar-right">
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={toggleTheme}
+                aria-label={
+                  theme === 'dark' ? 'Ativar tema claro' : 'Ativar tema escuro'
+                }
+                title={theme === 'dark' ? 'Tema claro' : 'Tema escuro'}
+              >
+                {theme === 'dark' ? IconSun : IconMoon}
+              </button>
+
+              <div className="user-menu-wrap" ref={userMenuWrapRef}>
+                <button
+                  ref={userMenuTriggerRef}
+                  type="button"
+                  className="user-menu-trigger"
+                  aria-expanded={userMenuOpen}
+                  aria-controls={userMenuId}
+                  onClick={() => setUserMenuOpen((prev) => !prev)}
+                >
+                  <span className="user-avatar" aria-hidden="true">
+                    {initials}
+                  </span>
+                  <span>{user.nome}</span>
+                  {IconChevronDown}
+                </button>
+
+                {userMenuOpen ? (
+                  <div id={userMenuId} className="user-menu-dropdown">
+                    <div className="user-menu-header">
+                      <span className="user-menu-name">{user.nome}</span>
+                      <span className="user-menu-email">{user.email}</span>
+                      <div>
+                        <span className="badge badge-neutral">{papelLabel}</span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="user-menu-item user-menu-item-danger"
+                      disabled={signingOut}
+                      onClick={handleSignOut}
+                    >
+                      {IconLogout}
+                      <span>{signingOut ? 'Saindo…' : 'Sair'}</span>
+                    </button>
+                    {signOutError ? (
+                      <p className="user-menu-error" role="alert">
+                        Não foi possível sair. Verifique a conexão e tente de novo.
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          </header>
+
+          <main id="conteudo-principal" className="viewport" tabIndex={-1}>
+            <div className="page-container">{children}</div>
+          </main>
+
+          <footer className="statusbar">
+            <div className="status-left">
+              <span className="status-dot" aria-hidden="true" />
+              <span>CRM Schmid · Ambiente interno</span>
+            </div>
+            <span>{papelLabel}</span>
+          </footer>
+        </div>
+      </div>
+    </>
+  );
+}

@@ -1,69 +1,62 @@
-import { useEffect, useState } from 'react';
-import { getHealth } from './api/client';
+import { useEffect } from 'react';
+import { AuthProvider, useAuth } from './auth/AuthContext';
+import { HomePage } from './pages/HomePage';
+import { InvitePage } from './pages/InvitePage';
+import { LoginPage } from './pages/LoginPage';
+import { UsersPage } from './pages/UsersPage';
+import { RouterProvider, useRouter } from './router';
 
-type ApiStatus = 'loading' | 'ok' | 'error';
-
-const STATUS_LABEL: Record<ApiStatus, string> = {
-  loading: 'Carregando...',
-  ok: 'API: ok',
-  error: 'API indisponível',
-};
-
-const STATUS_CLASS: Record<ApiStatus, string> = {
-  loading: 'status-carregando',
-  ok: 'status-ok',
-  error: 'status-erro',
-};
-
-const cabecalho = (
-  <header className="cabecalho">
-    <img className="logo" src="/logo-schmid.jpg" alt="Schmid" width={56} height={56} />
-    <h1 className="titulo">CRM Schmid</h1>
-    <p className="subtitulo">Painel interno da corretora</p>
-  </header>
-);
-
-export function App() {
-  const [apiStatus, setApiStatus] = useState<ApiStatus>('loading');
+function Redirect({ to, from }: { to: string; from?: string }) {
+  const { navigate } = useRouter();
 
   useEffect(() => {
-    let active = true;
+    navigate(to, { replace: true, state: from ? { from } : null });
+  }, [navigate, to, from]);
 
-    getHealth()
-      .then((health) => {
-        if (!active) return;
-        setApiStatus(health.status === 'ok' ? 'ok' : 'error');
-      })
-      .catch(() => {
-        if (!active) return;
-        setApiStatus('error');
-      });
+  return null;
+}
 
-    return () => {
-      active = false;
-    };
-  }, []);
+function AppRoutes() {
+  const { location } = useRouter();
+  const { status } = useAuth();
 
+  if (location.pathname === '/convite') {
+    return <InvitePage />;
+  }
+
+  if (status === 'loading') {
+    return (
+      <main className="session-loading" role="status" aria-live="polite">
+        Verificando sessão…
+      </main>
+    );
+  }
+
+  if (location.pathname === '/entrar') {
+    if (status === 'authenticated') {
+      return <Redirect to="/" />;
+    }
+    return <LoginPage />;
+  }
+
+  if (status !== 'authenticated') {
+    return <Redirect to="/entrar" from={location.pathname} />;
+  }
+
+  if (location.pathname === '/usuarios') {
+    return <UsersPage />;
+  }
+
+  return <HomePage />;
+}
+
+export function App() {
   return (
-    <main className="pagina">
-      <div className="container">
-        {cabecalho}
-
-        <section className="card" aria-labelledby="status-api-titulo">
-          <h2 id="status-api-titulo" className="card-rotulo">
-            Status da integração
-          </h2>
-          <div
-            role="status"
-            aria-live="polite"
-            className={`status-linha ${STATUS_CLASS[apiStatus]}`}
-          >
-            <span className="status-ponto" aria-hidden="true" />
-            <span>{STATUS_LABEL[apiStatus]}</span>
-          </div>
-        </section>
-      </div>
-    </main>
+    <RouterProvider>
+      <AuthProvider>
+        <AppRoutes />
+      </AuthProvider>
+    </RouterProvider>
   );
 }
 

@@ -1,51 +1,90 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 
-describe('App', () => {
+function jsonResponse(body: unknown, status = 200, headers?: Record<string, string>): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json', ...headers },
+  });
+}
+
+describe('App — sessão e navegação', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it('exibe carregamento e depois "API: ok" quando /api/health responde ok', async () => {
-    let resolveFetch!: (value: Response) => void;
-    const fetchPromise = new Promise<Response>((resolve) => {
-      resolveFetch = resolve;
-    });
+  it('redireciona rota interna sem sessão para /entrar', async () => {
+    window.history.replaceState(null, '', '/usuarios');
 
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockReturnValue(fetchPromise);
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(null, { status: 401 }));
 
     render(<App />);
 
-    expect(screen.getByRole('heading', { name: 'CRM Schmid' })).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('Carregando...');
-
-    resolveFetch(
-      new Response(JSON.stringify({ status: 'ok' }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
+    expect(await screen.findByRole('heading', { name: 'Entrar' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/entrar');
+    await waitFor(() => expect(document.title).toBe('Entrar · CRM Schmid'));
+    expect(fetchSpy).toHaveBeenCalledWith(
+      'http://localhost:8000/auth/me',
+      expect.objectContaining({
+        method: 'GET',
+        credentials: 'include',
       }),
     );
-
-    expect(await screen.findByText('API: ok')).toBeInTheDocument();
-    expect(fetchSpy).toHaveBeenCalledWith('/api/health');
   });
 
-  it('exibe "API indisponível" quando a requisição falha', async () => {
-    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Falha de rede'));
+  it('renderiza início autenticado, consulta /health e permite sair pelo menu do usuário', async () => {
+    window.history.replaceState(null, '', '/');
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          id: 'u-1',
+          nome: 'Ana Gestora',
+          email: 'ana@exemplo.test',
+          papel: 'gestor',
+        });
+      }
+      if (url.endsWith('/health')) {
+        return jsonResponse({ status: 'ok' });
+      }
+      if (url.endsWith('/auth/logout')) {
+        return new Response(null, { status: 204 });
+      }
+      return new Response(null, { status: 404 });
+    });
 
     render(<App />);
 
-    expect(await screen.findByText('API indisponível')).toBeInTheDocument();
-  });
-
-  it('exibe "API indisponível" quando /api/health retorna erro HTTP', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(null, { status: 503 }),
+    expect(await screen.findByRole('heading', { name: 'Olá, Ana Gestora' })).toBeInTheDocument();
+    expect(await screen.findByText('API: ok')).toBeInTheDocument();
+    expect(document.title).toBe('Início · CRM Schmid');
+    expect(screen.getByRole('link', { name: 'Pular para o conteúdo principal' })).toHaveAttribute(
+      'href',
+      '#conteudo-principal',
     );
 
-    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: /Ana Gestora/i }));
+    const sairBtn = screen.getByRole('button', { name: 'Sair' });
+    fireEvent.click(sairBtn);
 
-    expect(await screen.findByText('API indisponível')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Entrar' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/entrar');
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        'http://localhost:8000/auth/logout',
+        expect.objectContaining({
+          method: 'POST',
+          credentials: 'include',
+          headers: expect.objectContaining({
+            'X-Requested-With': 'crm',
+          }),
+        }),
+      );
+    });
   });
 });

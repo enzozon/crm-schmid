@@ -1,0 +1,267 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { UsuarioItem } from '../api/types';
+import { App } from '../App';
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+const GESTOR_ME = {
+  id: 'u-gestor',
+  nome: 'Ana Gestora',
+  email: 'ana@exemplo.test',
+  papel: 'gestor' as const,
+};
+
+const INITIAL_USERS: UsuarioItem[] = [
+  {
+    id: 'u-gestor',
+    nome: 'Ana Gestora',
+    email: 'ana@exemplo.test',
+    papel: 'gestor',
+    ativo: true,
+    pendente: false,
+  },
+  {
+    id: 'u-pendente',
+    nome: 'Diego Pendente',
+    email: 'diego@exemplo.test',
+    papel: 'comercial',
+    ativo: true,
+    pendente: true,
+  },
+  {
+    id: 'u-ativo',
+    nome: 'Eva Administrativa',
+    email: 'eva@exemplo.test',
+    papel: 'administrativo',
+    ativo: true,
+    pendente: false,
+  },
+  {
+    id: 'u-inativo',
+    nome: 'Fábio Inativo',
+    email: 'fabio@exemplo.test',
+    papel: 'comercial',
+    ativo: false,
+    pendente: false,
+  },
+];
+
+describe('UsersPage (/usuarios)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('bloqueia acesso para usuário não gestor', async () => {
+    window.history.replaceState(null, '', '/usuarios');
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          id: 'u-com',
+          nome: 'Bruno Comercial',
+          email: 'bruno@exemplo.test',
+          papel: 'comercial',
+        });
+      }
+      return new Response(null, { status: 403 });
+    });
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Acesso restrito' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Usuários' })).not.toBeInTheDocument();
+  });
+
+  it('lista usuários, convida em <dialog> com copiar link, reemite, redefine, troca papel e desativa', async () => {
+    window.history.replaceState(null, '', '/usuarios');
+
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: writeTextMock },
+      configurable: true,
+    });
+
+    let usersDb = [...INITIAL_USERS];
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse(GESTOR_ME);
+      }
+      if (url.endsWith('/usuarios') && method === 'GET') {
+        return jsonResponse(usersDb);
+      }
+      if (url.endsWith('/usuarios/convites') && method === 'POST') {
+        const novo: UsuarioItem = {
+          id: 'u-novo',
+          nome: 'Gabriela Nova',
+          email: 'gabriela@exemplo.test',
+          papel: 'comercial',
+          ativo: true,
+          pendente: true,
+        };
+        usersDb = [...usersDb, novo];
+        return jsonResponse(
+          {
+            usuario_id: novo.id,
+            link: 'http://localhost:5173/convite#t=novo-token-123',
+            expira_em: '2026-11-30T14:50:00Z',
+          },
+          201,
+        );
+      }
+      if (url.endsWith('/usuarios/u-pendente/convite') && method === 'POST') {
+        return jsonResponse(
+          {
+            link: 'http://localhost:5173/convite#t=reemitido-456',
+            expira_em: '2026-11-30T15:00:00Z',
+          },
+          201,
+        );
+      }
+      if (url.endsWith('/usuarios/u-ativo/redefinir-acesso') && method === 'POST') {
+        usersDb = usersDb.map((item) =>
+          item.id === 'u-ativo' ? { ...item, pendente: true } : item,
+        );
+        return jsonResponse(
+          {
+            link: 'http://localhost:5173/convite#t=redefinido-789',
+            expira_em: '2026-11-30T15:10:00Z',
+          },
+          201,
+        );
+      }
+      if (url.endsWith('/usuarios/u-gestor') && method === 'PATCH') {
+        return jsonResponse({ detail: 'Deve existir ao menos um gestor ativo.' }, 409);
+      }
+      if (url.endsWith('/usuarios/u-inativo') && method === 'PATCH') {
+        usersDb = usersDb.map((item) =>
+          item.id === 'u-inativo' ? { ...item, ativo: true } : item,
+        );
+        return jsonResponse({ ...INITIAL_USERS[3], ativo: true }, 200);
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Usuários' })).toBeInTheDocument();
+    expect(document.title).toBe('Usuários · CRM Schmid');
+    expect(await screen.findByText('Diego Pendente')).toBeInTheDocument();
+    expect(screen.getByText('Eva Administrativa')).toBeInTheDocument();
+    expect(screen.getByText('Fábio Inativo')).toBeInTheDocument();
+
+    // 1) Convidar usuário em <dialog> nativo
+    const inviteTrigger = screen.getByRole('button', { name: 'Convidar usuário' });
+    inviteTrigger.focus();
+    fireEvent.click(inviteTrigger);
+
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.tagName).toBe('DIALOG');
+
+    fireEvent.change(within(dialog).getByLabelText('Nome completo'), {
+      target: { value: 'Gabriela Nova' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('E-mail'), {
+      target: { value: 'gabriela@exemplo.test' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Gerar convite' }));
+
+    const linkInput = await within(dialog).findByLabelText('Link do convite');
+    expect(linkInput).toHaveValue('http://localhost:5173/convite#t=novo-token-123');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Copiar' }));
+    await waitFor(() => {
+      expect(writeTextMock).toHaveBeenCalledWith(
+        'http://localhost:5173/convite#t=novo-token-123',
+      );
+    });
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Concluir' }));
+    expect(document.activeElement).toBe(inviteTrigger);
+
+    // 2) Reemitir convite (pendente) com confirmação
+    const diegoRow = screen.getByText('Diego Pendente').closest('tr');
+    expect(diegoRow).not.toBeNull();
+    fireEvent.click(within(diegoRow!).getByRole('button', { name: 'Reemitir convite' }));
+
+    const reissueDialog = screen.getByRole('dialog');
+    fireEvent.click(within(reissueDialog).getByRole('button', { name: 'Confirmar reemissão' }));
+    expect(await within(reissueDialog).findByLabelText('Link do convite')).toHaveValue(
+      'http://localhost:5173/convite#t=reemitido-456',
+    );
+    fireEvent.click(within(reissueDialog).getByRole('button', { name: 'Fechar' }));
+
+    // 3) Redefinir acesso (ativo) com confirmação
+    const evaRow = screen.getByText('Eva Administrativa').closest('tr');
+    expect(evaRow).not.toBeNull();
+    fireEvent.click(within(evaRow!).getByRole('button', { name: 'Redefinir acesso' }));
+
+    const resetDialog = screen.getByRole('dialog');
+    fireEvent.click(within(resetDialog).getByRole('button', { name: 'Confirmar redefinição' }));
+    expect(await within(resetDialog).findByLabelText('Link do convite')).toHaveValue(
+      'http://localhost:5173/convite#t=redefinido-789',
+    );
+    fireEvent.click(within(resetDialog).getByRole('button', { name: 'Fechar' }));
+
+    // 4) Trocar papel do último gestor → 409 com alerta
+    const gestorRoleSelect = screen.getByLabelText('Papel de Ana Gestora');
+    fireEvent.change(gestorRoleSelect, { target: { value: 'comercial' } });
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Deve existir ao menos um gestor ativo.',
+    );
+    expect(fetchSpy).toHaveBeenCalledWith(
+      'http://localhost:8000/usuarios/u-gestor',
+      expect.objectContaining({
+        method: 'PATCH',
+        credentials: 'include',
+        headers: expect.objectContaining({ 'X-Requested-With': 'crm' }),
+      }),
+    );
+
+    // 5) Desativar último gestor → 409 exibido no diálogo de confirmação
+    const gestorRow = within(screen.getByRole('table')).getByText('Ana Gestora').closest('tr');
+    expect(gestorRow).not.toBeNull();
+    fireEvent.click(within(gestorRow!).getByRole('button', { name: 'Desativar' }));
+
+    const deactivateDialog = screen.getByRole('dialog');
+    fireEvent.click(
+      within(deactivateDialog).getByRole('button', { name: 'Confirmar desativação' }),
+    );
+    expect(await within(deactivateDialog).findByRole('alert')).toHaveTextContent(
+      'Deve existir ao menos um gestor ativo.',
+    );
+    fireEvent.click(within(deactivateDialog).getByRole('button', { name: 'Cancelar' }));
+
+    // 6) Reativar usuário inativo com confirmação
+    const fabioRow = screen.getByText('Fábio Inativo').closest('tr');
+    expect(fabioRow).not.toBeNull();
+    fireEvent.click(within(fabioRow!).getByRole('button', { name: 'Reativar' }));
+
+    const reactivateDialog = screen.getByRole('dialog');
+    fireEvent.click(
+      within(reactivateDialog).getByRole('button', { name: 'Confirmar reativação' }),
+    );
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        'http://localhost:8000/usuarios/u-inativo',
+        expect.objectContaining({
+          method: 'PATCH',
+          credentials: 'include',
+          headers: expect.objectContaining({ 'X-Requested-With': 'crm' }),
+          body: JSON.stringify({ ativo: true }),
+        }),
+      );
+    });
+  });
+});

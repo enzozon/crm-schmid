@@ -1,0 +1,79 @@
+"""Senhas (argon2id), tokens, chave HMAC do limite de tentativas e IP do cliente."""
+
+import hashlib
+import hmac
+import ipaddress
+import secrets
+from functools import lru_cache
+
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerificationError
+from fastapi import Request
+
+from app.settings import get_settings
+
+# Aceita espaços nas pontas: o e-mail é canonizado (lower(trim)) antes de gravar.
+EMAIL_PADRAO = r"^\s*[^@\s]+@[^@\s]+\.[^@\s]+\s*$"
+SESSAO_MAX_AGE = 7 * 24 * 3600
+
+_hasher = PasswordHasher()
+
+
+def gerar_hash_senha(senha: str) -> str:
+    return _hasher.hash(senha)
+
+
+@lru_cache
+def _hash_ficticio() -> str:
+    return _hasher.hash("senha-ficticia-so-para-igualar-o-tempo")
+
+
+def verificar_senha(senha_hash: str | None, senha: str) -> bool:
+    """Sem hash utilizável, verifica contra um hash fictício para o tempo não denunciar o caso."""
+    try:
+        return _hasher.verify(senha_hash or _hash_ficticio(), senha) and senha_hash is not None
+    except (VerificationError, InvalidHashError):
+        return False
+
+
+def canonizar_email(email: str) -> str:
+    return email.strip().lower()
+
+
+def chave_email(email: str) -> bytes:
+    segredo = get_settings().auth_secret
+    if not segredo:
+        raise RuntimeError("AUTH_SECRET não definida")
+    return hmac.new(segredo.encode(), canonizar_email(email).encode(), hashlib.sha256).digest()
+
+
+def novo_token() -> str:
+    return secrets.token_urlsafe(32)
+
+
+def hash_token(token: str) -> bytes:
+    return hashlib.sha256(token.encode()).digest()
+
+
+def ip_cliente(request: Request) -> str:
+    """X-Forwarded-For só quando o socket é o TRUSTED_PROXY (último salto, o que ele anexou)."""
+    socket_ip = request.client.host if request.client else ""
+    proxy = get_settings().trusted_proxy
+    encaminhado = request.headers.get("x-forwarded-for")
+    if proxy and socket_ip == proxy and encaminhado:
+        candidato = encaminhado.split(",")[-1].strip()
+        try:
+            return str(ipaddress.ip_address(candidato))
+        except ValueError:
+            pass
+    return socket_ip
+
+
+def truncar_ip(ip: str) -> str | None:
+    """IPv4 em /24 e IPv6 em /48 (sessões e auditoria)."""
+    try:
+        endereco = ipaddress.ip_address(ip)
+    except ValueError:
+        return None
+    prefixo = 24 if endereco.version == 4 else 48
+    return str(ipaddress.ip_network(f"{endereco}/{prefixo}", strict=False))

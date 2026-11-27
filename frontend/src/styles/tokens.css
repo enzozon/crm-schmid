@@ -1,8 +1,13 @@
+/* ==========================================================================
+   02 — GRAFITE PRO · Design Tokens (Paleta Schmid)
+   ========================================================================== */
 :root {
   color-scheme: dark;
 
   /* Paleta Schmid */
   --schmid-dourado: #e8b734;
+  --schmid-dourado-hover: #f0c64d;
+  --schmid-dourado-tinta: #1a1a19;
   --schmid-grafite: #3f4753;
   --schmid-branco: #fbfcfb;
   --tinta: #1a1a19;
@@ -16,36 +21,152 @@
   --cinza-800: #3b3b38;
   --cinza-900: #262624;
 
-  /* Estados */
+  /* Estados base */
   --erro: #b3261e;
   --sucesso: #7fd69a;
 
   /* Tipografia */
   --fonte-principal: 'Hanken Grotesk', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --fonte-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
 
-  /* Tema escuro por padrão. */
-  --cor-fundo: #292f38;
-  --cor-superficie: var(--schmid-grafite);
-  --cor-borda: #56606e;
-  --cor-texto: var(--schmid-branco);
-  --cor-texto-secundario: var(--cinza-200);
-  --cor-destaque: var(--schmid-dourado);
-  --cor-sucesso-fundo: color-mix(in srgb, var(--sucesso) 12%, transparent);
-  --cor-sucesso-texto: #b1edc3;
-  --cor-erro-fundo: color-mix(in srgb, var(--erro) 20%, transparent);
-  --cor-erro-texto: #ffc2bd;
+  /* Tokens semânticos — Grafite Pro (Escuro por padrão) */
+  --bg-canvas: #1b2028;
+  --bg-sidebar: #161b22;
+  --bg-surface: #232933;
+  --bg-surface-subtle: #1e242d;
+  --bg-surface-hover: #2c3440;
+  --bg-elevated: #2a313d;
+  --bg-hero: linear-gradient(135deg, #272e39 0%, #202630 100%);
+  --bg-input: #191e26;
+  --bg-hover: rgba(251, 252, 251, 0.055);
+  --bg-active: rgba(63, 71, 83, 0.62);
+  --bg-overlay: rgba(11, 14, 20, 0.76);
+
+  /* Bordas (campos >= 3:1 conforme WCAG 1.4.11) */
+  --border-hairline: rgba(251, 252, 251, 0.1);
+  --border-subtle: rgba(251, 252, 251, 0.18);
+  --border-input: #788291;
+  --border-strong: #8d97a6;
+
+  /* Texto (>= 4.5:1 sobre superfícies escuras) */
+  --text-primary: #fbfcfb;
+  --text-secondary: #cfd4dc;
+  --text-muted: #a6aeb9;
+
+  /* Acento e foco */
+  --accent: var(--schmid-dourado);
+  --accent-ink: var(--schmid-dourado-tinta);
+  --accent-soft: rgba(232, 183, 52, 0.14);
+  --accent-border: rgba(232, 183, 52, 0.4);
+  --focus-ring: var(--schmid-dourado);
+
+  /* Feedback semântico */
+  --success-text: #8ce0a6;
+  --success-bg: rgba(127, 214, 154, 0.14);
+  --success-border: rgba(127, 214, 154, 0.34);
+
+  --error-text: #ffc2bd;
+  --error-bg: rgba(179, 38, 30, 0.28);
+  --error-border: rgba(246, 164, 158, 0.56);
+  --error-solid-bg: #b3261e;
+  --error-solid-text: #fbfcfb;
+
+  --warn-text: #f2c94c;
+  --warn-bg: rgba(232, 183, 52, 0.15);
+  --warn-border: rgba(232, 183, 52, 0.38);
+
+  --info-text: #dce1e8;
+  --info-bg: rgba(216, 221, 229, 0.1);
+  --info-border: rgba(216, 221, 229, 0.24);
+
+  /* Atmosfera sutil */
+  --hero-glow:
+    radial-gradient(740px 300px at 14% -12%, rgba(232, 183, 52, 0.11), transparent 68%),
+    radial-gradient(620px 280px at 88% 0%, rgba(63, 71, 83, 0.36), transparent 72%);
+  --grid-line: rgba(251, 252, 251, 0.036);
+
+  /* Elevação */
+  --shadow-sm: 0 1px 2px rgba(7, 10, 15, 0.38);
+  --shadow-md: 0 10px 28px rgba(7, 10, 15, 0.5);
+  --shadow-modal: 0 24px 60px rgba(7, 10, 15, 0.72), 0 0 0 1px rgba(251, 252, 251, 0.14);
+
+  /* Raios e layout */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 11px;
+  --radius-pill: 999px;
+
+  --sidebar-w: 236px;
+  --sidebar-w-collapsed: 60px;
+  --topbar-h: 50px;
+  --statusbar-h: 30px;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Aliases compatíveis com tokens anteriores */
+  --cor-fundo: var(--bg-canvas);
+  --cor-superficie: var(--bg-surface);
+  --cor-borda: var(--border-subtle);
+  --cor-texto: var(--text-primary);
+  --cor-texto-secundario: var(--text-secondary);
+  --cor-destaque: var(--accent);
+  --cor-sucesso-fundo: var(--success-bg);
+  --cor-sucesso-texto: var(--success-text);
+  --cor-erro-fundo: var(--error-bg);
+  --cor-erro-texto: var(--error-text);
 }
 
 /* Defina data-theme="light" no elemento html para ativar o tema claro. */
 :root[data-theme="light"] {
   color-scheme: light;
-  --cor-fundo: var(--cinza-50);
-  --cor-superficie: var(--schmid-branco);
-  --cor-borda: var(--cinza-200);
-  --cor-texto: var(--tinta);
-  --cor-texto-secundario: var(--cinza-600);
-  --cor-sucesso-fundo: color-mix(in srgb, var(--sucesso) 28%, transparent);
-  --cor-sucesso-texto: var(--tinta);
-  --cor-erro-fundo: color-mix(in srgb, var(--erro) 8%, transparent);
-  --cor-erro-texto: var(--erro);
+
+  --bg-canvas: #f1f1ec;
+  --bg-sidebar: #ecece8;
+  --bg-surface: #fbfcfb;
+  --bg-surface-subtle: #ecece8;
+  --bg-surface-hover: #e5e5df;
+  --bg-elevated: #fbfcfb;
+  --bg-hero: linear-gradient(135deg, #fbfcfb 0%, #f4f4ee 100%);
+  --bg-input: #fbfcfb;
+  --bg-hover: rgba(26, 26, 25, 0.05);
+  --bg-active: rgba(63, 71, 83, 0.1);
+  --bg-overlay: rgba(26, 26, 25, 0.48);
+
+  --border-hairline: rgba(26, 26, 25, 0.1);
+  --border-subtle: #c8c8c1;
+  --border-input: #767670;
+  --border-strong: #5d5d58;
+
+  --text-primary: #1a1a19;
+  --text-secondary: #3b3b38;
+  --text-muted: #575752;
+
+  --accent-soft: rgba(232, 183, 52, 0.22);
+  --accent-border: rgba(154, 114, 16, 0.45);
+  --focus-ring: var(--tinta);
+
+  --success-text: #14532d;
+  --success-bg: rgba(127, 214, 154, 0.34);
+  --success-border: rgba(20, 83, 45, 0.34);
+
+  --error-text: #991b1b;
+  --error-bg: rgba(179, 38, 30, 0.11);
+  --error-border: rgba(179, 38, 30, 0.42);
+
+  --warn-text: #6b4f08;
+  --warn-bg: rgba(232, 183, 52, 0.24);
+  --warn-border: rgba(154, 114, 16, 0.4);
+
+  --info-text: #3b3b38;
+  --info-bg: rgba(26, 26, 25, 0.07);
+  --info-border: rgba(26, 26, 25, 0.18);
+
+  --hero-glow:
+    radial-gradient(720px 280px at 14% -10%, rgba(232, 183, 52, 0.18), transparent 68%),
+    radial-gradient(560px 260px at 88% 0%, rgba(63, 71, 83, 0.08), transparent 70%);
+  --grid-line: rgba(26, 26, 25, 0.045);
+
+  --shadow-sm: 0 1px 2px rgba(26, 26, 25, 0.07);
+  --shadow-md: 0 8px 24px rgba(26, 26, 25, 0.1);
+  --shadow-modal: 0 24px 60px rgba(26, 26, 25, 0.24), 0 0 0 1px rgba(26, 26, 25, 0.14);
 }

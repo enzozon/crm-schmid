@@ -1,0 +1,114 @@
+import { useEffect, useId, useRef, type MouseEvent, type ReactNode } from 'react';
+import { IconClose } from './Icons';
+
+interface ModalDialogProps {
+  open: boolean;
+  title: string;
+  description?: string;
+  onClose: () => void;
+  children: ReactNode;
+  footer?: ReactNode;
+}
+
+export function ModalDialog({
+  open,
+  title,
+  description,
+  onClose,
+  children,
+  footer,
+}: ModalDialogProps) {
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const titleId = useId();
+  const descId = useId();
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) {
+      return;
+    }
+
+    if (open) {
+      if (!dialog.open) {
+        previousFocusRef.current =
+          document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        if (typeof dialog.showModal === 'function') {
+          dialog.showModal();
+        } else {
+          dialog.setAttribute('open', '');
+        }
+      }
+      return;
+    }
+
+    if (dialog.open) {
+      dialog.close();
+    }
+    const previous = previousFocusRef.current;
+    if (previous && previous.isConnected) {
+      previous.focus();
+    }
+    previousFocusRef.current = null;
+  }, [open]);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) {
+      return;
+    }
+
+    const handleCancel = (event: Event) => {
+      event.preventDefault();
+      onClose();
+    };
+
+    dialog.addEventListener('cancel', handleCancel);
+    return () => {
+      dialog.removeEventListener('cancel', handleCancel);
+    };
+  }, [onClose]);
+
+  const handleBackdropClick = (event: MouseEvent<HTMLDialogElement>) => {
+    if (event.target === dialogRef.current) {
+      onClose();
+    }
+  };
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className="crm-dialog"
+      aria-labelledby={titleId}
+      aria-describedby={description ? descId : undefined}
+      onClick={handleBackdropClick}
+    >
+      {open ? (
+        <>
+          <div className="crm-dialog-head">
+            <h2 id={titleId} className="crm-dialog-title">
+              {title}
+            </h2>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={onClose}
+              aria-label="Fechar diálogo"
+            >
+              {IconClose}
+            </button>
+          </div>
+          <div className="crm-dialog-body">
+            {description ? (
+              <p id={descId} className="surface-card-desc">
+                {description}
+              </p>
+            ) : null}
+            {children}
+          </div>
+          {footer ? <div className="crm-dialog-foot">{footer}</div> : null}
+        </>
+      ) : null}
+    </dialog>
+  );
+}
