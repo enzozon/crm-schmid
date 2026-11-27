@@ -937,6 +937,13 @@ input:disabled {
   background: var(--error-bg);
 }
 
+.user-menu-error {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  color: var(--error-text);
+  font-size: 0.8125rem;
+}
+
 /* Viewport e containers */
 .viewport {
   flex: 1;

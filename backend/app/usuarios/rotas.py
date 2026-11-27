@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import text
 
 from app.auth import seguranca
@@ -22,7 +22,7 @@ router = APIRouter(
 
 # corretor existe no enum, mas é reservado ao portal: fora do Literal -> 422.
 Papel = Literal["gestor", "administrativo", "comercial"]
-Nome = Annotated[str, Field(min_length=1, max_length=200)]
+Nome = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
 
 class UsuarioOut(BaseModel):

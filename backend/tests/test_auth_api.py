@@ -396,6 +396,17 @@ def test_patch_nome_nao_revoga_e_lista_estado(
     assert estados == {GESTORA: False, "nome@exemplo.test": False, "pend@exemplo.test": True}
 
 
+def test_patch_nome_so_espacos_da_422(
+    gestor_logado: TestClient, owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    alvo = criar_usuario(owner_engine, tenant, "espaco@exemplo.test")
+    assert gestor_logado.patch(f"/usuarios/{alvo}", json={"nome": "   "}).status_code == 422
+    r = gestor_logado.post(
+        "/usuarios/convites", json={"nome": " ", "email": "x@exemplo.test", "papel": "comercial"}
+    )
+    assert r.status_code == 422
+
+
 @pytest.mark.parametrize("corpo", [{"ativo": False}, {"papel": "comercial"}])
 def test_ultimo_gestor_da_409(gestor_logado: TestClient, gestor: uuid.UUID, corpo: Any) -> None:
     assert gestor_logado.patch(f"/usuarios/{gestor}", json=corpo).status_code == 409
@@ -552,6 +563,7 @@ def test_cors_so_para_frontend_origin(cliente: TestClient) -> None:
     r = cliente.get("/health", headers={"Origin": origem or ""})
     assert r.headers["access-control-allow-origin"] == origem
     assert r.headers["access-control-allow-credentials"] == "true"
+    assert r.headers["access-control-expose-headers"] == "Retry-After"
     r = cliente.get("/health", headers={"Origin": "https://malicioso.exemplo.test"})
     assert "access-control-allow-origin" not in r.headers
 

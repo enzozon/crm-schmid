@@ -28,6 +28,7 @@ export function AppShell({ sectionTitle, children }: AppShellProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState(false);
 
   const userMenuId = useId();
   const userMenuWrapRef = useRef<HTMLDivElement | null>(null);
@@ -74,8 +75,13 @@ export function AppShell({ sectionTitle, children }: AppShellProps) {
 
   const handleSignOut = async () => {
     setSigningOut(true);
-    setUserMenuOpen(false);
-    await signOut();
+    setSignOutError(false);
+    try {
+      await signOut();
+    } catch {
+      setSignOutError(true);
+      setSigningOut(false);
+    }
   };
 
   return (
@@ -257,6 +263,11 @@ export function AppShell({ sectionTitle, children }: AppShellProps) {
                       {IconLogout}
                       <span>{signingOut ? 'Saindo…' : 'Sair'}</span>
                     </button>
+                    {signOutError ? (
+                      <p className="user-menu-error" role="alert">
+                        Não foi possível sair. Verifique a conexão e tente de novo.
+                      </p>
+                    ) : null}
                   </div>
                 ) : null}
               </div>

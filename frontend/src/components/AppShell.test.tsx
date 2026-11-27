@@ -155,4 +155,13 @@ describe('AppShell — menu do usuário (disclosure acessível)', () => {
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('button', { name: 'Sair' })).not.toBeInTheDocument();
   });
+
+  it('falha no logout (não 401) mantém a sessão e avisa', async () => {
+    renderAuthenticatedShell(); // /auth/logout responde 404 no mock
+    fireEvent.click(await screen.findByRole('button', { name: /Ana Gestora/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sair' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível sair');
+    expect(screen.getByRole('button', { name: 'Sair' })).not.toBeDisabled();
+    expect(screen.getByRole('main')).toBeInTheDocument();
+  });
 });

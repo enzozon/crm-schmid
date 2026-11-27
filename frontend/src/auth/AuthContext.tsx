@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { getMe, logout as apiLogout } from '../api/client';
+import { ApiError, getMe, logout as apiLogout } from '../api/client';
 import type { UsuarioSessao } from '../api/types';
 import { useRouter } from '../router';
 
@@ -86,14 +86,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     try {
       await apiLogout();
-    } catch {
-      // Sessão pode já estar expirada no servidor; limpa estado local de toda forma.
-    } finally {
-      sessionResolvedRef.current = true;
-      setUser(null);
-      setStatus('unauthenticated');
-      navigate('/entrar', { replace: true });
+    } catch (err) {
+      // 401 = sessão já expirada no servidor; qualquer outra falha mantém a sessão e avisa quem chamou.
+      if (!(err instanceof ApiError && err.status === 401)) throw err;
     }
+    sessionResolvedRef.current = true;
+    setUser(null);
+    setStatus('unauthenticated');
+    navigate('/entrar', { replace: true });
   }, [navigate]);
 
   const value = useMemo<AuthContextValue>(
