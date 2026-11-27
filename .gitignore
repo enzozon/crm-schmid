@@ -6,6 +6,7 @@ dados-reais/
 # agentes
 .tasks/
 .worktrees/
+.orq/
 
 # python
 .venv/
