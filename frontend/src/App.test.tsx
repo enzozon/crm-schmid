@@ -25,7 +25,7 @@ describe('App — sessão e navegação', () => {
 
     expect(await screen.findByRole('heading', { name: 'Entrar' })).toBeInTheDocument();
     expect(window.location.pathname).toBe('/entrar');
-    expect(document.title).toBe('Entrar · CRM Schmid');
+    await waitFor(() => expect(document.title).toBe('Entrar · CRM Schmid'));
     expect(fetchSpy).toHaveBeenCalledWith(
       'http://localhost:8000/auth/me',
       expect.objectContaining({
