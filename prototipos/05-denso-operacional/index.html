@@ -10,11 +10,12 @@
 :root[data-theme=dark]{color-scheme:dark;--surface:var(--ink);--paper:#20201e;--fg:var(--warm);--soft:var(--coal);--stroke:#484842;--sub:var(--silver)}
 *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--fg);font:14px 'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums}button,input,select{font:inherit;color:inherit}button,a,input,select{outline-offset:3px} :focus-visible{outline:2px solid #867900}a{color:inherit;text-decoration:none}button{cursor:pointer;background:var(--surface);border:1px solid var(--stroke);border-radius:6px;padding:7px 11px;white-space:nowrap;transition:background .15s,transform .15s}button:hover,a.nav:hover{background:var(--soft)}button:active{transform:scale(.97)}button.primary,.chip[aria-pressed=true]{background:var(--yellow);color:#111;border-color:#b9a900;font-weight:800}button.primary:hover{background:#f0d800}button.link{border:0;background:transparent;padding:0;text-align:left;font-weight:800}button.link:hover{text-decoration:underline}input,select{background:var(--surface);border:1px solid var(--stroke);border-radius:6px;padding:8px 10px;min-width:0}h1,h2,h3,p{margin:0}h1{font-size:34px;line-height:1.08;letter-spacing:-.045em}h2{font-size:17px;letter-spacing:-.015em}h3{font-size:14px}small,.muted{color:var(--sub)}small,kbd{font-size:11px}kbd{border:1px solid var(--stroke);padding:1px 4px;border-radius:4px;background:var(--surface);color:var(--sub);white-space:nowrap}svg{vertical-align:middle}
 .shell{min-height:100vh;display:grid;grid-template-columns:204px minmax(0,1fr)}aside{background:var(--surface);border-right:1px solid var(--stroke);padding:21px 13px;display:flex;flex-direction:column;gap:24px}.brand{display:flex;align-items:center;gap:9px;padding:0 6px;font-size:23px;letter-spacing:-.06em;font-weight:800}.logo{background:var(--yellow);color:#111;width:31px;height:31px;border-radius:7px;display:grid;place-items:center;font-size:20px}.label{color:var(--sub);font-size:10px;font-weight:800;letter-spacing:.13em;text-transform:uppercase}.nav{display:flex;align-items:center;gap:9px;padding:9px;border-radius:6px;font-weight:700;color:var(--sub)}.nav kbd{margin-left:auto}.nav[aria-current=page]{background:var(--soft);color:var(--fg);box-shadow:inset 3px 0 var(--yellow)}.profile{margin-top:auto;display:flex;gap:9px;align-items:center;border-top:1px solid var(--stroke);padding:14px 5px 0}.avatar{display:grid;place-items:center;border-radius:8px;background:var(--yellow);color:#111;font-weight:800;width:36px;height:36px;flex:none}.top{height:57px;border-bottom:1px solid var(--stroke);background:var(--surface);display:flex;align-items:center;justify-content:space-between;padding:0 25px;gap:12px}.toolbar,.actions,.split{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.split{justify-content:space-between}.main{padding:22px 25px;max-width:1440px;margin:auto;min-height:calc(100vh - 100px)}.page-head{margin:0 0 17px}.page-head p{margin-top:5px}.stack{display:grid;gap:15px}.panel,.metric{background:var(--surface);border:1px solid var(--stroke);border-radius:9px;overflow:hidden}.panel-head{padding:12px 14px;border-bottom:1px solid var(--stroke)}.pad{padding:14px}.hero{background:radial-gradient(ellipse at right top,#4b4621,transparent 65%),#1a1a19;color:#fff;padding:26px;border:1px solid #3b3b38;position:relative}.hero p{color:#ddddd1;margin:8px 0 20px}.hero .label{color:#ffe600}.hero h1{margin-top:8px}.hero button:not(.primary){--surface:#262624;--soft:#3b3b38;--stroke:#67675d}.entrance{animation:enter .25s both;animation-delay:calc(var(--i,0)*45ms)}@keyframes enter{from{opacity:0;transform:translateY(6px)}}
-.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.metric{padding:13px;position:relative;min-width:0}.metric strong{display:block;margin:6px 0 3px;font-size:clamp(18px,2.25vw,29px);letter-spacing:-.045em}.metric chart{display:block}.spark{width:100%;height:27px;margin-top:6px;color:#867900}.delta,.badge.good{color:#164729;background:var(--success);border-radius:4px;padding:2px 5px;font-weight:800}.badge{font-size:11px;border-radius:4px;padding:3px 6px;font-weight:800;white-space:nowrap;background:var(--soft)}.badge.warn{background:#fff1a3;color:#594900}.badge.bad{background:#fce1df;color:var(--error)}.twocol{display:grid;grid-template-columns:minmax(0,1fr) minmax(245px,.55fr);gap:12px}.bar-row{display:grid;grid-template-columns:140px minmax(35px,1fr) 105px;gap:10px;align-items:center;margin:10px 0}.bar-track{height:12px;border-radius:3px;background:var(--soft);overflow:hidden}.bar-fill{height:100%;background:var(--yellow);border-right:2px solid #948500}.table-wrap{overflow:auto;max-height:58vh}table{width:100%;border-collapse:separate;border-spacing:0;text-align:left;white-space:nowrap}td,th{padding:8px 12px;border-bottom:1px solid var(--stroke)}th{position:sticky;top:0;background:var(--soft);z-index:1;font-size:11px;color:var(--sub)}th button{font-size:inherit}tbody tr:hover,tbody tr.selected{background:var(--soft)}tbody tr.selected td:first-child{box-shadow:inset 3px 0 #a39000}tr:last-child td{border-bottom:0}.filter-row{padding:6px 0;display:flex;gap:6px;align-items:center;flex-wrap:wrap}.filter-row .label{min-width:76px}.chip{font-size:12px;padding:3px 8px}.detail-avatar{width:53px;height:53px;font-size:22px}.timeline{padding:0 14px;list-style:none;margin:0}.timeline li{display:flex;gap:9px;padding:10px 0;border-bottom:1px solid var(--stroke)}.timeline li:last-child{border:0}.event-icon{display:grid;place-items:center;width:27px;height:27px;background:var(--soft);border-radius:5px;flex:none}.timeline p{overflow-wrap:anywhere}dl{margin:0}dt{font-size:11px;color:var(--sub)}dd{margin:1px 0 11px;font-weight:700}
-.board{display:grid;grid-template-columns:repeat(5,minmax(170px,1fr));gap:9px;overflow:auto;padding-bottom:8px}.column{background:var(--soft);border:1px solid var(--stroke);border-radius:8px;min-height:275px;padding:8px}.column-head{border-bottom:1px solid var(--stroke);padding:3px 2px 8px;margin-bottom:7px}.deal{background:var(--surface);border:1px solid var(--stroke);border-radius:6px;padding:9px;margin-bottom:6px;cursor:grab}.deal select{width:100%;padding:4px;font-size:11px;margin-top:7px}.deal.lifted{opacity:.65;transform:scale(1.02) rotate(-1deg);box-shadow:0 6px 14px #0005}.drop-guide{display:none;border:1px dashed #877900;border-radius:5px;padding:9px;color:var(--sub);font-size:12px}.column.over .drop-guide{display:block}.empty{padding:24px;text-align:center;color:var(--sub)}footer{padding:9px 25px 14px;color:var(--sub);font-size:11px}
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.metric{padding:8px 10px;min-width:0}.metric h2{font-size:13px}.metric strong{display:block;margin:3px 0;font-size:clamp(17px,2vw,24px);letter-spacing:-.045em}.spark{display:block;width:100%;height:18px;margin-top:5px;color:#867900}.delta,.badge.good{color:#164729;background:var(--success);border-radius:4px;padding:2px 5px;font-weight:800}.badge{font-size:11px;border-radius:4px;padding:3px 6px;font-weight:800;white-space:nowrap;background:var(--soft)}.badge.warn{background:#fff1a3;color:#594900}.badge.bad{background:#fce1df;color:var(--error)}.twocol{display:grid;grid-template-columns:minmax(0,1fr) minmax(245px,.55fr);gap:12px}.bar-row{display:grid;grid-template-columns:140px minmax(35px,1fr) 105px;gap:10px;align-items:center;margin:10px 0}.bar-track{height:12px;border-radius:3px;background:var(--soft);overflow:hidden}.bar-fill{height:100%;background:var(--yellow);border-right:2px solid #948500}.table-wrap{overflow:auto;max-height:58vh}table{width:100%;border-collapse:separate;border-spacing:0;text-align:left;white-space:nowrap}td,th{height:32px;padding:5px 10px;border-bottom:1px solid var(--stroke)}.numeric{text-align:right;font-variant-numeric:tabular-nums}thead th.numeric button{text-align:right}tbody tr:nth-child(even):not(:hover):not(.selected){background:var(--paper)}th{position:sticky;top:0;background:var(--soft);z-index:1;font-size:11px;color:var(--sub)}th button{font-size:inherit}tbody tr:hover,tbody tr.selected{background:var(--soft)}tbody tr.selected td:first-child{box-shadow:inset 3px 0 #a39000}tr:last-child td{border-bottom:0}.filter-row{padding:6px 0;display:flex;gap:6px;align-items:center;flex-wrap:wrap}.filter-row .label{min-width:76px}.chip{font-size:12px;padding:3px 8px}.detail-avatar{width:53px;height:53px;font-size:22px}.timeline{padding:0 14px;list-style:none;margin:0}.timeline li{display:flex;gap:9px;padding:10px 0;border-bottom:1px solid var(--stroke)}.timeline li:last-child{border:0}.event-icon{display:grid;place-items:center;width:27px;height:27px;background:var(--soft);border-radius:5px;flex:none}.timeline p{overflow-wrap:anywhere}dl{margin:0}dt{font-size:11px;color:var(--sub)}dd{margin:1px 0 11px;font-weight:700}
+.dashboard{gap:10px}.dashboard .panel-head{padding:8px 10px}.dashboard .panel-head h2{font-size:14px}.dashboard .pad{padding:4px 10px}.dashboard .bar-row{margin:5px 0}.dashboard-tables{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.dashboard .table-wrap{max-height:225px}.validity{display:grid;gap:3px;min-width:80px}.validity progress{width:100%;height:6px;accent-color:#948500}
+.board{display:grid;grid-template-columns:repeat(5,minmax(170px,1fr));gap:9px;overflow:auto;padding-bottom:8px}.column{background:var(--soft);border:1px solid var(--stroke);border-radius:8px;min-height:275px;padding:8px}.column-head{border-bottom:1px solid var(--stroke);padding:3px 2px 8px;margin-bottom:7px}.deal{background:var(--surface);border:1px solid var(--stroke);border-radius:6px;padding:5px 7px;margin-bottom:4px;cursor:grab}.deal-summary{display:block;line-height:1.25}.deal select{display:block;width:100%;padding:1px 3px;font-size:11px;margin-top:3px;opacity:0;pointer-events:none}.deal:hover select,.deal:focus-within select{opacity:1;pointer-events:auto}.deal.lifted{opacity:.65;transform:scale(1.02) rotate(-1deg);box-shadow:0 6px 14px #0005}.drop-guide{display:none;border:1px dashed #877900;border-radius:5px;padding:9px;color:var(--sub);font-size:12px}.column.over .drop-guide{display:block}.empty{padding:24px;text-align:center;color:var(--sub)}footer{padding:9px 25px 14px;color:var(--sub);font-size:11px}
 dialog{background:var(--surface);color:var(--fg);border:1px solid var(--stroke);border-radius:11px;padding:15px;width:min(520px,92vw);box-shadow:0 20px 65px #0005}dialog::backdrop{background:#0008}dialog input{width:100%}.commands{display:grid;gap:4px;max-height:290px;overflow:auto}.command{text-align:left;display:flex;justify-content:space-between;gap:8px}.command[aria-pressed=true]{background:var(--yellow);color:#111;border-color:#b9a900}.toast{position:fixed;right:16px;bottom:16px;background:var(--ink);color:#fff;border:1px solid #777;border-radius:8px;padding:10px 14px;z-index:5}.skeleton{pointer-events:none}.ghost{height:12px;border-radius:4px;background:linear-gradient(100deg,var(--soft) 25%,var(--stroke) 48%,var(--soft) 72%);background-size:220% 100%;animation:shimmer .9s linear infinite;margin:8px 0}.ghost.big{height:34px}.ghost.short{width:40%}@keyframes shimmer{to{background-position:-220% 0}}
 @media(max-width:850px){.shell{grid-template-columns:57px minmax(0,1fr)}aside{padding:13px 6px}.brand{padding:0 6px}.brand-name,.nav span,.nav kbd,aside .label,.profile div+div{display:none}.nav{justify-content:center}.profile{justify-content:center;padding-inline:0}.main{padding:17px 13px}.top{padding:0 13px}.bar-row{grid-template-columns:105px minmax(20px,1fr) 90px}}
-@media(max-width:580px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.twocol{grid-template-columns:1fr}.top .toolbar button{padding-inline:6px}.top kbd{display:none}h1{font-size:27px}.hero{padding:16px}.bar-row{font-size:12px}}
+@media(max-width:580px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.twocol,.dashboard-tables{grid-template-columns:1fr}.top .toolbar button{padding-inline:6px}.top kbd{display:none}h1{font-size:27px}.hero{padding:16px}.bar-row{grid-template-columns:minmax(0,1fr) minmax(12px,.55fr) auto;gap:6px;font-size:12px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
@@ -40,7 +41,8 @@ const modal = document.querySelector('#modal');
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const colorPreference = matchMedia('(prefers-color-scheme: dark)');
 const money = new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
-const number = new Intl.NumberFormat('pt-BR');
+const number = new Intl.NumberFormat('pt-BR',{maximumFractionDigits:0});
+const percent = new Intl.NumberFormat('pt-BR',{style:'percent',minimumFractionDigits:1});
 const date = new Intl.DateTimeFormat('pt-BR',{dateStyle:'short'});
 const relative = new Intl.RelativeTimeFormat('pt-BR',{numeric:'auto'});
 const today = new Date();
@@ -114,39 +116,77 @@ const action = (id,label,primary=false)=>'<button type="button" data-do="'+id+'"
 const clientLink = client => '<a href="#cliente/'+client.id+'"><strong>'+esc(client.name)+'</strong></a>';
 const badge = status => '<span class="badge '+({Ativa:'good','A renovar':'warn',Vencida:'bad'}[status]||'')+'">'+esc(status)+'</span>';
 function spark(i){
- const lines = ['0,22 14,19 26,21 39,11 51,16 63,8 74,10 88,3 100,5','0,21 14,16 26,18 39,19 51,8 63,13 74,6 88,8 100,3','0,22 14,20 26,15 39,16 51,11 63,13 74,6 88,7 100,2','0,20 14,20 26,11 39,15 51,12 63,5 74,9 88,4 100,2'];
+ const lines = ['0,22 14,19 26,21 39,11 51,16 63,8 74,10 88,3 100,5','0,21 14,16 26,18 39,19 51,8 63,13 74,6 88,8 100,3','0,22 14,20 26,15 39,16 51,11 63,13 74,6 88,7 100,2','0,20 14,20 26,11 39,15 51,12 63,5 74,9 88,4 100,2','0,6 14,6 26,11 39,9 51,15 63,15 74,19 88,19 100,22','0,22 14,18 26,19 39,14 51,16 63,9 74,11 88,5 100,2','0,5 14,9 26,7 39,14 51,11 63,17 74,15 88,20 100,22'];
  return '<svg class="spark" viewBox="0 0 100 25" preserveAspectRatio="none" aria-hidden="true"><polygon points="0,25 '+lines[i]+' 100,25" fill="currentColor" opacity=".14"/><polyline points="'+lines[i]+'" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>';
 }
 function home(){
  const renewals = clients.filter(client=>client.renewal>=0&&client.renewal<=7).sort((a,b)=>a.renewal-b.renewal);
  return '<div class="stack"><section class="panel hero entrance"><div class="label">'+date.format(today)+'</div><h1>Bom dia, Ana</h1><p>'+renewals.length+' renovações nos próximos 7 dias, 3 sinistros abertos e 5 tarefas pendentes.</p><div class="actions">'+quickActions.map(([id,label],i)=>action(id,label,i===0)).join('')+'</div></section><div class="twocol entrance" style="--i:1"><section class="panel"><div class="panel-head split"><h2>Próximas renovações</h2><a href="#pipeline">Abrir pipeline →</a></div><div class="table-wrap"><table><thead><tr><th>Cliente</th><th>Ramo</th><th>Vigência</th></tr></thead><tbody>'+renewals.map(client=>'<tr><td>'+clientLink(client)+'</td><td>'+client.branch+'</td><td>'+date.format(onDay(client.renewal))+'</td></tr>').join('')+'</tbody></table></div></section><section class="panel"><div class="panel-head"><h2>Fila de trabalho</h2></div><table><tbody><tr><td>Sinistros abertos</td><td><strong>3</strong></td></tr><tr><td>Tarefas pendentes</td><td><strong>5</strong></td></tr><tr><td>Propostas enviadas</td><td><strong>'+deals.filter(deal=>deal.stage===2).length+'</strong></td></tr></tbody></table></section></div></div>';
 }
+function dashboardTable(title,columns,rows){
+ return '<section class="panel"><div class="panel-head"><h2>'+title+'</h2></div><div class="table-wrap"><table aria-label="'+title+'"><thead><tr>'+columns.map(([label,numeric])=>'<th scope="col"'+(numeric?' class="numeric"':'')+'>'+label+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map((cell,i)=>'<td'+(columns[i][1]?' class="numeric"':'')+'>'+cell+'</td>').join('')+'</tr>').join('')+'</tbody></table></div></section>';
+}
 function dashboard(){
- const metrics = [['Prêmio total',186420.75,true,'12,4%'],['Comissões do mês',24890.30,true,'8,1%'],['Apólices ativas',318,false,'5,3%'],['Renovações da semana',clients.filter(client=>client.renewal>=0&&client.renewal<=7).length,false,'20,0%']];
- const format = (value,currency)=>currency?money.format(value):number.format(Math.round(value));
- let html = heading('Dashboard','Indicadores da carteira e produção do mês', '<span class="badge">'+date.format(today)+'</span>')+'<div class="stack"><div class="metrics">'+metrics.map(([label,value,currency,delta],i)=>'<section class="metric entrance" style="--i:'+i+'"><h2>'+label+'</h2><strong data-metric="'+i+'">'+format(value,currency)+'</strong><small><span class="delta">↑ '+delta+'</span> vs. mês anterior</small>'+spark(i)+'</section>').join('')+'</div>';
+ const renewals = clients.filter(client=>client.renewal>=0&&client.renewal<=30).sort((a,b)=>a.renewal-b.renewal);
+ const metrics = [
+  ['Prêmio total',186420.75,money,'↑ 12,4%'],
+  ['Comissões do mês',24890.30,money,'↑ 8,1%'],
+  ['Apólices ativas',318,number,'↑ 5,3%'],
+  ['Renovações da semana',renewals.filter(client=>client.renewal<=7).length,number,'↑ 20,0%'],
+  ['Sinistros abertos',3,number,'↓ 1'],
+  ['Taxa de renovação',.924,percent,'↑ 2,1 p.p.'],
+  ['Inadimplência',.018,percent,'↓ 0,4 p.p.']
+ ];
+ const cards = metrics.map(([label,value,format,delta],i)=>'<section class="metric"><h2>'+label+'</h2><strong data-metric="'+i+'">'+format.format(value)+'</strong><small><span class="delta">'+delta+'</span> vs. mês anterior</small>'+spark(i)+'</section>').join('');
  const commission = [10650.10,7840.20,6400];
- html += '<section class="panel entrance" style="--i:3"><div class="panel-head"><h2>Comissões por seguradora</h2></div><div class="pad">'+insurers.map((name,i)=>'<div class="bar-row"><strong>'+name+'</strong><div class="bar-track" aria-hidden="true"><div class="bar-fill" style="width:'+commission[i]/commission[0]*100+'%"></div></div><span>'+money.format(commission[i])+'</span></div>').join('')+'</div></section></div>';
- if(!reduceMotion.matches){
-  const token = renderToken;
-  requestAnimationFrame(start=>{
-   const frame = now=>{
-    if(token!==renderToken||reduceMotion.matches) return;
-    const progress = Math.min(1,(now-start)/700);
-    metrics.forEach(([,value,currency],i)=>{
-     const element = main.querySelector('[data-metric="'+i+'"]');
-     if(element) element.textContent = format(value*(1-(1-progress)**3),currency);
-    });
-    if(progress<1) requestAnimationFrame(frame);
-   };
-   frame(start);
+ const chart = '<section class="panel"><div class="panel-head"><h2>Comissões por seguradora</h2></div><div class="pad">'+insurers.map((name,i)=>'<div class="bar-row"><strong>'+name+'</strong><div class="bar-track" aria-hidden="true"><div class="bar-fill" style="width:'+commission[i]/commission[0]*100+'%"></div></div><span class="numeric">'+money.format(commission[i])+'</span></div>').join('')+'</div></section>';
+ const renewalTable = dashboardTable('Renovações nos próximos 30 dias',[['Cliente'],['Ramo'],['Fim da vigência',true]],renewals.map(client=>[
+  clientLink(client),client.branch,'<div class="validity"><span>'+date.format(onDay(client.renewal))+'</span><progress max="365" value="'+(365-client.renewal)+'" aria-label="Dias decorridos da vigência anual"></progress></div>'
+ ]));
+ const policies = [
+  {id:1048,client:clients[4],day:-1},{id:1047,client:clients[6],day:-2},
+  {id:1046,client:clients[8],day:-3},{id:1045,client:clients[9],day:-4},
+  {id:1044,client:clients[11],day:-5}
+ ];
+ const policyTable = dashboardTable('Últimas apólices emitidas',[['Apólice',true],['Cliente'],['Emissão',true],['Prêmio',true]],policies.map(({id,client,day})=>[
+  id,clientLink(client),date.format(onDay(day)),money.format(client.premium)
+ ]));
+ const productionTable = dashboardTable('Produção por ramo',[['Ramo'],['Apólices ativas',true],['Prêmio',true]],[
+  ['Auto',142,82780.50],['Vida',76,41320.25],['Residencial',61,24850],['Empresarial',39,37470]
+ ].map(([branch,total,premium])=>[branch,number.format(total),money.format(premium)]));
+ if(!reduceMotion.matches) animateMetrics(metrics,renderToken);
+ return heading('Dashboard','Indicadores da carteira e produção do mês','<span class="badge">'+date.format(today)+'</span>')+
+  '<div class="stack dashboard"><div class="metrics">'+cards+'</div>'+chart+'<div class="dashboard-tables">'+renewalTable+policyTable+'</div>'+productionTable+'</div>';
+}
+function animateMetrics(metrics,token){
+ const start = performance.now();
+ const duration = 700;
+ let frameId;
+ const renderValues = progress=>{
+  metrics.forEach(([,value,format],i)=>{
+   const element = main.querySelector('[data-metric="'+i+'"]');
+   if(element) element.textContent = format.format(value*(1-(1-progress)**3));
   });
- }
- return html;
+ };
+ const finish = ()=>{
+  cancelAnimationFrame(frameId);
+  if(token===renderToken) renderValues(1);
+ };
+ const fallback = setTimeout(finish,800);
+ const frame = now=>{
+  if(token!==renderToken||reduceMotion.matches||now-start>=duration){
+   clearTimeout(fallback);
+   finish();
+   return;
+  }
+  renderValues(Math.max(0,(now-start)/duration));
+  frameId = requestAnimationFrame(frame);
+ };
+ frameId = requestAnimationFrame(frame);
 }
 function clientList(){
  const groups = [['branch','Ramo',branches],['status','Status',statuses],['insurer','Seguradora',insurers]];
- return heading('Clientes','Carteira de clientes e vigências',action('new-client','Novo cliente',true))+'<section class="panel"><div class="panel-head"><div class="split"><div class="toolbar"><input id="client-search" type="search" aria-label="Buscar clientes" placeholder="Nome, documento ou seguradora" value="'+esc(filter.query)+'"><kbd>/</kbd></div><span id="result-count" class="muted" role="status"></span></div>'+groups.map(([field,label,choices])=>'<div class="filter-row" role="group" aria-label="'+label+'"><span class="label">'+label+'</span>'+['',...choices].map(choice=>'<button class="chip" data-field="'+field+'" data-value="'+choice+'" aria-pressed="'+(filter[field]===choice)+'">'+(choice||'Todos')+'</button>').join('')+'</div>').join('')+'</div><div class="table-wrap"><table><thead><tr>'+[['name','Cliente'],['branch','Ramo'],['insurer','Seguradora'],['status','Status'],['renewal','Vigência'],['premium','Prêmio']].map(([field,label])=>'<th scope="col"><button class="link" data-sort="'+field+'" data-label="'+label+'">'+label+'</button></th>').join('')+'</tr></thead><tbody id="client-rows"></tbody></table></div><div class="panel-head muted"><kbd>j</kbd> <kbd>k</kbd> percorrem a lista · <kbd>Enter</kbd> abre o cliente</div></section>';
+ return heading('Clientes','Carteira de clientes e vigências',action('new-client','Novo cliente',true))+'<section class="panel"><div class="panel-head"><div class="split"><div class="toolbar"><input id="client-search" type="search" aria-label="Buscar clientes" placeholder="Nome, documento ou seguradora" value="'+esc(filter.query)+'"><kbd>/</kbd></div><span id="result-count" class="muted" role="status"></span></div>'+groups.map(([field,label,choices])=>'<div class="filter-row" role="group" aria-label="'+label+'"><span class="label">'+label+'</span>'+['',...choices].map(choice=>'<button class="chip" data-field="'+field+'" data-value="'+choice+'" aria-pressed="'+(filter[field]===choice)+'">'+(choice||'Todos')+'</button>').join('')+'</div>').join('')+'</div><div class="table-wrap"><table><thead><tr>'+[['name','Cliente'],['branch','Ramo'],['insurer','Seguradora'],['status','Status'],['renewal','Vigência'],['premium','Prêmio']].map(([field,label])=>'<th scope="col"'+(['renewal','premium'].includes(field)?' class="numeric"':'')+'><button class="link" data-sort="'+field+'" data-label="'+label+'">'+label+'</button></th>').join('')+'</tr></thead><tbody id="client-rows"></tbody></table></div><div class="panel-head muted"><kbd>j</kbd> <kbd>k</kbd> percorrem a lista · <kbd>Enter</kbd> abre o cliente</div></section>';
 }
 function visibleClients(){
  const query = normalize(filter.query.trim());
@@ -160,7 +200,7 @@ function updateClients(){
  const target = document.querySelector('#client-rows');
  if(!target) return;
  document.querySelector('#result-count').textContent = rows.length+' de '+clients.length+' clientes';
- target.innerHTML = rows.map(client=>'<tr data-client="'+client.id+'"'+(client.id===selected?' class="selected"':'')+'><td>'+clientLink(client)+'<br><small>'+client.doc+'</small></td><td>'+client.branch+'</td><td>'+client.insurer+'</td><td>'+badge(client.status)+'</td><td>'+date.format(onDay(client.renewal))+'</td><td>'+money.format(client.premium)+'</td></tr>').join('')||'<tr><td colspan="6" class="empty">Nenhum cliente encontrado. '+action('clear','Limpar filtros')+'</td></tr>';
+ target.innerHTML = rows.map(client=>'<tr data-client="'+client.id+'"'+(client.id===selected?' class="selected"':'')+'><td>'+clientLink(client)+'<br><small>'+client.doc+'</small></td><td>'+client.branch+'</td><td>'+client.insurer+'</td><td>'+badge(client.status)+'</td><td class="numeric">'+date.format(onDay(client.renewal))+'</td><td class="numeric">'+money.format(client.premium)+'</td></tr>').join('')||'<tr><td colspan="6" class="empty">Nenhum cliente encontrado. '+action('clear','Limpar filtros')+'</td></tr>';
  main.querySelectorAll('[data-sort]').forEach(button=>{
   const active = button.dataset.sort===filter.sort;
   button.parentElement.setAttribute('aria-sort',active?(filter.direction===1?'ascending':'descending'):'none');
@@ -191,7 +231,7 @@ function boardMarkup(){
   const total = cards.reduce((sum,deal)=>sum+deal.premium,0);
   return '<section class="column" data-stage="'+i+'"><div class="column-head"><div class="split"><h2 style="font-size:14px">'+stage+'</h2><span class="badge">'+cards.length+'</span></div><small>'+money.format(total)+'</small></div>'+cards.map(deal=>{
    const client = clients.find(item=>item.id===deal.client);
-   return '<article class="deal" draggable="true" data-deal="'+deal.id+'">'+clientLink(client)+'<br><small>'+client.branch+' · '+money.format(deal.premium)+'</small><select data-move="'+deal.id+'" aria-label="Etapa de '+esc(client.name)+'">'+stages.map((name,index)=>'<option value="'+index+'"'+(index===i?' selected':'')+'>'+name+'</option>').join('')+'</select></article>';
+   return '<article class="deal" draggable="true" data-deal="'+deal.id+'">'+clientLink(client)+'<small class="deal-summary">'+client.branch+' · '+money.format(deal.premium)+'</small><select data-move="'+deal.id+'" aria-label="Etapa de '+esc(client.name)+'">'+stages.map((name,index)=>'<option value="'+index+'"'+(index===i?' selected':'')+'>'+name+'</option>').join('')+'</select></article>';
   }).join('')+'<div class="drop-guide" aria-hidden="true">Soltar negócio aqui</div></section>';
  }).join('');
 }
