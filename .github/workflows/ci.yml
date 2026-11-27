@@ -114,8 +114,9 @@ jobs:
       - run: pnpm test
 
   ci:
-    # único check obrigatório: falha se qualquer parte falhar; partes puladas (pasta ausente) contam como ok
-    if: always()
+    # único check obrigatório: falha se qualquer parte falhar; partes puladas (pasta ausente) contam como ok.
+    # !cancelled() em vez de always(): execução cancelada por um push mais novo não vira um "ci" vermelho falso.
+    if: ${{ !cancelled() }}
     needs: [detectar, gitleaks, backend, frontend]
     runs-on: ubuntu-24.04
     steps:
