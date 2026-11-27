@@ -76,7 +76,11 @@ Se falhar: devolva ao responsável com o erro exato (até 3 tentativas) → depo
 
 - Média e crítica: `/codex:review --base main`.
 - Crítica: também uma segunda opinião do agy, somente leitura (via `agy-task`, pedindo só comentários em `.tasks/<Tn>.done`).
-- Classifique cada apontamento: **corrigir** ou **rejeitar (com motivo)**. No máximo 2 rodadas. Revisores nunca editam código.
+- Triagem de cada apontamento (nunca aplicar automaticamente):
+  - **aplicar:** bug real; segurança/permissão/RLS; perda de dados; viola spec ou LGPD; critério de aceite sem teste.
+  - **rejeitar (com motivo):** estilo; risco teórico já aceito na spec; custo maior que o ganho em tarefa pequena/média.
+  - **adiar:** melhoria válida fora do escopo → `gh issue create` e link no PR.
+- Registre a tabela **Triagem da revisão** (apontamento · decisão · motivo) no PR. No máximo 2 rodadas por revisor; se ainda vier algo grave, pare e pergunte ao usuário. Revisores só corrigem o que for pequeno e óbvio; o resto volta para triagem.
 
 ## 8. Entrega automática (commit → PR → revisão → merge)
 
@@ -89,7 +93,7 @@ Depois da validação (passo 6) e da revisão cruzada (passo 7) verdes, **não p
    - resultado de cada etapa da validação; apontamentos da revisão e a decisão sobre cada um;
    - riscos e como testar em staging; `Closes #<issue>` quando houver issue.
 4. `gh pr checks <n> --watch` até o check `ci` terminar. Se falhar: corrija na mesma branch (até 3 tentativas), depois pare e avise.
-5. A revisão do Codex na nuvem comenta o PR. Leia os comentários (`gh pr view <n> --comments`), corrija o que for **corrigir** com novo commit na branch e, **a cada push de correção**, comente `gh pr comment <n> --body "@codex review"` (a nuvem só revisa sozinha na abertura do PR; espere a revisão do commit novo antes do merge), registre os **rejeitados (com motivo)** num comentário do PR. No máximo 2 rodadas.
+5. A revisão do Codex na nuvem comenta o PR. Leia os comentários (`gh pr view <n> --comments`), faça a triagem (passo 7), corrija o que for **aplicar** com novo commit na branch e, **a cada push de correção**, comente `gh pr comment <n> --body "@codex review"` (a nuvem só revisa sozinha na abertura do PR; espere a revisão do commit novo antes do merge), registre **rejeitados e adiados (com motivo)** na tabela de triagem do PR e responda o comentário da revisão. No máximo 2 rodadas.
 6. Merge:
    - **Pequena e média:** `gh pr merge <n> --auto --squash --delete-branch` (o GitHub faz o merge quando o `ci` passa).
      Se o repositório não tiver auto-merge (privado sem GitHub Pro: `gh api repos/{owner}/{repo} -q .allow_auto_merge` é `false`), espere `gh pr checks <n> --watch` terminar com tudo verde e rode `gh pr merge <n> --squash --delete-branch`.
