@@ -1,7 +1,7 @@
-// trocar por tipos de schema.d.ts quando backend/openapi.json existir
-export interface HealthResponse {
-  status: string;
-}
+import type { components } from './schema';
+
+// tipos gerados de backend/openapi.json (pnpm gen:api)
+export type HealthResponse = components['schemas']['HealthOut'];
 
 export async function getHealth(): Promise<HealthResponse> {
   const response = await fetch('/api/health');
