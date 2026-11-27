@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="color-scheme" content="dark light" />
   <title>Schmid CRM · Grafite Pro</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23FFE600'/%3E%3Cpath d='M10 11.5C10 9.6 11.8 8.5 16 8.5c3.2 0 5.4.9 6.2 2.4l-2.6 1.5c-.5-.8-1.8-1.3-3.6-1.3-2 0-2.9.5-2.9 1.2 0 .9 1.1 1.2 3.8 1.7 3.7.7 5.6 1.8 5.6 4.4 0 2.9-2.5 4.6-6.6 4.6-3.7 0-6.2-1.2-7-3.1l2.7-1.5c.6 1.2 2.1 2 4.3 2 2.2 0 3.4-.6 3.4-1.6 0-.9-.9-1.4-3.7-1.9-3.7-.7-5.6-1.9-5.6-4.4Z' fill='%23111111'/%3E%3C/svg%3E" />
+  <link rel="icon" type="image/jpeg" href="../assets/logo-schmid.jpg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -26,8 +26,11 @@
        ========================================================================= */
     :root {
       /* Tokens base da marca Schmid */
-      --schmid-yellow: #FFE600;
-      --schmid-yellow-ink: #111111;
+      --schmid-gold: #E8B734;
+      --schmid-gold-hover: #F0C64D;
+      --schmid-gold-ink: #1A1A19;
+      --schmid-graphite: #3F4753;
+      --schmid-white: #FBFCFB;
       --schmid-ink: #1A1A19;
       --schmid-gray-50: #F1F1EC;
       --schmid-gray-100: #ECECE8;
@@ -39,30 +42,31 @@
       --schmid-error: #B3261E;
       --schmid-success: #7FD69A;
 
-      /* Tokens semânticos — Grafite Pro (Escuro por padrão) */
-      --bg-canvas: #1A1A19;
-      --bg-sidebar: #161615;
-      --bg-surface: #262624;
-      --bg-surface-subtle: #20201E;
-      --bg-surface-hover: #2E2E2B;
-      --bg-elevated: #2A2A27;
-      --bg-input: #1E1E1C;
-      --bg-hover: rgba(241, 241, 236, 0.045);
-      --bg-active: rgba(241, 241, 236, 0.08);
-      --bg-overlay: rgba(12, 12, 11, 0.72);
+      /* Tokens semânticos — Grafite Pro (Escuro por padrão, ancorado no grafite #3F4753) */
+      --bg-canvas: #1B2028;
+      --bg-sidebar: #161B22;
+      --bg-surface: #232933;
+      --bg-surface-subtle: #1E242D;
+      --bg-surface-hover: #2C3440;
+      --bg-elevated: #2A313D;
+      --bg-hero: linear-gradient(135deg, #272E39 0%, #202630 100%);
+      --bg-input: #191E26;
+      --bg-hover: rgba(251, 252, 251, 0.048);
+      --bg-active: rgba(63, 71, 83, 0.55);
+      --bg-overlay: rgba(15, 18, 24, 0.74);
 
-      --border-hairline: rgba(216, 216, 212, 0.085);
-      --border-subtle: rgba(216, 216, 212, 0.13);
-      --border-strong: #3B3B38;
+      --border-hairline: rgba(251, 252, 251, 0.085);
+      --border-subtle: rgba(251, 252, 251, 0.14);
+      --border-strong: #3F4753;
 
-      --text-primary: #F1F1EC;
-      --text-secondary: #B2B2AB;
-      --text-muted: #93938C;
+      --text-primary: #FBFCFB;
+      --text-secondary: #C5C9D0;
+      --text-muted: #A3AAB5;
 
-      --accent: var(--schmid-yellow);
-      --accent-ink: var(--schmid-yellow-ink);
-      --accent-soft: rgba(255, 230, 0, 0.11);
-      --accent-border: rgba(255, 230, 0, 0.30);
+      --accent: var(--schmid-gold);
+      --accent-ink: var(--schmid-gold-ink);
+      --accent-soft: rgba(232, 183, 52, 0.12);
+      --accent-border: rgba(232, 183, 52, 0.34);
 
       --success-text: #7FD69A;
       --success-bg: rgba(127, 214, 154, 0.12);
@@ -72,27 +76,27 @@
       --error-bg: rgba(179, 38, 30, 0.24);
       --error-border: rgba(179, 38, 30, 0.50);
       --error-solid-bg: #B3261E;
-      --error-solid-text: #F1F1EC;
+      --error-solid-text: #FBFCFB;
 
-      --warn-text: #FFE600;
-      --warn-bg: rgba(255, 230, 0, 0.10);
-      --warn-border: rgba(255, 230, 0, 0.28);
+      --warn-text: #E8B734;
+      --warn-bg: rgba(232, 183, 52, 0.12);
+      --warn-border: rgba(232, 183, 52, 0.32);
 
-      --info-text: #D8D8D4;
-      --info-bg: rgba(216, 216, 212, 0.10);
-      --info-border: rgba(216, 216, 212, 0.20);
+      --info-text: #D8DDE5;
+      --info-bg: rgba(216, 221, 229, 0.09);
+      --info-border: rgba(216, 221, 229, 0.18);
 
-      --skeleton-base: #262624;
-      --skeleton-shine: #343431;
+      --skeleton-base: #232933;
+      --skeleton-shine: #313946;
 
-      --hero-glow: radial-gradient(720px 280px at 14% -10%, rgba(255, 230, 0, 0.065), transparent 68%),
-                   radial-gradient(560px 260px at 88% 0%, rgba(241, 241, 236, 0.03), transparent 70%);
-      --grid-line: rgba(216, 216, 212, 0.035);
+      --hero-glow: radial-gradient(740px 300px at 14% -12%, rgba(232, 183, 52, 0.10), transparent 68%),
+                   radial-gradient(620px 280px at 88% 0%, rgba(63, 71, 83, 0.34), transparent 72%);
+      --grid-line: rgba(251, 252, 251, 0.036);
 
-      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
-      --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.45);
-      --shadow-modal: 0 24px 60px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(216, 216, 212, 0.14);
-      --shadow-lift: 0 24px 48px rgba(0, 0, 0, 0.68), 0 0 0 1.5px rgba(255, 230, 0, 0.55);
+      --shadow-sm: 0 1px 2px rgba(7, 10, 15, 0.36);
+      --shadow-md: 0 10px 28px rgba(7, 10, 15, 0.48);
+      --shadow-modal: 0 24px 60px rgba(7, 10, 15, 0.68), 0 0 0 1px rgba(251, 252, 251, 0.12);
+      --shadow-lift: 0 24px 48px rgba(7, 10, 15, 0.70), 0 0 0 1.5px rgba(232, 183, 52, 0.60);
 
       --font-sans: 'Hanken Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
@@ -113,13 +117,14 @@
     [data-theme="light"] {
       --bg-canvas: #F1F1EC;
       --bg-sidebar: #ECECE8;
-      --bg-surface: #FAF9F5;
+      --bg-surface: #FBFCFB;
       --bg-surface-subtle: #ECECE8;
       --bg-surface-hover: #E5E5DF;
-      --bg-elevated: #FFFFFF;
-      --bg-input: #FFFFFF;
+      --bg-elevated: #FBFCFB;
+      --bg-hero: linear-gradient(135deg, #FBFCFB 0%, #F4F4EE 100%);
+      --bg-input: #FBFCFB;
       --bg-hover: rgba(26, 26, 25, 0.045);
-      --bg-active: rgba(26, 26, 25, 0.085);
+      --bg-active: rgba(63, 71, 83, 0.09);
       --bg-overlay: rgba(26, 26, 25, 0.45);
 
       --border-hairline: rgba(26, 26, 25, 0.085);
@@ -130,8 +135,8 @@
       --text-secondary: #3B3B38;
       --text-muted: #5D5D58;
 
-      --accent-soft: rgba(255, 230, 0, 0.34);
-      --accent-border: rgba(145, 128, 0, 0.45);
+      --accent-soft: rgba(232, 183, 52, 0.22);
+      --accent-border: rgba(154, 114, 16, 0.42);
 
       --success-text: #14532D;
       --success-bg: rgba(127, 214, 154, 0.32);
@@ -141,9 +146,9 @@
       --error-bg: rgba(179, 38, 30, 0.11);
       --error-border: rgba(179, 38, 30, 0.32);
 
-      --warn-text: #594B00;
-      --warn-bg: rgba(255, 230, 0, 0.38);
-      --warn-border: rgba(130, 110, 0, 0.36);
+      --warn-text: #6B4F08;
+      --warn-bg: rgba(232, 183, 52, 0.22);
+      --warn-border: rgba(154, 114, 16, 0.36);
 
       --info-text: #3B3B38;
       --info-bg: rgba(26, 26, 25, 0.06);
@@ -152,14 +157,14 @@
       --skeleton-base: #E4E4DE;
       --skeleton-shine: #F4F4EF;
 
-      --hero-glow: radial-gradient(720px 280px at 14% -10%, rgba(255, 230, 0, 0.18), transparent 68%),
-                   radial-gradient(560px 260px at 88% 0%, rgba(26, 26, 25, 0.03), transparent 70%);
+      --hero-glow: radial-gradient(720px 280px at 14% -10%, rgba(232, 183, 52, 0.16), transparent 68%),
+                   radial-gradient(560px 260px at 88% 0%, rgba(63, 71, 83, 0.06), transparent 70%);
       --grid-line: rgba(26, 26, 25, 0.045);
 
       --shadow-sm: 0 1px 2px rgba(26, 26, 25, 0.06);
       --shadow-md: 0 8px 24px rgba(26, 26, 25, 0.09);
       --shadow-modal: 0 24px 60px rgba(26, 26, 25, 0.22), 0 0 0 1px rgba(26, 26, 25, 0.12);
-      --shadow-lift: 0 20px 42px rgba(26, 26, 25, 0.22), 0 0 0 1.5px #1A1A19;
+      --shadow-lift: 0 20px 42px rgba(26, 26, 25, 0.22), 0 0 0 1.5px #3F4753;
     }
 
     /* =========================================================================
@@ -290,15 +295,18 @@
     .brand-link:hover { background: var(--bg-hover); }
 
     .brand-mark {
-      width: 24px;
-      height: 24px;
-      border-radius: 6px;
-      background: var(--schmid-yellow);
-      color: var(--schmid-yellow-ink);
-      display: grid;
-      place-items: center;
+      width: 26px;
+      height: 26px;
+      border-radius: 22%;
+      object-fit: cover;
+      display: block;
       flex-shrink: 0;
-      box-shadow: inset 0 0 0 1px rgba(17, 17, 17, 0.14);
+      border: 1px solid rgba(251, 252, 251, 0.14);
+      box-shadow: 0 2px 8px rgba(7, 10, 15, 0.35);
+    }
+    [data-theme="light"] .brand-mark {
+      border-color: rgba(63, 71, 83, 0.22);
+      box-shadow: 0 2px 6px rgba(26, 26, 25, 0.12);
     }
 
     .brand-text {
@@ -445,10 +453,10 @@
       background: var(--accent);
     }
     [data-theme="light"] .nav-item.active::before {
-      background: var(--schmid-ink);
+      background: var(--schmid-gold);
     }
     .nav-item.active svg { color: var(--accent); opacity: 1; }
-    [data-theme="light"] .nav-item.active svg { color: var(--schmid-ink); }
+    [data-theme="light"] .nav-item.active svg { color: var(--schmid-graphite); }
 
     .nav-label {
       white-space: nowrap;
@@ -622,12 +630,12 @@
     }
     .btn-sm { height: 27px; padding: 0 9px; font-size: 12px; }
     .btn-primary {
-      background: var(--schmid-yellow);
-      color: var(--schmid-yellow-ink);
-      border-color: rgba(17, 17, 17, 0.12);
+      background: var(--schmid-gold);
+      color: var(--schmid-gold-ink);
+      border-color: rgba(26, 26, 25, 0.14);
     }
     .btn-primary:hover {
-      filter: brightness(0.95);
+      background: var(--schmid-gold-hover);
     }
     .btn-secondary {
       background: var(--bg-surface);
@@ -859,8 +867,8 @@
       position: relative;
       overflow: hidden;
       border-radius: var(--radius-lg);
-      border: 1px solid var(--border-hairline);
-      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-hero);
       padding: 26px 28px;
       margin-bottom: 18px;
     }
@@ -906,7 +914,7 @@
       width: 7px;
       height: 7px;
       border-radius: 50%;
-      background: var(--schmid-yellow);
+      background: var(--schmid-gold);
       box-shadow: 0 0 0 3px var(--accent-soft);
     }
     .hero-title {
@@ -970,8 +978,8 @@
       border-color: var(--accent-border);
     }
     .shortcut-card.featured .shortcut-icon {
-      background: var(--schmid-yellow);
-      color: var(--schmid-yellow-ink);
+      background: var(--schmid-gold);
+      color: var(--schmid-gold-ink);
     }
     .shortcut-icon {
       width: 32px;
@@ -1048,11 +1056,11 @@
       display: grid;
       place-items: center;
       flex-shrink: 0;
-      color: var(--schmid-yellow-ink);
+      color: var(--schmid-gold-ink);
     }
     .task-row.done .task-check {
-      background: var(--schmid-yellow);
-      border-color: var(--schmid-yellow);
+      background: var(--schmid-gold);
+      border-color: var(--schmid-gold);
     }
     .task-row.done .task-text {
       text-decoration: line-through;
@@ -1181,7 +1189,7 @@
       background: var(--text-secondary);
       transition: width 550ms var(--ease-out);
     }
-    .bar-fill.top { background: var(--schmid-yellow); }
+    .bar-fill.top { background: var(--schmid-gold); }
     .bar-val {
       text-align: right;
       font-size: 12.5px;
@@ -1293,9 +1301,9 @@
       color: var(--text-primary);
     }
     .chip.active {
-      background: var(--schmid-yellow);
-      border-color: var(--schmid-yellow);
-      color: var(--schmid-yellow-ink);
+      background: var(--schmid-gold);
+      border-color: var(--schmid-gold);
+      color: var(--schmid-gold-ink);
       font-weight: 600;
     }
 
@@ -1403,7 +1411,7 @@
       border-radius: 99px;
       background: var(--schmid-success);
     }
-    .vigencia-fill.soon { background: var(--schmid-yellow); }
+    .vigencia-fill.soon { background: var(--schmid-gold); }
     .vigencia-fill.urgent { background: var(--schmid-error); }
 
     .empty-state {
@@ -1823,8 +1831,8 @@
       transition: height 120ms ease;
     }
     [data-theme="light"] .deal-placeholder {
-      border-color: var(--schmid-ink);
-      background: rgba(255, 230, 0, 0.22);
+      border-color: var(--schmid-graphite);
+      background: rgba(232, 183, 52, 0.20);
     }
 
     /* =========================================================================
@@ -2001,7 +2009,7 @@
       width: 3px;
       height: 18px;
       border-radius: 2px;
-      background: var(--schmid-yellow);
+      background: var(--schmid-gold);
       flex-shrink: 0;
     }
 
@@ -2067,14 +2075,10 @@
     <aside class="sidebar" id="sidebar" aria-label="Navegação principal">
       <div class="sidebar-head">
         <a href="#home" class="brand-link" aria-label="Schmid Corretora — Início">
-          <span class="brand-mark" aria-hidden="true">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
-              <path d="M5.5 7.8C5.5 5.4 7.8 4 12.2 4c3.6 0 6.1 1 7.1 2.9l-3 1.7c-.6-1-2.1-1.6-4.1-1.6-2.3 0-3.4.6-3.4 1.4 0 1 1.3 1.4 4.4 2 4.2.8 6.4 2.1 6.4 5 0 3.3-2.9 5.3-7.6 5.3-4.2 0-7.1-1.4-8-3.6l3.1-1.7c.7 1.4 2.4 2.3 4.9 2.3 2.5 0 3.9-.7 3.9-1.8 0-1-1-1.6-4.2-2.2-4.2-.8-6.2-2.2-6.2-4.9Z" fill="currentColor"/>
-            </svg>
-          </span>
+          <img class="brand-mark" src="../assets/logo-schmid.jpg" alt="Schmid" width="26" height="26" />
           <span class="brand-text">
-            <span class="brand-name">Schmid CRM</span>
-            <span class="brand-sub">Grafite Pro</span>
+            <span class="brand-name">Schmid</span>
+            <span class="brand-sub">CRM · Grafite Pro</span>
           </span>
         </a>
         <button type="button" class="icon-btn collapse-btn" id="btnCollapseSidebar" aria-label="Recolher barra lateral" title="Recolher barra lateral ([)">
@@ -2351,10 +2355,10 @@
 
     const PIPELINE_STAGES = [
       { id: 'lead', label: 'Lead', color: '#B2B2AB' },
-      { id: 'cotacao', label: 'Cotação', color: '#FFE600' },
+      { id: 'cotacao', label: 'Cotação', color: '#E8B734' },
       { id: 'proposta', label: 'Proposta enviada', color: '#D8D8D4' },
       { id: 'emitida', label: 'Emitida', color: '#7FD69A' },
-      { id: 'renovacao', label: 'Renovação', color: '#FFE600' }
+      { id: 'renovacao', label: 'Renovação', color: '#E8B734' }
     ];
 
     const RAW_CLIENTS = [
@@ -2990,7 +2994,7 @@
       const maxSeg = Math.max(...bySeg.map((x) => x.total), 1);
 
       // Prêmio por ramo
-      const ramoColors = ['#FFE600', '#7FD69A', '#D8D8D4', '#B2B2AB', '#8C8C85', '#5D5D58'];
+      const ramoColors = ['#E8B734', '#7FD69A', '#8A95A5', '#D8D8D4', '#B2B2AB', '#5D5D58'];
       const byRamo = RAMOS.map((ramo, i) => {
         const total = STATE.clients.reduce((sum, c) => {
           return sum + c.policies.filter((p) => p.ramo === ramo).reduce((s, p) => s + p.premio, 0);
@@ -3037,7 +3041,7 @@
               <div class="kpi-value tabular" id="kpiPremio">${fmtCurrency(0)}</div>
               <div class="kpi-foot">
                 <span class="kpi-delta up tabular">▲ 12,4% vs mês anterior</span>
-                ${buildSparkline([34, 38, 36, 44, 49, 53, 59], '#FFE600')}
+                ${buildSparkline([34, 38, 36, 44, 49, 53, 59], '#E8B734')}
               </div>
             </div>
 
@@ -3064,7 +3068,7 @@
               <div class="kpi-value tabular" id="kpiRenovacoes">0</div>
               <div class="kpi-foot">
                 <span class="kpi-delta neutral tabular">▼ 2 vs semana ant.</span>
-                ${buildSparkline([9, 7, 11, 8, 6, 5, 4], '#FFE600')}
+                ${buildSparkline([9, 7, 11, 8, 6, 5, 4], '#E8B734')}
               </div>
             </div>
           </section>
