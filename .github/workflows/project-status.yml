@@ -4,7 +4,8 @@
 #   deploy em staging     com sucesso     → "Em staging"
 #   deploy em production  com sucesso     → "Em produção"
 # "Concluída" (issue fechada pelo PR com Closes #n mergeado) fica com a automação nativa "Item closed".
-# Ordem: Concluída = mergeado; um deploy posterior avança o card para Em staging e depois Em produção (estado final).
+# Ordem: Não começou → Em desenvolvimento → Em análise → Concluída (merge) → Em staging → Em produção (final).
+# O workflow só avança o card nessa ordem; a issue que o PR fecha (closingIssuesReferences) tem prioridade sobre a da branch.
 #
 # Requisitos (uma vez por repositório):
 #   - variável  PROJECT_NUMBER  = número do Project   (gh variable set PROJECT_NUMBER --body <n>)
@@ -19,6 +20,11 @@ on:
   deployment_status:
 permissions:
   contents: read
+# serializa ler→comparar→gravar (execuções simultâneas, ex.: staging e produção, não fazem o card voltar).
+# Obs.: o GitHub guarda no máximo 1 execução pendente por grupo; com a regra "só avança", perder um evento intermediário é inofensivo.
+concurrency:
+  group: project-status-${{ github.repository }}
+  cancel-in-progress: false
 jobs:
   mover:
     runs-on: ubuntu-24.04
@@ -38,32 +44,41 @@ jobs:
       DEPLOY_REF: ${{ github.event.deployment.ref }}
       DEPLOY_SHA: ${{ github.event.deployment.sha }}
       PR_HEAD: ${{ github.event.pull_request.head.ref }}
-      PR_BODY: ${{ github.event.pull_request.body }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
     steps:
       - name: mover card
         run: |
           set -euo pipefail
           [ -n "$GH_TOKEN" ] && [ -n "$PROJECT_NUMBER" ] || { echo "::warning::PROJECTS_TOKEN/PROJECT_NUMBER não configurados"; exit 0; }
+          da_branch() { sed -nE 's#^feat/([0-9]+)-.*#\1#p' <<<"$1"; }
+          # issue que o PR realmente fecha, segundo o GitHub (palavras-chave válidas: closes/fixes/resolves...)
+          fecha_pr() {
+            [ -n "$1" ] || return 0
+            gh api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){closingIssuesReferences(first:5){nodes{number}}}}}' \
+              -f o="$OWNER" -f r="$REPO" -F n="$1" -q '.data.repository.pullRequest.closingIssuesReferences.nodes[0].number // empty'
+          }
+          escolhe() { # escolhe <issue-que-o-PR-fecha> <issue-da-branch>
+            if [ -n "$1" ]; then
+              [ -n "$2" ] && [ "$2" != "$1" ] && echo "::warning::branch aponta #$2 mas o PR fecha #$1; usando #$1" >&2
+              echo "$1"
+            else
+              echo "$2"
+            fi
+          }
           if [ "$EVENTO" = create ]; then
-            BRANCH="$REF"; STATUS="Em desenvolvimento"
+            STATUS="Em desenvolvimento"
+            ISSUE="$(da_branch "$REF")"
           elif [ "$EVENTO" = pull_request ]; then
-            BRANCH="$PR_HEAD"; STATUS="Em análise"
+            STATUS="Em análise"
+            ISSUE="$(escolhe "$(fecha_pr "$PR_NUMBER")" "$(da_branch "$PR_HEAD")")"
           else
-            BRANCH="$DEPLOY_REF"
             [ "$AMBIENTE" = staging ] && STATUS="Em staging" || STATUS="Em produção"
+            # PR do commit DEPLOYADO (sha, não o ref); mesma precedência do evento de PR
+            PRJ="$(gh api "repos/$OWNER/$REPO/commits/$DEPLOY_SHA/pulls" -q '.[0] | {n: .number, head: .head.ref}' 2>/dev/null || echo '{}')"
+            BR="$(da_branch "$DEPLOY_REF")"; [ -n "$BR" ] || BR="$(da_branch "$(jq -r '.head // ""' <<<"$PRJ")")"
+            ISSUE="$(escolhe "$(fecha_pr "$(jq -r '.n // ""' <<<"$PRJ")")" "$BR")"
           fi
-          ISSUE="$(sed -nE 's#^feat/([0-9]+)-.*#\1#p' <<<"$BRANCH")"
-          if [ -z "$ISSUE" ] && [ "$EVENTO" = pull_request ]; then
-            ISSUE="$(grep -oiE '(closes|fixes|resolves) #[0-9]+' <<<"$PR_BODY" | grep -oE '[0-9]+' | head -1 || true)"
-          fi
-          if [ -z "$ISSUE" ] && [ "$EVENTO" = deployment_status ]; then
-            # deploy de um commit da main: usa o PR que originou o commit DEPLOYADO (sha, não o ref)
-            PR="$(gh api "repos/$OWNER/$REPO/commits/$DEPLOY_SHA/pulls" -q '.[0] | {body, head: .head.ref}')"
-            ISSUE="$(jq -r '.body // ""' <<<"$PR" | grep -oiE '(closes|fixes|resolves) #[0-9]+' | grep -oE '[0-9]+' | head -1 || true)"
-            # PR sem palavra de fechamento: usa a branch de origem feat/<n>-*
-            [ -n "$ISSUE" ] || ISSUE="$(jq -r '.head // ""' <<<"$PR" | sed -nE 's#^feat/([0-9]+)-.*#\1#p')"
-          fi
-          [ -n "$ISSUE" ] || { echo "sem número de issue em '$BRANCH'; nada a fazer"; exit 0; }
+          [ -n "$ISSUE" ] || { echo "sem número de issue para este evento; nada a fazer"; exit 0; }
 
           # GraphQL direto (o "gh project" falha com "unknown owner type" em tokens fine-grained)
           Q='query($o:String!,$n:Int!){ user(login:$o){ projectV2(number:$n){ id field(name:"Status"){ ... on ProjectV2SingleSelectField { id options { id name } } } } } }'
@@ -78,6 +93,15 @@ jobs:
           I="$(gh api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){id projectItems(first:20){nodes{id project{id}}}}}}' \
                 -f o="$OWNER" -f r="$REPO" -F n="$ISSUE" -q '.data.repository.issue')"
           ITEM_ID="$(jq -r --arg p "$PROJECT_ID" '.projectItems.nodes[] | select(.project.id==$p) | .id' <<<"$I")"
+          # só avança: eventos fora de ordem (ex.: create processado depois do PR aberto) não fazem o card voltar
+          ORDEM='["Não começou","Em desenvolvimento","Em análise","Concluída","Em staging","Em produção"]'
+          if [ -n "$ITEM_ID" ]; then
+            ATUAL="$(gh api graphql -f query='query($i:ID!){node(id:$i){... on ProjectV2Item{fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}}}}}' \
+                      -f i="$ITEM_ID" -q '.data.node.fieldValueByName.name // ""')"
+            if jq -e -n --arg a "$ATUAL" --arg s "$STATUS" --argjson o "$ORDEM" '($o|index($a)) as $ia | ($o|index($s)) as $is | $ia != null and $ia >= $is' >/dev/null; then
+              echo "issue #$ISSUE já está em '$ATUAL' (≥ '$STATUS'); nada a fazer"; exit 0
+            fi
+          fi
           if [ -z "$ITEM_ID" ]; then
             ITEM_ID="$(gh api graphql -f query='mutation($p:ID!,$c:ID!){addProjectV2ItemById(input:{projectId:$p,contentId:$c}){item{id}}}' \
                         -f p="$PROJECT_ID" -f c="$(jq -r .id <<<"$I")" -q '.data.addProjectV2ItemById.item.id')"
