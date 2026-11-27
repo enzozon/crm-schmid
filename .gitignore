@@ -5,6 +5,7 @@ dados-reais/
 
 # agentes
 .tasks/
+.worktrees/
 
 # python
 .venv/
