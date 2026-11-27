@@ -4,33 +4,41 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Protótipos — Portal Schmid</title>
+<link rel="icon" type="image/jpeg" href="assets/logo-schmid.jpg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;800&display=swap" rel="stylesheet">
 <style>
   :root {
-    --amarelo: #FFE600; --sobre-amarelo: #111; --tinta: #1A1A19;
+    --dourado: #E8B734; --sobre-dourado: #1A1A19; --grafite: #3F4753; --branco: #FBFCFB; --tinta: #1A1A19;
     --c50: #F1F1EC; --c100: #ECECE8; --c200: #D8D8D4; --c300: #B2B2AB; --c500: #5D5D58; --c700: #3B3B38; --c800: #262624;
-    --bg: var(--c50); --fg: var(--tinta); --card: #fff; --borda: var(--c200); --suave: var(--c500);
+    --bg: var(--c50); --fg: var(--tinta); --card: var(--branco); --borda: var(--c200); --suave: var(--c500);
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: var(--tinta); --fg: var(--c50); --card: var(--c800); --borda: var(--c700); --suave: var(--c300); }
+    :root { --bg: #1B2028; --fg: var(--branco); --card: #232933; --borda: var(--grafite); --suave: #B2B9C4; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; font-family: "Hanken Grotesk", system-ui, sans-serif; background: var(--bg); color: var(--fg); }
-  header { background: var(--amarelo); color: var(--sobre-amarelo); padding: 48px 24px 40px; }
+  header { background: var(--grafite); color: var(--branco); padding: 40px 24px 36px; border-bottom: 3px solid var(--dourado); }
   header .wrap, main { max-width: 1200px; margin: 0 auto; }
-  h1 { font-size: clamp(2rem, 5vw, 3.5rem); font-weight: 800; margin: 0 0 8px; letter-spacing: -0.02em; }
-  header p { margin: 0; font-size: 1.1rem; max-width: 60ch; }
+  .brand-row { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+  .brand-logo { width: 44px; height: 44px; border-radius: 22%; object-fit: cover; display: block; border: 1px solid rgb(232 183 52 / .42); box-shadow: 0 4px 14px rgb(0 0 0 / .24); }
+  .brand-tag { font-size: .88rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--dourado); }
+  h1 { font-size: clamp(2rem, 5vw, 3.5rem); font-weight: 800; margin: 0 0 8px; letter-spacing: -0.02em; color: var(--branco); }
+  header p { margin: 0; font-size: 1.1rem; max-width: 60ch; color: rgb(251 252 251 / .86); }
   main { padding: 32px 16px 64px; display: grid; gap: 24px; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
   .card { background: var(--card); border: 1px solid var(--borda); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column;
           transition: transform .15s ease, box-shadow .15s ease; text-decoration: none; color: inherit; }
-  .card:hover, .card:focus-visible { transform: translateY(-3px); box-shadow: 0 12px 28px rgb(0 0 0 / .12); }
-  .card:focus-visible { outline: 3px solid var(--amarelo); outline-offset: 2px; }
+  .card.escolhido { border-color: var(--dourado); box-shadow: 0 0 0 1px var(--dourado), 0 10px 24px rgb(0 0 0 / .08); }
+  .card:hover, .card:focus-visible { transform: translateY(-3px); box-shadow: 0 12px 28px rgb(0 0 0 / .14); }
+  .card.escolhido:hover, .card.escolhido:focus-visible { box-shadow: 0 0 0 1px var(--dourado), 0 14px 30px rgb(0 0 0 / .16); }
+  .card:focus-visible { outline: 3px solid var(--dourado); outline-offset: 2px; }
   .mini { position: relative; aspect-ratio: 16 / 10; overflow: hidden; background: var(--c100); border-bottom: 1px solid var(--borda); }
   .mini iframe { position: absolute; top: 0; left: 0; width: 1440px; height: 900px; border: 0; transform-origin: 0 0; pointer-events: none; }
   .info { padding: 16px 18px 20px; }
-  .num { display: inline-block; background: var(--amarelo); color: var(--sobre-amarelo); font-weight: 800; padding: 2px 8px; border-radius: 6px; font-size: .85rem; }
+  .badges { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .num { display: inline-block; background: var(--dourado); color: var(--sobre-dourado); font-weight: 800; padding: 2px 8px; border-radius: 6px; font-size: .85rem; }
+  .selo-escolhido { display: inline-flex; align-items: center; gap: 4px; background: var(--dourado); color: var(--sobre-dourado); font-weight: 800; padding: 2px 9px; border-radius: 999px; font-size: .78rem; letter-spacing: .02em; text-transform: uppercase; }
   h2 { margin: 10px 0 6px; font-size: 1.3rem; }
   .info p { margin: 0; color: var(--suave); line-height: 1.45; }
   footer { text-align: center; color: var(--suave); padding: 0 16px 40px; font-size: .9rem; }
@@ -39,6 +47,10 @@
 </head>
 <body>
 <header><div class="wrap">
+  <div class="brand-row">
+    <img class="brand-logo" src="assets/logo-schmid.jpg" alt="Schmid" width="44" height="44">
+    <span class="brand-tag">Schmid Corretora</span>
+  </div>
   <h1>Portal Schmid — 5 direções</h1>
   <p>Mesmas telas (home, dashboard, clientes, detalhe com linha do tempo, pipeline kanban), cinco linguagens visuais. Abra cada uma, teste Ctrl+K e o modo escuro, e escolha a direção.</p>
 </div></header>
@@ -46,19 +58,20 @@
 <footer>Somente dados fictícios · protótipos estáticos, sem backend</footer>
 <script>
   const prototipos = [
-    ["01-amarelo-editorial", "Amarelo Editorial", "Blocos amarelos fortes, tipografia grande de revista, muito contraste."],
-    ["02-grafite-pro", "Grafite Pro", "Escuro, acentos amarelos pontuais, denso e silencioso no estilo Linear."],
-    ["03-papel-quente", "Papel Quente", "Claro, cinzas quentes, cards suaves e muito respiro no estilo Attio."],
-    ["04-vidro-e-luz", "Vidro e Luz", "Hero com gradientes animados e glassmorphism discreto."],
-    ["05-denso-operacional", "Denso Operacional", "Muitos dados, tabelas compactas e atalhos de teclado no estilo Stripe."],
+    ["01-amarelo-editorial", "Amarelo Editorial", "Blocos dourados fortes, tipografia grande de revista, muito contraste.", false],
+    ["02-grafite-pro", "Grafite Pro", "Escuro em grafite, acentos dourados pontuais, denso e silencioso no estilo Linear.", true],
+    ["03-papel-quente", "Papel Quente", "Claro, cinzas quentes, cards suaves e muito respiro no estilo Attio.", false],
+    ["04-vidro-e-luz", "Vidro e Luz", "Hero com gradientes animados e glassmorphism discreto.", false],
+    ["05-denso-operacional", "Denso Operacional", "Muitos dados, tabelas compactas e atalhos de teclado no estilo Stripe.", false],
   ];
   const galeria = document.getElementById("galeria");
-  for (const [i, [pasta, nome, desc]] of prototipos.entries()) {
+  for (const [i, [pasta, nome, desc, escolhido]] of prototipos.entries()) {
     const a = document.createElement("a");
-    a.className = "card";
+    a.className = escolhido ? "card escolhido" : "card";
     a.href = `${pasta}/index.html`;
+    const selo = escolhido ? `<span class="selo-escolhido">★ Escolhido</span>` : "";
     a.innerHTML = `<div class="mini"><iframe src="${pasta}/index.html" loading="lazy" tabindex="-1" aria-hidden="true" title=""></iframe></div>
-      <div class="info"><span class="num">0${i + 1}</span><h2>${nome}</h2><p>${desc}</p></div>`;
+      <div class="info"><div class="badges"><span class="num">0${i + 1}</span>${selo}</div><h2>${nome}</h2><p>${desc}</p></div>`;
     galeria.append(a);
   }
   // escala a miniatura (1440x900) para a largura do card
