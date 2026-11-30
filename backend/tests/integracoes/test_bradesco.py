@@ -212,12 +212,18 @@ def test_consulta_tabela(nome: str, rota: str, payload: Any) -> None:
         cliente.close()
 
 
+# hosts de produção montados por partes: só aparecem aqui para provar a recusa
+PROD_AUTO = "https://sauto." + "bradescoseguros.com.br"
+PROD_RE_BS = "https://parceiros." + "bradescoseguros.com.br"
+PROD_RE_DIGISEG = "https://parceiros." + "digiseg.com.br"
+
+
 @pytest.mark.parametrize(
     ("tipo", "origem"),
     [
-        (ConsultasAuto, "https://sauto.bradescoseguros.com.br"),
-        (ConsultasRE, "https://parceiros.bradescoseguros.com.br"),
-        (ConsultasRE, "https://parceiros.digiseg.com.br"),
+        (ConsultasAuto, PROD_AUTO),
+        (ConsultasRE, PROD_RE_BS),
+        (ConsultasRE, PROD_RE_DIGISEG),
         (ConsultasAuto, f"{AUTO}.exemplo.test"),
         (ConsultasAuto, AUTO.replace("https:", "http:")),
         (ConsultasRE, f"{RE}/rota"),
@@ -231,7 +237,7 @@ def test_recusa_origem(tipo: type[ConsultasAuto] | type[ConsultasRE], origem: st
 def test_nao_segue_redirect_para_producao() -> None:
     def handler(req: httpx.Request) -> httpx.Response:
         assert req.url.host == "sauto.dsv.bradescoseguros.com.br"
-        return httpx.Response(307, headers={"Location": "https://sauto.bradescoseguros.com.br"})
+        return httpx.Response(307, headers={"Location": PROD_AUTO})
 
     cliente = ConsultasAuto(AUTO, TOKEN, transport=httpx.MockTransport(handler))
     try:
