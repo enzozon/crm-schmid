@@ -1,7 +1,6 @@
 """Spec 006 no banco: isolamento por carteira como crm_app, identidade só por app.sessao,
 dados bancários auditados, interações e anonimização. Só dados fictícios (CPF/CNPJ gerados)."""
 
-import secrets
 import subprocess
 import uuid
 from collections.abc import Iterator
@@ -14,7 +13,7 @@ from sqlalchemy.exc import DBAPIError
 
 from app import cli
 from app.auth.seguranca import hash_token
-from tests.conftest import criar_inquilino, criar_usuario
+from tests.conftest import criar_inquilino, criar_sessao, criar_usuario
 
 BACKEND = Path(__file__).resolve().parent.parent
 
@@ -51,16 +50,6 @@ def test_geradores_conferem_com_o_banco(owner_engine: Engine) -> None:
             )
         ).one()
         assert not any(invalidos)
-
-
-def criar_sessao(owner_engine: Engine, tenant: uuid.UUID, usuario: uuid.UUID) -> str:
-    token = secrets.token_urlsafe(32)
-    with owner_engine.begin() as conn:
-        conn.execute(
-            text("INSERT INTO sessoes (token_hash, tenant_id, usuario_id) VALUES (:h, :t, :u)"),
-            {"h": hash_token(token), "t": tenant, "u": usuario},
-        )
-    return token
 
 
 def contexto(conn: Connection, tenant: uuid.UUID, token: str | None) -> None:
@@ -265,7 +254,8 @@ def test_responsavel_precisa_ser_comercial_ativo(
     app_engine: Engine, owner_engine: Engine, tenant: uuid.UUID, equipe: dict[str, Pessoa]
 ) -> None:
     inativo = criar_usuario(owner_engine, tenant, "inativo@exemplo.test", "comercial", ativo=False)
-    for responsavel in (equipe["gestor"].id, inativo):
+    pendente = criar_usuario(owner_engine, tenant, "pendente@exemplo.test", "comercial", senha=None)
+    for responsavel in (equipe["gestor"].id, inativo, pendente):
         with app_engine.begin() as conn, pytest.raises(DBAPIError) as erro:
             contexto(conn, tenant, equipe["gestor"].token)
             inserir_corretor(conn, tenant, responsavel, "400000004")
@@ -305,6 +295,8 @@ def test_so_administrativo_ou_gestor_troca_responsavel(
         {"documento": "123.456.789-09"},  # só dígitos
         {"etapa": "ativo"},  # ativo sem SUSEP
         {"uf": "sp"},
+        {"susep": " "},
+        {"tipo": "pj", "documento": gerar_cnpj("500000050001"), "nome_fantasia": " "},
     ],
 )
 def test_checks_de_cadastro(
@@ -391,6 +383,8 @@ def test_comercial_sem_acesso_a_dados_bancarios(
         " VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'ler')",
         "SELECT dados_bancarios_exige_acesso(gen_random_uuid())",
         "SELECT corretores_anonimizar_vencidos()",
+        "SELECT last_value FROM auditoria_dados_bancarios_id_seq",
+        "SELECT last_value FROM interacoes_corretor_id_seq",
     ):
         with app_engine.begin() as conn, pytest.raises(DBAPIError, match="permission denied"):
             contexto(conn, tenant, equipe["gestor"].token)
@@ -433,6 +427,7 @@ def test_administrativo_le_e_grava_com_auditoria_sem_valores(
     [
         ("corretora", "Corretora Fictícia", "11111111111111"),  # CNPJ inválido
         ("corretora", None, None),
+        ("corretora", None, gerar_cnpj("1" * 12)),  # razão social nula
         ("corretor", "Terceiro", None),  # razão social só para corretora
     ],
 )
@@ -459,6 +454,86 @@ def test_dados_bancarios_corretor_inexistente(
         contexto(conn, tenant, equipe["gestor"].token)
         conn.execute(LER, {"c": uuid.uuid4()})
     assert sqlstate(erro) == "CR404"
+
+
+def test_comercial_virou_corretor_nao_ve_a_antiga_carteira(
+    app_engine: Engine,
+    owner_engine: Engine,
+    tenant: uuid.UUID,
+    equipe: dict[str, Pessoa],
+    carteiras: dict[str, uuid.UUID],
+) -> None:
+    com = equipe["comercial"]
+    with app_engine.begin() as conn:
+        contexto(conn, tenant, com.token)
+        conn.execute(text(INTERAGIR.format(c="", v="")), {"t": tenant, "id": carteiras["x"]})
+    with owner_engine.begin() as conn:
+        conn.execute(text("UPDATE usuarios SET papel = 'corretor' WHERE id = :u"), {"u": com.id})
+    with app_engine.begin() as conn:
+        contexto(conn, tenant, com.token)
+        assert ids_visiveis(conn) == set()
+        assert conn.execute(text("SELECT count(*) FROM interacoes_corretor")).scalar_one() == 0
+    with app_engine.begin() as conn, pytest.raises(DBAPIError):  # trigger ou RLS recusam
+        contexto(conn, tenant, com.token)
+        inserir_corretor(conn, tenant, com.id, "300000003")
+    with app_engine.begin() as conn, pytest.raises(DBAPIError) as erro:
+        contexto(conn, tenant, com.token)
+        conn.execute(LER, {"c": carteiras["x"]})
+    assert sqlstate(erro) == "42501"
+
+
+def test_outro_inquilino_sem_dados_bancarios_nem_interacoes(
+    app_engine: Engine,
+    owner_engine: Engine,
+    tenant: uuid.UUID,
+    equipe: dict[str, Pessoa],
+    carteiras: dict[str, uuid.UUID],
+) -> None:
+    with app_engine.begin() as conn:
+        contexto(conn, tenant, equipe["gestor"].token)
+        conn.execute(GRAVAR, {"c": carteiras["x"], "tt": "corretor", "rs": None, "cnpj": None})
+        conn.execute(text(INTERAGIR.format(c="", v="")), {"t": tenant, "id": carteiras["x"]})
+    outro = criar_inquilino(owner_engine, "Outro")
+    gestor_outro = Pessoa(owner_engine, outro, "gestor@outro.test", "gestor")
+    for consulta, params in (
+        (LER, {"c": carteiras["x"]}),
+        (GRAVAR, {"c": carteiras["x"], "tt": "corretor", "rs": None, "cnpj": None}),
+    ):
+        with app_engine.begin() as conn, pytest.raises(DBAPIError) as erro:
+            contexto(conn, outro, gestor_outro.token)
+            conn.execute(consulta, params)
+        assert sqlstate(erro) == "CR404"
+    with app_engine.begin() as conn:
+        contexto(conn, outro, gestor_outro.token)
+        assert conn.execute(text("SELECT count(*) FROM interacoes_corretor")).scalar_one() == 0
+    for tenant_linha in (outro, tenant):  # inclusive forjando o tenant da linha
+        with app_engine.begin() as conn, pytest.raises(DBAPIError, match="row-level security"):
+            contexto(conn, outro, gestor_outro.token)
+            conn.execute(
+                text(INTERAGIR.format(c="", v="")), {"t": tenant_linha, "id": carteiras["x"]}
+            )
+    with owner_engine.connect() as conn:
+        n = conn.execute(
+            text("SELECT count(*) FROM auditoria_dados_bancarios WHERE tenant_id = :t"),
+            {"t": outro},
+        ).scalar_one()
+    assert n == 0
+
+
+def test_conta_incompleta_recusada(
+    app_engine: Engine,
+    tenant: uuid.UUID,
+    equipe: dict[str, Pessoa],
+    carteiras: dict[str, uuid.UUID],
+) -> None:
+    for valores in ("'001', NULL, NULL, NULL, 'chave-ficticia'", "'001', '1234', '5', NULL, NULL"):
+        with app_engine.begin() as conn, pytest.raises(DBAPIError) as erro:
+            contexto(conn, tenant, equipe["gestor"].token)
+            conn.execute(
+                text(f"SELECT dados_bancarios_gravar(:c, {valores}, 'corretor', NULL, NULL)"),
+                {"c": carteiras["x"]},
+            )
+        assert sqlstate(erro) == "CR422"
 
 
 # --- interações ---
@@ -515,6 +590,21 @@ def vencidos(
         "encerrado_4": ("encerrado", 4, "800000008"),
         "perdido_1": ("perdido", 1, "900000009"),
     }
+    pf = {"nascimento": "1980-01-01"}
+    # encerrado_6 é PJ com todos os campos pessoais preenchidos
+    pj = {
+        "tipo": "pj",
+        "documento": gerar_cnpj("700000070001"),
+        "nome_fantasia": "Fantasia Fictícia",
+        "whatsapp": "11911111111",
+        "cep": "01001000",
+        "logradouro": "Rua Fictícia",
+        "numero": "10",
+        "complemento": "Sala 1",
+        "bairro": "Centro",
+        "cidade": "Cidade Fictícia",
+        "uf": "SP",
+    }
     ids = {}
     with app_engine.begin() as conn:
         contexto(conn, tenant, equipe["gestor"].token)
@@ -527,8 +617,8 @@ def vencidos(
                 email=f"{nome}@exemplo.test",
                 telefone="11900000000",
                 susep="SUSEP-FICT",
-                nascimento="1980-01-01",
                 etapa=etapa,
+                **(pj if nome == "encerrado_6" else pf),
             )
             conn.execute(text(INTERAGIR.format(c="", v="")), {"t": tenant, "id": ids[nome]})
             conn.execute(GRAVAR, {"c": ids[nome], "tt": "corretor", "rs": None, "cnpj": None})
@@ -559,8 +649,9 @@ def test_anonimiza_vencidos_e_preserva_os_demais(
             r.id: r
             for r in conn.execute(
                 text(
-                    "SELECT c.id, c.nome, c.documento, c.susep, c.email, c.telefone, c.nascimento,"
-                    " c.anonimizado_em, i.resumo,"
+                    "SELECT c.id, c.nome, c.anonimizado_em, i.resumo, c.documento, c.susep,"
+                    " c.email, c.telefone, c.nascimento, c.nome_fantasia, c.whatsapp, c.cep,"
+                    " c.logradouro, c.numero, c.complemento, c.bairro, c.cidade, c.uf,"
                     " EXISTS (SELECT 1 FROM corretor_dados_bancarios b"
                     "         WHERE b.corretor_id = c.id) AS bancario"
                     " FROM corretores c JOIN interacoes_corretor i ON i.corretor_id = c.id"
@@ -575,7 +666,8 @@ def test_anonimiza_vencidos_e_preserva_os_demais(
         r = linhas[vencidos[nome]]
         assert r.nome == "Corretor anonimizado"
         assert r.anonimizado_em is not None
-        assert (r.documento, r.susep, r.email, r.telefone, r.nascimento, r.resumo) == (None,) * 6
+        pessoais = tuple(r)[3:-1]  # resumo e todos os campos pessoais (sem `bancario`)
+        assert pessoais == (None,) * len(pessoais), nome
         assert not r.bancario
     for nome in ("encerrado_4", "perdido_1"):
         r = linhas[vencidos[nome]]

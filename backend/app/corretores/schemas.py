@@ -47,16 +47,19 @@ def cnpj_valido(d: str) -> bool:
     return True
 
 
+_SO_DOCUMENTO = re.compile(r"[\d.\-/ ]+")
+
+
 def _documento(valor: str) -> str:
     d = so_digitos(valor)
-    if not (cpf_valido(d) or cnpj_valido(d)):
+    if not _SO_DOCUMENTO.fullmatch(valor) or not (cpf_valido(d) or cnpj_valido(d)):
         raise ValueError("CPF/CNPJ inválido")
     return d
 
 
 def _cnpj(valor: str) -> str:
     d = so_digitos(valor)
-    if not cnpj_valido(d):
+    if not _SO_DOCUMENTO.fullmatch(valor) or not cnpj_valido(d):
         raise ValueError("CNPJ inválido")
     return d
 
@@ -221,8 +224,12 @@ class DadosBancariosIn(BaseModel):
 
     @model_validator(mode="after")
     def _regras(self) -> Self:
-        conta = None not in (self.banco, self.agencia, self.conta, self.tipo_conta)
-        if not conta and self.pix is None:
+        preenchidos = sum(
+            v is not None for v in (self.banco, self.agencia, self.conta, self.tipo_conta)
+        )
+        if preenchidos not in (0, 4):
+            raise ValueError("conta incompleta: informe banco, agência, conta e tipo juntos")
+        if not preenchidos and self.pix is None:
             raise ValueError("informe a conta completa (banco, agência, conta, tipo) ou o Pix")
         corretora = self.titular_tipo == "corretora"
         tem_dados = self.titular_razao_social is not None or self.titular_cnpj is not None

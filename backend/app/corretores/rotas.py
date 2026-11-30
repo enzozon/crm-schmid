@@ -29,10 +29,13 @@ _ERROS_SQL = {
     "23505": (409, "Corretor já cadastrado, fale com o administrativo"),
     "23514": (422, "Dados do corretor inválidos"),
     "23502": (422, "Dados do corretor inválidos"),
+    # RLS/privilégio: a mensagem crua do Postgres cita tabela/política
+    "42501": (403, "Operação não permitida"),
 }
 
 _SELECT = """
-SELECT c.*, u.id AS resp_id, u.nome AS resp_nome, (u.ativo AND u.papel = 'comercial') AS resp_valido
+SELECT c.*, u.id AS resp_id, u.nome AS resp_nome,
+       (u.ativo AND NOT u.pendente AND u.papel = 'comercial') AS resp_valido
   FROM corretores c JOIN usuarios u ON u.tenant_id = c.tenant_id AND u.id = c.responsavel_id
 """
 
@@ -70,7 +73,7 @@ def listar(
     busca: Annotated[str | None, Query(max_length=200)] = None,
     etapa: Annotated[list[s.Etapa] | None, Query()] = None,
     responsavel_id: uuid.UUID | None = None,
-    pagina: Annotated[int, Query(ge=1)] = 1,
+    pagina: Annotated[int, Query(ge=1, le=100_000)] = 1,
     por_pagina: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> s.PaginaCorretores:
     filtros = ["true"]
@@ -146,9 +149,11 @@ def detalhar(corretor_id: uuid.UUID, db: DbDep) -> s.Corretor:
     return _buscar(db, corretor_id)
 
 
-def _visivel_editavel(db: DbDep, corretor_id: uuid.UUID) -> None:
+def _visivel_editavel(db: DbDep, corretor_id: uuid.UUID, travar: bool = False) -> None:
+    # FOR SHARE: responsável/anonimização não mudam entre a checagem e o INSERT da interação
+    trava = " FOR SHARE" if travar else ""
     anonimizado = db.execute(
-        text("SELECT anonimizado_em IS NOT NULL FROM corretores WHERE id = :id"),
+        text(f"SELECT anonimizado_em IS NOT NULL FROM corretores WHERE id = :id{trava}"),
         {"id": corretor_id},
     ).scalar_one_or_none()
     if anonimizado is None:
@@ -242,7 +247,7 @@ def gravar_dados_bancarios(
 def listar_interacoes(
     corretor_id: uuid.UUID,
     db: DbDep,
-    pagina: Annotated[int, Query(ge=1)] = 1,
+    pagina: Annotated[int, Query(ge=1, le=100_000)] = 1,
     por_pagina: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> s.PaginaInteracoes:
     _buscar(db, corretor_id)
@@ -273,7 +278,7 @@ def _interacao(linha: Mapping[Any, Any]) -> s.Interacao:
 def registrar_interacao(
     corretor_id: uuid.UUID, dados: s.InteracaoIn, usuario: InternoDep, db: DbDep
 ) -> s.Interacao:
-    _visivel_editavel(db, corretor_id)
+    _visivel_editavel(db, corretor_id, travar=True)
     with erros_corretor():
         linha = (
             db.execute(

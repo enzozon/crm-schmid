@@ -133,7 +133,7 @@ BEGIN
     IF TG_OP = 'INSERT' OR NEW.responsavel_id IS DISTINCT FROM OLD.responsavel_id THEN
         PERFORM 1 FROM public.usuarios u
          WHERE u.tenant_id = NEW.tenant_id AND u.id = NEW.responsavel_id
-           AND u.papel = 'comercial' AND u.ativo;
+           AND u.papel = 'comercial' AND u.ativo AND NOT u.pendente;
         IF NOT FOUND THEN
             RAISE EXCEPTION 'responsável precisa ser comercial ativo' USING ERRCODE = 'CR422';
         END IF;
@@ -258,6 +258,57 @@ LANGUAGE sql SET search_path = pg_catalog, public, pg_temp AS $$
 $$;
 """
 
+# 0002 lia o GUC app.usuario (forjável por crm_app); passa a usar a sessão validada.
+AUTH_EXIGE_GESTOR = """
+CREATE OR REPLACE FUNCTION public.auth_exige_gestor() RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    v_tenant uuid := public.app_current_tenant();
+    v_usuario uuid := public.app_current_usuario();
+BEGIN
+    IF v_tenant IS NULL OR v_usuario IS NULL THEN
+        RAISE EXCEPTION 'requer gestor' USING ERRCODE = '42501';
+    END IF;
+    PERFORM pg_advisory_xact_lock(hashtextextended('auth_gestores:' || v_tenant::text, 0));
+    PERFORM 1 FROM public.usuarios u
+     WHERE u.tenant_id = v_tenant AND u.id = v_usuario AND u.papel = 'gestor'
+       AND u.ativo AND u.senha_hash IS NOT NULL;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'requer gestor' USING ERRCODE = '42501';
+    END IF;
+    RETURN v_tenant;
+END;
+$$;
+"""
+
+# Cópia exata da 0002, para o downgrade.
+AUTH_EXIGE_GESTOR_0002 = """
+CREATE OR REPLACE FUNCTION public.auth_exige_gestor() RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    v_tenant uuid := public.app_current_tenant();
+    v_usuario uuid;
+BEGIN
+    BEGIN
+        v_usuario := nullif(current_setting('app.usuario', true), '')::uuid;
+    EXCEPTION WHEN invalid_text_representation THEN
+        v_usuario := NULL;
+    END;
+    IF v_tenant IS NULL OR v_usuario IS NULL THEN
+        RAISE EXCEPTION 'requer gestor' USING ERRCODE = '42501';
+    END IF;
+    PERFORM pg_advisory_xact_lock(hashtextextended('auth_gestores:' || v_tenant::text, 0));
+    PERFORM 1 FROM public.usuarios u
+     WHERE u.tenant_id = v_tenant AND u.id = v_usuario AND u.papel = 'gestor'
+       AND u.ativo AND u.senha_hash IS NOT NULL;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'requer gestor' USING ERRCODE = '42501';
+    END IF;
+    RETURN v_tenant;
+END;
+$$;
+"""
+
 FUNCOES_APP = (
     "app_current_usuario()",
     "app_current_papel()",
@@ -277,7 +328,8 @@ FUNCOES_VALIDACAO = ("cpf_valido(text)", "cnpj_valido(text)")
 TENANT = "tenant_id = (SELECT app_current_tenant())"
 VE_CORRETOR = (
     f"{TENANT} AND ((SELECT app_current_papel()) IN ('gestor', 'administrativo')"
-    " OR responsavel_id = (SELECT app_current_usuario()))"
+    " OR ((SELECT app_current_papel()) = 'comercial'"
+    " AND responsavel_id = (SELECT app_current_usuario())))"
 )
 COLUNAS_CADASTRO = (
     "tipo, nome, nome_fantasia, documento, susep, nascimento, email, telefone, whatsapp, "
@@ -305,9 +357,10 @@ def upgrade() -> None:
             tenant_id uuid NOT NULL REFERENCES inquilinos (id),
             tipo tipo_pessoa NOT NULL,
             nome text NOT NULL CHECK (btrim(nome) <> ''),
-            nome_fantasia text CHECK (tipo = 'pj' OR nome_fantasia IS NULL),
+            nome_fantasia text
+                CHECK ((tipo = 'pj' OR nome_fantasia IS NULL) AND btrim(nome_fantasia) <> ''),
             documento text,
-            susep text,
+            susep text CHECK (btrim(susep) <> ''),
             nascimento date CHECK (tipo = 'pf' OR nascimento IS NULL),
             email text CHECK (email = lower(btrim(email)) AND email LIKE '%_@_%'),
             telefone text,
@@ -356,13 +409,15 @@ def upgrade() -> None:
             atualizado_por uuid NOT NULL,
             FOREIGN KEY (tenant_id, corretor_id) REFERENCES corretores (tenant_id, id),
             FOREIGN KEY (tenant_id, atualizado_por) REFERENCES usuarios (tenant_id, id),
+            -- conta: os 4 campos juntos ou nenhum; e conta completa ou Pix
             CONSTRAINT dados_bancarios_conta_ou_pix CHECK (
-                (banco IS NOT NULL AND agencia IS NOT NULL AND conta IS NOT NULL
-                 AND tipo_conta IS NOT NULL) OR pix IS NOT NULL
+                num_nonnulls(banco, agencia, conta, tipo_conta) IN (0, 4)
+                AND (banco IS NOT NULL OR pix IS NOT NULL)
             ),
             CONSTRAINT dados_bancarios_titular CHECK (
                 CASE titular_tipo
-                    WHEN 'corretora' THEN btrim(titular_razao_social) <> ''
+                    WHEN 'corretora' THEN titular_razao_social IS NOT NULL
+                                          AND btrim(titular_razao_social) <> ''
                                           AND cnpj_valido(titular_cnpj)
                     ELSE titular_razao_social IS NULL AND titular_cnpj IS NULL END
             )
@@ -407,6 +462,7 @@ def upgrade() -> None:
     )
 
     op.execute(FUNCOES)
+    op.execute(AUTH_EXIGE_GESTOR)
     op.execute(
         "CREATE TRIGGER corretores_antes_gravar BEFORE INSERT OR UPDATE ON corretores"
         " FOR EACH ROW EXECUTE FUNCTION corretores_antes_gravar()"
@@ -455,6 +511,11 @@ def upgrade() -> None:
         "GRANT INSERT (tenant_id, corretor_id, autor_id, tipo, em, resumo)"
         " ON interacoes_corretor TO crm_app"
     )
+    # identity: o INSERT não precisa de USAGE; sem isso crm_app não lê last_value (volume)
+    op.execute(
+        "REVOKE ALL ON SEQUENCE auditoria_dados_bancarios_id_seq, interacoes_corretor_id_seq"
+        " FROM crm_app"
+    )
 
     for assinatura in (*FUNCOES_APP, *FUNCOES_INTERNAS):
         op.execute(f"REVOKE EXECUTE ON FUNCTION public.{assinatura} FROM PUBLIC")
@@ -463,6 +524,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute(AUTH_EXIGE_GESTOR_0002)
     op.execute(
         "DROP TABLE auditoria_dados_bancarios, interacoes_corretor,"
         " corretor_dados_bancarios, corretores"

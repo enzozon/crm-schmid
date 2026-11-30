@@ -6,9 +6,12 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
+from sqlalchemy.exc import DBAPIError
 
+from app.corretores.rotas import erros_corretor
 from tests.conftest import criar_usuario, logar, novo_cliente
 from tests.test_carteira_db import gerar_cnpj, gerar_cpf
 
@@ -181,6 +184,11 @@ def test_dados_bancarios_titular_corretora(equipe: Equipe) -> None:
     r = equipe["adm"].put(rota, json=ok)
     assert r.status_code == 200 and r.json()["titular_cnpj"] == CNPJ
     assert equipe["adm"].put(rota, json={"titular_tipo": "corretor"}).status_code == 422
+    # conta: os 4 campos juntos ou nenhum, mesmo com Pix
+    parcial = {"banco": "001", "pix": "chave-ficticia", "titular_tipo": "corretor"}
+    assert equipe["adm"].put(rota, json=parcial).status_code == 422
+    sem_tipo = {k: v for k, v in BANCARIO.items() if k != "tipo_conta"}
+    assert equipe["adm"].put(rota, json=sem_tipo).status_code == 422
 
 
 def test_documento_duplicado_409_e_invalido_422_sem_eco(equipe: Equipe) -> None:
@@ -224,6 +232,8 @@ def test_ativo_sem_susep_422_e_etapa_fim_parceria(equipe: Equipe) -> None:
     assert r.status_code == 200 and r.json()["etapa"] == "ativo"
     r = equipe["ana"].patch(rota, json={"etapa": "encerrado"})
     assert r.json()["fim_parceria_em"] is not None
+    r = equipe["ana"].patch(rota, json={"etapa": "ativo"})
+    assert r.status_code == 200 and r.json()["fim_parceria_em"] is None
 
 
 def test_anonimizado_409(equipe: Equipe, owner_engine: Engine) -> None:
@@ -266,6 +276,7 @@ def test_lista_mascara_documento_e_busca(equipe: Equipe) -> None:
     r = equipe["ana"].get("/corretores", params={"por_pagina": 1, "pagina": 2})
     assert r.json()["total"] == 2 and len(r.json()["itens"]) == 1
     assert equipe["ana"].get("/corretores", params={"por_pagina": 101}).status_code == 422
+    assert equipe["ana"].get("/corretores", params={"pagina": 100_001}).status_code == 422
 
 
 def test_contagem_por_etapa(equipe: Equipe) -> None:
@@ -315,3 +326,72 @@ def test_interacoes(equipe: Equipe) -> None:
     )
     lista = equipe["ana"].get(rota).json()
     assert lista["total"] == 2 and [i["tipo"] for i in lista["itens"]] == ["whatsapp", "reuniao"]
+
+
+def test_cnpj_invalido_ou_duplicado_sem_eco(equipe: Equipe) -> None:
+    pj = {"tipo": "pj", "nome": "Corretora Fictícia Ltda"}
+    criar(equipe["ana"], documento=CNPJ, **pj)
+    r = equipe["bruno"].post("/corretores", json={**pj, "documento": formatar_cnpj(CNPJ)})
+    assert r.status_code == 409 and CNPJ[2:12] not in r.text and "Fictícia" not in r.text
+    invalido = formatar_cnpj(CNPJ[:-1] + str((int(CNPJ[-1]) + 1) % 10))
+    r = equipe["ana"].post("/corretores", json={**pj, "documento": invalido})
+    assert r.status_code == 422 and invalido not in r.text and CNPJ[2:12] not in r.text
+    # só dígitos e pontuação: letras no meio são recusadas, mesmo com dígitos válidos
+    for lixo in (f"CPF {formatar_cpf(CPF)}", f"{CPF[:3]}x{CPF[3:]}"):
+        r = equipe["ana"].post("/corretores", json={"tipo": "pf", "nome": "X", "documento": lixo})
+        assert r.status_code == 422 and CPF[3:9] not in r.text
+
+
+def test_patch_409_e_422_sem_eco(equipe: Equipe) -> None:
+    criar(equipe["ana"])
+    outro = gerar_cpf("111444777")
+    y = criar(equipe["ana"], documento=outro)
+    rota = f"/corretores/{y['id']}"
+    r = equipe["ana"].patch(rota, json={"documento": formatar_cpf(CPF)})
+    assert r.status_code == 409 and CPF[3:9] not in r.text
+    r = equipe["ana"].patch(rota, json={"documento": "123.456.789-00"})
+    assert r.status_code == 422 and "456" not in r.text
+    r = equipe["ana"].patch(rota, json={"tipo": "pj"})  # CPF em PJ: CHECK do banco
+    assert r.status_code == 422
+    assert r.json() == {"detail": "Dados do corretor inválidos"} and outro[3:9] not in r.text
+
+
+def test_papel_corretor_sem_acesso(equipe: Equipe, owner_engine: Engine, tenant: uuid.UUID) -> None:
+    x = criar(equipe["ana"])
+    criar_usuario(owner_engine, tenant, "corretor@exemplo.test", "corretor")
+    with logar(novo_cliente(), "corretor@exemplo.test") as corretor:
+        rota = f"/corretores/{x['id']}"
+        for metodo, caminho, corpo in (
+            ("GET", "/corretores", None),
+            ("POST", "/corretores", {"tipo": "pf", "nome": "X", "documento": CPF}),
+            ("GET", rota, None),
+            ("PATCH", rota, {"nome": "Y"}),
+            ("GET", f"{rota}/interacoes", None),
+            ("POST", f"{rota}/interacoes", {"tipo": "ligacao", "resumo": "oi"}),
+            ("GET", f"{rota}/dados-bancarios", None),
+        ):
+            assert corretor.request(metodo, caminho, json=corpo).status_code == 403, caminho
+
+
+def test_responsavel_pendente_nao_e_valido(equipe: Equipe, owner_engine: Engine) -> None:
+    x = criar(equipe["ana"])
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE usuarios SET senha_hash = NULL WHERE id = :u"), {"u": equipe.ids["ana"]}
+        )
+    assert equipe["adm"].get(f"/corretores/{x['id']}").json()["responsavel"]["valido"] is False
+    corpo = {"responsavel_id": str(equipe.ids["ana"])}
+    y = criar(equipe["bruno"], documento=gerar_cpf("111444777"))
+    r = equipe["adm"].put(f"/corretores/{y['id']}/responsavel", json=corpo)
+    assert r.status_code == 422
+
+
+def test_erro_de_rls_vira_403_generico() -> None:
+    class Orig(Exception):
+        sqlstate = "42501"
+
+    msg = 'new row violates row-level security policy for table "interacoes_corretor"'
+    with pytest.raises(HTTPException) as erro, erros_corretor():
+        raise DBAPIError("INSERT", {}, Orig(msg))
+    assert erro.value.status_code == 403
+    assert erro.value.detail == "Operação não permitida"
