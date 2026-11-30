@@ -200,6 +200,8 @@ class Corretor(BaseModel):
 class PaginaCorretores(BaseModel):
     itens: list[CorretorResumo]
     total: int
+    # contagem por etapa com os mesmos filtros, exceto etapa; etapas sem linhas ficam de fora
+    por_etapa: dict[Etapa, int]
 
 
 class DadosBancariosIn(BaseModel):

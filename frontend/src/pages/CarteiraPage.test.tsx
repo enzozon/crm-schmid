@@ -29,6 +29,9 @@ const RESPONSAVEIS: ResponsavelOut[] = [
   { id: 'u-com-2', nome: 'Carla Comercial' },
 ];
 
+// Contagem do servidor (todas as páginas), não da página carregada.
+const POR_ETAPA = { ativo: 5, prospecto: 17 };
+
 const CORRETORES_LISTA: CorretorResumo[] = [
   {
     id: 'c-1',
@@ -66,7 +69,7 @@ describe('CarteiraPage (/corretores)', () => {
         return jsonResponse(COMERCIAL_ME);
       }
       if (url.includes('/corretores')) {
-        return jsonResponse({ itens: [], total: 0 });
+        return jsonResponse({ itens: [], total: 0, por_etapa: {} });
       }
       return new Response(null, { status: 404 });
     });
@@ -115,15 +118,15 @@ describe('CarteiraPage (/corretores)', () => {
         const pagina = Number(parsed.searchParams.get('pagina') ?? '1');
 
         if (etapas.includes('ativo')) {
-          return jsonResponse({ itens: [CORRETORES_LISTA[0]!], total: 1 });
+          return jsonResponse({ itens: [CORRETORES_LISTA[0]!], total: 1, por_etapa: POR_ETAPA });
         }
         if (responsavelId === 'u-com-2') {
-          return jsonResponse({ itens: [], total: 0 });
+          return jsonResponse({ itens: [], total: 0, por_etapa: {} });
         }
         if (pagina === 2) {
-          return jsonResponse({ itens: [CORRETORES_LISTA[1]!], total: 22 });
+          return jsonResponse({ itens: [CORRETORES_LISTA[1]!], total: 22, por_etapa: POR_ETAPA });
         }
-        return jsonResponse({ itens: CORRETORES_LISTA, total: 22 });
+        return jsonResponse({ itens: CORRETORES_LISTA, total: 22, por_etapa: POR_ETAPA });
       }
       return new Response(null, { status: 404 });
     });
@@ -139,7 +142,9 @@ describe('CarteiraPage (/corretores)', () => {
     // Chips de etapa com contagem
     const chipsGroup = screen.getByRole('group', { name: 'Filtrar por etapa' });
     const chipAtivo = within(chipsGroup).getByRole('button', { name: /^Ativo\b/i });
-    expect(chipAtivo).toHaveTextContent('1');
+    expect(chipAtivo).toHaveTextContent('5');
+    expect(within(chipsGroup).getByRole('button', { name: /Todas/i })).toHaveTextContent('22');
+    expect(within(chipsGroup).getByRole('button', { name: /^Perdido\b/i })).toHaveTextContent('0');
 
     // Filtra por etapa Ativo
     fireEvent.click(chipAtivo);
@@ -178,7 +183,7 @@ describe('CarteiraPage (/corretores)', () => {
         return jsonResponse(COMERCIAL_ME);
       }
       if (url.includes('/corretores') && method === 'GET') {
-        return jsonResponse({ itens: [], total: 0 });
+        return jsonResponse({ itens: [], total: 0, por_etapa: {} });
       }
       if (url.endsWith('/corretores') && method === 'POST') {
         return jsonResponse(
@@ -256,7 +261,7 @@ describe('CarteiraPage (/corretores)', () => {
         if (tentativas === 1) {
           return new Response(null, { status: 500 });
         }
-        return jsonResponse({ itens: [CORRETORES_LISTA[0]!], total: 1 });
+        return jsonResponse({ itens: [CORRETORES_LISTA[0]!], total: 1, por_etapa: POR_ETAPA });
       }
       return new Response(null, { status: 404 });
     });

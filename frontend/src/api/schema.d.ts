@@ -651,6 +651,10 @@ export interface components {
             itens: components["schemas"]["CorretorResumo"][];
             /** Total */
             total: number;
+            /** Por Etapa */
+            por_etapa: {
+                [key: string]: number;
+            };
         };
         /** PaginaInteracoes */
         PaginaInteracoes: {

@@ -2377,12 +2377,31 @@
           "total": {
             "type": "integer",
             "title": "Total"
+          },
+          "por_etapa": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "prospecto",
+                "em_contato",
+                "negociando",
+                "ativo",
+                "inativo",
+                "encerrado",
+                "perdido"
+              ]
+            },
+            "type": "object",
+            "title": "Por Etapa"
           }
         },
         "type": "object",
         "required": [
           "itens",
-          "total"
+          "total",
+          "por_etapa"
         ],
         "title": "PaginaCorretores"
       },

@@ -83,12 +83,14 @@ def listar(
             params["d"] = digitos
             termo += " OR starts_with(c.documento, :d) OR starts_with(c.susep, :d)"
         filtros.append(f"({termo})")
-    if etapa:
-        filtros.append("c.etapa::text = ANY(:etapas)")
-        params["etapas"] = list(etapa)
     if responsavel_id:
         filtros.append("c.responsavel_id = :r")
         params["r"] = responsavel_id
+    # Contagem por etapa ignora o filtro de etapa: os chips mostram todas.
+    where_sem_etapa = " AND ".join(filtros)
+    if etapa:
+        filtros.append("c.etapa::text = ANY(:etapas)")
+        params["etapas"] = list(etapa)
     where = " AND ".join(filtros)
     linhas = db.execute(
         text(f"{_SELECT} WHERE {where} ORDER BY c.nome, c.id LIMIT :lim OFFSET :off"),
@@ -107,7 +109,14 @@ def listar(
     total = db.execute(
         text(f"SELECT count(*) FROM corretores c WHERE {where}"), params
     ).scalar_one()
-    return s.PaginaCorretores(itens=itens, total=total)
+    por_etapa = db.execute(
+        text(
+            f"SELECT c.etapa::text, count(*) FROM corretores c WHERE {where_sem_etapa}"
+            " GROUP BY c.etapa"
+        ),
+        params,
+    ).all()
+    return s.PaginaCorretores(itens=itens, total=total, por_etapa=dict(por_etapa))
 
 
 @router.post("", status_code=201, responses={409: {}, 422: {}})

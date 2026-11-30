@@ -21,17 +21,6 @@ const POR_PAGINA = 20;
 
 type ContagemPorEtapa = Partial<Record<EtapaCorretor, number>>;
 
-function contarEtapas(itens: CorretorResumo[]): ContagemPorEtapa {
-  const mapa: ContagemPorEtapa = {};
-  for (const etapa of ETAPAS_CORRETOR) {
-    mapa[etapa] = 0;
-  }
-  for (const item of itens) {
-    mapa[item.etapa] = (mapa[item.etapa] ?? 0) + 1;
-  }
-  return mapa;
-}
-
 export function CarteiraPage() {
   useDocumentTitle('Carteira');
 
@@ -137,13 +126,9 @@ export function CarteiraPage() {
         setItens(response.itens);
         setTotal(response.total);
         setPageError(null);
-        if (etapasSelecionadas.length === 0) {
-          setTotalTodas(response.total);
-          setContagemEtapas(contarEtapas(response.itens));
-        } else if (etapasSelecionadas.length === 1) {
-          const unicaEtapa = etapasSelecionadas[0]!;
-          setContagemEtapas((prev) => ({ ...prev, [unicaEtapa]: response.total }));
-        }
+        // por_etapa ignora o filtro de etapa; "Todas" é a soma.
+        setContagemEtapas(response.por_etapa);
+        setTotalTodas(Object.values(response.por_etapa).reduce((soma, n) => soma + (n ?? 0), 0));
       })
       .catch((error: unknown) => {
         if (!active) return;
@@ -308,7 +293,7 @@ export function CarteiraPage() {
 
         {ETAPAS_CORRETOR.map((etapa) => {
           const pressed = etapasSelecionadas.includes(etapa);
-          const count = contagemEtapas[etapa];
+          const count = contagemEtapas[etapa] ?? (totalTodas !== null ? 0 : undefined);
           return (
             <button
               key={etapa}

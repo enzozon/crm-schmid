@@ -71,7 +71,7 @@ def test_sem_sessao_401(cliente: TestClient) -> None:
 def test_comercial_ve_so_a_propria_carteira(equipe: Equipe) -> None:
     x = criar(equipe["ana"])
     assert equipe["ana"].get("/corretores").json()["total"] == 1
-    assert equipe["bruno"].get("/corretores").json() == {"itens": [], "total": 0}
+    assert equipe["bruno"].get("/corretores").json() == {"itens": [], "total": 0, "por_etapa": {}}
     for rota in ("", "/interacoes"):
         assert equipe["bruno"].get(f"/corretores/{x['id']}{rota}").status_code == 404
     assert equipe["bruno"].patch(f"/corretores/{x['id']}", json={"nome": "Y"}).status_code == 404
@@ -266,6 +266,29 @@ def test_lista_mascara_documento_e_busca(equipe: Equipe) -> None:
     r = equipe["ana"].get("/corretores", params={"por_pagina": 1, "pagina": 2})
     assert r.json()["total"] == 2 and len(r.json()["itens"]) == 1
     assert equipe["ana"].get("/corretores", params={"por_pagina": 101}).status_code == 422
+
+
+def test_contagem_por_etapa(equipe: Equipe) -> None:
+    criar(equipe["ana"])
+    criar(
+        equipe["ana"], documento=CNPJ, tipo="pj", nome="Corretora Fictícia Ltda", etapa="negociando"
+    )
+    criar(equipe["bruno"], documento=gerar_cpf("111444777"))
+
+    def por_etapa(cliente: str, **query: Any) -> dict[str, int]:
+        r = equipe[cliente].get("/corretores", params=query)
+        assert r.status_code == 200, r.text
+        contagem: dict[str, int] = r.json()["por_etapa"]
+        return contagem
+
+    # Comercial conta só a própria carteira; o filtro de etapa não altera os chips.
+    assert por_etapa("ana") == {"prospecto": 1, "negociando": 1}
+    assert por_etapa("ana", etapa="perdido") == {"prospecto": 1, "negociando": 1}
+    assert por_etapa("bruno") == {"prospecto": 1}
+    assert por_etapa("adm") == {"prospecto": 2, "negociando": 1}
+    # Busca e responsável filtram a contagem.
+    assert por_etapa("ana", busca="ltda") == {"negociando": 1}
+    assert por_etapa("adm", responsavel_id=str(equipe.ids["bruno"])) == {"prospecto": 1}
 
 
 def test_filtro_por_responsavel(equipe: Equipe) -> None:
