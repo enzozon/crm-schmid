@@ -197,9 +197,11 @@ DECLARE
     v_tenant uuid := public.app_current_tenant();
     v_em timestamptz;
 BEGIN
+    -- FOR SHARE: espera/bloqueia a anonimização concorrente e relê anonimizado_em
     PERFORM 1 FROM public.corretores c
-     WHERE c.tenant_id = v_tenant AND c.id = p_corretor AND c.anonimizado_em IS NOT NULL;
-    IF FOUND THEN
+     WHERE c.tenant_id = v_tenant AND c.id = p_corretor AND c.anonimizado_em IS NULL
+       FOR SHARE;
+    IF NOT FOUND THEN
         RAISE EXCEPTION 'corretor anonimizado' USING ERRCODE = 'CR409';
     END IF;
     BEGIN
@@ -228,33 +230,55 @@ BEGIN
 END;
 $$;
 
+-- Trava o corretor (FOR SHARE) antes de aceitar a interação: não corre com a anonimização.
+CREATE FUNCTION public.interacoes_antes_inserir() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    v_anonimizado timestamptz;
+BEGIN
+    -- inexistente/outro tenant: a FK e a RLS recusam depois
+    SELECT c.anonimizado_em INTO v_anonimizado FROM public.corretores c
+     WHERE c.tenant_id = NEW.tenant_id AND c.id = NEW.corretor_id
+       FOR SHARE;
+    IF v_anonimizado IS NOT NULL THEN
+        RAISE EXCEPTION 'corretor anonimizado' USING ERRCODE = 'CR409';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
 -- Retenção (LGPD): 5 anos após o fim da parceria; 2 anos se perdido. Só crm_owner executa.
+-- Trava os vencidos (FOR UPDATE) primeiro; cada comando seguinte vê o que foi gravado antes.
 CREATE FUNCTION public.corretores_anonimizar_vencidos() RETURNS integer
-LANGUAGE sql SET search_path = pg_catalog, public, pg_temp AS $$
-    WITH alvo AS (
-        UPDATE public.corretores c
-           SET nome = 'Corretor anonimizado', nome_fantasia = NULL, documento = NULL,
-               susep = NULL, nascimento = NULL, email = NULL, telefone = NULL,
-               whatsapp = NULL, cep = NULL, logradouro = NULL, numero = NULL,
-               complemento = NULL, bairro = NULL, cidade = NULL, uf = NULL,
-               anonimizado_em = now()
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    v_ids uuid[];
+BEGIN
+    SELECT coalesce(array_agg(c.id), '{}') INTO v_ids FROM (
+        SELECT c.id FROM public.corretores c
          WHERE c.anonimizado_em IS NULL
            AND c.etapa IN ('encerrado', 'perdido')
            AND c.fim_parceria_em <= current_date - CASE WHEN c.etapa = 'perdido'
                    THEN interval '2 years' ELSE interval '5 years' END
-        RETURNING c.tenant_id, c.id
-    ), bancarios AS (
-        DELETE FROM public.corretor_dados_bancarios b USING alvo a
-         WHERE b.tenant_id = a.tenant_id AND b.corretor_id = a.id
+           FOR UPDATE
+    ) c;
+    WITH bancarios AS (
+        DELETE FROM public.corretor_dados_bancarios b
+         WHERE b.corretor_id = ANY (v_ids)
         RETURNING b.tenant_id, b.corretor_id
-    ), auditoria AS (
-        INSERT INTO public.auditoria_dados_bancarios (tenant_id, corretor_id, usuario_id, acao)
-        SELECT tenant_id, corretor_id, NULL, 'anonimizar' FROM bancarios
-    ), interacoes AS (
-        UPDATE public.interacoes_corretor i SET resumo = NULL FROM alvo a
-         WHERE i.tenant_id = a.tenant_id AND i.corretor_id = a.id
     )
-    SELECT count(*)::integer FROM alvo
+    INSERT INTO public.auditoria_dados_bancarios (tenant_id, corretor_id, usuario_id, acao)
+    SELECT tenant_id, corretor_id, NULL, 'anonimizar' FROM bancarios;
+    UPDATE public.interacoes_corretor i SET resumo = NULL WHERE i.corretor_id = ANY (v_ids);
+    UPDATE public.corretores c
+       SET nome = 'Corretor anonimizado', nome_fantasia = NULL, documento = NULL,
+           susep = NULL, nascimento = NULL, email = NULL, telefone = NULL,
+           whatsapp = NULL, cep = NULL, logradouro = NULL, numero = NULL,
+           complemento = NULL, bairro = NULL, cidade = NULL, uf = NULL,
+           anonimizado_em = now()
+     WHERE c.id = ANY (v_ids);
+    RETURN cardinality(v_ids);
+END;
 $$;
 """
 
@@ -467,6 +491,10 @@ def upgrade() -> None:
         "CREATE TRIGGER corretores_antes_gravar BEFORE INSERT OR UPDATE ON corretores"
         " FOR EACH ROW EXECUTE FUNCTION corretores_antes_gravar()"
     )
+    op.execute(
+        "CREATE TRIGGER interacoes_antes_inserir BEFORE INSERT ON interacoes_corretor"
+        " FOR EACH ROW EXECUTE FUNCTION interacoes_antes_inserir()"
+    )
 
     for tabela in TABELAS:
         op.execute(f"ALTER TABLE {tabela} ENABLE ROW LEVEL SECURITY")
@@ -536,6 +564,7 @@ def downgrade() -> None:
         "dados_bancarios_ler(uuid)",
         "dados_bancarios_exige_acesso(uuid)",
         "corretores_antes_gravar()",
+        "interacoes_antes_inserir()",
         *FUNCOES_VALIDACAO,
         "app_current_papel()",
         "app_current_usuario()",

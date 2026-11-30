@@ -2,8 +2,10 @@
 dados bancários auditados, interações e anonimização. Só dados fictícios (CPF/CNPJ gerados)."""
 
 import subprocess
+import time
 import uuid
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -679,12 +681,61 @@ def test_anonimiza_vencidos_e_preserva_os_demais(
             text("UPDATE corretores SET nome = 'X' WHERE id = :id"), {"id": vencidos["perdido_3"]}
         )
     assert sqlstate(erro) == "CR409"
-    with app_engine.begin() as conn, pytest.raises(DBAPIError, match="row-level security"):
+    with app_engine.begin() as conn, pytest.raises(DBAPIError) as erro:
         contexto(conn, tenant, equipe["gestor"].token)
         conn.execute(text(INTERAGIR.format(c="", v="")), {"t": tenant, "id": vencidos["perdido_3"]})
+    assert sqlstate(erro) == "CR409"
+    with app_engine.begin() as conn, pytest.raises(DBAPIError) as erro:
+        contexto(conn, tenant, equipe["gestor"].token)
+        conn.execute(
+            GRAVAR, {"c": vencidos["perdido_3"], "tt": "corretor", "rs": None, "cnpj": None}
+        )
+    assert sqlstate(erro) == "CR409"
     # rodar de novo não muda nada
     assert cli.main(["anonimizar-corretores"]) == 0
     assert capsys.readouterr().out.strip() == "Corretores anonimizados: 0"
+
+
+def test_anonimizacao_espera_gravacao_concorrente(
+    app_engine: Engine,
+    owner_engine: Engine,
+    tenant: uuid.UUID,
+    equipe: dict[str, Pessoa],
+    vencidos: dict[str, uuid.UUID],
+) -> None:
+    """Gravação aberta segura o corretor; a anonimização espera e limpa o que foi gravado."""
+    alvo = vencidos["perdido_3"]
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with app_engine.begin() as conn:
+            contexto(conn, tenant, equipe["gestor"].token)
+            conn.execute(GRAVAR, {"c": alvo, "tt": "corretor", "rs": None, "cnpj": None})
+            conn.execute(text(INTERAGIR.format(c="", v="")), {"t": tenant, "id": alvo})
+
+            def anonimizar() -> int:
+                with owner_engine.begin() as dono:
+                    return int(
+                        dono.execute(text("SELECT corretores_anonimizar_vencidos()")).scalar_one()
+                    )
+
+            futuro = pool.submit(anonimizar)
+            time.sleep(0.5)
+            assert not futuro.done()  # bloqueada pela trava da gravação
+        assert futuro.result(timeout=10) == 2
+    with owner_engine.connect() as conn:
+        assert not conn.execute(
+            text("SELECT EXISTS (SELECT 1 FROM corretor_dados_bancarios WHERE corretor_id = :c)"),
+            {"c": alvo},
+        ).scalar_one()
+        assert (
+            conn.execute(
+                text(
+                    "SELECT count(*) FROM interacoes_corretor"
+                    " WHERE corretor_id = :c AND resumo IS NOT NULL"
+                ),
+                {"c": alvo},
+            ).scalar_one()
+            == 0
+        )
 
 
 # --- funções e migração ---
