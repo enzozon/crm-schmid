@@ -236,11 +236,18 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp 
 DECLARE
     v_anonimizado timestamptz;
 BEGIN
-    -- inexistente/outro tenant: a FK e a RLS recusam depois
+    -- Só consulta/trava corretor visível à sessão (mesma regra de VE_CORRETOR); senão não
+    -- revela estado: inexistente, outro tenant ou outra carteira a RLS/FK recusam depois.
+    IF NEW.tenant_id IS DISTINCT FROM public.app_current_tenant() THEN
+        RETURN NEW;
+    END IF;
     SELECT c.anonimizado_em INTO v_anonimizado FROM public.corretores c
      WHERE c.tenant_id = NEW.tenant_id AND c.id = NEW.corretor_id
+       AND (public.app_current_papel() IN ('gestor', 'administrativo')
+            OR (public.app_current_papel() = 'comercial'
+                AND c.responsavel_id = public.app_current_usuario()))
        FOR SHARE;
-    IF v_anonimizado IS NOT NULL THEN
+    IF FOUND AND v_anonimizado IS NOT NULL THEN
         RAISE EXCEPTION 'corretor anonimizado' USING ERRCODE = 'CR409';
     END IF;
     RETURN NEW;

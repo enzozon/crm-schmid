@@ -691,6 +691,15 @@ def test_anonimiza_vencidos_e_preserva_os_demais(
             GRAVAR, {"c": vencidos["perdido_3"], "tt": "corretor", "rs": None, "cnpj": None}
         )
     assert sqlstate(erro) == "CR409"
+    # outro inquilino com o id real do anonimizado: RLS genérica, sem CR409 (não revela estado)
+    outro = criar_inquilino(owner_engine, "Outro")
+    gestor_outro = Pessoa(owner_engine, outro, "gestor@outro.test", "gestor")
+    for tenant_linha in (outro, tenant):
+        with app_engine.begin() as conn, pytest.raises(DBAPIError, match="row-level security"):
+            contexto(conn, outro, gestor_outro.token)
+            conn.execute(
+                text(INTERAGIR.format(c="", v="")), {"t": tenant_linha, "id": vencidos["perdido_3"]}
+            )
     # rodar de novo não muda nada
     assert cli.main(["anonimizar-corretores"]) == 0
     assert capsys.readouterr().out.strip() == "Corretores anonimizados: 0"
