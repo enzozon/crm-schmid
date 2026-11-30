@@ -3,10 +3,21 @@ import type {
   AceitarConviteRequest,
   AtualizarUsuarioRequest,
   ConvitePreviewResponse,
+  Corretor,
+  CorretorCriar,
+  CorretorEditar,
   CriarConviteRequest,
   CriarConviteResponse,
+  DadosBancarios,
+  DadosBancariosIn,
+  EtapaCorretor,
+  Interacao,
+  InteracaoIn,
   LinkConviteResponse,
   LoginRequest,
+  PaginaCorretores,
+  PaginaInteracoes,
+  ResponsavelOut,
   UsuarioItem,
   UsuarioSessao,
 } from './types';
@@ -67,6 +78,15 @@ async function parseErrorDetail(response: Response): Promise<string | undefined>
       const detail = (parsed as { detail: unknown }).detail;
       if (typeof detail === 'string') {
         return detail;
+      }
+      if (Array.isArray(detail) && detail.length > 0) {
+        const first = detail[0];
+        if (typeof first === 'object' && first !== null && 'msg' in first) {
+          const msg = (first as { msg: unknown }).msg;
+          if (typeof msg === 'string' && msg.trim().length > 0) {
+            return msg.replace(/^Value error,\s*/i, '');
+          }
+        }
       }
     }
   } catch {
@@ -213,4 +233,154 @@ export async function atualizarUsuario(
   }
 
   return JSON.parse(text) as UsuarioItem;
+}
+
+export async function listResponsaveis(signal?: AbortSignal): Promise<ResponsavelOut[]> {
+  const response = await apiFetch('/usuarios/responsaveis', { method: 'GET', signal });
+  return parseJson<ResponsavelOut[]>(response);
+}
+
+export interface ListCorretoresParams {
+  busca?: string;
+  etapas?: EtapaCorretor[];
+  responsavelId?: string;
+  pagina?: number;
+  porPagina?: number;
+}
+
+export async function listCorretores(
+  params: ListCorretoresParams = {},
+  signal?: AbortSignal,
+): Promise<PaginaCorretores> {
+  const query = new URLSearchParams();
+  const busca = params.busca?.trim();
+  if (busca) {
+    query.set('busca', busca);
+  }
+  if (params.etapas && params.etapas.length > 0) {
+    for (const etapa of params.etapas) {
+      query.append('etapa', etapa);
+    }
+  }
+  if (params.responsavelId) {
+    query.set('responsavel_id', params.responsavelId);
+  }
+  if (params.pagina !== undefined) {
+    query.set('pagina', String(params.pagina));
+  }
+  if (params.porPagina !== undefined) {
+    query.set('por_pagina', String(params.porPagina));
+  }
+
+  const qs = query.toString();
+  const response = await apiFetch(qs ? `/corretores?${qs}` : '/corretores', {
+    method: 'GET',
+    signal,
+  });
+  return parseJson<PaginaCorretores>(response);
+}
+
+export async function criarCorretor(payload: CorretorCriar): Promise<Corretor> {
+  const response = await apiFetch('/corretores', {
+    method: 'POST',
+    body: payload,
+  });
+  return parseJson<Corretor>(response);
+}
+
+export async function getCorretor(corretorId: string, signal?: AbortSignal): Promise<Corretor> {
+  const response = await apiFetch(`/corretores/${encodeURIComponent(corretorId)}`, {
+    method: 'GET',
+    signal,
+  });
+  return parseJson<Corretor>(response);
+}
+
+export async function editarCorretor(
+  corretorId: string,
+  payload: CorretorEditar,
+): Promise<Corretor> {
+  const response = await apiFetch(`/corretores/${encodeURIComponent(corretorId)}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+  return parseJson<Corretor>(response);
+}
+
+export async function trocarResponsavel(
+  corretorId: string,
+  responsavelId: string,
+): Promise<Corretor> {
+  const response = await apiFetch(`/corretores/${encodeURIComponent(corretorId)}/responsavel`, {
+    method: 'PUT',
+    body: { responsavel_id: responsavelId },
+  });
+  return parseJson<Corretor>(response);
+}
+
+export async function getDadosBancarios(
+  corretorId: string,
+  signal?: AbortSignal,
+): Promise<DadosBancarios | null> {
+  const response = await apiFetch(
+    `/corretores/${encodeURIComponent(corretorId)}/dados-bancarios`,
+    {
+      method: 'GET',
+      signal,
+    },
+  );
+  if (response.status === 204) {
+    return null;
+  }
+  const text = await response.text();
+  if (!text) {
+    return null;
+  }
+  return JSON.parse(text) as DadosBancarios | null;
+}
+
+export async function gravarDadosBancarios(
+  corretorId: string,
+  payload: DadosBancariosIn,
+): Promise<DadosBancarios> {
+  const response = await apiFetch(
+    `/corretores/${encodeURIComponent(corretorId)}/dados-bancarios`,
+    {
+      method: 'PUT',
+      body: payload,
+    },
+  );
+  return parseJson<DadosBancarios>(response);
+}
+
+export async function listInteracoes(
+  corretorId: string,
+  params: { pagina?: number; porPagina?: number } = {},
+  signal?: AbortSignal,
+): Promise<PaginaInteracoes> {
+  const query = new URLSearchParams();
+  if (params.pagina !== undefined) {
+    query.set('pagina', String(params.pagina));
+  }
+  if (params.porPagina !== undefined) {
+    query.set('por_pagina', String(params.porPagina));
+  }
+  const qs = query.toString();
+  const basePath = `/corretores/${encodeURIComponent(corretorId)}/interacoes`;
+  const response = await apiFetch(qs ? `${basePath}?${qs}` : basePath, {
+    method: 'GET',
+    signal,
+  });
+  return parseJson<PaginaInteracoes>(response);
+}
+
+export async function registrarInteracao(
+  corretorId: string,
+  payload: InteracaoIn,
+): Promise<Interacao> {
+  const response = await apiFetch(`/corretores/${encodeURIComponent(corretorId)}/interacoes`, {
+    method: 'POST',
+    body: payload,
+  });
+  return parseJson<Interacao>(response);
 }

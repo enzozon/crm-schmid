@@ -71,6 +71,20 @@ export function HomePage() {
       </section>
 
       <div className="home-cards">
+        <section className="surface-card" aria-labelledby="atalho-carteira-titulo">
+          <h2 id="atalho-carteira-titulo" className="surface-card-title">
+            Carteira de corretores
+          </h2>
+          <p className="surface-card-desc">
+            Acompanhe corretores parceiros, etapas do pipeline, interações e dados cadastrais.
+          </p>
+          <div>
+            <Link to="/corretores" className="btn btn-primary btn-sm">
+              Abrir carteira
+            </Link>
+          </div>
+        </section>
+
         {user.papel === 'gestor' ? (
           <section className="surface-card" aria-labelledby="atalho-usuarios-titulo">
             <h2 id="atalho-usuarios-titulo" className="surface-card-title">

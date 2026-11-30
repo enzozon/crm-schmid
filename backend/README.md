@@ -18,6 +18,10 @@ Para regenerar o contrato versionado, execute em `backend/`:
 uv run python -m scripts.export_openapi
 ```
 
+O log de acesso do Uvicorn (`uvicorn.access`) sai sem a query string: o `app.main` registra um
+filtro que corta o `?…`, porque `GET /corretores?busca=` pode levar CPF/CNPJ. Proxies e
+balanceadores à frente da API também não devem registrar a query.
+
 ## Banco e migrações
 
 O app conecta como `crm_app` (`DATABASE_URL`, sujeito a RLS); as migrações rodam como

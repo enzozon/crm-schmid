@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { getIniciais, PAPEL_LABEL } from '../api/types';
+import { getIniciais, PAPEIS_INTERNOS, PAPEL_LABEL } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { useTheme } from '../hooks/useTheme';
 import { Link, useRouter } from '../router';
 import {
+  IconBriefcase,
   IconChevronDown,
   IconHome,
   IconLogout,
@@ -70,6 +71,9 @@ export function AppShell({ sectionTitle, children }: AppShellProps) {
   }
 
   const isGestor = user.papel === 'gestor';
+  const hasCarteira = PAPEIS_INTERNOS.includes(user.papel);
+  const isCarteiraRoute =
+    location.pathname === '/corretores' || location.pathname.startsWith('/corretores/');
   const initials = getIniciais(user.nome);
   const papelLabel = PAPEL_LABEL[user.papel];
 
@@ -147,6 +151,19 @@ export function AppShell({ sectionTitle, children }: AppShellProps) {
                     <span className="nav-label">Início</span>
                   </Link>
                 </li>
+                {hasCarteira ? (
+                  <li>
+                    <Link
+                      to="/corretores"
+                      className="nav-item"
+                      aria-current={isCarteiraRoute ? 'page' : undefined}
+                      onClick={() => setMobileMenuOpen(false)}
+                    >
+                      {IconBriefcase}
+                      <span className="nav-label">Carteira</span>
+                    </Link>
+                  </li>
+                ) : null}
               </ul>
             </div>
 

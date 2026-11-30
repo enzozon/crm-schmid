@@ -14,7 +14,7 @@ from sqlalchemy.exc import DBAPIError
 
 from app.auth.seguranca import gerar_hash_senha, hash_token
 from app.db import make_app_engine, sqlalchemy_url
-from tests.conftest import SENHA, criar_usuario
+from tests.conftest import SENHA, criar_sessao, criar_usuario
 
 
 @pytest.fixture
@@ -24,10 +24,11 @@ def engine_concorrente(limpa_auth: None) -> Iterator[Engine]:
     engine.dispose()
 
 
-def com_gestor(conn: Connection, tenant: uuid.UUID, usuario: uuid.UUID) -> None:
+def com_gestor(conn: Connection, tenant: uuid.UUID, token: str) -> None:
+    """Como usuario_atual: identidade só por app.sessao (0003); app.usuario não conta."""
     conn.execute(
-        text("SELECT set_config('app.tenant', :t, true), set_config('app.usuario', :u, true)"),
-        {"t": str(tenant), "u": str(usuario)},
+        text("SELECT set_config('app.tenant', :t, true), set_config('app.sessao', :s, true)"),
+        {"t": str(tenant), "s": hash_token(token).hex()},
     )
 
 
@@ -248,8 +249,10 @@ def test_aceite_concorrente_com_reemissao(
             {"h": hash_token("velho"), "t": tenant, "u": usuario},
         )
 
+    token = criar_sessao(owner_engine, tenant, gestor)
+
     def reemitir(conn: Connection) -> Any:
-        com_gestor(conn, tenant, gestor)
+        com_gestor(conn, tenant, token)
         return conn.execute(
             text("SELECT auth_reemitir_convite(:u, :h, null)"),
             {"u": usuario, "h": hash_token("novo")},
@@ -269,10 +272,11 @@ def test_dois_ultimos_gestores_se_desativam_ao_mesmo_tempo(
     engine_concorrente: Engine, owner_engine: Engine, tenant: uuid.UUID, gestor: uuid.UUID
 ) -> None:
     outro = criar_usuario(owner_engine, tenant, "gestor2@exemplo.test", "gestor")
+    tokens = {u: criar_sessao(owner_engine, tenant, u) for u in (gestor, outro)}
 
     def desativar_a_si(usuario: uuid.UUID) -> Callable[[Connection], Any]:
         def rodar(conn: Connection) -> Any:
-            com_gestor(conn, tenant, usuario)
+            com_gestor(conn, tenant, tokens[usuario])
             return conn.execute(
                 text("SELECT auth_alterar_usuario(:u, null, null, false, null)"), {"u": usuario}
             ).scalar()
@@ -315,7 +319,7 @@ def test_funcoes_de_gestor_recusam_quem_nao_e_gestor(
 ) -> None:
     comercial = criar_usuario(owner_engine, tenant, "com@exemplo.test")
     with app_engine.begin() as conn, pytest.raises(DBAPIError) as erro:
-        com_gestor(conn, tenant, comercial)
+        com_gestor(conn, tenant, criar_sessao(owner_engine, tenant, comercial))
         conn.execute(
             text("SELECT auth_convidar('n@exemplo.test', 'N', 'comercial', '\\x01', null)")
         )
@@ -325,10 +329,36 @@ def test_funcoes_de_gestor_recusam_quem_nao_e_gestor(
     assert getattr(erro.value.orig, "sqlstate", None) == "42501"
 
 
+def test_gestor_forjado_em_app_usuario_e_recusado(
+    app_engine: Engine, owner_engine: Engine, tenant: uuid.UUID, gestor: uuid.UUID
+) -> None:
+    comercial = criar_usuario(owner_engine, tenant, "com@exemplo.test")
+    with app_engine.begin() as conn, pytest.raises(DBAPIError) as erro:
+        com_gestor(conn, tenant, criar_sessao(owner_engine, tenant, comercial))
+        conn.execute(
+            text(
+                "SELECT set_config('app.usuario', :g, true),"
+                " set_config('app.papel', 'gestor', true)"
+            ),
+            {"g": str(gestor)},
+        )
+        conn.execute(
+            text("SELECT auth_convidar('n@exemplo.test', 'N', 'comercial', '\\x01', null)")
+        )
+    assert getattr(erro.value.orig, "sqlstate", None) == "42501"
+    assert contar_usuarios(owner_engine) == 2
+
+
+def contar_usuarios(owner_engine: Engine) -> int:
+    with owner_engine.connect() as conn:
+        n: int = conn.execute(text("SELECT count(*) FROM usuarios")).scalar_one()
+    return n
+
+
 def test_convidar_corretor_no_banco_da_cr422(
-    app_engine: Engine, tenant: uuid.UUID, gestor: uuid.UUID
+    app_engine: Engine, owner_engine: Engine, tenant: uuid.UUID, gestor: uuid.UUID
 ) -> None:
     with app_engine.begin() as conn, pytest.raises(DBAPIError) as erro:
-        com_gestor(conn, tenant, gestor)
+        com_gestor(conn, tenant, criar_sessao(owner_engine, tenant, gestor))
         conn.execute(text("SELECT auth_convidar('n@exemplo.test', 'N', 'corretor', '\\x01', null)"))
     assert getattr(erro.value.orig, "sqlstate", None) == "CR422"

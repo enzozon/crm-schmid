@@ -5,6 +5,7 @@ interface ModalDialogProps {
   open: boolean;
   title: string;
   description?: string;
+  size?: 'default' | 'wide';
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
@@ -14,6 +15,7 @@ export function ModalDialog({
   open,
   title,
   description,
+  size = 'default',
   onClose,
   children,
   footer,
@@ -78,7 +80,7 @@ export function ModalDialog({
   return (
     <dialog
       ref={dialogRef}
-      className="crm-dialog"
+      className={size === 'wide' ? 'crm-dialog crm-dialog-wide' : 'crm-dialog'}
       aria-labelledby={titleId}
       aria-describedby={description ? descId : undefined}
       onClick={handleBackdropClick}

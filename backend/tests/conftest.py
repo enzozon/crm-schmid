@@ -1,4 +1,5 @@
 import os
+import secrets
 import uuid
 from collections.abc import Iterator
 
@@ -6,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, create_engine, text
 
-from app.auth.seguranca import gerar_hash_senha
+from app.auth.seguranca import gerar_hash_senha, hash_token
 from app.db import make_app_engine, sqlalchemy_url
 from app.main import app
 from app.settings import get_settings
@@ -42,7 +43,10 @@ def app_engine() -> Iterator[Engine]:
 # --- autenticação (spec 005): só dados fictícios (@exemplo.test) ---
 
 SENHA = "senha-ficticia-123"
-TABELAS_AUTH = "login_tentativas, auditoria_auth, convites, sessoes, usuarios, inquilinos"
+TABELAS_AUTH = (
+    "auditoria_dados_bancarios, interacoes_corretor, corretor_dados_bancarios, corretores, "
+    "login_tentativas, auditoria_auth, convites, sessoes, usuarios, inquilinos"
+)
 
 
 @pytest.fixture
@@ -89,6 +93,16 @@ def criar_usuario(
             },
         ).scalar_one()
     return usuario
+
+
+def criar_sessao(owner_engine: Engine, tenant: uuid.UUID, usuario: uuid.UUID) -> str:
+    token = secrets.token_urlsafe(32)
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("INSERT INTO sessoes (token_hash, tenant_id, usuario_id) VALUES (:h, :t, :u)"),
+            {"h": hash_token(token), "t": tenant, "u": usuario},
+        )
+    return token
 
 
 @pytest.fixture

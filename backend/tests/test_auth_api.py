@@ -15,7 +15,14 @@ from app import cli
 from app.auth import seguranca
 from app.auth.deps import DbDep, UsuarioAtualDep
 from app.settings import get_settings
-from tests.conftest import SENHA, criar_inquilino, criar_usuario, logar, novo_cliente
+from tests.conftest import (
+    SENHA,
+    criar_inquilino,
+    criar_sessao,
+    criar_usuario,
+    logar,
+    novo_cliente,
+)
 from tests.test_auth_db import com_gestor
 
 GESTORA = "gestora@exemplo.test"
@@ -463,11 +470,12 @@ def test_credencial_muda_entre_senha_e_sessao_nao_cria_sessao(
 ) -> None:
     alvo = criar_usuario(owner_engine, tenant, "alvo@exemplo.test", "gestor")
     real = seguranca.verificar_senha
+    token = criar_sessao(owner_engine, tenant, gestor)
 
     def gestor_age_no_meio(senha_hash: str | None, senha: str) -> bool:
         ok = real(senha_hash, senha)
         with app_engine.begin() as conn:  # outra transação, confirmada antes da sessão
-            com_gestor(conn, tenant, gestor)
+            com_gestor(conn, tenant, token)
             conn.execute(text(sql), {"u": alvo})
         return ok
 

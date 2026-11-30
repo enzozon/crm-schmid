@@ -1,3 +1,5 @@
+import logging
+import re
 from collections.abc import Awaitable, Callable
 
 from fastapi import FastAPI, Request, Response
@@ -8,20 +10,40 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from app.auth.rotas import router as auth_router
+from app.corretores.rotas import router as corretores_router
 from app.settings import get_settings
 from app.usuarios.rotas import router as usuarios_router
+from app.usuarios.rotas import router_responsaveis
 
 app = FastAPI(title="CRM Schmid API")
+
+
+def sem_query_string(registro: logging.LogRecord) -> bool:
+    """Log de acesso sem `?…`: a busca leva CPF/CNPJ (args: cliente, método, caminho…).
+    Registro já formatado (sem args): corta a query string dentro da própria mensagem."""
+    args = registro.args
+    if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str):
+        registro.args = (*args[:2], args[2].split("?", 1)[0], *args[3:])
+    elif not args and isinstance(registro.msg, str):
+        registro.msg = re.sub(r"\?[^\s\"]*", "", registro.msg)
+    return True
+
+
+logging.getLogger("uvicorn.access").addFilter(sem_query_string)
 
 METODOS_SEGUROS = {"GET", "HEAD", "OPTIONS"}
 
 
 @app.exception_handler(RequestValidationError)
 async def validacao_sem_eco(_request: Request, exc: RequestValidationError) -> JSONResponse:
-    """422 sem o valor enviado (senhas, tokens): remove input/ctx/url de cada erro."""
-    erros = [
-        {k: v for k, v in erro.items() if k not in ("input", "ctx", "url")} for erro in exc.errors()
-    ]
+    """422 sem o valor enviado (senhas, tokens): remove input/ctx/url de cada erro.
+    Campo extra: a chave é do cliente (pode ser um CPF), então vira `campo_desconhecido`."""
+    erros = []
+    for erro in exc.errors():
+        limpo = {k: v for k, v in erro.items() if k not in ("input", "ctx", "url")}
+        if erro.get("type") == "extra_forbidden":
+            limpo["loc"] = (*erro["loc"][:-1], "campo_desconhecido")
+        erros.append(limpo)
     return JSONResponse(status_code=422, content={"detail": jsonable_encoder(erros)})
 
 
@@ -59,7 +81,9 @@ app.add_middleware(
 )
 
 app.include_router(auth_router)
+app.include_router(router_responsaveis)
 app.include_router(usuarios_router)
+app.include_router(corretores_router)
 
 
 class HealthOut(BaseModel):
