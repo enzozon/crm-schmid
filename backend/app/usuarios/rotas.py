@@ -20,6 +20,14 @@ router = APIRouter(
     responses={401: {}, 403: {}},
 )
 
+# Fora do router acima: administrativo também lista os comerciais (troca de carteira, spec 006).
+router_responsaveis = APIRouter(
+    prefix="/usuarios",
+    tags=["usuarios"],
+    dependencies=[Depends(exige_papel("gestor", "administrativo"))],
+    responses={401: {}, 403: {}},
+)
+
 # corretor existe no enum, mas é reservado ao portal: fora do Literal -> 422.
 Papel = Literal["gestor", "administrativo", "comercial"]
 Nome = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
@@ -130,3 +138,20 @@ def alterar(usuario_id: uuid.UUID, dados: UsuarioPatch, request: Request, db: Db
         )
     linha = db.execute(text(f"{_SELECT_USUARIO} WHERE id = :u"), {"u": usuario_id}).mappings()
     return UsuarioOut.model_validate(dict(linha.one()))
+
+
+class ResponsavelOut(BaseModel):
+    id: uuid.UUID
+    nome: str
+
+
+@router_responsaveis.get("/responsaveis")
+def listar_responsaveis(db: DbDep) -> list[ResponsavelOut]:
+    """Comerciais ativos (quem pode ser responsável por carteira)."""
+    linhas = db.execute(
+        text(
+            "SELECT id, nome FROM usuarios WHERE papel = 'comercial' AND ativo AND NOT pendente"
+            " ORDER BY nome, id"
+        )
+    ).mappings()
+    return [ResponsavelOut.model_validate(dict(linha)) for linha in linhas]

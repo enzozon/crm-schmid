@@ -1,0 +1,294 @@
+"""Spec 006 pela API: carteira isolada (404), responsável forçado, troca só adm/gestor,
+dados bancários restritos e auditados, 409/422 sem eco, máscara e busca. Só dados fictícios."""
+
+import uuid
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine, text
+
+from tests.conftest import criar_usuario, logar, novo_cliente
+from tests.test_carteira_db import gerar_cnpj, gerar_cpf
+
+CPF = gerar_cpf("123456789")
+CNPJ = gerar_cnpj("123456780001")
+
+
+def formatar_cpf(d: str) -> str:
+    return f"{d[:3]}.{d[3:6]}.{d[6:9]}-{d[9:]}"
+
+
+def formatar_cnpj(d: str) -> str:
+    return f"{d[:2]}.{d[2:5]}.{d[5:8]}/{d[8:12]}-{d[12:]}"
+
+
+class Equipe:
+    def __init__(self, owner_engine: Engine, tenant: uuid.UUID) -> None:
+        self.ids: dict[str, uuid.UUID] = {}
+        self.clientes: dict[str, TestClient] = {}
+        for nome, papel in (
+            ("gestor", "gestor"),
+            ("adm", "administrativo"),
+            ("ana", "comercial"),
+            ("bruno", "comercial"),
+        ):
+            email = f"{nome}@exemplo.test"
+            self.ids[nome] = criar_usuario(owner_engine, tenant, email, papel)
+            self.clientes[nome] = logar(novo_cliente(), email)
+
+    def __getitem__(self, nome: str) -> TestClient:
+        return self.clientes[nome]
+
+
+@pytest.fixture
+def equipe(owner_engine: Engine, tenant: uuid.UUID) -> Iterator[Equipe]:
+    e = Equipe(owner_engine, tenant)
+    yield e
+    for c in e.clientes.values():
+        c.close()
+
+
+def criar(cliente: TestClient, documento: str = CPF, **extra: Any) -> dict[str, Any]:
+    corpo = {"tipo": "pf", "nome": "Corretor Fictício", "documento": documento, **extra}
+    r = cliente.post("/corretores", json=corpo)
+    assert r.status_code == 201, r.text
+    dados: dict[str, Any] = r.json()
+    return dados
+
+
+def contar(owner_engine: Engine, sql: str, **params: Any) -> int:
+    with owner_engine.connect() as conn:
+        n: int = conn.execute(text(sql), params).scalar_one()
+    return n
+
+
+def test_sem_sessao_401(cliente: TestClient) -> None:
+    assert cliente.get("/corretores").status_code == 401
+
+
+def test_comercial_ve_so_a_propria_carteira(equipe: Equipe) -> None:
+    x = criar(equipe["ana"])
+    assert equipe["ana"].get("/corretores").json()["total"] == 1
+    assert equipe["bruno"].get("/corretores").json() == {"itens": [], "total": 0}
+    for rota in ("", "/interacoes"):
+        assert equipe["bruno"].get(f"/corretores/{x['id']}{rota}").status_code == 404
+    assert equipe["bruno"].patch(f"/corretores/{x['id']}", json={"nome": "Y"}).status_code == 404
+    r = equipe["bruno"].post(
+        f"/corretores/{x['id']}/interacoes", json={"tipo": "ligacao", "resumo": "oi"}
+    )
+    assert r.status_code == 404
+    for papel in ("adm", "gestor"):
+        assert equipe[papel].get("/corretores").json()["total"] == 1
+        assert equipe[papel].get(f"/corretores/{x['id']}").status_code == 200
+
+
+def test_comercial_cria_sempre_na_propria_carteira(equipe: Equipe) -> None:
+    x = criar(equipe["ana"], responsavel_id=str(equipe.ids["bruno"]))
+    assert x["responsavel"] == {"id": str(equipe.ids["ana"]), "nome": "Ana", "valido": True}
+    assert x["documento"] == CPF and x["etapa"] == "prospecto"
+
+
+def test_adm_cria_para_comercial_e_gestor_nao_e_responsavel(equipe: Equipe) -> None:
+    x = criar(equipe["adm"], responsavel_id=str(equipe.ids["bruno"]))
+    assert x["responsavel"]["id"] == str(equipe.ids["bruno"])
+    r = equipe["gestor"].post(
+        "/corretores", json={"tipo": "pf", "nome": "Z", "documento": gerar_cpf("111444777")}
+    )
+    assert r.status_code == 422
+
+
+def test_troca_de_responsavel_so_adm_ou_gestor(equipe: Equipe) -> None:
+    x = criar(equipe["ana"])
+    rota = f"/corretores/{x['id']}"
+    corpo = {"responsavel_id": str(equipe.ids["bruno"])}
+    assert equipe["ana"].put(f"{rota}/responsavel", json=corpo).status_code == 403
+    assert equipe["ana"].patch(rota, json=corpo).status_code == 422
+    assert equipe["ana"].get(rota).json()["responsavel"]["id"] == str(equipe.ids["ana"])
+
+    r = equipe["adm"].put(f"{rota}/responsavel", json=corpo)
+    assert r.status_code == 200 and r.json()["responsavel"]["id"] == str(equipe.ids["bruno"])
+    assert equipe["ana"].get(rota).status_code == 404
+    gestor_como_resp = {"responsavel_id": str(equipe.ids["gestor"])}
+    assert equipe["gestor"].put(f"{rota}/responsavel", json=gestor_como_resp).status_code == 422
+    r = equipe["gestor"].put(f"/corretores/{uuid.uuid4()}/responsavel", json=corpo)
+    assert r.status_code == 404
+
+
+def test_responsaveis_so_adm_e_gestor(equipe: Equipe) -> None:
+    assert equipe["ana"].get("/usuarios/responsaveis").status_code == 403
+    for papel in ("adm", "gestor"):
+        r = equipe[papel].get("/usuarios/responsaveis")
+        assert r.status_code == 200
+        assert [u["nome"] for u in r.json()] == ["Ana", "Bruno"]
+
+
+BANCARIO = {
+    "banco": "001",
+    "agencia": "1234",
+    "conta": "56789-0",
+    "tipo_conta": "corrente",
+    "titular_tipo": "corretor",
+}
+
+
+def test_dados_bancarios_restritos_e_auditados(equipe: Equipe, owner_engine: Engine) -> None:
+    x = criar(equipe["ana"])
+    rota = f"/corretores/{x['id']}/dados-bancarios"
+    assert equipe["ana"].get(rota).status_code == 403
+    assert equipe["ana"].put(rota, json=BANCARIO).status_code == 403
+    assert "dados_bancarios" not in equipe["ana"].get(f"/corretores/{x['id']}").text
+
+    vazio = equipe["adm"].get(rota)
+    assert vazio.status_code == 204 and vazio.content == b""
+    r = equipe["adm"].put(rota, json=BANCARIO)
+    assert r.status_code == 200, r.text
+    assert r.json()["atualizado_por"] == {"id": str(equipe.ids["adm"]), "nome": "Adm"}
+    lido = equipe["gestor"].get(rota)
+    assert lido.status_code == 200 and lido.json()["conta"] == "56789-0"
+
+    acoes = sql_auditoria(owner_engine, x["id"])
+    assert acoes == [
+        ("ler", equipe.ids["adm"]),
+        ("gravar", equipe.ids["adm"]),
+        ("ler", equipe.ids["gestor"]),
+    ]
+    assert equipe["adm"].get(f"/corretores/{uuid.uuid4()}/dados-bancarios").status_code == 404
+
+
+def sql_auditoria(owner_engine: Engine, corretor: str) -> list[tuple[str, uuid.UUID]]:
+    with owner_engine.connect() as conn:
+        linhas = conn.execute(
+            text(
+                "SELECT acao, usuario_id FROM auditoria_dados_bancarios"
+                " WHERE corretor_id = :c ORDER BY id"
+            ),
+            {"c": corretor},
+        ).all()
+    return [(a, u) for a, u in linhas]
+
+
+def test_dados_bancarios_titular_corretora(equipe: Equipe) -> None:
+    x = criar(equipe["ana"])
+    rota = f"/corretores/{x['id']}/dados-bancarios"
+    sem_cnpj = {"pix": "chave-ficticia", "titular_tipo": "corretora", "titular_razao_social": "C"}
+    assert equipe["adm"].put(rota, json=sem_cnpj).status_code == 422
+    invalido = {**sem_cnpj, "titular_cnpj": "11.111.111/1111-11"}
+    r = equipe["adm"].put(rota, json=invalido)
+    assert r.status_code == 422 and "11.111" not in r.text
+    ok = {**sem_cnpj, "titular_cnpj": formatar_cnpj(CNPJ)}
+    r = equipe["adm"].put(rota, json=ok)
+    assert r.status_code == 200 and r.json()["titular_cnpj"] == CNPJ
+    assert equipe["adm"].put(rota, json={"titular_tipo": "corretor"}).status_code == 422
+
+
+def test_documento_duplicado_409_e_invalido_422_sem_eco(equipe: Equipe) -> None:
+    criar(equipe["ana"])
+    r = equipe["bruno"].post(
+        "/corretores", json={"tipo": "pf", "nome": "Outro", "documento": formatar_cpf(CPF)}
+    )
+    assert r.status_code == 409
+    assert r.json() == {"detail": "Corretor já cadastrado, fale com o administrativo"}
+    assert CPF[3:9] not in r.text
+
+    invalido = "123.456.789-00"
+    r = equipe["ana"].post("/corretores", json={"tipo": "pf", "nome": "X", "documento": invalido})
+    assert r.status_code == 422 and "456" not in r.text
+    r = equipe["ana"].post("/corretores", json={"tipo": "pj", "nome": "X", "documento": CPF})
+    assert r.status_code == 422 and CPF[3:9] not in r.text
+
+
+def test_validacoes_de_cadastro(equipe: Equipe) -> None:
+    base = {"tipo": "pf", "nome": "X", "documento": CPF}
+    for extra in (
+        {"uf": "SPX"},
+        {"email": "sem-arroba"},
+        {"susep": "abc"},
+        {"etapa": "ativo"},
+        {"nome_fantasia": "Fantasia"},
+        {"etapa": "desconhecida"},
+    ):
+        r = equipe["ana"].post("/corretores", json={**base, **extra})
+        assert r.status_code == 422, extra
+    x = criar(equipe["ana"], uf="sc", email=" Corretor@Exemplo.TEST ", susep="10.2002845.2")
+    assert (x["uf"], x["email"], x["susep"]) == ("SC", "corretor@exemplo.test", "1020028452")
+
+
+def test_ativo_sem_susep_422_e_etapa_fim_parceria(equipe: Equipe) -> None:
+    x = criar(equipe["ana"])
+    rota = f"/corretores/{x['id']}"
+    r = equipe["ana"].patch(rota, json={"etapa": "ativo"})
+    assert r.status_code == 422
+    r = equipe["ana"].patch(rota, json={"etapa": "ativo", "susep": "12345"})
+    assert r.status_code == 200 and r.json()["etapa"] == "ativo"
+    r = equipe["ana"].patch(rota, json={"etapa": "encerrado"})
+    assert r.json()["fim_parceria_em"] is not None
+
+
+def test_anonimizado_409(equipe: Equipe, owner_engine: Engine) -> None:
+    x = criar(equipe["ana"])
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE corretores SET documento = NULL, nome = 'Corretor anonimizado',"
+                " anonimizado_em = now() WHERE id = :id"
+            ),
+            {"id": x["id"]},
+        )
+    rota = f"/corretores/{x['id']}"
+    assert equipe["ana"].patch(rota, json={"nome": "Volta"}).status_code == 409
+    r = equipe["ana"].post(f"{rota}/interacoes", json={"tipo": "ligacao", "resumo": "oi"})
+    assert r.status_code == 409
+    assert equipe["adm"].put(f"{rota}/dados-bancarios", json=BANCARIO).status_code == 409
+    lista = equipe["ana"].get("/corretores").json()["itens"]
+    assert lista[0]["documento"] is None and lista[0]["nome"] == "Corretor anonimizado"
+
+
+def test_lista_mascara_documento_e_busca(equipe: Equipe) -> None:
+    criar(equipe["ana"], susep="99887")
+    criar(equipe["ana"], documento=CNPJ, tipo="pj", nome="Corretora Fictícia Ltda")
+    itens = {i["nome"]: i for i in equipe["ana"].get("/corretores").json()["itens"]}
+    assert itens["Corretor Fictício"]["documento"] == f"***.{CPF[3:6]}.{CPF[6:9]}-**"
+    assert itens["Corretora Fictícia Ltda"]["documento"] == f"{CNPJ[:2]}.***.***/{CNPJ[8:12]}-**"
+
+    def nomes(**query: Any) -> list[str]:
+        r = equipe["ana"].get("/corretores", params=query)
+        assert r.status_code == 200, r.text
+        return [i["nome"] for i in r.json()["itens"]]
+
+    assert nomes(busca=CPF) == nomes(busca=formatar_cpf(CPF)) == ["Corretor Fictício"]
+    assert nomes(busca=formatar_cnpj(CNPJ)) == ["Corretora Fictícia Ltda"]
+    assert nomes(busca="99887") == ["Corretor Fictício"]
+    assert nomes(busca="ltda") == ["Corretora Fictícia Ltda"]
+    assert nomes(etapa=["prospecto", "ativo"]) == ["Corretor Fictício", "Corretora Fictícia Ltda"]
+    assert nomes(etapa="perdido") == []
+    r = equipe["ana"].get("/corretores", params={"por_pagina": 1, "pagina": 2})
+    assert r.json()["total"] == 2 and len(r.json()["itens"]) == 1
+    assert equipe["ana"].get("/corretores", params={"por_pagina": 101}).status_code == 422
+
+
+def test_filtro_por_responsavel(equipe: Equipe) -> None:
+    criar(equipe["ana"])
+    criar(equipe["bruno"], documento=gerar_cpf("111444777"))
+    r = equipe["adm"].get("/corretores", params={"responsavel_id": str(equipe.ids["bruno"])})
+    assert [i["responsavel"]["nome"] for i in r.json()["itens"]] == ["Bruno"]
+
+
+def test_interacoes(equipe: Equipe) -> None:
+    x = criar(equipe["ana"])
+    rota = f"/corretores/{x['id']}/interacoes"
+    r = equipe["ana"].post(rota, json={"tipo": "whatsapp", "resumo": "Primeiro contato"})
+    assert r.status_code == 201, r.text
+    assert r.json()["autor"] == {"id": str(equipe.ids["ana"]), "nome": "Ana"}
+    r = equipe["adm"].post(
+        rota, json={"tipo": "reuniao", "resumo": "Reunião", "em": "2020-01-01T10:00:00Z"}
+    )
+    assert r.status_code == 201
+    corpo = {"tipo": "ligacao", "resumo": "x", "autor_id": str(equipe.ids["bruno"])}
+    assert equipe["ana"].post(rota, json=corpo).status_code == 422
+    assert (
+        equipe["ana"].post(rota, json={"tipo": "ligacao", "resumo": "x" * 2001}).status_code == 422
+    )
+    lista = equipe["ana"].get(rota).json()
+    assert lista["total"] == 2 and [i["tipo"] for i in lista["itens"]] == ["whatsapp", "reuniao"]
