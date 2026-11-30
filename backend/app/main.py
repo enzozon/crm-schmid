@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Awaitable, Callable
 
 from fastapi import FastAPI, Request, Response
@@ -14,6 +15,17 @@ from app.usuarios.rotas import router as usuarios_router
 from app.usuarios.rotas import router_responsaveis
 
 app = FastAPI(title="CRM Schmid API")
+
+
+def sem_query_string(registro: logging.LogRecord) -> bool:
+    """Log de acesso sem `?…`: a busca leva CPF/CNPJ (args: cliente, método, caminho…)."""
+    args = registro.args
+    if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str):
+        registro.args = (*args[:2], args[2].split("?", 1)[0], *args[3:])
+    return True
+
+
+logging.getLogger("uvicorn.access").addFilter(sem_query_string)
 
 METODOS_SEGUROS = {"GET", "HEAD", "OPTIONS"}
 

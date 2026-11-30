@@ -1,6 +1,7 @@
 """Spec 006 pela API: carteira isolada (404), responsável forçado, troca só adm/gestor,
 dados bancários restritos e auditados, 409/422 sem eco, máscara e busca. Só dados fictícios."""
 
+import logging
 import uuid
 from collections.abc import Iterator
 from typing import Any
@@ -12,6 +13,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 
 from app.corretores.rotas import erros_corretor
+from app.main import sem_query_string
 from tests.conftest import criar_usuario, logar, novo_cliente
 from tests.test_carteira_db import gerar_cnpj, gerar_cpf
 
@@ -399,3 +401,13 @@ def test_erro_de_rls_vira_403_generico() -> None:
         raise DBAPIError("INSERT", {}, Orig(msg))
     assert erro.value.status_code == 403
     assert erro.value.detail == "Operação não permitida"
+
+
+def test_busca_fora_do_log_de_acesso(caplog: pytest.LogCaptureFixture) -> None:
+    """Formato do log de acesso do uvicorn; a query (com documento fictício) é cortada."""
+    with caplog.at_level(logging.INFO, logger="uvicorn.access"):
+        logging.getLogger("uvicorn.access").info(
+            '%s - "%s %s HTTP/%s" %d', "127.0.0.1:1", "GET", f"/corretores?busca={CPF}", "1.1", 200
+        )
+    assert sem_query_string in logging.getLogger("uvicorn.access").filters
+    assert caplog.messages == ['127.0.0.1:1 - "GET /corretores HTTP/1.1" 200']
