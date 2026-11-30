@@ -255,7 +255,7 @@ END;
 $$;
 
 -- Retenção (LGPD): 5 anos após o fim da parceria; 2 anos se perdido. Só crm_owner executa.
--- Trava os vencidos (FOR UPDATE) primeiro; cada comando seguinte vê o que foi gravado antes.
+-- Trava os vencidos (ORDER BY id FOR UPDATE) primeiro; cada comando seguinte vê o gravado.
 CREATE FUNCTION public.corretores_anonimizar_vencidos() RETURNS integer
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -267,6 +267,7 @@ BEGIN
            AND c.etapa IN ('encerrado', 'perdido')
            AND c.fim_parceria_em <= current_date - CASE WHEN c.etapa = 'perdido'
                    THEN interval '2 years' ELSE interval '5 years' END
+         ORDER BY c.id  -- ordem determinística: sem ciclo de deadlock entre execuções
            FOR UPDATE
     ) c;
     WITH bancarios AS (
