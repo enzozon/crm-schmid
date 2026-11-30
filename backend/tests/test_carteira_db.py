@@ -705,6 +705,25 @@ def test_anonimiza_vencidos_e_preserva_os_demais(
     assert capsys.readouterr().out.strip() == "Corretores anonimizados: 0"
 
 
+def esperar_bloqueio(engine: Engine, trecho: str, limite: float = 5.0) -> bool:
+    """Sincroniza pelo banco: True quando a consulta com `trecho` está esperando trava."""
+    fim = time.monotonic() + limite
+    with engine.connect() as conn:
+        while time.monotonic() < fim:
+            if conn.execute(
+                text(
+                    "SELECT EXISTS (SELECT 1 FROM pg_stat_activity"
+                    " WHERE wait_event_type = 'Lock' AND query LIKE :q"
+                    " AND pid <> pg_backend_pid())"
+                ),
+                {"q": f"%{trecho}%"},
+            ).scalar_one():
+                return True
+            conn.rollback()  # novo snapshot de pg_stat_activity
+            time.sleep(0.02)
+    return False
+
+
 def test_anonimizacao_espera_gravacao_concorrente(
     app_engine: Engine,
     owner_engine: Engine,
@@ -722,12 +741,13 @@ def test_anonimizacao_espera_gravacao_concorrente(
 
             def anonimizar() -> int:
                 with owner_engine.begin() as dono:
+                    dono.execute(text("SET LOCAL lock_timeout = '10s'"))  # limita a espera
                     return int(
                         dono.execute(text("SELECT corretores_anonimizar_vencidos()")).scalar_one()
                     )
 
             futuro = pool.submit(anonimizar)
-            time.sleep(0.5)
+            assert esperar_bloqueio(owner_engine, "corretores_anonimizar_vencidos")
             assert not futuro.done()  # bloqueada pela trava da gravação
         assert futuro.result(timeout=10) == 2
     with owner_engine.connect() as conn:
