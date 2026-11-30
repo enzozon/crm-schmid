@@ -5,10 +5,17 @@ import { CorretorPage } from './pages/CorretorPage';
 import { HomePage } from './pages/HomePage';
 import { InvitePage } from './pages/InvitePage';
 import { LoginPage } from './pages/LoginPage';
+import { ProducaoComparativoPage } from './pages/producao/ProducaoComparativoPage';
+import { ProducaoCorretorasPage } from './pages/producao/ProducaoCorretorasPage';
+import { ProducaoFichaPage } from './pages/producao/ProducaoFichaPage';
+import { ProducaoHistoricoPage } from './pages/producao/ProducaoHistoricoPage';
+import { ProducaoImportarPage } from './pages/producao/ProducaoImportarPage';
+import { ProducaoVisaoGeralPage } from './pages/producao/ProducaoVisaoGeralPage';
 import { UsersPage } from './pages/UsersPage';
 import { RouterProvider, useRouter } from './router';
 
 const CORRETOR_DETALHE_RE = /^\/corretores\/([^/]+)\/?$/;
+const PRODUCAO_FICHA_RE = /^\/producao\/corretoras\/([^/]+)\/?$/;
 
 function Redirect({ to, from }: { to: string; from?: string }) {
   const { navigate } = useRouter();
@@ -64,6 +71,46 @@ function AppRoutes() {
       // mantém o segmento bruto caso tenha escape inválido
     }
     return <CorretorPage key={decodedId} corretorId={decodedId} />;
+  }
+
+  if (location.pathname === '/producao' || location.pathname === '/producao/') {
+    return <ProducaoVisaoGeralPage />;
+  }
+
+  if (
+    location.pathname === '/producao/corretoras' ||
+    location.pathname === '/producao/corretoras/'
+  ) {
+    return <ProducaoCorretorasPage />;
+  }
+
+  const producaoFichaMatch = PRODUCAO_FICHA_RE.exec(location.pathname);
+  if (producaoFichaMatch?.[1]) {
+    let decodedId = producaoFichaMatch[1];
+    try {
+      decodedId = decodeURIComponent(producaoFichaMatch[1]);
+    } catch {
+      // mantém o segmento bruto caso tenha escape inválido
+    }
+    return <ProducaoFichaPage key={decodedId} corretorId={decodedId} />;
+  }
+
+  if (
+    location.pathname === '/producao/comparativo' ||
+    location.pathname === '/producao/comparativo/'
+  ) {
+    return <ProducaoComparativoPage />;
+  }
+
+  if (location.pathname === '/producao/importar' || location.pathname === '/producao/importar/') {
+    return <ProducaoImportarPage />;
+  }
+
+  if (
+    location.pathname === '/producao/historico' ||
+    location.pathname === '/producao/historico/'
+  ) {
+    return <ProducaoHistoricoPage />;
   }
 
   return <HomePage />;

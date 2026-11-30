@@ -65,6 +65,12 @@
   --success-bg: rgba(127, 214, 154, 0.14);
   --success-border: rgba(127, 214, 154, 0.34);
 
+  /* Séries de produção (Grafite Pro) */
+  --s-auto: #338ced;
+  --s-res: #e76624;
+  --s-dre: #00a888;
+  --s-base: #8d97a6;
+
   --error-text: #ffc2bd;
   --error-bg: rgba(179, 38, 30, 0.28);
   --error-border: rgba(246, 164, 158, 0.56);
@@ -160,6 +166,12 @@
   --info-text: #3b3b38;
   --info-bg: rgba(26, 26, 25, 0.07);
   --info-border: rgba(26, 26, 25, 0.18);
+
+  /* Séries de produção (tema claro) */
+  --s-auto: #257de0;
+  --s-res: #e05a17;
+  --s-dre: #009476;
+  --s-base: #6e7785;
 
   --hero-glow:
     radial-gradient(720px 280px at 14% -10%, rgba(232, 183, 52, 0.18), transparent 68%),
