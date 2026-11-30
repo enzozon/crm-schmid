@@ -411,3 +411,12 @@ def test_busca_fora_do_log_de_acesso(caplog: pytest.LogCaptureFixture) -> None:
         )
     assert sem_query_string in logging.getLogger("uvicorn.access").filters
     assert caplog.messages == ['127.0.0.1:1 - "GET /corretores HTTP/1.1" 200']
+
+
+def test_campo_extra_422_sem_eco_da_chave(equipe: Equipe) -> None:
+    r = equipe["ana"].post(
+        "/corretores", json={"tipo": "pf", "nome": "X", "documento": CPF, f"cpf_{CPF}": 1}
+    )
+    assert r.status_code == 422
+    assert CPF[3:9] not in r.text
+    assert [e["loc"] for e in r.json()["detail"]] == [["body", "campo_desconhecido"]]

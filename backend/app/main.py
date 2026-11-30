@@ -32,10 +32,14 @@ METODOS_SEGUROS = {"GET", "HEAD", "OPTIONS"}
 
 @app.exception_handler(RequestValidationError)
 async def validacao_sem_eco(_request: Request, exc: RequestValidationError) -> JSONResponse:
-    """422 sem o valor enviado (senhas, tokens): remove input/ctx/url de cada erro."""
-    erros = [
-        {k: v for k, v in erro.items() if k not in ("input", "ctx", "url")} for erro in exc.errors()
-    ]
+    """422 sem o valor enviado (senhas, tokens): remove input/ctx/url de cada erro.
+    Campo extra: a chave é do cliente (pode ser um CPF), então vira `campo_desconhecido`."""
+    erros = []
+    for erro in exc.errors():
+        limpo = {k: v for k, v in erro.items() if k not in ("input", "ctx", "url")}
+        if erro.get("type") == "extra_forbidden":
+            limpo["loc"] = (*erro["loc"][:-1], "campo_desconhecido")
+        erros.append(limpo)
     return JSONResponse(status_code=422, content={"detail": jsonable_encoder(erros)})
 
 
