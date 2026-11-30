@@ -1,5 +1,7 @@
 """uv run python -m app.cli criar-gestor --email ... --nome ...  (senha pedida via getpass).
 uv run python -m app.cli anonimizar-corretores  (retenção LGPD da carteira, spec 006).
+uv run python -m app.cli anonimizar-producao  (segurado do prêmio aceito, 5 anos; spec 007).
+uv run python -m app.cli limpar-previas-producao  (prévias expiradas, todos os tenants; spec 007).
 
 Atômico e único: auth_criar_primeiro_gestor usa pg_advisory_xact_lock e recusa se já existir
 qualquer gestor; cria o inquilino Schmid se faltar. Só o operador roda: conecta como crm_owner
@@ -56,8 +58,8 @@ def criar_gestor(email: str, nome: str) -> int:
     return 0
 
 
-def anonimizar_corretores() -> int:
-    """Roda corretores_anonimizar_vencidos() como crm_owner; imprime só a contagem."""
+def rotina_do_dono(funcao: str, rotulo: str) -> int:
+    """Roda uma rotina sem argumentos como crm_owner; imprime só a contagem."""
     url = get_settings().migration_database_url
     if not url:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
@@ -65,11 +67,30 @@ def anonimizar_corretores() -> int:
     engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
     try:
         with Session(engine) as session, session.begin():
-            total = session.execute(text("SELECT corretores_anonimizar_vencidos()")).scalar_one()
+            total = session.execute(text(f"SELECT {funcao}()")).scalar_one()
     finally:
         engine.dispose()
-    print(f"Corretores anonimizados: {total}")
+    print(f"{rotulo}: {total}")
     return 0
+
+
+ROTINAS = {
+    "anonimizar-corretores": (
+        "corretores_anonimizar_vencidos",
+        "Corretores anonimizados",
+        "anonimiza corretores com retenção vencida (LGPD)",
+    ),
+    "anonimizar-producao": (
+        "producao_anonimizar_vencidos",
+        "Parcelas anonimizadas",
+        "anula o segurado de parcelas com retenção vencida (LGPD)",
+    ),
+    "limpar-previas-producao": (
+        "producao_limpar_previas",
+        "Prévias limpas",
+        "descarta prévias de produção expiradas e apaga suas linhas",
+    ),
+}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -78,12 +99,12 @@ def main(argv: list[str] | None = None) -> int:
     gestor = comandos.add_parser("criar-gestor", help="cria o primeiro gestor (uma única vez)")
     gestor.add_argument("--email", required=True)
     gestor.add_argument("--nome", required=True)
-    comandos.add_parser(
-        "anonimizar-corretores", help="anonimiza corretores com retenção vencida (LGPD)"
-    )
+    for nome, (_, _, ajuda) in ROTINAS.items():
+        comandos.add_parser(nome, help=ajuda)
     args = parser.parse_args(argv)
-    if args.comando == "anonimizar-corretores":
-        return anonimizar_corretores()
+    if args.comando in ROTINAS:
+        funcao, rotulo, _ = ROTINAS[args.comando]
+        return rotina_do_dono(funcao, rotulo)
     return criar_gestor(args.email, args.nome)
 
 
