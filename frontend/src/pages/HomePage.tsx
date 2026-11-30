@@ -85,6 +85,21 @@ export function HomePage() {
           </div>
         </section>
 
+        <section className="surface-card" aria-labelledby="atalho-producao-titulo">
+          <h2 id="atalho-producao-titulo" className="surface-card-title">
+            Produção Bradesco
+          </h2>
+          <p className="surface-card-desc">
+            Consulte realizado, objetivo, ranking de corretoras, comparativo anual e prêmio
+            aceito.
+          </p>
+          <div>
+            <Link to="/producao" className="btn btn-primary btn-sm">
+              Abrir produção
+            </Link>
+          </div>
+        </section>
+
         {user.papel === 'gestor' ? (
           <section className="surface-card" aria-labelledby="atalho-usuarios-titulo">
             <h2 id="atalho-usuarios-titulo" className="surface-card-title">

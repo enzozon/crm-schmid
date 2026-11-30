@@ -1,0 +1,90 @@
+import { useAuth } from '../../auth/AuthContext';
+import { Link, useRouter } from '../../router';
+import { podeImportarProducao } from '../../utils/producaoFormat';
+import { formatarData } from '../../utils/documentos';
+import { IconBarChart, IconHistory, IconTrendingUp, IconUpload, IconUsers } from '../Icons';
+
+interface ProducaoSubnavProps {
+  atualizadoAte?: string | null;
+}
+
+export function ProducaoSubnav({ atualizadoAte }: ProducaoSubnavProps) {
+  const { user } = useAuth();
+  const { location } = useRouter();
+  const canImport = podeImportarProducao(user?.papel);
+
+  const path = location.pathname;
+  const isVisao = path === '/producao' || path === '/producao/';
+  const isCorretoras =
+    path === '/producao/corretoras' ||
+    path === '/producao/corretoras/' ||
+    path.startsWith('/producao/corretoras/');
+  const isComparativo = path === '/producao/comparativo' || path === '/producao/comparativo/';
+  const isImportar = path === '/producao/importar' || path === '/producao/importar/';
+  const isHistorico = path === '/producao/historico' || path === '/producao/historico/';
+
+  return (
+    <div className="producao-subnav">
+      <nav className="producao-subnav-links" aria-label="Navegação da Produção">
+        <Link
+          to="/producao"
+          className="producao-subnav-link"
+          aria-current={isVisao ? 'page' : undefined}
+        >
+          {IconBarChart}
+          <span>Visão geral</span>
+        </Link>
+        <Link
+          to="/producao/corretoras"
+          className="producao-subnav-link"
+          aria-current={isCorretoras ? 'page' : undefined}
+        >
+          {IconUsers}
+          <span>Corretoras</span>
+        </Link>
+        <Link
+          to="/producao/comparativo"
+          className="producao-subnav-link"
+          aria-current={isComparativo ? 'page' : undefined}
+        >
+          {IconTrendingUp}
+          <span>Comparativo 2025×2026</span>
+        </Link>
+        {canImport ? (
+          <>
+            <Link
+              to="/producao/importar"
+              className="producao-subnav-link"
+              aria-current={isImportar ? 'page' : undefined}
+            >
+              {IconUpload}
+              <span>Importar</span>
+            </Link>
+            <Link
+              to="/producao/historico"
+              className="producao-subnav-link"
+              aria-current={isHistorico ? 'page' : undefined}
+            >
+              {IconHistory}
+              <span>Histórico</span>
+            </Link>
+          </>
+        ) : null}
+      </nav>
+
+      {atualizadoAte !== undefined ? (
+        <div className="producao-freshness" aria-live="polite">
+          <span
+            className={atualizadoAte ? 'producao-freshness-dot ok' : 'producao-freshness-dot'}
+            aria-hidden="true"
+          />
+          <span>
+            {atualizadoAte
+              ? `Atualizado até ${formatarData(atualizadoAte)}`
+              : 'Sem dados importados'}
+          </span>
+        </div>
+      ) : null}
+    </div>
+  );
+}
