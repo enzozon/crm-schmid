@@ -409,8 +409,12 @@ def test_busca_fora_do_log_de_acesso(caplog: pytest.LogCaptureFixture) -> None:
         logging.getLogger("uvicorn.access").info(
             '%s - "%s %s HTTP/%s" %d', "127.0.0.1:1", "GET", f"/corretores?busca={CPF}", "1.1", 200
         )
+        logging.getLogger("uvicorn.access").info(
+            f'127.0.0.1:1 - "GET /corretores?busca={CPF}&p=2 HTTP/1.1" 200'
+        )
     assert sem_query_string in logging.getLogger("uvicorn.access").filters
-    assert caplog.messages == ['127.0.0.1:1 - "GET /corretores HTTP/1.1" 200']
+    assert caplog.messages == ['127.0.0.1:1 - "GET /corretores HTTP/1.1" 200'] * 2
+    assert CPF not in caplog.text
 
 
 def test_campo_extra_422_sem_eco_da_chave(equipe: Equipe) -> None:

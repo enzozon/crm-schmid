@@ -1,4 +1,5 @@
 import logging
+import re
 from collections.abc import Awaitable, Callable
 
 from fastapi import FastAPI, Request, Response
@@ -18,10 +19,13 @@ app = FastAPI(title="CRM Schmid API")
 
 
 def sem_query_string(registro: logging.LogRecord) -> bool:
-    """Log de acesso sem `?…`: a busca leva CPF/CNPJ (args: cliente, método, caminho…)."""
+    """Log de acesso sem `?…`: a busca leva CPF/CNPJ (args: cliente, método, caminho…).
+    Registro já formatado (sem args): corta a query string dentro da própria mensagem."""
     args = registro.args
     if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str):
         registro.args = (*args[:2], args[2].split("?", 1)[0], *args[3:])
+    elif not args and isinstance(registro.msg, str):
+        registro.msg = re.sub(r"\?[^\s\"]*", "", registro.msg)
     return True
 
 
