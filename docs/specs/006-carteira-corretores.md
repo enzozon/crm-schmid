@@ -1,6 +1,6 @@
 # Spec 006 — Carteira de corretores
 
-- **Status:** rascunho
+- **Status:** aprovada (Enzo, 2026-11-30)
 - **Issue:** #30
 - **Tamanho (/maestro):** crítica (dados pessoais, dados bancários, permissões/RLS, migração)
 - **Autor / data:** Claude (orquestrador) — 2026-11-30
@@ -11,14 +11,14 @@ Cadastrar os corretores parceiros da Schmid (os clientes da assessoria), cada um
 ## Regras de negócio
 1. Corretor é **PF** (CPF) ou **PJ** (CNPJ). Documento é obrigatório, validado pelos dígitos verificadores e único por inquilino.
 2. SUSEP é opcional no cadastro (prospecto ainda sem código) e obrigatória para passar a `ativo`.
-3. Todo corretor tem exatamente **um responsável comercial** (`responsavel_id`, usuário ativo com papel `comercial` ou `gestor`).
+3. Todo corretor tem exatamente **um responsável comercial** (`responsavel_id`, usuário ativo com papel `comercial`). Gestor não tem carteira própria: ele vê tudo.
 4. **Etapa** do corretor (pipeline + ciclo de vida): `prospecto` → `em_contato` → `negociando` → `ativo` → `inativo` → `encerrado`; e `perdido` (prospecção sem sucesso). Ao ir para `encerrado` ou `perdido`, grava `fim_parceria_em` = hoje (é o início da contagem de retenção). Voltar para outra etapa limpa `fim_parceria_em`.
 5. **Comercial** cria corretor sempre na própria carteira (responsável = ele mesmo) e edita dados e etapa só dos corretores da sua carteira.
 6. **Trocar o responsável** (mover de carteira) só administrativo e gestor.
-7. **Dados bancários** (banco, agência, conta, tipo de conta, chave Pix) só administrativo e gestor leem e gravam. A conta é **do próprio corretor** (titular = corretor; não se guarda documento de terceiro). Cada leitura e cada gravação gera registro de auditoria (quem, quando, qual corretor, ação), sem os valores. A tela mostra "alterado em/por" para conferência antes de qualquer repasse.
+7. **Dados bancários** (banco, agência, conta, tipo de conta, chave Pix) só administrativo e gestor leem e gravam. O titular é **o próprio corretor** ou **a corretora (PJ) dele**; neste caso guarda-se razão social e CNPJ da corretora (CNPJ validado). Conta de pessoa física terceira não é aceita. Cada leitura e cada gravação gera registro de auditoria (quem, quando, qual corretor, ação), sem os valores. A tela mostra "alterado em/por" para conferência antes de qualquer repasse.
 8. **Interação**: registro do contato com o corretor (tipo: ligação, WhatsApp, e-mail, reunião, visita, outro; data/hora; resumo até 2.000 caracteres). Quem vê o corretor vê e registra interações. Interação é imutável (sem editar nem apagar pela API).
 9. Não existe exclusão de corretor pela API: encerra-se a parceria (etapa `encerrado`).
-10. **Retenção (LGPD):** 5 anos após `fim_parceria_em`, uma rotina anonimiza o corretor: apaga contatos, endereço, nascimento, dados bancários e resumos de interações; troca nome por `Corretor anonimizado`; troca documento e SUSEP por nulo; grava `anonimizado_em`. O `id` fica, para manter produção e comissões históricas. A rotina roda por comando (`python -m app.cli anonimizar-corretores`), agendamento fica para o staging (#15).
+10. **Retenção (LGPD):** 5 anos após `fim_parceria_em` (2 anos se a etapa final é `perdido`, prospecto que nunca virou parceiro), uma rotina anonimiza o corretor: apaga contatos, endereço, nascimento, dados bancários e resumos de interações; troca nome por `Corretor anonimizado`; troca documento e SUSEP por nulo; grava `anonimizado_em`. O `id` fica, para manter produção e comissões históricas. A rotina roda por comando (`python -m app.cli anonimizar-corretores`), agendamento fica para o staging (#15).
 
 ## Modelo de dados
 Migração `0003_carteira`. Todas as tabelas com `tenant_id`, `ENABLE` + `FORCE ROW LEVEL SECURITY`, padrão da 0001/0002.
@@ -42,7 +42,9 @@ Migração `0003_carteira`. Todas as tabelas com `tenant_id`, `ENABLE` + `FORCE 
 | | criado_em, atualizado_em | timestamptz | não | `atualizado_em` por trigger |
 | corretor_dados_bancarios | corretor_id | uuid | não | PK; FK `(tenant_id, corretor_id)` |
 | | tenant_id | uuid | não | |
-| | banco (código COMPE 3 dígitos), agencia, conta, tipo_conta (`corrente`,`poupanca`,`pagamento`), pix | text | sim | ao menos conta completa **ou** Pix; titular é sempre o corretor |
+| | banco (código COMPE 3 dígitos), agencia, conta, tipo_conta (`corrente`,`poupanca`,`pagamento`), pix | text | sim | ao menos conta completa **ou** Pix |
+| | titular_tipo | enum (`corretor`,`corretora`) | não | |
+| | titular_razao_social, titular_cnpj | text | sim | obrigatórios se `corretora`; CNPJ validado |
 | | atualizado_em, atualizado_por | timestamptz, uuid | não | |
 | interacoes_corretor | id | bigint identity | não | PK |
 | | tenant_id, corretor_id | uuid | não | FK `(tenant_id, corretor_id)`; índice `(corretor_id, em desc)` |
@@ -62,7 +64,7 @@ Migração `0003_carteira`. Todas as tabelas com `tenant_id`, `ENABLE` + `FORCE 
   - SELECT/UPDATE: `tenant_id = app_current_tenant() AND (app_current_papel() IN ('gestor','administrativo') OR responsavel_id = app_current_usuario())` (em `interacoes_corretor` via `EXISTS` no corretor visível).
   - INSERT `corretores`: comercial só com `responsavel_id = app_current_usuario()`; administrativo/gestor qualquer responsável válido.
   - UPDATE `corretores`: `WITH CHECK` com a mesma expressão do USING, então o comercial não consegue tirar o corretor da própria carteira; além disso, trigger recusa mudança de `responsavel_id` por quem não é administrativo/gestor (`42501`).
-  - Trigger valida que `responsavel_id` é usuário ativo com papel `comercial` ou `gestor` no mesmo inquilino.
+  - Trigger valida que `responsavel_id` é usuário ativo com papel `comercial` no mesmo inquilino.
   - INSERT `interacoes_corretor`: `WITH CHECK autor_id = (SELECT app_current_usuario())`; o default também vem da função, nunca do GUC.
   - `CHECK (etapa <> 'ativo' OR susep IS NOT NULL OR anonimizado_em IS NOT NULL)`.
   - DELETE: sem privilégio para `crm_app`.
@@ -86,7 +88,7 @@ Todas exigem sessão; 401 sem sessão. Erros de validação sem eco do valor env
 | PUT | `/corretores/{id}/dados-bancarios` | administrativo, gestor | `DadosBancarios` | `DadosBancarios` | 403, 404, 422 |
 | GET | `/corretores/{id}/interacoes` | quem vê o corretor | `pagina` | `{itens: Interacao[], total}` | 404 |
 | POST | `/corretores/{id}/interacoes` | quem vê o corretor | `{tipo, em?, resumo}` | `Interacao` 201 | 404, 422 |
-| GET | `/usuarios/responsaveis` | administrativo, gestor | — | `[{id, nome}]` comerciais e gestores ativos | 403 |
+| GET | `/usuarios/responsaveis` | administrativo, gestor | — | `[{id, nome}]` comerciais ativos | 403 |
 
 - `CorretorResumo`: id, tipo, nome, documento **mascarado** (`***.456.789-**` / `12.***.***/0001-**`), susep, etapa, responsável `{id, nome}`, `atualizado_em`.
 - `Corretor`: todos os campos de cadastro (documento completo), responsável, etapa, `fim_parceria_em`, `anonimizado_em`. Nunca traz dados bancários.
@@ -105,7 +107,7 @@ Todas exigem sessão; 401 sem sessão. Erros de validação sem eco do valor env
 - Comercial desativado ou trocado de papel → as próximas requisições já não veem a carteira (papel relido do banco).
 - Responsável desativado: corretores continuam ligados a ele; aparecem para administrativo/gestor com aviso "responsável inativo" para redistribuir.
 - Documento duplicado (inclusive formatado diferente) → 409 "Corretor já cadastrado, fale com o administrativo", sem dizer de quem é. Risco aceito: um comercial consegue saber que um CPF/CNPJ já existe em outra carteira; é o preço de não duplicar cadastro.
-- Responsável que mudou de papel (deixou de ser comercial/gestor) → corretores aparecem para administrativo/gestor como "responsável inválido".
+- Responsável que mudou de papel (deixou de ser comercial) → corretores aparecem para administrativo/gestor como "responsável inválido".
 - Corretor anonimizado: só leitura; PATCH → 409; aparece como "Corretor anonimizado".
 - `etapa = ativo` sem SUSEP → 422.
 - Busca por documento aceita com ou sem pontuação.
@@ -143,6 +145,7 @@ Regra garantida no banco (RLS + funções), com testes que provam o isolamento p
 - **Dado** um comercial **quando** insere interação com `autor_id` de outro usuário **então** o banco recusa.
 - **Dado** uma conexão sem `app.sessao` válida **quando** consulta `corretores` **então** recebe zero linhas.
 - **Dado** um CPF/CNPJ inválido ou já cadastrado **quando** cria **então** 422 / 409, e a resposta não ecoa o valor.
+- **Dado** um corretor `perdido` com `fim_parceria_em` há mais de 2 anos **quando** roda `anonimizar-corretores` **então** é anonimizado.
 - **Dado** um corretor com `fim_parceria_em` há mais de 5 anos **quando** roda `anonimizar-corretores` **então** contatos, documento, SUSEP, nascimento, bancários e resumos ficam nulos, nome vira "Corretor anonimizado" e o id permanece.
 - **Dado** um corretor encerrado há menos de 5 anos **quando** roda a anonimização **então** nada muda.
 - **Dado** a migração 0003 **quando** roda upgrade, downgrade e upgrade **então** termina sem erro.
@@ -163,7 +166,7 @@ O Codex ficou sem cota; a revisão foi feita pelo Claude.
 |---|---|---|
 | [ALTA] Papel relido por `app.usuario`, que `crm_app` pode forjar com `set_config` → vira gestor | Aplicar | Escalada de permissão; agora identidade vem de `app.sessao` validada em `sessoes` |
 | [MEDIA] `autor_id` da interação com default do GUC, sem WITH CHECK | Aplicar | Permitia registrar interação em nome de outro usuário |
-| [MEDIA] Titular e documento de terceiro na conta bancária | Aplicar (pergunta 7) | Dado pessoal de terceiro e risco de desvio de repasse |
+| [MEDIA] Titular e documento de terceiro na conta bancária | Aplicar com ajuste do Enzo | Titular só o corretor ou a corretora PJ dele; PF terceira não |
 | [MEDIA] Função SECURITY DEFINER por linha nas políticas | Aplicar | Custo; initplan com `(SELECT ...)` |
 | [MEDIA] Retenção de 5 anos para prospecto perdido | Aplicar como proposta (pergunta 6) | Minimização (LGPD); depende do Enzo |
 | [BAIXA] `ativo` sem SUSEP só checado na API | Aplicar | CHECK no banco, barato |
@@ -172,11 +175,11 @@ O Codex ficou sem cota; a revisão foi feita pelo Claude.
 | [BAIXA] Dupla aprovação para trocar conta bancária | Adiar | Entra na spec de Comissões (#32), onde há pagamento |
 | [BAIXA] Downgrade apaga dados da carteira | Rejeitar | Ainda sem produção; registrado na spec |
 
-## Perguntas para o Enzo (antes de aprovar)
-1. As etapas `prospecto → em_contato → negociando → ativo → inativo → encerrado` + `perdido` servem?
-2. Comercial pode cadastrar corretor novo (ficando na carteira dele)? A spec assume que sim.
-3. Responsável pode ser também um gestor (carteira própria do gestor)? A spec assume que sim.
-4. A carga inicial das planilhas internas de corretores entra agora ou vira issue separada? A spec deixa fora.
-5. Interação imutável (sem editar/apagar) está ok?
-6. Prospecto `perdido` (nunca virou parceiro) também guarda 5 anos? Pela minimização da LGPD, a spec propõe **2 anos** para `perdido` e 5 anos para quem foi parceiro.
-7. Conta bancária sempre em nome do próprio corretor (sem conta de terceiro) está ok?
+## Respostas do Enzo (2026-11-30)
+1. Etapas: sim.
+2. Comercial cadastra corretor na própria carteira: sim.
+3. Gestor vê tudo; não é responsável de carteira (responsável é sempre comercial).
+4. Carga das planilhas internas: issue separada.
+5. Interação = registro de contato com o corretor (ligação, WhatsApp, reunião, visita). Mantida imutável; correção se faz registrando nova interação.
+6. Retenção: 2 anos para `perdido`, 5 anos para ex-parceiro.
+7. Conta bancária: do corretor ou da corretora (PJ) dele.
