@@ -160,8 +160,9 @@ describe('CorretorPage (/corretores/:id)', () => {
       'SUSEP obrigatória para corretor ativo',
     );
 
-    // Abre aba Interações e registra nova interação
-    fireEvent.click(screen.getByRole('tab', { name: 'Interações' }));
+    // Abre a aba Interações pelo teclado e registra nova interação.
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Dados' }), { key: 'ArrowRight' });
+    expect(screen.getByRole('tab', { name: 'Interações', selected: true })).toHaveFocus();
     expect(await screen.findByText('Primeiro contato comercial.')).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Tipo de contato'), {

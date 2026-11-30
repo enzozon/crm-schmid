@@ -736,13 +736,34 @@ export function CorretorPage({ corretorId }: CorretorPageProps) {
         </div>
       </section>
 
-      <div className="tabs-list" role="tablist" aria-label="Seções do corretor">
+      <div
+        className="tabs-list"
+        role="tablist"
+        aria-label="Seções do corretor"
+        onKeyDown={(event) => {
+          const tabs = Array.from(
+            event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
+          );
+          const index = tabs.findIndex((tab) => tab === event.target);
+          if (index < 0) return;
+          let next: number;
+          if (event.key === 'ArrowLeft') next = (index + tabs.length - 1) % tabs.length;
+          else if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
+          else if (event.key === 'Home') next = 0;
+          else if (event.key === 'End') next = tabs.length - 1;
+          else return;
+          event.preventDefault();
+          tabs[next]?.focus();
+          tabs[next]?.click();
+        }}
+      >
         <button
           id={tabDadosId}
           type="button"
           role="tab"
           className="tab-btn"
           aria-selected={activeTab === 'dados'}
+          tabIndex={activeTab === 'dados' ? 0 : -1}
           aria-controls={panelDadosId}
           onClick={() => setActiveTab('dados')}
         >
@@ -755,6 +776,7 @@ export function CorretorPage({ corretorId }: CorretorPageProps) {
           role="tab"
           className="tab-btn"
           aria-selected={activeTab === 'interacoes'}
+          tabIndex={activeTab === 'interacoes' ? 0 : -1}
           aria-controls={panelInteracoesId}
           onClick={() => setActiveTab('interacoes')}
         >
@@ -768,6 +790,7 @@ export function CorretorPage({ corretorId }: CorretorPageProps) {
             role="tab"
             className="tab-btn"
             aria-selected={activeTab === 'bancario'}
+            tabIndex={activeTab === 'bancario' ? 0 : -1}
             aria-controls={panelBancarioId}
             onClick={() => setActiveTab('bancario')}
           >
