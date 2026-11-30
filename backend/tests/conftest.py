@@ -42,7 +42,10 @@ def app_engine() -> Iterator[Engine]:
 # --- autenticação (spec 005): só dados fictícios (@exemplo.test) ---
 
 SENHA = "senha-ficticia-123"
-TABELAS_AUTH = "login_tentativas, auditoria_auth, convites, sessoes, usuarios, inquilinos"
+TABELAS_AUTH = (
+    "auditoria_dados_bancarios, interacoes_corretor, corretor_dados_bancarios, corretores, "
+    "login_tentativas, auditoria_auth, convites, sessoes, usuarios, inquilinos"
+)
 
 
 @pytest.fixture

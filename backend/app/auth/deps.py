@@ -73,7 +73,8 @@ def _nao_autenticado() -> HTTPException:
 
 
 def usuario_atual(request: Request, db: DbDep) -> UsuarioAtual:
-    """Valida a sessão, fixa app.tenant/app.usuario/app.papel (SET LOCAL) e relê o usuário.
+    """Valida a sessão, fixa app.tenant/app.sessao/app.usuario/app.papel (SET LOCAL) e relê o
+    usuário. As políticas de RLS (0003) resolvem identidade só por app.sessao (hash hex do token).
 
     Ordem de locks (ver migração 0002): advisory de gestores -> usuarios -> sessoes. O toque da
     sessão (auth_sessao trava a linha em sessoes) confirma numa transação própria, então o resto
@@ -82,15 +83,19 @@ def usuario_atual(request: Request, db: DbDep) -> UsuarioAtual:
     token = token_do_cookie(request)
     if token is None:
         raise _nao_autenticado()
+    token_hash = hash_token(token)
     sessao = db.execute(
-        text("SELECT usuario_id, tenant_id FROM auth_sessao(:h)"), {"h": hash_token(token)}
+        text("SELECT usuario_id, tenant_id FROM auth_sessao(:h)"), {"h": token_hash}
     ).first()
     db.commit()
     if sessao is None:
         raise _nao_autenticado()
     db.execute(
-        text("SELECT set_config('app.tenant', :t, true), set_config('app.usuario', :u, true)"),
-        {"t": str(sessao.tenant_id), "u": str(sessao.usuario_id)},
+        text(
+            "SELECT set_config('app.tenant', :t, true), set_config('app.usuario', :u, true),"
+            " set_config('app.sessao', :s, true)"
+        ),
+        {"t": str(sessao.tenant_id), "u": str(sessao.usuario_id), "s": token_hash.hex()},
     )
     usuario = db.execute(
         text(

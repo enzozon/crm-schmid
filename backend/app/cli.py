@@ -1,4 +1,5 @@
 """uv run python -m app.cli criar-gestor --email ... --nome ...  (senha pedida via getpass).
+uv run python -m app.cli anonimizar-corretores  (retenção LGPD da carteira, spec 006).
 
 Atômico e único: auth_criar_primeiro_gestor usa pg_advisory_xact_lock e recusa se já existir
 qualquer gestor; cria o inquilino Schmid se faltar. Só o operador roda: conecta como crm_owner
@@ -55,13 +56,34 @@ def criar_gestor(email: str, nome: str) -> int:
     return 0
 
 
+def anonimizar_corretores() -> int:
+    """Roda corretores_anonimizar_vencidos() como crm_owner; imprime só a contagem."""
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        with Session(engine) as session, session.begin():
+            total = session.execute(text("SELECT corretores_anonimizar_vencidos()")).scalar_one()
+    finally:
+        engine.dispose()
+    print(f"Corretores anonimizados: {total}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     comandos = parser.add_subparsers(dest="comando", required=True)
     gestor = comandos.add_parser("criar-gestor", help="cria o primeiro gestor (uma única vez)")
     gestor.add_argument("--email", required=True)
     gestor.add_argument("--nome", required=True)
+    comandos.add_parser(
+        "anonimizar-corretores", help="anonimiza corretores com retenção vencida (LGPD)"
+    )
     args = parser.parse_args(argv)
+    if args.comando == "anonimizar-corretores":
+        return anonimizar_corretores()
     return criar_gestor(args.email, args.nome)
 
 
