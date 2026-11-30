@@ -271,7 +271,11 @@ def test_lista_mascara_documento_e_busca(equipe: Equipe) -> None:
     assert nomes(busca=formatar_cnpj(CNPJ)) == ["Corretora Fictícia Ltda"]
     assert nomes(busca="99887") == ["Corretor Fictício"]
     assert nomes(busca="ltda") == ["Corretora Fictícia Ltda"]
-    assert nomes(etapa=["prospecto", "ativo"]) == ["Corretor Fictício", "Corretora Fictícia Ltda"]
+    # a ordem entre os dois depende da collation do banco (C local × en_US no CI)
+    assert sorted(nomes(etapa=["prospecto", "ativo"])) == [
+        "Corretor Fictício",
+        "Corretora Fictícia Ltda",
+    ]
     assert nomes(etapa="perdido") == []
     r = equipe["ana"].get("/corretores", params={"por_pagina": 1, "pagina": 2})
     assert r.json()["total"] == 2 and len(r.json()["itens"]) == 1
