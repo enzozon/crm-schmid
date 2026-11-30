@@ -1,0 +1,122 @@
+from collections.abc import Iterator
+from io import BytesIO
+from pathlib import PurePath
+
+from openpyxl import load_workbook
+
+from .modelos import PERIODOS, PRODUTOS, ChaveTotal, ErroImportacao, LinhaGrupo, LoteNormalizado
+from .normalizacao import (
+    definir_corte,
+    inteiro,
+    linha_producao,
+    normalizar,
+    numero,
+    texto,
+    validar_producao,
+)
+
+CABECALHO = (
+    "grupo ou assessoria",
+    "ipssoa",
+    "desc sgmto prod",
+    "realizado",
+    "real obj",
+    "itens",
+    "realizado",
+    "real obj",
+    "itens",
+)
+
+
+def detectar(nome: str, dados: bytes) -> bool:
+    if PurePath(nome).suffix.lower() != ".xlsx" or not dados.startswith(b"PK"):
+        return False
+    try:
+        livro = load_workbook(BytesIO(dados), read_only=True)
+        try:
+            linhas = livro["Export"].values
+            cabecalho = tuple(map(normalizar, next(linhas, ())))
+            return cabecalho[1:3] == CABECALHO[1:3]
+        finally:
+            livro.close()
+    except Exception:
+        return False
+
+
+def ler(dados: bytes, *, nome: str = "") -> LoteNormalizado:
+    try:
+        livro = load_workbook(BytesIO(dados), read_only=True, data_only=True)
+        try:
+            return _ler_linhas(livro["Export"].values)
+        finally:
+            livro.close()
+    except ErroImportacao:
+        raise
+    except Exception:
+        raise ErroImportacao("Não foi possível ler a planilha BI.") from None
+
+
+def _ler_linhas(linhas: Iterator[tuple[object, ...]]) -> LoteNormalizado:
+    cabecalho = tuple(map(normalizar, next(linhas, ())))
+    if cabecalho[:9] != CABECALHO:
+        raise ErroImportacao("Cabeçalho obrigatório ausente na aba Export.")
+    lote = LoteNormalizado(fonte="bi_xlsx")
+    totais: dict[ChaveTotal, LinhaGrupo] = {}
+    grupo = corretor = ""
+    linha_corretor = 0
+    for ordinal, linha in enumerate(linhas, 2):
+        if not any(texto(valor) for valor in linha):
+            continue
+        a, b, c = (texto(valor) for valor in linha[:3])
+        if normalizar(a).startswith("filtros"):
+            definir_corte(lote, a)
+            break
+        resumo = normalizar(a) == "resumo"
+        geral = normalizar(a) == "total" and not b
+        if not (resumo or geral):
+            if a and a != grupo:
+                grupo, corretor = a, ""
+            if b:
+                corretor = b
+                linha_corretor = ordinal
+        total_grupo = geral or resumo or normalizar(corretor) == "total"
+        rotulo = normalizar(b if resumo else c) or "total"
+        produto = "total" if rotulo == "total" else PRODUTOS.get(rotulo)
+        if produto is None:
+            raise ErroImportacao(f"Produto desconhecido na linha {ordinal}.")
+        if not (total_grupo or corretor):
+            raise ErroImportacao(f"Corretor ausente na linha {ordinal}.")
+        for bloco, periodo in enumerate(PERIODOS):
+            inicio = 3 + 3 * bloco
+            realizado, pct, itens = (
+                numero(linha[i], ordinal, i + 1) for i in range(inicio, inicio + 3)
+            )
+            cr_real = 9 + bloco
+            cr_itens = 11 + bloco
+            registro = LinhaGrupo(
+                produto=produto,
+                periodo=periodo,
+                realizado=realizado,
+                pct_real_obj=pct if total_grupo else None,
+                itens=inteiro(itens, ordinal, inicio + 3),
+                pct_cresc_real=numero(linha[cr_real], ordinal, cr_real + 1)
+                if len(linha) > cr_real
+                else None,
+                pct_cresc_itens=numero(linha[cr_itens], ordinal, cr_itens + 1)
+                if len(linha) > cr_itens
+                else None,
+            )
+            if total_grupo:
+                totais[periodo, produto] = registro
+            else:
+                lote.producao.append(
+                    linha_producao(
+                        registro,
+                        ordinal,
+                        corretor,
+                        linha_origem_corretor=linha_corretor,
+                        pct_obj_grupo_bi=pct,
+                    )
+                )
+    lote.grupo = list(totais.values())
+    return validar_producao(lote)
