@@ -137,17 +137,17 @@
           "nomeSegurado": {
             "type": "string",
             "description": "Nome do segurado",
-            "example": "João da Silva"
+            "example": "Nome Exemplo"
           },
           "cpfCnpjSegurado": {
             "type": "string",
             "description": "CPF ou CNPJ do segurado",
-            "example": "12345678901"
+            "example": "00000000000"
           },
           "placa": {
             "type": "string",
             "description": "Placa do veículo",
-            "example": "ABC1234"
+            "example": "AAA0000"
           },
           "chassi": {
             "type": "string",
@@ -191,7 +191,7 @@
             "type": "integer",
             "format": "int64",
             "description": "CPF ou CNPJ do corretor",
-            "example": 12345678901
+            "example": 0
           },
           "apolices": {
             "type": "array",
@@ -323,7 +323,7 @@
           "placa": {
             "type": "string",
             "description": "Placa do veículo",
-            "example": "ABC-1234"
+            "example": "AAA-0000"
           },
           "chassi": {
             "type": "string",
@@ -397,12 +397,12 @@
           "nomeSegurado": {
             "type": "string",
             "description": "Nome do segurado",
-            "example": "João da Silva"
+            "example": "Nome Exemplo"
           },
           "cpfCnpjSegurado": {
             "type": "string",
             "description": "CPF ou CNPJ do segurado",
-            "example": "123.456.789-00"
+            "example": "000.000.000-00"
           }
         }
       }

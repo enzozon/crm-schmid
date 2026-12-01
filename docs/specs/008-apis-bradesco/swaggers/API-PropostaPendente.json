@@ -85,11 +85,11 @@
         "properties": {
           "cnpjProvedor": {
             "type": "string",
-            "example": "12345678000195"
+            "example": "00000000000000"
           },
           "cpfCnpjCorretor": {
             "type": "string",
-            "example": "12345678000195"
+            "example": "00000000000000"
           },
           "featureToggle": {
             "type": "string",
@@ -207,12 +207,12 @@
           "nome": {
             "type": "string",
             "description": "Nome do proponente",
-            "example": "João Silva"
+            "example": "Nome Exemplo"
           },
           "cpfCnpjProponente": {
             "type": "integer",
             "description": "CPF ou CNPJ do proponente",
-            "example": 12345678901
+            "example": 0
           }
         }
       },
@@ -257,7 +257,7 @@
           "placa": {
             "type": "string",
             "description": "Placa do veículo",
-            "example": "ABC-1234"
+            "example": "AAA-0000"
           }
         }
       },

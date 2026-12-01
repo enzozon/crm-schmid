@@ -209,7 +209,7 @@
           "cpfCnpjCorretor": {
             "type": "string",
             "description": "CPF ou CNPJ do corretor",
-            "example": "12345678901"
+            "example": "00000000000"
           },
           "codigoSucursal": {
             "type": "string",

@@ -352,7 +352,7 @@
           "email": {
             "type": "string",
             "description": "Email do segurado",
-            "example": "exemplo@dominio.com"
+            "example": "exemplo@exemplo.com"
           },
           "tipoCliente": {
             "type": "string",
@@ -367,7 +367,7 @@
           "nome": {
             "type": "string",
             "description": "Nome da pessoa",
-            "example": "João Silva"
+            "example": "Nome Exemplo"
           },
           "tipoPessoa": {
             "type": "string",
@@ -377,7 +377,7 @@
           "cpfCnpj": {
             "type": "integer",
             "description": "CPF ou CNPJ da pessoa",
-            "example": 12345678901
+            "example": 0
           },
           "indicadorEstadoCivil": {
             "type": "string",
@@ -406,12 +406,12 @@
           "nome": {
             "type": "string",
             "description": "Nome do condutor",
-            "example": "João da Silva"
+            "example": "Nome Exemplo"
           },
           "cpfCnpj": {
             "type": "integer",
             "description": "CPF ou CNPJ do condutor",
-            "example": 12345678901
+            "example": 0
           },
           "indicadorEstadoCivil": {
             "type": "string",
@@ -459,7 +459,7 @@
           "placa": {
             "type": "string",
             "description": "Placa do veículo",
-            "example": "ABC-1234"
+            "example": "AAA-0000"
           },
           "modelo": {
             "type": "string",
@@ -658,7 +658,7 @@
           "email": {
             "type": "string",
             "description": "Email do risco",
-            "example": "exemplo@dominio.com"
+            "example": "exemplo@exemplo.com"
           },
           "codigoSucursal": {
             "type": "integer",
@@ -771,7 +771,7 @@
           "email": {
             "type": "string",
             "description": "Email de contato",
-            "example": "exemplo@dominio.com"
+            "example": "exemplo@exemplo.com"
           },
           "telefones": {
             "type": "array",
@@ -842,12 +842,12 @@
           "nome": {
             "type": "string",
             "description": "Nome do corretor",
-            "example": "João da Silva"
+            "example": "Nome Exemplo"
           },
           "cpfCnpj": {
             "type": "integer",
             "description": "CPF ou CNPJ do corretor",
-            "example": 12345678901
+            "example": 0
           },
           "cpd": {
             "type": "integer",
@@ -869,7 +869,7 @@
           "email": {
             "type": "string",
             "description": "Email do corretor",
-            "example": "joao.silva@exemplo.com"
+            "example": "exemplo@exemplo.com"
           },
           "enderecos": {
             "type": "array",
@@ -917,12 +917,12 @@
           "ddd": {
             "type": "integer",
             "description": "Código de área (DDD)",
-            "example": 11
+            "example": 0
           },
           "numero": {
             "type": "integer",
             "description": "Número de telefone",
-            "example": 987654321
+            "example": 0
           }
         }
       },

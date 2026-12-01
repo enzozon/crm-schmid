@@ -67,7 +67,7 @@
                     },
                     "proponente": {
                       "tipoDocumento": "CPF",
-                      "numeroDocumento": "82542760756",
+                      "numeroDocumento": "00000000000",
                       "dataNascimento": "01/01/1990"
                     }
                   }
@@ -83,7 +83,7 @@
                     },
                     "proponente": {
                       "tipoDocumento": "CPF",
-                      "numeroDocumento": "82542760756",
+                      "numeroDocumento": "00000000000",
                       "dataNascimento": "01/01/1990"
                     }
                   }
@@ -99,7 +99,7 @@
                     },
                     "proponente": {
                       "tipoDocumento": "CNPJ",
-                      "numeroDocumento": "87960950000121"
+                      "numeroDocumento": "00000000000000"
                     }
                   }
                 },
@@ -114,7 +114,7 @@
                     },
                     "proponente": {
                       "tipoDocumento": "CPF",
-                      "numeroDocumento": "82542760756",
+                      "numeroDocumento": "00000000000",
                       "dataNascimento": "01/01/1990"
                     }
                   }
@@ -130,7 +130,7 @@
                     },
                     "proponente": {
                       "tipoDocumento": "CNPJ",
-                      "numeroDocumento": "87960950000121"
+                      "numeroDocumento": "00000000000000"
                     }
                   }
                 },
@@ -145,11 +145,11 @@
                     },
                     "proponente": {
                       "tipoDocumento": "CNPJ",
-                      "numeroDocumento": "87960950000121"
+                      "numeroDocumento": "00000000000000"
                     },
                     "representante": {
                       "tipoDocumento": "CPF",
-                      "numeroDocumento": "82542760756",
+                      "numeroDocumento": "00000000000",
                       "dataNascimento": "01/01/1986"
                     }
                   }
@@ -165,11 +165,11 @@
                     },
                     "proponente": {
                       "tipoDocumento": "CNPJ",
-                      "numeroDocumento": "87960950000121"
+                      "numeroDocumento": "00000000000000"
                     },
                     "representante": {
                       "tipoDocumento": "CNPJ",
-                      "numeroDocumento": "81731250000132"
+                      "numeroDocumento": "00000000000000"
                     }
                   }
                 }
@@ -1715,7 +1715,7 @@
                       {
                         "documento": {
                           "tipoDocumento": "CPF",
-                          "numeroDocumento": "82542760756",
+                          "numeroDocumento": "00000000000",
                           "dataEmissao": "13/02/1976",
                           "orgaoExpedidor": ""
                         }
@@ -1731,7 +1731,7 @@
                       {
                         "documento": {
                           "tipoDocumento": "CNPJ",
-                          "numeroDocumento": "87960950000121",
+                          "numeroDocumento": "00000000000000",
                           "dataEmissao": "",
                           "orgaoExpedidor": ""
                         }
@@ -1739,7 +1739,7 @@
                     ],
                     "quadroSocietario": [
                       {
-                        "nome": "MARIA AMELIA",
+                        "nome": "Nome Exemplo",
                         "atribuicoes": {
                           "funcao": "1"
                         },
@@ -1747,7 +1747,7 @@
                           {
                             "documento": {
                               "tipoDocumento": "CPF",
-                              "numeroDocumento": "82542760756",
+                              "numeroDocumento": "00000000000",
                               "dataEmissao": "",
                               "orgaoExpedidor": ""
                             }
@@ -1765,7 +1765,7 @@
                       {
                         "documento": {
                           "tipoDocumento": "CPF",
-                          "numeroDocumento": "82542760756",
+                          "numeroDocumento": "00000000000",
                           "dataEmissao": "13/02/1976",
                           "orgaoExpedidor": "IFP"
                         }
@@ -1773,7 +1773,7 @@
                       {
                         "documento": {
                           "tipoDocumento": "CNPJ",
-                          "numeroDocumento": "87960950000121",
+                          "numeroDocumento": "00000000000000",
                           "dataEmissao": "",
                           "orgaoExpedidor": ""
                         }
@@ -1841,7 +1841,7 @@
                       "pessoaFisica": {
                         "dataNascimento": "13/02/1976",
                         "estadoCivil": "7",
-                        "nome": "MARIA AMELIA",
+                        "nome": "Nome Exemplo",
                         "sexo": "F",
                         "tipoPessoa": "1",
                         "profissao": {
@@ -1868,7 +1868,7 @@
                       {
                         "contato": {
                           "tipo": "email",
-                          "valor": "renatymenezyz@pol.com.br"
+                          "valor": "exemplo@exemplo.com"
                         }
                       }
                     ],
@@ -1897,8 +1897,8 @@
                   "value": {
                     "dadosCadastrais": {
                       "pessoaJuridica": {
-                        "razaoSocial": "LOJA DA FEIRA S/A",
-                        "nomeFantasia": "Feira",
+                        "razaoSocial": "Nome Exemplo",
+                        "nomeFantasia": "Nome Exemplo",
                         "descricaoAtividadeEconomica": "LOJAS DE DEPARTAMENTOS OU MAGAZINES, EXCETO LOJAS FRANCAS (DUTY FREE)",
                         "cnae": "8713004",
                         "classe": "03",
@@ -1923,7 +1923,7 @@
                       {
                         "contato": {
                           "tipo": "email",
-                          "valor": "renatmenezys@pol.com.br"
+                          "valor": "exemplo@exemplo.com"
                         }
                       }
                     ],
@@ -1952,8 +1952,8 @@
                   "value": {
                     "dadosCadastrais": {
                       "pessoaJuridica": {
-                        "razaoSocial": "LOJA DA FEIRA S/A",
-                        "nomeFantasia": "Feira",
+                        "razaoSocial": "Nome Exemplo",
+                        "nomeFantasia": "Nome Exemplo",
                         "descricaoAtividadeEconomica": "LOJAS DE DEPARTAMENTOS OU MAGAZINES, EXCETO LOJAS FRANCAS (DUTY FREE)",
                         "cnae": "4713004",
                         "classe": "03",
@@ -1964,7 +1964,7 @@
                       "pessoaFisica": {
                         "dataNascimento": "13/02/1976",
                         "estadoCivil": "3",
-                        "nome": "MARIA AMELIA",
+                        "nome": "Nome Exemplo",
                         "sexo": "F",
                         "tipoPessoa": "1",
                         "profissao": {
@@ -1991,7 +1991,7 @@
                       {
                         "contato": {
                           "tipo": "email",
-                          "valor": "renatymenezyz@pol.com.br"
+                          "valor": "exemplo@exemplo.com"
                         }
                       }
                     ],
@@ -2799,7 +2799,7 @@
                               "pessoaFisica": {
                                 "dataNascimento": "13/02/1976",
                                 "estadoCivil": "7",
-                                "nome": "MARIA AMELIA",
+                                "nome": "Nome Exemplo",
                                 "sexo": "F",
                                 "tipoPessoa": "1",
                                 "profissao": {
@@ -2831,7 +2831,7 @@
                               {
                                 "documento": {
                                   "tipoDocumento": "RG",
-                                  "numeroDocumento": "123456789",
+                                  "numeroDocumento": "000000000",
                                   "dataEmissao": "01/01/0001",
                                   "orgaoExpedidor": "IFP"
                                 }
@@ -2976,8 +2976,8 @@
                           "representante": {
                             "dadosCadastrais": {
                               "pessoaJuridica": {
-                                "razaoSocial": "51.731.250 SILVA GOMES",
-                                "nomeFantasia": "SILVA",
+                                "razaoSocial": "Nome Exemplo",
+                                "nomeFantasia": "Nome Exemplo",
                                 "descricaoAtividadeEconomica": "SERVICOS DE MALOTE NAO REALIZADOS PELO CORREIO NACIONAL",
                                 "cnae": "8320201",
                                 "classe": "03",
@@ -2989,7 +2989,7 @@
                               {
                                 "documento": {
                                   "tipoDocumento": "CNPJ",
-                                  "numeroDocumento": "81731250000132",
+                                  "numeroDocumento": "00000000000000",
                                   "dataEmissao": "",
                                   "orgaoExpedidor": ""
                                 }
@@ -3282,21 +3282,21 @@
                         "usuario": "API-RE"
                       },
                       "dadosPessoais": {
-                        "nome": "João Manoel",
+                        "nome": "Nome Exemplo",
                         "dataNascimento": "01/01/1070",
                         "sexo": "M",
                         "estadoCivil": "1"
                       },
                       "contato": {
-                        "dddTelefone": "21",
-                        "numeroTelefone": "82920196",
-                        "dddCelular": "21",
-                        "numeroCelular": "885311777",
-                        "email": "email@provedor.com.br"
+                        "dddTelefone": "00",
+                        "numeroTelefone": "00000000",
+                        "dddCelular": "00",
+                        "numeroCelular": "000000000",
+                        "email": "exemplo@exemplo.com"
                       },
                       "documento": {
                         "tipoDocumento": "RG",
-                        "numeroDocumento": "812578028",
+                        "numeroDocumento": "000000000",
                         "dataExpedicaoDocumento": "01/01/1985",
                         "orgaoExpeditorDocumento": "IFP"
                       },
@@ -3338,21 +3338,21 @@
                         "usuario": "API-RE"
                       },
                       "pessoaJuridica": {
-                        "razaoSocial": "SENSEDIA S/A",
+                        "razaoSocial": "Nome Exemplo",
                         "cnae": "82914389",
                         "classe": "A",
-                        "cnpj": "43471859000191"
+                        "cnpj": "00000000000000"
                       },
                       "contato": {
-                        "dddTelefone": "21",
-                        "numeroTelefone": "82920196",
-                        "dddCelular": "21",
-                        "numeroCelular": "885311777",
-                        "email": "email@provedor.com.br"
+                        "dddTelefone": "00",
+                        "numeroTelefone": "00000000",
+                        "dddCelular": "00",
+                        "numeroCelular": "000000000",
+                        "email": "exemplo@exemplo.com"
                       },
                       "documento": {
                         "tipoDocumento": "RG",
-                        "numeroDocumento": "812578028",
+                        "numeroDocumento": "000000000",
                         "dataExpedicaoDocumento": "01/01/1985",
                         "orgaoExpeditorDocumento": "IFP"
                       },
@@ -3445,7 +3445,7 @@
                             "pessoaFisica": {
                               "dataNascimento": "01/01/1950",
                               "estadoCivil": "7",
-                              "nome": "João da Silva",
+                              "nome": "Nome Exemplo",
                               "sexo": "M",
                               "tipoPessoa": "1",
                               "profissao": {
@@ -3458,9 +3458,9 @@
                           },
                           "documentos": [
                             {
-                              "cpfCnpj": "82345678900",
+                              "cpfCnpj": "00000000000",
                               "tipoDocumento": "RG",
-                              "numeroDocumento": "823456789",
+                              "numeroDocumento": "000000000",
                               "dataExpedicaoDocumento": "01/01/1970",
                               "orgaoExpedidorDocumento": "IFP"
                             }
@@ -3488,7 +3488,7 @@
                             },
                             {
                               "tipo": "email",
-                              "valor": "asd@sensedia.com"
+                              "valor": "exemplo@exemplo.com"
                             }
                           ]
                         }
@@ -3531,17 +3531,17 @@
                         "proponente": {
                           "dadosCadastrais": {
                             "pessoaJuridica": {
-                              "razaoSocial": "MAGAZINE LUIZA S/A",
+                              "razaoSocial": "Nome Exemplo",
                               "cnae": "82348112500",
                               "classe": "3",
-                              "cnpj": "87960950000121"
+                              "cnpj": "00000000000000"
                             }
                           },
                           "documentos": [
                             {
-                              "cpfCnpj": "87960950000121",
+                              "cpfCnpj": "00000000000000",
                               "tipoDocumento": "CNPJ",
-                              "numeroDocumento": "87960950000121"
+                              "numeroDocumento": "00000000000000"
                             }
                           ],
                           "enderecos": [
@@ -3570,7 +3570,7 @@
                             },
                             {
                               "tipo": "email",
-                              "valor": "asd@sensedia.com"
+                              "valor": "exemplo@exemplo.com"
                             }
                           ]
                         }
@@ -4250,7 +4250,7 @@
                       "itens": [
                         {
                           "idPet": "1",
-                          "nomePet": "cachorroLatidor",
+                          "nomePet": "Nome Exemplo",
                           "idCtpoRisco": "1",
                           "descricaoCtpoRisco": "CACHORRO"
                         }
@@ -5269,7 +5269,7 @@
           "nomePet": {
             "type": "string",
             "description": "Nome do pet.",
-            "example": "cachorroLatidor"
+            "example": "Nome Exemplo"
           },
           "idCtpoRisco": {
             "type": "string",
@@ -5296,7 +5296,7 @@
           "numeroDocumento": {
             "type": "string",
             "description": "Número do documento.",
-            "example": 12345678900
+            "example": 0
           },
           "idCertificado": {
             "type": "string",
@@ -5935,12 +5935,12 @@
           "nomeParceiro": {
             "type": "string",
             "description": "Nome do parceiro",
-            "example": "Lojas Tabajara"
+            "example": "Nome Exemplo"
           },
           "nomeParceria": {
             "type": "string",
             "description": "Nome da parceria",
-            "example": "Parceria ABC"
+            "example": "Nome Exemplo"
           },
           "produtos": {
             "type": "array",
@@ -6284,7 +6284,7 @@
           "cpfCnpj": {
             "type": "string",
             "description": "CPF/CNPJ",
-            "example": "12345678900"
+            "example": "00000000000"
           },
           "tipoPessoa": {
             "type": "string",
@@ -6410,27 +6410,27 @@
           "dddTelefone": {
             "type": "string",
             "description": "DDD do telefone fixo do segurado",
-            "example": "11"
+            "example": "00"
           },
           "numeroTelefone": {
             "type": "string",
             "description": "Número do telefone fixo do segurado",
-            "example": "999990000"
+            "example": "000000000"
           },
           "dddCelular": {
             "type": "string",
             "description": "DDD do telefone móvel do segurado",
-            "example": "11"
+            "example": "00"
           },
           "numeroCelular": {
             "type": "string",
             "description": "Número do telefone móvel do segurado",
-            "example": "99990000"
+            "example": "00000000"
           },
           "email": {
             "type": "string",
             "description": "Email do segurado",
-            "example": "email@email.com"
+            "example": "exemplo@exemplo.com"
           }
         },
         "description": "Informações de contato do segurado"
@@ -6475,7 +6475,7 @@
           "nome": {
             "type": "string",
             "description": "Nome do segurado",
-            "example": "Marcos Prime"
+            "example": "Nome Exemplo"
           },
           "dataNascimento": {
             "type": "string",
@@ -6512,7 +6512,7 @@
           "numeroDocumento": {
             "type": "string",
             "description": "Número do documento do segurado",
-            "example": "118552505"
+            "example": "000000000"
           },
           "dataExpedicaoDocumento": {
             "type": "string",
@@ -6853,7 +6853,7 @@
           },
           "nome": {
             "type": "string",
-            "example": "João da Silva"
+            "example": "Nome Exemplo"
           },
           "sexo": {
             "type": "string",
@@ -6905,7 +6905,7 @@
         "properties": {
           "razaoSocial": {
             "type": "string",
-            "example": "Sensedia SA"
+            "example": "Nome Exemplo"
           },
           "cnae": {
             "type": "string",
@@ -6917,7 +6917,7 @@
           },
           "cnpj": {
             "type": "string",
-            "example": "82345678000190"
+            "example": "00000000000000"
           }
         },
         "description": "Informações de pessoa juridica do proponente do seguro"
@@ -6927,7 +6927,7 @@
         "properties": {
           "cpfCnpj": {
             "type": "string",
-            "example": "82345678900"
+            "example": "00000000000"
           },
           "tipoDocumento": {
             "type": "string",
@@ -6935,7 +6935,7 @@
           },
           "numeroDocumento": {
             "type": "string",
-            "example": "82345678900"
+            "example": "00000000000"
           },
           "dataExpedicaoDocumento": {
             "type": "string",
@@ -7088,27 +7088,27 @@
           "dddTelefone": {
             "type": "string",
             "description": "ODD do telefone fixo do segurado",
-            "example": "21"
+            "example": "00"
           },
           "numeroTelefone": {
             "type": "string",
             "description": "Número do telefone fixo do segurado",
-            "example": "999998888"
+            "example": "000000000"
           },
           "dddCelular": {
             "type": "string",
             "description": "DDD do telefone móvel do segurado",
-            "example": "21"
+            "example": "00"
           },
           "numeroMovel": {
             "type": "string",
             "description": "Número do telefone móvel do segurado",
-            "example": "999992222"
+            "example": "000000000"
           },
           "email": {
             "type": "string",
             "description": "Email do segurado",
-            "example": "email@email.com.br"
+            "example": "exemplo@exemplo.com"
           }
         },
         "description": "Informações de contato do segurado"
@@ -7205,7 +7205,7 @@
           "nome": {
             "type": "string",
             "description": "Nome do segurado",
-            "example": "Marcos Prime"
+            "example": "Nome Exemplo"
           },
           "dataNascimento": {
             "type": "string",
@@ -7236,7 +7236,7 @@
           "cpfCnpj": {
             "type": "string",
             "description": "CPF OU CNPJ do segurado",
-            "example": "12345678900"
+            "example": "00000000000"
           },
           "tipoDocumento": {
             "type": "string",
@@ -7246,7 +7246,7 @@
           "numeroDocumento": {
             "type": "string",
             "description": "Número do documento do segurado",
-            "example": "118552505"
+            "example": "000000000"
           },
           "dataExpedicaoDocumento": {
             "type": "string",
@@ -7343,7 +7343,7 @@
           "nomeParceiro": {
             "type": "string",
             "description": "Nome do parceiro",
-            "example": "Varejo comercial"
+            "example": "Nome Exemplo"
           },
           "idCertificado": {
             "type": "string",
@@ -7469,13 +7469,13 @@
           "nomeSegurado": {
             "type": "string",
             "description": "Nome do segurado",
-            "example": "JOÃO DA SILVA JUNIOR"
+            "example": "Nome Exemplo"
           },
           "numeroDocumento": {
             "type": "integer",
             "description": "Número do documento",
             "format": "int64",
-            "example": 1
+            "example": 0
           },
           "situacaoDocumento": {
             "type": "string",
@@ -8477,7 +8477,7 @@
           "numeroDocumento": {
             "type": "string",
             "description": "Número do documento",
-            "example": "123456789"
+            "example": "000000000"
           },
           "dataEmissao": {
             "type": "string",
@@ -8505,12 +8505,12 @@
           "razaoSocial": {
             "type": "string",
             "description": "Razão social da empresa",
-            "example": "Sensedia SA"
+            "example": "Nome Exemplo"
           },
           "nomeFantasia": {
             "type": "string",
             "description": "Nome fantasia da empresa",
-            "example": "Sensedia"
+            "example": "Nome Exemplo"
           },
           "descricaoAtividadeEconomica": {
             "type": "string",
@@ -8552,7 +8552,7 @@
           "nome": {
             "type": "string",
             "description": "Informações da nome do socio",
-            "example": "Jose de Souza"
+            "example": "Nome Exemplo"
           },
           "atribuicoes": {
             "$ref": "#/components/schemas/AtribuicaoPCI"
@@ -8756,7 +8756,7 @@
           "nome": {
             "type": "string",
             "description": "Nome",
-            "example": "João da Silva"
+            "example": "Nome Exemplo"
           },
           "sexo": {
             "type": "string",
@@ -9659,7 +9659,7 @@
           "numeroDocumento": {
             "type": "string",
             "description": "Numero do documento a ser analisado",
-            "example": "11111111111"
+            "example": "00000000000"
           },
           "dataNascimento": {
             "type": "string",
@@ -9746,12 +9746,12 @@
           "documento": {
             "type": "string",
             "description": "Numero do documento retornado da base de dados",
-            "example": "11111111111"
+            "example": "00000000000"
           },
           "nome": {
             "type": "string",
             "description": "Nome retornado da base de dados",
-            "example": "Bill Gates"
+            "example": "Nome Exemplo"
           },
           "sexo": {
             "type": "string",
@@ -9771,12 +9771,12 @@
           "email": {
             "type": "string",
             "description": "Email retornado da base de dados",
-            "example": "email@email.com.br"
+            "example": "exemplo@exemplo.com"
           },
           "telefones": {
             "type": "string",
             "description": "Lista de telefones retornado da base de dados",
-            "example": "{(21) 32920196, (21)22531177}"
+            "example": "{(00) 00000000, (00)00000000}"
           },
           "aprovacao": {
             "type": "string",
@@ -9806,7 +9806,7 @@
           "documento": {
             "type": "string",
             "description": "Numero do documento retornado pela base de dados",
-            "example": "47960950000121"
+            "example": "00000000000000"
           },
           "cnae": {
             "type": "string",
@@ -9816,7 +9816,7 @@
           "razaoSocial": {
             "type": "string",
             "description": "Razão social retornado da base de dados",
-            "example": "EMPRESA S/A"
+            "example": "Nome Exemplo"
           },
           "codigoAtividadeEconomica": {
             "type": "string",
@@ -9846,17 +9846,17 @@
           "telefones": {
             "type": "string",
             "description": "Lista de telefones retornado da base de dados",
-            "example": "{(21) 32920196}"
+            "example": "{(00) 00000000}"
           },
           "email": {
             "type": "string",
             "description": "Email retornado da base de dados",
-            "example": "email@email.com.br"
+            "example": "exemplo@exemplo.com"
           },
           "celular": {
             "type": "string",
             "description": "Numero de celular retornado da base de dados",
-            "example": "(21) 932920196"
+            "example": "(00) 000000000"
           },
           "aprovacao": {
             "type": "string",
@@ -9944,7 +9944,7 @@
           "documento": {
             "type": "string",
             "description": "Numero do documento a ser consultado",
-            "example": "12345678910"
+            "example": "00000000000"
           },
           "cep": {
             "type": "string",
@@ -10000,7 +10000,7 @@
           "documento": {
             "type": "string",
             "description": "Numero do documento consultado",
-            "example": "11111111111"
+            "example": "00000000000"
           },
           "cep": {
             "type": "string",

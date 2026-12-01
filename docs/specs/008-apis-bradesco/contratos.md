@@ -104,3 +104,21 @@ marca `grant_type`, `scope`, `client_id`, `client_secret` e `token` como obrigat
 O sucesso retorna `access_token`, `token_type` e `expires_in`. Confirmar o papel do
 campo `token` e o fluxo de credenciais no onboarding. A aquisição de token fica
 fora do adapter de consulta.
+
+## Exemplos sintéticos nos Swaggers
+
+| Arquivo | Valores substituídos |
+|---|---:|
+| `API-ApolicesARenovar.json` | 7 |
+| `API-Autenticacao.json` | 0 |
+| `API-ConsultarSaldoDCE.json` | 1 |
+| `API-DetalhesDaApolice2.json` | 13 |
+| `API-ListaEndosso2.json` | 0 |
+| `API-ListarApolices-v.json` | 7 |
+| `API-ParcelasEmAberto.json` | 9 |
+| `API-ParcelasEmAtraso.json` | 7 |
+| `API-ParcelasPorApolice.json` | 9 |
+| `API-PropostaPendente.json` | 5 |
+| `API-RecuperaCotacaoCSP-v2.json` | 14 |
+| `API_RE_v2_3_22.json` | 99 |
+| `Consultas_v2_3_4.json` | 11 |

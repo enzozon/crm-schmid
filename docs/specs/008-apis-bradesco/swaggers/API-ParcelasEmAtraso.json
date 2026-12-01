@@ -102,13 +102,13 @@
             "type": "integer",
             "format": "int64",
             "description": "CNPJ do provedor",
-            "example": 12345678000195
+            "example": 0
           },
           "cpfCnpjCorretor": {
             "type": "integer",
             "format": "int64",
             "description": "CPF ou CNPJ do corretor",
-            "example": 12345678901
+            "example": 0
           },
           "featureToggle": {
             "type": "array",
@@ -344,12 +344,12 @@
           "nome": {
             "type": "string",
             "description": "Nome do segurado",
-            "example": "João da Silva"
+            "example": "Nome Exemplo"
           },
           "email": {
             "type": "string",
             "description": "Email do segurado",
-            "example": "joao.silva@example.com"
+            "example": "exemplo@exemplo.com"
           },
           "telefones": {
             "type": "array",
@@ -361,7 +361,7 @@
           "cpfCnpj": {
             "type": "string",
             "description": "CPF ou CNPJ do segurado",
-            "example": "123.456.789-00"
+            "example": "000.000.000-00"
           }
         }
       },
@@ -371,7 +371,7 @@
           "emailDestino": {
             "type": "string",
             "description": "Email de destino",
-            "example": "exemplo@dominio.com"
+            "example": "exemplo@exemplo.com"
           },
           "dataEnvio": {
             "type": "string",
@@ -438,7 +438,7 @@
           "telefone": {
             "type": "string",
             "description": "Número do telefone",
-            "example": "11987654321"
+            "example": "00000000000"
           }
         }
       },

@@ -155,7 +155,7 @@
           "nuCpfCnpjCorretor": {
             "type": "string",
             "description": "Número do CPF ou CNPJ do corretor",
-            "example": "12345678901"
+            "example": "00000000000"
           },
           "cdModalidade": {
             "type": "string",
@@ -631,7 +631,7 @@
           "nomePrincipalCondutor": {
             "type": "string",
             "description": "Nome do principal condutor",
-            "example": "João Silva"
+            "example": "Nome Exemplo"
           },
           "retornoQar": {
             "$ref": "#/components/schemas/RetornoQuestionarioQar"
@@ -821,7 +821,7 @@
           "nuPlaca": {
             "type": "string",
             "description": "Número da placa",
-            "example": "ABC1234"
+            "example": "AAA0000"
           },
           "nuAnoFabricacao": {
             "type": "integer",
@@ -1026,7 +1026,7 @@
           "nuCpfCnpjCorretor": {
             "type": "string",
             "description": "Número do CPF/CNPJ do corretor",
-            "example": "12345678901"
+            "example": "00000000000"
           },
           "flCcb": {
             "type": "string",
@@ -1214,7 +1214,7 @@
           "cpfCondutor": {
             "type": "integer",
             "description": "CPF do condutor",
-            "example": 12345678901
+            "example": 0
           },
           "dataNascimentoCondutor": {
             "type": "integer",
@@ -1301,12 +1301,12 @@
           "nomeSegurado": {
             "type": "string",
             "description": "Nome do segurado",
-            "example": "João da Silva"
+            "example": "Nome Exemplo"
           },
           "cpfCnpjSegurado": {
             "type": "integer",
             "description": "CPF ou CNPJ do segurado",
-            "example": 12345678901
+            "example": 0
           },
           "dataNascimentoSegurado": {
             "type": "integer",
@@ -1344,12 +1344,12 @@
           "cpfCnpjProprietario": {
             "type": "integer",
             "description": "CPF ou CNPJ do proprietário",
-            "example": 12345678901
+            "example": 0
           },
           "nomeProprietario": {
             "type": "string",
             "description": "Nome do proprietário",
-            "example": "João da Silva"
+            "example": "Nome Exemplo"
           },
           "tipoProprietario": {
             "type": "string",
@@ -1917,7 +1917,7 @@
           "cpfCondutor": {
             "type": "integer",
             "description": "CPF do condutor",
-            "example": 12345678901
+            "example": 0
           },
           "dataNascimentoCondutor": {
             "type": "integer",
@@ -1997,12 +1997,12 @@
           "cpfCnpjProprietario": {
             "type": "integer",
             "description": "CPF ou CNPJ do proprietário",
-            "example": 12345678901
+            "example": 0
           },
           "nomeProprietario": {
             "type": "string",
             "description": "Nome do proprietário",
-            "example": "João da Silva"
+            "example": "Nome Exemplo"
           },
           "tipoProprietario": {
             "type": "string",
@@ -2017,7 +2017,7 @@
           "cpfCnpjSegurado": {
             "type": "integer",
             "description": "CPF ou CNPJ do segurado",
-            "example": 12345678901
+            "example": 0
           },
           "dataNascimentoSegurado": {
             "type": "integer",
@@ -2032,7 +2032,7 @@
           "nomeSegurado": {
             "type": "string",
             "description": "Nome do segurado",
-            "example": "João da Silva"
+            "example": "Nome Exemplo"
           },
           "sexoSegurado": {
             "type": "string",

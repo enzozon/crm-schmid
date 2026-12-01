@@ -1599,27 +1599,27 @@
           "dddTelefone": {
             "type": "string",
             "description": "ODD do telefone fixo do segurado",
-            "example": "21"
+            "example": "00"
           },
           "numeroTelefone": {
             "type": "string",
             "description": "Número do telefone fixo do segurado",
-            "example": "999998888"
+            "example": "000000000"
           },
           "dddCelular": {
             "type": "string",
             "description": "DDD do telefone móvel do segurado",
-            "example": "21"
+            "example": "00"
           },
           "numeroMovel": {
             "type": "string",
             "description": "Número do telefone móvel do segurado",
-            "example": "999992222"
+            "example": "000000000"
           },
           "email": {
             "type": "string",
             "description": "Email do segurado",
-            "example": "email@email.com.br"
+            "example": "exemplo@exemplo.com"
           }
         },
         "description": "Informações de contato do segurado"
@@ -1716,7 +1716,7 @@
           "nome": {
             "type": "string",
             "description": "Nome do segurado",
-            "example": "Marcos Prime"
+            "example": "Nome Exemplo"
           },
           "dataNascimento": {
             "type": "string",
@@ -1747,7 +1747,7 @@
           "cpfCnpj": {
             "type": "string",
             "description": "CPF OU CNPJ do segurado",
-            "example": "12345678900"
+            "example": "00000000000"
           },
           "tipoDocumento": {
             "type": "string",
@@ -1757,7 +1757,7 @@
           "numeroDocumento": {
             "type": "string",
             "description": "Número do documento do segurado",
-            "example": "118552505"
+            "example": "000000000"
           },
           "dataExpedicaoDocumento": {
             "type": "string",
@@ -1854,7 +1854,7 @@
           "nomeParceiro": {
             "type": "string",
             "description": "Nome do parceiro",
-            "example": "Varejo comercial"
+            "example": "Nome Exemplo"
           },
           "idCertificado": {
             "type": "string",
@@ -1980,13 +1980,13 @@
           "nomeSegurado": {
             "type": "string",
             "description": "Nome do segurado",
-            "example": "JOÃO DA SILVA JUNIOR"
+            "example": "Nome Exemplo"
           },
           "numeroDocumento": {
             "type": "integer",
             "description": "Número do documento",
             "format": "int64",
-            "example": 1
+            "example": 0
           },
           "situacaoDocumento": {
             "type": "string",
