@@ -813,6 +813,168 @@ def test_cota_concorrente_nao_ultrapassa(owner_engine: Engine, mundo: Mundo) -> 
     )
 
 
+def test_cota_de_ip_so_em_parcelas_e_entre_tenants(
+    app_engine: Engine, owner_engine: Engine, mundo: Mundo
+) -> None:
+    extras = {  # mais dois corretores externos: 4 x 30 parcelas = 120 no mesmo IP
+        "a2": (mundo.tenant, mundo.corretores["a"]),
+        "z2": (mundo.tenant2, mundo.corretores["z"]),
+    }
+    sessoes = {k: (mundo.tenant2 if k == "z" else mundo.tenant, mundo.tokens[k]) for k in "abz"}
+    for k, (t, corretor) in extras.items():
+        u = criar_usuario(
+            owner_engine, t, f"corretor.{k}@exemplo.test", "corretor", corretor_id=corretor
+        )
+        aceitar_termo(owner_engine, u, t)
+        sessoes[k] = (t, criar_sessao(owner_engine, t, u))
+
+    def consumir(quem: str, rota: str, ip: str = "10.9.9.0/24") -> bool:
+        with app_engine.begin() as conn:
+            contexto(conn, *sessoes[quem])
+            ok: bool = conn.execute(
+                text("SELECT portal_cota_consumir(:r, :ip)"), {"r": rota, "ip": ip}
+            ).scalar_one()
+        return ok
+
+    # tráfego de outras rotas no mesmo IP não conta
+    assert all(consumir("a", "producao") for _ in range(100))
+    assert all(consumir("z", "referencias") for _ in range(100))
+    assert all(consumir(k, "parcelas") for k in ("a", "b", "z", "a2") for _ in range(30))
+    assert not consumir("z2", "parcelas")  # 121ª do IP, vinda do outro tenant
+    assert consumir("z2", "parcelas", "10.9.8.0/24")
+    assert consumir("z2", "evolucao")  # outras rotas seguem sem teto de IP
+
+
+def test_teto_do_piloto_na_reativacao(
+    auth_engine: Engine, owner_engine: Engine, mundo: Mundo
+) -> None:
+    extras = [
+        criar_usuario(
+            owner_engine,
+            mundo.tenant,
+            f"teto{i}@exemplo.test",
+            "corretor",
+            corretor_id=mundo.corretores["b"],
+        )
+        for i in range(3)
+    ]  # a, b + 3 = 5 ativos
+
+    def alterar(usuario: uuid.UUID, ativo: bool) -> str | None:
+        try:
+            with auth_engine.begin() as conn:
+                contexto(conn, mundo.tenant, mundo.gestor.token)
+                conn.execute(
+                    text("SELECT auth_alterar_usuario(:u, NULL, NULL, :a, NULL)"),
+                    {"u": usuario, "a": ativo},
+                )
+        except DBAPIError as erro:
+            return sqlstate(erro)
+        return None
+
+    assert alterar(extras[0], False) is None  # 4
+    criar_usuario(
+        owner_engine,
+        mundo.tenant,
+        "teto9@exemplo.test",
+        "corretor",
+        corretor_id=mundo.corretores["b"],
+    )  # 5 de novo
+    assert alterar(extras[0], True) == "CR422"
+    assert alterar(extras[1], True) is None  # já ativo: sem mudança, sem teto
+    assert alterar(extras[1], False) is None  # 4
+    assert alterar(extras[0], True) is None  # volta a 5, no limite
+    assert (
+        _contar(
+            owner_engine,
+            "SELECT count(*) FROM usuarios WHERE tenant_id = :t AND papel = 'corretor' AND ativo",
+            t=mundo.tenant,
+        )
+        == 5
+    )
+
+
+# --- remapeamento histórico (casos de borda) ---
+
+VINCULAR = "SELECT producao_vincular(:k, :c, ARRAY[CAST(:i AS uuid)], :ok)"
+
+
+def _vincular(
+    app_engine: Engine, quem: Pessoa, chave: str, corretor: uuid.UUID, imp: uuid.UUID, ok: bool
+) -> tuple[str | None, Any]:
+    with app_engine.begin() as conn:
+        contexto(conn, quem.tenant, quem.token)
+        try:
+            with conn.begin_nested():
+                n = conn.execute(
+                    text(VINCULAR), {"k": chave, "c": corretor, "i": imp, "ok": ok}
+                ).scalar_one()
+        except DBAPIError as erro:
+            return sqlstate(erro), erro.orig.diag.message_primary  # type: ignore[union-attr]
+    return None, n
+
+
+def test_remapeamento_exige_gestor_e_confirmacao(
+    app_engine: Engine, owner_engine: Engine, mundo: Mundo
+) -> None:
+    a, b = mundo.corretores["a"], mundo.corretores["b"]
+    with owner_engine.connect() as conn:
+        linha = {
+            r.linha_origem: r
+            for r in conn.execute(
+                text(
+                    "SELECT pc.linha_origem, pc.chave_origem, pc.importacao_id"
+                    " FROM producao_corretor pc JOIN importacoes_producao i"
+                    " ON i.id = pc.importacao_id WHERE pc.tenant_id = :t"
+                    " AND i.fonte = 'mapa_pdf' AND i.referencia = :r AND i.situacao = 'ativo'"
+                    " AND i.seguradora = 'bradesco' AND pc.linha_origem IN (1, 2)"
+                ),
+                {"t": mundo.tenant, "r": REF},
+            )
+        }
+    hist, pend = linha[1], linha[2]  # linha 1 é de B; linha 2 sem corretor
+
+    def dono(r: Any) -> Any:
+        return _contar_um(owner_engine, r)
+
+    # B -> A: administrativo não remapeia histórico
+    assert (
+        _vincular(app_engine, mundo.administrativo, hist.chave_origem, a, hist.importacao_id, True)[
+            0
+        ]
+        == "42501"
+    )
+    # gestor: A tem usuário externo, sem confirmar devolve o impacto sem escrever
+    assert _vincular(app_engine, mundo.gestor, hist.chave_origem, a, hist.importacao_id, False) == (
+        "CR409",
+        "confirmar_transferencia:1",
+    )
+    assert dono(hist) == b
+    assert _vincular(app_engine, mundo.gestor, hist.chave_origem, a, hist.importacao_id, True) == (
+        None,
+        1,
+    )
+    assert dono(hist) == a
+    # pendente -> A: administrativo pode, mas também confirma (destino com portal)
+    assert _vincular(
+        app_engine, mundo.administrativo, pend.chave_origem, a, pend.importacao_id, False
+    ) == ("CR409", "confirmar_transferencia:1")
+    assert dono(pend) is None
+    assert _vincular(
+        app_engine, mundo.administrativo, pend.chave_origem, a, pend.importacao_id, True
+    ) == (None, 1)
+
+
+def _contar_um(owner_engine: Engine, r: Any) -> Any:
+    with owner_engine.connect() as conn:
+        return conn.execute(
+            text(
+                "SELECT corretor_id FROM producao_corretor WHERE importacao_id = :i"
+                " AND linha_origem = :l"
+            ),
+            {"i": r.importacao_id, "l": r.linha_origem},
+        ).scalar_one()
+
+
 # --- migração ---
 
 SNAPSHOT_SQL = (

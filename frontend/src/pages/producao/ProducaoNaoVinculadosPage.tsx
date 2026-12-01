@@ -206,6 +206,7 @@ export function ProducaoNaoVinculadosPage() {
         chave_origem: chaveOrigem,
         corretor_id: corretorId,
         importacoes: importacoesEscopo,
+        confirmar: false,
       });
 
       setActionSuccess(

@@ -363,15 +363,19 @@ def vinculos(db: DbDep, _usuario: AdmDep) -> list[s.VinculoProducao]:
     ]
 
 
-@router.put("/vinculos", responses={404: {}, 422: {}})
+@router.put("/vinculos", responses={403: {}, 404: {}, 409: {}, 422: {}})
 def vincular(dados: s.SalvarVinculoRequest, db: DbDep, _usuario: AdmDep) -> s.SalvarVinculoResponse:
     with erros_producao():
         n = db.execute(
-            text("SELECT producao_vincular(:chave, :corretor, CAST(:importacoes AS uuid[]))"),
+            text(
+                "SELECT producao_vincular(:chave, :corretor, CAST(:importacoes AS uuid[]),"
+                " :confirmar)"
+            ),
             {
                 "chave": dados.chave_origem,
                 "corretor": dados.corretor_id,
                 "importacoes": dados.importacoes,
+                "confirmar": dados.confirmar,
             },
         ).scalar_one()
         row = linhas(db, _VINCULOS + " WHERE v.chave_origem = :chave", chave=dados.chave_origem)[0]

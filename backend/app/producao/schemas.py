@@ -442,6 +442,8 @@ class SalvarVinculoRequest(Entrada):
     chave_origem: str
     corretor_id: UUID
     importacoes: list[UUID]
+    # Destino com acesso ao portal: sem confirmar, 409 'confirmar_transferencia:<linhas>'.
+    confirmar: bool = False
 
 
 class SalvarVinculoResponse(BaseModel):

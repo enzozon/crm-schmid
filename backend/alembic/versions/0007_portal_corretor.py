@@ -86,6 +86,39 @@ ANTERIORES = {
     },
     "producao_publicar": _funcao(M4.FUNCOES, "producao_publicar"),
 }
+VINCULAR_ANTERIOR = _funcao(M4.FUNCOES, "producao_vincular")
+
+# Remapeamento histórico (casos de borda da spec 010): linhas já de outro corretor só com
+# gestor; destino com usuário externo ativo exige p_confirmar, senão recusa com o total.
+PRODUCAO_VINCULAR = _troca(
+    _troca(
+        _troca(
+            VINCULAR_ANTERIOR.replace("CREATE OR REPLACE FUNCTION", "CREATE FUNCTION"),
+            "(p_chave text, p_corretor uuid, p_importacoes uuid[])",
+            "(\n    p_chave text, p_corretor uuid, p_importacoes uuid[],"
+            " p_confirmar boolean DEFAULT false\n)",
+        ),
+        "    v_linhas integer;\nBEGIN",
+        "    v_linhas integer;\n    v_previstas bigint;\n    v_historico boolean;\nBEGIN",
+    ),
+    "    SELECT v.corretor_id INTO v_anterior",
+    """    SELECT count(*), coalesce(bool_or(pc.corretor_id IS NOT NULL), false)
+      INTO v_previstas, v_historico
+      FROM public.producao_corretor pc
+     WHERE pc.tenant_id = v_tenant AND pc.chave_origem = p_chave
+       AND pc.importacao_id = ANY (v_importacoes)
+       AND pc.corretor_id IS DISTINCT FROM p_corretor;
+    IF v_historico AND public.app_current_papel() IS DISTINCT FROM 'gestor' THEN
+        RAISE EXCEPTION 'remapeamento requer gestor' USING ERRCODE = '42501';
+    END IF;
+    IF v_previstas > 0 AND NOT coalesce(p_confirmar, false) AND EXISTS (
+        SELECT 1 FROM public.usuarios u
+         WHERE u.tenant_id = v_tenant AND u.corretor_id = p_corretor
+           AND u.papel = 'corretor' AND u.ativo) THEN
+        RAISE EXCEPTION 'confirmar_transferencia:%', v_previstas USING ERRCODE = 'CR409';
+    END IF;
+    SELECT v.corretor_id INTO v_anterior""",
+)
 
 # Seguradora na chave da publicação (regra 13).
 PRODUCAO_PUBLICAR = _troca(
@@ -380,6 +413,13 @@ BEGIN
     IF v_u.papel = 'corretor' AND p_papel IS NOT NULL THEN
         RAISE EXCEPTION 'papel não atribuível' USING ERRCODE = 'CR422';
     END IF;
+    -- Teto do piloto (D7) também na reativação; serializado pelo advisory de auth_exige_gestor.
+    IF v_u.papel = 'corretor' AND p_ativo AND NOT v_u.ativo
+       AND (SELECT count(*) FROM public.usuarios u
+             WHERE u.tenant_id = v_tenant AND u.papel = 'corretor' AND u.ativo)
+           >= {LIMITE_PILOTO} THEN
+        RAISE EXCEPTION 'limite do piloto sem 2FA' USING ERRCODE = 'CR422';
+    END IF;
     UPDATE public.usuarios u
        SET nome = coalesce(p_nome, u.nome), papel = coalesce(p_papel, u.papel),
            ativo = coalesce(p_ativo, u.ativo), atualizado_em = now(),
@@ -502,7 +542,8 @@ BEGIN
 END;
 $$;
 
--- Regra 15: contador atômico por (usuário, rota) e por IP truncado, janela de 1 minuto; o app
+-- Regra 15: contador atômico por (usuário, rota) e, só nas parcelas, por IP truncado entre
+-- tenants (as outras rotas não contam no IP); janela de 1 minuto; o app
 -- confirma esta transação antes da leitura. Audita ficha, comparativo e parcelas (sem valores
 -- nem termo de busca). Devolve false quando a cota estourou (a tentativa conta).
 CREATE FUNCTION public.portal_cota_consumir(
@@ -526,18 +567,20 @@ BEGIN
     DELETE FROM public.auditoria_portal a WHERE a.em < now() - interval '5 years';
     INSERT INTO public.portal_cotas AS c (tenant_id, chave, janela, contador)
     VALUES (v_tenant, 'u:' || v_usuario::text || ':' || p_rota, v_janela, 1)
-    ON CONFLICT (tenant_id, chave, janela) DO UPDATE SET contador = c.contador + 1
+    ON CONFLICT (chave, janela) DO UPDATE SET contador = c.contador + 1
     RETURNING c.contador INTO v_por_usuario;
-    INSERT INTO public.portal_cotas AS c (tenant_id, chave, janela, contador)
-    VALUES (v_tenant, 'ip:' || coalesce(p_ip, '-'), v_janela, 1)
-    ON CONFLICT (tenant_id, chave, janela) DO UPDATE SET contador = c.contador + 1
-    RETURNING c.contador INTO v_por_ip;
+    IF p_rota = 'parcelas' THEN
+        INSERT INTO public.portal_cotas AS c (tenant_id, chave, janela, contador)
+        VALUES (NULL, 'ip:' || coalesce(p_ip, '-'), v_janela, 1)
+        ON CONFLICT (chave, janela) DO UPDATE SET contador = c.contador + 1
+        RETURNING c.contador INTO v_por_ip;
+    END IF;
     IF p_rota IN ('producao', 'comparativo', 'parcelas') THEN
         INSERT INTO public.auditoria_portal (tenant_id, usuario_id, rota, seguradora, referencia)
         VALUES (v_tenant, v_usuario, p_rota, left(p_seguradora, 40), p_referencia);
     END IF;
     RETURN v_por_usuario <= CASE WHEN p_rota = 'parcelas' THEN 30 ELSE 120 END
-       AND v_por_ip <= 120;
+       AND coalesce(v_por_ip, 0) <= 120;
 END;
 $$;
 
@@ -727,6 +770,7 @@ FUNCOES_NOVAS_INTERNAS = (
     "auth_exige_vinculo_valido(uuid, uuid)",
     "auth_corretor_com_acesso(uuid, uuid)",
 )
+VINCULAR = "producao_vincular(text, uuid, uuid[], boolean)"
 TABELAS_NOVAS = ("auditoria_portal", "portal_cotas", "aceites_termo", "termos_uso", "seguradoras")
 
 TENANT = "tenant_id = (SELECT app_current_tenant())"
@@ -799,11 +843,11 @@ def upgrade() -> None:
     op.execute(
         """
         CREATE TABLE portal_cotas (
-            tenant_id uuid NOT NULL REFERENCES inquilinos (id),
+            tenant_id uuid REFERENCES inquilinos (id),  -- NULL na chave de IP (entre tenants)
             chave text NOT NULL,
             janela timestamptz NOT NULL,
             contador integer NOT NULL,
-            PRIMARY KEY (tenant_id, chave, janela)
+            PRIMARY KEY (chave, janela)
         )
         """
     )
@@ -847,6 +891,10 @@ def upgrade() -> None:
 
     op.execute(FUNCOES)
     op.execute(PRODUCAO_PUBLICAR)
+    op.execute("DROP FUNCTION public.producao_vincular(text, uuid, uuid[])")
+    op.execute(PRODUCAO_VINCULAR)
+    op.execute(f"REVOKE EXECUTE ON FUNCTION public.{VINCULAR} FROM PUBLIC")
+    op.execute(f"GRANT EXECUTE ON FUNCTION public.{VINCULAR} TO crm_app")
     op.execute(VISAO_ATIVAS)
     op.execute(VISAO_VIGENTE)
     op.execute(
@@ -873,6 +921,12 @@ def downgrade() -> None:
         op.execute(f"DROP FUNCTION public.{assinatura}")
     for definicao in ANTERIORES.values():
         op.execute(definicao)
+    op.execute(f"DROP FUNCTION public.{VINCULAR}")
+    op.execute(VINCULAR_ANTERIOR)
+    op.execute(
+        "REVOKE EXECUTE ON FUNCTION public.producao_vincular(text, uuid, uuid[]) FROM PUBLIC"
+    )
+    op.execute("GRANT EXECUTE ON FUNCTION public.producao_vincular(text, uuid, uuid[]) TO crm_app")
 
     # Visões: CREATE OR REPLACE não remove coluna; recria como na 0004 (e as políticas que
     # dependem de importacoes_producao_ativas).

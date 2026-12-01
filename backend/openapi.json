@@ -1395,6 +1395,9 @@
           "404": {
             "description": "Not Found"
           },
+          "409": {
+            "description": "Conflict"
+          },
           "422": {
             "description": "Unprocessable Entity"
           }
@@ -7246,6 +7249,11 @@
             },
             "type": "array",
             "title": "Importacoes"
+          },
+          "confirmar": {
+            "type": "boolean",
+            "title": "Confirmar",
+            "default": false
           }
         },
         "additionalProperties": false,

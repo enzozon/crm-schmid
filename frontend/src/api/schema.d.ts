@@ -1953,6 +1953,11 @@ export interface components {
             corretor_id: string;
             /** Importacoes */
             importacoes: string[];
+            /**
+             * Confirmar
+             * @default false
+             */
+            confirmar: boolean;
         };
         /** SalvarVinculoResponse */
         SalvarVinculoResponse: {
@@ -3574,6 +3579,13 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
