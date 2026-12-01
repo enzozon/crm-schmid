@@ -375,7 +375,7 @@ def vincular(dados: s.SalvarVinculoRequest, db: DbDep, _usuario: AdmDep) -> s.Sa
                 "chave": dados.chave_origem,
                 "corretor": dados.corretor_id,
                 "importacoes": dados.importacoes,
-                "confirmar": dados.confirmar,
+                "confirmar": dados.confirmar_linhas,
             },
         ).scalar_one()
         row = linhas(db, _VINCULOS + " WHERE v.chave_origem = :chave", chave=dados.chave_origem)[0]

@@ -89,20 +89,23 @@ ANTERIORES = {
 VINCULAR_ANTERIOR = _funcao(M4.FUNCOES, "producao_vincular")
 
 # Remapeamento histórico (casos de borda da spec 010): linhas já de outro corretor só com
-# gestor; destino com usuário externo ativo exige p_confirmar, senão recusa com o total.
+# gestor; destino com usuário externo ativo exige p_confirmar = total atual, senão recusa com ele.
 PRODUCAO_VINCULAR = _troca(
     _troca(
         _troca(
             VINCULAR_ANTERIOR.replace("CREATE OR REPLACE FUNCTION", "CREATE FUNCTION"),
             "(p_chave text, p_corretor uuid, p_importacoes uuid[])",
             "(\n    p_chave text, p_corretor uuid, p_importacoes uuid[],"
-            " p_confirmar boolean DEFAULT false\n)",
+            " p_confirmar integer DEFAULT NULL\n)",
         ),
         "    v_linhas integer;\nBEGIN",
         "    v_linhas integer;\n    v_previstas bigint;\n    v_historico boolean;\nBEGIN",
     ),
     "    SELECT v.corretor_id INTO v_anterior",
-    """    SELECT count(*), coalesce(bool_or(pc.corretor_id IS NOT NULL), false)
+    """    -- serializa decisão e escrita pela chave: transferências da mesma chave não se cruzam
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+        'producao_vincular:' || v_tenant::text || ':' || p_chave, 0));
+    SELECT count(*), coalesce(bool_or(pc.corretor_id IS NOT NULL), false)
       INTO v_previstas, v_historico
       FROM public.producao_corretor pc
      WHERE pc.tenant_id = v_tenant AND pc.chave_origem = p_chave
@@ -111,7 +114,8 @@ PRODUCAO_VINCULAR = _troca(
     IF v_historico AND public.app_current_papel() IS DISTINCT FROM 'gestor' THEN
         RAISE EXCEPTION 'remapeamento requer gestor' USING ERRCODE = '42501';
     END IF;
-    IF v_previstas > 0 AND NOT coalesce(p_confirmar, false) AND EXISTS (
+    -- p_confirmar = linhas que o usuário viu no 409; impacto diferente pede nova confirmação
+    IF v_previstas > 0 AND p_confirmar IS DISTINCT FROM v_previstas AND EXISTS (
         SELECT 1 FROM public.usuarios u
          WHERE u.tenant_id = v_tenant AND u.corretor_id = p_corretor
            AND u.papel = 'corretor' AND u.ativo) THEN
@@ -770,7 +774,7 @@ FUNCOES_NOVAS_INTERNAS = (
     "auth_exige_vinculo_valido(uuid, uuid)",
     "auth_corretor_com_acesso(uuid, uuid)",
 )
-VINCULAR = "producao_vincular(text, uuid, uuid[], boolean)"
+VINCULAR = "producao_vincular(text, uuid, uuid[], integer)"
 TABELAS_NOVAS = ("auditoria_portal", "portal_cotas", "aceites_termo", "termos_uso", "seguradoras")
 
 TENANT = "tenant_id = (SELECT app_current_tenant())"

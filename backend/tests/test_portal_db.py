@@ -899,7 +899,12 @@ VINCULAR = "SELECT producao_vincular(:k, :c, ARRAY[CAST(:i AS uuid)], :ok)"
 
 
 def _vincular(
-    app_engine: Engine, quem: Pessoa, chave: str, corretor: uuid.UUID, imp: uuid.UUID, ok: bool
+    app_engine: Engine,
+    quem: Pessoa,
+    chave: str,
+    corretor: uuid.UUID,
+    imp: uuid.UUID,
+    ok: int | None,
 ) -> tuple[str | None, Any]:
     with app_engine.begin() as conn:
         contexto(conn, quem.tenant, quem.token)
@@ -938,29 +943,33 @@ def test_remapeamento_exige_gestor_e_confirmacao(
 
     # B -> A: administrativo não remapeia histórico
     assert (
-        _vincular(app_engine, mundo.administrativo, hist.chave_origem, a, hist.importacao_id, True)[
-            0
-        ]
+        _vincular(app_engine, mundo.administrativo, hist.chave_origem, a, hist.importacao_id, 1)[0]
         == "42501"
     )
     # gestor: A tem usuário externo, sem confirmar devolve o impacto sem escrever
-    assert _vincular(app_engine, mundo.gestor, hist.chave_origem, a, hist.importacao_id, False) == (
+    assert _vincular(app_engine, mundo.gestor, hist.chave_origem, a, hist.importacao_id, None) == (
         "CR409",
         "confirmar_transferencia:1",
     )
     assert dono(hist) == b
-    assert _vincular(app_engine, mundo.gestor, hist.chave_origem, a, hist.importacao_id, True) == (
+    # confirmação de um impacto diferente do atual pede nova confirmação, sem escrever
+    assert _vincular(app_engine, mundo.gestor, hist.chave_origem, a, hist.importacao_id, 2) == (
+        "CR409",
+        "confirmar_transferencia:1",
+    )
+    assert dono(hist) == b
+    assert _vincular(app_engine, mundo.gestor, hist.chave_origem, a, hist.importacao_id, 1) == (
         None,
         1,
     )
     assert dono(hist) == a
     # pendente -> A: administrativo pode, mas também confirma (destino com portal)
     assert _vincular(
-        app_engine, mundo.administrativo, pend.chave_origem, a, pend.importacao_id, False
+        app_engine, mundo.administrativo, pend.chave_origem, a, pend.importacao_id, None
     ) == ("CR409", "confirmar_transferencia:1")
     assert dono(pend) is None
     assert _vincular(
-        app_engine, mundo.administrativo, pend.chave_origem, a, pend.importacao_id, True
+        app_engine, mundo.administrativo, pend.chave_origem, a, pend.importacao_id, 1
     ) == (None, 1)
 
 

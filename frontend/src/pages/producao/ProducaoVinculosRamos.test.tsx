@@ -184,7 +184,7 @@ describe('Não vinculados e Ramos internos (acesso por papel, vínculos e ediç�
       chave_origem: 'DELTA CORRETORA FICTICIA',
       corretor_id: 'corr-beta',
       importacoes: ['imp-hist-1'],
-      confirmar: false,
+      confirmar_linhas: null,
     });
     await waitFor(() => {
       expect(screen.queryByText('Delta Corretora Fictícia')).not.toBeInTheDocument();
@@ -201,7 +201,7 @@ describe('Não vinculados e Ramos internos (acesso por papel, vínculos e ediç�
     expect(reprocessarBody).toEqual({ documento: '11222333000181' });
   });
 
-  it('409 confirmar_transferencia abre diálogo; cancelar não reenvia; confirmar reenvia com confirmar true', async () => {
+  it('409 confirmar_transferencia abre diálogo; cancelar não reenvia; confirmar reenvia com as linhas exibidas', async () => {
     window.history.replaceState(null, '', '/producao/nao-vinculados');
     const putCalls: Array<{
       body: Record<string, unknown> | null;
@@ -233,7 +233,7 @@ describe('Não vinculados e Ramos internos (acesso por papel, vínculos e ediç�
         const headers = new Headers(init?.headers);
         putCalls.push({ body, requestedWith: headers.get('X-Requested-With') });
 
-        if (!body?.confirmar) {
+        if (!body?.confirmar_linhas) {
           return jsonResponse({ detail: 'confirmar_transferencia:7' }, 409);
         }
 
@@ -274,7 +274,7 @@ describe('Não vinculados e Ramos internos (acesso por papel, vínculos e ediç�
         chave_origem: 'DELTA CORRETORA FICTICIA',
         corretor_id: 'corr-beta',
         importacoes: ['imp-hist-1'],
-        confirmar: false,
+        confirmar_linhas: null,
       },
       requestedWith: 'crm',
     });
@@ -286,7 +286,7 @@ describe('Não vinculados e Ramos internos (acesso por papel, vínculos e ediç�
     });
     expect(putCalls).toHaveLength(1);
 
-    // Tentar novamente e confirmar reenvia com confirmar: true
+    // Tentar novamente e confirmar reenvia com as linhas exibidas (7)
     fireEvent.click(screen.getByRole('button', { name: 'Vincular' }));
     const confirmDialog = await screen.findByRole('dialog');
     fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Confirmar transferência' }));
@@ -298,13 +298,13 @@ describe('Não vinculados e Ramos internos (acesso por papel, vínculos e ediç�
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
     expect(putCalls).toHaveLength(3);
-    expect(putCalls[1]?.body?.confirmar).toBe(false);
+    expect(putCalls[1]?.body?.confirmar_linhas).toBe(null);
     expect(putCalls[2]).toEqual({
       body: {
         chave_origem: 'DELTA CORRETORA FICTICIA',
         corretor_id: 'corr-beta',
         importacoes: ['imp-hist-1'],
-        confirmar: true,
+        confirmar_linhas: 7,
       },
       requestedWith: 'crm',
     });

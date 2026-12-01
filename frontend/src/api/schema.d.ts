@@ -1953,11 +1953,8 @@ export interface components {
             corretor_id: string;
             /** Importacoes */
             importacoes: string[];
-            /**
-             * Confirmar
-             * @default false
-             */
-            confirmar: boolean;
+            /** Confirmar Linhas */
+            confirmar_linhas?: number | null;
         };
         /** SalvarVinculoResponse */
         SalvarVinculoResponse: {

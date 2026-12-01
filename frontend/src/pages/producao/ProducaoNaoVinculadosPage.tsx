@@ -217,7 +217,7 @@ export function ProducaoNaoVinculadosPage() {
     nomeExibicao: string,
     corretorId: string,
     importacoes: string[],
-    confirmar: boolean,
+    confirmarLinhas: number | null,
   ) => {
     setSalvandoChave(chaveOrigem);
     setActionError(null);
@@ -228,7 +228,7 @@ export function ProducaoNaoVinculadosPage() {
         chave_origem: chaveOrigem,
         corretor_id: corretorId,
         importacoes,
-        confirmar,
+        confirmar_linhas: confirmarLinhas,
       });
 
       setConfirmacaoTransferencia(null);
@@ -252,7 +252,7 @@ export function ProducaoNaoVinculadosPage() {
         handleUnauthorized();
         return;
       }
-      if (!confirmar && error instanceof ApiError && error.status === 409) {
+      if (error instanceof ApiError && error.status === 409) {
         const linhas = parseConfirmarTransferencia(error.detail);
         if (linhas !== null) {
           const corretorNome =
@@ -286,7 +286,7 @@ export function ProducaoNaoVinculadosPage() {
       return;
     }
 
-    await executarVinculo(chaveOrigem, nomeExibicao, corretorId, importacoesEscopo, false);
+    await executarVinculo(chaveOrigem, nomeExibicao, corretorId, importacoesEscopo, null);
   };
 
   const confirmandoTransferencia =
@@ -304,7 +304,7 @@ export function ProducaoNaoVinculadosPage() {
       confirmacaoTransferencia.nomeExibicao,
       confirmacaoTransferencia.corretorId,
       confirmacaoTransferencia.importacoes,
-      true,
+      confirmacaoTransferencia.linhas,
     );
   };
 
