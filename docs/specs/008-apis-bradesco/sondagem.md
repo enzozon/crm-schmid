@@ -24,5 +24,5 @@
 - Sem token, os serviços devolvem **400** (não 401) e nenhum `WWW-Authenticate`: o gateway valida a requisição antes ou junto da autenticação. O erro vem em JSON com envelope `Result`.
 - `/V2/Auth` com corpo vazio devolve **500** em vez de 400: o tratamento de erro do token é frágil; o adapter deve tratar 5xx no token como "credencial inválida ou ausente" e não repetir em laço.
 - Nenhum cabeçalho de limite de chamadas (`X-RateLimit-*`, `Retry-After`) apareceu: perguntar os limites à TI Bradesco.
-- Não sondados: `v2/recuperarCalculo` (provável inútil), `ConsultarSaldoDCE` (área de DCE, perto de escrita), RE parceiros (hosts dsv/hml do digiseg não documentados nos Swaggers lidos).
+- Não sondados: `v2/recuperarCalculo` (provável inútil), `ConsultarSaldoDCE` (área de DCE, perto de escrita), RE parceiros (hosts DSV/HML publicados, conforme [contratos](contratos.md)).
 - Próximo passo (nível 3) depende de credencial em `.env.bradesco`; ver `politica-credenciais.md`.
