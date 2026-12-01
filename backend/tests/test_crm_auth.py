@@ -281,7 +281,7 @@ def test_convite_invalido_sem_argon2_e_429_apos_10_falhas(
 
 
 def _papel(**mudar: Any) -> Papel:
-    base = Papel("crm_auth", False, False, False, False, False, False, False)
+    base = Papel("crm_auth", False, False, False, False, False, False, False, False, False)
     return base._replace(**mudar)
 
 
@@ -296,6 +296,8 @@ def _papel(**mudar: Any) -> Papel:
         {"dono_public": True},
         {"membro_app": True},
         {"membro_owner": True},
+        {"createdb": True},
+        {"createrole": True},
     ],
 )
 def test_papel_de_auth_recusado(mudar: dict[str, Any]) -> None:

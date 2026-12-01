@@ -40,7 +40,8 @@ PAPEL_SQL = (
     " EXISTS (SELECT 1 FROM pg_roles o WHERE o.rolname = 'crm_owner' AND o.rolname <> current_user"
     "  AND pg_has_role(current_user, o.oid, 'MEMBER')),"
     " EXISTS (SELECT 1 FROM pg_roles o WHERE o.rolname = 'crm_auth' AND o.rolname <> current_user"
-    "  AND pg_has_role(current_user, o.oid, 'MEMBER'))"
+    "  AND pg_has_role(current_user, o.oid, 'MEMBER')),"
+    " r.rolcreatedb, r.rolcreaterole"
     " FROM pg_roles r, pg_namespace n WHERE r.rolname = current_user AND n.nspname = 'public'"
 )
 
@@ -54,6 +55,8 @@ class Papel(NamedTuple):
     membro_app: bool
     membro_owner: bool
     membro_auth: bool
+    createdb: bool
+    createrole: bool
 
 
 def _papel(dbapi_connection: Any) -> Papel:
@@ -89,10 +92,13 @@ def confere_papel_auth(papel: Papel) -> None:
         or papel.inherit
         or papel.membro_app
         or papel.membro_owner
+        or papel.createdb
+        or papel.createrole
     ):
         raise RuntimeError(
             f"Conexão de autenticação recusada: papel {papel.rolname!r}; use crm_auth (NOINHERIT,"
-            " sem superusuário/BYPASSRLS, sem ser dono do schema nem membro de crm_app/crm_owner)"
+            " sem superusuário/BYPASSRLS/CREATEDB/CREATEROLE, sem ser dono do schema nem membro"
+            " de crm_app/crm_owner)"
         )
 
 
