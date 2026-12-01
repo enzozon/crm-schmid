@@ -1,67 +1,108 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type {
+  PortalComparativo,
+  PortalEvolucao,
+  PortalParcelasResponse,
+  PortalProducao,
+  PortalReferencias,
+  PortalTermo,
+} from '../../api/portal';
 import { getQueryCacheSize } from '../../api/queryCache';
+import type { UsuarioSessao } from '../../api/types';
 import { App } from '../../App';
 
-function jsonResponse(body: unknown, status = 200): Response {
+function jsonResponse(body: unknown, status = 200, headers?: Record<string, string>): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...headers },
   });
 }
 
-const CORRETOR_A = {
+const CORRETOR_A: UsuarioSessao = {
   id: 'u-corretor-a',
   nome: 'Corretora Horizonte Ltda',
   email: 'horizonte@exemplo.test',
-  papel: 'corretor' as const,
+  papel: 'corretor',
   termo_pendente: false,
 };
 
-const CORRETOR_B = {
+const CORRETOR_B: UsuarioSessao = {
   id: 'u-corretor-b',
   nome: 'Corretora Pinheiros Ltda',
   email: 'pinheiros@exemplo.test',
-  papel: 'corretor' as const,
+  papel: 'corretor',
   termo_pendente: false,
 };
 
-const REFERENCIAS_MOCK = {
+const REFERENCIAS_MOCK: PortalReferencias = {
   seguradoras: [
     {
       codigo: 'bradesco',
-      nome: 'Bradesco Seguros',
-      mapa: [{ referencia: '2026-10-31', fonte: 'mapa_pdf' }],
+      mapa: [{ referencia: '2026-10-31' }],
       premio: [{ competencia: '2026-10-01' }],
     },
   ],
 };
 
-const PRODUCAO_A_MOCK = {
+const PRODUCAO_A_MOCK: PortalProducao = {
   seguradora: 'bradesco',
   referencia: '2026-10-31',
   periodo: 'mes',
   corretor: { nome: 'Corretora Horizonte Ltda' },
-  total: 120_000,
-  itens_total: 42,
-  pct_real_obj: 108.5,
-  sparkline: [80_000, 95_000, 120_000],
   kpis: [
-    { produto: 'auto', realizado: 70_000, itens: 25, pct_real_obj: 112.0, sparkline: [50, 60, 70] },
-    { produto: 'residencial', realizado: 30_000, itens: 10, pct_real_obj: 98.4 },
-    { produto: 'demais_re', realizado: 20_000, itens: 7, pct_real_obj: 105.0 },
+    {
+      produto: 'auto',
+      realizado: '70000.00',
+      objetivo: '62500.00',
+      pct_real_obj: '112.00',
+      itens: 25,
+    },
+    {
+      produto: 'residencial',
+      realizado: '30000.00',
+      objetivo: '30500.00',
+      pct_real_obj: '98.40',
+      itens: 10,
+    },
+    {
+      produto: 'demais_re',
+      realizado: '20000.00',
+      objetivo: '19000.00',
+      pct_real_obj: '105.00',
+      itens: 7,
+    },
+    {
+      produto: 'total',
+      realizado: '120000.00',
+      objetivo: '112000.00',
+      pct_real_obj: '108.50',
+      itens: 42,
+    },
   ],
 };
 
-const PRODUCAO_B_MOCK = {
+const PRODUCAO_B_MOCK: PortalProducao = {
   seguradora: 'bradesco',
   referencia: '2026-10-31',
   periodo: 'mes',
   corretor: { nome: 'Corretora Pinheiros Ltda' },
-  total: 45_000,
-  itens_total: 15,
-  pct_real_obj: 92.0,
-  kpis: [{ produto: 'auto', realizado: 45_000, itens: 15, pct_real_obj: 92.0 }],
+  kpis: [
+    {
+      produto: 'auto',
+      realizado: '45000.00',
+      objetivo: '48900.00',
+      pct_real_obj: '92.00',
+      itens: 15,
+    },
+    {
+      produto: 'total',
+      realizado: '45000.00',
+      objetivo: '48900.00',
+      pct_real_obj: '92.00',
+      itens: 15,
+    },
+  ],
 };
 
 describe('Portal do corretor (/portal/*)', () => {
@@ -113,11 +154,12 @@ describe('Portal do corretor (/portal/*)', () => {
         return jsonResponse(REFERENCIAS_MOCK);
       }
       if (url.endsWith('/portal/termo') && method === 'GET') {
-        return jsonResponse({
-          versao: '1.0-rascunho',
+        const termo: PortalTermo = {
+          versao: '2026-12-01-rascunho',
           texto: 'RASCUNHO — Termo de uso do Portal do Corretor Schmid.',
           aceito: termoAceito,
-        });
+        };
+        return jsonResponse(termo);
       }
       if (url.endsWith('/portal/termo/aceite') && method === 'POST') {
         termoAceito = true;
@@ -135,7 +177,7 @@ describe('Portal do corretor (/portal/*)', () => {
     expect(
       await screen.findByRole('region', { name: 'Texto do termo de uso' }),
     ).toHaveTextContent('RASCUNHO — Termo de uso do Portal do Corretor Schmid.');
-    expect(screen.getByText('Versão 1.0-rascunho')).toBeInTheDocument();
+    expect(screen.getByText('Versão 2026-12-01-rascunho')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Li e aceito' }));
 
@@ -149,13 +191,36 @@ describe('Portal do corretor (/portal/*)', () => {
           'X-Requested-With': 'crm',
           'Content-Type': 'application/json',
         }),
-        body: JSON.stringify({ versao: '1.0-rascunho' }),
+        body: JSON.stringify({ versao: '2026-12-01-rascunho' }),
       }),
     );
   });
 
-  it('exibe "—" quando a API retorna segurado nulo nas parcelas e envia busca no corpo POST', async () => {
+  it('exibe "—" quando segurado é nulo, formata premio decimal em string, envia CSRF no POST e trata 429', async () => {
     window.history.replaceState(null, '', '/portal/parcelas');
+    let retornar429 = false;
+
+    const parcelasMock: PortalParcelasResponse = {
+      total: 2,
+      pagina: 1,
+      por_pagina: 50,
+      itens: [
+        {
+          apolice: '1000200030',
+          parcela: '01/06',
+          produto: 'auto',
+          premio: '1250.50',
+          segurado: null,
+        },
+        {
+          apolice: '1000200031',
+          parcela: '02/06',
+          produto: 're_sem_classificacao',
+          premio: '480.00',
+          segurado: 'Maria Exemplo Fictícia',
+        },
+      ],
+    };
 
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
@@ -168,25 +233,14 @@ describe('Portal do corretor (/portal/*)', () => {
         return jsonResponse(REFERENCIAS_MOCK);
       }
       if (url.endsWith('/portal/parcelas/consulta') && method === 'POST') {
-        return jsonResponse({
-          total: 2,
-          itens: [
-            {
-              apolice: '1000200030',
-              parcela: '01/06',
-              produto: 'auto',
-              premio: 1250.5,
-              segurado: null,
-            },
-            {
-              apolice: '1000200031',
-              parcela: '02/06',
-              produto: 'residencial',
-              premio: 480.0,
-              segurado: 'Maria Exemplo Fictícia',
-            },
-          ],
-        });
+        if (retornar429) {
+          return jsonResponse(
+            { detail: 'Muitas consultas; tente mais tarde' },
+            429,
+            { 'Retry-After': '60' },
+          );
+        }
+        return jsonResponse(parcelasMock);
       }
       return new Response(null, { status: 404 });
     });
@@ -197,8 +251,10 @@ describe('Portal do corretor (/portal/*)', () => {
     const cards = within(lista).getAllByRole('listitem');
     expect(cards).toHaveLength(2);
     expect(cards[0]).toHaveTextContent('1000200030');
+    expect(cards[0]).toHaveTextContent(/R\$\s*1\.250,50/);
     expect(within(cards[0]!).getByText('—')).toBeInTheDocument();
     expect(cards[1]).toHaveTextContent('Maria Exemplo Fictícia');
+    expect(cards[1]).toHaveTextContent('RE sem classificação');
 
     // Validação de tamanho mínimo da busca (3-60 caracteres)
     const searchInput = screen.getByLabelText('Buscar por segurado ou apólice');
@@ -206,7 +262,7 @@ describe('Portal do corretor (/portal/*)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Buscar' }));
     expect(screen.getByText('Digite entre 3 e 60 caracteres para buscar.')).toBeInTheDocument();
 
-    // Busca válida enviada no corpo POST, nunca na query string
+    // Busca válida enviada no corpo POST com CSRF, nunca na query string
     fireEvent.change(searchInput, { target: { value: 'Maria' } });
     fireEvent.click(screen.getByRole('button', { name: 'Buscar' }));
 
@@ -216,6 +272,10 @@ describe('Portal do corretor (/portal/*)', () => {
         expect.objectContaining({
           method: 'POST',
           credentials: 'include',
+          headers: expect.objectContaining({
+            'X-Requested-With': 'crm',
+            'Content-Type': 'application/json',
+          }),
           body: JSON.stringify({
             seguradora: 'bradesco',
             competencia: '2026-10-01',
@@ -225,6 +285,14 @@ describe('Portal do corretor (/portal/*)', () => {
         }),
       );
     });
+
+    // 429 com Retry-After exibe mensagem clara com tempo de espera
+    retornar429 = true;
+    fireEvent.change(searchInput, { target: { value: '100020' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Buscar' }));
+    expect(
+      await screen.findByText('Limite de consultas atingido. Aguarde 1 minuto e tente novamente.'),
+    ).toBeInTheDocument();
   });
 
   it('limpa o cache em memória no logout e não reaproveita dados ao trocar de conta', async () => {
@@ -306,7 +374,8 @@ describe('Portal do corretor (/portal/*)', () => {
         if (expirar) {
           return new Response(null, { status: 401 });
         }
-        return jsonResponse({ serie: [] });
+        const vazio: PortalEvolucao = { serie: [] };
+        return jsonResponse(vazio);
       }
       return new Response(null, { status: 404 });
     });
@@ -324,7 +393,7 @@ describe('Portal do corretor (/portal/*)', () => {
     expect(getQueryCacheSize()).toBe(0);
   });
 
-  it('exibe comparativo com rótulo base estimada e evolução vazia com mensagem padrão', async () => {
+  it('exibe comparativo com rotulo_base, base indisponível no ano cheio e soma evolução decimal corretamente', async () => {
     window.history.replaceState(null, '', '/portal/comparativo');
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -336,32 +405,44 @@ describe('Portal do corretor (/portal/*)', () => {
         return jsonResponse(REFERENCIAS_MOCK);
       }
       if (url.includes('/portal/comparativo')) {
-        return jsonResponse({
+        if (url.includes('modo=ano_cheio')) {
+          const semBase: PortalComparativo = {
+            seguradora: 'bradesco',
+            referencia: '2026-10-31',
+            modo: 'ano_cheio',
+            produto: 'total',
+            ano_atual: 2026,
+            ano_anterior: 2025,
+            valor_atual: 150_000,
+            valor_base: null,
+            variacao_pct: null,
+            base_estimada: false,
+            rotulo_base: null,
+          };
+          return jsonResponse(semBase);
+        }
+        const comp: PortalComparativo = {
           seguradora: 'bradesco',
           referencia: '2026-10-31',
           modo: 'proporcional',
+          produto: 'total',
           ano_atual: 2026,
           ano_anterior: 2025,
           valor_atual: 150_000,
           valor_base: 125_000,
-          diferenca: 25_000,
           variacao_pct: 20.0,
           base_estimada: true,
-          permite_ano_cheio: false,
-          por_produto: [
-            {
-              produto: 'auto',
-              valor_atual: 100_000,
-              valor_base: 80_000,
-              diferenca: 20_000,
-              variacao_pct: 25.0,
-              base_estimada: true,
-            },
-          ],
-        });
+          rotulo_base: 'base estimada',
+        };
+        return jsonResponse(comp);
       }
       if (url.includes('/portal/evolucao')) {
-        return jsonResponse({ serie: [] });
+        const evo: PortalEvolucao = {
+          serie: [
+            { competencia: '2026-09-01', auto: '10000.50', re: '5000.50' },
+          ],
+        };
+        return jsonResponse(evo);
       }
       return new Response(null, { status: 404 });
     });
@@ -370,12 +451,17 @@ describe('Portal do corretor (/portal/*)', () => {
 
     expect(await screen.findByRole('heading', { name: 'Comparativo anual' })).toBeInTheDocument();
     expect(await screen.findByText('base estimada')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '2025 cheio' })).toBeDisabled();
+    expect(screen.getByText(/Diferença: \+R\$\s*25 mil/)).toBeInTheDocument();
 
+    // Modo ano cheio sem base de 31/12 mantém valor atual e avisa que base está indisponível
+    fireEvent.click(screen.getByRole('button', { name: '2025 cheio' }));
+    expect(await screen.findByText('Base do ano anterior indisponível')).toBeInTheDocument();
+    expect(screen.getByText(/R\$\s*150\.000/)).toBeInTheDocument();
+
+    // Evolução soma corretamente strings Decimal (10000.50 + 5000.50 = 15001 -> R$ 15 mil)
     const evolucaoLinks = screen.getAllByRole('link', { name: 'Evolução' });
     fireEvent.click(evolucaoLinks[0]!);
-    expect(
-      await screen.findByRole('heading', { name: 'Sua produção ainda não foi carregada' }),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('set/26')).toBeInTheDocument();
+    expect(screen.getByText(/R\$\s*15 mil/)).toBeInTheDocument();
   });
 });

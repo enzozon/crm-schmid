@@ -3,6 +3,8 @@ import { ApiError } from '../../api/client';
 import {
   consultarPortalParcelas,
   formatarSeguradora,
+  formatPortalRateLimitError,
+  parsePortalDecimal,
   PORTAL_BUSCA_MAX,
   PORTAL_BUSCA_MIN,
   PORTAL_PARCELAS_MAX_PAGINA,
@@ -20,15 +22,15 @@ import {
   formatarCompetencia,
   formatarInteiro,
   formatarMoeda2,
-  PRODUTO_LABEL,
+  PRODUTO_RAMO_INTERNO_LABEL,
 } from '../../utils/producaoFormat';
 import { usePortal } from './PortalContext';
 
 function formatarProdutoParcela(produto: string | null): string {
   if (!produto) return '—';
   const chave = produto.trim().toLowerCase();
-  if (chave in PRODUTO_LABEL) {
-    return PRODUTO_LABEL[chave as keyof typeof PRODUTO_LABEL];
+  if (chave in PRODUTO_RAMO_INTERNO_LABEL) {
+    return PRODUTO_RAMO_INTERNO_LABEL[chave as keyof typeof PRODUTO_RAMO_INTERNO_LABEL];
   }
   return produto;
 }
@@ -117,15 +119,18 @@ export function PortalParcelasPage() {
         if (handlePortalError(error) === 'handled') return;
         if (error instanceof ApiError) {
           if (error.status === 429) {
-            setPageError(
-              'Limite de consultas por minuto atingido. Aguarde um instante e tente novamente.',
-            );
+            setPageError(formatPortalRateLimitError(error));
             return;
           }
           if (error.status === 422) {
-            setPageError(
-              `A busca deve ter entre ${PORTAL_BUSCA_MIN} e ${PORTAL_BUSCA_MAX} caracteres.`,
-            );
+            const detail = error.detail ?? '';
+            if (/competência|competencia|página|pagina/i.test(detail)) {
+              setPageError(detail);
+            } else {
+              setPageError(
+                `A busca deve ter entre ${PORTAL_BUSCA_MIN} e ${PORTAL_BUSCA_MAX} caracteres.`,
+              );
+            }
             return;
           }
         }
@@ -166,11 +171,9 @@ export function PortalParcelasPage() {
     setPagina(1);
   };
 
+  const porPagina = dados?.por_pagina || PORTAL_PARCELAS_POR_PAGINA;
   const totalPaginas = dados
-    ? Math.min(
-        PORTAL_PARCELAS_MAX_PAGINA,
-        Math.max(1, Math.ceil(dados.total / PORTAL_PARCELAS_POR_PAGINA)),
-      )
+    ? Math.min(PORTAL_PARCELAS_MAX_PAGINA, Math.max(1, Math.ceil(dados.total / porPagina)))
     : 1;
 
   return (
@@ -180,7 +183,7 @@ export function PortalParcelasPage() {
           <h1 className="page-title">Parcelas</h1>
           <p className="page-desc">
             {seguradoraAtual
-              ? `Prêmio aceito · ${formatarSeguradora(seguradoraAtual.codigo, seguradoraAtual.nome)}`
+              ? `Prêmio aceito · ${formatarSeguradora(seguradoraAtual.codigo)}`
               : 'Consulte suas parcelas do prêmio aceito.'}
           </p>
         </div>
@@ -319,7 +322,7 @@ export function PortalParcelasPage() {
                       <span className="portal-parcela-nome">{seguradoTexto}</span>
                     </div>
                     <span className="portal-parcela-premio tabular">
-                      {formatarMoeda2(item.premio)}
+                      {formatarMoeda2(parsePortalDecimal(item.premio))}
                     </span>
                   </div>
 

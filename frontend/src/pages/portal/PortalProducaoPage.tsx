@@ -1,7 +1,10 @@
 import { useEffect, useId, useMemo, useState } from 'react';
+import { ApiError } from '../../api/client';
 import {
   formatarSeguradora,
+  formatPortalRateLimitError,
   getPortalProducao,
+  parsePortalDecimal,
   type PortalPeriodo,
   type PortalProducao,
 } from '../../api/portal';
@@ -10,12 +13,9 @@ import {
   ProducaoSkeleton,
   ProducaoVazio,
 } from '../../components/producao/ProducaoStates';
-import { Sparkline } from '../../components/producao/Sparkline';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { formatarData } from '../../utils/documentos';
 import {
-  formatarCompetencia,
-  formatarCurto,
   formatarInteiro,
   formatarMoeda,
   formatarPctPontos,
@@ -105,6 +105,10 @@ export function PortalProducaoPage() {
         if (!active) return;
         if (error instanceof DOMException && error.name === 'AbortError') return;
         if (handlePortalError(error) === 'handled') return;
+        if (error instanceof ApiError && error.status === 429) {
+          setPageError(formatPortalRateLimitError(error));
+          return;
+        }
         setPageError('Não foi possível carregar sua produção agora.');
       })
       .finally(() => {
@@ -136,27 +140,52 @@ export function PortalProducaoPage() {
     }));
   }, [dados]);
 
+  const kpiTotal = useMemo(
+    () => dados?.kpis.find((item) => item.produto === 'total') ?? null,
+    [dados],
+  );
+
   const totalCalculado = useMemo(() => {
     if (!dados) return null;
-    if (dados.total !== undefined && dados.total !== null) {
-      return dados.total;
+    const totalDireto = parsePortalDecimal(kpiTotal?.realizado);
+    if (totalDireto !== null) {
+      return totalDireto;
     }
     const valores = dados.kpis
-      .map((item) => item.realizado)
-      .filter((v): v is number => v !== null && v !== undefined);
+      .filter((item) => item.produto !== 'total')
+      .map((item) => parsePortalDecimal(item.realizado))
+      .filter((v): v is number => v !== null);
     if (valores.length === 0) return null;
     return valores.reduce((acc, v) => acc + v, 0);
-  }, [dados]);
+  }, [dados, kpiTotal]);
+
+  const totalPctRealObj = useMemo(
+    () => parsePortalDecimal(kpiTotal?.pct_real_obj),
+    [kpiTotal],
+  );
+
+  const totalObjetivo = useMemo(() => parsePortalDecimal(kpiTotal?.objetivo), [kpiTotal]);
+
+  const totalItens = useMemo(() => {
+    if (!dados) return null;
+    if (kpiTotal && kpiTotal.itens !== null) {
+      return kpiTotal.itens;
+    }
+    const itens = dados.kpis
+      .filter((item) => item.produto !== 'total')
+      .map((item) => item.itens)
+      .filter((v): v is number => v !== null);
+    if (itens.length === 0) return null;
+    return itens.reduce((acc, v) => acc + v, 0);
+  }, [dados, kpiTotal]);
 
   const semDados =
     !loading &&
     !referenciasError &&
     !pageError &&
-    (!temSeguradora ||
-      !dados ||
-      (dados.kpis.length === 0 &&
-        totalCalculado === null &&
-        (dados.premio_aceito_atual === null || dados.premio_aceito_atual === undefined)));
+    (!temSeguradora || !dados || (dados.kpis.length === 0 && totalCalculado === null));
+
+  const referenciaExibida = referenciaAtiva || dados?.referencia || '';
 
   return (
     <div className="portal-section">
@@ -165,7 +194,7 @@ export function PortalProducaoPage() {
           <h1 className="page-title">Minha produção</h1>
           <p className="page-desc">
             {seguradoraAtual
-              ? `${formatarSeguradora(seguradoraAtual.codigo, seguradoraAtual.nome)}${referenciaAtiva ? ` · Referência ${formatarData(referenciaAtiva)}` : ''}`
+              ? `${formatarSeguradora(seguradoraAtual.codigo)}${referenciaExibida ? ` · Referência ${formatarData(referenciaExibida)}` : ''}`
               : 'Acompanhe seus resultados de produção.'}
           </p>
         </div>
@@ -235,49 +264,27 @@ export function PortalProducaoPage() {
             <article className="kpi-card kpi-hero">
               <div className="kpi-label">
                 <span>Total · {PERIODO_LABEL[periodo]}</span>
-                {dados.sparkline && dados.sparkline.length >= 2 ? (
-                  <Sparkline
-                    values={dados.sparkline}
-                    ariaLabel="Tendência da sua produção"
-                  />
-                ) : null}
               </div>
               <div className={`kpi-value ${(totalCalculado ?? 0) < 0 ? 'val-down' : ''}`}>
                 {formatarMoeda(totalCalculado)}
               </div>
               <div className="kpi-sub">
-                {dados.pct_real_obj !== null && dados.pct_real_obj !== undefined
-                  ? `${formatarPctPontos(dados.pct_real_obj)} do objetivo`
-                  : dados.itens_total !== null && dados.itens_total !== undefined
-                    ? `${formatarInteiro(dados.itens_total)} itens`
-                    : dados.corretor.nome}
+                {totalPctRealObj !== null
+                  ? `${formatarPctPontos(totalPctRealObj)} do objetivo${totalItens !== null ? ` · ${formatarInteiro(totalItens)} itens` : ''}`
+                  : totalObjetivo !== null
+                    ? `Objetivo: ${formatarMoeda(totalObjetivo)}${totalItens !== null ? ` · ${formatarInteiro(totalItens)} itens` : ''}`
+                    : totalItens !== null
+                      ? `${formatarInteiro(totalItens)} itens`
+                      : (dados.corretor?.nome ?? '—')}
               </div>
             </article>
-
-            {dados.premio_aceito_atual !== undefined && dados.premio_aceito_atual !== null ? (
-              <article className="kpi-card">
-                <div className="kpi-label">
-                  <span>
-                    Prêmio aceito
-                    {dados.competencia_pa_atual
-                      ? ` · ${formatarCompetencia(dados.competencia_pa_atual)}`
-                      : ''}
-                  </span>
-                </div>
-                <div className="kpi-value">{formatarCurto(dados.premio_aceito_atual)}</div>
-                <div className="kpi-sub">
-                  {dados.premio_aceito_acumulado !== null &&
-                  dados.premio_aceito_acumulado !== undefined
-                    ? `Acumulado: ${formatarCurto(dados.premio_aceito_acumulado)}`
-                    : 'Última competência'}
-                </div>
-              </article>
-            ) : null}
           </section>
 
           <section className="portal-produto-grid" aria-label="Produção por produto">
             {kpisPorProduto.map(({ codigo, kpi }) => {
-              const realizado = kpi?.realizado ?? null;
+              const realizado = parsePortalDecimal(kpi?.realizado);
+              const pctRealObj = parsePortalDecimal(kpi?.pct_real_obj);
+              const objetivo = parsePortalDecimal(kpi?.objetivo);
               return (
                 <article key={codigo} className="kpi-card portal-produto-card">
                   <div className="kpi-label">
@@ -289,20 +296,16 @@ export function PortalProducaoPage() {
                       />
                       <span>{PRODUTO_LABEL[codigo]}</span>
                     </span>
-                    {kpi?.sparkline && kpi.sparkline.length >= 2 ? (
-                      <Sparkline
-                        values={kpi.sparkline}
-                        ariaLabel={`Tendência de ${PRODUTO_LABEL[codigo]}`}
-                      />
-                    ) : null}
                   </div>
                   <div className={`kpi-value ${(realizado ?? 0) < 0 ? 'val-down' : ''}`}>
                     {formatarMoeda(realizado)}
                   </div>
                   <div className="kpi-sub">
-                    {kpi?.pct_real_obj !== null && kpi?.pct_real_obj !== undefined
-                      ? `${formatarPctPontos(kpi.pct_real_obj)} obj.`
-                      : '—'}
+                    {pctRealObj !== null
+                      ? `${formatarPctPontos(pctRealObj)} obj.`
+                      : objetivo !== null
+                        ? `Obj. ${formatarMoeda(objetivo)}`
+                        : '—'}
                     {kpi?.itens !== null && kpi?.itens !== undefined
                       ? ` · ${formatarInteiro(kpi.itens)} itens`
                       : ''}

@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { ApiError } from '../../api/client';
 import {
+  formatPortalRateLimitError,
   getPortalReferencias,
   isTermoPendenteError,
   type PortalReferencias,
@@ -84,6 +85,10 @@ export function PortalProvider({ children }: { children: ReactNode }) {
         if (!active) return;
         if (error instanceof DOMException && error.name === 'AbortError') return;
         if (handlePortalError(error) === 'handled') {
+          return;
+        }
+        if (error instanceof ApiError && error.status === 429) {
+          setReferenciasError(formatPortalRateLimitError(error));
           return;
         }
         setReferenciasError('Não foi possível carregar as referências do portal.');

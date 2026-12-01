@@ -427,7 +427,7 @@ export function UsersPage() {
           setBrokerInviteError('Corretor não encontrado ou sem permissão para convite.');
         } else if (error.status === 422) {
           const detail = error.detail ?? '';
-          if (!detail || /limite|piloto|5|2fa/i.test(detail)) {
+          if (!detail || /limite|piloto|2fa/i.test(detail)) {
             setBrokerInviteError(
               `Limite do piloto atingido: o portal permite no máximo ${PORTAL_LIMITE_PILOTO_CORRETORES} corretores ativos antes da ativação do 2FA.`,
             );

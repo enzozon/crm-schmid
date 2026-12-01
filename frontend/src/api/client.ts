@@ -105,13 +105,13 @@ async function parseErrorDetail(response: Response): Promise<string | undefined>
   return undefined;
 }
 
-interface ApiRequestOptions {
+export interface ApiRequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   signal?: AbortSignal;
 }
 
-async function apiFetch(path: string, options: ApiRequestOptions = {}): Promise<Response> {
+export async function apiFetch(path: string, options: ApiRequestOptions = {}): Promise<Response> {
   const method = (options.method ?? 'GET').toUpperCase();
   const headers: Record<string, string> = {};
 

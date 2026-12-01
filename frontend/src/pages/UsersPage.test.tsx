@@ -265,7 +265,7 @@ describe('UsersPage (/usuarios)', () => {
     });
   });
 
-  it('convida corretor externo, mostra corretor vinculado sem seletor de papel e exibe mensagem de limite de 5 no 422', async () => {
+  it('convida corretor externo, mostra corretor vinculado sem seletor de papel e trata 409 email_indisponivel e 422 limite do piloto', async () => {
     window.history.replaceState(null, '', '/usuarios');
 
     let usersDb: UsuarioItem[] = [
@@ -281,7 +281,7 @@ describe('UsersPage (/usuarios)', () => {
         corretor_nome: 'Corretora Horizonte Ltda',
       },
     ];
-    let rejeitarLimite = false;
+    let modoErro: 'none' | 'email_indisponivel' | 'limite' = 'none';
 
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
@@ -318,8 +318,11 @@ describe('UsersPage (/usuarios)', () => {
         });
       }
       if (url.endsWith('/usuarios/convites-corretor') && method === 'POST') {
-        if (rejeitarLimite) {
-          return jsonResponse({ detail: 'limite_piloto_5_corretores' }, 422);
+        if (modoErro === 'email_indisponivel') {
+          return jsonResponse({ detail: 'email_indisponivel' }, 409);
+        }
+        if (modoErro === 'limite') {
+          return jsonResponse({ detail: 'limite do piloto sem 2FA' }, 422);
         }
         usersDb = [
           ...usersDb,
@@ -388,26 +391,38 @@ describe('UsersPage (/usuarios)', () => {
     );
     fireEvent.click(within(dialog).getByRole('button', { name: 'Concluir' }));
 
-    // 2) Tentativa quando o limite do piloto de 5 corretores ativos é atingido (422)
-    rejeitarLimite = true;
+    // 2) E-mail já em uso (409 email_indisponivel)
+    modoErro = 'email_indisponivel';
     fireEvent.click(screen.getByRole('button', { name: 'Convidar corretor' }));
-    const limitDialog = screen.getByRole('dialog');
-    const select2 = await within(limitDialog).findByLabelText('Corretor da carteira');
+    const conflictDialog = screen.getByRole('dialog');
+    const selectConflict = await within(conflictDialog).findByLabelText('Corretor da carteira');
     await waitFor(() => {
-      expect(within(select2).getByText(/Corretora Horizonte Ltda/)).toBeInTheDocument();
+      expect(within(selectConflict).getByText(/Corretora Horizonte Ltda/)).toBeInTheDocument();
     });
-    fireEvent.change(select2, { target: { value: 'c-1' } });
-    fireEvent.change(within(limitDialog).getByLabelText('Nome completo'), {
-      target: { value: 'Sexto Corretor' },
+    fireEvent.change(selectConflict, { target: { value: 'c-1' } });
+    fireEvent.change(within(conflictDialog).getByLabelText('Nome completo'), {
+      target: { value: 'Duplicado Corretor' },
     });
-    fireEvent.change(within(limitDialog).getByLabelText('E-mail'), {
+    fireEvent.change(within(conflictDialog).getByLabelText('E-mail'), {
+      target: { value: 'helena@corretora.exemplo.test' },
+    });
+    fireEvent.click(
+      within(conflictDialog).getByRole('button', { name: 'Gerar convite de corretor' }),
+    );
+    expect(await within(conflictDialog).findByRole('alert')).toHaveTextContent(
+      'Este e-mail não está disponível para convite.',
+    );
+
+    // 3) Tentativa quando o limite do piloto de 5 corretores ativos é atingido (422)
+    modoErro = 'limite';
+    fireEvent.change(within(conflictDialog).getByLabelText('E-mail'), {
       target: { value: 'sexto@corretora.exemplo.test' },
     });
     fireEvent.click(
-      within(limitDialog).getByRole('button', { name: 'Gerar convite de corretor' }),
+      within(conflictDialog).getByRole('button', { name: 'Gerar convite de corretor' }),
     );
 
-    expect(await within(limitDialog).findByRole('alert')).toHaveTextContent(
+    expect(await within(conflictDialog).findByRole('alert')).toHaveTextContent(
       'Limite do piloto atingido: o portal permite no máximo 5 corretores ativos antes da ativação do 2FA.',
     );
   });

@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { EChartsCoreOption } from 'echarts/core';
+import { ApiError } from '../../api/client';
 import {
   formatarSeguradora,
+  formatPortalRateLimitError,
   getPortalEvolucao,
+  parsePortalDecimal,
   type PortalEvolucao,
   type PortalEvolucaoPonto,
   type PortalProduto,
@@ -29,13 +32,16 @@ import {
 } from '../../utils/producaoFormat';
 import { usePortal } from './PortalContext';
 
+function valorAuto(pt: PortalEvolucaoPonto): number {
+  return parsePortalDecimal(pt.auto) ?? 0;
+}
+
+function valorRe(pt: PortalEvolucaoPonto): number {
+  return parsePortalDecimal(pt.re) ?? 0;
+}
+
 function totalPonto(pt: PortalEvolucaoPonto): number {
-  if (pt.valor !== null && pt.valor !== undefined) {
-    return pt.valor;
-  }
-  const auto = pt.auto ?? 0;
-  const re = pt.re ?? (pt.residencial ?? 0) + (pt.demais_re ?? 0);
-  return auto + re;
+  return valorAuto(pt) + valorRe(pt);
 }
 
 export function PortalEvolucaoPage() {
@@ -87,6 +93,10 @@ export function PortalEvolucaoPage() {
         if (!active) return;
         if (error instanceof DOMException && error.name === 'AbortError') return;
         if (handlePortalError(error) === 'handled') return;
+        if (error instanceof ApiError && error.status === 429) {
+          setPageError(formatPortalRateLimitError(error));
+          return;
+        }
         setPageError('Não foi possível carregar sua evolução agora.');
       })
       .finally(() => {
@@ -110,10 +120,7 @@ export function PortalEvolucaoPage() {
 
   const palette = getChartPalette();
   const serie = useMemo(() => dados?.serie ?? [], [dados]);
-  const temQuebraAutoRe = useMemo(
-    () => !produto && serie.some((pt) => pt.auto !== undefined || pt.re !== undefined),
-    [produto, serie],
-  );
+  const temQuebraAutoRe = !produto && serie.length > 0;
 
   const chartOption = useMemo<EChartsCoreOption>(() => {
     const axis = buildAxisStyle(palette);
@@ -139,7 +146,7 @@ export function PortalEvolucaoPage() {
             type: 'bar',
             stack: 'portal-evo',
             barMaxWidth: 32,
-            data: serie.map((pt) => pt.auto ?? 0),
+            data: serie.map((pt) => valorAuto(pt)),
             itemStyle: { color: palette.auto, borderColor: palette.surface, borderWidth: 1 },
           },
           {
@@ -147,7 +154,7 @@ export function PortalEvolucaoPage() {
             type: 'bar',
             stack: 'portal-evo',
             barMaxWidth: 32,
-            data: serie.map((pt) => pt.re ?? (pt.residencial ?? 0) + (pt.demais_re ?? 0)),
+            data: serie.map((pt) => valorRe(pt)),
             itemStyle: {
               color: palette.demaisRe,
               borderColor: palette.surface,
@@ -200,7 +207,7 @@ export function PortalEvolucaoPage() {
           <h1 className="page-title">Evolução</h1>
           <p className="page-desc">
             {seguradoraAtual
-              ? `Histórico mensal · ${formatarSeguradora(seguradoraAtual.codigo, seguradoraAtual.nome)}`
+              ? `Histórico mensal · ${formatarSeguradora(seguradoraAtual.codigo)}`
               : 'Acompanhe sua evolução mês a mês.'}
           </p>
         </div>

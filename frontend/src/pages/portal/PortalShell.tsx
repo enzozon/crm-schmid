@@ -98,14 +98,14 @@ export function PortalShell({ children }: PortalShellProps) {
                 >
                   {seguradoras.map((seg) => (
                     <option key={seg.codigo} value={seg.codigo}>
-                      {formatarSeguradora(seg.codigo, seg.nome)}
+                      {formatarSeguradora(seg.codigo)}
                     </option>
                   ))}
                 </select>
               </div>
             ) : seguradoraAtual ? (
               <span className="badge badge-neutral portal-seguradora-badge">
-                {formatarSeguradora(seguradoraAtual.codigo, seguradoraAtual.nome)}
+                {formatarSeguradora(seguradoraAtual.codigo)}
               </span>
             ) : null}
 

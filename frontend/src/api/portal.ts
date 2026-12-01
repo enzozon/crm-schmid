@@ -1,14 +1,19 @@
-import { ApiError, getApiBaseUrl } from './client';
+import { ApiError, apiFetch } from './client';
 import { clearQueryCache, getCachedQuery, setCachedQuery } from './queryCache';
+import type { components, paths } from './schema';
 
 /**
- * Contrato local da API do Portal do Corretor (spec 010 — #44).
- * Será substituído pelos tipos gerados em schema.d.ts quando o backend for mesclado.
+ * Contrato e helpers da API do Portal do Corretor (spec 010 — #44),
+ * derivados diretamente de schema.d.ts (gerado de backend/openapi.json).
  */
 
-export type PortalPeriodo = 'mes' | 'ano';
-export type PortalProduto = 'auto' | 'residencial' | 'demais_re';
-export type PortalModoComparativo = 'proporcional' | 'ano_cheio';
+type Schemas = components['schemas'];
+
+export type PortalPeriodo = Schemas['ProducaoPortal']['periodo'];
+export type PortalProduto = NonNullable<
+  paths['/portal/evolucao']['get']['parameters']['query']['produto']
+>;
+export type PortalModoComparativo = Schemas['ComparativoPortal']['modo'];
 
 export const PORTAL_PARCELAS_POR_PAGINA = 50;
 export const PORTAL_PARCELAS_MAX_PAGINA = 200;
@@ -16,140 +21,25 @@ export const PORTAL_BUSCA_MIN = 3;
 export const PORTAL_BUSCA_MAX = 60;
 export const PORTAL_LIMITE_PILOTO_CORRETORES = 5;
 
-export interface PortalTermo {
-  versao: string;
-  texto: string;
-  aceito: boolean;
-}
+export type PortalTermo = Schemas['TermoOut'];
+export type PortalAceiteTermoRequest = Schemas['AceiteTermoIn'];
+export type PortalReferenciaItem = Schemas['RefPortal'];
+export type PortalCompetenciaItem = Schemas['CompetenciaPortal'];
+export type PortalSeguradoraReferencias = Schemas['SeguradoraReferencias'];
+export type PortalReferencias = Schemas['ReferenciasPortal'];
+export type PortalCorretor = Schemas['CorretorPortal'];
+export type PortalProducaoKpiProduto = Schemas['KpiProdutoPortal'];
+export type PortalProducao = Schemas['ProducaoPortal'];
+export type PortalEvolucaoPonto = Schemas['EvolucaoPontoPortal'];
+export type PortalEvolucao = Schemas['EvolucaoPortal'];
+export type PortalComparativo = Schemas['ComparativoPortal'];
+export type PortalParcela = Schemas['ParcelaPortal'];
+export type PortalParcelasRequest = Schemas['ConsultaParcelasPortalIn'];
+export type PortalParcelasResponse = Schemas['ConsultaParcelasPortalOut'];
 
-export interface PortalReferenciaItem {
-  referencia: string;
-  fonte?: string;
-  importado_em?: string;
-}
-
-export interface PortalCompetenciaItem {
-  competencia: string;
-  importado_em?: string;
-}
-
-export interface PortalSeguradoraReferencias {
-  codigo: string;
-  nome?: string;
-  mapa: PortalReferenciaItem[];
-  premio: PortalCompetenciaItem[];
-}
-
-export interface PortalReferencias {
-  seguradoras: PortalSeguradoraReferencias[];
-}
-
-export interface PortalProducaoKpiProduto {
-  produto: PortalProduto;
-  realizado: number | null;
-  itens?: number | null;
-  pct_real_obj?: number | null;
-  sparkline?: number[];
-}
-
-export interface PortalProducao {
-  seguradora?: string;
-  referencia?: string | null;
-  periodo?: PortalPeriodo;
-  corretor: {
-    nome: string;
-  };
-  total?: number | null;
-  itens_total?: number | null;
-  pct_real_obj?: number | null;
-  premio_aceito_atual?: number | null;
-  competencia_pa_atual?: string | null;
-  premio_aceito_acumulado?: number | null;
-  sparkline?: number[];
-  kpis: PortalProducaoKpiProduto[];
-}
-
-export interface PortalEvolucaoPonto {
-  competencia: string;
-  valor?: number | null;
-  auto?: number | null;
-  re?: number | null;
-  residencial?: number | null;
-  demais_re?: number | null;
-}
-
-export interface PortalEvolucao {
-  serie: PortalEvolucaoPonto[];
-}
-
-export interface PortalComparativoProduto {
-  produto: PortalProduto;
-  valor_atual: number | null;
-  valor_base: number | null;
-  diferenca: number | null;
-  variacao_pct: number | null;
-  base_estimada?: boolean;
-}
-
-export interface PortalComparativo {
-  seguradora?: string;
-  referencia: string | null;
-  modo: PortalModoComparativo;
-  ano_atual: number;
-  ano_anterior: number;
-  valor_atual: number | null;
-  valor_base: number | null;
-  valor_anterior_cheio?: number | null;
-  diferenca: number | null;
-  variacao_pct: number | null;
-  itens_atual?: number | null;
-  itens_base?: number | null;
-  base_estimada: boolean;
-  base_indisponivel?: boolean;
-  permite_ano_cheio?: boolean;
-  nota_metodo?: string | null;
-  por_produto?: PortalComparativoProduto[];
-}
-
-export interface PortalParcela {
-  apolice: string | null;
-  parcela: string | null;
-  produto: string | null;
-  premio: number;
-  segurado: string | null;
-}
-
-export interface PortalParcelasRequest {
-  seguradora: string;
-  competencia: string;
-  busca?: string;
-  pagina: number;
-}
-
-export interface PortalParcelasResponse {
-  itens: PortalParcela[];
-  total: number;
-  pagina?: number;
-  por_pagina?: number;
-}
-
-export interface PortalProducaoParams {
-  seguradora: string;
-  referencia?: string;
-  periodo: PortalPeriodo;
-}
-
-export interface PortalEvolucaoParams {
-  seguradora: string;
-  produto?: PortalProduto;
-}
-
-export interface PortalComparativoParams {
-  seguradora: string;
-  referencia?: string;
-  modo: PortalModoComparativo;
-  produto?: PortalProduto;
-}
+export type PortalProducaoParams = paths['/portal/producao']['get']['parameters']['query'];
+export type PortalEvolucaoParams = paths['/portal/evolucao']['get']['parameters']['query'];
+export type PortalComparativoParams = paths['/portal/comparativo']['get']['parameters']['query'];
 
 export interface PortalFetchOptions {
   signal?: AbortSignal;
@@ -160,10 +50,7 @@ const SEGURADORA_LABELS: Record<string, string> = {
   bradesco: 'Bradesco Seguros',
 };
 
-export function formatarSeguradora(codigo: string, nome?: string): string {
-  if (nome && nome.trim().length > 0) {
-    return nome.trim();
-  }
+export function formatarSeguradora(codigo: string): string {
   const lower = codigo.trim().toLowerCase();
   if (SEGURADORA_LABELS[lower]) {
     return SEGURADORA_LABELS[lower];
@@ -174,6 +61,24 @@ export function formatarSeguradora(codigo: string, nome?: string): string {
   return codigo.charAt(0).toUpperCase() + codigo.slice(1);
 }
 
+/**
+ * Converte campos numéricos serializados como string pelo Pydantic (Decimal) para number.
+ */
+export function parsePortalDecimal(value: string | number | null | undefined): number | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : null;
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 export function isTermoPendenteError(error: unknown): boolean {
   if (!(error instanceof ApiError) || error.status !== 403) {
     return false;
@@ -182,78 +87,16 @@ export function isTermoPendenteError(error: unknown): boolean {
   return detail === 'termo_pendente' || detail.includes('termo_pendente');
 }
 
-const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
-
-async function parseErrorDetail(response: Response): Promise<string | undefined> {
-  try {
-    const text = await response.text();
-    if (!text) return undefined;
-    const parsed: unknown = JSON.parse(text);
-    if (typeof parsed === 'object' && parsed !== null && 'detail' in parsed) {
-      const detail = (parsed as { detail: unknown }).detail;
-      if (typeof detail === 'string') return detail;
-      if (typeof detail === 'object' && detail !== null) {
-        if ('code' in detail && typeof (detail as { code: unknown }).code === 'string') {
-          return (detail as { code: string }).code;
-        }
-        if ('message' in detail && typeof (detail as { message: unknown }).message === 'string') {
-          return (detail as { message: string }).message;
-        }
-      }
-      if (Array.isArray(detail) && detail.length > 0) {
-        const first = detail[0];
-        if (typeof first === 'object' && first !== null && 'msg' in first) {
-          const msg = (first as { msg: unknown }).msg;
-          if (typeof msg === 'string' && msg.trim().length > 0) {
-            return msg.replace(/^Value error,\s*/i, '');
-          }
-        }
-      }
+export function formatPortalRateLimitError(error: ApiError): string {
+  if (error.retryAfter !== undefined && error.retryAfter > 0) {
+    const segundos = error.retryAfter;
+    if (segundos >= 60) {
+      const minutos = Math.ceil(segundos / 60);
+      return `Limite de consultas atingido. Aguarde ${minutos} ${minutos === 1 ? 'minuto' : 'minutos'} e tente novamente.`;
     }
-  } catch {
-    return undefined;
+    return `Limite de consultas atingido. Aguarde ${segundos} ${segundos === 1 ? 'segundo' : 'segundos'} e tente novamente.`;
   }
-  return undefined;
-}
-
-async function portalFetch(
-  path: string,
-  options: {
-    method?: 'GET' | 'POST';
-    body?: unknown;
-    signal?: AbortSignal;
-  } = {},
-): Promise<Response> {
-  const method = (options.method ?? 'GET').toUpperCase();
-  const headers: Record<string, string> = {};
-
-  if (!SAFE_METHODS.has(method)) {
-    headers['X-Requested-With'] = 'crm';
-  }
-
-  let body: string | undefined;
-  if (options.body !== undefined) {
-    headers['Content-Type'] = 'application/json';
-    body = JSON.stringify(options.body);
-  }
-
-  const response = await fetch(`${getApiBaseUrl()}${path}`, {
-    method,
-    credentials: 'include',
-    headers,
-    body,
-    signal: options.signal,
-  });
-
-  if (!response.ok) {
-    if (response.status === 401) {
-      clearQueryCache();
-    }
-    const detail = await parseErrorDetail(response);
-    throw new ApiError(response.status, detail ?? `Erro HTTP ${response.status}`, { detail });
-  }
-
-  return response;
+  return 'Limite de consultas atingido. Aguarde um instante e tente novamente.';
 }
 
 async function cachedPortalGet<T>(
@@ -268,21 +111,22 @@ async function cachedPortalGet<T>(
     }
   }
 
-  const res = await portalFetch(path, { method: 'GET', signal: options.signal });
+  const res = await apiFetch(path, { method: 'GET', signal: options.signal });
   const data = (await res.json()) as T;
   setCachedQuery(cacheKey, data);
   return data;
 }
 
 export async function getPortalTermo(signal?: AbortSignal): Promise<PortalTermo> {
-  const res = await portalFetch('/portal/termo', { method: 'GET', signal });
+  const res = await apiFetch('/portal/termo', { method: 'GET', signal });
   return (await res.json()) as PortalTermo;
 }
 
 export async function aceitarPortalTermo(versao: string): Promise<void> {
-  await portalFetch('/portal/termo/aceite', {
+  const body: PortalAceiteTermoRequest = { versao };
+  await apiFetch('/portal/termo/aceite', {
     method: 'POST',
-    body: { versao },
+    body,
   });
   clearQueryCache();
 }
@@ -302,7 +146,9 @@ export async function getPortalProducao(
   if (params.referencia) {
     query.set('referencia', params.referencia);
   }
-  query.set('periodo', params.periodo);
+  if (params.periodo) {
+    query.set('periodo', params.periodo);
+  }
   const qs = query.toString();
   return cachedPortalGet<PortalProducao>(
     `portal:producao:${qs}`,
@@ -334,10 +180,10 @@ export async function getPortalComparativo(
 ): Promise<PortalComparativo> {
   const query = new URLSearchParams();
   query.set('seguradora', params.seguradora);
-  if (params.referencia) {
-    query.set('referencia', params.referencia);
+  query.set('referencia', params.referencia);
+  if (params.modo) {
+    query.set('modo', params.modo);
   }
-  query.set('modo', params.modo);
   if (params.produto) {
     query.set('produto', params.produto);
   }
@@ -371,7 +217,7 @@ export async function consultarPortalParcelas(
     }
   }
 
-  const res = await portalFetch('/portal/parcelas/consulta', {
+  const res = await apiFetch('/portal/parcelas/consulta', {
     method: 'POST',
     body,
     signal: options.signal,
