@@ -15,7 +15,7 @@ Substituir a planilha "BASE DE CORRETORES" (Google Sheets, alimentada por Forms 
 |---|---|
 | Q1 | Trabalho dentro do `crm-schmid` (WSL), branch e spec própria. |
 | Q2 | `/maestro` recuperado da lixeira do WSL (cópia, sem apagar nada); orquestração no WSL (orq, agy, codex, tmux). A Fase 0 do prompt original (portar skills para Windows) não será feita. |
-| Q3 | Fonte: Google Sheets "BASE DE CORRETORES" (id `1GSq-vSwwNlf9DDvpItxa5wxEJhidrsv5-1Sxp80vzu0`), lida pelo conector, só leitura. `Downloads\BASE DE CORRETORES.xlsx` é snapshot de conferência. |
+| Q3 | Fonte: Google Sheets "BASE DE CORRETORES" (id `1GSq-vSwwNlf9DDvpItxa5wxEJhidrsv5-1Sxp80vzu0`), só leitura. Por Q24, o Enzo exporta o snapshot em xlsx para `dados-reais/planilha/` (o conteúdo não passa pelo contexto de modelos). |
 | Q4 | Portais agora: Youse, Mapfre, Zurich, Suhai, Justos, Bradesco, Ezze. Darwin, Pottencial, Excelsior, Sompo, MetLife, Axa ficam `nao_verificado`. |
 | Q5 | Coleta única agora via claude-in-chrome, só leitura, documentada para repetir. Coletor Playwright só para portais que o Enzo pedir re-coleta. |
 | Q6 | Grupo de abas próprio da sessão no Chrome; Enzo faz login/captcha/2FA. Nenhum clique que altere dados ou aceite termos. |
@@ -33,6 +33,8 @@ Substituir a planilha "BASE DE CORRETORES" (Google Sheets, alimentada por Forms 
 | Q19 | CSV Mapfre tratado como **parcial**: ausência nele vira "conferir no portal", não divergência. |
 | Q20 | Ordem: carga+Receita+SUSEP (parada) → Mapfre CSV → portais um a um (parada a cada um) → conferência. Protótipos do agy em paralelo após a carga. Implementação de telas só após aprovação dos protótipos. |
 | Q21 | Leitura de corretores liberada a gestor, administrativo e comercial; dados bancários continuam restritos como na spec 006. |
+| Q23 | Não há corretor cadastrado à mão em produção: a carga parte de tabela vazia, sem merge. |
+| Q24 | Dados reais não passam por contexto de modelo (Claude, codex, agy). Claude mapeia só a estrutura dos portais; a extração é script na página que grava CSV direto no disco; scripts locais processam e só contagens/agregados voltam ao modelo; agentes trabalham com fixtures anonimizadas; protótipos leem um JSON local só na renderização. Conferência linha a linha é do Enzo nos xlsx. |
 | Q22 | Gestor/administrativo editam tudo; comercial registra contato/interação em qualquer corretora, mas cadastro/vínculos/etapa só nas dele; aprovar a fila de revisão: só gestor. |
 
 ## Abordagens consideradas
@@ -121,7 +123,7 @@ Migração reversível: `downgrade` remove tabelas/colunas/enums novos e a polí
 4. **CPF na coluna CNPJ:** a coluna tem 514 valores com 14 dígitos, 123 com 13, 10 com 12, 7 com 10, 4 com 11 e 23 vazios. Normalizador: tenta CNPJ com zeros à esquerda; se inválido e 11 dígitos com CPF válido → `pf`; ambíguo (válido nos dois) ou inválido → revisão. O aceite passa a contar pelas linhas reais da planilha, não por 658/663 fixo.
 5. **Corretora que sumiu da planilha na reimportação** → revisão `sumiu_da_planilha`; nunca inativa sozinha.
 6. **SUSEP sem CNPJ no ZIP:** casa pelo número SUSEP da planilha **e** nome compatível (token_set_ratio ≥ 92) → automático; senão revisão.
-7. **"BASE DIGITAL":** gerada pelo Claude via conector Google Sheets ao fim de cada fase (sem service account nem segredo novo no backend). Automação fica para o corte.
+7. **"BASE DIGITAL":** gerada por script como xlsx em `dados-reais/relatorios/` ao fim de cada fase; o Enzo sobe no Drive (Q24 impede o conector de carregar os dados). Sem service account nem segredo novo no backend; automação fica para o corte.
 
 ## Contrato da API
 Fase de carga: só CLI (`python -m app.cli base-corretores importar|enriquecer-receita|cruzar-susep|cruzar <seguradora>|gerar-revisao|aplicar-revisao|relatorio`). Endpoints para as telas são definidos depois da aprovação dos protótipos (spec 010b).
