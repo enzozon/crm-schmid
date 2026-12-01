@@ -274,7 +274,8 @@ def _decisoes(
 ) -> tuple[list[LinhaPlanilha], set[tuple[str, str]]]:
     """Decisões da revisão sobre linhas da planilha (revisao.py só as registra; a carga é quem
     grava fato vindo da planilha): `trocar:<cnpj>` dá o documento à linha sem CNPJ válido;
-    `nova` num duplicado põe a outra versão antes da mantida. Devolve as linhas e os pares
+    `nova` num duplicado põe a outra versão antes da mantida. Linha trocada vai para o fim.
+    Devolve as linhas e os pares
     (mantida, outra) decididos `nova`, cuja inversão não reabre revisão."""
     trocas = {
         _chave(p): d.removeprefix("trocar:")
@@ -283,13 +284,16 @@ def _decisoes(
             " AND tipo IN ('sem_cnpj', 'cnpj_invalido') AND decisao LIKE 'trocar:%'"
         )
     }
-    linhas = [
-        replace(linha, documento=Documento("pj", troca, None))
-        if linha.documento.digitos is None
-        and (troca := trocas.get(_chave({"motivo": linha.documento.motivo, **_valores(linha)})))
-        else linha
-        for linha in linhas
-    ]
+    reais: list[LinhaPlanilha] = []
+    trocadas: list[LinhaPlanilha] = []  # no fim: linha com o CNPJ de verdade tem prioridade
+    for linha in linhas:
+        doc = linha.documento
+        chave = _chave({"motivo": doc.motivo, **_valores(linha)})
+        if doc.digitos is None and (troca := trocas.get(chave)):
+            trocadas.append(replace(linha, documento=Documento("pj", troca, None)))
+        else:
+            reais.append(linha)
+    linhas = reais + trocadas
     novas = {
         (_chave(p["mantida"]), _chave(p["outra"]))
         for (p,) in carga.sql(

@@ -377,13 +377,20 @@ def aplicar_revisao_cli(arquivo: Path, tenant: UUID, email: str) -> int:
         print("Erro ao ler ou aplicar o xlsx da revisão.", file=sys.stderr)
         return 2
     finally:
-        with dono.begin() as conn:
-            conn.execute(text("DELETE FROM sessoes WHERE token_hash = :h"), {"h": sessao})
+        try:
+            with dono.begin() as conn:
+                conn.execute(text("DELETE FROM sessoes WHERE token_hash = :h"), {"h": sessao})
+        except Exception:  # noqa: BLE001 — não mascara o erro real; a sessão expira sozinha
+            print("Aviso: sessão temporária não foi apagada.", file=sys.stderr)
         app_engine.dispose()
         dono.dispose()
     for linha, codigo in erros:
         print(f"linha {linha}: {codigo}")
     print(dict(sorted(contagem.items())))
+    print(
+        f"Aguardam a próxima importação: {contagem['aguarda_importar']}"
+        " (trocar CNPJ / nova versão do duplicado: rode base-corretores importar de novo)"
+    )
     return 0
 
 

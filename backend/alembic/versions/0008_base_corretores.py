@@ -390,12 +390,12 @@ GRANTS = (
 # só dentro da transação em que ele acabou de resolver o item (revisao.py).
 ASSINATURA_REVISAO_VINCULO = (
     "public.revisao_gravar_vinculo(bigint, uuid, text, public.status_vinculo, text,"
-    " public.fonte_vinculo)"
+    " public.fonte_vinculo, boolean)"
 )
 REVISAO_GRAVAR_VINCULO = f"""
 CREATE FUNCTION public.revisao_gravar_vinculo(
     p_fila bigint, p_corretor uuid, p_seguradora text, p_status public.status_vinculo,
-    p_codigo text, p_fonte public.fonte_vinculo
+    p_codigo text, p_fonte public.fonte_vinculo, p_sobrescrever_manual boolean
 ) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -405,10 +405,14 @@ BEGIN
     IF v_usuario IS NULL OR public.app_current_papel() IS DISTINCT FROM 'gestor' THEN
         RAISE EXCEPTION 'sem permissão' USING ERRCODE = '42501';
     END IF;
+    -- só o item resolvido nesta transação, e só a seguradora (e o corretor, no status) dele
     PERFORM 1 FROM public.fila_revisao f
+      JOIN public.seguradoras s ON s.nome = f.payload->>'seguradora'
      WHERE f.tenant_id = v_tenant AND f.id = p_fila
        AND f.tipo IN ('match_nome', 'divergencia_status')
-       AND f.resolvido_por = v_usuario AND f.resolvido_em = now();
+       AND f.resolvido_por = v_usuario AND f.resolvido_em = now()
+       AND s.codigo = p_seguradora
+       AND (f.tipo = 'match_nome' OR f.corretor_id = p_corretor);
     IF NOT FOUND THEN
         RAISE EXCEPTION 'sem decisão nesta transação' USING ERRCODE = '42501';
     END IF;
@@ -417,6 +421,16 @@ BEGIN
        FOR SHARE;
     IF NOT FOUND THEN
         RAISE EXCEPTION 'corretor indisponível' USING ERRCODE = 'CR409';
+    END IF;
+    IF NOT p_sobrescrever_manual THEN
+        -- vínculo manual mantém status e fonte; só ganha o código se não tinha
+        UPDATE public.vinculos_seguradora v
+           SET codigo_na_seguradora = coalesce(v.codigo_na_seguradora, p_codigo)
+         WHERE v.tenant_id = v_tenant AND v.corretor_id = p_corretor
+           AND v.seguradora = p_seguradora AND v.fonte = 'manual';
+        IF FOUND THEN
+            RETURN;
+        END IF;
     END IF;
     INSERT INTO public.vinculos_seguradora (tenant_id, corretor_id, seguradora,
            status_verificado, codigo_na_seguradora, fonte, verificado_em, verificado_por)

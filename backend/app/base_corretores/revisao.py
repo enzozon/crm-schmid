@@ -35,6 +35,11 @@ PALAVRAS = ("aprovar", "trocar:", "nova", "ignorar")
 OCULTOS = {"linha", "motivo", "candidatos", "pre_aprovar"}  # têm coluna própria
 TIPOS_SQL = {"ultima_visita": "date", "intervalo_visita_dias": "integer"}  # demais: text
 CAMPOS_RECEITA = {"nome", "cidade", "bairro"}
+# A planilha só tira não-dígitos da Susep (sem limite); 3–20 cobre os números antigos (6) e os
+# novos (até 15) sem aceitar sobra de digitação.
+SUSEP_RE = re.compile(r"[0-9]{3,20}")
+# decisões que só a próxima carga materializa (importador._decisoes)
+AGUARDAM_CARGA = {("sem_cnpj", "trocar"), ("cnpj_invalido", "trocar"), ("duplicado", "nova")}
 
 
 class ErroDecisao(Exception):
@@ -204,10 +209,14 @@ class _Aplicacao(NamedTuple):
             raise ErroDecisao("seguradora_desconhecida")
         return codigo
 
-    def vinculo(self, item: Item, corretor: UUID, seg: str, status: str, codigo: Any) -> None:
+    def vinculo(
+        self, item: Item, corretor: UUID, seg: str, status: str, codigo: Any, manual: bool
+    ) -> None:
+        """manual: sobrescreve vínculo manual (só a decisão informada de manual_diverge)."""
         self.sql(
             "SELECT revisao_gravar_vinculo(:f, :c, :s, CAST(:st AS status_vinculo),"
-            " CAST(:cod AS text), CAST(:fonte AS fonte_vinculo))",
+            " CAST(:cod AS text), CAST(:fonte AS fonte_vinculo), :manual)",
+            manual=manual,
             f=item.id,
             c=corretor,
             s=seg,
@@ -235,6 +244,16 @@ def _linha_sem_documento(a: _Aplicacao, item: Item, d: Decisao) -> None:
         assert d.arg is not None
         if not _cnpj_valido(d.arg):
             raise ErroDecisao("cnpj_invalido")
+        # a carga trataria a linha como esse corretor (ou disputaria com outra troca)
+        if a.sql(
+            "SELECT 1 FROM corretores WHERE tenant_id = :t AND (documento = :d"
+            " OR documento_hash = encode(sha256(convert_to(:d, 'UTF8')), 'hex'))"
+            " UNION ALL SELECT 1 FROM fila_revisao WHERE tenant_id = :t AND id <> :f"
+            " AND tipo IN ('sem_cnpj', 'cnpj_invalido') AND decisao = 'trocar:' || :d",
+            d=d.arg,
+            f=item.id,
+        ).first():
+            raise ErroDecisao("cnpj_ja_na_base")
         return
     _so(d, "ignorar")
 
@@ -274,7 +293,7 @@ def _match_nome(a: _Aplicacao, item: Item, d: Decisao) -> None:
         c=corretor,
     ).rowcount:
         raise ErroDecisao("codigo_de_outro_corretor")
-    a.vinculo(item, corretor, seg, "cadastrado", p["codigo"])
+    a.vinculo(item, corretor, seg, "cadastrado", p["codigo"], manual=False)
 
 
 def _contato(a: _Aplicacao, item: Item, d: Decisao) -> None:
@@ -327,7 +346,8 @@ def _inativar_receita(a: _Aplicacao, item: Item, d: Decisao) -> None:
     if d.acao == "aprovar":
         a.sql(
             "INSERT INTO solicitacoes_inativacao (tenant_id, corretor_id, motivo, criado_por)"
-            " VALUES (:t, :c, :m, :u)",
+            " SELECT :t, :c, :m, :u WHERE NOT EXISTS (SELECT 1 FROM solicitacoes_inativacao s"
+            " WHERE s.tenant_id = :t AND s.corretor_id = :c AND s.status = 'pendente')",
             c=a.vivo(item.corretor_id),
             m=f"Receita: {item.payload.get('situacao')}",
             u=a.gestor,
@@ -339,12 +359,19 @@ def _susep(a: _Aplicacao, item: Item, d: Decisao) -> None:
     há um (motivo numero), senão só fecha (nao_encontrada, situacao, susep_faltando)."""
     p = item.payload
     if d.acao == "trocar":
-        a.vivo(item.corretor_id)
-        a.sql(
-            "UPDATE corretores SET susep = :n WHERE tenant_id = :t AND id = :c",
-            n=d.arg,
-            c=item.corretor_id,
-        )
+        if not SUSEP_RE.fullmatch(d.arg or ""):
+            raise ErroDecisao("susep_invalida")
+        if item.tipo == "susep_faltando":
+            _adotar(a, item, "susep", d.arg, None)
+        elif p.get("motivo") == "numero":
+            _adotar(a, item, "susep", d.arg, p["planilha"])
+        else:  # nao_encontrada/situacao: o payload não diz o valor visto
+            a.vivo(item.corretor_id)
+            a.sql(
+                "UPDATE corretores SET susep = :n WHERE tenant_id = :t AND id = :c",
+                n=d.arg,
+                c=item.corretor_id,
+            )
         return
     _so(d, "aprovar", "ignorar")
     if d.acao == "aprovar" and p.get("motivo") == "numero":
@@ -360,7 +387,8 @@ def _divergencia_status(a: _Aplicacao, item: Item, d: Decisao) -> None:
         return
     status = "sem_cadastro" if motivo == "ausente_na_fonte" else p["status_verificado"]
     assert item.corretor_id is not None
-    a.vinculo(item, item.corretor_id, a.seguradora(p["seguradora"]), status, p.get("codigo"))
+    seg = a.seguradora(p["seguradora"])
+    a.vinculo(item, item.corretor_id, seg, status, p.get("codigo"), manual=True)
 
 
 def _divergencia_planilha(a: _Aplicacao, item: Item, d: Decisao) -> None:
@@ -429,7 +457,8 @@ def aplicar_revisao_xlsx(
     erros: list[tuple[int, str]] | None = None,
 ) -> Counter[str]:
     """conn: crm_app, fora de transação, com app.sessao do gestor fixado na sessão. Chaves:
-    aplicado, aplicado:<tipo>, ignorado_vazio, ja_resolvido, erro, erro:<código>. `erros`
+    aplicado, aplicado:<tipo>, aguarda_importar, ignorado_vazio, ja_resolvido, erro,
+    erro:<código>. `erros`
     recebe (linha do xlsx, código)."""
     a = _Aplicacao(conn, tenant, gestor_id)
     with conn.begin():  # recusa antes de abrir o arquivo
@@ -464,6 +493,8 @@ def aplicar_revisao_xlsx(
                     )
             except ErroDecisao as e:
                 codigo = str(e)
+            except (KeyError, TypeError, ValueError):  # payload fora do formato do tipo
+                codigo = "payload_invalido"
             except DBAPIError as e:  # 42501: RLS/função recusou; CR409: conflito
                 codigo = {"42501": "sem_permissao", "CR409": "conflito"}.get(
                     getattr(e.orig, "sqlstate", None) or "", "banco"
@@ -472,6 +503,8 @@ def aplicar_revisao_xlsx(
                 contagem[resultado] += 1
                 if resultado == "aplicado":
                     contagem[f"aplicado:{celula.get('tipo')}"] += 1
+                    if (celula.get("tipo"), d.acao) in AGUARDAM_CARGA:
+                        contagem["aguarda_importar"] += 1
                 continue
             contagem["erro"] += 1
             contagem[f"erro:{codigo}"] += 1

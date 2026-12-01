@@ -1,5 +1,6 @@
 """Ciclo da revisão por xlsx (spec 011, regra 13 e tabela de efeitos). Só dados fictícios."""
 
+import dataclasses
 import json
 import uuid
 from collections import Counter
@@ -15,9 +16,17 @@ import tests.test_carteira_db as carteira
 from app import cli
 from app.auth.seguranca import hash_token
 from app.base_corretores.cruzamento import cruzar
+from app.base_corretores.importador import importar
+from app.base_corretores.planilha import ler_planilha
 from app.base_corretores.revisao import aplicar_revisao_xlsx, gerar_revisao_xlsx
 from tests.base_corretores.test_cruzamento_db import POR_NOME_GAMA
-from tests.base_corretores.test_importador_db import carregar, consultar, corretor
+from tests.base_corretores.test_importador_db import (
+    CARGA,
+    FIXTURE,
+    carregar,
+    consultar,
+    corretor,
+)
 from tests.fixtures.base_corretores.gerar_planilha import ALFA, BETA, GAMA, ZETA
 from tests.test_carteira_db import gerar_cnpj
 
@@ -259,7 +268,7 @@ def test_funcao_de_vinculo_so_na_transacao_da_decisao(
     app_engine: Engine, owner_engine: Engine, tenant: uuid.UUID, gestor_p: Pessoa
 ) -> None:
     aberto = ids(owner_engine, "sem_cnpj")[0]
-    sql = "SELECT revisao_gravar_vinculo(:f, :c, 'mapfre', 'cadastrado', '1', 'portal')"
+    sql = "SELECT revisao_gravar_vinculo(:f, :c, 'mapfre', 'cadastrado', '1', 'portal', true)"
     for pessoa in (gestor_p, Pessoa(owner_engine, tenant, "c@exemplo.test", "comercial")):
         with pytest.raises(DBAPIError) as erro, app_engine.begin() as conn:
             carteira.contexto(conn, tenant, pessoa.token)
@@ -350,5 +359,117 @@ def test_cli_gera_e_aplica_imprimindo_so_contagens(
     saida_cli = capsys.readouterr().out
     assert "linha 3: decisao_invalida" in saida_cli and "'aplicado': 1" in saida_cli
     assert "CORRETORA" not in saida_cli
+    assert "Aguardam a próxima importação: 0" in saida_cli
     assert consultar(owner_engine, "SELECT count(*) FROM sessoes WHERE usuario_id = :u",
                      u=gestor_p.id)[0][0] == 1  # só a do fixture; a do CLI foi apagada  # fmt: skip
+
+
+def executar(owner_engine: Engine, sql: str, **p: Any) -> None:
+    with owner_engine.begin() as conn:
+        conn.execute(text(sql), p)
+
+
+VINCULO = "SELECT * FROM vinculos_seguradora WHERE corretor_id = :c AND seguradora = 'mapfre'"
+
+
+@pytest.mark.usefixtures("carga")
+def test_match_nome_nao_sobrescreve_manual_e_manual_diverge_sim(
+    owner_engine: Engine, app_engine: Engine, tenant: uuid.UUID, tmp_path: Path,
+    gestor_p: Pessoa,
+) -> None:  # fmt: skip
+    gama, zeta = corretor(owner_engine, GAMA).id, corretor(owner_engine, ZETA).id
+    executar(owner_engine, "UPDATE vinculos_seguradora SET fonte = 'manual',"
+             " status_verificado = 'sem_cadastro' WHERE corretor_id IN (:g, :z)"
+             " AND seguradora = 'mapfre'", g=gama, z=zeta)  # fmt: skip
+    with owner_engine.begin() as conn:
+        cruzar(conn, tenant, "mapfre", [POR_NOME_GAMA], True, fonte="csv")
+    match = ids(owner_engine, "match_nome")[0]
+    diverge = item(owner_engine, tenant, "divergencia_status", ZETA, seguradora="Mapfre",
+                   motivo="manual_diverge", codigo="200", status_planilha="nao_aprovado",
+                   status_manual="sem_cadastro", status_verificado="cadastrado")  # fmt: skip
+    c, erros = decidir(owner_engine, app_engine, gestor_p, tmp_path,
+                       {match: "aprovar", diverge: "aprovar"})  # fmt: skip
+    assert c["aplicado"] == 2 and not erros
+    v = consultar(owner_engine, VINCULO, c=gama)[0]
+    assert (v.status_verificado, v.fonte, v.codigo_na_seguradora) == (
+        "sem_cadastro", "manual", "300",
+    )  # fmt: skip
+    v = consultar(owner_engine, VINCULO, c=zeta)[0]
+    assert (v.status_verificado, v.fonte, v.codigo_na_seguradora) == ("cadastrado", "csv", "200")
+
+
+@pytest.mark.usefixtures("carga")
+def test_funcao_de_vinculo_confere_seguradora_e_corretor_do_item(
+    app_engine: Engine, owner_engine: Engine, tenant: uuid.UUID, gestor_p: Pessoa
+) -> None:
+    match = item(owner_engine, tenant, "match_nome", None, seguradora="Mapfre", codigo="9")
+    status = item(owner_engine, tenant, "divergencia_status", ZETA, seguradora="Mapfre",
+                  motivo="cadastrado_na_fonte", status_verificado="cadastrado")  # fmt: skip
+    alfa = corretor(owner_engine, ALFA).id
+    for fila_id, seg in ((match, "zurich"), (status, "mapfre")):  # seguradora / corretor errados
+        with pytest.raises(DBAPIError) as erro, app_engine.begin() as conn:
+            carteira.contexto(conn, tenant, gestor_p.token)
+            conn.execute(text("UPDATE fila_revisao SET decisao = 'aprovar', resolvido_por = :u,"
+                              " resolvido_em = now() WHERE id = :f"),
+                         {"u": gestor_p.id, "f": fila_id})  # fmt: skip
+            conn.execute(
+                text("SELECT revisao_gravar_vinculo(:f, :c, :s, 'cadastrado', '1', 'csv', false)"),
+                {"f": fila_id, "c": alfa, "s": seg},
+            )
+        assert carteira.sqlstate(erro) == "42501"
+
+
+@pytest.mark.usefixtures("carga")
+def test_trocar_recusa_cnpj_ja_na_base_ou_em_outra_decisao(
+    owner_engine: Engine, app_engine: Engine, tmp_path: Path, gestor_p: Pessoa
+) -> None:
+    sem_cnpj = ids(owner_engine, "sem_cnpj")[0]
+    invalido = ids(owner_engine, "cnpj_invalido")[0]
+    c, erros = decidir(owner_engine, app_engine, gestor_p, tmp_path, {sem_cnpj: f"trocar:{ALFA}"})
+    assert [e[1] for e in erros] == ["cnpj_ja_na_base"]
+    c, erros = decidir(owner_engine, app_engine, gestor_p, tmp_path,
+                       {sem_cnpj: f"trocar:{NOVO}", invalido: f"trocar:{NOVO}"})  # fmt: skip
+    assert c["aplicado"] == 1 and [e[1] for e in erros] == ["cnpj_ja_na_base"]
+
+
+@pytest.mark.usefixtures("carga")
+def test_linha_trocada_vai_para_o_fim_e_linha_real_tem_prioridade(
+    owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    sem_cnpj = ids(owner_engine, "sem_cnpj")[0]
+    gestor = Pessoa(owner_engine, tenant, "g2@exemplo.test", "gestor")
+    executar(owner_engine, "UPDATE fila_revisao SET decisao = :d, resolvido_por = :u,"
+             " resolvido_em = now() WHERE id = :f", d=f"trocar:{NOVO}", u=gestor.id,
+             f=sem_cnpj)  # fmt: skip
+    linhas, contatos = ler_planilha(FIXTURE)
+    beta = next(linha for linha in linhas if linha.documento.digitos == BETA)
+    real = dataclasses.replace(
+        beta, nome="REAL NOVO CORRETORA", documento=beta.documento._replace(digitos=NOVO)
+    )
+    with owner_engine.begin() as conn:
+        importar(conn, tenant, [*linhas, real], contatos, CARGA)
+    assert corretor(owner_engine, NOVO).nome == "REAL NOVO CORRETORA"
+    dup = consultar(owner_engine, "SELECT 1 FROM fila_revisao WHERE tipo = 'duplicado'"
+                    " AND payload->'outra'->>'nome' = 'DELTA CORRETORA SEM CNPJ'")  # fmt: skip
+    assert len(dup) == 1
+
+
+@pytest.mark.usefixtures("carga")
+def test_payload_invalido_susep_e_inativacao_unica(
+    owner_engine: Engine, app_engine: Engine, tenant: uuid.UUID, tmp_path: Path,
+    gestor_p: Pessoa,
+) -> None:  # fmt: skip
+    quebrado = item(owner_engine, tenant, "divergencia_receita", ALFA)
+    baixada = item(owner_engine, tenant, "inativar_receita", GAMA, situacao="BAIXADA")
+    inapta = item(owner_engine, tenant, "inativar_receita", GAMA, situacao="INAPTA")
+    curta = item(owner_engine, tenant, "divergencia_susep", ALFA, motivo="nao_encontrada")
+    faltando = ids(owner_engine, "susep_faltando")[0]
+    executar(owner_engine, "UPDATE corretores SET susep = '777' WHERE id = :c",
+             c=fila(owner_engine, faltando).corretor_id)  # fmt: skip
+    c, erros = decidir(owner_engine, app_engine, gestor_p, tmp_path, {
+        quebrado: "aprovar", baixada: "aprovar", inapta: "aprovar", curta: "trocar:12",
+        faltando: "trocar:555",
+    })  # fmt: skip
+    assert sorted(e[1] for e in erros) == ["payload_invalido", "susep_invalida", "valor_mudou"]
+    assert c["aplicado"] == 2
+    assert consultar(owner_engine, "SELECT count(*) FROM solicitacoes_inativacao")[0][0] == 1
