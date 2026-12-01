@@ -7,6 +7,7 @@ from typing import TypeVar
 import httpx
 from pydantic import BaseModel, JsonValue
 
+from .hosts import destino_permitido
 from .modelos import (
     ApolicesARenovarResposta,
     CertificadosResposta,
@@ -26,20 +27,6 @@ from .modelos import (
 
 Resposta = TypeVar("Resposta", bound=BaseModel)
 
-_HOSTS_AUTO = frozenset(
-    {
-        "sauto.dsv.bradescoseguros.com.br",
-        "sauto.hml.bradescoseguros.com.br",
-    }
-)
-_HOSTS_RE = frozenset(
-    {
-        "parceiros.dsv.digiseg.com.br",
-        "parceiros.hml.digiseg.com.br",
-        "parceiros.tu.digiseg.com.br",
-        "parceiros.th.digiseg.com.br",
-    }
-)
 _TABELAS_RE = frozenset(
     {
         "classe-empresarial",
@@ -66,17 +53,15 @@ _TABELAS_RE = frozenset(
 
 
 class _Consultas:
-    _hosts: frozenset[str]
+    _servico: str
 
     def __init__(
         self, base_url: str, token: str, *, transport: httpx.BaseTransport | None = None
     ) -> None:
         url = httpx.URL(base_url)
         if (
-            url.scheme != "https"
-            or url.host not in self._hosts
-            or url.port not in (None, 443)
-            or url.userinfo
+            not destino_permitido(base_url, self._servico)
+            or not destino_permitido(str(url), self._servico)
             or url.path != "/"
             or url.query
             or url.fragment
@@ -109,7 +94,7 @@ class _Consultas:
 
 
 class ConsultasAuto(_Consultas):
-    _hosts = _HOSTS_AUTO
+    _servico = "auto"
 
     def apolices_a_renovar(self, filtros: Mapping[str, JsonValue]) -> ApolicesARenovarResposta:
         return self._consultar(
@@ -193,7 +178,7 @@ class ConsultasAuto(_Consultas):
 
 
 class ConsultasRE(_Consultas):
-    _hosts = _HOSTS_RE
+    _servico = "re"
 
     def certificados(self, filtros: Mapping[str, str | int]) -> CertificadosResposta:
         return self._consultar(

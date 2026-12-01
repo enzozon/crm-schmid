@@ -61,6 +61,8 @@ def test_recusa_ambiente_fora_de_dsv_hml(tmp_path: Path, amb: str) -> None:
     "url",
     [
         PRD,
+        "https://api.dsv.example.invalid/",
+        "https://parceiros.tu.digiseg.com.br/",
         "http://sauto.dsv.bradescoseguros.com.br/V2/",
         "https://sauto.hml.bradescoseguros.com.br/",
     ],
@@ -76,7 +78,7 @@ def test_hml_aceita_host_hml(tmp_path: Path) -> None:
     valores = {
         "BRADESCO_AMBIENTE": "hml",
         "BRADESCO_AUTO_BASE_URL": "https://sauto.hml.bradescoseguros.com.br/V2/",
-        "BRADESCO_RE_BASE_URL": "https://parceiros.hml.digiseg.com.br/",
+        "BRADESCO_RE_BASE_URL": "https://parceiros.th.digiseg.com.br/",
     }
     assert carregar(escrever(tmp_path, valores), {}).ambiente == "hml"
 

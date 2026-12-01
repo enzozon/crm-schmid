@@ -10,7 +10,8 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from pathlib import Path
-from urllib.parse import urlsplit
+
+from .hosts import destino_permitido
 
 PREFIXO = "BRADESCO_"
 AMBIENTES_PERMITIDOS = ("dsv", "hml")
@@ -61,11 +62,11 @@ def _ler_arquivo(caminho: Path) -> dict[str, str]:
     return valores
 
 
-def _host_permitido(url: str, ambiente: str) -> bool:
-    partes = urlsplit(url)
-    rotulos = (partes.hostname or "").split(".")
-    # host de dsv/hml sempre tem o rótulo do ambiente (sauto.dsv..., parceiros.hml...)
-    return partes.scheme == "https" and ambiente in rotulos[1:-1]
+_SERVICOS_URL = {
+    "BRADESCO_AUTO_BASE_URL": "auto",
+    "BRADESCO_AUTH_URL": "auth",
+    "BRADESCO_RE_BASE_URL": "re",
+}
 
 
 class BradescoConfig:
@@ -80,7 +81,7 @@ class BradescoConfig:
         ruins = sorted(
             n
             for n, v in self._valores.items()
-            if n.endswith("_URL") and not _host_permitido(v, ambiente)
+            if n.endswith("_URL") and not destino_permitido(v, _SERVICOS_URL.get(n, ""), ambiente)
         )
         if ruins:
             raise ConfigBradescoErro(

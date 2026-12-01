@@ -12,11 +12,18 @@ from __future__ import annotations
 import argparse
 import json
 import ssl
+import sys
 import urllib.error
 import urllib.request
+from pathlib import Path
 from typing import Any
 
-HOSTS = {"dsv": "sauto.dsv.bradescoseguros.com.br", "hml": "sauto.hml.bradescoseguros.com.br"}
+# Permite tanto a execução direta quanto a importação nos testes.
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.integracoes.bradesco.hosts import HOSTS, destino_permitido  # noqa: E402
+
 # Só consulta (Swaggers públicos do portal de desenvolvedores). Nada de escrita aqui.
 ENDPOINTS = (
     ("auth (sem credencial)", "/V2/Auth"),
@@ -63,10 +70,14 @@ class _SemRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def sondar(ambiente: str, caminho: str) -> dict[str, str]:
-    if ambiente not in HOSTS or caminho not in {rota for _, rota in ENDPOINTS}:
+    servico = "auth" if caminho == "/V2/Auth" else "auto"
+    host = HOSTS[servico].get(ambiente)
+    url = f"https://{host}{caminho}"
+    if caminho not in {rota for _, rota in ENDPOINTS} or not destino_permitido(
+        url, servico, ambiente
+    ):
         raise ValueError("Ambiente ou rota fora do escopo da sondagem.")
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _SemRedirect())
-    url = f"https://{HOSTS[ambiente]}{caminho}"
     req = urllib.request.Request(
         url, data=b"{}", method="POST", headers={"Content-Type": "application/json"}
     )
@@ -99,7 +110,7 @@ def sondar(ambiente: str, caminho: str) -> dict[str, str]:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--ambiente", choices=sorted(HOSTS), default="dsv")
+    parser.add_argument("--ambiente", choices=sorted(HOSTS["auto"]), default="dsv")
     args = parser.parse_args()
     print(f"| Endpoint ({args.ambiente}) | Status | TLS | Cabeçalhos | Formato do erro |")
     print("|---|---|---|---|---|")

@@ -18,7 +18,7 @@ do schema. As respostas Pydantic tipam o envelope e preservam objetos internos
 como JSON. O cliente recebe origem HTTPS e bearer token, aplica uma lista de hosts
 não produtivos e desativa redirects. Use uma origem sem path, como
 `https://sauto.hml.bradescoseguros.com.br`. RE publica `parceiros.tu.digiseg.com.br`
-(DSV) e `parceiros.th.digiseg.com.br` (HML). Os contratos RE incluem `env` opcional
+(DSV) e `parceiros.th.digiseg.com.br` (HML), os únicos hosts aceitos para RE. Os contratos RE incluem `env` opcional
 em alguns GETs. O spike usa o host para selecionar o ambiente e omite o header.
 
 ## Campos dos contratos
