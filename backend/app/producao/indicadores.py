@@ -496,7 +496,7 @@ def comparativo(
         )
         if not any(linha.valor_base is not None for linha in base_referencia):
             raise HTTPException(409, "Base do comparativo indisponível")
-        linhas, oficial, itens = [], False, []
+        # recorte sem base, mas a referência tem: as linhas do recorte seguem como indisponíveis
     cont = Counter(linha.status for linha in linhas)
     total_base = sum(linha.valor_base or 0 for linha in comparaveis) if comparaveis else None
     total_atual = sum(linha.valor_atual for linha in comparaveis)

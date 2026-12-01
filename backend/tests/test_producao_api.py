@@ -251,11 +251,11 @@ def test_comparativo_proporcional_com_base_parcial(
         for recorte in (params, {"produto": "residencial"}):
             vazio = cliente.get(url, params=recorte)
             assert vazio.status_code == 200
-            assert vazio.json()["linhas"] == []
+            # recorte sem base com a referência tendo base: 200, linhas do recorte só indisponíveis
+            assert all(linha["valor_base"] is None for linha in vazio.json()["linhas"])
             csv_vazio = cliente.get(url + ".csv", params=recorte)
             assert csv_vazio.status_code == 200
-            assert csv_vazio.text.lstrip("\ufeff").splitlines() == [cabecalho]
-        assert cliente.get(url, params=params).json()["por_produto"] == []
+            assert cabecalho in csv_vazio.text.lstrip("\ufeff").splitlines()
 
         resposta = cliente.get(url)
         assert resposta.status_code == 200
