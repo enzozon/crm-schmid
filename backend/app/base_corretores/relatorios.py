@@ -12,6 +12,7 @@ from typing import Any
 from uuid import UUID
 
 from openpyxl import Workbook
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from sqlalchemy import Connection, text
 
 from app.base_corretores.dias_uteis import proxima_visita
@@ -34,10 +35,14 @@ def _sql(conn: Connection, tenant: UUID, sql: str, **p: Any) -> Any:
 def _aba(
     wb: Workbook, titulo: str, cabecalho: Sequence[str], linhas: Iterable[Sequence[Any]]
 ) -> None:
+    """Texto sempre como texto: nome vindo de portal/CSV começando com "=" não vira fórmula, e
+    caractere de controle ilegal no XML sai."""
     ws = wb.create_sheet(titulo)
-    ws.append(list(cabecalho))
-    for linha in linhas:
-        ws.append(list(linha))
+    for linha in (cabecalho, *linhas):
+        ws.append([ILLEGAL_CHARACTERS_RE.sub("", v) if isinstance(v, str) else v for v in linha])
+        for celula in ws[ws.max_row]:
+            if isinstance(celula.value, str):
+                celula.data_type = "s"
     ws.freeze_panes = "A2"
 
 
@@ -60,9 +65,17 @@ def _seguradora(conn: Connection, tenant: UUID, nome: str) -> tuple[UUID, str]:
 
 
 def gerar_cruzamento_xlsx(
-    conn: Connection, tenant: UUID, seguradora: str, saida: Path, parcial: bool = False
+    conn: Connection,
+    tenant: UUID,
+    seguradora: str,
+    saida: Path,
+    contagem: Counter[str],
+    codigos: Iterable[str],
+    parcial: bool = False,
 ) -> None:
+    """Escopo = o arquivo cruzado agora (`codigos` e o Counter de `cruzar`), não o acumulado."""
     seg, nome = _seguradora(conn, tenant, seguradora)
+    cods = sorted(set(codigos))
     corretores = {
         r.id: r
         for r in _sql(
@@ -76,16 +89,17 @@ def gerar_cruzamento_xlsx(
         " JOIN corretores c ON c.tenant_id = a.tenant_id AND c.id = a.corretor_id"
         " LEFT JOIN vinculos_seguradora v ON v.tenant_id = a.tenant_id"
         " AND v.corretor_id = a.corretor_id AND v.seguradora_id = a.seguradora_id"
-        " WHERE a.tenant_id = :t AND a.seguradora_id = :s"
+        " WHERE a.tenant_id = :t AND a.seguradora_id = :s AND a.codigo = ANY(:cods)"
         " AND a.status_revisao IN ('auto', 'aprovado') ORDER BY a.codigo",
-        s=seg,
+        s=seg, cods=cods,
     ).all()  # fmt: skip
     revisar = []
     for (p,) in _sql(
         conn, tenant,
         "SELECT payload FROM fila_revisao WHERE tenant_id = :t AND tipo = 'match_nome'"
-        " AND decisao IS NULL AND payload->>'seguradora' = :n ORDER BY payload->>'codigo'",
-        n=nome,
+        " AND decisao IS NULL AND payload->>'seguradora' = :n"
+        " AND payload->>'codigo' = ANY(:cods) ORDER BY payload->>'codigo', id",
+        n=nome, cods=cods,
     ):  # fmt: skip
         linha: list[Any] = [p["codigo"], p["nome_na_seguradora"], "sim" if p["pre_aprovar"] else ""]
         for c in p["candidatos"]:
@@ -96,52 +110,63 @@ def gerar_cruzamento_xlsx(
         conn, tenant,
         "SELECT a.codigo, a.nome_na_seguradora FROM aliases_seguradora a"
         " WHERE a.tenant_id = :t AND a.seguradora_id = :s AND a.corretor_id IS NULL"
-        " AND NOT EXISTS (SELECT 1 FROM fila_revisao f WHERE f.tenant_id = :t"
-        " AND f.tipo = 'match_nome' AND f.decisao IS NULL"
+        " AND a.codigo = ANY(:cods) AND NOT EXISTS (SELECT 1 FROM fila_revisao f"
+        " WHERE f.tenant_id = :t AND f.tipo = 'match_nome' AND f.decisao IS NULL"
         " AND f.payload->>'seguradora' = :n AND f.payload->>'codigo' = a.codigo)"
         " ORDER BY a.codigo",
-        s=seg, n=nome,
+        s=seg, n=nome, cods=cods,
     ).all()  # fmt: skip
+    # casados neste arquivo = alias auto/aprovado ou vínculo (código ambíguo) com estes códigos
     so_base = _sql(
         conn, tenant,
-        "SELECT c.nome, c.documento, v.status_planilha FROM vinculos_seguradora v"
+        "SELECT c.id, c.nome, c.documento, v.status_planilha FROM vinculos_seguradora v"
         " JOIN corretores c ON c.tenant_id = v.tenant_id AND c.id = v.corretor_id"
         " WHERE v.tenant_id = :t AND v.seguradora_id = :s AND c.anonimizado_em IS NULL"
-        " AND v.status_planilha IN ('cadastrado', 'filial') AND NOT EXISTS"
-        " (SELECT 1 FROM aliases_seguradora a WHERE a.tenant_id = :t AND a.seguradora_id = :s"
-        " AND a.corretor_id = v.corretor_id AND a.status_revisao IN ('auto', 'aprovado'))"
+        " AND v.status_planilha IN ('cadastrado', 'filial')"
+        " AND (v.codigo_na_seguradora IS NULL"
+        " OR v.codigo_na_seguradora <> ALL (CAST(:cods AS text[])))"
+        " AND NOT EXISTS (SELECT 1 FROM aliases_seguradora a WHERE a.tenant_id = :t"
+        " AND a.seguradora_id = :s AND a.corretor_id = v.corretor_id"
+        " AND a.codigo = ANY(:cods) AND a.status_revisao IN ('auto', 'aprovado'))"
         " ORDER BY c.nome",
-        s=seg,
+        s=seg, cods=cods,
     ).all()  # fmt: skip
-    divergencias = _sql(
-        conn, tenant,
-        "SELECT c.nome, c.documento, f.payload->>'motivo', f.payload->>'status_planilha',"
-        " f.payload->>'status_verificado', f.payload->>'codigo' FROM fila_revisao f"
-        " JOIN corretores c ON c.tenant_id = f.tenant_id AND c.id = f.corretor_id"
-        " WHERE f.tenant_id = :t AND f.tipo = 'divergencia_status' AND f.decisao IS NULL"
-        " AND f.payload->>'seguradora' = :n AND f.payload ? 'motivo' ORDER BY c.nome",
-        n=nome,
-    ).all()  # fmt: skip
-    total = len(casadas) + len(revisar) + len(so_seguradora)
+    ausentes = {r.id for r in so_base}
+    divergencias = [
+        r[2:]
+        for r in _sql(
+            conn, tenant,
+            "SELECT f.corretor_id, f.payload->>'codigo' AS cod, c.nome, c.documento,"
+            " f.payload->>'motivo', f.payload->>'status_planilha',"
+            " f.payload->>'status_verificado', f.payload->>'codigo' FROM fila_revisao f"
+            " JOIN corretores c ON c.tenant_id = f.tenant_id AND c.id = f.corretor_id"
+            " WHERE f.tenant_id = :t AND f.tipo = 'divergencia_status' AND f.decisao IS NULL"
+            " AND f.payload->>'seguradora' = :n AND f.payload ? 'motivo' ORDER BY c.nome, f.id",
+            n=nome,
+        )
+        if r.cod in cods or (r.cod is None and not parcial and r.corretor_id in ausentes)
+    ]  # fmt: skip
     titulo_base = "Conferir no portal" if parcial else "Só na base"
+    total, auto = contagem["registros"], contagem["auto"]
     wb = Workbook()
     _aba(wb, "Casadas", ("Código", "Nome na seguradora", "Corretora", "CNPJ", "Método",
                          "Status planilha", "Status verificado"), casadas)  # fmt: skip
     _aba(wb, "Revisar", ("Código", "Nome na seguradora", "Pré-aprovar", "Candidato 1", "Score 1",
                          "Candidato 2", "Score 2", "Candidato 3", "Score 3"), revisar)  # fmt: skip
     _aba(wb, "Só na seguradora", ("Código", "Nome na seguradora"), so_seguradora)
-    _aba(wb, titulo_base, ("Corretora", "CNPJ", "Status planilha"), so_base)
+    _aba(wb, titulo_base, ("Corretora", "CNPJ", "Status planilha"), [r[1:] for r in so_base])
     _aba(wb, "Divergência de status", ("Corretora", "CNPJ", "Motivo", "Status planilha",
                                        "Status verificado", "Código"), divergencias)  # fmt: skip
     _aba(wb, "Resumo", ("Indicador", "Valor"), [
         ("Seguradora", nome),
         ("Registros na fonte", total),
-        ("Casadas (automático)", len(casadas)),
-        ("Revisar", len(revisar)),
-        ("Só na seguradora", len(so_seguradora)),
+        ("Casados (automático)", auto),
+        ("Por nome (revisão)", contagem["pendente"]),
+        ("Não encontrados na base", contagem["nao_encontrada"]),
+        ("Códigos ambíguos", contagem["codigo_ambiguo"]),
         (titulo_base, len(so_base)),
         ("Divergência de status", len(divergencias)),
-        ("Cobertura (%)", round(100 * len(casadas) / total, 1) if total else 0.0),
+        ("Cobertura (%)", round(100 * auto / total, 1) if total else 0.0),
     ])  # fmt: skip
     _salvar(wb, saida)
 

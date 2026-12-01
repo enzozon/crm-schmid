@@ -7,14 +7,14 @@ from typing import Any
 
 import pytest
 from openpyxl import load_workbook
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
 
 from app import cli
 from app.base_corretores.cruzamento import cruzar
 from app.base_corretores.matcher import RegistroFonte
 from tests.base_corretores.test_adapter_mapfre import FIXTURE as MAPFRE
 from tests.base_corretores.test_importador_db import carregar, consultar
-from tests.fixtures.base_corretores.gerar_planilha import ALFA, GAMA, ZETA
+from tests.fixtures.base_corretores.gerar_planilha import ALFA, BETA, GAMA, ZETA
 
 # ALFA: Mapfre cadastrado; ZETA: Mapfre nao_aprovado; GAMA: Mapfre nao_verificado
 POR_CNPJ_ZETA = RegistroFonte("200", "ZETA NA SEGURADORA", ZETA, None, None)
@@ -126,3 +126,99 @@ def test_cli_mapfre_sempre_parcial_imprime_so_counter(
     rel = tmp_path / "conf.xlsx"
     argv = ["base-corretores", "relatorio", "conferencia", "--tenant", str(tenant)]
     assert cli.main([*argv, "--saida", str(rel)]) == 0 and rel.exists()
+
+
+def executar(owner_engine: Engine, tenant: uuid.UUID, sql: str, **p: Any) -> None:
+    with owner_engine.begin() as conn:
+        conn.execute(text(sql), p)
+
+
+def test_auto_fecha_match_nome_aberto(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    rodar(owner_engine, tenant, [POR_NOME_GAMA], parcial=True)
+    with owner_engine.begin() as conn:
+        gama = RegistroFonte("300", "GAMA CORRETORA", GAMA, None, None)
+        assert cruzar(conn, tenant, "Mapfre", [gama], True, fonte="csv")["auto"] == 1
+    item = consultar(owner_engine, "SELECT * FROM fila_revisao WHERE tipo = 'match_nome'")
+    assert len(item) == 1 and item[0].decisao == "fechado_por_cnpj"
+    assert item[0].resolvido_por is not None and item[0].resolvido_em is not None
+
+
+def test_codigo_ambiguo_cria_vinculos_mas_nao_liga_alias(
+    owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    regs = [
+        RegistroFonte("600", "ALFA X", ALFA, None, None),
+        RegistroFonte("600", "ZETA X", ZETA, None, None),
+    ]
+    c = rodar(owner_engine, tenant, regs, parcial=True)
+    assert c["codigo_ambiguo"] == 1
+    for doc in (ALFA, ZETA):
+        v = vinculo(owner_engine, doc)
+        assert (v.status_verificado, v.codigo_na_seguradora) == ("cadastrado", "600")
+    alias = consultar(owner_engine, "SELECT * FROM aliases_seguradora WHERE codigo = '600'")[0]
+    assert (alias.status_revisao, alias.corretor_id) == ("pendente", None)
+    match = itens(owner_engine, "match_nome")
+    assert [m["motivo"] for m in match] == ["codigo_ambiguo"]
+    assert len(match[0]["candidatos"]) == 2
+
+
+def test_status_no_portal_desconhecido_e_rotulo_do_status(
+    owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    regs = [
+        RegistroFonte("100", "ALFA X", ALFA, "Status Esquisito", None),
+        RegistroFonte("200", "ZETA X", ZETA, "Em processo", None),
+    ]
+    rodar(owner_engine, tenant, regs, parcial=True)
+    assert vinculo(owner_engine, ALFA).status_verificado == "nao_verificado"
+    assert vinculo(owner_engine, ZETA).status_verificado == "em_processo"
+    motivos = sorted(p["motivo"] for p in itens(owner_engine, "divergencia_status"))
+    assert motivos == ["em_processo_na_fonte", "status_desconhecido"]
+
+
+def test_vinculo_manual_nao_e_sobrescrito(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    carregar(owner_engine, tenant)
+    executar(
+        owner_engine, tenant,
+        "UPDATE vinculos_seguradora v SET fonte = 'manual', status_verificado = 'sem_cadastro'"
+        " FROM corretores c, seguradoras s WHERE c.id = v.corretor_id AND s.id = v.seguradora_id"
+        " AND c.documento = :d AND s.nome = 'Mapfre'",
+        d=ALFA,
+    )  # fmt: skip
+    with owner_engine.begin() as conn:
+        alfa = RegistroFonte("100", "ALFA X", ALFA, None, None)
+        cruzar(conn, tenant, "Mapfre", [alfa], True, fonte="csv")
+    v = vinculo(owner_engine, ALFA)
+    assert (v.fonte, v.status_verificado, v.codigo_na_seguradora) == (
+        "manual",
+        "sem_cadastro",
+        None,
+    )
+    assert [p["motivo"] for p in itens(owner_engine, "divergencia_status")] == ["manual_diverge"]
+
+
+def test_alias_aprovado_de_anonimizado_vai_para_revisao(
+    owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    carregar(owner_engine, tenant)
+    beta = consultar(owner_engine, "SELECT id FROM corretores WHERE documento = :d", d=BETA)[0].id
+    executar(
+        owner_engine, tenant,
+        "INSERT INTO aliases_seguradora (tenant_id, seguradora_id, codigo, corretor_id,"
+        " status_revisao) SELECT :t, id, '500', :c, 'aprovado' FROM seguradoras"
+        " WHERE tenant_id = :t AND nome = 'Mapfre'",
+        t=tenant, c=beta,
+    )  # fmt: skip
+    # como em test_corretor_anonimizado_nao_volta: etapa antes, depois o fim da parceria
+    executar(owner_engine, tenant, "UPDATE corretores SET etapa = 'perdido' WHERE id = :c", c=beta)
+    executar(
+        owner_engine, tenant,
+        "UPDATE corretores SET fim_parceria_em = current_date - 800 WHERE id = :c", c=beta,
+    )  # fmt: skip
+    with owner_engine.begin() as conn:
+        assert conn.execute(text("SELECT corretores_anonimizar_vencidos()")).scalar_one() == 1
+    with owner_engine.begin() as conn:
+        reg = RegistroFonte("500", "OMEGA FICTICIA XYZ", None, None, None)
+        c = cruzar(conn, tenant, "Mapfre", [reg], True, fonte="csv")
+    assert c["auto"] == 0
+    assert [m["motivo"] for m in itens(owner_engine, "match_nome")] == ["alias_anonimizado"]

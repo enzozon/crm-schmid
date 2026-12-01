@@ -273,7 +273,9 @@ def cruzar_cli(
             contagem = cruzar(
                 conn, tenant, seguradora, registros, parcial, FONTES.get(seguradora, "portal")
             )
-            relatorios.gerar_cruzamento_xlsx(conn, tenant, seguradora, saida, parcial)
+            relatorios.gerar_cruzamento_xlsx(
+                conn, tenant, seguradora, saida, contagem, {r.codigo for r in registros}, parcial
+            )
     except DBAPIError:
         print("Falha de banco no cruzamento; nada foi gravado.", file=sys.stderr)
         return 1

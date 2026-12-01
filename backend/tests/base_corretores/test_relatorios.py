@@ -1,6 +1,7 @@
 """Relatórios xlsx da base de corretores (spec 010, "Relatórios"). Só dados fictícios."""
 
 import uuid
+from collections import Counter
 from datetime import date
 from pathlib import Path
 
@@ -27,10 +28,23 @@ REGISTROS = [
 ]
 
 
-def preparar(owner_engine: Engine, tenant: uuid.UUID, parcial: bool) -> None:
-    carregar(owner_engine, tenant)
+def preparar(
+    owner_engine: Engine,
+    tenant: uuid.UUID,
+    parcial: bool,
+    saida: Path | None = None,
+    registros: list[RegistroFonte] = REGISTROS,
+    carga: bool = True,
+) -> Counter[str]:
+    """Cruza e, com saida, gera o xlsx do cruzamento na mesma transação."""
+    if carga:
+        carregar(owner_engine, tenant)
     with owner_engine.begin() as conn:
-        cruzar(conn, tenant, "Mapfre", REGISTROS, parcial, fonte="csv")
+        contagem = cruzar(conn, tenant, "Mapfre", registros, parcial, fonte="csv")
+        if saida:
+            codigos = {r.codigo for r in registros}
+            gerar_cruzamento_xlsx(conn, tenant, "Mapfre", saida, contagem, codigos, parcial)
+    return contagem
 
 
 def cabecalhos(caminho: Path) -> dict[str, list[object]]:
@@ -41,10 +55,8 @@ def cabecalhos(caminho: Path) -> dict[str, list[object]]:
 def test_cruzamento_tem_6_abas_com_cabecalhos(
     owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path
 ) -> None:
-    preparar(owner_engine, tenant, parcial=True)
     saida = tmp_path / "sub" / "cruzamento.xlsx"
-    with owner_engine.begin() as conn:
-        gerar_cruzamento_xlsx(conn, tenant, "Mapfre", saida, parcial=True)
+    preparar(owner_engine, tenant, parcial=True, saida=saida)
     assert cabecalhos(saida) == {
         "Casadas": [
             "Código", "Nome na seguradora", "Corretora", "CNPJ", "Método",
@@ -73,11 +85,47 @@ def test_cruzamento_tem_6_abas_com_cabecalhos(
 def test_cruzamento_completo_usa_so_na_base(
     owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path
 ) -> None:
-    preparar(owner_engine, tenant, parcial=False)
     saida = tmp_path / "c.xlsx"
-    with owner_engine.begin() as conn:
-        gerar_cruzamento_xlsx(conn, tenant, "Mapfre", saida)
-    assert "Só na base" in load_workbook(saida).sheetnames
+    c = preparar(owner_engine, tenant, False, saida, REGISTROS[1:])  # sem ALFA (cadastrado)
+    wb = load_workbook(saida)
+    assert wb["Só na base"].max_row - 1 == c["ausentes"] == 1
+    motivos = {r[2] for r in wb["Divergência de status"].iter_rows(min_row=2, values_only=True)}
+    assert motivos == {"ausente_na_fonte", "cadastrado_na_fonte"}
+
+
+def test_segundo_arquivo_so_tem_os_proprios_codigos(
+    owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path
+) -> None:
+    preparar(owner_engine, tenant, parcial=True, saida=tmp_path / "1.xlsx")
+    segundo = [RegistroFonte("700", "ZETA DE NOVO", ZETA, None, None)]
+    saida = tmp_path / "2.xlsx"
+    c = preparar(owner_engine, tenant, True, saida, segundo, carga=False)
+    wb = load_workbook(saida)
+    assert [r[0] for r in wb["Casadas"].iter_rows(min_row=2, values_only=True)] == ["700"]
+    assert wb["Revisar"].max_row == 1 and wb["Só na seguradora"].max_row == 1
+    assert wb["Conferir no portal"].max_row - 1 == c["conferir_no_portal"] == 1  # ALFA
+    resumo = {r[0]: r[1] for r in wb["Resumo"].iter_rows(min_row=2, values_only=True)}
+    assert resumo["Registros na fonte"] == c["registros"] == 1
+    assert resumo["Cobertura (%)"] == 100.0
+
+
+def test_nome_da_fonte_nunca_vira_formula(
+    owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path
+) -> None:
+    formula = '=HYPERLINK("x")'
+    regs = [
+        RegistroFonte("100", formula, ALFA, None, None),
+        RegistroFonte("300", "=GAMA CORRETORA", None, None, None),
+        RegistroFonte("400", formula + "\x07", None, None, None),  # controle ilegal no XML
+    ]
+    saida = tmp_path / "f.xlsx"
+    preparar(owner_engine, tenant, True, saida, regs)
+    wb = load_workbook(saida)
+    for aba, valor in (
+        ("Casadas", formula), ("Revisar", "=GAMA CORRETORA"), ("Só na seguradora", formula),
+    ):  # fmt: skip
+        celula = wb[aba]["B2"]
+        assert (celula.value, celula.data_type) == (valor, "s"), aba
 
 
 def test_conferencia_base_digital_e_carga(
