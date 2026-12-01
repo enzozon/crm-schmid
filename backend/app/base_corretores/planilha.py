@@ -23,6 +23,8 @@ SEGURADORAS = (
     "Bradesco", "Suhai", "Ezze", "Excelsior", "Justos", "Mapfre", "Pottencial",
     "Darwin", "Sompo", "Youse", "Zurich", "Axa", "MetLife",
 )  # fmt: skip
+# título da coluna -> seguradoras.codigo (catálogo global da 0007, ordem semeada pela 0008)
+CODIGOS = {s: s.lower() for s in SEGURADORAS}
 
 _STATUS = {
     "CADASTRADO": "cadastrado",

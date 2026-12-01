@@ -15,7 +15,10 @@ responsável, que antes vinha de corretores_ver.
 Q22: UPDATE em corretores/vínculos com USING amplo e WITH CHECK restrito: fora da carteira o
 comercial recebe 42501 (403) em vez de 0 linhas silenciosas. Contato/interação: qualquer interno.
 fila_revisao, aliases_seguradora e solicitacoes_inativacao: decisão só do gestor.
-Escrita de seguradoras, fila_revisao, aliases e procedencia_campos (INSERT): só crm_owner.
+Escrita de fila_revisao, aliases e procedencia_campos (INSERT): só crm_owner.
+Q25: seguradoras é o catálogo global da 0007 (portal, PK codigo): a 0008 só acrescenta colunas e
+as 13 da planilha; vínculos e aliases referenciam seguradoras (codigo). RLS/grants do catálogo
+ficam como a 0007 definiu (sem RLS, SELECT para crm_app).
 """
 
 from collections.abc import Sequence
@@ -29,7 +32,6 @@ depends_on: str | Sequence[str] | None = None
 
 # Ordem de criação; o downgrade derruba na ordem inversa.
 TABELAS = (
-    "seguradoras",
     "vinculos_seguradora",
     "aliases_seguradora",
     "contatos_corretor",
@@ -42,6 +44,21 @@ SEGURADORAS = (
     "Bradesco", "Suhai", "Ezze", "Excelsior", "Justos", "Mapfre", "Pottencial",
     "Darwin", "Sompo", "Youse", "Zurich", "Axa", "MetLife",
 )  # fmt: skip
+# codigo = nome.lower(); 'bradesco' já vem da 0007 (o downgrade não apaga linha do portal)
+SEED_0007 = ("bradesco",)
+NOSSOS_CODIGOS = tuple(n.lower() for n in SEGURADORAS if n.lower() not in SEED_0007)
+COLUNAS_SEGURADORAS = """
+    ADD COLUMN tem_exportacao boolean NOT NULL DEFAULT false,
+    ADD COLUMN tem_api boolean NOT NULL DEFAULT false,
+    ADD COLUMN url_portal text,
+    ADD COLUMN ordem smallint UNIQUE
+"""
+# nome existente nunca é vazio (CHECK da 0007): só a ordem da planilha é gravada
+SEED_SEGURADORAS = (
+    "INSERT INTO seguradoras (codigo, nome, ordem) VALUES "
+    + ", ".join(f"('{n.lower()}', '{n}', {i})" for i, n in enumerate(SEGURADORAS, 1))
+    + " ON CONFLICT (codigo) DO UPDATE SET ordem = EXCLUDED.ordem"
+)
 
 TIPOS_REVISAO = (
     "sem_cnpj", "cnpj_invalido", "duplicado", "match_nome", "contato_sem_corretor",
@@ -86,31 +103,18 @@ COLUNAS_CADASTRO_NOVAS = "grupo_economico, multicalculo, ultima_visita, interval
 
 CRIAR_TABELAS = (
     """
-    CREATE TABLE seguradoras (
-        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-        tenant_id uuid NOT NULL REFERENCES inquilinos (id),
-        nome text NOT NULL CHECK (btrim(nome) <> ''),
-        tem_exportacao boolean NOT NULL DEFAULT false,
-        tem_api boolean NOT NULL DEFAULT false,
-        url_portal text,
-        UNIQUE (tenant_id, nome),
-        UNIQUE (tenant_id, id)
-    )
-    """,
-    """
     CREATE TABLE vinculos_seguradora (
         tenant_id uuid NOT NULL,
         corretor_id uuid NOT NULL,
-        seguradora_id uuid NOT NULL,
+        seguradora text NOT NULL REFERENCES seguradoras (codigo),
         status_planilha status_vinculo NOT NULL DEFAULT 'nao_verificado',
         status_verificado status_vinculo,
         codigo_na_seguradora text CHECK (btrim(codigo_na_seguradora) <> ''),
         fonte fonte_vinculo NOT NULL,
         verificado_em timestamptz,
         verificado_por uuid,
-        PRIMARY KEY (tenant_id, corretor_id, seguradora_id),
+        PRIMARY KEY (tenant_id, corretor_id, seguradora),
         FOREIGN KEY (tenant_id, corretor_id) REFERENCES corretores (tenant_id, id),
-        FOREIGN KEY (tenant_id, seguradora_id) REFERENCES seguradoras (tenant_id, id),
         FOREIGN KEY (tenant_id, verificado_por) REFERENCES usuarios (tenant_id, id)
     )
     """,
@@ -118,14 +122,13 @@ CRIAR_TABELAS = (
     CREATE TABLE aliases_seguradora (
         id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
         tenant_id uuid NOT NULL,
-        seguradora_id uuid NOT NULL,
+        seguradora text NOT NULL REFERENCES seguradoras (codigo),
         codigo text NOT NULL CHECK (btrim(codigo) <> ''),
         nome_na_seguradora text,
         corretor_id uuid,
         confianca numeric(5, 2) CHECK (confianca BETWEEN 0 AND 100),
         status_revisao status_alias NOT NULL DEFAULT 'pendente',
-        UNIQUE (tenant_id, seguradora_id, codigo),
-        FOREIGN KEY (tenant_id, seguradora_id) REFERENCES seguradoras (tenant_id, id),
+        UNIQUE (tenant_id, seguradora, codigo),
         FOREIGN KEY (tenant_id, corretor_id) REFERENCES corretores (tenant_id, id),
         CHECK (status_revisao <> 'aprovado' OR corretor_id IS NOT NULL)
     )
@@ -190,23 +193,6 @@ CRIAR_TABELAS = (
     )
     """,
 )
-
-_LISTA_SEGURADORAS = ", ".join(f"'{n}'" for n in SEGURADORAS)
-# Idempotente; só crm_owner executa (importador/CLI e esta migração).
-SEED = f"""
-CREATE FUNCTION public.base_corretores_seed(p_tenant uuid) RETURNS integer
-LANGUAGE sql SET search_path = pg_catalog, public, pg_temp AS $$
-    WITH novas AS (
-        INSERT INTO public.seguradoras (tenant_id, nome)
-        SELECT p_tenant, s.nome
-          FROM unnest(ARRAY[{_LISTA_SEGURADORAS}]) WITH ORDINALITY AS s (nome, ordem)
-         ORDER BY s.ordem
-        ON CONFLICT (tenant_id, nome) DO NOTHING
-        RETURNING 1
-    )
-    SELECT count(*)::integer FROM novas
-$$;
-"""
 
 # 0003 com {visivel}: a 0008 troca a regra de visibilidade (Q21); downgrade volta à carteira.
 INTERACOES_ANTES_INSERIR = """
@@ -367,7 +353,7 @@ POLITICAS = (
 
 GRANTS = (
     *(f"GRANT SELECT ON {t} TO crm_app" for t in TABELAS),
-    "GRANT INSERT (tenant_id, corretor_id, seguradora_id, status_verificado,"
+    "GRANT INSERT (tenant_id, corretor_id, seguradora, status_verificado,"
     " codigo_na_seguradora, fonte, verificado_em, verificado_por) ON vinculos_seguradora"
     " TO crm_app",
     "GRANT UPDATE (status_verificado, codigo_na_seguradora, fonte, verificado_em,"
@@ -412,12 +398,11 @@ def upgrade() -> None:
     op.execute(f"ALTER TABLE corretores {COLUNAS_CORRETORES}")
     op.execute("ALTER TABLE usuarios ADD COLUMN sistema boolean NOT NULL DEFAULT false")
     op.execute(USUARIO_SISTEMA)
+    op.execute(f"ALTER TABLE seguradoras {COLUNAS_SEGURADORAS}")
+    op.execute(SEED_SEGURADORAS)
     for sql in CRIAR_TABELAS:
         op.execute(sql)
 
-    op.execute(SEED)
-    op.execute("REVOKE EXECUTE ON FUNCTION public.base_corretores_seed(uuid) FROM PUBLIC")
-    op.execute("SELECT base_corretores_seed(id) FROM inquilinos")
     op.execute(INTERACOES_ANTES_INSERIR.format(visivel=VISIVEL_0008))
     op.execute(ANONIMIZAR.format(apagar=ANONIMIZAR_APAGAR_0008, colunas=ANONIMIZAR_COLUNAS_0008))
     # contato: mesma trava da interação contra a anonimização concorrente
@@ -460,9 +445,11 @@ def downgrade() -> None:
     op.execute(ANONIMIZAR.format(apagar="", colunas=""))
     op.execute(INTERACOES_ANTES_INSERIR.format(visivel=VISIVEL_0003))
     op.execute(f"DROP TABLE {', '.join(reversed(TABELAS))}")
-    op.execute("DROP FUNCTION public.base_corretores_seed(uuid)")
-    colunas = [linha.split()[2] for linha in COLUNAS_CORRETORES.strip().splitlines()]
-    op.execute(f"ALTER TABLE corretores {', '.join(f'DROP COLUMN {c}' for c in colunas)}")
+    # linhas do portal (seed da 0007 ou cadastradas depois) ficam; FK de produção recusa o resto
+    op.execute(f"DELETE FROM seguradoras WHERE codigo IN ({', '.join(map(repr, NOSSOS_CODIGOS))})")
+    for tabela, novas in (("seguradoras", COLUNAS_SEGURADORAS), ("corretores", COLUNAS_CORRETORES)):
+        colunas = [linha.split()[2] for linha in novas.strip().splitlines()]
+        op.execute(f"ALTER TABLE {tabela} {', '.join(f'DROP COLUMN {c}' for c in colunas)}")
     op.execute("DROP TRIGGER usuarios_sistema ON usuarios")
     op.execute("DROP FUNCTION public.usuarios_sistema_imutavel()")
     op.execute("ALTER TABLE usuarios DROP COLUMN sistema")

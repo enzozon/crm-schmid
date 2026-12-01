@@ -17,7 +17,6 @@ from sqlalchemy import Connection, text
 
 from app.base_corretores.cruzamento import ResultadoCruzamento
 from app.base_corretores.dias_uteis import proxima_visita
-from app.base_corretores.planilha import SEGURADORAS
 from app.base_corretores.receita import INATIVAS
 
 CADASTRO = {"cadastrado", "filial", "produtor"}
@@ -53,16 +52,22 @@ def _salvar(wb: Workbook, saida: Path) -> None:
     wb.save(saida)
 
 
-def _seguradora(conn: Connection, tenant: UUID, nome: str) -> tuple[UUID, str]:
-    linha = _sql(
-        conn,
-        tenant,
-        "SELECT id, nome FROM seguradoras WHERE tenant_id = :t AND lower(nome) = lower(:n)",
-        n=nome,
-    ).first()
-    if linha is None:
+def _seguradora(conn: Connection, tenant: UUID, codigo: str) -> tuple[str, str]:
+    nome = _sql(
+        conn, tenant, "SELECT nome FROM seguradoras WHERE codigo = :s", s=codigo
+    ).scalar_one_or_none()
+    if nome is None:
         raise ValueError("seguradora desconhecida")
-    return linha.id, linha.nome
+    return codigo, nome
+
+
+def _nomes(conn: Connection, tenant: UUID) -> list[str]:
+    """Seguradoras da planilha (colunas dos relatórios), na ordem dela."""
+    return list(
+        _sql(
+            conn, tenant, "SELECT nome FROM seguradoras WHERE ordem IS NOT NULL ORDER BY ordem"
+        ).scalars()
+    )
 
 
 def gerar_cruzamento_xlsx(
@@ -90,8 +95,8 @@ def gerar_cruzamento_xlsx(
         " v.status_planilha, v.status_verificado FROM aliases_seguradora a"
         " JOIN corretores c ON c.tenant_id = a.tenant_id AND c.id = a.corretor_id"
         " LEFT JOIN vinculos_seguradora v ON v.tenant_id = a.tenant_id"
-        " AND v.corretor_id = a.corretor_id AND v.seguradora_id = a.seguradora_id"
-        " WHERE a.tenant_id = :t AND a.seguradora_id = :s AND a.codigo = ANY(:cods)"
+        " AND v.corretor_id = a.corretor_id AND v.seguradora = a.seguradora"
+        " WHERE a.tenant_id = :t AND a.seguradora = :s AND a.codigo = ANY(:cods)"
         " AND a.status_revisao IN ('auto', 'aprovado') ORDER BY a.codigo",
         s=seg, cods=cods,
     ).all()  # fmt: skip
@@ -111,7 +116,7 @@ def gerar_cruzamento_xlsx(
     so_seguradora = _sql(
         conn, tenant,
         "SELECT a.codigo, a.nome_na_seguradora FROM aliases_seguradora a"
-        " WHERE a.tenant_id = :t AND a.seguradora_id = :s AND a.corretor_id IS NULL"
+        " WHERE a.tenant_id = :t AND a.seguradora = :s AND a.corretor_id IS NULL"
         " AND a.codigo = ANY(:cods) AND NOT EXISTS (SELECT 1 FROM fila_revisao f"
         " WHERE f.tenant_id = :t AND f.tipo = 'match_nome' AND f.decisao IS NULL"
         " AND f.payload->>'seguradora' = :n AND f.payload->>'codigo' = a.codigo)"
@@ -124,7 +129,7 @@ def gerar_cruzamento_xlsx(
         conn, tenant,
         "SELECT c.nome, c.documento, v.status_planilha FROM vinculos_seguradora v"
         " JOIN corretores c ON c.tenant_id = v.tenant_id AND c.id = v.corretor_id"
-        " WHERE v.tenant_id = :t AND v.seguradora_id = :s"
+        " WHERE v.tenant_id = :t AND v.seguradora = :s"
         " AND v.corretor_id = ANY(CAST(:ids AS uuid[])) ORDER BY c.nome",
         s=seg, ids=list(ausentes),
     ).all()  # fmt: skip
@@ -185,12 +190,13 @@ def gerar_conferencia_xlsx(
         " WHERE k.tenant_id = c.tenant_id AND k.corretor_id = c.id) AS tem_contato"
         " FROM corretores c WHERE c.tenant_id = :t AND c.anonimizado_em IS NULL ORDER BY c.nome",
     ).all()  # fmt: skip
+    seguradoras = _nomes(conn, tenant)
     vinculos: dict[UUID, dict[str, Any]] = {}
     for v in _sql(
         conn, tenant,
         "SELECT v.corretor_id, s.nome AS seguradora, v.status_planilha, v.status_verificado,"
         " v.fonte, v.verificado_em FROM vinculos_seguradora v JOIN seguradoras s"
-        " ON s.tenant_id = v.tenant_id AND s.id = v.seguradora_id WHERE v.tenant_id = :t",
+        " ON s.codigo = v.seguradora WHERE v.tenant_id = :t",
     ):  # fmt: skip
         vinculos.setdefault(v.corretor_id, {})[v.seguradora] = v
     matriz: list[tuple[Any, ...]] = []
@@ -201,7 +207,7 @@ def gerar_conferencia_xlsx(
     inativas = sem_contato = sem_cidade = atrasadas = 0
     for c in corretores:
         celulas = []
-        for s in SEGURADORAS:
+        for s in seguradoras:
             v = vinculos.get(c.id, {}).get(s)
             if v is None:
                 celulas.append("")
@@ -235,14 +241,14 @@ def gerar_conferencia_xlsx(
             acoes.append(("Visita atrasada", c.nome, c.documento, proxima))
     pct = round(100 * verificados / total_vinculos, 1) if total_vinculos else 0.0
     wb = Workbook()
-    _aba(wb, "Matriz", ("Corretora", "CNPJ", "Cidade", *SEGURADORAS), matriz)
+    _aba(wb, "Matriz", ("Corretora", "CNPJ", "Cidade", *seguradoras), matriz)
     _aba(wb, "Vínculos", ("Corretora", "CNPJ", "Seguradora", "Status planilha",
                           "Status verificado", "Fonte", "Verificado em", "Resultado"),
          detalhe)  # fmt: skip
     _aba(wb, "KPIs", ("Indicador", "Valor"), [
         ("Corretoras", len(corretores)),
         ("Vínculos verificados (%)", pct),
-        *((f"Divergências — {s}", divergencias[s]) for s in SEGURADORAS),
+        *((f"Divergências — {s}", divergencias[s]) for s in seguradoras),
         ("Inativas na Receita", inativas),
         ("Sem contato", sem_contato),
         ("Sem cidade", sem_cidade),
@@ -254,12 +260,13 @@ def gerar_conferencia_xlsx(
 
 def gerar_base_digital_xlsx(conn: Connection, tenant: UUID, saida: Path) -> None:
     """Layout da planilha original; status = verificado quando houver, senão o da planilha."""
+    seguradoras = _nomes(conn, tenant)
     status: dict[UUID, dict[str, str]] = {}
     for v in _sql(
         conn, tenant,
         "SELECT v.corretor_id, s.nome, coalesce(v.status_verificado, v.status_planilha) AS st"
         " FROM vinculos_seguradora v JOIN seguradoras s"
-        " ON s.tenant_id = v.tenant_id AND s.id = v.seguradora_id WHERE v.tenant_id = :t",
+        " ON s.codigo = v.seguradora WHERE v.tenant_id = :t",
     ):  # fmt: skip
         status.setdefault(v.corretor_id, {})[v.nome] = ROTULOS[v.st]
     linhas = []
@@ -272,14 +279,14 @@ def gerar_base_digital_xlsx(conn: Connection, tenant: UUID, saida: Path) -> None
     ):  # fmt: skip
         st = status.get(c.id, {})
         linhas.append((
-            c.nome, c.documento, c.cidade, *(st.get(s, "") for s in SEGURADORAS), c.susep,
+            c.nome, c.documento, c.cidade, *(st.get(s, "") for s in seguradoras), c.susep,
             c.bairro, c.multicalculo, c.contato, c.ultima_visita, c.intervalo_visita_dias,
             proxima_visita(c.ultima_visita, c.intervalo_visita_dias), c.situacao_receita,
             c.susep_situacao,
         ))  # fmt: skip
     wb = Workbook()
     _aba(wb, "BASE DIGITAL", (
-        "Corretoras", "CNPJ", "Cidade", *SEGURADORAS, "Susep", "Bairro", "Multicálculo",
+        "Corretoras", "CNPJ", "Cidade", *seguradoras, "Susep", "Bairro", "Multicálculo",
         "Contato", "Ultima Visita", "Dias", "Proxima Visita", "Situação Receita", "Situação SUSEP",
     ), linhas)  # fmt: skip
     _salvar(wb, saida)

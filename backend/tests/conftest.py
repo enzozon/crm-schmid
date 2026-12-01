@@ -75,7 +75,7 @@ def auth_engine() -> Iterator[Engine]:
 SENHA = "senha-ficticia-123"
 TABELAS_AUTH = (
     "procedencia_campos, solicitacoes_inativacao, fila_revisao, contatos_corretor, "
-    "aliases_seguradora, vinculos_seguradora, seguradoras, "
+    "aliases_seguradora, vinculos_seguradora, "  # seguradoras: catálogo global semeado
     "auditoria_portal, portal_cotas, aceites_termo, "
     "auditoria_producao, vinculos_producao, ramos_internos, premio_aceito_corretor, "
     "premio_aceito_parcelas, producao_corretor, producao_grupo, importacoes_producao, "

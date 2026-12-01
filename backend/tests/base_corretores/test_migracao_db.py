@@ -32,7 +32,6 @@ def equipe(owner_engine: Engine, tenant: uuid.UUID) -> dict[str, Pessoa]:
             ("comercial_b", "comercial"),
             ("administrativo", "administrativo"),
             ("gestor", "gestor"),
-            ("corretor", "corretor"),
         )
     }
 
@@ -41,19 +40,20 @@ def equipe(owner_engine: Engine, tenant: uuid.UUID) -> dict[str, Pessoa]:
 def base(
     app_engine: Engine, owner_engine: Engine, tenant: uuid.UUID, equipe: dict[str, Pessoa]
 ) -> dict[str, Any]:
-    """X do comercial, Y do comercial_b; seguradoras semeadas; um item de revisão, um alias e
-    uma solicitação de inativação sobre Y (gravados como crm_owner, como o importador)."""
+    """X do comercial, Y do comercial_b; Mapfre do catálogo; um item de revisão, um alias e
+    uma solicitação de inativação sobre Y (gravados como crm_owner, como o importador);
+    o usuário corretor da equipe fica vinculado a Y."""
     ids: dict[str, Any] = {}
     for nome, quem, doc in (("x", "comercial", "100000001"), ("y", "comercial_b", "200000002")):
         with app_engine.begin() as conn:
             contexto(conn, tenant, equipe[quem].token)
             ids[nome] = carteira.inserir_corretor(conn, tenant, equipe[quem].id, doc)
+    # usuário do portal (spec 010) vinculado a Y: nem as linhas de Y ele lê nas tabelas internas
+    equipe["corretor"] = Pessoa(
+        owner_engine, tenant, "corretor@exemplo.test", "corretor", corretor_id=ids["y"]
+    )
     with owner_engine.begin() as conn:
-        conn.execute(text("SELECT base_corretores_seed(:t)"), {"t": tenant})
-        ids["mapfre"] = conn.execute(
-            text("SELECT id FROM seguradoras WHERE tenant_id = :t AND nome = 'Mapfre'"),
-            {"t": tenant},
-        ).scalar_one()
+        ids["mapfre"] = "mapfre"
         p = {"t": tenant, "y": ids["y"], "s": ids["mapfre"], "g": equipe["gestor"].id}
         ids["revisao"] = conn.execute(
             text(
@@ -64,7 +64,7 @@ def base(
         ).scalar_one()
         ids["alias"] = conn.execute(
             text(
-                "INSERT INTO aliases_seguradora (tenant_id, seguradora_id, codigo,"
+                "INSERT INTO aliases_seguradora (tenant_id, seguradora, codigo,"
                 " nome_na_seguradora, corretor_id) VALUES (:t, :s, 'C1', 'FICTICIO', :y)"
                 " RETURNING id"
             ),
@@ -100,7 +100,7 @@ def sqlstate_de(app_engine: Engine, pessoa: Pessoa, sql: str, **params: Any) -> 
 
 
 VINCULAR = (
-    "INSERT INTO vinculos_seguradora (tenant_id, corretor_id, seguradora_id, fonte)"
+    "INSERT INTO vinculos_seguradora (tenant_id, corretor_id, seguradora, fonte)"
     " VALUES (:t, :c, :s, 'manual')"
 )
 CONTATO = (
@@ -108,7 +108,6 @@ CONTATO = (
     " VALUES (:t, :c, 'Contato Fictício', '27900000000') RETURNING id"
 )
 NOVAS = (
-    "seguradoras",
     "vinculos_seguradora",
     "aliases_seguradora",
     "contatos_corretor",
@@ -131,7 +130,7 @@ def test_comercial_ve_corretor_de_outro(
 ) -> None:
     executar(app_engine, equipe["comercial_b"], VINCULAR, t=tenant, c=base["y"], s=base["mapfre"])
     executar(app_engine, equipe["comercial_b"], CONTATO, t=tenant, c=base["y"])
-    esperado = dict.fromkeys(NOVAS, 1) | {"seguradoras": 13}
+    esperado = dict.fromkeys(NOVAS, 1)
     for papel in ("comercial", "administrativo", "gestor"):
         with app_engine.begin() as conn:
             contexto(conn, tenant, equipe[papel].token)
@@ -188,7 +187,7 @@ def test_app_nao_forja_procedencia_do_vinculo(
     planilha = VINCULAR.replace("'manual'", "'planilha'")
     assert sqlstate_de(app_engine, com, planilha, **v) == "42501"
     com_status = (
-        "INSERT INTO vinculos_seguradora (tenant_id, corretor_id, seguradora_id, fonte,"
+        "INSERT INTO vinculos_seguradora (tenant_id, corretor_id, seguradora, fonte,"
         " status_planilha) VALUES (:t, :c, :s, 'manual', 'cadastrado')"
     )
     assert sqlstate_de(app_engine, com, com_status, **v) == "42501"
@@ -261,27 +260,23 @@ def test_comercial_nao_decide_revisao(
     # inserir na fila, alias, seguradora e procedência é só do importador (crm_owner)
     for sql in (
         "INSERT INTO fila_revisao (tenant_id, tipo) VALUES (:t, 'sem_cnpj')",
-        "INSERT INTO seguradoras (tenant_id, nome) VALUES (:t, 'Nova')",
+        "INSERT INTO seguradoras (codigo, nome) VALUES ('nova', 'Nova')",
+        "UPDATE seguradoras SET ordem = NULL",
         "INSERT INTO procedencia_campos (tenant_id, corretor_id, campo, valor_hash, fonte)"
         " VALUES (:t, gen_random_uuid(), 'nome', 'h', 'planilha')",
         "UPDATE procedencia_campos SET valor_hash = 'x'",
-        "SELECT base_corretores_seed(:t)",
         "SELECT last_value FROM fila_revisao_id_seq",
     ):
         assert sqlstate_de(app_engine, g, sql, t=tenant) == "42501", sql
 
 
-def test_seed_13_seguradoras(owner_engine: Engine, tenant: uuid.UUID) -> None:
-    with owner_engine.begin() as conn:
-        inseridas = [
-            conn.execute(text("SELECT base_corretores_seed(:t)"), {"t": tenant}).scalar_one()
-            for _ in range(2)
-        ]
-        nomes = conn.execute(
-            text("SELECT nome FROM seguradoras WHERE tenant_id = :t"), {"t": tenant}
-        ).scalars()
-        assert inseridas == [13, 0]
-        assert sorted(nomes) == sorted(SEGURADORAS)
+def test_13_seguradoras_no_catalogo_global(owner_engine: Engine) -> None:
+    """Q25: a 0008 só acrescenta ao catálogo da 0007 (codigo = nome em minúsculas)."""
+    with owner_engine.connect() as conn:
+        linhas = conn.execute(
+            text("SELECT codigo, nome FROM seguradoras WHERE ordem IS NOT NULL ORDER BY ordem")
+        ).all()
+        assert [tuple(r) for r in linhas] == [(n.lower(), n) for n in SEGURADORAS]
 
 
 def test_anonimizacao_cobre_tabelas_novas(
@@ -349,15 +344,19 @@ def test_downgrade_upgrade(owner_engine: Engine) -> None:
     alembic("downgrade", "0007")
     assert "responsavel_id" in politica(owner_engine, "corretores_ver")
     with owner_engine.connect() as conn:
-        assert conn.execute(text("SELECT to_regclass('seguradoras')")).scalar_one() is None
+        assert conn.execute(text("SELECT to_regclass('vinculos_seguradora')")).scalar_one() is None
         colunas = conn.execute(
             text(
                 "SELECT count(*) FROM information_schema.columns WHERE"
                 " (table_name, column_name) IN (('corretores', 'documento_hash'),"
-                " ('usuarios', 'sistema'))"
+                " ('usuarios', 'sistema'), ('seguradoras', 'ordem'), ('seguradoras', 'tem_api'))"
             )
         ).scalar_one()
         assert colunas == 0
+        # o catálogo do portal fica; só as linhas que a 0008 trouxe saem
+        codigos = set(conn.execute(text("SELECT codigo FROM seguradoras")).scalars())
+        assert "bradesco" in codigos
+        assert not codigos & {n.lower() for n in SEGURADORAS[1:]}
     alembic("upgrade", "head")
     assert "responsavel_id" not in politica(owner_engine, "corretores_ver")
     assert "responsavel_id" in politica(owner_engine, "producao_corretor_ver")

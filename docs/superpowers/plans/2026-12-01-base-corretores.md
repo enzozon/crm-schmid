@@ -111,13 +111,13 @@ def test_abaixo_de_75(): assert casar([reg(nome="ZZZ QQQ")], BASE, {})[0].status
 def test_top3(): ...  # 5 candidatos parecidos → len(candidatos)==3, ordenados por score desc
 def test_mapfre_csv_limpa_bom_e_zwsp(): assert ler(FIXTURE)[0] == RegistroFonte("32185","PQUATRO CORRETORA DE SEGUROS L",None,None,30)
 ```
-- [ ] **Step 2:** FAIL. **Step 3:** implementar. Score = máx(100 se `normalizar_nome(base.nome)[:n]` começa com `normalizar_nome(reg.nome)` sem o último token parcial, `rapidfuzz.fuzz.token_set_ratio(normalizar_nome(reg.nome), normalizar_nome(base.nome)[:n])`), n = `truncado_em` ou len(base). Um código nunca aponta para dois corretores: a Task 9 recusa aprovar alias ambíguo, e a `UNIQUE (tenant_id, seguradora_id, codigo)` garante no banco.
+- [ ] **Step 2:** FAIL. **Step 3:** implementar. Score = máx(100 se `normalizar_nome(base.nome)[:n]` começa com `normalizar_nome(reg.nome)` sem o último token parcial, `rapidfuzz.fuzz.token_set_ratio(normalizar_nome(reg.nome), normalizar_nome(base.nome)[:n])`), n = `truncado_em` ou len(base). Um código nunca aponta para dois corretores: a Task 9 recusa aprovar alias ambíguo, e a `UNIQUE (tenant_id, seguradora, codigo)` garante no banco.
 - [ ] **Step 4:** PASS. **Step 5:** commit `feat(base-corretores): matcher por CNPJ/alias/nome e adapter Mapfre`.
 
 ### Task 4: Migração 0008
 **Files:** Create `backend/alembic/versions/0008_base_corretores.py`; Modify `backend/tests/test_carteira_db.py` (teste `test_comercial_ve_so_a_propria_carteira` passa a esperar visão de todos — Q21); Test `backend/tests/base_corretores/test_migracao_db.py`.
 
-**Interfaces — Produces (SQL):** colunas novas em `corretores` (spec, seção Modelo de dados: `grupo_economico, multicalculo, ultima_visita, intervalo_visita_dias, origem origem_cadastro, *_receita, situacao_receita, receita_consultada_em, susep_situacao, susep_consultada_em`); tabelas `seguradoras` (seed 13 por tenant via função `base_corretores_seed(tenant uuid)`), `vinculos_seguradora`, `aliases_seguradora`, `contatos_corretor`, `fila_revisao` (enum `tipo_revisao` com os tipos da spec + `divergencia_planilha`, `sumiu_da_planilha`), `solicitacoes_inativacao`, `procedencia_campos`; enums `status_vinculo`, `fonte_vinculo`, `origem_cadastro`, `status_alias`. Políticas: `corretores_ver` passa a `TENANT AND papel interno`; tabelas novas: SELECT para internos; INSERT/UPDATE em `vinculos_seguradora`/`contatos_corretor` conforme Q22; `fila_revisao` UPDATE e `aliases_seguradora` UPDATE só gestor. Grants iguais aos da 0003 (`crm_app`). Downgrade restaura `corretores_ver` da 0003.
+**Interfaces — Produces (SQL):** colunas novas em `corretores` (spec, seção Modelo de dados: `grupo_economico, multicalculo, ultima_visita, intervalo_visita_dias, origem origem_cadastro, *_receita, situacao_receita, receita_consultada_em, susep_situacao, susep_consultada_em`); colunas `tem_exportacao, tem_api, url_portal, ordem` e as 13 seguradoras no catálogo global `seguradoras` da 0007 (Q25, por `codigo`); tabelas `vinculos_seguradora`, `aliases_seguradora` (ambas com `seguradora text` FK `seguradoras (codigo)`), `contatos_corretor`, `fila_revisao` (enum `tipo_revisao` com os tipos da spec + `divergencia_planilha`, `sumiu_da_planilha`), `solicitacoes_inativacao`, `procedencia_campos`; enums `status_vinculo`, `fonte_vinculo`, `origem_cadastro`, `status_alias`. Políticas: `corretores_ver` passa a `TENANT AND papel interno`; tabelas novas: SELECT para internos; INSERT/UPDATE em `vinculos_seguradora`/`contatos_corretor` conforme Q22; `fila_revisao` UPDATE e `aliases_seguradora` UPDATE só gestor. Grants iguais aos da 0003 (`crm_app`). Downgrade restaura `corretores_ver` da 0003.
 
 - [ ] **Step 1: testes** (fixtures `tenant`, `gestor`, `equipe` existentes):
 ```python
@@ -126,7 +126,7 @@ def test_comercial_nao_edita_cadastro_de_outro(...): with pytest.raises(DBAPIErr
 def test_comercial_registra_interacao_em_outro(...): insert interacoes_corretor ok
 def test_comercial_nao_ve_dados_bancarios(...): inalterado da 006
 def test_comercial_nao_decide_revisao(...): update fila_revisao → rowcount 0 / 42501
-def test_seed_13_seguradoras(...): assert count == 13
+def test_13_seguradoras_no_catalogo_global(...): codigo/nome por ordem == as 13
 def test_downgrade_upgrade(...): alembic downgrade 0007 && upgrade head sem erro
 ```
 - [ ] **Step 2:** FAIL. **Step 3:** migração. **Step 4:** `uv run pytest -q` → tudo verde (incluindo o teste da 006 ajustado). **Step 5:** commit `feat(base-corretores): migração 0007 (vínculos, revisão, procedência e leitura ampla)`.
@@ -190,7 +190,7 @@ def test_nao_sobrescreve_nome(conn): ...  # grava razao_social_receita; nome igu
 ### Task 8: Cruzamento com seguradora e relatório
 **Files:** Create `backend/app/base_corretores/cruzamento.py`, `backend/app/base_corretores/relatorios.py`; Modify `cli.py` (`base-corretores cruzar <seguradora> <arquivo> --tenant <id> [--parcial]`, `base-corretores relatorio carga|conferencia --tenant <id> --saida <xlsx>`); Test `test_cruzamento_db.py`, `test_relatorios.py`.
 
-**Interfaces — Consumes:** `casar`, adapters (`ADAPTERS: dict[str, Callable[[Path], list[RegistroFonte]]]`). **Produces:** `cruzar(conn, tenant, seguradora: str, registros, parcial: bool) -> Counter[str]`; `gerar_cruzamento_xlsx(conn, tenant, seguradora, saida: Path)` com abas Casadas, Revisar, Só na seguradora, Só na base (título "Conferir no portal" quando `parcial`), Divergência de status, Resumo; `gerar_conferencia_xlsx(...)` (matriz + KPIs + listas de ação da spec); `gerar_base_digital_xlsx(...)`.
+**Interfaces — Consumes:** `casar`, adapters (`ADAPTERS: dict[str, Callable[[Path], list[RegistroFonte]]]`). **Produces:** `cruzar(conn, tenant, seguradora: str, registros, parcial: bool) -> Counter[str]` (`seguradora` = `seguradoras.codigo` = chave do CLI); `gerar_cruzamento_xlsx(conn, tenant, seguradora, saida: Path)` com abas Casadas, Revisar, Só na seguradora, Só na base (título "Conferir no portal" quando `parcial`), Divergência de status, Resumo; `gerar_conferencia_xlsx(...)` (matriz + KPIs + listas de ação da spec); `gerar_base_digital_xlsx(...)`.
 - [ ] **Step 1: testes:** nome nunca cria vínculo; `auto` grava `status_verificado='cadastrado'`, `fonte` do adapter, `codigo_na_seguradora`; alias pendente criado para cada `pendente`; `parcial=True` não gera `divergencia_status` para ausentes; xlsx tem as 6 abas com cabeçalhos exatos.
 - [ ] **Steps 2–5:** FAIL → implementar → PASS → commit `feat(base-corretores): motor de cruzamento e relatórios xlsx`.
 - [ ] **Step 6 (orquestrador):** `cruzar mapfre <csv> --parcial`; gerar relatório; mostrar Counter ao Enzo.

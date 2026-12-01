@@ -23,7 +23,7 @@ from sqlalchemy import Connection, text
 
 from app.base_corretores.normalizacao import normalizar_nome, separar_grupo
 from app.base_corretores.observacoes import quebrar_observacoes
-from app.base_corretores.planilha import SEGURADORAS, LinhaPlanilha, mapear_status
+from app.base_corretores.planilha import CODIGOS, SEGURADORAS, LinhaPlanilha, mapear_status
 
 CADASTRO = {"cadastrado", "filial", "produtor"}
 CAMPOS = (
@@ -86,15 +86,7 @@ class _Carga:
     def __init__(self, conn: Connection, tenant: UUID, data_carga: date) -> None:
         self.conn, self.tenant, self.data_carga = conn, tenant, data_carga
         self.rel = RelatorioCarga()
-        conn.execute(
-            text("SELECT set_config('app.tenant', :s, true), base_corretores_seed(:t)"),
-            {"s": str(tenant), "t": tenant},
-        )
-        self.seguradoras: dict[str, UUID] = dict(
-            conn.execute(
-                text("SELECT nome, id FROM seguradoras WHERE tenant_id = :t"), {"t": tenant}
-            ).all()
-        )
+        conn.execute(text("SELECT set_config('app.tenant', :s, true)"), {"s": str(tenant)})
         self.a_distribuir = self._usuario("a-distribuir", "A distribuir", "comercial", True)
         self.importacao = self._usuario(
             "importacao-planilha", "Importação planilha", "administrativo", False
@@ -236,14 +228,14 @@ class _Carga:
             mudou |= bool(
                 self.sql(
                     "INSERT INTO vinculos_seguradora"
-                    " (tenant_id, corretor_id, seguradora_id, status_planilha, fonte)"
+                    " (tenant_id, corretor_id, seguradora, status_planilha, fonte)"
                     " VALUES (:t, :c, :s, CAST(:v AS status_vinculo), 'planilha')"
-                    " ON CONFLICT (tenant_id, corretor_id, seguradora_id)"
+                    " ON CONFLICT (tenant_id, corretor_id, seguradora)"
                     " DO UPDATE SET status_planilha = EXCLUDED.status_planilha"
                     " WHERE vinculos_seguradora.status_planilha"
                     " IS DISTINCT FROM EXCLUDED.status_planilha",
                     c=corretor,
-                    s=self.seguradoras[seguradora],
+                    s=CODIGOS[seguradora],
                     v=valor,
                 ).rowcount
             )

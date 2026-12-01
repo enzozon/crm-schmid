@@ -40,10 +40,10 @@ def preparar(
     if carga:
         carregar(owner_engine, tenant)
     with owner_engine.begin() as conn:
-        resultado = cruzar(conn, tenant, "Mapfre", registros, parcial, fonte="csv")
+        resultado = cruzar(conn, tenant, "mapfre", registros, parcial, fonte="csv")
         if saida:
             codigos = {r.codigo for r in registros}
-            gerar_cruzamento_xlsx(conn, tenant, "Mapfre", saida, resultado, codigos, parcial)
+            gerar_cruzamento_xlsx(conn, tenant, "mapfre", saida, resultado, codigos, parcial)
     assert len(resultado.ausentes) == resultado.contagem["ausentes"]
     return resultado.contagem
 

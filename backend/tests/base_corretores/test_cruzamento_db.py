@@ -34,7 +34,7 @@ def vinculo(owner_engine: Engine, doc: str) -> Any:
     return consultar(
         owner_engine,
         "SELECT v.* FROM vinculos_seguradora v JOIN corretores c ON c.id = v.corretor_id"
-        " JOIN seguradoras s ON s.id = v.seguradora_id"
+        " JOIN seguradoras s ON s.codigo = v.seguradora"
         " WHERE c.documento = :d AND s.nome = 'Mapfre'",
         d=doc,
     )[0]
@@ -78,7 +78,7 @@ def test_auto_grava_verificado_e_nome_nunca_cria_vinculo(
     assert match[0]["candidatos"][0]["score"] == 100
     # reexecução: sem item novo nem alias duplicado
     with owner_engine.begin() as conn:
-        cruzar(conn, tenant, "Mapfre", [alfa, POR_NOME_GAMA, INEXISTENTE], True, fonte="csv")
+        cruzar(conn, tenant, "mapfre", [alfa, POR_NOME_GAMA, INEXISTENTE], True, fonte="csv")
     assert len(itens(owner_engine, "match_nome")) == 1
     assert len(consultar(owner_engine, "SELECT 1 FROM aliases_seguradora")) == 3
 
@@ -137,7 +137,7 @@ def test_auto_fecha_match_nome_aberto(owner_engine: Engine, tenant: uuid.UUID) -
     rodar(owner_engine, tenant, [POR_NOME_GAMA], parcial=True)
     with owner_engine.begin() as conn:
         gama = RegistroFonte("300", "GAMA CORRETORA", GAMA, None, None)
-        assert cruzar(conn, tenant, "Mapfre", [gama], True, fonte="csv").contagem["auto"] == 1
+        assert cruzar(conn, tenant, "mapfre", [gama], True, fonte="csv").contagem["auto"] == 1
     item = consultar(owner_engine, "SELECT * FROM fila_revisao WHERE tipo = 'match_nome'")
     assert len(item) == 1 and item[0].decisao == "fechado_por_cnpj"
     assert item[0].resolvido_por is not None and item[0].resolvido_em is not None
@@ -181,13 +181,13 @@ def test_vinculo_manual_nao_e_sobrescrito(owner_engine: Engine, tenant: uuid.UUI
     executar(
         owner_engine, tenant,
         "UPDATE vinculos_seguradora v SET fonte = 'manual', status_verificado = 'sem_cadastro'"
-        " FROM corretores c, seguradoras s WHERE c.id = v.corretor_id AND s.id = v.seguradora_id"
+        " FROM corretores c, seguradoras s WHERE c.id = v.corretor_id AND s.codigo = v.seguradora"
         " AND c.documento = :d AND s.nome = 'Mapfre'",
         d=ALFA,
     )  # fmt: skip
     with owner_engine.begin() as conn:
         alfa = RegistroFonte("100", "ALFA X", ALFA, None, None)
-        cruzar(conn, tenant, "Mapfre", [alfa], True, fonte="csv")
+        cruzar(conn, tenant, "mapfre", [alfa], True, fonte="csv")
     v = vinculo(owner_engine, ALFA)
     assert (v.fonte, v.status_verificado, v.codigo_na_seguradora) == (
         "manual",
@@ -204,9 +204,8 @@ def test_alias_aprovado_de_anonimizado_vai_para_revisao(
     beta = consultar(owner_engine, "SELECT id FROM corretores WHERE documento = :d", d=BETA)[0].id
     executar(
         owner_engine, tenant,
-        "INSERT INTO aliases_seguradora (tenant_id, seguradora_id, codigo, corretor_id,"
-        " status_revisao) SELECT :t, id, '500', :c, 'aprovado' FROM seguradoras"
-        " WHERE tenant_id = :t AND nome = 'Mapfre'",
+        "INSERT INTO aliases_seguradora (tenant_id, seguradora, codigo, corretor_id,"
+        " status_revisao) VALUES (:t, 'mapfre', '500', :c, 'aprovado')",
         t=tenant, c=beta,
     )  # fmt: skip
     # como em test_corretor_anonimizado_nao_volta: etapa antes, depois o fim da parceria
@@ -219,6 +218,6 @@ def test_alias_aprovado_de_anonimizado_vai_para_revisao(
         assert conn.execute(text("SELECT corretores_anonimizar_vencidos()")).scalar_one() == 1
     with owner_engine.begin() as conn:
         reg = RegistroFonte("500", "OMEGA FICTICIA XYZ", None, None, None)
-        c = cruzar(conn, tenant, "Mapfre", [reg], True, fonte="csv").contagem
+        c = cruzar(conn, tenant, "mapfre", [reg], True, fonte="csv").contagem
     assert c["auto"] == 0
     assert [m["motivo"] for m in itens(owner_engine, "match_nome")] == ["alias_anonimizado"]

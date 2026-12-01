@@ -39,11 +39,11 @@ def cruzar(
     """Chaves da contagem: registros, auto, pendente, nao_encontrada, codigo_ambiguo,
     match_nome (itens novos), divergencia_status (itens novos), ausentes (cadastrado/filial
     na planilha e fora da fonte), conferir_no_portal (ausentes quando parcial)."""
-    carga = _Carga(conn, tenant, date.today())  # fixa app.tenant, seed e usuários de sistema
-    nome = next((n for n in carga.seguradoras if n.lower() == seguradora.lower()), None)
+    carga = _Carga(conn, tenant, date.today())  # fixa app.tenant e usuários de sistema
+    seg = seguradora  # chave do CLI == seguradoras.codigo
+    nome = carga.sql("SELECT nome FROM seguradoras WHERE codigo = :s", s=seg).scalar_one_or_none()
     if nome is None:
         raise ValueError("seguradora desconhecida")
-    seg = carga.seguradoras[nome]
     base = [
         CorretorBase(*r)
         for r in carga.sql(
@@ -56,7 +56,7 @@ def cruzar(
     for codigo, corretor, vivo in carga.sql(
         "SELECT a.codigo, a.corretor_id, c.anonimizado_em IS NULL FROM aliases_seguradora a"
         " JOIN corretores c ON c.tenant_id = a.tenant_id AND c.id = a.corretor_id"
-        " WHERE a.tenant_id = :t AND a.seguradora_id = :s AND a.status_revisao = 'aprovado'",
+        " WHERE a.tenant_id = :t AND a.seguradora = :s AND a.status_revisao = 'aprovado'",
         s=seg,
     ):
         if vivo:
@@ -100,9 +100,9 @@ def cruzar(
         """soltar: desliga também alias auto (código ambíguo); aprovado/rejeitado ficam."""
         carga.sql(
             "INSERT INTO aliases_seguradora"
-            " (tenant_id, seguradora_id, codigo, nome_na_seguradora, confianca, status_revisao)"
+            " (tenant_id, seguradora, codigo, nome_na_seguradora, confianca, status_revisao)"
             " VALUES (:t, :s, :cod, :n, :conf, 'pendente')"
-            " ON CONFLICT (tenant_id, seguradora_id, codigo) DO UPDATE"
+            " ON CONFLICT (tenant_id, seguradora, codigo) DO UPDATE"
             " SET nome_na_seguradora = EXCLUDED.nome_na_seguradora,"
             " confianca = EXCLUDED.confianca, corretor_id = NULL, status_revisao = 'pendente'"
             " WHERE aliases_seguradora.status_revisao = 'pendente'"
@@ -139,10 +139,10 @@ def cruzar(
             )
         else:
             carga.sql(
-                "INSERT INTO aliases_seguradora (tenant_id, seguradora_id, codigo,"
+                "INSERT INTO aliases_seguradora (tenant_id, seguradora, codigo,"
                 " nome_na_seguradora, corretor_id, confianca, status_revisao)"
                 " VALUES (:t, :s, :cod, :n, :c, 100, 'auto')"
-                " ON CONFLICT (tenant_id, seguradora_id, codigo) DO UPDATE"
+                " ON CONFLICT (tenant_id, seguradora, codigo) DO UPDATE"
                 " SET nome_na_seguradora = EXCLUDED.nome_na_seguradora,"
                 " corretor_id = EXCLUDED.corretor_id, confianca = 100, status_revisao = 'auto'"
                 " WHERE aliases_seguradora.status_revisao <> 'aprovado'",
@@ -165,11 +165,11 @@ def cruzar(
         mapeado = mapear_status(bruto) if bruto else "cadastrado"
         status = mapeado or "nao_verificado"  # desconhecido nunca vira cadastrado
         planilha = carga.sql(
-            "INSERT INTO vinculos_seguradora (tenant_id, corretor_id, seguradora_id,"
+            "INSERT INTO vinculos_seguradora (tenant_id, corretor_id, seguradora,"
             " status_verificado, codigo_na_seguradora, fonte, verificado_em, verificado_por)"
             " VALUES (:t, :c, :s, CAST(:v AS status_vinculo), :cod,"
             " CAST(:f AS fonte_vinculo), now(), :u)"
-            " ON CONFLICT (tenant_id, corretor_id, seguradora_id) DO UPDATE"
+            " ON CONFLICT (tenant_id, corretor_id, seguradora) DO UPDATE"
             " SET status_verificado = EXCLUDED.status_verificado,"
             " codigo_na_seguradora = EXCLUDED.codigo_na_seguradora, fonte = EXCLUDED.fonte,"
             " verificado_em = EXCLUDED.verificado_em, verificado_por = EXCLUDED.verificado_por"
@@ -185,7 +185,7 @@ def cruzar(
         if planilha is None:  # vínculo manual: não sobrescreve; discordância vai à revisão
             manual = carga.sql(
                 "SELECT status_planilha, status_verificado FROM vinculos_seguradora"
-                " WHERE tenant_id = :t AND corretor_id = :c AND seguradora_id = :s",
+                " WHERE tenant_id = :t AND corretor_id = :c AND seguradora = :s",
                 c=r.corretor_id,
                 s=seg,
             ).one()
@@ -222,7 +222,7 @@ def cruzar(
     ausentes = carga.sql(
         "SELECT v.corretor_id, v.status_planilha FROM vinculos_seguradora v"
         " JOIN corretores c ON c.tenant_id = v.tenant_id AND c.id = v.corretor_id"
-        " WHERE v.tenant_id = :t AND v.seguradora_id = :s AND c.anonimizado_em IS NULL"
+        " WHERE v.tenant_id = :t AND v.seguradora = :s AND c.anonimizado_em IS NULL"
         " AND v.status_planilha IN ('cadastrado', 'filial')",
         s=seg,
     ).all()

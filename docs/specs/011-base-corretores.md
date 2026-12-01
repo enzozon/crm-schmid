@@ -36,6 +36,7 @@ Substituir a planilha "BASE DE CORRETORES" (Google Sheets, alimentada por Forms 
 | Q23 | Não há corretor cadastrado à mão em produção: a carga parte de tabela vazia, sem merge. |
 | Q24 | Dados reais não passam por contexto de modelo (Claude, codex, agy). Claude mapeia só a estrutura dos portais; a extração é script na página que grava CSV direto no disco; scripts locais processam e só contagens/agregados voltam ao modelo; agentes trabalham com fixtures anonimizadas; protótipos leem um JSON local só na renderização. Conferência linha a linha é do Enzo nos xlsx. |
 | Q22 | Gestor/administrativo editam tudo; comercial registra contato/interação em qualquer corretora, mas cadastro/vínculos/etapa só nas dele; aprovar a fila de revisão: só gestor. |
+| Q25 | Catálogo único de seguradoras: a tabela global `seguradoras` da spec 010 (portal, PK `codigo`). A 0008 acrescenta `tem_exportacao`, `tem_api`, `url_portal`, `ordem` e as 13 da planilha (`codigo` = nome em minúsculas); vínculos e aliases referenciam `seguradoras (codigo)`. Sem seed por tenant. |
 
 ## Abordagens consideradas
 1. **Escolhida — extensão do CRM + coleta assistida via claude-in-chrome.** Reaproveita `corretores`, RLS, validação de CNPJ e telas existentes; coleta lê a tabela ou o endpoint JSON do portal com a sessão do Enzo. Custo baixo, sem scraper para manter.
@@ -89,14 +90,14 @@ Migração `0008_base_corretores`, padrão 0003/0004: `tenant_id`, `ENABLE` + `F
 | | receita_consultada_em | timestamptz | sim | |
 | | susep_situacao | text | sim | |
 | | susep_consultada_em | timestamptz | sim | |
-| seguradoras | id, tenant_id, nome, tem_exportacao, tem_api, url_portal | | | UNIQUE (tenant_id, nome); seed das 13 |
-| vinculos_seguradora | tenant_id, corretor_id, seguradora_id | uuid | não | PK (tenant_id, corretor_id, seguradora_id) |
+| seguradoras (catálogo global da 0007, Q25) | + tem_exportacao, tem_api, url_portal, ordem | boolean, boolean, text, smallint | ordem/url sim | ordem UNIQUE (ordem da planilha); as 13 por `codigo` (`bradesco` … `metlife`) |
+| vinculos_seguradora | tenant_id, corretor_id, seguradora | uuid, uuid, text FK `seguradoras (codigo)` | não | PK (tenant_id, corretor_id, seguradora) |
 | | status_planilha | enum `status_vinculo` | não | valores da planilha + `nao_verificado` |
 | | status_verificado | enum `status_vinculo` | sim | |
 | | codigo_na_seguradora | text | sim | |
 | | fonte | enum `fonte_vinculo` (`planilha`,`csv`,`portal`,`manual`) | não | |
 | | verificado_em / verificado_por | timestamptz / uuid | sim | |
-| aliases_seguradora | id, tenant_id, seguradora_id, codigo, nome_na_seguradora, corretor_id (nullable), confianca, status_revisao (`auto`,`pendente`,`aprovado`,`rejeitado`) | | | UNIQUE (tenant_id, seguradora_id, codigo) |
+| aliases_seguradora | id, tenant_id, seguradora (text FK `seguradoras (codigo)`), codigo, nome_na_seguradora, corretor_id (nullable), confianca, status_revisao (`auto`,`pendente`,`aprovado`,`rejeitado`) | | | UNIQUE (tenant_id, seguradora, codigo) |
 | contatos_corretor | id, tenant_id, corretor_id, nome, telefone, email, cargo, principal | | | |
 | fila_revisao | id, tenant_id, tipo (enum), corretor_id (nullable), payload jsonb, decisao, resolvido_por, resolvido_em, criado_em | | | tipos: `sem_cnpj`, `cnpj_invalido`, `duplicado`, `match_nome`, `contato_sem_corretor`, `divergencia_receita`, `inativar_receita`, `divergencia_susep`, `susep_faltando`, `divergencia_status`, `atribuir_responsavel` |
 | solicitacoes_inativacao | id, tenant_id, corretor_id, motivo, seguradoras text[], data_pedido, status, criado_por | | | |

@@ -83,7 +83,7 @@ def test_carga_soma_confere(owner_engine: Engine, tenant: uuid.UUID) -> None:
         consultar(
             owner_engine,
             "SELECT s.nome, v.status_planilha::text FROM vinculos_seguradora v"
-            " JOIN seguradoras s ON s.id = v.seguradora_id WHERE v.corretor_id = :c",
+            " JOIN seguradoras s ON s.codigo = v.seguradora WHERE v.corretor_id = :c",
             c=alfa.id,
         )
     )

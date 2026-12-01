@@ -63,9 +63,16 @@ def contexto(conn: Connection, tenant: uuid.UUID, token: str | None) -> None:
 
 
 class Pessoa:
-    def __init__(self, owner_engine: Engine, tenant: uuid.UUID, email: str, papel: str) -> None:
+    def __init__(
+        self,
+        owner_engine: Engine,
+        tenant: uuid.UUID,
+        email: str,
+        papel: str,
+        corretor_id: uuid.UUID | None = None,
+    ) -> None:
         self.tenant = tenant
-        self.id = criar_usuario(owner_engine, tenant, email, papel)
+        self.id = criar_usuario(owner_engine, tenant, email, papel, corretor_id=corretor_id)
         self.token = criar_sessao(owner_engine, tenant, self.id)
 
 
