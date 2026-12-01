@@ -4,6 +4,7 @@ uv run python -m app.cli anonimizar-producao  (segurado do prêmio aceito, 5 ano
 uv run python -m app.cli importar-producao <arquivo> --tenant <id>
 uv run python -m app.cli limpar-previas-producao  (prévias expiradas, todos os tenants; spec 007).
 uv run python -m app.cli expurgar-auditoria  (auditorias com mais de 5 anos; spec 012).
+uv run python -m app.cli base-corretores importar <xlsx> --tenant <id> [--data-carga AAAA-MM-DD]
 
 Atômico e único: auth_criar_primeiro_gestor usa pg_advisory_xact_lock e recusa se já existir
 qualquer gestor; cria o inquilino Schmid se faltar. Só o operador roda: conecta como crm_owner
@@ -26,6 +27,8 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.auth.seguranca import EMAIL_PADRAO, canonizar_email, gerar_hash_senha
+from app.base_corretores.importador import importar as importar_planilha
+from app.base_corretores.planilha import ErroPlanilha, ler_planilha
 from app.db import sqlalchemy_url
 from app.logs import configurar_logs
 from app.producao.importacoes import MAX_ARQUIVO, gravar_previa, publicar
@@ -156,6 +159,38 @@ def importar_producao(
     return 0
 
 
+def importar_base_corretores(arquivo: Path, tenant: UUID, data_carga: date | None) -> int:
+    """Carga da planilha (spec 010) numa transação; imprime só contagens (nada da planilha)."""
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    try:
+        linhas, contatos = ler_planilha(arquivo)
+    except ErroPlanilha as erro:  # mensagem só com nomes de abas/colunas
+        print(f"Planilha inválida: {erro}", file=sys.stderr)
+        return 2
+    except Exception:  # noqa: BLE001 — erro do leitor pode citar conteúdo de célula
+        print("Não foi possível ler a planilha.", file=sys.stderr)
+        return 2
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        with engine.begin() as conn:
+            rel = importar_planilha(conn, tenant, linhas, contatos, data_carga or date.today())
+    except DBAPIError:
+        print("Falha de banco na carga; nada foi gravado.", file=sys.stderr)
+        return 1
+    finally:
+        engine.dispose()
+    print(
+        f"Linhas: {rel.total_linhas} | Inseridos: {rel.inseridos} | "
+        f"Atualizados: {rel.atualizados} | Inalterados: {rel.inalterados} | "
+        f"Só revisão: {rel.rejeitadas}"
+    )
+    print("Revisão: " + (", ".join(f"{t}={n}" for t, n in sorted(rel.em_revisao.items())) or "0"))
+    return 0
+
+
 ROTINAS = {
     "anonimizar-corretores": (
         "corretores_anonimizar_vencidos",
@@ -193,7 +228,15 @@ def main(argv: list[str] | None = None) -> int:
     importar.add_argument("--forcar-motivo")
     for nome, (_, _, ajuda) in ROTINAS.items():
         comandos.add_parser(nome, help=ajuda)
+    base = comandos.add_parser("base-corretores", help="base de corretores (spec 010)")
+    base_acoes = base.add_subparsers(dest="acao", required=True)
+    carga = base_acoes.add_parser("importar", help="carga idempotente do xlsx da planilha")
+    carga.add_argument("arquivo", type=Path)
+    carga.add_argument("--tenant", required=True, type=UUID)
+    carga.add_argument("--data-carga", type=date.fromisoformat)
     args = parser.parse_args(argv)
+    if args.comando == "base-corretores":
+        return importar_base_corretores(args.arquivo, args.tenant, args.data_carga)
     if args.comando == "importar-producao":
         if args.forcar_motivo is not None and len(args.forcar_motivo) > 1000:
             importar.error("motivo deve ter no máximo 1000 caracteres")
