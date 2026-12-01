@@ -7,6 +7,8 @@ import {
   COMPARATIVO_FIXTURE,
   GESTOR_ME,
   HISTORICO_FIXTURE,
+  PREVIA_BI_COM_SUBSTITUI_FIXTURE,
+  PREVIA_BI_SEM_REF_FIXTURE,
   PREVIA_DIVERGENTE_FIXTURE,
   REFERENCIAS_ATIVAS,
 } from '../../test/fixtures/producaoFixtures';
@@ -223,5 +225,100 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
     ).toBeInTheDocument();
     expect(await screen.findByText('Mapa_2026_11_25.pdf')).toBeInTheDocument();
     expect(screen.getByText('Diferença de centavos validada com a assessoria')).toBeInTheDocument();
+  });
+
+  it('ao escolher referência depois do upload, atualiza a prévia pela API, exibe substituição e mantém detecção de concorrência (409)', async () => {
+    window.history.replaceState(null, '', '/producao/importar');
+    const uploadedRefs: (FormDataEntryValue | null)[] = [];
+    const discardedIds: string[] = [];
+    let confirmUrl: string | null = null;
+    let confirmBody: Record<string, unknown> | null = null;
+    let confirmAttempts = 0;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+
+      if (url.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);
+      if (url.includes('/corretores') && method === 'GET') {
+        return jsonResponse({ itens: [], total: 0, por_etapa: {} });
+      }
+      if (url.endsWith('/producao/importacoes') && method === 'POST') {
+        const refVal = init?.body instanceof FormData ? init.body.get('referencia') : null;
+        uploadedRefs.push(refVal);
+        if (!refVal) {
+          return jsonResponse(PREVIA_BI_SEM_REF_FIXTURE, 201);
+        }
+        return jsonResponse(PREVIA_BI_COM_SUBSTITUI_FIXTURE, 201);
+      }
+      if (url.includes('/producao/importacoes/') && method === 'DELETE') {
+        discardedIds.push(url.split('/').pop() ?? '');
+        return new Response(null, { status: 204 });
+      }
+      if (url.includes('/confirmar') && method === 'POST') {
+        confirmAttempts += 1;
+        confirmUrl = url;
+        confirmBody = typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : null;
+        if (confirmAttempts === 1) {
+          return jsonResponse({ detail: 'a produção mudou desde a prévia' }, 409);
+        }
+        return jsonResponse(HISTORICO_FIXTURE.itens[0], 200);
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+
+    expect(
+      await screen.findByRole(
+        'heading',
+        { name: 'Importar arquivos de produção' },
+        { timeout: 3000 },
+      ),
+    ).toBeInTheDocument();
+
+    const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]');
+    expect(fileInput).not.toBeNull();
+
+    const fakeBi = new File(['xlsx-ficticio'], 'Export_BI_Ficticio.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+    fireEvent.change(fileInput!, { target: { files: [fakeBi] } });
+
+    // 1ª prévia sem referência: botão Confirmar bloqueado e sem aviso de substituição ainda
+    const refInput = await screen.findByLabelText('Data de referência');
+    expect(uploadedRefs).toEqual([null]);
+    expect(screen.getByRole('button', { name: 'Confirmar e publicar' })).toBeDisabled();
+    expect(screen.queryByText(/substituirá o snapshot ativo/i)).not.toBeInTheDocument();
+
+    // Escolhe a referência depois do upload -> atualiza prévia pela API, descarta a antiga e mostra substituição
+    fireEvent.change(refInput, { target: { value: '2026-11-25' } });
+
+    expect(await screen.findByText(/substituirá o snapshot ativo/i)).toBeInTheDocument();
+    expect(screen.getByText(/Export_BI_Anterior\.xlsx/i)).toBeInTheDocument();
+    expect(uploadedRefs).toEqual([null, '2026-11-25']);
+    await waitFor(() => {
+      expect(discardedIds).toContain('imp-prev-bi-1');
+    });
+
+    const confirmarBtn = screen.getByRole('button', { name: 'Confirmar e publicar' });
+    expect(confirmarBtn).not.toBeDisabled();
+
+    // 1ª confirmação: envia o substitui_esperado real da prévia atualizada e preserva detecção de 409
+    fireEvent.click(confirmarBtn);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'A produção mudou desde a prévia; gere a prévia de novo.',
+    );
+    expect(confirmUrl).toContain('/producao/importacoes/imp-prev-bi-2/confirmar');
+    expect(confirmBody).toEqual(
+      expect.objectContaining({
+        referencia: '2026-11-25',
+        substitui_esperado: 'imp-bi-ativo-1',
+      }),
+    );
+
+    // 2ª confirmação: publica com sucesso
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar e publicar' }));
+    expect(await screen.findByText('Publicado')).toBeInTheDocument();
   });
 });

@@ -10,6 +10,8 @@ import { ProducaoCorretorasPage } from './pages/producao/ProducaoCorretorasPage'
 import { ProducaoFichaPage } from './pages/producao/ProducaoFichaPage';
 import { ProducaoHistoricoPage } from './pages/producao/ProducaoHistoricoPage';
 import { ProducaoImportarPage } from './pages/producao/ProducaoImportarPage';
+import { ProducaoNaoVinculadosPage } from './pages/producao/ProducaoNaoVinculadosPage';
+import { ProducaoRamosInternosPage } from './pages/producao/ProducaoRamosInternosPage';
 import { ProducaoVisaoGeralPage } from './pages/producao/ProducaoVisaoGeralPage';
 import { UsersPage } from './pages/UsersPage';
 import { RouterProvider, useRouter } from './router';
@@ -111,6 +113,28 @@ function AppRoutes() {
     location.pathname === '/producao/historico/'
   ) {
     return <ProducaoHistoricoPage />;
+  }
+
+  if (
+    location.pathname === '/producao/nao-vinculados' ||
+    location.pathname === '/producao/nao-vinculados/'
+  ) {
+    return <ProducaoNaoVinculadosPage />;
+  }
+
+  if (location.pathname === '/nao-vinculados' || location.pathname === '/nao-vinculados/') {
+    return <Redirect to="/producao/nao-vinculados" />;
+  }
+
+  if (
+    location.pathname === '/producao/ramos-internos' ||
+    location.pathname === '/producao/ramos-internos/'
+  ) {
+    return <ProducaoRamosInternosPage />;
+  }
+
+  if (location.pathname === '/ramos-internos' || location.pathname === '/ramos-internos/') {
+    return <Redirect to="/producao/ramos-internos" />;
   }
 
   return <HomePage />;
