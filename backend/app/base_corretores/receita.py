@@ -16,14 +16,14 @@ from typing import Any, NamedTuple
 from uuid import UUID
 
 import httpx
-from sqlalchemy import Connection, text
+from sqlalchemy import Engine, text
 
 from app.base_corretores.importador import inserir_revisao
 from app.base_corretores.normalizacao import normalizar_nome
 
 BRASILAPI = "https://brasilapi.com.br/api/cnpj/v1/{}"
 RECEITAWS = "https://receitaws.com.br/v1/cnpj/{}"
-USER_AGENT = "crm-schmid/1.0"
+USER_AGENT = "crm-corretores/1.0"
 TIMEOUT = 15.0
 ESPERAS = (1, 2, 4)  # espera exponencial após cada falha da BrasilAPI
 INTERVALO_RECEITAWS = 20.0  # 3 req/min
@@ -69,6 +69,13 @@ def _interpretar(d: dict[str, Any]) -> DadosReceita:
     return DadosReceita(a, b, c, e, f, _situacao(situacao))
 
 
+def _valido(d: object) -> bool:
+    """Objeto com razão social (BrasilAPI) ou nome (ReceitaWS), sem erro declarado."""
+    return (
+        isinstance(d, dict) and d.get("status") != "ERROR" and ("razao_social" in d or "nome" in d)
+    )
+
+
 def _buscar(
     cliente: httpx.Client, url: str, dormir: Callable[[float], None], esperas: tuple[int, ...]
 ) -> dict[str, Any] | None:
@@ -83,7 +90,7 @@ def _buscar(
                 d = r.json()
             except ValueError:
                 return None
-            return d if isinstance(d, dict) and d.get("status") != "ERROR" else None
+            return d if _valido(d) else None
         if r is not None and r.status_code != 429 and r.status_code < 500:
             return None
         if len(esperas) > 1:
@@ -109,9 +116,11 @@ def consultar(
     arquivo = cache_dir / f"{cnpj}.json"
     if not renovar and arquivo.exists():
         try:
-            return _interpretar(json.loads(arquivo.read_text(encoding="utf-8")))
+            em_cache = json.loads(arquivo.read_text(encoding="utf-8"))
         except (ValueError, OSError):
-            pass  # cache ilegível: consulta de novo
+            em_cache = None  # cache ilegível: consulta de novo
+        if _valido(em_cache):
+            return _interpretar(em_cache)
     dados = _buscar(cliente, BRASILAPI.format(cnpj), dormir, ESPERAS)
     if dados is None:
         if _ultima_receitaws is not None:
@@ -127,6 +136,7 @@ def consultar(
 
 
 def _divergencias(corretor: Any, r: DadosReceita) -> dict[str, dict[str, str | None]]:
+    nomes = {normalizar_nome(n) for n in (r.razao_social, r.nome_fantasia) if n}
     pares = {
         "nome": (corretor.nome, r.razao_social),
         "cidade": (corretor.cidade, r.municipio),
@@ -135,49 +145,60 @@ def _divergencias(corretor: Any, r: DadosReceita) -> dict[str, dict[str, str | N
     return {
         campo: {"planilha": planilha, "receita": receita}
         for campo, (planilha, receita) in pares.items()
-        if planilha and receita and normalizar_nome(planilha) != normalizar_nome(receita)
+        if planilha
+        and receita
+        and normalizar_nome(planilha) != normalizar_nome(receita)
+        and (campo != "nome" or normalizar_nome(planilha) not in nomes)
     }
 
 
 def enriquecer(
-    conn: Connection,
+    engine: Engine,
     tenant: UUID,
     cache_dir: Path,
     cliente: httpx.Client,
     dormir: Callable[[float], None] = time.sleep,
     renovar: bool = False,
 ) -> Counter[str]:
-    """Chaves: ativa, inativar, divergente (corretores, por detecção), nao_consultado."""
-    conn.execute(text("SELECT set_config('app.tenant', :s, true)"), {"s": str(tenant)})
-    corretores = conn.execute(
-        text(
-            "SELECT id, documento, nome, cidade, bairro FROM corretores WHERE tenant_id = :t"
-            " AND tipo = 'pj' AND documento IS NOT NULL AND anonimizado_em IS NULL ORDER BY id"
-        ),
-        {"t": tenant},
-    ).all()
+    """Chaves: ativa, inativar, divergente (corretores, por detecção), nao_consultado.
+
+    HTTP e esperas ficam fora de transação: uma transação curta por corretor (o que já foi
+    gravado sobrevive a erro ou Ctrl-C depois)."""
+    fixar = text("SELECT set_config('app.tenant', :s, true)")
+    with engine.begin() as conn:
+        conn.execute(fixar, {"s": str(tenant)})
+        corretores = conn.execute(
+            text(
+                "SELECT id, documento, nome, cidade, bairro FROM corretores WHERE tenant_id = :t"
+                " AND tipo = 'pj' AND documento IS NOT NULL AND anonimizado_em IS NULL"
+                " ORDER BY id"
+            ),
+            {"t": tenant},
+        ).all()
     contagem: Counter[str] = Counter()
     for c in corretores:
         r = consultar(c.documento, cache_dir, cliente, dormir, renovar)
         if r is None:
             contagem["nao_consultado"] += 1
             continue
-        conn.execute(
-            text(
-                "UPDATE corretores SET razao_social_receita = :rs, nome_fantasia_receita = :nf,"
-                " municipio_receita = :m, bairro_receita = :b, uf_receita = :u,"
-                " situacao_receita = :s, receita_consultada_em = now()"
-                " WHERE tenant_id = :t AND id = :c"
-            ),
-            {"t": tenant, "c": c.id, "rs": r.razao_social, "nf": r.nome_fantasia,
-             "m": r.municipio, "b": r.bairro, "u": r.uf, "s": r.situacao},
-        )  # fmt: skip
-        if r.situacao in INATIVAS:
-            contagem["inativar"] += 1
-            inserir_revisao(conn, tenant, "inativar_receita", c.id, {"situacao": r.situacao})
-        elif r.situacao == "ATIVA":
-            contagem["ativa"] += 1
-        if campos := _divergencias(c, r):
-            contagem["divergente"] += 1
-            inserir_revisao(conn, tenant, "divergencia_receita", c.id, {"campos": campos})
+        with engine.begin() as conn:
+            conn.execute(fixar, {"s": str(tenant)})
+            conn.execute(
+                text(
+                    "UPDATE corretores SET razao_social_receita = :rs,"
+                    " nome_fantasia_receita = :nf, municipio_receita = :m, bairro_receita = :b,"
+                    " uf_receita = :u, situacao_receita = :s, receita_consultada_em = now()"
+                    " WHERE tenant_id = :t AND id = :c"
+                ),
+                {"t": tenant, "c": c.id, "rs": r.razao_social, "nf": r.nome_fantasia,
+                 "m": r.municipio, "b": r.bairro, "u": r.uf, "s": r.situacao},
+            )  # fmt: skip
+            if r.situacao in INATIVAS:
+                contagem["inativar"] += 1
+                inserir_revisao(conn, tenant, "inativar_receita", c.id, {"situacao": r.situacao})
+            elif r.situacao == "ATIVA":
+                contagem["ativa"] += 1
+            if campos := _divergencias(c, r):
+                contagem["divergente"] += 1
+                inserir_revisao(conn, tenant, "divergencia_receita", c.id, {"campos": campos})
     return contagem

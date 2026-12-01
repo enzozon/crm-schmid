@@ -204,13 +204,13 @@ def enriquecer_receita(tenant: UUID, cache: Path, renovar: bool) -> int:
         return 2
     engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
     try:
-        with engine.begin() as conn, cliente_http() as http:
-            contagem = enriquecer(conn, tenant, cache, http, renovar=renovar)
+        with cliente_http() as http:
+            contagem = enriquecer(engine, tenant, cache, http, renovar=renovar)
     except DBAPIError:
-        print("Falha de banco no enriquecimento; nada foi gravado.", file=sys.stderr)
+        print("Falha de banco no enriquecimento; reexecute para retomar.", file=sys.stderr)
         return 1
     except Exception:  # noqa: BLE001 — sem traceback: a mensagem pode citar dado de corretor
-        print("Erro inesperado no enriquecimento; nada foi gravado.", file=sys.stderr)
+        print("Erro inesperado no enriquecimento; reexecute para retomar.", file=sys.stderr)
         return 1
     finally:
         engine.dispose()

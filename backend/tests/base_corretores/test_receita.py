@@ -4,7 +4,7 @@ from pathlib import Path
 
 import httpx
 
-from app.base_corretores.receita import DadosReceita, consultar
+from app.base_corretores.receita import DadosReceita, cliente_http, consultar
 
 CNPJ = "11222333000181"
 BRASIL = {
@@ -87,3 +87,36 @@ def test_retoma_pelo_cache(tmp_path: Path) -> None:
     cai["ligado"] = False
     r2 = [consultar(x, tmp_path, c, lambda s: None) for x in cnpjs]
     assert all(r2) and set(chamadas) == {cnpjs[1]} and len(chamadas) == 1
+
+
+def test_404_brasilapi_vai_para_receitaws(tmp_path: Path) -> None:
+    hosts: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        hosts.append(req.url.host)
+        return httpx.Response(200, json=WS) if "receitaws" in req.url.host else httpx.Response(404)
+
+    r = consultar(CNPJ, tmp_path, cliente(httpx.MockTransport(handler)), lambda s: None)
+    assert hosts == ["brasilapi.com.br", "receitaws.com.br"] and r and r.situacao == "BAIXADA"
+
+
+def test_200_json_invalido_ou_sem_nome_e_falha(tmp_path: Path) -> None:
+    for resposta in (
+        httpx.Response(200, content=b"<html>"),
+        httpx.Response(200, json={"message": "x"}),
+        httpx.Response(200, json=[1]),
+    ):
+        c = cliente(httpx.MockTransport(lambda req, r=resposta: r))
+        assert consultar(CNPJ, tmp_path, c, lambda s: None) is None
+    assert not list(tmp_path.iterdir())
+
+
+def test_cache_que_nao_e_objeto_e_ignorado(tmp_path: Path) -> None:
+    (tmp_path / f"{CNPJ}.json").write_text("[1, 2]")
+    c = cliente(httpx.MockTransport(lambda req: httpx.Response(200, json=BRASIL)))
+    r = consultar(CNPJ, tmp_path, c, lambda s: None)
+    assert r and r.razao_social == "ALFA LTDA"
+
+
+def test_user_agent_neutro() -> None:
+    assert cliente_http().headers["User-Agent"] == "crm-corretores/1.0"

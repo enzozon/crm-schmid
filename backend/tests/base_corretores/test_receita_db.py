@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import pytest
 from sqlalchemy import Engine, text
 
 from app.base_corretores.importador import importar
@@ -31,10 +32,10 @@ def rodar(
     lidas, contatos = ler_planilha(FIXTURE)
     with owner_engine.begin() as conn:
         importar(conn, tenant, lidas, contatos, CARGA)
-    with owner_engine.begin() as conn:
-        return enriquecer(
-            conn, tenant, tmp, httpx.Client(transport=httpx.MockTransport(handler)), lambda s: None
-        )
+    return enriquecer(
+        owner_engine, tenant, tmp, httpx.Client(transport=httpx.MockTransport(handler)),
+        lambda s: None,
+    )  # fmt: skip
 
 
 def consulta(owner_engine: Engine, sql: str, **p: Any) -> list[Any]:
@@ -74,15 +75,52 @@ def test_nao_sobrescreve_nome(owner_engine: Engine, tenant: uuid.UUID, tmp_path:
     )
     assert len(itens) == 1 and list(itens[0].payload["campos"]) == ["nome"]
     # reexecução não duplica o item
-    with owner_engine.begin() as conn:
-        enriquecer(
-            conn,
-            tenant,
-            tmp_path,
-            httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(500))),
-            lambda s: None,
-        )
+    enriquecer(
+        owner_engine,
+        tenant,
+        tmp_path,
+        httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(500))),
+        lambda s: None,
+    )
     assert (
         len(consulta(owner_engine, "SELECT 1 FROM fila_revisao WHERE tipo = 'divergencia_receita'"))
         == 1
     )
+
+
+def test_nome_bate_com_fantasia_nao_diverge(
+    owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path
+) -> None:
+    resp = brasil(GAMA, "OUTRA RAZAO SA", "Ativa", "VILA VELHA")
+    resp["nome_fantasia"] = "GAMA CORRETORA"
+    contagem = rodar(owner_engine, tenant, tmp_path, {GAMA: resp})
+    assert contagem["divergente"] == 0
+
+
+def test_erro_no_segundo_mantem_o_primeiro(
+    owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path
+) -> None:
+    lidas, contatos = ler_planilha(FIXTURE)
+    with owner_engine.begin() as conn:
+        importar(conn, tenant, lidas, contatos, CARGA)
+    docs = [
+        r.documento
+        for r in consulta(
+            owner_engine, "SELECT documento FROM corretores WHERE tipo = 'pj' ORDER BY id"
+        )
+    ]
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path.rstrip("/").split("/")[-1] == docs[1]:
+            raise RuntimeError("falha no segundo")
+        return httpx.Response(200, json=brasil("", "X LTDA", "Ativa"))
+
+    with pytest.raises(RuntimeError):
+        enriquecer(
+            owner_engine, tenant, tmp_path,
+            httpx.Client(transport=httpx.MockTransport(handler)), lambda s: None,
+        )  # fmt: skip
+    primeiro = consulta(
+        owner_engine, "SELECT situacao_receita FROM corretores WHERE documento = :d", d=docs[0]
+    )
+    assert primeiro[0].situacao_receita == "ATIVA"
