@@ -76,9 +76,12 @@ COLUNAS_CORRETORES = """
     ADD COLUMN situacao_receita text,
     ADD COLUMN receita_consultada_em timestamptz,
     ADD COLUMN susep_situacao text,
-    ADD COLUMN susep_consultada_em timestamptz
+    ADD COLUMN susep_consultada_em timestamptz,
+    ADD COLUMN documento_hash text
 """
 # Editáveis pelo app; origem, *_receita e susep_* só pelo importador/enriquecimento (crm_owner).
+# documento_hash: sha256 do documento, gravado pela anonimização para a planilha não recriar o
+# corretor apagado.
 COLUNAS_CADASTRO_NOVAS = "grupo_economico, multicalculo, ultima_visita, intervalo_visita_dias"
 
 CRIAR_TABELAS = (
@@ -279,6 +282,7 @@ ANONIMIZAR_APAGAR_0007 = """
      WHERE a.corretor_id = ANY (v_ids);
     UPDATE public.fila_revisao f SET payload = '{}' WHERE f.corretor_id = ANY (v_ids);"""
 ANONIMIZAR_COLUNAS_0007 = """
+           documento_hash = encode(sha256(convert_to(documento, 'UTF8')), 'hex'),
            grupo_economico = NULL, razao_social_receita = NULL, nome_fantasia_receita = NULL,
            municipio_receita = NULL, bairro_receita = NULL, uf_receita = NULL,"""
 
@@ -379,10 +383,33 @@ GRANTS = (
 )
 
 
+# Usuários de sistema ("A distribuir", "Importação planilha"): sem login, nunca. Trava no banco
+# vale para as funções de gestão (redefinir acesso, alterar usuário, aceitar convite) e o dono.
+USUARIO_SISTEMA = """
+CREATE FUNCTION public.usuarios_sistema_imutavel() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+    IF OLD.sistema AND (NEW.senha_hash IS DISTINCT FROM OLD.senha_hash
+                        OR NEW.ativo IS DISTINCT FROM OLD.ativo
+                        OR NEW.papel IS DISTINCT FROM OLD.papel
+                        OR NEW.email IS DISTINCT FROM OLD.email
+                        OR NEW.sistema IS DISTINCT FROM OLD.sistema) THEN
+        RAISE EXCEPTION 'usuário de sistema' USING ERRCODE = 'CR409';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+CREATE TRIGGER usuarios_sistema BEFORE UPDATE ON usuarios
+    FOR EACH ROW EXECUTE FUNCTION usuarios_sistema_imutavel();
+"""
+
+
 def upgrade() -> None:
     for nome, valores in TIPOS.items():
         op.execute(f"CREATE TYPE {nome} AS ENUM ({', '.join(f'{v!r}' for v in valores)})")
     op.execute(f"ALTER TABLE corretores {COLUNAS_CORRETORES}")
+    op.execute("ALTER TABLE usuarios ADD COLUMN sistema boolean NOT NULL DEFAULT false")
+    op.execute(USUARIO_SISTEMA)
     for sql in CRIAR_TABELAS:
         op.execute(sql)
 
@@ -434,4 +461,7 @@ def downgrade() -> None:
     op.execute("DROP FUNCTION public.base_corretores_seed(uuid)")
     colunas = [linha.split()[2] for linha in COLUNAS_CORRETORES.strip().splitlines()]
     op.execute(f"ALTER TABLE corretores {', '.join(f'DROP COLUMN {c}' for c in colunas)}")
+    op.execute("DROP TRIGGER usuarios_sistema ON usuarios")
+    op.execute("DROP FUNCTION public.usuarios_sistema_imutavel()")
+    op.execute("ALTER TABLE usuarios DROP COLUMN sistema")
     op.execute(f"DROP TYPE {', '.join(reversed(TIPOS))}")

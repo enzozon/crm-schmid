@@ -50,8 +50,10 @@ def _hash(valor: Any) -> str:
 
 
 def _valores(linha: LinhaPlanilha) -> dict[str, Any]:
+    """Valores da linha para o revisor, sem o número da linha (só no topo do payload, fora da
+    chave de dedup: a mesma linha deslocada não reabre item)."""
     valores = asdict(linha)
-    del valores["documento"]
+    del valores["documento"], valores["linha"]
     return valores
 
 
@@ -81,8 +83,8 @@ class _Carga:
         corretores exige responsável não pendente); o autor das interações fica inativo."""
         email = f"{prefixo}+{self.tenant}@sistema.invalid"  # e-mail é único entre inquilinos
         self.sql(
-            "INSERT INTO usuarios (tenant_id, email, nome, papel, senha_hash, ativo)"
-            " VALUES (:t, :e, :n, CAST(:p AS papel_usuario), :h, :a)"
+            "INSERT INTO usuarios (tenant_id, email, nome, papel, senha_hash, ativo, sistema)"
+            " VALUES (:t, :e, :n, CAST(:p AS papel_usuario), :h, :a, true)"
             " ON CONFLICT (email) DO NOTHING",
             e=email,
             n=nome,
@@ -96,9 +98,9 @@ class _Carga:
         return usuario
 
     def revisar(self, tipo: str, corretor: UUID | None, payload: dict[str, Any]) -> None:
-        """Idempotente: não repete item igual (ignorando o número da linha), mesmo resolvido."""
-        self.rel.em_revisao[tipo] += 1
-        self.sql(
+        """Idempotente: não repete item igual (ignorando o número da linha), mesmo resolvido;
+        em_revisao conta só os itens novos."""
+        novo = self.sql(
             "INSERT INTO fila_revisao (tenant_id, tipo, corretor_id, payload)"
             " SELECT :t, CAST(:tipo AS tipo_revisao), CAST(:c AS uuid), CAST(:p AS jsonb)"
             " WHERE NOT EXISTS (SELECT 1 FROM fila_revisao f WHERE f.tenant_id = :t"
@@ -108,7 +110,9 @@ class _Carga:
             tipo=tipo,
             c=corretor,
             p=json.dumps(payload, default=str, ensure_ascii=False),
-        )
+        ).rowcount
+        if novo:
+            self.rel.em_revisao[tipo] += 1
 
     def procedencia(self, corretor: UUID, campo: str, valor: Any) -> None:
         self.sql(
@@ -136,8 +140,19 @@ class _Carga:
             ).rowcount
         )
 
-    def linha(self, linha: LinhaPlanilha, status: dict[str, str]) -> tuple[UUID, bool, bool] | None:
-        """Grava a linha; devolve (corretor, inserido, mudou) ou None se anonimizado."""
+    def anonimizado(self, documento: str) -> UUID | None:
+        """Corretor apagado por retenção (LGPD) com este documento e sem cadastro novo."""
+        apagado: UUID | None = self.sql(
+            "SELECT id FROM corretores WHERE tenant_id = :t AND documento_hash = :h"
+            " AND NOT EXISTS (SELECT 1 FROM corretores c WHERE c.tenant_id = :t"
+            " AND c.documento = :d) LIMIT 1",
+            h=hashlib.sha256(documento.encode()).hexdigest(),
+            d=documento,
+        ).scalar()
+        return apagado
+
+    def linha(self, linha: LinhaPlanilha, status: dict[str, str]) -> tuple[UUID, bool, bool]:
+        """Grava a linha; devolve (corretor, inserido, mudou)."""
         novos = {
             "nome": linha.nome,
             "grupo_economico": linha.grupo,
@@ -150,7 +165,7 @@ class _Carga:
         }
         atual = (
             self.sql(
-                f"SELECT id, etapa, anonimizado_em, {', '.join(CAMPOS)} FROM corretores"
+                f"SELECT id, etapa, {', '.join(CAMPOS)} FROM corretores"
                 " WHERE tenant_id = :t AND documento = :d",
                 d=linha.documento.digitos,
             )
@@ -173,8 +188,6 @@ class _Carga:
             for campo in CAMPOS:
                 self.procedencia(corretor, campo, novos[campo])
             return corretor, True, True
-        if atual["anonimizado_em"] is not None:
-            return None
         corretor, mudou = atual["id"], False
         gravados = dict(
             self.sql(
@@ -263,7 +276,16 @@ def importar(
         if doc.digitos is None:
             rel.rejeitadas += 1
             tipo = "sem_cnpj" if doc.motivo == "sem_documento" else "cnpj_invalido"
-            carga.revisar(tipo, None, {"motivo": doc.motivo, **_valores(linha)})
+            carga.revisar(
+                tipo, None, {"linha": linha.linha, "motivo": doc.motivo, **_valores(linha)}
+            )
+            continue
+        apagado = carga.anonimizado(doc.digitos)
+        if apagado is not None:  # não ressuscita dado apagado; payload sem valores da linha
+            rel.rejeitadas += 1
+            carga.revisar(
+                "divergencia_planilha", apagado, {"linha": linha.linha, "motivo": "anonimizado"}
+            )
             continue
         if doc.digitos in primeira:
             rel.rejeitadas += 1
@@ -277,7 +299,11 @@ def importar(
         if not linha.nome:
             primeira[doc.digitos] = (linha, None)
             rel.rejeitadas += 1
-            carga.revisar("divergencia_planilha", None, {"motivo": "sem_nome", **_valores(linha)})
+            carga.revisar(
+                "divergencia_planilha",
+                None,
+                {"linha": linha.linha, "motivo": "sem_nome", **_valores(linha)},
+            )
             continue
         status: dict[str, str] = {}
         desconhecidos: list[tuple[str, str]] = []
@@ -287,12 +313,7 @@ def importar(
             if mapeado is None:
                 desconhecidos.append((seguradora, bruto))
             status[seguradora] = mapeado or "nao_verificado"
-        gravado = carga.linha(linha, status)
-        if gravado is None:  # anonimizado: a planilha não reescreve dado apagado por retenção
-            primeira[doc.digitos] = (linha, None)
-            rel.inalterados += 1
-            continue
-        corretor, inserido, mudou = gravado
+        corretor, inserido, mudou = carga.linha(linha, status)
         primeira[doc.digitos] = (linha, corretor)
         por_nome[normalizar_nome(linha.nome)].add(corretor)
         mudou |= carga.vinculos(corretor, status)
@@ -303,6 +324,12 @@ def importar(
                 corretor,
                 None if eh_telefone else linha.contato,
                 linha.contato if eh_telefone else None,
+            )
+        for campo, bruto in linha.ilegiveis.items():
+            carga.revisar(
+                "divergencia_planilha",
+                corretor,
+                {"linha": linha.linha, "campo": campo, "motivo": "valor ilegível", "valor": bruto},
             )
         for seguradora, bruto in desconhecidos:
             carga.revisar(

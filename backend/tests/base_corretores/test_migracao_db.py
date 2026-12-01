@@ -1,6 +1,7 @@
 """Spec 010 no banco (migração 0007): leitura ampla para internos (Q21), edição por carteira e
 decisões só do gestor (Q22), seed das seguradoras, anonimização e reversão. Só dados fictícios."""
 
+import hashlib
 import subprocess
 import uuid
 from collections.abc import Iterator
@@ -303,7 +304,18 @@ def test_anonimizacao_cobre_tabelas_novas(
         conn.execute(
             text("UPDATE corretores SET fim_parceria_em = current_date - 800 WHERE id = :y"), base
         )
+        documento = conn.execute(
+            text("SELECT documento FROM corretores WHERE id = :y"), base
+        ).scalar_one()
         assert conn.execute(text("SELECT corretores_anonimizar_vencidos()")).scalar_one() == 1
+        # hash do documento fica para o importador não ressuscitar o corretor apagado
+        assert (
+            conn.execute(
+                text("SELECT documento_hash FROM corretores WHERE id = :y AND documento IS NULL"),
+                base,
+            ).scalar_one()
+            == hashlib.sha256(documento.encode()).hexdigest()
+        )
         linha = conn.execute(
             text(
                 "SELECT c.grupo_economico, c.razao_social_receita,"
@@ -345,6 +357,41 @@ def test_downgrade_upgrade(owner_engine: Engine) -> None:
     assert "responsavel_id" in politica(owner_engine, "corretores_ver")
     with owner_engine.connect() as conn:
         assert conn.execute(text("SELECT to_regclass('seguradoras')")).scalar_one() is None
+        colunas = conn.execute(
+            text(
+                "SELECT count(*) FROM information_schema.columns WHERE"
+                " (table_name, column_name) IN (('corretores', 'documento_hash'),"
+                " ('usuarios', 'sistema'))"
+            )
+        ).scalar_one()
+        assert colunas == 0
     alembic("upgrade", "head")
     assert "responsavel_id" not in politica(owner_engine, "corretores_ver")
     assert "responsavel_id" in politica(owner_engine, "producao_corretor_ver")
+
+
+def test_usuario_de_sistema_nao_vira_login(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    """Nem o dono troca senha, ativo, papel ou e-mail de usuário de sistema (CR409)."""
+    with owner_engine.begin() as conn:
+        sistema = conn.execute(
+            text(
+                "INSERT INTO usuarios (tenant_id, email, nome, papel, senha_hash, sistema)"
+                " VALUES (:t, 'a-distribuir+x@sistema.invalid', 'A distribuir', 'comercial',"
+                " '!sem-login', true) RETURNING id"
+            ),
+            {"t": tenant},
+        ).scalar_one()
+    for mudanca in (
+        "senha_hash = NULL",
+        "ativo = false",
+        "papel = 'gestor'",
+        "email = 'outro@exemplo.test'",
+        "sistema = false",
+    ):
+        with pytest.raises(DBAPIError) as erro, owner_engine.begin() as conn:
+            conn.execute(text(f"UPDATE usuarios SET {mudanca} WHERE id = :u"), {"u": sistema})
+        assert carteira.sqlstate(erro) == "CR409", mudanca
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE usuarios SET nome = 'A distribuir (ES)' WHERE id = :u"), {"u": sistema}
+        )

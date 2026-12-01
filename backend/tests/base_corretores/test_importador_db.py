@@ -59,12 +59,23 @@ def test_carga_soma_confere(owner_engine: Engine, tenant: uuid.UUID) -> None:
         "susep_faltando": 1,
         "divergencia_status": 1,
         "contato_sem_corretor": 1,
+        "divergencia_planilha": 2,  # data e dias ilegíveis na ZETA
     }
     itens = revisoes(owner_engine)
     assert len(itens) == sum(r.em_revisao.values())
     alfa = corretor(owner_engine, ALFA)
     duplicado = next(i for i in itens if i[0] == "duplicado")
     assert duplicado[1] == alfa.id and duplicado[2]["outra"]["nome"] == "ALFA REPETIDA CORRETORA"
+    assert duplicado[2]["linha"] == 7  # só no topo: a chave de dedup ignora "linha"
+    assert "linha" not in duplicado[2]["outra"] and "linha" not in duplicado[2]["mantida"]
+    zeta = consultar(owner_engine, "SELECT id FROM corretores WHERE nome = 'ZETA CORRETORA'")[0].id
+    ilegiveis = sorted(
+        (i[2]["campo"], i[2]["valor"]) for i in itens if i[0] == "divergencia_planilha"
+    )
+    assert ilegiveis == [("intervalo_dias", "trinta"), ("ultima_visita", "ontem fictício")]
+    assert {(i[1], i[2]["motivo"]) for i in itens if i[0] == "divergencia_planilha"} == {
+        (zeta, "valor ilegível")
+    }
     status = next(i for i in itens if i[0] == "divergencia_status")[2]
     assert (status["seguradora"], status["valor"]) == ("Zurich", "Status Fictício")
     vinculos = dict(
@@ -90,7 +101,7 @@ def test_carga_soma_confere(owner_engine: Engine, tenant: uuid.UUID) -> None:
     distribuir, importacao = usuarios["A distribuir"], usuarios["Importação planilha"]
     assert alfa.responsavel_id == distribuir.id and distribuir.papel == "comercial"
     assert not verificar_senha(distribuir.senha_hash, "qualquer") and not importacao.ativo
-    assert importacao.senha_hash is None
+    assert importacao.senha_hash is None and distribuir.sistema and importacao.sistema
     assert (alfa.origem, alfa.grupo_economico, alfa.cidade) == ("planilha", None, "Vitória")
     assert corretor(owner_engine, BETA).grupo_economico == "ALFA"
     procedencia = consultar(
@@ -111,7 +122,21 @@ def test_reimportar_nao_muda_nada(owner_engine: Engine, tenant: uuid.UUID) -> No
     r2 = carregar(owner_engine, tenant)
     assert (r2.inseridos, r2.atualizados) == (0, 0)
     assert (r2.inalterados, r2.rejeitadas, r2.total_linhas) == (5, 3, 8)
+    assert r2.em_revisao == {}  # só conta item novo na fila
     assert consultar(owner_engine, contagem) == antes
+
+
+def test_reimportar_com_linhas_deslocadas_nao_duplica_revisao(
+    owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    carregar(owner_engine, tenant)
+    antes = len(revisoes(owner_engine))
+    linhas, _ = ler_planilha(FIXTURE)
+    r = carregar(
+        owner_engine, tenant, [dataclasses.replace(ln, linha=ln.linha + 10) for ln in linhas]
+    )
+    assert r.em_revisao == {}
+    assert len(revisoes(owner_engine)) == antes
 
 
 def test_campo_editado_no_sistema_nao_e_sobrescrito(
@@ -128,7 +153,7 @@ def test_campo_editado_no_sistema_nao_e_sobrescrito(
     alfa = corretor(owner_engine, ALFA)
     assert (alfa.cidade, alfa.bairro) == ("Serra", "Praia do Canto")  # bairro não foi editado
     assert (r.atualizados, r.em_revisao["divergencia_planilha"]) == (1, 1)
-    item = next(i for i in revisoes(owner_engine) if i[0] == "divergencia_planilha")
+    item = next(i for i in revisoes(owner_engine) if i[2].get("campo") == "cidade")
     assert item[1] == alfa.id
     assert (item[2]["campo"], item[2]["planilha"], item[2]["sistema"]) == (
         "cidade",
@@ -136,7 +161,7 @@ def test_campo_editado_no_sistema_nao_e_sobrescrito(
         "Serra",
     )
     carregar(owner_engine, tenant, linhas)  # a mesma divergência não duplica o item
-    assert [i[0] for i in revisoes(owner_engine)].count("divergencia_planilha") == 1
+    assert [i[2].get("campo") for i in revisoes(owner_engine)].count("cidade") == 1
 
 
 def test_etapa_ativo_exige_cadastro_e_susep(owner_engine: Engine, tenant: uuid.UUID) -> None:
@@ -188,6 +213,12 @@ def test_contato_sem_corretor_vai_para_revisao(owner_engine: Engine, tenant: uui
         ("Contato Fictício Alfa", None),  # coluna Contato da OFICIAL
         ("Contato Fictício Um", "27999990000"),  # aba CONTATOS, ligado pelo nome normalizado
     ]
+    gama = corretor(owner_engine, GAMA)
+    assert consultar(
+        owner_engine,
+        "SELECT nome, telefone FROM contatos_corretor WHERE corretor_id = :c",
+        c=gama.id,
+    ) == [(None, "27988887777")]  # linha de 2 colunas; a de 1 coluna não tem o que gravar
     item = next(i for i in revisoes(owner_engine) if i[0] == "contato_sem_corretor")
     assert item[1] is None
     assert item[2] == {
@@ -226,3 +257,45 @@ def test_cli_nao_imprime_nome(
     assert "Inseridos: 5" in saida.out
     for segredo in (NOME_ALFA, "ALFA", "Fictício", ALFA, "123456", "27999990000", "visita"):
         assert segredo not in impresso
+
+
+def test_corretor_anonimizado_nao_volta(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    carregar(owner_engine, tenant)
+    beta = corretor(owner_engine, BETA)
+    with owner_engine.begin() as conn:
+        conn.execute(text("UPDATE corretores SET etapa = 'perdido' WHERE id = :c"), {"c": beta.id})
+        conn.execute(
+            text("UPDATE corretores SET fim_parceria_em = current_date - 800 WHERE id = :c"),
+            {"c": beta.id},
+        )
+        assert conn.execute(text("SELECT corretores_anonimizar_vencidos()")).scalar_one() == 1
+    r = carregar(owner_engine, tenant)
+    assert (r.inseridos, r.rejeitadas, r.inalterados) == (0, 4, 4)
+    assert r.inseridos + r.atualizados + r.inalterados + r.rejeitadas == r.total_linhas
+    assert consultar(owner_engine, "SELECT count(*) FROM corretores")[0][0] == 5
+    assert (
+        consultar(owner_engine, "SELECT count(*) FROM corretores WHERE documento = :d", d=BETA)[0][
+            0
+        ]
+        == 0
+    )
+    assert ("divergencia_planilha", beta.id, {"linha": 4, "motivo": "anonimizado"}) in revisoes(
+        owner_engine
+    )
+
+
+def test_cli_erro_inesperado_sem_detalhes(
+    owner_engine: Engine,
+    tenant: uuid.UUID,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def explode(*_: Any) -> None:
+        raise RuntimeError(NOME_ALFA)
+
+    monkeypatch.setattr(cli, "importar_planilha", explode)
+    argv = ["base-corretores", "importar", str(FIXTURE), "--tenant", str(tenant)]
+    assert cli.main(argv) == 1
+    saida = capsys.readouterr()
+    assert "nada foi gravado" in saida.err
+    assert NOME_ALFA not in saida.out + saida.err

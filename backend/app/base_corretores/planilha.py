@@ -5,7 +5,7 @@ Só lê e normaliza; nada é decidido aqui. Status por seguradora fica em texto 
 """
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -72,6 +72,7 @@ class LinhaPlanilha:
     ultima_visita: date | None
     intervalo_dias: int | None
     cnpj_bruto: str | None = None
+    ilegiveis: dict[str, str] = field(default_factory=dict)  # campo -> célula não interpretada
 
 
 def mapear_status(texto: str | None) -> str | None:
@@ -91,20 +92,24 @@ def _susep(valor: Any) -> str | None:
 
 
 def _data(valor: Any) -> date | None:
+    """ValueError se a célula tem algo que não é data."""
     if isinstance(valor, datetime):
         return valor.date()
     if isinstance(valor, date):
         return valor
-    try:
-        return datetime.strptime(_texto(valor) or "", "%d/%m/%Y").date()
-    except ValueError:
-        return None
+    texto = _texto(valor)
+    return None if texto is None else datetime.strptime(texto, "%d/%m/%Y").date()
 
 
 def _dias(valor: Any) -> int | None:
-    if isinstance(valor, int | float) and not isinstance(valor, bool) and valor >= 1:
-        return int(valor)
-    return None
+    """ValueError se a célula tem algo que não é inteiro >= 1."""
+    texto = _texto(valor)
+    if texto is None:
+        return None
+    numero = float(texto)  # ValueError em texto
+    if isinstance(valor, bool) or numero < 1 or not numero.is_integer():
+        raise ValueError
+    return int(numero)
 
 
 def _oficial(ws: Any) -> list[LinhaPlanilha]:
@@ -121,6 +126,13 @@ def _oficial(ws: Any) -> list[LinhaPlanilha]:
         if nome_bruto is None and cnpj_bruto is None:
             continue  # linhas vazias (inclusive as do fim da aba)
         nome, grupo = separar_grupo(nome_bruto or "")
+        ilegiveis: dict[str, str] = {}
+        convertidos: dict[str, Any] = {}
+        for campo, converter in (("ultima_visita", _data), ("intervalo_dias", _dias)):
+            try:
+                convertidos[campo] = converter(celula[campo])
+            except ValueError:
+                convertidos[campo], ilegiveis[campo] = None, _texto(celula[campo]) or ""
         saida.append(
             LinhaPlanilha(
                 linha=numero,
@@ -134,23 +146,38 @@ def _oficial(ws: Any) -> list[LinhaPlanilha]:
                 multicalculo=_texto(celula["multicalculo"]),
                 contato=_texto(celula["contato"]),
                 observacoes=_texto(celula["observacoes"]),
-                ultima_visita=_data(celula["ultima_visita"]),
-                intervalo_dias=_dias(celula["intervalo_dias"]),
+                ultima_visita=convertidos["ultima_visita"],
+                intervalo_dias=convertidos["intervalo_dias"],
                 cnpj_bruto=cnpj_bruto,
+                ilegiveis=ilegiveis,
             )
         )
     return saida
 
 
 def _contatos(ws: Any) -> list[tuple[str, str | None, str | None]]:
-    # shortcut: colunas por posição (corretora, telefone, contato) e cabeçalho na linha 1;
-    # conferir na primeira carga real
+    """Sem cabeçalho: a linha 1 já é dado; colunas por posição (corretora, telefone, contato),
+    linhas com 1 a 3 colunas."""
     saida: list[tuple[str, str | None, str | None]] = []
-    for valores in ws.iter_rows(min_row=2, values_only=True):
+    for valores in ws.iter_rows(min_row=1, values_only=True):
         corretora, telefone, contato = (_texto(v) for v in (*valores, None, None, None)[:3])
         if corretora or telefone or contato:
             saida.append((corretora or "", telefone, contato))
     return saida
+
+
+def _conferir_inativar(ws: Any) -> None:
+    """Modelo vazio na planilha; linha com Corretor ou Cnpj exigiria carga que não existe."""
+    linhas = ws.iter_rows(min_row=1, values_only=True)
+    cabecalho = [normalizar_nome(str(c)) if c is not None else "" for c in next(linhas, ())]
+    if not {"CORRETOR", "CNPJ"} <= set(cabecalho):
+        raise ErroPlanilha("aba CORRETORES PARA INATIVAR sem as colunas Corretor e Cnpj")
+    colunas = [cabecalho.index("CORRETOR"), cabecalho.index("CNPJ")]
+    for valores in linhas:
+        if any(i < len(valores) and _texto(valores[i]) for i in colunas):
+            raise ErroPlanilha(
+                "aba CORRETORES PARA INATIVAR tem linhas preenchidas; carga não suportada"
+            )
 
 
 def ler_planilha(
@@ -158,8 +185,10 @@ def ler_planilha(
 ) -> tuple[list[LinhaPlanilha], list[tuple[str, str | None, str | None]]]:
     wb = load_workbook(caminho, read_only=True, data_only=True)
     try:
-        if not {"OFICIAL", "CONTATOS"} <= set(wb.sheetnames):
-            raise ErroPlanilha("planilha sem as abas OFICIAL e CONTATOS")
+        abas = ("OFICIAL", "CONTATOS", "CORRETORES PARA INATIVAR")
+        if not set(abas) <= set(wb.sheetnames):
+            raise ErroPlanilha(f"planilha sem as abas {', '.join(abas)}")
+        _conferir_inativar(wb["CORRETORES PARA INATIVAR"])
         return _oficial(wb["OFICIAL"]), _contatos(wb["CONTATOS"])
     finally:
         wb.close()

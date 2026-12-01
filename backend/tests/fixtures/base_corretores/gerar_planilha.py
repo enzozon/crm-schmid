@@ -61,7 +61,11 @@ LINHAS = [
     linha("ALFA REPETIDA CORRETORA", float(ALFA), "Vitória"),
     linha("EPSILON CORRETORA", 12345678000100.0),
     linha(
-        "ZETA CORRETORA", ZETA, status={"Zurich": "Status Fictício", "Mapfre": " não  APROVADO "}
+        "ZETA CORRETORA",
+        ZETA,
+        status={"Zurich": "Status Fictício", "Mapfre": " não  APROVADO "},
+        visita="ontem fictício",
+        dias="trinta",
     ),
     linha(
         "Fulano Corretor Fictício",
@@ -86,11 +90,14 @@ def gerar(destino: Path = DESTINO) -> None:
     oficial.append(CABECALHO)
     for valores in LINHAS:
         oficial.append(valores)
-    contatos = wb.create_sheet("CONTATOS")
-    contatos.append(["Corretora", "Telefone", "Contato"])
+    contatos = wb.create_sheet("CONTATOS")  # sem cabeçalho, como a real; 1 a 3 colunas
     contatos.append(["Alfa Corretora de Seguros Ltda", 27999990000.0, "Contato Fictício Um"])
     contatos.append(["Corretora Inexistente Fictícia", "(27) 3333-0000", "Contato Fictício Dois"])
-    wb.create_sheet("CORRETORES PARA INATIVAR").append(["Corretora", "CNPJ", "Motivo"])
+    contatos.append(["Corretora Só Nome Fictícia"])
+    contatos.append(["GAMA CORRETORA", 27988887777.0])
+    inativar = wb.create_sheet("CORRETORES PARA INATIVAR")
+    inativar.append(["Corretor", "Cnpj", "Motivo", "Cias", "Data o pedido"])
+    inativar.append([None, None, None, "Mapfre"])  # só Cias: modelo vazio
     wb.save(destino)
 
 

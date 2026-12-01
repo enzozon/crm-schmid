@@ -180,6 +180,9 @@ def importar_base_corretores(arquivo: Path, tenant: UUID, data_carga: date | Non
     except DBAPIError:
         print("Falha de banco na carga; nada foi gravado.", file=sys.stderr)
         return 1
+    except Exception:  # noqa: BLE001 — sem traceback: a mensagem pode citar dado da planilha
+        print("Erro inesperado na carga; nada foi gravado.", file=sys.stderr)
+        return 1
     finally:
         engine.dispose()
     print(
