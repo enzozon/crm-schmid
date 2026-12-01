@@ -25,32 +25,30 @@ def _data(ano: int, mes: int, dia: int) -> date | None:
 def quebrar_observacoes(
     texto: str | None, ultima_visita: date | None, data_carga: date
 ) -> list[TrechoInteracao]:
+    """Observações são escritas em ordem cronológica: os anos faltantes são
+    inferidos do último trecho para o primeiro, tendo ultima_visita (ou
+    data_carga) como teto."""
     if not texto or not texto.strip():
         return []
-    base = (ultima_visita or data_carga).year
-    anterior: tuple[int, int] | None = None
-    decrescente = False
-    recuo = 0  # anos a menos quando o texto vem do mais novo para o mais antigo
+    segs = _SEPARADOR.split(texto.strip())
+    datas: list[tuple[date, bool] | None] = [None] * len(segs)
+    ref = ultima_visita or data_carga  # data do trecho seguinte (ou teto)
+    for i in range(len(segs) - 1, -1, -1):
+        m = _DATA_INICIAL.match(segs[i])
+        if not m:
+            continue
+        dia, mes, ano = int(m[1]), int(m[2]), m[3]
+        if ano:
+            d, inferido = _data(int(ano) + (2000 if len(ano) == 2 else 0), mes, dia), False
+        else:
+            y = ref.year if (mes, dia) <= (ref.month, ref.day) else ref.year - 1
+            d, inferido = _data(y, mes, dia), True
+        if d:
+            datas[i] = (d, inferido)
+            ref = d
     saida: list[TrechoInteracao] = []
-    for seg in _SEPARADOR.split(texto.strip()):
-        em, inferido = data_carga, False
-        m = _DATA_INICIAL.match(seg)
-        if m:
-            dia, mes, ano = int(m[1]), int(m[2]), m[3]
-            if ano:
-                d = _data(int(ano) + (2000 if len(ano) == 2 else 0), mes, dia)
-            else:
-                if anterior is not None:
-                    if (mes, dia) < anterior:
-                        decrescente = True
-                    elif (mes, dia) > anterior and decrescente:
-                        recuo += 1
-                anterior = (mes, dia)
-                d = _data(base - recuo, mes, dia)
-                if d and d > data_carga:
-                    d = _data(base - recuo - 1, mes, dia)
-            if d:
-                em, inferido = d, not ano
+    for seg, dt in zip(segs, datas, strict=True):
+        em, inferido = dt or (data_carga, False)
         saida += [
             TrechoInteracao(em, seg[i : i + MAX_TEXTO], inferido)
             for i in range(0, len(seg), MAX_TEXTO)
