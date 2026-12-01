@@ -1,6 +1,7 @@
 """Importador da planilha no banco (spec 010, regras 1–7). Só dados fictícios."""
 
 import dataclasses
+import hashlib
 import uuid
 from datetime import date
 from pathlib import Path
@@ -269,6 +270,10 @@ def test_corretor_anonimizado_nao_volta(owner_engine: Engine, tenant: uuid.UUID)
             {"c": beta.id},
         )
         assert conn.execute(text("SELECT corretores_anonimizar_vencidos()")).scalar_one() == 1
+    # PJ: CNPJ é dado público de registro; o hash fica para barrar a recriação
+    assert consultar(
+        owner_engine, "SELECT documento, documento_hash FROM corretores WHERE id = :c", c=beta.id
+    ) == [(None, hashlib.sha256(BETA.encode()).hexdigest())]
     r = carregar(owner_engine, tenant)
     assert (r.inseridos, r.rejeitadas, r.inalterados) == (0, 4, 4)
     assert r.inseridos + r.atualizados + r.inalterados + r.rejeitadas == r.total_linhas

@@ -80,8 +80,8 @@ COLUNAS_CORRETORES = """
     ADD COLUMN documento_hash text
 """
 # Editáveis pelo app; origem, *_receita e susep_* só pelo importador/enriquecimento (crm_owner).
-# documento_hash: sha256 do documento, gravado pela anonimização para a planilha não recriar o
-# corretor apagado.
+# documento_hash: sha256 do CNPJ (só PJ), gravado pela anonimização para a planilha não recriar
+# o corretor apagado.
 COLUNAS_CADASTRO_NOVAS = "grupo_economico, multicalculo, ultima_visita, intervalo_visita_dias"
 
 CRIAR_TABELAS = (
@@ -282,7 +282,9 @@ ANONIMIZAR_APAGAR_0007 = """
      WHERE a.corretor_id = ANY (v_ids);
     UPDATE public.fila_revisao f SET payload = '{}' WHERE f.corretor_id = ANY (v_ids);"""
 ANONIMIZAR_COLUNAS_0007 = """
-           documento_hash = encode(sha256(convert_to(documento, 'UTF8')), 'hex'),
+           -- só PJ: CNPJ é registro público; hash de CPF (dado pessoal) seria recuperável
+           documento_hash = CASE WHEN tipo = 'pj'
+                                 THEN encode(sha256(convert_to(documento, 'UTF8')), 'hex') END,
            grupo_economico = NULL, razao_social_receita = NULL, nome_fantasia_receita = NULL,
            municipio_receita = NULL, bairro_receita = NULL, uf_receita = NULL,"""
 

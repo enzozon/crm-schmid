@@ -1,7 +1,6 @@
 """Spec 010 no banco (migração 0007): leitura ampla para internos (Q21), edição por carteira e
 decisões só do gestor (Q22), seed das seguradoras, anonimização e reversão. Só dados fictícios."""
 
-import hashlib
 import subprocess
 import uuid
 from collections.abc import Iterator
@@ -304,18 +303,12 @@ def test_anonimizacao_cobre_tabelas_novas(
         conn.execute(
             text("UPDATE corretores SET fim_parceria_em = current_date - 800 WHERE id = :y"), base
         )
-        documento = conn.execute(
-            text("SELECT documento FROM corretores WHERE id = :y"), base
-        ).scalar_one()
         assert conn.execute(text("SELECT corretores_anonimizar_vencidos()")).scalar_one() == 1
-        # hash do documento fica para o importador não ressuscitar o corretor apagado
-        assert (
-            conn.execute(
-                text("SELECT documento_hash FROM corretores WHERE id = :y AND documento IS NULL"),
-                base,
-            ).scalar_one()
-            == hashlib.sha256(documento.encode()).hexdigest()
-        )
+        # Y é PF: CPF é dado pessoal, não fica hash recuperável (PJ: ver test_importador_db)
+        assert conn.execute(
+            text("SELECT tipo::text, documento, documento_hash FROM corretores WHERE id = :y"),
+            base,
+        ).one() == ("pf", None, None)
         linha = conn.execute(
             text(
                 "SELECT c.grupo_economico, c.razao_social_receita,"
