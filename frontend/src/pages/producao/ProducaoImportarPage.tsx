@@ -879,7 +879,7 @@ export function ProducaoImportarPage() {
                           <button
                             type="button"
                             className="btn btn-secondary btn-sm"
-                            disabled={item.status === 'confirmando'}
+                            disabled={item.status === 'confirmando' || item.atualizandoReferencia}
                             onClick={() => handleDescartar(item)}
                           >
                             Descartar

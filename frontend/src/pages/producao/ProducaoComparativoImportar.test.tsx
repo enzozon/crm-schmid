@@ -293,6 +293,7 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
 
     // Escolhe a referência depois do upload -> atualiza prévia pela API, descarta a antiga e mostra substituição
     fireEvent.change(refInput, { target: { value: '2026-11-25' } });
+    expect(screen.getByRole('button', { name: 'Descartar' })).toBeDisabled();
 
     expect(await screen.findByText(/substituirá o snapshot ativo/i)).toBeInTheDocument();
     expect(screen.getByText(/Export_BI_Anterior\.xlsx/i)).toBeInTheDocument();
