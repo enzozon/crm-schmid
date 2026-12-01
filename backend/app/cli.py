@@ -7,6 +7,8 @@ uv run python -m app.cli expurgar-auditoria  (auditorias com mais de 5 anos; spe
 uv run python -m app.cli base-corretores importar <xlsx> --tenant <id> [--data-carga AAAA-MM-DD]
 uv run python -m app.cli base-corretores enriquecer-receita --tenant <id> [--renovar] [--cache dir]
 uv run python -m app.cli base-corretores cruzar-susep --tenant <id> [--renovar] [--cache dir]
+uv run python -m app.cli base-corretores cruzar <seguradora> <arquivo> --tenant <id> [--parcial]
+uv run python -m app.cli base-corretores relatorio carga|conferencia|base-digital --tenant <id>
 
 Atômico e único: auth_criar_primeiro_gestor usa pg_advisory_xact_lock e recusa se já existir
 qualquer gestor; cria o inquilino Schmid se faltar. Só o operador roda: conecta como crm_owner
@@ -19,16 +21,20 @@ import logging
 import re
 import secrets
 import sys
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import create_engine, text
+from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.auth.seguranca import EMAIL_PADRAO, canonizar_email, gerar_hash_senha
+from app.base_corretores import relatorios
+from app.base_corretores.adapters import ADAPTERS, FONTES, PARCIAIS
+from app.base_corretores.cruzamento import cruzar
 from app.base_corretores.importador import importar as importar_planilha
 from app.base_corretores.planilha import ErroPlanilha, ler_planilha
 from app.base_corretores.receita import cliente_http, enriquecer
@@ -242,6 +248,73 @@ def cruzar_susep_cli(tenant: UUID, cache: Path, renovar: bool) -> int:
     return 0
 
 
+def cruzar_cli(
+    seguradora: str, arquivo: Path, tenant: UUID, parcial: bool, saida: Path | None
+) -> int:
+    """Cruza a lista da seguradora (spec 010, regras 10–12) numa transação e grava o xlsx;
+    imprime só o Counter (nada de dado de corretor)."""
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    try:
+        registros = ADAPTERS[seguradora](arquivo)
+    except ValueError as erro:  # mensagem do adapter só cita o número da linha
+        print(f"Arquivo inválido: {erro}", file=sys.stderr)
+        return 2
+    except OSError:
+        print("Não foi possível ler o arquivo.", file=sys.stderr)
+        return 2
+    parcial = parcial or seguradora in PARCIAIS
+    saida = saida or RELATORIOS / f"cruzamento_{seguradora}_{date.today()}.xlsx"
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        with engine.begin() as conn:
+            contagem = cruzar(
+                conn, tenant, seguradora, registros, parcial, FONTES.get(seguradora, "portal")
+            )
+            relatorios.gerar_cruzamento_xlsx(conn, tenant, seguradora, saida, parcial)
+    except DBAPIError:
+        print("Falha de banco no cruzamento; nada foi gravado.", file=sys.stderr)
+        return 1
+    except Exception:  # noqa: BLE001 — sem traceback: a mensagem pode citar dado de corretor
+        print("Erro inesperado no cruzamento; nada foi gravado.", file=sys.stderr)
+        return 1
+    finally:
+        engine.dispose()
+    print(dict(contagem))
+    return 0
+
+
+def relatorio_cli(tipo: str, tenant: UUID, saida: Path | None) -> int:
+    """Gera o xlsx a partir do banco (dado real só no disco); não imprime conteúdo."""
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    gerar, nome = RELATORIOS_TIPOS[tipo]
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        with engine.begin() as conn:
+            gerar(conn, tenant, saida or RELATORIOS / f"{nome}_{date.today()}.xlsx")
+    except DBAPIError:
+        print("Falha de banco no relatório.", file=sys.stderr)
+        return 1
+    except Exception:  # noqa: BLE001 — sem traceback: a mensagem pode citar dado de corretor
+        print("Erro inesperado no relatório.", file=sys.stderr)
+        return 1
+    finally:
+        engine.dispose()
+    print("Relatório gerado.")
+    return 0
+
+
+RELATORIOS = Path(__file__).resolve().parents[2] / "dados-reais" / "relatorios"
+RELATORIOS_TIPOS: dict[str, tuple[Callable[[Connection, UUID, Path], None], str]] = {
+    "carga": (relatorios.gerar_carga_xlsx, "relatorio_carga"),
+    "conferencia": (relatorios.gerar_conferencia_xlsx, "conferencia_base"),
+    "base-digital": (relatorios.gerar_base_digital_xlsx, "base_digital"),
+}
 CACHE_CNPJ = Path(__file__).resolve().parents[2] / "dados-reais" / "cache_cnpj"
 CACHE_SUSEP = Path(__file__).resolve().parents[2] / "dados-reais" / "cache_susep"
 
@@ -296,7 +369,21 @@ def main(argv: list[str] | None = None) -> int:
     sus.add_argument("--tenant", required=True, type=UUID)
     sus.add_argument("--renovar", action="store_true", help="ignora o cache existente")
     sus.add_argument("--cache", type=Path, default=CACHE_SUSEP)
+    cru = base_acoes.add_parser("cruzar", help="cruza a lista de uma seguradora com a base")
+    cru.add_argument("seguradora", choices=sorted(ADAPTERS))
+    cru.add_argument("arquivo", type=Path)
+    cru.add_argument("--tenant", required=True, type=UUID)
+    cru.add_argument("--parcial", action="store_true", help="ausência vira conferir no portal")
+    cru.add_argument("--saida", type=Path)
+    rel = base_acoes.add_parser("relatorio", help="gera relatório xlsx a partir do banco")
+    rel.add_argument("tipo", choices=sorted(RELATORIOS_TIPOS))
+    rel.add_argument("--tenant", required=True, type=UUID)
+    rel.add_argument("--saida", type=Path)
     args = parser.parse_args(argv)
+    if args.comando == "base-corretores" and args.acao == "cruzar":
+        return cruzar_cli(args.seguradora, args.arquivo, args.tenant, args.parcial, args.saida)
+    if args.comando == "base-corretores" and args.acao == "relatorio":
+        return relatorio_cli(args.tipo, args.tenant, args.saida)
     if args.comando == "base-corretores" and args.acao == "enriquecer-receita":
         return enriquecer_receita(args.tenant, args.cache, args.renovar)
     if args.comando == "base-corretores" and args.acao == "cruzar-susep":
