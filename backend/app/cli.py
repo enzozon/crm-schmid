@@ -170,7 +170,7 @@ def importar_producao(
 
 
 def importar_base_corretores(arquivo: Path, tenant: UUID, data_carga: date | None) -> int:
-    """Carga da planilha (spec 010) numa transação; imprime só contagens (nada da planilha)."""
+    """Carga da planilha (spec 011) numa transação; imprime só contagens (nada da planilha)."""
     url = get_settings().migration_database_url
     if not url:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
@@ -205,7 +205,7 @@ def importar_base_corretores(arquivo: Path, tenant: UUID, data_carga: date | Non
 
 
 def enriquecer_receita(tenant: UUID, cache: Path, renovar: bool) -> int:
-    """Consulta a Receita (spec 010, regra 8); imprime só o Counter (nada de dado de corretor)."""
+    """Consulta a Receita (spec 011, regra 8); imprime só o Counter (nada de dado de corretor)."""
     url = get_settings().migration_database_url
     if not url:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
@@ -227,7 +227,7 @@ def enriquecer_receita(tenant: UUID, cache: Path, renovar: bool) -> int:
 
 
 def cruzar_susep_cli(tenant: UUID, cache: Path, renovar: bool) -> int:
-    """Cruza com a SUSEP (spec 010, regra 9); imprime só o Counter."""
+    """Cruza com a SUSEP (spec 011, regra 9); imprime só o Counter."""
     url = get_settings().migration_database_url
     if not url:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
@@ -251,7 +251,7 @@ def cruzar_susep_cli(tenant: UUID, cache: Path, renovar: bool) -> int:
 def cruzar_cli(
     seguradora: str, arquivo: Path, tenant: UUID, parcial: bool, saida: Path | None
 ) -> int:
-    """Cruza a lista da seguradora (spec 010, regras 10–12) numa transação e grava o xlsx;
+    """Cruza a lista da seguradora (spec 011, regras 10–12) numa transação e grava o xlsx;
     imprime só o Counter (nada de dado de corretor)."""
     url = get_settings().migration_database_url
     if not url:
@@ -357,7 +357,7 @@ def main(argv: list[str] | None = None) -> int:
     importar.add_argument("--forcar-motivo")
     for nome, (_, _, ajuda) in ROTINAS.items():
         comandos.add_parser(nome, help=ajuda)
-    base = comandos.add_parser("base-corretores", help="base de corretores (spec 010)")
+    base = comandos.add_parser("base-corretores", help="base de corretores (spec 011)")
     base_acoes = base.add_subparsers(dest="acao", required=True)
     carga = base_acoes.add_parser("importar", help="carga idempotente do xlsx da planilha")
     carga.add_argument("arquivo", type=Path)

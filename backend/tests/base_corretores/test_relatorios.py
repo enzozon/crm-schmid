@@ -1,4 +1,4 @@
-"""Relatórios xlsx da base de corretores (spec 010, "Relatórios"). Só dados fictícios."""
+"""Relatórios xlsx da base de corretores (spec 011, "Relatórios"). Só dados fictícios."""
 
 import uuid
 from collections import Counter

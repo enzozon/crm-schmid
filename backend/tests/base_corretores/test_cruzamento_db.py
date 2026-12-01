@@ -1,4 +1,4 @@
-"""Cruzamento com seguradora no banco (spec 010, regras 10–12). Só dados fictícios."""
+"""Cruzamento com seguradora no banco (spec 011, regras 10–12). Só dados fictícios."""
 
 import uuid
 from collections import Counter

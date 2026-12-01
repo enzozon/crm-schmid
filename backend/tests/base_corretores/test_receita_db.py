@@ -1,4 +1,4 @@
-"""Enriquecimento pela Receita no banco (spec 010, regra 8). Só dados fictícios."""
+"""Enriquecimento pela Receita no banco (spec 011, regra 8). Só dados fictícios."""
 
 import uuid
 from pathlib import Path

@@ -8,9 +8,9 @@
 
 **Tech Stack:** Python 3 + uv, SQLAlchemy 2 (SQL textual, padrão do repo), Alembic, Postgres RLS, openpyxl, httpx (já em dev; mover para dependências), rapidfuzz (nova dependência), pytest.
 
-**Spec:** `docs/specs/010-base-corretores.md` (aprovada pelo Enzo em 2026-12-01).
+**Spec:** `docs/specs/011-base-corretores.md` (aprovada pelo Enzo em 2026-12-01).
 
-**Fora deste plano:** protótipos de telas pelo agy (plano próprio, após Task 9) e implementação das telas (spec 010b após aprovação dos protótipos).
+**Fora deste plano:** protótipos de telas pelo agy (plano próprio, após Task 9) e implementação das telas (spec 011b após aprovação dos protótipos).
 
 ## Global Constraints
 - Dados reais só em `dados-reais/` (gitignored). Nunca em teste, fixture, commit, log, prompt de agente. Fixtures em `backend/tests/fixtures/base_corretores/` com nomes e CNPJs gerados (`gerar_cnpj` de `tests/test_carteira_db.py`).
@@ -114,8 +114,8 @@ def test_mapfre_csv_limpa_bom_e_zwsp(): assert ler(FIXTURE)[0] == RegistroFonte(
 - [ ] **Step 2:** FAIL. **Step 3:** implementar. Score = máx(100 se `normalizar_nome(base.nome)[:n]` começa com `normalizar_nome(reg.nome)` sem o último token parcial, `rapidfuzz.fuzz.token_set_ratio(normalizar_nome(reg.nome), normalizar_nome(base.nome)[:n])`), n = `truncado_em` ou len(base). Um código nunca aponta para dois corretores: a Task 9 recusa aprovar alias ambíguo, e a `UNIQUE (tenant_id, seguradora_id, codigo)` garante no banco.
 - [ ] **Step 4:** PASS. **Step 5:** commit `feat(base-corretores): matcher por CNPJ/alias/nome e adapter Mapfre`.
 
-### Task 4: Migração 0007
-**Files:** Create `backend/alembic/versions/0007_base_corretores.py`; Modify `backend/tests/test_carteira_db.py` (teste `test_comercial_ve_so_a_propria_carteira` passa a esperar visão de todos — Q21); Test `backend/tests/base_corretores/test_migracao_db.py`.
+### Task 4: Migração 0008
+**Files:** Create `backend/alembic/versions/0008_base_corretores.py`; Modify `backend/tests/test_carteira_db.py` (teste `test_comercial_ve_so_a_propria_carteira` passa a esperar visão de todos — Q21); Test `backend/tests/base_corretores/test_migracao_db.py`.
 
 **Interfaces — Produces (SQL):** colunas novas em `corretores` (spec, seção Modelo de dados: `grupo_economico, multicalculo, ultima_visita, intervalo_visita_dias, origem origem_cadastro, *_receita, situacao_receita, receita_consultada_em, susep_situacao, susep_consultada_em`); tabelas `seguradoras` (seed 13 por tenant via função `base_corretores_seed(tenant uuid)`), `vinculos_seguradora`, `aliases_seguradora`, `contatos_corretor`, `fila_revisao` (enum `tipo_revisao` com os tipos da spec + `divergencia_planilha`, `sumiu_da_planilha`), `solicitacoes_inativacao`, `procedencia_campos`; enums `status_vinculo`, `fonte_vinculo`, `origem_cadastro`, `status_alias`. Políticas: `corretores_ver` passa a `TENANT AND papel interno`; tabelas novas: SELECT para internos; INSERT/UPDATE em `vinculos_seguradora`/`contatos_corretor` conforme Q22; `fila_revisao` UPDATE e `aliases_seguradora` UPDATE só gestor. Grants iguais aos da 0003 (`crm_app`). Downgrade restaura `corretores_ver` da 0003.
 
@@ -127,7 +127,7 @@ def test_comercial_registra_interacao_em_outro(...): insert interacoes_corretor 
 def test_comercial_nao_ve_dados_bancarios(...): inalterado da 006
 def test_comercial_nao_decide_revisao(...): update fila_revisao → rowcount 0 / 42501
 def test_seed_13_seguradoras(...): assert count == 13
-def test_downgrade_upgrade(...): alembic downgrade 0006 && upgrade head sem erro
+def test_downgrade_upgrade(...): alembic downgrade 0007 && upgrade head sem erro
 ```
 - [ ] **Step 2:** FAIL. **Step 3:** migração. **Step 4:** `uv run pytest -q` → tudo verde (incluindo o teste da 006 ajustado). **Step 5:** commit `feat(base-corretores): migração 0007 (vínculos, revisão, procedência e leitura ampla)`.
 

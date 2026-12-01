@@ -1,4 +1,4 @@
-"""Importador da planilha no banco (spec 010, regras 1–7). Só dados fictícios."""
+"""Importador da planilha no banco (spec 011, regras 1–7). Só dados fictícios."""
 
 import dataclasses
 import hashlib

@@ -1,4 +1,4 @@
-"""Spec 010 no banco (migração 0007): leitura ampla para internos (Q21), edição por carteira e
+"""Spec 011 no banco (migração 0008): leitura ampla para internos (Q21), edição por carteira e
 decisões só do gestor (Q22), seed das seguradoras, anonimização e reversão. Só dados fictícios."""
 
 import subprocess
@@ -346,7 +346,7 @@ def test_downgrade_upgrade(owner_engine: Engine) -> None:
     def alembic(*args: str) -> None:
         subprocess.run(["alembic", *args], cwd=BACKEND, check=True, capture_output=True)
 
-    alembic("downgrade", "0006")
+    alembic("downgrade", "0007")
     assert "responsavel_id" in politica(owner_engine, "corretores_ver")
     with owner_engine.connect() as conn:
         assert conn.execute(text("SELECT to_regclass('seguradoras')")).scalar_one() is None

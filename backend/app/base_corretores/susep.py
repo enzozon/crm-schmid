@@ -1,4 +1,4 @@
-"""Cruzamento com a consulta pública da SUSEP (spec 010, regra 9), uma consulta por CNPJ.
+"""Cruzamento com a consulta pública da SUSEP (spec 011, regra 9), uma consulta por CNPJ.
 
 A API ignora em silêncio filtros desconhecidos e devolve a base inteira (~171 mil): só vale
 resposta com totalRegistros 0 ou 1 e o mesmo CNPJ consultado; o resto é falha, nunca casamento.

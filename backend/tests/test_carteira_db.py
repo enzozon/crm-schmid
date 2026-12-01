@@ -133,7 +133,7 @@ def test_comercial_ve_outras_carteiras_mas_so_edita_a_propria(
     equipe: dict[str, Pessoa],
     carteiras: dict[str, uuid.UUID],
 ) -> None:
-    """Spec 010, Q21/Q22: leitura para todo papel interno; edição só na própria carteira."""
+    """Spec 011, Q21/Q22: leitura para todo papel interno; edição só na própria carteira."""
     with app_engine.begin() as conn:
         contexto(conn, tenant, equipe["comercial_b"].token)
         assert ids_visiveis(conn) == {carteiras["x"], carteiras["y"]}
@@ -578,7 +578,7 @@ def test_interacao_autor_vem_da_sessao(
             text(INTERAGIR.format(c=", autor_id", v=", :a")),
             {"t": tenant, "id": carteiras["x"], "a": equipe["gestor"].id},
         )
-    # corretor de outra carteira: qualquer interno registra e lê (spec 010, Q22)
+    # corretor de outra carteira: qualquer interno registra e lê (spec 011, Q22)
     with app_engine.begin() as conn:
         contexto(conn, tenant, com.token)
         conn.execute(text(INTERAGIR.format(c="", v="")), {"t": tenant, "id": carteiras["y"]})

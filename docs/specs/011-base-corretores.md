@@ -1,4 +1,4 @@
-# Spec 010 — Base de corretores digital (carga, cruzamento com seguradoras, Receita e SUSEP)
+# Spec 011 — Base de corretores digital (carga, cruzamento com seguradoras, Receita e SUSEP)
 
 - **Status:** aprovada (Enzo, 2026-12-01)
 - **Issue:** #<n>
@@ -75,7 +75,7 @@ Arquivos reais ficam em `dados-reais/` (já no `.gitignore`): `dados-reais/plani
 14. **Planilha original nunca é escrita.** A "BASE DIGITAL" é uma planilha Google nova gerada a partir do banco.
 
 ## Modelo de dados
-Migração `0007_base_corretores`, padrão 0003/0004: `tenant_id`, `ENABLE` + `FORCE ROW LEVEL SECURITY`, políticas por papel.
+Migração `0008_base_corretores`, padrão 0003/0004: `tenant_id`, `ENABLE` + `FORCE ROW LEVEL SECURITY`, políticas por papel.
 
 | Tabela | Campo | Tipo | Nulo? | Observação |
 |---|---|---|---|---|
@@ -126,7 +126,7 @@ Migração reversível: `downgrade` remove tabelas/colunas/enums novos e a polí
 7. **"BASE DIGITAL":** gerada por script como xlsx em `dados-reais/relatorios/` ao fim de cada fase; o Enzo sobe no Drive (Q24 impede o conector de carregar os dados). Sem service account nem segredo novo no backend; automação fica para o corte.
 
 ## Contrato da API
-Fase de carga: só CLI (`python -m app.cli base-corretores importar|enriquecer-receita|cruzar-susep|cruzar <seguradora>|gerar-revisao|aplicar-revisao|relatorio`). Endpoints para as telas são definidos depois da aprovação dos protótipos (spec 010b).
+Fase de carga: só CLI (`python -m app.cli base-corretores importar|enriquecer-receita|cruzar-susep|cruzar <seguradora>|gerar-revisao|aplicar-revisao|relatorio`). Endpoints para as telas são definidos depois da aprovação dos protótipos (spec 011b).
 
 ## Telas (protótipo antes, implementação só após aprovação)
 1. Lista da base: busca nome/CNPJ/SUSEP; filtros seguradora, status, cidade, responsável, situação Receita, próxima visita; chip por seguradora; KPIs; ações em lote; exportar Excel.

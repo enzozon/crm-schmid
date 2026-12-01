@@ -1,11 +1,11 @@
 """base de corretores digital: seguradoras, vínculos, aliases, contatos, fila de revisão,
 inativação, procedência por campo e leitura ampla de corretores
 
-Revision ID: 0007
-Revises: 0006
+Revision ID: 0008
+Revises: 0007
 Create Date: 2026-12-01
 
-Spec 010. Mesmo padrão da 0003/0004: identidade só por app_current_usuario()/app_current_papel(),
+Spec 011. Mesmo padrão da 0003/0004: identidade só por app_current_usuario()/app_current_papel(),
 FORCE RLS com política extra TO crm_owner (importador/CLI e funções), grants por coluna.
 
 Q21: corretores_ver passa a TENANT AND papel interno (gestor, administrativo, comercial);
@@ -22,8 +22,8 @@ from collections.abc import Sequence
 
 from alembic import op
 
-revision: str = "0007"
-down_revision: str | None = "0006"
+revision: str = "0008"
+down_revision: str | None = "0007"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -208,7 +208,7 @@ LANGUAGE sql SET search_path = pg_catalog, public, pg_temp AS $$
 $$;
 """
 
-# 0003 com {visivel}: a 0007 troca a regra de visibilidade (Q21); downgrade volta à carteira.
+# 0003 com {visivel}: a 0008 troca a regra de visibilidade (Q21); downgrade volta à carteira.
 INTERACOES_ANTES_INSERIR = """
 -- Trava o corretor (FOR SHARE) antes de aceitar a interação: não corre com a anonimização.
 CREATE OR REPLACE FUNCTION public.interacoes_antes_inserir() RETURNS trigger
@@ -235,9 +235,9 @@ $$;
 VISIVEL_0003 = """(public.app_current_papel() IN ('gestor', 'administrativo')
             OR (public.app_current_papel() = 'comercial'
                 AND c.responsavel_id = public.app_current_usuario()))"""
-VISIVEL_0007 = "public.app_current_papel() IN ('gestor', 'administrativo', 'comercial')"
+VISIVEL_0008 = "public.app_current_papel() IN ('gestor', 'administrativo', 'comercial')"
 
-# 0003 com {apagar} e {colunas}: a 0007 cobre os dados pessoais das tabelas/colunas novas.
+# 0003 com {apagar} e {colunas}: a 0008 cobre os dados pessoais das tabelas/colunas novas.
 ANONIMIZAR = """
 -- Retenção (LGPD): 5 anos após o fim da parceria; 2 anos se perdido. Só crm_owner executa.
 -- Trava os vencidos (ORDER BY id FOR UPDATE) primeiro; cada comando seguinte vê o gravado.
@@ -274,14 +274,14 @@ BEGIN
 END;
 $$;
 """
-ANONIMIZAR_APAGAR_0007 = """
-    -- spec 010: contatos (terceiros), hashes de valores pessoais e nomes vindos das fontes
+ANONIMIZAR_APAGAR_0008 = """
+    -- spec 011: contatos (terceiros), hashes de valores pessoais e nomes vindos das fontes
     DELETE FROM public.contatos_corretor k WHERE k.corretor_id = ANY (v_ids);
     DELETE FROM public.procedencia_campos p WHERE p.corretor_id = ANY (v_ids);
     UPDATE public.aliases_seguradora a SET nome_na_seguradora = NULL
      WHERE a.corretor_id = ANY (v_ids);
     UPDATE public.fila_revisao f SET payload = '{}' WHERE f.corretor_id = ANY (v_ids);"""
-ANONIMIZAR_COLUNAS_0007 = """
+ANONIMIZAR_COLUNAS_0008 = """
            -- só PJ: CNPJ é registro público; hash de CPF (dado pessoal) seria recuperável
            documento_hash = CASE WHEN tipo = 'pj'
                                  THEN encode(sha256(convert_to(documento, 'UTF8')), 'hex') END,
@@ -418,8 +418,8 @@ def upgrade() -> None:
     op.execute(SEED)
     op.execute("REVOKE EXECUTE ON FUNCTION public.base_corretores_seed(uuid) FROM PUBLIC")
     op.execute("SELECT base_corretores_seed(id) FROM inquilinos")
-    op.execute(INTERACOES_ANTES_INSERIR.format(visivel=VISIVEL_0007))
-    op.execute(ANONIMIZAR.format(apagar=ANONIMIZAR_APAGAR_0007, colunas=ANONIMIZAR_COLUNAS_0007))
+    op.execute(INTERACOES_ANTES_INSERIR.format(visivel=VISIVEL_0008))
+    op.execute(ANONIMIZAR.format(apagar=ANONIMIZAR_APAGAR_0008, colunas=ANONIMIZAR_COLUNAS_0008))
     # contato: mesma trava da interação contra a anonimização concorrente
     op.execute(
         "CREATE TRIGGER contatos_antes_inserir BEFORE INSERT ON contatos_corretor"

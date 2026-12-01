@@ -1,4 +1,4 @@
-"""Cruzamento de uma lista de seguradora com a base (spec 010, regras 10–12).
+"""Cruzamento de uma lista de seguradora com a base (spec 011, regras 10–12).
 
 Roda como crm_owner na transação do chamador (uma só por arquivo). Só CNPJ ou alias aprovado
 gravam vínculo verificado; casamento por nome vira alias pendente + item match_nome, nunca

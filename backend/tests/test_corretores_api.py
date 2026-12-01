@@ -1,4 +1,4 @@
-"""Spec 006 pela API (com a leitura ampla da spec 010): edição fora da carteira 403, responsável
+"""Spec 006 pela API (com a leitura ampla da spec 011): edição fora da carteira 403, responsável
 forçado, troca só adm/gestor, dados bancários restritos e auditados, 409/422 sem eco, máscara e
 busca. Só dados fictícios."""
 
@@ -75,7 +75,7 @@ def test_sem_sessao_401(cliente: TestClient) -> None:
 
 
 def test_comercial_ve_outras_carteiras_mas_so_edita_a_propria(equipe: Equipe) -> None:
-    """Spec 010, Q21/Q22: leitura e interação para todo interno; edição só na própria carteira."""
+    """Spec 011, Q21/Q22: leitura e interação para todo interno; edição só na própria carteira."""
     x = criar(equipe["ana"])
     assert equipe["ana"].get("/corretores").json()["total"] == 1
     assert equipe["bruno"].get("/corretores").json()["total"] == 1
@@ -300,7 +300,7 @@ def test_contagem_por_etapa(equipe: Equipe) -> None:
         contagem: dict[str, int] = r.json()["por_etapa"]
         return contagem
 
-    # Comercial conta a base inteira (spec 010, Q21); o filtro de etapa não altera os chips.
+    # Comercial conta a base inteira (spec 011, Q21); o filtro de etapa não altera os chips.
     assert por_etapa("ana") == {"prospecto": 2, "negociando": 1}
     assert por_etapa("ana", etapa="perdido") == {"prospecto": 2, "negociando": 1}
     assert por_etapa("bruno") == {"prospecto": 2, "negociando": 1}

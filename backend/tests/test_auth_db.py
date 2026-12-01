@@ -424,7 +424,7 @@ def test_limite_convite_apaga_falhas_vencidas(owner_engine: Engine, limpa_auth: 
 def test_gestao_recusa_usuario_de_sistema(
     auth_engine: Engine, owner_engine: Engine, tenant: uuid.UUID, gestor: uuid.UUID
 ) -> None:
-    """Spec 010: "A distribuir" e "Importação planilha" nunca viram login."""
+    """Spec 011: "A distribuir" e "Importação planilha" nunca viram login."""
     with owner_engine.begin() as conn:
         distribuir, importacao = (
             conn.execute(

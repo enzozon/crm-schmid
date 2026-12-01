@@ -20,7 +20,7 @@ def linhas(db: Session, sql: str, **params: Any) -> list[Row]:
 
 
 def corretor(db: Session, id: UUID) -> Row:
-    # spec 007: produção por carteira, mesmo com corretores lidos por todo interno (spec 010)
+    # spec 007: produção por carteira, mesmo com corretores lidos por todo interno (spec 011)
     encontrados = linhas(
         db,
         "SELECT id, nome, documento FROM corretores WHERE id = :id"

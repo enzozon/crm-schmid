@@ -1,4 +1,4 @@
-"""Relatórios xlsx da base de corretores (spec 010, "Relatórios"), lidos do banco.
+"""Relatórios xlsx da base de corretores (spec 011, "Relatórios"), lidos do banco.
 
 Contêm dado real: só gravados em disco (dados-reais/relatorios/), nunca impressos. Rodam como
 crm_owner (a política dele não filtra tenant: todo SELECT filtra tenant_id).

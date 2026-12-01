@@ -1,4 +1,4 @@
-"""Enriquecimento pela Receita (spec 010, regra 8): BrasilAPI, reserva ReceitaWS, cache em disco.
+"""Enriquecimento pela Receita (spec 011, regra 8): BrasilAPI, reserva ReceitaWS, cache em disco.
 
 Só PJ com CNPJ é consultado (CPF não sai do sistema). A Receita nunca sobrescreve a planilha:
 grava em colunas *_receita; diferença vira revisão. Falha nunca entra no cache, então reexecutar

@@ -1,4 +1,4 @@
-"""Carga idempotente da planilha em corretores (spec 010, regras de negócio 1–7).
+"""Carga idempotente da planilha em corretores (spec 011, regras de negócio 1–7).
 
 Roda como crm_owner na transação do chamador (uma só: erro inesperado desfaz tudo), com
 app.tenant fixado. Nada entra como fato sem prova: documento ausente/inválido, duplicado, campo
