@@ -16,6 +16,32 @@ if (typeof HTMLDialogElement !== 'undefined') {
   }
 }
 
+if (typeof HTMLCanvasElement !== 'undefined') {
+  Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+    configurable: true,
+    value: () => ({
+      measureText: (text: string) => ({ width: text.length * 7 }),
+      font: '',
+      fillText: () => {},
+      clearRect: () => {},
+      save: () => {},
+      restore: () => {},
+      translate: () => {},
+      scale: () => {},
+      rotate: () => {},
+      beginPath: () => {},
+      moveTo: () => {},
+      lineTo: () => {},
+      stroke: () => {},
+      fill: () => {},
+      arc: () => {},
+      rect: () => {},
+      clip: () => {},
+      setTransform: () => {},
+    }),
+  });
+}
+
 afterEach(() => {
   cleanup();
   window.history.replaceState(null, '', '/');

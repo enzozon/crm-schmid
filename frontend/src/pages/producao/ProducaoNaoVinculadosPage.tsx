@@ -1,0 +1,674 @@
+import { useCallback, useEffect, useId, useMemo, useState, type FormEvent } from 'react';
+import { ApiError, listCorretores } from '../../api/client';
+import {
+  getReferenciasProducao,
+  listImportacoesProducao,
+  listNaoVinculadosProducao,
+  listVinculosProducao,
+  reprocessarDocumentoProducao,
+  salvarVinculoProducao,
+  type ImportacaoItem,
+  type NaoVinculadoItem,
+  type ReferenciasProducao,
+  type VinculoProducao,
+} from '../../api/producao';
+import type { CorretorResumo } from '../../api/types';
+import { useAuth } from '../../auth/AuthContext';
+import { AppShell } from '../../components/AppShell';
+import { IconAlert, IconCheck, IconUpload } from '../../components/Icons';
+import {
+  ProducaoAcessoRestrito,
+  ProducaoErro,
+  ProducaoSkeleton,
+  ProducaoVazio,
+} from '../../components/producao/ProducaoStates';
+import { ProducaoSubnav } from '../../components/producao/ProducaoSubnav';
+import { useDocumentTitle } from '../../hooks/useDocumentTitle';
+import { Link, useRouter } from '../../router';
+import { formatarData, formatarDataHora } from '../../utils/documentos';
+import {
+  FONTE_CURTA,
+  formatarCompetencia,
+  formatarMoeda,
+  formatarMoeda2,
+  podeImportarProducao,
+  SITUACAO_IMPORTACAO_LABEL,
+} from '../../utils/producaoFormat';
+
+function isItemPremioAceito(item: NaoVinculadoItem): boolean {
+  return item.chave_origem.startsWith('pa:');
+}
+
+export function ProducaoNaoVinculadosPage() {
+  useDocumentTitle('Produção · Não vinculados');
+
+  const { user, clearSession } = useAuth();
+  const { navigate } = useRouter();
+  const canManage = podeImportarProducao(user?.papel);
+
+  const [referencias, setReferencias] = useState<ReferenciasProducao | null>(null);
+  const [referenciaFiltro, setReferenciaFiltro] = useState('');
+  const [competenciaFiltro, setCompetenciaFiltro] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const [naoVinculados, setNaoVinculados] = useState<NaoVinculadoItem[]>([]);
+  const [vinculos, setVinculos] = useState<VinculoProducao[]>([]);
+  const [corretores, setCorretores] = useState<CorretorResumo[]>([]);
+  const [importacoesPel, setImportacoesPel] = useState<ImportacaoItem[]>([]);
+
+  const [settledKey, setSettledKey] = useState<string | null>(null);
+  const [pageError, setPageError] = useState<string | null>(null);
+
+  const [selecaoPendentes, setSelecaoPendentes] = useState<Record<string, string>>({});
+  const [selecaoVinculos, setSelecaoVinculos] = useState<Record<string, string>>({});
+  const [importacoesEscopo, setImportacoesEscopo] = useState<string[]>([]);
+  const [salvandoChave, setSalvandoChave] = useState<string | null>(null);
+
+  const [documentoInput, setDocumentoInput] = useState('');
+  const [reprocessando, setReprocessando] = useState(false);
+
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+
+  const refSelectId = useId();
+  const compSelectId = useId();
+  const docInputId = useId();
+
+  const handleUnauthorized = useCallback(() => {
+    clearSession();
+    navigate('/entrar', { replace: true });
+  }, [clearSession, navigate]);
+
+  // Carrega dados de apoio (referências, corretores da Carteira e importações para escopo explícito)
+  useEffect(() => {
+    if (!canManage) return;
+
+    let active = true;
+    const controller = new AbortController();
+
+    const safeLookup = <T,>(promise: Promise<T>): Promise<T | null> =>
+      promise.catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === 'AbortError') return null;
+        if (error instanceof ApiError && error.status === 401) {
+          handleUnauthorized();
+        }
+        return null;
+      });
+
+    void Promise.all([
+      safeLookup(getReferenciasProducao(controller.signal)),
+      safeLookup(listCorretores({ porPagina: 200 }, controller.signal)),
+      safeLookup(listImportacoesProducao({ pagina: 1 }, controller.signal)),
+    ]).then(([refsData, corretoresData, impData]) => {
+      if (!active) return;
+      if (refsData) setReferencias(refsData);
+      if (corretoresData) setCorretores(corretoresData.itens);
+      if (impData) {
+        setImportacoesPel(
+          impData.itens.filter(
+            (imp) => imp.situacao !== 'descartado' && imp.fonte !== 'premio_aceito_xls',
+          ),
+        );
+      }
+    });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [canManage, handleUnauthorized]);
+
+  const requestKey = canManage
+    ? JSON.stringify({ referenciaFiltro, competenciaFiltro, reloadKey })
+    : null;
+  const initialLoading = canManage && settledKey === null;
+
+  useEffect(() => {
+    if (!canManage || !requestKey) return;
+
+    let active = true;
+    const controller = new AbortController();
+
+    Promise.all([
+      listNaoVinculadosProducao(
+        {
+          referencia: referenciaFiltro || undefined,
+          competencia_pa: competenciaFiltro || undefined,
+        },
+        controller.signal,
+      ),
+      listVinculosProducao(controller.signal),
+    ])
+      .then(([pendentes, salvos]) => {
+        if (!active) return;
+        setNaoVinculados(pendentes);
+        setVinculos(salvos);
+        setPageError(null);
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+        if (error instanceof ApiError && error.status === 401) {
+          handleUnauthorized();
+          return;
+        }
+        setPageError('Não foi possível carregar os não vinculados e de-paras.');
+      })
+      .finally(() => {
+        if (!active) return;
+        setSettledKey(requestKey);
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [canManage, requestKey, referenciaFiltro, competenciaFiltro, handleUnauthorized]);
+
+  const referenciasDisponiveis = useMemo(() => {
+    if (!referencias) return [];
+    const datas = new Set<string>();
+    for (const item of referencias.mapa) datas.add(item.referencia);
+    for (const item of referencias.bi) datas.add(item.referencia);
+    return Array.from(datas).sort((a, b) => b.localeCompare(a));
+  }, [referencias]);
+
+  const pendentesPel = useMemo(
+    () => naoVinculados.filter((item) => !isItemPremioAceito(item)),
+    [naoVinculados],
+  );
+  const pendentesPa = useMemo(
+    () => naoVinculados.filter((item) => isItemPremioAceito(item)),
+    [naoVinculados],
+  );
+
+  const toggleImportacaoEscopo = (importacaoId: string) => {
+    setImportacoesEscopo((prev) =>
+      prev.includes(importacaoId)
+        ? prev.filter((id) => id !== importacaoId)
+        : [...prev, importacaoId],
+    );
+  };
+
+  const handleVincular = async (chaveOrigem: string, nomeExibicao: string, corretorId: string) => {
+    if (!corretorId) {
+      setActionError('Escolha um corretor da Carteira antes de vincular.');
+      setActionSuccess(null);
+      return;
+    }
+
+    setSalvandoChave(chaveOrigem);
+    setActionError(null);
+    setActionSuccess(null);
+
+    try {
+      const res = await salvarVinculoProducao({
+        chave_origem: chaveOrigem,
+        corretor_id: corretorId,
+        importacoes: importacoesEscopo,
+      });
+
+      setActionSuccess(
+        `Vínculo salvo para ${nomeExibicao} → ${res.vinculo.corretor_nome} (${res.linhas_alteradas} linha(s) atualizada(s)).`,
+      );
+      setSelecaoPendentes((prev) => {
+        const next = { ...prev };
+        delete next[chaveOrigem];
+        return next;
+      });
+      setSelecaoVinculos((prev) => {
+        const next = { ...prev };
+        delete next[chaveOrigem];
+        return next;
+      });
+      setReloadKey((k) => k + 1);
+    } catch (error: unknown) {
+      if (error instanceof ApiError && error.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      setActionError(
+        error instanceof ApiError && error.detail
+          ? error.detail
+          : 'Não foi possível salvar o vínculo.',
+      );
+    } finally {
+      setSalvandoChave(null);
+    }
+  };
+
+  const handleReprocessar = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const digitos = documentoInput.replace(/\D/g, '');
+    if (digitos.length !== 11 && digitos.length !== 14) {
+      setActionError('Informe um CPF (11 dígitos) ou CNPJ (14 dígitos) válido para reprocessar.');
+      setActionSuccess(null);
+      return;
+    }
+
+    setReprocessando(true);
+    setActionError(null);
+    setActionSuccess(null);
+
+    try {
+      const res = await reprocessarDocumentoProducao(digitos);
+      setActionSuccess(
+        `Reprocessamento concluído: ${res.linhas_alteradas} linha(s) de Prêmio Aceito vinculada(s).`,
+      );
+      setDocumentoInput('');
+      setReloadKey((k) => k + 1);
+    } catch (error: unknown) {
+      if (error instanceof ApiError && error.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      setActionError(
+        error instanceof ApiError && error.detail
+          ? error.detail
+          : 'Não foi possível reprocessar o documento informado.',
+      );
+    } finally {
+      setReprocessando(false);
+    }
+  };
+
+  if (!canManage) {
+    return (
+      <AppShell sectionTitle="Produção">
+        <ProducaoSubnav />
+        <ProducaoAcessoRestrito />
+      </AppShell>
+    );
+  }
+
+  return (
+    <AppShell sectionTitle="Produção">
+      <ProducaoSubnav atualizadoAte={referencias ? (referencias.atual?.referencia ?? null) : undefined} />
+
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">Não vinculados e de-paras</h1>
+          <p className="page-desc">
+            Vincule corretoras pendentes do Mapa/BI à Carteira, gerencie de-paras salvos e
+            reprocesse documentos de Prêmio Aceito após o cadastro.
+          </p>
+        </div>
+
+        <Link to="/producao/importar" className="btn btn-primary btn-sm">
+          {IconUpload}
+          <span>Importar arquivos</span>
+        </Link>
+      </div>
+
+      {referenciasDisponiveis.length > 0 || (referencias?.premio.length ?? 0) > 0 ? (
+        <div className="filter-toolbar">
+          {referenciasDisponiveis.length > 0 ? (
+            <div>
+              <label htmlFor={refSelectId} className="sr-only">
+                Filtrar por referência Mapa/BI
+              </label>
+              <select
+                id={refSelectId}
+                aria-label="Filtrar por referência Mapa/BI"
+                className="select filter-select"
+                value={referenciaFiltro}
+                onChange={(e) => setReferenciaFiltro(e.target.value)}
+              >
+                <option value="">Última referência ativa</option>
+                {referenciasDisponiveis.map((ref) => (
+                  <option key={ref} value={ref}>
+                    Mapa/BI: {formatarData(ref)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
+
+          {(referencias?.premio.length ?? 0) > 0 ? (
+            <div>
+              <label htmlFor={compSelectId} className="sr-only">
+                Filtrar por competência PA
+              </label>
+              <select
+                id={compSelectId}
+                aria-label="Filtrar por competência PA"
+                className="select filter-select"
+                value={competenciaFiltro}
+                onChange={(e) => setCompetenciaFiltro(e.target.value)}
+              >
+                <option value="">Última competência PA ativa</option>
+                {referencias?.premio.map((item) => (
+                  <option key={item.competencia} value={item.competencia}>
+                    PA: {formatarCompetencia(item.competencia)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {pageError ? (
+        <ProducaoErro mensagem={pageError} onRetry={() => setReloadKey((k) => k + 1)} />
+      ) : null}
+
+      {actionError ? (
+        <div className="alert alert-error" role="alert" style={{ marginBottom: '16px' }}>
+          {IconAlert}
+          <span>{actionError}</span>
+        </div>
+      ) : null}
+
+      {actionSuccess ? (
+        <div className="alert alert-success" role="status" style={{ marginBottom: '16px' }}>
+          {IconCheck}
+          <span>{actionSuccess}</span>
+        </div>
+      ) : null}
+
+      {initialLoading ? (
+        <ProducaoSkeleton label="Carregando corretoras não vinculadas…" />
+      ) : (
+        <div className="detail-sections">
+          {importacoesPel.length > 0 ? (
+            <section className="surface-card" aria-labelledby="escopo-remapeamento-heading">
+              <div>
+                <h2 id="escopo-remapeamento-heading" className="surface-card-title">
+                  Escopo de remapeamento histórico (opcional)
+                </h2>
+                <p className="surface-card-desc">
+                  Marque explicitamente em quais importações existentes aplicar o novo vínculo. Sem
+                  seleção, o de-para vale apenas para futuras importações.
+                </p>
+              </div>
+
+              <div className="confere-grid" role="group" aria-label="Importações para remapeamento">
+                {importacoesPel.map((imp) => {
+                  const checked = importacoesEscopo.includes(imp.id);
+                  const refTexto = imp.referencia ? formatarData(imp.referencia) : 'sem data';
+                  return (
+                    <label key={imp.id} className="chip" style={{ cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleImportacaoEscopo(imp.id)}
+                      />
+                      <span>
+                        {FONTE_CURTA[imp.fonte]} · {refTexto} ({SITUACAO_IMPORTACAO_LABEL[imp.situacao]})
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </section>
+          ) : null}
+
+          <section className="surface-card" aria-labelledby="pendentes-pel-heading">
+            <div className="detail-card-head">
+              <div>
+                <h2 id="pendentes-pel-heading" className="surface-card-title">
+                  Pendentes do Mapa / BI ({pendentesPel.length})
+                </h2>
+                <p className="surface-card-desc">
+                  Corretoras presentes nos snapshots ativos sem vínculo com a Carteira.
+                </p>
+              </div>
+            </div>
+
+            {pendentesPel.length === 0 ? (
+              <ProducaoVazio
+                titulo="Nenhuma corretora pendente no Mapa/BI"
+                descricao="Todas as ocorrências de produção da referência selecionada estão vinculadas à Carteira."
+              />
+            ) : (
+              <div className="table-wrap">
+                <div className="table-scroll">
+                  <table className="data-table">
+                    <caption className="sr-only">
+                      Corretoras não vinculadas no Mapa e Planilha BI
+                    </caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Corretora (origem)</th>
+                        <th scope="col">Chave normalizada</th>
+                        <th scope="col" className="num-col">
+                          Realizado ano
+                        </th>
+                        <th scope="col">Corretor na Carteira</th>
+                        <th scope="col">Ação</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pendentesPel.map((item) => {
+                        const rowKey = `${item.chave_origem}-${item.linha_origem}`;
+                        const corretorSelecionado = selecaoPendentes[item.chave_origem] ?? '';
+                        const salvando = salvandoChave === item.chave_origem;
+                        return (
+                          <tr key={rowKey}>
+                            <td>
+                              <strong>{item.nome_origem}</strong>
+                              <div className="chart-note">Linha {item.linha_origem}</div>
+                            </td>
+                            <td>
+                              <code>{item.chave_origem}</code>
+                            </td>
+                            <td className="num-col">{formatarMoeda(item.realizado_ano)}</td>
+                            <td>
+                              <select
+                                aria-label={`Corretor para ${item.nome_origem}`}
+                                className="select select-compact"
+                                value={corretorSelecionado}
+                                disabled={salvando}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setSelecaoPendentes((prev) => ({
+                                    ...prev,
+                                    [item.chave_origem]: val,
+                                  }));
+                                }}
+                              >
+                                <option value="">Selecione um corretor…</option>
+                                {corretores.map((corr) => (
+                                  <option key={corr.id} value={corr.id}>
+                                    {corr.nome}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                            <td>
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                disabled={!corretorSelecionado || salvando}
+                                onClick={() =>
+                                  void handleVincular(
+                                    item.chave_origem,
+                                    item.nome_origem,
+                                    corretorSelecionado,
+                                  )
+                                }
+                              >
+                                {salvando ? 'Vinculando…' : 'Vincular'}
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </section>
+
+          <section className="surface-card" aria-labelledby="pendentes-pa-heading">
+            <div className="detail-card-head">
+              <div>
+                <h2 id="pendentes-pa-heading" className="surface-card-title">
+                  Pendentes do Prêmio Aceito ({pendentesPa.length})
+                </h2>
+                <p className="surface-card-desc">
+                  Parcelas cujo CPF/CNPJ ainda não estava cadastrado na Carteira. Cadastre a
+                  corretora na Carteira e reprocesse o documento para vincular sem reimportar.
+                </p>
+              </div>
+
+              <Link to="/corretores" className="btn btn-secondary btn-sm">
+                Abrir Carteira
+              </Link>
+            </div>
+
+            {pendentesPa.length > 0 ? (
+              <div className="table-wrap">
+                <div className="table-scroll">
+                  <table className="data-table" style={{ minWidth: 0 }}>
+                    <caption className="sr-only">
+                      Documentos não vinculados no Prêmio Aceito
+                    </caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Documento</th>
+                        <th scope="col" className="num-col">
+                          Prêmio aceito
+                        </th>
+                        <th scope="col">Origem</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pendentesPa.map((item) => (
+                        <tr key={item.chave_origem}>
+                          <td className="tabular">{item.documento ?? 'Documento ausente'}</td>
+                          <td className="num-col">{formatarMoeda2(item.premio_pa)}</td>
+                          <td>Linha {item.linha_origem}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ) : (
+              <p className="chart-note">
+                Nenhum documento pendente no Prêmio Aceito para a competência selecionada.
+              </p>
+            )}
+
+            <form
+              className="filter-toolbar"
+              style={{ marginBottom: 0, alignItems: 'flex-end' }}
+              onSubmit={(e) => void handleReprocessar(e)}
+            >
+              <div className="field" style={{ flex: '1 1 240px', maxWidth: '340px' }}>
+                <label htmlFor={docInputId} className="field-label">
+                  Reprocessar Prêmio Aceito por CPF/CNPJ
+                </label>
+                <input
+                  id={docInputId}
+                  type="text"
+                  inputMode="numeric"
+                  className="input"
+                  placeholder="Digite o CPF (11 dígitos) ou CNPJ (14 dígitos)"
+                  value={documentoInput}
+                  disabled={reprocessando}
+                  onChange={(e) => setDocumentoInput(e.target.value)}
+                />
+              </div>
+              <button
+                type="submit"
+                className="btn btn-secondary btn-sm"
+                disabled={reprocessando || documentoInput.trim().length === 0}
+              >
+                {reprocessando ? 'Reprocessando…' : 'Reprocessar documento'}
+              </button>
+            </form>
+          </section>
+
+          <section className="surface-card" aria-labelledby="deparas-salvos-heading">
+            <div>
+              <h2 id="deparas-salvos-heading" className="surface-card-title">
+                De-paras salvos ({vinculos.length})
+              </h2>
+              <p className="surface-card-desc">
+                Vínculos de nome (32 caracteres) aplicados automaticamente em importações futuras.
+              </p>
+            </div>
+
+            {vinculos.length === 0 ? (
+              <p className="chart-note">Nenhum de-para salvo ainda.</p>
+            ) : (
+              <div className="table-wrap">
+                <div className="table-scroll">
+                  <table className="data-table">
+                    <caption className="sr-only">De-paras salvos de produção</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Chave de origem</th>
+                        <th scope="col">Corretor atual</th>
+                        <th scope="col">Atualizado em</th>
+                        <th scope="col">Alterar vínculo</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {vinculos.map((vinc) => {
+                        const selecionado = selecaoVinculos[vinc.chave_origem] ?? vinc.corretor_id;
+                        const salvando = salvandoChave === vinc.chave_origem;
+                        const mudou = selecionado !== vinc.corretor_id || importacoesEscopo.length > 0;
+                        return (
+                          <tr key={vinc.chave_origem}>
+                            <td>
+                              <code>{vinc.chave_origem}</code>
+                            </td>
+                            <td>
+                              <strong>{vinc.corretor_nome}</strong>
+                            </td>
+                            <td className="tabular">{formatarDataHora(vinc.criado_em)}</td>
+                            <td>
+                              <div className="row-actions">
+                                <select
+                                  aria-label={`Alterar corretor do de-para ${vinc.chave_origem}`}
+                                  className="select select-compact"
+                                  value={selecionado}
+                                  disabled={salvando}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setSelecaoVinculos((prev) => ({
+                                      ...prev,
+                                      [vinc.chave_origem]: val,
+                                    }));
+                                  }}
+                                >
+                                  {corretores.map((corr) => (
+                                    <option key={corr.id} value={corr.id}>
+                                      {corr.nome}
+                                    </option>
+                                  ))}
+                                </select>
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-sm"
+                                  disabled={!mudou || salvando || !selecionado}
+                                  onClick={() =>
+                                    void handleVincular(
+                                      vinc.chave_origem,
+                                      vinc.chave_origem,
+                                      selecionado,
+                                    )
+                                  }
+                                >
+                                  {salvando ? 'Salvando…' : 'Atualizar'}
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+    </AppShell>
+  );
+}
