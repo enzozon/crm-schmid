@@ -1,5 +1,5 @@
-"""Spec 005 no banco: privilégios de crm_app, funções SECURITY DEFINER e concorrência
-(conexões separadas do papel crm_app)."""
+"""Spec 005 no banco: privilégios, funções SECURITY DEFINER e concorrência. Desde a spec 009 as
+funções que criam sessão/convite ou mudam usuário rodam como crm_auth."""
 
 import os
 import threading
@@ -13,13 +13,14 @@ from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.exc import DBAPIError
 
 from app.auth.seguranca import gerar_hash_senha, hash_token
-from app.db import make_app_engine, sqlalchemy_url
+from app.db import make_auth_engine, sqlalchemy_url
 from tests.conftest import SENHA, criar_sessao, criar_usuario
 
 
 @pytest.fixture
-def engine_concorrente(limpa_auth: None) -> Iterator[Engine]:
-    engine = make_app_engine(os.environ["DATABASE_URL"], pool_size=3, max_overflow=0)
+def engine_concorrente(auth_engine: Engine, limpa_auth: None) -> Iterator[Engine]:
+    """Spec 009: as funções de convite/gestão rodam como crm_auth nos dois lados da corrida."""
+    engine = make_auth_engine(os.environ["AUTH_DATABASE_URL"], pool_size=3, max_overflow=0)
     yield engine
     engine.dispose()
 
@@ -102,6 +103,30 @@ def test_crm_app_sem_permissao(app_engine: Engine, limpa_auth: None, sql: str) -
         conn.execute(text(sql))
 
 
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT auth_limpar()",
+        "SELECT * FROM auth_registrar_tentativa('\\x01', '1')",
+        "SELECT * FROM auth_limite_convite('\\x01', true)",
+        "SELECT * FROM auth_credencial('x@exemplo.test')",
+        "SELECT * FROM auth_criar_sessao(gen_random_uuid(), 0, '\\x01', null, null, 'ua', '\\x01')",
+        "SELECT auth_convite_preview('\\x01')",
+        "SELECT * FROM auth_aceitar_convite('\\x01', 'h', '\\x02', null, 'ua')",
+        "SELECT auth_convidar('n@exemplo.test', 'N', 'comercial', '\\x01', null)",
+        "SELECT auth_reemitir_convite(gen_random_uuid(), '\\x01', null)",
+        "SELECT auth_redefinir_acesso(gen_random_uuid(), '\\x01', null)",
+        "SELECT auth_alterar_usuario(gen_random_uuid(), 'X', null, null, null)",
+    ],
+)
+def test_crm_app_sem_funcoes_movidas(
+    app_engine: Engine, auth_engine: Engine, limpa_auth: None, sql: str
+) -> None:
+    """Spec 009: criar sessão/convite e mudar usuário só como crm_auth."""
+    with app_engine.begin() as conn, pytest.raises(DBAPIError, match="permission denied"):
+        conn.execute(text(sql))
+
+
 def test_crm_app_le_colunas_permitidas(app_engine: Engine, limpa_auth: None) -> None:
     with app_engine.begin() as conn:
         conn.execute(
@@ -110,18 +135,19 @@ def test_crm_app_le_colunas_permitidas(app_engine: Engine, limpa_auth: None) -> 
         conn.execute(text("SELECT id, nome FROM inquilinos"))
 
 
-def test_funcoes_endurecidas(owner_engine: Engine) -> None:
+def test_funcoes_endurecidas(owner_engine: Engine, auth_engine: Engine) -> None:
     with owner_engine.connect() as conn:
         funcoes = conn.execute(
             text(
                 "SELECT p.proname, p.prosecdef, p.proconfig, p.proacl::text[],"
                 " pg_get_userbyid(p.proowner) AS dono,"
                 " has_function_privilege('public', p.oid, 'EXECUTE') AS publico,"
-                " has_function_privilege('crm_app', p.oid, 'EXECUTE') AS app"
+                " has_function_privilege('crm_app', p.oid, 'EXECUTE') AS app,"
+                " has_function_privilege('crm_auth', p.oid, 'EXECUTE') AS auth"
                 " FROM pg_proc p WHERE p.proname LIKE 'auth\\_%'"
             )
         ).all()
-    assert len(funcoes) == 18
+    assert len(funcoes) == 19
     internas = {
         "auth_mascarar_email",
         "auth_auditar",
@@ -134,7 +160,10 @@ def test_funcoes_endurecidas(owner_engine: Engine) -> None:
         assert f.dono == "crm_owner"
         assert "search_path=pg_catalog, public, pg_temp" in f.proconfig
         assert f.publico is False, f.proname  # papel sem grant não executa
-        assert f.app is (f.proname not in internas), f.proname
+        assert f.app is (f.proname in {"auth_sessao", "auth_encerrar_sessao"}), f.proname
+        assert f.auth is (f.proname not in internas | {"auth_sessao", "auth_encerrar_sessao"}), (
+            f.proname
+        )
         assert f.prosecdef or f.proname == "auth_mascarar_email"
 
 
@@ -164,8 +193,8 @@ def tentar(conn: Connection, chave: bytes, ip: str) -> tuple[bool, int]:
     return linha.bloqueado, linha.retry_after
 
 
-def test_limites_por_email_e_por_ip(app_engine: Engine, limpa_auth: None) -> None:
-    with app_engine.begin() as conn:
+def test_limites_por_email_e_por_ip(auth_engine: Engine, limpa_auth: None) -> None:
+    with auth_engine.begin() as conn:
         for i in range(20):  # 4 IPs x 5 = 20 por e-mail
             assert tentar(conn, b"email-1", f"10.0.{i // 5}.1") == (False, 0)
         bloqueado, retry = tentar(conn, b"email-1", "10.9.9.9")
@@ -176,7 +205,7 @@ def test_limites_por_email_e_por_ip(app_engine: Engine, limpa_auth: None) -> Non
         assert not tentar(conn, b"novo", "192.0.2.2")[0]
 
 
-def test_limpar_remove_expirados(app_engine: Engine, owner_engine: Engine) -> None:
+def test_limpar_remove_expirados(auth_engine: Engine, owner_engine: Engine) -> None:
     with owner_engine.begin() as conn:
         conn.execute(text("TRUNCATE login_tentativas"))
         conn.execute(
@@ -185,7 +214,7 @@ def test_limpar_remove_expirados(app_engine: Engine, owner_engine: Engine) -> No
                 "('\\x01', '1', now() - interval '2 days'), ('\\x02', '1', now())"
             )
         )
-    with app_engine.begin() as conn:
+    with auth_engine.begin() as conn:
         conn.execute(text("SELECT auth_limpar()"))
     with owner_engine.connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM login_tentativas")).scalar_one() == 1
@@ -194,7 +223,7 @@ def test_limpar_remove_expirados(app_engine: Engine, owner_engine: Engine) -> No
 
 
 def test_limpar_retem_auditoria_por_5_anos(
-    app_engine: Engine, owner_engine: Engine, tenant: uuid.UUID
+    auth_engine: Engine, owner_engine: Engine, tenant: uuid.UUID
 ) -> None:
     with owner_engine.begin() as conn:
         conn.execute(
@@ -205,7 +234,7 @@ def test_limpar_retem_auditoria_por_5_anos(
             ),
             {"t": tenant},
         )
-    with app_engine.begin() as conn:
+    with auth_engine.begin() as conn:
         conn.execute(text("SELECT auth_limpar()"))
     with owner_engine.connect() as conn:
         eventos = conn.execute(text("SELECT evento FROM auditoria_auth")).scalars().all()
@@ -315,25 +344,25 @@ def test_criar_gestor_em_paralelo_so_um(
 
 
 def test_funcoes_de_gestor_recusam_quem_nao_e_gestor(
-    app_engine: Engine, owner_engine: Engine, tenant: uuid.UUID
+    auth_engine: Engine, owner_engine: Engine, tenant: uuid.UUID
 ) -> None:
     comercial = criar_usuario(owner_engine, tenant, "com@exemplo.test")
-    with app_engine.begin() as conn, pytest.raises(DBAPIError) as erro:
+    with auth_engine.begin() as conn, pytest.raises(DBAPIError) as erro:
         com_gestor(conn, tenant, criar_sessao(owner_engine, tenant, comercial))
         conn.execute(
             text("SELECT auth_convidar('n@exemplo.test', 'N', 'comercial', '\\x01', null)")
         )
     assert getattr(erro.value.orig, "sqlstate", None) == "42501"
-    with app_engine.begin() as conn, pytest.raises(DBAPIError) as erro:
+    with auth_engine.begin() as conn, pytest.raises(DBAPIError) as erro:
         conn.execute(text("SELECT auth_redefinir_acesso(:u, '\\x01', null)"), {"u": comercial})
     assert getattr(erro.value.orig, "sqlstate", None) == "42501"
 
 
 def test_gestor_forjado_em_app_usuario_e_recusado(
-    app_engine: Engine, owner_engine: Engine, tenant: uuid.UUID, gestor: uuid.UUID
+    auth_engine: Engine, owner_engine: Engine, tenant: uuid.UUID, gestor: uuid.UUID
 ) -> None:
     comercial = criar_usuario(owner_engine, tenant, "com@exemplo.test")
-    with app_engine.begin() as conn, pytest.raises(DBAPIError) as erro:
+    with auth_engine.begin() as conn, pytest.raises(DBAPIError) as erro:
         com_gestor(conn, tenant, criar_sessao(owner_engine, tenant, comercial))
         conn.execute(
             text(
@@ -356,9 +385,26 @@ def contar_usuarios(owner_engine: Engine) -> int:
 
 
 def test_convidar_corretor_no_banco_da_cr422(
-    app_engine: Engine, owner_engine: Engine, tenant: uuid.UUID, gestor: uuid.UUID
+    auth_engine: Engine, owner_engine: Engine, tenant: uuid.UUID, gestor: uuid.UUID
 ) -> None:
-    with app_engine.begin() as conn, pytest.raises(DBAPIError) as erro:
+    with auth_engine.begin() as conn, pytest.raises(DBAPIError) as erro:
         com_gestor(conn, tenant, criar_sessao(owner_engine, tenant, gestor))
         conn.execute(text("SELECT auth_convidar('n@exemplo.test', 'N', 'corretor', '\\x01', null)"))
     assert getattr(erro.value.orig, "sqlstate", None) == "CR422"
+
+
+def test_limite_convite_apaga_falhas_vencidas(owner_engine: Engine, limpa_auth: None) -> None:
+    with owner_engine.begin() as c:
+        c.execute(
+            text(
+                "INSERT INTO login_tentativas (chave_email, ip, em) "
+                "VALUES ('\\x02', 'convite', now() - interval '1 hour')"
+            )
+        )
+        c.execute(text("SELECT * FROM auth_limite_convite('\\x03', true)"))
+        restantes = (
+            c.execute(text("SELECT chave_email FROM login_tentativas WHERE ip = 'convite'"))
+            .scalars()
+            .all()
+        )
+    assert restantes == [b"\x03"]

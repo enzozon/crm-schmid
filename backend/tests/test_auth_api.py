@@ -462,7 +462,7 @@ def test_dois_ultimos_gestores_em_paralelo_pela_api(
 def test_credencial_muda_entre_senha_e_sessao_nao_cria_sessao(
     cliente: TestClient,
     owner_engine: Engine,
-    app_engine: Engine,
+    auth_engine: Engine,
     tenant: uuid.UUID,
     gestor: uuid.UUID,
     monkeypatch: pytest.MonkeyPatch,
@@ -474,7 +474,7 @@ def test_credencial_muda_entre_senha_e_sessao_nao_cria_sessao(
 
     def gestor_age_no_meio(senha_hash: str | None, senha: str) -> bool:
         ok = real(senha_hash, senha)
-        with app_engine.begin() as conn:  # outra transação, confirmada antes da sessão
+        with auth_engine.begin() as conn:  # outra transação, confirmada antes da sessão
             com_gestor(conn, tenant, token)
             conn.execute(text(sql), {"u": alvo})
         return ok

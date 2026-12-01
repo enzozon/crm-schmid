@@ -12,11 +12,13 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.auth.seguranca import SESSAO_MAX_AGE, hash_token
-from app.db import sessao_db
+from app.db import sessao_db, sessao_db_auth
 from app.settings import get_settings
 
 # scope="function": commit antes de a resposta sair (cookie só vale se a sessão foi gravada).
 DbDep = Annotated[Session, Depends(sessao_db, scope="function")]
+# Conexão crm_auth (spec 009): só login, convites e as rotas de gestão de usuários que escrevem.
+DbAuthDep = Annotated[Session, Depends(sessao_db_auth, scope="function")]
 
 _HTTP_POR_SQLSTATE = {"CR404": 404, "CR409": 409, "CR422": 422, "42501": 403}
 
@@ -126,3 +128,19 @@ def exige_papel(*papeis: str) -> Callable[[UsuarioAtual], UsuarioAtual]:
         return usuario
 
     return dependencia
+
+
+def db_auth_de_gestor(request: Request, usuario: UsuarioAtualDep, db_auth: DbAuthDep) -> Session:
+    """Conexão crm_auth com a sessão já validada em crm_app: app.tenant e app.sessao (SET LOCAL)
+    para auth_exige_gestor() revalidar o gestor dentro da função SECURITY DEFINER."""
+    token = token_do_cookie(request)
+    if token is None:
+        raise _nao_autenticado()
+    db_auth.execute(
+        text("SELECT set_config('app.tenant', :t, true), set_config('app.sessao', :s, true)"),
+        {"t": str(usuario.tenant_id), "s": hash_token(token).hex()},
+    )
+    return db_auth
+
+
+DbGestorAuthDep = Annotated[Session, Depends(db_auth_de_gestor)]

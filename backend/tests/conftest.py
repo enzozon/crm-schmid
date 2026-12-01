@@ -1,3 +1,4 @@
+import functools
 import os
 import secrets
 import uuid
@@ -6,9 +7,10 @@ from collections.abc import Iterator
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, create_engine, text
+from sqlalchemy.exc import OperationalError
 
 from app.auth.seguranca import gerar_hash_senha, hash_token
-from app.db import make_app_engine, sqlalchemy_url
+from app.db import make_app_engine, make_auth_engine, sqlalchemy_url
 from app.main import app
 from app.settings import get_settings
 
@@ -36,6 +38,34 @@ def owner_engine(migration_url: str) -> Iterator[Engine]:
 def app_engine() -> Iterator[Engine]:
     # pool de 1 conexão: toda transação reusa a mesma conexão física
     engine = make_app_engine(db_url("DATABASE_URL"), pool_size=1, max_overflow=0)
+    yield engine
+    engine.dispose()
+
+
+@functools.cache
+def _crm_auth_conecta() -> bool:
+    engine = make_auth_engine(db_url("AUTH_DATABASE_URL"))
+    try:
+        with engine.connect():
+            return True
+    except OperationalError:
+        if os.environ.get("CI"):
+            raise
+        return False
+    finally:
+        engine.dispose()
+
+
+def exige_crm_auth() -> None:
+    """Spec 009: fora do CI, sem o papel crm_auth no cluster local -> skip (login, migração)."""
+    if not _crm_auth_conecta():
+        pytest.skip("papel crm_auth indisponível (spec 009)")
+
+
+@pytest.fixture(scope="session")
+def auth_engine() -> Iterator[Engine]:
+    exige_crm_auth()
+    engine = make_auth_engine(db_url("AUTH_DATABASE_URL"))
     yield engine
     engine.dispose()
 
@@ -118,6 +148,7 @@ def gestor(owner_engine: Engine, tenant: uuid.UUID) -> uuid.UUID:
 
 
 def novo_cliente() -> TestClient:
+    exige_crm_auth()  # login e lifespan usam crm_auth
     origem = get_settings().frontend_origin
     if not origem:
         pytest.skip("FRONTEND_ORIGIN não definida")
@@ -125,7 +156,7 @@ def novo_cliente() -> TestClient:
 
 
 @pytest.fixture
-def cliente(limpa_auth: None) -> Iterator[TestClient]:
+def cliente(limpa_auth: None, auth_engine: Engine) -> Iterator[TestClient]:
     with novo_cliente() as c:
         yield c
 
