@@ -260,7 +260,7 @@ describe('Portal do corretor (/portal/*)', () => {
     const searchInput = screen.getByLabelText('Buscar por segurado ou apólice');
     fireEvent.change(searchInput, { target: { value: 'ab' } });
     fireEvent.click(screen.getByRole('button', { name: 'Buscar' }));
-    expect(screen.getByText('Digite entre 3 e 60 caracteres para buscar.')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Digite entre 3 e 60 caracteres para buscar.');
 
     // Busca válida enviada no corpo POST com CSRF, nunca na query string
     fireEvent.change(searchInput, { target: { value: 'Maria' } });

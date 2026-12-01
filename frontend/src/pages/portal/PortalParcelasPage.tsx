@@ -266,7 +266,7 @@ export function PortalParcelasPage() {
           </div>
 
           {buscaError ? (
-            <p id={buscaErrorId} className="field-error">
+            <p id={buscaErrorId} className="field-error" role="alert">
               {IconAlert}
               <span>{buscaError}</span>
             </p>
