@@ -22,6 +22,8 @@ Corretores externos (clientes da assessoria) recebem convite, entram no CRM e ve
 - **D3 E-mail:** o mesmo e-mail só existe em **uma** assessoria (unicidade global mantida); resposta ao gestor não distingue o motivo (regra 17).
 - **D4 Sessão do corretor:** 2 h de inatividade / 24 h absoluta. **2FA depois**, mas com condição verificável antes do piloto com dados de segurado (regra 20).
 - **D5 Termo de uso:** rascunho nosso, versionado e marcado `RASCUNHO`; revisão do jurídico antes do piloto (regras 14 e 20).
+- **D7 Piloto:** até 5 corretores ativos no portal sem 2FA (regra 20).
+- **D8 Inativo:** corretor em etapa `inativo` mantém o acesso; `encerrado`/`perdido` perdem.
 - **D6 Origem do corretor:** virá do onboarding (#45: Forms → conferência de documentos → aprovação interna → robô cadastra na seguradora). Aqui: convite **só para corretor já existente na Carteira**; quem convida = **gestor**; ponto de extensão para o #45 (regra 3).
 
 ## Regras de negócio
@@ -142,7 +144,7 @@ Gestor: `POST /usuarios/convites-corretor` (`{email, nome, corretor_id}`, `DbGes
 - 2FA (issue própria, gatilho na regra 20), onboarding/cadastro de corretor (#45), notificação de login por e-mail, exportação CSV no portal, identidade única entre tenants.
 
 ## Perguntas para o Enzo
-1. Corretor em etapa `inativo` mantém acesso? **Recomendo sim** (mantém o vínculo e incentiva reativação); `encerrado`/`perdido` perdem.
+Nenhuma aberta. Aprovada pelo Enzo em 2026-12-01 (portão 1), com D7 e D8.
 
 ## Triagem da revisão adversarial (c44adv)
 | # | Achado | Decisão | Onde |
