@@ -2326,6 +2326,11 @@ dialog.crm-dialog:not([open]) {
   transition: border-color 140ms var(--ease-out), background-color 140ms var(--ease-out);
 }
 
+.dropzone:has(input:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
 .dropzone.dropzone-over {
   border-color: var(--schmid-dourado);
   background: var(--accent-soft);
