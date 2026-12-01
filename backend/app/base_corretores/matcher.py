@@ -54,7 +54,8 @@ def _score(reg: RegistroFonte, prefixo: str, base: CorretorBase) -> float:
     nb = normalizar_nome(base.nome)
     n = reg.truncado_em or len(nb)
     corte = nb[:n]
-    if prefixo and corte.startswith(prefixo):
+    # prefixo termina em limite de palavra do nome da base
+    if prefixo and corte.startswith(prefixo) and nb[len(prefixo) :][:1] in ("", " "):
         return 100.0
     return float(fuzz.token_set_ratio(normalizar_nome(reg.nome), corte))
 
@@ -83,6 +84,6 @@ def casar(
         if not cands:
             saida.append(ResultadoMatch(reg, "nenhum", None, "nao_encontrada", False, []))
             continue
-        pre = len(cands) == 1 and cands[0].score == 100.0
+        pre = sum(c.score >= 92 for c in cands) == 1
         saida.append(ResultadoMatch(reg, "nome", None, "pendente", pre, cands))
     return saida
