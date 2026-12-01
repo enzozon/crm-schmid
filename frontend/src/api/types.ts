@@ -1,8 +1,9 @@
 import type { components } from './schema';
 
-export type Papel = 'gestor' | 'administrativo' | 'comercial';
+export type PapelInterno = components['schemas']['ConviteIn']['papel'];
+export type Papel = PapelInterno | 'corretor';
 
-export const PAPEIS_INTERNOS: readonly Papel[] = [
+export const PAPEIS_INTERNOS: readonly PapelInterno[] = [
   'gestor',
   'administrativo',
   'comercial',
@@ -12,7 +13,12 @@ export const PAPEL_LABEL: Record<Papel, string> = {
   gestor: 'Gestor',
   administrativo: 'Administrativo',
   comercial: 'Comercial',
+  corretor: 'Corretor',
 };
+
+export function isPapelInterno(papel: Papel | undefined): papel is PapelInterno {
+  return papel === 'gestor' || papel === 'administrativo' || papel === 'comercial';
+}
 
 export function podeGerirCarteira(papel: Papel | undefined): boolean {
   return papel === 'gestor' || papel === 'administrativo';
@@ -115,58 +121,22 @@ export const ESTADO_LABEL: Record<EstadoUsuario, string> = {
   inativo: 'Inativo',
 };
 
-export interface UsuarioSessao {
-  id: string;
-  nome: string;
-  email: string;
+export type UsuarioSessao = Omit<components['schemas']['MeOut'], 'papel'> & {
   papel: Papel;
-}
+};
 
-export interface UsuarioItem {
-  id: string;
-  nome: string;
-  email: string;
+export type UsuarioItem = Omit<components['schemas']['UsuarioOut'], 'papel'> & {
   papel: Papel;
-  ativo: boolean;
-  pendente: boolean;
-}
+};
 
-export interface LoginRequest {
-  email: string;
-  senha: string;
-}
-
-export interface ConvitePreviewResponse {
-  nome: string;
-}
-
-export interface AceitarConviteRequest {
-  token: string;
-  senha: string;
-}
-
-export interface CriarConviteRequest {
-  email: string;
-  nome: string;
-  papel: Papel;
-}
-
-export interface CriarConviteResponse {
-  usuario_id: string;
-  link: string;
-  expira_em: string;
-}
-
-export interface LinkConviteResponse {
-  link: string;
-  expira_em: string;
-}
-
-export interface AtualizarUsuarioRequest {
-  nome?: string;
-  papel?: Papel;
-  ativo?: boolean;
-}
+export type LoginRequest = components['schemas']['LoginIn'];
+export type ConvitePreviewResponse = components['schemas']['ConvitePreviewOut'];
+export type AceitarConviteRequest = components['schemas']['AceitarConviteIn'];
+export type CriarConviteRequest = components['schemas']['ConviteIn'];
+export type CriarConviteCorretorRequest = components['schemas']['ConviteCorretorIn'];
+export type CriarConviteResponse = components['schemas']['ConviteCriadoOut'];
+export type LinkConviteResponse = components['schemas']['ConviteOut'];
+export type AtualizarUsuarioRequest = components['schemas']['UsuarioPatch'];
 
 export function getEstadoUsuario(usuario: Pick<UsuarioItem, 'ativo' | 'pendente'>): EstadoUsuario {
   if (!usuario.ativo) {

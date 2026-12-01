@@ -47,6 +47,7 @@ FUNCOES_CRM_AUTH = {
     "auth_reemitir_convite(uuid,bytea,text)",
     "auth_redefinir_acesso(uuid,bytea,text)",
     "auth_alterar_usuario(uuid,text,papel_usuario,boolean,text)",
+    "auth_convidar_corretor(text,text,uuid,bytea,text,text)",  # spec 010
 }
 
 # Funções de public, sem as do sistema e sem as de extensões (pg_depend deptype 'e'): as do
@@ -439,6 +440,7 @@ def test_so_rotas_do_inventario_usam_crm_auth() -> None:
         ("POST", "/auth/convites/preview"),
         ("POST", "/auth/convites/aceitar"),
         ("POST", "/usuarios/convites"),
+        ("POST", "/usuarios/convites-corretor"),
         ("POST", "/usuarios/{usuario_id}/convite"),
         ("POST", "/usuarios/{usuario_id}/redefinir-acesso"),
         ("PATCH", "/usuarios/{usuario_id}"),

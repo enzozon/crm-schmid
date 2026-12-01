@@ -128,7 +128,7 @@ def gravar_previa(
             db,
             "SELECT id, referencia, importado_em, arquivo_nome FROM importacoes_producao"
             " WHERE tenant_id = :tenant AND situacao = 'ativo' AND fonte = :fonte"
-            " AND referencia = :ref",
+            " AND referencia = :ref AND seguradora = 'bradesco'",  # importador é só Bradesco
             tenant=tenant_id,
             fonte=lote.fonte,
             ref=ref,
@@ -363,15 +363,19 @@ def vinculos(db: DbDep, _usuario: AdmDep) -> list[s.VinculoProducao]:
     ]
 
 
-@router.put("/vinculos", responses={404: {}, 422: {}})
+@router.put("/vinculos", responses={403: {}, 404: {}, 409: {}, 422: {}})
 def vincular(dados: s.SalvarVinculoRequest, db: DbDep, _usuario: AdmDep) -> s.SalvarVinculoResponse:
     with erros_producao():
         n = db.execute(
-            text("SELECT producao_vincular(:chave, :corretor, CAST(:importacoes AS uuid[]))"),
+            text(
+                "SELECT producao_vincular(:chave, :corretor, CAST(:importacoes AS uuid[]),"
+                " :confirmar)"
+            ),
             {
                 "chave": dados.chave_origem,
                 "corretor": dados.corretor_id,
                 "importacoes": dados.importacoes,
+                "confirmar": dados.confirmar_linhas,
             },
         ).scalar_one()
         row = linhas(db, _VINCULOS + " WHERE v.chave_origem = :chave", chave=dados.chave_origem)[0]

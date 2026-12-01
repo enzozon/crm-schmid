@@ -442,6 +442,9 @@ class SalvarVinculoRequest(Entrada):
     chave_origem: str
     corretor_id: UUID
     importacoes: list[UUID]
+    # Destino com acesso ao portal: sem confirmar_linhas igual ao impacto atual,
+    # 409 'confirmar_transferencia:<linhas>' (o cliente reenvia com essas linhas).
+    confirmar_linhas: int | None = None
 
 
 class SalvarVinculoResponse(BaseModel):

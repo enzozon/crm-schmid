@@ -5,9 +5,10 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import TextClause, text
+from sqlalchemy.orm import Session
 
 from app.auth import seguranca
 from app.auth.deps import DbDep, DbGestorAuthDep, erros_de_negocio, exige_papel
@@ -40,12 +41,20 @@ class UsuarioOut(BaseModel):
     papel: str
     ativo: bool
     pendente: bool
+    corretor_id: uuid.UUID | None = None
+    corretor_nome: str | None = None
 
 
 class ConviteIn(BaseModel):
     email: Annotated[str, Field(max_length=320, pattern=seguranca.EMAIL_PADRAO)]
     nome: Nome
     papel: Papel
+
+
+class ConviteCorretorIn(BaseModel):
+    email: Annotated[str, Field(max_length=320, pattern=seguranca.EMAIL_PADRAO)]
+    nome: Nome
+    corretor_id: uuid.UUID
 
 
 class ConviteOut(BaseModel):
@@ -76,8 +85,10 @@ def _ip(request: Request) -> str | None:
 def listar(db: DbDep) -> list[UsuarioOut]:
     linhas = db.execute(
         text(
-            "SELECT id, nome, email, papel::text AS papel, ativo, pendente FROM usuarios"
-            " ORDER BY nome, email"
+            "SELECT u.id, u.nome, u.email, u.papel::text AS papel, u.ativo, u.pendente,"
+            " u.corretor_id, c.nome AS corretor_nome FROM usuarios u"
+            " LEFT JOIN corretores c ON c.tenant_id = u.tenant_id AND c.id = u.corretor_id"
+            " ORDER BY u.nome, u.email"
         )
     ).mappings()
     return [UsuarioOut.model_validate(dict(linha)) for linha in linhas]
@@ -105,6 +116,48 @@ def convidar(dados: ConviteIn, request: Request, db: DbGestorAuthDep) -> Convite
     )
 
 
+def convidar_corretor(
+    db: Session, email: str, nome: str, corretor_id: uuid.UUID, ip: str | None, origem: str
+) -> tuple[uuid.UUID, str, datetime]:
+    """Função de domínio do convite de corretor externo (spec 010, regra 3): o gestor hoje; o
+    onboarding (#45) chama esta mesma função com origem 'onboarding'.
+    Devolve (usuário, token, expiração)."""
+    token = seguranca.novo_token()
+    # Argon2 de referência em todo caminho: o tempo não distingue e-mail existente (regra 17).
+    seguranca.verificar_senha(None, token)
+    with erros_de_negocio():
+        criado = db.execute(
+            text(
+                "SELECT usuario_id, expira_em FROM auth_convidar_corretor(:e, :n, :c, :h, :ip, :o)"
+            ),
+            {
+                "e": seguranca.canonizar_email(email),
+                "n": nome,
+                "c": corretor_id,
+                "h": seguranca.hash_token(token),
+                "ip": ip,
+                "o": origem,
+            },
+        ).one()
+    return criado.usuario_id, token, criado.expira_em
+
+
+@router.post("/convites-corretor", status_code=201, responses={404: {}, 409: {}, 422: {}})
+def convidar_corretor_rota(
+    dados: ConviteCorretorIn, request: Request, db: DbGestorAuthDep
+) -> ConviteCriadoOut:
+    usuario_id, token, expira_em = convidar_corretor(
+        db, dados.email, dados.nome, dados.corretor_id, _ip(request), "gestor"
+    )
+    return ConviteCriadoOut(usuario_id=usuario_id, link=_link(token), expira_em=expira_em)
+
+
+_USUARIO = text(
+    "SELECT u.id, u.nome, u.email, u.papel::text AS papel, u.ativo, u.pendente, u.corretor_id,"
+    " c.nome AS corretor_nome FROM usuarios u"
+    " LEFT JOIN corretores c ON c.tenant_id = u.tenant_id AND c.id = u.corretor_id"
+    " WHERE u.id = :u"
+)
 _REEMITIR = text("SELECT auth_reemitir_convite(:u, :h, :ip)")
 _REDEFINIR = text("SELECT auth_redefinir_acesso(:u, :h, :ip)")
 
@@ -138,6 +191,8 @@ def alterar(
     db_auth: DbGestorAuthDep,
     db: DbDep,
 ) -> UsuarioOut:
+    # Lê antes: quem altera a si mesmo perde a sessão, e sem sessão crm_app não vê usuarios.
+    antes = db.execute(_USUARIO, {"u": usuario_id}).mappings().first()
     with erros_de_negocio():
         db_auth.execute(
             text("SELECT auth_alterar_usuario(:u, :n, CAST(:p AS papel_usuario), :a, :ip)"),
@@ -149,15 +204,10 @@ def alterar(
                 "ip": _ip(request),
             },
         )
-    db_auth.commit()  # crm_auth não lê usuarios: relê pela conexão crm_app, já confirmado
-    linha = db.execute(
-        text(
-            "SELECT id, nome, email, papel::text AS papel, ativo, pendente FROM usuarios"
-            " WHERE id = :u"
-        ),
-        {"u": usuario_id},
-    ).mappings()
-    return UsuarioOut.model_validate(dict(linha.one()))
+    if antes is None:  # a função já recusou com 404; defesa caso a RLS esconda a linha
+        raise HTTPException(404, detail="usuário não encontrado")
+    mudou = {k: v for k, v in dados.model_dump().items() if v is not None}
+    return UsuarioOut.model_validate({**antes, **mudou})
 
 
 class ResponsavelOut(BaseModel):

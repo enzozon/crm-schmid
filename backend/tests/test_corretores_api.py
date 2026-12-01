@@ -364,7 +364,12 @@ def test_patch_409_e_422_sem_eco(equipe: Equipe) -> None:
 
 def test_papel_corretor_sem_acesso(equipe: Equipe, owner_engine: Engine, tenant: uuid.UUID) -> None:
     x = criar(equipe["ana"])
-    criar_usuario(owner_engine, tenant, "corretor@exemplo.test", "corretor")
+    with owner_engine.begin() as conn:  # spec 010: só corretor ativo/inativo entra no portal
+        conn.execute(
+            text("UPDATE corretores SET etapa = 'ativo', susep = '123' WHERE id = :c"),
+            {"c": x["id"]},
+        )
+    criar_usuario(owner_engine, tenant, "corretor@exemplo.test", "corretor", corretor_id=x["id"])
     with logar(novo_cliente(), "corretor@exemplo.test") as corretor:
         rota = f"/corretores/{x['id']}"
         for metodo, caminho, corpo in (

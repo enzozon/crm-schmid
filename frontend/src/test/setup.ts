@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/react';
 import { afterEach } from 'vitest';
+import { clearQueryCache } from '../api/queryCache';
 
 if (typeof HTMLDialogElement !== 'undefined') {
   if (!HTMLDialogElement.prototype.showModal) {
@@ -44,6 +45,7 @@ if (typeof HTMLCanvasElement !== 'undefined') {
 
 afterEach(() => {
   cleanup();
+  clearQueryCache();
   window.history.replaceState(null, '', '/');
   document.title = 'CRM Schmid';
 });

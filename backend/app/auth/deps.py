@@ -4,6 +4,7 @@ import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import Depends, HTTPException, Request, Response
@@ -12,7 +13,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.auth.seguranca import SESSAO_MAX_AGE, hash_token
-from app.db import sessao_db, sessao_db_auth
+from app.db import get_engine, sessao_db, sessao_db_auth
 from app.settings import get_settings
 
 # scope="function": commit antes de a resposta sair (cookie só vale se a sessão foi gravada).
@@ -44,8 +45,12 @@ def _atributos_cookie() -> dict[str, Any]:
     return {"path": "/", "httponly": True, "secure": not _desenvolvimento(), "samesite": "lax"}
 
 
-def gravar_cookie(response: Response, token: str) -> None:
-    response.set_cookie(nome_cookie(), token, max_age=SESSAO_MAX_AGE, **_atributos_cookie())
+def gravar_cookie(response: Response, token: str, expira_em: datetime | None = None) -> None:
+    """max_age até a expiração absoluta da sessão (24 h do corretor, 7 d dos internos)."""
+    max_age = SESSAO_MAX_AGE
+    if expira_em is not None:
+        max_age = max(0, int((expira_em - datetime.now(UTC)).total_seconds()))
+    response.set_cookie(nome_cookie(), token, max_age=max_age, **_atributos_cookie())
 
 
 def apagar_cookie(response: Response) -> None:
@@ -74,6 +79,23 @@ def _nao_autenticado() -> HTTPException:
     return HTTPException(401, detail="Não autenticado")
 
 
+def fixar_identidade(
+    db: Session,
+    tenant_id: uuid.UUID,
+    usuario_id: uuid.UUID,
+    token_hash: bytes,
+    papel: str | None = None,
+) -> None:
+    """GUCs da requisição (SET LOCAL): somem a cada commit e precisam ser refixados."""
+    db.execute(
+        text(
+            "SELECT set_config('app.tenant', :t, true), set_config('app.usuario', :u, true),"
+            " set_config('app.sessao', :s, true), set_config('app.papel', :p, true)"
+        ),
+        {"t": str(tenant_id), "u": str(usuario_id), "s": token_hash.hex(), "p": papel or ""},
+    )
+
+
 def usuario_atual(request: Request, db: DbDep) -> UsuarioAtual:
     """Valida a sessão, fixa app.tenant/app.sessao/app.usuario/app.papel (SET LOCAL) e relê o
     usuário. As políticas de RLS (0003) resolvem identidade só por app.sessao (hash hex do token).
@@ -92,13 +114,7 @@ def usuario_atual(request: Request, db: DbDep) -> UsuarioAtual:
     db.commit()
     if sessao is None:
         raise _nao_autenticado()
-    db.execute(
-        text(
-            "SELECT set_config('app.tenant', :t, true), set_config('app.usuario', :u, true),"
-            " set_config('app.sessao', :s, true)"
-        ),
-        {"t": str(sessao.tenant_id), "u": str(sessao.usuario_id), "s": token_hash.hex()},
-    )
+    fixar_identidade(db, sessao.tenant_id, sessao.usuario_id, token_hash)
     usuario = db.execute(
         text(
             "SELECT id, tenant_id, nome, email, papel::text AS papel FROM usuarios"
@@ -119,6 +135,20 @@ def usuario_atual(request: Request, db: DbDep) -> UsuarioAtual:
 
 
 UsuarioAtualDep = Annotated[UsuarioAtual, Depends(usuario_atual)]
+
+
+def papel_da_sessao(token: str) -> str | None:
+    """Papel do dono do cookie, numa transação própria (middleware da allowlist, spec 010)."""
+    token_hash = hash_token(token)
+    with Session(get_engine()) as db, db.begin():
+        sessao = db.execute(
+            text("SELECT usuario_id, tenant_id FROM auth_sessao(:h)"), {"h": token_hash}
+        ).first()
+        if sessao is None:
+            return None
+        fixar_identidade(db, sessao.tenant_id, sessao.usuario_id, token_hash)
+        papel: str | None = db.execute(text("SELECT app_current_papel()::text")).scalar_one()
+    return papel
 
 
 def exige_papel(*papeis: str) -> Callable[[UsuarioAtual], UsuarioAtual]:

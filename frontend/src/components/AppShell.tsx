@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { getIniciais, PAPEIS_INTERNOS, PAPEL_LABEL } from '../api/types';
+import { getIniciais, isPapelInterno, PAPEL_LABEL } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { useTheme } from '../hooks/useTheme';
 import { Link, useRouter } from '../router';
@@ -72,7 +72,7 @@ export function AppShell({ sectionTitle, children }: AppShellProps) {
   }
 
   const isGestor = user.papel === 'gestor';
-  const hasCarteira = PAPEIS_INTERNOS.includes(user.papel);
+  const hasCarteira = isPapelInterno(user.papel);
   const isCarteiraRoute =
     location.pathname === '/corretores' || location.pathname.startsWith('/corretores/');
   const isProducaoRoute =

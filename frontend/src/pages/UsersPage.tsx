@@ -3,19 +3,25 @@ import {
   ApiError,
   atualizarUsuario,
   criarConvite,
+  criarConviteCorretor,
+  listCorretores,
   listUsuarios,
   redefinirAcesso,
   reemitirConvite,
 } from '../api/client';
+import { PORTAL_LIMITE_PILOTO_CORRETORES } from '../api/portal';
 import {
   ESTADO_LABEL,
+  ETAPA_LABEL,
   getEstadoUsuario,
   getIniciais,
+  isPapelInterno,
   PAPEIS_INTERNOS,
   PAPEL_LABEL,
+  type CorretorResumo,
   type EstadoUsuario,
   type LinkConviteResponse,
-  type Papel,
+  type PapelInterno,
   type UsuarioItem,
 } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
@@ -70,15 +76,29 @@ export function UsersPage() {
   const [statusMessage, setStatusMessage] = useState('');
   const [savingRoleId, setSavingRoleId] = useState<string | null>(null);
 
-  // Diálogo de convidar usuário
+  // Diálogo de convidar usuário interno
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteNome, setInviteNome] = useState('');
   const [inviteEmail, setInviteEmail] = useState('');
-  const [invitePapel, setInvitePapel] = useState<Papel>('comercial');
+  const [invitePapel, setInvitePapel] = useState<PapelInterno>('comercial');
   const [inviteNomeError, setInviteNomeError] = useState<string | null>(null);
   const [inviteEmailError, setInviteEmailError] = useState<string | null>(null);
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [inviteSubmitting, setInviteSubmitting] = useState(false);
+
+  // Diálogo de convidar corretor externo (Portal do Corretor)
+  const [brokerInviteOpen, setBrokerInviteOpen] = useState(false);
+  const [corretoresOpcoes, setCorretoresOpcoes] = useState<CorretorResumo[]>([]);
+  const [corretoresLoading, setCorretoresLoading] = useState(false);
+  const [corretoresLoadError, setCorretoresLoadError] = useState<string | null>(null);
+  const [brokerCorretorId, setBrokerCorretorId] = useState('');
+  const [brokerNome, setBrokerNome] = useState('');
+  const [brokerEmail, setBrokerEmail] = useState('');
+  const [brokerCorretorError, setBrokerCorretorError] = useState<string | null>(null);
+  const [brokerNomeError, setBrokerNomeError] = useState<string | null>(null);
+  const [brokerEmailError, setBrokerEmailError] = useState<string | null>(null);
+  const [brokerInviteError, setBrokerInviteError] = useState<string | null>(null);
+  const [brokerSubmitting, setBrokerSubmitting] = useState(false);
 
   // Diálogo de confirmação (reemitir, redefinir, (des)ativar)
   const [confirmAction, setConfirmAction] = useState<ConfirmAction | null>(null);
@@ -94,10 +114,19 @@ export function UsersPage() {
   const inviteEmailId = useId();
   const inviteEmailErrorId = useId();
   const invitePapelId = useId();
+  const brokerCorretorIdInput = useId();
+  const brokerCorretorErrorId = useId();
+  const brokerNomeId = useId();
+  const brokerNomeErrorId = useId();
+  const brokerEmailId = useId();
+  const brokerEmailErrorId = useId();
   const linkInputId = useId();
 
   const inviteNomeRef = useRef<HTMLInputElement | null>(null);
   const inviteEmailRef = useRef<HTMLInputElement | null>(null);
+  const brokerCorretorRef = useRef<HTMLSelectElement | null>(null);
+  const brokerNomeRef = useRef<HTMLInputElement | null>(null);
+  const brokerEmailRef = useRef<HTMLInputElement | null>(null);
   const linkInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleUnauthorized = useCallback(() => {
@@ -185,6 +214,46 @@ export function UsersPage() {
 
   const closeInviteDialog = () => {
     setInviteOpen(false);
+    setCreatedLink(null);
+    setCopied(false);
+  };
+
+  const loadCorretoresElegiveis = useCallback(async () => {
+    setCorretoresLoading(true);
+    setCorretoresLoadError(null);
+    try {
+      const pagina = await listCorretores({
+        etapas: ['ativo', 'inativo'],
+        porPagina: 100,
+      });
+      setCorretoresOpcoes(pagina.itens);
+    } catch (error: unknown) {
+      if (error instanceof ApiError && error.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      setCorretoresLoadError('Não foi possível carregar os corretores da carteira.');
+    } finally {
+      setCorretoresLoading(false);
+    }
+  }, [handleUnauthorized]);
+
+  const openBrokerInviteDialog = () => {
+    setBrokerCorretorId('');
+    setBrokerNome('');
+    setBrokerEmail('');
+    setBrokerCorretorError(null);
+    setBrokerNomeError(null);
+    setBrokerEmailError(null);
+    setBrokerInviteError(null);
+    setCreatedLink(null);
+    setCopied(false);
+    setBrokerInviteOpen(true);
+    void loadCorretoresElegiveis();
+  };
+
+  const closeBrokerInviteDialog = () => {
+    setBrokerInviteOpen(false);
     setCreatedLink(null);
     setCopied(false);
   };
@@ -292,7 +361,91 @@ export function UsersPage() {
     }
   };
 
-  const handleRoleChange = async (target: UsuarioItem, novoPapel: Papel) => {
+  const handleCreateBrokerInvite = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setBrokerInviteError(null);
+
+    const trimmedNome = brokerNome.trim();
+    const trimmedEmail = brokerEmail.trim();
+    let nextCorretorError: string | null = null;
+    let nextNomeError: string | null = null;
+    let nextEmailError: string | null = null;
+
+    if (!brokerCorretorId) {
+      nextCorretorError = 'Selecione o corretor da carteira.';
+    }
+    if (!trimmedNome) {
+      nextNomeError = 'Informe o nome do usuário do corretor.';
+    }
+    if (!trimmedEmail) {
+      nextEmailError = 'Informe o e-mail de acesso.';
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      nextEmailError = 'Informe um endereço de e-mail válido.';
+    }
+
+    setBrokerCorretorError(nextCorretorError);
+    setBrokerNomeError(nextNomeError);
+    setBrokerEmailError(nextEmailError);
+
+    if (nextCorretorError) {
+      brokerCorretorRef.current?.focus();
+      return;
+    }
+    if (nextNomeError) {
+      brokerNomeRef.current?.focus();
+      return;
+    }
+    if (nextEmailError) {
+      brokerEmailRef.current?.focus();
+      return;
+    }
+
+    setBrokerSubmitting(true);
+    try {
+      const response = await criarConviteCorretor({
+        nome: trimmedNome,
+        email: trimmedEmail,
+        corretor_id: brokerCorretorId,
+      });
+      setCreatedLink({
+        recipientName: trimmedNome,
+        title: 'Convite de corretor criado',
+        link: response.link,
+        expiraEm: response.expira_em,
+      });
+      setStatusMessage(`Convite de corretor criado para ${trimmedNome}.`);
+      await reloadUsers();
+    } catch (error) {
+      if (error instanceof ApiError) {
+        if (error.status === 401) {
+          handleUnauthorized();
+          return;
+        }
+        if (error.status === 409) {
+          setBrokerInviteError('Este e-mail não está disponível para convite.');
+        } else if (error.status === 404) {
+          setBrokerInviteError('Corretor não encontrado ou sem permissão para convite.');
+        } else if (error.status === 422) {
+          const detail = error.detail ?? '';
+          if (!detail || /limite|piloto|2fa/i.test(detail)) {
+            setBrokerInviteError(
+              `Limite do piloto atingido: o portal permite no máximo ${PORTAL_LIMITE_PILOTO_CORRETORES} corretores ativos antes da ativação do 2FA.`,
+            );
+          } else {
+            setBrokerInviteError(detail);
+          }
+        } else {
+          setBrokerInviteError('Não foi possível criar o convite do corretor agora. Tente novamente.');
+        }
+      } else {
+        setBrokerInviteError('Não foi possível conectar ao servidor. Tente novamente.');
+      }
+    } finally {
+      setBrokerSubmitting(false);
+    }
+  };
+
+  const handleRoleChange = async (target: UsuarioItem, novoPapel: PapelInterno) => {
     if (novoPapel === target.papel) {
       return;
     }
@@ -441,11 +594,15 @@ export function UsersPage() {
   let totalAtivos = 0;
   let totalPendentes = 0;
   let totalInativos = 0;
+  let totalCorretoresAtivos = 0;
   for (const u of users) {
     const estado = getEstadoUsuario(u);
     if (estado === 'ativo') totalAtivos += 1;
     else if (estado === 'pendente') totalPendentes += 1;
     else totalInativos += 1;
+    if (u.papel === 'corretor' && u.ativo) {
+      totalCorretoresAtivos += 1;
+    }
   }
 
   const confirmMeta = confirmAction
@@ -484,14 +641,20 @@ export function UsersPage() {
         <div>
           <h1 className="page-title">Usuários</h1>
           <p className="page-desc">
-            Gerencie convites, papéis e o estado de acesso da equipe interna.
+            Gerencie convites, papéis da equipe interna e acessos externos do Portal do Corretor.
           </p>
         </div>
 
-        <button type="button" className="btn btn-primary" onClick={openInviteDialog}>
-          {IconPlus}
-          <span>Convidar usuário</span>
-        </button>
+        <div className="row-actions">
+          <button type="button" className="btn btn-secondary" onClick={openBrokerInviteDialog}>
+            {IconPlus}
+            <span>Convidar corretor</span>
+          </button>
+          <button type="button" className="btn btn-primary" onClick={openInviteDialog}>
+            {IconPlus}
+            <span>Convidar usuário</span>
+          </button>
+        </div>
       </div>
 
       <div className="sr-only" role="status" aria-live="polite">
@@ -547,6 +710,7 @@ export function UsersPage() {
                   <th scope="col">Nome</th>
                   <th scope="col">E-mail</th>
                   <th scope="col">Papel</th>
+                  <th scope="col">Corretor vinculado</th>
                   <th scope="col">Estado</th>
                   <th scope="col">Ações</th>
                 </tr>
@@ -555,6 +719,7 @@ export function UsersPage() {
                 {users.map((usuario) => {
                   const estado = getEstadoUsuario(usuario);
                   const isSelf = usuario.id === currentUser?.id;
+                  const isCorretorExterno = !isPapelInterno(usuario.papel);
 
                   return (
                     <tr key={usuario.id}>
@@ -573,22 +738,27 @@ export function UsersPage() {
                       </td>
                       <td className="mono">{usuario.email}</td>
                       <td>
-                        <select
-                          aria-label={`Papel de ${usuario.nome}`}
-                          className="select select-compact"
-                          value={usuario.papel}
-                          disabled={savingRoleId === usuario.id}
-                          onChange={(event) =>
-                            handleRoleChange(usuario, event.target.value as Papel)
-                          }
-                        >
-                          {PAPEIS_INTERNOS.map((papel) => (
-                            <option key={papel} value={papel}>
-                              {PAPEL_LABEL[papel]}
-                            </option>
-                          ))}
-                        </select>
+                        {isCorretorExterno ? (
+                          <span className="badge badge-neutral">{PAPEL_LABEL[usuario.papel]}</span>
+                        ) : (
+                          <select
+                            aria-label={`Papel de ${usuario.nome}`}
+                            className="select select-compact"
+                            value={usuario.papel}
+                            disabled={savingRoleId === usuario.id}
+                            onChange={(event) =>
+                              handleRoleChange(usuario, event.target.value as PapelInterno)
+                            }
+                          >
+                            {PAPEIS_INTERNOS.map((papel) => (
+                              <option key={papel} value={papel}>
+                                {PAPEL_LABEL[papel]}
+                              </option>
+                            ))}
+                          </select>
+                        )}
                       </td>
+                      <td>{usuario.corretor_nome ? usuario.corretor_nome : '—'}</td>
                       <td>
                         <span className={ESTADO_BADGE_CLASS[estado]}>
                           <span className="badge-dot" aria-hidden="true" />
@@ -804,7 +974,7 @@ export function UsersPage() {
                 name="papel"
                 className="select"
                 value={invitePapel}
-                onChange={(event) => setInvitePapel(event.target.value as Papel)}
+                onChange={(event) => setInvitePapel(event.target.value as PapelInterno)}
                 disabled={inviteSubmitting}
               >
                 {PAPEIS_INTERNOS.map((papel) => (
@@ -813,6 +983,218 @@ export function UsersPage() {
                   </option>
                 ))}
               </select>
+            </div>
+          </form>
+        )}
+      </ModalDialog>
+
+      {/* Diálogo: Convidar corretor externo */}
+      <ModalDialog
+        open={brokerInviteOpen}
+        title={createdLink ? createdLink.title : 'Convidar corretor para o portal'}
+        description={
+          createdLink
+            ? `Compartilhe o link abaixo com ${createdLink.recipientName}. Ele expira em ${formatExpiration(createdLink.expiraEm)}.`
+            : `Selecione um corretor da carteira para liberar acesso somente à própria produção. Piloto: ${totalCorretoresAtivos} de ${PORTAL_LIMITE_PILOTO_CORRETORES} corretores ativos.`
+        }
+        onClose={closeBrokerInviteDialog}
+        footer={
+          createdLink ? (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={closeBrokerInviteDialog}
+            >
+              Concluir
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={closeBrokerInviteDialog}
+                disabled={brokerSubmitting}
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                form="form-convidar-corretor"
+                className="btn btn-primary"
+                disabled={brokerSubmitting || corretoresLoading}
+                aria-busy={brokerSubmitting}
+              >
+                {brokerSubmitting ? 'Gerando convite…' : 'Gerar convite de corretor'}
+              </button>
+            </>
+          )
+        }
+      >
+        {createdLink ? (
+          <>
+            <div className="alert alert-success" role="status">
+              {IconCheck}
+              <span>
+                Link gerado com sucesso. Por segurança, ele não é enviado por e-mail e só
+                é exibido agora.
+              </span>
+            </div>
+            <div className="field">
+              <label htmlFor={linkInputId} className="field-label">
+                Link do convite
+              </label>
+              <div className="invite-link-box">
+                <input
+                  ref={linkInputRef}
+                  id={linkInputId}
+                  type="text"
+                  className="input"
+                  value={createdLink.link}
+                  readOnly
+                  onFocus={(event) => event.currentTarget.select()}
+                />
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => handleCopyLink(createdLink.link)}
+                >
+                  {copied ? IconCheck : IconCopy}
+                  <span>{copied ? 'Copiado' : 'Copiar'}</span>
+                </button>
+              </div>
+            </div>
+          </>
+        ) : (
+          <form
+            id="form-convidar-corretor"
+            className="form-stack"
+            onSubmit={handleCreateBrokerInvite}
+            noValidate
+          >
+            {totalCorretoresAtivos >= PORTAL_LIMITE_PILOTO_CORRETORES ? (
+              <div className="alert alert-warn" role="status">
+                {IconAlert}
+                <span>
+                  Limite do piloto atingido ({totalCorretoresAtivos} de{' '}
+                  {PORTAL_LIMITE_PILOTO_CORRETORES} corretores ativos). Para convidar novos
+                  corretores antes do 2FA, desative um acesso existente.
+                </span>
+              </div>
+            ) : null}
+
+            {brokerInviteError ? (
+              <div className="alert alert-error" role="alert">
+                {IconAlert}
+                <span>{brokerInviteError}</span>
+              </div>
+            ) : null}
+
+            {corretoresLoadError ? (
+              <div className="alert alert-error" role="alert">
+                {IconAlert}
+                <span>{corretoresLoadError}</span>
+              </div>
+            ) : null}
+
+            <div className="field">
+              <label htmlFor={brokerCorretorIdInput} className="field-label">
+                Corretor da carteira
+              </label>
+              <select
+                ref={brokerCorretorRef}
+                id={brokerCorretorIdInput}
+                name="corretor_id"
+                className="select"
+                value={brokerCorretorId}
+                onChange={(event) => {
+                  const id = event.target.value;
+                  setBrokerCorretorId(id);
+                  if (brokerCorretorError) setBrokerCorretorError(null);
+                  const escolhido = corretoresOpcoes.find((c) => c.id === id);
+                  if (escolhido && !brokerNome.trim()) {
+                    setBrokerNome(escolhido.nome);
+                  }
+                }}
+                aria-invalid={brokerCorretorError ? 'true' : undefined}
+                aria-describedby={brokerCorretorError ? brokerCorretorErrorId : undefined}
+                disabled={brokerSubmitting || corretoresLoading}
+                required
+              >
+                <option value="">
+                  {corretoresLoading ? 'Carregando corretores…' : 'Selecione um corretor'}
+                </option>
+                {corretoresOpcoes.map((corretor) => (
+                  <option key={corretor.id} value={corretor.id}>
+                    {corretor.nome} ({ETAPA_LABEL[corretor.etapa]})
+                  </option>
+                ))}
+              </select>
+              {brokerCorretorError ? (
+                <p id={brokerCorretorErrorId} className="field-error">
+                  {IconAlert}
+                  <span>{brokerCorretorError}</span>
+                </p>
+              ) : null}
+            </div>
+
+            <div className="field">
+              <label htmlFor={brokerNomeId} className="field-label">
+                Nome completo
+              </label>
+              <input
+                ref={brokerNomeRef}
+                id={brokerNomeId}
+                name="broker_nome"
+                type="text"
+                className="input"
+                autoComplete="name"
+                value={brokerNome}
+                onChange={(event) => {
+                  setBrokerNome(event.target.value);
+                  if (brokerNomeError) setBrokerNomeError(null);
+                }}
+                aria-invalid={brokerNomeError ? 'true' : undefined}
+                aria-describedby={brokerNomeError ? brokerNomeErrorId : undefined}
+                disabled={brokerSubmitting}
+                required
+              />
+              {brokerNomeError ? (
+                <p id={brokerNomeErrorId} className="field-error">
+                  {IconAlert}
+                  <span>{brokerNomeError}</span>
+                </p>
+              ) : null}
+            </div>
+
+            <div className="field">
+              <label htmlFor={brokerEmailId} className="field-label">
+                E-mail
+              </label>
+              <input
+                ref={brokerEmailRef}
+                id={brokerEmailId}
+                name="broker_email"
+                type="email"
+                className="input"
+                autoComplete="email"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={brokerEmail}
+                onChange={(event) => {
+                  setBrokerEmail(event.target.value);
+                  if (brokerEmailError) setBrokerEmailError(null);
+                }}
+                aria-invalid={brokerEmailError ? 'true' : undefined}
+                aria-describedby={brokerEmailError ? brokerEmailErrorId : undefined}
+                disabled={brokerSubmitting}
+                required
+              />
+              {brokerEmailError ? (
+                <p id={brokerEmailErrorId} className="field-error">
+                  {IconAlert}
+                  <span>{brokerEmailError}</span>
+                </p>
+              ) : null}
             </div>
           </form>
         )}

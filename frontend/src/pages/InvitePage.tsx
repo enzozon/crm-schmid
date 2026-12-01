@@ -137,7 +137,13 @@ export function InvitePage() {
       await aceitarConvite({ token, senha });
       setToken(null);
       const me = await refreshSession();
-      navigate(me ? '/' : '/entrar', { replace: true });
+      if (!me) {
+        navigate('/entrar', { replace: true });
+      } else if (me.papel === 'corretor') {
+        navigate('/portal', { replace: true });
+      } else {
+        navigate('/', { replace: true });
+      }
     } catch (error) {
       if (error instanceof ApiError) {
         if (error.status === 404) {

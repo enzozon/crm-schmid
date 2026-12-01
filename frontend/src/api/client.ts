@@ -1,3 +1,4 @@
+import { clearQueryCache } from './queryCache';
 import type { components } from './schema';
 import type {
   AceitarConviteRequest,
@@ -6,6 +7,7 @@ import type {
   Corretor,
   CorretorCriar,
   CorretorEditar,
+  CriarConviteCorretorRequest,
   CriarConviteRequest,
   CriarConviteResponse,
   DadosBancarios,
@@ -79,6 +81,14 @@ async function parseErrorDetail(response: Response): Promise<string | undefined>
       if (typeof detail === 'string') {
         return detail;
       }
+      if (typeof detail === 'object' && detail !== null) {
+        if ('code' in detail && typeof (detail as { code: unknown }).code === 'string') {
+          return (detail as { code: string }).code;
+        }
+        if ('message' in detail && typeof (detail as { message: unknown }).message === 'string') {
+          return (detail as { message: string }).message;
+        }
+      }
       if (Array.isArray(detail) && detail.length > 0) {
         const first = detail[0];
         if (typeof first === 'object' && first !== null && 'msg' in first) {
@@ -95,13 +105,13 @@ async function parseErrorDetail(response: Response): Promise<string | undefined>
   return undefined;
 }
 
-interface ApiRequestOptions {
+export interface ApiRequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   signal?: AbortSignal;
 }
 
-async function apiFetch(path: string, options: ApiRequestOptions = {}): Promise<Response> {
+export async function apiFetch(path: string, options: ApiRequestOptions = {}): Promise<Response> {
   const method = (options.method ?? 'GET').toUpperCase();
   const headers: Record<string, string> = {};
 
@@ -124,6 +134,9 @@ async function apiFetch(path: string, options: ApiRequestOptions = {}): Promise<
   });
 
   if (!response.ok) {
+    if (response.status === 401) {
+      clearQueryCache();
+    }
     const detail = await parseErrorDetail(response);
     const retryAfter = parseRetryAfter(response.headers.get('Retry-After'));
     throw new ApiError(response.status, detail ?? `Erro HTTP ${response.status}`, {
@@ -194,6 +207,16 @@ export async function listUsuarios(signal?: AbortSignal): Promise<UsuarioItem[]>
 
 export async function criarConvite(payload: CriarConviteRequest): Promise<CriarConviteResponse> {
   const response = await apiFetch('/usuarios/convites', {
+    method: 'POST',
+    body: payload,
+  });
+  return parseJson<CriarConviteResponse>(response);
+}
+
+export async function criarConviteCorretor(
+  payload: CriarConviteCorretorRequest,
+): Promise<CriarConviteResponse> {
+  const response = await apiFetch('/usuarios/convites-corretor', {
     method: 'POST',
     body: payload,
   });

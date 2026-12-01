@@ -147,7 +147,7 @@ def test_funcoes_endurecidas(owner_engine: Engine, auth_engine: Engine) -> None:
                 " FROM pg_proc p WHERE p.proname LIKE 'auth\\_%'"
             )
         ).all()
-    assert len(funcoes) == 19
+    assert len(funcoes) == 22
     internas = {
         "auth_mascarar_email",
         "auth_auditar",
@@ -155,6 +155,8 @@ def test_funcoes_endurecidas(owner_engine: Engine, auth_engine: Engine) -> None:
         "auth_exige_gestor_restante",
         "auth_novo_convite",
         "auth_criar_primeiro_gestor",  # bootstrap só do operador (crm_owner)
+        "auth_corretor_com_acesso",  # spec 010
+        "auth_exige_vinculo_valido",
     }
     for f in funcoes:
         assert f.dono == "crm_owner"
@@ -175,11 +177,18 @@ def test_rls_isola_usuarios_por_inquilino(
     outro = criar_inquilino(owner_engine, "B")
     criar_usuario(owner_engine, tenant, "a@exemplo.test")
     criar_usuario(owner_engine, outro, "b@exemplo.test")
+    token = criar_sessao(owner_engine, outro, criar_usuario(owner_engine, outro, "c@exemplo.test"))
     with app_engine.begin() as conn:
         assert conn.execute(text("SELECT count(*) FROM usuarios")).scalar_one() == 0
+        # spec 010 (regra 7): só o tenant, sem sessão válida, não lê mais nada
         conn.execute(text("SELECT set_config('app.tenant', :t, true)"), {"t": str(tenant)})
-        emails = conn.execute(text("SELECT email FROM usuarios")).scalars().all()
-        assert emails == ["a@exemplo.test"]
+        assert conn.execute(text("SELECT count(*) FROM usuarios")).scalar_one() == 0
+        conn.execute(
+            text("SELECT set_config('app.tenant', :t, true), set_config('app.sessao', :s, true)"),
+            {"t": str(outro), "s": hash_token(token).hex()},
+        )
+        emails = conn.execute(text("SELECT email FROM usuarios ORDER BY email")).scalars().all()
+        assert emails == ["b@exemplo.test", "c@exemplo.test"]
 
 
 # --- limite de tentativas ---

@@ -2,6 +2,7 @@ import logging
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request, Response
 from fastapi.encoders import jsonable_encoder
@@ -10,10 +11,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
+from starlette.concurrency import run_in_threadpool
 
+from app.auth.deps import papel_da_sessao, token_do_cookie
 from app.auth.rotas import router as auth_router
 from app.corretores.rotas import router as corretores_router
 from app.db import conferir_papeis
+from app.portal.rotas import router as portal_router
 from app.producao.rotas import router as producao_router
 from app.settings import get_settings
 from app.usuarios.rotas import router as usuarios_router
@@ -68,25 +72,80 @@ async def pool_esgotado(_request: Request, _exc: PoolTimeoutError) -> JSONRespon
     )
 
 
+# Spec 010, regra 18: (método, caminho) exatos que o papel corretor alcança.
+ROTAS_CORRETOR = frozenset(
+    {
+        ("GET", "/portal/termo"),
+        ("POST", "/portal/termo/aceite"),
+        ("GET", "/portal/referencias"),
+        ("GET", "/portal/producao"),
+        ("GET", "/portal/evolucao"),
+        ("GET", "/portal/comparativo"),
+        ("POST", "/portal/parcelas/consulta"),
+        ("GET", "/auth/me"),
+        ("POST", "/auth/logout"),
+        ("GET", "/health"),
+    }
+)
+CSP = "default-src 'self'; frame-ancestors 'none'"
+
+
+def _origem_da_requisicao(request: Request) -> str | None:
+    """Origin; sem ela, a origem do Referer (esquema://host[:porta])."""
+    origem = request.headers.get("origin")
+    if origem is not None:
+        return origem
+    referer = request.headers.get("referer")
+    if not referer:
+        return None
+    try:
+        partes = urlsplit(referer)
+    except ValueError:
+        return None
+    return f"{partes.scheme}://{partes.netloc}" if partes.scheme and partes.netloc else None
+
+
+def _recusada() -> Response:
+    return JSONResponse({"detail": "Requisição recusada"}, status_code=403)
+
+
+@app.middleware("http")
+async def allowlist_do_corretor(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """Corretor só alcança ROTAS_CORRETOR: 403 antes de qualquer validação de parâmetro."""
+    token = token_do_cookie(request)
+    if token is not None and (request.method, request.url.path) not in ROTAS_CORRETOR:
+        if await run_in_threadpool(papel_da_sessao, token) == "corretor":
+            return JSONResponse({"detail": "Sem permissão"}, status_code=403)
+    return await call_next(request)
+
+
 @app.middleware("http")
 async def csrf_e_cabecalhos(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
-    """CSRF em todo método não seguro (inclusive login/aceite): Origin exata + X-Requested-With."""
+    """CSRF em todo método não seguro (inclusive login/aceite): origem exata + X-Requested-With.
+    Cabeçalhos de segurança e no-store em toda resposta, inclusive erros (spec 010, regra 19)."""
     if request.method not in METODOS_SEGUROS:
         origem = get_settings().frontend_origin
         if (
             not origem
-            or request.headers.get("origin") != origem
+            or _origem_da_requisicao(request) != origem
             or request.headers.get("x-requested-with") != "crm"
         ):
-            resposta: Response = JSONResponse({"detail": "Requisição recusada"}, status_code=403)
+            resposta: Response = _recusada()
         else:
             resposta = await call_next(request)
     else:
         resposta = await call_next(request)
     resposta.headers["Cache-Control"] = "no-store"
     resposta.headers["Referrer-Policy"] = "no-referrer"
+    resposta.headers["X-Content-Type-Options"] = "nosniff"
+    if not request.url.path.startswith(("/docs", "/redoc")):  # Swagger UI usa CDN
+        resposta.headers["Content-Security-Policy"] = CSP
+    if get_settings().app_env == "production":
+        resposta.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return resposta
 
 
@@ -106,6 +165,7 @@ app.include_router(router_responsaveis)
 app.include_router(usuarios_router)
 app.include_router(corretores_router)
 app.include_router(producao_router)
+app.include_router(portal_router)
 
 
 class HealthOut(BaseModel):

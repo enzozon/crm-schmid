@@ -470,7 +470,10 @@ def test_comercial_virou_corretor_nao_ve_a_antiga_carteira(
         contexto(conn, tenant, com.token)
         conn.execute(text(INTERAGIR.format(c="", v="")), {"t": tenant, "id": carteiras["x"]})
     with owner_engine.begin() as conn:
-        conn.execute(text("UPDATE usuarios SET papel = 'corretor' WHERE id = :u"), {"u": com.id})
+        conn.execute(
+            text("UPDATE usuarios SET papel = 'corretor', corretor_id = :c WHERE id = :u"),
+            {"u": com.id, "c": carteiras["x"]},
+        )
     with app_engine.begin() as conn:
         contexto(conn, tenant, com.token)
         assert ids_visiveis(conn) == set()

@@ -264,4 +264,166 @@ describe('UsersPage (/usuarios)', () => {
       );
     });
   });
+
+  it('convida corretor externo, mostra corretor vinculado sem seletor de papel e trata 409 email_indisponivel e 422 limite do piloto', async () => {
+    window.history.replaceState(null, '', '/usuarios');
+
+    let usersDb: UsuarioItem[] = [
+      ...INITIAL_USERS,
+      {
+        id: 'u-corr-1',
+        nome: 'Helena Corretora',
+        email: 'helena@corretora.exemplo.test',
+        papel: 'corretor',
+        ativo: true,
+        pendente: false,
+        corretor_id: 'c-1',
+        corretor_nome: 'Corretora Horizonte Ltda',
+      },
+    ];
+    let modoErro: 'none' | 'email_indisponivel' | 'limite' = 'none';
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse(GESTOR_ME);
+      }
+      if (url.endsWith('/usuarios') && method === 'GET') {
+        return jsonResponse(usersDb);
+      }
+      if (url.includes('/corretores') && method === 'GET') {
+        return jsonResponse({
+          total: 2,
+          por_etapa: { ativo: 2 },
+          itens: [
+            {
+              id: 'c-1',
+              nome: 'Corretora Horizonte Ltda',
+              tipo: 'pj',
+              etapa: 'ativo',
+              documento_mascarado: '12.***/0001-90',
+              responsavel: null,
+            },
+            {
+              id: 'c-2',
+              nome: 'Corretora Pinheiros Ltda',
+              tipo: 'pj',
+              etapa: 'ativo',
+              documento_mascarado: '98.***/0001-10',
+              responsavel: null,
+            },
+          ],
+        });
+      }
+      if (url.endsWith('/usuarios/convites-corretor') && method === 'POST') {
+        if (modoErro === 'email_indisponivel') {
+          return jsonResponse({ detail: 'email_indisponivel' }, 409);
+        }
+        if (modoErro === 'limite') {
+          return jsonResponse({ detail: 'limite do piloto sem 2FA' }, 422);
+        }
+        usersDb = [
+          ...usersDb,
+          {
+            id: 'u-corr-2',
+            nome: 'Igor Pinheiros',
+            email: 'igor@pinheiros.exemplo.test',
+            papel: 'corretor',
+            ativo: true,
+            pendente: true,
+            corretor_id: 'c-2',
+            corretor_nome: 'Corretora Pinheiros Ltda',
+          },
+        ];
+        return jsonResponse(
+          {
+            usuario_id: 'u-corr-2',
+            link: 'http://localhost:5173/convite#t=token-corretor-123',
+            expira_em: '2026-12-04T12:00:00Z',
+          },
+          201,
+        );
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+
+    // Corretor existente aparece com nome vinculado e sem seletor de papel interno
+    expect(await screen.findByText('Helena Corretora')).toBeInTheDocument();
+    expect(screen.getByText('Corretora Horizonte Ltda')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Papel de Helena Corretora')).not.toBeInTheDocument();
+
+    // 1) Convite de corretor com sucesso
+    fireEvent.click(screen.getByRole('button', { name: 'Convidar corretor' }));
+    const dialog = screen.getByRole('dialog');
+
+    const corretorSelect = await within(dialog).findByLabelText('Corretor da carteira');
+    await waitFor(() => {
+      expect(within(corretorSelect).getByText(/Corretora Pinheiros Ltda/)).toBeInTheDocument();
+    });
+    fireEvent.change(corretorSelect, { target: { value: 'c-2' } });
+    fireEvent.change(within(dialog).getByLabelText('Nome completo'), {
+      target: { value: 'Igor Pinheiros' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('E-mail'), {
+      target: { value: 'igor@pinheiros.exemplo.test' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Gerar convite de corretor' }));
+
+    expect(await within(dialog).findByLabelText('Link do convite')).toHaveValue(
+      'http://localhost:5173/convite#t=token-corretor-123',
+    );
+    expect(fetchSpy).toHaveBeenCalledWith(
+      'http://localhost:8000/usuarios/convites-corretor',
+      expect.objectContaining({
+        method: 'POST',
+        credentials: 'include',
+        headers: expect.objectContaining({ 'X-Requested-With': 'crm' }),
+        body: JSON.stringify({
+          nome: 'Igor Pinheiros',
+          email: 'igor@pinheiros.exemplo.test',
+          corretor_id: 'c-2',
+        }),
+      }),
+    );
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Concluir' }));
+
+    // 2) E-mail já em uso (409 email_indisponivel)
+    modoErro = 'email_indisponivel';
+    fireEvent.click(screen.getByRole('button', { name: 'Convidar corretor' }));
+    const conflictDialog = screen.getByRole('dialog');
+    const selectConflict = await within(conflictDialog).findByLabelText('Corretor da carteira');
+    await waitFor(() => {
+      expect(within(selectConflict).getByText(/Corretora Horizonte Ltda/)).toBeInTheDocument();
+    });
+    fireEvent.change(selectConflict, { target: { value: 'c-1' } });
+    fireEvent.change(within(conflictDialog).getByLabelText('Nome completo'), {
+      target: { value: 'Duplicado Corretor' },
+    });
+    fireEvent.change(within(conflictDialog).getByLabelText('E-mail'), {
+      target: { value: 'helena@corretora.exemplo.test' },
+    });
+    fireEvent.click(
+      within(conflictDialog).getByRole('button', { name: 'Gerar convite de corretor' }),
+    );
+    expect(await within(conflictDialog).findByRole('alert')).toHaveTextContent(
+      'Este e-mail não está disponível para convite.',
+    );
+
+    // 3) Tentativa quando o limite do piloto de 5 corretores ativos é atingido (422)
+    modoErro = 'limite';
+    fireEvent.change(within(conflictDialog).getByLabelText('E-mail'), {
+      target: { value: 'sexto@corretora.exemplo.test' },
+    });
+    fireEvent.click(
+      within(conflictDialog).getByRole('button', { name: 'Gerar convite de corretor' }),
+    );
+
+    expect(await within(conflictDialog).findByRole('alert')).toHaveTextContent(
+      'Limite do piloto atingido: o portal permite no máximo 5 corretores ativos antes da ativação do 2FA.',
+    );
+  });
 });

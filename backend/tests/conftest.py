@@ -74,6 +74,7 @@ def auth_engine() -> Iterator[Engine]:
 
 SENHA = "senha-ficticia-123"
 TABELAS_AUTH = (
+    "auditoria_portal, portal_cotas, aceites_termo, "
     "auditoria_producao, vinculos_producao, ramos_internos, premio_aceito_corretor, "
     "premio_aceito_parcelas, producao_corretor, producao_grupo, importacoes_producao, "
     "auditoria_dados_bancarios, interacoes_corretor, corretor_dados_bancarios, corretores, "
@@ -107,13 +108,15 @@ def criar_usuario(
     papel: str = "comercial",
     senha: str | None = SENHA,
     ativo: bool = True,
+    corretor_id: uuid.UUID | None = None,
 ) -> uuid.UUID:
     """Grava como crm_owner (política TO crm_owner), como as funções SECURITY DEFINER."""
     with owner_engine.begin() as conn:
         usuario: uuid.UUID = conn.execute(
             text(
-                "INSERT INTO usuarios (tenant_id, email, nome, papel, senha_hash, ativo)"
-                " VALUES (:t, :e, :n, CAST(:p AS papel_usuario), :h, :a) RETURNING id"
+                "INSERT INTO usuarios"
+                " (tenant_id, email, nome, papel, senha_hash, ativo, corretor_id)"
+                " VALUES (:t, :e, :n, CAST(:p AS papel_usuario), :h, :a, :c) RETURNING id"
             ),
             {
                 "t": tenant,
@@ -122,6 +125,7 @@ def criar_usuario(
                 "p": papel,
                 "h": gerar_hash_senha(senha) if senha else None,
                 "a": ativo,
+                "c": corretor_id,
             },
         ).scalar_one()
     return usuario
