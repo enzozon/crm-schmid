@@ -1,4 +1,5 @@
 import { ApiError, getApiBaseUrl } from './client';
+import { clearQueryCache } from './queryCache';
 import type { components, operations } from './schema';
 
 /**
@@ -152,6 +153,9 @@ async function producaoFetch(
   });
 
   if (!response.ok) {
+    if (response.status === 401) {
+      clearQueryCache();
+    }
     const detail = await parseErrorDetail(response);
     throw new ApiError(response.status, detail ?? `Erro HTTP ${response.status}`, { detail });
   }

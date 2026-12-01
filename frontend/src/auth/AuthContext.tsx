@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { ApiError, getMe, logout as apiLogout } from '../api/client';
+import { clearQueryCache } from '../api/queryCache';
 import type { UsuarioSessao } from '../api/types';
 import { useRouter } from '../router';
 
@@ -20,6 +21,8 @@ interface AuthContextValue {
   refreshSession: () => Promise<UsuarioSessao | null>;
   signOut: () => Promise<void>;
   clearSession: () => void;
+  markTermoPendente: () => void;
+  markTermoAceito: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -28,11 +31,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const { location, navigate } = useRouter();
   const isInviteRoute = location.pathname === '/convite';
   const sessionResolvedRef = useRef(false);
+  const lastUserIdRef = useRef<string | null>(null);
 
   const [status, setStatus] = useState<AuthStatus>(() =>
     isInviteRoute ? 'unauthenticated' : 'loading',
   );
   const [user, setUser] = useState<UsuarioSessao | null>(null);
+
+  const applyAuthenticatedUser = useCallback((me: UsuarioSessao) => {
+    if (lastUserIdRef.current !== null && lastUserIdRef.current !== me.id) {
+      clearQueryCache();
+    }
+    lastUserIdRef.current = me.id;
+    sessionResolvedRef.current = true;
+    setUser(me);
+    setStatus('authenticated');
+  }, []);
+
+  const applyUnauthenticated = useCallback(() => {
+    clearQueryCache();
+    lastUserIdRef.current = null;
+    sessionResolvedRef.current = true;
+    setUser(null);
+    setStatus('unauthenticated');
+  }, []);
 
   useEffect(() => {
     if (isInviteRoute || sessionResolvedRef.current) {
@@ -45,43 +67,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     getMe(controller.signal)
       .then((me) => {
         if (!active) return;
-        sessionResolvedRef.current = true;
-        setUser(me);
-        setStatus('authenticated');
+        applyAuthenticatedUser(me);
       })
       .catch(() => {
         if (!active) return;
-        sessionResolvedRef.current = true;
-        setUser(null);
-        setStatus('unauthenticated');
+        applyUnauthenticated();
       });
 
     return () => {
       active = false;
       controller.abort();
     };
-  }, [isInviteRoute]);
+  }, [isInviteRoute, applyAuthenticatedUser, applyUnauthenticated]);
 
   const refreshSession = useCallback(async (): Promise<UsuarioSessao | null> => {
     try {
       const me = await getMe();
-      sessionResolvedRef.current = true;
-      setUser(me);
-      setStatus('authenticated');
+      applyAuthenticatedUser(me);
       return me;
     } catch {
-      sessionResolvedRef.current = true;
-      setUser(null);
-      setStatus('unauthenticated');
+      applyUnauthenticated();
       return null;
     }
-  }, []);
+  }, [applyAuthenticatedUser, applyUnauthenticated]);
 
   const clearSession = useCallback(() => {
-    sessionResolvedRef.current = true;
-    setUser(null);
-    setStatus('unauthenticated');
-  }, []);
+    applyUnauthenticated();
+  }, [applyUnauthenticated]);
 
   const signOut = useCallback(async () => {
     try {
@@ -90,11 +102,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // 401 = sessão já expirada no servidor; qualquer outra falha mantém a sessão e avisa quem chamou.
       if (!(err instanceof ApiError && err.status === 401)) throw err;
     }
-    sessionResolvedRef.current = true;
-    setUser(null);
-    setStatus('unauthenticated');
+    applyUnauthenticated();
     navigate('/entrar', { replace: true });
-  }, [navigate]);
+  }, [applyUnauthenticated, navigate]);
+
+  const markTermoPendente = useCallback(() => {
+    clearQueryCache();
+    setUser((prev) => (prev ? { ...prev, termo_pendente: true } : prev));
+  }, []);
+
+  const markTermoAceito = useCallback(() => {
+    clearQueryCache();
+    setUser((prev) => (prev ? { ...prev, termo_pendente: false } : prev));
+  }, []);
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -103,8 +123,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       refreshSession,
       signOut,
       clearSession,
+      markTermoPendente,
+      markTermoAceito,
     }),
-    [status, user, refreshSession, signOut, clearSession],
+    [status, user, refreshSession, signOut, clearSession, markTermoPendente, markTermoAceito],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

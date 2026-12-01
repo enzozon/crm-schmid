@@ -102,13 +102,21 @@ export function LoginPage() {
         return;
       }
 
-      const targetPath =
-        location.state?.from &&
-        location.state.from.startsWith('/') &&
-        location.state.from !== '/entrar' &&
-        location.state.from !== '/convite'
-          ? location.state.from
-          : '/';
+      const from = location.state?.from;
+      let targetPath = '/';
+      if (me.papel === 'corretor') {
+        targetPath =
+          from && (from === '/portal' || from.startsWith('/portal/')) ? from : '/portal';
+      } else if (
+        from &&
+        from.startsWith('/') &&
+        from !== '/entrar' &&
+        from !== '/convite' &&
+        from !== '/portal' &&
+        !from.startsWith('/portal/')
+      ) {
+        targetPath = from;
+      }
       navigate(targetPath, { replace: true });
     } catch (error) {
       if (error instanceof ApiError) {

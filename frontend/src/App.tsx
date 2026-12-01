@@ -5,6 +5,7 @@ import { CorretorPage } from './pages/CorretorPage';
 import { HomePage } from './pages/HomePage';
 import { InvitePage } from './pages/InvitePage';
 import { LoginPage } from './pages/LoginPage';
+import { PortalApp } from './pages/portal/PortalApp';
 import { ProducaoComparativoPage } from './pages/producao/ProducaoComparativoPage';
 import { ProducaoCorretorasPage } from './pages/producao/ProducaoCorretorasPage';
 import { ProducaoFichaPage } from './pages/producao/ProducaoFichaPage';
@@ -31,7 +32,7 @@ function Redirect({ to, from }: { to: string; from?: string }) {
 
 function AppRoutes() {
   const { location } = useRouter();
-  const { status } = useAuth();
+  const { status, user } = useAuth();
 
   if (location.pathname === '/convite') {
     return <InvitePage />;
@@ -47,13 +48,29 @@ function AppRoutes() {
 
   if (location.pathname === '/entrar') {
     if (status === 'authenticated') {
-      return <Redirect to="/" />;
+      return <Redirect to={user?.papel === 'corretor' ? '/portal' : '/'} />;
     }
     return <LoginPage />;
   }
 
-  if (status !== 'authenticated') {
+  if (status !== 'authenticated' || !user) {
     return <Redirect to="/entrar" from={location.pathname} />;
+  }
+
+  const isPortalRoute =
+    location.pathname === '/portal' || location.pathname.startsWith('/portal/');
+
+  // Usuário com papel corretor só alcança /portal/*; qualquer outra URL redireciona.
+  if (user.papel === 'corretor') {
+    if (!isPortalRoute) {
+      return <Redirect to="/portal" />;
+    }
+    return <PortalApp key={user.id} />;
+  }
+
+  // Usuários internos não montam o portal externo.
+  if (isPortalRoute) {
+    return <Redirect to="/" />;
   }
 
   if (location.pathname === '/usuarios') {
