@@ -1,5 +1,6 @@
 # segredos e dados
 .env*
+!.env.bradesco.example
 mise.local.toml
 dados-reais/
 
