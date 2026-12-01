@@ -37,17 +37,19 @@ def _cnpj_valido(p: str) -> bool:
 def normalizar_documento(valor: object) -> Documento:
     if valor is None or (isinstance(valor, float) and math.isnan(valor)):
         return Documento(None, None, "sem_documento")
+    if isinstance(valor, bool) or (isinstance(valor, float) and math.isinf(valor)):
+        return Documento(None, None, "invalido")
     if isinstance(valor, float):  # Excel guarda como número e perde zeros à esquerda
         valor = int(valor)
     digitos = re.sub(r"\D", "", str(valor))
     if not digitos:
         return Documento(None, None, "sem_documento")
-    cpf = _cpf_valido(digitos)
+    cpf = len(digitos) <= 11 and _cpf_valido(digitos.zfill(11))
     cnpj = len(digitos) <= 14 and _cnpj_valido(digitos.zfill(14))
     if cpf and cnpj:
         return Documento(None, None, "ambiguo")
     if cpf:
-        return Documento("pf", digitos, None)
+        return Documento("pf", digitos.zfill(11), None)
     if cnpj:
         return Documento("pj", digitos.zfill(14), None)
     return Documento(None, None, "invalido")

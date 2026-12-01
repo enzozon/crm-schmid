@@ -77,3 +77,25 @@ def test_grupo() -> None:
 
 def test_sem_grupo() -> None:
     assert separar_grupo("XPTO LTDA \n") == ("XPTO LTDA", None)
+
+
+def test_cpf_com_zero_a_esquerda_perdido() -> None:
+    cpf = gerar_cpf("012345678")
+    assert normalizar_documento(float(int(cpf))) == Documento("pf", cpf, None)
+
+
+def test_ambiguo_com_10_digitos() -> None:
+    rng = Random(0)
+    for _ in range(2_000_000):
+        s = str(rng.randrange(10**9, 10**10))
+        if gerar_cpf(s.zfill(11)[:9]) == s.zfill(11) and gerar_cnpj(s.zfill(14)[:12]) == s.zfill(
+            14
+        ):
+            assert normalizar_documento(s) == Documento(None, None, "ambiguo")
+            return
+    raise AssertionError("sem exemplo")
+
+
+def test_nao_finito_e_bool_invalidos() -> None:
+    for v in (float("inf"), float("-inf"), True, False):
+        assert normalizar_documento(v) == Documento(None, None, "invalido")
