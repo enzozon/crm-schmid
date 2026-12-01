@@ -103,6 +103,48 @@ def test_crm_auth_executa_so_o_inventario(owner_engine: Engine, auth_engine: Eng
     assert relacoes == []
 
 
+# Sequências de public: (sequência, privilégio) que o papel tem. crm_app herda da 0001 o default
+# USAGE, SELECT (nextval só pelas tabelas com INSERT); UPDATE (setval) ninguém tem.
+SEQUENCIAS_SQL = (
+    "SELECT c.relname, p.priv FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace"
+    " CROSS JOIN unnest(ARRAY['USAGE', 'SELECT', 'UPDATE']) AS p(priv)"
+    " WHERE n.nspname = 'public' AND c.relkind = 'S'"
+    " AND has_sequence_privilege(CAST(:papel AS text), c.oid, p.priv)"
+)
+SEQUENCIAS_CRM_APP = {
+    (seq, priv)
+    for seq in ("rls_probe_id_seq", "auditoria_auth_id_seq")
+    for priv in ("USAGE", "SELECT")
+}
+
+
+def sequencias(conn: Any, papel: str) -> set[tuple[str, str]]:
+    return {(a, b) for a, b in conn.execute(text(SEQUENCIAS_SQL), {"papel": papel})}
+
+
+def confere_sequencias_e_grant_indevido(
+    owner_engine: Engine, papel: str, esperado: set[tuple[str, str]]
+) -> None:
+    with owner_engine.connect() as conn:
+        assert sequencias(conn, papel) == esperado
+        conn.rollback()
+        tx = conn.begin()
+        conn.execute(text(f"GRANT UPDATE ON SEQUENCE auditoria_auth_id_seq TO {papel}"))
+        indevido = sequencias(conn, papel)
+        tx.rollback()
+        assert sequencias(conn, papel) == esperado
+    # o grant temporário (desfeito) é detectado pela mesma consulta
+    assert indevido == esperado | {("auditoria_auth_id_seq", "UPDATE")}
+
+
+def test_crm_app_sequencias_so_o_esperado(owner_engine: Engine) -> None:
+    confere_sequencias_e_grant_indevido(owner_engine, "crm_app", SEQUENCIAS_CRM_APP)
+
+
+def test_crm_auth_sem_privilegio_em_sequencia(owner_engine: Engine, auth_engine: Engine) -> None:
+    confere_sequencias_e_grant_indevido(owner_engine, "crm_auth", set())
+
+
 @pytest.mark.parametrize(
     "sql",
     [
