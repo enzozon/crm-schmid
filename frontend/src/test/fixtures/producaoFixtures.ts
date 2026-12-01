@@ -5,8 +5,11 @@ import type {
   FichaCorretoraProducao,
   ListaCorretorasProducao,
   ListaImportacoes,
+  NaoVinculadoItem,
   PreviaImportacao,
+  RamoInternoItem,
   ReferenciasProducao,
+  VinculoProducao,
   VisaoGeralProducao,
 } from '../../api/producao';
 
@@ -560,3 +563,73 @@ export const HISTORICO_FIXTURE: ListaImportacoes = {
     },
   ],
 };
+
+export const PREVIA_BI_SEM_REF_FIXTURE: PreviaImportacao = {
+  id: 'imp-prev-bi-1',
+  fonte: 'bi_xlsx',
+  referencia: null,
+  arquivo_nome: 'Export_BI_Ficticio.xlsx',
+  arquivo_bytes: 98304,
+  contagens: { corretoras: 3, linhas: 6, parcelas: 0 },
+  soma: 480000,
+  total_confere: [
+    {
+      periodo: 'ano',
+      produto: 'total',
+      soma_corretores: 480000,
+      total_grupo: 480000,
+      confere: true,
+    },
+  ],
+  estrutura_completa: true,
+  substitui: null,
+  expira_em: '2026-12-01T18:00:00Z',
+  nao_vinculados: [],
+  duplicatas: 0,
+  avisos: [],
+};
+
+export const PREVIA_BI_COM_SUBSTITUI_FIXTURE: PreviaImportacao = {
+  ...PREVIA_BI_SEM_REF_FIXTURE,
+  id: 'imp-prev-bi-2',
+  referencia: '2026-11-25',
+  substitui: {
+    id: 'imp-bi-ativo-1',
+    referencia: '2026-11-25',
+    importado_em: '2026-11-24T12:00:00Z',
+    arquivo_nome: 'Export_BI_Anterior.xlsx',
+  },
+};
+
+export const NAO_VINCULADOS_FIXTURE: NaoVinculadoItem[] = [
+  {
+    chave_origem: 'DELTA CORRETORA FICTICIA',
+    linha_origem: 7,
+    nome_origem: 'Delta Corretora Fictícia',
+    documento: null,
+    realizado_ano: 125000,
+    premio_pa: null,
+  },
+  {
+    chave_origem: 'pa:19',
+    linha_origem: 19,
+    nome_origem: 'Corretora não vinculada',
+    documento: '11.***.***/0001-**',
+    realizado_ano: null,
+    premio_pa: 18450.75,
+  },
+];
+
+export const VINCULOS_FIXTURE: VinculoProducao[] = [
+  {
+    chave_origem: 'ALPHA CORRETORA FICTICIA LTDA',
+    corretor_id: 'corr-alpha',
+    corretor_nome: 'Alpha Corretora Fictícia Ltda',
+    criado_em: '2026-11-20T14:30:00Z',
+  },
+];
+
+export const RAMOS_INTERNOS_FIXTURE: RamoInternoItem[] = [
+  { codigo: 114, produto: 'residencial' },
+  { codigo: 531, produto: 'auto' },
+];

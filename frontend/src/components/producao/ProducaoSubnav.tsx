@@ -1,8 +1,16 @@
 import { useAuth } from '../../auth/AuthContext';
 import { Link, useRouter } from '../../router';
-import { podeImportarProducao } from '../../utils/producaoFormat';
+import { podeGerenciarRamosInternos, podeImportarProducao } from '../../utils/producaoFormat';
 import { formatarData } from '../../utils/documentos';
-import { IconBarChart, IconHistory, IconTrendingUp, IconUpload, IconUsers } from '../Icons';
+import {
+  IconBarChart,
+  IconHistory,
+  IconLink,
+  IconTag,
+  IconTrendingUp,
+  IconUpload,
+  IconUsers,
+} from '../Icons';
 
 interface ProducaoSubnavProps {
   atualizadoAte?: string | null;
@@ -12,6 +20,7 @@ export function ProducaoSubnav({ atualizadoAte }: ProducaoSubnavProps) {
   const { user } = useAuth();
   const { location } = useRouter();
   const canImport = podeImportarProducao(user?.papel);
+  const canManageRamos = podeGerenciarRamosInternos(user?.papel);
 
   const path = location.pathname;
   const isVisao = path === '/producao' || path === '/producao/';
@@ -22,6 +31,10 @@ export function ProducaoSubnav({ atualizadoAte }: ProducaoSubnavProps) {
   const isComparativo = path === '/producao/comparativo' || path === '/producao/comparativo/';
   const isImportar = path === '/producao/importar' || path === '/producao/importar/';
   const isHistorico = path === '/producao/historico' || path === '/producao/historico/';
+  const isNaoVinculados =
+    path === '/producao/nao-vinculados' || path === '/producao/nao-vinculados/';
+  const isRamosInternos =
+    path === '/producao/ramos-internos' || path === '/producao/ramos-internos/';
 
   return (
     <div className="producao-subnav">
@@ -68,7 +81,25 @@ export function ProducaoSubnav({ atualizadoAte }: ProducaoSubnavProps) {
               {IconHistory}
               <span>Histórico</span>
             </Link>
+            <Link
+              to="/producao/nao-vinculados"
+              className="producao-subnav-link"
+              aria-current={isNaoVinculados ? 'page' : undefined}
+            >
+              {IconLink}
+              <span>Não vinculados</span>
+            </Link>
           </>
+        ) : null}
+        {canManageRamos ? (
+          <Link
+            to="/producao/ramos-internos"
+            className="producao-subnav-link"
+            aria-current={isRamosInternos ? 'page' : undefined}
+          >
+            {IconTag}
+            <span>Ramos internos</span>
+          </Link>
         ) : null}
       </nav>
 

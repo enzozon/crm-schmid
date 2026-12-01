@@ -38,6 +38,7 @@ const ALLOWED_EXT_RE = /\.(pdf|xlsx|xls)$/i;
 
 interface FilaItem {
   localId: string;
+  arquivo: File;
   arquivoNome: string;
   arquivoBytes: number;
   status: 'enviando' | 'previa' | 'confirmando' | 'confirmado' | 'erro';
@@ -45,9 +46,13 @@ interface FilaItem {
   erro: string | null;
   previa: PreviaImportacao | null;
   referenciaInput: string;
+  referenciaEditavel: boolean;
+  atualizandoReferencia: boolean;
   vinculos: Record<number, string>;
   forcarMotivo: string;
 }
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function normalizarReferenciaParaApi(fonte: PreviaImportacao['fonte'], valor: string): string {
   const limpo = valor.trim();
@@ -56,6 +61,10 @@ function normalizarReferenciaParaApi(fonte: PreviaImportacao['fonte'], valor: st
     return `${limpo}-01`;
   }
   return limpo;
+}
+
+function isReferenciaCompleta(valor: string): boolean {
+  return ISO_DATE_RE.test(valor);
 }
 
 function referenciaParaInput(fonte: PreviaImportacao['fonte'], ref: string | null): string {
@@ -87,6 +96,18 @@ export function ProducaoImportarPage() {
   const fileInputId = useId();
   const refUploadInputId = useId();
   const seqRef = useRef(0);
+  const refreshControllersRef = useRef<Map<string, AbortController>>(new Map());
+  const refreshSeqRef = useRef<Map<string, number>>(new Map());
+
+  useEffect(() => {
+    const controllers = refreshControllersRef.current;
+    return () => {
+      for (const controller of controllers.values()) {
+        controller.abort();
+      }
+      controllers.clear();
+    };
+  }, []);
 
   const handleUnauthorized = useCallback(() => {
     clearSession();
@@ -131,6 +152,7 @@ export function ProducaoImportarPage() {
           ...prev,
           {
             localId,
+            arquivo,
             arquivoNome: arquivo.name,
             arquivoBytes: arquivo.size,
             status: 'erro',
@@ -138,6 +160,8 @@ export function ProducaoImportarPage() {
             erro: 'Formato não aceito. Envie arquivos .pdf, .xlsx ou .xls.',
             previa: null,
             referenciaInput: '',
+            referenciaEditavel: false,
+            atualizandoReferencia: false,
             vinculos: {},
             forcarMotivo: '',
           },
@@ -150,6 +174,7 @@ export function ProducaoImportarPage() {
           ...prev,
           {
             localId,
+            arquivo,
             arquivoNome: arquivo.name,
             arquivoBytes: arquivo.size,
             status: 'erro',
@@ -157,6 +182,8 @@ export function ProducaoImportarPage() {
             erro: 'Arquivo acima do limite de 20 MB.',
             previa: null,
             referenciaInput: '',
+            referenciaEditavel: false,
+            atualizandoReferencia: false,
             vinculos: {},
             forcarMotivo: '',
           },
@@ -168,6 +195,7 @@ export function ProducaoImportarPage() {
         ...prev,
         {
           localId,
+          arquivo,
           arquivoNome: arquivo.name,
           arquivoBytes: arquivo.size,
           status: 'enviando',
@@ -175,6 +203,8 @@ export function ProducaoImportarPage() {
           erro: null,
           previa: null,
           referenciaInput: '',
+          referenciaEditavel: false,
+          atualizandoReferencia: false,
           vinculos: {},
           forcarMotivo: '',
         },
@@ -195,6 +225,8 @@ export function ProducaoImportarPage() {
                   erro: null,
                   previa,
                   referenciaInput: referenciaParaInput(previa.fonte, previa.referencia),
+                  referenciaEditavel: !previa.referencia,
+                  atualizandoReferencia: false,
                 }
               : item,
           ),
@@ -233,8 +265,116 @@ export function ProducaoImportarPage() {
     void processarArquivos(files);
   };
 
-  const handleConfirmar = async (item: FilaItem) => {
+  const handleAlterarReferencia = async (item: FilaItem, novoValor: string) => {
     if (!item.previa) return;
+    const previaAtual = item.previa;
+
+    refreshControllersRef.current.get(item.localId)?.abort();
+    refreshControllersRef.current.delete(item.localId);
+
+    const refNormalizada = normalizarReferenciaParaApi(previaAtual.fonte, novoValor);
+    const deveAtualizar =
+      isReferenciaCompleta(refNormalizada) && refNormalizada !== previaAtual.referencia;
+
+    setFila((prev) =>
+      prev.map((row) =>
+        row.localId === item.localId
+          ? {
+              ...row,
+              referenciaInput: novoValor,
+              atualizandoReferencia: deveAtualizar,
+              erro: null,
+            }
+          : row,
+      ),
+    );
+
+    if (!deveAtualizar) {
+      return;
+    }
+
+    const reqSeq = (refreshSeqRef.current.get(item.localId) ?? 0) + 1;
+    refreshSeqRef.current.set(item.localId, reqSeq);
+    const controller = new AbortController();
+    refreshControllersRef.current.set(item.localId, controller);
+
+    try {
+      const novaPrevia = await uploadImportacaoProducao(
+        item.arquivo,
+        refNormalizada,
+        controller.signal,
+      );
+
+      if (
+        controller.signal.aborted ||
+        refreshSeqRef.current.get(item.localId) !== reqSeq
+      ) {
+        void descartarImportacaoProducao(novaPrevia.id).catch(() => {});
+        return;
+      }
+
+      refreshControllersRef.current.delete(item.localId);
+
+      const linhasPendentes = new Set(novaPrevia.nao_vinculados.map((nv) => nv.linha_origem));
+
+      setFila((prev) =>
+        prev.map((row) => {
+          if (row.localId !== item.localId) return row;
+          const vinculosPreservados: Record<number, string> = {};
+          for (const [linhaStr, corretorId] of Object.entries(row.vinculos)) {
+            const linha = Number(linhaStr);
+            if (linhasPendentes.has(linha) && corretorId) {
+              vinculosPreservados[linha] = corretorId;
+            }
+          }
+          return {
+            ...row,
+            previa: novaPrevia,
+            atualizandoReferencia: false,
+            erro: null,
+            vinculos: vinculosPreservados,
+          };
+        }),
+      );
+
+      if (previaAtual.id !== novaPrevia.id) {
+        void descartarImportacaoProducao(previaAtual.id).catch(() => {});
+      }
+
+      setStatusLive(
+        novaPrevia.substitui
+          ? `Prévia de ${item.arquivoNome} atualizada; substituirá snapshot ativo.`
+          : `Prévia de ${item.arquivoNome} atualizada para a nova referência.`,
+      );
+    } catch (error: unknown) {
+      if (
+        (error instanceof DOMException && error.name === 'AbortError') ||
+        controller.signal.aborted ||
+        refreshSeqRef.current.get(item.localId) !== reqSeq
+      ) {
+        return;
+      }
+      refreshControllersRef.current.delete(item.localId);
+      if (error instanceof ApiError && error.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      const msg =
+        error instanceof ApiError
+          ? (error.detail ?? `Erro HTTP ${error.status} ao atualizar a prévia.`)
+          : 'Não foi possível atualizar a prévia para a referência escolhida.';
+      setFila((prev) =>
+        prev.map((row) =>
+          row.localId === item.localId
+            ? { ...row, atualizandoReferencia: false, erro: msg }
+            : row,
+        ),
+      );
+    }
+  };
+
+  const handleConfirmar = async (item: FilaItem) => {
+    if (!item.previa || item.atualizandoReferencia) return;
     const previa = item.previa;
 
     if (!previa.estrutura_completa) {
@@ -242,11 +382,14 @@ export function ProducaoImportarPage() {
     }
 
     const refNormalizada = normalizarReferenciaParaApi(previa.fonte, item.referenciaInput);
-    if (!previa.referencia && !refNormalizada) {
+    if (!previa.referencia || (item.referenciaEditavel && previa.referencia !== refNormalizada)) {
       setFila((prev) =>
         prev.map((row) =>
           row.localId === item.localId
-            ? { ...row, erro: 'Informe a data de referência ou competência antes de confirmar.' }
+            ? {
+                ...row,
+                erro: 'Informe a data de referência e aguarde a atualização da prévia antes de confirmar.',
+              }
             : row,
         ),
       );
@@ -287,7 +430,7 @@ export function ProducaoImportarPage() {
 
     try {
       await confirmarImportacaoProducao(previa.id, {
-        referencia: refNormalizada || previa.referencia || undefined,
+        referencia: previa.referencia,
         substitui_esperado: previa.substitui?.id ?? null,
         vinculos: vinculosLista,
         forcar_motivo: precisaMotivo ? motivoLimpo : undefined,
@@ -321,6 +464,10 @@ export function ProducaoImportarPage() {
   };
 
   const handleDescartar = async (item: FilaItem) => {
+    refreshControllersRef.current.get(item.localId)?.abort();
+    refreshControllersRef.current.delete(item.localId);
+    refreshSeqRef.current.set(item.localId, (refreshSeqRef.current.get(item.localId) ?? 0) + 1);
+
     if (item.previa && item.status !== 'confirmado') {
       try {
         await descartarImportacaoProducao(item.previa.id);
@@ -329,8 +476,9 @@ export function ProducaoImportarPage() {
           handleUnauthorized();
           return;
         }
-        const erro = (error instanceof ApiError && error.detail)
-          || 'Não foi possível descartar a prévia.';
+        const erro =
+          (error instanceof ApiError && error.detail) ||
+          'Não foi possível descartar a prévia.';
         setFila((prev) =>
           prev.map((row) => (row.localId === item.localId ? { ...row, erro } : row)),
         );
@@ -435,14 +583,19 @@ export function ProducaoImportarPage() {
               {fila.map((item) => {
                 const previa = item.previa;
                 const precisaMotivo = previa ? totalDiverge(previa) : false;
-                const faltaReferencia = previa
-                  ? !previa.referencia && !item.referenciaInput.trim()
+                const refNormalizada = previa
+                  ? normalizarReferenciaParaApi(previa.fonte, item.referenciaInput)
+                  : '';
+                const referenciaPendente = previa
+                  ? !previa.referencia ||
+                    (item.referenciaEditavel && previa.referencia !== refNormalizada)
                   : false;
                 const bloquearConfirmar =
                   !previa ||
                   item.status === 'confirmando' ||
+                  item.atualizandoReferencia ||
                   !previa.estrutura_completa ||
-                  faltaReferencia ||
+                  referenciaPendente ||
                   (precisaMotivo && item.forcarMotivo.trim().length < 10);
 
                 return (
@@ -459,6 +612,8 @@ export function ProducaoImportarPage() {
                       <div>
                         {item.status === 'enviando' ? (
                           <span className="badge badge-neutral">Gerando prévia…</span>
+                        ) : item.atualizandoReferencia ? (
+                          <span className="badge badge-neutral">Atualizando prévia…</span>
                         ) : item.status === 'confirmado' ? (
                           <span className="badge badge-success">
                             {IconCheck}
@@ -546,8 +701,16 @@ export function ProducaoImportarPage() {
                             {IconWarning}
                             <span>
                               Esta publicação substituirá o snapshot ativo de{' '}
-                              <strong>{formatarData(previa.substitui.referencia)}</strong>{' '}
-                              (importado em {formatarDataHora(previa.substitui.importado_em)}).
+                              <strong>
+                                {previa.fonte === 'premio_aceito_xls'
+                                  ? formatarCompetencia(previa.substitui.referencia)
+                                  : formatarData(previa.substitui.referencia)}
+                              </strong>{' '}
+                              (importado em {formatarDataHora(previa.substitui.importado_em)}
+                              {previa.substitui.arquivo_nome
+                                ? ` · ${previa.substitui.arquivo_nome}`
+                                : ''}
+                              ).
                             </span>
                           </div>
                         ) : null}
@@ -563,7 +726,7 @@ export function ProducaoImportarPage() {
                           Prévia expira em {formatarDataHora(previa.expira_em)}.
                         </p>
 
-                        {!previa.referencia ? (
+                        {item.referenciaEditavel || !previa.referencia ? (
                           <div className="field">
                             <label
                               htmlFor={`ref-${item.localId}`}
@@ -578,17 +741,16 @@ export function ProducaoImportarPage() {
                               type={previa.fonte === 'premio_aceito_xls' ? 'month' : 'date'}
                               className="input"
                               value={item.referenciaInput}
+                              disabled={item.status === 'confirmando'}
                               onChange={(e) => {
-                                const value = e.target.value;
-                                setFila((prev) =>
-                                  prev.map((row) =>
-                                    row.localId === item.localId
-                                      ? { ...row, referenciaInput: value, erro: null }
-                                      : row,
-                                  ),
-                                );
+                                void handleAlterarReferencia(item, e.target.value);
                               }}
                             />
+                            {item.atualizandoReferencia ? (
+                              <span className="chart-note" role="status">
+                                Atualizando prévia para verificar substituições…
+                              </span>
+                            ) : null}
                           </div>
                         ) : (
                           <p className="chart-note">

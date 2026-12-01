@@ -68,15 +68,17 @@ export function ProducaoVazio({
   );
 }
 
-export function ProducaoAcessoRestrito() {
+export function ProducaoAcessoRestrito({
+  mensagem = 'Esta área está disponível apenas para perfis gestor e administrativo.',
+}: {
+  mensagem?: string;
+} = {}) {
   return (
     <section className="surface-card empty-state" aria-labelledby="acesso-restrito-heading">
       <h1 id="acesso-restrito-heading" className="empty-title">
         Acesso restrito
       </h1>
-      <p className="empty-desc">
-        Esta área está disponível apenas para perfis gestor e administrativo.
-      </p>
+      <p className="empty-desc">{mensagem}</p>
       <Link to="/producao" className="btn btn-secondary">
         Voltar para Visão geral
       </Link>

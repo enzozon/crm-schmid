@@ -2,6 +2,7 @@ import type {
   FonteProducao,
   PeriodoProducao,
   ProdutoProducao,
+  ProdutoRamoInterno,
   SituacaoImportacao,
   StatusComparativo,
 } from '../api/producao';
@@ -56,6 +57,23 @@ export const PRODUTO_LABEL: Record<ProdutoProducao, string> = {
   demais_re: 'Demais RE',
 };
 
+export const PRODUTO_RAMO_INTERNO_LABEL: Record<ProdutoRamoInterno, string> = {
+  auto: 'Auto',
+  residencial: 'Residencial',
+  demais_re: 'Demais RE',
+  re_sem_classificacao: 'RE sem classificação',
+};
+
+export const PRODUTOS_RAMO_INTERNO_OPCOES: readonly {
+  valor: ProdutoRamoInterno;
+  label: string;
+}[] = [
+  { valor: 'auto', label: 'Auto' },
+  { valor: 'residencial', label: 'Residencial' },
+  { valor: 'demais_re', label: 'Demais RE' },
+  { valor: 're_sem_classificacao', label: 'RE sem classificação' },
+] as const;
+
 export const PERIODO_LABEL: Record<PeriodoProducao, string> = {
   mes: 'Mês',
   ano: 'Acumulado do ano',
@@ -99,6 +117,10 @@ export const STATUS_COMPARATIVO_LABEL: Record<StatusComparativo, string> = {
 
 export function podeImportarProducao(papel: Papel | undefined): boolean {
   return papel === 'gestor' || papel === 'administrativo';
+}
+
+export function podeGerenciarRamosInternos(papel: Papel | undefined): boolean {
+  return papel === 'gestor';
 }
 
 export function formatarMoeda(valor: number | null | undefined): string {
