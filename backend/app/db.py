@@ -153,16 +153,26 @@ def conferir_papeis(database_url: str | None, auth_database_url: str | None) -> 
         ("DATABASE_URL", make_app_engine, database_url),
         ("AUTH_DATABASE_URL", make_auth_engine, auth_database_url),
     ):
-        engine = fabrica(url)
+        falhou = False
+        engine: Engine | None = None
         try:
+            # a construção também fica aqui: DSN malformada (ex.: porta não numérica) ecoa a DSN
+            engine = fabrica(url)
             with engine.connect():
                 pass
-        except RuntimeError:
-            raise
+        except RuntimeError as erro:
+            if not str(erro).startswith("Conexão "):
+                falhou = True
+            else:
+                raise  # recusa do guard de papel: leva só o nome do papel
         except Exception:
-            raise RuntimeError(f"{nome}: falha ao conectar") from None
+            falhou = True
         finally:
-            engine.dispose()
+            if engine is not None:
+                engine.dispose()
+        if falhou:
+            # fora do except: nem __cause__ nem __context__ guardam a DSN
+            raise RuntimeError(f"{nome}: falha ao conectar")
 
 
 def exige_papel(conn: Connection, nome: str) -> None:

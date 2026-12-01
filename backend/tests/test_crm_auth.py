@@ -466,3 +466,21 @@ def test_0005_0006_descem_e_voltam_a_acl_da_0004(owner_engine: Engine) -> None:
     assert descida == original
     assert _acl(owner_engine) == cabeca
     assert cabeca != original
+
+
+@pytest.mark.parametrize("variavel", ["DATABASE_URL", "AUTH_DATABASE_URL"])
+def test_dsn_invalida_nao_vaza_na_mensagem_nem_na_causa(variavel: str) -> None:
+    ruim = "postgresql://usuario_ficticio:senha_ficticia@host-ficticio:porta_x/banco_ficticio"
+    app_url = "postgresql://app_ficticio:outra_ficticia@host-ficticio:porta_y/outro_ficticio"
+    if variavel == "AUTH_DATABASE_URL":
+        app_url = os.environ.get("DATABASE_URL", "")
+        if not app_url:
+            pytest.skip("DATABASE_URL não definida")
+    with pytest.raises(RuntimeError) as erro:
+        conferir_papeis(ruim, app_url) if variavel == "DATABASE_URL" else conferir_papeis(
+            app_url, ruim
+        )
+    assert str(erro.value) == f"{variavel}: falha ao conectar"
+    assert erro.value.__cause__ is None and erro.value.__context__ is None
+    for pedaco in (ruim, "usuario_ficticio", "senha_ficticia", "host-ficticio", "porta_x"):
+        assert pedaco not in repr(erro.value)
