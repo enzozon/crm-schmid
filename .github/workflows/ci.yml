@@ -60,6 +60,8 @@ jobs:
       # papéis de teste iguais aos de dev: app sem dono/superusuário (RLS vale), migrações como dono
       DATABASE_URL: postgresql://crm_app:crm_app@localhost:5432/app_test
       MIGRATION_DATABASE_URL: postgresql://crm_owner:crm_owner@localhost:5432/app_test
+      # spec 009: login, convite e gestão de usuários rodam como crm_auth
+      AUTH_DATABASE_URL: postgresql://crm_auth:crm_auth@localhost:5432/app_test
       # valores fictícios só para os testes de autenticação (spec 005)
       AUTH_SECRET: segredo-de-teste-do-ci
       FRONTEND_ORIGIN: http://localhost:5173
@@ -85,6 +87,24 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy .
+      - name: migração 0005 recusa cluster sem o papel crm_auth (spec 009)
+        if: hashFiles('backend/alembic.ini') != ''
+        run: |
+          DATABASE_URL="$MIGRATION_DATABASE_URL" uv run alembic upgrade 0004
+          if DATABASE_URL="$MIGRATION_DATABASE_URL" uv run alembic upgrade head > saida.log 2>&1; then
+            echo "0005 subiu sem o papel crm_auth"; exit 1
+          fi
+          grep -q "Papel 'crm_auth' não existe no cluster" saida.log
+          DATABASE_URL="$MIGRATION_DATABASE_URL" uv run alembic current | grep -q "0004"
+          DATABASE_URL="$MIGRATION_DATABASE_URL" uv run alembic downgrade base
+      - name: papel crm_auth e TEMP (spec 009)
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d app_test -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE crm_auth LOGIN PASSWORD 'crm_auth' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
+          REVOKE TEMP ON DATABASE app_test FROM PUBLIC;
+          SQL
       - name: migrações (sobe, desce, sobe)
         if: hashFiles('backend/alembic.ini') != ''
         run: |

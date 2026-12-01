@@ -1,6 +1,7 @@
 import logging
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
 from fastapi.encoders import jsonable_encoder
@@ -8,15 +9,26 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from app.auth.rotas import router as auth_router
 from app.corretores.rotas import router as corretores_router
+from app.db import conferir_papeis
 from app.producao.rotas import router as producao_router
 from app.settings import get_settings
 from app.usuarios.rotas import router as usuarios_router
 from app.usuarios.rotas import router_responsaveis
 
-app = FastAPI(title="CRM Schmid API")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    """Não aceita tráfego sem os dois papéis certos (crm_app e crm_auth, spec 009)."""
+    settings = get_settings()
+    conferir_papeis(settings.database_url, settings.auth_database_url)
+    yield
+
+
+app = FastAPI(title="CRM Schmid API", lifespan=lifespan)
 
 
 def sem_query_string(registro: logging.LogRecord) -> bool:
@@ -46,6 +58,14 @@ async def validacao_sem_eco(_request: Request, exc: RequestValidationError) -> J
             limpo["loc"] = (*erro["loc"][:-1], "campo_desconhecido")
         erros.append(limpo)
     return JSONResponse(status_code=422, content={"detail": jsonable_encoder(erros)})
+
+
+@app.exception_handler(PoolTimeoutError)
+async def pool_esgotado(_request: Request, _exc: PoolTimeoutError) -> JSONResponse:
+    """Pool de conexões esgotado (ex.: rajada de logins no pool de 3 de crm_auth)."""
+    return JSONResponse(
+        {"detail": "Serviço ocupado; tente de novo"}, status_code=503, headers={"Retry-After": "5"}
+    )
 
 
 @app.middleware("http")

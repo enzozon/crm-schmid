@@ -7,10 +7,10 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import text
+from sqlalchemy import TextClause, text
 
 from app.auth import seguranca
-from app.auth.deps import DbDep, erros_de_negocio, exige_papel
+from app.auth.deps import DbDep, DbGestorAuthDep, erros_de_negocio, exige_papel
 from app.settings import get_settings
 
 router = APIRouter(
@@ -63,9 +63,6 @@ class UsuarioPatch(BaseModel):
     ativo: bool | None = None
 
 
-_SELECT_USUARIO = "SELECT id, nome, email, papel::text AS papel, ativo, pendente FROM usuarios"
-
-
 def _link(token: str) -> str:
     # Fragmento: o token não vai ao servidor do frontend nem a logs/Referer.
     return f"{get_settings().frontend_origin}/convite#t={token}"
@@ -77,12 +74,17 @@ def _ip(request: Request) -> str | None:
 
 @router.get("")
 def listar(db: DbDep) -> list[UsuarioOut]:
-    linhas = db.execute(text(f"{_SELECT_USUARIO} ORDER BY nome, email")).mappings()
+    linhas = db.execute(
+        text(
+            "SELECT id, nome, email, papel::text AS papel, ativo, pendente FROM usuarios"
+            " ORDER BY nome, email"
+        )
+    ).mappings()
     return [UsuarioOut.model_validate(dict(linha)) for linha in linhas]
 
 
 @router.post("/convites", status_code=201, responses={409: {}})
-def convidar(dados: ConviteIn, request: Request, db: DbDep) -> ConviteCriadoOut:
+def convidar(dados: ConviteIn, request: Request, db: DbGestorAuthDep) -> ConviteCriadoOut:
     token = seguranca.novo_token()
     with erros_de_negocio():
         criado = db.execute(
@@ -103,30 +105,41 @@ def convidar(dados: ConviteIn, request: Request, db: DbDep) -> ConviteCriadoOut:
     )
 
 
-def _novo_link(funcao: str, usuario_id: uuid.UUID, request: Request, db: DbDep) -> ConviteOut:
+_REEMITIR = text("SELECT auth_reemitir_convite(:u, :h, :ip)")
+_REDEFINIR = text("SELECT auth_redefinir_acesso(:u, :h, :ip)")
+
+
+def _novo_link(
+    sql: TextClause, usuario_id: uuid.UUID, request: Request, db: DbGestorAuthDep
+) -> ConviteOut:
     token = seguranca.novo_token()
     with erros_de_negocio():
         expira_em = db.execute(
-            text(f"SELECT {funcao}(:u, :h, :ip)"),
-            {"u": usuario_id, "h": seguranca.hash_token(token), "ip": _ip(request)},
+            sql, {"u": usuario_id, "h": seguranca.hash_token(token), "ip": _ip(request)}
         ).scalar_one()
     return ConviteOut(link=_link(token), expira_em=expira_em)
 
 
 @router.post("/{usuario_id}/convite", status_code=201, responses={404: {}, 409: {}})
-def reemitir_convite(usuario_id: uuid.UUID, request: Request, db: DbDep) -> ConviteOut:
-    return _novo_link("auth_reemitir_convite", usuario_id, request, db)
+def reemitir_convite(usuario_id: uuid.UUID, request: Request, db: DbGestorAuthDep) -> ConviteOut:
+    return _novo_link(_REEMITIR, usuario_id, request, db)
 
 
 @router.post("/{usuario_id}/redefinir-acesso", status_code=201, responses={404: {}, 409: {}})
-def redefinir_acesso(usuario_id: uuid.UUID, request: Request, db: DbDep) -> ConviteOut:
-    return _novo_link("auth_redefinir_acesso", usuario_id, request, db)
+def redefinir_acesso(usuario_id: uuid.UUID, request: Request, db: DbGestorAuthDep) -> ConviteOut:
+    return _novo_link(_REDEFINIR, usuario_id, request, db)
 
 
 @router.patch("/{usuario_id}", responses={404: {}, 409: {}})
-def alterar(usuario_id: uuid.UUID, dados: UsuarioPatch, request: Request, db: DbDep) -> UsuarioOut:
+def alterar(
+    usuario_id: uuid.UUID,
+    dados: UsuarioPatch,
+    request: Request,
+    db_auth: DbGestorAuthDep,
+    db: DbDep,
+) -> UsuarioOut:
     with erros_de_negocio():
-        db.execute(
+        db_auth.execute(
             text("SELECT auth_alterar_usuario(:u, :n, CAST(:p AS papel_usuario), :a, :ip)"),
             {
                 "u": usuario_id,
@@ -136,7 +149,14 @@ def alterar(usuario_id: uuid.UUID, dados: UsuarioPatch, request: Request, db: Db
                 "ip": _ip(request),
             },
         )
-    linha = db.execute(text(f"{_SELECT_USUARIO} WHERE id = :u"), {"u": usuario_id}).mappings()
+    db_auth.commit()  # crm_auth não lê usuarios: relê pela conexão crm_app, já confirmado
+    linha = db.execute(
+        text(
+            "SELECT id, nome, email, papel::text AS papel, ativo, pendente FROM usuarios"
+            " WHERE id = :u"
+        ),
+        {"u": usuario_id},
+    ).mappings()
     return UsuarioOut.model_validate(dict(linha.one()))
 
 

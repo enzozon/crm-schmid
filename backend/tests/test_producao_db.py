@@ -18,7 +18,7 @@ from sqlalchemy.exc import DBAPIError
 import tests.test_carteira_db as carteira
 from app import cli
 from app.db import make_app_engine
-from tests.conftest import criar_inquilino, db_url
+from tests.conftest import criar_inquilino, db_url, exige_crm_auth
 
 BACKEND = Path(__file__).resolve().parent.parent
 MARCADOR = "SEGURADO-MARCADOR-TESTE"
@@ -980,5 +980,6 @@ def sem_conexoes_do_app(app_engine: Engine, limpa_auth: None) -> Iterator[None]:
 
 @pytest.mark.usefixtures("sem_conexoes_do_app")
 def test_migracao_desce_e_sobe() -> None:
+    exige_crm_auth()  # 0005 exige o papel crm_auth
     for alvo in (("downgrade", "0003"), ("upgrade", "head")):
         subprocess.run(["alembic", *alvo], cwd=BACKEND, check=True, capture_output=True)

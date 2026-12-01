@@ -208,3 +208,11 @@ Sem tabela nova.
 - Opção (b)/(c), troca de algoritmo de hash, pgcrypto, confirmação extra para convite de gestor.
 - O código do `wt-db` (agentes-hub) e o provisionamento do staging (#15): aqui só o que precisam.
 - Reduzir o INSERT de `crm_app` em `auditoria_auth` (achado à parte).
+
+## Desvios na implementação (c36)
+- **Limite do aceite de convite**: os limiares de `auth_registrar_tentativa` (5/20/30) não dão "10 falhas por IP em 15 min". Nova função `auth_limite_convite(chave bytea, falhou boolean)` (0005, SECURITY DEFINER, advisory lock), que conta só falhas em `login_tentativas` com `ip = 'convite'` e chave HMAC do IP. A lista de crm_auth passa a ter 11 funções.
+- **Token de convite inválido continua 404** (não 400), para não mudar o contrato HTTP nem o frontend. O OpenAPI ganhou só 429/503 documentados.
+- **auth_sessao e "credencial_versao divergente"**: `sessoes` não guarda versão. A 0006 exige usuário ativo com `senha_hash` não nula; versão divergente já é coberta porque toda troca de versão (papel, ativo, redefinição) apaga as sessões na mesma transação.
+- **Inventário de PUBLIC (0006)**: além das auth_*, PUBLIC executava `app_current_tenant`, `cpf_valido`, `cnpj_valido`, `producao_chave`, `producao_total_confere` e o gatilho `interacoes_antes_inserir`. A 0006 revoga de PUBLIC as seis, concede as cinco não-gatilho a crm_app e recusa migrar se o banco divergir do inventário.
+- **Default privilege global** (`ALTER DEFAULT PRIVILEGES FOR ROLE crm_owner REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC`, sem `IN SCHEMA`): a forma por schema não revoga o padrão do Postgres.
+- **Testes locais**: sem o papel crm_auth no cluster, os testes que fazem login ou usam crm_auth são pulados fora do CI (`exige_crm_auth`); no CI (`CI` definido) a falha de conexão derruba o teste.

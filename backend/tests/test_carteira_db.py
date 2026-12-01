@@ -15,7 +15,7 @@ from sqlalchemy.exc import DBAPIError
 
 from app import cli
 from app.auth.seguranca import hash_token
-from tests.conftest import criar_inquilino, criar_sessao, criar_usuario
+from tests.conftest import criar_inquilino, criar_sessao, criar_usuario, exige_crm_auth
 
 BACKEND = Path(__file__).resolve().parent.parent
 
@@ -804,5 +804,6 @@ def sem_conexoes_do_app(app_engine: Engine, limpa_auth: None) -> Iterator[None]:
 
 @pytest.mark.usefixtures("sem_conexoes_do_app")
 def test_migracao_desce_e_sobe() -> None:
+    exige_crm_auth()  # 0005 exige o papel crm_auth
     for alvo in (("downgrade", "0002"), ("upgrade", "head")):
         subprocess.run(["alembic", *alvo], cwd=BACKEND, check=True, capture_output=True)

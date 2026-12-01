@@ -40,11 +40,20 @@ def canonizar_email(email: str) -> str:
     return email.strip().lower()
 
 
-def chave_email(email: str) -> bytes:
+def _hmac(valor: str) -> bytes:
     segredo = get_settings().auth_secret
     if not segredo:
         raise RuntimeError("AUTH_SECRET não definida")
-    return hmac.new(segredo.encode(), canonizar_email(email).encode(), hashlib.sha256).digest()
+    return hmac.new(segredo.encode(), valor.encode(), hashlib.sha256).digest()
+
+
+def chave_email(email: str) -> bytes:
+    return _hmac(canonizar_email(email))
+
+
+def chave_convite(ip: str) -> bytes:
+    """Chave do limite de falhas no convite (por IP); prefixo separa do espaço dos e-mails."""
+    return _hmac("convite:" + ip)
 
 
 def novo_token() -> str:
