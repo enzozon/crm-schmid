@@ -16,6 +16,7 @@ import type { CorretorResumo } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
 import { IconAlert, IconCheck, IconUpload } from '../../components/Icons';
+import { ModalDialog } from '../../components/ModalDialog';
 import {
   ProducaoAcessoRestrito,
   ProducaoErro,
@@ -34,6 +35,25 @@ import {
   podeImportarProducao,
   SITUACAO_IMPORTACAO_LABEL,
 } from '../../utils/producaoFormat';
+
+const CONFIRMAR_TRANSFERENCIA_PREFIX = 'confirmar_transferencia:';
+
+interface ConfirmacaoTransferencia {
+  chaveOrigem: string;
+  nomeExibicao: string;
+  corretorId: string;
+  corretorNome: string;
+  importacoes: string[];
+  linhas: number;
+}
+
+function parseConfirmarTransferencia(detail: string | undefined): number | null {
+  if (!detail?.startsWith(CONFIRMAR_TRANSFERENCIA_PREFIX)) return null;
+  const raw = detail.slice(CONFIRMAR_TRANSFERENCIA_PREFIX.length).trim();
+  if (!/^\d+$/.test(raw)) return null;
+  const linhas = Number.parseInt(raw, 10);
+  return Number.isSafeInteger(linhas) ? linhas : null;
+}
 
 function isItemPremioAceito(item: NaoVinculadoItem): boolean {
   return item.chave_origem.startsWith('pa:');
@@ -63,6 +83,8 @@ export function ProducaoNaoVinculadosPage() {
   const [selecaoVinculos, setSelecaoVinculos] = useState<Record<string, string>>({});
   const [importacoesEscopo, setImportacoesEscopo] = useState<string[]>([]);
   const [salvandoChave, setSalvandoChave] = useState<string | null>(null);
+  const [confirmacaoTransferencia, setConfirmacaoTransferencia] =
+    useState<ConfirmacaoTransferencia | null>(null);
 
   const [documentoInput, setDocumentoInput] = useState('');
   const [reprocessando, setReprocessando] = useState(false);
@@ -190,13 +212,13 @@ export function ProducaoNaoVinculadosPage() {
     );
   };
 
-  const handleVincular = async (chaveOrigem: string, nomeExibicao: string, corretorId: string) => {
-    if (!corretorId) {
-      setActionError('Escolha um corretor da Carteira antes de vincular.');
-      setActionSuccess(null);
-      return;
-    }
-
+  const executarVinculo = async (
+    chaveOrigem: string,
+    nomeExibicao: string,
+    corretorId: string,
+    importacoes: string[],
+    confirmar: boolean,
+  ) => {
     setSalvandoChave(chaveOrigem);
     setActionError(null);
     setActionSuccess(null);
@@ -205,10 +227,11 @@ export function ProducaoNaoVinculadosPage() {
       const res = await salvarVinculoProducao({
         chave_origem: chaveOrigem,
         corretor_id: corretorId,
-        importacoes: importacoesEscopo,
-        confirmar: false,
+        importacoes,
+        confirmar,
       });
 
+      setConfirmacaoTransferencia(null);
       setActionSuccess(
         `Vínculo salvo para ${nomeExibicao} → ${res.vinculo.corretor_nome} (${res.linhas_alteradas} linha(s) atualizada(s)).`,
       );
@@ -225,9 +248,27 @@ export function ProducaoNaoVinculadosPage() {
       setReloadKey((k) => k + 1);
     } catch (error: unknown) {
       if (error instanceof ApiError && error.status === 401) {
+        setConfirmacaoTransferencia(null);
         handleUnauthorized();
         return;
       }
+      if (!confirmar && error instanceof ApiError && error.status === 409) {
+        const linhas = parseConfirmarTransferencia(error.detail);
+        if (linhas !== null) {
+          const corretorNome =
+            corretores.find((corr) => corr.id === corretorId)?.nome ?? 'o corretor selecionado';
+          setConfirmacaoTransferencia({
+            chaveOrigem,
+            nomeExibicao,
+            corretorId,
+            corretorNome,
+            importacoes: [...importacoes],
+            linhas,
+          });
+          return;
+        }
+      }
+      setConfirmacaoTransferencia(null);
       setActionError(
         error instanceof ApiError && error.detail
           ? error.detail
@@ -236,6 +277,35 @@ export function ProducaoNaoVinculadosPage() {
     } finally {
       setSalvandoChave(null);
     }
+  };
+
+  const handleVincular = async (chaveOrigem: string, nomeExibicao: string, corretorId: string) => {
+    if (!corretorId) {
+      setActionError('Escolha um corretor da Carteira antes de vincular.');
+      setActionSuccess(null);
+      return;
+    }
+
+    await executarVinculo(chaveOrigem, nomeExibicao, corretorId, importacoesEscopo, false);
+  };
+
+  const confirmandoTransferencia =
+    confirmacaoTransferencia !== null && salvandoChave === confirmacaoTransferencia.chaveOrigem;
+
+  const handleFecharConfirmacao = useCallback(() => {
+    if (confirmandoTransferencia) return;
+    setConfirmacaoTransferencia(null);
+  }, [confirmandoTransferencia]);
+
+  const handleConfirmarTransferencia = async () => {
+    if (!confirmacaoTransferencia) return;
+    await executarVinculo(
+      confirmacaoTransferencia.chaveOrigem,
+      confirmacaoTransferencia.nomeExibicao,
+      confirmacaoTransferencia.corretorId,
+      confirmacaoTransferencia.importacoes,
+      true,
+    );
   };
 
   const handleReprocessar = async (event: FormEvent<HTMLFormElement>) => {
@@ -670,6 +740,48 @@ export function ProducaoNaoVinculadosPage() {
           </section>
         </div>
       )}
+
+      <ModalDialog
+        open={confirmacaoTransferencia !== null}
+        title="Confirmar transferência para corretor com portal"
+        description={
+          confirmacaoTransferencia
+            ? `${confirmacaoTransferencia.linhas} ${
+                confirmacaoTransferencia.linhas === 1 ? 'linha vai' : 'linhas vão'
+              } para ${confirmacaoTransferencia.corretorNome}, que tem acesso ao portal do corretor.`
+            : undefined
+        }
+        onClose={handleFecharConfirmacao}
+        footer={
+          <>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={handleFecharConfirmacao}
+              disabled={confirmandoTransferencia}
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => void handleConfirmarTransferencia()}
+              disabled={confirmandoTransferencia}
+              aria-busy={confirmandoTransferencia}
+            >
+              {confirmandoTransferencia ? 'Confirmando…' : 'Confirmar transferência'}
+            </button>
+          </>
+        }
+      >
+        <div className="alert alert-warn" role="status">
+          {IconAlert}
+          <span>
+            Ao confirmar, o corretor passará a ver essas parcelas no portal, inclusive o nome do
+            segurado.
+          </span>
+        </div>
+      </ModalDialog>
     </AppShell>
   );
 }

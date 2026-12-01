@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
 import {
@@ -184,6 +184,7 @@ describe('Não vinculados e Ramos internos (acesso por papel, vínculos e ediç�
       chave_origem: 'DELTA CORRETORA FICTICIA',
       corretor_id: 'corr-beta',
       importacoes: ['imp-hist-1'],
+      confirmar: false,
     });
     await waitFor(() => {
       expect(screen.queryByText('Delta Corretora Fictícia')).not.toBeInTheDocument();
@@ -198,6 +199,115 @@ describe('Não vinculados e Ramos internos (acesso por papel, vínculos e ediç�
       await screen.findByText(/Reprocessamento concluído: 3 linha\(s\) de Prêmio Aceito vinculada\(s\)/i),
     ).toBeInTheDocument();
     expect(reprocessarBody).toEqual({ documento: '11222333000181' });
+  });
+
+  it('409 confirmar_transferencia abre diálogo; cancelar não reenvia; confirmar reenvia com confirmar true', async () => {
+    window.history.replaceState(null, '', '/producao/nao-vinculados');
+    const putCalls: Array<{
+      body: Record<string, unknown> | null;
+      requestedWith: string | null;
+    }> = [];
+    let vinculados = false;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+
+      if (url.endsWith('/auth/me')) return jsonResponse(ADMIN_ME);
+      if (url.endsWith('/producao/referencias')) return jsonResponse(REFERENCIAS_ATIVAS);
+      if (url.includes('/corretores') && method === 'GET') return jsonResponse(CORRETORES_RESUMO);
+      if (url.includes('/producao/importacoes') && method === 'GET') {
+        return jsonResponse(HISTORICO_FIXTURE);
+      }
+      if (url.includes('/producao/nao-vinculados') && method === 'GET') {
+        return jsonResponse(vinculados ? [NAO_VINCULADOS_FIXTURE[1]] : NAO_VINCULADOS_FIXTURE);
+      }
+      if (url.endsWith('/producao/vinculos') && method === 'GET') {
+        return jsonResponse(VINCULOS_FIXTURE);
+      }
+      if (url.endsWith('/producao/vinculos') && method === 'PUT') {
+        const body =
+          typeof init?.body === 'string'
+            ? (JSON.parse(init.body) as Record<string, unknown>)
+            : null;
+        const headers = new Headers(init?.headers);
+        putCalls.push({ body, requestedWith: headers.get('X-Requested-With') });
+
+        if (!body?.confirmar) {
+          return jsonResponse({ detail: 'confirmar_transferencia:7' }, 409);
+        }
+
+        vinculados = true;
+        return jsonResponse({
+          vinculo: {
+            chave_origem: 'DELTA CORRETORA FICTICIA',
+            corretor_id: 'corr-beta',
+            corretor_nome: 'Beta Seguros Fictícia',
+            criado_em: '2026-11-30T19:00:00Z',
+          },
+          linhas_alteradas: 7,
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+
+    expect(await screen.findByText('Delta Corretora Fictícia')).toBeInTheDocument();
+
+    const impCheckbox = await screen.findByRole('checkbox', { name: /Mapa PDF · 25\/11\/2026/i });
+    fireEvent.click(impCheckbox);
+
+    const selectCorretor = screen.getByLabelText('Corretor para Delta Corretora Fictícia');
+    fireEvent.change(selectCorretor, { target: { value: 'corr-beta' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Vincular' }));
+
+    // 409 abre o diálogo com contagem de linhas e aviso de portal/segurado
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/7 linhas vão para Beta Seguros Fictícia/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/acesso ao portal/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/nome do segurado/i)).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(putCalls).toHaveLength(1);
+    expect(putCalls[0]).toEqual({
+      body: {
+        chave_origem: 'DELTA CORRETORA FICTICIA',
+        corretor_id: 'corr-beta',
+        importacoes: ['imp-hist-1'],
+        confirmar: false,
+      },
+      requestedWith: 'crm',
+    });
+
+    // Cancelar fecha o diálogo e não envia nada
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+    expect(putCalls).toHaveLength(1);
+
+    // Tentar novamente e confirmar reenvia com confirmar: true
+    fireEvent.click(screen.getByRole('button', { name: 'Vincular' }));
+    const confirmDialog = await screen.findByRole('dialog');
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Confirmar transferência' }));
+
+    expect(
+      await screen.findByText(/Vínculo salvo para Delta Corretora Fictícia.*7 linha\(s\)/i),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+    expect(putCalls).toHaveLength(3);
+    expect(putCalls[1]?.body?.confirmar).toBe(false);
+    expect(putCalls[2]).toEqual({
+      body: {
+        chave_origem: 'DELTA CORRETORA FICTICIA',
+        corretor_id: 'corr-beta',
+        importacoes: ['imp-hist-1'],
+        confirmar: true,
+      },
+      requestedWith: 'crm',
+    });
   });
 
   it('gestor acessa /producao/ramos-internos (e atalho /ramos-internos), edita ramo existente, adiciona novo e salva', async () => {
