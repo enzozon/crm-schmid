@@ -201,13 +201,31 @@ def test_previa_so_para_gestao_e_ativo_por_carteira(
             entrar(conn, equipe[quem])
             assert corretores_visiveis(conn) == ids  # nem o não vinculado
             assert contar(conn, "producao_grupo") == 0  # decisão 1
-            assert contar(conn, "importacoes_producao") == 1
+            assert contar(conn, "importacoes_producao") == 0  # resumo é do grupo
+            assert contar(conn, "importacoes_producao_ativas") == 1
             assert conn.execute(
                 text("SELECT pct_real_obj FROM producao_corretor")
             ).scalar_one() == Decimal("115.40")
     with app_engine.begin() as conn:
         entrar(conn, equipe["gestor"])
         assert corretores_visiveis(conn) == {corretores["x"], corretores["y"], None}
+
+
+def test_comercial_nao_le_resumo_da_importacao(
+    app_engine: Engine, equipe: dict[str, Pessoa], corretores: dict[str, uuid.UUID]
+) -> None:
+    mapa_publicado(app_engine, equipe["gestor"], NOMES)
+    with app_engine.begin() as conn:
+        entrar(conn, equipe["comercial"])
+        assert conn.execute(text("SELECT resumo FROM importacoes_producao")).all() == []
+        assert erro_sql(conn, "SELECT resumo FROM importacoes_producao_ativas") == "42703"
+        colunas = set(conn.execute(text("SELECT * FROM importacoes_producao_ativas")).keys())
+        assert colunas.isdisjoint({"resumo", "arquivo_nome", "arquivo_sha256", "importado_por"})
+    for quem in ("gestor", "administrativo"):
+        with app_engine.begin() as conn:
+            entrar(conn, equipe[quem])
+            resumos = conn.execute(text("SELECT resumo FROM importacoes_producao")).scalars()
+            assert [r["estrutura_completa"] for r in resumos] == [True], quem
 
 
 def test_forjar_guc_nao_muda_nada(

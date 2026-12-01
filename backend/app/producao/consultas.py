@@ -29,8 +29,8 @@ def corretor(db: Session, id: UUID) -> Row:
 def referencias(db: Session) -> s.ReferenciasProducao:
     ativos = linhas(
         db,
-        "SELECT referencia, fonte, importado_em FROM importacoes_producao"
-        " WHERE situacao = 'ativo' ORDER BY referencia DESC",
+        "SELECT referencia, fonte, importado_em FROM importacoes_producao_ativas"
+        " ORDER BY referencia DESC",
     )
     mapa = [s.ReferenciaItem.model_validate(r) for r in ativos if r["fonte"] == "mapa_pdf"]
     bi = [s.ReferenciaItem.model_validate(r) for r in ativos if r["fonte"] == "bi_xlsx"]
@@ -81,9 +81,9 @@ def pa(db: Session) -> list[Row]:
         """
         SELECT p.*, c.nome, c.documento
           FROM premio_aceito_corretor p
-          JOIN importacoes_producao i ON (i.tenant_id, i.id) = (p.tenant_id, p.importacao_id)
+          JOIN importacoes_producao_ativas i
+            ON (i.tenant_id, i.id) = (p.tenant_id, p.importacao_id)
           LEFT JOIN corretores c ON (c.tenant_id, c.id) = (p.tenant_id, p.corretor_id)
-         WHERE i.situacao = 'ativo'
          ORDER BY p.competencia, p.linha
         """,
     )

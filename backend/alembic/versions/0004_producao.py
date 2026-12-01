@@ -619,9 +619,22 @@ def importacao(tabela: str, situacao: str) -> str:
     )
 
 
+# Comercial não lê importacoes_producao (resumo traz totais do grupo, arquivo e importado_por):
+# só estes metadados das ativas, por esta visão do dono (filtro explícito de tenant e papel).
+VISAO_ATIVAS = f"""
+CREATE VIEW importacoes_producao_ativas WITH (security_barrier = true) AS
+SELECT tenant_id, id, fonte, referencia, situacao, importado_em, confirmado_em
+  FROM importacoes_producao
+ WHERE {TENANT} AND {INTERNOS} AND situacao = 'ativo'
+"""
+
+
 def ve_linha_de_corretor(tabela: str) -> str:
     """Gestão vê tudo; comercial só ativo e corretor visível pela política de corretores."""
-    ativo = importacao(tabela, "i.situacao = 'ativo'")
+    ativo = (
+        "EXISTS (SELECT 1 FROM importacoes_producao_ativas i"
+        f" WHERE i.tenant_id = {tabela}.tenant_id AND i.id = {tabela}.importacao_id)"
+    )
     return (
         f"{TENANT} AND ({GESTAO} OR ((SELECT app_current_papel()) = 'comercial'"
         f" AND corretor_id IS NOT NULL AND {ativo}"
@@ -653,8 +666,9 @@ WITH ocorrencias AS (
                             c.corretor_id, CASE WHEN c.corretor_id IS NULL THEN c.chave_origem END
            ) AS ocorrencias
       FROM producao_corretor c
-      JOIN importacoes_producao i ON (i.tenant_id, i.id) = (c.tenant_id, c.importacao_id)
-     WHERE i.situacao = 'ativo' AND i.fonte IN ('mapa_pdf', 'bi_xlsx')
+      JOIN importacoes_producao_ativas i
+        ON (i.tenant_id, i.id) = (c.tenant_id, c.importacao_id)
+     WHERE i.fonte IN ('mapa_pdf', 'bi_xlsx')
 ), ambiguas AS (
     SELECT importacao_id, chave_origem
       FROM ocorrencias
@@ -941,8 +955,10 @@ def upgrade() -> None:
 
     op.execute(
         "CREATE POLICY importacoes_producao_ver ON importacoes_producao FOR SELECT"
-        f" USING ({TENANT} AND ({GESTAO} OR (situacao = 'ativo' AND {INTERNOS})))"
+        f" USING ({TENANT} AND {GESTAO})"
     )
+    op.execute(VISAO_ATIVAS)
+    op.execute("GRANT SELECT ON importacoes_producao_ativas TO crm_app")
     op.execute(
         "CREATE POLICY importacoes_producao_inserir ON importacoes_producao FOR INSERT"
         f" WITH CHECK ({TENANT} AND {GESTAO} AND situacao = 'previa'"
@@ -999,6 +1015,8 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.execute("DROP VIEW IF EXISTS producao_vigente")
+    # CASCADE: as políticas *_ver de producao_corretor/premio_aceito_corretor usam a visão
+    op.execute("DROP VIEW IF EXISTS importacoes_producao_ativas CASCADE")
     op.execute("DROP FUNCTION IF EXISTS producao_parcelas_ler(uuid, date, text, integer, integer)")
     # funções que usam o tipo-linha da tabela caem antes; a do trigger e producao_chave
     # (coluna gerada) só depois das tabelas
