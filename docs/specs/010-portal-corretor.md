@@ -62,7 +62,7 @@ Migração `0007_portal_corretor`.
 | usuarios | corretor_id | uuid | sim | FK `(tenant_id, corretor_id)`; CHECK regra 2; índice; no GRANT de coluna a `crm_app` |
 | termos_uso | versao, texto, publicado_em, revisado_juridico | text, text, timestamptz, bool | não | global; SELECT `crm_app` |
 | aceites_termo | tenant_id, usuario_id, versao, aceito_em, ip_truncado | uuid, uuid, text, timestamptz, text | ip sim | PK `(usuario_id, versao)`; RLS só a própria linha; INSERT só via função |
-| portal_cotas | tenant_id, chave, janela, contador | uuid, text, timestamptz, int | não | PK `(tenant_id, chave, janela)`; só funções; limpeza > 1 dia |
+| portal_cotas | tenant_id, chave, janela, contador | uuid (nulo na cota global de IP), text, timestamptz, int | sim (tenant_id) | PK `(chave, janela)`; cota de IP só nas parcelas, entre tenants; só funções; limpeza > 1 dia |
 | seguradoras | codigo, nome | text, text | não | catálogo global |
 | importacoes_producao | seguradora | text | não | default `'bradesco'`; índice único trocado |
 
