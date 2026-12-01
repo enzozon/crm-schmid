@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useState } from 'react';
 import { ApiError } from '../../api/client';
 import {
+  HISTORICO_POR_PAGINA,
   listImportacoesProducao,
   type FonteProducao,
   type ImportacaoItem,
@@ -28,20 +29,18 @@ import {
   SITUACAO_IMPORTACAO_LABEL,
 } from '../../utils/producaoFormat';
 
-const POR_PAGINA = 25;
-
 function formatarConteudoResumo(item: ImportacaoItem): string {
   const partes: string[] = [];
-  if (item.resumo.corretoras !== undefined) {
+  if (item.resumo.corretoras != null) {
     partes.push(`${formatarInteiro(item.resumo.corretoras)} corretoras`);
   }
-  if (item.resumo.linhas !== undefined) {
+  if (item.resumo.linhas != null) {
     partes.push(`${formatarInteiro(item.resumo.linhas)} linhas`);
   }
-  if (item.resumo.parcelas !== undefined && item.resumo.parcelas > 0) {
+  if (item.resumo.parcelas != null && item.resumo.parcelas > 0) {
     partes.push(`${formatarInteiro(item.resumo.parcelas)} parcelas`);
   }
-  if (item.resumo.soma !== undefined) {
+  if (item.resumo.soma != null) {
     partes.push(formatarMoeda2(item.resumo.soma));
   }
   return partes.length > 0 ? partes.join(' · ') : '—';
@@ -56,6 +55,7 @@ export function ProducaoHistoricoPage() {
 
   const [fonteFiltro, setFonteFiltro] = useState<FonteProducao | ''>('');
   const [pagina, setPagina] = useState(1);
+  const [porPagina, setPorPagina] = useState(HISTORICO_POR_PAGINA);
   const [reloadKey, setReloadKey] = useState(0);
 
   const [itens, setItens] = useState<ImportacaoItem[]>([]);
@@ -92,6 +92,7 @@ export function ProducaoHistoricoPage() {
         if (!active) return;
         setItens(res.itens);
         setTotal(res.total);
+        setPorPagina(Math.max(1, res.por_pagina));
         setPageError(null);
       })
       .catch((error: unknown) => {
@@ -123,7 +124,7 @@ export function ProducaoHistoricoPage() {
     );
   }
 
-  const totalPaginas = Math.max(1, Math.ceil(total / POR_PAGINA));
+  const totalPaginas = Math.max(1, Math.ceil(total / porPagina));
 
   return (
     <AppShell sectionTitle="Produção">

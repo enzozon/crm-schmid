@@ -114,10 +114,11 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
     ).toBe(false);
   });
 
-  it('administrativo faz upload, vincula ocorrência, exige motivo ao forçar, trata 409 e consulta histórico', async () => {
+  it('administrativo faz upload com referência opcional, vincula ocorrência, exige motivo ao forçar, trata 409 e consulta histórico', async () => {
     window.history.replaceState(null, '', '/producao/importar');
     let confirmCalls = 0;
     let lastConfirmBody: string | null = null;
+    let uploadedReferencia: FormDataEntryValue | null = null;
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
@@ -143,6 +144,9 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
         });
       }
       if (url.endsWith('/producao/importacoes') && method === 'POST') {
+        if (init?.body instanceof FormData) {
+          uploadedReferencia = init.body.get('referencia');
+        }
         return jsonResponse(PREVIA_DIVERGENTE_FIXTURE, 201);
       }
       if (url.includes('/producao/importacoes/imp-prev-1/confirmar') && method === 'POST') {
@@ -162,8 +166,15 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
     render(<App />);
 
     expect(
-      await screen.findByRole('heading', { name: 'Importar arquivos de produção' }),
+      await screen.findByRole(
+        'heading',
+        { name: 'Importar arquivos de produção' },
+        { timeout: 3000 },
+      ),
     ).toBeInTheDocument();
+
+    const refUploadInput = screen.getByLabelText(/Referência opcional/i);
+    fireEvent.change(refUploadInput, { target: { value: '2026-11-25' } });
 
     const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]');
     expect(fileInput).not.toBeNull();
@@ -173,8 +184,9 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
     });
     fireEvent.change(fileInput!, { target: { files: [fakePdf] } });
 
-    // Prévia aparece com total diverge e aviso de substituição
+    // Prévia aparece com total diverge e aviso de substituição; upload enviou referência opcional
     expect(await screen.findByText(/total diverge ✗/i)).toBeInTheDocument();
+    expect(uploadedReferencia).toBe('2026-11-25');
     expect(screen.getByText(/substituirá o snapshot ativo/i)).toBeInTheDocument();
 
     // Botão Confirmar bloqueado até preencher motivo (>= 10 chars)

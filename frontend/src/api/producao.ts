@@ -1,468 +1,97 @@
 import { ApiError, getApiBaseUrl } from './client';
+import type { components, operations } from './schema';
 
 /**
- * Contrato manual da API de Produção Bradesco conforme docs/specs/007-producao-bradesco.md.
- * Quando a API real (T4) gerar backend/openapi.json, este arquivo migrará para schema.d.ts.
+ * Tipos e helpers da API de Produção Bradesco derivados diretamente de schema.d.ts
+ * (gerado de backend/openapi.json via `pnpm gen:api`).
  */
 
-export type FonteProducao = 'mapa_pdf' | 'bi_xlsx' | 'premio_aceito_xls' | 'api_bradesco';
-export type PeriodoProducao = 'mes' | 'ano';
-export type ProdutoProducao = 'auto' | 'residencial' | 'demais_re';
-export type ProdutoRamoInterno = ProdutoProducao | 're_sem_classificacao';
-export type SituacaoImportacao = 'previa' | 'ativo' | 'substituido' | 'descartado';
-export type ModoComparativo = 'proporcional' | 'ano_cheio';
-export type StatusComparativo = 'cresceu' | 'caiu' | 'nova' | 'parou' | 'indisponivel';
-export type EscopoProducao = 'grupo' | 'carteira';
+type Schemas = components['schemas'];
 
-export interface ReferenciaItem {
-  referencia: string; // YYYY-MM-DD
-  fonte: FonteProducao;
-  importado_em: string;
-}
+export type FonteProducao = Schemas['ReferenciaItem']['fonte'];
+export type PeriodoProducao = Schemas['VisaoGeralProducao']['periodo'];
+export type ProdutoProducao = Schemas['MixProdutoItem']['produto'];
+export type ProdutoRamoInterno = Schemas['RamoInternoItem']['produto'];
+export type SituacaoImportacao = Schemas['ImportacaoItem']['situacao'];
+export type ModoComparativo = Schemas['ComparativoProducao']['modo'];
+export type StatusComparativo = NonNullable<Schemas['LinhaComparativo']['status']>;
+export type EscopoProducao = Schemas['VisaoGeralProducao']['escopo'];
+export type StatusLinhaCorretora = Schemas['LinhaCorretora']['status'];
 
-export interface CompetenciaItem {
-  competencia: string; // YYYY-MM-DD (1º dia do mês)
-  importado_em: string;
-}
+export type ReferenciaItem = Schemas['ReferenciaItem'];
+export type CompetenciaItem = Schemas['CompetenciaItem'];
+export type ReferenciasProducao = Schemas['ReferenciasProducao'];
+export type ValorComFonte = Schemas['ValorComFonte'];
+export type VisaoGeralKpis = Schemas['VisaoGeralKpis'];
+export type RankingCorretoraItem = Schemas['RankingCorretoraItem'];
+export type MixProdutoItem = Schemas['MixProdutoItem'];
+export type ParetoPonto = Schemas['ParetoPonto'];
+export type ParetoDados = Schemas['ParetoDados'];
+export type HeatmapLinha = Schemas['HeatmapLinha'];
+export type TreemapCorretoraItem = Schemas['TreemapCorretoraItem'];
+export type TreemapProdutoGrupo = Schemas['TreemapProdutoGrupo'];
+export type InsightProducao = Schemas['InsightProducao'];
+export type AlertaProducao = Schemas['AlertaProducao'];
+export type VisaoGeralProducao = Schemas['VisaoGeralProducao'];
+export type EvolucaoPonto = Schemas['EvolucaoPonto'];
+export type EvolucaoProducao = Schemas['EvolucaoProducao'];
+export type LinhaCorretora = Schemas['LinhaCorretora'];
+export type ListaCorretorasProducao = Schemas['ListaCorretorasProducao'];
+export type FichaCorretoraKpis = Schemas['FichaCorretoraKpis'];
+export type FichaProdutoLinha = Schemas['FichaProdutoLinha'];
+export type FichaCorretoraProducao = Schemas['FichaCorretoraProducao'];
+export type ParcelaAceita = Schemas['ParcelaAceita'];
+export type ConsultaParcelasRequest = Schemas['ConsultaParcelasRequest'];
+export type ConsultaParcelasResponseResumo = Schemas['ConsultaParcelasResponseResumo'];
+export type ConsultaParcelasResponse = Schemas['ConsultaParcelasResponse'];
+export type ComparativoKpis = Schemas['ComparativoKpis'];
+export type ComparativoProdutoItem = Schemas['ComparativoProdutoItem'];
+export type ComparativoVariacaoItem = Schemas['ComparativoVariacaoItem'];
+export type LinhaComparativo = Schemas['LinhaComparativo'];
+export type ComparativoProducaoContagens = Schemas['ComparativoProducaoContagens'];
+export type ComparativoProducao = Schemas['ComparativoProducao'];
+export type TotalConfereItem = Schemas['TotalConfereItem'];
+export type CandidatoVinculo = Schemas['CandidatoVinculo'];
+export type NaoVinculadoPrevia = Schemas['NaoVinculadoPrevia'];
+export type SnapshotSubstituidoInfo = Schemas['SnapshotSubstituidoInfo'];
+export type PreviaImportacaoContagens = Schemas['PreviaImportacaoContagens'];
+export type PreviaImportacao = Schemas['PreviaImportacao'];
+export type VinculoOcorrencia = Schemas['VinculoOcorrencia'];
+export type ConfirmarImportacaoRequest = Schemas['ConfirmarImportacaoRequest'];
+export type ImportacaoResumo = Schemas['ImportacaoResumo'];
+export type ImportacaoItem = Schemas['ImportacaoItem'];
+export type ListaImportacoes = Schemas['ListaImportacoes'];
+export type VinculoProducao = Schemas['VinculoProducao'];
+export type SalvarVinculoRequest = Schemas['SalvarVinculoRequest'];
+export type SalvarVinculoResponse = Schemas['SalvarVinculoResponse'];
+export type ReprocessarResponse = Schemas['ReprocessarResponse'];
+export type NaoVinculadoItem = Schemas['NaoVinculadoItem'];
+export type RamoInternoItem = Schemas['RamoInternoItem'];
 
-export interface ReferenciasProducao {
-  mapa: ReferenciaItem[];
-  bi: ReferenciaItem[];
-  premio: CompetenciaItem[];
-  atual: ReferenciaItem | null;
-}
+export type FiltrosProducaoComuns = NonNullable<
+  operations['visao_producao_visao_geral_get']['parameters']['query']
+>;
+export type ListCorretorasProducaoParams = NonNullable<
+  operations['corretoras_producao_corretoras_get']['parameters']['query']
+>;
+export type FichaCorretoraProducaoParams = NonNullable<
+  operations['ficha_producao_corretoras__corretor_id__get']['parameters']['query']
+>;
+export type ComparativoProducaoParams = NonNullable<
+  operations['comparativo_producao_comparativo_get']['parameters']['query']
+>;
+export type EvolucaoProducaoParams = NonNullable<
+  operations['evolucao_producao_evolucao_get']['parameters']['query']
+>;
+export type ListImportacoesParams = NonNullable<
+  operations['historico_producao_importacoes_get']['parameters']['query']
+>;
+export type ListNaoVinculadosParams = NonNullable<
+  operations['nao_vinculados_producao_nao_vinculados_get']['parameters']['query']
+>;
 
-export interface ValorComFonte {
-  valor: number;
-  fonte: FonteProducao | null;
-}
-
-export interface VisaoGeralKpis {
-  realizado: ValorComFonte | null;
-  objetivo: ValorComFonte | null;
-  pct_real_obj: ValorComFonte | null; // pontos percentuais como vêm da fonte (ex.: 115.4)
-  itens: ValorComFonte | null;
-  ticket_medio: number | null;
-  corretoras_ativas: number;
-  corretoras_total: number;
-  corretoras_negativas: number;
-  premio_aceito: number | null;
-  premio_aceito_variacao_pct: number | null; // pontos percentuais contra competência anterior
-  premio_aceito_anterior_competencia: string | null;
-  total_competencias_pa: number;
-  total_parcelas_pa: number;
-}
-
-export interface RankingCorretoraItem {
-  corretor_id: string | null;
-  chave_origem: string;
-  nome: string;
-  vinculado: boolean;
-  auto: number;
-  residencial: number;
-  demais_re: number;
-  total: number;
-  itens: number | null;
-  fonte: FonteProducao | null;
-}
-
-export interface MixProdutoItem {
-  produto: ProdutoProducao;
-  valor: number;
-  pct: number; // pontos percentuais (0..100)
-  fonte: FonteProducao | null;
-}
-
-export interface ParetoPonto {
-  ordem: number;
-  corretor_id: string | null;
-  nome: string;
-  acumulado_pct: number; // pontos percentuais (0..100)
-}
-
-export interface ParetoDados {
-  n80: number;
-  total_positivas: number;
-  pontos: ParetoPonto[];
-}
-
-export interface HeatmapLinha {
-  corretor_id: string | null;
-  nome: string;
-  auto: number | null;
-  residencial: number | null;
-  demais_re: number | null;
-}
-
-export interface TreemapCorretoraItem {
-  corretor_id: string | null;
-  nome: string;
-  valor: number;
-}
-
-export interface TreemapProdutoGrupo {
-  produto: ProdutoProducao;
-  total: number;
-  itens: TreemapCorretoraItem[];
-}
-
-export interface InsightProducao {
-  codigo: string;
-  icone: string;
-  texto: string;
-}
-
-export interface AlertaProducao {
-  corretor_id: string | null;
-  chave_origem: string;
-  nome: string;
-  tipo: 'producao_negativa' | 'queda_premio_aceito';
-  valor: number;
-  detalhe: string;
-  severidade: 'bad' | 'warn';
-}
-
-export interface VisaoGeralProducao {
-  referencia: string | null;
-  atualizado_ate: string | null;
-  periodo: PeriodoProducao;
-  competencia_pa: string | null;
-  escopo: EscopoProducao;
-  tem_pel: boolean;
-  tem_pa: boolean;
-  kpis: VisaoGeralKpis;
-  ranking: RankingCorretoraItem[];
-  mix: MixProdutoItem[];
-  pareto: ParetoDados;
-  heatmap: HeatmapLinha[];
-  treemap: TreemapProdutoGrupo[];
-  insights: InsightProducao[];
-  alertas: AlertaProducao[];
-}
-
-export interface EvolucaoPonto {
-  competencia: string; // YYYY-MM-DD (1º dia do mês)
-  auto: number;
-  re: number;
-}
-
-export interface EvolucaoProducao {
-  serie: EvolucaoPonto[];
-}
-
-export type StatusLinhaCorretora = 'normal' | 'negativa' | 'fora_pel' | 'nao_vinculada';
-
-export interface LinhaCorretora {
-  corretor_id: string | null;
-  chave_origem: string;
-  nome: string;
-  documento_mascarado: string | null;
-  vinculado: boolean;
-  tem_pel: boolean;
-  auto: number | null;
-  residencial: number | null;
-  demais_re: number | null;
-  total: number | null;
-  itens: number | null;
-  pct_real_obj: number | null; // Mapa (pontos percentuais)
-  pct_obj_grupo_bi: number | null; // BI (participação sobre o objetivo do grupo)
-  fonte_pel: FonteProducao | null;
-  premio_aceito: number | null;
-  sparkline: number[];
-  status: StatusLinhaCorretora;
-}
-
-export interface ListaCorretorasProducao {
-  itens: LinhaCorretora[];
-  total: number;
-  referencia: string | null;
-  periodo: PeriodoProducao;
-  competencia_pa: string | null;
-  tem_pel: boolean;
-  tem_pa: boolean;
-  usa_pct_grupo_bi: boolean;
-}
-
-export interface FichaCorretoraKpis {
-  realizado_mes: number | null;
-  realizado_ano: number | null;
-  itens_mes: number | null;
-  itens_ano: number | null;
-  pct_real_obj_mes: number | null;
-  pct_real_obj_ano: number | null;
-  premio_aceito_atual: number | null;
-  competencia_pa_atual: string | null;
-  premio_aceito_acumulado: number | null;
-  total_competencias_pa: number;
-}
-
-export interface FichaProdutoLinha {
-  produto: ProdutoProducao;
-  mes: number;
-  ano: number;
-  fonte: FonteProducao | null;
-}
-
-export interface FichaCorretoraProducao {
-  corretor_id: string;
-  nome: string;
-  documento: string | null;
-  posicao_ranking: number | null;
-  total_ranking: number | null;
-  referencia: string | null;
-  fonte_pel: FonteProducao | null;
-  tem_pel: boolean;
-  tem_pa: boolean;
-  kpis: FichaCorretoraKpis;
-  por_produto: FichaProdutoLinha[];
-}
-
-export interface ParcelaAceita {
-  id: number;
-  apolice: string | null;
-  item: string | null;
-  endosso: string | null;
-  ramo: string | null;
-  ramo_interno: string | null;
-  parcela: string | null;
-  segurado_nome: string | null;
-  premio: number;
-}
-
-export interface ConsultaParcelasRequest {
-  competencia: string;
-  busca?: string;
-  pagina: number;
-}
-
-export interface ConsultaParcelasResponse {
-  itens: ParcelaAceita[];
-  total: number;
-  pagina: number;
-  por_pagina: number;
-  resumo: {
-    parcelas: number;
-    apolices: number;
-    premio_total: number;
-  };
-}
-
-export interface ComparativoKpis {
-  realizado_atual: number;
-  realizado_base: number | null;
-  variacao_pct: number | null;
-  realizado_ano_anterior_cheio: number | null;
-  pct_atingido_ano_anterior: number | null;
-  realizado_mes_atual: number | null;
-  variacao_mes_pct: number | null;
-  itens_atual: number | null;
-  itens_base: number | null;
-  variacao_itens_pct: number | null;
-  pct_real_obj_atual: number | null;
-  pct_real_obj_mes: number | null;
-  pct_real_obj_anterior: number | null;
-}
-
-export interface ComparativoProdutoItem {
-  produto: ProdutoProducao;
-  valor_base: number | null;
-  valor_atual: number;
-  variacao_pct: number | null;
-}
-
-export interface ComparativoVariacaoItem {
-  corretor_id: string | null;
-  nome: string;
-  valor_base: number | null;
-  valor_atual: number;
-  diferenca: number;
-  variacao_pct: number | null;
-  base_estimada: boolean;
-}
-
-export interface LinhaComparativo {
-  corretor_id: string | null;
-  chave_origem: string;
-  nome: string;
-  vinculado: boolean;
-  valor_anterior_cheio: number | null;
-  valor_base: number | null;
-  valor_atual: number;
-  diferenca: number | null;
-  variacao_pct: number | null;
-  itens_atual: number | null;
-  base_estimada: boolean;
-  base_indisponivel: boolean;
-  status: StatusComparativo | null;
-}
-
-export interface ComparativoProducao {
-  referencia: string;
-  ano_anterior: number;
-  ano_atual: number;
-  modo: ModoComparativo;
-  permite_ano_cheio: boolean;
-  usa_crescimento_oficial: boolean;
-  nota_metodo: string;
-  escopo: EscopoProducao;
-  contagens: {
-    cresceu: number;
-    caiu: number;
-    nova: number;
-    parou: number;
-    indisponivel: number;
-  };
-  kpis: ComparativoKpis;
-  por_produto: ComparativoProdutoItem[];
-  altas_quedas: ComparativoVariacaoItem[];
-  linhas: LinhaComparativo[];
-}
-
-export interface TotalConfereItem {
-  periodo: PeriodoProducao;
-  produto: ProdutoProducao | 'total';
-  soma_corretores: number;
-  total_grupo: number;
-  confere: boolean;
-}
-
-export interface CandidatoVinculo {
-  corretor_id: string;
-  nome: string;
-}
-
-export interface NaoVinculadoPrevia {
-  linha_origem: number;
-  chave_origem: string;
-  nome_origem: string;
-  documento: string | null;
-  motivo: string;
-  candidatos: CandidatoVinculo[];
-}
-
-export interface SnapshotSubstituidoInfo {
-  id: string;
-  referencia: string;
-  importado_em: string;
-  arquivo_nome: string | null;
-}
-
-export interface PreviaImportacao {
-  id: string;
-  fonte: FonteProducao;
-  referencia: string | null;
-  arquivo_nome: string;
-  arquivo_bytes: number;
-  contagens: {
-    corretoras: number;
-    linhas: number;
-    parcelas: number;
-  };
-  soma: number;
-  total_confere: 'nao_aplicavel' | TotalConfereItem[];
-  estrutura_completa: boolean;
-  substitui: SnapshotSubstituidoInfo | null;
-  expira_em: string;
-  nao_vinculados: NaoVinculadoPrevia[];
-  duplicatas: number;
-  avisos: string[];
-}
-
-export interface ConfirmarImportacaoRequest {
-  referencia?: string;
-  substitui_esperado: string | null;
-  vinculos: Array<{ linha_origem: number; corretor_id: string }>;
-  forcar_motivo?: string;
-}
-
-export interface ImportacaoResumo {
-  corretoras?: number;
-  linhas?: number;
-  parcelas?: number;
-  soma?: number;
-  total_confere?: 'nao_aplicavel' | TotalConfereItem[];
-  avisos?: string[];
-}
-
-export interface ImportacaoItem {
-  id: string;
-  fonte: FonteProducao;
-  referencia: string | null;
-  situacao: SituacaoImportacao;
-  arquivo_nome: string | null;
-  arquivo_bytes: number | null;
-  importado_por_nome: string | null;
-  importado_em: string;
-  confirmado_em: string | null;
-  forcar_motivo: string | null;
-  resumo: ImportacaoResumo;
-}
-
-export interface ListaImportacoes {
-  itens: ImportacaoItem[];
-  total: number;
-}
-
-export interface VinculoProducao {
-  chave_origem: string;
-  corretor_id: string;
-  corretor_nome: string;
-  criado_em: string;
-}
-
-export interface SalvarVinculoRequest {
-  chave_origem: string;
-  corretor_id: string;
-  importacoes: string[];
-}
-
-export interface SalvarVinculoResponse {
-  vinculo: VinculoProducao;
-  linhas_alteradas: number;
-}
-
-export interface NaoVinculadoItem {
-  chave_origem: string;
-  linha_origem: number;
-  nome_origem: string;
-  documento: string | null;
-  realizado_ano: number | null;
-  premio_pa: number | null;
-}
-
-export interface RamoInternoItem {
-  codigo: number;
-  produto: ProdutoRamoInterno;
-}
-
-export interface FiltrosProducaoComuns {
-  referencia?: string;
-  periodo?: PeriodoProducao;
-  produto?: ProdutoProducao;
-  competencia_pa?: string;
-  busca?: string;
-}
-
-export interface ListCorretorasProducaoParams extends FiltrosProducaoComuns {
-  ordem?: string;
-}
-
-export interface ComparativoProducaoParams {
-  referencia?: string;
-  modo?: ModoComparativo;
-  produto?: ProdutoProducao;
-  busca?: string;
-}
-
-export interface EvolucaoProducaoParams {
-  produto?: ProdutoProducao;
-  corretor_id?: string;
-}
-
-export interface ListImportacoesParams {
-  fonte?: FonteProducao;
-  pagina?: number;
-}
+export const HISTORICO_POR_PAGINA = 25;
+export const PARCELAS_POR_PAGINA = 50;
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
@@ -627,12 +256,13 @@ export async function downloadCorretorasCsv(
 
 export async function getFichaCorretoraProducao(
   corretorId: string,
-  params: { referencia?: string; periodo?: PeriodoProducao } = {},
+  params: FichaCorretoraProducaoParams = {},
   signal?: AbortSignal,
 ): Promise<FichaCorretoraProducao> {
   const query = new URLSearchParams();
   if (params.referencia) query.set('referencia', params.referencia);
   if (params.periodo) query.set('periodo', params.periodo);
+  if (params.competencia_pa) query.set('competencia_pa', params.competencia_pa);
   const qs = query.toString();
   const base = `/producao/corretoras/${encodeURIComponent(corretorId)}`;
   const res = await producaoFetch(qs ? `${base}?${qs}` : base, { method: 'GET', signal });
@@ -700,13 +330,14 @@ export async function downloadComparativoCsv(
 
 export async function uploadImportacaoProducao(
   arquivo: File,
-  referencia?: string,
+  referencia?: string | null,
   signal?: AbortSignal,
 ): Promise<PreviaImportacao> {
   const formData = new FormData();
   formData.append('arquivo', arquivo);
-  if (referencia) {
-    formData.append('referencia', referencia);
+  const refLimpa = referencia?.trim();
+  if (refLimpa) {
+    formData.append('referencia', refLimpa);
   }
   const res = await producaoFetch('/producao/importacoes', {
     method: 'POST',
@@ -765,16 +396,16 @@ export async function salvarVinculoProducao(
 
 export async function reprocessarDocumentoProducao(
   documento: string,
-): Promise<{ linhas_alteradas: number }> {
+): Promise<ReprocessarResponse> {
   const res = await producaoFetch('/producao/vinculos/reprocessar', {
     method: 'POST',
     body: { documento },
   });
-  return (await res.json()) as { linhas_alteradas: number };
+  return (await res.json()) as ReprocessarResponse;
 }
 
 export async function listNaoVinculadosProducao(
-  params: { referencia?: string; competencia_pa?: string } = {},
+  params: ListNaoVinculadosParams = {},
   signal?: AbortSignal,
 ): Promise<NaoVinculadoItem[]> {
   const query = new URLSearchParams();

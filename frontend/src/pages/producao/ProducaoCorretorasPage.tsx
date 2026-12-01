@@ -577,6 +577,11 @@ export function ProducaoCorretorasPage() {
                       const pctValor = usaPctGrupoBi
                         ? linha.pct_obj_grupo_bi
                         : linha.pct_real_obj;
+                      const fonteRealizado = linha.fontes.realizado ?? linha.fonte_pel;
+                      const fonteItens = linha.fontes.itens;
+                      const fontePct = usaPctGrupoBi
+                        ? linha.fontes.pct_obj_grupo_bi
+                        : linha.fontes.pct_real_obj;
 
                       return (
                         <tr
@@ -604,7 +609,7 @@ export function ProducaoCorretorasPage() {
                               ) : (
                                 <span>{linha.nome}</span>
                               )}
-                              {linha.fonte_pel === 'bi_xlsx' ? (
+                              {fonteRealizado === 'bi_xlsx' ? (
                                 <span className="bi-tag" title="Complementado pelo BI">
                                   BI
                                 </span>
@@ -666,8 +671,28 @@ export function ProducaoCorretorasPage() {
                           <td className={`num-col ${(linha.total ?? 0) < 0 ? 'val-down' : ''}`}>
                             <strong>{formatarMoeda(linha.total)}</strong>
                           </td>
-                          <td className="num-col">{formatarInteiro(linha.itens)}</td>
-                          <td className="num-col">{formatarPctPontos(pctValor)}</td>
+                          <td className="num-col">
+                            {formatarInteiro(linha.itens)}
+                            {linha.itens !== null && fonteItens === 'bi_xlsx' ? (
+                              <>
+                                {' '}
+                                <span className="bi-tag" title="Itens complementados pelo BI">
+                                  BI
+                                </span>
+                              </>
+                            ) : null}
+                          </td>
+                          <td className="num-col">
+                            {formatarPctPontos(pctValor)}
+                            {pctValor !== null && fontePct === 'bi_xlsx' ? (
+                              <>
+                                {' '}
+                                <span className="bi-tag" title="Percentual complementado pelo BI">
+                                  BI
+                                </span>
+                              </>
+                            ) : null}
+                          </td>
                           <td className="num-col">{formatarMoeda(linha.premio_aceito)}</td>
                           <td>
                             <Sparkline

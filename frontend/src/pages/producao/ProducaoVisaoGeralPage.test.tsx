@@ -27,8 +27,7 @@ describe('ProducaoVisaoGeralPage (/producao)', () => {
     vi.restoreAllMocks();
   });
 
-  it('exibe estado vazio com CTA Importar para gestor e administrativo, e sem CTA/abas de carga para comercial', async () => {
-    // 1. Comercial
+  it('exibe estado vazio sem CTA ou abas de carga para comercial', async () => {
     window.history.replaceState(null, '', '/producao');
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input.toString();
@@ -37,20 +36,25 @@ describe('ProducaoVisaoGeralPage (/producao)', () => {
       return new Response(null, { status: 404 });
     });
 
-    const { unmount } = render(<App />);
+    render(<App />);
 
     expect(
-      await screen.findByRole('heading', { name: 'Nenhuma produção importada' }),
+      await screen.findByRole(
+        'heading',
+        { name: 'Nenhuma produção importada' },
+        { timeout: 3000 },
+      ),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Aguarde a importação dos relatórios pelo gestor ou administrativo/i),
+      await screen.findByText(
+        /Aguarde a importação dos relatórios pelo gestor ou administrativo/i,
+      ),
     ).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Importar/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Histórico/i })).not.toBeInTheDocument();
-    unmount();
+  });
 
-    // 2. Administrativo vê CTA Importar e subnav completo
-    vi.restoreAllMocks();
+  it('exibe estado vazio com CTA Importar e subnav completo para administrativo', async () => {
     window.history.replaceState(null, '', '/producao');
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input.toString();
@@ -60,10 +64,15 @@ describe('ProducaoVisaoGeralPage (/producao)', () => {
     });
 
     render(<App />);
+
     expect(
-      await screen.findByRole('heading', { name: 'Nenhuma produção importada' }),
+      await screen.findByRole(
+        'heading',
+        { name: 'Nenhuma produção importada' },
+        { timeout: 3000 },
+      ),
     ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Importar arquivos' })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: 'Importar arquivos' })).toHaveAttribute(
       'href',
       '/producao/importar',
     );
@@ -88,7 +97,11 @@ describe('ProducaoVisaoGeralPage (/producao)', () => {
     render(<App />);
 
     expect(
-      await screen.findByText(/Evolução e parcelas de prêmio aceito seguem disponíveis/i),
+      await screen.findByText(
+        /Evolução e parcelas de prêmio aceito seguem disponíveis/i,
+        {},
+        { timeout: 3000 },
+      ),
     ).toBeInTheDocument();
     expect(
       screen.getAllByText(/Produção \(Mapa\/BI\) não importada para esta data/i).length,

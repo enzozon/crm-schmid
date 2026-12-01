@@ -80,10 +80,12 @@ export function ProducaoImportarPage() {
 
   const [fila, setFila] = useState<FilaItem[]>([]);
   const [dragOver, setDragOver] = useState(false);
+  const [referenciaUpload, setReferenciaUpload] = useState('');
   const [corretores, setCorretores] = useState<CorretorResumo[]>([]);
   const [statusLive, setStatusLive] = useState('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputId = useId();
+  const refUploadInputId = useId();
   const seqRef = useRef(0);
 
   const handleUnauthorized = useCallback(() => {
@@ -179,7 +181,10 @@ export function ProducaoImportarPage() {
       ]);
 
       try {
-        const previa = await uploadImportacaoProducao(arquivo);
+        const previa = await uploadImportacaoProducao(
+          arquivo,
+          referenciaUpload.trim() || undefined,
+        );
         setFila((prev) =>
           prev.map((item) =>
             item.localId === localId
@@ -270,12 +275,15 @@ export function ProducaoImportarPage() {
       ),
     );
 
-    const vinculosLista = Object.entries(item.vinculos)
-      .filter(([, corretorId]) => corretorId.length > 0)
-      .map(([linhaOrigem, corretorId]) => ({
-        linha_origem: Number(linhaOrigem),
-        corretor_id: corretorId,
-      }));
+    const vinculosLista =
+      previa.fonte === 'premio_aceito_xls'
+        ? []
+        : Object.entries(item.vinculos)
+            .filter(([, corretorId]) => corretorId.length > 0)
+            .map(([linhaOrigem, corretorId]) => ({
+              linha_origem: Number(linhaOrigem),
+              corretor_id: corretorId,
+            }));
 
     try {
       await confirmarImportacaoProducao(previa.id, {
@@ -366,6 +374,23 @@ export function ProducaoImportarPage() {
               Arraste um ou mais arquivos (.pdf, .xlsx, .xls — até 20 MB cada). O arquivo original
               não fica armazenado após a leitura.
             </p>
+          </div>
+
+          <div className="field">
+            <label htmlFor={refUploadInputId} className="field-label">
+              Referência opcional (para arquivos sem data)
+            </label>
+            <input
+              id={refUploadInputId}
+              type="date"
+              className="input"
+              value={referenciaUpload}
+              onChange={(e) => setReferenciaUpload(e.target.value)}
+            />
+            <span className="chart-note">
+              Opcional. Use quando o arquivo não informar a data (ex.: BI) para detectar
+              substituições na prévia. Para Prêmio Aceito (.xls), informe o 1º dia do mês.
+            </span>
           </div>
 
           <label
@@ -591,47 +616,54 @@ export function ProducaoImportarPage() {
                                     </div>
                                   </div>
 
-                                  <select
-                                    aria-label={`Vincular ${nv.nome_origem} (linha ${nv.linha_origem})`}
-                                    className="select"
-                                    value={item.vinculos[nv.linha_origem] ?? ''}
-                                    onChange={(e) => {
-                                      const val = e.target.value;
-                                      setFila((prev) =>
-                                        prev.map((row) =>
-                                          row.localId === item.localId
-                                            ? {
-                                                ...row,
-                                                vinculos: {
-                                                  ...row.vinculos,
-                                                  [nv.linha_origem]: val,
-                                                },
-                                              }
-                                            : row,
-                                        ),
-                                      );
-                                    }}
-                                  >
-                                    <option value="">Deixar pendente</option>
-                                    {nv.candidatos.length > 0 ? (
-                                      <optgroup label="Candidatos sugeridos">
-                                        {nv.candidatos.map((cand) => (
-                                          <option key={cand.corretor_id} value={cand.corretor_id}>
-                                            {cand.nome}
-                                          </option>
-                                        ))}
-                                      </optgroup>
-                                    ) : null}
-                                    {corretores.length > 0 ? (
-                                      <optgroup label="Carteira">
-                                        {corretores.map((corr) => (
-                                          <option key={corr.id} value={corr.id}>
-                                            {corr.nome}
-                                          </option>
-                                        ))}
-                                      </optgroup>
-                                    ) : null}
-                                  </select>
+                                  {previa.fonte === 'premio_aceito_xls' ? (
+                                    <span className="chart-note">
+                                      Vínculo automático por CPF/CNPJ (cadastre na Carteira e
+                                      reprocesse)
+                                    </span>
+                                  ) : (
+                                    <select
+                                      aria-label={`Vincular ${nv.nome_origem} (linha ${nv.linha_origem})`}
+                                      className="select"
+                                      value={item.vinculos[nv.linha_origem] ?? ''}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        setFila((prev) =>
+                                          prev.map((row) =>
+                                            row.localId === item.localId
+                                              ? {
+                                                  ...row,
+                                                  vinculos: {
+                                                    ...row.vinculos,
+                                                    [nv.linha_origem]: val,
+                                                  },
+                                                }
+                                              : row,
+                                          ),
+                                        );
+                                      }}
+                                    >
+                                      <option value="">Deixar pendente</option>
+                                      {nv.candidatos.length > 0 ? (
+                                        <optgroup label="Candidatos sugeridos">
+                                          {nv.candidatos.map((cand) => (
+                                            <option key={cand.corretor_id} value={cand.corretor_id}>
+                                              {cand.nome}
+                                            </option>
+                                          ))}
+                                        </optgroup>
+                                      ) : null}
+                                      {corretores.length > 0 ? (
+                                        <optgroup label="Carteira">
+                                          {corretores.map((corr) => (
+                                            <option key={corr.id} value={corr.id}>
+                                              {corr.nome}
+                                            </option>
+                                          ))}
+                                        </optgroup>
+                                      ) : null}
+                                    </select>
+                                  )}
                                 </div>
                               ))}
                             </div>

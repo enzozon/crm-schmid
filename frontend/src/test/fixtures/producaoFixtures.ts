@@ -243,6 +243,7 @@ export const CORRETORAS_PRODUCAO_FIXTURE: ListaCorretorasProducao = {
       pct_real_obj: 118.2,
       pct_obj_grupo_bi: null,
       fonte_pel: 'mapa_pdf',
+      fontes: { realizado: 'mapa_pdf', itens: 'bi_xlsx', pct_real_obj: 'mapa_pdf' },
       premio_aceito: 130000,
       sparkline: [95000, 110000, 130000],
       status: 'normal',
@@ -262,6 +263,7 @@ export const CORRETORAS_PRODUCAO_FIXTURE: ListaCorretorasProducao = {
       pct_real_obj: 94.0,
       pct_obj_grupo_bi: 28.4,
       fonte_pel: 'bi_xlsx',
+      fontes: { realizado: 'bi_xlsx', itens: 'bi_xlsx', pct_obj_grupo_bi: 'bi_xlsx' },
       premio_aceito: 80000,
       sparkline: [85000, 82000, 80000],
       status: 'normal',
@@ -281,6 +283,7 @@ export const CORRETORAS_PRODUCAO_FIXTURE: ListaCorretorasProducao = {
       pct_real_obj: null,
       pct_obj_grupo_bi: null,
       fonte_pel: 'mapa_pdf',
+      fontes: { realizado: 'mapa_pdf', itens: 'mapa_pdf' },
       premio_aceito: null,
       sparkline: [],
       status: 'nao_vinculada',
@@ -311,9 +314,30 @@ export const FICHA_CORRETORA_FIXTURE: FichaCorretoraProducao = {
     total_competencias_pa: 10,
   },
   por_produto: [
-    { produto: 'auto', mes: 220000, ano: 2100000, fonte: 'mapa_pdf' },
-    { produto: 'residencial', mes: 65000, ano: 620000, fonte: 'mapa_pdf' },
-    { produto: 'demais_re', mes: 45000, ano: 380000, fonte: 'mapa_pdf' },
+    {
+      produto: 'auto',
+      mes: 220000,
+      ano: 2100000,
+      fonte: 'mapa_pdf',
+      fonte_mes: 'mapa_pdf',
+      fonte_ano: 'mapa_pdf',
+    },
+    {
+      produto: 'residencial',
+      mes: null,
+      ano: 620000,
+      fonte: 'bi_xlsx',
+      fonte_mes: null,
+      fonte_ano: 'bi_xlsx',
+    },
+    {
+      produto: 'demais_re',
+      mes: 45000,
+      ano: 380000,
+      fonte: 'mapa_pdf',
+      fonte_mes: 'mapa_pdf',
+      fonte_ano: 'mapa_pdf',
+    },
   ],
 };
 
@@ -505,6 +529,8 @@ export const PREVIA_DIVERGENTE_FIXTURE: PreviaImportacao = {
 
 export const HISTORICO_FIXTURE: ListaImportacoes = {
   total: 2,
+  pagina: 1,
+  por_pagina: 25,
   itens: [
     {
       id: 'imp-hist-1',

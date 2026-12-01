@@ -67,6 +67,9 @@ describe('ProducaoCorretorasPage e ProducaoFichaPage', () => {
     expect(
       await screen.findByText('Alpha Corretora Fictícia Ltda', {}, { timeout: 3000 }),
     ).toBeInTheDocument();
+    const linhaAlpha = screen.getByText('Alpha Corretora Fictícia Ltda').closest('tr');
+    expect(linhaAlpha).not.toBeNull();
+    expect(within(linhaAlpha!).getByText('BI')).toBeInTheDocument();
     expect(screen.getByText('Não vinculada')).toBeInTheDocument();
     // Sparkline SVG inline presente
     expect(
@@ -107,9 +110,10 @@ describe('ProducaoCorretorasPage e ProducaoFichaPage', () => {
     expect(csvBaixado.toLowerCase()).not.toContain('segurado');
   });
 
-  it('Ficha exibe segurado somente aqui, envia busca no corpo POST (nunca na URL) e não tem botão CSV', async () => {
+  it('Ficha exibe segurado somente aqui, envia busca no corpo POST (nunca na URL), envia competencia_pa e rotula fonte/nulo por produto', async () => {
     window.history.replaceState(null, '', '/producao/corretoras/corr-alpha');
     const parcelasRequests: Array<{ url: string; method: string; body: string | null }> = [];
+    const fichaUrls: string[] = [];
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
@@ -126,6 +130,7 @@ describe('ProducaoCorretorasPage e ProducaoFichaPage', () => {
         return jsonResponse(PARCELAS_FIXTURE);
       }
       if (url.includes('/producao/corretoras/corr-alpha')) {
+        fichaUrls.push(url);
         return jsonResponse(FICHA_CORRETORA_FIXTURE);
       }
       return new Response(null, { status: 404 });
@@ -134,7 +139,7 @@ describe('ProducaoCorretorasPage e ProducaoFichaPage', () => {
     render(<App />);
 
     expect(
-      await screen.findByRole('heading', { name: 'Alpha Corretora Fictícia Ltda' }),
+      await screen.findByRole('heading', { name: 'Alpha Corretora Fictícia Ltda' }, { timeout: 3000 }),
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Abrir na Carteira' })).toHaveAttribute(
       'href',
@@ -143,18 +148,35 @@ describe('ProducaoCorretorasPage e ProducaoFichaPage', () => {
     expect(screen.queryByRole('button', { name: /Exportar CSV/i })).not.toBeInTheDocument();
     expect(await screen.findByText('SEGURADO-MARCADOR-TESTE')).toBeInTheDocument();
 
+    // Detalhamento por produto: mês nulo mostra "—" e fonte_ano BI exibe rótulo discreto
+    const tabelaProdutos = screen.getByRole('table', {
+      name: 'Detalhamento de produção por produto',
+    });
+    const linhaRes = within(tabelaProdutos).getByText('Residencial').closest('tr');
+    expect(linhaRes).not.toBeNull();
+    expect(within(linhaRes!).getByText('—')).toBeInTheDocument();
+    expect(within(linhaRes!).getByText('BI')).toBeInTheDocument();
+
+    // Troca de competência envia competencia_pa para a Ficha e para Parcelas
+    const selectComp = screen.getByLabelText('Competência das parcelas');
+    fireEvent.change(selectComp, { target: { value: '2026-09-01' } });
+    await waitFor(() => {
+      expect(fichaUrls.some((u) => u.includes('competencia_pa=2026-09-01'))).toBe(true);
+    });
+
     // Busca por segurado vai no corpo POST, nunca na URL
     const buscaInput = screen.getByLabelText('Buscar segurado ou apólice');
     fireEvent.change(buscaInput, { target: { value: 'SEGURADO-MARCADOR-TESTE' } });
     fireEvent.click(screen.getByRole('button', { name: 'Buscar' }));
 
     await waitFor(() => {
-      expect(parcelasRequests.length).toBeGreaterThanOrEqual(2);
+      expect(parcelasRequests.some((r) => r.body?.includes('SEGURADO-MARCADOR-TESTE'))).toBe(true);
     });
     const ultima = parcelasRequests[parcelasRequests.length - 1]!;
     expect(ultima.method).toBe('POST');
     expect(ultima.url).not.toContain('SEGURADO-MARCADOR-TESTE');
     expect(ultima.url).not.toContain('busca=');
     expect(ultima.body).toContain('SEGURADO-MARCADOR-TESTE');
+    expect(await screen.findByText(/\(filtrado\)/i)).toBeInTheDocument();
   });
 });

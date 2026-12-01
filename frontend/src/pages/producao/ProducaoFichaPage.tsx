@@ -6,9 +6,11 @@ import {
   getEvolucaoProducao,
   getFichaCorretoraProducao,
   getReferenciasProducao,
+  PARCELAS_POR_PAGINA,
   type ConsultaParcelasResponse,
   type EvolucaoProducao,
   type FichaCorretoraProducao,
+  type FonteProducao,
   type ReferenciasProducao,
 } from '../../api/producao';
 import { useAuth } from '../../auth/AuthContext';
@@ -31,8 +33,33 @@ import {
   formatarInteiro,
   formatarMoeda,
   formatarMoeda2,
+  PRODUTO_LABEL,
   PRODUTOS_LISTA,
 } from '../../utils/producaoFormat';
+
+function renderFonteDiscreta(fonte: FonteProducao | null) {
+  if (fonte === 'bi_xlsx') {
+    return (
+      <>
+        {' '}
+        <span className="bi-tag" title="Valor complementado pelo BI">
+          BI
+        </span>
+      </>
+    );
+  }
+  if (fonte === 'api_bradesco') {
+    return (
+      <>
+        {' '}
+        <span className="bi-tag" title="Fonte: API Bradesco">
+          API
+        </span>
+      </>
+    );
+  }
+  return null;
+}
 
 interface ProducaoFichaPageProps {
   corretorId: string;
@@ -40,10 +67,15 @@ interface ProducaoFichaPageProps {
 
 export function ProducaoFichaPage({ corretorId }: ProducaoFichaPageProps) {
   const { clearSession } = useAuth();
-  const { navigate } = useRouter();
+  const { location, navigate } = useRouter();
+  const initialCompetenciaPa = useMemo(
+    () => new URLSearchParams(location.search).get('competencia_pa')?.trim() ?? '',
+    [location.search],
+  );
 
   const [referencias, setReferencias] = useState<ReferenciasProducao | null>(null);
   const [ficha, setFicha] = useState<FichaCorretoraProducao | null>(null);
+  const [fichaCompetencia, setFichaCompetencia] = useState(initialCompetenciaPa);
   const [evolucao, setEvolucao] = useState<EvolucaoProducao | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
@@ -51,7 +83,7 @@ export function ProducaoFichaPage({ corretorId }: ProducaoFichaPageProps) {
   const [reloadKey, setReloadKey] = useState(0);
 
   // Parcelas aceitas (única tela com segurado_nome; busca sempre no corpo do POST)
-  const [competenciaPa, setCompetenciaPa] = useState('');
+  const [competenciaPa, setCompetenciaPa] = useState(initialCompetenciaPa);
   const [buscaInput, setBuscaInput] = useState('');
   const [buscaAplicada, setBuscaAplicada] = useState('');
   const [pagina, setPagina] = useState(1);
@@ -79,7 +111,11 @@ export function ProducaoFichaPage({ corretorId }: ProducaoFichaPageProps) {
 
     Promise.all([
       getReferenciasProducao(controller.signal),
-      getFichaCorretoraProducao(corretorId, { periodo: 'mes' }, controller.signal),
+      getFichaCorretoraProducao(
+        corretorId,
+        { periodo: 'mes', competencia_pa: initialCompetenciaPa || undefined },
+        controller.signal,
+      ),
       getEvolucaoProducao({ corretor_id: corretorId }, controller.signal),
     ])
       .then(([refsData, fichaData, evoData]) => {
@@ -93,7 +129,9 @@ export function ProducaoFichaPage({ corretorId }: ProducaoFichaPageProps) {
           fichaData.kpis.competencia_pa_atual ??
           refsData.premio[refsData.premio.length - 1]?.competencia ??
           '';
-        setCompetenciaPa((prev) => prev || ultima);
+        const compResolvida = initialCompetenciaPa || ultima;
+        setCompetenciaPa((prev) => prev || compResolvida);
+        setFichaCompetencia(compResolvida);
       })
       .catch((error: unknown) => {
         if (!active) return;
@@ -121,7 +159,40 @@ export function ProducaoFichaPage({ corretorId }: ProducaoFichaPageProps) {
       active = false;
       controller.abort();
     };
-  }, [corretorId, requestKey, handleUnauthorized]);
+  }, [corretorId, requestKey, initialCompetenciaPa, handleUnauthorized]);
+
+  // Atualiza os KPIs de PA na ficha quando o usuário troca a competência no seletor
+  useEffect(() => {
+    if (!ficha || !competenciaPa || competenciaPa === fichaCompetencia) {
+      return;
+    }
+
+    let active = true;
+    const controller = new AbortController();
+
+    getFichaCorretoraProducao(
+      corretorId,
+      { periodo: 'mes', competencia_pa: competenciaPa },
+      controller.signal,
+    )
+      .then((fichaData) => {
+        if (!active) return;
+        setFicha(fichaData);
+        setFichaCompetencia(competenciaPa);
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+        if (error instanceof ApiError && error.status === 401) {
+          handleUnauthorized();
+        }
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [corretorId, ficha, competenciaPa, fichaCompetencia, handleUnauthorized]);
 
   const parcelasRequestKey =
     ficha && competenciaPa
@@ -255,8 +326,14 @@ export function ProducaoFichaPage({ corretorId }: ProducaoFichaPageProps) {
       demais_re: palette.demaisRe,
     };
     const porProd = new Map((ficha?.por_produto ?? []).map((item) => [item.produto, item]));
-    const totalAno = (ficha?.por_produto ?? []).reduce((acc, item) => acc + item.ano, 0);
-    const totalMes = (ficha?.por_produto ?? []).reduce((acc, item) => acc + item.mes, 0);
+    const temAlgumAno = (ficha?.por_produto ?? []).some((item) => item.ano !== null);
+    const temAlgumMes = (ficha?.por_produto ?? []).some((item) => item.mes !== null);
+    const totalAno = temAlgumAno
+      ? (ficha?.por_produto ?? []).reduce((acc, item) => acc + (item.ano ?? 0), 0)
+      : null;
+    const totalMes = temAlgumMes
+      ? (ficha?.por_produto ?? []).reduce((acc, item) => acc + (item.mes ?? 0), 0)
+      : null;
 
     return {
       animationDuration: 300,
@@ -282,7 +359,7 @@ export function ProducaoFichaPage({ corretorId }: ProducaoFichaPageProps) {
           type: 'bar',
           stack: 'pel',
           barWidth: 22,
-          data: [row?.ano ?? 0, row?.mes ?? 0],
+          data: [row?.ano ?? null, row?.mes ?? null],
           itemStyle: {
             color: colorMap[prod.codigo],
             borderColor: palette.surface,
@@ -306,7 +383,7 @@ export function ProducaoFichaPage({ corretorId }: ProducaoFichaPageProps) {
   }, [palette, ficha]);
 
   const totalPaginas = parcelas
-    ? Math.max(1, Math.ceil(parcelas.total / Math.max(1, parcelas.por_pagina)))
+    ? Math.max(1, Math.ceil(parcelas.total / Math.max(1, parcelas.por_pagina || PARCELAS_POR_PAGINA)))
     : 1;
 
   return (
@@ -500,12 +577,45 @@ export function ProducaoFichaPage({ corretorId }: ProducaoFichaPageProps) {
                 </div>
               </div>
               {ficha.tem_pel && ficha.por_produto.length > 0 ? (
-                <EChart
-                  option={produtosOption}
-                  ariaLabel="Produção da corretora por produto"
-                  className="chart-box-short"
-                  height={230}
-                />
+                <>
+                  <EChart
+                    option={produtosOption}
+                    ariaLabel="Produção da corretora por produto"
+                    className="chart-box-short"
+                    height={190}
+                  />
+                  <div className="table-scroll" style={{ marginTop: '8px' }}>
+                    <table className="data-table" style={{ minWidth: 0 }}>
+                      <caption className="sr-only">Detalhamento de produção por produto</caption>
+                      <thead>
+                        <tr>
+                          <th scope="col">Produto</th>
+                          <th scope="col" className="num-col">
+                            Mês
+                          </th>
+                          <th scope="col" className="num-col">
+                            Acumulado do ano
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {ficha.por_produto.map((item) => (
+                          <tr key={item.produto}>
+                            <td>{PRODUTO_LABEL[item.produto]}</td>
+                            <td className={`num-col ${(item.mes ?? 0) < 0 ? 'val-down' : ''}`}>
+                              {formatarMoeda(item.mes)}
+                              {item.mes !== null ? renderFonteDiscreta(item.fonte_mes) : null}
+                            </td>
+                            <td className={`num-col ${(item.ano ?? 0) < 0 ? 'val-down' : ''}`}>
+                              {formatarMoeda(item.ano)}
+                              {item.ano !== null ? renderFonteDiscreta(item.fonte_ano) : null}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               ) : (
                 <div className="chart-placeholder">
                   Sem produção (Mapa/BI) disponível para esta corretora.
@@ -522,7 +632,7 @@ export function ProducaoFichaPage({ corretorId }: ProducaoFichaPageProps) {
                 </h2>
                 <p className="chart-card-sub">
                   {parcelas && competenciaPa
-                    ? `${formatarCompetencia(competenciaPa)} · ${formatarInteiro(parcelas.resumo.parcelas)} parcelas · ${formatarMoeda2(parcelas.resumo.premio_total)} · ${formatarInteiro(parcelas.resumo.apolices)} apólices`
+                    ? `${formatarCompetencia(competenciaPa)}${buscaAplicada ? ' (filtrado)' : ''} · ${formatarInteiro(parcelas.resumo.parcelas)} parcelas · ${formatarMoeda2(parcelas.resumo.premio_total)} · ${formatarInteiro(parcelas.resumo.apolices)} apólices`
                     : 'Sem prêmio aceito importado para esta competência'}
                 </p>
               </div>
