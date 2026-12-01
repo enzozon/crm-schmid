@@ -55,16 +55,27 @@ def _formato(corpo: bytes, content_type: str) -> str:
     return f"{content_type.split(';')[0] or 'desconhecido'} ({len(corpo)} bytes)"
 
 
+class _SemRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(
+        self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str
+    ) -> None:
+        return None
+
+
 def sondar(ambiente: str, caminho: str) -> dict[str, str]:
+    if ambiente not in HOSTS or caminho not in {rota for _, rota in ENDPOINTS}:
+        raise ValueError("Ambiente ou rota fora do escopo da sondagem.")
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _SemRedirect())
     url = f"https://{HOSTS[ambiente]}{caminho}"
     req = urllib.request.Request(
         url, data=b"{}", method="POST", headers={"Content-Type": "application/json"}
     )
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:  # noqa: S310 - host fixo dsv/hml
+        with opener.open(req, timeout=TIMEOUT) as resp:
             status, cab, corpo = resp.status, resp.headers, resp.read(4096)
     except urllib.error.HTTPError as erro:
-        status, cab, corpo = erro.code, erro.headers, erro.read(4096)
+        with erro:
+            status, cab, corpo = erro.code, erro.headers, erro.read(4096)
     except ssl.SSLError as erro:
         motivo = getattr(erro, "reason", None) or type(erro).__name__
         return {"status": "erro TLS", "tls": f"falha no handshake ({motivo}); possível mTLS"}
