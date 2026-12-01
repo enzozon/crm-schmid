@@ -1,4 +1,5 @@
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -256,5 +257,36 @@ def test_motivo_cancelamento_exige_codigo_parceiro(codigo: str | None) -> None:
     try:
         with pytest.raises(ValueError, match="Informe codigoParceiro"):
             cliente.tabela("motivo-cancelamento", codigo_parceiro=codigo)
+    finally:
+        cliente.close()
+
+
+@pytest.mark.parametrize("falha_transporte", [False, True])
+def test_consulta_re_redige_erros_e_logs(
+    caplog: pytest.LogCaptureFixture, falha_transporte: bool
+) -> None:
+    documento = "00000000000"
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        assert req.url.params["cpfCnpjSegurado"] == documento
+        logging.getLogger("httpcore.connection").debug("URL: %s", req.url)
+        if falha_transporte:
+            raise httpx.ConnectError(str(req.url), request=req)
+        return httpx.Response(400, text=documento)
+
+    cliente = ConsultasRE(RE, TOKEN, transport=httpx.MockTransport(handler))
+    try:
+        with caplog.at_level(logging.DEBUG):
+            tipo = httpx.RequestError if falha_transporte else httpx.HTTPStatusError
+            with pytest.raises(tipo) as erro:
+                cliente.certificados({"cpfCnpjSegurado": documento})
+        assert erro.value.__context__ is None
+        for trecho in (RE, "cpfCnpjSegurado", documento):
+            assert trecho not in str(erro.value)
+            assert trecho not in caplog.text
+        if isinstance(erro.value, httpx.HTTPStatusError):
+            assert erro.value.response.status_code == 400
+            assert not str(erro.value.request.url)
+            assert not erro.value.response.content
     finally:
         cliente.close()

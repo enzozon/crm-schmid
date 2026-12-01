@@ -1,5 +1,6 @@
 """Clientes de consulta. As rotas são fixas e os redirecionamentos são desativados."""
 
+import logging
 import re
 from collections.abc import Mapping
 from typing import TypeVar
@@ -24,6 +25,10 @@ from .modelos import (
     RecuperarCalculoResposta,
     RespostaTabela,
 )
+
+for _nome_logger in ("httpx", "httpcore"):
+    _logger = logging.getLogger(_nome_logger)
+    _logger.setLevel(max(logging.WARNING, _logger.getEffectiveLevel()))
 
 Resposta = TypeVar("Resposta", bound=BaseModel)
 
@@ -88,8 +93,21 @@ class _Consultas:
         params: Mapping[str, str | int] | None = None,
         headers: Mapping[str, str] | None = None,
     ) -> Resposta:
-        resposta = self._client.request(metodo, caminho, json=json, params=params, headers=headers)
-        resposta.raise_for_status()
+        try:
+            resposta = self._client.request(
+                metodo, caminho, json=json, params=params, headers=headers
+            )
+        except httpx.RequestError:
+            resposta = None
+        if resposta is None:
+            raise httpx.RequestError("Falha de transporte na consulta Bradesco.")
+        if not resposta.is_success:
+            requisicao_redigida = httpx.Request(metodo, "")
+            raise httpx.HTTPStatusError(
+                f"Consulta Bradesco retornou HTTP {resposta.status_code}.",
+                request=requisicao_redigida,
+                response=httpx.Response(resposta.status_code, request=requisicao_redigida),
+            )
         return modelo.model_validate_json(resposta.content)
 
 
