@@ -387,6 +387,11 @@ export function ProducaoComparativoPage() {
   };
 
   const hasActiveFilters = Boolean(produto || buscaAplicada);
+  const anoAnterior = dados?.ano_anterior ?? Number(referenciaAtiva?.slice(0, 4)) - 1;
+  const permiteAnoCheio =
+    dados?.permite_ano_cheio ??
+    referencias?.mapa.some((ref) => ref.referencia === `${anoAnterior}-12-31`);
+
   const atualizadoAte = dados?.referencia ?? referencias?.atual?.referencia ?? null;
   const temBaseEstimada = Boolean(dados?.linhas.some((l) => l.base_estimada));
   const temBaseIndisponivel = Boolean(
@@ -429,7 +434,7 @@ export function ProducaoComparativoPage() {
           }
           mostrarCtaImportar={canImport}
         />
-      ) : dados ? (
+      ) : dados && dados.linhas.length > 0 ? (
         <>
           <section className="hero-banner" aria-labelledby="comp-heading">
             <div className="hero-inner">
@@ -478,128 +483,139 @@ export function ProducaoComparativoPage() {
               </div>
             </div>
           </section>
+        </>
+      ) : null}
 
-          <div className="prod-filters" role="region" aria-label="Filtros do comparativo">
-            <div className="prod-filters-row">
-              <div className="seg-control" role="group" aria-label="Modo de comparação">
-                <button
-                  type="button"
-                  className="seg-btn"
-                  aria-pressed={modo === 'proporcional'}
-                  onClick={() => setModo('proporcional')}
-                >
-                  Mesmo período (proporcional)
-                </button>
-                <button
-                  type="button"
-                  className="seg-btn"
-                  aria-pressed={modo === 'ano_cheio'}
-                  disabled={!dados.permite_ano_cheio}
-                  title={
-                    dados.permite_ano_cheio
-                      ? undefined
-                      : `Requer snapshot ativo do Mapa de Produção em 31/12/${dados.ano_anterior}`
-                  }
-                  onClick={() => setModo('ano_cheio')}
-                >
-                  {dados.ano_anterior} ano cheio
-                </button>
-              </div>
-
-              <div className="seg-control" role="group" aria-label="Produto">
-                <button
-                  type="button"
-                  className="seg-btn"
-                  aria-pressed={produto === ''}
-                  onClick={() => setProduto('')}
-                >
-                  Todos
-                </button>
-                {PRODUTOS_LISTA.map((p) => (
-                  <button
-                    key={p.codigo}
-                    type="button"
-                    className="seg-btn"
-                    aria-pressed={produto === p.codigo}
-                    onClick={() => setProduto(p.codigo)}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </div>
-
-              <label htmlFor={buscaInputId} className="sr-only">
-                Buscar corretora no comparativo
-              </label>
-              <input
-                id={buscaInputId}
-                type="search"
-                className="input prod-search-input"
-                placeholder="Buscar corretora"
-                aria-label="Buscar corretora"
-                value={buscaInput}
-                onChange={(e) => setBuscaInput(e.target.value)}
-              />
-
+      {temReferencia ? (
+        <div className="prod-filters" role="region" aria-label="Filtros do comparativo">
+          <div className="prod-filters-row">
+            <div className="seg-control" role="group" aria-label="Modo de comparação">
               <button
                 type="button"
-                className="btn btn-secondary btn-sm"
-                disabled={csvLoading}
-                onClick={handleExportCsv}
+                className="seg-btn"
+                aria-pressed={modo === 'proporcional'}
+                onClick={() => setModo('proporcional')}
               >
-                {IconDownload}
-                <span>{csvLoading ? 'Exportando…' : 'Exportar CSV'}</span>
+                Mesmo período (proporcional)
+              </button>
+              <button
+                type="button"
+                className="seg-btn"
+                aria-pressed={modo === 'ano_cheio'}
+                disabled={!permiteAnoCheio}
+                title={
+                  permiteAnoCheio
+                    ? undefined
+                    : `Requer snapshot ativo do Mapa de Produção em 31/12/${anoAnterior}`
+                }
+                onClick={() => setModo('ano_cheio')}
+              >
+                {anoAnterior} ano cheio
               </button>
             </div>
 
-            <p className="chart-note">{dados.nota_metodo}</p>
-
-            {hasActiveFilters ? (
-              <div className="prod-chips" aria-label="Filtros ativos">
-                {produto ? (
-                  <span className="filter-chip">
-                    <span>Produto: {PRODUTO_LABEL[produto]}</span>
-                    <button
-                      type="button"
-                      className="filter-chip-remove"
-                      aria-label={`Remover filtro Produto: ${PRODUTO_LABEL[produto]}`}
-                      onClick={() => setProduto('')}
-                    >
-                      ×
-                    </button>
-                  </span>
-                ) : null}
-                {buscaAplicada ? (
-                  <span className="filter-chip">
-                    <span>Corretora: {buscaAplicada}</span>
-                    <button
-                      type="button"
-                      className="filter-chip-remove"
-                      aria-label="Remover filtro Corretora"
-                      onClick={() => {
-                        setBuscaInput('');
-                        setBuscaAplicada('');
-                      }}
-                    >
-                      ×
-                    </button>
-                  </span>
-                ) : null}
+            <div className="seg-control" role="group" aria-label="Produto">
+              <button
+                type="button"
+                className="seg-btn"
+                aria-pressed={produto === ''}
+                onClick={() => setProduto('')}
+              >
+                Todos
+              </button>
+              {PRODUTOS_LISTA.map((p) => (
                 <button
+                  key={p.codigo}
                   type="button"
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => {
-                    setProduto('');
-                    setBuscaInput('');
-                    setBuscaAplicada('');
-                  }}
+                  className="seg-btn"
+                  aria-pressed={produto === p.codigo}
+                  onClick={() => setProduto(p.codigo)}
                 >
-                  Limpar filtros
+                  {p.label}
                 </button>
-              </div>
-            ) : null}
+              ))}
+            </div>
+
+            <label htmlFor={buscaInputId} className="sr-only">
+              Buscar corretora no comparativo
+            </label>
+            <input
+              id={buscaInputId}
+              type="search"
+              className="input prod-search-input"
+              placeholder="Buscar corretora"
+              aria-label="Buscar corretora"
+              value={buscaInput}
+              onChange={(e) => setBuscaInput(e.target.value)}
+            />
+
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={csvLoading || loading || !dados}
+              onClick={handleExportCsv}
+            >
+              {IconDownload}
+              <span>{csvLoading ? 'Exportando…' : 'Exportar CSV'}</span>
+            </button>
           </div>
 
+          {dados && !loading ? <p className="chart-note">{dados.nota_metodo}</p> : null}
+
+          {hasActiveFilters ? (
+            <div className="prod-chips" aria-label="Filtros ativos">
+              {produto ? (
+                <span className="filter-chip">
+                  <span>Produto: {PRODUTO_LABEL[produto]}</span>
+                  <button
+                    type="button"
+                    className="filter-chip-remove"
+                    aria-label={`Remover filtro Produto: ${PRODUTO_LABEL[produto]}`}
+                    onClick={() => setProduto('')}
+                  >
+                    ×
+                  </button>
+                </span>
+              ) : null}
+              {buscaAplicada ? (
+                <span className="filter-chip">
+                  <span>Corretora: {buscaAplicada}</span>
+                  <button
+                    type="button"
+                    className="filter-chip-remove"
+                    aria-label="Remover filtro Corretora"
+                    onClick={() => {
+                      setBuscaInput('');
+                      setBuscaAplicada('');
+                    }}
+                  >
+                    ×
+                  </button>
+                </span>
+              ) : null}
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => {
+                  setProduto('');
+                  setBuscaInput('');
+                  setBuscaAplicada('');
+                }}
+              >
+                Limpar filtros
+              </button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {loading || baseAusente || !dados ? null : dados.linhas.length === 0 ? (
+        <ProducaoVazio
+          titulo="Nenhuma corretora no recorte"
+          descricao="Ajuste os filtros para consultar outras corretoras."
+        />
+      ) : (
+        <>
           <section className="kpi-grid" aria-label="Indicadores do comparativo">
             <article className="kpi-card kpi-hero">
               <div className="kpi-label">
@@ -938,7 +954,7 @@ export function ProducaoComparativoPage() {
             </div>
           </section>
         </>
-      ) : null}
+      )}
     </AppShell>
   );
 }

@@ -446,15 +446,16 @@ def comparativo(
     )
     fator = ref.timetuple().tm_yday / (366 if isleap(ref.year) else 365)
 
-    def filtrar(data: date | None, periodo: s.PeriodoProducao) -> list[q.Row]:
-        return [
-            r
-            for r in q.pel(db, data, periodo)
-            if not busca or busca.strip().casefold() in r["nome"].casefold()
-        ]
+    termo = busca.strip().casefold() if busca else ""
 
-    atual, ant, completo = filtrar(ref, "ano"), filtrar(anterior, "ano"), filtrar(cheio, "ano")
-    mensal = filtrar(ref, "mes")
+    def filtrar(rows: list[q.Row]) -> list[q.Row]:
+        return [r for r in rows if termo in r["nome"].casefold()] if termo else rows
+
+    atual_ref = q.pel(db, ref, "ano")
+    completo_ref = q.pel(db, cheio, "ano")
+    ant_ref = q.pel(db, anterior, "ano") if modo == "proporcional" else completo_ref
+    atual, ant, completo = map(filtrar, (atual_ref, ant_ref, completo_ref))
+    mensal = filtrar(q.pel(db, ref, "mes"))
 
     def comparar(
         a: list[q.Row],
@@ -487,13 +488,16 @@ def comparativo(
         )
         return resultados, oficial, bases_itens
 
-    linhas, oficial, itens = comparar(
-        atual, ant if modo == "proporcional" else completo, completo, produto
-    )
-    cont = Counter(linha.status for linha in linhas)
+    linhas, oficial, itens = comparar(atual, ant, completo, produto)
     comparaveis = [linha for linha in linhas if linha.valor_base is not None]
     if modo == "proporcional" and not comparaveis:
-        raise HTTPException(409, "Base do comparativo indisponível")
+        base_referencia = (
+            comparar(atual_ref, ant_ref, completo_ref, None)[0] if termo or produto else linhas
+        )
+        if not any(linha.valor_base is not None for linha in base_referencia):
+            raise HTTPException(409, "Base do comparativo indisponível")
+        linhas, oficial, itens = [], False, []
+    cont = Counter(linha.status for linha in linhas)
     total_base = sum(linha.valor_base or 0 for linha in comparaveis) if comparaveis else None
     total_atual = sum(linha.valor_atual for linha in comparaveis)
     cheio_valores = [
@@ -523,7 +527,7 @@ def comparativo(
     itens_base = sum(b for _, b in itens_pares) if itens_pares else None
     por_produto = []
     for p in (produto,) if produto else q.PRODUTOS:
-        ls, _, _ = comparar(atual, ant if modo == "proporcional" else completo, completo, p)
+        ls, _, _ = comparar(atual, ant, completo, p)
         if not ls:
             continue
         pares = [linha for linha in ls if linha.valor_base is not None]

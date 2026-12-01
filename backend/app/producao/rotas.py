@@ -228,6 +228,8 @@ def comparativo_csv(
             "Status",
         ],
     ]
+    if not dados.linhas:
+        return csv_resposta("comparativo", rows[1:])
     rows.extend(
         [
             r.nome,

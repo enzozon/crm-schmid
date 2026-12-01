@@ -234,7 +234,9 @@ def test_comparativo_proporcional_com_base_parcial(
                 {"id": mapa["id"]},
             )
         url = f"{BASE}/comparativo"
+        params = {"busca": "Corretora Inexistente"}
         assert cliente.get(url).status_code == 409
+        assert cliente.get(url, params=params).status_code == 409
         assert cliente.get(url + ".csv").status_code == 409
         with owner_engine.begin() as conn:
             conn.execute(
@@ -245,6 +247,16 @@ def test_comparativo_proporcional_com_base_parcial(
                 """),
                 {"id": mapa["id"]},
             )
+        cabecalho = cliente.get(url + ".csv").text.splitlines()[1]
+        for recorte in (params, {"produto": "residencial"}):
+            vazio = cliente.get(url, params=recorte)
+            assert vazio.status_code == 200
+            assert vazio.json()["linhas"] == []
+            csv_vazio = cliente.get(url + ".csv", params=recorte)
+            assert csv_vazio.status_code == 200
+            assert csv_vazio.text.lstrip("\ufeff").splitlines() == [cabecalho]
+        assert cliente.get(url, params=params).json()["por_produto"] == []
+
         resposta = cliente.get(url)
         assert resposta.status_code == 200
         linhas = resposta.json()["linhas"]

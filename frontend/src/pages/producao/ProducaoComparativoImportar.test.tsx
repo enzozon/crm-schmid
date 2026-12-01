@@ -82,6 +82,35 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
     expect(screen.queryByRole('link', { name: /Importar/i })).not.toBeInTheDocument();
   });
 
+  it.each([409, 200])('permite remover a busca após resposta %i para o recorte', async (status) => {
+    window.history.replaceState(null, '', '/producao/comparativo');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = new URL(String(input), window.location.origin);
+      if (url.pathname.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);
+      if (url.pathname.endsWith('/producao/referencias')) return jsonResponse(REFERENCIAS_ATIVAS);
+      if (url.pathname.endsWith('/producao/comparativo')) {
+        if (!url.searchParams.has('busca')) return jsonResponse(COMPARATIVO_FIXTURE);
+        return status === 409
+          ? jsonResponse({ detail: 'Base do ano anterior ausente' }, 409)
+          : jsonResponse({ ...COMPARATIVO_FIXTURE, linhas: [] });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Comparativo 2025 × 2026' });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar corretora' }), {
+      target: { value: 'Sem correspondência' },
+    });
+    await screen.findByRole('heading', {
+      name: status === 409 ? 'Falta a base do ano anterior' : 'Nenhuma corretora no recorte',
+    });
+    expect(screen.getByRole('region', { name: 'Filtros do comparativo' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remover filtro Corretora' }));
+    expect(screen.getByRole('searchbox', { name: 'Buscar corretora' })).toHaveValue('');
+    expect(await screen.findByRole('heading', { name: 'Comparativo 2025 × 2026' })).toBeInTheDocument();
+  });
+
   it('comercial recebe acesso restrito em /producao/importar e /producao/historico sem chamar API de importações', async () => {
     window.history.replaceState(null, '', '/producao/importar');
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
