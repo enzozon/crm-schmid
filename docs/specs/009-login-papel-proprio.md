@@ -143,6 +143,10 @@ Sem tabela nova.
 - `crm_app`: sem EXECUTE nas 10 funções movidas; mantém `auth_sessao`/`auth_encerrar_sessao`.
 - `crm_auth`: EXECUTE só nas 10 funções; nenhuma tabela/view/sequência; RLS inalterada.
 - `PUBLIC`: sem EXECUTE em nenhuma função de `public`, inclusive futuras; sem TEMP no banco.
+- Escopo do inventário: só funções de `public` que **não** pertencem a extensões (sem
+  `pg_depend` com `deptype = 'e'`). As funções do pgvector ficam como a extensão as instala e
+  não são revogadas: são SECURITY INVOKER (rodam com o papel de quem chama, sujeito a RLS e
+  aos GRANTs de tabela) e não dão acesso a dados; revogá-las quebraria a extensão.
 
 ## Dados pessoais envolvidos
 - E-mail e hash de senha só dentro das funções SECURITY DEFINER; `crm_auth` recebe o hash para o

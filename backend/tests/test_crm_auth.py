@@ -49,7 +49,9 @@ FUNCOES_CRM_AUTH = {
     "auth_alterar_usuario(uuid,text,papel_usuario,boolean,text)",
 }
 
-# Funções de public (fora de extensões), sem as do sistema.
+# Funções de public, sem as do sistema e sem as de extensões (pg_depend deptype 'e'): as do
+# pgvector não são revogadas, pois são SECURITY INVOKER e não dão acesso a dados (spec 009,
+# Permissões). O inventário e os testes de ACL cobrem só as demais.
 FUNCOES_PUBLIC_SQL = (
     "SELECT p.oid, p.oid::regprocedure::text AS nome FROM pg_proc p"
     " JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public'"
