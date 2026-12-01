@@ -6,6 +6,7 @@ import logging
 import re
 import uuid
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -82,6 +83,19 @@ def test_respostas_so_do_proprio_sem_campos_internos(corretor_a: TestClient) -> 
     assert SEGURADO_A not in respostas[3].text
 
 
+def test_parcelas_pagina_alem_da_ultima_preserva_total(corretor_a: TestClient) -> None:
+    corpo = {**PARCELAS, "busca": "AP-0001"}
+    primeira = corretor_a.post("/portal/parcelas/consulta", json=corpo)
+    assert primeira.status_code == 200 and primeira.json()["total"] == 1
+    vazia = corretor_a.post("/portal/parcelas/consulta", json={**corpo, "pagina": 2})
+    assert vazia.status_code == 200
+    assert vazia.json() == {"itens": [], "total": 1, "pagina": 2, "por_pagina": 50}
+    sem_resultados = corretor_a.post(
+        "/portal/parcelas/consulta", json={**corpo, "busca": "SEM-RESULTADOS", "pagina": 2}
+    )
+    assert sem_resultados.status_code == 200 and sem_resultados.json()["total"] == 0
+
+
 def test_marcador_nao_ecoa_em_resposta_nem_log(
     corretor_a: TestClient, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -118,6 +132,17 @@ def test_csrf_origem_vizinha_ou_ausente(corretor_a: TestClient) -> None:
     ):
         r = corretor_a.post("/portal/parcelas/consulta", json=PARCELAS, headers=cabecalhos)
         assert r.status_code == 403, cabecalhos
+
+
+def test_csrf_rejeita_erro_de_parsing_do_referer(corretor_a: TestClient) -> None:
+    del corretor_a.headers["Origin"]
+    referer = "https://crm.exemplo.test/"
+    with patch("app.main.urlsplit", side_effect=ValueError) as parser:
+        resposta = corretor_a.post(
+            "/portal/parcelas/consulta", json=PARCELAS, headers={"Referer": referer}
+        )
+    parser.assert_called_once_with(referer)
+    assert resposta.status_code == 403
 
 
 def test_cota_429_somando_sessoes(

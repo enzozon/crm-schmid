@@ -345,19 +345,24 @@ def parcelas(
     if dados.competencia.day != 1:
         raise HTTPException(422, "A competência deve ser o primeiro dia do mês")
     consumir_cota(db, request, usuario, "parcelas", dados.seguradora, dados.competencia)
+    filtros = {"s": dados.seguradora, "c": dados.competencia, "b": dados.busca}
     with erros_de_negocio():
         rows = _linhas(
             db,
             "SELECT apolice, parcela, produto::text AS produto, premio, segurado, total"
             " FROM portal_parcelas(:s, :c, :b, :p)",
-            s=dados.seguradora,
-            c=dados.competencia,
-            b=dados.busca,
+            **filtros,
             p=dados.pagina,
         )
+        total = rows[0]["total"] if rows else 0
+        if not rows and dados.pagina > 1:
+            contagem = _linhas(
+                db, "SELECT total FROM portal_parcelas(:s, :c, :b, 1) LIMIT 1", **filtros
+            )
+            total = contagem[0]["total"] if contagem else 0
     return ConsultaParcelasPortalOut(
         itens=[ParcelaPortal.model_validate(r) for r in rows],
-        total=rows[0]["total"] if rows else 0,
+        total=total,
         pagina=dados.pagina,
         por_pagina=POR_PAGINA,
     )

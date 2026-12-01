@@ -98,7 +98,10 @@ def _origem_da_requisicao(request: Request) -> str | None:
     referer = request.headers.get("referer")
     if not referer:
         return None
-    partes = urlsplit(referer)
+    try:
+        partes = urlsplit(referer)
+    except ValueError:
+        return None
     return f"{partes.scheme}://{partes.netloc}" if partes.scheme and partes.netloc else None
 
 
