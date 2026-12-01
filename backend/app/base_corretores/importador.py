@@ -57,6 +57,31 @@ def _valores(linha: LinhaPlanilha) -> dict[str, Any]:
     return valores
 
 
+def inserir_revisao(
+    conn: Connection, tenant: UUID, tipo: str, corretor: UUID | None, payload: dict[str, Any]
+) -> bool:
+    """Idempotente: não repete item igual (ignorando o número da linha), mesmo resolvido;
+    devolve True só se o item é novo."""
+    return bool(
+        conn.execute(
+            text(
+                "INSERT INTO fila_revisao (tenant_id, tipo, corretor_id, payload)"
+                " SELECT :t, CAST(:tipo AS tipo_revisao), CAST(:c AS uuid), CAST(:p AS jsonb)"
+                " WHERE NOT EXISTS (SELECT 1 FROM fila_revisao f WHERE f.tenant_id = :t"
+                " AND f.tipo = CAST(:tipo AS tipo_revisao)"
+                " AND f.corretor_id IS NOT DISTINCT FROM CAST(:c AS uuid)"
+                " AND f.payload - 'linha' = CAST(:p AS jsonb) - 'linha')"
+            ),
+            {
+                "t": tenant,
+                "tipo": tipo,
+                "c": corretor,
+                "p": json.dumps(payload, default=str, ensure_ascii=False),
+            },
+        ).rowcount
+    )
+
+
 class _Carga:
     def __init__(self, conn: Connection, tenant: UUID, data_carga: date) -> None:
         self.conn, self.tenant, self.data_carga = conn, tenant, data_carga
@@ -98,20 +123,8 @@ class _Carga:
         return usuario
 
     def revisar(self, tipo: str, corretor: UUID | None, payload: dict[str, Any]) -> None:
-        """Idempotente: não repete item igual (ignorando o número da linha), mesmo resolvido;
-        em_revisao conta só os itens novos."""
-        novo = self.sql(
-            "INSERT INTO fila_revisao (tenant_id, tipo, corretor_id, payload)"
-            " SELECT :t, CAST(:tipo AS tipo_revisao), CAST(:c AS uuid), CAST(:p AS jsonb)"
-            " WHERE NOT EXISTS (SELECT 1 FROM fila_revisao f WHERE f.tenant_id = :t"
-            " AND f.tipo = CAST(:tipo AS tipo_revisao)"
-            " AND f.corretor_id IS NOT DISTINCT FROM CAST(:c AS uuid)"
-            " AND f.payload - 'linha' = CAST(:p AS jsonb) - 'linha')",
-            tipo=tipo,
-            c=corretor,
-            p=json.dumps(payload, default=str, ensure_ascii=False),
-        ).rowcount
-        if novo:
+        """em_revisao conta só os itens novos (ver inserir_revisao)."""
+        if inserir_revisao(self.conn, self.tenant, tipo, corretor, payload):
             self.rel.em_revisao[tipo] += 1
 
     def procedencia(self, corretor: UUID, campo: str, valor: Any) -> None:

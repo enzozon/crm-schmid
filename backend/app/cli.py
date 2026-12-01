@@ -5,6 +5,7 @@ uv run python -m app.cli importar-producao <arquivo> --tenant <id>
 uv run python -m app.cli limpar-previas-producao  (prévias expiradas, todos os tenants; spec 007).
 uv run python -m app.cli expurgar-auditoria  (auditorias com mais de 5 anos; spec 012).
 uv run python -m app.cli base-corretores importar <xlsx> --tenant <id> [--data-carga AAAA-MM-DD]
+uv run python -m app.cli base-corretores enriquecer-receita --tenant <id> [--renovar] [--cache dir]
 
 Atômico e único: auth_criar_primeiro_gestor usa pg_advisory_xact_lock e recusa se já existir
 qualquer gestor; cria o inquilino Schmid se faltar. Só o operador roda: conecta como crm_owner
@@ -29,6 +30,7 @@ from sqlalchemy.orm import Session
 from app.auth.seguranca import EMAIL_PADRAO, canonizar_email, gerar_hash_senha
 from app.base_corretores.importador import importar as importar_planilha
 from app.base_corretores.planilha import ErroPlanilha, ler_planilha
+from app.base_corretores.receita import cliente_http, enriquecer
 from app.db import sqlalchemy_url
 from app.logs import configurar_logs
 from app.producao.importacoes import MAX_ARQUIVO, gravar_previa, publicar
@@ -194,6 +196,30 @@ def importar_base_corretores(arquivo: Path, tenant: UUID, data_carga: date | Non
     return 0
 
 
+def enriquecer_receita(tenant: UUID, cache: Path, renovar: bool) -> int:
+    """Consulta a Receita (spec 010, regra 8); imprime só o Counter (nada de dado de corretor)."""
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        with engine.begin() as conn, cliente_http() as http:
+            contagem = enriquecer(conn, tenant, cache, http, renovar=renovar)
+    except DBAPIError:
+        print("Falha de banco no enriquecimento; nada foi gravado.", file=sys.stderr)
+        return 1
+    except Exception:  # noqa: BLE001 — sem traceback: a mensagem pode citar dado de corretor
+        print("Erro inesperado no enriquecimento; nada foi gravado.", file=sys.stderr)
+        return 1
+    finally:
+        engine.dispose()
+    print(dict(contagem))
+    return 0
+
+
+CACHE_CNPJ = Path(__file__).resolve().parents[2] / "dados-reais" / "cache_cnpj"
+
 ROTINAS = {
     "anonimizar-corretores": (
         "corretores_anonimizar_vencidos",
@@ -237,7 +263,13 @@ def main(argv: list[str] | None = None) -> int:
     carga.add_argument("arquivo", type=Path)
     carga.add_argument("--tenant", required=True, type=UUID)
     carga.add_argument("--data-carga", type=date.fromisoformat)
+    rec = base_acoes.add_parser("enriquecer-receita", help="consulta CNPJ na Receita (cache)")
+    rec.add_argument("--tenant", required=True, type=UUID)
+    rec.add_argument("--renovar", action="store_true", help="ignora o cache existente")
+    rec.add_argument("--cache", type=Path, default=CACHE_CNPJ)
     args = parser.parse_args(argv)
+    if args.comando == "base-corretores" and args.acao == "enriquecer-receita":
+        return enriquecer_receita(args.tenant, args.cache, args.renovar)
     if args.comando == "base-corretores":
         return importar_base_corretores(args.arquivo, args.tenant, args.data_carga)
     if args.comando == "importar-producao":
