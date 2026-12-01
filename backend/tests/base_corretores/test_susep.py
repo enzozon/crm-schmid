@@ -1,0 +1,184 @@
+"""Cruzamento com a SUSEP sem rede (httpx.MockTransport). Só CNPJs fictícios."""
+
+import uuid
+from pathlib import Path
+from typing import Any
+
+import httpx
+from sqlalchemy import Engine, text
+
+from app.base_corretores.importador import importar
+from app.base_corretores.planilha import ler_planilha
+from app.base_corretores.susep import RegistroSusep, consultar_susep, cruzar_susep
+from tests.base_corretores.test_importador_db import CARGA, FIXTURE
+from tests.fixtures.base_corretores.gerar_planilha import ALFA, BETA, GAMA
+
+CNPJ = "11222333000181"
+
+
+def resposta(cnpj: str, situacao: str = "Ativo", corretor_id: str = "123456") -> dict[str, Any]:
+    reg = {
+        "corretorId": corretor_id, "cpfCnpj": cnpj, "protocolo": "p", "nome": "ALFA LTDA",
+        "recadastrado": True, "situacao": situacao, "produtos": "Vida",
+    }  # fmt: skip
+    return {"retorno": {"totalRegistros": 1, "registros": [reg]}}
+
+
+VAZIA = {"retorno": {"totalRegistros": 0, "registros": []}}
+
+
+def cliente(handler: Any) -> httpx.Client:
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def sem_rede(request: httpx.Request) -> httpx.Response:
+    raise AssertionError("não deveria chamar a rede")
+
+
+def test_encontrada_normaliza_e_grava_cache(tmp_path: Path) -> None:
+    pedidos: list[httpx.URL] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        pedidos.append(req.url)
+        return httpx.Response(200, json=resposta(CNPJ, "Ativo"))
+
+    r = consultar_susep(CNPJ, tmp_path, cliente(handler), lambda s: None)
+    assert r == RegistroSusep("123456", CNPJ, "ALFA LTDA", "ATIVO", True, "Vida")
+    assert pedidos[0].params["cpfCnpj"] == CNPJ and pedidos[0].params["page"] == "1"
+    assert (tmp_path / f"{CNPJ}.json").exists() and not list(tmp_path.glob("*.tmp"))
+    assert consultar_susep(CNPJ, tmp_path, cliente(sem_rede), lambda s: None) == r
+
+
+def test_zero_registros_nao_encontrada(tmp_path: Path) -> None:
+    c = cliente(lambda req: httpx.Response(200, json=VAZIA))
+    assert consultar_susep(CNPJ, tmp_path, c, lambda s: None) is None
+    assert (tmp_path / f"{CNPJ}.json").exists()
+
+
+def test_filtro_ignorado_171k_linhas_e_falha(tmp_path: Path) -> None:
+    grande = {
+        "retorno": {
+            "totalRegistros": 171000,
+            "registros": [resposta(CNPJ)["retorno"]["registros"][0]] * 25,
+        }
+    }
+    c = cliente(lambda req: httpx.Response(200, json=grande))
+    assert consultar_susep(CNPJ, tmp_path, c, lambda s: None) == "falha"
+    assert not list(tmp_path.iterdir())
+
+
+def test_cnpj_devolvido_diferente_e_falha(tmp_path: Path) -> None:
+    c = cliente(lambda req: httpx.Response(200, json=resposta("99888777000166")))
+    assert consultar_susep(CNPJ, tmp_path, c, lambda s: None) == "falha"
+    assert not list(tmp_path.iterdir())
+
+
+def test_5xx_retenta_com_esperas_e_nao_cacheia(tmp_path: Path) -> None:
+    esperas: list[float] = []
+    chamadas: list[int] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        chamadas.append(1)
+        return httpx.Response(503)
+
+    assert consultar_susep(CNPJ, tmp_path, cliente(handler), esperas.append) == "falha"
+    assert len(chamadas) == 3 and 1 in esperas and 2 in esperas and 4 in esperas
+    assert not list(tmp_path.iterdir())
+
+
+def test_404_nao_retenta(tmp_path: Path) -> None:
+    chamadas: list[int] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        chamadas.append(1)
+        return httpx.Response(404)
+
+    assert consultar_susep(CNPJ, tmp_path, cliente(handler), lambda s: None) == "falha"
+    assert len(chamadas) == 1
+
+
+def test_cache_nao_objeto_e_ignorado_e_renovar(tmp_path: Path) -> None:
+    (tmp_path / f"{CNPJ}.json").write_text("[1, 2]")
+    c = cliente(lambda req: httpx.Response(200, json=resposta(CNPJ, "Cancelado")))
+    r = consultar_susep(CNPJ, tmp_path, c, lambda s: None)
+    assert isinstance(r, RegistroSusep) and r.situacao == "CANCELADO"
+    r2 = consultar_susep(
+        CNPJ, tmp_path, cliente(lambda req: httpx.Response(200, json=resposta(CNPJ, "Ativa"))),
+        lambda s: None, renovar=True,
+    )  # fmt: skip
+    assert isinstance(r2, RegistroSusep) and r2.situacao == "ATIVA"
+
+
+def test_pausa_entre_consultas_reais(tmp_path: Path) -> None:
+    esperas: list[float] = []
+    c = cliente(lambda req: httpx.Response(200, json=VAZIA))
+    consultar_susep(CNPJ, tmp_path, c, esperas.append)
+    consultar_susep("22333444000181", tmp_path, c, esperas.append)
+    assert any(e > 0 for e in esperas)
+
+
+# --- banco ---
+
+
+def consulta(owner_engine: Engine, sql: str, **p: Any) -> list[Any]:
+    with owner_engine.begin() as conn:
+        return list(conn.execute(text(sql), p).all())
+
+
+def rodar(
+    owner_engine: Engine, tenant: uuid.UUID, tmp: Path, respostas: dict[str, dict[str, Any]]
+) -> Any:
+    def handler(req: httpx.Request) -> httpx.Response:
+        doc = req.url.params["cpfCnpj"]
+        return httpx.Response(200, json=respostas.get(doc, VAZIA))
+
+    lidas, contatos = ler_planilha(FIXTURE)
+    with owner_engine.begin() as conn:
+        importar(conn, tenant, lidas, contatos, CARGA)
+    return cruzar_susep(owner_engine, tenant, tmp, cliente(handler), lambda s: None)
+
+
+def motivos(owner_engine: Engine, doc: str) -> list[str]:
+    return sorted(
+        i.payload["motivo"]
+        for i in consulta(
+            owner_engine,
+            "SELECT f.payload FROM fila_revisao f JOIN corretores c ON c.id = f.corretor_id"
+            " WHERE f.tipo = 'divergencia_susep' AND c.documento = :d",
+            d=doc,
+        )
+    )
+
+
+def test_cruza_regular_divergente_e_nao_encontrada(
+    owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path
+) -> None:
+    contagem = rodar(
+        owner_engine, tenant, tmp_path,
+        {
+            ALFA: resposta(ALFA, "Ativo", "123456"),
+            BETA: resposta(BETA, "Cancelado", "777"),
+        },
+    )  # fmt: skip
+    assert contagem["regular"] == 1 and contagem["divergente"] == 1
+    assert contagem["nao_encontrada"] >= 1 and contagem["nao_consultado"] >= 1
+    alfa = consulta(owner_engine, "SELECT * FROM corretores WHERE documento = :d", d=ALFA)[0]
+    assert alfa.susep_situacao == "ATIVO" and alfa.susep_consultada_em is not None
+    assert alfa.susep == "123456" and alfa.etapa == "ativo"
+    assert motivos(owner_engine, ALFA) == []
+    assert motivos(owner_engine, BETA) == ["situacao"]
+    assert motivos(owner_engine, GAMA) == ["nao_encontrada"]
+
+
+def test_numero_diferente_gera_divergencia(
+    owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path
+) -> None:
+    contagem = rodar(owner_engine, tenant, tmp_path, {ALFA: resposta(ALFA, "Ativo", "999")})
+    assert contagem["divergente"] == 1
+    assert motivos(owner_engine, ALFA) == ["numero"]
+    item = consulta(
+        owner_engine, "SELECT payload FROM fila_revisao WHERE payload->>'motivo' = 'numero'"
+    )[0]
+    assert item.payload["oficial"] == "999" and item.payload["planilha"] == "123456"
+    alfa = consulta(owner_engine, "SELECT susep FROM corretores WHERE documento = :d", d=ALFA)[0]
+    assert alfa.susep == "123456"

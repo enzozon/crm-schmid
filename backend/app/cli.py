@@ -6,6 +6,7 @@ uv run python -m app.cli limpar-previas-producao  (prévias expiradas, todos os 
 uv run python -m app.cli expurgar-auditoria  (auditorias com mais de 5 anos; spec 012).
 uv run python -m app.cli base-corretores importar <xlsx> --tenant <id> [--data-carga AAAA-MM-DD]
 uv run python -m app.cli base-corretores enriquecer-receita --tenant <id> [--renovar] [--cache dir]
+uv run python -m app.cli base-corretores cruzar-susep --tenant <id> [--renovar] [--cache dir]
 
 Atômico e único: auth_criar_primeiro_gestor usa pg_advisory_xact_lock e recusa se já existir
 qualquer gestor; cria o inquilino Schmid se faltar. Só o operador roda: conecta como crm_owner
@@ -31,6 +32,7 @@ from app.auth.seguranca import EMAIL_PADRAO, canonizar_email, gerar_hash_senha
 from app.base_corretores.importador import importar as importar_planilha
 from app.base_corretores.planilha import ErroPlanilha, ler_planilha
 from app.base_corretores.receita import cliente_http, enriquecer
+from app.base_corretores.susep import cruzar_susep
 from app.db import sqlalchemy_url
 from app.logs import configurar_logs
 from app.producao.importacoes import MAX_ARQUIVO, gravar_previa, publicar
@@ -218,7 +220,30 @@ def enriquecer_receita(tenant: UUID, cache: Path, renovar: bool) -> int:
     return 0
 
 
+def cruzar_susep_cli(tenant: UUID, cache: Path, renovar: bool) -> int:
+    """Cruza com a SUSEP (spec 010, regra 9); imprime só o Counter."""
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        with cliente_http() as http:
+            contagem = cruzar_susep(engine, tenant, cache, http, renovar=renovar)
+    except DBAPIError:
+        print("Falha de banco no cruzamento; reexecute para retomar.", file=sys.stderr)
+        return 1
+    except Exception:  # noqa: BLE001 — sem traceback: a mensagem pode citar dado de corretor
+        print("Erro inesperado no cruzamento; reexecute para retomar.", file=sys.stderr)
+        return 1
+    finally:
+        engine.dispose()
+    print(dict(contagem))
+    return 0
+
+
 CACHE_CNPJ = Path(__file__).resolve().parents[2] / "dados-reais" / "cache_cnpj"
+CACHE_SUSEP = Path(__file__).resolve().parents[2] / "dados-reais" / "cache_susep"
 
 ROTINAS = {
     "anonimizar-corretores": (
@@ -267,9 +292,15 @@ def main(argv: list[str] | None = None) -> int:
     rec.add_argument("--tenant", required=True, type=UUID)
     rec.add_argument("--renovar", action="store_true", help="ignora o cache existente")
     rec.add_argument("--cache", type=Path, default=CACHE_CNPJ)
+    sus = base_acoes.add_parser("cruzar-susep", help="cruza com a consulta pública da SUSEP")
+    sus.add_argument("--tenant", required=True, type=UUID)
+    sus.add_argument("--renovar", action="store_true", help="ignora o cache existente")
+    sus.add_argument("--cache", type=Path, default=CACHE_SUSEP)
     args = parser.parse_args(argv)
     if args.comando == "base-corretores" and args.acao == "enriquecer-receita":
         return enriquecer_receita(args.tenant, args.cache, args.renovar)
+    if args.comando == "base-corretores" and args.acao == "cruzar-susep":
+        return cruzar_susep_cli(args.tenant, args.cache, args.renovar)
     if args.comando == "base-corretores":
         return importar_base_corretores(args.arquivo, args.tenant, args.data_carga)
     if args.comando == "importar-producao":
