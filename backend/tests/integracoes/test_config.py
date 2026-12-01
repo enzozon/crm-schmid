@@ -117,3 +117,19 @@ def test_repr_nao_mostra_valores(tmp_path: Path) -> None:
     for valor in COMPLETO.values():
         if valor != "dsv":
             assert valor not in texto
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://[marcador-sintetico",
+        "https://sauto.dsv.bradescoseguros.com.br:porta-sintetica",
+    ],
+)
+def test_url_malformada_expoe_so_nome(tmp_path: Path, url: str) -> None:
+    nome = "BRADESCO_AUTO_BASE_URL"
+    with pytest.raises(ConfigBradescoErro) as erro:
+        carregar(escrever(tmp_path, {nome: url}), {})
+    assert str(erro.value) == nome
+    assert erro.value.__context__ is None
+    assert erro.value.__cause__ is None

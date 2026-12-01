@@ -69,6 +69,14 @@ _SERVICOS_URL = {
 }
 
 
+def _url_permitida(nome: str, url: str, ambiente: str) -> bool:
+    try:
+        return destino_permitido(url, _SERVICOS_URL.get(nome, ""), ambiente)
+    except ValueError:
+        pass
+    raise ConfigBradescoErro(nome)
+
+
 class BradescoConfig:
     def __init__(self, valores: Mapping[str, str]) -> None:
         self._valores = {k: v for k, v in valores.items() if k.startswith(PREFIXO) and v}
@@ -81,7 +89,7 @@ class BradescoConfig:
         ruins = sorted(
             n
             for n, v in self._valores.items()
-            if n.endswith("_URL") and not destino_permitido(v, _SERVICOS_URL.get(n, ""), ambiente)
+            if n.endswith("_URL") and not _url_permitida(n, v, ambiente)
         )
         if ruins:
             raise ConfigBradescoErro(
