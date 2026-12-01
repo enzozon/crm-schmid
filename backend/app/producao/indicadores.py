@@ -381,6 +381,7 @@ def linha_comparativa(
     cheios: list[q.Row],
     fator: float,
     modo: s.ModoComparativo,
+    tem_snapshot_anterior: bool,
 ) -> tuple[s.LinhaComparativo, bool]:
     r = (atuais or anteriores or cheios)[0]
     atual = q.soma(atuais, "realizado") or 0
@@ -395,6 +396,7 @@ def linha_comparativa(
             "realizado",
             "pct_cresc_real",
         )
+        indisponivel = indisponivel or (base is None and not tem_snapshot_anterior)
     status: s.StatusComparativo | None = None
     if not indisponivel:
         if base is None:
@@ -468,7 +470,7 @@ def comparativo(
             rs, bs, cs = [q.principais(g.get(k, []), p) for g in (ar, br, cr)]
             if not (rs or bs or cs):
                 continue
-            linha, usou = linha_comparativa(rs, bs, cs, fator, modo)
+            linha, usou = linha_comparativa(rs, bs, cs, fator, modo, anterior is not None)
             resultados.append(linha)
             oficial = oficial or usou
             bi = (
@@ -490,6 +492,8 @@ def comparativo(
     )
     cont = Counter(linha.status for linha in linhas)
     comparaveis = [linha for linha in linhas if linha.valor_base is not None]
+    if modo == "proporcional" and not comparaveis:
+        raise HTTPException(409, "Base do comparativo indisponível")
     total_base = sum(linha.valor_base or 0 for linha in comparaveis) if comparaveis else None
     total_atual = sum(linha.valor_atual for linha in comparaveis)
     cheio_valores = [

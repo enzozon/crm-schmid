@@ -93,9 +93,15 @@ def carregar(
     with erros_producao():
         db.execute(text("SELECT producao_limpar_previas()"))
     dados = arquivo.file.read(MAX_ARQUIVO + 1)
+    nome = PurePath((arquivo.filename or "").replace("\\", "/")).name
+    return gravar_previa(db, usuario.tenant_id, nome, dados, referencia)
+
+
+def gravar_previa(
+    db: Session, tenant_id: UUID, nome: str, dados: bytes, referencia: date | None
+) -> s.PreviaImportacao:
     if len(dados) > MAX_ARQUIVO:
         raise HTTPException(413, "Arquivo excede 20 MB")
-    nome = PurePath((arquivo.filename or "").replace("\\", "/")).name
     if PurePath(nome).suffix.lower() not in {".pdf", ".xlsx", ".xls"}:
         raise HTTPException(415, "Formato de arquivo não aceito")
     try:
@@ -121,7 +127,9 @@ def carregar(
         ativos = linhas(
             db,
             "SELECT id, referencia, importado_em, arquivo_nome FROM importacoes_producao"
-            " WHERE situacao = 'ativo' AND fonte = :fonte AND referencia = :ref",
+            " WHERE tenant_id = :tenant AND situacao = 'ativo' AND fonte = :fonte"
+            " AND referencia = :ref",
+            tenant=tenant_id,
             fonte=lote.fonte,
             ref=ref,
         )
@@ -130,9 +138,9 @@ def carregar(
         if db.execute(
             text(
                 "SELECT EXISTS (SELECT 1 FROM importacoes_producao"
-                " WHERE situacao = 'ativo' AND arquivo_sha256 = :sha)"
+                " WHERE tenant_id = :tenant AND situacao = 'ativo' AND arquivo_sha256 = :sha)"
             ),
-            {"sha": sha},
+            {"tenant": tenant_id, "sha": sha},
         ).scalar_one():
             avisos.append("Arquivo já importado")
         resumo = {
@@ -158,7 +166,7 @@ def carregar(
             VALUES (:tenant, :fonte, :ref, :sub, :nome, :sha, :bytes, CAST(:resumo AS jsonb))
             RETURNING id, expira_em
             """,
-            tenant=usuario.tenant_id,
+            tenant=tenant_id,
             fonte=lote.fonte,
             ref=ref,
             sub=substitui.id if substitui else None,
@@ -167,7 +175,7 @@ def carregar(
             bytes=len(dados),
             resumo=json.dumps(resumo),
         )[0]
-        base = {"tenant_id": usuario.tenant_id, "importacao_id": imp["id"]}
+        base = {"tenant_id": tenant_id, "importacao_id": imp["id"]}
         inserir(
             db,
             "producao_grupo",
@@ -212,7 +220,9 @@ def carregar(
             c["id"]: c["nome"]
             for c in linhas(
                 db,
-                "SELECT id, nome FROM corretores WHERE id = ANY(CAST(:ids AS uuid[]))",
+                "SELECT id, nome FROM corretores"
+                " WHERE tenant_id = :tenant AND id = ANY(CAST(:ids AS uuid[]))",
+                tenant=tenant_id,
                 ids=list(ids),
             )
         }
@@ -308,6 +318,12 @@ def confirmar(
     db: DbDep,
     _usuario: AdmDep,
 ) -> s.ImportacaoItem:
+    publicar(db, id, dados)
+    with erros_producao():
+        return item_importacao(linhas(db, _SELECT_IMPORTACAO + " WHERE i.id = :id", id=id)[0])
+
+
+def publicar(db: Session, id: UUID, dados: s.ConfirmarImportacaoRequest) -> None:
     if len({v.linha_origem for v in dados.vinculos}) != len(dados.vinculos):
         raise HTTPException(422, "Vínculos repetidos")
     with erros_producao():
@@ -321,7 +337,6 @@ def confirmar(
                 "vinculos": json.dumps([v.model_dump(mode="json") for v in dados.vinculos]),
             },
         )
-        return item_importacao(linhas(db, _SELECT_IMPORTACAO + " WHERE i.id = :id", id=id)[0])
 
 
 @router.delete("/importacoes/{id}", status_code=204, responses={404: {}, 409: {}})

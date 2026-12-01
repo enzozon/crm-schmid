@@ -1,6 +1,7 @@
 """Produção por HTTP com sessão real e arquivos sintéticos."""
 
 import logging
+from pathlib import Path
 from uuid import UUID
 
 import pytest
@@ -8,6 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
 from app.auth.deps import nome_cookie
+from app.cli import main as cli
 from app.main import sem_query_string
 from tests.conftest import novo_cliente
 from tests.producao.test_importadores import pdf, xls, xlsx
@@ -213,8 +215,83 @@ def test_pel_precedencia_filtros_e_base_ausente(
         assert visao["kpis"]["realizado"]["valor"] == 0
         assert visao["kpis"]["objetivo"] == {"valor": 42, "fonte": "bi_xlsx"}
         assert cliente.get(f"{BASE}/comparativo", params={"modo": "ano_cheio"}).status_code == 409
-        assert cliente.get(f"{BASE}/comparativo").status_code == 200
-        assert cliente.get(f"{BASE}/comparativo.csv").status_code == 200
+        assert cliente.get(f"{BASE}/comparativo").status_code == 409
+        assert cliente.get(f"{BASE}/comparativo.csv").status_code == 409
+
+
+def test_comparativo_proporcional_com_base_parcial(
+    equipe: dict[str, Pessoa], owner_engine: Engine
+) -> None:
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["administrativo"])
+        mapa = carregar(cliente, "Mapa.pdf", pdf())
+        assert confirmar(cliente, mapa, forcar_motivo="Conferência sintética") == 200
+        with owner_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "UPDATE producao_corretor SET pct_cresc_real = NULL WHERE importacao_id = :id"
+                ),
+                {"id": mapa["id"]},
+            )
+        url = f"{BASE}/comparativo"
+        assert cliente.get(url).status_code == 409
+        assert cliente.get(url + ".csv").status_code == 409
+        with owner_engine.begin() as conn:
+            conn.execute(
+                text("""
+                    UPDATE producao_corretor SET pct_cresc_real = 25
+                    WHERE importacao_id = :id AND periodo = 'ano'
+                      AND produto = 'total' AND realizado > 0
+                """),
+                {"id": mapa["id"]},
+            )
+        resposta = cliente.get(url)
+        assert resposta.status_code == 200
+        linhas = resposta.json()["linhas"]
+        assert len(linhas) == 2
+        assert linhas[0]["valor_base"] == pytest.approx(9876)
+        assert linhas[0]["base_indisponivel"] is False
+        assert linhas[1]["valor_base"] is None
+        assert linhas[1]["base_indisponivel"] is True
+        assert linhas[1]["status"] is None
+        assert cliente.get(url + ".csv").status_code == 200
+
+
+def test_cli_importa_producao_com_isolamento(
+    equipe: dict[str, Pessoa],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    owner_engine: Engine,
+) -> None:
+    arquivo = tmp_path / f"{MARCADOR}_2026-10.xls"
+    arquivo.write_bytes(xls(documento=DOC_X, segurado=MARCADOR))
+    with owner_engine.connect() as conn:
+        sessoes = conn.execute(text("SELECT count(*) FROM sessoes")).scalar_one()
+    sem_referencia = tmp_path / f"{MARCADOR}.xls"
+    sem_referencia.write_bytes(arquivo.read_bytes())
+    assert (
+        cli(["importar-producao", str(sem_referencia), "--tenant", str(equipe["gestor"].tenant)])
+        == 1
+    )
+    saida = capsys.readouterr()
+    assert saida.out == ""
+    assert saida.err == "Importação recusada (422).\n"
+    for papel in ("gestor_t2", "gestor", "gestor"):
+        assert cli(["importar-producao", str(arquivo), "--tenant", str(equipe[papel].tenant)]) == 0
+        saida = capsys.readouterr()
+        assert "Parcelas: 4" in saida.out
+        assert all(termo not in saida.out for termo in (DOC_X, MARCADOR))
+        assert saida.err == ""
+    with owner_engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM sessoes")).scalar_one() == sessoes
+    with novo_cliente() as cliente:
+        for papel, total in (("gestor", 2), ("gestor_t2", 1)):
+            entrar(cliente, equipe[papel])
+            resposta = cliente.get(f"{BASE}/importacoes")
+            assert resposta.status_code == 200
+            historico = resposta.json()
+            assert historico["total"] == total
+            assert sum(linha["situacao"] == "ativo" for linha in historico["itens"]) == 1
 
 
 def test_pa_sem_competencia_pode_ser_datado_na_confirmacao(
