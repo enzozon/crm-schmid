@@ -11,6 +11,7 @@ from app.auth import seguranca
 from app.auth.deps import (
     DbAuthDep,
     DbDep,
+    UsuarioAtual,
     UsuarioAtualDep,
     apagar_cookie,
     gravar_cookie,
@@ -33,6 +34,8 @@ class MeOut(BaseModel):
     nome: str
     email: str
     papel: str
+    # corretor sem aceite do termo vigente (spec 010, regra 14); internos: sempre false
+    termo_pendente: bool = False
 
 
 class ConviteTokenIn(BaseModel):
@@ -90,7 +93,10 @@ def login(dados: LoginIn, request: Request, response: Response, db: DbAuthDep) -
     token = seguranca.novo_token()
     anterior = token_do_cookie(request)
     sessao = db.execute(
-        text("SELECT tenant_id FROM auth_criar_sessao(:u, :v, :h, :a, :ip, :ua, :c)"),
+        text(
+            "SELECT tenant_id, expira_em_absoluto"
+            " FROM auth_criar_sessao(:u, :v, :h, :a, :ip, :ua, :c)"
+        ),
         {
             "u": credencial.usuario_id,
             "v": credencial.credencial_versao,
@@ -103,7 +109,7 @@ def login(dados: LoginIn, request: Request, response: Response, db: DbAuthDep) -
     ).first()
     if sessao is None:  # credencial mudou (desativado, rebaixado, redefinido) no meio do login
         raise HTTPException(401, detail=_CREDENCIAIS_INVALIDAS)
-    gravar_cookie(response, token)
+    gravar_cookie(response, token, sessao.expira_em_absoluto)
 
 
 @router.post("/logout", status_code=204, responses={401: {}})
@@ -115,8 +121,28 @@ def logout(_usuario: UsuarioAtualDep, request: Request, response: Response, db: 
 
 
 @router.get("/me", responses={401: {}})
-def me(usuario: UsuarioAtualDep) -> MeOut:
-    return MeOut(id=str(usuario.id), nome=usuario.nome, email=usuario.email, papel=usuario.papel)
+def me(usuario: UsuarioAtualDep, db: DbDep) -> MeOut:
+    pendente = usuario.papel == "corretor" and termo_pendente(db, usuario)
+    return MeOut(
+        id=str(usuario.id),
+        nome=usuario.nome,
+        email=usuario.email,
+        papel=usuario.papel,
+        termo_pendente=pendente,
+    )
+
+
+def termo_pendente(db: Session, usuario: UsuarioAtual) -> bool:
+    """Sem aceite da versão vigente (maior publicado_em, a mesma regra do banco)."""
+    aceito: bool = db.execute(
+        text(
+            "SELECT EXISTS (SELECT 1 FROM aceites_termo a WHERE a.usuario_id = :u"
+            " AND a.versao = (SELECT t.versao FROM termos_uso t"
+            "  ORDER BY t.publicado_em DESC, t.versao DESC LIMIT 1))"
+        ),
+        {"u": usuario.id},
+    ).scalar_one()
+    return not aceito
 
 
 def _limite_convite(db: Session, ip: str, falhou: bool) -> None:
@@ -160,7 +186,10 @@ def convite_aceitar(
     token = seguranca.novo_token()
     anterior = token_do_cookie(request)
     sessao = db.execute(
-        text("SELECT usuario_id FROM auth_aceitar_convite(:t, :s, :h, :ip, :ua, :a)"),
+        text(
+            "SELECT usuario_id, expira_em_absoluto"
+            " FROM auth_aceitar_convite(:t, :s, :h, :ip, :ua, :a)"
+        ),
         {
             "t": token_convite,
             "s": senha_hash,
@@ -174,4 +203,4 @@ def convite_aceitar(
         db.rollback()
         _limite_convite(db, ip, falhou=True)
         raise HTTPException(404, detail=_CONVITE_INVALIDO)
-    gravar_cookie(response, token)
+    gravar_cookie(response, token, sessao.expira_em_absoluto)

@@ -143,6 +143,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/usuarios/convites-corretor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Convidar Corretor Rota */
+        post: operations["convidar_corretor_rota_usuarios_convites_corretor_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/usuarios/{usuario_id}/convite": {
         parameters: {
             query?: never;
@@ -558,6 +575,125 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/portal/termo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Termo */
+        get: operations["termo_portal_termo_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/termo/aceite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Aceitar Termo */
+        post: operations["aceitar_termo_portal_termo_aceite_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/referencias": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Referencias */
+        get: operations["referencias_portal_referencias_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/producao": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Producao */
+        get: operations["producao_portal_producao_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/evolucao": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Evolucao */
+        get: operations["evolucao_portal_evolucao_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/comparativo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Comparativo */
+        get: operations["comparativo_portal_comparativo_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/parcelas/consulta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Parcelas */
+        post: operations["parcelas_portal_parcelas_consulta_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -585,6 +721,11 @@ export interface components {
             token: string;
             /** Senha */
             senha: string;
+        };
+        /** AceiteTermoIn */
+        AceiteTermoIn: {
+            /** Versao */
+            versao: string;
         };
         /** AlertaProducao */
         AlertaProducao: {
@@ -654,6 +795,37 @@ export interface components {
             pct_real_obj_mes: number | null;
             /** Pct Real Obj Anterior */
             pct_real_obj_anterior: number | null;
+        };
+        /** ComparativoPortal */
+        ComparativoPortal: {
+            /** Seguradora */
+            seguradora: string;
+            /**
+             * Referencia
+             * Format: date
+             */
+            referencia: string;
+            /** Ano Atual */
+            ano_atual: number;
+            /** Ano Anterior */
+            ano_anterior: number;
+            /**
+             * Modo
+             * @enum {string}
+             */
+            modo: "proporcional" | "ano_cheio";
+            /** Produto */
+            produto: string;
+            /** Valor Atual */
+            valor_atual: number | null;
+            /** Valor Base */
+            valor_base: number | null;
+            /** Variacao Pct */
+            variacao_pct: number | null;
+            /** Base Estimada */
+            base_estimada: boolean;
+            /** Rotulo Base */
+            rotulo_base: "base estimada" | null;
         };
         /** ComparativoProducao */
         ComparativoProducao: {
@@ -748,6 +920,14 @@ export interface components {
              */
             importado_em: string;
         };
+        /** CompetenciaPortal */
+        CompetenciaPortal: {
+            /**
+             * Competencia
+             * Format: date
+             */
+            competencia: string;
+        };
         /** ConfirmarImportacaoRequest */
         ConfirmarImportacaoRequest: {
             /** Referencia */
@@ -758,6 +938,34 @@ export interface components {
             vinculos: components["schemas"]["VinculoOcorrencia"][];
             /** Forcar Motivo */
             forcar_motivo?: string | null;
+        };
+        /** ConsultaParcelasPortalIn */
+        ConsultaParcelasPortalIn: {
+            /** Seguradora */
+            seguradora: string;
+            /**
+             * Competencia
+             * Format: date
+             */
+            competencia: string;
+            /** Busca */
+            busca?: string | null;
+            /**
+             * Pagina
+             * @default 1
+             */
+            pagina: number;
+        };
+        /** ConsultaParcelasPortalOut */
+        ConsultaParcelasPortalOut: {
+            /** Itens */
+            itens: components["schemas"]["ParcelaPortal"][];
+            /** Total */
+            total: number;
+            /** Pagina */
+            pagina: number;
+            /** Por Pagina */
+            por_pagina: number;
         };
         /** ConsultaParcelasRequest */
         ConsultaParcelasRequest: {
@@ -794,6 +1002,18 @@ export interface components {
             apolices: number;
             /** Premio Total */
             premio_total: number;
+        };
+        /** ConviteCorretorIn */
+        ConviteCorretorIn: {
+            /** Email */
+            email: string;
+            /** Nome */
+            nome: string;
+            /**
+             * Corretor Id
+             * Format: uuid
+             */
+            corretor_id: string;
         };
         /** ConviteCriadoOut */
         ConviteCriadoOut: {
@@ -991,6 +1211,11 @@ export interface components {
             /** Etapa */
             etapa?: ("prospecto" | "em_contato" | "negociando" | "ativo" | "inativo" | "encerrado" | "perdido") | null;
         };
+        /** CorretorPortal */
+        CorretorPortal: {
+            /** Nome */
+            nome: string;
+        };
         /** CorretorResumo */
         CorretorResumo: {
             /**
@@ -1087,6 +1312,23 @@ export interface components {
             auto: number;
             /** Re */
             re: number;
+        };
+        /** EvolucaoPontoPortal */
+        EvolucaoPontoPortal: {
+            /**
+             * Competencia
+             * Format: date
+             */
+            competencia: string;
+            /** Auto */
+            auto: string;
+            /** Re */
+            re: string;
+        };
+        /** EvolucaoPortal */
+        EvolucaoPortal: {
+            /** Serie */
+            serie: components["schemas"]["EvolucaoPontoPortal"][];
         };
         /** EvolucaoProducao */
         EvolucaoProducao: {
@@ -1274,6 +1516,19 @@ export interface components {
             /** Resumo */
             resumo: string;
         };
+        /** KpiProdutoPortal */
+        KpiProdutoPortal: {
+            /** Produto */
+            produto: string;
+            /** Realizado */
+            realizado: string | null;
+            /** Objetivo */
+            objetivo: string | null;
+            /** Pct Real Obj */
+            pct_real_obj: string | null;
+            /** Itens */
+            itens: number | null;
+        };
         /** LinhaComparativo */
         LinhaComparativo: {
             /** Corretor Id */
@@ -1397,6 +1652,11 @@ export interface components {
             email: string;
             /** Papel */
             papel: string;
+            /**
+             * Termo Pendente
+             * @default false
+             */
+            termo_pendente: boolean;
         };
         /** MixProdutoItem */
         MixProdutoItem: {
@@ -1481,6 +1741,19 @@ export interface components {
             /** Premio */
             premio: number;
         };
+        /** ParcelaPortal */
+        ParcelaPortal: {
+            /** Apolice */
+            apolice: string | null;
+            /** Parcela */
+            parcela: string | null;
+            /** Produto */
+            produto: string;
+            /** Premio */
+            premio: string;
+            /** Segurado */
+            segurado: string | null;
+        };
         /** ParetoDados */
         ParetoDados: {
             /** N80 */
@@ -1548,6 +1821,21 @@ export interface components {
             /** Parcelas */
             parcelas: number;
         };
+        /** ProducaoPortal */
+        ProducaoPortal: {
+            /** Seguradora */
+            seguradora: string;
+            /** Referencia */
+            referencia: string | null;
+            /**
+             * Periodo
+             * @enum {string}
+             */
+            periodo: "mes" | "ano";
+            corretor: components["schemas"]["CorretorPortal"] | null;
+            /** Kpis */
+            kpis: components["schemas"]["KpiProdutoPortal"][];
+        };
         /** RamoInternoItem */
         RamoInternoItem: {
             /** Codigo */
@@ -1578,6 +1866,14 @@ export interface components {
             /** Fonte */
             fonte: ("mapa_pdf" | "bi_xlsx" | "premio_aceito_xls" | "api_bradesco") | null;
         };
+        /** RefPortal */
+        RefPortal: {
+            /**
+             * Referencia
+             * Format: date
+             */
+            referencia: string;
+        };
         /** ReferenciaItem */
         ReferenciaItem: {
             /**
@@ -1595,6 +1891,11 @@ export interface components {
              * Format: date-time
              */
             importado_em: string;
+        };
+        /** ReferenciasPortal */
+        ReferenciasPortal: {
+            /** Seguradoras */
+            seguradoras: components["schemas"]["SeguradoraReferencias"][];
         };
         /** ReferenciasProducao */
         ReferenciasProducao: {
@@ -1659,6 +1960,15 @@ export interface components {
             /** Linhas Alteradas */
             linhas_alteradas: number;
         };
+        /** SeguradoraReferencias */
+        SeguradoraReferencias: {
+            /** Codigo */
+            codigo: string;
+            /** Mapa */
+            mapa: components["schemas"]["RefPortal"][];
+            /** Premio */
+            premio: components["schemas"]["CompetenciaPortal"][];
+        };
         /** SnapshotSubstituidoInfo */
         SnapshotSubstituidoInfo: {
             /**
@@ -1678,6 +1988,15 @@ export interface components {
             importado_em: string;
             /** Arquivo Nome */
             arquivo_nome: string | null;
+        };
+        /** TermoOut */
+        TermoOut: {
+            /** Versao */
+            versao: string;
+            /** Texto */
+            texto: string;
+            /** Aceito */
+            aceito: boolean;
         };
         /** TotalConfereItem */
         TotalConfereItem: {
@@ -1733,6 +2052,10 @@ export interface components {
             ativo: boolean;
             /** Pendente */
             pendente: boolean;
+            /** Corretor Id */
+            corretor_id?: string | null;
+            /** Corretor Nome */
+            corretor_nome?: string | null;
         };
         /** UsuarioPatch */
         UsuarioPatch: {
@@ -2200,6 +2523,65 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    convidar_corretor_rota_usuarios_convites_corretor_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConviteCorretorIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConviteCriadoOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -3838,6 +4220,347 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    termo_portal_termo_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TermoOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    aceitar_termo_portal_termo_aceite_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AceiteTermoIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    referencias_portal_referencias_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenciasPortal"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    producao_portal_producao_get: {
+        parameters: {
+            query: {
+                seguradora: string;
+                referencia?: string | null;
+                periodo?: "mes" | "ano";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProducaoPortal"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    evolucao_portal_evolucao_get: {
+        parameters: {
+            query: {
+                seguradora: string;
+                produto?: ("auto" | "residencial" | "demais_re") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvolucaoPortal"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    comparativo_portal_comparativo_get: {
+        parameters: {
+            query: {
+                seguradora: string;
+                referencia: string;
+                modo?: "proporcional" | "ano_cheio";
+                produto?: ("auto" | "residencial" | "demais_re") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComparativoPortal"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    parcelas_portal_parcelas_consulta_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsultaParcelasPortalIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsultaParcelasPortalOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

@@ -128,7 +128,7 @@ def gravar_previa(
             db,
             "SELECT id, referencia, importado_em, arquivo_nome FROM importacoes_producao"
             " WHERE tenant_id = :tenant AND situacao = 'ativo' AND fonte = :fonte"
-            " AND referencia = :ref",
+            " AND referencia = :ref AND seguradora = 'bradesco'",  # importador é só Bradesco
             tenant=tenant_id,
             fonte=lote.fonte,
             ref=ref,
