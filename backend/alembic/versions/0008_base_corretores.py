@@ -14,7 +14,9 @@ Produção (spec 007) continua por carteira: as políticas da 0004 ganham o filt
 responsável, que antes vinha de corretores_ver.
 Q22: UPDATE em corretores/vínculos com USING amplo e WITH CHECK restrito: fora da carteira o
 comercial recebe 42501 (403) em vez de 0 linhas silenciosas. Contato/interação: qualquer interno.
-fila_revisao, aliases_seguradora e solicitacoes_inativacao: decisão só do gestor.
+fila_revisao, aliases_seguradora e solicitacoes_inativacao: decisão só do gestor (o pedido de
+inativação também, por ora: só a revisão o cria). Vínculo csv/portal decidido na revisão:
+revisao_gravar_vinculo (SECURITY DEFINER, só gestor, só na transação da decisão).
 Escrita de fila_revisao, aliases e procedencia_campos (INSERT): só crm_owner.
 Q25: seguradoras é o catálogo global da 0007 (portal, PK codigo): a 0008 só acrescenta colunas e
 as 13 da planilha; vínculos e aliases referenciam seguradoras (codigo). RLS/grants do catálogo
@@ -356,6 +358,10 @@ POLITICAS = (
     f" USING ({LEITURA}) WITH CHECK ({SO_GESTOR})",
     f"CREATE POLICY solicitacoes_inativacao_aprovar ON solicitacoes_inativacao FOR UPDATE"
     f" USING ({LEITURA}) WITH CHECK ({SO_GESTOR})",
+    # revisão (inativar_receita): o gestor pede em nome próprio; status fica no default pendente
+    f"CREATE POLICY solicitacoes_inativacao_pedir ON solicitacoes_inativacao FOR INSERT"
+    f" WITH CHECK ({SO_GESTOR} AND criado_por = {USUARIO}"
+    f" AND {corretor_aberto('solicitacoes_inativacao')})",
 )
 
 GRANTS = (
@@ -371,11 +377,61 @@ GRANTS = (
     "GRANT UPDATE (decisao, resolvido_por, resolvido_em) ON fila_revisao TO crm_app",
     "GRANT UPDATE (corretor_id, status_revisao) ON aliases_seguradora TO crm_app",
     "GRANT UPDATE (status) ON solicitacoes_inativacao TO crm_app",
+    "GRANT INSERT (tenant_id, corretor_id, motivo, criado_por) ON solicitacoes_inativacao"
+    " TO crm_app",
     f"GRANT INSERT ({COLUNAS_CADASTRO_NOVAS}), UPDATE ({COLUNAS_CADASTRO_NOVAS})"
     " ON corretores TO crm_app",
     # identity: o INSERT não precisa de USAGE; sem isso crm_app não lê last_value (volume)
     "REVOKE ALL ON SEQUENCE fila_revisao_id_seq FROM crm_app",
 )
+
+
+# Efeito de decisão da revisão que crm_app não grava (vínculo com fonte csv/portal): só gestor e
+# só dentro da transação em que ele acabou de resolver o item (revisao.py).
+ASSINATURA_REVISAO_VINCULO = (
+    "public.revisao_gravar_vinculo(bigint, uuid, text, public.status_vinculo, text,"
+    " public.fonte_vinculo)"
+)
+REVISAO_GRAVAR_VINCULO = f"""
+CREATE FUNCTION public.revisao_gravar_vinculo(
+    p_fila bigint, p_corretor uuid, p_seguradora text, p_status public.status_vinculo,
+    p_codigo text, p_fonte public.fonte_vinculo
+) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    v_tenant uuid := public.app_current_tenant();
+    v_usuario uuid := public.app_current_usuario();
+BEGIN
+    IF v_usuario IS NULL OR public.app_current_papel() IS DISTINCT FROM 'gestor' THEN
+        RAISE EXCEPTION 'sem permissão' USING ERRCODE = '42501';
+    END IF;
+    PERFORM 1 FROM public.fila_revisao f
+     WHERE f.tenant_id = v_tenant AND f.id = p_fila
+       AND f.tipo IN ('match_nome', 'divergencia_status')
+       AND f.resolvido_por = v_usuario AND f.resolvido_em = now();
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'sem decisão nesta transação' USING ERRCODE = '42501';
+    END IF;
+    PERFORM 1 FROM public.corretores c
+     WHERE c.tenant_id = v_tenant AND c.id = p_corretor AND c.anonimizado_em IS NULL
+       FOR SHARE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'corretor indisponível' USING ERRCODE = 'CR409';
+    END IF;
+    INSERT INTO public.vinculos_seguradora (tenant_id, corretor_id, seguradora,
+           status_verificado, codigo_na_seguradora, fonte, verificado_em, verificado_por)
+    VALUES (v_tenant, p_corretor, p_seguradora, p_status, p_codigo, p_fonte, now(), v_usuario)
+    ON CONFLICT (tenant_id, corretor_id, seguradora) DO UPDATE
+       SET status_verificado = EXCLUDED.status_verificado,
+           codigo_na_seguradora = coalesce(EXCLUDED.codigo_na_seguradora,
+                                           vinculos_seguradora.codigo_na_seguradora),
+           fonte = EXCLUDED.fonte, verificado_em = EXCLUDED.verificado_em,
+           verificado_por = EXCLUDED.verificado_por;
+END;
+$$;
+REVOKE ALL ON FUNCTION {ASSINATURA_REVISAO_VINCULO} FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION {ASSINATURA_REVISAO_VINCULO} TO crm_app;
+"""
 
 
 # Usuários de sistema ("A distribuir", "Importação planilha"): sem login, nunca. Trava no banco
@@ -428,6 +484,7 @@ def upgrade() -> None:
         op.execute(f"REVOKE ALL ON {tabela} FROM crm_app")
     for sql in (*POLITICAS, *GRANTS):
         op.execute(sql)
+    op.execute(REVISAO_GRAVAR_VINCULO)
 
     op.execute(f"ALTER POLICY corretores_ver ON corretores USING ({LEITURA})")
     op.execute(
@@ -456,6 +513,7 @@ def downgrade() -> None:
     op.execute(f"ALTER POLICY corretores_ver ON corretores USING ({VE_CORRETOR_0003})")
     op.execute(ANONIMIZAR.format(apagar="", colunas=""))
     op.execute(INTERACOES_ANTES_INSERIR.format(visivel=VISIVEL_0003))
+    op.execute(f"DROP FUNCTION {ASSINATURA_REVISAO_VINCULO}")
     op.execute(f"DROP TABLE {', '.join(reversed(TABELAS))}")
     # shortcut: apaga por lista; linha de um desses códigos criada fora da 0008 (ex.: cadastrada
     # depois para o portal) também sai. Se isso passar a existir, gravar na 0008 quais inseriu.

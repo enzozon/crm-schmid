@@ -14,14 +14,14 @@ import hashlib
 import json
 import re
 from collections import Counter, defaultdict
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import date
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy import Connection, text
 
-from app.base_corretores.normalizacao import normalizar_nome, separar_grupo
+from app.base_corretores.normalizacao import Documento, normalizar_nome, separar_grupo
 from app.base_corretores.observacoes import quebrar_observacoes
 from app.base_corretores.planilha import CODIGOS, SEGURADORAS, LinhaPlanilha, mapear_status
 
@@ -55,6 +55,11 @@ def _valores(linha: LinhaPlanilha) -> dict[str, Any]:
     valores = asdict(linha)
     del valores["documento"], valores["linha"]
     return valores
+
+
+def _chave(valores: dict[str, Any]) -> str:
+    """Mesma forma do payload gravado (datas como texto), para comparar com o banco."""
+    return json.dumps(json.loads(json.dumps(valores, default=str)), sort_keys=True)
 
 
 def inserir_revisao(
@@ -264,6 +269,46 @@ class _Carga:
         return mudou
 
 
+def _decisoes(
+    carga: _Carga, linhas: list[LinhaPlanilha]
+) -> tuple[list[LinhaPlanilha], set[tuple[str, str]]]:
+    """Decisões da revisão sobre linhas da planilha (revisao.py só as registra; a carga é quem
+    grava fato vindo da planilha): `trocar:<cnpj>` dá o documento à linha sem CNPJ válido;
+    `nova` num duplicado põe a outra versão antes da mantida. Devolve as linhas e os pares
+    (mantida, outra) decididos `nova`, cuja inversão não reabre revisão."""
+    trocas = {
+        _chave(p): d.removeprefix("trocar:")
+        for p, d in carga.sql(
+            "SELECT payload - 'linha', decisao FROM fila_revisao WHERE tenant_id = :t"
+            " AND tipo IN ('sem_cnpj', 'cnpj_invalido') AND decisao LIKE 'trocar:%'"
+        )
+    }
+    linhas = [
+        replace(linha, documento=Documento("pj", troca, None))
+        if linha.documento.digitos is None
+        and (troca := trocas.get(_chave({"motivo": linha.documento.motivo, **_valores(linha)})))
+        else linha
+        for linha in linhas
+    ]
+    novas = {
+        (_chave(p["mantida"]), _chave(p["outra"]))
+        for (p,) in carga.sql(
+            "SELECT payload FROM fila_revisao WHERE tenant_id = :t AND tipo = 'duplicado'"
+            " AND decisao = 'nova'"
+        )
+    }
+    chaves = [(linha.documento.digitos, _chave(_valores(linha))) for linha in linhas]
+    for mantida, outra in novas:
+        i = next((i for i, (doc, c) in enumerate(chaves) if doc and c == mantida), None)
+        if i is None:
+            continue
+        j = next((j for j, c in enumerate(chaves) if j > i and c == (chaves[i][0], outra)), None)
+        if j is not None:
+            linhas[i], linhas[j] = linhas[j], linhas[i]
+            chaves[i], chaves[j] = chaves[j], chaves[i]
+    return linhas, novas
+
+
 def importar(
     conn: Connection,
     tenant: UUID,
@@ -274,6 +319,7 @@ def importar(
     carga = _Carga(conn, tenant, data_carga)
     rel = carga.rel
     rel.total_linhas = len(linhas)
+    linhas, novas = _decisoes(carga, linhas)
     primeira: dict[str, tuple[LinhaPlanilha, UUID | None]] = {}
     por_nome: dict[str, set[UUID]] = defaultdict(set)
     for linha in linhas:
@@ -295,6 +341,8 @@ def importar(
         if doc.digitos in primeira:
             rel.rejeitadas += 1
             mantida, corretor_mantido = primeira[doc.digitos]
+            if (_chave(_valores(linha)), _chave(_valores(mantida))) in novas:
+                continue  # a versão trocada pela revisão: já decidida
             carga.revisar(
                 "duplicado",
                 corretor_mantido,

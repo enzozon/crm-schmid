@@ -9,6 +9,8 @@ uv run python -m app.cli base-corretores enriquecer-receita --tenant <id> [--ren
 uv run python -m app.cli base-corretores cruzar-susep --tenant <id> [--renovar] [--cache dir]
 uv run python -m app.cli base-corretores cruzar <seguradora> <arquivo> --tenant <id> [--parcial]
 uv run python -m app.cli base-corretores relatorio carga|conferencia|base-digital --tenant <id>
+uv run python -m app.cli base-corretores gerar-revisao --tenant <id> [--saida arquivo.xlsx]
+uv run python -m app.cli base-corretores aplicar-revisao <xlsx> --tenant <id> --gestor <email>
 
 Atômico e único: auth_criar_primeiro_gestor usa pg_advisory_xact_lock e recusa se já existir
 qualquer gestor; cria o inquilino Schmid se faltar. Só o operador roda: conecta como crm_owner
@@ -38,8 +40,9 @@ from app.base_corretores.cruzamento import cruzar
 from app.base_corretores.importador import importar as importar_planilha
 from app.base_corretores.planilha import ErroPlanilha, ler_planilha
 from app.base_corretores.receita import cliente_http, enriquecer
+from app.base_corretores.revisao import aplicar_revisao_xlsx, gerar_revisao_xlsx
 from app.base_corretores.susep import cruzar_susep
-from app.db import sqlalchemy_url
+from app.db import make_app_engine, sqlalchemy_url
 from app.logs import configurar_logs
 from app.producao.importacoes import MAX_ARQUIVO, gravar_previa, publicar
 from app.producao.schemas import ConfirmarImportacaoRequest
@@ -311,6 +314,79 @@ def relatorio_cli(tipo: str, tenant: UUID, saida: Path | None) -> int:
     return 0
 
 
+def gerar_revisao_cli(tenant: UUID, saida: Path | None) -> int:
+    """xlsx com os itens abertos da fila (dado real só no disco); imprime só a contagem."""
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        with engine.begin() as conn:
+            total = gerar_revisao_xlsx(
+                conn, tenant, saida or RELATORIOS / f"revisao_{date.today()}.xlsx"
+            )
+    except DBAPIError:
+        print("Falha de banco na revisão.", file=sys.stderr)
+        return 1
+    except Exception:  # noqa: BLE001 — sem traceback: a mensagem pode citar dado de corretor
+        print("Erro inesperado na revisão.", file=sys.stderr)
+        return 1
+    finally:
+        engine.dispose()
+    print(f"Itens na revisão: {total}")
+    return 0
+
+
+def aplicar_revisao_cli(arquivo: Path, tenant: UUID, email: str) -> int:
+    """Aplica as decisões como crm_app na sessão do gestor (a RLS garante "só gestor"); o dono
+    só resolve o gestor e abre/fecha a sessão. Imprime contagens e erros como linha + código."""
+    config = get_settings()
+    if not (config.migration_database_url and config.database_url):
+        print("Defina MIGRATION_DATABASE_URL e DATABASE_URL.", file=sys.stderr)
+        return 2
+    dono = create_engine(sqlalchemy_url(config.migration_database_url), hide_parameters=True)
+    app_engine = make_app_engine(config.database_url, pool_size=1, max_overflow=0)
+    sessao = secrets.token_bytes(32)
+    try:
+        with dono.begin() as conn:
+            gestor = conn.execute(
+                text(
+                    "INSERT INTO sessoes (token_hash, tenant_id, usuario_id)"
+                    " SELECT :h, tenant_id, id FROM usuarios WHERE tenant_id = :t AND email = :e"
+                    " AND papel = 'gestor' AND ativo AND NOT sistema AND senha_hash IS NOT NULL"
+                    " RETURNING usuario_id"
+                ),
+                {"h": sessao, "t": tenant, "e": canonizar_email(email)},
+            ).scalar_one_or_none()
+        if gestor is None:
+            print("Recusado: e-mail não é de gestor ativo neste tenant.", file=sys.stderr)
+            return 2
+        erros: list[tuple[int, str]] = []
+        with app_engine.connect() as conn:
+            conn.execute(text("SELECT set_config('app.sessao', :s, false)"), {"s": sessao.hex()})
+            conn.commit()
+            contagem = aplicar_revisao_xlsx(conn, tenant, gestor, arquivo, erros)
+    except PermissionError:
+        print("Recusado: sessão sem papel gestor.", file=sys.stderr)
+        return 2
+    except DBAPIError:
+        print("Falha de banco na revisão.", file=sys.stderr)
+        return 1
+    except Exception:  # noqa: BLE001 — sem traceback: a mensagem pode citar célula do xlsx
+        print("Erro ao ler ou aplicar o xlsx da revisão.", file=sys.stderr)
+        return 2
+    finally:
+        with dono.begin() as conn:
+            conn.execute(text("DELETE FROM sessoes WHERE token_hash = :h"), {"h": sessao})
+        app_engine.dispose()
+        dono.dispose()
+    for linha, codigo in erros:
+        print(f"linha {linha}: {codigo}")
+    print(dict(sorted(contagem.items())))
+    return 0
+
+
 RELATORIOS = Path(__file__).resolve().parents[2] / "dados-reais" / "relatorios"
 RELATORIOS_TIPOS: dict[str, tuple[Callable[[Connection, UUID, Path], None], str]] = {
     "carga": (relatorios.gerar_carga_xlsx, "relatorio_carga"),
@@ -381,7 +457,18 @@ def main(argv: list[str] | None = None) -> int:
     rel.add_argument("tipo", choices=sorted(RELATORIOS_TIPOS))
     rel.add_argument("--tenant", required=True, type=UUID)
     rel.add_argument("--saida", type=Path)
+    ger = base_acoes.add_parser("gerar-revisao", help="xlsx com os itens abertos da revisão")
+    ger.add_argument("--tenant", required=True, type=UUID)
+    ger.add_argument("--saida", type=Path)
+    apl = base_acoes.add_parser("aplicar-revisao", help="aplica a coluna DECISAO (só gestor)")
+    apl.add_argument("arquivo", type=Path)
+    apl.add_argument("--tenant", required=True, type=UUID)
+    apl.add_argument("--gestor", required=True, help="e-mail do gestor que decide")
     args = parser.parse_args(argv)
+    if args.comando == "base-corretores" and args.acao == "gerar-revisao":
+        return gerar_revisao_cli(args.tenant, args.saida)
+    if args.comando == "base-corretores" and args.acao == "aplicar-revisao":
+        return aplicar_revisao_cli(args.arquivo, args.tenant, args.gestor)
     if args.comando == "base-corretores" and args.acao == "cruzar":
         return cruzar_cli(args.seguradora, args.arquivo, args.tenant, args.parcial, args.saida)
     if args.comando == "base-corretores" and args.acao == "relatorio":
