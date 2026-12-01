@@ -1,5 +1,6 @@
-"""Spec 006 pela API: carteira isolada (404), responsável forçado, troca só adm/gestor,
-dados bancários restritos e auditados, 409/422 sem eco, máscara e busca. Só dados fictícios."""
+"""Spec 006 pela API (com a leitura ampla da spec 010): edição fora da carteira 403, responsável
+forçado, troca só adm/gestor, dados bancários restritos e auditados, 409/422 sem eco, máscara e
+busca. Só dados fictícios."""
 
 import logging
 import uuid
@@ -73,17 +74,18 @@ def test_sem_sessao_401(cliente: TestClient) -> None:
     assert cliente.get("/corretores").status_code == 401
 
 
-def test_comercial_ve_so_a_propria_carteira(equipe: Equipe) -> None:
+def test_comercial_ve_outras_carteiras_mas_so_edita_a_propria(equipe: Equipe) -> None:
+    """Spec 010, Q21/Q22: leitura e interação para todo interno; edição só na própria carteira."""
     x = criar(equipe["ana"])
     assert equipe["ana"].get("/corretores").json()["total"] == 1
-    assert equipe["bruno"].get("/corretores").json() == {"itens": [], "total": 0, "por_etapa": {}}
+    assert equipe["bruno"].get("/corretores").json()["total"] == 1
     for rota in ("", "/interacoes"):
-        assert equipe["bruno"].get(f"/corretores/{x['id']}{rota}").status_code == 404
-    assert equipe["bruno"].patch(f"/corretores/{x['id']}", json={"nome": "Y"}).status_code == 404
+        assert equipe["bruno"].get(f"/corretores/{x['id']}{rota}").status_code == 200
+    assert equipe["bruno"].patch(f"/corretores/{x['id']}", json={"nome": "Y"}).status_code == 403
     r = equipe["bruno"].post(
         f"/corretores/{x['id']}/interacoes", json={"tipo": "ligacao", "resumo": "oi"}
     )
-    assert r.status_code == 404
+    assert r.status_code == 201
     for papel in ("adm", "gestor"):
         assert equipe[papel].get("/corretores").json()["total"] == 1
         assert equipe[papel].get(f"/corretores/{x['id']}").status_code == 200
@@ -114,7 +116,7 @@ def test_troca_de_responsavel_so_adm_ou_gestor(equipe: Equipe) -> None:
 
     r = equipe["adm"].put(f"{rota}/responsavel", json=corpo)
     assert r.status_code == 200 and r.json()["responsavel"]["id"] == str(equipe.ids["bruno"])
-    assert equipe["ana"].get(rota).status_code == 404
+    assert equipe["ana"].patch(rota, json={"nome": "Y"}).status_code == 403
     gestor_como_resp = {"responsavel_id": str(equipe.ids["gestor"])}
     assert equipe["gestor"].put(f"{rota}/responsavel", json=gestor_como_resp).status_code == 422
     r = equipe["gestor"].put(f"/corretores/{uuid.uuid4()}/responsavel", json=corpo)
@@ -298,10 +300,10 @@ def test_contagem_por_etapa(equipe: Equipe) -> None:
         contagem: dict[str, int] = r.json()["por_etapa"]
         return contagem
 
-    # Comercial conta só a própria carteira; o filtro de etapa não altera os chips.
-    assert por_etapa("ana") == {"prospecto": 1, "negociando": 1}
-    assert por_etapa("ana", etapa="perdido") == {"prospecto": 1, "negociando": 1}
-    assert por_etapa("bruno") == {"prospecto": 1}
+    # Comercial conta a base inteira (spec 010, Q21); o filtro de etapa não altera os chips.
+    assert por_etapa("ana") == {"prospecto": 2, "negociando": 1}
+    assert por_etapa("ana", etapa="perdido") == {"prospecto": 2, "negociando": 1}
+    assert por_etapa("bruno") == {"prospecto": 2, "negociando": 1}
     assert por_etapa("adm") == {"prospecto": 2, "negociando": 1}
     # Busca e responsável filtram a contagem.
     assert por_etapa("ana", busca="ltda") == {"negociando": 1}

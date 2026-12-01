@@ -1,0 +1,319 @@
+"""Spec 010 no banco (migração 0007): leitura ampla para internos (Q21), edição por carteira e
+decisões só do gestor (Q22), seed das seguradoras, anonimização e reversão. Só dados fictícios."""
+
+import subprocess
+import uuid
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from sqlalchemy import Connection, Engine, text
+from sqlalchemy.exc import DBAPIError
+
+import tests.test_carteira_db as carteira
+from tests.conftest import criar_inquilino
+
+BACKEND = Path(__file__).resolve().parents[2]
+Pessoa = carteira.Pessoa
+contexto = carteira.contexto
+SEGURADORAS = [
+    "Bradesco", "Suhai", "Ezze", "Excelsior", "Justos", "Mapfre", "Pottencial",
+    "Darwin", "Sompo", "Youse", "Zurich", "Axa", "MetLife",
+]  # fmt: skip
+
+
+@pytest.fixture
+def equipe(owner_engine: Engine, tenant: uuid.UUID) -> dict[str, Pessoa]:
+    return {
+        nome: Pessoa(owner_engine, tenant, f"{nome}@exemplo.test", papel)
+        for nome, papel in (
+            ("comercial", "comercial"),
+            ("comercial_b", "comercial"),
+            ("administrativo", "administrativo"),
+            ("gestor", "gestor"),
+            ("corretor", "corretor"),
+        )
+    }
+
+
+@pytest.fixture
+def base(
+    app_engine: Engine, owner_engine: Engine, tenant: uuid.UUID, equipe: dict[str, Pessoa]
+) -> dict[str, Any]:
+    """X do comercial, Y do comercial_b; seguradoras semeadas; um item de revisão, um alias e
+    uma solicitação de inativação sobre Y (gravados como crm_owner, como o importador)."""
+    ids: dict[str, Any] = {}
+    for nome, quem, doc in (("x", "comercial", "100000001"), ("y", "comercial_b", "200000002")):
+        with app_engine.begin() as conn:
+            contexto(conn, tenant, equipe[quem].token)
+            ids[nome] = carteira.inserir_corretor(conn, tenant, equipe[quem].id, doc)
+    with owner_engine.begin() as conn:
+        conn.execute(text("SELECT base_corretores_seed(:t)"), {"t": tenant})
+        ids["mapfre"] = conn.execute(
+            text("SELECT id FROM seguradoras WHERE tenant_id = :t AND nome = 'Mapfre'"),
+            {"t": tenant},
+        ).scalar_one()
+        p = {"t": tenant, "y": ids["y"], "s": ids["mapfre"], "g": equipe["gestor"].id}
+        ids["revisao"] = conn.execute(
+            text(
+                "INSERT INTO fila_revisao (tenant_id, tipo, corretor_id, payload)"
+                " VALUES (:t, 'match_nome', :y, '{\"nome\": \"Fictício\"}') RETURNING id"
+            ),
+            p,
+        ).scalar_one()
+        ids["alias"] = conn.execute(
+            text(
+                "INSERT INTO aliases_seguradora (tenant_id, seguradora_id, codigo,"
+                " nome_na_seguradora, corretor_id) VALUES (:t, :s, 'C1', 'FICTICIO', :y)"
+                " RETURNING id"
+            ),
+            p,
+        ).scalar_one()
+        ids["inativacao"] = conn.execute(
+            text(
+                "INSERT INTO solicitacoes_inativacao (tenant_id, corretor_id, motivo, criado_por)"
+                " VALUES (:t, :y, 'Baixada na Receita', :g) RETURNING id"
+            ),
+            p,
+        ).scalar_one()
+        conn.execute(
+            text(
+                "INSERT INTO procedencia_campos (tenant_id, corretor_id, campo, valor_hash, fonte)"
+                " VALUES (:t, :y, 'cidade', 'abc', 'planilha')"
+            ),
+            p,
+        )
+    return ids
+
+
+def executar(app_engine: Engine, pessoa: Pessoa, sql: str, **params: Any) -> Any:
+    with app_engine.begin() as conn:
+        contexto(conn, pessoa.tenant, pessoa.token)
+        return conn.execute(text(sql), params)
+
+
+def sqlstate_de(app_engine: Engine, pessoa: Pessoa, sql: str, **params: Any) -> str | None:
+    with pytest.raises(DBAPIError) as erro:
+        executar(app_engine, pessoa, sql, **params)
+    return carteira.sqlstate(erro)
+
+
+VINCULAR = (
+    "INSERT INTO vinculos_seguradora (tenant_id, corretor_id, seguradora_id, status_planilha,"
+    " fonte) VALUES (:t, :c, :s, 'nao_verificado', 'manual')"
+)
+CONTATO = (
+    "INSERT INTO contatos_corretor (tenant_id, corretor_id, nome, telefone)"
+    " VALUES (:t, :c, 'Contato Fictício', '27900000000') RETURNING id"
+)
+NOVAS = (
+    "seguradoras",
+    "vinculos_seguradora",
+    "aliases_seguradora",
+    "contatos_corretor",
+    "fila_revisao",
+    "solicitacoes_inativacao",
+    "procedencia_campos",
+)
+
+
+def contagens(conn: Connection) -> dict[str, int]:
+    return {t: conn.execute(text(f"SELECT count(*) FROM {t}")).scalar_one() for t in NOVAS}
+
+
+def test_comercial_ve_corretor_de_outro(
+    app_engine: Engine,
+    owner_engine: Engine,
+    tenant: uuid.UUID,
+    equipe: dict[str, Pessoa],
+    base: dict[str, Any],
+) -> None:
+    executar(app_engine, equipe["comercial_b"], VINCULAR, t=tenant, c=base["y"], s=base["mapfre"])
+    executar(app_engine, equipe["comercial_b"], CONTATO, t=tenant, c=base["y"])
+    esperado = dict.fromkeys(NOVAS, 1) | {"seguradoras": 13}
+    for papel in ("comercial", "administrativo", "gestor"):
+        with app_engine.begin() as conn:
+            contexto(conn, tenant, equipe[papel].token)
+            assert carteira.ids_visiveis(conn) == {base["x"], base["y"]}, papel
+            assert contagens(conn) == esperado, papel
+            assert conn.execute(text("SELECT count(*) FROM interacoes_corretor")).scalar_one() == 0
+    # papel externo, outro inquilino e papel forjado: nada
+    outro = criar_inquilino(owner_engine, "Outro")
+    gestor_outro = Pessoa(owner_engine, outro, "gestor@outro.test", "gestor")
+    for pessoa, tenant_ctx in ((equipe["corretor"], tenant), (gestor_outro, outro)):
+        with app_engine.begin() as conn:
+            contexto(conn, tenant_ctx, pessoa.token)
+            conn.execute(text("SELECT set_config('app.papel', 'gestor', true)"))
+            assert carteira.ids_visiveis(conn) == set()
+            assert set(contagens(conn).values()) == {0}
+    with app_engine.begin() as conn:  # sessão do outro inquilino com app.tenant forjado
+        contexto(conn, tenant, gestor_outro.token)
+        assert carteira.ids_visiveis(conn) == set()
+        assert set(contagens(conn).values()) == {0}
+
+
+def test_comercial_nao_edita_cadastro_de_outro(
+    app_engine: Engine, tenant: uuid.UUID, equipe: dict[str, Pessoa], base: dict[str, Any]
+) -> None:
+    com = equipe["comercial"]
+    editar = "UPDATE corretores SET cidade = 'Serra', intervalo_visita_dias = 30 WHERE id = :id"
+    assert sqlstate_de(app_engine, com, editar, id=base["y"]) == "42501"
+    assert executar(app_engine, com, editar, id=base["x"]).rowcount == 1
+    v = {"t": tenant, "s": base["mapfre"]}
+    assert sqlstate_de(app_engine, com, VINCULAR, c=base["y"], **v) == "42501"
+    executar(app_engine, com, VINCULAR, c=base["x"], **v)
+    executar(app_engine, equipe["administrativo"], VINCULAR, c=base["y"], **v)
+    verificar = (
+        "UPDATE vinculos_seguradora SET status_verificado = 'cadastrado' WHERE corretor_id = :c"
+    )
+    assert sqlstate_de(app_engine, com, verificar, c=base["y"]) == "42501"
+    assert executar(app_engine, com, verificar, c=base["x"]).rowcount == 1
+    # verificado_por só pode ser quem grava
+    forjar = "UPDATE vinculos_seguradora SET verificado_por = :u WHERE corretor_id = :c"
+    assert sqlstate_de(app_engine, com, forjar, u=equipe["gestor"].id, c=base["x"]) == "42501"
+    assert executar(app_engine, equipe["gestor"], editar, id=base["y"]).rowcount == 1
+    # origem, *_receita e susep_* só pelo importador
+    for coluna in ("origem = 'planilha'", "situacao_receita = 'ATIVA'", "susep_situacao = 'x'"):
+        erro = sqlstate_de(app_engine, equipe["gestor"], f"UPDATE corretores SET {coluna}")
+        assert erro == "42501", coluna
+    assert sqlstate_de(app_engine, com, "DELETE FROM vinculos_seguradora") == "42501"
+
+
+def test_comercial_registra_interacao_e_contato_em_outro(
+    app_engine: Engine, tenant: uuid.UUID, equipe: dict[str, Pessoa], base: dict[str, Any]
+) -> None:
+    com = equipe["comercial"]
+    interagir = carteira.INTERAGIR.format(c="", v="")
+    autor = executar(app_engine, com, interagir, t=tenant, id=base["y"]).scalar_one()
+    assert autor == com.id
+    contato = executar(app_engine, com, CONTATO, t=tenant, c=base["y"]).scalar_one()
+    alterar = "UPDATE contatos_corretor SET principal = true WHERE id = :id"
+    assert executar(app_engine, equipe["comercial_b"], alterar, id=contato).rowcount == 1
+    assert sqlstate_de(app_engine, equipe["corretor"], CONTATO, t=tenant, c=base["y"]) == "42501"
+    mover = "UPDATE contatos_corretor SET corretor_id = :c WHERE id = :id"
+    assert sqlstate_de(app_engine, com, mover, c=base["x"], id=contato) == "42501"
+
+
+def test_comercial_nao_ve_dados_bancarios(
+    app_engine: Engine, equipe: dict[str, Pessoa], base: dict[str, Any]
+) -> None:
+    com = equipe["comercial"]
+    for c in (base["x"], base["y"]):
+        assert sqlstate_de(app_engine, com, "SELECT * FROM dados_bancarios_ler(:c)", c=c) == "42501"
+    for tabela in ("corretor_dados_bancarios", "auditoria_dados_bancarios"):
+        assert sqlstate_de(app_engine, com, f"SELECT * FROM {tabela}") == "42501"
+
+
+def test_comercial_nao_decide_revisao(
+    app_engine: Engine, tenant: uuid.UUID, equipe: dict[str, Pessoa], base: dict[str, Any]
+) -> None:
+    decidir = (
+        "UPDATE fila_revisao SET decisao = 'aprovar', resolvido_por = :u, resolvido_em = now()"
+        " WHERE id = :id"
+    )
+    aprovar = "UPDATE aliases_seguradora SET status_revisao = 'aprovado' WHERE id = :id"
+    inativar = "UPDATE solicitacoes_inativacao SET status = 'aprovada' WHERE id = :id"
+    for papel in ("comercial", "comercial_b", "administrativo"):
+        p = equipe[papel]
+        assert sqlstate_de(app_engine, p, decidir, u=p.id, id=base["revisao"]) == "42501", papel
+        assert sqlstate_de(app_engine, p, aprovar, id=base["alias"]) == "42501", papel
+        assert sqlstate_de(app_engine, p, inativar, id=base["inativacao"]) == "42501", papel
+    g = equipe["gestor"]
+    # gestor não decide em nome de outro
+    assert sqlstate_de(app_engine, g, decidir, u=equipe["comercial"].id, id=base["revisao"]) == (
+        "42501"
+    )
+    assert executar(app_engine, g, decidir, u=g.id, id=base["revisao"]).rowcount == 1
+    assert executar(app_engine, g, aprovar, id=base["alias"]).rowcount == 1
+    assert executar(app_engine, g, inativar, id=base["inativacao"]).rowcount == 1
+    # inserir na fila, alias, seguradora e procedência é só do importador (crm_owner)
+    for sql in (
+        "INSERT INTO fila_revisao (tenant_id, tipo) VALUES (:t, 'sem_cnpj')",
+        "INSERT INTO seguradoras (tenant_id, nome) VALUES (:t, 'Nova')",
+        "INSERT INTO procedencia_campos (tenant_id, corretor_id, campo, valor_hash, fonte)"
+        " VALUES (:t, gen_random_uuid(), 'nome', 'h', 'planilha')",
+        "UPDATE procedencia_campos SET valor_hash = 'x'",
+        "SELECT base_corretores_seed(:t)",
+        "SELECT last_value FROM fila_revisao_id_seq",
+    ):
+        assert sqlstate_de(app_engine, g, sql, t=tenant) == "42501", sql
+
+
+def test_seed_13_seguradoras(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    with owner_engine.begin() as conn:
+        inseridas = [
+            conn.execute(text("SELECT base_corretores_seed(:t)"), {"t": tenant}).scalar_one()
+            for _ in range(2)
+        ]
+        nomes = conn.execute(
+            text("SELECT nome FROM seguradoras WHERE tenant_id = :t"), {"t": tenant}
+        ).scalars()
+        assert inseridas == [13, 0]
+        assert sorted(nomes) == sorted(SEGURADORAS)
+
+
+def test_anonimizacao_cobre_tabelas_novas(
+    app_engine: Engine,
+    owner_engine: Engine,
+    tenant: uuid.UUID,
+    equipe: dict[str, Pessoa],
+    base: dict[str, Any],
+) -> None:
+    executar(app_engine, equipe["comercial"], CONTATO, t=tenant, c=base["y"])
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE corretores SET etapa = 'perdido', grupo_economico = 'Grupo Fictício',"
+                " razao_social_receita = 'Razão Fictícia' WHERE id = :y"
+            ),
+            base,
+        )
+        conn.execute(
+            text("UPDATE corretores SET fim_parceria_em = current_date - 800 WHERE id = :y"), base
+        )
+        assert conn.execute(text("SELECT corretores_anonimizar_vencidos()")).scalar_one() == 1
+        linha = conn.execute(
+            text(
+                "SELECT c.grupo_economico, c.razao_social_receita,"
+                " (SELECT count(*) FROM contatos_corretor k WHERE k.corretor_id = c.id),"
+                " (SELECT count(*) FROM procedencia_campos p WHERE p.corretor_id = c.id),"
+                " (SELECT a.nome_na_seguradora FROM aliases_seguradora a"
+                "  WHERE a.corretor_id = c.id),"
+                " (SELECT f.payload FROM fila_revisao f WHERE f.corretor_id = c.id)"
+                " FROM corretores c WHERE c.id = :y"
+            ),
+            base,
+        ).one()
+    assert tuple(linha) == (None, None, 0, 0, None, {})
+    erro = sqlstate_de(app_engine, equipe["gestor"], CONTATO, t=tenant, c=base["y"])
+    assert erro in {"CR409", "42501"}  # trigger (CR409) antes da RLS
+
+
+@pytest.fixture
+def sem_conexoes_do_app(app_engine: Engine, limpa_auth: None) -> Iterator[None]:
+    app_engine.dispose()  # a conexão ociosa do pool não segura lock no DROP
+    yield
+    app_engine.dispose()
+
+
+def politica(owner_engine: Engine, nome: str) -> str:
+    with owner_engine.connect() as conn:
+        qual: str = conn.execute(
+            text("SELECT qual FROM pg_policies WHERE policyname = :n"), {"n": nome}
+        ).scalar_one()
+    return qual
+
+
+@pytest.mark.usefixtures("sem_conexoes_do_app")
+def test_downgrade_upgrade(owner_engine: Engine) -> None:
+    def alembic(*args: str) -> None:
+        subprocess.run(["alembic", *args], cwd=BACKEND, check=True, capture_output=True)
+
+    alembic("downgrade", "0006")
+    assert "responsavel_id" in politica(owner_engine, "corretores_ver")
+    with owner_engine.connect() as conn:
+        assert conn.execute(text("SELECT to_regclass('seguradoras')")).scalar_one() is None
+    alembic("upgrade", "head")
+    assert "responsavel_id" not in politica(owner_engine, "corretores_ver")
+    assert "responsavel_id" in politica(owner_engine, "producao_corretor_ver")
