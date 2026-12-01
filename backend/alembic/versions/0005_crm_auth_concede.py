@@ -56,6 +56,9 @@ BEGIN
         RETURN;
     END IF;
     IF p_falhou THEN
+        -- retenção sem depender do /auth/login: falhas de convite vencidas saem aqui
+        DELETE FROM public.login_tentativas t
+         WHERE t.ip = 'convite' AND t.em <= now() - interval '15 minutes';
         INSERT INTO public.login_tentativas (chave_email, ip) VALUES (p_chave, 'convite');
     END IF;
     RETURN QUERY SELECT false, 0;

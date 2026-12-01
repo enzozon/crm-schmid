@@ -391,3 +391,20 @@ def test_convidar_corretor_no_banco_da_cr422(
         com_gestor(conn, tenant, criar_sessao(owner_engine, tenant, gestor))
         conn.execute(text("SELECT auth_convidar('n@exemplo.test', 'N', 'corretor', '\\x01', null)"))
     assert getattr(erro.value.orig, "sqlstate", None) == "CR422"
+
+
+def test_limite_convite_apaga_falhas_vencidas(owner_engine: Engine, limpa_auth: None) -> None:
+    with owner_engine.begin() as c:
+        c.execute(
+            text(
+                "INSERT INTO login_tentativas (chave_email, ip, em) "
+                "VALUES ('\\x02', 'convite', now() - interval '1 hour')"
+            )
+        )
+        c.execute(text("SELECT * FROM auth_limite_convite('\\x03', true)"))
+        restantes = (
+            c.execute(text("SELECT chave_email FROM login_tentativas WHERE ip = 'convite'"))
+            .scalars()
+            .all()
+        )
+    assert restantes == [b"\x03"]

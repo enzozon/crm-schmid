@@ -49,7 +49,7 @@ PUBLICAS_SEM_APP = ("interacoes_antes_inserir()",)
 INVENTARIO_SQL = """
 SELECT p.oid::regprocedure::text FROM pg_proc p
   JOIN pg_namespace n ON n.oid = p.pronamespace
- WHERE n.nspname = 'public' AND p.proowner = 'crm_owner'::regrole
+ WHERE n.nspname = 'public'  -- qualquer dono: função alheia com PUBLIC vira divergência
    AND has_function_privilege('public', p.oid, 'EXECUTE')
    AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass
                    AND d.objid = p.oid AND d.deptype = 'e')
