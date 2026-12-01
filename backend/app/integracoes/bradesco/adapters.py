@@ -222,6 +222,8 @@ class ConsultasRE(_Consultas):
     def tabela(self, nome: str, *, codigo_parceiro: str | None = None) -> RespostaTabela:
         if nome not in _TABELAS_RE:
             raise ValueError("Tabela RE fora do escopo de consulta.")
+        if nome == "motivo-cancelamento" and not (codigo_parceiro or "").strip():
+            raise ValueError("Informe codigoParceiro para motivo-cancelamento.")
         headers = {"codigoParceiro": codigo_parceiro} if codigo_parceiro is not None else None
         return self._consultar(
             "GET", f"/re/v1/seguro/tabelas/{nome}", RespostaTabela, headers=headers

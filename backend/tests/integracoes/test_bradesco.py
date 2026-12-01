@@ -245,3 +245,16 @@ def test_nao_segue_redirect_para_producao() -> None:
             cliente.apolices_a_renovar({})
     finally:
         cliente.close()
+
+
+@pytest.mark.parametrize("codigo", [None, "", " "])
+def test_motivo_cancelamento_exige_codigo_parceiro(codigo: str | None) -> None:
+    def handler(_: httpx.Request) -> httpx.Response:
+        pytest.fail("A consulta sem codigoParceiro deve falhar antes da chamada.")
+
+    cliente = ConsultasRE(RE, TOKEN, transport=httpx.MockTransport(handler))
+    try:
+        with pytest.raises(ValueError, match="Informe codigoParceiro"):
+            cliente.tabela("motivo-cancelamento", codigo_parceiro=codigo)
+    finally:
+        cliente.close()
