@@ -1,6 +1,6 @@
 # Spec 010 — Base de corretores digital (carga, cruzamento com seguradoras, Receita e SUSEP)
 
-- **Status:** rascunho
+- **Status:** aprovada (Enzo, 2026-12-01)
 - **Issue:** #<n>
 - **Tamanho (/maestro):** crítica (migração de base real, dados pessoais, RLS, coleta em portais logados)
 - **Autor / data:** Claude (orquestrador) — 2026-12-01
