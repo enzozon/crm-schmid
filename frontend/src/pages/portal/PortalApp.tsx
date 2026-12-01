@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { useAuth } from '../../auth/AuthContext';
 import { useRouter } from '../../router';
 import { PortalComparativoPage } from './PortalComparativoPage';
-import { PortalProvider } from './PortalContext';
+import { PortalProvider, usePortal } from './PortalContext';
 import { PortalEvolucaoPage } from './PortalEvolucaoPage';
 import { PortalParcelasPage } from './PortalParcelasPage';
 import { PortalProducaoPage } from './PortalProducaoPage';
@@ -19,6 +19,7 @@ function PortalRedirect({ to }: { to: string }) {
 
 function PortalRoutes() {
   const { location } = useRouter();
+  const { seguradora } = usePortal();
   const cleanPath = location.pathname.replace(/\/+$/, '') || '/';
 
   if (cleanPath === '/portal') {
@@ -31,7 +32,7 @@ function PortalRoutes() {
     return <PortalComparativoPage />;
   }
   if (cleanPath === '/portal/parcelas') {
-    return <PortalParcelasPage />;
+    return <PortalParcelasPage key={seguradora} />;
   }
 
   return <PortalRedirect to="/portal" />;
