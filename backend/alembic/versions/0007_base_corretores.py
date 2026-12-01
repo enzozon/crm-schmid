@@ -99,7 +99,7 @@ CRIAR_TABELAS = (
         tenant_id uuid NOT NULL,
         corretor_id uuid NOT NULL,
         seguradora_id uuid NOT NULL,
-        status_planilha status_vinculo NOT NULL,
+        status_planilha status_vinculo NOT NULL DEFAULT 'nao_verificado',
         status_verificado status_vinculo,
         codigo_na_seguradora text CHECK (btrim(codigo_na_seguradora) <> ''),
         fonte fonte_vinculo NOT NULL,
@@ -331,8 +331,10 @@ def ve_producao(tabela: str, carteira: str) -> str:
 PRODUCAO_CARTEIRA = " AND c.responsavel_id = (SELECT app_current_usuario())"
 TABELAS_PRODUCAO = ("producao_corretor", "premio_aceito_corretor")
 
+# procedência: o app só grava vínculo manual; planilha/csv/portal e status_planilha são do
+# importador (crm_owner)
 VINCULO_GRAVA = (
-    f"{edita_corretor('vinculos_seguradora')}"
+    f"{edita_corretor('vinculos_seguradora')} AND fonte = 'manual'"
     f" AND (verificado_por IS NULL OR verificado_por = {USUARIO})"
 )
 CONTATO_GRAVA = f"{LEITURA} AND {corretor_aberto('contatos_corretor')}"
@@ -348,7 +350,9 @@ POLITICAS = (
     f"CREATE POLICY contatos_corretor_alterar ON contatos_corretor FOR UPDATE"
     f" USING ({LEITURA}) WITH CHECK ({CONTATO_GRAVA})",
     f"CREATE POLICY fila_revisao_decidir ON fila_revisao FOR UPDATE"
-    f" USING ({LEITURA}) WITH CHECK ({SO_GESTOR} AND resolvido_por = {USUARIO})",
+    # decisão é final: item resolvido sai do alcance do UPDATE
+    f" USING ({LEITURA} AND resolvido_em IS NULL)"
+    f" WITH CHECK ({SO_GESTOR} AND resolvido_por = {USUARIO})",
     f"CREATE POLICY aliases_seguradora_aprovar ON aliases_seguradora FOR UPDATE"
     f" USING ({LEITURA}) WITH CHECK ({SO_GESTOR})",
     f"CREATE POLICY solicitacoes_inativacao_aprovar ON solicitacoes_inativacao FOR UPDATE"
@@ -357,7 +361,7 @@ POLITICAS = (
 
 GRANTS = (
     *(f"GRANT SELECT ON {t} TO crm_app" for t in TABELAS),
-    "GRANT INSERT (tenant_id, corretor_id, seguradora_id, status_planilha, status_verificado,"
+    "GRANT INSERT (tenant_id, corretor_id, seguradora_id, status_verificado,"
     " codigo_na_seguradora, fonte, verificado_em, verificado_por) ON vinculos_seguradora"
     " TO crm_app",
     "GRANT UPDATE (status_verificado, codigo_na_seguradora, fonte, verificado_em,"

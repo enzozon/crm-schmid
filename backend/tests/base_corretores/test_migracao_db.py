@@ -100,8 +100,8 @@ def sqlstate_de(app_engine: Engine, pessoa: Pessoa, sql: str, **params: Any) -> 
 
 
 VINCULAR = (
-    "INSERT INTO vinculos_seguradora (tenant_id, corretor_id, seguradora_id, status_planilha,"
-    " fonte) VALUES (:t, :c, :s, 'nao_verificado', 'manual')"
+    "INSERT INTO vinculos_seguradora (tenant_id, corretor_id, seguradora_id, fonte)"
+    " VALUES (:t, :c, :s, 'manual')"
 )
 CONTATO = (
     "INSERT INTO contatos_corretor (tenant_id, corretor_id, nome, telefone)"
@@ -180,6 +180,34 @@ def test_comercial_nao_edita_cadastro_de_outro(
     assert sqlstate_de(app_engine, com, "DELETE FROM vinculos_seguradora") == "42501"
 
 
+def test_app_nao_forja_procedencia_do_vinculo(
+    app_engine: Engine, tenant: uuid.UUID, equipe: dict[str, Pessoa], base: dict[str, Any]
+) -> None:
+    com = equipe["comercial"]
+    v = {"t": tenant, "c": base["x"], "s": base["mapfre"]}
+    planilha = VINCULAR.replace("'manual'", "'planilha'")
+    assert sqlstate_de(app_engine, com, planilha, **v) == "42501"
+    com_status = (
+        "INSERT INTO vinculos_seguradora (tenant_id, corretor_id, seguradora_id, fonte,"
+        " status_planilha) VALUES (:t, :c, :s, 'manual', 'cadastrado')"
+    )
+    assert sqlstate_de(app_engine, com, com_status, **v) == "42501"
+    executar(app_engine, com, VINCULAR, **v)
+    with app_engine.begin() as conn:
+        contexto(conn, tenant, com.token)
+        status = conn.execute(
+            text("SELECT status_planilha::text FROM vinculos_seguradora WHERE corretor_id = :c"), v
+        ).scalar_one()
+    assert status == "nao_verificado"
+    for sql in (
+        "UPDATE vinculos_seguradora SET status_planilha = 'cadastrado' WHERE corretor_id = :c",
+        "UPDATE vinculos_seguradora SET fonte = 'portal' WHERE corretor_id = :c",
+    ):
+        with pytest.raises(DBAPIError, match="permission denied|row-level security") as erro:
+            executar(app_engine, com, sql, c=base["x"])
+        assert carteira.sqlstate(erro) == "42501", sql
+
+
 def test_comercial_registra_interacao_e_contato_em_outro(
     app_engine: Engine, tenant: uuid.UUID, equipe: dict[str, Pessoa], base: dict[str, Any]
 ) -> None:
@@ -225,6 +253,9 @@ def test_comercial_nao_decide_revisao(
         "42501"
     )
     assert executar(app_engine, g, decidir, u=g.id, id=base["revisao"]).rowcount == 1
+    # decisão é final: segunda decisão no item resolvido não pega linha
+    redecidir = "UPDATE fila_revisao SET decisao = 'ignorar' WHERE id = :id"
+    assert executar(app_engine, g, redecidir, id=base["revisao"]).rowcount == 0
     assert executar(app_engine, g, aprovar, id=base["alias"]).rowcount == 1
     assert executar(app_engine, g, inativar, id=base["inativacao"]).rowcount == 1
     # inserir na fila, alias, seguradora e procedência é só do importador (crm_owner)
