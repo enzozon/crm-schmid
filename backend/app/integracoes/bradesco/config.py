@@ -142,7 +142,13 @@ def carregar(
             arquivo = None
     elif not arquivo.is_file():
         raise ConfigBradescoErro("arquivo de configuração Bradesco não encontrado")
-    valores = _ler_arquivo(arquivo) if arquivo else {}
+    try:
+        valores = _ler_arquivo(arquivo) if arquivo else {}
+    except (OSError, UnicodeDecodeError):
+        # sem caminho, conteúdo nem causa na mensagem
+        raise ConfigBradescoErro(
+            "não foi possível ler o arquivo de configuração Bradesco"
+        ) from None
     valores.update({k: v for k, v in env.items() if k.startswith(PREFIXO) and v})
     valores.pop("BRADESCO_ENV_FILE", None)
     return BradescoConfig(valores)

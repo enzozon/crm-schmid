@@ -290,3 +290,21 @@ def test_consulta_re_redige_erros_e_logs(
             assert not erro.value.response.content
     finally:
         cliente.close()
+
+
+def test_resposta_fora_do_contrato_nao_ecoa_corpo() -> None:
+    from app.integracoes.bradesco.adapters import RespostaBradescoInvalida
+
+    marcador = "MARCADOR-FICTICIO-12345"
+    nome = tabelas_publicadas()[0][0]
+    corpo = f'{{"x": "{marcador}"'.encode()
+    cliente = ConsultasRE(
+        RE, TOKEN, transport=httpx.MockTransport(lambda r: httpx.Response(200, content=corpo))
+    )
+    try:
+        with pytest.raises(RespostaBradescoInvalida) as erro:
+            cliente.tabela(nome, codigo_parceiro="parceiro-sintetico")
+    finally:
+        cliente.close()
+    assert marcador not in str(erro.value)
+    assert erro.value.__cause__ is None and erro.value.__suppress_context__

@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from typing import TypeVar
 
 import httpx
-from pydantic import BaseModel, JsonValue
+from pydantic import BaseModel, JsonValue, ValidationError
 
 from .hosts import destino_permitido
 from .modelos import (
@@ -108,7 +108,17 @@ class _Consultas:
                 request=requisicao_redigida,
                 response=httpx.Response(resposta.status_code, request=requisicao_redigida),
             )
-        return modelo.model_validate_json(resposta.content)
+        try:
+            return modelo.model_validate_json(resposta.content)
+        except ValidationError:
+            # o Pydantic ecoa o corpo (pode ter dado pessoal): erro sem conteúdo nem causa
+            raise RespostaBradescoInvalida(
+                f"Resposta Bradesco fora do contrato ({modelo.__name__})."
+            ) from None
+
+
+class RespostaBradescoInvalida(ValueError):
+    """Resposta fora do contrato; a mensagem nunca leva o corpo."""
 
 
 class ConsultasAuto(_Consultas):

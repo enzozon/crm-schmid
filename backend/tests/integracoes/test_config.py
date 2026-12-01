@@ -133,3 +133,12 @@ def test_url_malformada_expoe_so_nome(tmp_path: Path, url: str) -> None:
     assert str(erro.value) == nome
     assert erro.value.__context__ is None
     assert erro.value.__cause__ is None
+
+
+def test_falha_de_leitura_nao_expoe_caminho(tmp_path: Path) -> None:
+    caminho = tmp_path / "CAMINHO-FICTICIO.env"
+    caminho.write_bytes(b"\xff\xfe\x00invalido")
+    with pytest.raises(ConfigBradescoErro) as erro:
+        carregar(caminho, ambiente={})
+    assert "CAMINHO-FICTICIO" not in str(erro.value)
+    assert erro.value.__cause__ is None and erro.value.__suppress_context__
