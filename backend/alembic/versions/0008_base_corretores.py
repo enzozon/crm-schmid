@@ -23,6 +23,8 @@ ficam como a 0007 definiu (sem RLS, SELECT para crm_app).
 
 from collections.abc import Sequence
 
+from sqlalchemy import text
+
 from alembic import op
 
 revision: str = "0008"
@@ -58,6 +60,11 @@ SEED_SEGURADORAS = (
     "INSERT INTO seguradoras (codigo, nome, ordem) VALUES "
     + ", ".join(f"('{n.lower()}', '{n}', {i})" for i, n in enumerate(SEGURADORAS, 1))
     + " ON CONFLICT (codigo) DO UPDATE SET ordem = EXCLUDED.ordem"
+)
+# Única FK para seguradoras fora das tabelas da 0008 (que o downgrade derruba).
+EM_USO_SQL = (
+    "SELECT EXISTS (SELECT 1 FROM importacoes_producao WHERE seguradora IN"
+    f" ({', '.join(map(repr, NOSSOS_CODIGOS))}))"
 )
 
 TIPOS_REVISAO = (
@@ -435,6 +442,11 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Antes de qualquer mudança: recusa sem efeito parcial (como a 0007).
+    if op.get_bind().execute(text(EM_USO_SQL)).scalar_one():
+        raise RuntimeError(
+            "Downgrade da 0008 recusado: há produção importada de seguradora cadastrada pela 0008"
+        )
     for tabela in TABELAS_PRODUCAO:
         op.execute(f"ALTER POLICY {tabela}_ver ON {tabela} USING ({ve_producao(tabela, '')})")
     op.execute(
@@ -445,7 +457,8 @@ def downgrade() -> None:
     op.execute(ANONIMIZAR.format(apagar="", colunas=""))
     op.execute(INTERACOES_ANTES_INSERIR.format(visivel=VISIVEL_0003))
     op.execute(f"DROP TABLE {', '.join(reversed(TABELAS))}")
-    # linhas do portal (seed da 0007 ou cadastradas depois) ficam; FK de produção recusa o resto
+    # shortcut: apaga por lista; linha de um desses códigos criada fora da 0008 (ex.: cadastrada
+    # depois para o portal) também sai. Se isso passar a existir, gravar na 0008 quais inseriu.
     op.execute(f"DELETE FROM seguradoras WHERE codigo IN ({', '.join(map(repr, NOSSOS_CODIGOS))})")
     for tabela, novas in (("seguradoras", COLUNAS_SEGURADORAS), ("corretores", COLUNAS_CORRETORES)):
         colunas = [linha.split()[2] for linha in novas.strip().splitlines()]

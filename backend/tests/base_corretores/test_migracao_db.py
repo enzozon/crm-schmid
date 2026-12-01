@@ -1,5 +1,6 @@
 """Spec 011 no banco (migração 0008): leitura ampla para internos (Q21), edição por carteira e
-decisões só do gestor (Q22), seed das seguradoras, anonimização e reversão. Só dados fictícios."""
+decisões só do gestor (Q22), as 13 seguradoras no catálogo global do portal (Q25), anonimização
+e reversão exata à 0007. Só dados fictícios."""
 
 import subprocess
 import uuid
@@ -12,7 +13,8 @@ from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import DBAPIError
 
 import tests.test_carteira_db as carteira
-from tests.conftest import criar_inquilino
+import tests.test_portal_db as portal
+from tests.conftest import criar_inquilino, criar_usuario
 
 BACKEND = Path(__file__).resolve().parents[2]
 Pessoa = carteira.Pessoa
@@ -336,12 +338,62 @@ def politica(owner_engine: Engine, nome: str) -> str:
     return qual
 
 
+# Além do _snapshot do portal (políticas, grants, visões, funções por md5, índices): gatilhos,
+# colunas, restrições, enums e as linhas do catálogo de seguradoras.
+ESTADO_EXTRA_SQL = (
+    "SELECT 'trg', format('%s|%s', tgrelid::regclass, pg_get_triggerdef(oid)) FROM pg_trigger"
+    " WHERE NOT tgisinternal"
+    " UNION ALL SELECT 'coluna', format('%s|%s|%s|%s|%s', table_name, column_name, data_type,"
+    " is_nullable, column_default) FROM information_schema.columns WHERE table_schema = 'public'"
+    " UNION ALL SELECT 'con', format('%s|%s|%s', conrelid::regclass, conname,"
+    " pg_get_constraintdef(oid)) FROM pg_constraint WHERE connamespace = 'public'::regnamespace"
+    " UNION ALL SELECT 'enum', format('%s|%s', t.typname, string_agg(e.enumlabel, ','"
+    " ORDER BY e.enumsortorder)) FROM pg_type t JOIN pg_enum e ON e.enumtypid = t.oid"
+    " GROUP BY t.typname"
+    " UNION ALL SELECT 'seg', format('%s|%s', codigo, nome) FROM seguradoras"
+)
+
+
+def estado(owner_engine: Engine) -> set[tuple[str, str]]:
+    with owner_engine.connect() as conn:
+        extra = {(a, b) for a, b in conn.execute(text(ESTADO_EXTRA_SQL))}
+    return portal._snapshot(owner_engine) | extra
+
+
+def alembic(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["alembic", *args], cwd=BACKEND, capture_output=True, text=True)
+
+
+@pytest.mark.usefixtures("sem_conexoes_do_app")
+def test_downgrade_restaura_a_0007_exatamente(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    """Estado da 0007 recém-aplicada == estado após subir a 0008 e descer de novo."""
+    assert alembic("downgrade", "0006").returncode == 0
+    assert alembic("upgrade", "0007").returncode == 0
+    so_portal = estado(owner_engine)
+    assert alembic("upgrade", "head").returncode == 0
+    assert "responsavel_id" not in politica(owner_engine, "corretores_ver")
+    assert "responsavel_id" in politica(owner_engine, "producao_corretor_ver")
+
+    # produção importada de seguradora trazida pela 0008: recusa sem efeito, antes de mudar nada
+    gestor = criar_usuario(owner_engine, tenant, "g@exemplo.test", "gestor")
+    with owner_engine.begin() as conn:
+        portal.lote(conn, tenant, gestor, "mapa_pdf", portal.REF, seguradora="mapfre")
+    antes_da_recusa = estado(owner_engine)
+    recusa = alembic("downgrade", "0007")
+    assert recusa.returncode != 0 and "recusado" in recusa.stderr
+    assert alembic("current").stdout.startswith("0008")
+    assert estado(owner_engine) == antes_da_recusa
+    with owner_engine.begin() as conn:
+        conn.execute(text("DELETE FROM importacoes_producao WHERE seguradora = 'mapfre'"))
+
+    assert alembic("downgrade", "0007").returncode == 0
+    assert estado(owner_engine) == so_portal
+    assert alembic("upgrade", "head").returncode == 0
+
+
 @pytest.mark.usefixtures("sem_conexoes_do_app")
 def test_downgrade_upgrade(owner_engine: Engine) -> None:
-    def alembic(*args: str) -> None:
-        subprocess.run(["alembic", *args], cwd=BACKEND, check=True, capture_output=True)
-
-    alembic("downgrade", "0007")
+    assert alembic("downgrade", "0007").returncode == 0
     assert "responsavel_id" in politica(owner_engine, "corretores_ver")
     with owner_engine.connect() as conn:
         assert conn.execute(text("SELECT to_regclass('vinculos_seguradora')")).scalar_one() is None
@@ -357,7 +409,7 @@ def test_downgrade_upgrade(owner_engine: Engine) -> None:
         codigos = set(conn.execute(text("SELECT codigo FROM seguradoras")).scalars())
         assert "bradesco" in codigos
         assert not codigos & {n.lower() for n in SEGURADORAS[1:]}
-    alembic("upgrade", "head")
+    assert alembic("upgrade", "head").returncode == 0
     assert "responsavel_id" not in politica(owner_engine, "corretores_ver")
     assert "responsavel_id" in politica(owner_engine, "producao_corretor_ver")
 

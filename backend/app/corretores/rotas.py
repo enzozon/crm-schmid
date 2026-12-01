@@ -1,6 +1,6 @@
 """/corretores: carteira (spec 006). Permissões vêm da RLS (0003/0008: leitura para todo papel
-interno, edição fora da carteira vira 42501 -> 403); a API só traduz erros. Nada de dados
-pessoais em log."""
+interno — gestor, administrativo, comercial; o papel `corretor` do portal fica de fora —, edição
+fora da carteira vira 42501 -> 403); a API só traduz erros. Nada de dados pessoais em log."""
 
 import uuid
 from collections.abc import Iterator, Mapping
