@@ -27,7 +27,7 @@ def rodar(
 ) -> Counter[str]:
     carregar(owner_engine, tenant)
     with owner_engine.begin() as conn:
-        return cruzar(conn, tenant, "mapfre", registros, parcial, fonte="csv")
+        return cruzar(conn, tenant, "mapfre", registros, parcial, fonte="csv").contagem
 
 
 def vinculo(owner_engine: Engine, doc: str) -> Any:
@@ -137,7 +137,7 @@ def test_auto_fecha_match_nome_aberto(owner_engine: Engine, tenant: uuid.UUID) -
     rodar(owner_engine, tenant, [POR_NOME_GAMA], parcial=True)
     with owner_engine.begin() as conn:
         gama = RegistroFonte("300", "GAMA CORRETORA", GAMA, None, None)
-        assert cruzar(conn, tenant, "Mapfre", [gama], True, fonte="csv")["auto"] == 1
+        assert cruzar(conn, tenant, "Mapfre", [gama], True, fonte="csv").contagem["auto"] == 1
     item = consultar(owner_engine, "SELECT * FROM fila_revisao WHERE tipo = 'match_nome'")
     assert len(item) == 1 and item[0].decisao == "fechado_por_cnpj"
     assert item[0].resolvido_por is not None and item[0].resolvido_em is not None
@@ -219,6 +219,6 @@ def test_alias_aprovado_de_anonimizado_vai_para_revisao(
         assert conn.execute(text("SELECT corretores_anonimizar_vencidos()")).scalar_one() == 1
     with owner_engine.begin() as conn:
         reg = RegistroFonte("500", "OMEGA FICTICIA XYZ", None, None, None)
-        c = cruzar(conn, tenant, "Mapfre", [reg], True, fonte="csv")
+        c = cruzar(conn, tenant, "Mapfre", [reg], True, fonte="csv").contagem
     assert c["auto"] == 0
     assert [m["motivo"] for m in itens(owner_engine, "match_nome")] == ["alias_anonimizado"]

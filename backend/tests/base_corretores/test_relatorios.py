@@ -40,11 +40,39 @@ def preparar(
     if carga:
         carregar(owner_engine, tenant)
     with owner_engine.begin() as conn:
-        contagem = cruzar(conn, tenant, "Mapfre", registros, parcial, fonte="csv")
+        resultado = cruzar(conn, tenant, "Mapfre", registros, parcial, fonte="csv")
         if saida:
             codigos = {r.codigo for r in registros}
-            gerar_cruzamento_xlsx(conn, tenant, "Mapfre", saida, contagem, codigos, parcial)
-    return contagem
+            gerar_cruzamento_xlsx(conn, tenant, "Mapfre", saida, resultado, codigos, parcial)
+    assert len(resultado.ausentes) == resultado.contagem["ausentes"]
+    return resultado.contagem
+
+
+def linhas_ausentes(saida: Path, parcial: bool) -> int:
+    return int(load_workbook(saida)["Conferir no portal" if parcial else "Só na base"].max_row) - 1
+
+
+def test_codigo_sem_cnpj_na_segunda_carga_nao_esconde_ausente(
+    owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path
+) -> None:
+    preparar(owner_engine, tenant, parcial=False)  # 100 -> ALFA por CNPJ
+    sem_cnpj = [RegistroFonte("100", "ALFA NA SEGURADORA", None, None, None)]
+    saida = tmp_path / "a.xlsx"
+    c = preparar(owner_engine, tenant, False, saida, sem_cnpj, carga=False)
+    assert linhas_ausentes(saida, False) == c["ausentes"] == 1
+    wb = load_workbook(saida)
+    motivos = [r[2] for r in wb["Divergência de status"].iter_rows(min_row=2, values_only=True)]
+    assert "ausente_na_fonte" in motivos
+
+
+def test_codigo_reusado_para_outro_corretor_nao_esconde_ausente(
+    owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path
+) -> None:
+    preparar(owner_engine, tenant, True, registros=[REGISTROS[0]])  # 100 -> ALFA
+    saida = tmp_path / "b.xlsx"
+    movido = [RegistroFonte("100", "ZETA NA SEGURADORA", ZETA, None, None)]
+    c = preparar(owner_engine, tenant, True, saida, movido, carga=False)
+    assert linhas_ausentes(saida, True) == c["conferir_no_portal"] == c["ausentes"] == 1
 
 
 def cabecalhos(caminho: Path) -> dict[str, list[object]]:

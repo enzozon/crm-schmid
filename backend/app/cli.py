@@ -270,11 +270,11 @@ def cruzar_cli(
     engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
     try:
         with engine.begin() as conn:
-            contagem = cruzar(
+            resultado = cruzar(
                 conn, tenant, seguradora, registros, parcial, FONTES.get(seguradora, "portal")
             )
             relatorios.gerar_cruzamento_xlsx(
-                conn, tenant, seguradora, saida, contagem, {r.codigo for r in registros}, parcial
+                conn, tenant, seguradora, saida, resultado, {r.codigo for r in registros}, parcial
             )
     except DBAPIError:
         print("Falha de banco no cruzamento; nada foi gravado.", file=sys.stderr)
@@ -284,7 +284,7 @@ def cruzar_cli(
         return 1
     finally:
         engine.dispose()
-    print(dict(contagem))
+    print(dict(resultado.contagem))
     return 0
 
 

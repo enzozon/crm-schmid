@@ -9,7 +9,7 @@ manual nunca é sobrescrito; código com dois CNPJs no arquivo não liga alias.
 import json
 from collections import Counter, defaultdict
 from datetime import date
-from typing import Any
+from typing import Any, NamedTuple
 from uuid import UUID
 
 from sqlalchemy import Connection
@@ -23,6 +23,11 @@ NEGATIVOS = {
 }  # fmt: skip
 
 
+class ResultadoCruzamento(NamedTuple):
+    contagem: Counter[str]
+    ausentes: list[UUID]  # cadastrado/filial na planilha e não casados nesta execução
+
+
 def cruzar(
     conn: Connection,
     tenant: UUID,
@@ -30,10 +35,10 @@ def cruzar(
     registros: list[RegistroFonte],
     parcial: bool,
     fonte: str = "portal",
-) -> Counter[str]:
-    """Chaves: registros, auto, pendente, nao_encontrada, codigo_ambiguo, match_nome (itens
-    novos), divergencia_status (itens novos), ausentes (cadastrado/filial na planilha e fora
-    da fonte), conferir_no_portal (ausentes quando parcial)."""
+) -> ResultadoCruzamento:
+    """Chaves da contagem: registros, auto, pendente, nao_encontrada, codigo_ambiguo,
+    match_nome (itens novos), divergencia_status (itens novos), ausentes (cadastrado/filial
+    na planilha e fora da fonte), conferir_no_portal (ausentes quando parcial)."""
     carga = _Carga(conn, tenant, date.today())  # fixa app.tenant, seed e usuários de sistema
     nome = next((n for n in carga.seguradoras if n.lower() == seguradora.lower()), None)
     if nome is None:
@@ -221,12 +226,14 @@ def cruzar(
         " AND v.status_planilha IN ('cadastrado', 'filial')",
         s=seg,
     ).all()
+    fora: list[UUID] = []
     for corretor, planilha in ausentes:
         if corretor in casados:
             continue
+        fora.append(corretor)
         contagem["ausentes"] += 1
         if parcial:
             contagem["conferir_no_portal"] += 1
         else:
             divergencia(corretor, motivo="ausente_na_fonte", status_planilha=planilha)
-    return contagem
+    return ResultadoCruzamento(contagem, fora)

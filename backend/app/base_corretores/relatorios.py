@@ -15,6 +15,7 @@ from openpyxl import Workbook
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from sqlalchemy import Connection, text
 
+from app.base_corretores.cruzamento import ResultadoCruzamento
 from app.base_corretores.dias_uteis import proxima_visita
 from app.base_corretores.planilha import SEGURADORAS
 from app.base_corretores.receita import INATIVAS
@@ -69,12 +70,13 @@ def gerar_cruzamento_xlsx(
     tenant: UUID,
     seguradora: str,
     saida: Path,
-    contagem: Counter[str],
+    resultado: ResultadoCruzamento,
     codigos: Iterable[str],
     parcial: bool = False,
 ) -> None:
-    """Escopo = o arquivo cruzado agora (`codigos` e o Counter de `cruzar`), não o acumulado."""
+    """Escopo = o arquivo cruzado agora (`codigos` e o resultado de `cruzar`), não o acumulado."""
     seg, nome = _seguradora(conn, tenant, seguradora)
+    contagem = resultado.contagem
     cods = sorted(set(codigos))
     corretores = {
         r.id: r
@@ -116,22 +118,16 @@ def gerar_cruzamento_xlsx(
         " ORDER BY a.codigo",
         s=seg, n=nome, cods=cods,
     ).all()  # fmt: skip
-    # casados neste arquivo = alias auto/aprovado ou vínculo (código ambíguo) com estes códigos
+    # ausentes = exatamente os que cruzar() não casou nesta execução
+    ausentes = set(resultado.ausentes)
     so_base = _sql(
         conn, tenant,
-        "SELECT c.id, c.nome, c.documento, v.status_planilha FROM vinculos_seguradora v"
+        "SELECT c.nome, c.documento, v.status_planilha FROM vinculos_seguradora v"
         " JOIN corretores c ON c.tenant_id = v.tenant_id AND c.id = v.corretor_id"
-        " WHERE v.tenant_id = :t AND v.seguradora_id = :s AND c.anonimizado_em IS NULL"
-        " AND v.status_planilha IN ('cadastrado', 'filial')"
-        " AND (v.codigo_na_seguradora IS NULL"
-        " OR v.codigo_na_seguradora <> ALL (CAST(:cods AS text[])))"
-        " AND NOT EXISTS (SELECT 1 FROM aliases_seguradora a WHERE a.tenant_id = :t"
-        " AND a.seguradora_id = :s AND a.corretor_id = v.corretor_id"
-        " AND a.codigo = ANY(:cods) AND a.status_revisao IN ('auto', 'aprovado'))"
-        " ORDER BY c.nome",
-        s=seg, cods=cods,
+        " WHERE v.tenant_id = :t AND v.seguradora_id = :s"
+        " AND v.corretor_id = ANY(CAST(:ids AS uuid[])) ORDER BY c.nome",
+        s=seg, ids=list(ausentes),
     ).all()  # fmt: skip
-    ausentes = {r.id for r in so_base}
     divergencias = [
         r[2:]
         for r in _sql(
@@ -154,7 +150,7 @@ def gerar_cruzamento_xlsx(
     _aba(wb, "Revisar", ("Código", "Nome na seguradora", "Pré-aprovar", "Candidato 1", "Score 1",
                          "Candidato 2", "Score 2", "Candidato 3", "Score 3"), revisar)  # fmt: skip
     _aba(wb, "Só na seguradora", ("Código", "Nome na seguradora"), so_seguradora)
-    _aba(wb, titulo_base, ("Corretora", "CNPJ", "Status planilha"), [r[1:] for r in so_base])
+    _aba(wb, titulo_base, ("Corretora", "CNPJ", "Status planilha"), so_base)
     _aba(wb, "Divergência de status", ("Corretora", "CNPJ", "Motivo", "Status planilha",
                                        "Status verificado", "Código"), divergencias)  # fmt: skip
     _aba(wb, "Resumo", ("Indicador", "Valor"), [
