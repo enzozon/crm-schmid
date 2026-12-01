@@ -1,6 +1,7 @@
 """uv run python -m app.cli criar-gestor --email ... --nome ...  (senha pedida via getpass).
 uv run python -m app.cli anonimizar-corretores  (retenção LGPD da carteira, spec 006).
 uv run python -m app.cli anonimizar-producao  (segurado do prêmio aceito, 5 anos; spec 007).
+uv run python -m app.cli importar-producao <arquivo> --tenant <id>
 uv run python -m app.cli limpar-previas-producao  (prévias expiradas, todos os tenants; spec 007).
 
 Atômico e único: auth_criar_primeiro_gestor usa pg_advisory_xact_lock e recusa se já existir
@@ -11,14 +12,21 @@ qualquer gestor; cria o inquilino Schmid se faltar. Só o operador roda: conecta
 import argparse
 import getpass
 import re
+import secrets
 import sys
+from datetime import date
+from pathlib import Path
+from uuid import UUID
 
+from fastapi import HTTPException
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.auth.seguranca import EMAIL_PADRAO, canonizar_email, gerar_hash_senha
 from app.db import sqlalchemy_url
+from app.producao.importacoes import MAX_ARQUIVO, gravar_previa, publicar
+from app.producao.schemas import ConfirmarImportacaoRequest
 from app.settings import get_settings
 
 
@@ -74,6 +82,77 @@ def rotina_do_dono(funcao: str, rotulo: str) -> int:
     return 0
 
 
+def importar_producao(
+    arquivo: Path, tenant: UUID, referencia: date | None, forcar_motivo: str | None
+) -> int:
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    try:
+        with arquivo.open("rb") as entrada:
+            dados = entrada.read(MAX_ARQUIVO + 1)
+    except OSError:
+        print("Não foi possível ler o arquivo.", file=sys.stderr)
+        return 2
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        with Session(engine) as session, session.begin():
+            # As funções exigem uma sessão válida e atribuem a publicação ao usuário.
+            sessao_hash = secrets.token_bytes(32)
+            usuario = session.execute(
+                text("""
+                    INSERT INTO sessoes (token_hash, tenant_id, usuario_id)
+                    SELECT :hash, tenant_id, id FROM usuarios
+                    WHERE session_user = 'crm_owner' AND tenant_id = :tenant
+                      AND papel IN ('gestor', 'administrativo') AND ativo AND NOT pendente
+                    ORDER BY papel, id LIMIT 1
+                    RETURNING usuario_id
+                """),
+                {"hash": sessao_hash, "tenant": tenant},
+            ).scalar_one_or_none()
+            if usuario is None:
+                print(
+                    "A importação exige crm_owner e gestor ou administrativo ativo no tenant.",
+                    file=sys.stderr,
+                )
+                return 2
+            session.execute(
+                text(
+                    "SELECT set_config('app.tenant', :tenant, true),"
+                    " set_config('app.sessao', :sessao, true)"
+                ),
+                {"tenant": str(tenant), "sessao": sessao_hash.hex()},
+            )
+            previa = gravar_previa(session, tenant, arquivo.name, dados, referencia)
+            publicar(
+                session,
+                previa.id,
+                ConfirmarImportacaoRequest(
+                    substitui_esperado=previa.substitui.id if previa.substitui else None,
+                    forcar_motivo=forcar_motivo,
+                    vinculos=[],
+                ),
+            )
+            session.execute(
+                text("DELETE FROM sessoes WHERE token_hash = :hash"), {"hash": sessao_hash}
+            )
+    except HTTPException as erro:
+        print(f"Importação recusada ({erro.status_code}).", file=sys.stderr)
+        return 1
+    except DBAPIError:
+        print("Falha de banco na importação.", file=sys.stderr)
+        return 1
+    finally:
+        engine.dispose()
+    print(
+        f"Importação publicada ({previa.fonte}, {previa.referencia}). "
+        f"Corretoras: {previa.contagens.corretoras} | Linhas: {previa.contagens.linhas} | "
+        f"Parcelas: {previa.contagens.parcelas} | Pendências: {len(previa.nao_vinculados)}"
+    )
+    return 0
+
+
 ROTINAS = {
     "anonimizar-corretores": (
         "corretores_anonimizar_vencidos",
@@ -99,9 +178,18 @@ def main(argv: list[str] | None = None) -> int:
     gestor = comandos.add_parser("criar-gestor", help="cria o primeiro gestor (uma única vez)")
     gestor.add_argument("--email", required=True)
     gestor.add_argument("--nome", required=True)
+    importar = comandos.add_parser("importar-producao", help="publica um arquivo de produção")
+    importar.add_argument("arquivo", type=Path)
+    importar.add_argument("--tenant", required=True, type=UUID)
+    importar.add_argument("--referencia", type=date.fromisoformat)
+    importar.add_argument("--forcar-motivo")
     for nome, (_, _, ajuda) in ROTINAS.items():
         comandos.add_parser(nome, help=ajuda)
     args = parser.parse_args(argv)
+    if args.comando == "importar-producao":
+        if args.forcar_motivo is not None and len(args.forcar_motivo) > 1000:
+            importar.error("motivo deve ter no máximo 1000 caracteres")
+        return importar_producao(args.arquivo, args.tenant, args.referencia, args.forcar_motivo)
     if args.comando in ROTINAS:
         funcao, rotulo, _ = ROTINAS[args.comando]
         return rotina_do_dono(funcao, rotulo)
