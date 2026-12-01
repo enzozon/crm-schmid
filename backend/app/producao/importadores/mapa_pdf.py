@@ -1,3 +1,4 @@
+import logging
 import re
 from collections.abc import Iterable
 from io import BytesIO
@@ -15,6 +16,12 @@ from .normalizacao import (
     numero,
     validar_producao,
 )
+
+# Diagnósticos internos do leitor podem conter fragmentos do documento.
+_log_pdf = logging.getLogger("pypdf")
+_log_pdf.addHandler(logging.NullHandler())
+_log_pdf.propagate = False
+
 
 NUMERO = re.compile(rf"(?<!\S)({NUMERO_PT}%?)(?!\S)")
 TITULO = re.compile(r"mapa de produ[cç][aã]o comercial", re.IGNORECASE)

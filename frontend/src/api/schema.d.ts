@@ -283,6 +283,281 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/producao/importacoes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Historico */
+        get: operations["historico_producao_importacoes_get"];
+        put?: never;
+        /** Carregar */
+        post: operations["carregar_producao_importacoes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/producao/importacoes/{id}/confirmar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirmar */
+        post: operations["confirmar_producao_importacoes__id__confirmar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/producao/importacoes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Descartar */
+        delete: operations["descartar_producao_importacoes__id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/producao/vinculos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Vinculos */
+        get: operations["vinculos_producao_vinculos_get"];
+        /** Vincular */
+        put: operations["vincular_producao_vinculos_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/producao/vinculos/reprocessar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reprocessar */
+        post: operations["reprocessar_producao_vinculos_reprocessar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/producao/nao-vinculados": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Nao Vinculados */
+        get: operations["nao_vinculados_producao_nao_vinculados_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/producao/ramos-internos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ramos */
+        get: operations["ramos_producao_ramos_internos_get"];
+        /** Salvar Ramos */
+        put: operations["salvar_ramos_producao_ramos_internos_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/producao/referencias": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Referencias */
+        get: operations["referencias_producao_referencias_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/producao/visao-geral": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Visao */
+        get: operations["visao_producao_visao_geral_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/producao/evolucao": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Evolucao */
+        get: operations["evolucao_producao_evolucao_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/producao/corretoras": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Corretoras */
+        get: operations["corretoras_producao_corretoras_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/producao/corretoras.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Corretoras Csv */
+        get: operations["corretoras_csv_producao_corretoras_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/producao/corretoras/{corretor_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ficha */
+        get: operations["ficha_producao_corretoras__corretor_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/producao/corretoras/{corretor_id}/parcelas/consulta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Consultar Parcelas */
+        post: operations["consultar_parcelas_producao_corretoras__corretor_id__parcelas_consulta_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/producao/comparativo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Comparativo */
+        get: operations["comparativo_producao_comparativo_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/producao/comparativo.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Comparativo Csv */
+        get: operations["comparativo_csv_producao_comparativo_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -310,6 +585,215 @@ export interface components {
             token: string;
             /** Senha */
             senha: string;
+        };
+        /** AlertaProducao */
+        AlertaProducao: {
+            /** Corretor Id */
+            corretor_id: string | null;
+            /** Chave Origem */
+            chave_origem: string;
+            /** Nome */
+            nome: string;
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "producao_negativa" | "queda_premio_aceito";
+            /** Valor */
+            valor: number;
+            /** Detalhe */
+            detalhe: string;
+            /**
+             * Severidade
+             * @enum {string}
+             */
+            severidade: "bad" | "warn";
+        };
+        /** Body_carregar_producao_importacoes_post */
+        Body_carregar_producao_importacoes_post: {
+            /** Arquivo */
+            arquivo: string;
+            /** Referencia */
+            referencia?: string | null;
+        };
+        /** CandidatoVinculo */
+        CandidatoVinculo: {
+            /**
+             * Corretor Id
+             * Format: uuid
+             */
+            corretor_id: string;
+            /** Nome */
+            nome: string;
+        };
+        /** ComparativoKpis */
+        ComparativoKpis: {
+            /** Realizado Atual */
+            realizado_atual: number;
+            /** Realizado Base */
+            realizado_base: number | null;
+            /** Variacao Pct */
+            variacao_pct: number | null;
+            /** Realizado Ano Anterior Cheio */
+            realizado_ano_anterior_cheio: number | null;
+            /** Pct Atingido Ano Anterior */
+            pct_atingido_ano_anterior: number | null;
+            /** Realizado Mes Atual */
+            realizado_mes_atual: number | null;
+            /** Variacao Mes Pct */
+            variacao_mes_pct: number | null;
+            /** Itens Atual */
+            itens_atual: number | null;
+            /** Itens Base */
+            itens_base: number | null;
+            /** Variacao Itens Pct */
+            variacao_itens_pct: number | null;
+            /** Pct Real Obj Atual */
+            pct_real_obj_atual: number | null;
+            /** Pct Real Obj Mes */
+            pct_real_obj_mes: number | null;
+            /** Pct Real Obj Anterior */
+            pct_real_obj_anterior: number | null;
+        };
+        /** ComparativoProducao */
+        ComparativoProducao: {
+            /**
+             * Referencia
+             * Format: date
+             */
+            referencia: string;
+            /** Ano Anterior */
+            ano_anterior: number;
+            /** Ano Atual */
+            ano_atual: number;
+            /**
+             * Modo
+             * @enum {string}
+             */
+            modo: "proporcional" | "ano_cheio";
+            /** Permite Ano Cheio */
+            permite_ano_cheio: boolean;
+            /** Usa Crescimento Oficial */
+            usa_crescimento_oficial: boolean;
+            /** Nota Metodo */
+            nota_metodo: string;
+            /**
+             * Escopo
+             * @enum {string}
+             */
+            escopo: "grupo" | "carteira";
+            contagens: components["schemas"]["ComparativoProducaoContagens"];
+            kpis: components["schemas"]["ComparativoKpis"];
+            /** Por Produto */
+            por_produto: components["schemas"]["ComparativoProdutoItem"][];
+            /** Altas Quedas */
+            altas_quedas: components["schemas"]["ComparativoVariacaoItem"][];
+            /** Linhas */
+            linhas: components["schemas"]["LinhaComparativo"][];
+        };
+        /** ComparativoProducaoContagens */
+        ComparativoProducaoContagens: {
+            /** Cresceu */
+            cresceu: number;
+            /** Caiu */
+            caiu: number;
+            /** Nova */
+            nova: number;
+            /** Parou */
+            parou: number;
+            /** Indisponivel */
+            indisponivel: number;
+        };
+        /** ComparativoProdutoItem */
+        ComparativoProdutoItem: {
+            /**
+             * Produto
+             * @enum {string}
+             */
+            produto: "auto" | "residencial" | "demais_re";
+            /** Valor Base */
+            valor_base: number | null;
+            /** Valor Atual */
+            valor_atual: number;
+            /** Variacao Pct */
+            variacao_pct: number | null;
+        };
+        /** ComparativoVariacaoItem */
+        ComparativoVariacaoItem: {
+            /** Corretor Id */
+            corretor_id: string | null;
+            /** Nome */
+            nome: string;
+            /** Valor Base */
+            valor_base: number | null;
+            /** Valor Atual */
+            valor_atual: number;
+            /** Diferenca */
+            diferenca: number;
+            /** Variacao Pct */
+            variacao_pct: number | null;
+            /** Base Estimada */
+            base_estimada: boolean;
+        };
+        /** CompetenciaItem */
+        CompetenciaItem: {
+            /**
+             * Competencia
+             * Format: date
+             */
+            competencia: string;
+            /**
+             * Importado Em
+             * Format: date-time
+             */
+            importado_em: string;
+        };
+        /** ConfirmarImportacaoRequest */
+        ConfirmarImportacaoRequest: {
+            /** Referencia */
+            referencia?: string | null;
+            /** Substitui Esperado */
+            substitui_esperado: string | null;
+            /** Vinculos */
+            vinculos: components["schemas"]["VinculoOcorrencia"][];
+            /** Forcar Motivo */
+            forcar_motivo?: string | null;
+        };
+        /** ConsultaParcelasRequest */
+        ConsultaParcelasRequest: {
+            /**
+             * Competencia
+             * Format: date
+             */
+            competencia: string;
+            /** Busca */
+            busca?: string | null;
+            /**
+             * Pagina
+             * @default 1
+             */
+            pagina: number;
+        };
+        /** ConsultaParcelasResponse */
+        ConsultaParcelasResponse: {
+            /** Itens */
+            itens: components["schemas"]["ParcelaAceita"][];
+            /** Total */
+            total: number;
+            /** Pagina */
+            pagina: number;
+            /** Por Pagina */
+            por_pagina: number;
+            resumo: components["schemas"]["ConsultaParcelasResponseResumo"];
+        };
+        /** ConsultaParcelasResponseResumo */
+        ConsultaParcelasResponseResumo: {
+            /** Parcelas */
+            parcelas: number;
+            /** Apolices */
+            apolices: number;
+            /** Premio Total */
+            premio_total: number;
         };
         /** ConviteCriadoOut */
         ConviteCriadoOut: {
@@ -587,6 +1071,96 @@ export interface components {
             /** Titular Cnpj */
             titular_cnpj?: string | null;
         };
+        /** DocumentoRequest */
+        DocumentoRequest: {
+            /** Documento */
+            documento: string;
+        };
+        /** EvolucaoPonto */
+        EvolucaoPonto: {
+            /**
+             * Competencia
+             * Format: date
+             */
+            competencia: string;
+            /** Auto */
+            auto: number;
+            /** Re */
+            re: number;
+        };
+        /** EvolucaoProducao */
+        EvolucaoProducao: {
+            /** Serie */
+            serie: components["schemas"]["EvolucaoPonto"][];
+        };
+        /** FichaCorretoraKpis */
+        FichaCorretoraKpis: {
+            /** Realizado Mes */
+            realizado_mes: number | null;
+            /** Realizado Ano */
+            realizado_ano: number | null;
+            /** Itens Mes */
+            itens_mes: number | null;
+            /** Itens Ano */
+            itens_ano: number | null;
+            /** Pct Real Obj Mes */
+            pct_real_obj_mes: number | null;
+            /** Pct Real Obj Ano */
+            pct_real_obj_ano: number | null;
+            /** Premio Aceito Atual */
+            premio_aceito_atual: number | null;
+            /** Competencia Pa Atual */
+            competencia_pa_atual: string | null;
+            /** Premio Aceito Acumulado */
+            premio_aceito_acumulado: number | null;
+            /** Total Competencias Pa */
+            total_competencias_pa: number;
+        };
+        /** FichaCorretoraProducao */
+        FichaCorretoraProducao: {
+            /**
+             * Corretor Id
+             * Format: uuid
+             */
+            corretor_id: string;
+            /** Nome */
+            nome: string;
+            /** Documento */
+            documento: string | null;
+            /** Posicao Ranking */
+            posicao_ranking: number | null;
+            /** Total Ranking */
+            total_ranking: number | null;
+            /** Referencia */
+            referencia: string | null;
+            /** Fonte Pel */
+            fonte_pel: ("mapa_pdf" | "bi_xlsx" | "premio_aceito_xls" | "api_bradesco") | null;
+            /** Tem Pel */
+            tem_pel: boolean;
+            /** Tem Pa */
+            tem_pa: boolean;
+            kpis: components["schemas"]["FichaCorretoraKpis"];
+            /** Por Produto */
+            por_produto: components["schemas"]["FichaProdutoLinha"][];
+        };
+        /** FichaProdutoLinha */
+        FichaProdutoLinha: {
+            /** Fonte Mes */
+            fonte_mes: ("mapa_pdf" | "bi_xlsx" | "premio_aceito_xls" | "api_bradesco") | null;
+            /** Fonte Ano */
+            fonte_ano: ("mapa_pdf" | "bi_xlsx" | "premio_aceito_xls" | "api_bradesco") | null;
+            /**
+             * Produto
+             * @enum {string}
+             */
+            produto: "auto" | "residencial" | "demais_re";
+            /** Mes */
+            mes: number | null;
+            /** Ano */
+            ano: number | null;
+            /** Fonte */
+            fonte: ("mapa_pdf" | "bi_xlsx" | "premio_aceito_xls" | "api_bradesco") | null;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -596,6 +1170,79 @@ export interface components {
         HealthOut: {
             /** Status */
             status: string;
+        };
+        /** HeatmapLinha */
+        HeatmapLinha: {
+            /** Corretor Id */
+            corretor_id: string | null;
+            /** Nome */
+            nome: string;
+            /** Auto */
+            auto: number | null;
+            /** Residencial */
+            residencial: number | null;
+            /** Demais Re */
+            demais_re: number | null;
+        };
+        /** ImportacaoItem */
+        ImportacaoItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Fonte
+             * @enum {string}
+             */
+            fonte: "mapa_pdf" | "bi_xlsx" | "premio_aceito_xls" | "api_bradesco";
+            /** Referencia */
+            referencia: string | null;
+            /**
+             * Situacao
+             * @enum {string}
+             */
+            situacao: "previa" | "ativo" | "substituido" | "descartado";
+            /** Arquivo Nome */
+            arquivo_nome: string | null;
+            /** Arquivo Bytes */
+            arquivo_bytes: number | null;
+            /** Importado Por Nome */
+            importado_por_nome: string | null;
+            /**
+             * Importado Em
+             * Format: date-time
+             */
+            importado_em: string;
+            /** Confirmado Em */
+            confirmado_em: string | null;
+            /** Forcar Motivo */
+            forcar_motivo: string | null;
+            resumo: components["schemas"]["ImportacaoResumo"];
+        };
+        /** ImportacaoResumo */
+        ImportacaoResumo: {
+            /** Corretoras */
+            corretoras?: number | null;
+            /** Linhas */
+            linhas?: number | null;
+            /** Parcelas */
+            parcelas?: number | null;
+            /** Soma */
+            soma?: number | null;
+            /** Total Confere */
+            total_confere?: "nao_aplicavel" | components["schemas"]["TotalConfereItem"][] | null;
+            /** Avisos */
+            avisos?: string[] | null;
+        };
+        /** InsightProducao */
+        InsightProducao: {
+            /** Codigo */
+            codigo: string;
+            /** Icone */
+            icone: string;
+            /** Texto */
+            texto: string;
         };
         /** Interacao */
         Interacao: {
@@ -627,6 +1274,112 @@ export interface components {
             /** Resumo */
             resumo: string;
         };
+        /** LinhaComparativo */
+        LinhaComparativo: {
+            /** Corretor Id */
+            corretor_id: string | null;
+            /** Chave Origem */
+            chave_origem: string;
+            /** Nome */
+            nome: string;
+            /** Vinculado */
+            vinculado: boolean;
+            /** Valor Anterior Cheio */
+            valor_anterior_cheio: number | null;
+            /** Valor Base */
+            valor_base: number | null;
+            /** Valor Atual */
+            valor_atual: number;
+            /** Diferenca */
+            diferenca: number | null;
+            /** Variacao Pct */
+            variacao_pct: number | null;
+            /** Itens Atual */
+            itens_atual: number | null;
+            /** Base Estimada */
+            base_estimada: boolean;
+            /** Base Indisponivel */
+            base_indisponivel: boolean;
+            /** Status */
+            status: ("cresceu" | "caiu" | "nova" | "parou" | "indisponivel") | null;
+        };
+        /** LinhaCorretora */
+        LinhaCorretora: {
+            /** Corretor Id */
+            corretor_id: string | null;
+            /** Chave Origem */
+            chave_origem: string;
+            /** Nome */
+            nome: string;
+            /** Documento Mascarado */
+            documento_mascarado: string | null;
+            /** Vinculado */
+            vinculado: boolean;
+            /** Tem Pel */
+            tem_pel: boolean;
+            /** Auto */
+            auto: number | null;
+            /** Residencial */
+            residencial: number | null;
+            /** Demais Re */
+            demais_re: number | null;
+            /** Total */
+            total: number | null;
+            /** Itens */
+            itens: number | null;
+            /** Pct Real Obj */
+            pct_real_obj: number | null;
+            /** Pct Obj Grupo Bi */
+            pct_obj_grupo_bi: number | null;
+            /** Fonte Pel */
+            fonte_pel: ("mapa_pdf" | "bi_xlsx" | "premio_aceito_xls" | "api_bradesco") | null;
+            /** Premio Aceito */
+            premio_aceito: number | null;
+            /** Sparkline */
+            sparkline: number[];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "normal" | "negativa" | "fora_pel" | "nao_vinculada";
+            /** Fontes */
+            fontes: {
+                [key: string]: "mapa_pdf" | "bi_xlsx" | "premio_aceito_xls" | "api_bradesco";
+            };
+        };
+        /** ListaCorretorasProducao */
+        ListaCorretorasProducao: {
+            /** Itens */
+            itens: components["schemas"]["LinhaCorretora"][];
+            /** Total */
+            total: number;
+            /** Referencia */
+            referencia: string | null;
+            /**
+             * Periodo
+             * @enum {string}
+             */
+            periodo: "mes" | "ano";
+            /** Competencia Pa */
+            competencia_pa: string | null;
+            /** Tem Pel */
+            tem_pel: boolean;
+            /** Tem Pa */
+            tem_pa: boolean;
+            /** Usa Pct Grupo Bi */
+            usa_pct_grupo_bi: boolean;
+        };
+        /** ListaImportacoes */
+        ListaImportacoes: {
+            /** Itens */
+            itens: components["schemas"]["ImportacaoItem"][];
+            /** Total */
+            total: number;
+            /** Pagina */
+            pagina: number;
+            /** Por Pagina */
+            por_pagina: number;
+        };
         /** LoginIn */
         LoginIn: {
             /** Email */
@@ -645,6 +1398,50 @@ export interface components {
             /** Papel */
             papel: string;
         };
+        /** MixProdutoItem */
+        MixProdutoItem: {
+            /**
+             * Produto
+             * @enum {string}
+             */
+            produto: "auto" | "residencial" | "demais_re";
+            /** Valor */
+            valor: number;
+            /** Pct */
+            pct: number;
+            /** Fonte */
+            fonte: ("mapa_pdf" | "bi_xlsx" | "premio_aceito_xls" | "api_bradesco") | null;
+        };
+        /** NaoVinculadoItem */
+        NaoVinculadoItem: {
+            /** Chave Origem */
+            chave_origem: string;
+            /** Linha Origem */
+            linha_origem: number;
+            /** Nome Origem */
+            nome_origem: string;
+            /** Documento */
+            documento: string | null;
+            /** Realizado Ano */
+            realizado_ano: number | null;
+            /** Premio Pa */
+            premio_pa: number | null;
+        };
+        /** NaoVinculadoPrevia */
+        NaoVinculadoPrevia: {
+            /** Linha Origem */
+            linha_origem: number;
+            /** Chave Origem */
+            chave_origem: string;
+            /** Nome Origem */
+            nome_origem: string;
+            /** Documento */
+            documento: string | null;
+            /** Motivo */
+            motivo: string;
+            /** Candidatos */
+            candidatos: components["schemas"]["CandidatoVinculo"][];
+        };
         /** PaginaCorretores */
         PaginaCorretores: {
             /** Itens */
@@ -662,6 +1459,157 @@ export interface components {
             itens: components["schemas"]["Interacao"][];
             /** Total */
             total: number;
+        };
+        /** ParcelaAceita */
+        ParcelaAceita: {
+            /** Id */
+            id: number;
+            /** Apolice */
+            apolice: string | null;
+            /** Item */
+            item: string | null;
+            /** Endosso */
+            endosso: string | null;
+            /** Ramo */
+            ramo: string | null;
+            /** Ramo Interno */
+            ramo_interno: string | null;
+            /** Parcela */
+            parcela: string | null;
+            /** Segurado Nome */
+            segurado_nome: string | null;
+            /** Premio */
+            premio: number;
+        };
+        /** ParetoDados */
+        ParetoDados: {
+            /** N80 */
+            n80: number;
+            /** Total Positivas */
+            total_positivas: number;
+            /** Pontos */
+            pontos: components["schemas"]["ParetoPonto"][];
+        };
+        /** ParetoPonto */
+        ParetoPonto: {
+            /** Ordem */
+            ordem: number;
+            /** Corretor Id */
+            corretor_id: string | null;
+            /** Nome */
+            nome: string;
+            /** Acumulado Pct */
+            acumulado_pct: number;
+        };
+        /** PreviaImportacao */
+        PreviaImportacao: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Fonte
+             * @enum {string}
+             */
+            fonte: "mapa_pdf" | "bi_xlsx" | "premio_aceito_xls" | "api_bradesco";
+            /** Referencia */
+            referencia: string | null;
+            /** Arquivo Nome */
+            arquivo_nome: string;
+            /** Arquivo Bytes */
+            arquivo_bytes: number;
+            contagens: components["schemas"]["PreviaImportacaoContagens"];
+            /** Soma */
+            soma: number;
+            /** Total Confere */
+            total_confere: "nao_aplicavel" | components["schemas"]["TotalConfereItem"][];
+            /** Estrutura Completa */
+            estrutura_completa: boolean;
+            substitui: components["schemas"]["SnapshotSubstituidoInfo"] | null;
+            /**
+             * Expira Em
+             * Format: date-time
+             */
+            expira_em: string;
+            /** Nao Vinculados */
+            nao_vinculados: components["schemas"]["NaoVinculadoPrevia"][];
+            /** Duplicatas */
+            duplicatas: number;
+            /** Avisos */
+            avisos: string[];
+        };
+        /** PreviaImportacaoContagens */
+        PreviaImportacaoContagens: {
+            /** Corretoras */
+            corretoras: number;
+            /** Linhas */
+            linhas: number;
+            /** Parcelas */
+            parcelas: number;
+        };
+        /** RamoInternoItem */
+        RamoInternoItem: {
+            /** Codigo */
+            codigo: number;
+            /** Produto */
+            produto: ("auto" | "residencial" | "demais_re") | "re_sem_classificacao";
+        };
+        /** RankingCorretoraItem */
+        RankingCorretoraItem: {
+            /** Corretor Id */
+            corretor_id: string | null;
+            /** Chave Origem */
+            chave_origem: string;
+            /** Nome */
+            nome: string;
+            /** Vinculado */
+            vinculado: boolean;
+            /** Auto */
+            auto: number;
+            /** Residencial */
+            residencial: number;
+            /** Demais Re */
+            demais_re: number;
+            /** Total */
+            total: number;
+            /** Itens */
+            itens: number | null;
+            /** Fonte */
+            fonte: ("mapa_pdf" | "bi_xlsx" | "premio_aceito_xls" | "api_bradesco") | null;
+        };
+        /** ReferenciaItem */
+        ReferenciaItem: {
+            /**
+             * Referencia
+             * Format: date
+             */
+            referencia: string;
+            /**
+             * Fonte
+             * @enum {string}
+             */
+            fonte: "mapa_pdf" | "bi_xlsx" | "premio_aceito_xls" | "api_bradesco";
+            /**
+             * Importado Em
+             * Format: date-time
+             */
+            importado_em: string;
+        };
+        /** ReferenciasProducao */
+        ReferenciasProducao: {
+            /** Mapa */
+            mapa: components["schemas"]["ReferenciaItem"][];
+            /** Bi */
+            bi: components["schemas"]["ReferenciaItem"][];
+            /** Premio */
+            premio: components["schemas"]["CompetenciaItem"][];
+            atual: components["schemas"]["ReferenciaItem"] | null;
+        };
+        /** ReprocessarResponse */
+        ReprocessarResponse: {
+            /** Linhas Alteradas */
+            linhas_alteradas: number;
         };
         /** Responsavel */
         Responsavel: {
@@ -692,6 +1640,81 @@ export interface components {
             id: string;
             /** Nome */
             nome: string;
+        };
+        /** SalvarVinculoRequest */
+        SalvarVinculoRequest: {
+            /** Chave Origem */
+            chave_origem: string;
+            /**
+             * Corretor Id
+             * Format: uuid
+             */
+            corretor_id: string;
+            /** Importacoes */
+            importacoes: string[];
+        };
+        /** SalvarVinculoResponse */
+        SalvarVinculoResponse: {
+            vinculo: components["schemas"]["VinculoProducao"];
+            /** Linhas Alteradas */
+            linhas_alteradas: number;
+        };
+        /** SnapshotSubstituidoInfo */
+        SnapshotSubstituidoInfo: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Referencia
+             * Format: date
+             */
+            referencia: string;
+            /**
+             * Importado Em
+             * Format: date-time
+             */
+            importado_em: string;
+            /** Arquivo Nome */
+            arquivo_nome: string | null;
+        };
+        /** TotalConfereItem */
+        TotalConfereItem: {
+            /**
+             * Periodo
+             * @enum {string}
+             */
+            periodo: "mes" | "ano";
+            /** Produto */
+            produto: ("auto" | "residencial" | "demais_re") | "total";
+            /** Soma Corretores */
+            soma_corretores: number;
+            /** Total Grupo */
+            total_grupo: number;
+            /** Confere */
+            confere: boolean;
+        };
+        /** TreemapCorretoraItem */
+        TreemapCorretoraItem: {
+            /** Corretor Id */
+            corretor_id: string | null;
+            /** Nome */
+            nome: string;
+            /** Valor */
+            valor: number;
+        };
+        /** TreemapProdutoGrupo */
+        TreemapProdutoGrupo: {
+            /**
+             * Produto
+             * @enum {string}
+             */
+            produto: "auto" | "residencial" | "demais_re";
+            /** Total */
+            total: number;
+            /** Itens */
+            itens: components["schemas"]["TreemapCorretoraItem"][];
         };
         /** UsuarioOut */
         UsuarioOut: {
@@ -742,6 +1765,102 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** ValorComFonte */
+        ValorComFonte: {
+            /** Valor */
+            valor: number;
+            /** Fonte */
+            fonte: ("mapa_pdf" | "bi_xlsx" | "premio_aceito_xls" | "api_bradesco") | null;
+        };
+        /** VinculoOcorrencia */
+        VinculoOcorrencia: {
+            /** Linha Origem */
+            linha_origem: number;
+            /**
+             * Corretor Id
+             * Format: uuid
+             */
+            corretor_id: string;
+        };
+        /** VinculoProducao */
+        VinculoProducao: {
+            /** Chave Origem */
+            chave_origem: string;
+            /**
+             * Corretor Id
+             * Format: uuid
+             */
+            corretor_id: string;
+            /** Corretor Nome */
+            corretor_nome: string;
+            /**
+             * Criado Em
+             * Format: date-time
+             */
+            criado_em: string;
+        };
+        /** VisaoGeralKpis */
+        VisaoGeralKpis: {
+            realizado: components["schemas"]["ValorComFonte"] | null;
+            objetivo: components["schemas"]["ValorComFonte"] | null;
+            pct_real_obj: components["schemas"]["ValorComFonte"] | null;
+            itens: components["schemas"]["ValorComFonte"] | null;
+            /** Ticket Medio */
+            ticket_medio: number | null;
+            /** Corretoras Ativas */
+            corretoras_ativas: number;
+            /** Corretoras Total */
+            corretoras_total: number;
+            /** Corretoras Negativas */
+            corretoras_negativas: number;
+            /** Premio Aceito */
+            premio_aceito: number | null;
+            /** Premio Aceito Variacao Pct */
+            premio_aceito_variacao_pct: number | null;
+            /** Premio Aceito Anterior Competencia */
+            premio_aceito_anterior_competencia: string | null;
+            /** Total Competencias Pa */
+            total_competencias_pa: number;
+            /** Total Parcelas Pa */
+            total_parcelas_pa: number;
+        };
+        /** VisaoGeralProducao */
+        VisaoGeralProducao: {
+            /** Referencia */
+            referencia: string | null;
+            /** Atualizado Ate */
+            atualizado_ate: string | null;
+            /**
+             * Periodo
+             * @enum {string}
+             */
+            periodo: "mes" | "ano";
+            /** Competencia Pa */
+            competencia_pa: string | null;
+            /**
+             * Escopo
+             * @enum {string}
+             */
+            escopo: "grupo" | "carteira";
+            /** Tem Pel */
+            tem_pel: boolean;
+            /** Tem Pa */
+            tem_pa: boolean;
+            kpis: components["schemas"]["VisaoGeralKpis"];
+            /** Ranking */
+            ranking: components["schemas"]["RankingCorretoraItem"][];
+            /** Mix */
+            mix: components["schemas"]["MixProdutoItem"][];
+            pareto: components["schemas"]["ParetoDados"];
+            /** Heatmap */
+            heatmap: components["schemas"]["HeatmapLinha"][];
+            /** Treemap */
+            treemap: components["schemas"]["TreemapProdutoGrupo"][];
+            /** Insights */
+            insights: components["schemas"]["InsightProducao"][];
+            /** Alertas */
+            alertas: components["schemas"]["AlertaProducao"][];
         };
     };
     responses: never;
@@ -1720,6 +2839,950 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    historico_producao_importacoes_get: {
+        parameters: {
+            query?: {
+                fonte?: ("mapa_pdf" | "bi_xlsx" | "premio_aceito_xls" | "api_bradesco") | null;
+                pagina?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListaImportacoes"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    carregar_producao_importacoes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_carregar_producao_importacoes_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviaImportacao"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    confirmar_producao_importacoes__id__confirmar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmarImportacaoRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportacaoItem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    descartar_producao_importacoes__id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    vinculos_producao_vinculos_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VinculoProducao"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    vincular_producao_vinculos_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SalvarVinculoRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SalvarVinculoResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    reprocessar_producao_vinculos_reprocessar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocumentoRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReprocessarResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    nao_vinculados_producao_nao_vinculados_get: {
+        parameters: {
+            query?: {
+                referencia?: string | null;
+                competencia_pa?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NaoVinculadoItem"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ramos_producao_ramos_internos_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RamoInternoItem"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    salvar_ramos_producao_ramos_internos_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RamoInternoItem"][];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RamoInternoItem"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    referencias_producao_referencias_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenciasProducao"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    visao_producao_visao_geral_get: {
+        parameters: {
+            query?: {
+                referencia?: string | null;
+                competencia_pa?: string | null;
+                periodo?: "mes" | "ano";
+                produto?: ("auto" | "residencial" | "demais_re") | null;
+                busca?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisaoGeralProducao"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    evolucao_producao_evolucao_get: {
+        parameters: {
+            query?: {
+                produto?: ("auto" | "residencial" | "demais_re") | null;
+                corretor_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvolucaoProducao"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    corretoras_producao_corretoras_get: {
+        parameters: {
+            query?: {
+                referencia?: string | null;
+                competencia_pa?: string | null;
+                periodo?: "mes" | "ano";
+                produto?: ("auto" | "residencial" | "demais_re") | null;
+                busca?: string | null;
+                ordem?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListaCorretorasProducao"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    corretoras_csv_producao_corretoras_csv_get: {
+        parameters: {
+            query?: {
+                referencia?: string | null;
+                competencia_pa?: string | null;
+                periodo?: "mes" | "ano";
+                produto?: ("auto" | "residencial" | "demais_re") | null;
+                busca?: string | null;
+                ordem?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ficha_producao_corretoras__corretor_id__get: {
+        parameters: {
+            query?: {
+                referencia?: string | null;
+                periodo?: "mes" | "ano";
+                competencia_pa?: string | null;
+            };
+            header?: never;
+            path: {
+                corretor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FichaCorretoraProducao"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    consultar_parcelas_producao_corretoras__corretor_id__parcelas_consulta_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                corretor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsultaParcelasRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsultaParcelasResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    comparativo_producao_comparativo_get: {
+        parameters: {
+            query?: {
+                referencia?: string | null;
+                produto?: ("auto" | "residencial" | "demais_re") | null;
+                busca?: string | null;
+                modo?: "proporcional" | "ano_cheio";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComparativoProducao"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    comparativo_csv_producao_comparativo_csv_get: {
+        parameters: {
+            query?: {
+                referencia?: string | null;
+                produto?: ("auto" | "residencial" | "demais_re") | null;
+                busca?: string | null;
+                modo?: "proporcional" | "ano_cheio";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

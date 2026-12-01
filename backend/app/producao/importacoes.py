@@ -1,0 +1,450 @@
+"""Persistência da prévia e operações administrativas."""
+
+import hashlib
+import json
+import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import asdict
+from datetime import date
+from pathlib import PurePath
+from typing import Annotated, Any, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from pydantic import BaseModel, Field
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm import Session
+
+from app.auth.deps import DbDep, UsuarioAtual, erros_de_negocio, exige_papel
+from app.corretores.schemas import mascarar_documento
+from app.producao import schemas as s
+from app.producao.consultas import contexto, linhas, pa, pel, principais
+from app.producao.importadores import ErroImportacao, LoteNormalizado, ler_arquivo
+
+AdmDep = Annotated[UsuarioAtual, Depends(exige_papel("gestor", "administrativo"))]
+GestorDep = Annotated[UsuarioAtual, Depends(exige_papel("gestor"))]
+router = APIRouter()
+MAX_ARQUIVO = 20 * 1024 * 1024
+POR_PAGINA = 25
+logger = logging.getLogger(__name__)
+
+
+@contextmanager
+def erros_producao() -> Iterator[None]:
+    with erros_de_negocio():
+        try:
+            yield
+        except DBAPIError as erro:
+            codigo = getattr(erro.orig, "sqlstate", None)
+            if codigo in {"CR404", "CR409", "CR422", "42501"}:
+                raise
+            if codigo in {"22001", "22003", "23502", "23514"}:
+                raise HTTPException(422, "Dados de produção inválidos") from None
+            if codigo == "23505":
+                raise HTTPException(409, "Conflito na produção") from None
+            logger.error("Falha de banco na operação de produção")
+            raise HTTPException(500, "Falha na operação de produção") from None
+
+
+def inserir(db: Session, tabela: str, dados: list[dict[str, Any]]) -> None:
+    if dados:
+        campos = ", ".join(dados[0])
+        valores = ", ".join(f":{c}" for c in dados[0])
+        db.execute(text(f"INSERT INTO {tabela} ({campos}) VALUES ({valores})"), dados)
+
+
+def totais(lote: LoteNormalizado) -> list[s.TotalConfereItem] | Literal["nao_aplicavel"]:
+    if lote.total_confere == "nao_aplicavel":
+        return lote.total_confere
+    return [
+        s.TotalConfereItem(
+            periodo=g.periodo,
+            produto=g.produto,
+            total_grupo=float(g.realizado or 0),
+            soma_corretores=float(
+                sum(
+                    x.realizado or 0
+                    for x in lote.producao
+                    if (x.periodo, x.produto) == (g.periodo, g.produto)
+                )
+            ),
+            confere=lote.total_confere[g.periodo, g.produto],
+        )
+        for g in lote.grupo
+        if (g.periodo, g.produto) in lote.total_confere
+    ]
+
+
+@router.post(
+    "/importacoes",
+    status_code=201,
+    max_body_size=MAX_ARQUIVO + 64 * 1024,
+    form_limits={"max_files": 1, "max_fields": 1},
+    responses={413: {}, 415: {}, 422: {}},
+)
+def carregar(
+    arquivo: Annotated[UploadFile, File()],
+    db: DbDep,
+    usuario: AdmDep,
+    referencia: Annotated[date | None, Form()] = None,
+) -> s.PreviaImportacao:
+    with erros_producao():
+        db.execute(text("SELECT producao_limpar_previas()"))
+    dados = arquivo.file.read(MAX_ARQUIVO + 1)
+    if len(dados) > MAX_ARQUIVO:
+        raise HTTPException(413, "Arquivo excede 20 MB")
+    nome = PurePath((arquivo.filename or "").replace("\\", "/")).name
+    if PurePath(nome).suffix.lower() not in {".pdf", ".xlsx", ".xls"}:
+        raise HTTPException(415, "Formato de arquivo não aceito")
+    try:
+        lote = ler_arquivo(nome, dados)
+    except ErroImportacao as erro:
+        raise HTTPException(422, str(erro)) from None
+    if referencia and lote.referencia and referencia != lote.referencia:
+        raise HTTPException(422, "Referência diferente da detectada")
+    ref = lote.referencia or referencia
+    if lote.fonte == "premio_aceito_xls" and ref is not None and ref.day != 1:
+        raise HTTPException(422, "Informe a competência no primeiro dia do mês")
+    sha = hashlib.sha256(dados).hexdigest()
+    confere = totais(lote)
+    contagens = s.PreviaImportacaoContagens(
+        corretoras=len({x.linha_origem_corretor for x in lote.producao})
+        or len({p.documento_corretor for p in lote.parcelas if p.documento_corretor}),
+        linhas=len(lote.producao),
+        parcelas=len(lote.parcelas),
+    )
+    valores = [r.realizado or 0 for r in lote.grupo if r.periodo == "ano" and r.produto == "total"]
+    soma = float(sum(p.premio for p in lote.parcelas) if lote.parcelas else sum(valores))
+    with erros_producao():
+        ativos = linhas(
+            db,
+            "SELECT id, referencia, importado_em, arquivo_nome FROM importacoes_producao"
+            " WHERE situacao = 'ativo' AND fonte = :fonte AND referencia = :ref",
+            fonte=lote.fonte,
+            ref=ref,
+        )
+        substitui = s.SnapshotSubstituidoInfo.model_validate(ativos[0]) if ativos else None
+        avisos = lote.avisos.copy()
+        if db.execute(
+            text(
+                "SELECT EXISTS (SELECT 1 FROM importacoes_producao"
+                " WHERE situacao = 'ativo' AND arquivo_sha256 = :sha)"
+            ),
+            {"sha": sha},
+        ).scalar_one():
+            avisos.append("Arquivo já importado")
+        resumo = {
+            **contagens.model_dump(),
+            "soma": soma,
+            "avisos": avisos,
+            "estrutura_completa": lote.estrutura_completa,
+            "total_confere": (
+                confere
+                if isinstance(confere, str)
+                else {f"{c.periodo}:{c.produto}": c.confere for c in confere}
+            ),
+            "conferencia": (
+                confere if isinstance(confere, str) else [c.model_dump() for c in confere]
+            ),
+        }
+        imp = linhas(
+            db,
+            """
+            INSERT INTO importacoes_producao
+             (tenant_id, fonte, referencia, substitui_esperado,
+              arquivo_nome, arquivo_sha256, arquivo_bytes, resumo)
+            VALUES (:tenant, :fonte, :ref, :sub, :nome, :sha, :bytes, CAST(:resumo AS jsonb))
+            RETURNING id, expira_em
+            """,
+            tenant=usuario.tenant_id,
+            fonte=lote.fonte,
+            ref=ref,
+            sub=substitui.id if substitui else None,
+            nome=nome,
+            sha=sha,
+            bytes=len(dados),
+            resumo=json.dumps(resumo),
+        )[0]
+        base = {"tenant_id": usuario.tenant_id, "importacao_id": imp["id"]}
+        inserir(
+            db,
+            "producao_grupo",
+            [{**base, **asdict(g)} for g in lote.grupo if g.realizado is not None],
+        )
+        inserir(
+            db,
+            "producao_corretor",
+            [
+                {
+                    **base,
+                    **asdict(
+                        p,
+                        dict_factory=lambda itens: {
+                            k: v for k, v in itens if k not in {"chave_origem", "nome_truncado"}
+                        },
+                    ),
+                }
+                for p in lote.producao
+            ],
+        )
+        inserir(
+            db,
+            "premio_aceito_parcelas",
+            [
+                {
+                    **base,
+                    **asdict(p),
+                    "competencia": ref,
+                    "parcela": str(p.parcela) if p.parcela is not None else None,
+                }
+                for p in lote.parcelas
+            ],
+        )
+        pendentes = linhas(
+            db,
+            "SELECT * FROM producao_preparar_previa(:id)",
+            id=imp["id"],
+        )
+        ids = {c for p in pendentes for c in p["candidatos"]}
+        candidatos = {
+            c["id"]: c["nome"]
+            for c in linhas(
+                db,
+                "SELECT id, nome FROM corretores WHERE id = ANY(CAST(:ids AS uuid[]))",
+                ids=list(ids),
+            )
+        }
+    nomes: dict[int, str | None] = {p.linha_origem: p.nome_origem for p in lote.producao}
+    nomes.update({p.linha_origem: p.nome_corretor for p in lote.parcelas})
+    return s.PreviaImportacao(
+        id=imp["id"],
+        fonte=lote.fonte,
+        referencia=ref,
+        arquivo_nome=nome,
+        arquivo_bytes=len(dados),
+        contagens=contagens,
+        soma=soma,
+        total_confere=confere,
+        estrutura_completa=lote.estrutura_completa,
+        substitui=substitui,
+        expira_em=imp["expira_em"],
+        duplicatas=lote.duplicatas,
+        avisos=avisos,
+        nao_vinculados=[
+            s.NaoVinculadoPrevia(
+                linha_origem=p["linha_origem"],
+                chave_origem=p["chave_origem"] or f"pa:{p['linha_origem']}",
+                nome_origem=nomes.get(p["linha_origem"]) or "Corretora não vinculada",
+                documento=mascarar_documento(p["documento"]),
+                motivo=p["motivo"],
+                candidatos=[
+                    s.CandidatoVinculo(corretor_id=c, nome=candidatos[c])
+                    for c in p["candidatos"]
+                    if c in candidatos
+                ],
+            )
+            for p in pendentes
+        ],
+    )
+
+
+_SELECT_IMPORTACAO = """
+SELECT i.*, u.nome AS importado_por_nome
+  FROM importacoes_producao i LEFT JOIN usuarios u ON (u.tenant_id, u.id) =
+       (i.tenant_id, i.importado_por)
+"""
+
+
+def item_importacao(row: dict[str, Any]) -> s.ImportacaoItem:
+    resumo = dict(row["resumo"])
+    conferencia = resumo.pop("conferencia", None)
+    if conferencia is not None:
+        resumo["total_confere"] = conferencia
+    elif isinstance(resumo.get("total_confere"), dict):
+        resumo.pop("total_confere")  # Prévia anterior ao detalhamento da conferência.
+    return s.ImportacaoItem.model_validate({**row, "resumo": resumo})
+
+
+@router.get("/importacoes", response_model_exclude_unset=True)
+def historico(
+    db: DbDep,
+    _usuario: AdmDep,
+    fonte: s.FonteProducao | None = None,
+    pagina: Annotated[int, Query(ge=1, le=100_000)] = 1,
+) -> s.ListaImportacoes:
+    filtro = " WHERE (CAST(:fonte AS fonte_producao) IS NULL OR i.fonte = :fonte)"
+    with erros_producao():
+        total = db.execute(
+            text("SELECT count(*) FROM importacoes_producao i" + filtro),
+            {"fonte": fonte},
+        ).scalar_one()
+        rows = linhas(
+            db,
+            _SELECT_IMPORTACAO
+            + filtro
+            + " ORDER BY i.importado_em DESC, i.id LIMIT :lim OFFSET :off",
+            fonte=fonte,
+            lim=POR_PAGINA,
+            off=(pagina - 1) * POR_PAGINA,
+        )
+    return s.ListaImportacoes(
+        itens=[item_importacao(r) for r in rows],
+        total=total,
+        pagina=pagina,
+        por_pagina=POR_PAGINA,
+    )
+
+
+@router.post(
+    "/importacoes/{id}/confirmar",
+    responses={404: {}, 409: {}, 422: {}},
+    response_model_exclude_unset=True,
+)
+def confirmar(
+    id: UUID,
+    dados: s.ConfirmarImportacaoRequest,
+    db: DbDep,
+    _usuario: AdmDep,
+) -> s.ImportacaoItem:
+    if len({v.linha_origem for v in dados.vinculos}) != len(dados.vinculos):
+        raise HTTPException(422, "Vínculos repetidos")
+    with erros_producao():
+        db.execute(
+            text("SELECT producao_publicar(:id, :sub, :motivo, :ref, CAST(:vinculos AS jsonb))"),
+            {
+                "id": id,
+                "sub": dados.substitui_esperado,
+                "motivo": dados.forcar_motivo,
+                "ref": dados.referencia,
+                "vinculos": json.dumps([v.model_dump(mode="json") for v in dados.vinculos]),
+            },
+        )
+        return item_importacao(linhas(db, _SELECT_IMPORTACAO + " WHERE i.id = :id", id=id)[0])
+
+
+@router.delete("/importacoes/{id}", status_code=204, responses={404: {}, 409: {}})
+def descartar(id: UUID, db: DbDep, _usuario: AdmDep) -> None:
+    with erros_producao():
+        db.execute(text("SELECT producao_descartar(:id)"), {"id": id})
+
+
+_VINCULOS = """
+SELECT v.chave_origem, v.corretor_id, c.nome AS corretor_nome, v.criado_em
+FROM vinculos_producao v JOIN corretores c ON (c.tenant_id, c.id) =
+     (v.tenant_id, v.corretor_id)
+"""
+
+
+@router.get("/vinculos")
+def vinculos(db: DbDep, _usuario: AdmDep) -> list[s.VinculoProducao]:
+    return [
+        s.VinculoProducao.model_validate(r)
+        for r in linhas(
+            db,
+            _VINCULOS + " ORDER BY v.chave_origem",
+        )
+    ]
+
+
+@router.put("/vinculos", responses={404: {}, 422: {}})
+def vincular(dados: s.SalvarVinculoRequest, db: DbDep, _usuario: AdmDep) -> s.SalvarVinculoResponse:
+    with erros_producao():
+        n = db.execute(
+            text("SELECT producao_vincular(:chave, :corretor, CAST(:importacoes AS uuid[]))"),
+            {
+                "chave": dados.chave_origem,
+                "corretor": dados.corretor_id,
+                "importacoes": dados.importacoes,
+            },
+        ).scalar_one()
+        row = linhas(db, _VINCULOS + " WHERE v.chave_origem = :chave", chave=dados.chave_origem)[0]
+    return s.SalvarVinculoResponse(
+        vinculo=s.VinculoProducao.model_validate(row), linhas_alteradas=n
+    )
+
+
+class DocumentoRequest(s.Entrada):
+    documento: Annotated[str, Field(pattern=r"^(?:[0-9]{11}|[0-9]{14})$")]
+
+
+class ReprocessarResponse(BaseModel):
+    linhas_alteradas: int
+
+
+@router.post("/vinculos/reprocessar", responses={404: {}, 422: {}})
+def reprocessar(dados: DocumentoRequest, db: DbDep, _usuario: AdmDep) -> ReprocessarResponse:
+    with erros_producao():
+        n = db.execute(
+            text("SELECT producao_revincular_documento(:doc)"),
+            {"doc": dados.documento},
+        ).scalar_one()
+    return ReprocessarResponse(linhas_alteradas=n)
+
+
+@router.get("/nao-vinculados")
+def nao_vinculados(
+    db: DbDep,
+    _usuario: AdmDep,
+    referencia: date | None = None,
+    competencia_pa: date | None = None,
+) -> list[s.NaoVinculadoItem]:
+    ref, comp, _, _ = contexto(db, referencia, competencia_pa)
+    return [
+        s.NaoVinculadoItem(
+            chave_origem=r["chave_origem"],
+            nome_origem=r["nome_origem"],
+            linha_origem=r["linha_origem"],
+            documento=None,
+            realizado_ano=r["realizado"],
+            premio_pa=None,
+        )
+        for r in principais(pel(db, ref, "ano"), None)
+        if r["corretor_id"] is None
+    ] + [
+        s.NaoVinculadoItem(
+            chave_origem=f"pa:{r['linha']}",
+            nome_origem="Corretora não vinculada",
+            linha_origem=r["linha"],
+            documento=mascarar_documento(r["documento_corretor"]),
+            realizado_ano=None,
+            premio_pa=r["premio"],
+        )
+        for r in pa(db)
+        if r["corretor_id"] is None and r["competencia"] == comp
+    ]
+
+
+@router.get("/ramos-internos")
+def ramos(db: DbDep) -> list[s.RamoInternoItem]:
+    return [
+        s.RamoInternoItem.model_validate(r)
+        for r in linhas(
+            db,
+            "SELECT codigo, produto FROM ramos_internos ORDER BY codigo",
+        )
+    ]
+
+
+@router.put("/ramos-internos")
+def salvar_ramos(
+    itens: list[s.RamoInternoItem],
+    db: DbDep,
+    usuario: GestorDep,
+) -> list[s.RamoInternoItem]:
+    if any(not 0 <= i.codigo <= 999_999_999 for i in itens):
+        raise HTTPException(422, "Código do ramo inválido")
+    if len({i.codigo for i in itens}) != len(itens):
+        raise HTTPException(422, "Código do ramo repetido")
+    with erros_producao():
+        if itens:
+            db.execute(
+                text(
+                    "INSERT INTO ramos_internos (tenant_id, codigo, produto)"
+                    " VALUES (:tenant, :codigo, :produto)"
+                    " ON CONFLICT (tenant_id, codigo) DO UPDATE SET produto = excluded.produto"
+                ),
+                [{"tenant": usuario.tenant_id, **i.model_dump()} for i in itens],
+            )
+        return ramos(db)

@@ -124,7 +124,13 @@ def test_bi_rejeita_coluna_obrigatoria_ausente() -> None:
         ler_arquivo("bi.xlsx", xlsx(cabecalho_invalido=True))
 
 
-def xls(*, premio: object = "1.234,56", ramo: str = "Ramo Inteno") -> bytes:
+def xls(
+    *,
+    premio: object = "1.234,56",
+    ramo: str = "Ramo Inteno",
+    documento: str = "00.000.000/0000-00",
+    segurado: str = "SEGURADO-SINTETICO",
+) -> bytes:
     arquivo = BytesIO()
     livro = xlwt.Workbook()
     aba = livro.add_sheet("Prêmio Aceito")
@@ -160,7 +166,7 @@ def xls(*, premio: object = "1.234,56", ramo: str = "Ramo Inteno") -> bytes:
             "",
             2,
             "001",
-            "00.000.000/0000-00",
+            documento,
             "Corretora Fictícia",
             "RE",
             12 if linha < 3 else 13,
@@ -173,7 +179,7 @@ def xls(*, premio: object = "1.234,56", ramo: str = "Ramo Inteno") -> bytes:
             "",
             "",
             "",
-            "SEGURADO-SINTETICO",
+            segurado,
             1,
             premio,
         )

@@ -110,7 +110,8 @@ $$;
 -- não vinculadas (motivo: sem_candidato, ambiguo, depara_em_conflito, chave_repetida,
 -- documento_fora_da_carteira). Idempotente: pode rodar de novo na mesma prévia.
 CREATE FUNCTION public.producao_preparar_previa(p_importacao uuid)
-RETURNS TABLE (linha_origem integer, chave_origem text, documento text, motivo text)
+RETURNS TABLE (linha_origem integer, chave_origem text, documento text,
+               motivo text, candidatos uuid[])
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 #variable_conflict use_column
 DECLARE
@@ -156,7 +157,7 @@ BEGIN
          GROUP BY x.corretor_id, x.documento_corretor, x.competencia, x.produto;
         RETURN QUERY
         SELECT min(p.linha_origem), NULL::text, p.documento_corretor,
-               'documento_fora_da_carteira'::text
+               'documento_fora_da_carteira'::text, ARRAY[]::uuid[]
           FROM public.premio_aceito_parcelas p
          WHERE p.tenant_id = v_tenant AND p.importacao_id = p_importacao
            AND p.corretor_id IS NULL
@@ -217,6 +218,7 @@ BEGIN
             chave_origem := v_chave;
             documento := NULL;
             motivo := v_motivo;
+            candidatos := v_cands;
             RETURN NEXT;
         END IF;
     END LOOP;
@@ -281,6 +283,22 @@ BEGIN
 
     IF jsonb_typeof(coalesce(p_vinculos, '[]')) <> 'array' THEN
         RAISE EXCEPTION 'vínculos inválidos' USING ERRCODE = 'CR422';
+    END IF;
+    IF v_imp.fonte = 'premio_aceito_xls' THEN
+        IF jsonb_array_length(coalesce(p_vinculos, '[]')) > 0 THEN
+            RAISE EXCEPTION 'Prêmio Aceito vincula pelo documento do corretor'
+                USING ERRCODE = 'CR422';
+        END IF;
+        IF v_imp.referencia IS NULL THEN
+            UPDATE public.premio_aceito_parcelas
+               SET competencia = v_ref,
+                   segurado_nome = CASE WHEN v_ref > (current_date - interval '5 years')::date
+                                       THEN segurado_nome END
+             WHERE tenant_id = v_tenant AND importacao_id = p_importacao;
+            UPDATE public.premio_aceito_corretor
+               SET competencia = v_ref
+             WHERE tenant_id = v_tenant AND importacao_id = p_importacao;
+        END IF;
     END IF;
     FOR v_vinc IN SELECT value FROM jsonb_array_elements(coalesce(p_vinculos, '[]')) LOOP
         BEGIN
@@ -474,12 +492,14 @@ $$;
 -- Única leitura do segurado (padrão dados_bancarios_ler): corretor visível (mesma regra de
 -- corretores_ver), só importação ativa, no máximo 50 linhas; audita sem o termo de busca.
 CREATE FUNCTION public.producao_parcelas_ler(
-    p_corretor uuid, p_competencia date, p_busca text, p_limite integer, p_offset integer
+    p_corretor uuid, p_competencia date, p_busca text, p_limite integer, p_offset integer,
+    p_resumo boolean DEFAULT false
 )
 RETURNS TABLE (
     id bigint, competencia date, sucursal text, ramo text, ramo_interno text, apolice text,
     item text, sub_fatura text, endosso text, endosso_certificado text, proposta text,
-    parcela text, premio numeric, segurado_nome text, total bigint
+    parcela text, premio numeric, segurado_nome text, total bigint,
+    apolices bigint, premio_total numeric
 )
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 #variable_conflict use_column
@@ -504,19 +524,30 @@ BEGIN
     VALUES (v_tenant, v_usuario, 'ler_parcelas', p_corretor,
             jsonb_build_object('competencia', p_competencia, 'com_busca', v_busca IS NOT NULL));
     RETURN QUERY
+    WITH filtradas AS (
+        SELECT p.*
+          FROM public.premio_aceito_parcelas p
+          JOIN public.importacoes_producao i
+            ON i.tenant_id = p.tenant_id AND i.id = p.importacao_id AND i.situacao = 'ativo'
+         WHERE p.tenant_id = v_tenant AND p.corretor_id = p_corretor
+           AND (p_competencia IS NULL OR p.competencia = p_competencia)
+           AND (v_busca IS NULL
+                OR strpos(lower(coalesce(p.segurado_nome, '')), lower(v_busca)) > 0
+                OR strpos(coalesce(p.apolice, ''), v_busca) > 0)
+    ), resumo AS (
+        SELECT count(*) AS total, count(DISTINCT apolice) AS apolices,
+               coalesce(sum(premio), 0) AS premio_total FROM filtradas
+    )
     SELECT p.id, p.competencia, p.sucursal, p.ramo, p.ramo_interno, p.apolice, p.item,
            p.sub_fatura, p.endosso, p.endosso_certificado, p.proposta, p.parcela,
-           p.premio::numeric, p.segurado_nome, count(*) OVER ()
-      FROM public.premio_aceito_parcelas p
-      JOIN public.importacoes_producao i
-        ON i.tenant_id = p.tenant_id AND i.id = p.importacao_id AND i.situacao = 'ativo'
-     WHERE p.tenant_id = v_tenant AND p.corretor_id = p_corretor
-       AND (p_competencia IS NULL OR p.competencia = p_competencia)
-       AND (v_busca IS NULL
-            OR strpos(lower(coalesce(p.segurado_nome, '')), lower(v_busca)) > 0
-            OR strpos(coalesce(p.apolice, ''), v_busca) > 0)
-     ORDER BY p.competencia DESC, p.apolice, p.linha_origem
-     LIMIT v_limite OFFSET v_offset;
+           p.premio::numeric, p.segurado_nome, r.total, r.apolices, r.premio_total
+      FROM resumo r LEFT JOIN LATERAL (
+          SELECT * FROM filtradas
+           ORDER BY competencia DESC, apolice, linha_origem
+           LIMIT v_limite OFFSET v_offset
+      ) p ON true
+     WHERE p_resumo OR p.id IS NOT NULL
+     ORDER BY p.competencia DESC, p.apolice, p.linha_origem;
 END;
 $$;
 
@@ -562,7 +593,7 @@ FUNCOES_APP = (
     "producao_limpar_previas()",
     "producao_vincular(text, uuid, uuid[])",
     "producao_revincular_documento(text)",
-    "producao_parcelas_ler(uuid, date, text, integer, integer)",
+    "producao_parcelas_ler(uuid, date, text, integer, integer, boolean)",
 )
 FUNCOES_INTERNAS = (
     "producao_exige_gestao()",
@@ -605,6 +636,55 @@ def insere_em_previa(tabela: str) -> str:
 
 
 METRICAS = "realizado, objetivo, pct_real_obj, itens, pct_cresc_itens, pct_cresc_real"
+# Só combine ocorrências cuja identidade seja inequívoca nos dois snapshots.
+_CHAVES_VIGENTES = ("tenant_id", "referencia", "periodo", "produto", "identidade")
+_VISAO_METRICAS = ", ".join(
+    f"coalesce(m.{campo}, b.{campo}) AS {campo}, "
+    f"CASE WHEN m.{campo} IS NOT NULL THEN 'mapa_pdf' "
+    f"WHEN b.{campo} IS NOT NULL THEN 'bi_xlsx' END AS fonte_{campo}"
+    for campo in METRICAS.split(", ")
+)
+VISAO_VIGENTE = f"""
+CREATE VIEW producao_vigente WITH (security_invoker = true) AS
+WITH ocorrencias AS (
+    SELECT c.*, i.referencia, i.fonte,
+           count(*) OVER (
+               PARTITION BY c.importacao_id, c.periodo, c.produto,
+                            c.corretor_id, CASE WHEN c.corretor_id IS NULL THEN c.chave_origem END
+           ) AS ocorrencias
+      FROM producao_corretor c
+      JOIN importacoes_producao i ON (i.tenant_id, i.id) = (c.tenant_id, c.importacao_id)
+     WHERE i.situacao = 'ativo' AND i.fonte IN ('mapa_pdf', 'bi_xlsx')
+), ambiguas AS (
+    SELECT importacao_id, chave_origem
+      FROM ocorrencias
+     WHERE corretor_id IS NULL
+     GROUP BY importacao_id, chave_origem
+    HAVING count(DISTINCT linha_origem_corretor) > 1 OR max(ocorrencias) > 1
+), identificadas AS (
+    SELECT o.*,
+           CASE WHEN o.corretor_id IS NOT NULL THEN o.corretor_id::text
+                WHEN a.chave_origem IS NOT NULL THEN
+                     concat('ocorrencia:', o.fonte, ':', o.chave_origem, ':',
+                            coalesce(o.linha_origem_corretor, o.linha_origem))
+                ELSE 'nome:' || o.chave_origem END AS identidade
+      FROM ocorrencias o LEFT JOIN ambiguas a USING (importacao_id, chave_origem)
+)
+SELECT {", ".join(f"coalesce(m.{c}, b.{c}) AS {c}" for c in _CHAVES_VIGENTES)},
+       coalesce(m.corretor_id, b.corretor_id) AS corretor_id,
+       coalesce(m.chave_origem, b.chave_origem) AS chave_origem,
+       coalesce(m.nome_origem, b.nome_origem) AS nome_origem,
+       coalesce(m.linha_origem, b.linha_origem) AS linha_origem,
+       coalesce(m.linha_origem_corretor, b.linha_origem_corretor) AS linha_origem_corretor,
+       coalesce(m.fonte, b.fonte)::text AS fonte,
+       b.pct_obj_grupo_bi, {_VISAO_METRICAS}
+  FROM (SELECT * FROM identificadas WHERE fonte = 'mapa_pdf') m
+  FULL JOIN (SELECT * FROM identificadas WHERE fonte = 'bi_xlsx') b
+    ON {" AND ".join(f"m.{c} = b.{c}" for c in _CHAVES_VIGENTES)}
+   AND m.ocorrencias = 1 AND b.ocorrencias = 1
+   AND m.identidade NOT LIKE 'ocorrencia:%'
+"""
+
 GRANTS = (
     "GRANT SELECT ON importacoes_producao TO crm_app",
     "GRANT INSERT (tenant_id, fonte, referencia, substitui_esperado, arquivo_nome,"
@@ -738,7 +818,8 @@ def upgrade() -> None:
             importacao_id uuid NOT NULL,
             corretor_id uuid,
             linha_origem integer NOT NULL CHECK (linha_origem >= 0),
-            competencia date NOT NULL
+            -- Prévia sem data: a competência é preenchida na publicação.
+            competencia date
                 CHECK (competencia = date_trunc('month', competencia)::date),
             documento_corretor text CHECK (documento_corretor ~ '^(\\d{{11}}|\\d{{14}})$'),
             bp_corretor text,
@@ -777,7 +858,7 @@ def upgrade() -> None:
             linha bigint GENERATED ALWAYS AS IDENTITY,
             corretor_id uuid,
             documento_corretor text,
-            competencia date NOT NULL,
+            competencia date,
             produto produto_producao NOT NULL,
             premio numeric(14,2) NOT NULL,
             parcelas integer NOT NULL,
@@ -836,7 +917,7 @@ def upgrade() -> None:
             tenant_id uuid NOT NULL REFERENCES inquilinos (id),
             codigo integer NOT NULL CHECK (codigo >= 0),
             produto produto_producao NOT NULL
-                CHECK (produto IN ('auto', 'residencial', 'demais_re')),
+                CHECK (produto IN ('auto', 'residencial', 'demais_re', 're_sem_classificacao')),
             PRIMARY KEY (tenant_id, codigo)
         )
         """
@@ -898,6 +979,10 @@ def upgrade() -> None:
         f"CREATE POLICY ramos_internos_alterar ON ramos_internos FOR UPDATE"
         f" USING ({so_gestor}) WITH CHECK ({so_gestor})"
     )
+    op.execute("ALTER TABLE producao_corretor ADD COLUMN linha_origem_corretor integer")
+    op.execute("GRANT INSERT (linha_origem_corretor) ON producao_corretor TO crm_app")
+    op.execute(VISAO_VIGENTE)
+    op.execute("GRANT SELECT ON producao_vigente TO crm_app")
     for grant in GRANTS:
         op.execute(grant)
     # identity: o INSERT não precisa de USAGE; sem isso crm_app não lê last_value (volume)
@@ -913,12 +998,17 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute("DROP VIEW IF EXISTS producao_vigente")
+    op.execute("DROP FUNCTION IF EXISTS producao_parcelas_ler(uuid, date, text, integer, integer)")
     # funções que usam o tipo-linha da tabela caem antes; a do trigger e producao_chave
     # (coluna gerada) só depois das tabelas
     gatilho = "premio_aceito_parcelas_antes_inserir()"
     for assinatura in (*FUNCOES_APP, *FUNCOES_INTERNAS):
         if assinatura != gatilho:
-            op.execute(f"DROP FUNCTION public.{assinatura}")
+            tolera_ausencia = (
+                " IF EXISTS" if assinatura.startswith("producao_parcelas_ler(") else ""
+            )
+            op.execute(f"DROP FUNCTION{tolera_ausencia} public.{assinatura}")
     op.execute(f"DROP TABLE {', '.join(reversed(TABELAS))}")
     for assinatura in (gatilho, *FUNCOES_VALIDACAO):
         op.execute(f"DROP FUNCTION public.{assinatura}")

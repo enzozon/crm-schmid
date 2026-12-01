@@ -1,0 +1,235 @@
+"""Produção por HTTP com sessão real e arquivos sintéticos."""
+
+import logging
+from uuid import UUID
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine, text
+
+from app.auth.deps import nome_cookie
+from app.main import sem_query_string
+from tests.conftest import novo_cliente
+from tests.producao.test_importadores import pdf, xls, xlsx
+from tests.test_producao_db import DOC_X, MARCADOR, Pessoa
+from tests.test_producao_db import corretores as corretores
+from tests.test_producao_db import equipe as equipe
+
+BASE = "/producao"
+COMPETENCIA = "2026-10-01"
+
+
+def entrar(cliente: TestClient, pessoa: Pessoa) -> None:
+    cliente.cookies.set(nome_cookie(), pessoa.token)
+
+
+def carregar(cliente: TestClient, nome: str, conteudo: bytes) -> dict[str, object]:
+    resposta = cliente.post(f"{BASE}/importacoes", files={"arquivo": (nome, conteudo)})
+    assert resposta.status_code == 201, resposta.text
+    assert MARCADOR not in resposta.text
+    return resposta.json()  # type: ignore[no-any-return]
+
+
+def confirmar(cliente: TestClient, previa: dict[str, object], **dados: object) -> int:
+    resposta = cliente.post(
+        f"{BASE}/importacoes/{previa['id']}/confirmar",
+        json={"substitui_esperado": None, "vinculos": [], **dados},
+    )
+    assert MARCADOR not in resposta.text
+    return int(resposta.status_code)
+
+
+def test_importacao_administrativo_e_conflito(equipe: dict[str, Pessoa]) -> None:
+    arquivo = xls()
+    with novo_cliente() as cliente:
+        assert cliente.get(f"{BASE}/referencias").status_code == 401
+        entrar(cliente, equipe["comercial"])
+        assert cliente.get(f"{BASE}/referencias").json()["atual"] is None
+        assert (
+            cliente.post(
+                f"{BASE}/importacoes",
+                files={"arquivo": ("PremioAceito_2026-10.xls", arquivo)},
+            ).status_code
+            == 403
+        )
+        assert cliente.get(f"{BASE}/importacoes").status_code == 403
+        assert cliente.put(f"{BASE}/vinculos", json={}).status_code == 403
+        entrar(cliente, equipe["administrativo"])
+        a = carregar(cliente, "PremioAceito_2026-10.xls", arquivo)
+        b = carregar(cliente, "PremioAceito_2026-10.xls", arquivo)
+        assert a["total_confere"] == "nao_aplicavel"
+        assert confirmar(cliente, a) == 200
+        assert confirmar(cliente, b) == 409
+        c = carregar(cliente, "PremioAceito_2026-10.xls", arquivo)
+        assert c["substitui"] is not None
+        assert "Arquivo já importado" in str(c["avisos"])
+        assert cliente.delete(f"{BASE}/importacoes/{c['id']}").status_code == 204
+        historico = cliente.get(f"{BASE}/importacoes", params={"fonte": "premio_aceito_xls"})
+        assert historico.status_code == 200
+        assert historico.json()["por_pagina"] == 25
+        assert historico.json()["total"] == 3
+        assert MARCADOR not in historico.text
+        assert cliente.put(f"{BASE}/ramos-internos", json=[]).status_code == 403
+        assert (
+            cliente.post(
+                f"{BASE}/importacoes",
+                files={"arquivo": ("outro.txt", b"arquivo")},
+            ).status_code
+            == 415
+        )
+        assert (
+            cliente.post(
+                f"{BASE}/importacoes",
+                files={"arquivo": ("outro.xls", b"x" * (20 * 1024**2 + 1))},
+            ).status_code
+            == 413
+        )
+
+
+def test_carteira_ficha_parcelas_e_csv(
+    equipe: dict[str, Pessoa],
+    corretores: dict[str, UUID],
+    owner_engine: Engine,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["administrativo"])
+        previa = carregar(
+            cliente,
+            "PremioAceito_2026-10.xls",
+            xls(documento=DOC_X, segurado=MARCADOR),
+        )
+        assert confirmar(cliente, previa) == 200
+        entrar(cliente, equipe["comercial"])
+        x, y = [f"{BASE}/corretoras/{corretores[chave]}" for chave in ("x", "y")]
+        lista = cliente.get(f"{BASE}/corretoras", params={"competencia_pa": COMPETENCIA}).json()
+        assert lista["total"] == 1
+        assert lista["itens"][0]["corretor_id"] == str(corretores["x"])
+        assert lista["itens"][0]["documento_mascarado"] != DOC_X
+        csv = cliente.get(f"{BASE}/corretoras.csv")
+        assert csv.content.startswith(b"\xef\xbb\xbf")
+        assert "Content-Disposition" in csv.headers["access-control-expose-headers"]
+        assert all(termo not in csv.text for termo in (DOC_X, MARCADOR, "Beta"))
+        ficha = cliente.get(x, params={"competencia_pa": COMPETENCIA})
+        assert ficha.json()["documento"] == DOC_X
+        assert ficha.json()["kpis"]["premio_aceito_atual"] == 4938.24
+        assert MARCADOR not in ficha.text
+        assert cliente.get(y).status_code == 404
+        assert (
+            cliente.get(f"{BASE}/evolucao", params={"corretor_id": corretores["y"]}).status_code
+            == 404
+        )
+        corpo = {"competencia": COMPETENCIA, "busca": MARCADOR, "pagina": 1}
+        rota = "/parcelas/consulta"
+        assert cliente.post(y + rota, json=corpo).status_code == 404
+        resposta = cliente.post(x + rota, json=corpo)
+        assert resposta.status_code == 200, resposta.text
+        assert resposta.headers["Cache-Control"] == "no-store"
+        assert resposta.json()["itens"][0]["segurado_nome"] == MARCADOR
+        assert resposta.json()["por_pagina"] == 50
+        assert resposta.json()["resumo"] == {"parcelas": 4, "apolices": 1, "premio_total": 4938.24}
+        vazia = cliente.post(x + rota, json={**corpo, "pagina": 2}).json()
+        assert vazia["itens"] == [] and vazia["total"] == 4
+        invalida = cliente.post(x + rota, json={**corpo, "busca": MARCADOR * 201})
+        assert invalida.status_code == 422 and MARCADOR not in invalida.text
+        acesso = logging.LogRecord(
+            "uvicorn.access",
+            logging.INFO,
+            "",
+            0,
+            '%s - "%s %s HTTP/%s" %s',
+            ("cliente", "POST", f"{x}{rota}?busca={MARCADOR}", "1.1", 200),
+            None,
+        )
+        assert sem_query_string(acesso) and MARCADOR not in acesso.getMessage()
+        entrar(cliente, equipe["gestor_t2"])
+        assert cliente.get(x).status_code == 404
+        assert cliente.post(x + rota, json=corpo).status_code == 404
+        assert cliente.get(f"{BASE}/corretoras").json()["total"] == 0
+    assert MARCADOR not in caplog.text
+    with owner_engine.connect() as conn:
+        auditoria = (
+            conn.execute(
+                text("SELECT detalhe::text FROM auditoria_producao WHERE acao = 'ler_parcelas'")
+            )
+            .scalars()
+            .all()
+        )
+        assert auditoria and all(MARCADOR not in linha for linha in auditoria)
+
+
+def test_pel_precedencia_filtros_e_base_ausente(
+    equipe: dict[str, Pessoa],
+    corretores: dict[str, UUID],
+    owner_engine: Engine,
+) -> None:
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["administrativo"])
+        mapa = carregar(cliente, "Mapa.pdf", pdf())
+        bi = carregar(cliente, "BI.xlsx", xlsx())
+        ref = mapa["referencia"]
+        assert bi["referencia"] is None
+        assert cliente.get(f"{BASE}/corretoras").json()["total"] == 0
+        assert confirmar(cliente, bi, referencia=ref) == 409
+        assert confirmar(cliente, mapa, forcar_motivo="Conferência do arquivo sintético") == 200
+        assert (
+            confirmar(cliente, bi, referencia=ref, forcar_motivo="Conferência do arquivo sintético")
+            == 200
+        )
+        incompleto = carregar(cliente, "Mapa.pdf", pdf(sem_resumo=True))
+        assert (
+            confirmar(cliente, incompleto, forcar_motivo="Conferência do arquivo sintético") == 422
+        )
+
+        # Exercita o casamento pela carteira com um zero oficial e um valor ausente no Mapa.
+        with owner_engine.begin() as conn:
+            conn.execute(
+                text("""
+                UPDATE producao_corretor SET corretor_id = :id, realizado = 0, objetivo = NULL
+                WHERE id = (SELECT min(c.id) FROM producao_corretor c
+                            JOIN importacoes_producao i ON i.id = c.importacao_id
+                            WHERE i.id = :mapa AND c.produto = 'total' AND c.periodo = 'mes')
+                """),
+                {"id": corretores["x"], "mapa": mapa["id"]},
+            )
+            conn.execute(
+                text("""
+                UPDATE producao_corretor SET corretor_id = :id, realizado = 99, objetivo = 42
+                WHERE id = (SELECT min(c.id) FROM producao_corretor c
+                            JOIN importacoes_producao i ON i.id = c.importacao_id
+                            WHERE i.id = :bi AND c.produto = 'total' AND c.periodo = 'mes')
+                """),
+                {"id": corretores["x"], "bi": bi["id"]},
+            )
+        entrar(cliente, equipe["comercial"])
+        assert cliente.get(f"{BASE}/referencias").json()["atual"]["referencia"] == ref
+        lista = cliente.get(f"{BASE}/corretoras").json()
+        assert lista["total"] == 1
+        linha = lista["itens"][0]
+        assert linha["total"] == 0
+        assert linha["fontes"]["realizado"] == "mapa_pdf"
+        assert linha["fontes"]["objetivo"] == "bi_xlsx"
+        visao = cliente.get(f"{BASE}/visao-geral").json()
+        assert visao["kpis"]["realizado"]["valor"] == 0
+        assert visao["kpis"]["objetivo"] == {"valor": 42, "fonte": "bi_xlsx"}
+        assert cliente.get(f"{BASE}/comparativo", params={"modo": "ano_cheio"}).status_code == 409
+        assert cliente.get(f"{BASE}/comparativo").status_code == 200
+        assert cliente.get(f"{BASE}/comparativo.csv").status_code == 200
+
+
+def test_pa_sem_competencia_pode_ser_datado_na_confirmacao(
+    equipe: dict[str, Pessoa],
+    corretores: dict[str, UUID],
+) -> None:
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["administrativo"])
+        previa = carregar(cliente, "PremioAceito.xls", xls(documento=DOC_X, segurado=MARCADOR))
+        assert previa["referencia"] is None
+        assert confirmar(cliente, previa) == 422
+        assert confirmar(cliente, previa, referencia="2000-01-02") == 422
+        assert confirmar(cliente, previa, referencia="2000-01-01") == 200
+        url = f"{BASE}/corretoras/{corretores['x']}/parcelas/consulta"
+        resposta = cliente.post(url, json={"competencia": "2000-01-01"})
+        assert resposta.status_code == 200
+        assert resposta.json()["total"] == 4
+        assert all(p["segurado_nome"] is None for p in resposta.json()["itens"])
