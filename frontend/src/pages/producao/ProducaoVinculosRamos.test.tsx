@@ -266,7 +266,7 @@ describe('Não vinculados e Ramos internos (acesso por papel, vínculos e ediç�
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(/7 linhas vão para Beta Seguros Fictícia/i)).toBeInTheDocument();
     expect(within(dialog).getByText(/acesso ao portal/i)).toBeInTheDocument();
-    expect(within(dialog).getByText(/nome do segurado/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/nome do segurado.*termo vigente tem revisão jurídica/i)).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(putCalls).toHaveLength(1);
     expect(putCalls[0]).toEqual({

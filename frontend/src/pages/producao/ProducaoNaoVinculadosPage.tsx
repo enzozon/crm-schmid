@@ -777,8 +777,8 @@ export function ProducaoNaoVinculadosPage() {
         <div className="alert alert-warn" role="status">
           {IconAlert}
           <span>
-            Ao confirmar, o corretor passará a ver essas parcelas no portal, inclusive o nome do
-            segurado.
+            As parcelas publicadas ficam disponíveis no portal. O nome do segurado aparece quando
+            o termo vigente tem revisão jurídica e há até cinco usuários corretores ativos.
           </span>
         </div>
       </ModalDialog>
