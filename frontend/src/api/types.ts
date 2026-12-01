@@ -1,8 +1,9 @@
 import type { components } from './schema';
 
-export type Papel = 'gestor' | 'administrativo' | 'comercial';
+export type PapelInterno = 'gestor' | 'administrativo' | 'comercial';
+export type Papel = PapelInterno | 'corretor';
 
-export const PAPEIS_INTERNOS: readonly Papel[] = [
+export const PAPEIS_INTERNOS: readonly PapelInterno[] = [
   'gestor',
   'administrativo',
   'comercial',
@@ -12,7 +13,12 @@ export const PAPEL_LABEL: Record<Papel, string> = {
   gestor: 'Gestor',
   administrativo: 'Administrativo',
   comercial: 'Comercial',
+  corretor: 'Corretor',
 };
+
+export function isPapelInterno(papel: Papel | undefined): papel is PapelInterno {
+  return papel === 'gestor' || papel === 'administrativo' || papel === 'comercial';
+}
 
 export function podeGerirCarteira(papel: Papel | undefined): boolean {
   return papel === 'gestor' || papel === 'administrativo';
@@ -120,6 +126,7 @@ export interface UsuarioSessao {
   nome: string;
   email: string;
   papel: Papel;
+  termo_pendente?: boolean;
 }
 
 export interface UsuarioItem {
@@ -129,6 +136,8 @@ export interface UsuarioItem {
   papel: Papel;
   ativo: boolean;
   pendente: boolean;
+  corretor_id?: string | null;
+  corretor_nome?: string | null;
 }
 
 export interface LoginRequest {
@@ -148,7 +157,13 @@ export interface AceitarConviteRequest {
 export interface CriarConviteRequest {
   email: string;
   nome: string;
-  papel: Papel;
+  papel: PapelInterno;
+}
+
+export interface CriarConviteCorretorRequest {
+  email: string;
+  nome: string;
+  corretor_id: string;
 }
 
 export interface CriarConviteResponse {
@@ -164,7 +179,7 @@ export interface LinkConviteResponse {
 
 export interface AtualizarUsuarioRequest {
   nome?: string;
-  papel?: Papel;
+  papel?: PapelInterno;
   ativo?: boolean;
 }
 
