@@ -20,7 +20,8 @@ revisao_gravar_vinculo (SECURITY DEFINER, só gestor, só na transação da deci
 Escrita de fila_revisao, aliases e procedencia_campos (INSERT): só crm_owner.
 Q25: seguradoras é o catálogo global da 0007 (portal, PK codigo): a 0008 só acrescenta colunas e
 as 13 da planilha; vínculos e aliases referenciam seguradoras (codigo). RLS/grants do catálogo
-ficam como a 0007 definiu (sem RLS, SELECT para crm_app).
+ficam como a 0007 definiu (sem RLS), exceto o SELECT de crm_app: só nas colunas do portal; as 4
+da 0008 são lidas só por crm_owner (relatórios/CLI), nunca pelo papel corretor (decisão do Enzo).
 """
 
 from collections.abc import Sequence
@@ -498,6 +499,9 @@ def upgrade() -> None:
         op.execute(f"REVOKE ALL ON {tabela} FROM crm_app")
     for sql in (*POLITICAS, *GRANTS):
         op.execute(sql)
+    # crm_app é um só para todos os papéis: o corretor (portal) não vê as colunas da 0008
+    op.execute("REVOKE SELECT ON seguradoras FROM crm_app")
+    op.execute("GRANT SELECT (codigo, nome) ON seguradoras TO crm_app")
     op.execute(REVISAO_GRAVAR_VINCULO)
 
     op.execute(f"ALTER POLICY corretores_ver ON corretores USING ({LEITURA})")
@@ -529,6 +533,8 @@ def downgrade() -> None:
     op.execute(INTERACOES_ANTES_INSERIR.format(visivel=VISIVEL_0003))
     op.execute(f"DROP FUNCTION {ASSINATURA_REVISAO_VINCULO}")
     op.execute(f"DROP TABLE {', '.join(reversed(TABELAS))}")
+    op.execute("REVOKE ALL ON seguradoras FROM crm_app")  # inclui os grants por coluna
+    op.execute("GRANT SELECT ON seguradoras TO crm_app")  # como a 0007
     # shortcut: apaga por lista; linha de um desses códigos criada fora da 0008 (ex.: cadastrada
     # depois para o portal) também sai. Se isso passar a existir, gravar na 0008 quais inseriu.
     op.execute(f"DELETE FROM seguradoras WHERE codigo IN ({', '.join(map(repr, NOSSOS_CODIGOS))})")

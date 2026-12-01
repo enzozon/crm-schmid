@@ -323,6 +323,21 @@ def test_anonimizacao_cobre_tabelas_novas(
     assert erro in {"CR409", "42501"}  # trigger (CR409) antes da RLS
 
 
+def test_app_nao_le_colunas_da_0008_do_catalogo(
+    app_engine: Engine, owner_engine: Engine, equipe: dict[str, Pessoa], base: dict[str, Any]
+) -> None:
+    """crm_app (todos os papéis, inclusive corretor) só lê codigo/nome; as 4 colunas da 0008
+    são lidas só pelo crm_owner (relatórios), que é o único leitor delas no código."""
+    for pessoa in equipe.values():
+        assert executar(app_engine, pessoa, "SELECT codigo, nome FROM seguradoras").all()
+        for col in ("tem_exportacao", "tem_api", "url_portal", "ordem"):
+            assert sqlstate_de(app_engine, pessoa, f"SELECT {col} FROM seguradoras") == "42501"
+    assert "corretor" in equipe
+    with owner_engine.connect() as conn:
+        ordem = conn.execute(text("SELECT ordem FROM seguradoras WHERE codigo = 'mapfre'"))
+        assert ordem.scalar_one() == 6
+
+
 @pytest.fixture
 def sem_conexoes_do_app(app_engine: Engine, limpa_auth: None) -> Iterator[None]:
     app_engine.dispose()  # a conexão ociosa do pool não segura lock no DROP
