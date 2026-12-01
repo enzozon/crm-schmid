@@ -1045,6 +1045,1386 @@
         }
       }
     },
+    "/producao/importacoes": {
+      "post": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Carregar",
+        "operationId": "carregar_producao_importacoes_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_carregar_producao_importacoes_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviaImportacao"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Request Entity Too Large"
+          },
+          "415": {
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Historico",
+        "operationId": "historico_producao_importacoes_get",
+        "parameters": [
+          {
+            "name": "fonte",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "mapa_pdf",
+                    "bi_xlsx",
+                    "premio_aceito_xls",
+                    "api_bradesco"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Fonte"
+            }
+          },
+          {
+            "name": "pagina",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100000,
+              "minimum": 1,
+              "default": 1,
+              "title": "Pagina"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaImportacoes"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/producao/importacoes/{id}/confirmar": {
+      "post": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Confirmar",
+        "operationId": "confirmar_producao_importacoes__id__confirmar_post",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmarImportacaoRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportacaoItem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/producao/importacoes/{id}": {
+      "delete": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Descartar",
+        "operationId": "descartar_producao_importacoes__id__delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/producao/vinculos": {
+      "get": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Vinculos",
+        "operationId": "vinculos_producao_vinculos_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/VinculoProducao"
+                  },
+                  "type": "array",
+                  "title": "Response Vinculos Producao Vinculos Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Vincular",
+        "operationId": "vincular_producao_vinculos_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SalvarVinculoRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalvarVinculoResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/producao/vinculos/reprocessar": {
+      "post": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Reprocessar",
+        "operationId": "reprocessar_producao_vinculos_reprocessar_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentoRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReprocessarResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/producao/nao-vinculados": {
+      "get": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Nao Vinculados",
+        "operationId": "nao_vinculados_producao_nao_vinculados_get",
+        "parameters": [
+          {
+            "name": "referencia",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Referencia"
+            }
+          },
+          {
+            "name": "competencia_pa",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Competencia Pa"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/NaoVinculadoItem"
+                  },
+                  "title": "Response Nao Vinculados Producao Nao Vinculados Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/producao/ramos-internos": {
+      "get": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Ramos",
+        "operationId": "ramos_producao_ramos_internos_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RamoInternoItem"
+                  },
+                  "type": "array",
+                  "title": "Response Ramos Producao Ramos Internos Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Salvar Ramos",
+        "operationId": "salvar_ramos_producao_ramos_internos_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "$ref": "#/components/schemas/RamoInternoItem"
+                },
+                "type": "array",
+                "title": "Itens"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RamoInternoItem"
+                  },
+                  "type": "array",
+                  "title": "Response Salvar Ramos Producao Ramos Internos Put"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/producao/referencias": {
+      "get": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Referencias",
+        "operationId": "referencias_producao_referencias_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferenciasProducao"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/producao/visao-geral": {
+      "get": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Visao",
+        "operationId": "visao_producao_visao_geral_get",
+        "parameters": [
+          {
+            "name": "referencia",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Referencia"
+            }
+          },
+          {
+            "name": "competencia_pa",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Competencia Pa"
+            }
+          },
+          {
+            "name": "periodo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "mes",
+                "ano"
+              ],
+              "type": "string",
+              "default": "mes",
+              "title": "Periodo"
+            }
+          },
+          {
+            "name": "produto",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "auto",
+                    "residencial",
+                    "demais_re"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Produto"
+            }
+          },
+          {
+            "name": "busca",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Busca"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisaoGeralProducao"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/producao/evolucao": {
+      "get": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Evolucao",
+        "operationId": "evolucao_producao_evolucao_get",
+        "parameters": [
+          {
+            "name": "produto",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "auto",
+                    "residencial",
+                    "demais_re"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Produto"
+            }
+          },
+          {
+            "name": "corretor_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Corretor Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvolucaoProducao"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/producao/corretoras": {
+      "get": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Corretoras",
+        "operationId": "corretoras_producao_corretoras_get",
+        "parameters": [
+          {
+            "name": "referencia",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Referencia"
+            }
+          },
+          {
+            "name": "competencia_pa",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Competencia Pa"
+            }
+          },
+          {
+            "name": "periodo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "mes",
+                "ano"
+              ],
+              "type": "string",
+              "default": "mes",
+              "title": "Periodo"
+            }
+          },
+          {
+            "name": "produto",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "auto",
+                    "residencial",
+                    "demais_re"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Produto"
+            }
+          },
+          {
+            "name": "busca",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Busca"
+            }
+          },
+          {
+            "name": "ordem",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 40,
+              "default": "total:desc",
+              "title": "Ordem"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaCorretorasProducao"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/producao/corretoras.csv": {
+      "get": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Corretoras Csv",
+        "operationId": "corretoras_csv_producao_corretoras_csv_get",
+        "parameters": [
+          {
+            "name": "referencia",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Referencia"
+            }
+          },
+          {
+            "name": "competencia_pa",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Competencia Pa"
+            }
+          },
+          {
+            "name": "periodo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "mes",
+                "ano"
+              ],
+              "type": "string",
+              "default": "mes",
+              "title": "Periodo"
+            }
+          },
+          {
+            "name": "produto",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "auto",
+                    "residencial",
+                    "demais_re"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Produto"
+            }
+          },
+          {
+            "name": "busca",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Busca"
+            }
+          },
+          {
+            "name": "ordem",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 40,
+              "default": "total:desc",
+              "title": "Ordem"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/producao/corretoras/{corretor_id}": {
+      "get": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Ficha",
+        "operationId": "ficha_producao_corretoras__corretor_id__get",
+        "parameters": [
+          {
+            "name": "corretor_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Corretor Id"
+            }
+          },
+          {
+            "name": "referencia",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Referencia"
+            }
+          },
+          {
+            "name": "periodo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "mes",
+                "ano"
+              ],
+              "type": "string",
+              "default": "mes",
+              "title": "Periodo"
+            }
+          },
+          {
+            "name": "competencia_pa",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Competencia Pa"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FichaCorretoraProducao"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/producao/corretoras/{corretor_id}/parcelas/consulta": {
+      "post": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Consultar Parcelas",
+        "operationId": "consultar_parcelas_producao_corretoras__corretor_id__parcelas_consulta_post",
+        "parameters": [
+          {
+            "name": "corretor_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Corretor Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsultaParcelasRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsultaParcelasResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/producao/comparativo": {
+      "get": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Comparativo",
+        "operationId": "comparativo_producao_comparativo_get",
+        "parameters": [
+          {
+            "name": "referencia",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Referencia"
+            }
+          },
+          {
+            "name": "produto",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "auto",
+                    "residencial",
+                    "demais_re"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Produto"
+            }
+          },
+          {
+            "name": "busca",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Busca"
+            }
+          },
+          {
+            "name": "modo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "proporcional",
+                "ano_cheio"
+              ],
+              "type": "string",
+              "default": "proporcional",
+              "title": "Modo"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComparativoProducao"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/producao/comparativo.csv": {
+      "get": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Comparativo Csv",
+        "operationId": "comparativo_csv_producao_comparativo_csv_get",
+        "parameters": [
+          {
+            "name": "referencia",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Referencia"
+            }
+          },
+          {
+            "name": "produto",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "auto",
+                    "residencial",
+                    "demais_re"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Produto"
+            }
+          },
+          {
+            "name": "busca",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Busca"
+            }
+          },
+          {
+            "name": "modo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "proporcional",
+                "ano_cheio"
+              ],
+              "type": "string",
+              "default": "proporcional",
+              "title": "Modo"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "summary": "Health",
@@ -1087,6 +2467,667 @@
           "senha"
         ],
         "title": "AceitarConviteIn"
+      },
+      "AlertaProducao": {
+        "properties": {
+          "corretor_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corretor Id"
+          },
+          "chave_origem": {
+            "type": "string",
+            "title": "Chave Origem"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "producao_negativa",
+              "queda_premio_aceito"
+            ],
+            "title": "Tipo"
+          },
+          "valor": {
+            "type": "number",
+            "title": "Valor"
+          },
+          "detalhe": {
+            "type": "string",
+            "title": "Detalhe"
+          },
+          "severidade": {
+            "type": "string",
+            "enum": [
+              "bad",
+              "warn"
+            ],
+            "title": "Severidade"
+          }
+        },
+        "type": "object",
+        "required": [
+          "corretor_id",
+          "chave_origem",
+          "nome",
+          "tipo",
+          "valor",
+          "detalhe",
+          "severidade"
+        ],
+        "title": "AlertaProducao"
+      },
+      "Body_carregar_producao_importacoes_post": {
+        "properties": {
+          "arquivo": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "Arquivo"
+          },
+          "referencia": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Referencia"
+          }
+        },
+        "type": "object",
+        "required": [
+          "arquivo"
+        ],
+        "title": "Body_carregar_producao_importacoes_post"
+      },
+      "CandidatoVinculo": {
+        "properties": {
+          "corretor_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Corretor Id"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          }
+        },
+        "type": "object",
+        "required": [
+          "corretor_id",
+          "nome"
+        ],
+        "title": "CandidatoVinculo"
+      },
+      "ComparativoKpis": {
+        "properties": {
+          "realizado_atual": {
+            "type": "number",
+            "title": "Realizado Atual"
+          },
+          "realizado_base": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Realizado Base"
+          },
+          "variacao_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variacao Pct"
+          },
+          "realizado_ano_anterior_cheio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Realizado Ano Anterior Cheio"
+          },
+          "pct_atingido_ano_anterior": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pct Atingido Ano Anterior"
+          },
+          "realizado_mes_atual": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Realizado Mes Atual"
+          },
+          "variacao_mes_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variacao Mes Pct"
+          },
+          "itens_atual": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Itens Atual"
+          },
+          "itens_base": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Itens Base"
+          },
+          "variacao_itens_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variacao Itens Pct"
+          },
+          "pct_real_obj_atual": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pct Real Obj Atual"
+          },
+          "pct_real_obj_mes": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pct Real Obj Mes"
+          },
+          "pct_real_obj_anterior": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pct Real Obj Anterior"
+          }
+        },
+        "type": "object",
+        "required": [
+          "realizado_atual",
+          "realizado_base",
+          "variacao_pct",
+          "realizado_ano_anterior_cheio",
+          "pct_atingido_ano_anterior",
+          "realizado_mes_atual",
+          "variacao_mes_pct",
+          "itens_atual",
+          "itens_base",
+          "variacao_itens_pct",
+          "pct_real_obj_atual",
+          "pct_real_obj_mes",
+          "pct_real_obj_anterior"
+        ],
+        "title": "ComparativoKpis"
+      },
+      "ComparativoProducao": {
+        "properties": {
+          "referencia": {
+            "type": "string",
+            "format": "date",
+            "title": "Referencia"
+          },
+          "ano_anterior": {
+            "type": "integer",
+            "title": "Ano Anterior"
+          },
+          "ano_atual": {
+            "type": "integer",
+            "title": "Ano Atual"
+          },
+          "modo": {
+            "type": "string",
+            "enum": [
+              "proporcional",
+              "ano_cheio"
+            ],
+            "title": "Modo"
+          },
+          "permite_ano_cheio": {
+            "type": "boolean",
+            "title": "Permite Ano Cheio"
+          },
+          "usa_crescimento_oficial": {
+            "type": "boolean",
+            "title": "Usa Crescimento Oficial"
+          },
+          "nota_metodo": {
+            "type": "string",
+            "title": "Nota Metodo"
+          },
+          "escopo": {
+            "type": "string",
+            "enum": [
+              "grupo",
+              "carteira"
+            ],
+            "title": "Escopo"
+          },
+          "contagens": {
+            "$ref": "#/components/schemas/ComparativoProducaoContagens"
+          },
+          "kpis": {
+            "$ref": "#/components/schemas/ComparativoKpis"
+          },
+          "por_produto": {
+            "items": {
+              "$ref": "#/components/schemas/ComparativoProdutoItem"
+            },
+            "type": "array",
+            "title": "Por Produto"
+          },
+          "altas_quedas": {
+            "items": {
+              "$ref": "#/components/schemas/ComparativoVariacaoItem"
+            },
+            "type": "array",
+            "title": "Altas Quedas"
+          },
+          "linhas": {
+            "items": {
+              "$ref": "#/components/schemas/LinhaComparativo"
+            },
+            "type": "array",
+            "title": "Linhas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "referencia",
+          "ano_anterior",
+          "ano_atual",
+          "modo",
+          "permite_ano_cheio",
+          "usa_crescimento_oficial",
+          "nota_metodo",
+          "escopo",
+          "contagens",
+          "kpis",
+          "por_produto",
+          "altas_quedas",
+          "linhas"
+        ],
+        "title": "ComparativoProducao"
+      },
+      "ComparativoProducaoContagens": {
+        "properties": {
+          "cresceu": {
+            "type": "integer",
+            "title": "Cresceu"
+          },
+          "caiu": {
+            "type": "integer",
+            "title": "Caiu"
+          },
+          "nova": {
+            "type": "integer",
+            "title": "Nova"
+          },
+          "parou": {
+            "type": "integer",
+            "title": "Parou"
+          },
+          "indisponivel": {
+            "type": "integer",
+            "title": "Indisponivel"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cresceu",
+          "caiu",
+          "nova",
+          "parou",
+          "indisponivel"
+        ],
+        "title": "ComparativoProducaoContagens"
+      },
+      "ComparativoProdutoItem": {
+        "properties": {
+          "produto": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "residencial",
+              "demais_re"
+            ],
+            "title": "Produto"
+          },
+          "valor_base": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valor Base"
+          },
+          "valor_atual": {
+            "type": "number",
+            "title": "Valor Atual"
+          },
+          "variacao_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variacao Pct"
+          }
+        },
+        "type": "object",
+        "required": [
+          "produto",
+          "valor_base",
+          "valor_atual",
+          "variacao_pct"
+        ],
+        "title": "ComparativoProdutoItem"
+      },
+      "ComparativoVariacaoItem": {
+        "properties": {
+          "corretor_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corretor Id"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "valor_base": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valor Base"
+          },
+          "valor_atual": {
+            "type": "number",
+            "title": "Valor Atual"
+          },
+          "diferenca": {
+            "type": "number",
+            "title": "Diferenca"
+          },
+          "variacao_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variacao Pct"
+          },
+          "base_estimada": {
+            "type": "boolean",
+            "title": "Base Estimada"
+          }
+        },
+        "type": "object",
+        "required": [
+          "corretor_id",
+          "nome",
+          "valor_base",
+          "valor_atual",
+          "diferenca",
+          "variacao_pct",
+          "base_estimada"
+        ],
+        "title": "ComparativoVariacaoItem"
+      },
+      "CompetenciaItem": {
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "format": "date",
+            "title": "Competencia"
+          },
+          "importado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Importado Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "competencia",
+          "importado_em"
+        ],
+        "title": "CompetenciaItem"
+      },
+      "ConfirmarImportacaoRequest": {
+        "properties": {
+          "referencia": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Referencia"
+          },
+          "substitui_esperado": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Substitui Esperado"
+          },
+          "vinculos": {
+            "items": {
+              "$ref": "#/components/schemas/VinculoOcorrencia"
+            },
+            "type": "array",
+            "title": "Vinculos"
+          },
+          "forcar_motivo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forcar Motivo"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "substitui_esperado",
+          "vinculos"
+        ],
+        "title": "ConfirmarImportacaoRequest"
+      },
+      "ConsultaParcelasRequest": {
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "format": "date",
+            "title": "Competencia"
+          },
+          "busca": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Busca"
+          },
+          "pagina": {
+            "type": "integer",
+            "maximum": 100000.0,
+            "minimum": 1.0,
+            "title": "Pagina",
+            "default": 1
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "competencia"
+        ],
+        "title": "ConsultaParcelasRequest"
+      },
+      "ConsultaParcelasResponse": {
+        "properties": {
+          "itens": {
+            "items": {
+              "$ref": "#/components/schemas/ParcelaAceita"
+            },
+            "type": "array",
+            "title": "Itens"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "pagina": {
+            "type": "integer",
+            "title": "Pagina"
+          },
+          "por_pagina": {
+            "type": "integer",
+            "title": "Por Pagina"
+          },
+          "resumo": {
+            "$ref": "#/components/schemas/ConsultaParcelasResponseResumo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "itens",
+          "total",
+          "pagina",
+          "por_pagina",
+          "resumo"
+        ],
+        "title": "ConsultaParcelasResponse"
+      },
+      "ConsultaParcelasResponseResumo": {
+        "properties": {
+          "parcelas": {
+            "type": "integer",
+            "title": "Parcelas"
+          },
+          "apolices": {
+            "type": "integer",
+            "title": "Apolices"
+          },
+          "premio_total": {
+            "type": "number",
+            "title": "Premio Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "parcelas",
+          "apolices",
+          "premio_total"
+        ],
+        "title": "ConsultaParcelasResponseResumo"
       },
       "ConviteCriadoOut": {
         "properties": {
@@ -2202,6 +4243,387 @@
         ],
         "title": "DadosBancariosIn"
       },
+      "DocumentoRequest": {
+        "properties": {
+          "documento": {
+            "type": "string",
+            "pattern": "^(?:[0-9]{11}|[0-9]{14})$",
+            "title": "Documento"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "documento"
+        ],
+        "title": "DocumentoRequest"
+      },
+      "EvolucaoPonto": {
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "format": "date",
+            "title": "Competencia"
+          },
+          "auto": {
+            "type": "number",
+            "title": "Auto"
+          },
+          "re": {
+            "type": "number",
+            "title": "Re"
+          }
+        },
+        "type": "object",
+        "required": [
+          "competencia",
+          "auto",
+          "re"
+        ],
+        "title": "EvolucaoPonto"
+      },
+      "EvolucaoProducao": {
+        "properties": {
+          "serie": {
+            "items": {
+              "$ref": "#/components/schemas/EvolucaoPonto"
+            },
+            "type": "array",
+            "title": "Serie"
+          }
+        },
+        "type": "object",
+        "required": [
+          "serie"
+        ],
+        "title": "EvolucaoProducao"
+      },
+      "FichaCorretoraKpis": {
+        "properties": {
+          "realizado_mes": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Realizado Mes"
+          },
+          "realizado_ano": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Realizado Ano"
+          },
+          "itens_mes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Itens Mes"
+          },
+          "itens_ano": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Itens Ano"
+          },
+          "pct_real_obj_mes": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pct Real Obj Mes"
+          },
+          "pct_real_obj_ano": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pct Real Obj Ano"
+          },
+          "premio_aceito_atual": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Premio Aceito Atual"
+          },
+          "competencia_pa_atual": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Competencia Pa Atual"
+          },
+          "premio_aceito_acumulado": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Premio Aceito Acumulado"
+          },
+          "total_competencias_pa": {
+            "type": "integer",
+            "title": "Total Competencias Pa"
+          }
+        },
+        "type": "object",
+        "required": [
+          "realizado_mes",
+          "realizado_ano",
+          "itens_mes",
+          "itens_ano",
+          "pct_real_obj_mes",
+          "pct_real_obj_ano",
+          "premio_aceito_atual",
+          "competencia_pa_atual",
+          "premio_aceito_acumulado",
+          "total_competencias_pa"
+        ],
+        "title": "FichaCorretoraKpis"
+      },
+      "FichaCorretoraProducao": {
+        "properties": {
+          "corretor_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Corretor Id"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "documento": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Documento"
+          },
+          "posicao_ranking": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posicao Ranking"
+          },
+          "total_ranking": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Ranking"
+          },
+          "referencia": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Referencia"
+          },
+          "fonte_pel": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "mapa_pdf",
+                  "bi_xlsx",
+                  "premio_aceito_xls",
+                  "api_bradesco"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fonte Pel"
+          },
+          "tem_pel": {
+            "type": "boolean",
+            "title": "Tem Pel"
+          },
+          "tem_pa": {
+            "type": "boolean",
+            "title": "Tem Pa"
+          },
+          "kpis": {
+            "$ref": "#/components/schemas/FichaCorretoraKpis"
+          },
+          "por_produto": {
+            "items": {
+              "$ref": "#/components/schemas/FichaProdutoLinha"
+            },
+            "type": "array",
+            "title": "Por Produto"
+          }
+        },
+        "type": "object",
+        "required": [
+          "corretor_id",
+          "nome",
+          "documento",
+          "posicao_ranking",
+          "total_ranking",
+          "referencia",
+          "fonte_pel",
+          "tem_pel",
+          "tem_pa",
+          "kpis",
+          "por_produto"
+        ],
+        "title": "FichaCorretoraProducao"
+      },
+      "FichaProdutoLinha": {
+        "properties": {
+          "fonte_mes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "mapa_pdf",
+                  "bi_xlsx",
+                  "premio_aceito_xls",
+                  "api_bradesco"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fonte Mes"
+          },
+          "fonte_ano": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "mapa_pdf",
+                  "bi_xlsx",
+                  "premio_aceito_xls",
+                  "api_bradesco"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fonte Ano"
+          },
+          "produto": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "residencial",
+              "demais_re"
+            ],
+            "title": "Produto"
+          },
+          "mes": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mes"
+          },
+          "ano": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ano"
+          },
+          "fonte": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "mapa_pdf",
+                  "bi_xlsx",
+                  "premio_aceito_xls",
+                  "api_bradesco"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fonte"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fonte_mes",
+          "fonte_ano",
+          "produto",
+          "mes",
+          "ano",
+          "fonte"
+        ],
+        "title": "FichaProdutoLinha"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -2227,6 +4649,293 @@
           "status"
         ],
         "title": "HealthOut"
+      },
+      "HeatmapLinha": {
+        "properties": {
+          "corretor_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corretor Id"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "auto": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto"
+          },
+          "residencial": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Residencial"
+          },
+          "demais_re": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Demais Re"
+          }
+        },
+        "type": "object",
+        "required": [
+          "corretor_id",
+          "nome",
+          "auto",
+          "residencial",
+          "demais_re"
+        ],
+        "title": "HeatmapLinha"
+      },
+      "ImportacaoItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "fonte": {
+            "type": "string",
+            "enum": [
+              "mapa_pdf",
+              "bi_xlsx",
+              "premio_aceito_xls",
+              "api_bradesco"
+            ],
+            "title": "Fonte"
+          },
+          "referencia": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Referencia"
+          },
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "previa",
+              "ativo",
+              "substituido",
+              "descartado"
+            ],
+            "title": "Situacao"
+          },
+          "arquivo_nome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arquivo Nome"
+          },
+          "arquivo_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arquivo Bytes"
+          },
+          "importado_por_nome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Importado Por Nome"
+          },
+          "importado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Importado Em"
+          },
+          "confirmado_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmado Em"
+          },
+          "forcar_motivo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forcar Motivo"
+          },
+          "resumo": {
+            "$ref": "#/components/schemas/ImportacaoResumo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "fonte",
+          "referencia",
+          "situacao",
+          "arquivo_nome",
+          "arquivo_bytes",
+          "importado_por_nome",
+          "importado_em",
+          "confirmado_em",
+          "forcar_motivo",
+          "resumo"
+        ],
+        "title": "ImportacaoItem"
+      },
+      "ImportacaoResumo": {
+        "properties": {
+          "corretoras": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corretoras"
+          },
+          "linhas": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linhas"
+          },
+          "parcelas": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parcelas"
+          },
+          "soma": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Soma"
+          },
+          "total_confere": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "nao_aplicavel"
+              },
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TotalConfereItem"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Confere"
+          },
+          "avisos": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avisos"
+          }
+        },
+        "type": "object",
+        "title": "ImportacaoResumo"
+      },
+      "InsightProducao": {
+        "properties": {
+          "codigo": {
+            "type": "string",
+            "title": "Codigo"
+          },
+          "icone": {
+            "type": "string",
+            "title": "Icone"
+          },
+          "texto": {
+            "type": "string",
+            "title": "Texto"
+          }
+        },
+        "type": "object",
+        "required": [
+          "codigo",
+          "icone",
+          "texto"
+        ],
+        "title": "InsightProducao"
       },
       "Interacao": {
         "properties": {
@@ -2317,6 +5026,438 @@
         ],
         "title": "InteracaoIn"
       },
+      "LinhaComparativo": {
+        "properties": {
+          "corretor_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corretor Id"
+          },
+          "chave_origem": {
+            "type": "string",
+            "title": "Chave Origem"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "vinculado": {
+            "type": "boolean",
+            "title": "Vinculado"
+          },
+          "valor_anterior_cheio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valor Anterior Cheio"
+          },
+          "valor_base": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valor Base"
+          },
+          "valor_atual": {
+            "type": "number",
+            "title": "Valor Atual"
+          },
+          "diferenca": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diferenca"
+          },
+          "variacao_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variacao Pct"
+          },
+          "itens_atual": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Itens Atual"
+          },
+          "base_estimada": {
+            "type": "boolean",
+            "title": "Base Estimada"
+          },
+          "base_indisponivel": {
+            "type": "boolean",
+            "title": "Base Indisponivel"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "cresceu",
+                  "caiu",
+                  "nova",
+                  "parou",
+                  "indisponivel"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "corretor_id",
+          "chave_origem",
+          "nome",
+          "vinculado",
+          "valor_anterior_cheio",
+          "valor_base",
+          "valor_atual",
+          "diferenca",
+          "variacao_pct",
+          "itens_atual",
+          "base_estimada",
+          "base_indisponivel",
+          "status"
+        ],
+        "title": "LinhaComparativo"
+      },
+      "LinhaCorretora": {
+        "properties": {
+          "corretor_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corretor Id"
+          },
+          "chave_origem": {
+            "type": "string",
+            "title": "Chave Origem"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "documento_mascarado": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Documento Mascarado"
+          },
+          "vinculado": {
+            "type": "boolean",
+            "title": "Vinculado"
+          },
+          "tem_pel": {
+            "type": "boolean",
+            "title": "Tem Pel"
+          },
+          "auto": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto"
+          },
+          "residencial": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Residencial"
+          },
+          "demais_re": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Demais Re"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          },
+          "itens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Itens"
+          },
+          "pct_real_obj": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pct Real Obj"
+          },
+          "pct_obj_grupo_bi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pct Obj Grupo Bi"
+          },
+          "fonte_pel": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "mapa_pdf",
+                  "bi_xlsx",
+                  "premio_aceito_xls",
+                  "api_bradesco"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fonte Pel"
+          },
+          "premio_aceito": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Premio Aceito"
+          },
+          "sparkline": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Sparkline"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "normal",
+              "negativa",
+              "fora_pel",
+              "nao_vinculada"
+            ],
+            "title": "Status"
+          },
+          "fontes": {
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "mapa_pdf",
+                "bi_xlsx",
+                "premio_aceito_xls",
+                "api_bradesco"
+              ]
+            },
+            "type": "object",
+            "title": "Fontes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "corretor_id",
+          "chave_origem",
+          "nome",
+          "documento_mascarado",
+          "vinculado",
+          "tem_pel",
+          "auto",
+          "residencial",
+          "demais_re",
+          "total",
+          "itens",
+          "pct_real_obj",
+          "pct_obj_grupo_bi",
+          "fonte_pel",
+          "premio_aceito",
+          "sparkline",
+          "status",
+          "fontes"
+        ],
+        "title": "LinhaCorretora"
+      },
+      "ListaCorretorasProducao": {
+        "properties": {
+          "itens": {
+            "items": {
+              "$ref": "#/components/schemas/LinhaCorretora"
+            },
+            "type": "array",
+            "title": "Itens"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "referencia": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Referencia"
+          },
+          "periodo": {
+            "type": "string",
+            "enum": [
+              "mes",
+              "ano"
+            ],
+            "title": "Periodo"
+          },
+          "competencia_pa": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Competencia Pa"
+          },
+          "tem_pel": {
+            "type": "boolean",
+            "title": "Tem Pel"
+          },
+          "tem_pa": {
+            "type": "boolean",
+            "title": "Tem Pa"
+          },
+          "usa_pct_grupo_bi": {
+            "type": "boolean",
+            "title": "Usa Pct Grupo Bi"
+          }
+        },
+        "type": "object",
+        "required": [
+          "itens",
+          "total",
+          "referencia",
+          "periodo",
+          "competencia_pa",
+          "tem_pel",
+          "tem_pa",
+          "usa_pct_grupo_bi"
+        ],
+        "title": "ListaCorretorasProducao"
+      },
+      "ListaImportacoes": {
+        "properties": {
+          "itens": {
+            "items": {
+              "$ref": "#/components/schemas/ImportacaoItem"
+            },
+            "type": "array",
+            "title": "Itens"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "pagina": {
+            "type": "integer",
+            "title": "Pagina"
+          },
+          "por_pagina": {
+            "type": "integer",
+            "title": "Por Pagina"
+          }
+        },
+        "type": "object",
+        "required": [
+          "itens",
+          "total",
+          "pagina",
+          "por_pagina"
+        ],
+        "title": "ListaImportacoes"
+      },
       "LoginIn": {
         "properties": {
           "email": {
@@ -2366,6 +5507,159 @@
           "papel"
         ],
         "title": "MeOut"
+      },
+      "MixProdutoItem": {
+        "properties": {
+          "produto": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "residencial",
+              "demais_re"
+            ],
+            "title": "Produto"
+          },
+          "valor": {
+            "type": "number",
+            "title": "Valor"
+          },
+          "pct": {
+            "type": "number",
+            "title": "Pct"
+          },
+          "fonte": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "mapa_pdf",
+                  "bi_xlsx",
+                  "premio_aceito_xls",
+                  "api_bradesco"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fonte"
+          }
+        },
+        "type": "object",
+        "required": [
+          "produto",
+          "valor",
+          "pct",
+          "fonte"
+        ],
+        "title": "MixProdutoItem"
+      },
+      "NaoVinculadoItem": {
+        "properties": {
+          "chave_origem": {
+            "type": "string",
+            "title": "Chave Origem"
+          },
+          "linha_origem": {
+            "type": "integer",
+            "title": "Linha Origem"
+          },
+          "nome_origem": {
+            "type": "string",
+            "title": "Nome Origem"
+          },
+          "documento": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Documento"
+          },
+          "realizado_ano": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Realizado Ano"
+          },
+          "premio_pa": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Premio Pa"
+          }
+        },
+        "type": "object",
+        "required": [
+          "chave_origem",
+          "linha_origem",
+          "nome_origem",
+          "documento",
+          "realizado_ano",
+          "premio_pa"
+        ],
+        "title": "NaoVinculadoItem"
+      },
+      "NaoVinculadoPrevia": {
+        "properties": {
+          "linha_origem": {
+            "type": "integer",
+            "title": "Linha Origem"
+          },
+          "chave_origem": {
+            "type": "string",
+            "title": "Chave Origem"
+          },
+          "nome_origem": {
+            "type": "string",
+            "title": "Nome Origem"
+          },
+          "documento": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Documento"
+          },
+          "motivo": {
+            "type": "string",
+            "title": "Motivo"
+          },
+          "candidatos": {
+            "items": {
+              "$ref": "#/components/schemas/CandidatoVinculo"
+            },
+            "type": "array",
+            "title": "Candidatos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "linha_origem",
+          "chave_origem",
+          "nome_origem",
+          "documento",
+          "motivo",
+          "candidatos"
+        ],
+        "title": "NaoVinculadoPrevia"
       },
       "PaginaCorretores": {
         "properties": {
@@ -2428,6 +5722,513 @@
         ],
         "title": "PaginaInteracoes"
       },
+      "ParcelaAceita": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "apolice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apolice"
+          },
+          "item": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item"
+          },
+          "endosso": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endosso"
+          },
+          "ramo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ramo"
+          },
+          "ramo_interno": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ramo Interno"
+          },
+          "parcela": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parcela"
+          },
+          "segurado_nome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Segurado Nome"
+          },
+          "premio": {
+            "type": "number",
+            "title": "Premio"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "apolice",
+          "item",
+          "endosso",
+          "ramo",
+          "ramo_interno",
+          "parcela",
+          "segurado_nome",
+          "premio"
+        ],
+        "title": "ParcelaAceita"
+      },
+      "ParetoDados": {
+        "properties": {
+          "n80": {
+            "type": "integer",
+            "title": "N80"
+          },
+          "total_positivas": {
+            "type": "integer",
+            "title": "Total Positivas"
+          },
+          "pontos": {
+            "items": {
+              "$ref": "#/components/schemas/ParetoPonto"
+            },
+            "type": "array",
+            "title": "Pontos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "n80",
+          "total_positivas",
+          "pontos"
+        ],
+        "title": "ParetoDados"
+      },
+      "ParetoPonto": {
+        "properties": {
+          "ordem": {
+            "type": "integer",
+            "title": "Ordem"
+          },
+          "corretor_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corretor Id"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "acumulado_pct": {
+            "type": "number",
+            "title": "Acumulado Pct"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ordem",
+          "corretor_id",
+          "nome",
+          "acumulado_pct"
+        ],
+        "title": "ParetoPonto"
+      },
+      "PreviaImportacao": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "fonte": {
+            "type": "string",
+            "enum": [
+              "mapa_pdf",
+              "bi_xlsx",
+              "premio_aceito_xls",
+              "api_bradesco"
+            ],
+            "title": "Fonte"
+          },
+          "referencia": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Referencia"
+          },
+          "arquivo_nome": {
+            "type": "string",
+            "title": "Arquivo Nome"
+          },
+          "arquivo_bytes": {
+            "type": "integer",
+            "title": "Arquivo Bytes"
+          },
+          "contagens": {
+            "$ref": "#/components/schemas/PreviaImportacaoContagens"
+          },
+          "soma": {
+            "type": "number",
+            "title": "Soma"
+          },
+          "total_confere": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "nao_aplicavel"
+              },
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TotalConfereItem"
+                },
+                "type": "array"
+              }
+            ],
+            "title": "Total Confere"
+          },
+          "estrutura_completa": {
+            "type": "boolean",
+            "title": "Estrutura Completa"
+          },
+          "substitui": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SnapshotSubstituidoInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expira_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expira Em"
+          },
+          "nao_vinculados": {
+            "items": {
+              "$ref": "#/components/schemas/NaoVinculadoPrevia"
+            },
+            "type": "array",
+            "title": "Nao Vinculados"
+          },
+          "duplicatas": {
+            "type": "integer",
+            "title": "Duplicatas"
+          },
+          "avisos": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Avisos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "fonte",
+          "referencia",
+          "arquivo_nome",
+          "arquivo_bytes",
+          "contagens",
+          "soma",
+          "total_confere",
+          "estrutura_completa",
+          "substitui",
+          "expira_em",
+          "nao_vinculados",
+          "duplicatas",
+          "avisos"
+        ],
+        "title": "PreviaImportacao"
+      },
+      "PreviaImportacaoContagens": {
+        "properties": {
+          "corretoras": {
+            "type": "integer",
+            "title": "Corretoras"
+          },
+          "linhas": {
+            "type": "integer",
+            "title": "Linhas"
+          },
+          "parcelas": {
+            "type": "integer",
+            "title": "Parcelas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "corretoras",
+          "linhas",
+          "parcelas"
+        ],
+        "title": "PreviaImportacaoContagens"
+      },
+      "RamoInternoItem": {
+        "properties": {
+          "codigo": {
+            "type": "integer",
+            "title": "Codigo"
+          },
+          "produto": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "residencial",
+                  "demais_re"
+                ]
+              },
+              {
+                "type": "string",
+                "const": "re_sem_classificacao"
+              }
+            ],
+            "title": "Produto"
+          }
+        },
+        "type": "object",
+        "required": [
+          "codigo",
+          "produto"
+        ],
+        "title": "RamoInternoItem"
+      },
+      "RankingCorretoraItem": {
+        "properties": {
+          "corretor_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corretor Id"
+          },
+          "chave_origem": {
+            "type": "string",
+            "title": "Chave Origem"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "vinculado": {
+            "type": "boolean",
+            "title": "Vinculado"
+          },
+          "auto": {
+            "type": "number",
+            "title": "Auto"
+          },
+          "residencial": {
+            "type": "number",
+            "title": "Residencial"
+          },
+          "demais_re": {
+            "type": "number",
+            "title": "Demais Re"
+          },
+          "total": {
+            "type": "number",
+            "title": "Total"
+          },
+          "itens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Itens"
+          },
+          "fonte": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "mapa_pdf",
+                  "bi_xlsx",
+                  "premio_aceito_xls",
+                  "api_bradesco"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fonte"
+          }
+        },
+        "type": "object",
+        "required": [
+          "corretor_id",
+          "chave_origem",
+          "nome",
+          "vinculado",
+          "auto",
+          "residencial",
+          "demais_re",
+          "total",
+          "itens",
+          "fonte"
+        ],
+        "title": "RankingCorretoraItem"
+      },
+      "ReferenciaItem": {
+        "properties": {
+          "referencia": {
+            "type": "string",
+            "format": "date",
+            "title": "Referencia"
+          },
+          "fonte": {
+            "type": "string",
+            "enum": [
+              "mapa_pdf",
+              "bi_xlsx",
+              "premio_aceito_xls",
+              "api_bradesco"
+            ],
+            "title": "Fonte"
+          },
+          "importado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Importado Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "referencia",
+          "fonte",
+          "importado_em"
+        ],
+        "title": "ReferenciaItem"
+      },
+      "ReferenciasProducao": {
+        "properties": {
+          "mapa": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenciaItem"
+            },
+            "type": "array",
+            "title": "Mapa"
+          },
+          "bi": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenciaItem"
+            },
+            "type": "array",
+            "title": "Bi"
+          },
+          "premio": {
+            "items": {
+              "$ref": "#/components/schemas/CompetenciaItem"
+            },
+            "type": "array",
+            "title": "Premio"
+          },
+          "atual": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReferenciaItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "mapa",
+          "bi",
+          "premio",
+          "atual"
+        ],
+        "title": "ReferenciasProducao"
+      },
+      "ReprocessarResponse": {
+        "properties": {
+          "linhas_alteradas": {
+            "type": "integer",
+            "title": "Linhas Alteradas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "linhas_alteradas"
+        ],
+        "title": "ReprocessarResponse"
+      },
       "Responsavel": {
         "properties": {
           "id": {
@@ -2485,6 +6286,202 @@
           "nome"
         ],
         "title": "ResponsavelOut"
+      },
+      "SalvarVinculoRequest": {
+        "properties": {
+          "chave_origem": {
+            "type": "string",
+            "title": "Chave Origem"
+          },
+          "corretor_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Corretor Id"
+          },
+          "importacoes": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Importacoes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "chave_origem",
+          "corretor_id",
+          "importacoes"
+        ],
+        "title": "SalvarVinculoRequest"
+      },
+      "SalvarVinculoResponse": {
+        "properties": {
+          "vinculo": {
+            "$ref": "#/components/schemas/VinculoProducao"
+          },
+          "linhas_alteradas": {
+            "type": "integer",
+            "title": "Linhas Alteradas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "vinculo",
+          "linhas_alteradas"
+        ],
+        "title": "SalvarVinculoResponse"
+      },
+      "SnapshotSubstituidoInfo": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "referencia": {
+            "type": "string",
+            "format": "date",
+            "title": "Referencia"
+          },
+          "importado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Importado Em"
+          },
+          "arquivo_nome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arquivo Nome"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "referencia",
+          "importado_em",
+          "arquivo_nome"
+        ],
+        "title": "SnapshotSubstituidoInfo"
+      },
+      "TotalConfereItem": {
+        "properties": {
+          "periodo": {
+            "type": "string",
+            "enum": [
+              "mes",
+              "ano"
+            ],
+            "title": "Periodo"
+          },
+          "produto": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "residencial",
+                  "demais_re"
+                ]
+              },
+              {
+                "type": "string",
+                "const": "total"
+              }
+            ],
+            "title": "Produto"
+          },
+          "soma_corretores": {
+            "type": "number",
+            "title": "Soma Corretores"
+          },
+          "total_grupo": {
+            "type": "number",
+            "title": "Total Grupo"
+          },
+          "confere": {
+            "type": "boolean",
+            "title": "Confere"
+          }
+        },
+        "type": "object",
+        "required": [
+          "periodo",
+          "produto",
+          "soma_corretores",
+          "total_grupo",
+          "confere"
+        ],
+        "title": "TotalConfereItem"
+      },
+      "TreemapCorretoraItem": {
+        "properties": {
+          "corretor_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corretor Id"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "valor": {
+            "type": "number",
+            "title": "Valor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "corretor_id",
+          "nome",
+          "valor"
+        ],
+        "title": "TreemapCorretoraItem"
+      },
+      "TreemapProdutoGrupo": {
+        "properties": {
+          "produto": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "residencial",
+              "demais_re"
+            ],
+            "title": "Produto"
+          },
+          "total": {
+            "type": "number",
+            "title": "Total"
+          },
+          "itens": {
+            "items": {
+              "$ref": "#/components/schemas/TreemapCorretoraItem"
+            },
+            "type": "array",
+            "title": "Itens"
+          }
+        },
+        "type": "object",
+        "required": [
+          "produto",
+          "total",
+          "itens"
+        ],
+        "title": "TreemapProdutoGrupo"
       },
       "UsuarioOut": {
         "properties": {
@@ -2629,6 +6626,345 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "ValorComFonte": {
+        "properties": {
+          "valor": {
+            "type": "number",
+            "title": "Valor"
+          },
+          "fonte": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "mapa_pdf",
+                  "bi_xlsx",
+                  "premio_aceito_xls",
+                  "api_bradesco"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fonte"
+          }
+        },
+        "type": "object",
+        "required": [
+          "valor",
+          "fonte"
+        ],
+        "title": "ValorComFonte"
+      },
+      "VinculoOcorrencia": {
+        "properties": {
+          "linha_origem": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Linha Origem"
+          },
+          "corretor_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Corretor Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "linha_origem",
+          "corretor_id"
+        ],
+        "title": "VinculoOcorrencia"
+      },
+      "VinculoProducao": {
+        "properties": {
+          "chave_origem": {
+            "type": "string",
+            "title": "Chave Origem"
+          },
+          "corretor_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Corretor Id"
+          },
+          "corretor_nome": {
+            "type": "string",
+            "title": "Corretor Nome"
+          },
+          "criado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Criado Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "chave_origem",
+          "corretor_id",
+          "corretor_nome",
+          "criado_em"
+        ],
+        "title": "VinculoProducao"
+      },
+      "VisaoGeralKpis": {
+        "properties": {
+          "realizado": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValorComFonte"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "objetivo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValorComFonte"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pct_real_obj": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValorComFonte"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "itens": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValorComFonte"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ticket_medio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticket Medio"
+          },
+          "corretoras_ativas": {
+            "type": "integer",
+            "title": "Corretoras Ativas"
+          },
+          "corretoras_total": {
+            "type": "integer",
+            "title": "Corretoras Total"
+          },
+          "corretoras_negativas": {
+            "type": "integer",
+            "title": "Corretoras Negativas"
+          },
+          "premio_aceito": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Premio Aceito"
+          },
+          "premio_aceito_variacao_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Premio Aceito Variacao Pct"
+          },
+          "premio_aceito_anterior_competencia": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Premio Aceito Anterior Competencia"
+          },
+          "total_competencias_pa": {
+            "type": "integer",
+            "title": "Total Competencias Pa"
+          },
+          "total_parcelas_pa": {
+            "type": "integer",
+            "title": "Total Parcelas Pa"
+          }
+        },
+        "type": "object",
+        "required": [
+          "realizado",
+          "objetivo",
+          "pct_real_obj",
+          "itens",
+          "ticket_medio",
+          "corretoras_ativas",
+          "corretoras_total",
+          "corretoras_negativas",
+          "premio_aceito",
+          "premio_aceito_variacao_pct",
+          "premio_aceito_anterior_competencia",
+          "total_competencias_pa",
+          "total_parcelas_pa"
+        ],
+        "title": "VisaoGeralKpis"
+      },
+      "VisaoGeralProducao": {
+        "properties": {
+          "referencia": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Referencia"
+          },
+          "atualizado_ate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Atualizado Ate"
+          },
+          "periodo": {
+            "type": "string",
+            "enum": [
+              "mes",
+              "ano"
+            ],
+            "title": "Periodo"
+          },
+          "competencia_pa": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Competencia Pa"
+          },
+          "escopo": {
+            "type": "string",
+            "enum": [
+              "grupo",
+              "carteira"
+            ],
+            "title": "Escopo"
+          },
+          "tem_pel": {
+            "type": "boolean",
+            "title": "Tem Pel"
+          },
+          "tem_pa": {
+            "type": "boolean",
+            "title": "Tem Pa"
+          },
+          "kpis": {
+            "$ref": "#/components/schemas/VisaoGeralKpis"
+          },
+          "ranking": {
+            "items": {
+              "$ref": "#/components/schemas/RankingCorretoraItem"
+            },
+            "type": "array",
+            "title": "Ranking"
+          },
+          "mix": {
+            "items": {
+              "$ref": "#/components/schemas/MixProdutoItem"
+            },
+            "type": "array",
+            "title": "Mix"
+          },
+          "pareto": {
+            "$ref": "#/components/schemas/ParetoDados"
+          },
+          "heatmap": {
+            "items": {
+              "$ref": "#/components/schemas/HeatmapLinha"
+            },
+            "type": "array",
+            "title": "Heatmap"
+          },
+          "treemap": {
+            "items": {
+              "$ref": "#/components/schemas/TreemapProdutoGrupo"
+            },
+            "type": "array",
+            "title": "Treemap"
+          },
+          "insights": {
+            "items": {
+              "$ref": "#/components/schemas/InsightProducao"
+            },
+            "type": "array",
+            "title": "Insights"
+          },
+          "alertas": {
+            "items": {
+              "$ref": "#/components/schemas/AlertaProducao"
+            },
+            "type": "array",
+            "title": "Alertas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "referencia",
+          "atualizado_ate",
+          "periodo",
+          "competencia_pa",
+          "escopo",
+          "tem_pel",
+          "tem_pa",
+          "kpis",
+          "ranking",
+          "mix",
+          "pareto",
+          "heatmap",
+          "treemap",
+          "insights",
+          "alertas"
+        ],
+        "title": "VisaoGeralProducao"
       }
     }
   }

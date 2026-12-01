@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from app.auth.rotas import router as auth_router
 from app.corretores.rotas import router as corretores_router
+from app.producao.rotas import router as producao_router
 from app.settings import get_settings
 from app.usuarios.rotas import router as usuarios_router
 from app.usuarios.rotas import router_responsaveis
@@ -77,13 +78,14 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
     allow_headers=["Content-Type", "X-Requested-With"],
-    expose_headers=["Retry-After"],
+    expose_headers=["Retry-After", "Content-Disposition"],
 )
 
 app.include_router(auth_router)
 app.include_router(router_responsaveis)
 app.include_router(usuarios_router)
 app.include_router(corretores_router)
+app.include_router(producao_router)
 
 
 class HealthOut(BaseModel):

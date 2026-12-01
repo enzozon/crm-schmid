@@ -1,0 +1,225 @@
+from datetime import date
+from decimal import Decimal
+from io import BytesIO
+
+import pytest
+import xlwt  # type: ignore[import-untyped]
+from openpyxl import Workbook
+from reportlab.pdfgen.canvas import Canvas  # type: ignore[import-untyped]
+
+from app.producao.importadores import ErroImportacao, ler_arquivo
+
+NOME = "Corretora 2000 3M " + "X" * 14
+
+
+def pdf(*, produto_extra: bool = False, sem_resumo: bool = False) -> bytes:
+    arquivo = BytesIO()
+    pagina = Canvas(arquivo, pagesize=(880, 650))
+    pagina.setFont("Courier", 10)
+    pagina.drawString(20, 620, "Mapa de Produção Comercial")
+    pagina.drawString(20, 606, "Atualizado até: 27/11/2026")
+    todos = ["-1.200,00", "0", "115,4", "0", "0", "-11,1", "12345", "14000", "88", "2", "1", "2"]
+    vazio = ["0", "", "", "0", "", "", "0", "", "", "0", "", ""]
+    linhas = [("Grupo 42", todos, 20)]
+    if not sem_resumo:
+        linhas.extend([("Auto", todos, 26), ("Residencial", vazio, 26), ("Demais RE", vazio, 26)])
+    linhas.extend(
+        [
+            (NOME, todos, 20),
+            ("Auto", todos, 26),
+            ("Residencial", vazio, 26),
+            ("Demais RE", vazio, 26),
+            (NOME, vazio, 20),
+            ("Auto", vazio, 26),
+        ]
+    )
+    if produto_extra:
+        linhas.append(("Produto fictício", vazio, 26))
+    for indice, (rotulo, valores, x) in enumerate(linhas):
+        y = 560 - 15 * indice
+        pagina.drawString(x, y, rotulo)
+        for coluna, valor in enumerate(valores):
+            if valor:
+                pagina.drawRightString(290 + 48 * coluna, y, valor)
+    pagina.save()
+    return arquivo.getvalue()
+
+
+def test_mapa_preserva_objetivos_nulos_zeros_e_ocorrencias() -> None:
+    lote = ler_arquivo("mapa.pdf", pdf())
+
+    assert lote.referencia == date(2026, 11, 27)
+    assert lote.estrutura_completa
+    assert isinstance(lote.total_confere, dict)
+    assert len(lote.total_confere) == 8
+    assert all(lote.total_confere.values())
+    mes, ano = lote.producao[:2]
+    assert mes.nome_origem == NOME
+    assert mes.nome_truncado
+    assert lote.producao[2].linha_origem_corretor == mes.linha_origem
+    assert lote.producao[-1].linha_origem_corretor != mes.linha_origem
+    assert mes.realizado == Decimal("-1200.00")
+    assert mes.objetivo == mes.itens == 0
+    assert ano.objetivo == 14000
+    assert ano.realizado == 12345
+    assert lote.producao[-2].objetivo is None
+    assert lote.producao[-2].nome_origem == NOME
+    assert lote.producao[-2].linha_origem != mes.linha_origem
+
+
+def test_mapa_rejeita_produto_desconhecido_e_sinaliza_resumo_ausente() -> None:
+    with pytest.raises(ErroImportacao, match="Produto desconhecido na linha"):
+        ler_arquivo("mapa.pdf", pdf(produto_extra=True))
+    assert not ler_arquivo("mapa.pdf", pdf(sem_resumo=True)).estrutura_completa
+
+
+def xlsx(*, data: bool = False, cabecalho_invalido: bool = False) -> bytes:
+    arquivo = BytesIO()
+    livro = Workbook()
+    aba = livro.create_sheet("Export")
+    aba.append(
+        [
+            "Grupo ou  Assessoria",
+            "IPSSOA",
+            "DESC_SGMTO_PROD",
+            "Realizado",
+            "% Real Obj",
+            "Itens",
+            "Realizado",
+            "% Real Obj",
+            "Inválido" if cabecalho_invalido else "Itens",
+        ]
+    )
+    aba.append(["Grupo", "Total", None, "-2.000,00", "90,4", 0, 100, 80, 2])
+    aba.append([None, NOME, "Total", -1998, 30.5, 0, 105, 30, 2])
+    aba.append([None, None, "Auto", 0, None, 0, 105, 30, 2])
+    aba.append([None, None, "Residencial", -1998, 30.5, 0, 0, None, 0])
+    aba.append([None, None, "Demais RE", 0, None, 0, 0, None, 0])
+    aba.append(["Total", None, None, -2000, 90.4, 0, 100, 80, 2])
+    aba.merge_cells("A2:A6")
+    aba.merge_cells("B3:B6")
+    if data:
+        aba.append(["Filtros aplicados:\nAtualizado até: 29/02/2024"])
+    livro.save(arquivo)
+    return arquivo.getvalue()
+
+
+def test_bi_usa_blocos_posicionais_e_mantem_percentual_separado() -> None:
+    lote = ler_arquivo("bi.xlsx", xlsx(data=True))
+    assert lote.referencia == date(2024, 2, 29)
+    assert lote.estrutura_completa
+    assert lote.total_confere == {("mes", "total"): True, ("ano", "total"): False}
+    assert lote.producao[2].nome_origem == NOME
+    assert lote.producao[2].produto == "auto"
+    assert lote.producao[2].linha_origem_corretor == lote.producao[0].linha_origem
+    assert lote.producao[2].realizado == 0
+    assert lote.producao[0].pct_real_obj is None
+    assert lote.producao[0].pct_obj_grupo_bi == Decimal("30.5")
+    assert lote.grupo[0].pct_real_obj == Decimal("90.4")
+    assert ler_arquivo("bi.xlsx", xlsx()).referencia is None
+
+
+def test_bi_rejeita_coluna_obrigatoria_ausente() -> None:
+    with pytest.raises(ErroImportacao, match="Cabeçalho obrigatório"):
+        ler_arquivo("bi.xlsx", xlsx(cabecalho_invalido=True))
+
+
+def xls(
+    *,
+    premio: object = "1.234,56",
+    ramo: str = "Ramo Inteno",
+    documento: str = "00.000.000/0000-00",
+    segurado: str = "SEGURADO-SINTETICO",
+) -> bytes:
+    arquivo = BytesIO()
+    livro = xlwt.Workbook()
+    aba = livro.add_sheet("Prêmio Aceito")
+    cabecalhos = (
+        "BP",
+        "CPF/CNPJ",
+        "Razão Social",
+        "Sucursal",
+        "BP Corretor",
+        "CPF/CNPJ Corretor",
+        "Razão Social Corretor",
+        "Ramo",
+        ramo,
+        "Nº Apólice",
+        "Item",
+        "Sub Fatura",
+        "Endosso",
+        "Endosso/Certificado",
+        "Proposta",
+        "Nº form. venda",
+        "Bandeira",
+        "Tipo Cartão",
+        "Nome Segurado",
+        "Parcela",
+        "Prêmio",
+    )
+    for i, cabecalho in enumerate(cabecalhos):
+        aba.write(0, i, cabecalho)
+    for linha in range(1, 5):
+        valores = (
+            "",
+            "",
+            "",
+            2,
+            "001",
+            documento,
+            "Corretora Fictícia",
+            "RE",
+            12 if linha < 3 else 13,
+            "00002" if linha < 4 else "",
+            "03.0",
+            "00",
+            0,
+            "000",
+            "01",
+            "",
+            "",
+            "",
+            segurado,
+            1,
+            premio,
+        )
+        for i, valor in enumerate(valores):
+            estilo = xlwt.easyxf(num_format_str="0000") if i == 3 else xlwt.Style.default_style
+            aba.write(linha, i, valor, estilo)
+    livro.save(arquivo)
+    return arquivo.getvalue()
+
+
+def test_premio_aceito_preserva_parcelas_identidade_e_zeros() -> None:
+    lote = ler_arquivo("PremioAceito_2026-11.xls", xls())
+    assert lote.referencia == date(2026, 11, 1)
+    assert lote.total_confere == "nao_aplicavel"
+    assert lote.estrutura_completa
+    assert lote.duplicatas == 1
+    assert len(lote.parcelas) == 4
+    primeira, segunda, terceira, ultima = lote.parcelas
+    assert primeira.identidade == segunda.identidade != terceira.identidade
+    assert segunda.linha_origem == 3
+    assert primeira.documento_corretor == "0" * 14
+    assert primeira.bp_corretor == "001"
+    assert primeira.sucursal == "0002"
+    assert primeira.apolice == "00002"
+    assert primeira.item == "03"
+    assert primeira.premio == Decimal("1234.56")
+    assert primeira.segurado_nome == "SEGURADO-SINTETICO"
+    assert ultima.apolice is None
+    assert len(lote.avisos) == 2
+    assert ler_arquivo("PremioAceito.xls", xls(ramo="Ramo Interno")).referencia is None
+
+
+def test_premio_aceito_rejeita_competencia_ambigua_e_premio_invalido_sem_expor_valor() -> None:
+    with pytest.raises(ErroImportacao, match="mais de uma competência"):
+        ler_arquivo("PremioAceito_2026-11_2026-12.xls", xls())
+    with pytest.raises(ErroImportacao, match=r"^Número inválido na linha 2, coluna 21\.$"):
+        ler_arquivo("PremioAceito.xls", xls(premio="SEGURADO-SINTETICO"))
+
+
+@pytest.mark.parametrize("extensao", ["pdf", "xlsx", "xls"])
+def test_rejeita_arquivo_ilegivel(extensao: str) -> None:
+    with pytest.raises(ErroImportacao, match="Fonte de produção não reconhecida"):
+        ler_arquivo(f"arquivo.{extensao}", b"conteudo invalido")

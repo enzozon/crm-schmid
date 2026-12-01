@@ -155,7 +155,7 @@ describe('UsersPage (/usuarios)', () => {
     render(<App />);
 
     expect(await screen.findByRole('heading', { name: 'Usuários' })).toBeInTheDocument();
-    expect(document.title).toBe('Usuários · CRM Schmid');
+    await waitFor(() => expect(document.title).toBe('Usuários · CRM Schmid'));
     expect(await screen.findByText('Diego Pendente')).toBeInTheDocument();
     expect(screen.getByText('Eva Administrativa')).toBeInTheDocument();
     expect(screen.getByText('Fábio Inativo')).toBeInTheDocument();
