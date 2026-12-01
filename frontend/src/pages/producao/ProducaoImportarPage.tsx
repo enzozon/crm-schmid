@@ -329,6 +329,12 @@ export function ProducaoImportarPage() {
           handleUnauthorized();
           return;
         }
+        const erro = (error instanceof ApiError && error.detail)
+          || 'Não foi possível descartar a prévia.';
+        setFila((prev) =>
+          prev.map((row) => (row.localId === item.localId ? { ...row, erro } : row)),
+        );
+        return;
       }
     }
     setFila((prev) => prev.filter((row) => row.localId !== item.localId));
