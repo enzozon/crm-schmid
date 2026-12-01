@@ -429,7 +429,8 @@ SELECT f.nome, a.privilege_type,
           JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public') f,
        aclexplode(coalesce(f.proacl, acldefault('f', f.proowner))) a
 UNION ALL
-SELECT 'default:' || d.defaclobjtype || ':' || d.defaclnamespace, a.privilege_type,
+SELECT 'default:' || d.defaclobjtype::text || ':' || d.defaclnamespace::text,
+       a.privilege_type,
        CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END
   FROM pg_default_acl d, aclexplode(d.defaclacl) a
 """
