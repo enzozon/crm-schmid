@@ -7,7 +7,7 @@
 - O código lê só do ambiente ou do `.env.bradesco` (`backend/app/integracoes/bradesco/config.py`); o caminho pode ser trocado por `BRADESCO_ENV_FILE`.
 
 ## Ambientes
-- Só `dsv` e `hml`. `config.py` recusa `BRADESCO_AMBIENTE` diferente disso e qualquer URL `*_URL` que não seja `https` com o rótulo do ambiente no host (produção é recusada).
+- Só `dsv` e `hml`. `config.py` recusa `BRADESCO_AMBIENTE` diferente disso e qualquer URL `*_URL` fora da lista de hosts HTTPS permitidos para o serviço e o ambiente (produção é recusada).
 - Produção só com decisão explícita do Enzo, em outra tarefa, com revisão desta política.
 
 ## Quem acessa
