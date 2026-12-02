@@ -1,17 +1,21 @@
 """Cruzamento com a SUSEP sem rede (httpx.MockTransport). Só CNPJs fictícios."""
 
+import json
+import logging
+import re
 import uuid
 from pathlib import Path
 from typing import Any
 
 import httpx
+import pytest
 from sqlalchemy import Engine, text
 
 from app.base_corretores.importador import importar
 from app.base_corretores.planilha import ler_planilha
 from app.base_corretores.susep import RegistroSusep, consultar_susep, cruzar_susep
 from tests.base_corretores.test_importador_db import CARGA, FIXTURE
-from tests.fixtures.base_corretores.gerar_planilha import ALFA, BETA, GAMA
+from tests.fixtures.base_corretores.gerar_planilha import ALFA, BETA, CPF, GAMA
 
 CNPJ = "11222333000181"
 
@@ -161,7 +165,7 @@ def test_cruza_regular_divergente_e_nao_encontrada(
         },
     )  # fmt: skip
     assert contagem["regular"] == 1 and contagem["divergente"] == 1
-    assert contagem["nao_encontrada"] >= 1 and contagem["nao_consultado"] >= 1
+    assert contagem["nao_encontrada"] >= 1 and contagem["nao_consultado"] == 0
     alfa = consulta(owner_engine, "SELECT * FROM corretores WHERE documento = :d", d=ALFA)[0]
     assert alfa.susep_situacao == "ATIVO" and alfa.susep_consultada_em is not None
     assert alfa.susep == "123456" and alfa.etapa == "ativo"
@@ -182,3 +186,74 @@ def test_numero_diferente_gera_divergencia(
     assert item.payload["oficial"] == "999" and item.payload["planilha"] == "123456"
     alfa = consulta(owner_engine, "SELECT susep FROM corretores WHERE documento = :d", d=ALFA)[0]
     assert alfa.susep == "123456"
+
+
+def test_pf_e_consultada_pelo_cpf(owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path) -> None:
+    contagem = rodar(owner_engine, tenant, tmp_path, {CPF: resposta(CPF, "Ativo", "555")})
+    pf = consulta(owner_engine, "SELECT * FROM corretores WHERE documento = :d", d=CPF)[0]
+    assert pf.susep_situacao == "ATIVO" and pf.susep_consultada_em is not None
+    assert contagem["reconsulta_mudou"] == 0
+
+
+def test_segunda_consulta_vence_e_conta(
+    owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path
+) -> None:
+    vistos: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        doc = req.url.params["cpfCnpj"]
+        if doc != ALFA:
+            return httpx.Response(200, json=VAZIA)
+        vistos.append(doc)
+        corpo = VAZIA if len(vistos) == 1 else resposta(ALFA, "Ativo", "123456")
+        return httpx.Response(200, json=corpo)
+
+    lidas, contatos = ler_planilha(FIXTURE)
+    with owner_engine.begin() as conn:
+        importar(conn, tenant, lidas, contatos, CARGA)
+    contagem = cruzar_susep(owner_engine, tenant, tmp_path, cliente(handler), lambda s: None)
+    assert contagem["reconsulta_mudou"] == 1 and len(vistos) == 2
+    alfa = consulta(
+        owner_engine, "SELECT susep_situacao FROM corretores WHERE documento = :d", d=ALFA
+    )
+    assert alfa[0].susep_situacao == "ATIVO" and motivos(owner_engine, ALFA) == []
+
+
+def test_segunda_consulta_falha_mantem_primeira(
+    owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path
+) -> None:
+    n = {"alfa": 0}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.params["cpfCnpj"] != ALFA:
+            return httpx.Response(200, json=VAZIA)
+        n["alfa"] += 1
+        if n["alfa"] == 1:
+            return httpx.Response(200, json=resposta(ALFA, "Cancelado", "123456"))
+        return httpx.Response(404)
+
+    lidas, contatos = ler_planilha(FIXTURE)
+    with owner_engine.begin() as conn:
+        importar(conn, tenant, lidas, contatos, CARGA)
+    contagem = cruzar_susep(owner_engine, tenant, tmp_path, cliente(handler), lambda s: None)
+    assert contagem["reconsulta_falhou"] == 1 and contagem["reconsulta_mudou"] == 0
+    assert motivos(owner_engine, ALFA) == ["situacao"]
+    alfa = consulta(
+        owner_engine, "SELECT susep_situacao FROM corretores WHERE documento = :d", d=ALFA
+    )
+    assert alfa[0].susep_situacao == "CANCELADO"
+
+
+def test_documento_fora_de_payload_e_log(
+    owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.INFO):
+        rodar(owner_engine, tenant, tmp_path, {BETA: resposta(BETA, "Cancelado", "777")})
+    payloads = [
+        json.dumps(i.payload)
+        for i in consulta(
+            owner_engine, "SELECT payload FROM fila_revisao WHERE tipo = 'divergencia_susep'"
+        )
+    ]
+    assert payloads and not any(re.search(r"\d{11}", p) for p in payloads)
+    assert not any(re.search(r"\d{11}", r.getMessage()) for r in caplog.records)

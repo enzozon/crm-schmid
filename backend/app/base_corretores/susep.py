@@ -1,11 +1,14 @@
-"""Cruzamento com a consulta pública da SUSEP (spec 011, regra 9), uma consulta por CNPJ.
+"""Cruzamento com a consulta pública da SUSEP (spec 011, regra 9), uma consulta por CNPJ/CPF.
 
 A API ignora em silêncio filtros desconhecidos e devolve a base inteira (~171 mil): só vale
 resposta com totalRegistros 0 ou 1 e o mesmo CNPJ consultado; o resto é falha, nunca casamento.
-Só PJ com CNPJ é consultado (CPF não sai do sistema). Falha não entra no cache.
+PJ (CNPJ) e PF (CPF) são consultados (Q31); resposta problemática (não encontrada ou situação
+fora de ATIVAS) é reconsultada antes de gravar. O documento nunca vai a log nem a payload.
+Falha não entra no cache.
 """
 
 import json
+import logging
 import time
 from collections import Counter
 from collections.abc import Callable
@@ -23,6 +26,9 @@ URL = "https://www2.susep.gov.br/safe/corretoresapig/dadospublicos/pesquisar"
 INTERVALO = 1.0
 ATIVAS = {"ATIVO", "ATIVA"}
 
+# httpx loga a URL (com o documento) em INFO: silencia aqui.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+
 _ultima: float | None = None
 
 
@@ -39,7 +45,7 @@ def _digitos(valor: object) -> str:
     return "".join(c for c in str(valor) if c.isdigit())
 
 
-def _interpretar(d: object, cnpj: str) -> RegistroSusep | None | Literal["falha"]:
+def _interpretar(d: object, documento: str) -> RegistroSusep | None | Literal["falha"]:
     ret = d.get("retorno") if isinstance(d, dict) else None
     if not isinstance(ret, dict):
         return "falha"
@@ -51,11 +57,11 @@ def _interpretar(d: object, cnpj: str) -> RegistroSusep | None | Literal["falha"
     if total != 1 or len(regs) != 1 or not isinstance(regs[0], dict):
         return "falha"
     g = regs[0]
-    if _digitos(g.get("cpfCnpj")) != cnpj:
+    if _digitos(g.get("cpfCnpj")) != documento:
         return "falha"
     return RegistroSusep(
         str(g.get("corretorId") or "").strip(),
-        cnpj,
+        documento,
         str(g.get("nome") or "").strip(),
         _situacao(g.get("situacao")) or "",
         bool(g.get("recadastrado")),
@@ -120,7 +126,8 @@ def cruzar_susep(
     dormir: Callable[[float], None] = time.sleep,
     renovar: bool = False,
 ) -> Counter[str]:
-    """Chaves: regular, divergente, nao_encontrada, nao_consultado (PF, falha de consulta).
+    """Chaves: regular, divergente, nao_encontrada, nao_consultado (falha de
+    consulta ou sem documento), reconsulta_mudou, reconsulta_falhou.
 
     Não altera `susep` nem a etapa. HTTP fora de transação; uma transação curta por corretor."""
     fixar = text("SELECT set_config('app.tenant', :s, true)")
@@ -129,7 +136,7 @@ def cruzar_susep(
         corretores = conn.execute(
             text(
                 "SELECT id, documento, susep FROM corretores WHERE tenant_id = :t"
-                " AND tipo = 'pj' AND documento IS NOT NULL AND anonimizado_em IS NULL"
+                " AND documento IS NOT NULL AND anonimizado_em IS NULL"
                 " ORDER BY id"
             ),
             {"t": tenant},
@@ -137,7 +144,7 @@ def cruzar_susep(
         puladas = conn.execute(
             text(
                 "SELECT count(*) FROM corretores WHERE tenant_id = :t AND anonimizado_em IS NULL"
-                " AND NOT (tipo = 'pj' AND documento IS NOT NULL)"
+                " AND documento IS NULL"
             ),
             {"t": tenant},
         ).scalar_one()
@@ -145,6 +152,15 @@ def cruzar_susep(
     contagem["nao_consultado"] += puladas
     for c in corretores:
         r = consultar_susep(c.documento, cache_dir, cliente, dormir, renovar)
+        if r != "falha" and (r is None or r.situacao not in ATIVAS):
+            r2 = consultar_susep(c.documento, cache_dir, cliente, dormir, renovar=True)
+            if r2 == "falha":
+                contagem["reconsulta_falhou"] += (
+                    1  # mantém a 1ª: não grava falha sobre resposta real
+                )
+            elif r2 != r:
+                contagem["reconsulta_mudou"] += 1
+                r = r2
         if r == "falha":
             contagem["nao_consultado"] += 1
             continue
