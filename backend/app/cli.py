@@ -304,7 +304,11 @@ def cruzar_cli(
     saida = saida or RELATORIOS / f"cruzamento_{seguradora}_{date.today()}.xlsx"
     engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
     try:
-        if resolver and seguradora in PARCIAIS and any(r.cnpj is None for r in registros):
+        # observacao = dúvida humana da fonte (Q30): só revisão; PF não tem SUSEP de corretora PJ
+        duvida = frozenset(
+            r.codigo for r in registros if r.observacao or r.codigo.startswith("pf-")
+        )
+        if resolver and any(r.cnpj is None and r.codigo not in duvida for r in registros):
             # leitura curta; a rede (SUSEP) roda fora de qualquer transação de escrita
             with engine.begin() as conn:
                 conn.execute(text("SELECT set_config('app.tenant', :s, true)"), {"s": str(tenant)})
@@ -332,7 +336,11 @@ def cruzar_cli(
                 )
             with httpx.Client(timeout=30) as http:
                 registros, origens = resolver_registros(
-                    registros, base, lambda t: buscar_susep_nome(t, http), extras, pular=aprovados
+                    registros,
+                    base,
+                    lambda t: buscar_susep_nome(t, http),
+                    extras,
+                    pular=aprovados | duvida,
                 )
             print(f"CNPJ pelo nome: {dict(origens)}")
         with engine.begin() as conn:

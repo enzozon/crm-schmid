@@ -16,7 +16,8 @@ _SEGURADORAS = {
     "potencial": "pottencial",
     "pottencial": "pottencial",
 }
-_COLUNAS = ("Corretora", "CPF/CNPJ", "Seguradora", "Observação", "Tipo")
+_OBRIGATORIAS = ("Corretora", "CPF/CNPJ", "Seguradora")
+_COLUNAS = (*_OBRIGATORIAS, "Observação", "Tipo")
 
 
 def _hash(texto: str) -> str:
@@ -32,57 +33,51 @@ def ler(
 ) -> list[RegistroFonte]:
     wb = load_workbook(caminho, read_only=True, data_only=True)
     try:
-        linhas = wb.worksheets[0].iter_rows(values_only=True)
         pos: dict[str, int] | None = None
-        registros: list[RegistroFonte] = []
-        for n, cels in enumerate(linhas, start=1):
+        registros: dict[str, RegistroFonte] = {}  # por codigo: repetição = a 1ª vale
+        for n, cels in enumerate(wb.worksheets[0].iter_rows(values_only=True), start=1):
             textos = [_txt(c) for c in cels]
             if pos is None:
-                if "Corretora" in textos and "CPF/CNPJ" in textos:
+                if "Corretora" in textos or "CPF/CNPJ" in textos:
                     pos = {c: textos.index(c) for c in _COLUNAS if c in textos}
-                    if len(pos) < 4:  # Tipo é opcional
-                        raise ValueError(f"Cabeçalho malformado na linha {n}")
+                    for obrigatoria in _OBRIGATORIAS:
+                        if obrigatoria not in pos:
+                            raise ValueError(f"Cabeçalho sem coluna {obrigatoria}")
                 continue
-
             cols = {c: textos[i] if i < len(textos) else "" for c, i in pos.items()}
-
             nome = cols["Corretora"]
             if not nome or nome == "Corretora":  # linha em branco ou cabeçalho repetido
                 continue
-            if _SEGURADORAS.get(cols["Seguradora"].lower()) != seguradora:
+            nome_seg = cols["Seguradora"]
+            if not nome_seg:
                 continue
-            obs = cols["Observação"]
+            alvo = _SEGURADORAS.get(nome_seg.lower())
+            if alvo is None:
+                raise ValueError(f"Seguradora desconhecida {nome_seg!r} na linha {n}")
+            if alvo != seguradora:
+                continue
+            obs = cols.get("Observação") or None
             deduzido = bool(obs) or cols.get("Tipo") == "Não confirmado"
-            bruto = cols["CPF/CNPJ"]
-            doc = normalizar_documento(bruto)
+            doc = normalizar_documento(cols["CPF/CNPJ"])
+            sem_doc = "sem-doc-" + _hash(normalizar_nome(nome))
             if doc.motivo == "sem_documento":
-                registros.append(
-                    RegistroFonte("sem-doc-" + _hash(normalizar_nome(nome)), nome, None, None, None)
-                )
-                continue
-            if doc.motivo and not deduzido:
+                reg = RegistroFonte(sem_doc, nome, None, None, None, observacao=obs)
+            elif doc.motivo and not deduzido:
                 raise ValueError(f"Documento inválido na linha {n}")
-            if doc.tipo == "pf":
-                codigo = "pf-" + _hash(str(doc.digitos))
-                registros.append(RegistroFonte(codigo, nome, None, None, None))
+            elif doc.tipo == "pf":
+                reg = RegistroFonte(
+                    "pf-" + _hash(str(doc.digitos)), nome, None, None, None, observacao=obs
+                )
             elif deduzido:  # CNPJ deduzido não é prova: só sugestão, casa por nome
                 sug = doc.digitos if doc.tipo == "pj" else None
-                registros.append(
-                    RegistroFonte(
-                        "sem-doc-" + _hash(normalizar_nome(nome)),
-                        nome,
-                        None,
-                        None,
-                        None,
-                        None,
-                        sug,
-                        obs or None,
-                    )  # fmt: skip
+                reg = RegistroFonte(
+                    sem_doc, nome, None, None, None, cnpj_sugerido=sug, observacao=obs
                 )
             else:
-                registros.append(RegistroFonte(str(doc.digitos), nome, doc.digitos, None, None))
+                reg = RegistroFonte(str(doc.digitos), nome, doc.digitos, None, None)
+            registros.setdefault(reg.codigo, reg)
         if pos is None:
-            raise ValueError("Cabeçalho malformado na linha 1")
-        return registros
+            raise ValueError("Cabeçalho sem coluna Corretora")
+        return list(registros.values())
     finally:
         wb.close()

@@ -234,3 +234,54 @@ def test_consolidada_dv_invalido_cita_linha(tmp_path: Path) -> None:
 def test_consolidada_registrada_e_completa() -> None:
     for chave in ("axa", "excelsior", "pottencial"):
         assert chave in ADAPTERS and chave not in PARCIAIS and chave not in FONTES
+
+
+def _consolidada(tmp_path: Path, linhas: list[list[object]], cab: list[str] | None = None) -> Path:
+    from openpyxl import Workbook
+
+    wb = Workbook()
+    ws = wb.active
+    assert ws is not None
+    ws.append(cab or ["Corretora", "CPF/CNPJ", "Seguradora", "Observação"])
+    for lin in linhas:
+        ws.append(lin)
+    f = tmp_path / "c.xlsx"
+    wb.save(f)
+    return f
+
+
+def test_consolidada_duplicata_mesmo_codigo_fica_uma(tmp_path: Path) -> None:
+    f = _consolidada(
+        tmp_path,
+        [
+            ["A", "11.222.333/0001-81", "AXA", None],
+            ["A REPETIDA", "11222333000181", "AXA", None],
+            ["SEM DOC", None, "AXA", None],
+            ["Sem  doc", None, "AXA", None],
+        ],
+    )
+    regs = consolidada_xlsx.ler(f, "axa")
+    assert [r.nome for r in regs] == ["A", "SEM DOC"]
+
+
+def test_consolidada_observacao_tambem_sem_doc_e_pf(tmp_path: Path) -> None:
+    from tests.fixtures.base_corretores.gerar_planilha import CPF
+
+    f = _consolidada(tmp_path, [["X", None, "AXA", "dúvida 1"], ["Y", CPF, "AXA", "dúvida 2"]])
+    assert [r.observacao for r in consolidada_xlsx.ler(f, "axa")] == ["dúvida 1", "dúvida 2"]
+
+
+def test_consolidada_seguradora_desconhecida_e_vazia(tmp_path: Path) -> None:
+    f = _consolidada(tmp_path, [["A", None, None, None], ["B", None, "Sompo", None]])
+    with pytest.raises(ValueError, match="'Sompo' na linha 3"):
+        consolidada_xlsx.ler(f, "axa")
+    f = _consolidada(tmp_path, [["A", None, None, None]])
+    assert consolidada_xlsx.ler(f, "axa") == []  # Seguradora em branco: pulada
+
+
+def test_consolidada_cabecalho_sem_coluna_obrigatoria(tmp_path: Path) -> None:
+    f = _consolidada(tmp_path, [], cab=["Corretora", "CPF/CNPJ", "Outra"])
+    with pytest.raises(ValueError, match="sem coluna Seguradora"):
+        consolidada_xlsx.ler(f, "axa")
+    f = _consolidada(tmp_path, [], cab=["Corretora", "CPF/CNPJ", "Seguradora"])  # opcionais
+    assert consolidada_xlsx.ler(f, "axa") == []

@@ -400,3 +400,26 @@ def test_cli_excelsior_consolidada(owner_engine: Engine, tenant: uuid.UUID) -> N
     )
     gama = [p for p in itens(owner_engine, "match_nome") if p.get("cnpj_sugerido") == GAMA]
     assert len(gama) == 1 and gama[0]["observacao"].startswith("Foi localizado")
+
+
+def test_cli_resolve_qualquer_seguradora_menos_observacao_e_pf(
+    owner_engine: Engine, tenant: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    carregar(owner_engine, tenant)
+    termos: list[str] = []
+
+    def fake(t: str, http: Any) -> list[Any]:
+        termos.append(t)
+        return []
+
+    monkeypatch.setattr("app.cli.buscar_susep_nome", fake)
+    arq = (
+        Path(__file__).parent.parent / "fixtures" / "base_corretores" / "consolidada_ficticia.xlsx"
+    )
+    argv = ["base-corretores", "cruzar", "pottencial", str(arq), "--tenant", str(tenant)]
+    assert cli.main(argv) == 0
+    assert termos and all("LAMBDA" in t.upper() for t in termos)  # nem o PF
+    termos.clear()
+    argv[2:4] = ["excelsior", str(arq)]
+    assert cli.main(argv) == 0
+    assert all("GAMA" not in t.upper() for t in termos)  # linha com observação não é resolvida
