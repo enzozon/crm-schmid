@@ -4,7 +4,7 @@ revisao_gravar_vinculo (status/fonte/código/seguradora saem do payload do item;
 uma consulta sob RLS)."""
 
 import uuid
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Any
 
 from sqlalchemy import text
@@ -94,8 +94,9 @@ SELECT c.id, coalesce(c.razao_social_receita, c.nome) AS razao_social,
 """
 
 
-def situacao(status_planilha: str) -> s.Situacao | None:
-    return None if status_planilha == "nao_verificado" else status_planilha  # type: ignore[return-value]
+def situacao(status_planilha: str, status_verificado: str | None, fonte: str) -> s.Situacao | None:
+    status = status_verificado if fonte == "manual" else status_planilha
+    return None if status == "nao_verificado" else status  # type: ignore[return-value]
 
 
 def listar_base(
@@ -130,7 +131,7 @@ def listar_base(
         vinculos = {}
         for v in linha["vinculos"]:
             vinculo = estado_vinculo(v["planilha"], v["verificado"], v["fonte"])
-            vinculo.situacao = situacao(v["planilha"])
+            vinculo.situacao = situacao(v["planilha"], v["verificado"], v["fonte"])
             vinculos[v["seguradora"]] = vinculo
         if seguradora:
             v = vinculos.get(seguradora)
@@ -175,10 +176,11 @@ def ficha(db: Session, corretor_id: uuid.UUID) -> s.Ficha | None:
     if c is None:
         return None
     vinc = {
-        seg: (pl, fonte)
-        for seg, pl, fonte in db.execute(
+        seg: (situacao(pl, verificado, fonte), fonte)
+        for seg, pl, verificado, fonte in db.execute(
             text(
-                "SELECT seguradora, status_planilha::text, fonte::text FROM vinculos_seguradora"
+                "SELECT seguradora, status_planilha::text, status_verificado::text, fonte::text"
+                " FROM vinculos_seguradora"
                 " WHERE corretor_id = :c"
             ),
             {"c": corretor_id},
@@ -186,12 +188,8 @@ def ficha(db: Session, corretor_id: uuid.UUID) -> s.Ficha | None:
     }
     situacoes = []
     for seg in seguradoras(db):
-        pl, fonte = vinc.get(seg.codigo, (None, None))
-        situacoes.append(
-            s.SituacaoFicha(
-                seguradora=seg.codigo, situacao=situacao(pl) if pl else None, fonte=fonte
-            )
-        )
+        status, fonte = vinc.get(seg.codigo, (None, None))
+        situacoes.append(s.SituacaoFicha(seguradora=seg.codigo, situacao=status, fonte=fonte))
     contatos = [
         s.Contato.model_validate(r, from_attributes=True)
         for r in db.execute(
@@ -204,7 +202,9 @@ def ficha(db: Session, corretor_id: uuid.UUID) -> s.Ficha | None:
     ]
     proxima = (
         c.ultima_visita + timedelta(days=c.intervalo_visita_dias)
-        if c.ultima_visita and c.intervalo_visita_dias
+        if c.ultima_visita
+        and c.intervalo_visita_dias
+        and c.intervalo_visita_dias <= (date.max - c.ultima_visita).days
         else None
     )
     return s.Ficha(

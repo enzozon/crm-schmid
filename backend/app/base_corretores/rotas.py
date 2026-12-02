@@ -16,6 +16,7 @@ from typing import Annotated
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import Path as PathParam
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
@@ -27,6 +28,7 @@ from app.base_corretores.exportar_excel import TIPO_XLSX, gerar
 from app.base_corretores.revisao import ErroDecisao
 
 PAPEIS_INTERNOS = ("gestor", "administrativo", "comercial")
+InternoDep = Annotated[UsuarioAtual, Depends(exige_papel(*PAPEIS_INTERNOS))]
 GestorDep = Annotated[UsuarioAtual, Depends(exige_papel("gestor"))]
 
 router = APIRouter(
@@ -198,3 +200,123 @@ def ficha(corretor_id: uuid.UUID, db: DbDep) -> s.Ficha:
     if f is None:
         raise HTTPException(404, detail="corretor_inexistente")
     return f
+
+
+@contextmanager
+def erros_cadastro_base() -> Iterator[None]:
+    try:
+        yield
+    except DBAPIError as erro:
+        codigo = getattr(erro.orig, "sqlstate", None) or ""
+        resposta = {
+            "42501": (403, "sem_permissao"),
+            "23503": (404, "referencia_inexistente"),
+            "23514": (422, "dados_invalidos"),
+            "23502": (422, "dados_invalidos"),
+            "CR404": (404, "referencia_inexistente"),
+            "CR409": (409, "conflito"),
+            "CR422": (422, "dados_invalidos"),
+        }.get(codigo)
+        if resposta is None:
+            raise
+        raise HTTPException(*resposta) from None
+
+
+def _corretor_para_gravacao(db: DbDep, corretor_id: uuid.UUID, usuario: UsuarioAtual) -> None:
+    # A 0008 permite registrar contato em qualquer carteira (Q22). O cadastro
+    # manual exige a própria carteira para comercial, inclusive durante a gravação.
+    linha = db.execute(
+        text(
+            "SELECT responsavel_id FROM corretores WHERE id = :id"
+            " AND anonimizado_em IS NULL FOR NO KEY UPDATE"
+        ),
+        {"id": corretor_id},
+    ).first()
+    if linha is None:
+        raise HTTPException(404, detail="corretor_inexistente")
+    if usuario.papel == "comercial" and linha.responsavel_id != usuario.id:
+        raise HTTPException(403, detail="sem_permissao")
+
+
+_CONTATO_COLUNAS = "id, nome, telefone, email, cargo, principal"
+
+
+@router.post("/{corretor_id}/contatos", status_code=201, responses={404: {}, 422: {}})
+def criar_contato(
+    corretor_id: uuid.UUID, corpo: s.ContatoCriar, usuario: InternoDep, db: DbDep
+) -> s.Contato:
+    with erros_cadastro_base():
+        _corretor_para_gravacao(db, corretor_id, usuario)
+        linha = (
+            db.execute(
+                text(
+                    "INSERT INTO contatos_corretor"
+                    " (tenant_id, corretor_id, nome, telefone, email, cargo, principal)"
+                    " VALUES (:tenant_id, :corretor_id, :nome, :telefone, :email,"
+                    " :cargo, :principal)"
+                    f" RETURNING {_CONTATO_COLUNAS}"
+                ),
+                {**corpo.model_dump(), "tenant_id": usuario.tenant_id, "corretor_id": corretor_id},
+            )
+            .mappings()
+            .one()
+        )
+    return s.Contato.model_validate(linha)
+
+
+@router.patch("/{corretor_id}/contatos/{contato_id}", responses={404: {}, 422: {}})
+def editar_contato(
+    corretor_id: uuid.UUID,
+    contato_id: uuid.UUID,
+    corpo: s.ContatoEditar,
+    usuario: InternoDep,
+    db: DbDep,
+) -> s.Contato:
+    campos = corpo.model_dump(exclude_unset=True)
+    filtro = "WHERE id = :contato_id AND corretor_id = :corretor_id"
+    params = {**campos, "contato_id": contato_id, "corretor_id": corretor_id}
+    with erros_cadastro_base():
+        _corretor_para_gravacao(db, corretor_id, usuario)
+        if campos:
+            sets = ", ".join(f"{campo} = :{campo}" for campo in campos)
+            sql = f"UPDATE contatos_corretor SET {sets} {filtro} RETURNING {_CONTATO_COLUNAS}"
+        else:
+            sql = f"SELECT {_CONTATO_COLUNAS} FROM contatos_corretor {filtro}"
+        linha = db.execute(text(sql), params).mappings().one_or_none()
+    if linha is None:
+        raise HTTPException(404, detail="contato_inexistente")
+    return s.Contato.model_validate(linha)
+
+
+@router.put(
+    "/{corretor_id}/vinculos/{seguradora}",
+    status_code=204,
+    responses={404: {}, 409: {}, 422: {}, 501: {}},
+)
+def gravar_vinculo(
+    corretor_id: uuid.UUID,
+    seguradora: Annotated[str, PathParam(min_length=1, max_length=40)],
+    corpo: s.VinculoEditar,
+    usuario: InternoDep,
+    db: DbDep,
+) -> None:
+    with erros_cadastro_base():
+        _corretor_para_gravacao(db, corretor_id, usuario)
+        if not db.execute(
+            text("SELECT 1 FROM seguradoras WHERE codigo = :seguradora"),
+            {"seguradora": seguradora},
+        ).scalar():
+            raise HTTPException(404, detail="seguradora_inexistente")
+        try:
+            db.execute(
+                text("SELECT public.vinculo_gravar_manual(:corretor, :seguradora, :status)"),
+                {
+                    "corretor": corretor_id,
+                    "seguradora": seguradora,
+                    "status": corpo.situacao or "nao_verificado",
+                },
+            )
+        except DBAPIError as erro:
+            if getattr(erro.orig, "sqlstate", None) == "42883":
+                raise HTTPException(501, detail="indisponivel") from None
+            raise

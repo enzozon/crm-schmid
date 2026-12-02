@@ -461,6 +461,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/base-corretores/{corretor_id}/contatos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Criar Contato */
+        post: operations["criar_contato_base_corretores__corretor_id__contatos_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/base-corretores/{corretor_id}/contatos/{contato_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Editar Contato */
+        patch: operations["editar_contato_base_corretores__corretor_id__contatos__contato_id__patch"];
+        trace?: never;
+    };
+    "/base-corretores/{corretor_id}/vinculos/{seguradora}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Gravar Vinculo */
+        put: operations["gravar_vinculo_base_corretores__corretor_id__vinculos__seguradora__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/producao/importacoes": {
         parameters: {
             query?: never;
@@ -1194,6 +1245,38 @@ export interface components {
             /** Principal */
             principal: boolean;
         };
+        /** ContatoCriar */
+        ContatoCriar: {
+            /** Nome */
+            nome?: string | null;
+            /** Telefone */
+            telefone?: string | null;
+            /** Email */
+            email?: string | null;
+            /** Cargo */
+            cargo?: string | null;
+            /**
+             * Principal
+             * @default false
+             */
+            principal: boolean;
+        };
+        /** ContatoEditar */
+        ContatoEditar: {
+            /** Nome */
+            nome?: string | null;
+            /** Telefone */
+            telefone?: string | null;
+            /** Email */
+            email?: string | null;
+            /** Cargo */
+            cargo?: string | null;
+            /**
+             * Principal
+             * @default false
+             */
+            principal: boolean;
+        };
         /** ConviteCorretorIn */
         ConviteCorretorIn: {
             /** Email */
@@ -1295,6 +1378,16 @@ export interface components {
             cidade: string | null;
             /** Uf */
             uf: string | null;
+            /** Grupo Economico */
+            grupo_economico?: string | null;
+            /** Multicalculo */
+            multicalculo?: string | null;
+            /** Ultima Visita */
+            ultima_visita?: string | null;
+            /** Intervalo Visita Dias */
+            intervalo_visita_dias?: number | null;
+            /** Situacao Receita */
+            situacao_receita?: string | null;
             /**
              * Etapa
              * @enum {string}
@@ -1344,6 +1437,14 @@ export interface components {
             cidade?: string | null;
             /** Uf */
             uf?: string | null;
+            /** Grupo Economico */
+            grupo_economico?: string | null;
+            /** Multicalculo */
+            multicalculo?: string | null;
+            /** Ultima Visita */
+            ultima_visita?: string | null;
+            /** Intervalo Visita Dias */
+            intervalo_visita_dias?: number | null;
             /**
              * Tipo
              * @enum {string}
@@ -1393,6 +1494,14 @@ export interface components {
             cidade?: string | null;
             /** Uf */
             uf?: string | null;
+            /** Grupo Economico */
+            grupo_economico?: string | null;
+            /** Multicalculo */
+            multicalculo?: string | null;
+            /** Ultima Visita */
+            ultima_visita?: string | null;
+            /** Intervalo Visita Dias */
+            intervalo_visita_dias?: number | null;
             /** Tipo */
             tipo?: ("pf" | "pj") | null;
             /** Nome */
@@ -2458,6 +2567,11 @@ export interface components {
             texto_planilha?: string | null;
             /** Situacao */
             situacao?: ("cadastrado" | "filial" | "em_processo" | "outra_assessoria" | "nao_tem_interesse" | "sem_cadastro" | "nao_aprovado" | "produtor") | null;
+        };
+        /** VinculoEditar */
+        VinculoEditar: {
+            /** Situacao */
+            situacao: ("cadastrado" | "filial" | "em_processo" | "outra_assessoria" | "nao_tem_interesse" | "sem_cadastro" | "nao_aprovado" | "produtor") | null;
         };
         /** VinculoOcorrencia */
         VinculoOcorrencia: {
@@ -4083,6 +4197,182 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    criar_contato_base_corretores__corretor_id__contatos_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                corretor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContatoCriar"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Contato"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    editar_contato_base_corretores__corretor_id__contatos__contato_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                corretor_id: string;
+                contato_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContatoEditar"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Contato"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    gravar_vinculo_base_corretores__corretor_id__vinculos__seguradora__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                corretor_id: string;
+                seguradora: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VinculoEditar"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

@@ -8,11 +8,13 @@ from typing import Annotated, Literal, Self
 from pydantic import (
     AfterValidator,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     StringConstraints,
     model_validator,
 )
+from pydantic_core import PydanticCustomError
 
 from app.auth import seguranca
 
@@ -100,6 +102,20 @@ Email = Annotated[
 ]
 
 
+def _data_visita(valor: object) -> object:
+    if (
+        type(valor) is date
+        or isinstance(valor, str)
+        and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", valor)
+    ):
+        return valor
+    raise PydanticCustomError("data_invalida", "Informe uma data no formato AAAA-MM-DD")
+
+
+DataVisita = Annotated[date, BeforeValidator(_data_visita)]
+IntervaloVisita = Annotated[int, Field(strict=True, gt=0, le=2_147_483_647)]
+
+
 class _Cadastro(BaseModel):
     """Campos editáveis comuns a criar e editar; extra=forbid barra responsavel_id no PATCH."""
 
@@ -118,6 +134,10 @@ class _Cadastro(BaseModel):
     bairro: Texto | None = None
     cidade: Texto | None = None
     uf: Uf | None = None
+    grupo_economico: Texto | None = None
+    multicalculo: Texto | None = None
+    ultima_visita: DataVisita | None = None
+    intervalo_visita_dias: IntervaloVisita | None = None
 
 
 class CorretorCriar(_Cadastro):
@@ -192,6 +212,11 @@ class Corretor(BaseModel):
     bairro: str | None
     cidade: str | None
     uf: str | None
+    grupo_economico: str | None = None
+    multicalculo: str | None = None
+    ultima_visita: date | None = None
+    intervalo_visita_dias: int | None = None
+    situacao_receita: str | None = None
     etapa: Etapa
     responsavel: Responsavel
     fim_parceria_em: date | None

@@ -2,11 +2,12 @@
 
 import uuid
 from datetime import date
-from typing import Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, model_validator
+from pydantic_core import PydanticCustomError
 
-from app.corretores.schemas import Cnpj
+from app.corretores.schemas import Cnpj, Email, Texto, so_digitos
 
 Estado = Literal[
     "confirmado", "nao_achado_portal", "so_planilha", "outra_assessoria", "sem_cadastro"
@@ -59,6 +60,43 @@ class Contato(BaseModel):
     email: str | None
     cargo: str | None
     principal: bool
+
+
+Telefone = Annotated[
+    str, StringConstraints(strip_whitespace=True, max_length=40, pattern=r"^\+?[0-9(). -]+$")
+]
+
+
+class ContatoEditar(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    nome: Texto | None = None
+    telefone: Telefone | None = None
+    email: Email | None = None
+    cargo: Texto | None = None
+    principal: StrictBool = False
+
+    @model_validator(mode="after")
+    def validar_telefone(self) -> Self:
+        if self.telefone is not None and not 8 <= len(so_digitos(self.telefone)) <= 15:
+            raise PydanticCustomError("telefone_invalido", "Telefone inválido")
+        return self
+
+
+class ContatoCriar(ContatoEditar):
+    @model_validator(mode="after")
+    def validar_identificacao(self) -> Self:
+        if self.nome is None and self.telefone is None and self.email is None:
+            raise PydanticCustomError(
+                "contato_sem_identificacao", "Informe nome, telefone ou e-mail"
+            )
+        return self
+
+
+class VinculoEditar(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    situacao: Situacao | None
 
 
 class Ficha(BaseModel):
