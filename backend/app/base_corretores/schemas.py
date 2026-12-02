@@ -6,6 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.corretores.schemas import Cnpj
+
 Estado = Literal[
     "confirmado", "nao_achado_portal", "so_planilha", "outra_assessoria", "sem_cadastro"
 ]
@@ -118,3 +120,16 @@ class ErroLote(BaseModel):
 class LoteSaida(BaseModel):
     aplicados: int
     erros: list[ErroLote]
+
+
+class ReceitaEntrada(BaseModel):
+    cnpj: Cnpj
+
+
+class ReceitaSaida(BaseModel):
+    razao_social: str | None
+    nome_fantasia: str | None
+    municipio: str | None
+    bairro: str | None
+    uf: str | None
+    situacao: str | None

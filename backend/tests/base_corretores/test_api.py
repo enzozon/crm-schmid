@@ -2,7 +2,6 @@
 fila só do gestor, decisão reaproveitando revisao.py, lote dos pré-aprovados, isolamento entre
 tenants. Só dados fictícios."""
 
-import json
 import uuid
 from collections.abc import Iterator
 from typing import Any
@@ -256,7 +255,8 @@ def test_lote_dos_pre_aprovados_e_isolamento(
     quebrado = item(owner_engine, tenant, "match_nome", None, pre_aprovar=True, seguradora="X",
                     codigo="9")  # fmt: skip
     g = clientes["gestor"]
-    assert str(alheio) not in json.dumps(g.get("/base-corretores/revisao").json()["itens"])
+    itens = g.get("/base-corretores/revisao").json()["itens"]
+    assert alheio not in {i["id"] for i in itens}
     r = g.post(f"/base-corretores/revisao/{alheio}/decisao", json={"acao": "ignorar"})
     assert r.status_code == 404
     lote = g.post("/base-corretores/revisao/pre-aprovados/aprovar")

@@ -3,18 +3,27 @@ interno (RLS 0008, Q21); o corretor do portal nunca chega aqui (allowlist em mai
 só gestor (Q22; a RLS fila_revisao_decidir e revisao_gravar_vinculo também exigem). Nada de
 CPF/CNPJ em log; mensagens de erro são códigos fixos."""
 
+import logging
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import date
+from functools import cache
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Lock
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from app.auth.deps import DbDep, UsuarioAtual, exige_papel
 from app.base_corretores import consultas as q
+from app.base_corretores import receita
 from app.base_corretores import schemas as s
+from app.base_corretores.exportar_excel import TIPO_XLSX, gerar
 from app.base_corretores.revisao import ErroDecisao
 
 PAPEIS_INTERNOS = ("gestor", "administrativo", "comercial")
@@ -45,6 +54,90 @@ def erros_fila() -> Iterator[None]:
         if codigo == "banco":
             raise
         raise HTTPException(_HTTP_ERRO[codigo], detail=codigo) from None
+
+
+class ArquivoExcel(Response):
+    media_type = TIPO_XLSX
+
+
+def _ocultar_cnpj_httpx(registro: logging.LogRecord) -> bool:
+    args = registro.args
+    if isinstance(args, tuple) and len(args) > 1 and isinstance(args[1], httpx.URL):
+        url = str(args[1])
+        for prefixo in (receita.BRASILAPI, receita.RECEITAWS):
+            if url.startswith(prefixo.split("{")[0]):
+                registro.args = (args[0], prefixo.format("[mascarado]"), *args[2:])
+                break
+    return True
+
+
+logging.getLogger("httpx").addFilter(_ocultar_cnpj_httpx)
+_lock_receita = Lock()
+
+
+@cache
+def _cache_receita() -> TemporaryDirectory[str]:
+    return TemporaryDirectory(prefix="crm-receita-")
+
+
+@router.get(
+    "/exportar.xlsx",
+    response_class=ArquivoExcel,
+    responses={200: {"content": {TIPO_XLSX: {"schema": {"type": "string", "format": "binary"}}}}},
+)
+def exportar(
+    db: DbDep,
+    busca: Annotated[str | None, Query(max_length=200)] = None,
+    seguradora: Annotated[str | None, Query(max_length=40)] = None,
+    situacao: Annotated[list[s.FiltroSituacao] | None, Query()] = None,
+) -> ArquivoExcel:
+    itens = q.listar_base(db, busca, seguradora, situacao).itens
+    return ArquivoExcel(
+        gerar(itens, q.seguradoras(db)),
+        headers={
+            "Content-Disposition": f'attachment; filename="base-digital-{date.today()}.xlsx"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+def _receita_nao_encontrada(resposta: httpx.Response) -> bool:
+    if resposta.status_code == 404:
+        return True
+    if resposta.status_code != 200 or resposta.request.url.host != "receitaws.com.br":
+        return False
+    try:
+        resposta.read()
+        dados = resposta.json()
+    except ValueError:
+        return False
+    return (
+        isinstance(dados, dict)
+        and dados.get("status") == "ERROR"
+        and "não encontrad" in str(dados.get("message", "")).lower()
+    )
+
+
+@router.post("/receita", responses={404: {}, 503: {}})
+def consultar_receita(corpo: s.ReceitaEntrada) -> s.ReceitaSaida:
+    ausente = False
+
+    def registrar(resposta: httpx.Response) -> None:
+        nonlocal ausente
+        ausente |= _receita_nao_encontrada(resposta)
+
+    # O serviço compartilha o limite da ReceitaWS e usa arquivo temporário por CNPJ.
+    with _lock_receita, receita.cliente_http() as cliente:
+        cliente.event_hooks["response"].append(registrar)
+        try:
+            dados = receita.consultar(corpo.cnpj, Path(_cache_receita().name), cliente)
+        except OSError:
+            raise HTTPException(503, detail="receita_indisponivel") from None
+    if dados is None:
+        if ausente:
+            raise HTTPException(404, detail="cnpj_nao_encontrado")
+        raise HTTPException(503, detail="receita_indisponivel")
+    return s.ReceitaSaida(**dados._asdict())
 
 
 @router.get("")

@@ -1106,6 +1106,170 @@
         }
       }
     },
+    "/base-corretores/exportar.xlsx": {
+      "get": {
+        "tags": [
+          "base-corretores"
+        ],
+        "summary": "Exportar",
+        "operationId": "exportar_base_corretores_exportar_xlsx_get",
+        "parameters": [
+          {
+            "name": "busca",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Busca"
+            }
+          },
+          {
+            "name": "seguradora",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Seguradora"
+            }
+          },
+          {
+            "name": "situacao",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "cadastrado",
+                          "filial",
+                          "em_processo",
+                          "outra_assessoria",
+                          "nao_tem_interesse",
+                          "sem_cadastro",
+                          "nao_aprovado",
+                          "produtor"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "const": "vazio",
+                        "type": "string"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Situacao"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/base-corretores/receita": {
+      "post": {
+        "tags": [
+          "base-corretores"
+        ],
+        "summary": "Consultar Receita",
+        "operationId": "consultar_receita_base_corretores_receita_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReceitaEntrada"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceitaSaida"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/base-corretores": {
       "get": {
         "tags": [
@@ -5107,8 +5271,8 @@
               {
                 "type": "string",
                 "enum": [
-                  "pj",
-                  "pf"
+                  "pf",
+                  "pj"
                 ]
               },
               {
@@ -7990,6 +8154,100 @@
           "fonte"
         ],
         "title": "RankingCorretoraItem"
+      },
+      "ReceitaEntrada": {
+        "properties": {
+          "cnpj": {
+            "type": "string",
+            "maxLength": 30,
+            "title": "Cnpj"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cnpj"
+        ],
+        "title": "ReceitaEntrada"
+      },
+      "ReceitaSaida": {
+        "properties": {
+          "razao_social": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Razao Social"
+          },
+          "nome_fantasia": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nome Fantasia"
+          },
+          "municipio": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Municipio"
+          },
+          "bairro": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bairro"
+          },
+          "uf": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uf"
+          },
+          "situacao": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Situacao"
+          }
+        },
+        "type": "object",
+        "required": [
+          "razao_social",
+          "nome_fantasia",
+          "municipio",
+          "bairro",
+          "uf",
+          "situacao"
+        ],
+        "title": "ReceitaSaida"
       },
       "RefPortal": {
         "properties": {

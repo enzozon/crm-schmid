@@ -103,8 +103,8 @@ def listar_base(
     busca: str | None,
     seguradora: str | None,
     situacoes: list[s.FiltroSituacao] | None,
-    pagina: int,
-    por_pagina: int,
+    pagina: int = 1,
+    por_pagina: int | None = None,
 ) -> s.PaginaBase:
     """Filtro de situação (nomes da planilha; "vazio" = sem informação) naquela seguradora ou,
     sem seguradora, em qualquer uma. contagem_situacao ignora o filtro de situação."""
@@ -156,10 +156,11 @@ def listar_base(
                 vinculos=vinculos,
             )
         )
-    inicio = (pagina - 1) * por_pagina
-    return s.PaginaBase(
-        itens=itens[inicio : inicio + por_pagina], total=len(itens), contagem_situacao=contagem
-    )
+    total = len(itens)
+    if por_pagina is not None:
+        inicio = (pagina - 1) * por_pagina
+        itens = itens[inicio : inicio + por_pagina]
+    return s.PaginaBase(itens=itens, total=total, contagem_situacao=contagem)
 
 
 def ficha(db: Session, corretor_id: uuid.UUID) -> s.Ficha | None:

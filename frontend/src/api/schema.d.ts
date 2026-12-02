@@ -300,6 +300,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/base-corretores/exportar.xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Exportar */
+        get: operations["exportar_base_corretores_exportar_xlsx_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/base-corretores/receita": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Consultar Receita */
+        post: operations["consultar_receita_base_corretores_receita_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/base-corretores": {
         parameters: {
             query?: never;
@@ -1360,7 +1394,7 @@ export interface components {
             /** Uf */
             uf?: string | null;
             /** Tipo */
-            tipo?: ("pj" | "pf") | null;
+            tipo?: ("pf" | "pj") | null;
             /** Nome */
             nome?: string | null;
             /** Documento */
@@ -2140,6 +2174,26 @@ export interface components {
             itens: number | null;
             /** Fonte */
             fonte: ("mapa_pdf" | "bi_xlsx" | "premio_aceito_xls" | "api_bradesco") | null;
+        };
+        /** ReceitaEntrada */
+        ReceitaEntrada: {
+            /** Cnpj */
+            cnpj: string;
+        };
+        /** ReceitaSaida */
+        ReceitaSaida: {
+            /** Razao Social */
+            razao_social: string | null;
+            /** Nome Fantasia */
+            nome_fantasia: string | null;
+            /** Municipio */
+            municipio: string | null;
+            /** Bairro */
+            bairro: string | null;
+            /** Uf */
+            uf: string | null;
+            /** Situacao */
+            situacao: string | null;
         };
         /** RefPortal */
         RefPortal: {
@@ -3585,6 +3639,114 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    exportar_base_corretores_exportar_xlsx_get: {
+        parameters: {
+            query?: {
+                busca?: string | null;
+                seguradora?: string | null;
+                situacao?: (("cadastrado" | "filial" | "em_processo" | "outra_assessoria" | "nao_tem_interesse" | "sem_cadastro" | "nao_aprovado" | "produtor") | "vazio")[] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    consultar_receita_base_corretores_receita_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReceitaEntrada"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceitaSaida"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
