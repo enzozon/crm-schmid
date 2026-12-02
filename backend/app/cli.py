@@ -38,6 +38,7 @@ from app.auth.seguranca import EMAIL_PADRAO, canonizar_email, gerar_hash_senha
 from app.base_corretores import relatorios
 from app.base_corretores.adapters import ADAPTERS, FONTES, PARCIAIS
 from app.base_corretores.cruzamento import cruzar
+from app.base_corretores.exportar_prototipo import exportar
 from app.base_corretores.importador import importar as importar_planilha
 from app.base_corretores.planilha import ErroPlanilha, ler_planilha
 from app.base_corretores.receita import adotar_receita, cliente_http, enriquecer
@@ -360,6 +361,28 @@ def gerar_revisao_cli(tenant: UUID, saida: Path | None) -> int:
     return 0
 
 
+def exportar_prototipo_cli(tenant: UUID, saida: Path) -> int:
+    """Grava o dados.js dos protótipos (dado real só no disco); imprime só contagens."""
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        with engine.begin() as conn:
+            n_corretores, n_fila = exportar(conn, tenant, saida)
+    except DBAPIError:
+        print("Falha de banco na exportação.", file=sys.stderr)
+        return 1
+    except Exception:  # noqa: BLE001 — sem traceback: a mensagem pode citar dado de corretor
+        print("Erro inesperado na exportação.", file=sys.stderr)
+        return 1
+    finally:
+        engine.dispose()
+    print(f"Corretores: {n_corretores}; fila: {n_fila}")
+    return 0
+
+
 def aplicar_revisao_cli(arquivo: Path, tenant: UUID, email: str) -> int:
     """Aplica as decisões como crm_app na sessão do gestor (a RLS garante "só gestor"); o dono
     só resolve o gestor e abre/fecha a sessão. Imprime contagens e erros como linha + código."""
@@ -489,6 +512,9 @@ def main(argv: list[str] | None = None) -> int:
     ger = base_acoes.add_parser("gerar-revisao", help="xlsx com os itens abertos da revisão")
     ger.add_argument("--tenant", required=True, type=UUID)
     ger.add_argument("--saida", type=Path)
+    exp = base_acoes.add_parser("exportar-prototipo", help="gera o dados.js dos protótipos")
+    exp.add_argument("--tenant", required=True, type=UUID)
+    exp.add_argument("--saida", required=True, type=Path)
     apl = base_acoes.add_parser("aplicar-revisao", help="aplica a coluna DECISAO (só gestor)")
     apl.add_argument("arquivo", type=Path)
     apl.add_argument("--tenant", required=True, type=UUID)
@@ -498,6 +524,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.comando == "base-corretores" and args.acao == "adotar-receita":
         return adotar_receita_cli(args.tenant)
+    if args.comando == "base-corretores" and args.acao == "exportar-prototipo":
+        return exportar_prototipo_cli(args.tenant, args.saida)
     if args.comando == "base-corretores" and args.acao == "gerar-revisao":
         return gerar_revisao_cli(args.tenant, args.saida)
     if args.comando == "base-corretores" and args.acao == "aplicar-revisao":
