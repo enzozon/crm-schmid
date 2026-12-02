@@ -20,12 +20,12 @@ from app.auth.deps import (
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
-Senha = Annotated[str, Field(min_length=12, max_length=256)]
-Token = Annotated[str, Field(min_length=1, max_length=200)]
+Senha = Annotated[str, Field(min_length=12, max_length=256, repr=False)]
+Token = Annotated[str, Field(min_length=1, max_length=200, repr=False)]
 
 
 class LoginIn(BaseModel):
-    email: Annotated[str, Field(min_length=3, max_length=320)]
+    email: Annotated[str, Field(min_length=3, max_length=320, repr=False)]
     senha: Senha
 
 

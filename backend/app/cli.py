@@ -3,6 +3,7 @@ uv run python -m app.cli anonimizar-corretores  (retenção LGPD da carteira, sp
 uv run python -m app.cli anonimizar-producao  (segurado do prêmio aceito, 5 anos; spec 007).
 uv run python -m app.cli importar-producao <arquivo> --tenant <id>
 uv run python -m app.cli limpar-previas-producao  (prévias expiradas, todos os tenants; spec 007).
+uv run python -m app.cli expurgar-auditoria  (auditorias com mais de 5 anos; spec 012).
 
 Atômico e único: auth_criar_primeiro_gestor usa pg_advisory_xact_lock e recusa se já existir
 qualquer gestor; cria o inquilino Schmid se faltar. Só o operador roda: conecta como crm_owner
@@ -11,6 +12,7 @@ qualquer gestor; cria o inquilino Schmid se faltar. Só o operador roda: conecta
 
 import argparse
 import getpass
+import logging
 import re
 import secrets
 import sys
@@ -25,6 +27,7 @@ from sqlalchemy.orm import Session
 
 from app.auth.seguranca import EMAIL_PADRAO, canonizar_email, gerar_hash_senha
 from app.db import sqlalchemy_url
+from app.logs import configurar_logs
 from app.producao.importacoes import MAX_ARQUIVO, gravar_previa, publicar
 from app.producao.schemas import ConfirmarImportacaoRequest
 from app.settings import get_settings
@@ -169,6 +172,11 @@ ROTINAS = {
         "Prévias limpas",
         "descarta prévias de produção expiradas e apaga suas linhas",
     ),
+    "expurgar-auditoria": (
+        "auditoria_expurgar",
+        "Registros de auditoria expurgados",
+        "apaga auditorias com mais de 5 anos (todas as tabelas auditoria_*)",
+    ),
 }
 
 
@@ -196,5 +204,16 @@ def main(argv: list[str] | None = None) -> int:
     return criar_gestor(args.email, args.nome)
 
 
+def executar(argv: list[str] | None = None) -> int:
+    """Mesma política de log da API; falha inesperada sai só como classe/SQLSTATE/frames no
+    stderr (JSON), sem a mensagem do driver nem o SQL."""
+    configurar_logs(get_settings().app_env)
+    try:
+        return main(argv)
+    except Exception:
+        logging.getLogger("app.cli").exception("Falha no comando")
+        return 1
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(executar())

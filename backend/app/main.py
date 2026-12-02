@@ -1,7 +1,10 @@
 import logging
-import re
+import time
+import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from functools import cache
+from typing import Any
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request, Response
@@ -12,11 +15,14 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.auth.deps import papel_da_sessao, token_do_cookie
 from app.auth.rotas import router as auth_router
 from app.corretores.rotas import router as corretores_router
 from app.db import conferir_papeis
+from app.logs import configurar_logs, mascarar, request_id_var
 from app.portal.rotas import router as portal_router
 from app.producao.rotas import router as producao_router
 from app.settings import get_settings
@@ -32,35 +38,86 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     yield
 
 
-app = FastAPI(title="CRM Schmid API", lifespan=lifespan)
+configurar_logs(get_settings().app_env)
+app = FastAPI(title="CRM Schmid API", lifespan=lifespan, debug=False)
 
-
-def sem_query_string(registro: logging.LogRecord) -> bool:
-    """Log de acesso sem `?…`: a busca leva CPF/CNPJ (args: cliente, método, caminho…).
-    Registro já formatado (sem args): corta a query string dentro da própria mensagem."""
-    args = registro.args
-    if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str):
-        registro.args = (*args[:2], args[2].split("?", 1)[0], *args[3:])
-    elif not args and isinstance(registro.msg, str):
-        registro.msg = re.sub(r"\?[^\s\"]*", "", registro.msg)
-    return True
-
-
-logging.getLogger("uvicorn.access").addFilter(sem_query_string)
 
 METODOS_SEGUROS = {"GET", "HEAD", "OPTIONS"}
 
 
+MENSAGENS_422 = {
+    "missing": "Campo obrigatório",
+    "extra_forbidden": "Campo não permitido",
+    "string_too_short": "Texto curto demais",
+    "string_too_long": "Texto longo demais",
+    "string_pattern_mismatch": "Formato inválido",
+    "uuid_parsing": "Identificador inválido",
+    "date_from_datetime_parsing": "Data inválida",
+    "date_parsing": "Data inválida",
+    "enum": "Opção inválida",
+    "literal_error": "Opção inválida",
+    "json_invalid": "JSON inválido",
+}
+
+
+@cache
+def _campos_conhecidos() -> frozenset[str]:
+    """Nomes estáticos de campos e parâmetros do contrato (OpenAPI); o resto do `loc` é do
+    cliente (chave de dict, campo extra) e pode trazer um CPF."""
+    nomes: set[str] = set()
+
+    def visitar(no: Any) -> None:
+        if isinstance(no, dict):
+            nomes.update(no.get("properties", {}) or {})
+            for parametro in no.get("parameters", []) or []:
+                if isinstance(parametro, dict) and "name" in parametro:
+                    nomes.add(parametro["name"])
+            for valor in no.values():
+                visitar(valor)
+        elif isinstance(no, list):
+            for valor in no:
+                visitar(valor)
+
+    visitar(app.openapi())
+    return frozenset(nomes)
+
+
+def _textos(valor: Any) -> list[str]:
+    if isinstance(valor, dict):
+        return [t for v in valor.values() for t in _textos(v)] + [str(k) for k in valor]
+    if isinstance(valor, list | tuple):
+        return [t for v in valor for t in _textos(v)]
+    return [str(valor)] if valor is not None else []
+
+
+def _mensagem_422(erro: dict[str, Any]) -> str:
+    """Mensagem por código conhecido. `value_error` é escrito por nós (UX), mas só passa se não
+    ecoar a entrada nem tiver dado pessoal."""
+    tipo = erro.get("type", "")
+    if tipo in MENSAGENS_422:
+        return MENSAGENS_422[tipo]
+    if tipo in ("value_error", "assertion_error"):
+        msg = str(erro.get("msg", ""))
+        ecoa = any(len(t) >= 3 and t in msg for t in _textos(erro.get("input")))
+        if not ecoa and mascarar(msg) == msg:
+            return msg
+    return "Valor inválido"
+
+
 @app.exception_handler(RequestValidationError)
 async def validacao_sem_eco(_request: Request, exc: RequestValidationError) -> JSONResponse:
-    """422 sem o valor enviado (senhas, tokens): remove input/ctx/url de cada erro.
-    Campo extra: a chave é do cliente (pode ser um CPF), então vira `campo_desconhecido`."""
+    """422 sem nada da entrada (senhas, tokens, CPF em chave): só `type`, `loc` com campos
+    estáticos e índices, e `msg` gerada pelo código do erro."""
+    campos = _campos_conhecidos()
     erros = []
     for erro in exc.errors():
-        limpo = {k: v for k, v in erro.items() if k not in ("input", "ctx", "url")}
+        loc = list(erro.get("loc", ()))
+        limpo_loc = loc[:1] + [
+            p if isinstance(p, int) or p in campos else "campo_desconhecido" for p in loc[1:]
+        ]
         if erro.get("type") == "extra_forbidden":
-            limpo["loc"] = (*erro["loc"][:-1], "campo_desconhecido")
-        erros.append(limpo)
+            limpo_loc[-1] = "campo_desconhecido"
+        erros.append({"type": erro.get("type"), "loc": limpo_loc, "msg": _mensagem_422(erro)})
     return JSONResponse(status_code=422, content={"detail": jsonable_encoder(erros)})
 
 
@@ -149,6 +206,65 @@ async def csrf_e_cabecalhos(
     return resposta
 
 
+_acesso = logging.getLogger("app.acesso")
+_erro = logging.getLogger("app.erro")
+
+
+class Observabilidade:
+    """ASGI: request id (UUID4 gerado sempre; o do cliente é ignorado), log de acesso com a rota
+    template (sem caminho bruto, query nem IP) e 500 genérico. Engole a exceção depois de logar
+    uma vez: o Uvicorn/ServerErrorMiddleware não a registram de novo."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        request_id = str(uuid.uuid4())
+        contexto = request_id_var.set(request_id)
+        inicio = time.perf_counter()
+        estado = {"status": 500, "iniciada": False}
+
+        async def enviar(mensagem: Message) -> None:
+            if mensagem["type"] == "http.response.start":
+                estado["iniciada"] = True
+                estado["status"] = mensagem["status"]
+                MutableHeaders(scope=mensagem)["X-Request-ID"] = request_id
+            await send(mensagem)
+
+        try:
+            await self.app(scope, receive, enviar)
+        except Exception:
+            _erro.exception("Erro não tratado")
+            if not estado["iniciada"]:
+                resposta = JSONResponse(
+                    {"detail": "Erro interno", "request_id": request_id},
+                    status_code=500,
+                    headers={
+                        "X-Request-ID": request_id,
+                        "Cache-Control": "no-store",
+                        "X-Content-Type-Options": "nosniff",
+                    },
+                )
+                await resposta(scope, receive, send)
+        finally:
+            rota = getattr(scope.get("route"), "path", None) or "<nao_mapeada>"
+            _acesso.info(
+                "acesso",
+                extra={
+                    "metodo": scope.get("method"),
+                    "rota": rota,
+                    "status": estado["status"],
+                    "duracao_ms": round((time.perf_counter() - inicio) * 1000, 1),
+                },
+            )
+            request_id_var.reset(contexto)
+
+
+app.add_middleware(Observabilidade)
+
 # Por último = mais externo: o preflight e as respostas 403 do CSRF levam os cabeçalhos CORS.
 _origem = get_settings().frontend_origin
 app.add_middleware(
@@ -157,7 +273,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
     allow_headers=["Content-Type", "X-Requested-With"],
-    expose_headers=["Retry-After", "Content-Disposition"],
+    expose_headers=["Retry-After", "Content-Disposition", "X-Request-ID"],
 )
 
 app.include_router(auth_router)

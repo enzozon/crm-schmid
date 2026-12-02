@@ -231,7 +231,7 @@ def test_limpar_remove_expirados(auth_engine: Engine, owner_engine: Engine) -> N
         conn.execute(text("TRUNCATE login_tentativas"))
 
 
-def test_limpar_retem_auditoria_por_5_anos(
+def test_expurgo_retem_auditoria_por_5_anos(
     auth_engine: Engine, owner_engine: Engine, tenant: uuid.UUID
 ) -> None:
     with owner_engine.begin() as conn:
@@ -243,9 +243,11 @@ def test_limpar_retem_auditoria_por_5_anos(
             ),
             {"t": tenant},
         )
-    with auth_engine.begin() as conn:
+    with auth_engine.begin() as conn:  # spec 012: auth_limpar não expurga mais auditoria
         conn.execute(text("SELECT auth_limpar()"))
-    with owner_engine.connect() as conn:
+    with owner_engine.begin() as conn:
+        assert conn.execute(text("SELECT count(*) FROM auditoria_auth")).scalar_one() == 2
+        conn.execute(text("SELECT auditoria_expurgar()"))  # só o operador (crm_owner)
         eventos = conn.execute(text("SELECT evento FROM auditoria_auth")).scalars().all()
     assert eventos == ["fica"]
 
