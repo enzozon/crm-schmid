@@ -10,7 +10,7 @@ from sqlalchemy import Engine, text
 
 from app.auth.deps import nome_cookie
 from app.cli import main as cli
-from app.main import sem_query_string
+from app.logs import mascarar
 from tests.conftest import novo_cliente
 from tests.producao.test_importadores import pdf, xls, xlsx
 from tests.test_producao_db import DOC_X, MARCADOR, Pessoa
@@ -143,7 +143,7 @@ def test_carteira_ficha_parcelas_e_csv(
             ("cliente", "POST", f"{x}{rota}?busca={MARCADOR}", "1.1", 200),
             None,
         )
-        assert sem_query_string(acesso) and MARCADOR not in acesso.getMessage()
+        assert MARCADOR not in mascarar(acesso.getMessage())
         entrar(cliente, equipe["gestor_t2"])
         assert cliente.get(x).status_code == 404
         assert cliente.post(x + rota, json=corpo).status_code == 404

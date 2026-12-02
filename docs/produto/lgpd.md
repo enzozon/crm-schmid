@@ -1,0 +1,38 @@
+# LGPD — retenção e registros
+
+Fonte das regras: specs 006, 007, 010 e 012. Só política; nada de dado real aqui.
+
+## Logs da aplicação (spec 012)
+- **Retenção: 30 dias** (decisão do Enzo, 2026-12-02). Rotação e armazenamento físico vão com o
+  deploy; nada de envio a serviço externo sem nova decisão.
+- Formato: uma linha JSON por evento (`ts`, `nivel`, `logger`, `msg`, `request_id`; o acesso
+  traz `metodo`, `rota` template, `status`, `duracao_ms`). Sem IP do cliente, sem query string,
+  sem caminho bruto.
+- Mascarados antes de sair: CPF, CNPJ, e-mail, telefone; omitidos: senhas, tokens, cookies,
+  `Authorization`, segredos e nomes de segurado/cliente (por chave). Exceções saem só com
+  classe, SQLSTATE e frames (sem mensagem, SQL, DETAIL ou variáveis).
+- Vale para API, CLI (`python -m app.cli …`) e migrações (`alembic`).
+
+## Logs do PostgreSQL (servidor)
+Configuração recomendada no deploy, para o banco não registrar valores fora da aplicação:
+`log_statement = 'none'`, `log_min_error_statement = panic`, `log_error_verbosity = terse`,
+`log_min_duration_statement = -1`. Mesma retenção de 30 dias.
+
+## Auditorias (tabelas `auditoria_*`)
+| Tabela | O que guarda | Retenção |
+|---|---|---|
+| `auditoria_auth` | evento de autenticação, e-mail mascarado, IP truncado (/24 ou /48) | 5 anos |
+| `auditoria_dados_bancarios` | leitura/gravação/anonimização de dados bancários do corretor | 5 anos |
+| `auditoria_producao` | publicação, vínculo, leitura de parcelas, anonimização | 5 anos |
+| `auditoria_portal` | rota, seguradora cadastrada e referência acessadas pelo corretor | 5 anos |
+
+- Escrita só pelas funções `SECURITY DEFINER` do `crm_owner`; `crm_app`, `crm_auth` e `PUBLIC`
+  não têm privilégio nas tabelas (migração 0009, com inventário da ACL).
+- Expurgo: `uv run python -m app.cli expurgar-auditoria` (operador, `crm_owner`), a agendar no
+  deploy (ex.: diário). Apaga o que tem mais de 5 anos nas quatro tabelas. *Decisão do
+  orquestrador (o expurgo saiu do login e da requisição do corretor), confirmar com o Enzo.*
+
+## Outras retenções já definidas
+- Carteira (spec 006): `anonimizar-corretores` — 5 anos após o fim da parceria; 2 anos se perdido.
+- Produção (spec 007): `anonimizar-producao` — segurado do prêmio aceito, 5 anos;
+  `limpar-previas-producao` — prévias expiradas.

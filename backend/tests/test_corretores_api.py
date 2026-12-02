@@ -13,7 +13,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 
 from app.corretores.rotas import erros_corretor
-from app.main import sem_query_string
+from app.logs import JsonMascarado
 from tests.conftest import criar_usuario, logar, novo_cliente
 from tests.test_carteira_db import gerar_cnpj, gerar_cpf
 
@@ -408,18 +408,23 @@ def test_erro_de_rls_vira_403_generico() -> None:
     assert erro.value.detail == "Operação não permitida"
 
 
-def test_busca_fora_do_log_de_acesso(caplog: pytest.LogCaptureFixture) -> None:
-    """Formato do log de acesso do uvicorn; a query (com documento fictício) é cortada."""
-    with caplog.at_level(logging.INFO, logger="uvicorn.access"):
-        logging.getLogger("uvicorn.access").info(
-            '%s - "%s %s HTTP/%s" %d', "127.0.0.1:1", "GET", f"/corretores?busca={CPF}", "1.1", 200
-        )
-        logging.getLogger("uvicorn.access").info(
-            f'127.0.0.1:1 - "GET /corretores?busca={CPF}&p=2 HTTP/1.1" 200'
-        )
-    assert sem_query_string in logging.getLogger("uvicorn.access").filters
-    assert caplog.messages == ['127.0.0.1:1 - "GET /corretores HTTP/1.1" 200'] * 2
-    assert CPF not in caplog.text
+def test_busca_fora_do_log_de_acesso() -> None:
+    """Formato antigo do uvicorn.access: o handler JSON corta a query (com documento fictício)."""
+    for registro in (
+        logging.makeLogRecord(
+            {
+                "name": "uvicorn.access",
+                "msg": '%s - "%s %s HTTP/%s" %d',
+                "args": ("127.0.0.1:1", "GET", f"/corretores?busca={CPF}", "1.1", 200),
+            }
+        ),
+        logging.makeLogRecord(
+            {"name": "uvicorn.access", "msg": f'"GET /corretores?busca={CPF}&p=2 HTTP/1.1" 200'}
+        ),
+    ):
+        saida = JsonMascarado().format(registro)
+        assert "/corretores HTTP/1.1" in saida
+        assert CPF not in saida and "busca" not in saida
 
 
 def test_campo_extra_422_sem_eco_da_chave(equipe: Equipe) -> None:

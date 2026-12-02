@@ -574,6 +574,7 @@ def test_cors_so_para_frontend_origin(cliente: TestClient) -> None:
     assert set(r.headers["access-control-expose-headers"].split(", ")) == {
         "Retry-After",
         "Content-Disposition",
+        "X-Request-ID",
     }
     r = cliente.get("/health", headers={"Origin": "https://malicioso.exemplo.test"})
     assert "access-control-allow-origin" not in r.headers

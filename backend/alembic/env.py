@@ -3,16 +3,17 @@
 Sem autogenerate: as migrações são escritas à mão (SQL explícito de RLS).
 """
 
+import logging
 import os
-from logging.config import fileConfig
 
 from sqlalchemy import Connection, create_engine, pool, text
 
 from alembic import context
 from app.db import ROLE_CHECK_SQL, sqlalchemy_url
+from app.logs import configurar_logs
 
-if context.config.config_file_name:
-    fileConfig(context.config.config_file_name, disable_existing_loggers=False)
+# Mesma política da API (spec 012): JSON mascarado, SQLAlchemy sem payload, exceção sem valores.
+configurar_logs(os.environ.get("APP_ENV", "development"))
 
 
 def database_url() -> str:
@@ -39,7 +40,7 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
-    engine = create_engine(database_url(), poolclass=pool.NullPool)
+    engine = create_engine(database_url(), poolclass=pool.NullPool, hide_parameters=True)
     with engine.connect() as connection:
         exige_papel_de_migracao(connection)
         context.configure(connection=connection, transaction_per_migration=True)
@@ -47,7 +48,14 @@ def run_migrations_online() -> None:
             context.run_migrations()
 
 
-if context.is_offline_mode():
-    run_migrations_offline()
-else:
-    run_migrations_online()
+try:
+    if context.is_offline_mode():
+        run_migrations_offline()
+    else:
+        run_migrations_online()
+except Exception as erro:
+    if type(erro) is RuntimeError:  # recusa escrita por nós (env.py ou migração), sem dado do banco
+        raise
+    # O texto do driver (DETAIL/CONTEXT/SQL) pode trazer linhas e valores: só classe e frames.
+    logging.getLogger("alembic.env").exception("Falha na migração")
+    raise RuntimeError("Migração falhou; veja o log JSON (classe, SQLSTATE e frames)") from None

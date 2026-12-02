@@ -114,7 +114,7 @@ SEQUENCIAS_SQL = (
 )
 SEQUENCIAS_CRM_APP = {
     (seq, priv)
-    for seq in ("rls_probe_id_seq", "auditoria_auth_id_seq")
+    for seq in ("rls_probe_id_seq",)  # auditoria_auth_id_seq: revogada na 0009 (spec 012)
     for priv in ("USAGE", "SELECT")
 }
 

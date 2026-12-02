@@ -46,13 +46,13 @@ class UsuarioOut(BaseModel):
 
 
 class ConviteIn(BaseModel):
-    email: Annotated[str, Field(max_length=320, pattern=seguranca.EMAIL_PADRAO)]
+    email: Annotated[str, Field(max_length=320, pattern=seguranca.EMAIL_PADRAO, repr=False)]
     nome: Nome
     papel: Papel
 
 
 class ConviteCorretorIn(BaseModel):
-    email: Annotated[str, Field(max_length=320, pattern=seguranca.EMAIL_PADRAO)]
+    email: Annotated[str, Field(max_length=320, pattern=seguranca.EMAIL_PADRAO, repr=False)]
     nome: Nome
     corretor_id: uuid.UUID
 
