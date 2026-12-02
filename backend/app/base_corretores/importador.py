@@ -201,8 +201,9 @@ class _Carga:
         corretor, mudou = atual["id"], False
         gravados = dict(
             self.sql(
+                # só valor gravado pela planilha é sobrescrito; o adotado da Receita (Q26) diverge
                 "SELECT campo, valor_hash FROM procedencia_campos"
-                " WHERE tenant_id = :t AND corretor_id = :c",
+                " WHERE tenant_id = :t AND corretor_id = :c AND fonte = 'planilha'",
                 c=corretor,
             ).all()
         )

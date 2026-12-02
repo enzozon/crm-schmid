@@ -11,6 +11,7 @@ import time
 import unicodedata
 from collections import Counter
 from collections.abc import Callable
+from datetime import date
 from pathlib import Path
 from typing import Any, NamedTuple
 from uuid import UUID
@@ -18,7 +19,7 @@ from uuid import UUID
 import httpx
 from sqlalchemy import Engine, text
 
-from app.base_corretores.importador import inserir_revisao
+from app.base_corretores.importador import MAX_RESUMO, _Carga, _hash, inserir_revisao
 from app.base_corretores.normalizacao import normalizar_nome
 
 BRASILAPI = "https://brasilapi.com.br/api/cnpj/v1/{}"
@@ -201,4 +202,99 @@ def enriquecer(
             if campos := _divergencias(c, r):
                 contagem["divergente"] += 1
                 inserir_revisao(conn, tenant, "divergencia_receita", c.id, {"campos": campos})
+    return contagem
+
+
+# Q26: campo da divergencia_receita -> coluna da Receita adotada no cadastro
+ADOCAO = {"nome": "razao_social_receita", "cidade": "municipio_receita", "bairro": "bairro_receita"}
+CHAVES_ADOCAO = (
+    "itens", "aplicados", "ignorados_nao_ativa", "campos_nome", "campos_cidade", "campos_bairro",
+)  # fmt: skip
+
+
+def adotar_receita(engine: Engine, tenant: UUID) -> Counter[str]:
+    """Q26: adota nome/cidade/bairro da Receita nos itens abertos de divergencia_receita de
+    corretor com situação ATIVA (os demais ficam para a revisão manual). Uma transação por
+    corretor; o valor antigo fica numa interação e a procedência passa a "receita", para a
+    próxima carga da planilha divergir em vez de reverter. itens/aplicados/ignorados contam
+    itens da fila; campos_* contam corretores alterados."""
+    contagem: Counter[str] = Counter(dict.fromkeys(CHAVES_ADOCAO, 0))
+    with engine.begin() as conn:
+        conn.execute(text("SELECT set_config('app.tenant', :s, true)"), {"s": str(tenant)})
+        abertos = conn.execute(
+            text(
+                "SELECT corretor_id, array_agg(id) AS ids, jsonb_agg(payload->'campos')"
+                " AS campos"
+                " FROM fila_revisao WHERE tenant_id = :t AND tipo = 'divergencia_receita'"
+                " AND decisao IS NULL AND corretor_id IS NOT NULL GROUP BY corretor_id"
+            ),
+            {"t": tenant},
+        ).all()
+    for corretor, ids, campos in abertos:
+        contagem["itens"] += len(ids)
+        with engine.begin() as conn:
+            carga = _Carga(conn, tenant, date.today())
+            c = (
+                carga.sql(
+                    "SELECT tipo, nome, nome_fantasia, cidade, bairro, situacao_receita,"
+                    " razao_social_receita, municipio_receita, bairro_receita FROM corretores"
+                    " WHERE tenant_id = :t AND id = :c AND anonimizado_em IS NULL FOR UPDATE",
+                    c=corretor,
+                )
+                .mappings()
+                .first()
+            )
+            if c is None or c["situacao_receita"] != "ATIVA":
+                contagem["ignorados_nao_ativa"] += len(ids)
+                continue
+            pedidos = {k for item in campos if item for k in item}
+            antes: dict[str, Any] = {}
+            for campo, coluna in ADOCAO.items():
+                novo = c[coluna]
+                if campo not in pedidos or novo is None or novo == c[campo]:
+                    continue
+                carga.sql(
+                    f"UPDATE corretores SET {campo} = :v WHERE tenant_id = :t AND id = :c",
+                    v=novo,
+                    c=corretor,
+                )
+                carga.sql(
+                    "INSERT INTO procedencia_campos (tenant_id, corretor_id, campo, valor_hash,"
+                    " fonte) VALUES (:t, :c, :campo, :h, 'receita')"
+                    " ON CONFLICT (tenant_id, corretor_id, campo) DO UPDATE"
+                    " SET valor_hash = EXCLUDED.valor_hash, fonte = EXCLUDED.fonte,"
+                    " gravado_em = now()",
+                    c=corretor,
+                    campo=campo,
+                    h=_hash(novo),
+                )
+                antes[campo] = c[campo]
+                contagem[f"campos_{campo}"] += 1
+            if "nome" in antes and c["nome_fantasia"] is None and c["tipo"] == "pj":
+                # a busca pelo nome antigo da planilha continua achando o corretor
+                carga.sql(
+                    "UPDATE corretores SET nome_fantasia = :n WHERE tenant_id = :t AND id = :c",
+                    n=antes["nome"],
+                    c=corretor,
+                )
+            if antes:
+                resumo = "Q26: dados da Receita adotados; antes: " + ", ".join(
+                    f"{k}={v}" for k, v in antes.items()
+                )
+                carga.sql(
+                    "INSERT INTO interacoes_corretor (tenant_id, corretor_id, autor_id, tipo, em,"
+                    " resumo) VALUES (:t, :c, :a, 'outro', CURRENT_DATE, :r)",
+                    c=corretor,
+                    a=carga.importacao,
+                    r=resumo[:MAX_RESUMO],
+                )
+            carga.sql(
+                "UPDATE fila_revisao SET decisao = 'aprovar', resolvido_por = :u,"
+                " resolvido_em = now(),"
+                " payload = payload || jsonb_build_object('decisao_lote', 'Q26')"
+                " WHERE tenant_id = :t AND id = ANY(:ids) AND decisao IS NULL",
+                u=carga.importacao,
+                ids=list(ids),
+            )
+            contagem["aplicados"] += len(ids)
     return contagem

@@ -11,6 +11,7 @@ uv run python -m app.cli base-corretores cruzar <seguradora> <arquivo> --tenant 
 uv run python -m app.cli base-corretores relatorio carga|conferencia|base-digital --tenant <id>
 uv run python -m app.cli base-corretores gerar-revisao --tenant <id> [--saida arquivo.xlsx]
 uv run python -m app.cli base-corretores aplicar-revisao <xlsx> --tenant <id> --gestor <email>
+uv run python -m app.cli base-corretores adotar-receita --tenant <id>  (Q26, em lote)
 
 Atômico e único: auth_criar_primeiro_gestor usa pg_advisory_xact_lock e recusa se já existir
 qualquer gestor; cria o inquilino Schmid se faltar. Só o operador roda: conecta como crm_owner
@@ -39,7 +40,7 @@ from app.base_corretores.adapters import ADAPTERS, FONTES, PARCIAIS
 from app.base_corretores.cruzamento import cruzar
 from app.base_corretores.importador import importar as importar_planilha
 from app.base_corretores.planilha import ErroPlanilha, ler_planilha
-from app.base_corretores.receita import cliente_http, enriquecer
+from app.base_corretores.receita import adotar_receita, cliente_http, enriquecer
 from app.base_corretores.revisao import aplicar_revisao_xlsx, gerar_revisao_xlsx
 from app.base_corretores.susep import cruzar_susep
 from app.db import make_app_engine, sqlalchemy_url
@@ -222,6 +223,27 @@ def enriquecer_receita(tenant: UUID, cache: Path, renovar: bool) -> int:
         return 1
     except Exception:  # noqa: BLE001 — sem traceback: a mensagem pode citar dado de corretor
         print("Erro inesperado no enriquecimento; reexecute para retomar.", file=sys.stderr)
+        return 1
+    finally:
+        engine.dispose()
+    print(dict(contagem))
+    return 0
+
+
+def adotar_receita_cli(tenant: UUID) -> int:
+    """Q26: adota nome/cidade/bairro da Receita (corretor ATIVA); imprime só contagens."""
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        contagem = adotar_receita(engine, tenant)
+    except DBAPIError:
+        print("Falha de banco na adoção; reexecute para retomar.", file=sys.stderr)
+        return 1
+    except Exception:  # noqa: BLE001 — sem traceback: a mensagem pode citar dado de corretor
+        print("Erro inesperado na adoção; reexecute para retomar.", file=sys.stderr)
         return 1
     finally:
         engine.dispose()
@@ -471,7 +493,11 @@ def main(argv: list[str] | None = None) -> int:
     apl.add_argument("arquivo", type=Path)
     apl.add_argument("--tenant", required=True, type=UUID)
     apl.add_argument("--gestor", required=True, help="e-mail do gestor que decide")
+    ado = base_acoes.add_parser("adotar-receita", help="Q26: adota os dados da Receita (ATIVA)")
+    ado.add_argument("--tenant", required=True, type=UUID)
     args = parser.parse_args(argv)
+    if args.comando == "base-corretores" and args.acao == "adotar-receita":
+        return adotar_receita_cli(args.tenant)
     if args.comando == "base-corretores" and args.acao == "gerar-revisao":
         return gerar_revisao_cli(args.tenant, args.saida)
     if args.comando == "base-corretores" and args.acao == "aplicar-revisao":
