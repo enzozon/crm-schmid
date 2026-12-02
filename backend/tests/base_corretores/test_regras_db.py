@@ -9,6 +9,7 @@ from app import cli
 from app.base_corretores.importador import inserir_revisao
 from app.base_corretores.regras import CHAVES, aplicar_regras
 from tests.base_corretores.test_importador_db import carregar, consultar, corretor
+from tests.conftest import criar_inquilino
 from tests.fixtures.base_corretores.gerar_planilha import ALFA, BETA, GAMA, ZETA
 
 ZEROS = dict.fromkeys(CHAVES, 0)
@@ -201,3 +202,63 @@ def test_cli_imprime_contagem(owner_engine: Engine, tenant: uuid.UUID, capsys: A
     carregar(owner_engine, tenant)
     assert cli.main(["base-corretores", "aplicar-regras", "--tenant", str(tenant)]) == 0
     assert "'fechado_susep_faltando': 1" in capsys.readouterr().out
+
+
+def test_reimportar_apos_preencher_nao_gera_divergencia(
+    owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    carregar(owner_engine, tenant)
+    sql(
+        owner_engine,
+        "UPDATE corretores SET situacao_receita = 'ATIVA', municipio_receita = 'SERRA',"
+        " bairro_receita = 'CENTRO', uf_receita = 'ES'",
+    )
+    feito = regras(owner_engine, tenant)
+    assert feito["cidade_preenchida"] + feito["bairro_preenchido"] + feito["uf_preenchida"] > 0
+    antes = consultar(owner_engine, "SELECT count(*) AS n FROM fila_revisao")[0].n
+    campos = consultar(owner_engine, "SELECT id, cidade, bairro, uf FROM corretores ORDER BY id")
+    carregar(owner_engine, tenant)
+    assert consultar(owner_engine, "SELECT count(*) AS n FROM fila_revisao")[0].n == antes
+    depois = consultar(owner_engine, "SELECT id, cidade, bairro, uf FROM corretores ORDER BY id")
+    assert depois == campos
+
+
+def test_outro_inquilino_e_item_resolvido_intocados(
+    owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    carregar(owner_engine, tenant)
+    # item já decidido por humano: nem decisao nem resolvido_em mudam
+    gestor = consultar(owner_engine, "SELECT id FROM usuarios LIMIT 1")[0].id
+    sql(
+        owner_engine,
+        "UPDATE fila_revisao SET decisao = 'aprovar', resolvido_por = :u, resolvido_em = now()"
+        " WHERE tipo = 'susep_faltando'",
+        u=gestor,
+    )
+    outro = criar_inquilino(owner_engine, "Outra")
+    carregar(owner_engine, outro)
+    sql(
+        owner_engine,
+        "UPDATE corretores SET situacao_receita = 'ATIVA', municipio_receita = 'SERRA'"
+        " WHERE tenant_id = :o",
+        o=outro,
+    )
+    assert regras(owner_engine, tenant) == ZEROS  # nada no inquilino, item humano intacto
+    humanos = consultar(
+        owner_engine, "SELECT decisao FROM fila_revisao WHERE tipo = 'susep_faltando'"
+    )
+    assert sorted(r.decisao or "" for r in humanos) == ["", "aprovar"]
+    aberto = consultar(
+        owner_engine,
+        "SELECT count(*) AS n FROM fila_revisao WHERE tenant_id = :o AND decisao IS NULL",
+        o=outro,
+    )[0].n
+    assert aberto > 0  # fila do outro inquilino segue aberta
+    after = consultar(
+        owner_engine,
+        "SELECT count(*) FILTER (WHERE cidade IS NULL) AS vazias,"
+        " count(*) FILTER (WHERE etapa = 'prospecto') AS pros FROM corretores"
+        " WHERE tenant_id = :o",
+        o=outro,
+    )[0]
+    assert after.vazias > 0 and after.pros > 0  # nada preenchido nem promovido lá

@@ -11,7 +11,7 @@ from uuid import UUID
 from sqlalchemy import Connection
 
 from app.base_corretores.estado import POSITIVOS, susep_alerta
-from app.base_corretores.importador import _Carga, _hash
+from app.base_corretores.importador import FONTE_SUBSTITUIDA, SUFIXO_SUBSTITUIDA, _Carga, _hash
 
 CHAVES = (
     "fechado_susep_faltando", "fechado_divergencia_status", "fechado_divergencia_susep",
@@ -69,7 +69,7 @@ def aplicar_regras(conn: Connection, tenant: UUID) -> Counter[str]:
         ("uf", "uf_receita", "uf_preenchida"),
     ):
         vazios = carga.sql(
-            f"SELECT id, {coluna} AS valor FROM corretores WHERE tenant_id = :t"
+            f"SELECT id, {coluna} AS valor, {campo} AS antigo FROM corretores WHERE tenant_id = :t"
             f" AND anonimizado_em IS NULL AND situacao_receita = 'ATIVA'"
             f" AND coalesce(btrim({campo}), '') = '' AND coalesce(btrim({coluna}), '') <> ''"
         ).all()
@@ -79,16 +79,22 @@ def aplicar_regras(conn: Connection, tenant: UUID) -> Counter[str]:
                 v=c.valor,
                 c=c.id,
             )
-            carga.sql(
-                "INSERT INTO procedencia_campos (tenant_id, corretor_id, campo, valor_hash, fonte)"
-                " VALUES (:t, :c, :campo, :h, 'receita')"
-                " ON CONFLICT (tenant_id, corretor_id, campo) DO UPDATE"
-                " SET valor_hash = EXCLUDED.valor_hash, fonte = EXCLUDED.fonte,"
-                " gravado_em = now()",
-                c=c.id,
-                campo=campo,
-                h=_hash(c.valor),
-            )
+            # como adotar_receita: o marcador impede a carga seguinte de divergir da planilha
+            for chave_proc, fonte, valor in (
+                (campo, "receita", c.valor),
+                (campo + SUFIXO_SUBSTITUIDA, FONTE_SUBSTITUIDA, (c.antigo or "").strip() or None),
+            ):
+                carga.sql(
+                    "INSERT INTO procedencia_campos (tenant_id, corretor_id, campo, valor_hash,"
+                    " fonte) VALUES (:t, :c, :campo, :h, :f)"
+                    " ON CONFLICT (tenant_id, corretor_id, campo) DO UPDATE"
+                    " SET valor_hash = EXCLUDED.valor_hash, fonte = EXCLUDED.fonte,"
+                    " gravado_em = now()",
+                    c=c.id,
+                    campo=chave_proc,
+                    h=_hash(valor),
+                    f=fonte,
+                )
         contagem[chave] = len(vazios)
 
     promover = [
@@ -96,6 +102,8 @@ def aplicar_regras(conn: Connection, tenant: UUID) -> Counter[str]:
         for c in carga.sql(
             "SELECT c.id, c.susep_situacao, c.susep_consultada_em FROM corretores c"
             " WHERE c.tenant_id = :t AND c.etapa = 'prospecto' AND c.anonimizado_em IS NULL"
+            # shortcut: CHECK corretores_ativo_susep exige número; Task 9 (0008a) aceita
+            # susep_situacao ATIVO — remover esta condição depois
             " AND c.susep IS NOT NULL AND c.susep_consultada_em IS NOT NULL AND EXISTS ("
             " SELECT 1 FROM vinculos_seguradora v WHERE v.tenant_id = c.tenant_id"
             " AND v.corretor_id = c.id AND v.status_verificado::text = ANY(:pos))",
