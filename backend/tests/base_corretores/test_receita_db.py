@@ -1,5 +1,8 @@
 """Enriquecimento pela Receita no banco (spec 011, regra 8). Só dados fictícios."""
 
+import io
+import logging
+import re
 import uuid
 from pathlib import Path
 from typing import Any
@@ -11,6 +14,8 @@ from sqlalchemy import Engine, text
 from app.base_corretores.importador import importar
 from app.base_corretores.planilha import ler_planilha
 from app.base_corretores.receita import enriquecer
+from app.logs import configurar_logs
+from app.settings import get_settings
 from tests.base_corretores.test_importador_db import CARGA, FIXTURE
 from tests.fixtures.base_corretores.gerar_planilha import ALFA, BETA, GAMA
 
@@ -124,3 +129,49 @@ def test_erro_no_segundo_mantem_o_primeiro(
         owner_engine, "SELECT situacao_receita FROM corretores WHERE documento = :d", d=docs[0]
     )
     assert primeiro[0].situacao_receita == "ATIVA"
+
+
+MUDANCAS = {
+    "anonimizado": "UPDATE corretores SET anonimizado_em = now(), documento = NULL"
+    " WHERE documento = :d",
+    "documento_trocado": "UPDATE corretores SET documento = '11222333000181' WHERE documento = :d",
+}
+
+
+@pytest.mark.parametrize("mudanca", MUDANCAS)
+def test_mudou_durante_consulta_nao_grava_nem_cria_revisao(
+    owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path, mudanca: str
+) -> None:
+    lidas, contatos = ler_planilha(FIXTURE)
+    with owner_engine.begin() as conn:
+        importar(conn, tenant, lidas, contatos, CARGA)
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        doc = req.url.path.rstrip("/").split("/")[-1]
+        if doc != ALFA:
+            return httpx.Response(404)
+        with owner_engine.begin() as conn:  # a mudança acontece entre a consulta e a gravação
+            conn.execute(text(MUDANCAS[mudanca]), {"d": ALFA})
+        return httpx.Response(200, json=brasil(ALFA, "OUTRA RAZAO SA", "Baixada"))
+
+    contagem = enriquecer(
+        owner_engine, tenant, tmp_path,
+        httpx.Client(transport=httpx.MockTransport(handler)), lambda s: None,
+    )  # fmt: skip
+    assert contagem["mudou_durante_consulta"] == 1 and contagem["inativar"] == 0
+    assert not consulta(owner_engine, "SELECT 1 FROM corretores WHERE situacao_receita IS NOT NULL")
+    assert not consulta(owner_engine, "SELECT 1 FROM fila_revisao WHERE tipo::text LIKE '%receita'")
+
+
+def test_logs_do_cli_sem_documento(
+    owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    saida = io.StringIO()
+    configurar_logs("production", stream=saida)  # o que cli.executar faz antes de qualquer comando
+    try:
+        with caplog.at_level(logging.DEBUG):
+            rodar(owner_engine, tenant, tmp_path, {ALFA: brasil(ALFA, "ALFA LTDA", "Ativa")})
+    finally:
+        configurar_logs(get_settings().app_env)
+    textos = [saida.getvalue(), *(r.getMessage() for r in caplog.records)]
+    assert not any(re.search(r"\d{11,14}", t) for t in textos)

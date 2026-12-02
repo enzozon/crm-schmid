@@ -280,6 +280,7 @@
       const badge = document.getElementById('cnpjValidBadge');
       if (!dig.length) { badge.className = 'badge badge-neutral'; badge.textContent = 'Aguardando CNPJ'; }
       else if (dig.length < 14) { badge.className = 'badge badge-warn'; badge.textContent = `${dig.length}/14 dígitos`; }
+      else if (dados.corretores.some(c => SchmidData.onlyDigits(c.cnpj) === dig)) { badge.className = 'badge badge-neutral'; badge.textContent = 'CNPJ da base'; } // DV só vale para o que o usuário digita (a base de exemplo é fictícia)
       else if (SchmidData.validarCNPJ(dig)) { badge.className = 'badge badge-success'; badge.textContent = 'CNPJ válido (DV OK)'; }
       else { badge.className = 'badge badge-error'; badge.textContent = 'DV inválido'; }
     }

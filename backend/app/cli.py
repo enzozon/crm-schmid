@@ -40,7 +40,6 @@ from sqlalchemy.orm import Session
 
 from app.auth.seguranca import EMAIL_PADRAO, canonizar_email, gerar_hash_senha
 from app.base_corretores import relatorios
-from app.base_corretores._http import silenciar_logs_http
 from app.base_corretores.adapters import ADAPTERS, FONTES, PARCIAIS
 from app.base_corretores.cruzamento import cruzar
 from app.base_corretores.exportar_prototipo import exportar
@@ -218,7 +217,6 @@ def importar_base_corretores(arquivo: Path, tenant: UUID, data_carga: date | Non
 
 def enriquecer_receita(tenant: UUID, cache: Path, renovar: bool) -> int:
     """Consulta a Receita (spec 011, regra 8); imprime só o Counter (nada de dado de corretor)."""
-    silenciar_logs_http()
     url = get_settings().migration_database_url
     if not url:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
@@ -281,7 +279,6 @@ def aplicar_regras_cli(tenant: UUID) -> int:
 
 def cruzar_susep_cli(tenant: UUID, cache: Path, renovar: bool) -> int:
     """Cruza com a SUSEP (spec 011, regra 9); imprime só o Counter."""
-    silenciar_logs_http()
     url = get_settings().migration_database_url
     if not url:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
@@ -312,7 +309,6 @@ def cruzar_cli(
 ) -> int:
     """Cruza a lista da seguradora (spec 011, regras 10–12) numa transação e grava o xlsx;
     imprime só o Counter (nada de dado de corretor)."""
-    silenciar_logs_http()
     url = get_settings().migration_database_url
     if not url:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
@@ -516,7 +512,7 @@ def aplicar_revisao_cli(arquivo: Path, tenant: UUID, email: str) -> int:
         f"Aguardam a próxima importação: {contagem['aguarda_importar']}"
         " (trocar CNPJ / nova versão do duplicado: rode base-corretores importar de novo)"
     )
-    return 0
+    return 1 if erros else 0  # linha recusada: o commit por linha ficou, mas o script precisa saber
 
 
 RELATORIOS = Path(__file__).resolve().parents[2] / "dados-reais" / "relatorios"

@@ -1,5 +1,6 @@
 """Cruzamento com a SUSEP sem rede (httpx.MockTransport). Só CNPJs fictícios."""
 
+import io
 import json
 import logging
 import re
@@ -12,10 +13,10 @@ import httpx
 import pytest
 from sqlalchemy import Engine, text
 
-from app.base_corretores._http import silenciar_logs_http
 from app.base_corretores.importador import importar
 from app.base_corretores.planilha import ler_planilha
 from app.base_corretores.susep import RegistroSusep, consultar_susep, cruzar_susep
+from app.logs import configurar_logs
 from tests.base_corretores.test_importador_db import CARGA, FIXTURE
 from tests.fixtures.base_corretores.gerar_planilha import ALFA, BETA, CPF, GAMA
 
@@ -249,7 +250,7 @@ def test_segunda_consulta_falha_mantem_primeira(
 def test_documento_fora_de_payload_e_log(
     owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    silenciar_logs_http()
+    configurar_logs("production", stream=io.StringIO())  # como o CLI (executar)
     with caplog.at_level(logging.INFO):
         rodar(owner_engine, tenant, tmp_path, {BETA: resposta(BETA, "Cancelado", "777")})
     payloads = [
@@ -312,3 +313,34 @@ def test_cpfcnpj_inteiro_e_documento_de_tamanho_estranho(tmp_path: Path) -> None
     c = cliente(lambda req: httpx.Response(200, json=reg))
     assert isinstance(consultar_susep(cpf, tmp_path, c, lambda s: None), RegistroSusep)
     assert consultar_susep("123", tmp_path, c, lambda s: None) == "falha"
+
+
+@pytest.mark.parametrize("mudanca", ["anonimizado", "documento_trocado"])
+def test_mudou_durante_consulta_nao_grava_nem_cria_revisao(
+    owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path, mudanca: str
+) -> None:
+    sqls = {
+        "anonimizado": "UPDATE corretores SET anonimizado_em = now(), documento = NULL"
+        " WHERE documento = :d",
+        "documento_trocado": "UPDATE corretores SET documento = '11222333000181'"
+        " WHERE documento = :d",
+    }
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.params["cpfCnpj"] != ALFA:
+            return httpx.Response(200, json=VAZIA)
+        with owner_engine.begin() as conn:  # a mudança acontece entre a consulta e a gravação
+            conn.execute(text(sqls[mudanca]), {"d": ALFA})
+        return httpx.Response(200, json=resposta(ALFA, "Cancelado", "999"))
+
+    lidas, contatos = ler_planilha(FIXTURE)
+    with owner_engine.begin() as conn:
+        importar(conn, tenant, lidas, contatos, CARGA)
+    contagem = cruzar_susep(owner_engine, tenant, tmp_path, cliente(handler), lambda s: None)
+    assert contagem["mudou_durante_consulta"] == 1 and contagem["divergente"] == 0
+    assert not consulta(owner_engine, "SELECT 1 FROM corretores WHERE susep_situacao = 'CANCELADO'")
+    assert not consulta(
+        owner_engine,
+        "SELECT 1 FROM fila_revisao WHERE tipo = 'divergencia_susep'"
+        " AND payload->>'motivo' = 'situacao'",
+    )

@@ -160,6 +160,21 @@ def _divergencias(corretor: Any, r: DadosReceita) -> dict[str, dict[str, str | N
     }
 
 
+def corretor_inalterado(conn: Any, tenant: UUID, corretor: int, documento: str) -> bool:
+    """Relê o corretor FOR UPDATE: a resposta HTTP só vale se o documento é o mesmo e ele
+    não foi anonimizado enquanto a consulta rodava."""
+    return (
+        conn.execute(
+            text(
+                "SELECT 1 FROM corretores WHERE tenant_id = :t AND id = :c AND documento = :d"
+                " AND anonimizado_em IS NULL FOR UPDATE"
+            ),
+            {"t": tenant, "c": corretor, "d": documento},
+        ).first()
+        is not None
+    )
+
+
 def enriquecer(
     engine: Engine,
     tenant: UUID,
@@ -168,7 +183,8 @@ def enriquecer(
     dormir: Callable[[float], None] = time.sleep,
     renovar: bool = False,
 ) -> Counter[str]:
-    """Chaves: ativa, inativar, divergente (corretores, por detecção), nao_consultado.
+    """Chaves: ativa, inativar, divergente (corretores, por detecção), nao_consultado,
+    mudou_durante_consulta (documento trocado ou anonimizado entre a consulta e a gravação).
 
     HTTP e esperas ficam fora de transação: uma transação curta por corretor (o que já foi
     gravado sobrevive a erro ou Ctrl-C depois)."""
@@ -191,6 +207,9 @@ def enriquecer(
             continue
         with engine.begin() as conn:
             conn.execute(fixar, {"s": str(tenant)})
+            if not corretor_inalterado(conn, tenant, c.id, c.documento):
+                contagem["mudou_durante_consulta"] += 1
+                continue
             conn.execute(
                 text(
                     "UPDATE corretores SET razao_social_receita = :rs,"

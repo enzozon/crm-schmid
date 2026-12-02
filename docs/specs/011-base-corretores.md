@@ -21,7 +21,7 @@ Substituir a planilha "BASE DE CORRETORES" (Google Sheets, alimentada por Forms 
 | Q6 | Grupo de abas próprio da sessão no Chrome; Enzo faz login/captcha/2FA. Nenhum clique que altere dados ou aceite termos. |
 | Q7 | Automático só por CNPJ ou código aprovado. Nome (qualquer score) vai para revisão, pré-marcado quando score ≥ 92 e candidato único. |
 | Q8 | BrasilAPI principal, ReceitaWS reserva, cache local. Receita nunca sobrescreve a planilha: guarda em colunas `*_receita` e diverge → revisão. |
-| Q9 | SUSEP pelo arquivo ZIP público da base inteira (download autorizado, Q18). |
+| Q9 | SUSEP pela consulta pública por CPF/CNPJ (`pesquisar?cpfCnpj=`), uma consulta por corretor. O ZIP da base inteira respondeu 401 e não é usado; a busca por nome só entra para as fontes sem CNPJ (Q29) e a PF também é consultada, pelo CPF (Q31). |
 | Q10 | Entregas: base no CRM + relatórios xlsx + nova planilha Google "BASE DIGITAL" (a original nunca é escrita). |
 | Q11 | Protótipos pelo agy no estilo Grafite Pro (`prototipos/02-grafite-pro`) + padrão de `C:\frota_bradesco\demo\index.html`; 5 telas; 2–3 variações da lista e da fila; dados reais só locais, não publicados. |
 | Q12 | Estende `corretores` (spec 006); não cria tabela `corretoras`. |
@@ -81,7 +81,7 @@ Arquivos reais ficam em `dados-reais/` (já no `.gitignore`): `dados-reais/plani
 6. **Observações** → `interacoes_corretor` (tipo `outro`, autor = usuário de sistema "Importação planilha"). Quebra por padrões de data (`dd/mm`, `dd/mm/aa`, `dd/mm/aaaa` seguidos de `-`, `:` ou espaço); sem ano → ano inferido pela ordem e pela `Ultima Visita`, e marcado como inferido no texto. Texto preservado integralmente; trechos > 2.000 caracteres viram várias interações. Sem data → uma interação com a data da carga.
 7. **Próxima visita** = `ultima_visita` + `intervalo_visita_dias` dias úteis (feriados nacionais e do ES). Calculada, não armazenada como digitada.
 8. **Receita:** guarda razão social, nome fantasia, município, bairro, UF, situação cadastral e data da consulta em colunas `*_receita`. Nunca sobrescreve `nome`/`cidade`/`bairro`; diferença relevante → revisão `divergencia_receita`. Situação `BAIXADA`/`INAPTA`/`SUSPENSA`/`NULA` → revisão `inativar_receita` com sugestão de inativação.
-9. **SUSEP:** casa pelo CNPJ no arquivo da SUSEP. Registra situação e número. SUSEP da planilha ≠ SUSEP oficial, SUSEP não encontrada ou situação diferente de ativa → revisão `divergencia_susep`.
+9. **SUSEP:** consulta pública da SUSEP por CPF (PF) ou CNPJ (PJ), uma consulta por corretor (o arquivo ZIP da base inteira respondeu 401; Q9, Q31). A busca por nome vale só para a Mapfre e a Zurich (Q29). Registra situação e número. SUSEP da planilha ≠ SUSEP oficial, SUSEP não encontrada ou situação diferente de ativa → revisão `divergencia_susep`.
 10. **Casamento com seguradora** (motor único, adapter por fonte → DataFrame `codigo;nome;cnpj;status_no_portal;data_coleta`):
     a. CNPJ presente e igual → automático.
     b. Código já aprovado em `aliases_seguradora` → automático.

@@ -1,5 +1,6 @@
 // Dados FICTÍCIOS de demonstração (Spec 011 — Base de Corretores).
 // Nunca coloque dados reais neste arquivo. Um dados.js local sobrescreve window.DADOS.
+// CNPJs com dígito verificador INVÁLIDO de propósito: não coincidem com empresa real.
 window.DADOS = {
   "_exemplo": true,
   "geradoEm": "2026-12-02T10:00:00",
@@ -87,7 +88,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000001",
       "nome": "ALVORADA CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Alvorada Seguros",
-      "cnpj": "10.101.237/0001-12",
+      "cnpj": "10.101.237/0001-22",
       "susep": "202010000",
       "cidade": "Vitória",
       "bairro": "Jardim da Penha",
@@ -207,7 +208,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000002",
       "nome": "FAROL DO SUL SEGUROS E BENEFICIOS LTDA",
       "nomeFantasia": "Farol do Sul",
-      "cnpj": "10.102.274/0001-45",
+      "cnpj": "10.102.274/0001-55",
       "susep": "202017919",
       "cidade": "Vila Velha",
       "bairro": "Itapuã",
@@ -305,7 +306,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000003",
       "nome": "PONTA DA PRAIA ADMINISTRADORA E CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Ponta da Praia",
-      "cnpj": "10.103.311/0001-30",
+      "cnpj": "10.103.311/0001-40",
       "susep": "202025838",
       "cidade": "Serra",
       "bairro": "Parque Residencial Laranjeiras",
@@ -407,7 +408,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000004",
       "nome": "SERRA AZUL CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Serra Azul Seguros",
-      "cnpj": "10.104.348/0001-82",
+      "cnpj": "10.104.348/0001-92",
       "susep": "202033757",
       "cidade": "Cariacica",
       "bairro": "Jardim América",
@@ -511,7 +512,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000005",
       "nome": "MAR AZUL CONSULTORIA E CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": null,
-      "cnpj": "10.105.385/0001-05",
+      "cnpj": "10.105.385/0001-15",
       "susep": "202041676",
       "cidade": "Cachoeiro de Itapemirim",
       "bairro": "Independência",
@@ -598,7 +599,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000006",
       "nome": "PEDRA BRANCA CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Pedra Branca",
-      "cnpj": "10.106.422/0001-08",
+      "cnpj": "10.106.422/0001-18",
       "susep": "202049595",
       "cidade": "Linhares",
       "bairro": "Três Barras",
@@ -680,7 +681,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000007",
       "nome": "VALE VERDE SEGUROS E PREVIDENCIA LTDA",
       "nomeFantasia": "Vale Verde",
-      "cnpj": "10.107.459/0001-42",
+      "cnpj": "10.107.459/0001-52",
       "susep": "202057514",
       "cidade": "Colatina",
       "bairro": "Centro",
@@ -776,7 +777,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000008",
       "nome": "PORTO SEGURO DO LESTE CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Porto Leste",
-      "cnpj": "10.108.496/0001-75",
+      "cnpj": "10.108.496/0001-85",
       "susep": "202065433",
       "cidade": "Guarapari",
       "bairro": "Praia do Morro",
@@ -840,7 +841,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000009",
       "nome": "SOLAR CAPIXABA CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Solar Capixaba",
-      "cnpj": "10.109.533/0001-60",
+      "cnpj": "10.109.533/0001-70",
       "susep": "202073352",
       "cidade": "São Mateus",
       "bairro": "Guriri",
@@ -927,7 +928,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000010",
       "nome": "BRISA MAR CORRETORA E ADMINISTRADORA DE SEGUROS LTDA",
       "nomeFantasia": "Brisa Mar",
-      "cnpj": "10.110.570/0001-98",
+      "cnpj": "10.110.570/0001-08",
       "susep": "202081271",
       "cidade": "Aracruz",
       "bairro": "Centro",
@@ -1023,7 +1024,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000011",
       "nome": "CAMPO NOVO CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": null,
-      "cnpj": "10.111.607/0001-00",
+      "cnpj": "10.111.607/0001-10",
       "susep": "202089190",
       "cidade": "Domingos Martins",
       "bairro": "Campinho",
@@ -1125,7 +1126,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000012",
       "nome": "HORIZONTE REAL CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Horizonte Real",
-      "cnpj": "10.112.644/0001-25",
+      "cnpj": "10.112.644/0001-35",
       "susep": null,
       "cidade": "Viana",
       "bairro": "Centro",
@@ -1172,7 +1173,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000013",
       "nome": "ATLANTICA SUL CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Atlântica Sul",
-      "cnpj": "10.113.681/0001-58",
+      "cnpj": "10.113.681/0001-68",
       "susep": "202105028",
       "cidade": "Vitória",
       "bairro": "Mata da Praia",
@@ -1264,7 +1265,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000014",
       "nome": "MONTE CLARO SEGUROS E GESTAO DE RISCOS LTDA",
       "nomeFantasia": "Monte Claro",
-      "cnpj": "10.114.718/0001-62",
+      "cnpj": "10.114.718/0001-72",
       "susep": "202112947",
       "cidade": "Vila Velha",
       "bairro": "Centro",
@@ -1348,7 +1349,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000015",
       "nome": "COSTA DOURADA CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Costa Dourada",
-      "cnpj": "10.115.755/0001-95",
+      "cnpj": "10.115.755/0001-05",
       "susep": "202120866",
       "cidade": null,
       "bairro": null,
@@ -1408,7 +1409,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000016",
       "nome": "LITORAL NORTE CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Litoral Norte",
-      "cnpj": "10.116.792/0001-18",
+      "cnpj": "10.116.792/0001-28",
       "susep": "202128785",
       "cidade": "Cariacica",
       "bairro": "Itacibá",
@@ -1505,7 +1506,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000017",
       "nome": "CRISTAL CORRETORA E CONSULTORIA DE SEGUROS LTDA",
       "nomeFantasia": "Cristal Seguros",
-      "cnpj": "10.117.829/0001-22",
+      "cnpj": "10.117.829/0001-32",
       "susep": "202136704",
       "cidade": "Cachoeiro de Itapemirim",
       "bairro": "Independência",
@@ -1550,7 +1551,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000018",
       "nome": "VENTO SUL CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": null,
-      "cnpj": "10.118.866/0001-55",
+      "cnpj": "10.118.866/0001-65",
       "susep": "202144623",
       "cidade": "Linhares",
       "bairro": "Colina",
@@ -1632,7 +1633,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000019",
       "nome": "ROTA CERTA CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Rota Certa",
-      "cnpj": "10.119.203/0001-55",
+      "cnpj": "10.119.203/0001-65",
       "susep": "202152542",
       "cidade": "Colatina",
       "bairro": "São Silvano",
@@ -1735,7 +1736,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000020",
       "nome": "VILA NOVA ADMINISTRADORA E CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Vila Nova Seguros",
-      "cnpj": "10.120.240/0001-83",
+      "cnpj": "10.120.240/0001-93",
       "susep": "202160461",
       "cidade": "Guarapari",
       "bairro": "Centro",
@@ -1848,7 +1849,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000021",
       "nome": "RIO DOCE CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Rio Doce Seguros",
-      "cnpj": "10.121.277/0001-26",
+      "cnpj": "10.121.277/0001-36",
       "susep": "202168380",
       "cidade": "São Mateus",
       "bairro": "Guriri",
@@ -1921,7 +1922,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000022",
       "nome": "MIRANTE DA SERRA CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Mirante Seguros",
-      "cnpj": "10.122.314/0001-10",
+      "cnpj": "10.122.314/0001-20",
       "susep": "202176299",
       "cidade": "Aracruz",
       "bairro": "Bela Vista",
@@ -1975,7 +1976,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000023",
       "nome": "ILHA BELA CORRETORA E BENEFICIOS LTDA",
       "nomeFantasia": "Ilha Bela",
-      "cnpj": "10.123.351/0001-43",
+      "cnpj": "10.123.351/0001-53",
       "susep": "202184218",
       "cidade": "Domingos Martins",
       "bairro": "Centro",
@@ -2077,7 +2078,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000024",
       "nome": "ESTRELA GUIA CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": null,
-      "cnpj": "10.124.388/0001-96",
+      "cnpj": "10.124.388/0001-06",
       "susep": "202192137",
       "cidade": "Viana",
       "bairro": "Centro",
@@ -2131,7 +2132,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000025",
       "nome": "PONTO FIRME SEGUROS E CONSORCIOS LTDA",
       "nomeFantasia": "Ponto Firme",
-      "cnpj": "10.125.425/0001-80",
+      "cnpj": "10.125.425/0001-90",
       "susep": "202200056",
       "cidade": "Vitória",
       "bairro": "Centro",
@@ -2209,7 +2210,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000026",
       "nome": "NOVA ERA CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Nova Era",
-      "cnpj": "10.126.462/0001-03",
+      "cnpj": "10.126.462/0001-13",
       "susep": "202207975",
       "cidade": "Vila Velha",
       "bairro": "Praia da Costa",
@@ -2307,7 +2308,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000027",
       "nome": "SETE COLINAS CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Sete Colinas",
-      "cnpj": "10.127.499/0001-56",
+      "cnpj": "10.127.499/0001-66",
       "susep": "202215894",
       "cidade": "Serra",
       "bairro": "Parque Residencial Laranjeiras",
@@ -2388,7 +2389,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000028",
       "nome": "PRIMAVERA CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": null,
-      "cnpj": "10.128.536/0001-40",
+      "cnpj": "10.128.536/0001-50",
       "susep": "202223813",
       "cidade": "Cariacica",
       "bairro": "Campo Grande",
@@ -2506,7 +2507,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000029",
       "nome": "OURO FINO CONSULTORIA EM SEGUROS LTDA",
       "nomeFantasia": "Ouro Fino",
-      "cnpj": "10.129.573/0001-73",
+      "cnpj": "10.129.573/0001-83",
       "susep": "202231732",
       "cidade": "Cachoeiro de Itapemirim",
       "bairro": "Independência",
@@ -2586,7 +2587,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000030",
       "nome": "PALMEIRA REAL CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Palmeira Real",
-      "cnpj": "10.130.610/0001-63",
+      "cnpj": "10.130.610/0001-73",
       "susep": null,
       "cidade": "Linhares",
       "bairro": "Três Barras",
@@ -2654,7 +2655,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000031",
       "nome": "VEREDA CORRETORA DE SEGUROS E SAUDE LTDA",
       "nomeFantasia": "Vereda Saúde",
-      "cnpj": "10.131.647/0001-06",
+      "cnpj": "10.131.647/0001-16",
       "susep": "202247570",
       "cidade": "Colatina",
       "bairro": "Centro",
@@ -2754,7 +2755,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000032",
       "nome": "ALTO DA GLORIA CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": null,
-      "cnpj": "10.132.684/0001-39",
+      "cnpj": "10.132.684/0001-49",
       "susep": "202255489",
       "cidade": "Guarapari",
       "bairro": "Centro",
@@ -2847,7 +2848,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000033",
       "nome": "BAHIA SUL CAPIXABA CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "BS Capixaba",
-      "cnpj": "10.133.721/0001-23",
+      "cnpj": "10.133.721/0001-33",
       "susep": "202263408",
       "cidade": "São Mateus",
       "bairro": "Centro",
@@ -2969,7 +2970,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000034",
       "nome": "CERRADO VERDE CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Cerrado Verde",
-      "cnpj": "10.134.758/0001-76",
+      "cnpj": "10.134.758/0001-86",
       "susep": "202271327",
       "cidade": null,
       "bairro": null,
@@ -3079,7 +3080,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000035",
       "nome": "LAGO AZUL CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Lago Azul",
-      "cnpj": "10.135.795/0001-07",
+      "cnpj": "10.135.795/0001-17",
       "susep": "202279246",
       "cidade": "Domingos Martins",
       "bairro": "Campinho",
@@ -3195,7 +3196,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000036",
       "nome": "CONEXAO SEGURA CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Conexão Segura",
-      "cnpj": "10.136.832/0001-93",
+      "cnpj": "10.136.832/0001-03",
       "susep": "202287165",
       "cidade": "Viana",
       "bairro": "Centro",
@@ -3249,7 +3250,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000037",
       "nome": "FORTALEZA DO SUL CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": null,
-      "cnpj": "10.137.869/0001-36",
+      "cnpj": "10.137.869/0001-46",
       "susep": "202295084",
       "cidade": "Vitória",
       "bairro": "Praia do Canto",
@@ -3327,7 +3328,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000038",
       "nome": "RAIO DE SOL CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Raio de Sol",
-      "cnpj": "10.138.206/0001-36",
+      "cnpj": "10.138.206/0001-46",
       "susep": "202303003",
       "cidade": "Vila Velha",
       "bairro": "Coqueiral de Itaparica",
@@ -3397,7 +3398,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000039",
       "nome": "GUARDIAO CAPIXABA CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Guardião",
-      "cnpj": "10.139.243/0001-69",
+      "cnpj": "10.139.243/0001-79",
       "susep": "202310922",
       "cidade": "Serra",
       "bairro": "Colina de Laranjeiras",
@@ -3492,7 +3493,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000040",
       "nome": "TRILHA SEGURA CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Trilha Segura",
-      "cnpj": "10.140.280/0001-97",
+      "cnpj": "10.140.280/0001-07",
       "susep": "202318841",
       "cidade": "Cariacica",
       "bairro": "Itacibá",
@@ -3603,7 +3604,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000041",
       "nome": "SANTA CLARA CORRETORA E ADMINISTRADORA DE SEGUROS LTDA",
       "nomeFantasia": "Santa Clara",
-      "cnpj": "10.141.317/0001-00",
+      "cnpj": "10.141.317/0001-10",
       "susep": "202326760",
       "cidade": "Cachoeiro de Itapemirim",
       "bairro": "Gilberto Machado",
@@ -3704,7 +3705,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000042",
       "nome": "BOM PORTO CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Bom Porto",
-      "cnpj": "10.142.354/0001-24",
+      "cnpj": "10.142.354/0001-34",
       "susep": "202334679",
       "cidade": "Linhares",
       "bairro": "Três Barras",
@@ -3772,7 +3773,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000043",
       "nome": "ESCUDO REAL CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Escudo Real",
-      "cnpj": "10.143.391/0001-57",
+      "cnpj": "10.143.391/0001-67",
       "susep": "202342598",
       "cidade": "Colatina",
       "bairro": "São Silvano",
@@ -3833,7 +3834,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000044",
       "nome": "MATA ATLANTICA CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Mata Atlântica",
-      "cnpj": "10.144.428/0001-61",
+      "cnpj": "10.144.428/0001-71",
       "susep": "202350517",
       "cidade": "Guarapari",
       "bairro": "Muquiçaba",
@@ -3918,7 +3919,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000045",
       "nome": "PEDRA AZUL CONSULTORIA E SEGUROS LTDA",
       "nomeFantasia": "Pedra Azul",
-      "cnpj": "10.145.465/0001-94",
+      "cnpj": "10.145.465/0001-04",
       "susep": null,
       "cidade": "São Mateus",
       "bairro": "Guriri",
@@ -3970,7 +3971,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000046",
       "nome": "CONQUISTA CAPIXABA CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": null,
-      "cnpj": "10.146.502/0001-89",
+      "cnpj": "10.146.502/0001-99",
       "susep": "202366355",
       "cidade": "Aracruz",
       "bairro": "Centro",
@@ -4080,7 +4081,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000047",
       "nome": "CAMINHO SEGURO CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Caminho Seguro",
-      "cnpj": "10.147.539/0001-21",
+      "cnpj": "10.147.539/0001-31",
       "susep": "202374274",
       "cidade": "Domingos Martins",
       "bairro": "Campinho",
@@ -4175,7 +4176,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000048",
       "nome": "VENTANIA CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": null,
-      "cnpj": "10.148.576/0001-54",
+      "cnpj": "10.148.576/0001-64",
       "susep": "202382193",
       "cidade": "Viana",
       "bairro": "Marcílio de Noronha",
@@ -4243,7 +4244,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000049",
       "nome": "PARQUE DAS PALMEIRAS CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Parque Palmeiras",
-      "cnpj": "10.149.613/0001-49",
+      "cnpj": "10.149.613/0001-59",
       "susep": "202390112",
       "cidade": "Vitória",
       "bairro": "Centro",
@@ -4328,7 +4329,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000050",
       "nome": "MARESIA CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Maresia",
-      "cnpj": "10.150.650/0001-77",
+      "cnpj": "10.150.650/0001-87",
       "susep": "202398031",
       "cidade": "Vila Velha",
       "bairro": "Coqueiral de Itaparica",
@@ -4405,7 +4406,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000051",
       "nome": "SOL NASCENTE CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Sol Nascente",
-      "cnpj": "10.151.687/0001-10",
+      "cnpj": "10.151.687/0001-20",
       "susep": "202405950",
       "cidade": "Serra",
       "bairro": "Colina de Laranjeiras",
@@ -4493,7 +4494,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000052",
       "nome": "ALTO MAR CORRETORA E BENEFICIOS LTDA",
       "nomeFantasia": "Alto Mar",
-      "cnpj": "10.152.724/0001-04",
+      "cnpj": "10.152.724/0001-14",
       "susep": "202413869",
       "cidade": null,
       "bairro": null,
@@ -4597,7 +4598,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000053",
       "nome": "VITORIA REGIA CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Vitória Régia",
-      "cnpj": "10.153.761/0001-37",
+      "cnpj": "10.153.761/0001-47",
       "susep": "202421788",
       "cidade": "Cachoeiro de Itapemirim",
       "bairro": "Centro",
@@ -4684,7 +4685,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000054",
       "nome": "PLANALTO SUL CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": null,
-      "cnpj": "10.154.798/0001-80",
+      "cnpj": "10.154.798/0001-90",
       "susep": "202429707",
       "cidade": "Linhares",
       "bairro": "Colina",
@@ -4759,7 +4760,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000055",
       "nome": "CASCATA CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Cascata",
-      "cnpj": "10.155.835/0001-74",
+      "cnpj": "10.155.835/0001-84",
       "susep": "202437626",
       "cidade": "Colatina",
       "bairro": "São Silvano",
@@ -4824,7 +4825,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000056",
       "nome": "BELA VISTA CAPIXABA CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Bela Vista",
-      "cnpj": "10.156.872/0001-05",
+      "cnpj": "10.156.872/0001-15",
       "susep": "202445545",
       "cidade": "Guarapari",
       "bairro": "Muquiçaba",
@@ -4924,7 +4925,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000057",
       "nome": "PASSO FIRME CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Passo Firme",
-      "cnpj": "10.157.209/0001-17",
+      "cnpj": "10.157.209/0001-27",
       "susep": "202453464",
       "cidade": "São Mateus",
       "bairro": "Guriri",
@@ -4969,7 +4970,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000058",
       "nome": "ANCORA DO LESTE CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Âncora Leste",
-      "cnpj": "10.158.246/0001-40",
+      "cnpj": "10.158.246/0001-50",
       "susep": "202461383",
       "cidade": "Aracruz",
       "bairro": "Bela Vista",
@@ -5065,7 +5066,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000059",
       "nome": "ROCHEDO CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": null,
-      "cnpj": "10.159.283/0001-72",
+      "cnpj": "10.159.283/0001-82",
       "susep": "202469302",
       "cidade": "Domingos Martins",
       "bairro": "Centro",
@@ -5139,7 +5140,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000060",
       "nome": "CORAL CORRETORA DE SEGUROS E PREVIDENCIA LTDA",
       "nomeFantasia": "Coral Seguros",
-      "cnpj": "10.160.320/0001-62",
+      "cnpj": "10.160.320/0001-72",
       "susep": "202477221",
       "cidade": "Viana",
       "bairro": "Centro",
@@ -5200,7 +5201,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000061",
       "nome": "MARCO ZERO CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Marco Zero",
-      "cnpj": "10.161.357/0001-05",
+      "cnpj": "10.161.357/0001-15",
       "susep": "202485140",
       "cidade": "Vitória",
       "bairro": "Centro",
@@ -5299,7 +5300,7 @@ window.DADOS = {
       "id": "c0000000-0000-4000-8000-000000000062",
       "nome": "ARCO IRIS CORRETORA DE SEGUROS LTDA",
       "nomeFantasia": "Arco Íris",
-      "cnpj": "10.162.394/0001-38",
+      "cnpj": "10.162.394/0001-48",
       "susep": "202493059",
       "cidade": "Vila Velha",
       "bairro": "Centro",
@@ -5386,13 +5387,13 @@ window.DADOS = {
         {
           "corretorId": "c0000000-0000-4000-8000-000000000001",
           "nome": "ALVORADA CORRETORA DE SEGUROS LTDA",
-          "cnpj": "10.101.237/0001-12",
+          "cnpj": "10.101.237/0001-22",
           "score": 97.4
         },
         {
           "corretorId": "c0000000-0000-4000-8000-000000000004",
           "nome": "SERRA AZUL CORRETORA DE SEGUROS LTDA",
-          "cnpj": "10.104.348/0001-82",
+          "cnpj": "10.104.348/0001-92",
           "score": 61.2
         }
       ]
@@ -5409,7 +5410,7 @@ window.DADOS = {
         {
           "corretorId": "c0000000-0000-4000-8000-000000000002",
           "nome": "FAROL DO SUL SEGUROS E BENEFICIOS LTDA",
-          "cnpj": "10.102.274/0001-45",
+          "cnpj": "10.102.274/0001-55",
           "score": 95.8
         }
       ]
@@ -5426,13 +5427,13 @@ window.DADOS = {
         {
           "corretorId": "c0000000-0000-4000-8000-000000000003",
           "nome": "PONTA DA PRAIA ADMINISTRADORA E CORRETORA DE SEGUROS LTDA",
-          "cnpj": "10.103.311/0001-30",
+          "cnpj": "10.103.311/0001-40",
           "score": 94.6
         },
         {
           "corretorId": "c0000000-0000-4000-8000-000000000020",
           "nome": "VILA NOVA ADMINISTRADORA E CORRETORA DE SEGUROS LTDA",
-          "cnpj": "10.120.240/0001-83",
+          "cnpj": "10.120.240/0001-93",
           "score": 58
         }
       ]
@@ -5449,19 +5450,19 @@ window.DADOS = {
         {
           "corretorId": "c0000000-0000-4000-8000-000000000006",
           "nome": "PEDRA BRANCA CORRETORA DE SEGUROS LTDA",
-          "cnpj": "10.106.422/0001-08",
+          "cnpj": "10.106.422/0001-18",
           "score": 88.9
         },
         {
           "corretorId": "c0000000-0000-4000-8000-000000000045",
           "nome": "PEDRA AZUL CONSULTORIA E SEGUROS LTDA",
-          "cnpj": "10.145.465/0001-94",
+          "cnpj": "10.145.465/0001-04",
           "score": 82.4
         },
         {
           "corretorId": "c0000000-0000-4000-8000-000000000004",
           "nome": "SERRA AZUL CORRETORA DE SEGUROS LTDA",
-          "cnpj": "10.104.348/0001-82",
+          "cnpj": "10.104.348/0001-92",
           "score": 71
         }
       ]
@@ -5478,7 +5479,7 @@ window.DADOS = {
         {
           "corretorId": "c0000000-0000-4000-8000-000000000009",
           "nome": "SOLAR CAPIXABA CORRETORA DE SEGUROS LTDA",
-          "cnpj": "10.109.533/0001-60",
+          "cnpj": "10.109.533/0001-70",
           "score": 96.2
         }
       ]
@@ -5495,13 +5496,13 @@ window.DADOS = {
         {
           "corretorId": "c0000000-0000-4000-8000-000000000024",
           "nome": "ESTRELA GUIA CORRETORA DE SEGUROS LTDA",
-          "cnpj": "10.124.388/0001-96",
+          "cnpj": "10.124.388/0001-06",
           "score": 66.5
         },
         {
           "corretorId": "c0000000-0000-4000-8000-000000000005",
           "nome": "MAR AZUL CONSULTORIA E CORRETORA DE SEGUROS LTDA",
-          "cnpj": "10.105.385/0001-05",
+          "cnpj": "10.105.385/0001-15",
           "score": 61.8
         }
       ]
@@ -5518,7 +5519,7 @@ window.DADOS = {
         {
           "corretorId": "c0000000-0000-4000-8000-000000000001",
           "nome": "ALVORADA CORRETORA DE SEGUROS LTDA",
-          "cnpj": "10.101.237/0001-12",
+          "cnpj": "10.101.237/0001-22",
           "score": 100
         }
       ]
@@ -5535,7 +5536,7 @@ window.DADOS = {
         {
           "corretorId": "c0000000-0000-4000-8000-000000000001",
           "nome": "ALVORADA CORRETORA DE SEGUROS LTDA",
-          "cnpj": "10.101.237/0001-12",
+          "cnpj": "10.101.237/0001-22",
           "score": 100
         }
       ]
@@ -5552,7 +5553,7 @@ window.DADOS = {
         {
           "corretorId": "c0000000-0000-4000-8000-000000000001",
           "nome": "ALVORADA CORRETORA DE SEGUROS LTDA",
-          "cnpj": "10.101.237/0001-12",
+          "cnpj": "10.101.237/0001-22",
           "score": 100
         }
       ]
@@ -5562,14 +5563,14 @@ window.DADOS = {
       "tipo": "inativar_receita",
       "motivo": "Situação cadastral BAIXADA na Receita Federal — sugerida abertura de solicitação de inativação",
       "seguradora": null,
-      "resumo": "BRISA MAR CORRETORA E ADMINISTRADORA DE SEGUROS LTDA (10.110.570/0001-98) consta como BAIXADA na Receita",
+      "resumo": "BRISA MAR CORRETORA E ADMINISTRADORA DE SEGUROS LTDA (10.110.570/0001-08) consta como BAIXADA na Receita",
       "corretorId": "c0000000-0000-4000-8000-000000000010",
       "preAprovar": false,
       "candidatos": [
         {
           "corretorId": "c0000000-0000-4000-8000-000000000010",
           "nome": "BRISA MAR CORRETORA E ADMINISTRADORA DE SEGUROS LTDA",
-          "cnpj": "10.110.570/0001-98",
+          "cnpj": "10.110.570/0001-08",
           "score": 100
         }
       ]
@@ -5579,14 +5580,14 @@ window.DADOS = {
       "tipo": "inativar_receita",
       "motivo": "Situação cadastral INAPTA na Receita Federal — verificar vínculos ativos antes de inativar",
       "seguradora": null,
-      "resumo": "VILA NOVA ADMINISTRADORA E CORRETORA DE SEGUROS LTDA (10.120.240/0001-83) consta como INAPTA na Receita",
+      "resumo": "VILA NOVA ADMINISTRADORA E CORRETORA DE SEGUROS LTDA (10.120.240/0001-93) consta como INAPTA na Receita",
       "corretorId": "c0000000-0000-4000-8000-000000000020",
       "preAprovar": false,
       "candidatos": [
         {
           "corretorId": "c0000000-0000-4000-8000-000000000020",
           "nome": "VILA NOVA ADMINISTRADORA E CORRETORA DE SEGUROS LTDA",
-          "cnpj": "10.120.240/0001-83",
+          "cnpj": "10.120.240/0001-93",
           "score": 100
         }
       ]
@@ -5596,14 +5597,14 @@ window.DADOS = {
       "tipo": "inativar_receita",
       "motivo": "Situação cadastral BAIXADA na Receita Federal",
       "seguradora": null,
-      "resumo": "PRIMAVERA CORRETORA DE SEGUROS LTDA (10.128.536/0001-40) consta como BAIXADA na Receita",
+      "resumo": "PRIMAVERA CORRETORA DE SEGUROS LTDA (10.128.536/0001-50) consta como BAIXADA na Receita",
       "corretorId": "c0000000-0000-4000-8000-000000000028",
       "preAprovar": false,
       "candidatos": [
         {
           "corretorId": "c0000000-0000-4000-8000-000000000028",
           "nome": "PRIMAVERA CORRETORA DE SEGUROS LTDA",
-          "cnpj": "10.128.536/0001-40",
+          "cnpj": "10.128.536/0001-50",
           "score": 100
         }
       ]
@@ -5620,7 +5621,7 @@ window.DADOS = {
         {
           "corretorId": "c0000000-0000-4000-8000-000000000013",
           "nome": "ATLANTICA SUL CORRETORA DE SEGUROS LTDA",
-          "cnpj": "10.113.681/0001-58",
+          "cnpj": "10.113.681/0001-68",
           "score": 100
         }
       ]
@@ -5637,7 +5638,7 @@ window.DADOS = {
         {
           "corretorId": "c0000000-0000-4000-8000-000000000039",
           "nome": "GUARDIAO CAPIXABA CORRETORA DE SEGUROS LTDA",
-          "cnpj": "10.139.243/0001-69",
+          "cnpj": "10.139.243/0001-79",
           "score": 100
         }
       ]
@@ -5654,7 +5655,7 @@ window.DADOS = {
         {
           "corretorId": "c0000000-0000-4000-8000-000000000012",
           "nome": "HORIZONTE REAL CORRETORA DE SEGUROS LTDA",
-          "cnpj": "10.112.644/0001-25",
+          "cnpj": "10.112.644/0001-35",
           "score": 94
         }
       ]
@@ -5664,14 +5665,14 @@ window.DADOS = {
       "tipo": "susep_faltando",
       "motivo": "Sem SUSEP preenchida na planilha e não localizada por CNPJ na base SUSEP",
       "seguradora": null,
-      "resumo": "PALMEIRA REAL CORRETORA DE SEGUROS LTDA (10.130.610/0001-63) sem registro SUSEP localizado",
+      "resumo": "PALMEIRA REAL CORRETORA DE SEGUROS LTDA (10.130.610/0001-73) sem registro SUSEP localizado",
       "corretorId": "c0000000-0000-4000-8000-000000000030",
       "preAprovar": false,
       "candidatos": [
         {
           "corretorId": "c0000000-0000-4000-8000-000000000030",
           "nome": "PALMEIRA REAL CORRETORA DE SEGUROS LTDA",
-          "cnpj": "10.130.610/0001-63",
+          "cnpj": "10.130.610/0001-73",
           "score": 100
         }
       ]
@@ -5681,14 +5682,14 @@ window.DADOS = {
       "tipo": "duplicado",
       "motivo": "Mesmo CNPJ apareceu nas linhas 142 e 418 da aba OFICIAL com contatos diferentes",
       "seguradora": null,
-      "resumo": "CNPJ 10.107.459/0001-42 duplicado: \"VALE VERDE SEGUROS E PREVIDENCIA LTDA\" × \"VALE VERDE SEGURADORA E PREV\"",
+      "resumo": "CNPJ 10.107.459/0001-52 duplicado: \"VALE VERDE SEGUROS E PREVIDENCIA LTDA\" × \"VALE VERDE SEGURADORA E PREV\"",
       "corretorId": "c0000000-0000-4000-8000-000000000007",
       "preAprovar": false,
       "candidatos": [
         {
           "corretorId": "c0000000-0000-4000-8000-000000000007",
           "nome": "VALE VERDE SEGUROS E PREVIDENCIA LTDA",
-          "cnpj": "10.107.459/0001-42",
+          "cnpj": "10.107.459/0001-52",
           "score": 100
         }
       ]
@@ -5705,7 +5706,7 @@ window.DADOS = {
         {
           "corretorId": "c0000000-0000-4000-8000-000000000026",
           "nome": "NOVA ERA CORRETORA DE SEGUROS LTDA",
-          "cnpj": "10.126.462/0001-03",
+          "cnpj": "10.126.462/0001-13",
           "score": 74.2
         }
       ]
@@ -5715,14 +5716,14 @@ window.DADOS = {
       "tipo": "cnpj_invalido",
       "motivo": "Dígito verificador inválido após normalização para 14 dígitos",
       "seguradora": null,
-      "resumo": "PORTO NOVO SEGUROS LTDA — CNPJ informado na planilha: 10.999.888/0001-99 (DV inválido)",
+      "resumo": "PORTO NOVO SEGUROS LTDA — CNPJ informado na planilha: 10.999.888/0001-89 (DV inválido)",
       "corretorId": null,
       "preAprovar": false,
       "candidatos": [
         {
           "corretorId": "c0000000-0000-4000-8000-000000000008",
           "nome": "PORTO SEGURO DO LESTE CORRETORA DE SEGUROS LTDA",
-          "cnpj": "10.108.496/0001-75",
+          "cnpj": "10.108.496/0001-85",
           "score": 78.5
         }
       ]
@@ -5739,7 +5740,7 @@ window.DADOS = {
         {
           "corretorId": "c0000000-0000-4000-8000-000000000015",
           "nome": "COSTA DOURADA CORRETORA DE SEGUROS LTDA",
-          "cnpj": "10.115.755/0001-95",
+          "cnpj": "10.115.755/0001-05",
           "score": 93.5
         }
       ]
@@ -5756,7 +5757,7 @@ window.DADOS = {
         {
           "corretorId": "c0000000-0000-4000-8000-000000000015",
           "nome": "COSTA DOURADA CORRETORA DE SEGUROS LTDA",
-          "cnpj": "10.115.755/0001-95",
+          "cnpj": "10.115.755/0001-05",
           "score": 100
         }
       ]
@@ -5773,7 +5774,7 @@ window.DADOS = {
         {
           "corretorId": "c0000000-0000-4000-8000-000000000005",
           "nome": "MAR AZUL CONSULTORIA E CORRETORA DE SEGUROS LTDA",
-          "cnpj": "10.105.385/0001-05",
+          "cnpj": "10.105.385/0001-15",
           "score": 100
         }
       ]
@@ -5790,7 +5791,7 @@ window.DADOS = {
         {
           "corretorId": "c0000000-0000-4000-8000-000000000013",
           "nome": "ATLANTICA SUL CORRETORA DE SEGUROS LTDA",
-          "cnpj": "10.113.681/0001-58",
+          "cnpj": "10.113.681/0001-68",
           "score": 96.7
         }
       ]
@@ -5807,7 +5808,7 @@ window.DADOS = {
         {
           "corretorId": "c0000000-0000-4000-8000-000000000012",
           "nome": "HORIZONTE REAL CORRETORA DE SEGUROS LTDA",
-          "cnpj": "10.112.644/0001-25",
+          "cnpj": "10.112.644/0001-35",
           "score": 71.3
         }
       ]
@@ -5824,7 +5825,7 @@ window.DADOS = {
         {
           "corretorId": "c0000000-0000-4000-8000-000000000016",
           "nome": "LITORAL NORTE CORRETORA DE SEGUROS LTDA",
-          "cnpj": "10.116.792/0001-18",
+          "cnpj": "10.116.792/0001-28",
           "score": 95.1
         }
       ]
@@ -5841,7 +5842,7 @@ window.DADOS = {
         {
           "corretorId": "c0000000-0000-4000-8000-000000000017",
           "nome": "CRISTAL CORRETORA E CONSULTORIA DE SEGUROS LTDA",
-          "cnpj": "10.117.829/0001-22",
+          "cnpj": "10.117.829/0001-32",
           "score": 100
         }
       ]

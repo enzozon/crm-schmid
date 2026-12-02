@@ -19,7 +19,7 @@ import httpx
 from sqlalchemy import Engine, text
 
 from app.base_corretores.importador import inserir_revisao
-from app.base_corretores.receita import ESPERAS, _gravar_cache, _situacao
+from app.base_corretores.receita import ESPERAS, _gravar_cache, _situacao, corretor_inalterado
 
 URL = "https://www2.susep.gov.br/safe/corretoresapig/dadospublicos/pesquisar"
 INTERVALO = 1.0
@@ -129,7 +129,8 @@ def cruzar_susep(
     renovar: bool = False,
 ) -> Counter[str]:
     """Chaves: regular, divergente, nao_encontrada, nao_consultado (falha de
-    consulta ou sem documento), reconsulta_mudou, reconsulta_falhou.
+    consulta ou sem documento), reconsulta_mudou, reconsulta_falhou,
+    mudou_durante_consulta (documento trocado ou anonimizado entre a consulta e a gravação).
 
     Não altera `susep` nem a etapa. HTTP fora de transação; uma transação curta por corretor."""
     fixar = text("SELECT set_config('app.tenant', :s, true)")
@@ -167,6 +168,9 @@ def cruzar_susep(
             continue
         with engine.begin() as conn:
             conn.execute(fixar, {"s": str(tenant)})
+            if not corretor_inalterado(conn, tenant, c.id, c.documento):
+                contagem["mudou_durante_consulta"] += 1
+                continue
             conn.execute(
                 text(
                     "UPDATE corretores SET susep_situacao = :s, susep_consultada_em = now()"

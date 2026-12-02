@@ -357,7 +357,7 @@ def test_cli_gera_e_aplica_imprimindo_so_contagens(
     wb["Revisao"].cell(3, 6).value = "???"
     wb.save(saida)
     args = [*base, "aplicar-revisao", str(saida), "--tenant", str(tenant)]
-    assert cli.main([*args, "--gestor", "GESTORA@exemplo.test"]) == 0
+    assert cli.main([*args, "--gestor", "GESTORA@exemplo.test"]) == 1  # linha 3 recusada
     saida_cli = capsys.readouterr().out
     assert "linha 3: decisao_invalida" in saida_cli and "'aplicado': 1" in saida_cli
     assert "CORRETORA" not in saida_cli
