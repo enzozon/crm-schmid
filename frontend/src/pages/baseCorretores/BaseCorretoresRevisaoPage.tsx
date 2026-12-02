@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useId, useMemo, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react';
 import {
   TROCA_POR_CORRETOR_TIPOS,
   aprovarPreAprovadosRevisao,
@@ -63,11 +72,14 @@ function TrocarItemModal({
   const [corretores, setCorretores] = useState<CorretorResumo[]>([]);
   const [loadingBusca, setLoadingBusca] = useState(false);
   const [selectedId, setSelectedId] = useState('');
+  const [activeId, setActiveId] = useState('');
   const [valorManual, setValorManual] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
 
   const searchId = useId();
+  const listboxId = useId();
   const valorId = useId();
+  const optionRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   useEffect(() => {
     if (!item || !porCorretor) {
@@ -102,6 +114,112 @@ function TrocarItemModal({
       controller.abort();
     };
   }, [item, porCorretor, busca, onUnauthorized]);
+
+  const currentActiveIndex = useMemo(() => {
+    if (!activeId) return -1;
+    return corretores.findIndex((c) => c.id === activeId);
+  }, [corretores, activeId]);
+
+  const tabStopIndex = useMemo(() => {
+    if (corretores.length === 0) return -1;
+    if (currentActiveIndex >= 0) return currentActiveIndex;
+    if (selectedId) {
+      const selectedIdx = corretores.findIndex((c) => c.id === selectedId);
+      if (selectedIdx >= 0) return selectedIdx;
+    }
+    return 0;
+  }, [corretores, currentActiveIndex, selectedId]);
+
+  const activeOptionId =
+    currentActiveIndex >= 0 && corretores[currentActiveIndex]
+      ? `${listboxId}-opt-${corretores[currentActiveIndex].id}`
+      : undefined;
+
+  const focusOptionAt = (index: number) => {
+    const target = corretores[index];
+    if (!target) return;
+    setActiveId(target.id);
+    optionRefs.current[target.id]?.focus();
+  };
+
+  const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      if (corretores.length > 0) {
+        focusOptionAt(0);
+      }
+      return;
+    }
+    if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (corretores.length > 0) {
+        focusOptionAt(corretores.length - 1);
+      }
+      return;
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!submitting) {
+        onClose();
+      }
+    }
+  };
+
+  const handleListboxKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!submitting) {
+        onClose();
+      }
+      return;
+    }
+
+    if (corretores.length === 0) {
+      return;
+    }
+
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      const nextIdx = currentActiveIndex < 0 ? 0 : (currentActiveIndex + 1) % corretores.length;
+      focusOptionAt(nextIdx);
+      return;
+    }
+
+    if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      const nextIdx =
+        currentActiveIndex < 0
+          ? corretores.length - 1
+          : (currentActiveIndex - 1 + corretores.length) % corretores.length;
+      focusOptionAt(nextIdx);
+      return;
+    }
+
+    if (event.key === 'Home') {
+      event.preventDefault();
+      focusOptionAt(0);
+      return;
+    }
+
+    if (event.key === 'End') {
+      event.preventDefault();
+      focusOptionAt(corretores.length - 1);
+      return;
+    }
+
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      const targetIndex = currentActiveIndex >= 0 ? currentActiveIndex : tabStopIndex;
+      const target = targetIndex >= 0 ? corretores[targetIndex] : undefined;
+      if (target) {
+        setActiveId(target.id);
+        setSelectedId(target.id);
+        setLocalError(null);
+      }
+    }
+  };
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -167,30 +285,49 @@ function TrocarItemModal({
                   type="search"
                   className="input"
                   placeholder="Digite nome ou CNPJ…"
+                  aria-controls={listboxId}
+                  aria-activedescendant={activeOptionId}
                   value={busca}
                   onChange={(event) => setBusca(event.target.value)}
+                  onKeyDown={handleSearchKeyDown}
                 />
               </div>
             </div>
 
-            <div className="revisao-picker-list" role="listbox" aria-label="Corretoras encontradas">
+            <div
+              id={listboxId}
+              className="revisao-picker-list"
+              role="listbox"
+              aria-label="Corretoras encontradas"
+              aria-activedescendant={activeOptionId}
+              tabIndex={-1}
+              onKeyDown={handleListboxKeyDown}
+            >
               {loadingBusca ? (
                 <div className="revisao-picker-empty">Buscando corretoras…</div>
               ) : corretores.length === 0 ? (
                 <div className="revisao-picker-empty">Nenhuma corretora encontrada.</div>
               ) : (
-                corretores.map((corr) => {
+                corretores.map((corr, index) => {
                   const isSelected = selectedId === corr.id;
+                  const optionId = `${listboxId}-opt-${corr.id}`;
                   return (
                     <button
                       key={corr.id}
+                      id={optionId}
+                      ref={(el) => {
+                        optionRefs.current[corr.id] = el;
+                      }}
                       type="button"
                       role="option"
                       aria-selected={isSelected}
+                      tabIndex={index === tabStopIndex ? 0 : -1}
                       className={
                         isSelected ? 'revisao-picker-item selected' : 'revisao-picker-item'
                       }
+                      onFocus={() => setActiveId(corr.id)}
                       onClick={() => {
+                        setActiveId(corr.id);
                         setSelectedId(corr.id);
                         setLocalError(null);
                       }}
@@ -255,7 +392,8 @@ export function BaseCorretoresRevisaoPage() {
   const [readOnlyRestricted, setReadOnlyRestricted] = useState(false);
 
   const [decisoesSessao, setDecisoesSessao] = useState<Record<number, DecisaoSessao>>({});
-  const [busyItemId, setBusyItemId] = useState<number | null>(null);
+  const [busyItemIds, setBusyItemIds] = useState<ReadonlySet<number>>(() => new Set());
+  const busyItemIdsRef = useRef<Set<number>>(new Set());
   const [batchBusy, setBatchBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(
     null,
@@ -343,15 +481,37 @@ export function BaseCorretoresRevisaoPage() {
     setDecisoesSessao({});
   };
 
+  const markItemBusy = useCallback((id: number) => {
+    busyItemIdsRef.current.add(id);
+    setBusyItemIds((prev) => {
+      if (prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+  }, []);
+
+  const unmarkItemBusy = useCallback((id: number) => {
+    busyItemIdsRef.current.delete(id);
+    setBusyItemIds((prev) => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+  }, []);
+
   const executarDecisao = async (
     item: ItemRevisao,
     acao: AcaoRevisao,
     extra?: { corretor_id?: string; valor?: string },
   ) => {
-    if (!isGestor) return;
-    setBusyItemId(item.id);
+    if (!isGestor || busyItemIdsRef.current.has(item.id)) return;
+    markItemBusy(item.id);
     setFeedback(null);
-    setTrocarError(null);
+    if (acao === 'trocar') {
+      setTrocarError(null);
+    }
 
     try {
       const res = await decidirItemRevisao(item.id, {
@@ -368,7 +528,7 @@ export function BaseCorretoresRevisaoPage() {
         if (atual <= 0) return prev;
         return { ...prev, [item.tipo]: atual - 1 };
       });
-      setTrocarItem(null);
+      setTrocarItem((prev) => (prev?.id === item.id ? null : prev));
       setFeedback({
         kind: 'success',
         text: `Item #${item.id}: ${DECISAO_BADGE[acao].label.toLowerCase()} com sucesso.`,
@@ -388,13 +548,13 @@ export function BaseCorretoresRevisaoPage() {
         setFeedback({ kind: 'error', text: msg });
       }
     } finally {
-      setBusyItemId(null);
+      unmarkItemBusy(item.id);
     }
   };
 
   const handleDesfazer = async (item: ItemRevisao) => {
-    if (!isGestor) return;
-    setBusyItemId(item.id);
+    if (!isGestor || busyItemIdsRef.current.has(item.id)) return;
+    markItemBusy(item.id);
     setFeedback(null);
 
     try {
@@ -420,7 +580,7 @@ export function BaseCorretoresRevisaoPage() {
           : 'Não foi possível desfazer a decisão.';
       setFeedback({ kind: 'error', text: msg });
     } finally {
-      setBusyItemId(null);
+      unmarkItemBusy(item.id);
     }
   };
 
@@ -620,7 +780,7 @@ export function BaseCorretoresRevisaoPage() {
                     <tbody>
                       {itens.map((item) => {
                         const decisao = decisoesSessao[item.id];
-                        const isBusy = busyItemId === item.id || batchBusy;
+                        const isBusy = busyItemIds.has(item.id) || batchBusy;
                         const score = item.candidato?.score;
 
                         return (
@@ -783,7 +943,7 @@ export function BaseCorretoresRevisaoPage() {
         <TrocarItemModal
           key={trocarItem?.id ?? 'closed'}
           item={trocarItem}
-          submitting={trocarItem !== null && busyItemId === trocarItem.id}
+          submitting={trocarItem !== null && busyItemIds.has(trocarItem.id)}
           error={trocarError}
           onClose={() => {
             setTrocarItem(null);

@@ -214,4 +214,199 @@ describe('BaseCorretoresRevisaoPage (/base-corretores/revisao)', () => {
       screen.queryByRole('button', { name: /Aprovar todos os pré-aprovados/i }),
     ).not.toBeInTheDocument();
   });
+
+  it('mantém pendência por item em decisões paralelas sem liberar o outro item', async () => {
+    window.history.replaceState(null, '', '/base-corretores/revisao');
+
+    let resolve101: ((res: Response) => void) | null = null;
+    let resolve102: ((res: Response) => void) | null = null;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+
+      if (url.endsWith('/auth/me')) {
+        return Promise.resolve(
+          jsonResponse({
+            id: 'u-gestor',
+            nome: 'Ana Gestora',
+            email: 'ana@exemplo.test',
+            papel: 'gestor',
+          }),
+        );
+      }
+      if (url.includes('/base-corretores/revisao/101/decisao') && method === 'POST') {
+        return new Promise<Response>((resolve) => {
+          resolve101 = resolve;
+        });
+      }
+      if (url.includes('/base-corretores/revisao/102/decisao') && method === 'POST') {
+        return new Promise<Response>((resolve) => {
+          resolve102 = resolve;
+        });
+      }
+      if (url.includes('/base-corretores/revisao')) {
+        return Promise.resolve(jsonResponse(FILA_MOCK));
+      }
+      return Promise.resolve(new Response(null, { status: 404 }));
+    });
+
+    render(<App />);
+    expect(await screen.findByText('#101')).toBeInTheDocument();
+
+    const row101 = screen.getByText('#101').closest('tr')!;
+    const row102 = screen.getByText('#102').closest('tr')!;
+
+    // Inicia decisão no item #101 -> só #101 fica ocupado
+    fireEvent.click(within(row101).getByRole('button', { name: 'Aprovar' }));
+    await waitFor(() => {
+      expect(within(row101).getByRole('button', { name: 'Aprovar' })).toBeDisabled();
+    });
+    expect(within(row102).getByRole('button', { name: 'Ignorar' })).not.toBeDisabled();
+
+    // Inicia decisão em paralelo no item #102 -> ambos permanecem ocupados (#102 não libera #101)
+    fireEvent.click(within(row102).getByRole('button', { name: 'Ignorar' }));
+    await waitFor(() => {
+      expect(within(row102).getByRole('button', { name: 'Ignorar' })).toBeDisabled();
+    });
+    expect(within(row101).getByRole('button', { name: 'Aprovar' })).toBeDisabled();
+
+    // Conclui #101 -> #101 finaliza, mas #102 continua ocupado (#101 não libera #102)
+    expect(resolve101).not.toBeNull();
+    resolve101!(jsonResponse({ id: 101, decisao: 'aprovar' }));
+
+    expect(await within(row101).findByRole('button', { name: 'Desfazer' })).not.toBeDisabled();
+    expect(within(row102).getByRole('button', { name: 'Ignorar' })).toBeDisabled();
+    expect(within(row102).getByRole('button', { name: 'Aprovar' })).toBeDisabled();
+
+    // Conclui #102 -> agora #102 finaliza
+    expect(resolve102).not.toBeNull();
+    resolve102!(jsonResponse({ id: 102, decisao: 'ignorar' }));
+
+    expect(await within(row102).findByRole('button', { name: 'Desfazer' })).not.toBeDisabled();
+  });
+
+  it('permite operar o seletor listbox do modal Trocar por teclado (setas, Enter e Esc)', async () => {
+    window.history.replaceState(null, '', '/base-corretores/revisao');
+
+    const CORRETORES_BUSCA = {
+      itens: [
+        {
+          id: '11111111-1111-4111-8111-111111111111',
+          tipo: 'pj',
+          nome: 'ALPHA CORRETORA LTDA',
+          documento: '11.444.777/0001-61',
+          etapa: 'ativo',
+          responsavel: { id: 'u-com-1', nome: 'Bruno Comercial', valido: true },
+        },
+        {
+          id: '22222222-2222-4222-8222-222222222222',
+          tipo: 'pj',
+          nome: 'BETA CORRETORA LTDA',
+          documento: '11.222.333/0001-81',
+          etapa: 'ativo',
+          responsavel: { id: 'u-com-1', nome: 'Bruno Comercial', valido: true },
+        },
+        {
+          id: '33333333-3333-4333-8333-333333333333',
+          tipo: 'pj',
+          nome: 'GAMA CORRETORA LTDA',
+          documento: null,
+          etapa: 'ativo',
+          responsavel: { id: 'u-com-1', nome: 'Bruno Comercial', valido: true },
+        },
+      ],
+      total: 3,
+      pagina: 1,
+      por_pagina: 10,
+    };
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          id: 'u-gestor',
+          nome: 'Ana Gestora',
+          email: 'ana@exemplo.test',
+          papel: 'gestor',
+        });
+      }
+      if (url.includes('/corretores?')) {
+        return jsonResponse(CORRETORES_BUSCA);
+      }
+      if (url.includes('/base-corretores/revisao/101/decisao') && method === 'POST') {
+        return jsonResponse({ id: 101, decisao: 'trocar' });
+      }
+      if (url.includes('/base-corretores/revisao')) {
+        return jsonResponse(FILA_MOCK);
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+    const row101 = (await screen.findByText('#101')).closest('tr')!;
+
+    // Abre modal Trocar e aguarda opções no listbox
+    fireEvent.click(within(row101).getByRole('button', { name: 'Trocar' }));
+
+    const listbox = await screen.findByRole('listbox', { name: 'Corretoras encontradas' });
+    const optAlpha = await within(listbox).findByRole('option', { name: /ALPHA CORRETORA LTDA/i });
+    const optBeta = within(listbox).getByRole('option', { name: /BETA CORRETORA LTDA/i });
+    const optGama = within(listbox).getByRole('option', { name: /GAMA CORRETORA LTDA/i });
+
+    // Navega com setas a partir do campo de busca e no listbox
+    const buscaInput = screen.getByLabelText('Buscar corretora na base');
+    fireEvent.keyDown(buscaInput, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(optAlpha);
+
+    fireEvent.keyDown(optAlpha, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(optBeta);
+
+    fireEvent.keyDown(optBeta, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(optGama);
+
+    fireEvent.keyDown(optGama, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(optBeta);
+
+    // Enter seleciona a opção focada
+    fireEvent.keyDown(optBeta, { key: 'Enter' });
+    expect(optBeta).toHaveAttribute('aria-selected', 'true');
+    expect(optAlpha).toHaveAttribute('aria-selected', 'false');
+
+    // Esc fecha o modal sem enviar decisão
+    fireEvent.keyDown(optBeta, { key: 'Escape' });
+    expect(
+      screen.queryByRole('listbox', { name: 'Corretoras encontradas' }),
+    ).not.toBeInTheDocument();
+    expect(fetchSpy).not.toHaveBeenCalledWith(
+      expect.stringContaining('/base-corretores/revisao/101/decisao'),
+      expect.anything(),
+    );
+
+    // Reabre, seleciona BETA por teclado (setas + Enter) e confirma a troca
+    fireEvent.click(within(row101).getByRole('button', { name: 'Trocar' }));
+    const listbox2 = await screen.findByRole('listbox', { name: 'Corretoras encontradas' });
+    await within(listbox2).findByRole('option', { name: /BETA CORRETORA LTDA/i });
+
+    fireEvent.keyDown(listbox2, { key: 'ArrowDown' });
+    fireEvent.keyDown(listbox2, { key: 'ArrowDown' });
+    fireEvent.keyDown(listbox2, { key: 'Enter' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar troca' }));
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        'http://localhost:8000/base-corretores/revisao/101/decisao',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({
+            acao: 'trocar',
+            corretor_id: '22222222-2222-4222-8222-222222222222',
+          }),
+        }),
+      );
+    });
+  });
 });
