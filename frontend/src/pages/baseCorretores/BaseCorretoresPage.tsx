@@ -12,6 +12,7 @@ import {
   SITUACOES_ORDEM,
   SITUACAO_META,
   SUSEP_ALERTA_TOOLTIP,
+  exportarBaseCorretoresExcel,
   listBaseCorretores,
   listSeguradorasBase,
   type CorretoraBase,
@@ -19,9 +20,10 @@ import {
   type SeguradoraBase,
 } from '../../api/baseCorretores';
 import { ApiError } from '../../api/client';
+import { isPapelInterno } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
-import { IconAlert, IconSearch } from '../../components/Icons';
+import { IconAlert, IconDownload, IconPlus, IconSearch } from '../../components/Icons';
 import { BaseCorretoresSubnav } from '../../components/baseCorretores/BaseCorretoresSubnav';
 import {
   SeguradoraHeader,
@@ -54,8 +56,9 @@ function deveExibirFantasia(razaoSocial: string, nomeFantasia: string | null): b
 export function BaseCorretoresPage() {
   useDocumentTitle('Base de Corretores');
 
-  const { clearSession } = useAuth();
+  const { user, clearSession } = useAuth();
   const { navigate } = useRouter();
+  const canCreate = isPapelInterno(user?.papel);
 
   const [seguradoras, setSeguradoras] = useState<SeguradoraBase[]>([]);
   const [itens, setItens] = useState<CorretoraBase[]>([]);
@@ -63,6 +66,8 @@ export function BaseCorretoresPage() {
   const [contagemSituacao, setContagemSituacao] = useState<Record<string, number>>({});
   const [settledQueryKey, setSettledQueryKey] = useState<string | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [scrolledX, setScrolledX] = useState(false);
 
   const [buscaInput, setBuscaInput] = useState('');
@@ -203,6 +208,26 @@ export function BaseCorretoresPage() {
     setPagina(1);
   };
 
+  const handleExportExcel = async () => {
+    setExportError(null);
+    setExporting(true);
+    try {
+      await exportarBaseCorretoresExcel({
+        busca: buscaInput.trim() || buscaAplicada || undefined,
+        seguradora: seguradoraFiltro || undefined,
+        situacoes: situacoesFiltro.length > 0 ? situacoesFiltro : undefined,
+      });
+    } catch (error: unknown) {
+      if (error instanceof ApiError && error.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      setExportError('Não foi possível exportar o Excel agora. Tente novamente.');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const openCorretora = (corretoraId: string) => {
     navigate(`/corretores/${corretoraId}`, { state: { from: '/base-corretores' } });
   };
@@ -255,9 +280,34 @@ export function BaseCorretoresPage() {
         <div>
           <h1 className="page-title">Base de Corretores</h1>
         </div>
+        <div className="base-header-actions">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={exporting}
+            aria-busy={exporting}
+            onClick={handleExportExcel}
+          >
+            {IconDownload}
+            <span>{exporting ? 'Exportando…' : 'Exportar Excel'}</span>
+          </button>
+          {canCreate ? (
+            <Link to="/base-corretores/nova" className="btn btn-primary">
+              {IconPlus}
+              <span>Nova corretora</span>
+            </Link>
+          ) : null}
+        </div>
       </div>
 
       <BaseCorretoresSubnav />
+
+      {exportError ? (
+        <div className="alert alert-error" role="alert" style={{ marginBottom: '14px' }}>
+          {IconAlert}
+          <span>{exportError}</span>
+        </div>
+      ) : null}
 
       <section className="base-filter-card" aria-label="Busca e filtros">
         <div className="base-filter-top">

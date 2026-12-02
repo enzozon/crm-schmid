@@ -376,4 +376,88 @@ describe('BaseCorretoresPage (/base-corretores)', () => {
       screen.queryByRole('heading', { name: 'Base de Corretores' }),
     ).not.toBeInTheDocument();
   });
+
+  it('exibe botão Nova corretora e exporta Excel com os filtros atuais (busca, seguradora, situação)', async () => {
+    window.history.replaceState(null, '', '/base-corretores');
+
+    const createObjectUrlSpy = vi
+      .spyOn(URL, 'createObjectURL')
+      .mockReturnValue('blob:base-export-teste');
+    const revokeObjectUrlSpy = vi
+      .spyOn(URL, 'revokeObjectURL')
+      .mockImplementation(() => undefined);
+    const anchorClickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => undefined);
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          id: 'u-1',
+          nome: 'Ana Gestora',
+          email: 'ana@exemplo.test',
+          papel: 'gestor',
+        });
+      }
+      if (url.endsWith('/base-corretores/seguradoras')) {
+        return jsonResponse(SEGURADORAS);
+      }
+      if (url.includes('/base-corretores/exportar.xlsx')) {
+        return new Response(new Uint8Array([80, 75, 3, 4]), {
+          status: 200,
+          headers: {
+            'Content-Type':
+              'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition': 'attachment; filename="base-digital-2026-12-02.xlsx"',
+          },
+        });
+      }
+      if (url.includes('/base-corretores')) {
+        return jsonResponse({
+          itens: [ITENS_BASE[0]],
+          total: 1,
+          contagem_situacao: CONTAGEM_BASE,
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+
+    expect(
+      await screen.findByRole('link', { name: 'ALPHA CORRETORA DE SEGUROS LTDA' }),
+    ).toBeInTheDocument();
+
+    const novaBtn = screen.getByRole('link', { name: 'Nova corretora' });
+    expect(novaBtn).toHaveAttribute('href', '/base-corretores/nova');
+
+    // Aplica busca, seguradora e situação
+    const searchInput = screen.getByLabelText('Buscar por nome, CNPJ ou SUSEP');
+    fireEvent.change(searchInput, { target: { value: 'Alpha' } });
+    fireEvent.submit(searchInput.closest('form')!);
+
+    fireEvent.change(screen.getByLabelText('Filtrar por seguradora'), {
+      target: { value: 'bradesco' },
+    });
+
+    const sitGroup = screen.getByRole('group', { name: 'Filtrar por situação' });
+    fireEvent.click(within(sitGroup).getByRole('button', { name: /Cadastrado/i }));
+
+    // Clica em Exportar Excel
+    fireEvent.click(screen.getByRole('button', { name: 'Exportar Excel' }));
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        expect.stringMatching(
+          /\/base-corretores\/exportar\.xlsx\?busca=Alpha&seguradora=bradesco&situacao=cadastrado/,
+        ),
+        expect.objectContaining({ method: 'GET', credentials: 'include' }),
+      );
+    });
+
+    expect(createObjectUrlSpy).toHaveBeenCalledTimes(1);
+    expect(anchorClickSpy).toHaveBeenCalledTimes(1);
+    expect(revokeObjectUrlSpy).not.toThrow();
+  });
 });

@@ -406,9 +406,15 @@ export function CorretorPage({ corretorId }: CorretorPageProps) {
   }, [activeTab, canManage, corretor, bancarioSettled, handleUnauthorized]);
 
   const isAnonimizado = corretor?.anonimizado_em !== null && corretor !== null;
+  const podeEditar =
+    !isAnonimizado &&
+    Boolean(
+      corretor &&
+        (canManage || (user?.papel === 'comercial' && corretor.responsavel.id === user.id)),
+    );
 
   const handleEtapaChange = async (novaEtapa: EtapaCorretor) => {
-    if (!corretor || isAnonimizado || novaEtapa === corretor.etapa) {
+    if (!corretor || !podeEditar || novaEtapa === corretor.etapa) {
       return;
     }
     setHeaderError(null);
@@ -735,7 +741,7 @@ export function CorretorPage({ corretorId }: CorretorPageProps) {
             <label htmlFor={etapaSelectId} className="detail-meta-label">
               Etapa
             </label>
-            {isAnonimizado ? (
+            {!podeEditar ? (
               <span className={ETAPA_BADGE_CLASS[corretor.etapa]}>
                 <span className="badge-dot" aria-hidden="true" />
                 <span>{ETAPA_LABEL[corretor.etapa]}</span>
@@ -799,14 +805,28 @@ export function CorretorPage({ corretorId }: CorretorPageProps) {
             ) : null}
           </div>
 
-          {canManage && !isAnonimizado ? (
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={openRespModal}
-            >
-              Trocar responsável
-            </button>
+          {podeEditar || (canManage && !isAnonimizado) ? (
+            <div className="detail-header-actions">
+              {podeEditar ? (
+                <Link
+                  to={`/base-corretores/${corretor.id}/editar`}
+                  state={{ from: fromBase ? '/base-corretores' : '/corretores' }}
+                  className="btn btn-secondary btn-sm"
+                >
+                  {IconEdit}
+                  <span>Editar</span>
+                </Link>
+              ) : null}
+              {canManage && !isAnonimizado ? (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={openRespModal}
+                >
+                  Trocar responsável
+                </button>
+              ) : null}
+            </div>
           ) : null}
         </div>
       </section>
@@ -888,7 +908,7 @@ export function CorretorPage({ corretorId }: CorretorPageProps) {
             <section className="surface-card">
               <div className="detail-card-head">
                 <h2 className="surface-card-title">Identificação</h2>
-                {!isAnonimizado ? (
+                {podeEditar ? (
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"

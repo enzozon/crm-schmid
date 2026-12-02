@@ -1,0 +1,519 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { App } from '../../App';
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+const GESTOR_ME = {
+  id: 'u-gestor',
+  nome: 'Helena Gestora',
+  email: 'helena@exemplo.test',
+  papel: 'gestor' as const,
+};
+
+const COMERCIAL_ME = {
+  id: 'u-com-1',
+  nome: 'Bruno Comercial',
+  email: 'bruno@exemplo.test',
+  papel: 'comercial' as const,
+};
+
+const SEGURADORAS = [
+  { codigo: 'bradesco', nome: 'Bradesco', ordem: 1 },
+  { codigo: 'mapfre', nome: 'Mapfre', ordem: 2 },
+  { codigo: 'zurich', nome: 'Zurich', ordem: 3 },
+];
+
+const RESPONSAVEIS = [
+  { id: 'u-com-1', nome: 'Bruno Comercial' },
+  { id: 'u-com-2', nome: 'Carla Comercial' },
+];
+
+function makeCorretor(overrides: Record<string, unknown> = {}) {
+  return {
+    id: '11111111-1111-4111-8111-111111111111',
+    tipo: 'pj',
+    nome: 'ALVORADA CORRETORA DE SEGUROS LTDA',
+    nome_fantasia: 'Alvorada Seguros',
+    documento: '11444777000161',
+    susep: '202010000',
+    nascimento: null,
+    email: null,
+    telefone: null,
+    whatsapp: null,
+    cep: null,
+    logradouro: null,
+    numero: null,
+    complemento: null,
+    bairro: 'Praia do Canto',
+    cidade: 'Vitória',
+    uf: 'ES',
+    ultima_visita: '2026-11-10',
+    intervalo_visita_dias: 30,
+    situacao_receita: 'ATIVA',
+    etapa: 'ativo',
+    responsavel: { id: 'u-com-1', nome: 'Bruno Comercial', valido: true },
+    fim_parceria_em: null,
+    anonimizado_em: null,
+    criado_em: '2026-11-01T10:00:00Z',
+    atualizado_em: '2026-11-30T10:00:00Z',
+    ...overrides,
+  };
+}
+
+describe('BaseCorretorCadastroPage (/base-corretores/nova e /:id/editar)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('consulta Receita, preenche campos, calcula próxima visita, marca menu Base de Corretores e salva corretora + contato + vínculo', async () => {
+    window.history.replaceState(null, '', '/base-corretores/nova');
+
+    const createdId = '99999999-9999-4999-8999-999999999999';
+    const createdCorretor = makeCorretor({ id: createdId });
+    const capturedRequests: Array<{ url: string; method: string; body: unknown }> = [];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+      const parsedBody = init?.body ? JSON.parse(String(init.body)) : null;
+
+      if (method !== 'GET') {
+        capturedRequests.push({ url, method, body: parsedBody });
+      }
+
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse(GESTOR_ME);
+      }
+      if (url.endsWith('/base-corretores/seguradoras')) {
+        return jsonResponse(SEGURADORAS);
+      }
+      if (url.endsWith('/usuarios/responsaveis')) {
+        return jsonResponse(RESPONSAVEIS);
+      }
+      if (url.endsWith('/base-corretores/receita') && method === 'POST') {
+        return jsonResponse({
+          razao_social: 'ALVORADA CORRETORA DE SEGUROS LTDA',
+          nome_fantasia: 'Alvorada Seguros',
+          municipio: 'Vitória',
+          bairro: 'Praia do Canto',
+          uf: 'ES',
+          situacao: 'ATIVA',
+        });
+      }
+      if (url.endsWith('/corretores') && method === 'POST') {
+        return jsonResponse(createdCorretor, 201);
+      }
+      if (url.endsWith(`/base-corretores/${createdId}/contatos`) && method === 'POST') {
+        return jsonResponse(
+          {
+            id: 'ct-novo',
+            nome: 'Fernanda Lemos',
+            cargo: 'Sócia',
+            telefone: '(27) 99000-1234',
+            email: 'fernanda@alvorada.test',
+            principal: true,
+          },
+          201,
+        );
+      }
+      if (url.endsWith(`/base-corretores/${createdId}/vinculos/bradesco`) && method === 'PUT') {
+        return new Response(null, { status: 204 });
+      }
+      if (url.endsWith(`/corretores/${createdId}`) && method === 'GET') {
+        return jsonResponse(createdCorretor);
+      }
+      if (url.endsWith(`/base-corretores/${createdId}`) && method === 'GET') {
+        return jsonResponse({
+          id: createdId,
+          situacoes: [{ seguradora: 'bradesco', situacao: 'cadastrado', fonte: 'manual' }],
+          contatos: [],
+          ultima_visita: '2026-11-10',
+          intervalo_visita_dias: 30,
+          proxima_visita: '2026-12-10',
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Nova corretora' })).toBeInTheDocument();
+
+    // Menu lateral marca "Base de Corretores" (e não Carteira nem Fila de revisão)
+    const nav = screen.getByRole('navigation', { name: 'Seções do sistema' });
+    expect(within(nav).getByRole('link', { name: 'Base de Corretores' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(within(nav).getByRole('link', { name: 'Carteira' })).not.toHaveAttribute('aria-current');
+    expect(within(nav).getByRole('link', { name: 'Fila de revisão' })).not.toHaveAttribute(
+      'aria-current',
+    );
+
+    // Aguarda carregar catálogo de seguradoras e responsáveis
+    await waitFor(() => {
+      expect(screen.getByLabelText('Situação na Bradesco')).toBeInTheDocument();
+      expect(screen.getByRole('option', { name: 'Bruno Comercial' })).toBeInTheDocument();
+    });
+
+    // Consulta Receita
+    fireEvent.change(screen.getByLabelText('CNPJ *'), { target: { value: '11444777000161' } });
+    expect(screen.getByLabelText('CNPJ *')).toHaveValue('11.444.777/0001-61');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Consultar Receita' }));
+
+    expect(await screen.findByText(/Receita Federal: ATIVA/i)).toBeInTheDocument();
+    expect(screen.getByLabelText('Razão social *')).toHaveValue(
+      'ALVORADA CORRETORA DE SEGUROS LTDA',
+    );
+    expect(screen.getByLabelText('Nome fantasia')).toHaveValue('Alvorada Seguros');
+    expect(screen.getByLabelText('Cidade')).toHaveValue('Vitória');
+    expect(screen.getByLabelText('Bairro')).toHaveValue('Praia do Canto');
+    expect(screen.getByLabelText('UF')).toHaveValue('ES');
+
+    // Completa SUSEP, etapa, responsável, agenda de visitas
+    fireEvent.change(screen.getByLabelText(/^SUSEP/), { target: { value: '202010000' } });
+    fireEvent.change(screen.getByLabelText('Etapa'), { target: { value: 'ativo' } });
+    fireEvent.change(screen.getByLabelText(/^Responsável/), { target: { value: 'u-com-1' } });
+    fireEvent.change(screen.getByLabelText('Última visita'), { target: { value: '2026-11-10' } });
+    fireEvent.change(screen.getByLabelText('Intervalo (dias)'), { target: { value: '30' } });
+    expect(screen.getByLabelText('Próxima visita (calculada)')).toHaveValue('2026-12-10');
+
+    // Preenche contato e garante que não existe botão excluir/remover
+    fireEvent.change(screen.getByLabelText('Nome do contato'), {
+      target: { value: 'Fernanda Lemos' },
+    });
+    fireEvent.change(screen.getByLabelText('Cargo'), { target: { value: 'Sócia' } });
+    fireEvent.change(screen.getByLabelText('Telefone'), {
+      target: { value: '(27) 99000-1234' },
+    });
+    fireEvent.change(screen.getByLabelText('E-mail'), {
+      target: { value: 'fernanda@alvorada.test' },
+    });
+    expect(screen.queryByRole('button', { name: /excluir|remover/i })).not.toBeInTheDocument();
+
+    // Seleciona situação na Bradesco
+    fireEvent.change(screen.getByLabelText('Situação na Bradesco'), {
+      target: { value: 'cadastrado' },
+    });
+
+    // Submete cadastro
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar corretora' }));
+
+    await waitFor(() => {
+      expect(window.location.pathname).toBe(`/corretores/${createdId}`);
+    });
+
+    expect(capturedRequests).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          method: 'POST',
+          url: expect.stringMatching(/\/base-corretores\/receita$/),
+          body: { cnpj: '11444777000161' },
+        }),
+        expect.objectContaining({
+          method: 'POST',
+          url: expect.stringMatching(/\/corretores$/),
+          body: expect.objectContaining({
+            tipo: 'pj',
+            nome: 'ALVORADA CORRETORA DE SEGUROS LTDA',
+            documento: '11444777000161',
+            ultima_visita: '2026-11-10',
+            intervalo_visita_dias: 30,
+            responsavel_id: 'u-com-1',
+          }),
+        }),
+        expect.objectContaining({
+          method: 'POST',
+          url: expect.stringMatching(new RegExp(`/base-corretores/${createdId}/contatos$`)),
+          body: expect.objectContaining({
+            nome: 'Fernanda Lemos',
+            telefone: '(27) 99000-1234',
+            email: 'fernanda@alvorada.test',
+          }),
+        }),
+        expect.objectContaining({
+          method: 'PUT',
+          url: expect.stringMatching(new RegExp(`/base-corretores/${createdId}/vinculos/bradesco$`)),
+          body: { situacao: 'cadastrado' },
+        }),
+      ]),
+    );
+  });
+
+  it('nunca sobrescreve campos já preenchidos sem confirmação e trata erros 404/422/503 da Receita', async () => {
+    window.history.replaceState(null, '', '/base-corretores/nova');
+
+    let receitaCall = 0;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse(GESTOR_ME);
+      }
+      if (url.endsWith('/base-corretores/seguradoras')) {
+        return jsonResponse(SEGURADORAS);
+      }
+      if (url.endsWith('/usuarios/responsaveis')) {
+        return jsonResponse(RESPONSAVEIS);
+      }
+      if (url.endsWith('/base-corretores/receita') && method === 'POST') {
+        receitaCall += 1;
+        if (receitaCall === 1) {
+          return jsonResponse({ detail: 'cnpj_nao_encontrado' }, 404);
+        }
+        if (receitaCall === 2) {
+          return jsonResponse({ detail: 'CNPJ inválido' }, 422);
+        }
+        if (receitaCall === 3) {
+          return jsonResponse({ detail: 'receita_indisponivel' }, 503);
+        }
+        return jsonResponse({
+          razao_social: 'RAZAO DA RECEITA LTDA',
+          nome_fantasia: 'Fantasia Receita',
+          municipio: 'Vila Velha',
+          bairro: 'Centro',
+          uf: 'ES',
+          situacao: 'BAIXADA',
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Nova corretora' })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('CNPJ *'), { target: { value: '11444777000161' } });
+    fireEvent.change(screen.getByLabelText('Razão social *'), {
+      target: { value: 'RAZAO MANUAL DIGITADA' },
+    });
+
+    // 404
+    fireEvent.click(screen.getByRole('button', { name: 'Consultar Receita' }));
+    expect(await screen.findByText('CNPJ não encontrado na Receita Federal.')).toBeInTheDocument();
+
+    // 422
+    fireEvent.click(screen.getByRole('button', { name: 'Consultar Receita' }));
+    expect(await screen.findByText('CNPJ inválido para consulta na Receita.')).toBeInTheDocument();
+
+    // 503
+    fireEvent.click(screen.getByRole('button', { name: 'Consultar Receita' }));
+    expect(
+      await screen.findByText('Consulta à Receita indisponível no momento.'),
+    ).toBeInTheDocument();
+
+    // 200 com campo já preenchido: NÃO sobrescreve razão social, preenche cidade vazia, mostra comparação
+    fireEvent.click(screen.getByRole('button', { name: 'Consultar Receita' }));
+    expect(await screen.findByText(/Receita Federal: BAIXADA/i)).toBeInTheDocument();
+    expect(screen.getByLabelText('Razão social *')).toHaveValue('RAZAO MANUAL DIGITADA');
+    expect(screen.getByLabelText('Cidade')).toHaveValue('Vila Velha');
+    expect(screen.getByText(/não foram sobrescritos automaticamente/i)).toBeInTheDocument();
+
+    // Só sobrescreve ao clicar explicitamente em "Aplicar dados da Receita"
+    fireEvent.click(screen.getByRole('button', { name: 'Aplicar dados da Receita' }));
+    expect(screen.getByLabelText('Razão social *')).toHaveValue('RAZAO DA RECEITA LTDA');
+  });
+
+  it('quando PUT vínculo retorna 501 indisponivel, exibe aviso e mantém corretora e contatos salvos', async () => {
+    window.history.replaceState(null, '', '/base-corretores/nova');
+
+    const createdId = '88888888-8888-4888-8888-888888888888';
+    let postCorretorChamado = false;
+    let postContatoChamado = false;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse(COMERCIAL_ME);
+      }
+      if (url.endsWith('/base-corretores/seguradoras')) {
+        return jsonResponse(SEGURADORAS);
+      }
+      if (url.endsWith('/corretores') && method === 'POST') {
+        postCorretorChamado = true;
+        return jsonResponse(makeCorretor({ id: createdId }), 201);
+      }
+      if (url.endsWith(`/base-corretores/${createdId}/contatos`) && method === 'POST') {
+        postContatoChamado = true;
+        return jsonResponse(
+          {
+            id: 'ct-1',
+            nome: 'Carlos Sócio',
+            cargo: null,
+            telefone: '(27) 98888-0000',
+            email: null,
+            principal: true,
+          },
+          201,
+        );
+      }
+      if (url.includes(`/base-corretores/${createdId}/vinculos/`) && method === 'PUT') {
+        return jsonResponse({ detail: 'indisponivel' }, 501);
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Nova corretora' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByLabelText('Situação na Mapfre')).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText('CNPJ *'), { target: { value: '11444777000161' } });
+    fireEvent.change(screen.getByLabelText('Razão social *'), {
+      target: { value: 'DELTA CORRETORA LTDA' },
+    });
+    fireEvent.change(screen.getByLabelText('Nome do contato'), {
+      target: { value: 'Carlos Sócio' },
+    });
+    fireEvent.change(screen.getByLabelText('Telefone'), {
+      target: { value: '(27) 98888-0000' },
+    });
+    fireEvent.change(screen.getByLabelText('Situação na Mapfre'), {
+      target: { value: 'filial' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar corretora' }));
+
+    expect(
+      await screen.findByText(/edição da situação chega na próxima atualização/i),
+    ).toBeInTheDocument();
+    expect(postCorretorChamado).toBe(true);
+    expect(postContatoChamado).toBe(true);
+    expect(screen.getByRole('link', { name: 'Abrir ficha' })).toHaveAttribute(
+      'href',
+      `/corretores/${createdId}`,
+    );
+  });
+
+  it('edição em /base-corretores/:id/editar atualiza contato via PATCH, marca menu e bloqueia comercial de outra carteira', async () => {
+    const cid = '11111111-1111-4111-8111-111111111111';
+    window.history.replaceState(null, '', `/base-corretores/${cid}/editar`);
+
+    let patchContatoBody: unknown = null;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse(GESTOR_ME);
+      }
+      if (url.endsWith('/base-corretores/seguradoras')) {
+        return jsonResponse(SEGURADORAS);
+      }
+      if (url.endsWith('/usuarios/responsaveis')) {
+        return jsonResponse(RESPONSAVEIS);
+      }
+      if (url.endsWith(`/corretores/${cid}`) && method === 'GET') {
+        return jsonResponse(makeCorretor({ id: cid }));
+      }
+      if (url.endsWith(`/corretores/${cid}`) && method === 'PATCH') {
+        return jsonResponse(makeCorretor({ id: cid }));
+      }
+      if (url.endsWith(`/base-corretores/${cid}`) && method === 'GET') {
+        return jsonResponse({
+          id: cid,
+          situacoes: [
+            { seguradora: 'bradesco', situacao: 'cadastrado', fonte: 'manual' },
+            { seguradora: 'mapfre', situacao: null, fonte: null },
+          ],
+          contatos: [
+            {
+              id: 'ct-existente',
+              nome: 'Mariana Sócia',
+              cargo: 'Diretora',
+              telefone: '(27) 99999-0001',
+              email: 'mariana@alvorada.test',
+              principal: true,
+            },
+          ],
+          ultima_visita: '2026-11-10',
+          intervalo_visita_dias: 30,
+          proxima_visita: '2026-12-10',
+        });
+      }
+      if (url.endsWith(`/base-corretores/${cid}/contatos/ct-existente`) && method === 'PATCH') {
+        patchContatoBody = JSON.parse(String(init?.body));
+        return jsonResponse({
+          id: 'ct-existente',
+          nome: 'Mariana Atualizada',
+          cargo: 'Diretora',
+          telefone: '(27) 99999-0001',
+          email: 'mariana@alvorada.test',
+          principal: true,
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    const { unmount } = render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Editar corretora' })).toBeInTheDocument();
+
+    // Menu marca Base de Corretores
+    const nav = screen.getByRole('navigation', { name: 'Seções do sistema' });
+    expect(within(nav).getByRole('link', { name: 'Base de Corretores' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+
+    // Contato existente carregado sem botão excluir
+    const nomeContato = screen.getByLabelText('Nome do contato');
+    expect(nomeContato).toHaveValue('Mariana Sócia');
+    expect(screen.queryByRole('button', { name: /excluir|remover/i })).not.toBeInTheDocument();
+
+    fireEvent.change(nomeContato, { target: { value: 'Mariana Atualizada' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar alterações' }));
+
+    await waitFor(() => {
+      expect(patchContatoBody).toEqual(
+        expect.objectContaining({ nome: 'Mariana Atualizada', principal: true }),
+      );
+    });
+
+    unmount();
+
+    // Comercial tentando editar corretora de outro responsável é bloqueado
+    window.history.replaceState(null, '', `/base-corretores/${cid}/editar`);
+    vi.restoreAllMocks();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse(COMERCIAL_ME);
+      }
+      if (url.endsWith('/base-corretores/seguradoras')) {
+        return jsonResponse(SEGURADORAS);
+      }
+      if (url.endsWith(`/corretores/${cid}`)) {
+        return jsonResponse(
+          makeCorretor({
+            id: cid,
+            responsavel: { id: 'u-com-2', nome: 'Carla Comercial', valido: true },
+          }),
+        );
+      }
+      if (url.endsWith(`/base-corretores/${cid}`)) {
+        return jsonResponse({
+          id: cid,
+          situacoes: [],
+          contatos: [],
+          ultima_visita: null,
+          intervalo_visita_dias: null,
+          proxima_visita: null,
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Edição não permitida' })).toBeInTheDocument();
+  });
+});

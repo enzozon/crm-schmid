@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { AuthProvider, useAuth } from './auth/AuthContext';
+import { BaseCorretorCadastroPage } from './pages/baseCorretores/BaseCorretorCadastroPage';
 import { BaseCorretoresPage } from './pages/baseCorretores/BaseCorretoresPage';
 import { BaseCorretoresRevisaoPage } from './pages/baseCorretores/BaseCorretoresRevisaoPage';
 import { CarteiraPage } from './pages/CarteiraPage';
@@ -20,6 +21,7 @@ import { UsersPage } from './pages/UsersPage';
 import { RouterProvider, useRouter } from './router';
 
 const CORRETOR_DETALHE_RE = /^\/corretores\/([^/]+)\/?$/;
+const BASE_CORRETOR_EDITAR_RE = /^\/base-corretores\/([^/]+)\/editar\/?$/;
 const PRODUCAO_FICHA_RE = /^\/producao\/corretoras\/([^/]+)\/?$/;
 
 function Redirect({ to, from }: { to: string; from?: string }) {
@@ -95,6 +97,24 @@ function AppRoutes() {
     location.pathname === '/base-corretores/revisao/'
   ) {
     return <BaseCorretoresRevisaoPage />;
+  }
+
+  if (
+    location.pathname === '/base-corretores/nova' ||
+    location.pathname === '/base-corretores/nova/'
+  ) {
+    return <BaseCorretorCadastroPage mode="create" />;
+  }
+
+  const baseEditarMatch = BASE_CORRETOR_EDITAR_RE.exec(location.pathname);
+  if (baseEditarMatch?.[1]) {
+    let decodedId = baseEditarMatch[1];
+    try {
+      decodedId = decodeURIComponent(baseEditarMatch[1]);
+    } catch {
+      // mantém o segmento bruto caso tenha escape inválido
+    }
+    return <BaseCorretorCadastroPage key={decodedId} mode="edit" corretorId={decodedId} />;
   }
 
   const corretorMatch = CORRETOR_DETALHE_RE.exec(location.pathname);

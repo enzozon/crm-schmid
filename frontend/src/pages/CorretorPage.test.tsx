@@ -483,4 +483,71 @@ describe('CorretorPage (/corretores/:id)', () => {
     ).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
+
+  it('marca Base de Corretores no menu ao vir da base e restringe botão Editar para comercial fora da carteira', async () => {
+    window.history.replaceState({ from: '/base-corretores' }, '', '/corretores/c-1');
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse(COMERCIAL_ME);
+      }
+      if (url.endsWith('/corretores/c-1')) {
+        return jsonResponse({
+          ...CORRETOR_PF,
+          tipo: 'pj',
+          nome: 'CORRETORA PROPRIA LTDA',
+          responsavel: { id: 'u-com-1', nome: 'Bruno Comercial', valido: true },
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    const { unmount } = render(<App />);
+
+    expect(
+      await screen.findByRole('heading', { name: 'CORRETORA PROPRIA LTDA' }),
+    ).toBeInTheDocument();
+
+    // Menu lateral marca Base de Corretores (e não Carteira)
+    const nav = screen.getByRole('navigation', { name: 'Seções do sistema' });
+    expect(within(nav).getByRole('link', { name: 'Base de Corretores' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(within(nav).getByRole('link', { name: 'Carteira' })).not.toHaveAttribute('aria-current');
+
+    // Comercial dono vê botão Editar apontando para /base-corretores/c-1/editar
+    const editarLink = screen.getByRole('link', { name: 'Editar' });
+    expect(editarLink).toHaveAttribute('href', '/base-corretores/c-1/editar');
+
+    unmount();
+
+    // Comercial vendo corretora de OUTRO responsável não vê Editar nem Editar dados
+    window.history.replaceState({ from: '/base-corretores' }, '', '/corretores/c-2');
+    vi.restoreAllMocks();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse(COMERCIAL_ME);
+      }
+      if (url.endsWith('/corretores/c-2')) {
+        return jsonResponse({
+          ...CORRETOR_PF,
+          id: 'c-2',
+          tipo: 'pj',
+          nome: 'CORRETORA OUTRO RESPONSAVEL LTDA',
+          responsavel: { id: 'u-com-2', nome: 'Carla Comercial', valido: true },
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+    expect(
+      await screen.findByRole('heading', { name: 'CORRETORA OUTRO RESPONSAVEL LTDA' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Editar' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Editar dados' })).not.toBeInTheDocument();
+  });
 });

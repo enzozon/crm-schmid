@@ -23,11 +23,19 @@ export type AcaoRevisao = DecisaoEntrada['acao'];
 export type DecisaoSaida = Schemas['DecisaoSaida'];
 export type ErroLote = Schemas['ErroLote'];
 export type LoteSaida = Schemas['LoteSaida'];
+export type ReceitaEntrada = Schemas['ReceitaEntrada'];
+export type ReceitaSaida = Schemas['ReceitaSaida'];
+export type ContatoCriar = Schemas['ContatoCriar'];
+export type ContatoEditar = Schemas['ContatoEditar'];
+export type VinculoEditar = Schemas['VinculoEditar'];
 
-export interface ListBaseCorretoresParams {
+export interface ExportBaseCorretoresParams {
   busca?: string;
   seguradora?: string;
   situacoes?: FiltroSituacao[];
+}
+
+export interface ListBaseCorretoresParams extends ExportBaseCorretoresParams {
   pagina?: number;
   porPagina?: number;
 }
@@ -225,4 +233,109 @@ export async function aprovarPreAprovadosRevisao(): Promise<LoteSaida> {
     method: 'POST',
   });
   return (await response.json()) as LoteSaida;
+}
+
+export function buildExportBaseCorretoresPath(params: ExportBaseCorretoresParams = {}): string {
+  const query = new URLSearchParams();
+  const busca = params.busca?.trim();
+  if (busca) {
+    query.set('busca', busca);
+  }
+  if (params.seguradora) {
+    query.set('seguradora', params.seguradora);
+  }
+  if (params.situacoes && params.situacoes.length > 0) {
+    for (const sit of params.situacoes) {
+      query.append('situacao', sit);
+    }
+  }
+  const qs = query.toString();
+  return qs ? `/base-corretores/exportar.xlsx?${qs}` : '/base-corretores/exportar.xlsx';
+}
+
+function triggerExcelDownload(blob: Blob, fallbackFilename: string, disposition: string | null): void {
+  let filename = fallbackFilename;
+  if (disposition) {
+    const match = /filename\*?=(?:UTF-8''|")?([^";\n]+)"?/i.exec(disposition);
+    if (match?.[1]) {
+      try {
+        filename = decodeURIComponent(match[1].trim());
+      } catch {
+        filename = match[1].trim();
+      }
+    }
+  }
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export async function exportarBaseCorretoresExcel(
+  params: ExportBaseCorretoresParams = {},
+): Promise<void> {
+  const response = await apiFetch(buildExportBaseCorretoresPath(params), { method: 'GET' });
+  const blob = await response.blob();
+  const hoje = new Date().toISOString().slice(0, 10);
+  triggerExcelDownload(
+    blob,
+    `base-digital-${hoje}.xlsx`,
+    response.headers.get('Content-Disposition'),
+  );
+}
+
+export async function consultarReceitaCnpj(
+  cnpj: string,
+  signal?: AbortSignal,
+): Promise<ReceitaSaida> {
+  const response = await apiFetch('/base-corretores/receita', {
+    method: 'POST',
+    body: { cnpj } satisfies ReceitaEntrada,
+    signal,
+  });
+  return (await response.json()) as ReceitaSaida;
+}
+
+export async function criarContatoBase(
+  corretorId: string,
+  payload: ContatoCriar,
+): Promise<ContatoBase> {
+  const response = await apiFetch(`/base-corretores/${encodeURIComponent(corretorId)}/contatos`, {
+    method: 'POST',
+    body: payload,
+  });
+  return (await response.json()) as ContatoBase;
+}
+
+export async function editarContatoBase(
+  corretorId: string,
+  contatoId: string,
+  payload: ContatoEditar,
+): Promise<ContatoBase> {
+  const response = await apiFetch(
+    `/base-corretores/${encodeURIComponent(corretorId)}/contatos/${encodeURIComponent(contatoId)}`,
+    {
+      method: 'PATCH',
+      body: payload,
+    },
+  );
+  return (await response.json()) as ContatoBase;
+}
+
+export async function gravarVinculoBase(
+  corretorId: string,
+  seguradora: string,
+  situacao: SituacaoPlanilha | null,
+): Promise<void> {
+  await apiFetch(
+    `/base-corretores/${encodeURIComponent(corretorId)}/vinculos/${encodeURIComponent(seguradora)}`,
+    {
+      method: 'PUT',
+      body: { situacao } satisfies VinculoEditar,
+    },
+  );
 }

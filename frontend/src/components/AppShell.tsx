@@ -18,6 +18,19 @@ import {
   IconUsers,
 } from './Icons';
 
+const CORRETOR_DETALHE_RE = /^\/corretores\/[^/]+\/?$/;
+
+function referrerVeioDaBase(): boolean {
+  if (typeof document === 'undefined' || !document.referrer) {
+    return false;
+  }
+  try {
+    return new URL(document.referrer).pathname.startsWith('/base-corretores');
+  } catch {
+    return document.referrer.includes('/base-corretores');
+  }
+}
+
 interface AppShellProps {
   sectionTitle: string;
   wide?: boolean;
@@ -76,13 +89,20 @@ export function AppShell({ sectionTitle, wide = false, children }: AppShellProps
 
   const isGestor = user.papel === 'gestor';
   const hasCarteira = isPapelInterno(user.papel);
-  const isCarteiraRoute =
-    location.pathname === '/corretores' || location.pathname.startsWith('/corretores/');
-  const isBaseCorretoresRoute =
-    location.pathname === '/base-corretores' || location.pathname === '/base-corretores/';
+  const isCorretorDetalheRoute = CORRETOR_DETALHE_RE.test(location.pathname);
+  const isCorretorVindoDaBase =
+    isCorretorDetalheRoute &&
+    (location.state?.from?.startsWith('/base-corretores') === true || referrerVeioDaBase());
   const isBaseRevisaoRoute =
     location.pathname === '/base-corretores/revisao' ||
     location.pathname === '/base-corretores/revisao/';
+  const isBaseCorretoresRoute =
+    isCorretorVindoDaBase ||
+    location.pathname === '/base-corretores' ||
+    (location.pathname.startsWith('/base-corretores/') && !isBaseRevisaoRoute);
+  const isCarteiraRoute =
+    !isCorretorVindoDaBase &&
+    (location.pathname === '/corretores' || location.pathname.startsWith('/corretores/'));
   const isProducaoRoute =
     location.pathname === '/producao' || location.pathname.startsWith('/producao/');
   const initials = getIniciais(user.nome);

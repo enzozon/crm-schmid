@@ -3044,6 +3044,14 @@ dialog.crm-dialog:not([open]) {
   margin-bottom: 12px;
 }
 
+.base-header-actions,
+.detail-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 /* Card de filtros v6 + faixa de chips de situação */
 .base-filter-card {
   display: flex;
@@ -3718,6 +3726,288 @@ dialog.crm-dialog:not([open]) {
   color: var(--text-muted);
 }
 
+/* Cadastro / Edição da Base de Corretores (/base-corretores/nova e /:id/editar) */
+.cadastro-panel-accent {
+  border-color: var(--accent-border);
+}
+
+.cadastro-notice-banner {
+  margin-bottom: 14px;
+  align-items: center;
+}
+
+.cadastro-cnpj-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cadastro-cnpj-field {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.cadastro-receita-btn {
+  margin-top: 25px;
+  min-height: 38px;
+}
+
+.cadastro-receita-box {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cadastro-receita-ativa {
+  border-color: var(--success-border);
+  background: var(--success-bg);
+}
+
+.cadastro-receita-alerta {
+  border-color: var(--error-border);
+  background: var(--error-bg);
+}
+
+.cadastro-receita-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cadastro-receita-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  color: var(--text-primary);
+}
+
+.cadastro-receita-ativa .cadastro-receita-status {
+  color: var(--success-text);
+}
+
+.cadastro-receita-alerta .cadastro-receita-status {
+  color: var(--error-text);
+}
+
+.cadastro-receita-note {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.cadastro-diff-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.cadastro-diff-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.cadastro-diff-item {
+  line-height: 1.4;
+}
+
+.cadastro-diff-label {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.cadastro-diff-old {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+.cadastro-diff-new {
+  color: var(--text-primary);
+}
+
+.cadastro-diff-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cadastro-form-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.cadastro-col-2 {
+  grid-column: span 2;
+}
+
+.cadastro-col-4 {
+  grid-column: span 4;
+}
+
+.cadastro-col-5 {
+  grid-column: span 5;
+}
+
+.cadastro-col-6 {
+  grid-column: span 6;
+}
+
+.cadastro-col-8 {
+  grid-column: span 8;
+}
+
+.cadastro-readonly-input {
+  background: var(--bg-surface-subtle);
+  color: var(--text-secondary);
+}
+
+.cadastro-divider {
+  border: 0;
+  border-top: 1px solid var(--border-hairline);
+  margin: 2px 0;
+}
+
+.cadastro-contatos-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cadastro-contatos-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cadastro-sub-title {
+  margin: 0 0 2px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.cadastro-contatos-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cadastro-contato-card {
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cadastro-contato-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cadastro-contato-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.cadastro-checkbox-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.cadastro-seg-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr));
+  gap: 10px;
+}
+
+.cadastro-seg-card {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.cadastro-seg-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cadastro-seg-select {
+  min-height: 34px;
+  padding: 5px 10px;
+  font-size: 13px;
+}
+
+.cadastro-form-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cadastro-preview-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.cadastro-preview-nome {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.cadastro-preview-fantasia {
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.cadastro-preview-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
 /* Fila de revisão (Variação C) */
 .revisao-pre-banner {
   display: flex;
@@ -3952,8 +4242,22 @@ dialog.crm-dialog:not([open]) {
     max-width: 180px;
   }
 
-  .ficha-seg-grid {
+  .ficha-seg-grid,
+  .cadastro-seg-grid {
     grid-template-columns: 1fr;
+  }
+
+  .cadastro-col-2,
+  .cadastro-col-4,
+  .cadastro-col-5,
+  .cadastro-col-6,
+  .cadastro-col-8 {
+    grid-column: span 12;
+  }
+
+  .cadastro-receita-btn {
+    margin-top: 0;
+    width: 100%;
   }
 }
 
