@@ -69,7 +69,9 @@ def casar(
     por_cnpj = {b.documento: b.id for b in base}
     saida: list[ResultadoMatch] = []
     for reg in registros:
-        if reg.cnpj and reg.cnpj in por_cnpj:
+        # alias aprovado vale mais que CNPJ inferido do nome
+        inferido = reg.origem_cnpj is not None and reg.codigo in aliases_aprovados
+        if reg.cnpj and reg.cnpj in por_cnpj and not inferido:
             saida.append(ResultadoMatch(reg, "cnpj", por_cnpj[reg.cnpj], "auto", False, []))
             continue
         if reg.codigo in aliases_aprovados:

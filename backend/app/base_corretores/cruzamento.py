@@ -85,8 +85,11 @@ def cruzar(
             payload["motivo"] = motivo
         if reg.origem_cnpj:
             payload["origem_cnpj"] = reg.origem_cnpj
-        if sus := (extras or {}).get(reg.codigo, {}).get("candidatos_susep"):
-            payload["candidatos_susep"] = sus
+        ex = (extras or {}).get(reg.codigo, {})
+        if ex.get("candidatos_susep"):
+            payload["candidatos_susep"] = ex["candidatos_susep"]
+        if ex.get("cnpj_resolvido"):
+            payload["cnpj_resolvido"] = ex["cnpj_resolvido"]
         # dedup por (seguradora, código, motivo), mesmo resolvido: scores podem mudar
         contagem["match_nome"] += carga.sql(
             "INSERT INTO fila_revisao (tenant_id, tipo, payload)"
@@ -131,7 +134,8 @@ def cruzar(
         contagem[r.status] += 1
         if r.status != "auto":
             alias_pendente(reg, r.candidatos[0].score if r.candidatos else None, soltar=False)
-            if r.status == "pendente" or reg.codigo in anonimos:
+            nova = "cnpj_resolvido" in (extras or {}).get(reg.codigo, {})  # possível nova
+            if r.status == "pendente" or reg.codigo in anonimos or nova:
                 motivo = "alias_anonimizado" if reg.codigo in anonimos else None
                 revisar_match(reg, r.pre_aprovar, r.candidatos, motivo)
             continue

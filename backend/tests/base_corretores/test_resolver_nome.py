@@ -252,3 +252,13 @@ def test_termo_susep_usa_palavra_original_e_gate_apos_corte() -> None:
     nome = "BETA" + " " + "X" * 25
     r = resolver(nome, 30, [], lambda t: [reg(A, "BETA " + "X" * 25)])
     assert r.cnpj is None  # type: ignore[union-attr]  # uma palavra após o corte: sem fonte única
+
+
+def test_buscar_susep_nome_erro_de_rede_vira_falha() -> None:
+    def erro(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("sem rede")
+
+    cliente = httpx.Client(transport=httpx.MockTransport(erro))
+    assert buscar_susep_nome("ALFA", cliente) is None
+    lixo = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, text="<html>")))
+    assert buscar_susep_nome("ALFA", lixo) is None

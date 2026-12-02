@@ -134,15 +134,21 @@ def buscar_susep_nome(termo: str, cliente: httpx.Client) -> list[dict[str, Any]]
     return None  # total maior que a página não cheia: resposta incompleta
 
 
+def _dicts(x: Resolucao) -> list[dict[str, str]]:
+    return [{"cnpj": c, "nome": n, "situacao": s} for c, n, s in x.candidatos_susep]
+
+
 def resolver_registros(
     registros: list[RegistroFonte],
     base: list[tuple[str, str]],
     buscar: Callable[[str], list[dict[str, Any]] | None],
     extras: dict[str, dict[str, Any]] | None = None,
     intervalo: float = 1.0,
+    pular: frozenset[str] = frozenset(),
 ) -> tuple[list[RegistroFonte], Counter[str]]:
     """Resolve o CNPJ dos registros sem CNPJ (6 threads, >= `intervalo` s entre pedidos de cada
-    uma). `extras[codigo]['candidatos_susep']` recebe os candidatos dos não resolvidos."""
+    uma). `extras[codigo]['candidatos_susep']` recebe os candidatos dos não resolvidos e dos
+    `fonte_unica_susep` (com `cnpj_resolvido`). Códigos em `pular` passam sem resolver."""
     local = threading.local()
 
     def espacada(termo: str) -> list[dict[str, Any]] | None:
@@ -154,7 +160,7 @@ def resolver_registros(
         finally:
             local.ultimo = time.monotonic()
 
-    pendentes = [r for r in registros if r.cnpj is None]
+    pendentes = [r for r in registros if r.cnpj is None and r.codigo not in pular]
     with ThreadPoolExecutor(max_workers=6) as pool:
         res = list(pool.map(lambda r: resolver(r.nome, r.truncado_em, base, espacada), pendentes))
     por_id = {id(r): x for r, x in zip(pendentes, res, strict=True)}
@@ -170,11 +176,11 @@ def resolver_registros(
         elif x.cnpj:
             contagem[x.origem or ""] += 1
             saida.append(r._replace(cnpj=x.cnpj, origem_cnpj=x.origem))
+            if extras is not None and x.origem == "fonte_unica_susep":
+                extras[r.codigo] = {"cnpj_resolvido": x.cnpj, "candidatos_susep": _dicts(x)}
         else:
             contagem["fila"] += 1
             saida.append(r)
             if extras is not None and x.candidatos_susep:
-                extras.setdefault(r.codigo, {})["candidatos_susep"] = [
-                    {"cnpj": c, "nome": n, "situacao": s} for c, n, s in x.candidatos_susep
-                ]
+                extras.setdefault(r.codigo, {})["candidatos_susep"] = _dicts(x)
     return saida, contagem

@@ -119,6 +119,7 @@ def test_cli_mapfre_sempre_parcial_imprime_so_counter(
     carregar(owner_engine, tenant)
     saida = tmp_path / "cruz.xlsx"
     argv = ["base-corretores", "cruzar", "mapfre", str(MAPFRE), "--tenant", str(tenant)]
+    argv.append("--sem-resolver")
     assert cli.main([*argv, "--saida", str(saida)]) == 0  # sem --parcial: Mapfre é parcial (Q19)
     impresso = capsys.readouterr().out
     assert "'registros': 3" in impresso and "'conferir_no_portal': 1" in impresso
@@ -330,3 +331,44 @@ def test_homonimo_fica_na_fila_com_candidatos_susep(
     (payload,) = itens(owner_engine, "match_nome")
     assert {c["cnpj"] for c in payload["candidatos_susep"]} == {ALFA, BETA}
     assert vinculo(owner_engine, ALFA).status_verificado is None
+
+
+def test_alias_aprovado_vence_cnpj_inferido(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    carregar(owner_engine, tenant)
+    executar(
+        owner_engine,
+        tenant,
+        "INSERT INTO aliases_seguradora (tenant_id, seguradora, codigo, corretor_id,"
+        " status_revisao) SELECT :t, 'mapfre', '100', id, 'aprovado' FROM corretores"
+        " WHERE tenant_id = :t AND documento = :d",
+        t=tenant,
+        d=ALFA,
+    )
+    inferido = RegistroFonte("100", NOME_CORTADO, BETA, None, 30, "base+susep")
+    with owner_engine.begin() as conn:
+        c = cruzar(conn, tenant, "mapfre", [inferido], True, fonte="csv").contagem
+    assert c["auto"] == 1
+    assert vinculo(owner_engine, ALFA).codigo_na_seguradora == "100"
+    assert vinculo(owner_engine, BETA).codigo_na_seguradora is None
+
+
+def test_fonte_unica_susep_fora_da_base_vira_possivel_nova(
+    owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    carregar(owner_engine, tenant)
+    novo = "44444444000191"
+    extras: dict[str, dict[str, Any]] = {}
+    nome = "NOVISSIMA CORRETORA DE SEGUROS"
+    regs, origens = resolver_registros(
+        [RegistroFonte("700", nome, None, None, 30)],
+        [],
+        lambda t: [{"cpfCnpj": novo, "nome": nome + " LTDA", "situacao": "Ativo"}],
+        extras,
+        intervalo=0,
+    )
+    assert origens == {"fonte_unica_susep": 1}
+    with owner_engine.begin() as conn:
+        cruzar(conn, tenant, "mapfre", regs, True, fonte="csv", extras=extras)
+    (payload,) = [p for p in itens(owner_engine, "match_nome") if p["codigo"] == "700"]
+    assert payload["cnpj_resolvido"] == novo and payload["origem_cnpj"] == "fonte_unica_susep"
+    assert payload["candidatos_susep"][0]["situacao"] == "Ativo"
