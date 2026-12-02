@@ -6,8 +6,10 @@ import { Link, useRouter } from '../router';
 import {
   IconBarChart,
   IconBriefcase,
+  IconCheck,
   IconChevronDown,
   IconHome,
+  IconList,
   IconLogout,
   IconMenu,
   IconMoon,
@@ -18,10 +20,11 @@ import {
 
 interface AppShellProps {
   sectionTitle: string;
+  wide?: boolean;
   children: ReactNode;
 }
 
-export function AppShell({ sectionTitle, children }: AppShellProps) {
+export function AppShell({ sectionTitle, wide = false, children }: AppShellProps) {
   const { user, signOut } = useAuth();
   const { location } = useRouter();
   const { theme, toggleTheme } = useTheme();
@@ -75,6 +78,11 @@ export function AppShell({ sectionTitle, children }: AppShellProps) {
   const hasCarteira = isPapelInterno(user.papel);
   const isCarteiraRoute =
     location.pathname === '/corretores' || location.pathname.startsWith('/corretores/');
+  const isBaseCorretoresRoute =
+    location.pathname === '/base-corretores' || location.pathname === '/base-corretores/';
+  const isBaseRevisaoRoute =
+    location.pathname === '/base-corretores/revisao' ||
+    location.pathname === '/base-corretores/revisao/';
   const isProducaoRoute =
     location.pathname === '/producao' || location.pathname.startsWith('/producao/');
   const initials = getIniciais(user.nome);
@@ -165,6 +173,28 @@ export function AppShell({ sectionTitle, children }: AppShellProps) {
                       >
                         {IconBriefcase}
                         <span className="nav-label">Carteira</span>
+                      </Link>
+                    </li>
+                    <li>
+                      <Link
+                        to="/base-corretores"
+                        className="nav-item"
+                        aria-current={isBaseCorretoresRoute ? 'page' : undefined}
+                        onClick={() => setMobileMenuOpen(false)}
+                      >
+                        {IconList}
+                        <span className="nav-label">Base de Corretores</span>
+                      </Link>
+                    </li>
+                    <li>
+                      <Link
+                        to="/base-corretores/revisao"
+                        className="nav-item"
+                        aria-current={isBaseRevisaoRoute ? 'page' : undefined}
+                        onClick={() => setMobileMenuOpen(false)}
+                      >
+                        {IconCheck}
+                        <span className="nav-label">Fila de revisão</span>
                       </Link>
                     </li>
                     <li>
@@ -308,7 +338,9 @@ export function AppShell({ sectionTitle, children }: AppShellProps) {
           </header>
 
           <main id="conteudo-principal" className="viewport" tabIndex={-1}>
-            <div className="page-container">{children}</div>
+            <div className={wide ? 'page-container page-container-wide' : 'page-container'}>
+              {children}
+            </div>
           </main>
 
           <footer className="statusbar">

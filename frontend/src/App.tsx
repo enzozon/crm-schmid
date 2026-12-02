@@ -1,5 +1,7 @@
 import { useEffect } from 'react';
 import { AuthProvider, useAuth } from './auth/AuthContext';
+import { BaseCorretoresPage } from './pages/baseCorretores/BaseCorretoresPage';
+import { BaseCorretoresRevisaoPage } from './pages/baseCorretores/BaseCorretoresRevisaoPage';
 import { CarteiraPage } from './pages/CarteiraPage';
 import { CorretorPage } from './pages/CorretorPage';
 import { HomePage } from './pages/HomePage';
@@ -79,6 +81,20 @@ function AppRoutes() {
 
   if (location.pathname === '/corretores' || location.pathname === '/corretores/') {
     return <CarteiraPage />;
+  }
+
+  if (
+    location.pathname === '/base-corretores' ||
+    location.pathname === '/base-corretores/'
+  ) {
+    return <BaseCorretoresPage />;
+  }
+
+  if (
+    location.pathname === '/base-corretores/revisao' ||
+    location.pathname === '/base-corretores/revisao/'
+  ) {
+    return <BaseCorretoresRevisaoPage />;
   }
 
   const corretorMatch = CORRETOR_DETALHE_RE.exec(location.pathname);

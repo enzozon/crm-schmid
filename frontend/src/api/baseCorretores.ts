@@ -1,0 +1,180 @@
+import { apiFetch } from './client';
+import type { components } from './schema';
+
+type Schemas = components['schemas'];
+
+export type VinculoBase = Schemas['Vinculo'];
+export type EstadoVinculo = VinculoBase['estado'];
+export type CorretoraBase = Schemas['CorretoraBase'];
+export type SusepAlerta = NonNullable<CorretoraBase['susep_alerta']>;
+export type PaginaBase = Schemas['PaginaBase'];
+export type SeguradoraBase = Schemas['Seguradora'];
+export type CandidatoRevisao = Schemas['Candidato'];
+export type ItemRevisao = Schemas['ItemRevisao'];
+export type FilaRevisao = Schemas['FilaRevisao'];
+export type DecisaoEntrada = Schemas['DecisaoEntrada'];
+export type AcaoRevisao = DecisaoEntrada['acao'];
+export type DecisaoSaida = Schemas['DecisaoSaida'];
+export type ErroLote = Schemas['ErroLote'];
+export type LoteSaida = Schemas['LoteSaida'];
+
+export interface ListBaseCorretoresParams {
+  busca?: string;
+  seguradora?: string;
+  situacao?: EstadoVinculo;
+  pagina?: number;
+  porPagina?: number;
+}
+
+export interface ListFilaRevisaoParams {
+  tipo?: string;
+  pagina?: number;
+  porPagina?: number;
+}
+
+export const ESTADOS_VINCULO: readonly EstadoVinculo[] = [
+  'confirmado',
+  'nao_achado_portal',
+  'so_planilha',
+  'outra_assessoria',
+  'sem_cadastro',
+] as const;
+
+export const ESTADO_VINCULO_LABEL: Record<EstadoVinculo, string> = {
+  confirmado: 'Confirmado',
+  nao_achado_portal: 'Não achado no portal',
+  so_planilha: 'Só planilha',
+  outra_assessoria: 'Outra assessoria',
+  sem_cadastro: 'Sem cadastro',
+};
+
+export const SUSEP_ALERTA_TOOLTIP: Record<SusepAlerta, string> = {
+  suspensa: 'SUSEP suspensa',
+  nao_encontrada: 'SUSEP não encontrada',
+};
+
+export const TIPO_REVISAO_LABEL: Record<string, string> = {
+  match_nome: 'Match por nome',
+  divergencia_status: 'Divergência de status',
+  divergencia_receita: 'Divergência Receita',
+  inativar_receita: 'Inativar (Receita)',
+  divergencia_susep: 'Divergência SUSEP',
+  susep_faltando: 'SUSEP faltando',
+  sem_cnpj: 'Sem CNPJ',
+  cnpj_invalido: 'CNPJ inválido',
+  duplicado: 'Duplicado',
+  contato_sem_corretor: 'Contato sem corretor',
+  sumiu_da_planilha: 'Sumiu da planilha',
+  atribuir_responsavel: 'Atribuir responsável',
+};
+
+export function getTipoRevisaoLabel(tipo: string): string {
+  return TIPO_REVISAO_LABEL[tipo] ?? tipo.replace(/_/g, ' ');
+}
+
+export const TROCA_POR_CORRETOR_TIPOS = new Set<string>(['match_nome', 'contato_sem_corretor']);
+
+const ERRO_FILA_MENSAGEM: Record<string, string> = {
+  item_inexistente: 'Item não encontrado na fila.',
+  ja_resolvido: 'Este item já foi decidido.',
+  conflito: 'Conflito ao aplicar a decisão.',
+  sem_permissao: 'Apenas gestores podem decidir itens da fila.',
+  decisao_invalida: 'Decisão inválida para este item. Verifique os dados informados.',
+  decisao_nao_se_aplica: 'Esta ação não se aplica a este tipo de item.',
+  corretor_indisponivel: 'A corretora selecionada não está disponível (precisa ser PJ com CNPJ).',
+  decisao_final: 'Esta decisão é final e não pode ser desfeita.',
+  payload_invalido: 'Os dados do item estão incompletos para aplicar esta ação.',
+};
+
+export function formatarErroFila(codigo: string | undefined, fallback: string): string {
+  if (!codigo) {
+    return fallback;
+  }
+  return ERRO_FILA_MENSAGEM[codigo] ?? codigo;
+}
+
+export async function listBaseCorretores(
+  params: ListBaseCorretoresParams = {},
+  signal?: AbortSignal,
+): Promise<PaginaBase> {
+  const query = new URLSearchParams();
+  const busca = params.busca?.trim();
+  if (busca) {
+    query.set('busca', busca);
+  }
+  if (params.seguradora) {
+    query.set('seguradora', params.seguradora);
+  }
+  if (params.situacao) {
+    query.set('situacao', params.situacao);
+  }
+  if (params.pagina !== undefined) {
+    query.set('pagina', String(params.pagina));
+  }
+  if (params.porPagina !== undefined) {
+    query.set('por_pagina', String(params.porPagina));
+  }
+  const qs = query.toString();
+  const response = await apiFetch(qs ? `/base-corretores?${qs}` : '/base-corretores', {
+    method: 'GET',
+    signal,
+  });
+  return (await response.json()) as PaginaBase;
+}
+
+export async function listSeguradorasBase(signal?: AbortSignal): Promise<SeguradoraBase[]> {
+  const response = await apiFetch('/base-corretores/seguradoras', {
+    method: 'GET',
+    signal,
+  });
+  return (await response.json()) as SeguradoraBase[];
+}
+
+export async function listFilaRevisao(
+  params: ListFilaRevisaoParams = {},
+  signal?: AbortSignal,
+): Promise<FilaRevisao> {
+  const query = new URLSearchParams();
+  if (params.tipo) {
+    query.set('tipo', params.tipo);
+  }
+  if (params.pagina !== undefined) {
+    query.set('pagina', String(params.pagina));
+  }
+  if (params.porPagina !== undefined) {
+    query.set('por_pagina', String(params.porPagina));
+  }
+  const qs = query.toString();
+  const response = await apiFetch(
+    qs ? `/base-corretores/revisao?${qs}` : '/base-corretores/revisao',
+    {
+      method: 'GET',
+      signal,
+    },
+  );
+  return (await response.json()) as FilaRevisao;
+}
+
+export async function decidirItemRevisao(
+  filaId: number,
+  payload: DecisaoEntrada,
+): Promise<DecisaoSaida> {
+  const response = await apiFetch(`/base-corretores/revisao/${filaId}/decisao`, {
+    method: 'POST',
+    body: payload,
+  });
+  return (await response.json()) as DecisaoSaida;
+}
+
+export async function desfazerItemRevisao(filaId: number): Promise<void> {
+  await apiFetch(`/base-corretores/revisao/${filaId}/desfazer`, {
+    method: 'POST',
+  });
+}
+
+export async function aprovarPreAprovadosRevisao(): Promise<LoteSaida> {
+  const response = await apiFetch('/base-corretores/revisao/pre-aprovados/aprovar', {
+    method: 'POST',
+  });
+  return (await response.json()) as LoteSaida;
+}

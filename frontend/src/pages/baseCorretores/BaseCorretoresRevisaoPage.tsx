@@ -1,0 +1,804 @@
+import { useCallback, useEffect, useId, useMemo, useState, type FormEvent } from 'react';
+import {
+  TROCA_POR_CORRETOR_TIPOS,
+  aprovarPreAprovadosRevisao,
+  decidirItemRevisao,
+  desfazerItemRevisao,
+  formatarErroFila,
+  getTipoRevisaoLabel,
+  listFilaRevisao,
+  type AcaoRevisao,
+  type ItemRevisao,
+} from '../../api/baseCorretores';
+import { ApiError, listCorretores } from '../../api/client';
+import type { CorretorResumo } from '../../api/types';
+import { useAuth } from '../../auth/AuthContext';
+import { AppShell } from '../../components/AppShell';
+import { IconAlert, IconCheck, IconSearch } from '../../components/Icons';
+import { ModalDialog } from '../../components/ModalDialog';
+import { BaseCorretoresSubnav } from '../../components/baseCorretores/BaseCorretoresSubnav';
+import { useDocumentTitle } from '../../hooks/useDocumentTitle';
+import { useRouter } from '../../router';
+
+const POR_PAGINA = 50;
+
+const DECISAO_BADGE: Record<AcaoRevisao, { label: string; className: string }> = {
+  aprovar: { label: 'Aprovado', className: 'badge badge-success' },
+  trocar: { label: 'Trocado', className: 'badge badge-warn' },
+  nova: { label: 'Nova', className: 'badge' },
+  ignorar: { label: 'Ignorado', className: 'badge badge-neutral' },
+};
+
+interface DecisaoSessao {
+  acao: AcaoRevisao;
+  decisao: string;
+}
+
+function getScoreTone(score: number): 'high' | 'mid' | 'low' {
+  if (score >= 92) return 'high';
+  if (score >= 75) return 'mid';
+  return 'low';
+}
+
+interface TrocarModalProps {
+  item: ItemRevisao | null;
+  submitting: boolean;
+  error: string | null;
+  onClose: () => void;
+  onConfirm: (payload: { corretor_id?: string; valor?: string }) => void;
+  onUnauthorized: () => void;
+}
+
+function TrocarItemModal({
+  item,
+  submitting,
+  error,
+  onClose,
+  onConfirm,
+  onUnauthorized,
+}: TrocarModalProps) {
+  const porCorretor = item ? TROCA_POR_CORRETOR_TIPOS.has(item.tipo) : false;
+
+  const [busca, setBusca] = useState('');
+  const [corretores, setCorretores] = useState<CorretorResumo[]>([]);
+  const [loadingBusca, setLoadingBusca] = useState(false);
+  const [selectedId, setSelectedId] = useState('');
+  const [valorManual, setValorManual] = useState('');
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  const searchId = useId();
+  const valorId = useId();
+
+  useEffect(() => {
+    if (!item || !porCorretor) {
+      return;
+    }
+
+    let active = true;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      setLoadingBusca(true);
+      listCorretores({ busca: busca.trim() || undefined, porPagina: 10 }, controller.signal)
+        .then((res) => {
+          if (!active) return;
+          setCorretores(res.itens);
+        })
+        .catch((err: unknown) => {
+          if (!active) return;
+          if (err instanceof DOMException && err.name === 'AbortError') return;
+          if (err instanceof ApiError && err.status === 401) {
+            onUnauthorized();
+          }
+        })
+        .finally(() => {
+          if (!active) return;
+          setLoadingBusca(false);
+        });
+    }, 200);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [item, porCorretor, busca, onUnauthorized]);
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setLocalError(null);
+
+    if (porCorretor) {
+      if (!selectedId) {
+        setLocalError('Selecione uma corretora da base.');
+        return;
+      }
+      onConfirm({ corretor_id: selectedId });
+      return;
+    }
+
+    const limpo = valorManual.trim();
+    if (!limpo) {
+      setLocalError('Informe o CNPJ ou número SUSEP.');
+      return;
+    }
+    onConfirm({ valor: limpo });
+  };
+
+  const displayError = localError ?? error;
+
+  return (
+    <ModalDialog
+      open={item !== null}
+      title={porCorretor ? 'Trocar corretora vinculada' : 'Informar CNPJ ou SUSEP'}
+      description={item ? `Item #${item.id}: ${item.resumo}` : undefined}
+      onClose={onClose}
+      footer={
+        <>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={submitting}
+            onClick={onClose}
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            form="form-trocar-revisao"
+            className="btn btn-primary"
+            disabled={submitting}
+          >
+            {submitting ? 'Salvando…' : 'Confirmar troca'}
+          </button>
+        </>
+      }
+    >
+      <form id="form-trocar-revisao" className="form-stack" onSubmit={handleSubmit}>
+        {porCorretor ? (
+          <>
+            <div className="field">
+              <label htmlFor={searchId} className="field-label">
+                Buscar corretora na base
+              </label>
+              <div className="search-wrap">
+                <span className="search-wrap-icon">{IconSearch}</span>
+                <input
+                  id={searchId}
+                  type="search"
+                  className="input"
+                  placeholder="Digite nome ou CNPJ…"
+                  value={busca}
+                  onChange={(event) => setBusca(event.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="revisao-picker-list" role="listbox" aria-label="Corretoras encontradas">
+              {loadingBusca ? (
+                <div className="revisao-picker-empty">Buscando corretoras…</div>
+              ) : corretores.length === 0 ? (
+                <div className="revisao-picker-empty">Nenhuma corretora encontrada.</div>
+              ) : (
+                corretores.map((corr) => {
+                  const isSelected = selectedId === corr.id;
+                  return (
+                    <button
+                      key={corr.id}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      className={
+                        isSelected ? 'revisao-picker-item selected' : 'revisao-picker-item'
+                      }
+                      onClick={() => {
+                        setSelectedId(corr.id);
+                        setLocalError(null);
+                      }}
+                    >
+                      <span className="revisao-picker-name">{corr.nome}</span>
+                      <span className="revisao-picker-doc mono">
+                        {corr.documento ?? 'Sem documento'}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </>
+        ) : (
+          <div className="field">
+            <label htmlFor={valorId} className="field-label">
+              CNPJ ou número SUSEP
+            </label>
+            <input
+              id={valorId}
+              type="text"
+              className="input mono"
+              placeholder="00.000.000/0000-00"
+              maxLength={30}
+              value={valorManual}
+              onChange={(event) => {
+                setValorManual(event.target.value);
+                setLocalError(null);
+              }}
+            />
+          </div>
+        )}
+
+        {displayError ? (
+          <p className="field-error" role="alert">
+            {IconAlert}
+            <span>{displayError}</span>
+          </p>
+        ) : null}
+      </form>
+    </ModalDialog>
+  );
+}
+
+export function BaseCorretoresRevisaoPage() {
+  useDocumentTitle('Fila de revisão · Base de Corretores');
+
+  const { user, clearSession } = useAuth();
+  const { navigate } = useRouter();
+  const isGestor = user?.papel === 'gestor';
+
+  const [abas, setAbas] = useState<Record<string, number>>({});
+  const [itens, setItens] = useState<ItemRevisao[]>([]);
+  const [total, setTotal] = useState(0);
+  const [tipoFiltro, setTipoFiltro] = useState<string>('');
+  const [pagina, setPagina] = useState(1);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const [settledQueryKey, setSettledQueryKey] = useState<string | null>(null);
+  const [pageError, setPageError] = useState<string | null>(null);
+  const [readOnlyRestricted, setReadOnlyRestricted] = useState(false);
+
+  const [decisoesSessao, setDecisoesSessao] = useState<Record<number, DecisaoSessao>>({});
+  const [busyItemId, setBusyItemId] = useState<number | null>(null);
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(
+    null,
+  );
+
+  const [trocarItem, setTrocarItem] = useState<ItemRevisao | null>(null);
+  const [trocarError, setTrocarError] = useState<string | null>(null);
+
+  const queryKey = JSON.stringify({ tipoFiltro, pagina, reloadKey });
+  const loading = settledQueryKey !== queryKey;
+
+  const handleUnauthorized = useCallback(() => {
+    clearSession();
+    navigate('/entrar', { replace: true });
+  }, [clearSession, navigate]);
+
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+
+    listFilaRevisao(
+      {
+        tipo: tipoFiltro || undefined,
+        pagina,
+        porPagina: POR_PAGINA,
+      },
+      controller.signal,
+    )
+      .then((res) => {
+        if (!active) return;
+        setAbas(res.abas);
+        setItens(res.itens);
+        setTotal(res.total);
+        setPageError(null);
+        setReadOnlyRestricted(false);
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        if (error instanceof DOMException && error.name === 'AbortError') {
+          return;
+        }
+        if (error instanceof ApiError && error.status === 401) {
+          handleUnauthorized();
+          return;
+        }
+        if (error instanceof ApiError && error.status === 403 && !isGestor) {
+          setReadOnlyRestricted(true);
+          setPageError(null);
+          return;
+        }
+        setPageError('Não foi possível carregar a fila de revisão.');
+      })
+      .finally(() => {
+        if (!active) return;
+        setSettledQueryKey(queryKey);
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [tipoFiltro, pagina, reloadKey, queryKey, isGestor, handleUnauthorized]);
+
+  const totalGeral = useMemo(
+    () => Object.values(abas).reduce((acc, n) => acc + n, 0),
+    [abas],
+  );
+
+  const tiposOrdenados = useMemo(
+    () =>
+      Object.entries(abas)
+        .filter(([, count]) => count > 0)
+        .sort(([a], [b]) => a.localeCompare(b)),
+    [abas],
+  );
+
+  const preAprovadosNaPagina = useMemo(
+    () => itens.filter((it) => it.pre_aprovado && !decisoesSessao[it.id]).length,
+    [itens, decisoesSessao],
+  );
+
+  const handleSelectTipo = (novoTipo: string) => {
+    setTipoFiltro(novoTipo);
+    setPagina(1);
+    setDecisoesSessao({});
+  };
+
+  const executarDecisao = async (
+    item: ItemRevisao,
+    acao: AcaoRevisao,
+    extra?: { corretor_id?: string; valor?: string },
+  ) => {
+    if (!isGestor) return;
+    setBusyItemId(item.id);
+    setFeedback(null);
+    setTrocarError(null);
+
+    try {
+      const res = await decidirItemRevisao(item.id, {
+        acao,
+        corretor_id: extra?.corretor_id,
+        valor: extra?.valor,
+      });
+      setDecisoesSessao((prev) => ({
+        ...prev,
+        [item.id]: { acao, decisao: res.decisao },
+      }));
+      setAbas((prev) => {
+        const atual = prev[item.tipo] ?? 0;
+        if (atual <= 0) return prev;
+        return { ...prev, [item.tipo]: atual - 1 };
+      });
+      setTrocarItem(null);
+      setFeedback({
+        kind: 'success',
+        text: `Item #${item.id}: ${DECISAO_BADGE[acao].label.toLowerCase()} com sucesso.`,
+      });
+    } catch (error: unknown) {
+      if (error instanceof ApiError && error.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      const msg =
+        error instanceof ApiError
+          ? formatarErroFila(error.detail, 'Não foi possível registrar a decisão.')
+          : 'Não foi possível registrar a decisão.';
+      if (acao === 'trocar') {
+        setTrocarError(msg);
+      } else {
+        setFeedback({ kind: 'error', text: msg });
+      }
+    } finally {
+      setBusyItemId(null);
+    }
+  };
+
+  const handleDesfazer = async (item: ItemRevisao) => {
+    if (!isGestor) return;
+    setBusyItemId(item.id);
+    setFeedback(null);
+
+    try {
+      await desfazerItemRevisao(item.id);
+      setDecisoesSessao((prev) => {
+        const next = { ...prev };
+        delete next[item.id];
+        return next;
+      });
+      setFeedback({
+        kind: 'success',
+        text: `Decisão do item #${item.id} desfeita.`,
+      });
+      setReloadKey((prev) => prev + 1);
+    } catch (error: unknown) {
+      if (error instanceof ApiError && error.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      const msg =
+        error instanceof ApiError
+          ? formatarErroFila(error.detail, 'Não foi possível desfazer a decisão.')
+          : 'Não foi possível desfazer a decisão.';
+      setFeedback({ kind: 'error', text: msg });
+    } finally {
+      setBusyItemId(null);
+    }
+  };
+
+  const handleAprovarPreAprovados = async () => {
+    if (!isGestor) return;
+    setBatchBusy(true);
+    setFeedback(null);
+
+    try {
+      const res = await aprovarPreAprovadosRevisao();
+      const resumoErros =
+        res.erros.length > 0 ? ` (${res.erros.length} com erro não aplicados)` : '';
+      setFeedback({
+        kind: 'success',
+        text:
+          res.aplicados > 0
+            ? `${res.aplicados} ${res.aplicados === 1 ? 'item pré-aprovado confirmado' : 'itens pré-aprovados confirmados'}${resumoErros}.`
+            : `Nenhum item pré-aprovado pendente${resumoErros}.`,
+      });
+      setDecisoesSessao({});
+      setPagina(1);
+      setReloadKey((prev) => prev + 1);
+    } catch (error: unknown) {
+      if (error instanceof ApiError && error.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      const msg =
+        error instanceof ApiError
+          ? formatarErroFila(error.detail, 'Não foi possível aprovar os pré-aprovados.')
+          : 'Não foi possível aprovar os pré-aprovados.';
+      setFeedback({ kind: 'error', text: msg });
+    } finally {
+      setBatchBusy(false);
+    }
+  };
+
+  const totalPaginas = Math.max(1, Math.ceil(total / POR_PAGINA));
+  const inicioRegistro = total === 0 ? 0 : (pagina - 1) * POR_PAGINA + 1;
+  const fimRegistro = Math.min(total, pagina * POR_PAGINA);
+
+  return (
+    <AppShell sectionTitle="Fila de revisão" wide>
+      <div className="page-header base-page-header">
+        <div>
+          <h1 className="page-title">Fila de revisão</h1>
+          <p className="page-desc">
+            Itens pendentes após as regras automáticas. Aprovação em lote para pré-aprovados e
+            decisão individual para casos ambíguos.
+          </p>
+        </div>
+      </div>
+
+      <BaseCorretoresSubnav />
+
+      {!isGestor ? (
+        <div className="alert alert-warn" role="status" style={{ marginBottom: '14px' }}>
+          {IconAlert}
+          <span>Modo somente leitura — apenas gestores podem decidir itens da fila.</span>
+        </div>
+      ) : (
+        <div className="revisao-pre-banner">
+          <div className="revisao-pre-banner-copy">
+            <div className="revisao-pre-banner-head">
+              <span className="badge badge-success">★ Pré-aprovados</span>
+              <strong className="revisao-pre-banner-title">
+                {preAprovadosNaPagina > 0
+                  ? `${preAprovadosNaPagina} ${preAprovadosNaPagina === 1 ? 'item pré-aprovado' : 'itens pré-aprovados'} nesta página`
+                  : 'Aprovação em lote para itens de alta confiança'}
+              </strong>
+            </div>
+            <p className="revisao-pre-banner-desc">
+              Matches por nome com score ≥ 92 e candidato único podem ser confirmados de uma vez.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={batchBusy || loading || totalGeral === 0}
+            onClick={handleAprovarPreAprovados}
+          >
+            {IconCheck}
+            <span>
+              {batchBusy ? 'Aprovando…' : 'Aprovar todos os pré-aprovados'}
+            </span>
+          </button>
+        </div>
+      )}
+
+      {feedback ? (
+        <div
+          className={feedback.kind === 'error' ? 'alert alert-error' : 'alert alert-success'}
+          role={feedback.kind === 'error' ? 'alert' : 'status'}
+          aria-live="polite"
+          style={{ marginBottom: '14px' }}
+        >
+          {feedback.kind === 'error' ? IconAlert : IconCheck}
+          <span>{feedback.text}</span>
+        </div>
+      ) : null}
+
+      {pageError ? (
+        <div className="alert alert-error" role="alert" style={{ marginBottom: '14px' }}>
+          {IconAlert}
+          <span style={{ flex: 1 }}>{pageError}</span>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setReloadKey((prev) => prev + 1)}
+          >
+            Tentar novamente
+          </button>
+        </div>
+      ) : null}
+
+      {readOnlyRestricted ? (
+        <div className="table-wrap">
+          <div className="empty-state">
+            <h2 className="empty-title">Visualização restrita à gestão</h2>
+            <p className="empty-desc">
+              A fila de revisão é gerida apenas por usuários com perfil Gestor.
+            </p>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="chip-bar" role="tablist" aria-label="Filtrar fila por tipo">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tipoFiltro === ''}
+              className="chip"
+              onClick={() => handleSelectTipo('')}
+            >
+              <span>Todos</span>
+              <span className="chip-count">{totalGeral}</span>
+            </button>
+
+            {tiposOrdenados.map(([tipo, count]) => {
+              const selected = tipoFiltro === tipo;
+              return (
+                <button
+                  key={tipo}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  className="chip"
+                  onClick={() => handleSelectTipo(tipo)}
+                >
+                  <span>{getTipoRevisaoLabel(tipo)}</span>
+                  <span className="chip-count">{count}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="table-wrap">
+            {loading ? (
+              <div className="empty-state" role="status" aria-live="polite">
+                <p className="empty-desc">Carregando fila de revisão…</p>
+              </div>
+            ) : itens.length === 0 ? (
+              <div className="empty-state">
+                <h2 className="empty-title">Nenhum item pendente</h2>
+                <p className="empty-desc">
+                  {tipoFiltro
+                    ? 'Não há pendências para este tipo no momento.'
+                    : 'Todos os itens da fila de revisão foram resolvidos.'}
+                </p>
+                {tipoFiltro ? (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => handleSelectTipo('')}
+                  >
+                    Ver todos os tipos
+                  </button>
+                ) : null}
+              </div>
+            ) : (
+              <>
+                <div className="table-scroll">
+                  <table className="data-table revisao-table">
+                    <caption className="sr-only">Itens pendentes na fila de revisão</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Item</th>
+                        <th scope="col">Origem / Resumo</th>
+                        <th scope="col">Principal candidato</th>
+                        <th scope="col">Score</th>
+                        {isGestor ? (
+                          <th scope="col" className="revisao-col-acoes">
+                            Decisão
+                          </th>
+                        ) : null}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {itens.map((item) => {
+                        const decisao = decisoesSessao[item.id];
+                        const isBusy = busyItemId === item.id || batchBusy;
+                        const score = item.candidato?.score;
+
+                        return (
+                          <tr
+                            key={item.id}
+                            className={decisao ? 'revisao-row-decided' : undefined}
+                          >
+                            <td className="revisao-col-item">
+                              <div className="revisao-item-meta">
+                                <span className="mono revisao-item-id">#{item.id}</span>
+                                <span className="badge badge-neutral">
+                                  {getTipoRevisaoLabel(item.tipo)}
+                                </span>
+                                {item.pre_aprovado ? (
+                                  <span className="badge badge-success">★ Pré</span>
+                                ) : null}
+                              </div>
+                            </td>
+
+                            <td className="revisao-col-resumo">
+                              <div className="revisao-resumo-text">{item.resumo}</div>
+                              {item.corretor_nome ? (
+                                <div className="revisao-resumo-sub">{item.corretor_nome}</div>
+                              ) : null}
+                            </td>
+
+                            <td>
+                              {item.candidato ? (
+                                <div className="revisao-cand-name">
+                                  {item.candidato.nome ?? item.candidato.corretor_id}
+                                </div>
+                              ) : (
+                                <span className="revisao-muted">Sem candidato</span>
+                              )}
+                            </td>
+
+                            <td className="revisao-col-score">
+                              {score !== null && score !== undefined ? (
+                                <div className="revisao-score-row">
+                                  <div className="revisao-score-bar" aria-hidden="true">
+                                    <div
+                                      className={`revisao-score-fill ${getScoreTone(score)}`}
+                                      style={{ width: `${Math.min(100, Math.max(0, score))}%` }}
+                                    />
+                                  </div>
+                                  <span className="tabular revisao-score-val">
+                                    {Math.round(score)}%
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className="revisao-muted">—</span>
+                              )}
+                            </td>
+
+                            {isGestor ? (
+                              <td className="revisao-col-acoes">
+                                {decisao ? (
+                                  <div className="revisao-actions-cell">
+                                    <span className={DECISAO_BADGE[decisao.acao].className}>
+                                      {DECISAO_BADGE[decisao.acao].label}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      className="btn btn-ghost btn-sm"
+                                      disabled={isBusy}
+                                      onClick={() => handleDesfazer(item)}
+                                    >
+                                      Desfazer
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <div className="revisao-actions-cell">
+                                    <button
+                                      type="button"
+                                      className="btn btn-primary btn-sm"
+                                      disabled={isBusy}
+                                      onClick={() => executarDecisao(item, 'aprovar')}
+                                    >
+                                      Aprovar
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn btn-secondary btn-sm"
+                                      disabled={isBusy}
+                                      onClick={() => {
+                                        setTrocarError(null);
+                                        setTrocarItem(item);
+                                      }}
+                                    >
+                                      Trocar
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn btn-secondary btn-sm"
+                                      disabled={isBusy}
+                                      onClick={() => executarDecisao(item, 'nova')}
+                                    >
+                                      Nova
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn btn-ghost btn-sm"
+                                      disabled={isBusy}
+                                      onClick={() => executarDecisao(item, 'ignorar')}
+                                    >
+                                      Ignorar
+                                    </button>
+                                  </div>
+                                )}
+                              </td>
+                            ) : null}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {total > POR_PAGINA ? (
+                  <div className="pagination-bar" aria-label="Paginação da fila de revisão">
+                    <span className="tabular">
+                      Mostrando {inicioRegistro}–{fimRegistro} de {total}
+                    </span>
+                    <div className="pagination-actions">
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        disabled={pagina <= 1}
+                        onClick={() => {
+                          setPagina((prev) => Math.max(1, prev - 1));
+                          setDecisoesSessao({});
+                        }}
+                      >
+                        Anterior
+                      </button>
+                      <span className="tabular">
+                        Página {pagina} de {totalPaginas}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        disabled={pagina >= totalPaginas}
+                        onClick={() => {
+                          setPagina((prev) => Math.min(totalPaginas, prev + 1));
+                          setDecisoesSessao({});
+                        }}
+                      >
+                        Próxima
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+              </>
+            )}
+          </div>
+        </>
+      )}
+
+      {isGestor ? (
+        <TrocarItemModal
+          key={trocarItem?.id ?? 'closed'}
+          item={trocarItem}
+          submitting={trocarItem !== null && busyItemId === trocarItem.id}
+          error={trocarError}
+          onClose={() => {
+            setTrocarItem(null);
+            setTrocarError(null);
+          }}
+          onConfirm={(payload) => {
+            if (trocarItem) {
+              void executarDecisao(trocarItem, 'trocar', payload);
+            }
+          }}
+          onUnauthorized={handleUnauthorized}
+        />
+      ) : null}
+    </AppShell>
+  );
+}
