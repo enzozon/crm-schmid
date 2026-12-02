@@ -221,3 +221,10 @@ def test_alias_aprovado_de_anonimizado_vai_para_revisao(
         c = cruzar(conn, tenant, "mapfre", [reg], True, fonte="csv").contagem
     assert c["auto"] == 0
     assert [m["motivo"] for m in itens(owner_engine, "match_nome")] == ["alias_anonimizado"]
+
+
+def test_cli_aceita_youse(owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path) -> None:
+    carregar(owner_engine, tenant)
+    youse = Path(__file__).parent.parent / "fixtures" / "base_corretores" / "youse_ficticio.csv"
+    argv = ["base-corretores", "cruzar", "youse", str(youse), "--tenant", str(tenant)]
+    assert cli.main([*argv, "--saida", str(tmp_path / "c.xlsx")]) == 0

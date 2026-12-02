@@ -35,6 +35,8 @@ _STATUS = {
     "SEM CADASTRO": "sem_cadastro",
     "NAO APROVADO": "nao_aprovado",
     "PRODUTOR": "produtor",
+    "ATIVO": "cadastrado",  # portais: Youse, Suhai, Ezze
+    "AGUARDANDO DE ACORDO": "em_processo",  # Youse
     "": "nao_verificado",
 }
 
