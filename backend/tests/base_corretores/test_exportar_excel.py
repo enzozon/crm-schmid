@@ -48,7 +48,7 @@ def test_exportar_conserva_texto_literal() -> None:
         id=uuid.uuid4(),
         razao_social="=1+1",
         nome_fantasia=None,
-        cnpj="+1",
+        documento="+1",
         cidade="-1",
         susep="@1",
         uf=None,

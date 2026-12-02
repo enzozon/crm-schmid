@@ -11,6 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
+from app.base_corretores import estado
 from app.base_corretores import schemas as s
 from app.base_corretores.revisao import (
     Decisao,
@@ -23,91 +24,32 @@ from app.base_corretores.revisao import (
 )
 from app.corretores.schemas import so_digitos
 
-# Ordem das colunas da planilha (0008, SEGURADORAS). crm_app não lê seguradoras.ordem (grant
-# por coluna da 0008), então a ordem vem daqui.
-# shortcut: cópia da lista da 0008; trocar por SELECT ordem quando a sessão de dados conceder.
-ORDEM = (
-    "bradesco", "suhai", "ezze", "excelsior", "justos", "mapfre", "pottencial",
-    "darwin", "sompo", "youse", "zurich", "axa", "metlife",
-)  # fmt: skip
-POSITIVOS = {"cadastrado", "filial", "produtor"}
-SUSEP_ATIVAS = {"ATIVO", "ATIVA"}  # susep.ATIVAS
 # trocar:<corretor_id> só faz sentido onde a decisão escolhe corretor
 TROCA_POR_CORRETOR = {"match_nome", "contato_sem_corretor"}
 
 
-def estado_vinculo(status_planilha: str, status_verificado: str | None, fonte: str) -> s.Vinculo:
-    """Provisório (a sessão de dados vai substituir). Mapeamento:
-    - verificado cadastrado/filial/produtor -> confirmado (fonte = fonte do vínculo);
-    - verificado outra_assessoria, ou sem verificação e planilha outra_assessoria
-      -> outra_assessoria;
-    - verificado sem_cadastro e planilha cadastrado/filial/produtor -> nao_achado_portal;
-    - sem verificação (nulo ou nao_verificado) e planilha diferente de sem_cadastro/
-      nao_verificado -> so_planilha (texto_planilha = status da planilha);
-    - o resto (sem_cadastro, nao_verificado, em_processo/nao_aprovado/nao_tem_interesse
-      verificados) -> sem_cadastro.
-    """
-    verificado = None if status_verificado == "nao_verificado" else status_verificado
-    if verificado in POSITIVOS:
-        return s.Vinculo(estado="confirmado", fonte=fonte)
-    if verificado == "outra_assessoria" or (
-        verificado is None and status_planilha == "outra_assessoria"
-    ):
-        return s.Vinculo(estado="outra_assessoria")
-    if verificado == "sem_cadastro" and status_planilha in POSITIVOS:
-        return s.Vinculo(estado="nao_achado_portal", fonte=fonte)
-    if verificado is None and status_planilha not in ("sem_cadastro", "nao_verificado"):
-        return s.Vinculo(estado="so_planilha", texto_planilha=status_planilha)
-    return s.Vinculo(estado="sem_cadastro")
-
-
-def susep_alerta(situacao: str | None, consultada_em: Any) -> s.SusepAlerta | None:
-    """Provisório: consultada e ausente no arquivo -> nao_encontrada; situação fora de ATIVO/ATIVA
-    -> suspensa; não consultada -> sem alerta."""
-    if consultada_em is None:
-        return None
-    if situacao is None:
-        return "nao_encontrada"
-    return None if situacao.upper() in SUSEP_ATIVAS else "suspensa"
-
-
 def seguradoras(db: Session) -> list[s.Seguradora]:
-    linhas = db.execute(text("SELECT codigo, nome FROM seguradoras")).all()
-    pos = {c: i for i, c in enumerate(ORDEM, 1)}
-    itens = [s.Seguradora(codigo=c, nome=n, ordem=pos.get(c)) for c, n in linhas]
-    return sorted(itens, key=lambda x: (x.ordem is None, x.ordem or 0, x.codigo))
+    linhas = db.execute(
+        text("SELECT codigo, nome, ordem FROM seguradoras ORDER BY ordem NULLS LAST, codigo")
+    ).all()
+    return [s.Seguradora(codigo=c, nome=n, ordem=o) for c, n, o in linhas]
 
 
-_BASE = """
-SELECT c.id, coalesce(c.razao_social_receita, c.nome) AS razao_social,
-       coalesce(c.nome_fantasia, c.nome_fantasia_receita) AS nome_fantasia, c.cidade, c.uf,
-       CASE WHEN c.tipo = 'pj' THEN c.documento END AS cnpj, c.susep,
-       c.susep_situacao, c.susep_consultada_em,
-       coalesce(json_agg(json_build_object('seguradora', v.seguradora,
-                'planilha', v.status_planilha, 'verificado', v.status_verificado,
-                'fonte', v.fonte)) FILTER (WHERE v.seguradora IS NOT NULL), '[]') AS vinculos
-  FROM corretores c
-  LEFT JOIN vinculos_seguradora v ON v.tenant_id = c.tenant_id AND v.corretor_id = c.id
- WHERE c.anonimizado_em IS NULL AND {filtro}
- GROUP BY c.id
- ORDER BY razao_social, c.id
-"""
-
-
-def situacao(status_planilha: str, status_verificado: str | None, fonte: str) -> s.Situacao | None:
-    status = status_verificado if fonte == "manual" else status_planilha
-    return None if status == "nao_verificado" else status  # type: ignore[return-value]
+def situacao(tag: str | None) -> s.Situacao | None:
+    return None if tag in (None, "nao_verificado") else tag  # type: ignore[return-value]
 
 
 def listar_base(
     db: Session,
+    tenant: uuid.UUID,
     busca: str | None,
     seguradora: str | None,
     situacoes: list[s.FiltroSituacao] | None,
     pagina: int = 1,
     por_pagina: int | None = None,
 ) -> s.PaginaBase:
-    """Filtro de situação (nomes da planilha; "vazio" = sem informação) naquela seguradora ou,
+    """Linhas e vínculos de estado.listar_base; situação = tag (verificado senão planilha).
+    Filtro de situação (nomes da planilha; "vazio" = sem informação) naquela seguradora ou,
     sem seguradora, em qualquer uma. contagem_situacao ignora o filtro de situação."""
     filtro, params = "true", {}
     if busca and busca.strip():
@@ -122,24 +64,31 @@ def listar_base(
             params["d"] = digitos
             filtro += " OR starts_with(c.documento, :d)"
         filtro += ")"
+    # busca e campos que listar_base não traz (susep, fantasia do cadastro manual)
+    extras = {
+        r.id: r
+        for r in db.execute(
+            text(
+                "SELECT c.id, c.susep, c.nome_fantasia FROM corretores c"
+                f" WHERE c.anonimizado_em IS NULL AND {filtro}"
+            ),
+            params,
+        )
+    }
     pedidas = set(situacoes or ())
     contagem: dict[str, int] = {}
     # shortcut: filtro e contagem em Python sobre a base inteira (~650 linhas); levar para SQL
     # se a base crescer.
     itens = []
-    for linha in db.execute(text(_BASE.format(filtro=filtro)), params).mappings():
-        vinculos = {}
-        for v in linha["vinculos"]:
-            vinculo = estado_vinculo(v["planilha"], v["verificado"], v["fonte"])
-            vinculo.situacao = situacao(v["planilha"], v["verificado"], v["fonte"])
-            vinculos[v["seguradora"]] = vinculo
+    for linha in estado.listar_base(db.connection(), tenant):
+        extra = extras.get(uuid.UUID(linha["id"]))
+        if extra is None:
+            continue
+        tags = {cod: situacao(v["tag"]) for cod, v in linha["vinculos"].items()}
         if seguradora:
-            v = vinculos.get(seguradora)
-            presentes = {(v.situacao if v else None) or "vazio"}
+            presentes = {tags.get(seguradora) or "vazio"}
         else:
-            presentes = {v.situacao or "vazio" for v in vinculos.values()}
-            if len(vinculos) < len(ORDEM):  # seguradora sem vínculo também é "vazio"
-                presentes.add("vazio")
+            presentes = {t or "vazio" for t in tags.values()}
         for p in presentes:
             contagem[p] = contagem.get(p, 0) + 1
         if pedidas and not pedidas & presentes:
@@ -148,13 +97,22 @@ def listar_base(
             s.CorretoraBase(
                 id=linha["id"],
                 razao_social=linha["razao_social"],
-                nome_fantasia=linha["nome_fantasia"],
-                cnpj=linha["cnpj"],
-                susep=linha["susep"],
+                nome_fantasia=extra.nome_fantasia or linha["nome_fantasia"],
+                documento=linha["documento_mascarado"],
+                susep=extra.susep,
                 cidade=linha["cidade"],
                 uf=linha["uf"],
-                susep_alerta=susep_alerta(linha["susep_situacao"], linha["susep_consultada_em"]),
-                vinculos=vinculos,
+                susep_alerta=linha["susep_alerta"],
+                vinculos={
+                    cod: s.Vinculo(
+                        estado=v["estado"],
+                        fonte=v["fonte"],
+                        texto_planilha=v["texto_planilha"],
+                        situacao=tags[cod],
+                    )
+                    for cod, v in linha["vinculos"].items()
+                    if v["fonte"] is not None  # só vínculos gravados
+                },
             )
         )
     total = len(itens)
@@ -176,7 +134,7 @@ def ficha(db: Session, corretor_id: uuid.UUID) -> s.Ficha | None:
     if c is None:
         return None
     vinc = {
-        seg: (situacao(pl, verificado, fonte), fonte)
+        seg: (situacao(verificado or pl), fonte)
         for seg, pl, verificado, fonte in db.execute(
             text(
                 "SELECT seguradora, status_planilha::text, status_verificado::text, fonte::text"
@@ -338,7 +296,24 @@ def decidir(
 
 def codigo_sql(erro: DBAPIError) -> str:
     sqlstate = getattr(erro.orig, "sqlstate", None) or ""
-    return {"42501": "sem_permissao", "CR409": "conflito"}.get(sqlstate, "banco")
+    return {"42501": "sem_permissao", "CR404": "item_inexistente", "CR409": "conflito"}.get(
+        sqlstate, "banco"
+    )
+
+
+def desfazer(db: Session, fila_id: int) -> None:
+    """revisao_desfazer (0008a) restaura o estado de antes e reabre o item. ErroDecisao
+    decisao_final (sem estado guardado) ou alterado_depois (mudou depois da decisão)."""
+    try:
+        with db.begin_nested():
+            db.execute(text("SELECT revisao_desfazer(:f)"), {"f": fila_id})
+    except DBAPIError as erro:
+        if getattr(erro.orig, "sqlstate", None) != "CR409":
+            raise
+        mensagem = getattr(getattr(erro.orig, "diag", None), "message_primary", None) or ""
+        raise ErroDecisao(
+            "alterado_depois" if mensagem.startswith("alterado") else "decisao_final"
+        ) from None
 
 
 def aprovar_pre_aprovados(

@@ -848,7 +848,7 @@ export function BaseCorretorCadastroPage({
         }
       }
 
-      let vinculoIndisponivel = false;
+      let vinculoErro: string | null = null;
       const novosVinculosOriginais: Record<string, SituacaoPlanilha | null> = {
         ...vinculosOriginais,
       };
@@ -863,8 +863,11 @@ export function BaseCorretorCadastroPage({
               handleUnauthorized();
               return;
             }
-            if (error.status === 501) {
-              vinculoIndisponivel = true;
+            if (error.status === 404 || error.status === 409) {
+              vinculoErro =
+                error.status === 409
+                  ? 'Corretora salva, mas a situação não foi gravada: a corretora está anonimizada.'
+                  : 'Corretora salva, mas a situação não foi gravada: sem permissão nesta corretora.';
               break;
             }
           }
@@ -874,10 +877,8 @@ export function BaseCorretorCadastroPage({
 
       setVinculosOriginais(novosVinculosOriginais);
 
-      if (vinculoIndisponivel) {
-        setVinculoNotice(
-          'Corretora salva com sucesso. A edição da situação chega na próxima atualização.',
-        );
+      if (vinculoErro) {
+        setVinculoNotice(vinculoErro);
         return;
       }
 

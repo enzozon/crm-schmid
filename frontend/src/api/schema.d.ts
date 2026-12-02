@@ -413,9 +413,8 @@ export interface paths {
         put?: never;
         /**
          * Desfazer
-         * @description Sempre recusa: na 0008 a decisão é final (fila_revisao_decidir só alcança item aberto, e
-         *     os efeitos — vínculo, alias, cadastro — não guardam o valor anterior). Desfazer exige
-         *     migração da sessão de dados; até lá a tela desfaz antes de enviar.
+         * @description revisao_desfazer (0008a): 409 decisao_final (tipo sem estado guardado) ou
+         *     alterado_depois (o banco mudou depois da decisão).
          */
         post: operations["desfazer_base_corretores_revisao__fila_id__desfazer_post"];
         delete?: never;
@@ -503,7 +502,11 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Gravar Vinculo */
+        /**
+         * Gravar Vinculo
+         * @description vinculo_gravar_manual (0008a) aplica a Q22: comercial só nos seus. Inexistente, alheio e
+         *     sem permissão dão o mesmo 404 (não revela existência).
+         */
         put: operations["gravar_vinculo_base_corretores__corretor_id__vinculos__seguradora__put"];
         post?: never;
         delete?: never;
@@ -1557,8 +1560,8 @@ export interface components {
             razao_social: string;
             /** Nome Fantasia */
             nome_fantasia: string | null;
-            /** Cnpj */
-            cnpj: string | null;
+            /** Documento */
+            documento: string | null;
             /** Susep */
             susep: string | null;
             /** Cidade */
@@ -4362,13 +4365,6 @@ export interface operations {
             };
             /** @description Unprocessable Entity */
             422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Not Implemented */
-            501: {
                 headers: {
                     [name: string]: unknown;
                 };

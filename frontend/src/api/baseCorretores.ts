@@ -126,6 +126,8 @@ const ERRO_FILA_MENSAGEM: Record<string, string> = {
   decisao_nao_se_aplica: 'Esta ação não se aplica a este tipo de item.',
   corretor_indisponivel: 'A corretora selecionada não está disponível (precisa ser PJ com CNPJ).',
   decisao_final: 'Esta decisão é final e não pode ser desfeita.',
+  alterado_depois:
+    'Não dá para desfazer: os dados mudaram depois desta decisão.',
   payload_invalido: 'Os dados do item estão incompletos para aplicar esta ação.',
 };
 

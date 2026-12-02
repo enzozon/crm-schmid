@@ -518,8 +518,12 @@ export function BaseCorretoresPage() {
                           ) : null}
                         </td>
                         <td className="base-col-cnpj mono">
-                          {corretora.cnpj ? (
-                            formatarCnpj(corretora.cnpj)
+                          {corretora.documento ? (
+                            /^\d{14}$/.test(corretora.documento) ? (
+                              formatarCnpj(corretora.documento)
+                            ) : (
+                              corretora.documento
+                            )
                           ) : (
                             <span className="base-empty-dash">—</span>
                           )}

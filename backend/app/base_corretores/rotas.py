@@ -38,7 +38,14 @@ router = APIRouter(
     responses={401: {}, 403: {}},
 )
 
-_HTTP_ERRO = {"item_inexistente": 404, "ja_resolvido": 409, "conflito": 409, "sem_permissao": 403}
+_HTTP_ERRO = {
+    "item_inexistente": 404,
+    "ja_resolvido": 409,
+    "conflito": 409,
+    "decisao_final": 409,
+    "alterado_depois": 409,
+    "sem_permissao": 403,
+}
 
 
 @contextmanager
@@ -88,12 +95,13 @@ def _cache_receita() -> TemporaryDirectory[str]:
     responses={200: {"content": {TIPO_XLSX: {"schema": {"type": "string", "format": "binary"}}}}},
 )
 def exportar(
+    usuario: InternoDep,
     db: DbDep,
     busca: Annotated[str | None, Query(max_length=200)] = None,
     seguradora: Annotated[str | None, Query(max_length=40)] = None,
     situacao: Annotated[list[s.FiltroSituacao] | None, Query()] = None,
 ) -> ArquivoExcel:
-    itens = q.listar_base(db, busca, seguradora, situacao).itens
+    itens = q.listar_base(db, usuario.tenant_id, busca, seguradora, situacao).itens
     return ArquivoExcel(
         gerar(itens, q.seguradoras(db)),
         headers={
@@ -144,6 +152,7 @@ def consultar_receita(corpo: s.ReceitaEntrada) -> s.ReceitaSaida:
 
 @router.get("")
 def listar(
+    usuario: InternoDep,
     db: DbDep,
     busca: Annotated[str | None, Query(max_length=200)] = None,
     seguradora: Annotated[str | None, Query(max_length=40)] = None,
@@ -151,7 +160,7 @@ def listar(
     pagina: Annotated[int, Query(ge=1, le=100_000)] = 1,
     por_pagina: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> s.PaginaBase:
-    return q.listar_base(db, busca, seguradora, situacao, pagina, por_pagina)
+    return q.listar_base(db, usuario.tenant_id, busca, seguradora, situacao, pagina, por_pagina)
 
 
 @router.get("/seguradoras")
@@ -179,12 +188,10 @@ def decidir(fila_id: int, corpo: s.DecisaoEntrada, gestor: GestorDep, db: DbDep)
 
 @router.post("/revisao/{fila_id}/desfazer", responses={404: {}, 409: {}})
 def desfazer(fila_id: int, _gestor: GestorDep, db: DbDep) -> None:
-    """Sempre recusa: na 0008 a decisão é final (fila_revisao_decidir só alcança item aberto, e
-    os efeitos — vínculo, alias, cadastro — não guardam o valor anterior). Desfazer exige
-    migração da sessão de dados; até lá a tela desfaz antes de enviar."""
-    if db.execute(text("SELECT 1 FROM fila_revisao WHERE id = :i"), {"i": fila_id}).first() is None:
-        raise HTTPException(404, detail="item_inexistente")
-    raise HTTPException(409, detail="decisao_final")
+    """revisao_desfazer (0008a): 409 decisao_final (tipo sem estado guardado) ou
+    alterado_depois (o banco mudou depois da decisão)."""
+    with erros_fila():
+        q.desfazer(db, fila_id)
 
 
 @router.post("/revisao/pre-aprovados/aprovar")
@@ -291,32 +298,36 @@ def editar_contato(
 @router.put(
     "/{corretor_id}/vinculos/{seguradora}",
     status_code=204,
-    responses={404: {}, 409: {}, 422: {}, 501: {}},
+    responses={404: {}, 409: {}, 422: {}},
 )
 def gravar_vinculo(
     corretor_id: uuid.UUID,
     seguradora: Annotated[str, PathParam(min_length=1, max_length=40)],
     corpo: s.VinculoEditar,
-    usuario: InternoDep,
+    _usuario: InternoDep,
     db: DbDep,
 ) -> None:
-    with erros_cadastro_base():
-        _corretor_para_gravacao(db, corretor_id, usuario)
-        if not db.execute(
-            text("SELECT 1 FROM seguradoras WHERE codigo = :seguradora"),
-            {"seguradora": seguradora},
-        ).scalar():
-            raise HTTPException(404, detail="seguradora_inexistente")
-        try:
-            db.execute(
-                text("SELECT public.vinculo_gravar_manual(:corretor, :seguradora, :status)"),
-                {
-                    "corretor": corretor_id,
-                    "seguradora": seguradora,
-                    "status": corpo.situacao or "nao_verificado",
-                },
-            )
-        except DBAPIError as erro:
-            if getattr(erro.orig, "sqlstate", None) == "42883":
-                raise HTTPException(501, detail="indisponivel") from None
+    """vinculo_gravar_manual (0008a) aplica a Q22: comercial só nos seus. Inexistente, alheio e
+    sem permissão dão o mesmo 404 (não revela existência)."""
+    if not db.execute(
+        text("SELECT 1 FROM seguradoras WHERE codigo = :seguradora"), {"seguradora": seguradora}
+    ).scalar():
+        raise HTTPException(404, detail="seguradora_inexistente")
+    try:
+        db.execute(
+            text("SELECT public.vinculo_gravar_manual(:corretor, :seguradora, :status)"),
+            {
+                "corretor": corretor_id,
+                "seguradora": seguradora,
+                "status": corpo.situacao or "nao_verificado",
+            },
+        )
+    except DBAPIError as erro:
+        resposta = {
+            "42501": (404, "corretor_inexistente"),
+            "CR409": (409, "corretor_anonimizado"),
+            "CR422": (422, "dados_invalidos"),
+        }.get(getattr(erro.orig, "sqlstate", None) or "")
+        if resposta is None:
             raise
+        raise HTTPException(*resposta) from None

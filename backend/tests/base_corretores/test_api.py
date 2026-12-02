@@ -10,7 +10,6 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
-from app.base_corretores.consultas import estado_vinculo, susep_alerta
 from app.base_corretores.matcher import RegistroFonte
 from tests.base_corretores.test_cruzamento_db import POR_NOME_GAMA, rodar
 from tests.base_corretores.test_importador_db import carregar, consultar, corretor
@@ -47,27 +46,6 @@ def fila_aberta(owner_engine: Engine, tipo: str) -> list[Any]:
     )
 
 
-def test_estado_vinculo_mapeamento() -> None:
-    casos = {
-        ("cadastrado", "cadastrado", "csv"): ("confirmado", "csv", None),
-        ("sem_cadastro", "produtor", "portal"): ("confirmado", "portal", None),
-        ("cadastrado", "sem_cadastro", "portal"): ("nao_achado_portal", "portal", None),
-        ("filial", None, "planilha"): ("so_planilha", None, "filial"),
-        ("em_processo", "nao_verificado", "planilha"): ("so_planilha", None, "em_processo"),
-        ("outra_assessoria", None, "planilha"): ("outra_assessoria", None, None),
-        ("cadastrado", "outra_assessoria", "portal"): ("outra_assessoria", None, None),
-        ("nao_verificado", None, "planilha"): ("sem_cadastro", None, None),
-        ("sem_cadastro", "sem_cadastro", "portal"): ("sem_cadastro", None, None),
-    }
-    for args, esperado in casos.items():
-        v = estado_vinculo(*args)
-        assert (v.estado, v.fonte, v.texto_planilha) == esperado, args
-    assert susep_alerta(None, None) is None
-    assert susep_alerta(None, "2026-12-01") == "nao_encontrada"
-    assert susep_alerta("SUSPENSO", "2026-12-01") == "suspensa"
-    assert susep_alerta("ATIVO", "2026-12-01") is None
-
-
 def test_lista_para_internos_com_estado_e_filtros(clientes: dict[str, TestClient]) -> None:
     for nome in PAPEIS:
         r = clientes[nome].get("/base-corretores")
@@ -79,15 +57,16 @@ def test_lista_para_internos_com_estado_e_filtros(clientes: dict[str, TestClient
     linha = alfa["itens"][0]
     assert linha["razao_social"].startswith("ALFA CORRETORA")
     assert linha["vinculos"]["mapfre"] == {
-        "estado": "confirmado", "fonte": "csv", "texto_planilha": None, "situacao": "cadastrado"
+        "estado": "confirmado", "fonte": "csv", "texto_planilha": "cadastrado",
+        "situacao": "cadastrado",
     }  # fmt: skip
     assert linha["vinculos"]["youse"]["estado"] == "so_planilha"
     assert linha["vinculos"]["youse"]["situacao"] == "filial"
-    assert set(linha) == {"id", "razao_social", "nome_fantasia", "cnpj", "susep", "cidade", "uf",
-                          "susep_alerta", "vinculos"}  # fmt: skip
-    assert linha["cnpj"] == ALFA and linha["susep"] == "123456"
+    assert set(linha) == {"id", "razao_social", "nome_fantasia", "documento", "susep", "cidade",
+                          "uf", "susep_alerta", "vinculos"}  # fmt: skip
+    assert linha["documento"] == ALFA and linha["susep"] == "123456"
     por_susep = ana.get("/base-corretores", params={"busca": "123456"}).json()["itens"]
-    assert ALFA in {i["cnpj"] for i in por_susep}
+    assert ALFA in {i["documento"] for i in por_susep}
     assert ana.get("/base-corretores", params={"busca": "gama corr"}).json()["total"] == 1
     conf = ana.get("/base-corretores", params={"seguradora": "mapfre", "situacao": "cadastrado"})
     assert [i["razao_social"][:4] for i in conf.json()["itens"]] == ["ALFA"]
@@ -209,10 +188,23 @@ def test_fila_e_decisao_reaproveitam_revisao(
         "SELECT * FROM vinculos_seguradora WHERE corretor_id = :c AND seguradora = 'mapfre'",
         c=gama.id,
     )[0]
-    assert (v.status_verificado, v.fonte, v.codigo_na_seguradora) == ("cadastrado", "csv", "300")
+    assert (v.status_verificado, v.fonte, v.codigo_na_seguradora) == ("cadastrado", "manual", "300")
     assert g.post(f"{rota}/decisao", json={"acao": "ignorar"}).json()["detail"] == "ja_resolvido"
-    assert g.post(f"{rota}/desfazer").status_code == 409
+    # desfazer: restaura o vínculo e reabre o item; de novo, já não há estado (decisão final)
+    assert g.post(f"{rota}/desfazer").status_code == 200
+    assert [i.id for i in fila_aberta(owner_engine, "match_nome")] == [it["id"]]
+    sql = "SELECT 1 FROM vinculos_seguradora WHERE corretor_id = :c AND seguradora = 'mapfre'"
+    assert consultar(owner_engine, sql + " AND fonte = 'manual'", c=gama.id) == []
+    r = g.post(f"{rota}/desfazer")
+    assert r.status_code == 409 and r.json()["detail"] == "decisao_final"
+    # alterado depois da decisão: não desfaz
+    assert g.post(f"{rota}/decisao", json={"acao": "aprovar"}).status_code == 200
+    r = g.put(f"/base-corretores/{gama.id}/vinculos/mapfre", json={"situacao": "filial"})
+    assert r.status_code == 204
+    r = g.post(f"{rota}/desfazer")
+    assert r.status_code == 409 and r.json()["detail"] == "alterado_depois"
     assert g.post("/base-corretores/revisao/999999/desfazer").status_code == 404
+    assert clientes["ana"].post(f"{rota}/desfazer").status_code == 403
     r = g.post("/base-corretores/revisao/999999/decisao", json={"acao": "ignorar"})
     assert r.status_code == 404
 

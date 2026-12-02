@@ -33,7 +33,7 @@ class CorretoraBase(BaseModel):
     id: uuid.UUID
     razao_social: str
     nome_fantasia: str | None
-    cnpj: str | None
+    documento: str | None  # CNPJ inteiro; CPF mascarado (***.XXX.XXX-**)
     susep: str | None
     cidade: str | None
     uf: str | None

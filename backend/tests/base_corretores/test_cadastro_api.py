@@ -1,41 +1,16 @@
 """Cadastro manual pela API com dados fictícios e papéis reais do banco de teste."""
 
 import logging
-import os
 import uuid
-from functools import cache
 
 import pytest
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, text
 
-from app.db import sqlalchemy_url
 from tests import test_corretores_api
 from tests.conftest import criar_usuario, logar, novo_cliente
-from tests.test_corretores_api import CNPJ, Equipe, criar
+from tests.test_corretores_api import CNPJ, CPF, Equipe, criar
 
 equipe = test_corretores_api.equipe
-
-
-@cache
-def funcao_manual_disponivel() -> bool:
-    url = os.environ.get("MIGRATION_DATABASE_URL")
-    if not url:
-        return False
-    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
-    try:
-        with engine.connect() as conn:
-            return bool(
-                conn.execute(
-                    text(
-                        "SELECT EXISTS (SELECT FROM pg_proc p"
-                        " JOIN pg_namespace n ON n.oid = p.pronamespace"
-                        " WHERE n.nspname = 'public' AND p.proname = 'vinculo_gravar_manual'"
-                        " AND p.pronargs = 3)"
-                    )
-                ).scalar_one()
-            )
-    finally:
-        engine.dispose()
 
 
 def test_contatos_permissoes_e_lgpd(
@@ -86,18 +61,6 @@ def test_contatos_permissoes_e_lgpd(
         assert valor not in caplog.text
 
 
-@pytest.mark.skipif("funcao_manual_disponivel()", reason="função manual já instalada")
-def test_vinculo_indisponivel(equipe: Equipe) -> None:
-    cid = criar(equipe["ana"], CNPJ, tipo="pj")["id"]
-    rota = f"/base-corretores/{cid}/vinculos/mapfre"
-    for papel in ("gestor", "adm", "ana"):
-        r = equipe[papel].put(rota, json={"situacao": None})
-        assert r.status_code == 501 and r.json() == {"detail": "indisponivel"}
-    assert equipe["bruno"].put(rota, json={"situacao": "filial"}).status_code == 403
-    assert equipe["ana"].put(rota, json={"situacao": "nao_verificado"}).status_code == 422
-
-
-@pytest.mark.skipif("not funcao_manual_disponivel()", reason="função manual depende da 0008a")
 def test_vinculo_manual(equipe: Equipe, owner_engine: Engine) -> None:
     cid = criar(equipe["ana"], CNPJ, tipo="pj")["id"]
     rota = f"/base-corretores/{cid}/vinculos/mapfre"
@@ -120,4 +83,38 @@ def test_vinculo_manual(equipe: Equipe, owner_engine: Engine) -> None:
             "situacao": situacao,
             "fonte": "manual",
         }
-    assert equipe["bruno"].put(rota, json={"situacao": "filial"}).status_code == 403
+    # comercial não dono e inexistente: mesmo 404, sem revelar existência
+    for alvo in (rota, f"/base-corretores/{uuid.uuid4()}/vinculos/mapfre"):
+        r = equipe["bruno"].put(alvo, json={"situacao": "filial"})
+        assert r.status_code == 404 and r.json() == {"detail": "corretor_inexistente"}
+    r = equipe["ana"].put(f"/base-corretores/{cid}/vinculos/nenhuma", json={"situacao": None})
+    assert r.status_code == 404
+    assert equipe["ana"].put(rota, json={"situacao": "nao_verificado"}).status_code == 422
+    with owner_engine.begin() as conn:
+        conn.execute(text("UPDATE corretores SET anonimizado_em = now() WHERE id = :c"), {"c": cid})
+    r = equipe["gestor"].put(rota, json={"situacao": "filial"})
+    assert r.status_code == 409 and r.json() == {"detail": "corretor_anonimizado"}
+
+
+def test_lista_tag_verificada_e_documento_mascarado(equipe: Equipe, owner_engine: Engine) -> None:
+    pj = criar(equipe["ana"], CNPJ, tipo="pj")["id"]
+    pf = criar(equipe["ana"])["id"]
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO vinculos_seguradora (tenant_id, corretor_id, seguradora,"
+                " status_planilha, fonte) SELECT tenant_id, id, 'mapfre', 'cadastrado', 'planilha'"
+                " FROM corretores WHERE id = :c"
+            ),
+            {"c": pj},
+        )
+    rota = f"/base-corretores/{pj}/vinculos/mapfre"
+    assert equipe["ana"].put(rota, json={"situacao": "sem_cadastro"}).status_code == 204
+    itens = {i["id"]: i for i in equipe["adm"].get("/base-corretores").json()["itens"]}
+    assert itens[pj]["documento"] == CNPJ
+    assert itens[pj]["vinculos"]["mapfre"]["situacao"] == "sem_cadastro"  # verificado vence
+    assert itens[pf]["documento"] == f"***.{CPF[3:6]}.{CPF[6:9]}-**"
+    filtro = {"seguradora": "mapfre", "situacao": "sem_cadastro"}
+    assert pj in {
+        i["id"] for i in equipe["adm"].get("/base-corretores", params=filtro).json()["itens"]
+    }

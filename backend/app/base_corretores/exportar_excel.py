@@ -77,7 +77,12 @@ def gerar(itens: list[CorretoraBase], seguradoras: list[Seguradora]) -> bytes:
         )
         _escrever(aba, 1, coluna, seguradora.nome, bg, fg)
     for linha, corretora in enumerate(itens, 2):
-        valores = (corretora.razao_social, _cnpj(corretora.cnpj), corretora.cidade, corretora.susep)
+        valores = (
+            corretora.razao_social,
+            _cnpj(corretora.documento),
+            corretora.cidade,
+            corretora.susep,
+        )
         for coluna, valor in enumerate(valores, 1):
             if valor is not None:
                 _escrever(aba, linha, coluna, valor)

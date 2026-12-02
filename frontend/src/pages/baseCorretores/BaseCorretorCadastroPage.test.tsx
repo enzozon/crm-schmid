@@ -321,7 +321,7 @@ describe('BaseCorretorCadastroPage (/base-corretores/nova e /:id/editar)', () =>
     expect(screen.getByLabelText('Razão social *')).toHaveValue('RAZAO DA RECEITA LTDA');
   });
 
-  it('quando PUT vínculo retorna 501 indisponivel, exibe aviso e mantém corretora e contatos salvos', async () => {
+  it('quando PUT vínculo retorna 409 (anonimizada), exibe aviso e mantém corretora e contatos salvos', async () => {
     window.history.replaceState(null, '', '/base-corretores/nova');
 
     const createdId = '88888888-8888-4888-8888-888888888888';
@@ -356,7 +356,7 @@ describe('BaseCorretorCadastroPage (/base-corretores/nova e /:id/editar)', () =>
         );
       }
       if (url.includes(`/base-corretores/${createdId}/vinculos/`) && method === 'PUT') {
-        return jsonResponse({ detail: 'indisponivel' }, 501);
+        return jsonResponse({ detail: 'corretor_anonimizado' }, 409);
       }
       return new Response(null, { status: 404 });
     });
@@ -384,7 +384,7 @@ describe('BaseCorretorCadastroPage (/base-corretores/nova e /:id/editar)', () =>
     fireEvent.click(screen.getByRole('button', { name: 'Salvar corretora' }));
 
     expect(
-      await screen.findByText(/edição da situação chega na próxima atualização/i),
+      await screen.findByText(/situação não foi gravada: a corretora está anonimizada/i),
     ).toBeInTheDocument();
     expect(postCorretorChamado).toBe(true);
     expect(postContatoChamado).toBe(true);
