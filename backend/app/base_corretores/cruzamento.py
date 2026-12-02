@@ -131,11 +131,13 @@ def cruzar(
         )
 
     casados: set[UUID] = set()
+    por_nome: set[UUID] = set()  # candidatos de match_nome: achados só pelo nome, não ausentes
     ambiguos_regs: dict[str, tuple[RegistroFonte, list[Candidato]]] = {}
     for r in casar(registros, base, aprovados):
         reg = r.registro
         contagem[r.status] += 1
         if r.status != "auto":
+            por_nome.update(c.corretor_id for c in r.candidatos)
             alias_pendente(reg, r.candidatos[0].score if r.candidatos else None, soltar=False)
             nova = "cnpj_resolvido" in (extras or {}).get(reg.codigo, {})  # possível nova
             if r.status == "pendente" or reg.codigo in anonimos or nova:
@@ -241,9 +243,19 @@ def cruzar(
         " AND v.status_planilha IN ('cadastrado', 'filial')",
         s=seg,
     ).all()
+    por_nome.update(
+        carga.sql(
+            "SELECT (e->>'corretor_id')::uuid FROM fila_revisao f,"
+            " jsonb_array_elements(f.payload->'candidatos') e WHERE f.tenant_id = :t"
+            " AND f.tipo = 'match_nome' AND f.decisao IS NULL AND f.resolvido_em IS NULL"
+            " AND f.payload->>'seguradora' = :n"
+            " AND jsonb_typeof(f.payload->'candidatos') = 'array'",
+            n=nome,
+        ).scalars()
+    )
     fora: list[UUID] = []
     for corretor, planilha in ausentes:
-        if corretor in casados:
+        if corretor in casados or corretor in por_nome:
             continue
         fora.append(corretor)
         contagem["ausentes"] += 1

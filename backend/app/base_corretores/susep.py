@@ -18,6 +18,7 @@ from uuid import UUID
 
 import httpx
 from sqlalchemy import Engine, text
+from sqlalchemy.exc import IntegrityError
 
 from app.base_corretores.importador import inserir_revisao
 from app.base_corretores.receita import ESPERAS, _gravar_cache, _situacao, corretor_inalterado
@@ -138,15 +139,19 @@ def cruzar_susep(
 ) -> Counter[str]:
     """Chaves: regular, divergente, nao_encontrada, nao_consultado (falha de
     consulta ou sem documento), reconsulta_mudou, reconsulta_falhou,
-    mudou_durante_consulta (documento trocado ou anonimizado entre a consulta e a gravação).
+    mudou_durante_consulta (documento trocado ou anonimizado entre a consulta e a gravação),
+    rebaixado_prospecto (ativo sem número SUSEP cuja situação deixou de ser ativa: Q14),
+    falha_gravacao (violação de restrição na gravação do corretor; o resto da rodada segue).
 
-    Não altera `susep` nem a etapa. HTTP fora de transação; uma transação curta por corretor."""
+    Não altera `susep`; só rebaixa a etapa nesse caso.
+    HTTP fora de transação; uma transação curta por corretor."""
     fixar = text("SELECT set_config('app.tenant', :s, true)")
     with engine.begin() as conn:
         conn.execute(fixar, {"s": str(tenant)})
         corretores = conn.execute(
             text(
-                "SELECT id, documento, susep FROM corretores WHERE tenant_id = :t"
+                "SELECT id, documento, susep, etapa::text AS etapa FROM corretores"
+                " WHERE tenant_id = :t"
                 " AND documento IS NOT NULL AND anonimizado_em IS NULL"
                 " AND length(documento) IN (11, 14) ORDER BY id"
             ),
@@ -174,31 +179,50 @@ def cruzar_susep(
         if r == "falha":
             contagem["nao_consultado"] += 1
             continue
-        with engine.begin() as conn:
-            conn.execute(fixar, {"s": str(tenant)})
-            if not corretor_inalterado(conn, tenant, c.id, c.documento):
-                contagem["mudou_durante_consulta"] += 1
-                continue
-            conn.execute(
-                text(
-                    "UPDATE corretores SET susep_situacao = :s, susep_consultada_em = now()"
-                    " WHERE tenant_id = :t AND id = :c"
-                ),
-                {"t": tenant, "c": c.id, "s": r.situacao if r else None},
-            )
-            motivos: list[dict[str, Any]] = []
-            if r is None:
-                contagem["nao_encontrada"] += 1
-                motivos.append({"motivo": "nao_encontrada"})
-            else:
-                if r.situacao not in ATIVAS:
-                    motivos.append({"motivo": "situacao", "situacao": r.situacao})
-                planilha = (c.susep or "").strip()
-                if r.corretor_id.isdigit() and planilha.isdigit() and r.corretor_id != planilha:
-                    motivos.append(
-                        {"motivo": "numero", "oficial": r.corretor_id, "planilha": planilha}
+        ativa = r is not None and r.situacao in ATIVAS
+        # Q14: ativo exige SUSEP; sem número e sem situação ativa, o CHECK não o aceita
+        rebaixar = c.etapa == "ativo" and c.susep is None and not ativa
+        parcial: Counter[str] = Counter()
+        try:
+            with engine.begin() as conn:
+                conn.execute(fixar, {"s": str(tenant)})
+                if not corretor_inalterado(conn, tenant, c.id, c.documento):
+                    contagem["mudou_durante_consulta"] += 1
+                    continue
+                with conn.begin_nested():  # um corretor que falha não aborta a rodada
+                    conn.execute(
+                        text(
+                            "UPDATE corretores SET susep_situacao = :s,"
+                            " susep_consultada_em = now(),"
+                            " etapa = CASE WHEN :reb AND etapa = 'ativo' AND susep IS NULL"
+                            " THEN 'prospecto' ELSE etapa END"
+                            " WHERE tenant_id = :t AND id = :c"
+                        ),
+                        {"t": tenant, "c": c.id, "s": r.situacao if r else None, "reb": rebaixar},
                     )
-                contagem["divergente" if motivos else "regular"] += 1
-            for m in motivos:
-                inserir_revisao(conn, tenant, "divergencia_susep", c.id, m)
+                    motivos: list[dict[str, Any]] = []
+                    if r is None:
+                        parcial["nao_encontrada"] += 1
+                        motivos.append({"motivo": "nao_encontrada"})
+                    else:
+                        if r.situacao not in ATIVAS:
+                            motivos.append({"motivo": "situacao", "situacao": r.situacao})
+                        planilha = (c.susep or "").strip()
+                        if (
+                            r.corretor_id.isdigit()
+                            and planilha.isdigit()
+                            and r.corretor_id != planilha
+                        ):
+                            motivos.append(
+                                {"motivo": "numero", "oficial": r.corretor_id, "planilha": planilha}
+                            )
+                        parcial["divergente" if motivos else "regular"] += 1
+                    for m in motivos:
+                        inserir_revisao(conn, tenant, "divergencia_susep", c.id, m)
+        except IntegrityError:
+            contagem["falha_gravacao"] += 1
+            continue
+        if rebaixar:
+            parcial["rebaixado_prospecto"] += 1
+        contagem.update(parcial)
     return contagem

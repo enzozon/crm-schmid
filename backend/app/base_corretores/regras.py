@@ -11,13 +11,20 @@ from uuid import UUID
 from sqlalchemy import Connection
 
 from app.base_corretores.estado import POSITIVOS, susep_alerta
-from app.base_corretores.importador import FONTE_SUBSTITUIDA, SUFIXO_SUBSTITUIDA, _Carga, _hash
+from app.base_corretores.importador import (
+    CADASTRO,
+    FONTE_SUBSTITUIDA,
+    SUFIXO_SUBSTITUIDA,
+    _Carga,
+    _hash,
+)
 
 CHAVES = (
     "fechado_susep_faltando", "fechado_divergencia_status", "fechado_divergencia_susep",
     "cidade_preenchida", "bairro_preenchido", "uf_preenchida", "etapa_ativo",
 )  # fmt: skip
 _POS = sorted(POSITIVOS)
+_PROMOVE = sorted(CADASTRO)  # em_processo ainda não é cadastro: não promove (Q14)
 
 
 def aplicar_regras(conn: Connection, tenant: UUID) -> Counter[str]:
@@ -105,7 +112,7 @@ def aplicar_regras(conn: Connection, tenant: UUID) -> Counter[str]:
             " AND c.susep_consultada_em IS NOT NULL AND EXISTS ("
             " SELECT 1 FROM vinculos_seguradora v WHERE v.tenant_id = c.tenant_id"
             " AND v.corretor_id = c.id AND v.status_verificado::text = ANY(:pos))",
-            pos=_POS,
+            pos=_PROMOVE,
         )
         if susep_alerta(c.susep_situacao, c.susep_consultada_em) is None
     ]

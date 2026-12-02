@@ -2,7 +2,7 @@
 inativação, procedência por campo e leitura ampla de corretores
 
 Revision ID: 0008
-Revises: 0007
+Revises: 0009
 Create Date: 2026-12-01
 
 Spec 011. Mesmo padrão da 0003/0004: identidade só por app_current_usuario()/app_current_papel(),
@@ -24,6 +24,7 @@ ficam como a 0007 definiu (sem RLS), exceto o SELECT de crm_app: só nas colunas
 da 0008 são lidas só por crm_owner (relatórios/CLI), nunca pelo papel corretor (decisão do Enzo).
 """
 
+import os
 from collections.abc import Sequence
 
 from sqlalchemy import text
@@ -523,6 +524,23 @@ def downgrade() -> None:
         else ", ".join(map(repr, NOSSOS_CODIGOS))
     )
     # Antes de qualquer mudança: recusa sem efeito parcial (como a 0007).
+    if os.environ.get("CRM_PERMITIR_DOWNGRADE_COM_DADOS") != "1":
+        com_dados = [
+            t
+            for t in (
+                "vinculos_seguradora",
+                "fila_revisao",
+                "contatos_corretor",
+                "procedencia_campos",
+            )
+            if bind.execute(text(f"SELECT EXISTS (SELECT 1 FROM {t})")).scalar_one()
+        ]
+        if com_dados:
+            raise RuntimeError(
+                "Downgrade da 0008 recusado: apagaria dados de "
+                + ", ".join(com_dados)
+                + " (CRM_PERMITIR_DOWNGRADE_COM_DADOS=1 para confirmar)"
+            )
     if bind.execute(text(EM_USO_SQL.format(nossos=nossos))).scalar_one():
         raise RuntimeError(
             "Downgrade da 0008 recusado: há produção importada de seguradora cadastrada pela 0008"

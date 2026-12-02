@@ -364,3 +364,72 @@ def test_cpf_mascarado_da_susep(tmp_path: Path) -> None:
     assert consultar("**345678**", "forma1") == "falha"
     assert consultar("***345678*", "forma2") == "falha"
     assert consultar("***34567890", "forma3") == "falha"
+
+
+def _ativo_sem_numero(owner_engine: Engine, doc: str) -> None:
+    # ativo sem número só é aceito com SUSEP ativa no cadastro oficial (Q31)
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE corretores SET susep = NULL, etapa = 'ativo', susep_situacao = 'ATIVO'"
+                " WHERE documento = :d"
+            ),
+            {"d": doc},
+        )
+
+
+def _rodar_depois(owner_engine: Engine, tenant: uuid.UUID, tmp: Path, resp: dict[str, Any]) -> Any:
+    def handler(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=resp.get(req.url.params["cpfCnpj"], VAZIA))
+
+    return cruzar_susep(owner_engine, tenant, tmp, cliente(handler), lambda s: None)
+
+
+def test_ativo_sem_numero_e_suspenso_volta_a_prospecto(
+    owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path
+) -> None:
+    lidas, contatos = ler_planilha(FIXTURE)
+    with owner_engine.begin() as conn:
+        importar(conn, tenant, lidas, contatos, CARGA)
+    _ativo_sem_numero(owner_engine, ALFA)
+    contagem = _rodar_depois(
+        owner_engine, tenant, tmp_path, {ALFA: resposta(ALFA, "Suspenso", "123456")}
+    )
+    assert contagem["rebaixado_prospecto"] == 1 and contagem["falha_gravacao"] == 0
+    alfa = consulta(
+        owner_engine, "SELECT etapa::text AS e FROM corretores WHERE documento = :d", d=ALFA
+    )
+    assert alfa[0].e == "prospecto" and motivos(owner_engine, ALFA) == ["situacao"]
+
+
+def test_ativo_com_numero_e_suspenso_continua_ativo(
+    owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path
+) -> None:
+    contagem = rodar(owner_engine, tenant, tmp_path, {ALFA: resposta(ALFA, "Suspenso", "123456")})
+    assert contagem["rebaixado_prospecto"] == 0
+    alfa = consulta(
+        owner_engine, "SELECT etapa::text AS e FROM corretores WHERE documento = :d", d=ALFA
+    )
+    assert alfa[0].e == "ativo" and motivos(owner_engine, ALFA) == ["situacao"]
+
+
+def test_falha_de_gravacao_nao_aborta_a_rodada(
+    owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path
+) -> None:
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "ALTER TABLE corretores ADD CONSTRAINT teste_sem_cancelado"
+                " CHECK (susep_situacao IS DISTINCT FROM 'CANCELADO')"
+            )
+        )
+    try:
+        contagem = rodar(
+            owner_engine, tenant, tmp_path,
+            {ALFA: resposta(ALFA, "Ativo", "123456"), BETA: resposta(BETA, "Cancelado", "777")},
+        )  # fmt: skip
+    finally:
+        with owner_engine.begin() as conn:
+            conn.execute(text("ALTER TABLE corretores DROP CONSTRAINT teste_sem_cancelado"))
+    assert contagem["falha_gravacao"] == 1 and contagem["regular"] == 1
+    assert motivos(owner_engine, BETA) == [] and motivos(owner_engine, GAMA) == ["nao_encontrada"]

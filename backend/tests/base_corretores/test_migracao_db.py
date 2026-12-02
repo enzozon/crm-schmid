@@ -606,3 +606,40 @@ def test_vinculo_gravar_manual_por_papel(
             base,
         )
     assert sqlstate_de(app_engine, g, GRAVAR_MANUAL, c=base["y"], **v) == "CR409"
+
+
+@pytest.mark.usefixtures("sem_conexoes_do_app")
+def test_0008a_downgrade_recusa_ativo_sem_susep(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    gestor = criar_usuario(owner_engine, tenant, "c@exemplo.test", "comercial")
+    with owner_engine.begin() as conn:
+        corretor = carteira.inserir_corretor(
+            conn, tenant, gestor, "123456789", etapa="ativo", susep_situacao="ATIVO"
+        )
+    try:
+        recusa = alembic("downgrade", "0008")
+        assert recusa.returncode != 0 and "0008a recusado" in recusa.stderr
+        assert alembic("current").stdout.split()[0] == "0008a"
+    finally:
+        with owner_engine.begin() as conn:
+            conn.execute(text("DELETE FROM corretores WHERE id = :c"), {"c": corretor})
+
+
+@pytest.mark.usefixtures("sem_conexoes_do_app")
+def test_downgrade_da_0008_recusa_com_dados(
+    owner_engine: Engine, tenant: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert alembic("downgrade", "0008").returncode == 0
+    with owner_engine.begin() as conn:
+        inserir_revisao(conn, tenant, "sem_cnpj", None, {"nome": "X"})
+    try:
+        recusa = alembic("downgrade", "0009")
+        assert recusa.returncode != 0 and "fila_revisao" in recusa.stderr
+        assert alembic("current").stdout.split()[0] == "0008"
+        monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")
+        assert alembic("downgrade", "0009").returncode == 0
+    finally:
+        monkeypatch.delenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS")
+        if alembic("current").stdout.split()[0] == "0008":
+            with owner_engine.begin() as conn:
+                conn.execute(text("DELETE FROM fila_revisao"))
+        assert alembic("upgrade", "head").returncode == 0

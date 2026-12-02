@@ -5,7 +5,7 @@ Revision ID: 0008a
 Revises: 0008
 Create Date: 2026-12-02
 
-Spec 011 (Task 9). A spec 012 usa down_revision = "0008a".
+Spec 011 (Task 9). Cadeia: 0007 -> 0009 -> 0008 -> 0008a.
 
 - revisao_gravar_vinculo(p_fila, p_corretor): status, código, fonte e "sobrescreve manual" vêm
   do item da fila (tipo, decisao, payload), nunca do chamador. match_nome: o corretor tem de ser
@@ -438,6 +438,22 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     # _seguradoras_da_0008 fica: é o downgrade da 0008 que a lê e derruba.
+    # o CHECK antigo exige SUSEP em todo ativo: recusa antes de mudar qualquer coisa
+    sem_numero = (
+        op.get_bind()
+        .execute(
+            text(
+                "SELECT count(*) FROM corretores WHERE etapa = 'ativo' AND susep IS NULL"
+                " AND anonimizado_em IS NULL"
+            )
+        )
+        .scalar_one()
+    )
+    if sem_numero:
+        raise RuntimeError(
+            f"Downgrade da 0008a recusado: {sem_numero} corretor(es) ativo(s) sem número SUSEP"
+            " (o CHECK anterior não os aceita)"
+        )
     op.execute(
         "ALTER TABLE corretores DROP CONSTRAINT corretores_ativo_susep,"
         f" ADD CONSTRAINT corretores_ativo_susep CHECK ({CHECK_SUSEP_0003})"

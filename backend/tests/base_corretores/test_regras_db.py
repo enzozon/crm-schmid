@@ -182,6 +182,19 @@ def test_etapa_prospecto_vira_ativo(owner_engine: Engine, tenant: uuid.UUID) -> 
     assert regras(owner_engine, tenant) == ZEROS
 
 
+def test_em_processo_nao_promove(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    carregar(owner_engine, tenant)
+    verificar(owner_engine, GAMA, "em_processo")
+    sql(
+        owner_engine,
+        "UPDATE corretores SET susep_situacao = 'ATIVO', susep_consultada_em = now()"
+        " WHERE documento = :d",
+        d=GAMA,
+    )
+    assert regras(owner_engine, tenant)["etapa_ativo"] == 0
+    assert corretor(owner_engine, GAMA).etapa == "prospecto"
+
+
 def test_anonimizado_e_ignorado(owner_engine: Engine, tenant: uuid.UUID) -> None:
     carregar(owner_engine, tenant)
     beta = corretor(owner_engine, BETA).id

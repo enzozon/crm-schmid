@@ -102,6 +102,19 @@ def test_completa_ausente_gera_divergencia(owner_engine: Engine, tenant: uuid.UU
     assert motivos == ["ausente_na_fonte", "cadastrado_na_fonte"]
 
 
+def test_candidato_por_nome_nao_vira_ausente(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    por_nome_alfa = RegistroFonte("300", "ALFA CORRETORA DE SEGUROS LTDA", None, None, None)
+    c = rodar(owner_engine, tenant, [por_nome_alfa], parcial=False)
+    assert c["match_nome"] == 1
+    alfa = consultar(owner_engine, "SELECT id FROM corretores WHERE documento = :d", d=ALFA)[0].id
+    assert [
+        p for p in itens(owner_engine, "divergencia_status") if p["motivo"] == "ausente_na_fonte"
+    ] == []
+    assert str(alfa) in {
+        x["corretor_id"] for p in itens(owner_engine, "match_nome") for x in p["candidatos"]
+    }
+
+
 def test_seguradora_desconhecida(owner_engine: Engine, tenant: uuid.UUID) -> None:
     carregar(owner_engine, tenant)
     with pytest.raises(ValueError), owner_engine.begin() as conn:
@@ -123,7 +136,9 @@ def test_cli_mapfre_sempre_parcial_imprime_so_counter(
     argv.append("--sem-resolver")
     assert cli.main([*argv, "--saida", str(saida)]) == 0  # sem --parcial: Mapfre é parcial (Q19)
     impresso = capsys.readouterr().out
-    assert "'registros': 3" in impresso and "'conferir_no_portal': 1" in impresso
+    assert (
+        "'registros': 3" in impresso and "conferir_no_portal" not in impresso
+    )  # candidato por nome não é ausente
     assert "ZETA" not in impresso and "32185" not in impresso
     assert "Conferir no portal" in load_workbook(saida).sheetnames
     rel = tmp_path / "conf.xlsx"

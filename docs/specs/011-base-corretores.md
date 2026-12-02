@@ -26,7 +26,7 @@ Substituir a planilha "BASE DE CORRETORES" (Google Sheets, alimentada por Forms 
 | Q11 | Protótipos pelo agy no estilo Grafite Pro (`prototipos/02-grafite-pro`) + padrão de `C:\frota_bradesco\demo\index.html`; 5 telas; 2–3 variações da lista e da fila; dados reais só locais, não publicados. |
 | Q12 | Estende `corretores` (spec 006); não cria tabela `corretoras`. |
 | Q13 | Responsável na carga = usuário de sistema comercial "A distribuir". Acesso por comercial × seguradora vem depois (fora do escopo). |
-| Q14 | Etapa: `ativo` se ≥ 1 seguradora em `Cadastrado`/`Filial`/`Produtor` **e** SUSEP; senão `prospecto`. Baixada na Receita → fila de inativação, sem inativar sozinha. |
+| Q14 | Etapa: `ativo` se ≥ 1 seguradora em `Cadastrado`/`Filial`/`Produtor` **e** SUSEP; senão `prospecto`. Baixada na Receita → fila de inativação, sem inativar sozinha. Promoção automática (aplicar-regras) só com cadastrado/filial/produtor; corretora ativa sem número SUSEP volta a prospecto se a SUSEP deixar de dizer Ativo (Q31). |
 | Q15 | Banco de worktree (`wt-db create base-corretores`); produção só no corte com OK do Enzo. |
 | Q16 | Revisão inicial em xlsx com coluna `DECISAO`, reimportado; revisor único: Enzo. |
 | Q17 | Snapshot agora; no corte, reimportação idempotente pega o delta (dado mais novo do sistema não é sobrescrito) e a planilha é congelada. |
