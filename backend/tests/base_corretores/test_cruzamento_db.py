@@ -422,4 +422,4 @@ def test_cli_resolve_qualquer_seguradora_menos_observacao_e_pf(
     termos.clear()
     argv[2:4] = ["excelsior", str(arq)]
     assert cli.main(argv) == 0
-    assert all("GAMA" not in t.upper() for t in termos)  # linha com observação não é resolvida
+    assert termos == []  # GAMA (observação) e IOTA (Não confirmado) só vão à revisão

@@ -285,3 +285,26 @@ def test_consolidada_cabecalho_sem_coluna_obrigatoria(tmp_path: Path) -> None:
         consolidada_xlsx.ler(f, "axa")
     f = _consolidada(tmp_path, [], cab=["Corretora", "CPF/CNPJ", "Seguradora"])  # opcionais
     assert consolidada_xlsx.ler(f, "axa") == []
+
+
+def test_consolidada_duplicata_funde_observacao_e_nao_confirmado(tmp_path: Path) -> None:
+    f = _consolidada(
+        tmp_path,
+        [["SEM DOC", None, "AXA", None], ["Sem  doc", None, "AXA", "dúvida"]],
+    )
+    (reg,) = consolidada_xlsx.ler(f, "axa")
+    assert reg.nome == "SEM DOC" and reg.observacao == "dúvida"
+    f = _consolidada(
+        tmp_path,
+        [["X", "11.222.333/0001-81", "AXA", None]],
+        cab=["Corretora", "CPF/CNPJ", "Seguradora", "Observação", "Tipo"],
+    )
+    from openpyxl import load_workbook
+
+    wb = load_workbook(f)
+    assert wb.active is not None
+    wb.active["E2"] = "Não confirmado"
+    wb.save(f)
+    (reg,) = consolidada_xlsx.ler(f, "axa")  # sem Observação: o motivo vira a observação
+    assert reg.cnpj is None and reg.observacao == "Não confirmado"
+    assert reg.cnpj_sugerido == "11222333000181"

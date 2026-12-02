@@ -34,11 +34,11 @@ def ler(
     wb = load_workbook(caminho, read_only=True, data_only=True)
     try:
         pos: dict[str, int] | None = None
-        registros: dict[str, RegistroFonte] = {}  # por codigo: repetição = a 1ª vale
+        registros: dict[str, RegistroFonte] = {}  # por codigo: repetição funde na 1ª
         for n, cels in enumerate(wb.worksheets[0].iter_rows(values_only=True), start=1):
             textos = [_txt(c) for c in cels]
             if pos is None:
-                if "Corretora" in textos or "CPF/CNPJ" in textos:
+                if "Corretora" in textos and "CPF/CNPJ" in textos:
                     pos = {c: textos.index(c) for c in _COLUNAS if c in textos}
                     for obrigatoria in _OBRIGATORIAS:
                         if obrigatoria not in pos:
@@ -56,8 +56,10 @@ def ler(
                 raise ValueError(f"Seguradora desconhecida {nome_seg!r} na linha {n}")
             if alvo != seguradora:
                 continue
-            obs = cols.get("Observação") or None
-            deduzido = bool(obs) or cols.get("Tipo") == "Não confirmado"
+            nao_confirmado = cols.get("Tipo") == "Não confirmado"
+            # sem texto da fonte, o motivo da dúvida vira a observação
+            obs = cols.get("Observação") or ("Não confirmado" if nao_confirmado else None)
+            deduzido = bool(obs)
             doc = normalizar_documento(cols["CPF/CNPJ"])
             sem_doc = "sem-doc-" + _hash(normalizar_nome(nome))
             if doc.motivo == "sem_documento":
@@ -75,7 +77,13 @@ def ler(
                 )
             else:
                 reg = RegistroFonte(str(doc.digitos), nome, doc.digitos, None, None)
-            registros.setdefault(reg.codigo, reg)
+            antigo = registros.get(reg.codigo)
+            if antigo is not None:  # duplicata funde: dúvida de qualquer linha vale
+                reg = antigo._replace(
+                    observacao=antigo.observacao or reg.observacao,
+                    cnpj_sugerido=antigo.cnpj_sugerido or reg.cnpj_sugerido,
+                )
+            registros[reg.codigo] = reg
         if pos is None:
             raise ValueError("Cabeçalho sem coluna Corretora")
         return list(registros.values())
