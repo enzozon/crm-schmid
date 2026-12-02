@@ -94,9 +94,10 @@ def _mascarar_segredo(m: re.Match[str]) -> str:
 def mascarar(texto: str) -> str:
     """Ordem: decodifica %xx, corta query, segredos, e-mail, documentos pontuados, telefone
     formatado e, por último, sequências puras de dígitos (ambíguas)."""
+    texto = _QUERY.sub("", texto)  # antes de decodificar: %20 na query viraria delimitador
     if "%" in texto:
         texto = unquote(texto)
-    texto = _QUERY.sub("", texto)
+        texto = _QUERY.sub("", texto)  # %3F decodificado vira "?"
     texto = _CHAVE_VALOR.sub(_mascarar_segredo, texto)
     texto = _BEARER.sub(f"Bearer {OMITIDO}", texto)
     texto = _EMAIL.sub(lambda m: f"{m.group(1)}***@{m.group(2)}***{m.group(3)}", texto)

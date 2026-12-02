@@ -502,3 +502,12 @@ def test_uvicorn_real_sem_ip_nem_caminho_bruto() -> None:
     assert not any(linha["logger"] == "uvicorn.access" for linha in linhas)
     assert all(str(porta) not in json.dumps(a) for a in acessos)
     sem_marcadores(saida)
+
+
+def test_query_com_espaco_codificado_removida_inteira() -> None:
+    from app.logs import mascarar
+
+    saida = mascarar("GET /busca?nome=Fulano%20Ficticio&cpf=52998224725 200")
+    assert "Ficticio" not in saida
+    assert "52998224725" not in saida
+    assert "/busca" in saida
