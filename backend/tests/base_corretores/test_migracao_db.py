@@ -386,7 +386,7 @@ def alembic(*args: str) -> subprocess.CompletedProcess[str]:
 def test_downgrade_restaura_a_0007_exatamente(owner_engine: Engine, tenant: uuid.UUID) -> None:
     """Estado da 0007 recém-aplicada == estado após subir a 0008 e descer de novo."""
     assert alembic("downgrade", "0006").returncode == 0
-    assert alembic("upgrade", "0007").returncode == 0
+    assert alembic("upgrade", "0009").returncode == 0
     so_portal = estado(owner_engine)
     assert alembic("upgrade", "head").returncode == 0
     assert "responsavel_id" not in politica(owner_engine, "corretores_ver")
@@ -399,21 +399,21 @@ def test_downgrade_restaura_a_0007_exatamente(owner_engine: Engine, tenant: uuid
     # cada migração na sua transação: a 0008a desce antes da recusa da 0008
     assert alembic("downgrade", "0008").returncode == 0
     antes_da_recusa = estado(owner_engine)
-    recusa = alembic("downgrade", "0007")
+    recusa = alembic("downgrade", "0009")
     assert recusa.returncode != 0 and "recusado" in recusa.stderr
     assert alembic("current").stdout.startswith("0008")
     assert estado(owner_engine) == antes_da_recusa
     with owner_engine.begin() as conn:
         conn.execute(text("DELETE FROM importacoes_producao WHERE seguradora = 'mapfre'"))
 
-    assert alembic("downgrade", "0007").returncode == 0
+    assert alembic("downgrade", "0009").returncode == 0
     assert estado(owner_engine) == so_portal
     assert alembic("upgrade", "head").returncode == 0
 
 
 @pytest.mark.usefixtures("sem_conexoes_do_app")
 def test_downgrade_upgrade(owner_engine: Engine) -> None:
-    assert alembic("downgrade", "0007").returncode == 0
+    assert alembic("downgrade", "0009").returncode == 0
     assert "responsavel_id" in politica(owner_engine, "corretores_ver")
     with owner_engine.connect() as conn:
         assert conn.execute(text("SELECT to_regclass('vinculos_seguradora')")).scalar_one() is None
@@ -481,7 +481,7 @@ def test_downgrade_da_0008_preserva_seguradora_que_ja_existia(
 ) -> None:
     """Suhai cadastrada para o portal antes da 0008 (com produção): a 0008 só lhe dá ordem e o
     downgrade não a apaga nem se recusa por ela."""
-    assert alembic("downgrade", "0007").returncode == 0
+    assert alembic("downgrade", "0009").returncode == 0
     gestor = criar_usuario(owner_engine, tenant, "g@exemplo.test", "gestor")
     with owner_engine.begin() as conn:
         conn.execute(text("INSERT INTO seguradoras (codigo, nome) VALUES ('suhai', 'Suhai')"))
@@ -493,14 +493,14 @@ def test_downgrade_da_0008_preserva_seguradora_que_ja_existia(
                 conn.execute(text("SELECT codigo FROM _seguradoras_da_0008")).scalars()
             )
         assert "suhai" not in registradas and "mapfre" in registradas
-        assert alembic("downgrade", "0007").returncode == 0
+        assert alembic("downgrade", "0009").returncode == 0
         with owner_engine.connect() as conn:
             codigos = set(conn.execute(text("SELECT codigo FROM seguradoras")).scalars())
         assert codigos == {"bradesco", "suhai"}
     finally:
         with owner_engine.begin() as conn:
             conn.execute(text("DELETE FROM importacoes_producao WHERE seguradora = 'suhai'"))
-            if alembic("current").stdout.startswith("0007"):
+            if alembic("current").stdout.startswith("0009"):
                 conn.execute(text("DELETE FROM seguradoras WHERE codigo = 'suhai'"))
         assert alembic("upgrade", "head").returncode == 0
 
