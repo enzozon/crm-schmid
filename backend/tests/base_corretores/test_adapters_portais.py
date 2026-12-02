@@ -1,3 +1,4 @@
+import hashlib
 from pathlib import Path
 
 import pytest
@@ -6,10 +7,12 @@ from app.base_corretores.adapters import (
     ADAPTERS,
     FONTES,
     PARCIAIS,
+    bradesco_csv,
     ezze_csv,
     justos_csv,
     suhai_csv,
     youse_csv,
+    zurich_csv,
 )
 from app.base_corretores.matcher import RegistroFonte
 from app.base_corretores.planilha import mapear_status, mapear_status_portal
@@ -109,5 +112,57 @@ def test_justos_documento_invalido_com_susep_fica_sem_cnpj(tmp_path: Path) -> No
 
 
 def test_registro_completo_nao_parcial() -> None:
-    for chave in ("youse", "suhai", "justos", "ezze"):
+    for chave in ("youse", "suhai", "justos", "ezze", "bradesco", "zurich"):
         assert chave in ADAPTERS and chave not in PARCIAIS and chave not in FONTES
+
+
+CPF_FICTICIO = "12345678909"
+BRADESCO = "codigo;nome;cnpj;status_no_portal;data_coleta;documento\n"
+
+
+def test_bradesco_cnpj_e_cpf(tmp_path: Path) -> None:
+    f = tmp_path / "b.csv"
+    f.write_text(
+        BRADESCO
+        + f"700;ALFA FICTICIA LTDA;{C1};Vinculado;2026-12-01;{C1}\n"
+        + f"{CPF_FICTICIO};FULANO FICTICIO;;Vinculado;2026-12-01;{CPF_FICTICIO}\n",
+        encoding="utf-8-sig",
+    )
+    pj, pf = bradesco_csv.ler(f)
+    assert pj == RegistroFonte("700", "ALFA FICTICIA LTDA", C1, "Vinculado", None)
+    codigo = "pf-" + hashlib.sha256(CPF_FICTICIO.encode()).hexdigest()[:12]
+    assert pf == RegistroFonte(codigo, "FULANO FICTICIO", None, "Vinculado", None)
+    assert mapear_status_portal("Vinculado") == "cadastrado"
+
+
+def test_bradesco_cabecalho_sem_documento(tmp_path: Path) -> None:
+    f = tmp_path / "b.csv"
+    f.write_text("codigo;nome;cnpj;status_no_portal;data_coleta\n1;OK;;Vinculado;x\n")
+    with pytest.raises(ValueError, match="linha 1"):
+        bradesco_csv.ler(f)
+
+
+@pytest.mark.parametrize("doc", ["", "123", "segredo"])
+def test_bradesco_documento_invalido_so_cita_linha(doc: str, tmp_path: Path) -> None:
+    f = tmp_path / "b.csv"
+    f.write_text(BRADESCO + f"700;SEGREDO;;Vinculado;x;{doc}\n", encoding="utf-8-sig")
+    with pytest.raises(ValueError, match="linha 2") as exc:
+        bradesco_csv.ler(f)
+    assert "SEGREDO" not in str(exc.value) and "segredo" not in str(exc.value)
+
+
+def test_zurich_sem_status_vira_presenca(tmp_path: Path) -> None:
+    f = tmp_path / "z.csv"
+    f.write_text(
+        "codigo;nome;cnpj;status_no_portal;data_coleta\n900;ZETA FICTICIA;;;2026-12-01\n",
+        encoding="utf-8-sig",
+    )
+    assert zurich_csv.ler(f) == [RegistroFonte("900", "ZETA FICTICIA", None, None, None)]
+
+
+@pytest.mark.parametrize("ler", [bradesco_csv.ler, zurich_csv.ler])
+def test_portal_novo_linha_malformada(ler, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    f = tmp_path / "x.csv"
+    f.write_text(BRADESCO + "1;SEGREDO\n", encoding="utf-8-sig")
+    with pytest.raises(ValueError, match="^Registro malformado na linha 2$"):
+        ler(f)

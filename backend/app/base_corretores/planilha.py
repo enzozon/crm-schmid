@@ -39,7 +39,11 @@ _STATUS = {
 }
 
 # Status dos CSVs de portal (Youse, Suhai, Ezze); a planilha não os aceita.
-_STATUS_PORTAL = {"ATIVO": "cadastrado", "AGUARDANDO DE ACORDO": "em_processo"}
+_STATUS_PORTAL = {
+    "ATIVO": "cadastrado",
+    "VINCULADO": "cadastrado",  # Bradesco
+    "AGUARDANDO DE ACORDO": "em_processo",
+}
 
 # campo -> título normalizado da coluna (linha 2 da aba OFICIAL)
 _COLUNAS = {

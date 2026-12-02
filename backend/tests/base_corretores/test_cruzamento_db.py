@@ -108,7 +108,7 @@ def test_seguradora_desconhecida(owner_engine: Engine, tenant: uuid.UUID) -> Non
 
 def test_cli_recusa_seguradora_sem_adapter(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit):
-        cli.main(["base-corretores", "cruzar", "zurich", "x.csv", "--tenant", str(uuid.uuid4())])
+        cli.main(["base-corretores", "cruzar", "axa", "x.csv", "--tenant", str(uuid.uuid4())])
     assert "invalid choice" in capsys.readouterr().err
 
 
