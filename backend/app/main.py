@@ -238,7 +238,6 @@ class Observabilidade:
             await self.app(scope, receive, enviar)
         except Exception:
             _erro.exception("Erro não tratado")
-            estado["status"] = 500
             if not estado["iniciada"]:
                 resposta = JSONResponse(
                     {"detail": "Erro interno", "request_id": request_id},

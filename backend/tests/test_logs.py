@@ -289,6 +289,7 @@ def test_excecao_em_middleware_fundo_e_stream(
     stream = com_rotas_teste.get("/_teste/stream")
     assert stream.status_code == 200  # cabeçalho já saiu: só loga
     assert len(_por_logger(logs, "app.erro")) == 3
+    assert [linha["status"] for linha in _por_logger(logs, "app.acesso")] == [500, 200, 200]
     sem_marcadores(logs.texto + r.text + stream.text)
 
 
