@@ -34,9 +34,12 @@ _SEM_MASCARA = frozenset({"apolice", "numero_apolice", "proposta"})  # não é d
 _QUERY = re.compile(r"(?<=[\w/%.\-])\?[^\s\"'<>]+")
 _CHAVE_VALOR = re.compile(
     r"(?i)\b([\w-]*(?:senha|password|token|secret|segredo|authorization|cookie|crm_sessao)[\w-]*)"
-    r"([\"']?\s*[:=]\s*)(?:Bearer\s+)?([\"']?)[^\s\"',;}&)]+"
+    r"([\"']?[^\S\r\n]*[:=][^\S\r\n]*)(?:"
+    r'("(?:\\.|[^"\\\r\n])*")|'
+    r"('(?:\\.|[^'\\\r\n])*')|"
+    r"[^\r\n]+)"
 )
-_BEARER = re.compile(r"(?i)\bBearer\s+[^\s\"',;]+")
+_BEARER = re.compile(r"(?i)\bBearer[^\S\r\n]+[^\r\n]+")
 _EMAIL = re.compile(r"(?<![\w.+-])([\w.+-])[\w.+-]*@([\w-])[\w.-]*?(\.[A-Za-z]{2,})(?![\w.-])")
 _CNPJ = re.compile(r"(?<!\d)\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?(\d{2})(?!\d)")
 _CPF = re.compile(r"(?<!\d)\d{3}[.\s]?\d{3}[.\s]?\d{3}[-\s]?(\d{2})(?!\d)")
@@ -81,13 +84,19 @@ def _digitos(m: re.Match[str]) -> str:
     return bruto  # ex.: número de apólice ou proposta
 
 
+def _mascarar_segredo(m: re.Match[str]) -> str:
+    valor_entre_aspas = m.group(3) or m.group(4)
+    aspas = valor_entre_aspas[0] if valor_entre_aspas else ""
+    return f"{m.group(1)}{m.group(2)}{aspas}{OMITIDO}{aspas}"
+
+
 def mascarar(texto: str) -> str:
     """Ordem: decodifica %xx, corta query, segredos, e-mail, documentos pontuados, telefone
     formatado e, por último, sequências puras de dígitos (ambíguas)."""
     if "%" in texto:
         texto = unquote(texto)
     texto = _QUERY.sub("", texto)
-    texto = _CHAVE_VALOR.sub(lambda m: f"{m.group(1)}{m.group(2)}{m.group(3)}{OMITIDO}", texto)
+    texto = _CHAVE_VALOR.sub(_mascarar_segredo, texto)
     texto = _BEARER.sub(f"Bearer {OMITIDO}", texto)
     texto = _EMAIL.sub(lambda m: f"{m.group(1)}***@{m.group(2)}***{m.group(3)}", texto)
     texto = _CNPJ.sub(

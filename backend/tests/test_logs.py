@@ -124,6 +124,11 @@ def test_extra_com_segredos_e_nomes(logs: Captura) -> None:
         ("/cnpj/11222333000181?token=tok-ficticio", "/cnpj/**.***.***/****-81"),
         ("/corretores/123%2E456%2E789-09", "/corretores/***.***.***-09"),
         ("Authorization: Bearer abc.def", "Authorization: [omitido]"),
+        ("senha=minha senha secreta", "senha=[omitido]"),
+        ("Authorization: Bearer abc def", "Authorization: [omitido]"),
+        ("Bearer abc def", "Bearer [omitido]"),
+        ("Cookie: a=1; sessao=xyz", "Cookie: [omitido]"),
+        ('{"cookie": "a=1; sessao=xyz", "status": 200}', '{"cookie": "[omitido]", "status": 200}'),
     ],
 )
 def test_mascaras(entrada: str, esperado: str) -> None:
