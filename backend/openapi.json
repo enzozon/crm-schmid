@@ -188,7 +188,7 @@
           "usuarios"
         ],
         "summary": "Listar Responsaveis",
-        "description": "Comerciais ativos (quem pode ser responsável por carteira).",
+        "description": "Comerciais ativos (quem pode ser respons\u00e1vel por carteira).",
         "operationId": "listar_responsaveis_usuarios_responsaveis_get",
         "responses": {
           "200": {
@@ -893,7 +893,7 @@
             "description": "Forbidden"
           },
           "204": {
-            "description": "Sem dados bancários"
+            "description": "Sem dados banc\u00e1rios"
           },
           "404": {
             "description": "Not Found"
@@ -1102,6 +1102,374 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/base-corretores": {
+      "get": {
+        "tags": [
+          "base-corretores"
+        ],
+        "summary": "Listar",
+        "operationId": "listar_base_corretores_get",
+        "parameters": [
+          {
+            "name": "busca",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Busca"
+            }
+          },
+          {
+            "name": "seguradora",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Seguradora"
+            }
+          },
+          {
+            "name": "situacao",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "confirmado",
+                    "nao_achado_portal",
+                    "so_planilha",
+                    "outra_assessoria",
+                    "sem_cadastro"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Situacao"
+            }
+          },
+          {
+            "name": "pagina",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100000,
+              "minimum": 1,
+              "default": 1,
+              "title": "Pagina"
+            }
+          },
+          {
+            "name": "por_pagina",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Por Pagina"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginaBase"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/base-corretores/seguradoras": {
+      "get": {
+        "tags": [
+          "base-corretores"
+        ],
+        "summary": "Seguradoras",
+        "operationId": "seguradoras_base_corretores_seguradoras_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Seguradora"
+                  },
+                  "type": "array",
+                  "title": "Response Seguradoras Base Corretores Seguradoras Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/base-corretores/revisao": {
+      "get": {
+        "tags": [
+          "base-corretores"
+        ],
+        "summary": "Fila",
+        "operationId": "fila_base_corretores_revisao_get",
+        "parameters": [
+          {
+            "name": "tipo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tipo"
+            }
+          },
+          {
+            "name": "pagina",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100000,
+              "minimum": 1,
+              "default": 1,
+              "title": "Pagina"
+            }
+          },
+          {
+            "name": "por_pagina",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Por Pagina"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilaRevisao"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/base-corretores/revisao/{fila_id}/decisao": {
+      "post": {
+        "tags": [
+          "base-corretores"
+        ],
+        "summary": "Decidir",
+        "operationId": "decidir_base_corretores_revisao__fila_id__decisao_post",
+        "parameters": [
+          {
+            "name": "fila_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Fila Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisaoEntrada"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisaoSaida"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/base-corretores/revisao/{fila_id}/desfazer": {
+      "post": {
+        "tags": [
+          "base-corretores"
+        ],
+        "summary": "Desfazer",
+        "description": "Sempre recusa: na 0008 a decis\u00e3o \u00e9 final (fila_revisao_decidir s\u00f3 alcan\u00e7a item aberto, e\nos efeitos \u2014 v\u00ednculo, alias, cadastro \u2014 n\u00e3o guardam o valor anterior). Desfazer exige\nmigra\u00e7\u00e3o da sess\u00e3o de dados; at\u00e9 l\u00e1 a tela desfaz antes de enviar.",
+        "operationId": "desfazer_base_corretores_revisao__fila_id__desfazer_post",
+        "parameters": [
+          {
+            "name": "fila_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Fila Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/base-corretores/revisao/pre-aprovados/aprovar": {
+      "post": {
+        "tags": [
+          "base-corretores"
+        ],
+        "summary": "Aprovar Pre Aprovados",
+        "operationId": "aprovar_pre_aprovados_base_corretores_revisao_pre_aprovados_aprovar_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoteSaida"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
           }
         }
       }
@@ -3029,6 +3397,44 @@
         ],
         "title": "Body_carregar_producao_importacoes_post"
       },
+      "Candidato": {
+        "properties": {
+          "corretor_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Corretor Id"
+          },
+          "nome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nome"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          }
+        },
+        "type": "object",
+        "required": [
+          "corretor_id",
+          "nome",
+          "score"
+        ],
+        "title": "Candidato"
+      },
       "CandidatoVinculo": {
         "properties": {
           "corretor_id": {
@@ -4567,8 +4973,8 @@
               {
                 "type": "string",
                 "enum": [
-                  "pf",
-                  "pj"
+                  "pj",
+                  "pf"
                 ]
               },
               {
@@ -4626,7 +5032,7 @@
         "additionalProperties": false,
         "type": "object",
         "title": "CorretorEditar",
-        "description": "Parcial: só os campos enviados mudam. Coerência com o tipo é checada no banco."
+        "description": "Parcial: s\u00f3 os campos enviados mudam. Coer\u00eancia com o tipo \u00e9 checada no banco."
       },
       "CorretorPortal": {
         "properties": {
@@ -4716,6 +5122,85 @@
           "atualizado_em"
         ],
         "title": "CorretorResumo"
+      },
+      "CorretoraBase": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "razao_social": {
+            "type": "string",
+            "title": "Razao Social"
+          },
+          "nome_fantasia": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nome Fantasia"
+          },
+          "cidade": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cidade"
+          },
+          "uf": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uf"
+          },
+          "susep_alerta": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "suspensa",
+                  "nao_encontrada"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Susep Alerta"
+          },
+          "vinculos": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Vinculo"
+            },
+            "type": "object",
+            "title": "Vinculos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "razao_social",
+          "nome_fantasia",
+          "cidade",
+          "uf",
+          "susep_alerta",
+          "vinculos"
+        ],
+        "title": "CorretoraBase"
       },
       "DadosBancarios": {
         "properties": {
@@ -4943,6 +5428,69 @@
         ],
         "title": "DadosBancariosIn"
       },
+      "DecisaoEntrada": {
+        "properties": {
+          "acao": {
+            "type": "string",
+            "enum": [
+              "aprovar",
+              "trocar",
+              "nova",
+              "ignorar"
+            ],
+            "title": "Acao"
+          },
+          "corretor_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corretor Id"
+          },
+          "valor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 30
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valor"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "acao"
+        ],
+        "title": "DecisaoEntrada",
+        "description": "trocar: `corretor_id` (match_nome/contato) ou `valor` (CNPJ de sem_cnpj, n\u00famero SUSEP)."
+      },
+      "DecisaoSaida": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "decisao": {
+            "type": "string",
+            "title": "Decisao"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "decisao"
+        ],
+        "title": "DecisaoSaida"
+      },
       "DocumentoRequest": {
         "properties": {
           "documento": {
@@ -4957,6 +5505,24 @@
           "documento"
         ],
         "title": "DocumentoRequest"
+      },
+      "ErroLote": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "codigo": {
+            "type": "string",
+            "title": "Codigo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "codigo"
+        ],
+        "title": "ErroLote"
       },
       "EvolucaoPonto": {
         "properties": {
@@ -5364,6 +5930,35 @@
         ],
         "title": "FichaProdutoLinha"
       },
+      "FilaRevisao": {
+        "properties": {
+          "abas": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Abas"
+          },
+          "itens": {
+            "items": {
+              "$ref": "#/components/schemas/ItemRevisao"
+            },
+            "type": "array",
+            "title": "Itens"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "abas",
+          "itens",
+          "total"
+        ],
+        "title": "FilaRevisao"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -5765,6 +6360,70 @@
           "resumo"
         ],
         "title": "InteracaoIn"
+      },
+      "ItemRevisao": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "tipo": {
+            "type": "string",
+            "title": "Tipo"
+          },
+          "corretor_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corretor Id"
+          },
+          "corretor_nome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corretor Nome"
+          },
+          "resumo": {
+            "type": "string",
+            "title": "Resumo"
+          },
+          "candidato": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Candidato"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pre_aprovado": {
+            "type": "boolean",
+            "title": "Pre Aprovado"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "tipo",
+          "corretor_id",
+          "corretor_nome",
+          "resumo",
+          "candidato",
+          "pre_aprovado"
+        ],
+        "title": "ItemRevisao"
       },
       "KpiProdutoPortal": {
         "properties": {
@@ -6281,6 +6940,27 @@
         ],
         "title": "LoginIn"
       },
+      "LoteSaida": {
+        "properties": {
+          "aplicados": {
+            "type": "integer",
+            "title": "Aplicados"
+          },
+          "erros": {
+            "items": {
+              "$ref": "#/components/schemas/ErroLote"
+            },
+            "type": "array",
+            "title": "Erros"
+          }
+        },
+        "type": "object",
+        "required": [
+          "aplicados",
+          "erros"
+        ],
+        "title": "LoteSaida"
+      },
       "MeOut": {
         "properties": {
           "id": {
@@ -6466,6 +7146,27 @@
           "candidatos"
         ],
         "title": "NaoVinculadoPrevia"
+      },
+      "PaginaBase": {
+        "properties": {
+          "itens": {
+            "items": {
+              "$ref": "#/components/schemas/CorretoraBase"
+            },
+            "type": "array",
+            "title": "Itens"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "itens",
+          "total"
+        ],
+        "title": "PaginaBase"
       },
       "PaginaCorretores": {
         "properties": {
@@ -7288,6 +7989,36 @@
         ],
         "title": "SalvarVinculoResponse"
       },
+      "Seguradora": {
+        "properties": {
+          "codigo": {
+            "type": "string",
+            "title": "Codigo"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "ordem": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ordem"
+          }
+        },
+        "type": "object",
+        "required": [
+          "codigo",
+          "nome",
+          "ordem"
+        ],
+        "title": "Seguradora"
+      },
       "SeguradoraReferencias": {
         "properties": {
           "codigo": {
@@ -7687,6 +8418,48 @@
           "fonte"
         ],
         "title": "ValorComFonte"
+      },
+      "Vinculo": {
+        "properties": {
+          "estado": {
+            "type": "string",
+            "enum": [
+              "confirmado",
+              "nao_achado_portal",
+              "so_planilha",
+              "outra_assessoria",
+              "sem_cadastro"
+            ],
+            "title": "Estado"
+          },
+          "fonte": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fonte"
+          },
+          "texto_planilha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Texto Planilha"
+          }
+        },
+        "type": "object",
+        "required": [
+          "estado"
+        ],
+        "title": "Vinculo"
       },
       "VinculoOcorrencia": {
         "properties": {

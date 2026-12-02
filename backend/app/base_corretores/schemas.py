@@ -1,0 +1,85 @@
+"""Contrato HTTP da base de corretores (telas da spec 011)."""
+
+import uuid
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+Estado = Literal[
+    "confirmado", "nao_achado_portal", "so_planilha", "outra_assessoria", "sem_cadastro"
+]
+SusepAlerta = Literal["suspensa", "nao_encontrada"]
+Acao = Literal["aprovar", "trocar", "nova", "ignorar"]
+
+
+class Vinculo(BaseModel):
+    estado: Estado
+    fonte: str | None = None
+    texto_planilha: str | None = None
+
+
+class CorretoraBase(BaseModel):
+    id: uuid.UUID
+    razao_social: str
+    nome_fantasia: str | None
+    cidade: str | None
+    uf: str | None
+    susep_alerta: SusepAlerta | None
+    vinculos: dict[str, Vinculo]
+
+
+class PaginaBase(BaseModel):
+    itens: list[CorretoraBase]
+    total: int
+
+
+class Seguradora(BaseModel):
+    codigo: str
+    nome: str
+    ordem: int | None
+
+
+class Candidato(BaseModel):
+    corretor_id: uuid.UUID
+    nome: str | None
+    score: float | None
+
+
+class ItemRevisao(BaseModel):
+    id: int
+    tipo: str
+    corretor_id: uuid.UUID | None
+    corretor_nome: str | None
+    resumo: str
+    candidato: Candidato | None
+    pre_aprovado: bool
+
+
+class FilaRevisao(BaseModel):
+    abas: dict[str, int]
+    itens: list[ItemRevisao]
+    total: int
+
+
+class DecisaoEntrada(BaseModel):
+    """trocar: `corretor_id` (match_nome/contato) ou `valor` (CNPJ de sem_cnpj, número SUSEP)."""
+
+    model_config = ConfigDict(extra="forbid")
+    acao: Acao
+    corretor_id: uuid.UUID | None = None
+    valor: str | None = Field(default=None, max_length=30)
+
+
+class DecisaoSaida(BaseModel):
+    id: int
+    decisao: str
+
+
+class ErroLote(BaseModel):
+    id: int
+    codigo: str
+
+
+class LoteSaida(BaseModel):
+    aplicados: int
+    erros: list[ErroLote]
