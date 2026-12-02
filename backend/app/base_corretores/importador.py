@@ -70,17 +70,14 @@ def inserir_revisao(
     conn: Connection, tenant: UUID, tipo: str, corretor: UUID | None, payload: dict[str, Any]
 ) -> bool:
     """Idempotente: não repete item igual (ignorando o número da linha), mesmo resolvido;
-    devolve True só se o item é novo."""
+    devolve True só se o item é novo. A chave é o índice único fila_revisao_chave (0008a):
+    tenant, tipo, corretor e payload sem linha/decisao_lote (marca de lote da Q26)."""
     return bool(
         conn.execute(
             text(
                 "INSERT INTO fila_revisao (tenant_id, tipo, corretor_id, payload)"
-                " SELECT :t, CAST(:tipo AS tipo_revisao), CAST(:c AS uuid), CAST(:p AS jsonb)"
-                " WHERE NOT EXISTS (SELECT 1 FROM fila_revisao f WHERE f.tenant_id = :t"
-                " AND f.tipo = CAST(:tipo AS tipo_revisao)"
-                " AND f.corretor_id IS NOT DISTINCT FROM CAST(:c AS uuid)"
-                # decisao_lote é marca de fechamento em lote (Q26), não conteúdo do item
-                " AND f.payload - 'linha' - 'decisao_lote' = CAST(:p AS jsonb) - 'linha')"
+                " VALUES (:t, CAST(:tipo AS tipo_revisao), CAST(:c AS uuid), CAST(:p AS jsonb))"
+                " ON CONFLICT DO NOTHING"
             ),
             {
                 "t": tenant,

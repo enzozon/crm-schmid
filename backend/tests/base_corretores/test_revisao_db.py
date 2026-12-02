@@ -15,6 +15,7 @@ from sqlalchemy.exc import DBAPIError
 import tests.test_carteira_db as carteira
 from app import cli
 from app.auth.seguranca import hash_token
+from app.base_corretores.adapters import FONTES
 from app.base_corretores.cruzamento import cruzar
 from app.base_corretores.importador import importar
 from app.base_corretores.planilha import ler_planilha
@@ -123,7 +124,7 @@ def fila(owner_engine: Engine, fila_id: int) -> Any:
 
 def instantaneo(owner_engine: Engine) -> list[Any]:
     return [
-        consultar(owner_engine, f"SELECT * FROM {t} ORDER BY 1, 2")
+        sorted(consultar(owner_engine, f"SELECT * FROM {t}"), key=str)
         for t in (
             "fila_revisao", "corretores", "vinculos_seguradora", "aliases_seguradora",
             "contatos_corretor", "solicitacoes_inativacao",
@@ -251,8 +252,9 @@ def test_match_nome_aprovar_cria_alias_e_vinculo_e_recusa_segundo_corretor(
     assert (alias.status_revisao, alias.corretor_id) == ("aprovado", gama)
     v = consultar(owner_engine, "SELECT * FROM vinculos_seguradora WHERE corretor_id = :c"
                   " AND seguradora = 'mapfre'", c=gama)[0]  # fmt: skip
+    # decisão humana: vínculo manual (o cruzamento não o sobrescreve; diverge vai à revisão)
     assert (v.status_verificado, v.fonte, v.codigo_na_seguradora, v.verificado_por) == (
-        "cadastrado", "csv", "300", gestor_p.id,
+        "cadastrado", "manual", "300", gestor_p.id,
     )  # fmt: skip
     assert fila(owner_engine, outro).resolvido_em is None
     # ignorar não desfaz alias aprovado; nova só registra
@@ -268,7 +270,7 @@ def test_funcao_de_vinculo_so_na_transacao_da_decisao(
     app_engine: Engine, owner_engine: Engine, tenant: uuid.UUID, gestor_p: Pessoa
 ) -> None:
     aberto = ids(owner_engine, "sem_cnpj")[0]
-    sql = "SELECT revisao_gravar_vinculo(:f, :c, 'mapfre', 'cadastrado', '1', 'portal', true)"
+    sql = "SELECT revisao_gravar_vinculo(:f, :c)"
     for pessoa in (gestor_p, Pessoa(owner_engine, tenant, "c@exemplo.test", "comercial")):
         with pytest.raises(DBAPIError) as erro, app_engine.begin() as conn:
             carteira.contexto(conn, tenant, pessoa.token)
@@ -398,25 +400,126 @@ def test_match_nome_nao_sobrescreve_manual_e_manual_diverge_sim(
     assert (v.status_verificado, v.fonte, v.codigo_na_seguradora) == ("cadastrado", "csv", "200")
 
 
+def resolver_e_chamar(
+    app_engine: Engine, pessoa: Pessoa, fila_id: int, decisao: str, sql: str, **p: Any
+) -> None:
+    """Na mesma transação: resolve o item como o gestor e chama a função."""
+    with app_engine.begin() as conn:
+        carteira.contexto(conn, pessoa.tenant, pessoa.token)
+        conn.execute(text("UPDATE fila_revisao SET decisao = :d, resolvido_por = :u,"
+                          " resolvido_em = now() WHERE id = :f"),
+                     {"d": decisao, "u": pessoa.id, "f": fila_id})  # fmt: skip
+        conn.execute(text(sql), {"f": fila_id, **p})
+
+
 @pytest.mark.usefixtures("carga")
-def test_funcao_de_vinculo_confere_seguradora_e_corretor_do_item(
+def test_funcao_de_vinculo_deriva_tudo_do_item(
     app_engine: Engine, owner_engine: Engine, tenant: uuid.UUID, gestor_p: Pessoa
 ) -> None:
-    match = item(owner_engine, tenant, "match_nome", None, seguradora="Mapfre", codigo="9")
-    status = item(owner_engine, tenant, "divergencia_status", ZETA, seguradora="Mapfre",
-                  motivo="cadastrado_na_fonte", status_verificado="cadastrado")  # fmt: skip
-    alfa = corretor(owner_engine, ALFA).id
-    for fila_id, seg in ((match, "zurich"), (status, "mapfre")):  # seguradora / corretor errados
-        with pytest.raises(DBAPIError) as erro, app_engine.begin() as conn:
-            carteira.contexto(conn, tenant, gestor_p.token)
-            conn.execute(text("UPDATE fila_revisao SET decisao = 'aprovar', resolvido_por = :u,"
-                              " resolvido_em = now() WHERE id = :f"),
-                         {"u": gestor_p.id, "f": fila_id})  # fmt: skip
-            conn.execute(
-                text("SELECT revisao_gravar_vinculo(:f, :c, :s, 'cadastrado', '1', 'csv', false)"),
-                {"f": fila_id, "c": alfa, "s": seg},
-            )
-        assert carteira.sqlstate(erro) == "42501"
+    """O chamador só diz o item e o corretor; o banco recusa corretor que a decisão não
+    escolheu, item de outro tipo e decisão sem efeito no vínculo."""
+    alfa, gama = corretor(owner_engine, ALFA).id, corretor(owner_engine, GAMA).id
+    zeta = corretor(owner_engine, ZETA).id
+    cands = [{"corretor_id": str(gama), "score": 90}]
+    gravar = "SELECT revisao_gravar_vinculo(:f, :c)"
+    status = {"seguradora": "Mapfre", "motivo": "cadastrado_na_fonte",
+              "status_verificado": "cadastrado"}  # fmt: skip
+    recusas: tuple[tuple[str, str | None, dict[str, Any], str, uuid.UUID], ...] = (
+        ("match_nome", None, {"seguradora": "Mapfre", "codigo": "9", "candidatos": cands},
+         "aprovar:1", alfa),  # fora dos candidatos
+        ("match_nome", None, {"seguradora": "Mapfre", "codigo": "8", "candidatos": cands},
+         "aprovar:2", gama),  # candidato inexistente
+        ("match_nome", None, {"seguradora": "Mapfre", "codigo": "7", "candidatos": cands},
+         "aprovar", gama),  # sem pré-marcado
+        ("match_nome", None, {"seguradora": "Mapfre", "codigo": "6", "candidatos": cands},
+         f"trocar:{BETA}", gama),  # trocar aponta outro corretor
+        ("divergencia_status", ZETA, status, "aprovar", alfa),  # o corretor do item é Zeta
+        ("divergencia_status", ZETA, {**status, "x": 1}, "ignorar", zeta),  # sem efeito
+        ("divergencia_receita", ALFA, {"campos": {}}, "aprovar", alfa),  # outro tipo
+    )  # fmt: skip
+    for tipo, doc, payload, decisao, quem in recusas:
+        fila_id = item(owner_engine, tenant, tipo, doc, **payload)
+        with pytest.raises(DBAPIError) as erro:
+            resolver_e_chamar(app_engine, gestor_p, fila_id, decisao, gravar, c=quem)
+        assert carteira.sqlstate(erro) == "42501", (tipo, decisao)
+    # aceitos: o candidato escolhido e o corretor do CNPJ informado em trocar
+    for codigo, decisao, quem in (("5", "aprovar:1", gama), ("4", f"trocar:{ALFA}", alfa)):
+        fila_id = item(owner_engine, tenant, "match_nome", None, seguradora="Mapfre",
+                       codigo=codigo, candidatos=cands)  # fmt: skip
+        resolver_e_chamar(app_engine, gestor_p, fila_id, decisao, gravar, c=quem)
+    linhas = consultar(owner_engine, "SELECT corretor_id, fonte::text, status_verificado::text"
+                       " FROM vinculos_seguradora WHERE seguradora = 'mapfre'"
+                       " AND codigo_na_seguradora IN ('4', '5')"
+                       " ORDER BY codigo_na_seguradora")  # fmt: skip
+    assert [tuple(r) for r in linhas] == [(alfa, "manual", "cadastrado"),
+                                          (gama, "manual", "cadastrado")]  # fmt: skip
+
+
+def test_fontes_do_banco_batem_com_adapters() -> None:
+    """revisao_gravar_vinculo (0008a) grava a fonte de divergencia_status com mapfre = csv e
+    as demais portal: se FONTES mudar, atualizar a função."""
+    assert FONTES == {"mapfre": "csv"}
+
+
+def desfazer(app_engine: Engine, pessoa: Pessoa, fila_id: int) -> None:
+    with app_engine.begin() as conn:
+        carteira.contexto(conn, pessoa.tenant, pessoa.token)
+        conn.execute(text("SELECT revisao_desfazer(:f)"), {"f": fila_id})
+
+
+def sqlstate_desfazer(app_engine: Engine, pessoa: Pessoa, fila_id: int) -> str | None:
+    with pytest.raises(DBAPIError) as erro:
+        desfazer(app_engine, pessoa, fila_id)
+    return carteira.sqlstate(erro)
+
+
+@pytest.mark.usefixtures("carga")
+def test_desfazer_match_nome_volta_alias_vinculo_e_reabre(
+    owner_engine: Engine, app_engine: Engine, tenant: uuid.UUID, tmp_path: Path,
+    gestor_p: Pessoa,
+) -> None:  # fmt: skip
+    with owner_engine.begin() as conn:
+        cruzar(conn, tenant, "mapfre", [POR_NOME_GAMA], True, fonte="csv")
+    match = ids(owner_engine, "match_nome")[0]
+    antes = instantaneo(owner_engine)
+    c, _ = decidir(owner_engine, app_engine, gestor_p, tmp_path, {match: "aprovar"})
+    assert c["aplicado"] == 1 and instantaneo(owner_engine) != antes
+    f = fila(owner_engine, match)
+    assert f.antes is not None and f.depois is not None and f.antes != f.depois
+    comercial = Pessoa(owner_engine, tenant, "c@exemplo.test", "comercial")
+    assert sqlstate_desfazer(app_engine, comercial, match) == "42501"
+    desfazer(app_engine, gestor_p, match)
+    assert instantaneo(owner_engine) == antes  # alias, vínculo e item como antes da decisão
+    c, _ = decidir(owner_engine, app_engine, gestor_p, tmp_path, {match: "aprovar"})
+    assert c["aplicado"] == 1  # reaberto: decide de novo
+
+
+@pytest.mark.usefixtures("carga")
+def test_desfazer_campos_do_corretor_e_recusas(
+    owner_engine: Engine, app_engine: Engine, tenant: uuid.UUID, tmp_path: Path,
+    gestor_p: Pessoa,
+) -> None:  # fmt: skip
+    receita = item(owner_engine, tenant, "divergencia_receita", ALFA,
+                   campos={"cidade": {"planilha": "Vitória", "receita": "VITORIA"}})  # fmt: skip
+    faltando = ids(owner_engine, "susep_faltando")[0]
+    sem_cnpj = ids(owner_engine, "sem_cnpj")[0]
+    inativar = item(owner_engine, tenant, "inativar_receita", GAMA, situacao="BAIXADA")
+    c, erros = decidir(owner_engine, app_engine, gestor_p, tmp_path, {
+        receita: "aprovar", faltando: "trocar:555", sem_cnpj: "ignorar", inativar: "aprovar",
+    })  # fmt: skip
+    assert c["aplicado"] == 4 and not erros
+    assert corretor(owner_engine, ALFA).cidade == "VITORIA"
+    desfazer(app_engine, gestor_p, receita)
+    assert corretor(owner_engine, ALFA).cidade == "Vitória"
+    assert fila(owner_engine, receita).decisao is None
+    # SUSEP mudou depois da decisão: não desfaz
+    sem_susep = fila(owner_engine, faltando).corretor_id
+    executar(owner_engine, "UPDATE corretores SET susep = '556' WHERE id = :c", c=sem_susep)
+    assert sqlstate_desfazer(app_engine, gestor_p, faltando) == "CR409"
+    assert fila(owner_engine, faltando).decisao == "trocar:555"
+    # tipos sem estado guardado: decisão final
+    for final in (sem_cnpj, inativar):
+        assert sqlstate_desfazer(app_engine, gestor_p, final) == "CR409"
 
 
 @pytest.mark.usefixtures("carga")

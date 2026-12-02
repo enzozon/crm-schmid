@@ -65,10 +65,7 @@ SEED_SEGURADORAS = (
     + " ON CONFLICT (codigo) DO UPDATE SET ordem = EXCLUDED.ordem"
 )
 # Única FK para seguradoras fora das tabelas da 0008 (que o downgrade derruba).
-EM_USO_SQL = (
-    "SELECT EXISTS (SELECT 1 FROM importacoes_producao WHERE seguradora IN"
-    f" ({', '.join(map(repr, NOSSOS_CODIGOS))}))"
-)
+EM_USO_SQL = "SELECT EXISTS (SELECT 1 FROM importacoes_producao WHERE seguradora IN ({nossos}))"
 
 TIPOS_REVISAO = (
     "sem_cnpj", "cnpj_invalido", "duplicado", "match_nome", "contato_sem_corretor",
@@ -517,8 +514,16 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    bind = op.get_bind()
+    # 0008a registra o que esta migração inseriu; sem o registro, vale a lista
+    registro = bind.execute(text("SELECT to_regclass('_seguradoras_da_0008')")).scalar()
+    nossos = (
+        "SELECT codigo FROM _seguradoras_da_0008"
+        if registro
+        else ", ".join(map(repr, NOSSOS_CODIGOS))
+    )
     # Antes de qualquer mudança: recusa sem efeito parcial (como a 0007).
-    if op.get_bind().execute(text(EM_USO_SQL)).scalar_one():
+    if bind.execute(text(EM_USO_SQL.format(nossos=nossos))).scalar_one():
         raise RuntimeError(
             "Downgrade da 0008 recusado: há produção importada de seguradora cadastrada pela 0008"
         )
@@ -535,9 +540,8 @@ def downgrade() -> None:
     op.execute(f"DROP TABLE {', '.join(reversed(TABELAS))}")
     op.execute("REVOKE ALL ON seguradoras FROM crm_app")  # inclui os grants por coluna
     op.execute("GRANT SELECT ON seguradoras TO crm_app")  # como a 0007
-    # shortcut: apaga por lista; linha de um desses códigos criada fora da 0008 (ex.: cadastrada
-    # depois para o portal) também sai. Se isso passar a existir, gravar na 0008 quais inseriu.
-    op.execute(f"DELETE FROM seguradoras WHERE codigo IN ({', '.join(map(repr, NOSSOS_CODIGOS))})")
+    op.execute(f"DELETE FROM seguradoras WHERE codigo IN ({nossos})")
+    op.execute("DROP TABLE IF EXISTS _seguradoras_da_0008")
     for tabela, novas in (("seguradoras", COLUNAS_SEGURADORAS), ("corretores", COLUNAS_CORRETORES)):
         colunas = [linha.split()[2] for linha in novas.strip().splitlines()]
         op.execute(f"ALTER TABLE {tabela} {', '.join(f'DROP COLUMN {c}' for c in colunas)}")

@@ -25,7 +25,6 @@ from openpyxl.worksheet.datavalidation import DataValidation
 from sqlalchemy import Connection, text
 from sqlalchemy.exc import DBAPIError
 
-from app.base_corretores.adapters import FONTES
 from app.base_corretores.normalizacao import _cnpj_valido
 from app.base_corretores.relatorios import _aba, _salvar
 
@@ -40,6 +39,12 @@ CAMPOS_RECEITA = {"nome", "cidade", "bairro"}
 SUSEP_RE = re.compile(r"[0-9]{3,20}")
 # decisões que só a próxima carga materializa (importador._decisoes)
 AGUARDAM_CARGA = {("sem_cnpj", "trocar"), ("cnpj_invalido", "trocar"), ("duplicado", "nova")}
+# o banco guarda antes/depois destes (revisao_registrar_estado); os outros: revisao_desfazer
+# recusa (decisão final)
+DESFAZIVEIS = {
+    "match_nome", "divergencia_status", "divergencia_receita", "divergencia_susep",
+    "susep_faltando",
+}  # fmt: skip
 
 
 class ErroDecisao(Exception):
@@ -209,21 +214,9 @@ class _Aplicacao(NamedTuple):
             raise ErroDecisao("seguradora_desconhecida")
         return codigo
 
-    def vinculo(
-        self, item: Item, corretor: UUID, seg: str, status: str, codigo: Any, manual: bool
-    ) -> None:
-        """manual: sobrescreve vínculo manual (só a decisão informada de manual_diverge)."""
-        self.sql(
-            "SELECT revisao_gravar_vinculo(:f, :c, :s, CAST(:st AS status_vinculo),"
-            " CAST(:cod AS text), CAST(:fonte AS fonte_vinculo), :manual)",
-            manual=manual,
-            f=item.id,
-            c=corretor,
-            s=seg,
-            st=status,
-            cod=codigo,
-            fonte=FONTES.get(seg, "portal"),
-        )
+    def vinculo(self, item: Item, corretor: UUID) -> None:
+        """Status, código e fonte o banco deriva do item (tipo, decisão, payload)."""
+        self.sql("SELECT revisao_gravar_vinculo(:f, :c)", f=item.id, c=corretor)
 
 
 def _so(d: Decisao, *acoes: str) -> None:
@@ -293,7 +286,7 @@ def _match_nome(a: _Aplicacao, item: Item, d: Decisao) -> None:
         c=corretor,
     ).rowcount:
         raise ErroDecisao("codigo_de_outro_corretor")
-    a.vinculo(item, corretor, seg, "cadastrado", p["codigo"], manual=False)
+    a.vinculo(item, corretor)
 
 
 def _contato(a: _Aplicacao, item: Item, d: Decisao) -> None:
@@ -385,10 +378,9 @@ def _divergencia_status(a: _Aplicacao, item: Item, d: Decisao) -> None:
     p, motivo = item.payload, str(item.payload.get("motivo") or "")
     if d.acao == "ignorar" or motivo in ("", "status_desconhecido"):
         return
-    status = "sem_cadastro" if motivo == "ausente_na_fonte" else p["status_verificado"]
     assert item.corretor_id is not None
-    seg = a.seguradora(p["seguradora"])
-    a.vinculo(item, item.corretor_id, seg, status, p.get("codigo"), manual=True)
+    a.seguradora(p["seguradora"])
+    a.vinculo(item, item.corretor_id)
 
 
 def _divergencia_planilha(a: _Aplicacao, item: Item, d: Decisao) -> None:
@@ -445,7 +437,12 @@ def _aplicar_linha(a: _Aplicacao, fila: int, tipo: str, d: Decisao) -> str:
     item = Item(*r)
     if item.tipo != tipo:  # id editado na planilha: não aplica no item errado
         raise ErroDecisao("tipo_diverge")
+    desfazivel = item.tipo in DESFAZIVEIS
+    if desfazivel:  # 1ª chamada: antes
+        a.sql("SELECT revisao_registrar_estado(:f)", f=item.id)
     EFEITOS[item.tipo](a, item, d)
+    if desfazivel:  # 2ª chamada: depois
+        a.sql("SELECT revisao_registrar_estado(:f)", f=item.id)
     return "aplicado"
 
 

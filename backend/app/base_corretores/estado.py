@@ -12,12 +12,6 @@ from uuid import UUID
 from sqlalchemy import Connection, text
 
 POSITIVOS = {"cadastrado", "filial", "produtor", "em_processo"}
-# shortcut: ordem fixa em código porque crm_app não lê seguradoras.ordem; trocar por
-# `ORDER BY ordem` depois que a 0008a conceder SELECT(ordem)
-ORDEM = (
-    "bradesco", "suhai", "ezze", "excelsior", "justos", "mapfre", "pottencial",
-    "darwin", "sompo", "youse", "zurich", "axa", "metlife",
-)  # fmt: skip
 
 
 def regra_vinculo(
@@ -69,9 +63,7 @@ def listar_base(conn: Connection, tenant: UUID) -> list[dict[str, Any]]:
     def sql(q: str) -> Any:
         return conn.execute(text(q), {"t": tenant})
 
-    codigos = [r.codigo for r in sql("SELECT codigo FROM seguradoras")]
-    pos = {c: i for i, c in enumerate(ORDEM)}
-    codigos.sort(key=lambda c: (pos.get(c, len(ORDEM)), c))
+    codigos = [r.codigo for r in sql("SELECT codigo FROM seguradoras ORDER BY ordem, codigo")]
     com_fonte = {
         r.seguradora
         for r in sql(

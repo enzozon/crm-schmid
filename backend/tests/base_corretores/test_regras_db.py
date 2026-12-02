@@ -163,7 +163,8 @@ def test_preenche_so_vazios_de_receita_ativa(owner_engine: Engine, tenant: uuid.
 
 def test_etapa_prospecto_vira_ativo(owner_engine: Engine, tenant: uuid.UUID) -> None:
     carregar(owner_engine, tenant)
-    consulta = "susep = '123456789', susep_situacao = 'ATIVO', susep_consultada_em = now()"
+    # Q31: SUSEP ativa no cadastro oficial basta, mesmo sem número na planilha
+    consulta = "susep = NULL, susep_situacao = 'Ativo', susep_consultada_em = now()"
     for doc in (GAMA, BETA, ZETA):
         verificar(owner_engine, doc, "cadastrado")
     sql(owner_engine, f"UPDATE corretores SET {consulta} WHERE documento = :d", d=GAMA)

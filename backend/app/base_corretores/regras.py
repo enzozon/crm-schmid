@@ -102,9 +102,7 @@ def aplicar_regras(conn: Connection, tenant: UUID) -> Counter[str]:
         for c in carga.sql(
             "SELECT c.id, c.susep_situacao, c.susep_consultada_em FROM corretores c"
             " WHERE c.tenant_id = :t AND c.etapa = 'prospecto' AND c.anonimizado_em IS NULL"
-            # shortcut: CHECK corretores_ativo_susep exige número; Task 9 (0008a) aceita
-            # susep_situacao ATIVO — remover esta condição depois
-            " AND c.susep IS NOT NULL AND c.susep_consultada_em IS NOT NULL AND EXISTS ("
+            " AND c.susep_consultada_em IS NOT NULL AND EXISTS ("
             " SELECT 1 FROM vinculos_seguradora v WHERE v.tenant_id = c.tenant_id"
             " AND v.corretor_id = c.id AND v.status_verificado::text = ANY(:pos))",
             pos=_POS,

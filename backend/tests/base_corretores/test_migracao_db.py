@@ -3,6 +3,7 @@ decisões só do gestor (Q22), as 13 seguradoras no catálogo global do portal (
 e reversão exata à 0007. Só dados fictícios."""
 
 import subprocess
+import threading
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
@@ -14,6 +15,7 @@ from sqlalchemy.exc import DBAPIError
 
 import tests.test_carteira_db as carteira
 import tests.test_portal_db as portal
+from app.base_corretores.importador import inserir_revisao
 from tests.conftest import criar_inquilino, criar_usuario
 
 BACKEND = Path(__file__).resolve().parents[2]
@@ -326,11 +328,11 @@ def test_anonimizacao_cobre_tabelas_novas(
 def test_app_nao_le_colunas_da_0008_do_catalogo(
     app_engine: Engine, owner_engine: Engine, equipe: dict[str, Pessoa], base: dict[str, Any]
 ) -> None:
-    """crm_app (todos os papéis, inclusive corretor) só lê codigo/nome; as 4 colunas da 0008
-    são lidas só pelo crm_owner (relatórios), que é o único leitor delas no código."""
+    """crm_app (todos os papéis, inclusive corretor) lê codigo/nome e a ordem (0008a, lista da
+    base); as outras 3 colunas da 0008 são lidas só pelo crm_owner (relatórios)."""
     for pessoa in equipe.values():
-        assert executar(app_engine, pessoa, "SELECT codigo, nome FROM seguradoras").all()
-        for col in ("tem_exportacao", "tem_api", "url_portal", "ordem"):
+        assert executar(app_engine, pessoa, "SELECT codigo, nome, ordem FROM seguradoras").all()
+        for col in ("tem_exportacao", "tem_api", "url_portal"):
             assert sqlstate_de(app_engine, pessoa, f"SELECT {col} FROM seguradoras") == "42501"
     assert "corretor" in equipe
     with owner_engine.connect() as conn:
@@ -393,6 +395,8 @@ def test_downgrade_restaura_a_0007_exatamente(owner_engine: Engine, tenant: uuid
     gestor = criar_usuario(owner_engine, tenant, "g@exemplo.test", "gestor")
     with owner_engine.begin() as conn:
         portal.lote(conn, tenant, gestor, "mapa_pdf", portal.REF, seguradora="mapfre")
+    # cada migração na sua transação: a 0008a desce antes da recusa da 0008
+    assert alembic("downgrade", "0008").returncode == 0
     antes_da_recusa = estado(owner_engine)
     recusa = alembic("downgrade", "0007")
     assert recusa.returncode != 0 and "recusado" in recusa.stderr
@@ -454,3 +458,149 @@ def test_usuario_de_sistema_nao_vira_login(owner_engine: Engine, tenant: uuid.UU
         conn.execute(
             text("UPDATE usuarios SET nome = 'A distribuir (ES)' WHERE id = :u"), {"u": sistema}
         )
+
+
+@pytest.mark.usefixtures("sem_conexoes_do_app")
+def test_0008a_desce_e_sobe_exatamente(owner_engine: Engine) -> None:
+    """0008a desce à 0008 exata (a função de 7 argumentos volta) e sobe de novo."""
+    assert alembic("downgrade", "0008").returncode == 0
+    na_0008 = estado(owner_engine)
+    assert any("revisao_gravar_vinculo(bigint,uuid,text," in b for _, b in na_0008)
+    assert alembic("upgrade", "head").returncode == 0
+    with owner_engine.connect() as conn:
+        assert conn.execute(text("SELECT to_regprocedure('revisao_desfazer(bigint)')")).scalar()
+    assert alembic("downgrade", "0008").returncode == 0
+    assert estado(owner_engine) == na_0008
+    assert alembic("upgrade", "head").returncode == 0
+
+
+@pytest.mark.usefixtures("sem_conexoes_do_app")
+def test_downgrade_da_0008_preserva_seguradora_que_ja_existia(
+    owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    """Suhai cadastrada para o portal antes da 0008 (com produção): a 0008 só lhe dá ordem e o
+    downgrade não a apaga nem se recusa por ela."""
+    assert alembic("downgrade", "0007").returncode == 0
+    gestor = criar_usuario(owner_engine, tenant, "g@exemplo.test", "gestor")
+    with owner_engine.begin() as conn:
+        conn.execute(text("INSERT INTO seguradoras (codigo, nome) VALUES ('suhai', 'Suhai')"))
+        portal.lote(conn, tenant, gestor, "mapa_pdf", portal.REF, seguradora="suhai")
+    try:
+        assert alembic("upgrade", "head").returncode == 0
+        with owner_engine.connect() as conn:
+            registradas = set(
+                conn.execute(text("SELECT codigo FROM _seguradoras_da_0008")).scalars()
+            )
+        assert "suhai" not in registradas and "mapfre" in registradas
+        assert alembic("downgrade", "0007").returncode == 0
+        with owner_engine.connect() as conn:
+            codigos = set(conn.execute(text("SELECT codigo FROM seguradoras")).scalars())
+        assert codigos == {"bradesco", "suhai"}
+    finally:
+        with owner_engine.begin() as conn:
+            conn.execute(text("DELETE FROM importacoes_producao WHERE seguradora = 'suhai'"))
+            if alembic("current").stdout.startswith("0007"):
+                conn.execute(text("DELETE FROM seguradoras WHERE codigo = 'suhai'"))
+        assert alembic("upgrade", "head").returncode == 0
+
+
+@pytest.mark.usefixtures("sem_conexoes_do_app")
+def test_0008a_recusa_fila_repetida_sem_apagar(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    assert alembic("downgrade", "0008").returncode == 0
+    repetir = (
+        "INSERT INTO fila_revisao (tenant_id, tipo, payload)"
+        " VALUES (:t, 'sem_cnpj', CAST(:p AS jsonb))"
+    )
+    with owner_engine.begin() as conn:
+        for linha in (2, 3):  # mesma chave: só a linha difere
+            conn.execute(text(repetir), {"t": tenant, "p": f'{{"nome": "X", "linha": {linha}}}'})
+    recusa = alembic("upgrade", "head")
+    assert recusa.returncode != 0 and "sem_cnpj: 1" in recusa.stderr
+    assert alembic("current").stdout.split()[0] == "0008"
+    with owner_engine.begin() as conn:
+        assert conn.execute(text("SELECT count(*) FROM fila_revisao")).scalar_one() == 2
+        conn.execute(text("DELETE FROM fila_revisao WHERE payload->>'linha' = '3'"))
+    assert alembic("upgrade", "head").returncode == 0
+
+
+def test_fila_unica_entre_conexoes_concorrentes(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    """Duas cargas ao mesmo tempo: a segunda espera a primeira e não duplica o item."""
+    payload = {"nome": "Fictício", "linha": 1}
+    resultados: list[bool] = []
+    with owner_engine.connect() as primeira:
+        primeira.begin()
+        assert inserir_revisao(primeira, tenant, "sem_cnpj", None, payload)
+
+        def segunda() -> None:
+            with owner_engine.begin() as conn:
+                resultados.append(
+                    inserir_revisao(conn, tenant, "sem_cnpj", None, {**payload, "linha": 9})
+                )
+
+        t = threading.Thread(target=segunda)
+        t.start()
+        t.join(1)
+        assert t.is_alive()  # bloqueada no índice único até a primeira terminar
+        primeira.commit()
+    t.join(10)
+    assert resultados == [False]
+    with owner_engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM fila_revisao")).scalar_one() == 1
+
+
+def test_ativo_sem_numero_susep_so_com_situacao_ativa(
+    owner_engine: Engine, base: dict[str, Any]
+) -> None:
+    """Q31: etapa ativo aceita SUSEP sem número se o cadastro oficial diz Ativo."""
+    mudar = "UPDATE corretores SET etapa = 'ativo', susep = NULL, susep_situacao = :s WHERE id = :x"
+    with owner_engine.begin() as conn:
+        conn.execute(text(mudar), {"s": "ATIVO", "x": base["x"]})
+    with pytest.raises(DBAPIError) as erro, owner_engine.begin() as conn:
+        conn.execute(text(mudar), {"s": "SUSPENSO", "x": base["x"]})
+    assert carteira.sqlstate(erro) == "23514"
+
+
+GRAVAR_MANUAL = "SELECT vinculo_gravar_manual(:c, :s, CAST(:st AS status_vinculo))"
+
+
+def test_vinculo_gravar_manual_por_papel(
+    app_engine: Engine,
+    owner_engine: Engine,
+    tenant: uuid.UUID,
+    equipe: dict[str, Pessoa],
+    base: dict[str, Any],
+) -> None:
+    """Q22 na função da tela de cadastro: gestão em qualquer corretor, comercial só nos seus."""
+    v = {"s": "mapfre", "st": "cadastrado"}
+    com = equipe["comercial"]
+    assert sqlstate_de(app_engine, com, GRAVAR_MANUAL, c=base["y"], **v) == "42501"
+    assert sqlstate_de(app_engine, equipe["corretor"], GRAVAR_MANUAL, c=base["y"], **v) == "42501"
+    executar(app_engine, com, GRAVAR_MANUAL, c=base["x"], **v)
+    executar(app_engine, equipe["administrativo"], GRAVAR_MANUAL, c=base["y"], **v)
+    executar(app_engine, equipe["gestor"], GRAVAR_MANUAL, c=base["y"], s="mapfre",
+             st="em_processo")  # fmt: skip
+    with owner_engine.connect() as conn:
+        linhas = conn.execute(
+            text(
+                "SELECT corretor_id, status_planilha::text, status_verificado::text,"
+                " fonte::text, verificado_por FROM vinculos_seguradora ORDER BY corretor_id"
+            )
+        ).all()
+    esperado = {
+        (base["x"], "nao_verificado", "cadastrado", "manual", com.id),
+        (base["y"], "nao_verificado", "em_processo", "manual", equipe["gestor"].id),
+    }
+    assert {tuple(r) for r in linhas} == esperado
+    g = equipe["gestor"]
+    assert sqlstate_de(app_engine, g, GRAVAR_MANUAL, c=base["y"], s="inexistente",
+                       st="cadastrado") == "CR422"  # fmt: skip
+    # corretor de outro inquilino: invisível
+    outro = criar_inquilino(owner_engine, "Outro")
+    gestor_outro = Pessoa(owner_engine, outro, "gestor@outro.test", "gestor")
+    assert sqlstate_de(app_engine, gestor_outro, GRAVAR_MANUAL, c=base["y"], **v) == "CR404"
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE corretores SET anonimizado_em = now(), documento = NULL WHERE id = :y"),
+            base,
+        )
+    assert sqlstate_de(app_engine, g, GRAVAR_MANUAL, c=base["y"], **v) == "CR409"
