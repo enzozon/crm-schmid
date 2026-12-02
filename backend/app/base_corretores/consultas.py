@@ -62,7 +62,12 @@ def listar_base(
         )
         if digitos := so_digitos(busca):
             params["d"] = digitos
-            filtro += " OR starts_with(c.documento, :d)"
+            filtro += (
+                " OR (c.tipo = 'pj' AND length(c.documento) = 14"
+                " AND starts_with(c.documento, :d))"
+                " OR (c.tipo = 'pf' AND length(c.documento) = 11"
+                " AND starts_with(substr(c.documento, 4, 6), :d))"
+            )
         filtro += ")"
     # busca e campos que listar_base não traz (susep, fantasia do cadastro manual)
     extras = {

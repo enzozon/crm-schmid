@@ -4,10 +4,12 @@ tenants. Só dados fictícios."""
 
 import uuid
 from collections.abc import Iterator
+from io import BytesIO
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from openpyxl import load_workbook
 from sqlalchemy import Engine
 
 from app.base_corretores.matcher import RegistroFonte
@@ -15,7 +17,7 @@ from tests.base_corretores.test_cruzamento_db import POR_NOME_GAMA, rodar
 from tests.base_corretores.test_importador_db import carregar, consultar, corretor
 from tests.base_corretores.test_revisao_db import item
 from tests.conftest import criar_inquilino, criar_usuario, logar, novo_cliente
-from tests.fixtures.base_corretores.gerar_planilha import ALFA, BETA, GAMA
+from tests.fixtures.base_corretores.gerar_planilha import ALFA, BETA, CPF, GAMA
 
 ALFA_MAPFRE = RegistroFonte("100", "ALFA NA SEGURADORA", ALFA, None, None)
 PAPEIS = {"gestor": "gestor", "adm": "administrativo", "ana": "comercial"}
@@ -286,3 +288,22 @@ def test_trocar_por_corretor_fora_dos_candidatos(
         json={"acao": "trocar", "corretor_id": str(outro.id)},
     )
     assert r.status_code == 200 and r.json()["decisao"] == f"trocar:{outro.documento}"
+
+
+@pytest.mark.parametrize(("busca", "visivel"), [(CPF[:4], False), (CPF, False), (CPF[3:9], True)])
+def test_busca_documental_pf(clientes: dict[str, TestClient], busca: str, visivel: bool) -> None:
+    gestor = clientes["gestor"]
+    params = {"busca": busca, "seguradora": "mapfre"}
+    lista = gestor.get("/base-corretores", params=params)
+    assert lista.status_code == 200
+    dados = lista.json()
+    assert any(i["razao_social"].startswith("Fulano") for i in dados["itens"]) == visivel
+    if not visivel:
+        assert dados["total"] == len(dados["itens"]) == 0
+        assert dados["contagem_situacao"] == {}
+    excel = gestor.get("/base-corretores/exportar.xlsx", params=params)
+    assert excel.status_code == 200
+    planilha = load_workbook(BytesIO(excel.content))
+    aba = planilha.active
+    assert aba is not None
+    assert any(str(linha[0]).startswith("Fulano") for linha in aba.values) == visivel
