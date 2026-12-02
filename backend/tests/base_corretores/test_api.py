@@ -231,7 +231,7 @@ def test_trocar_por_candidato_listado(
         f"/base-corretores/revisao/{fila_id}/decisao",
         json={"acao": "trocar", "corretor_id": str(beta.id)},
     )
-    assert r.status_code == 200 and r.json()["decisao"] == "aprovar:2"  # BETA é o 2º candidato
+    assert r.status_code == 200 and r.json()["decisao"] == "trocar"
     assert consultar(
         owner_engine,
         "SELECT 1 FROM vinculos_seguradora WHERE corretor_id = :c AND seguradora = 'mapfre'",
@@ -287,7 +287,7 @@ def test_trocar_por_corretor_fora_dos_candidatos(
         f"/base-corretores/revisao/{it.id}/decisao",
         json={"acao": "trocar", "corretor_id": str(outro.id)},
     )
-    assert r.status_code == 200 and r.json()["decisao"] == f"trocar:{outro.documento}"
+    assert r.status_code == 200 and r.json()["decisao"] == "trocar"
 
 
 @pytest.mark.parametrize(("busca", "visivel"), [(CPF[:4], False), (CPF, False), (CPF[3:9], True)])
@@ -307,3 +307,38 @@ def test_busca_documental_pf(clientes: dict[str, TestClient], busca: str, visive
     aba = planilha.active
     assert aba is not None
     assert any(str(linha[0]).startswith("Fulano") for linha in aba.values) == visivel
+
+
+def test_fila_restringe_dados_do_payload(
+    clientes: dict[str, TestClient], owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    telefone = "+55 (27) 90000-1234"
+    email = "ficticio@exemplo.test"
+    fila_id = item(
+        owner_engine,
+        tenant,
+        "contato_sem_corretor",
+        None,
+        corretora="Corretora Fictícia",
+        telefone=telefone,
+        email=email,
+        contato=f"Pessoa Fictícia ({CPF})",
+        documento=CPF,
+        observacoes="Campo livre fictício",
+        candidatos=[
+            {
+                "corretor_id": str(corretor(owner_engine, BETA).id),
+                "score": 99,
+                "email": email,
+            }
+        ],
+    )
+    r = clientes["gestor"].get("/base-corretores/revisao", params={"tipo": "contato_sem_corretor"})
+    assert r.status_code == 200
+    dados = next(i for i in r.json()["itens"] if i["id"] == fila_id)
+    assert dados["candidato"]["score"] == 99
+    assert "Corretora Fictícia" in dados["resumo"]
+    assert "telefone: ***" in dados["resumo"]
+    assert "email: ***" in dados["resumo"]
+    for oculto in (telefone, email, CPF, "Campo livre fictício"):
+        assert oculto not in r.text

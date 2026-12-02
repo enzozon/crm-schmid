@@ -3,6 +3,7 @@ efeito de cada decisão de revisao.py: nenhum valor vindo do HTTP vai direto par
 revisao_gravar_vinculo (status/fonte/código/seguradora saem do payload do item; o corretor, de
 uma consulta sob RLS)."""
 
+import re
 import uuid
 from datetime import date, timedelta
 from typing import Any
@@ -20,7 +21,6 @@ from app.base_corretores.revisao import (
     _Aplicacao,
     _aplicar_linha,
     _ler_decisao,
-    _resumo,
 )
 from app.corretores.schemas import so_digitos
 
@@ -192,12 +192,83 @@ def _nomes(db: Session, ids: set[str]) -> dict[str, str]:
     return dict(linhas)
 
 
-def _principal(payload: dict[str, Any]) -> tuple[str | None, float | None]:
-    cands = payload.get("candidatos") or []
-    if not cands:
+_CAMPOS_LINHA = ("nome", "grupo", "cidade", "bairro", "susep")
+_CAMPOS_RESUMO = {
+    "sem_cnpj": ("motivo", *_CAMPOS_LINHA),
+    "cnpj_invalido": ("motivo", *_CAMPOS_LINHA),
+    "match_nome": ("seguradora", "codigo", "nome_na_seguradora", "motivo"),
+    "contato_sem_corretor": ("corretora", "contato", "telefone", "email"),
+    "divergencia_planilha": ("motivo", "campo", *_CAMPOS_LINHA),
+    "divergencia_susep": ("motivo", "situacao", "oficial", "planilha"),
+    "inativar_receita": ("situacao",),
+    "divergencia_status": (
+        "motivo",
+        "seguradora",
+        "codigo",
+        "status_no_portal",
+        "status_planilha",
+        "status_manual",
+        "status_verificado",
+    ),
+    "atribuir_responsavel": ("seguradora", "motivo"),
+}
+_DADOS_PESSOAIS = re.compile(r"[^\s@]+@[^\s@]+|\+?\d(?:[(). /-]*\d){7,}")
+
+
+def _texto_fila(campo: str, valor: object) -> str:
+    if not isinstance(valor, (str, int, float)) or not valor:
+        return ""
+    if campo in {"telefone", "email"}:
+        return "***"
+    return _DADOS_PESSOAIS.sub("***", str(valor))
+
+
+def _resumo_fila(item: Item, nome: str | None) -> str:
+    p = item.payload
+    partes = [_texto_fila("nome", nome)]
+    if type(linha := p.get("linha")) is int:
+        partes.append(f"linha {linha}")
+    for campo in _CAMPOS_RESUMO.get(item.tipo, ()):
+        if valor := _texto_fila(campo, p.get(campo)):
+            partes.append(f"{campo}: {valor}")
+    if item.tipo == "duplicado":
+        mantida, outra = p.get("mantida"), p.get("outra")
+        if isinstance(mantida, dict) and isinstance(outra, dict):
+            for campo in _CAMPOS_LINHA:
+                antes = _texto_fila(campo, mantida.get(campo))
+                depois = _texto_fila(campo, outra.get(campo))
+                if antes != depois:
+                    partes.append(f"{campo}: {antes} | outra: {depois}")
+    if item.tipo == "divergencia_planilha" and p.get("campo") in _CAMPOS_LINHA:
+        for chave in ("planilha", "sistema", "valor"):
+            if valor := _texto_fila(chave, p.get(chave)):
+                partes.append(f"{chave}: {valor}")
+    if item.tipo == "divergencia_receita" and isinstance(campos := p.get("campos"), dict):
+        for campo in ("nome", "cidade", "bairro"):
+            if isinstance(par := campos.get(campo), dict):
+                antes = _texto_fila(campo, par.get("planilha"))
+                depois = _texto_fila(campo, par.get("receita"))
+                partes.append(f"{campo}: {antes} | receita: {depois}")
+    return "; ".join(filter(None, partes))
+
+
+def _principal(item: Item) -> tuple[str | None, float | None]:
+    if item.tipo not in TROCA_POR_CORRETOR:
+        return None, None
+    cands = item.payload.get("candidatos")
+    if not isinstance(cands, list) or not cands:
         return None, None
     c = cands[0]
-    return (str(c["corretor_id"]), c.get("score")) if isinstance(c, dict) else (str(c), None)
+    cid, score = (c.get("corretor_id"), c.get("score")) if isinstance(c, dict) else (c, None)
+    if not isinstance(cid, str):
+        return None, None
+    try:
+        cid = str(uuid.UUID(cid))
+    except ValueError:
+        return None, None
+    return cid, score if isinstance(score, (int, float)) and not isinstance(
+        score, bool
+    ) and 0 <= score <= 100 else None
 
 
 def fila(db: Session, tipo: str | None, pagina: int, por_pagina: int) -> s.FilaRevisao:
@@ -222,7 +293,7 @@ def fila(db: Session, tipo: str | None, pagina: int, por_pagina: int) -> s.FilaR
             params,
         )
     ]
-    principais = {i.id: _principal(i.payload) for i in itens}
+    principais = {i.id: _principal(i) for i in itens}
     ids = {str(i.corretor_id) for i in itens if i.corretor_id}
     ids |= {c for c, _ in principais.values() if c}
     nomes = _nomes(db, ids)
@@ -235,12 +306,14 @@ def fila(db: Session, tipo: str | None, pagina: int, por_pagina: int) -> s.FilaR
                 id=i.id,
                 tipo=i.tipo,
                 corretor_id=i.corretor_id,
-                corretor_nome=nome,
-                resumo=_resumo(i, nome),
+                corretor_nome=_texto_fila("nome", nome) or None,
+                resumo=_resumo_fila(i, nome),
                 candidato=s.Candidato(
-                    corretor_id=uuid.UUID(cand_id), nome=nomes.get(cand_id), score=score
+                    corretor_id=uuid.UUID(cand_id),
+                    nome=_texto_fila("nome", nomes.get(cand_id)) or None,
+                    score=score,
                 )
-                if cand_id
+                if cand_id is not None and cand_id in nomes
                 else None,
                 pre_aprovado=bool(i.payload.get("pre_aprovar")),
             )
@@ -296,7 +369,7 @@ def decidir(
         "aplicado"
     ):
         raise ErroDecisao("ja_resolvido")
-    return d.acao if d.arg is None else f"{d.acao}:{d.arg}"
+    return e.acao
 
 
 def codigo_sql(erro: DBAPIError) -> str:
