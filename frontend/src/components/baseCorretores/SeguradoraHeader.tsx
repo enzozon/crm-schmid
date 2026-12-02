@@ -1,74 +1,96 @@
 import { useState, type CSSProperties } from 'react';
 import type { SeguradoraBase } from '../../api/baseCorretores';
-import { SEGURADORA_MARCA } from '../../utils/seguradoras';
+import { obterMarcaSeguradora, type SeguradoraMarca } from '../../utils/seguradoras';
 
 export interface SeguradoraMarcaInfo {
+  nome: string;
   cor: string;
   logo?: string | null;
   sigla?: string;
 }
 
-const COR_PADRAO = '#3f4753';
-
-// Siglas (e cor de reserva) usadas quando o logo não carrega
-const MARCA_FALLBACK: Record<string, SeguradoraMarcaInfo> = {
-  bradesco: { cor: '#cc092f', sigla: 'BRA' },
-  suhai: { cor: '#16a34a', sigla: 'SUH' },
-  ezze: { cor: '#00a896', sigla: 'EZZ' },
-  excelsior: { cor: '#1d4ed8', sigla: 'EXC' },
-  justos: { cor: '#7c3aed', sigla: 'JUS' },
-  mapfre: { cor: '#d81e05', sigla: 'MAP' },
-  pottencial: { cor: '#f97316', sigla: 'POT' },
-  darwin: { cor: '#0ea5e9', sigla: 'DAR' },
-  sompo: { cor: '#dc2626', sigla: 'SOM' },
-  youse: { cor: '#ec4899', sigla: 'YOU' },
-  zurich: { cor: '#003399', sigla: 'ZUR' },
-  axa: { cor: '#00008f', sigla: 'AXA' },
-  metlife: { cor: '#007abc', sigla: 'MET' },
-};
-
 export function resolveMarcaSeguradora(
-  seguradora: SeguradoraBase,
-  mapaExterno: Record<string, { cor?: string; logo?: string; sigla?: string; nome?: string }> = SEGURADORA_MARCA,
+  seguradora: Pick<SeguradoraBase, 'codigo' | 'nome'>,
+  mapaExterno?: Record<string, Partial<SeguradoraMarca>>,
 ): SeguradoraMarcaInfo {
+  const base = obterMarcaSeguradora(seguradora.codigo, seguradora.nome);
+  if (!mapaExterno) {
+    return base;
+  }
   const key = seguradora.codigo.toLowerCase();
   const ext = mapaExterno[key] ?? mapaExterno[seguradora.codigo];
-  const fb = MARCA_FALLBACK[key];
   return {
-    cor: ext?.cor ?? fb?.cor ?? COR_PADRAO,
-    logo: ext?.logo ?? null,
-    sigla: ext?.sigla ?? fb?.sigla ?? seguradora.nome.slice(0, 3).toUpperCase(),
+    nome: ext?.nome ?? base.nome,
+    cor: ext?.cor ?? base.cor,
+    logo: ext?.logo ?? base.logo,
+    sigla: ext?.sigla ?? base.sigla,
   };
+}
+
+interface SeguradoraLogoBoxProps {
+  nome: string;
+  logo?: string | null;
+  sigla?: string;
+  size?: 'large' | 'compact';
+}
+
+export function SeguradoraLogoBox({
+  nome,
+  logo,
+  sigla,
+  size = 'large',
+}: SeguradoraLogoBoxProps) {
+  const [imgFailed, setImgFailed] = useState(false);
+  const showLogo = Boolean(logo) && !imgFailed;
+  const boxClass = size === 'large' ? 'base-seg-logo-large' : 'ficha-seg-logo-box';
+
+  return (
+    <span className={boxClass}>
+      {showLogo && logo ? (
+        <img
+          src={logo}
+          alt={nome}
+          loading="lazy"
+          onError={() => setImgFailed(true)}
+        />
+      ) : (
+        <span className="base-seg-sigla">{sigla ?? nome.slice(0, 3).toUpperCase()}</span>
+      )}
+    </span>
+  );
 }
 
 interface SeguradoraHeaderProps {
   seguradora: SeguradoraBase;
   marca: SeguradoraMarcaInfo;
+  filtered?: boolean;
 }
 
-export function SeguradoraHeader({ seguradora, marca }: SeguradoraHeaderProps) {
-  const [imgFailed, setImgFailed] = useState(false);
-  const showLogo = Boolean(marca.logo) && !imgFailed;
-
+export function SeguradoraHeader({
+  seguradora,
+  marca,
+  filtered = false,
+}: SeguradoraHeaderProps) {
   return (
     <th
       scope="col"
-      className="base-seg-th"
+      className={`base-seg-th${filtered ? ' base-seg-th-filtered' : ''}`}
       title={seguradora.nome}
       style={{ '--seg-brand-color': marca.cor } as CSSProperties}
     >
-      <div className="base-seg-th-inner">
-        {showLogo && marca.logo ? (
-          <img
-            src={marca.logo}
-            alt={seguradora.nome}
-            className="base-seg-logo"
-            loading="lazy"
-            onError={() => setImgFailed(true)}
-          />
-        ) : (
-          <span className="base-seg-sigla">{marca.sigla ?? seguradora.nome}</span>
-        )}
+      <div
+        className="base-seg-ribbon"
+        style={{ backgroundColor: marca.cor }}
+        aria-hidden="true"
+      />
+      <div className="base-seg-card-head">
+        <SeguradoraLogoBox
+          nome={seguradora.nome}
+          logo={marca.logo}
+          sigla={marca.sigla}
+          size="large"
+        />
+        <span className="base-seg-title">{seguradora.nome}</span>
       </div>
     </th>
   );

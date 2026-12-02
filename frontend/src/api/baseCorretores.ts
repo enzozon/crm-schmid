@@ -5,10 +5,16 @@ type Schemas = components['schemas'];
 
 export type VinculoBase = Schemas['Vinculo'];
 export type EstadoVinculo = VinculoBase['estado'];
+export type SituacaoPlanilha = NonNullable<Schemas['SituacaoFicha']['situacao']>;
+export type SituacaoCodigo = SituacaoPlanilha | 'em_transferencia';
+export type FiltroSituacao = SituacaoPlanilha | 'vazio';
 export type CorretoraBase = Schemas['CorretoraBase'];
 export type SusepAlerta = NonNullable<CorretoraBase['susep_alerta']>;
 export type PaginaBase = Schemas['PaginaBase'];
 export type SeguradoraBase = Schemas['Seguradora'];
+export type SituacaoFicha = Schemas['SituacaoFicha'];
+export type ContatoBase = Schemas['Contato'];
+export type FichaBase = Schemas['Ficha'];
 export type CandidatoRevisao = Schemas['Candidato'];
 export type ItemRevisao = Schemas['ItemRevisao'];
 export type FilaRevisao = Schemas['FilaRevisao'];
@@ -21,7 +27,7 @@ export type LoteSaida = Schemas['LoteSaida'];
 export interface ListBaseCorretoresParams {
   busca?: string;
   seguradora?: string;
-  situacao?: EstadoVinculo;
+  situacoes?: FiltroSituacao[];
   pagina?: number;
   porPagina?: number;
 }
@@ -32,21 +38,51 @@ export interface ListFilaRevisaoParams {
   porPagina?: number;
 }
 
-export const ESTADOS_VINCULO: readonly EstadoVinculo[] = [
-  'confirmado',
-  'nao_achado_portal',
-  'so_planilha',
+export interface SituacaoMeta {
+  label: string;
+  bg: string;
+  fg: string;
+  darkOutline?: boolean;
+}
+
+// Cores exatas da planilha aprovadas no v6 (inclui em_transferencia reservada para quando entrar no banco)
+export const SITUACAO_META: Record<SituacaoCodigo, SituacaoMeta> = {
+  em_processo: { label: 'Em processo', bg: '#ffe5a0', fg: '#473822' },
+  cadastrado: { label: 'Cadastrado', bg: '#11734b', fg: '#ffffff' },
+  nao_tem_interesse: { label: 'Não tem interesse', bg: '#b10202', fg: '#ffffff' },
+  filial: { label: 'Filial', bg: '#0a53a8', fg: '#ffffff' },
+  outra_assessoria: {
+    label: 'Outra Assessoria',
+    bg: '#473822',
+    fg: '#ffe5a0',
+    darkOutline: true,
+  },
+  sem_cadastro: { label: 'Sem cadastro', bg: '#ffcfc9', fg: '#b10202' },
+  nao_aprovado: { label: 'Não aprovado', bg: '#3d3d3d', fg: '#ffffff', darkOutline: true },
+  em_transferencia: { label: 'Em transferencia', bg: '#e6cff2', fg: '#5a3286' },
+  produtor: { label: 'Produtor', bg: '#5a3286', fg: '#ffffff' },
+};
+
+export const SITUACOES_ORDEM: readonly SituacaoPlanilha[] = [
+  'em_processo',
+  'cadastrado',
+  'nao_tem_interesse',
+  'filial',
   'outra_assessoria',
   'sem_cadastro',
+  'nao_aprovado',
+  'produtor',
 ] as const;
 
-export const ESTADO_VINCULO_LABEL: Record<EstadoVinculo, string> = {
-  confirmado: 'Confirmado',
-  nao_achado_portal: 'Não achado no portal',
-  so_planilha: 'Só planilha',
-  outra_assessoria: 'Outra assessoria',
-  sem_cadastro: 'Sem cadastro',
-};
+export function getSituacaoMeta(situacao: string | null | undefined): SituacaoMeta | null {
+  if (!situacao) {
+    return null;
+  }
+  if (Object.hasOwn(SITUACAO_META, situacao)) {
+    return SITUACAO_META[situacao as SituacaoCodigo];
+  }
+  return null;
+}
 
 export const SUSEP_ALERTA_TOOLTIP: Record<SusepAlerta, string> = {
   suspensa: 'SUSEP suspensa',
@@ -105,8 +141,10 @@ export async function listBaseCorretores(
   if (params.seguradora) {
     query.set('seguradora', params.seguradora);
   }
-  if (params.situacao) {
-    query.set('situacao', params.situacao);
+  if (params.situacoes && params.situacoes.length > 0) {
+    for (const sit of params.situacoes) {
+      query.append('situacao', sit);
+    }
   }
   if (params.pagina !== undefined) {
     query.set('pagina', String(params.pagina));
@@ -120,6 +158,17 @@ export async function listBaseCorretores(
     signal,
   });
   return (await response.json()) as PaginaBase;
+}
+
+export async function getFichaBaseCorretor(
+  corretorId: string,
+  signal?: AbortSignal,
+): Promise<FichaBase> {
+  const response = await apiFetch(`/base-corretores/${corretorId}`, {
+    method: 'GET',
+    signal,
+  });
+  return (await response.json()) as FichaBase;
 }
 
 export async function listSeguradorasBase(signal?: AbortSignal): Promise<SeguradoraBase[]> {

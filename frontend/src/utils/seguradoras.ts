@@ -1,25 +1,34 @@
-export const SEGURADORA_MARCA: Record<string, { cor: string; logo: string }> = {
-  bradesco: { cor: '#CC092F', logo: '/seguradoras/bradesco.svg' },
-  suhai: { cor: '#B0F867', logo: '/seguradoras/suhai.svg' },
-  ezze: { cor: '#002E42', logo: '/seguradoras/ezze.svg' },
-  excelsior: { cor: '#00008F', logo: '/seguradoras/excelsior.png' },
-  justos: { cor: '#E4F222', logo: '/seguradoras/justos.svg' },
-  mapfre: { cor: '#FF002D', logo: '/seguradoras/mapfre.svg' },
-  pottencial: { cor: '#F36B21', logo: '/seguradoras/pottencial.png' },
-  darwin: { cor: '#FF0080', logo: '/seguradoras/darwin.svg' },
-  sompo: { cor: '#DD0332', logo: '/seguradoras/sompo.svg' },
-  youse: { cor: '#5234AF', logo: '/seguradoras/youse.svg' },
-  zurich: { cor: '#2B73C2', logo: '/seguradoras/zurich.svg' },
-  axa: { cor: '#00008F', logo: '/seguradoras/axa.svg' },
-  metlife: { cor: '#239DE0', logo: '/seguradoras/metlife.svg' },
+export interface SeguradoraMarca {
+  nome: string;
+  cor: string;
+  logo: string | null;
+  sigla: string;
+}
+
+export const SEGURADORA_MARCA: Record<string, SeguradoraMarca> = {
+  bradesco: { nome: 'Bradesco', cor: '#CC092F', logo: '/seguradoras/bradesco.svg', sigla: 'BRA' },
+  suhai: { nome: 'Suhai', cor: '#B0F867', logo: '/seguradoras/suhai.svg', sigla: 'SUH' },
+  ezze: { nome: 'Ezze', cor: '#002E42', logo: '/seguradoras/ezze.svg', sigla: 'EZZ' },
+  excelsior: { nome: 'Excelsior', cor: '#00008F', logo: '/seguradoras/excelsior.png', sigla: 'EXC' },
+  justos: { nome: 'Justos', cor: '#E4F222', logo: '/seguradoras/justos.svg', sigla: 'JUS' },
+  mapfre: { nome: 'Mapfre', cor: '#FF002D', logo: '/seguradoras/mapfre.svg', sigla: 'MAP' },
+  pottencial: { nome: 'Pottencial', cor: '#F36B21', logo: '/seguradoras/pottencial.png', sigla: 'POT' },
+  darwin: { nome: 'Darwin', cor: '#FF0080', logo: '/seguradoras/darwin.svg', sigla: 'DAR' },
+  sompo: { nome: 'Sompo', cor: '#DD0332', logo: '/seguradoras/sompo.svg', sigla: 'SOM' },
+  youse: { nome: 'Youse', cor: '#5234AF', logo: '/seguradoras/youse.svg', sigla: 'YOU' },
+  zurich: { nome: 'Zurich', cor: '#2B73C2', logo: '/seguradoras/zurich.svg', sigla: 'ZUR' },
+  axa: { nome: 'AXA', cor: '#00008F', logo: '/seguradoras/axa.svg', sigla: 'AXA' },
+  metlife: { nome: 'MetLife', cor: '#239DE0', logo: '/seguradoras/metlife.svg', sigla: 'MET' },
 };
 
-export function obterMarcaSeguradora(codigo: string, nome = codigo) {
+export function obterMarcaSeguradora(codigo: string, nome?: string): SeguradoraMarca {
   const chave = codigo.trim().toLowerCase();
   if (Object.hasOwn(SEGURADORA_MARCA, chave)) {
-    return SEGURADORA_MARCA[chave];
+    const marca = SEGURADORA_MARCA[chave]!;
+    return nome ? { ...marca, nome } : marca;
   }
 
-  const sigla = (nome.trim() || chave).slice(0, 3).toUpperCase();
-  return { cor: '#3F4753', logo: null, sigla };
+  const label = (nome?.trim() || codigo.trim() || chave).replace(/_/g, ' ');
+  const sigla = label.slice(0, 3).toUpperCase();
+  return { nome: label, cor: '#3F4753', logo: null, sigla };
 }

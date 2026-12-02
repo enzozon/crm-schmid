@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
+import { getFichaBaseCorretor, type FichaBase } from '../api/baseCorretores';
 import {
   ApiError,
   editarCorretor,
@@ -41,6 +42,11 @@ import {
   IconWarning,
 } from '../components/Icons';
 import { ModalDialog } from '../components/ModalDialog';
+import {
+  FichaAgendaVisitasCard,
+  FichaContatosCard,
+  FichaSeguradorasSection,
+} from '../components/baseCorretores/FichaBaseSecoes';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { Link, useRouter } from '../router';
 import {
@@ -108,12 +114,39 @@ function optionalText(value: string): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
+function veioDaBase(stateFrom: string | undefined): boolean {
+  if (stateFrom && stateFrom.startsWith('/base-corretores')) {
+    return true;
+  }
+  if (typeof document !== 'undefined' && document.referrer) {
+    try {
+      const refUrl = new URL(document.referrer);
+      if (refUrl.pathname.startsWith('/base-corretores')) {
+        return true;
+      }
+    } catch {
+      if (document.referrer.includes('/base-corretores')) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 export function CorretorPage({ corretorId }: CorretorPageProps) {
   const { user, clearSession } = useAuth();
-  const { navigate } = useRouter();
+  const { location, navigate } = useRouter();
   const canManage = podeGerirCarteira(user?.papel);
+  const fromBase = veioDaBase(location.state?.from);
+  const backTo = fromBase ? '/base-corretores' : '/corretores';
+  const backLabel = fromBase ? 'Voltar à base' : 'Voltar para a carteira';
+  const shellSectionTitle = fromBase ? 'Base de Corretores' : 'Carteira';
 
   const [corretor, setCorretor] = useState<Corretor | null>(null);
+  const [fichaBaseState, setFichaBaseState] = useState<{
+    corretorId: string;
+    data: FichaBase;
+  } | null>(null);
   const [settledCorretorKey, setSettledCorretorKey] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
@@ -234,6 +267,45 @@ export function CorretorPage({ corretorId }: CorretorPageProps) {
       controller.abort();
     };
   }, [corretorId, corretorRequestKey, handleUnauthorized]);
+
+  const loadedCorretorId = corretor?.id ?? null;
+  const fichaBase =
+    loadedCorretorId && fichaBaseState?.corretorId === loadedCorretorId
+      ? fichaBaseState.data
+      : null;
+
+  // Carrega dados da ficha da base (situação nas seguradoras, contatos, visitas)
+  useEffect(() => {
+    if (!loadedCorretorId) {
+      return;
+    }
+
+    let active = true;
+    const controller = new AbortController();
+
+    getFichaBaseCorretor(loadedCorretorId, controller.signal)
+      .then((data) => {
+        if (!active) return;
+        setFichaBaseState({ corretorId: loadedCorretorId, data });
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        if (error instanceof DOMException && error.name === 'AbortError') {
+          return;
+        }
+        if (error instanceof ApiError && error.status === 401) {
+          handleUnauthorized();
+          return;
+        }
+        // 404/403 ou erro na ficha da base: esconde as seções sem quebrar a página
+        setFichaBaseState((prev) => (prev?.corretorId === loadedCorretorId ? null : prev));
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [loadedCorretorId, reloadKey, handleUnauthorized]);
 
   // Carrega interações quando a aba Interações está ativa
   useEffect(() => {
@@ -560,7 +632,7 @@ export function CorretorPage({ corretorId }: CorretorPageProps) {
 
   if (loading) {
     return (
-      <AppShell sectionTitle="Carteira">
+      <AppShell sectionTitle={shellSectionTitle}>
         <div className="empty-state" role="status" aria-live="polite">
           <p className="empty-desc">Carregando corretor…</p>
         </div>
@@ -570,7 +642,7 @@ export function CorretorPage({ corretorId }: CorretorPageProps) {
 
   if (notFound) {
     return (
-      <AppShell sectionTitle="Carteira">
+      <AppShell sectionTitle={shellSectionTitle}>
         <section className="surface-card" aria-labelledby="corretor-nao-encontrado-heading">
           <h1 id="corretor-nao-encontrado-heading" className="page-title">
             Corretor não encontrado
@@ -579,9 +651,9 @@ export function CorretorPage({ corretorId }: CorretorPageProps) {
             O corretor solicitado não existe ou não pertence à sua carteira.
           </p>
           <div>
-            <Link to="/corretores" className="btn btn-secondary">
+            <Link to={backTo} className="btn btn-secondary">
               {IconArrowLeft}
-              <span>Voltar para a carteira</span>
+              <span>{backLabel}</span>
             </Link>
           </div>
         </section>
@@ -591,7 +663,7 @@ export function CorretorPage({ corretorId }: CorretorPageProps) {
 
   if (pageError || !corretor) {
     return (
-      <AppShell sectionTitle="Carteira">
+      <AppShell sectionTitle={shellSectionTitle}>
         <div className="alert alert-error" role="alert" style={{ marginBottom: '16px' }}>
           {IconAlert}
           <span style={{ flex: 1 }}>
@@ -605,9 +677,9 @@ export function CorretorPage({ corretorId }: CorretorPageProps) {
             Tentar novamente
           </button>
         </div>
-        <Link to="/corretores" className="btn btn-secondary">
+        <Link to={backTo} className="btn btn-secondary">
           {IconArrowLeft}
-          <span>Voltar para a carteira</span>
+          <span>{backLabel}</span>
         </Link>
       </AppShell>
     );
@@ -619,10 +691,13 @@ export function CorretorPage({ corretorId }: CorretorPageProps) {
   );
 
   return (
-    <AppShell sectionTitle="Carteira">
-      <Link to="/corretores" className="back-link">
+    <AppShell sectionTitle={shellSectionTitle}>
+      <Link
+        to={backTo}
+        className={fromBase ? 'btn btn-secondary btn-sm ficha-back-btn' : 'back-link'}
+      >
         {IconArrowLeft}
-        <span>Voltar para a carteira</span>
+        <span>{backLabel}</span>
       </Link>
 
       <div className="sr-only" role="status" aria-live="polite">
@@ -805,135 +880,146 @@ export function CorretorPage({ corretorId }: CorretorPageProps) {
           id={panelDadosId}
           role="tabpanel"
           aria-labelledby={tabDadosId}
-          className="detail-sections"
+          className={fichaBase ? 'ficha-detail-grid' : 'detail-sections'}
         >
-          <section className="surface-card">
-            <div className="detail-card-head">
-              <h2 className="surface-card-title">Identificação</h2>
-              {!isAnonimizado ? (
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => setEditOpen(true)}
-                >
-                  {IconEdit}
-                  <span>Editar dados</span>
-                </button>
-              ) : null}
-            </div>
+          <div className={fichaBase ? 'ficha-main-stack' : 'detail-sections'}>
+            {fichaBase ? <FichaSeguradorasSection situacoes={fichaBase.situacoes} /> : null}
 
-            <dl className="detail-grid">
-              <div className="detail-field">
-                <dt>Tipo</dt>
-                <dd>{TIPO_PESSOA_LABEL[corretor.tipo]}</dd>
+            <section className="surface-card">
+              <div className="detail-card-head">
+                <h2 className="surface-card-title">Identificação</h2>
+                {!isAnonimizado ? (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setEditOpen(true)}
+                  >
+                    {IconEdit}
+                    <span>Editar dados</span>
+                  </button>
+                ) : null}
               </div>
-              <div className="detail-field">
-                <dt>{corretor.tipo === 'pj' ? 'Razão social' : 'Nome completo'}</dt>
-                <dd>{corretor.nome}</dd>
-              </div>
-              {corretor.tipo === 'pj' ? (
-                <div className="detail-field">
-                  <dt>Nome fantasia</dt>
-                  <dd>{corretor.nome_fantasia ?? '—'}</dd>
-                </div>
-              ) : (
-                <div className="detail-field">
-                  <dt>Data de nascimento</dt>
-                  <dd>{corretor.nascimento ? formatarData(corretor.nascimento) : '—'}</dd>
-                </div>
-              )}
-              <div className="detail-field">
-                <dt>{corretor.tipo === 'pj' ? 'CNPJ' : 'CPF'}</dt>
-                <dd className="mono">
-                  {corretor.documento
-                    ? formatarDocumento(corretor.documento, corretor.tipo)
-                    : '—'}
-                </dd>
-              </div>
-              <div className="detail-field">
-                <dt>SUSEP</dt>
-                <dd className="mono">{corretor.susep ?? '—'}</dd>
-              </div>
-            </dl>
-          </section>
 
-          <section className="surface-card">
-            <h2 className="surface-card-title">Contato</h2>
-            <dl className="detail-grid">
-              <div className="detail-field">
-                <dt>E-mail</dt>
-                <dd>{corretor.email ?? '—'}</dd>
-              </div>
-              <div className="detail-field">
-                <dt>Telefone</dt>
-                <dd>{corretor.telefone ?? '—'}</dd>
-              </div>
-              <div className="detail-field">
-                <dt>WhatsApp</dt>
-                <dd>{corretor.whatsapp ?? '—'}</dd>
-              </div>
-            </dl>
-          </section>
-
-          <section className="surface-card">
-            <h2 className="surface-card-title">Endereço</h2>
-            <dl className="detail-grid">
-              <div className="detail-field">
-                <dt>CEP</dt>
-                <dd className="mono">{corretor.cep ? formatarCep(corretor.cep) : '—'}</dd>
-              </div>
-              <div className="detail-field">
-                <dt>Logradouro</dt>
-                <dd>{corretor.logradouro ?? '—'}</dd>
-              </div>
-              <div className="detail-field">
-                <dt>Número</dt>
-                <dd>{corretor.numero ?? '—'}</dd>
-              </div>
-              <div className="detail-field">
-                <dt>Complemento</dt>
-                <dd>{corretor.complemento ?? '—'}</dd>
-              </div>
-              <div className="detail-field">
-                <dt>Bairro</dt>
-                <dd>{corretor.bairro ?? '—'}</dd>
-              </div>
-              <div className="detail-field">
-                <dt>Cidade / UF</dt>
-                <dd>
-                  {corretor.cidade || corretor.uf
-                    ? `${corretor.cidade ?? ''}${corretor.cidade && corretor.uf ? ' / ' : ''}${corretor.uf ?? ''}`
-                    : '—'}
-                </dd>
-              </div>
-            </dl>
-          </section>
-
-          <section className="surface-card">
-            <h2 className="surface-card-title">Registro</h2>
-            <dl className="detail-grid">
-              <div className="detail-field">
-                <dt>Criado em</dt>
-                <dd>{formatarDataHora(corretor.criado_em)}</dd>
-              </div>
-              <div className="detail-field">
-                <dt>Atualizado em</dt>
-                <dd>{formatarDataHora(corretor.atualizado_em)}</dd>
-              </div>
-              {corretor.fim_parceria_em ? (
+              <dl className="detail-grid">
                 <div className="detail-field">
-                  <dt>Fim da parceria</dt>
-                  <dd>{formatarData(corretor.fim_parceria_em)}</dd>
+                  <dt>Tipo</dt>
+                  <dd>{TIPO_PESSOA_LABEL[corretor.tipo]}</dd>
                 </div>
-              ) : null}
-              {corretor.anonimizado_em ? (
                 <div className="detail-field">
-                  <dt>Anonimizado em</dt>
-                  <dd>{formatarDataHora(corretor.anonimizado_em)}</dd>
+                  <dt>{corretor.tipo === 'pj' ? 'Razão social' : 'Nome completo'}</dt>
+                  <dd>{corretor.nome}</dd>
                 </div>
-              ) : null}
-            </dl>
-          </section>
+                {corretor.tipo === 'pj' ? (
+                  <div className="detail-field">
+                    <dt>Nome fantasia</dt>
+                    <dd>{corretor.nome_fantasia ?? '—'}</dd>
+                  </div>
+                ) : (
+                  <div className="detail-field">
+                    <dt>Data de nascimento</dt>
+                    <dd>{corretor.nascimento ? formatarData(corretor.nascimento) : '—'}</dd>
+                  </div>
+                )}
+                <div className="detail-field">
+                  <dt>{corretor.tipo === 'pj' ? 'CNPJ' : 'CPF'}</dt>
+                  <dd className="mono">
+                    {corretor.documento
+                      ? formatarDocumento(corretor.documento, corretor.tipo)
+                      : '—'}
+                  </dd>
+                </div>
+                <div className="detail-field">
+                  <dt>SUSEP</dt>
+                  <dd className="mono">{corretor.susep ?? '—'}</dd>
+                </div>
+              </dl>
+            </section>
+
+            <section className="surface-card">
+              <h2 className="surface-card-title">Contato</h2>
+              <dl className="detail-grid">
+                <div className="detail-field">
+                  <dt>E-mail</dt>
+                  <dd>{corretor.email ?? '—'}</dd>
+                </div>
+                <div className="detail-field">
+                  <dt>Telefone</dt>
+                  <dd>{corretor.telefone ?? '—'}</dd>
+                </div>
+                <div className="detail-field">
+                  <dt>WhatsApp</dt>
+                  <dd>{corretor.whatsapp ?? '—'}</dd>
+                </div>
+              </dl>
+            </section>
+
+            <section className="surface-card">
+              <h2 className="surface-card-title">Endereço</h2>
+              <dl className="detail-grid">
+                <div className="detail-field">
+                  <dt>CEP</dt>
+                  <dd className="mono">{corretor.cep ? formatarCep(corretor.cep) : '—'}</dd>
+                </div>
+                <div className="detail-field">
+                  <dt>Logradouro</dt>
+                  <dd>{corretor.logradouro ?? '—'}</dd>
+                </div>
+                <div className="detail-field">
+                  <dt>Número</dt>
+                  <dd>{corretor.numero ?? '—'}</dd>
+                </div>
+                <div className="detail-field">
+                  <dt>Complemento</dt>
+                  <dd>{corretor.complemento ?? '—'}</dd>
+                </div>
+                <div className="detail-field">
+                  <dt>Bairro</dt>
+                  <dd>{corretor.bairro ?? '—'}</dd>
+                </div>
+                <div className="detail-field">
+                  <dt>Cidade / UF</dt>
+                  <dd>
+                    {corretor.cidade || corretor.uf
+                      ? `${corretor.cidade ?? ''}${corretor.cidade && corretor.uf ? ' / ' : ''}${corretor.uf ?? ''}`
+                      : '—'}
+                  </dd>
+                </div>
+              </dl>
+            </section>
+
+            <section className="surface-card">
+              <h2 className="surface-card-title">Registro</h2>
+              <dl className="detail-grid">
+                <div className="detail-field">
+                  <dt>Criado em</dt>
+                  <dd>{formatarDataHora(corretor.criado_em)}</dd>
+                </div>
+                <div className="detail-field">
+                  <dt>Atualizado em</dt>
+                  <dd>{formatarDataHora(corretor.atualizado_em)}</dd>
+                </div>
+                {corretor.fim_parceria_em ? (
+                  <div className="detail-field">
+                    <dt>Fim da parceria</dt>
+                    <dd>{formatarData(corretor.fim_parceria_em)}</dd>
+                  </div>
+                ) : null}
+                {corretor.anonimizado_em ? (
+                  <div className="detail-field">
+                    <dt>Anonimizado em</dt>
+                    <dd>{formatarDataHora(corretor.anonimizado_em)}</dd>
+                  </div>
+                ) : null}
+              </dl>
+            </section>
+          </div>
+
+          {fichaBase ? (
+            <aside className="ficha-side-stack" aria-label="Agenda de visitas e contatos">
+              <FichaAgendaVisitasCard ficha={fichaBase} />
+              <FichaContatosCard contatos={fichaBase.contatos} />
+            </aside>
+          ) : null}
         </div>
       ) : null}
 

@@ -1,12 +1,21 @@
-import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
 import {
-  ESTADOS_VINCULO,
-  ESTADO_VINCULO_LABEL,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+} from 'react';
+import {
+  SITUACOES_ORDEM,
+  SITUACAO_META,
   SUSEP_ALERTA_TOOLTIP,
   listBaseCorretores,
   listSeguradorasBase,
   type CorretoraBase,
-  type EstadoVinculo,
+  type FiltroSituacao,
   type SeguradoraBase,
 } from '../../api/baseCorretores';
 import { ApiError } from '../../api/client';
@@ -18,16 +27,17 @@ import {
   SeguradoraHeader,
   resolveMarcaSeguradora,
 } from '../../components/baseCorretores/SeguradoraHeader';
-import { VinculoCell, VinculoLegenda } from '../../components/baseCorretores/VinculoCell';
+import { SituacaoChip } from '../../components/baseCorretores/SituacaoChip';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { Link, useRouter } from '../../router';
+import { formatarCnpj } from '../../utils/documentos';
 
 const POR_PAGINA = 50;
 
-function formatarCidade(cidade: string | null, uf: string | null): string {
+function formatarCidade(cidade: string | null, uf: string | null): string | null {
   const c = cidade?.trim();
   if (!c) {
-    return '—';
+    return null;
   }
   const u = uf?.trim();
   return u ? `${c}/${u}` : c;
@@ -50,24 +60,25 @@ export function BaseCorretoresPage() {
   const [seguradoras, setSeguradoras] = useState<SeguradoraBase[]>([]);
   const [itens, setItens] = useState<CorretoraBase[]>([]);
   const [total, setTotal] = useState(0);
+  const [contagemSituacao, setContagemSituacao] = useState<Record<string, number>>({});
   const [settledQueryKey, setSettledQueryKey] = useState<string | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
+  const [scrolledX, setScrolledX] = useState(false);
 
   const [buscaInput, setBuscaInput] = useState('');
   const [buscaAplicada, setBuscaAplicada] = useState('');
   const [seguradoraFiltro, setSeguradoraFiltro] = useState('');
-  const [situacaoFiltro, setSituacaoFiltro] = useState<EstadoVinculo | ''>('');
+  const [situacoesFiltro, setSituacoesFiltro] = useState<FiltroSituacao[]>([]);
   const [pagina, setPagina] = useState(1);
   const [reloadKey, setReloadKey] = useState(0);
 
   const searchInputId = useId();
   const seguradoraSelectId = useId();
-  const situacaoSelectId = useId();
 
   const queryKey = JSON.stringify({
     buscaAplicada,
     seguradoraFiltro,
-    situacaoFiltro,
+    situacoesFiltro,
     pagina,
     reloadKey,
   });
@@ -128,7 +139,7 @@ export function BaseCorretoresPage() {
       {
         busca: buscaAplicada || undefined,
         seguradora: seguradoraFiltro || undefined,
-        situacao: situacaoFiltro || undefined,
+        situacoes: situacoesFiltro.length > 0 ? situacoesFiltro : undefined,
         pagina,
         porPagina: POR_PAGINA,
       },
@@ -138,6 +149,7 @@ export function BaseCorretoresPage() {
         if (!active) return;
         setItens(response.itens);
         setTotal(response.total);
+        setContagemSituacao(response.contagem_situacao ?? {});
         setPageError(null);
       })
       .catch((error: unknown) => {
@@ -163,7 +175,7 @@ export function BaseCorretoresPage() {
   }, [
     buscaAplicada,
     seguradoraFiltro,
-    situacaoFiltro,
+    situacoesFiltro,
     pagina,
     reloadKey,
     queryKey,
@@ -176,19 +188,66 @@ export function BaseCorretoresPage() {
     setPagina(1);
   };
 
+  const toggleSituacao = (sit: FiltroSituacao) => {
+    setSituacoesFiltro((prev) =>
+      prev.includes(sit) ? prev.filter((item) => item !== sit) : [...prev, sit],
+    );
+    setPagina(1);
+  };
+
   const clearFilters = () => {
     setBuscaInput('');
     setBuscaAplicada('');
     setSeguradoraFiltro('');
-    setSituacaoFiltro('');
+    setSituacoesFiltro([]);
     setPagina(1);
   };
 
+  const openCorretora = (corretoraId: string) => {
+    navigate(`/corretores/${corretoraId}`, { state: { from: '/base-corretores' } });
+  };
+
+  const handleRowClick = (event: MouseEvent<HTMLTableRowElement>, corretoraId: string) => {
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('a, button')) {
+      return;
+    }
+    openCorretora(corretoraId);
+  };
+
+  const handleRowKeyDown = (event: KeyboardEvent<HTMLTableRowElement>, corretoraId: string) => {
+    if (event.target !== event.currentTarget) {
+      return;
+    }
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      openCorretora(corretoraId);
+    }
+  };
+
+  const seguradoraSelecionada = useMemo(
+    () => seguradoras.find((seg) => seg.codigo === seguradoraFiltro) ?? null,
+    [seguradoras, seguradoraFiltro],
+  );
+
   const hasActiveFilters =
-    buscaAplicada.length > 0 || seguradoraFiltro.length > 0 || situacaoFiltro.length > 0;
+    buscaInput.trim().length > 0 ||
+    buscaAplicada.length > 0 ||
+    seguradoraFiltro.length > 0 ||
+    situacoesFiltro.length > 0;
+
   const totalPaginas = Math.max(1, Math.ceil(total / POR_PAGINA));
   const inicioRegistro = total === 0 ? 0 : (pagina - 1) * POR_PAGINA + 1;
   const fimRegistro = Math.min(total, pagina * POR_PAGINA);
+
+  const celulaDestacada = (situacao: string | null, segCodigo: string): boolean => {
+    const matchSeg = !seguradoraFiltro || seguradoraFiltro === segCodigo;
+    if (situacoesFiltro.length === 0) {
+      return matchSeg;
+    }
+    const sitKey: FiltroSituacao = (situacao ?? 'vazio') as FiltroSituacao;
+    return matchSeg && situacoesFiltro.includes(sitKey);
+  };
 
   return (
     <AppShell sectionTitle="Base de Corretores" wide>
@@ -200,29 +259,29 @@ export function BaseCorretoresPage() {
 
       <BaseCorretoresSubnav />
 
-      <div className="base-filter-bar">
-        <form className="search-wrap base-search-wrap" onSubmit={handleSearchSubmit} role="search">
-          <label htmlFor={searchInputId} className="sr-only">
-            Buscar por nome ou CNPJ
-          </label>
-          <span className="search-wrap-icon">{IconSearch}</span>
-          <input
-            id={searchInputId}
-            type="search"
-            className="input"
-            placeholder="Buscar nome ou CNPJ"
-            value={buscaInput}
-            onChange={(event) => setBuscaInput(event.target.value)}
-          />
-        </form>
+      <section className="base-filter-card" aria-label="Busca e filtros">
+        <div className="base-filter-top">
+          <form className="search-wrap base-search-wrap" onSubmit={handleSearchSubmit} role="search">
+            <label htmlFor={searchInputId} className="sr-only">
+              Buscar por nome, CNPJ ou SUSEP
+            </label>
+            <span className="search-wrap-icon">{IconSearch}</span>
+            <input
+              id={searchInputId}
+              type="search"
+              className="input"
+              placeholder="Buscar por razão social, fantasia, CNPJ ou SUSEP…"
+              value={buscaInput}
+              onChange={(event) => setBuscaInput(event.target.value)}
+            />
+          </form>
 
-        <div className="base-filter-selects">
           <label htmlFor={seguradoraSelectId} className="sr-only">
-            Seguradora
+            Filtrar por seguradora
           </label>
           <select
             id={seguradoraSelectId}
-            aria-label="Seguradora"
+            aria-label="Filtrar por seguradora"
             className="select base-filter-select"
             value={seguradoraFiltro}
             onChange={(event) => {
@@ -230,7 +289,7 @@ export function BaseCorretoresPage() {
               setPagina(1);
             }}
           >
-            <option value="">Seguradora: Todas</option>
+            <option value="">Todas as seguradoras</option>
             {seguradoras.map((seg) => (
               <option key={seg.codigo} value={seg.codigo}>
                 {seg.nome}
@@ -238,38 +297,66 @@ export function BaseCorretoresPage() {
             ))}
           </select>
 
-          <label htmlFor={situacaoSelectId} className="sr-only">
-            Situação
-          </label>
-          <select
-            id={situacaoSelectId}
-            aria-label="Situação"
-            className="select base-filter-select"
-            value={situacaoFiltro}
-            onChange={(event) => {
-              setSituacaoFiltro(event.target.value as EstadoVinculo | '');
-              setPagina(1);
-            }}
-          >
-            <option value="">Situação: Todas</option>
-            {ESTADOS_VINCULO.map((estado) => (
-              <option key={estado} value={estado}>
-                {ESTADO_VINCULO_LABEL[estado]}
-              </option>
-            ))}
-          </select>
-
           {hasActiveFilters ? (
-            <button type="button" className="btn btn-ghost btn-sm" onClick={clearFilters}>
-              Limpar
+            <button
+              type="button"
+              className="btn btn-sm base-btn-clear"
+              onClick={clearFilters}
+            >
+              Limpar filtros
             </button>
           ) : null}
+
+          <div className="base-total-pill tabular" aria-live="polite">
+            {loading ? (
+              'Carregando…'
+            ) : (
+              <>
+                <strong>{total}</strong> {total === 1 ? 'corretora' : 'corretoras'}
+              </>
+            )}
+          </div>
         </div>
 
-        <div className="base-total-counter tabular" aria-live="polite">
-          {loading ? 'Carregando…' : `${total} ${total === 1 ? 'corretora' : 'corretoras'}`}
+        <div
+          className={`base-situacoes-bar${situacoesFiltro.length > 0 ? ' ativo' : ''}`}
+          role="group"
+          aria-label="Filtrar por situação"
+        >
+          <span className="base-situacoes-rot">
+            Situação{seguradoraSelecionada ? ` na ${seguradoraSelecionada.nome}` : ''}:
+          </span>
+
+          {SITUACOES_ORDEM.map((sit) => {
+            const meta = SITUACAO_META[sit];
+            const pressed = situacoesFiltro.includes(sit);
+            const count = contagemSituacao[sit] ?? 0;
+            return (
+              <button
+                key={sit}
+                type="button"
+                className={`base-fchip${meta.darkOutline ? ' base-chip-dark-outline' : ''}`}
+                aria-pressed={pressed}
+                style={{ backgroundColor: meta.bg, color: meta.fg }}
+                onClick={() => toggleSituacao(sit)}
+              >
+                <span>{meta.label}</span>
+                <span className="base-fchip-count">{count}</span>
+              </button>
+            );
+          })}
+
+          <button
+            type="button"
+            className="base-fchip base-fchip-neutro"
+            aria-pressed={situacoesFiltro.includes('vazio')}
+            onClick={() => toggleSituacao('vazio')}
+          >
+            <span>Sem informação</span>
+            <span className="base-fchip-count">{contagemSituacao.vazio ?? 0}</span>
+          </button>
         </div>
-      </div>
+      </section>
 
       {pageError ? (
         <div className="alert alert-error" role="alert" style={{ marginBottom: '14px' }}>
@@ -285,7 +372,7 @@ export function BaseCorretoresPage() {
         </div>
       ) : null}
 
-      <div className="table-wrap">
+      <div className="table-wrap base-table-card">
         {loading ? (
           <div className="empty-state" role="status" aria-live="polite">
             <p className="empty-desc">Carregando base de corretores…</p>
@@ -306,24 +393,34 @@ export function BaseCorretoresPage() {
           </div>
         ) : (
           <>
-            <div className="table-scroll base-table-scroll">
+            <div
+              className={`table-scroll base-table-scroll${scrolledX ? ' scrolled-x' : ''}`}
+              onScroll={(event) => setScrolledX(event.currentTarget.scrollLeft > 2)}
+            >
               <table className="data-table base-matrix-table">
                 <caption className="sr-only">
-                  Base de corretores com situação de vínculo por seguradora
+                  Base de corretores com situação por seguradora
                 </caption>
                 <thead>
                   <tr>
                     <th scope="col" className="base-sticky-col base-col-corretora">
                       Corretora
                     </th>
+                    <th scope="col" className="base-col-cnpj">
+                      CNPJ
+                    </th>
                     <th scope="col" className="base-col-cidade">
                       Cidade
+                    </th>
+                    <th scope="col" className="base-col-susep">
+                      SUSEP
                     </th>
                     {seguradoras.map((seg) => (
                       <SeguradoraHeader
                         key={seg.codigo}
                         seguradora={seg}
                         marca={resolveMarcaSeguradora(seg)}
+                        filtered={seguradoraFiltro === seg.codigo}
                       />
                     ))}
                   </tr>
@@ -337,12 +434,24 @@ export function BaseCorretoresPage() {
                     const susepTooltip = corretora.susep_alerta
                       ? SUSEP_ALERTA_TOOLTIP[corretora.susep_alerta]
                       : null;
+                    const cidadeFmt = formatarCidade(corretora.cidade, corretora.uf);
 
                     return (
-                      <tr key={corretora.id}>
+                      <tr
+                        key={corretora.id}
+                        className="base-matrix-row"
+                        tabIndex={0}
+                        aria-label={`Abrir ficha de ${corretora.razao_social}`}
+                        onClick={(event) => handleRowClick(event, corretora.id)}
+                        onKeyDown={(event) => handleRowKeyDown(event, corretora.id)}
+                      >
                         <td className="base-sticky-col base-col-corretora">
                           <div className="base-corr-main">
-                            <Link to={`/corretores/${corretora.id}`} className="base-corr-razao">
+                            <Link
+                              to={`/corretores/${corretora.id}`}
+                              state={{ from: '/base-corretores' }}
+                              className="base-corr-razao"
+                            >
                               {corretora.razao_social}
                             </Link>
                             {susepTooltip ? (
@@ -358,26 +467,40 @@ export function BaseCorretoresPage() {
                             <div className="base-corr-fantasia">{corretora.nome_fantasia}</div>
                           ) : null}
                         </td>
-                        <td className="base-col-cidade">
-                          {formatarCidade(corretora.cidade, corretora.uf)}
+                        <td className="base-col-cnpj mono">
+                          {corretora.cnpj ? (
+                            formatarCnpj(corretora.cnpj)
+                          ) : (
+                            <span className="base-empty-dash">—</span>
+                          )}
                         </td>
-                        {seguradoras.map((seg) => (
-                          <td key={seg.codigo} className="base-seg-td">
-                            <VinculoCell
-                              vinculo={corretora.vinculos[seg.codigo]}
-                              seguradoraNome={seg.nome}
-                            />
-                          </td>
-                        ))}
+                        <td className="base-col-cidade">
+                          {cidadeFmt ?? <span className="base-empty-dash">—</span>}
+                        </td>
+                        <td className="base-col-susep mono">
+                          {corretora.susep ? (
+                            corretora.susep
+                          ) : (
+                            <span className="base-empty-dash">—</span>
+                          )}
+                        </td>
+                        {seguradoras.map((seg) => {
+                          const situacao = corretora.vinculos[seg.codigo]?.situacao ?? null;
+                          const esmaecido = !celulaDestacada(situacao, seg.codigo);
+                          return (
+                            <td
+                              key={seg.codigo}
+                              className={`base-seg-td${esmaecido ? ' base-seg-td-esmaecido' : ''}`}
+                            >
+                              <SituacaoChip situacao={situacao} seguradoraNome={seg.nome} />
+                            </td>
+                          );
+                        })}
                       </tr>
                     );
                   })}
                 </tbody>
               </table>
-            </div>
-
-            <div className="base-table-footer">
-              <VinculoLegenda />
             </div>
 
             <div className="pagination-bar" aria-label="Paginação da base de corretores">
