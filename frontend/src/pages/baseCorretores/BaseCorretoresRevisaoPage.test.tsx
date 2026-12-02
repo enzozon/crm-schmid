@@ -46,7 +46,7 @@ describe('BaseCorretoresRevisaoPage (/base-corretores/revisao)', () => {
     vi.restoreAllMocks();
   });
 
-  it('mostra botões de decisão, abas por tipo, aprovar pré-aprovados e desfazer apenas para gestor', async () => {
+  it('mostra botões de decisão, filtros por tipo, aprovar pré-aprovados e desfazer apenas para gestor', async () => {
     window.history.replaceState(null, '', '/base-corretores/revisao');
 
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -85,11 +85,11 @@ describe('BaseCorretoresRevisaoPage (/base-corretores/revisao)', () => {
       await screen.findByRole('heading', { name: 'Fila de revisão' }),
     ).toBeInTheDocument();
 
-    // Abas por tipo (aguarda carregamento da fila)
-    expect(await screen.findByRole('tab', { name: /Todos\s*3/i })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: /Match por nome\s*2/i })).toBeInTheDocument();
-    const semCnpjTab = screen.getByRole('tab', { name: /Sem CNPJ\s*1/i });
-    expect(semCnpjTab).toBeInTheDocument();
+    // Filtros por tipo (aguarda carregamento da fila)
+    expect(await screen.findByRole('button', { name: /Todos\s*3/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Match por nome\s*2/i })).toBeInTheDocument();
+    const semCnpjFiltro = screen.getByRole('button', { name: /Sem CNPJ\s*1/i });
+    expect(semCnpjFiltro).toBeInTheDocument();
 
     // Item 101 com candidato, score e botões de decisão
     const row101 = screen.getByText('#101').closest('tr')!;
@@ -137,7 +137,7 @@ describe('BaseCorretoresRevisaoPage (/base-corretores/revisao)', () => {
     ).toBeInTheDocument();
 
     // Filtrar por aba Sem CNPJ
-    fireEvent.click(semCnpjTab);
+    fireEvent.click(semCnpjFiltro);
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith(
         expect.stringMatching(/\/base-corretores\/revisao\?.*tipo=sem_cnpj/),

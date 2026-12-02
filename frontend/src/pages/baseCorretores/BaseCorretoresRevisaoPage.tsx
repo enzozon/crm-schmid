@@ -548,11 +548,10 @@ export function BaseCorretoresRevisaoPage() {
         </div>
       ) : (
         <>
-          <div className="chip-bar" role="tablist" aria-label="Filtrar fila por tipo">
+          <div className="chip-bar" role="group" aria-label="Filtrar fila por tipo">
             <button
               type="button"
-              role="tab"
-              aria-selected={tipoFiltro === ''}
+              aria-pressed={tipoFiltro === ''}
               className="chip"
               onClick={() => handleSelectTipo('')}
             >
@@ -566,8 +565,7 @@ export function BaseCorretoresRevisaoPage() {
                 <button
                   key={tipo}
                   type="button"
-                  role="tab"
-                  aria-selected={selected}
+                  aria-pressed={selected}
                   className="chip"
                   onClick={() => handleSelectTipo(tipo)}
                 >
