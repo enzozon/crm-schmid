@@ -237,6 +237,11 @@ def test_sumiu_da_planilha(owner_engine: Engine, tenant: uuid.UUID) -> None:
     beta = corretor(owner_engine, BETA)
     assert r.em_revisao["sumiu_da_planilha"] == 1
     assert ("sumiu_da_planilha", beta.id, {}) in revisoes(owner_engine)
+    # recarga da mesma planilha: o índice único não deixa repetir o item
+    sem_beta = [ln for ln in linhas if ln.nome != "BETA CORRETORA"]
+    assert carregar(owner_engine, tenant, sem_beta).em_revisao["sumiu_da_planilha"] == 0
+    sumiu = [r for r in revisoes(owner_engine) if r[0] == "sumiu_da_planilha"]
+    assert sumiu == [("sumiu_da_planilha", beta.id, {})]
     assert (beta.etapa, beta.anonimizado_em) == ("prospecto", None)  # nunca inativa sozinha
 
 

@@ -512,8 +512,11 @@ def test_desfazer_campos_do_corretor_e_recusas(
     desfazer(app_engine, gestor_p, receita)
     assert corretor(owner_engine, ALFA).cidade == "Vitória"
     assert fila(owner_engine, receita).decisao is None
-    # SUSEP mudou depois da decisão: não desfaz
+    # virou ativo depois: tirar a SUSEP violaria o CHECK; não desfaz (CR409, não 23514)
     sem_susep = fila(owner_engine, faltando).corretor_id
+    executar(owner_engine, "UPDATE corretores SET etapa = 'ativo' WHERE id = :c", c=sem_susep)
+    assert sqlstate_desfazer(app_engine, gestor_p, faltando) == "CR409"
+    # SUSEP mudou depois da decisão: não desfaz
     executar(owner_engine, "UPDATE corretores SET susep = '556' WHERE id = :c", c=sem_susep)
     assert sqlstate_desfazer(app_engine, gestor_p, faltando) == "CR409"
     assert fila(owner_engine, faltando).decisao == "trocar:555"

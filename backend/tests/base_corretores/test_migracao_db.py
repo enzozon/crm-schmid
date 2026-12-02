@@ -320,7 +320,8 @@ def test_anonimizacao_cobre_tabelas_novas(
             ),
             base,
         ).one()
-    assert tuple(linha) == (None, None, 0, 0, None, {})
+    # payload vira marca sem dado pessoal (o id mantém os itens distintos no índice único)
+    assert tuple(linha) == (None, None, 0, 0, None, {"anonimizado": base["revisao"]})
     erro = sqlstate_de(app_engine, equipe["gestor"], CONTATO, t=tenant, c=base["y"])
     assert erro in {"CR409", "42501"}  # trigger (CR409) antes da RLS
 
@@ -553,8 +554,9 @@ def test_ativo_sem_numero_susep_so_com_situacao_ativa(
 ) -> None:
     """Q31: etapa ativo aceita SUSEP sem número se o cadastro oficial diz Ativo."""
     mudar = "UPDATE corretores SET etapa = 'ativo', susep = NULL, susep_situacao = :s WHERE id = :x"
-    with owner_engine.begin() as conn:
-        conn.execute(text(mudar), {"s": "ATIVO", "x": base["x"]})
+    for situacao in ("ATIVO", "Ativo\n", " ativa "):  # espaço/quebra como na consulta crua
+        with owner_engine.begin() as conn:
+            conn.execute(text(mudar), {"s": situacao, "x": base["x"]})
     with pytest.raises(DBAPIError) as erro, owner_engine.begin() as conn:
         conn.execute(text(mudar), {"s": "SUSPENSO", "x": base["x"]})
     assert carteira.sqlstate(erro) == "23514"
@@ -594,10 +596,10 @@ def test_vinculo_gravar_manual_por_papel(
     g = equipe["gestor"]
     assert sqlstate_de(app_engine, g, GRAVAR_MANUAL, c=base["y"], s="inexistente",
                        st="cadastrado") == "CR422"  # fmt: skip
-    # corretor de outro inquilino: invisível
+    # corretor de outro inquilino: mesmo erro do "não é meu" (sem oráculo de existência)
     outro = criar_inquilino(owner_engine, "Outro")
     gestor_outro = Pessoa(owner_engine, outro, "gestor@outro.test", "gestor")
-    assert sqlstate_de(app_engine, gestor_outro, GRAVAR_MANUAL, c=base["y"], **v) == "CR404"
+    assert sqlstate_de(app_engine, gestor_outro, GRAVAR_MANUAL, c=base["y"], **v) == "42501"
     with owner_engine.begin() as conn:
         conn.execute(
             text("UPDATE corretores SET anonimizado_em = now(), documento = NULL WHERE id = :y"),

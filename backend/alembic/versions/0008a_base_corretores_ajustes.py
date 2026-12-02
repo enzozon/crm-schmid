@@ -18,8 +18,10 @@ Spec 011 (Task 9). A spec 012 usa down_revision = "0008a".
   Receita, susep). revisao_desfazer(p_fila) restaura `antes` só se o estado atual ainda for o
   `depois` (senão CR409 "alterado depois da decisão") e reabre o item; sem estado: CR409
   "decisão final". Nenhum valor vem do chamador: os dois instantâneos são lidos do banco.
-- fila_revisao_chave: mesma chave de importador.inserir_revisao (resolvidos contam). Payload '{}'
-  fica fora: é o que a anonimização deixa, e itens do mesmo corretor/tipo colidiriam.
+- fila_revisao_chave: mesma chave de importador.inserir_revisao, para todo item (resolvidos
+  contam). A anonimização passa a gravar {"anonimizado": <id do item>} em vez de '{}' (sem dado
+  pessoal; o id mantém distintos os itens do mesmo corretor/tipo); o upgrade reescreve os '{}'
+  dos corretores já anonimizados antes de conferir repetidos.
 - crm_app lê seguradoras.ordem; CHECK corretores_ativo_susep aceita situação SUSEP ativa sem
   número (Q31).
 - vinculo_gravar_manual(corretor, seguradora, status): tela de cadastro (spec 012); Q22 no
@@ -66,21 +68,31 @@ CHAVE_FILA = (
 )
 REPETIDOS_SQL = (
     "SELECT tipo::text, sum(n - 1) FROM (SELECT tipo, count(*) AS n FROM fila_revisao"
-    f" WHERE payload <> '{{}}'::jsonb GROUP BY {CHAVE_FILA} HAVING count(*) > 1) r GROUP BY tipo"
+    f" GROUP BY {CHAVE_FILA} HAVING count(*) > 1) r GROUP BY tipo"
 )
 
 CHECK_SUSEP_0003 = "etapa <> 'ativo' OR susep IS NOT NULL OR anonimizado_em IS NOT NULL"
 # Q31: SUSEP ativa no cadastro oficial basta (mesma normalização de estado.susep_alerta)
 CHECK_SUSEP = (
     "etapa <> 'ativo' OR susep IS NOT NULL"
-    " OR coalesce(upper(btrim(susep_situacao)) IN ('ATIVO', 'ATIVA'), false)"
+    " OR coalesce(upper(regexp_replace(susep_situacao, '\\s', '', 'g')) IN ('ATIVO', 'ATIVA'),"
+    " false)"
     " OR anonimizado_em IS NOT NULL"
 )
 
-# antes/depois guardam nome/cidade/bairro: a anonimização os apaga junto com o payload
+# antes/depois guardam nome/cidade/bairro: a anonimização os apaga junto com o payload, que vira
+# uma marca sem dado pessoal (o id do item: itens do mesmo corretor/tipo seguem distintos no
+# índice único)
+MARCA_ANONIMIZADO = "jsonb_build_object('anonimizado', f.id)"
 ANONIMIZAR_FILA_0008 = "UPDATE public.fila_revisao f SET payload = '{}'"
 ANONIMIZAR_APAGAR = M08.ANONIMIZAR_APAGAR_0008.replace(
-    ANONIMIZAR_FILA_0008, f"{ANONIMIZAR_FILA_0008}, antes = NULL, depois = NULL"
+    ANONIMIZAR_FILA_0008,
+    f"UPDATE public.fila_revisao f SET payload = {MARCA_ANONIMIZADO}, antes = NULL, depois = NULL",
+)
+REMARCAR_ANONIMIZADOS = (
+    f"UPDATE fila_revisao f SET payload = {MARCA_ANONIMIZADO} WHERE f.payload = '{{}}'::jsonb"
+    " AND EXISTS (SELECT 1 FROM corretores c WHERE c.tenant_id = f.tenant_id"
+    " AND c.id = f.corretor_id AND c.anonimizado_em IS NOT NULL)"
 )
 assert ANONIMIZAR_APAGAR != M08.ANONIMIZAR_APAGAR_0008
 
@@ -290,6 +302,7 @@ BEGIN
         RAISE EXCEPTION 'alterado depois da decisão' USING ERRCODE = 'CR409';
     END IF;
     -- restaura só o que a decisão mudou
+    BEGIN
     IF f.antes->'corretor' IS DISTINCT FROM f.depois->'corretor'
        AND jsonb_typeof(f.antes->'corretor') = 'object' THEN
         v_campos := f.antes->'corretor';
@@ -321,6 +334,10 @@ BEGIN
            status_verificado = EXCLUDED.status_verificado,
            codigo_na_seguradora = EXCLUDED.codigo_na_seguradora, fonte = EXCLUDED.fonte,
            verificado_em = EXCLUDED.verificado_em, verificado_por = EXCLUDED.verificado_por;
+    EXCEPTION WHEN check_violation THEN
+        -- o cadastro mudou depois (ex.: virou ativo e precisa da SUSEP que sairia)
+        RAISE EXCEPTION 'alterado depois da decisão' USING ERRCODE = 'CR409';
+    END;
     UPDATE public.fila_revisao x
        SET decisao = NULL, resolvido_por = NULL, resolvido_em = NULL, antes = NULL,
            depois = NULL
@@ -354,10 +371,8 @@ BEGIN
       FROM public.corretores c
      WHERE c.tenant_id = v_tenant AND c.id = p_corretor
        FOR SHARE;
-    IF NOT FOUND THEN
-        RAISE EXCEPTION 'corretor não encontrado' USING ERRCODE = 'CR404';
-    END IF;
-    IF v_papel = 'comercial' AND v_responsavel IS DISTINCT FROM v_usuario THEN
+    -- inexistente/outro tenant e "não é meu" dão o mesmo erro: não revela existência
+    IF NOT FOUND OR (v_papel = 'comercial' AND v_responsavel IS DISTINCT FROM v_usuario) THEN
         RAISE EXCEPTION 'sem permissão' USING ERRCODE = '42501';
     END IF;
     IF v_anonimizado IS NOT NULL THEN
@@ -394,16 +409,14 @@ ON CONFLICT DO NOTHING;
 
 
 def upgrade() -> None:
+    op.execute(REMARCAR_ANONIMIZADOS)
     repetidos = op.get_bind().execute(text(REPETIDOS_SQL)).all()
     if repetidos:  # nunca apaga item de revisão: alguém decide qual fica
         raise RuntimeError(
             "Upgrade 0008a recusado: itens repetidos na fila_revisao (tipo: excedentes) "
             + ", ".join(f"{t}: {n}" for t, n in repetidos)
         )
-    op.execute(
-        f"CREATE UNIQUE INDEX fila_revisao_chave ON fila_revisao ({CHAVE_FILA})"
-        " WHERE payload <> '{}'::jsonb"
-    )
+    op.execute(f"CREATE UNIQUE INDEX fila_revisao_chave ON fila_revisao ({CHAVE_FILA})")
     op.execute("ALTER TABLE fila_revisao ADD COLUMN antes jsonb, ADD COLUMN depois jsonb")
     op.execute(f"DROP FUNCTION {M08.ASSINATURA_REVISAO_VINCULO}")
     for sql in (
