@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Base de Corretores · Schmid CRM</title>
+  <link rel="icon" type="image/jpeg" href="../assets/logo-schmid.jpg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="estilo.css" />
+  <script src="dados.exemplo.js"></script>
+  <script src="dados.js" onerror="void 0"></script>
+  <script src="shell.js"></script>
+  <script src="lista-core.js"></script>
+</head>
+<body>
+  <div id="appRoot">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">Base de Corretores</h1>
+        <p class="page-desc">Fonte oficial do CRM. Status <strong>verificado no portal</strong> é a verdade; a planilha permanece como histórico para conferência.</p>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <div id="variantSwitchMount"></div>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnTopExport">Exportar Excel (.xlsx)</button>
+      </div>
+    </div>
+
+    <div class="kpi-grid" id="kpiStrip"></div>
+
+    <div class="filter-bar">
+      <div class="filter-row">
+        <div class="search-box">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>
+          <input type="search" id="fBusca" class="input" placeholder="Buscar por razão social, fantasia, CNPJ ou SUSEP…" aria-label="Buscar corretora" />
+        </div>
+        <select id="fSeguradora" class="select" aria-label="Filtrar por seguradora"></select>
+        <select id="fStatus" class="select" aria-label="Filtrar por status do vínculo"></select>
+        <select id="fEtapa" class="select" aria-label="Filtrar por etapa">
+          <option value="">Etapa: Todas</option>
+          <option value="ativo">Ativo</option>
+          <option value="prospecto">Prospecto</option>
+          <option value="em_contato">Em contato</option>
+          <option value="negociando">Negociando</option>
+          <option value="inativo">Inativo</option>
+          <option value="encerrado">Encerrado</option>
+          <option value="perdido">Perdido</option>
+        </select>
+        <select id="fCidade" class="select" aria-label="Filtrar por cidade"></select>
+        <select id="fResponsavel" class="select" aria-label="Filtrar por responsável"></select>
+        <select id="fReceita" class="select" aria-label="Filtrar por situação na Receita">
+          <option value="">Receita: Todas</option>
+          <option value="ATIVA">Ativa</option>
+          <option value="inativa">Inativa (Baixada/Inapta/Suspensa)</option>
+          <option value="nao_consultada">Não consultada</option>
+        </select>
+        <select id="fVisita" class="select" aria-label="Filtrar por próxima visita">
+          <option value="">Visita: Todas</option>
+          <option value="atrasada">Atrasadas</option>
+          <option value="breve">Próximos 7 dias</option>
+          <option value="sem_agenda">Sem próxima visita</option>
+        </select>
+      </div>
+
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+        <div class="legend-bar">
+          <strong>Chips por seguradora:</strong>
+          <span><i class="legend-swatch confere"></i>Confere (verificado)</span>
+          <span><i class="legend-swatch diverge"></i>Diverge (! = verificado difere da planilha)</span>
+          <span><i class="legend-swatch nao_verificado"></i>Não verificado (só planilha)</span>
+          <span><i class="legend-swatch sem_vinculo"></i>Sem vínculo</span>
+        </div>
+        <div class="chips-strip" id="activeChips" hidden></div>
+      </div>
+    </div>
+
+    <div class="batch-bar" id="batchBar" hidden>
+      <div class="batch-bar-left">
+        <span id="batchCount">0 selecionadas</span>
+      </div>
+      <div class="batch-bar-right">
+        <button type="button" class="btn btn-primary btn-sm" id="btnBatchAssign">Atribuir responsável</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnBatchExport">Exportar selecionadas (.xlsx)</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnBatchClear">Limpar seleção</button>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <div class="table-scroll">
+        <table class="data-table" id="mainTable">
+          <thead id="tableHead"></thead>
+          <tbody id="tableBody"></tbody>
+        </table>
+      </div>
+      <div class="pager-bar">
+        <div id="pagerInfo"></div>
+        <div class="pager-controls">
+          <label for="pageSizeSel" class="sr-only">Itens por página</label>
+          <select id="pageSizeSel" class="select" style="height:27px;padding:2px 8px;font-size:12px">
+            <option value="15">15 / página</option>
+            <option value="25">25 / página</option>
+            <option value="50">50 / página</option>
+          </select>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnPrevPage">Anterior</button>
+          <span id="pagerPage" class="tabular" style="padding:0 6px"></span>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnNextPage">Próxima</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    SchmidShell.mount({
+      activeNav: 'base',
+      breadcrumb: [{ label: 'Base de Corretores' }],
+      wide: true
+    });
+
+    document.getElementById('variantSwitchMount').innerHTML = SchmidShell.renderVariantSwitch('lista', 'index.html');
+
+    let api = null;
+    api = BaseLista.init({
+      defaultPageSize: 15,
+      renderBody({ dados, state, rows }) {
+        const thead = document.getElementById('tableHead');
+        const tbody = document.getElementById('tableBody');
+        const allChecked = rows.length > 0 && rows.every(r => state.selected.has(r.id));
+
+        const sortArrow = k => state.sortKey === k ? (state.sortDir === 'asc' ? ' ↑' : ' ↓') : '';
+        thead.innerHTML = `<tr>
+          <th class="sticky-1"><input type="checkbox" id="chkAll" ${allChecked ? 'checked' : ''} aria-label="Selecionar página atual" /></th>
+          <th class="sticky-2"><button type="button" class="th-sort${state.sortKey === 'nome' ? ' active' : ''}" data-sort="nome">Corretora / CNPJ${sortArrow('nome')}</button></th>
+          <th><button type="button" class="th-sort${state.sortKey === 'etapa' ? ' active' : ''}" data-sort="etapa">Etapa${sortArrow('etapa')}</button></th>
+          <th>Receita / SUSEP</th>
+          <th><button type="button" class="th-sort${state.sortKey === 'cidade' ? ' active' : ''}" data-sort="cidade">Cidade${sortArrow('cidade')}</button></th>
+          <th>Responsável</th>
+          <th><button type="button" class="th-sort${state.sortKey === 'visita' ? ' active' : ''}" data-sort="visita">Próx. visita${sortArrow('visita')}</button></th>
+          ${dados.seguradoras.map(s => `<th class="ins-col" title="${SchmidData.escapeHtml(s.nome)}">${SchmidData.escapeHtml(SchmidData.SEG_SIGLA[s.codigo] || s.nome.slice(0,3).toUpperCase())}</th>`).join('')}
+        </tr>`;
+
+        const chkAll = document.getElementById('chkAll');
+        if (chkAll) chkAll.addEventListener('change', e => api.toggleSelectAllPage(e.target.checked));
+        thead.querySelectorAll('[data-sort]').forEach(btn => {
+          btn.addEventListener('click', () => api.toggleSort(btn.dataset.sort));
+        });
+
+        if (!rows.length) {
+          tbody.innerHTML = `<tr><td colspan="${7 + dados.seguradoras.length}"><div class="empty-state"><h3>Nenhuma corretora encontrada</h3><p>Ajuste os filtros ou a busca para ver resultados.</p></div></td></tr>`;
+          return;
+        }
+
+        tbody.innerHTML = rows.map(c => {
+          const isSel = state.selected.has(c.id);
+          const atrasada = SchmidData.isVisitaAtrasada(c, dados.refDate);
+          const breve = SchmidData.isVisitaEmBreve(c, dados.refDate);
+          const inativa = SchmidData.isReceitaInativa(c);
+          const susepOk = c.susepSituacao === 'ATIVO';
+          const cnt = SchmidData.contarDivergenciasCorretor(c, dados.seguradoras);
+
+          return `<tr class="${isSel ? 'selected' : ''}" data-id="${SchmidData.escapeHtml(c.id)}">
+            <td class="sticky-1" data-noclick="1"><input type="checkbox" class="row-chk" data-id="${SchmidData.escapeHtml(c.id)}" ${isSel ? 'checked' : ''} aria-label="Selecionar ${SchmidData.escapeHtml(c.nome)}" /></td>
+            <td class="sticky-2">
+              <span class="corr-name" title="${SchmidData.escapeHtml(c.nome)}">${SchmidData.escapeHtml(c.nome)}</span>
+              <span class="corr-sub">
+                <span class="mono">${SchmidData.escapeHtml(c.cnpj || 'Sem CNPJ')}</span>
+                ${cnt.diverge ? `<span class="badge badge-error" style="padding:0 5px;font-size:10px">${cnt.diverge} div.</span>` : ''}
+              </span>
+            </td>
+            <td>${SchmidData.etapaBadge(c.etapa)}</td>
+            <td style="white-space:nowrap">
+              <div style="display:flex;gap:4px;align-items:center">
+                <span class="badge ${inativa ? 'badge-error' : (c.situacaoReceita === 'ATIVA' ? 'badge-success' : 'badge-neutral')}" style="font-size:10.5px;padding:1px 6px" title="Situação Receita Federal">${SchmidData.escapeHtml(c.situacaoReceita || 'N/C')}</span>
+                <span class="badge ${susepOk ? 'badge-success' : (c.susepSituacao === 'SUSPENSO' ? 'badge-error' : 'badge-warn')}" style="font-size:10.5px;padding:1px 6px" title="SUSEP: ${SchmidData.escapeHtml(c.susep || 'Sem registro')}">${susepOk ? 'SUSEP OK' : (c.susepSituacao === 'SUSPENSO' ? 'SUSEP SUSP' : 'Sem SUSEP')}</span>
+              </div>
+            </td>
+            <td style="white-space:nowrap">${c.cidade ? `${SchmidData.escapeHtml(c.cidade)}/${SchmidData.escapeHtml(c.uf || 'ES')}` : '<span class="badge badge-warn" style="font-size:10.5px">Sem cidade</span>'}</td>
+            <td style="white-space:nowrap;color:var(--text-secondary)">${SchmidData.escapeHtml(c.responsavel || 'A distribuir')}</td>
+            <td style="white-space:nowrap" class="tabular">
+              ${c.proximaVisita
+                ? `<span class="${atrasada ? 'badge badge-error' : (breve ? 'badge badge-warn' : '')}" style="${atrasada || breve ? 'font-size:11px;padding:1px 7px' : ''}">${SchmidData.fmtDate(c.proximaVisita)}</span>`
+                : '<span style="color:var(--text-muted)">—</span>'}
+            </td>
+            ${dados.seguradoras.map(s => `<td class="ins-col">${SchmidData.renderVinculoChip(c.vinculos && c.vinculos[s.codigo], s.nome)}</td>`).join('')}
+          </tr>`;
+        }).join('');
+
+        tbody.querySelectorAll('.row-chk').forEach(chk => {
+          chk.addEventListener('change', e => {
+            e.stopPropagation();
+            if (chk.checked) state.selected.add(chk.dataset.id);
+            else state.selected.delete(chk.dataset.id);
+            api.render();
+          });
+        });
+
+        tbody.querySelectorAll('tr[data-id]').forEach(tr => {
+          tr.addEventListener('click', e => {
+            if (e.target.closest('[data-noclick]') || e.target.tagName === 'INPUT') return;
+            window.location.href = `ficha.html?id=${encodeURIComponent(tr.dataset.id)}`;
+          });
+        });
+      }
+    });
+  </script>
+</body>
+</html>

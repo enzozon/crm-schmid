@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Variações de Layout (Q11) · Schmid CRM</title>
+  <link rel="icon" type="image/jpeg" href="../assets/logo-schmid.jpg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="estilo.css" />
+  <script src="dados.exemplo.js"></script>
+  <script src="dados.js" onerror="void 0"></script>
+  <script src="shell.js"></script>
+  <style>
+    .var-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-bottom: 24px; }
+    @media (max-width: 1120px) { .var-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 760px) { .var-grid { grid-template-columns: 1fr; } }
+    .var-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: transform 150ms var(--ease-out), border-color 150ms ease, box-shadow 150ms ease;
+    }
+    .var-card:hover { transform: translateY(-3px); border-color: var(--accent); box-shadow: var(--shadow-md); }
+    .var-card.featured { border-color: var(--accent-border); }
+    .var-thumb {
+      position: relative;
+      aspect-ratio: 16 / 10;
+      overflow: hidden;
+      background: var(--bg-canvas);
+      border-bottom: 1px solid var(--border-hairline);
+    }
+    .var-thumb iframe {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 1440px;
+      height: 900px;
+      border: 0;
+      transform-origin: 0 0;
+      pointer-events: none;
+    }
+    .var-body { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+    .var-body h3 { margin: 2px 0 0; font-size: 15px; font-weight: 700; }
+    .var-body p { margin: 0; font-size: 12.5px; color: var(--text-secondary); line-height: 1.45; }
+    .var-foot { margin-top: auto; padding-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  </style>
+</head>
+<body>
+  <div id="appRoot">
+    <section class="hero-banner">
+      <div class="hero-inner">
+        <div>
+          <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>Decisão Q11 · Aprovação visual</div>
+          <h1 class="page-title" style="font-size:24px">Base de Corretores — Galeria de Telas e Variações</h1>
+          <p class="page-desc" style="max-width:68ch">Compare as 3 variações da <strong>Lista da Base</strong>, as 3 variações da <strong>Fila de Revisão</strong> e navegue pelas demais telas (Ficha, Conferência ECharts e Cadastro com consulta de CNPJ). Todas seguem o padrão <strong>Grafite Pro</strong> e suportam modo claro/escuro e <kbd class="kbd">Ctrl K</kbd>.</p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <a href="index.html" class="btn btn-primary">Começar pela Base</a>
+          <a href="conferencia.html" class="btn btn-secondary">Abrir Conferência</a>
+        </div>
+      </div>
+    </section>
+
+    <div class="section-head">
+      <div>
+        <h2 class="section-title diamond">1. Base de Corretores (Lista) — 3 variações</h2>
+        <p class="section-sub">Mesmos filtros, KPIs, chips por seguradora e ações em lote — escolha a densidade que melhor encaixa no dia a dia.</p>
+      </div>
+    </div>
+    <div class="var-grid" id="gridLista"></div>
+
+    <div class="section-head">
+      <div>
+        <h2 class="section-title diamond">2. Fila de Revisão — 3 variações</h2>
+        <p class="section-sub">Mesmas regras da spec 011 (Aprovar / Trocar / Criar nova / Ignorar) — escolha entre foco individual, 2 colunas ou triagem em lote.</p>
+      </div>
+    </div>
+    <div class="var-grid" id="gridFila"></div>
+
+    <div class="section-head">
+      <div>
+        <h2 class="section-title diamond">3. Demais telas do fluxo</h2>
+        <p class="section-sub">Ficha completa com selos Receita/SUSEP, painel de conferência ECharts e formulário de cadastro com consulta CNPJ.</p>
+      </div>
+    </div>
+    <div class="var-grid" id="gridOutras"></div>
+  </div>
+
+  <script>
+    SchmidShell.mount({
+      activeNav: 'variacoes',
+      breadcrumb: [{ label: 'Variações de Layout (Q11)' }]
+    });
+
+    const dados = SchmidData.getDados();
+    const firstId = dados.corretores[0] ? encodeURIComponent(dados.corretores[0].id) : '';
+
+    const grupos = {
+      gridLista: [
+        {
+          href: 'index.html',
+          tag: 'Variação A · Recomendada',
+          featured: true,
+          title: 'Tabela Padrão Grafite Pro',
+          desc: 'KPIs clicáveis no topo, filtros completos e tabela com 1 coluna-chip por seguradora (confere / diverge / não verificado / sem vínculo) + ações em lote.'
+        },
+        {
+          href: 'index-b.html',
+          tag: 'Variação B · Planilha Densa',
+          title: 'Grade Operacional Tipo Planilha',
+          desc: 'Linhas compactas (30px), colunas congeladas (Razão Social + CNPJ), 50 linhas por página e navegação 100% por teclado (↑ ↓ Espaço Enter).'
+        },
+        {
+          href: 'index-c.html',
+          tag: 'Variação C · Cards',
+          title: 'Cartões Visuais Sem Scroll Horizontal',
+          desc: 'Leitura direta de selos Receita/SUSEP, vínculos agrupados, contatos e próxima visita em grade responsiva de 2–3 colunas.'
+        }
+      ],
+      gridFila: [
+        {
+          href: 'revisao.html',
+          tag: 'Variação A · Foco',
+          featured: true,
+          title: 'Item Atual em Destaque + Teclado',
+          desc: 'Comparação clara de dado externo × candidatos com barra de score, atalhos A/T/N/I e setas, barra de progresso e faixa de próximos itens.'
+        },
+        {
+          href: 'revisao-b.html',
+          tag: 'Variação B · 2 Colunas',
+          title: 'Lado a Lado (Linear Inbox)',
+          desc: 'Lista fixa à esquerda com status de cada item e inspetor de decisão à direita; ideal para revisar dezenas de itens seguidos no teclado.'
+        },
+        {
+          href: 'revisao-c.html',
+          tag: 'Variação C · Lote',
+          title: 'Lista com Aprovação em Lote (Pré-aprovados)',
+          desc: 'Destaca todos os itens score ≥ 92 para confirmar em 1 clique e separa a aba de análise manual para os casos ambíguos.'
+        }
+      ],
+      gridOutras: [
+        {
+          href: `ficha.html${firstId ? '?id=' + firstId : ''}`,
+          tag: 'Tela 2 · Ficha',
+          title: 'Ficha da Corretora',
+          desc: 'Selos Verificado na Receita e SUSEP regular, grade planilha × verificado, linha do tempo, contatos, próxima visita e modais de contato/inativação.'
+        },
+        {
+          href: 'conferencia.html',
+          tag: 'Tela 4 · ECharts',
+          title: 'Conferência & Divergências',
+          desc: 'KPIs de cobertura, barras por seguradora, heatmap ECharts corretora × seguradora (e grade colorida) + 3 listas de ação prioritárias.'
+        },
+        {
+          href: 'cadastro.html',
+          tag: 'Tela 5 · Formulário',
+          title: 'Cadastro / Edição com Consulta CNPJ',
+          desc: 'Campo CNPJ com validação de dígito e botão "Consultar Receita" simulado a partir de DADOS, cálculo de próxima visita e prévia em tempo real.'
+        }
+      ]
+    };
+
+    function renderGroup(id, items) {
+      const el = document.getElementById(id);
+      el.innerHTML = items.map(it => `
+        <a href="${it.href}" class="var-card${it.featured ? ' featured' : ''}">
+          <div class="var-thumb">
+            <iframe src="${it.href}" loading="lazy" tabindex="-1" aria-hidden="true" title=""></iframe>
+          </div>
+          <div class="var-body">
+            <div><span class="badge ${it.featured ? 'badge-warn' : 'badge-neutral'}">${it.tag}</span></div>
+            <h3>${it.title}</h3>
+            <p>${it.desc}</p>
+            <div class="var-foot">
+              <span class="mono" style="font-size:11.5px;color:var(--text-muted)">${it.href.split('?')[0]}</span>
+              <span style="font-size:12.5px;font-weight:700;color:var(--accent)">Abrir tela →</span>
+            </div>
+          </div>
+        </a>
+      `).join('');
+    }
+
+    renderGroup('gridLista', grupos.gridLista);
+    renderGroup('gridFila', grupos.gridFila);
+    renderGroup('gridOutras', grupos.gridOutras);
+
+    function scaleThumbs() {
+      document.querySelectorAll('.var-thumb').forEach(box => {
+        const ifr = box.querySelector('iframe');
+        if (ifr) ifr.style.transform = `scale(${box.clientWidth / 1440})`;
+      });
+    }
+    scaleThumbs();
+    new ResizeObserver(scaleThumbs).observe(document.getElementById('pageContainer'));
+  </script>
+</body>
+</html>

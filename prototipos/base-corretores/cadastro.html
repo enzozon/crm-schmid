@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cadastro de Corretora · Schmid CRM</title>
+  <link rel="icon" type="image/jpeg" href="../assets/logo-schmid.jpg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="estilo.css" />
+  <script src="dados.exemplo.js"></script>
+  <script src="dados.js" onerror="void 0"></script>
+  <script src="shell.js"></script>
+</head>
+<body>
+  <div id="appRoot">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title" id="formTitle">Novo Cadastro de Corretora</h1>
+        <p class="page-desc" id="formDesc">Informe o CNPJ e consulte a Receita Federal para preencher razão social, localização e situação cadastral.</p>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <a href="index.html" class="btn btn-secondary btn-sm">← Voltar para base</a>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnLimparForm">Limpar formulário</button>
+      </div>
+    </div>
+
+    <div class="detail-grid" style="grid-template-columns:minmax(0,1fr) 340px">
+      <form id="corrForm" novalidate>
+        <!-- Bloco 1: Consulta CNPJ -->
+        <section class="panel" style="margin-bottom:14px;border-color:var(--accent-border)">
+          <div class="section-head" style="margin-bottom:10px">
+            <div>
+              <h2 class="section-title diamond">1. Identificação & Consulta Receita Federal</h2>
+              <p class="section-sub">BrasilAPI (principal) com reserva ReceitaWS · simula consulta a partir de <code>window.DADOS</code>.</p>
+            </div>
+            <span id="cnpjValidBadge" class="badge badge-neutral">Aguardando CNPJ</span>
+          </div>
+
+          <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
+            <div class="field" style="flex:1;min-width:240px">
+              <label for="fCnpj">CNPJ da corretora *</label>
+              <input type="text" id="fCnpj" class="input mono" maxlength="18" placeholder="00.000.000/0000-00" autocomplete="off" />
+            </div>
+            <button type="button" class="btn btn-primary" id="btnConsultarReceita" style="height:34px">Consultar Receita</button>
+          </div>
+
+          <div style="margin-top:10px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11.5px;color:var(--text-muted)">
+            <span>Testar com CNPJ da base:</span>
+            <span id="sampleCnpjs" style="display:inline-flex;gap:5px;flex-wrap:wrap"></span>
+          </div>
+
+          <div id="receitaResult" hidden style="margin-top:12px;padding:11px 13px;border-radius:var(--radius-md);border:1px solid var(--border-subtle);background:var(--bg-surface-subtle)"></div>
+        </section>
+
+        <!-- Bloco 2: Dados Cadastrais -->
+        <section class="panel" style="margin-bottom:14px">
+          <div class="section-head"><h2 class="section-title diamond">2. Dados cadastrais & SUSEP</h2></div>
+          <div class="form-grid">
+            <div class="field f-8">
+              <label for="fNome">Razão social *</label>
+              <input type="text" id="fNome" class="input" placeholder="Ex.: ALVORADA CORRETORA DE SEGUROS LTDA" required />
+            </div>
+            <div class="field f-4">
+              <label for="fFantasia">Nome fantasia</label>
+              <input type="text" id="fFantasia" class="input" placeholder="Opcional" />
+            </div>
+            <div class="field f-4">
+              <label for="fSituacaoReceita">Situação na Receita</label>
+              <select id="fSituacaoReceita" class="select">
+                <option value="">Não consultada</option>
+                <option value="ATIVA">ATIVA</option>
+                <option value="BAIXADA">BAIXADA</option>
+                <option value="INAPTA">INAPTA</option>
+                <option value="SUSPENSA">SUSPENSA</option>
+                <option value="NULA">NULA</option>
+              </select>
+            </div>
+            <div class="field f-4">
+              <label for="fSusep">Registro SUSEP</label>
+              <input type="text" id="fSusep" class="input mono" placeholder="Ex.: 202010000" />
+            </div>
+            <div class="field f-4">
+              <label for="fSusepSit">Situação SUSEP</label>
+              <select id="fSusepSit" class="select">
+                <option value="">Não verificada</option>
+                <option value="ATIVO">ATIVO (regular)</option>
+                <option value="SUSPENSO">SUSPENSO</option>
+              </select>
+            </div>
+            <div class="field f-6">
+              <label for="fCidade">Cidade</label>
+              <input type="text" id="fCidade" class="input" placeholder="Ex.: Vitória" />
+            </div>
+            <div class="field f-4">
+              <label for="fBairro">Bairro</label>
+              <input type="text" id="fBairro" class="input" placeholder="Ex.: Praia do Canto" />
+            </div>
+            <div class="field f-2" style="grid-column:span 2">
+              <label for="fUf">UF</label>
+              <input type="text" id="fUf" class="input" maxlength="2" value="ES" />
+            </div>
+            <div class="field f-6">
+              <label for="fEtapa">Etapa no funil</label>
+              <select id="fEtapa" class="select">
+                <option value="ativo">Ativo</option>
+                <option value="prospecto">Prospecto</option>
+                <option value="em_contato">Em contato</option>
+                <option value="negociando">Negociando</option>
+                <option value="inativo">Inativo</option>
+                <option value="encerrado">Encerrado</option>
+                <option value="perdido">Perdido</option>
+              </select>
+            </div>
+            <div class="field f-6">
+              <label for="fResp">Responsável comercial</label>
+              <select id="fResp" class="select">
+                <option value="A distribuir">A distribuir</option>
+                <option value="Marina Costa">Marina Costa</option>
+                <option value="Rafael Duarte">Rafael Duarte</option>
+                <option value="Camila Rocha">Camila Rocha</option>
+                <option value="Lucas Peixoto">Lucas Peixoto</option>
+              </select>
+            </div>
+          </div>
+        </section>
+
+        <!-- Bloco 3: Agenda & Contatos -->
+        <section class="panel" style="margin-bottom:14px">
+          <div class="section-head">
+            <h2 class="section-title diamond">3. Agenda de visitas & Contatos</h2>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnAddContato">+ Adicionar contato</button>
+          </div>
+          <div class="form-grid" style="margin-bottom:14px">
+            <div class="field f-4">
+              <label for="fUltVisita">Última visita</label>
+              <input type="date" id="fUltVisita" class="input" />
+            </div>
+            <div class="field f-4">
+              <label for="fIntervalo">Intervalo (dias úteis)</label>
+              <input type="number" id="fIntervalo" class="input tabular" min="1" max="365" value="30" />
+            </div>
+            <div class="field f-4">
+              <label for="fProxVisita">Próxima visita (calculada)</label>
+              <input type="date" id="fProxVisita" class="input" readonly style="opacity:.85" />
+            </div>
+          </div>
+          <div id="contatosContainer" style="display:flex;flex-direction:column;gap:8px"></div>
+        </section>
+
+        <!-- Bloco 4: Vínculos por Seguradora -->
+        <section class="panel" style="margin-bottom:16px">
+          <div class="section-head">
+            <div>
+              <h2 class="section-title diamond">4. Vínculos iniciais por seguradora</h2>
+              <p class="section-sub">Opcional — status informado manualmente fica marcado com fonte <code>manual</code>.</p>
+            </div>
+          </div>
+          <div class="form-grid" id="vinculosFormGrid"></div>
+        </section>
+
+        <div style="display:flex;justify-content:flex-end;gap:10px">
+          <a href="index.html" class="btn btn-secondary">Cancelar</a>
+          <button type="submit" class="btn btn-primary btn-lg">Salvar corretora (simulado)</button>
+        </div>
+      </form>
+
+      <aside>
+        <div class="inspector">
+          <h3 class="inspector-title">Regras da Spec 011</h3>
+          <div class="attr-list">
+            <div class="attr-row">
+              <span class="attr-key">Proteção por procedência</span>
+              <span style="font-size:12.5px;color:var(--text-secondary)">Campos editados no sistema nunca são sobrescritos por futuras reimportações da planilha.</span>
+            </div>
+            <div class="attr-row">
+              <span class="attr-key">Consulta Receita (Q8)</span>
+              <span style="font-size:12.5px;color:var(--text-secondary)">Situações BAIXADA, INAPTA ou SUSPENSA destacam alerta e sugerem revisão antes de ativar.</span>
+            </div>
+            <div class="attr-row">
+              <span class="attr-key">Cálculo de próxima visita</span>
+              <span style="font-size:12.5px;color:var(--text-secondary)">Calculada automaticamente somando dias úteis à última visita (feriados nacionais e do ES).</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="inspector">
+          <h3 class="inspector-title">Prévia em tempo real</h3>
+          <div id="livePreview" style="font-size:12.5px;color:var(--text-secondary)"></div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    const dados = SchmidData.getDados();
+    const params = new URLSearchParams(window.location.search);
+    const editId = params.get('id');
+    const editing = editId ? dados.corretores.find(c => c.id === editId) : null;
+
+    SchmidShell.mount({
+      activeNav: 'cadastro',
+      breadcrumb: [
+        { label: 'Base de Corretores', href: 'index.html' },
+        { label: editing ? `Editar · ${editing.nome}` : 'Novo Cadastro' }
+      ]
+    });
+
+    if (editing) {
+      document.getElementById('formTitle').textContent = 'Editar Corretora';
+      document.getElementById('formDesc').textContent = `Editando ${editing.nome} (${editing.cnpj}). Use "Consultar Receita" para comparar dados atuais com a Receita Federal.`;
+    }
+
+    // Populate 3 sample CNPJ buttons from DADOS (including 1 ATIVA, 1 BAIXADA/INAPTA, 1 sem cidade)
+    const sampleCandidates = [
+      dados.corretores[0],
+      dados.corretores.find(c => SchmidData.isReceitaInativa(c)) || dados.corretores[1],
+      dados.corretores[2]
+    ].filter(Boolean);
+
+    document.getElementById('sampleCnpjs').innerHTML = sampleCandidates.map(c =>
+      `<button type="button" class="chip" data-sample="${SchmidData.escapeHtml(c.cnpj)}">${SchmidData.escapeHtml(c.cnpj)} (${SchmidData.escapeHtml(c.situacaoReceita || 'N/C')})</button>`
+    ).join('');
+    document.querySelectorAll('[data-sample]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.getElementById('fCnpj').value = btn.dataset.sample;
+        updateCnpjBadge();
+        consultarReceita();
+      });
+    });
+
+    // Build 13 insurer selects
+    const statusOpts = '<option value="">Sem vínculo</option>' + Object.entries(SchmidData.STATUS_META)
+      .map(([k, v]) => `<option value="${k}">${SchmidData.escapeHtml(v.label)}</option>`).join('');
+    document.getElementById('vinculosFormGrid').innerHTML = dados.seguradoras.map(s => `
+      <div class="field f-4">
+        <label for="v_${s.codigo}">${SchmidData.escapeHtml(s.nome)}</label>
+        <select id="v_${s.codigo}" class="select">${statusOpts}</select>
+      </div>
+    `).join('');
+
+    function addContatoRow(ct) {
+      const box = document.getElementById('contatosContainer');
+      const row = document.createElement('div');
+      row.className = 'form-grid';
+      row.style.cssText = 'align-items:end;padding:9px 10px;border:1px solid var(--border-hairline);border-radius:var(--radius-sm);background:var(--bg-surface-subtle)';
+      row.innerHTML = `
+        <div class="field f-4"><label>Nome do contato</label><input type="text" class="input ct-nome" value="${SchmidData.escapeHtml((ct && ct.nome) || '')}" placeholder="Ex.: Fernanda Lemos" /></div>
+        <div class="field f-3"><label>Telefone</label><input type="text" class="input mono ct-tel" value="${SchmidData.escapeHtml((ct && ct.telefone) || '')}" placeholder="(27) 99000-0000" /></div>
+        <div class="field f-4"><label>E-mail</label><input type="email" class="input ct-email" value="${SchmidData.escapeHtml((ct && ct.email) || '')}" placeholder="contato@corretora.com.br" /></div>
+        <div style="grid-column:span 1;display:flex;justify-content:flex-end"><button type="button" class="icon-btn" title="Remover contato" aria-label="Remover contato">${SchmidShell.ICONS.close}</button></div>
+      `;
+      row.querySelector('button').addEventListener('click', () => row.remove());
+      box.appendChild(row);
+    }
+
+    function addBusinessDays(isoDate, days) {
+      if (!isoDate || !days) return '';
+      const d = new Date(isoDate + 'T12:00:00Z');
+      let added = 0;
+      while (added < days) {
+        d.setUTCDate(d.getUTCDate() + 1);
+        const wd = d.getUTCDay();
+        if (wd !== 0 && wd !== 6) added++;
+      }
+      return d.toISOString().slice(0, 10);
+    }
+
+    function recalcProximaVisita() {
+      const ult = document.getElementById('fUltVisita').value;
+      const intv = parseInt(document.getElementById('fIntervalo').value, 10) || 0;
+      document.getElementById('fProxVisita').value = (ult && intv > 0) ? addBusinessDays(ult, intv) : '';
+      updatePreview();
+    }
+
+    function updateCnpjBadge() {
+      const val = document.getElementById('fCnpj').value;
+      const dig = SchmidData.onlyDigits(val);
+      const badge = document.getElementById('cnpjValidBadge');
+      if (!dig.length) { badge.className = 'badge badge-neutral'; badge.textContent = 'Aguardando CNPJ'; }
+      else if (dig.length < 14) { badge.className = 'badge badge-warn'; badge.textContent = `${dig.length}/14 dígitos`; }
+      else if (SchmidData.validarCNPJ(dig)) { badge.className = 'badge badge-success'; badge.textContent = 'CNPJ válido (DV OK)'; }
+      else { badge.className = 'badge badge-error'; badge.textContent = 'DV inválido'; }
+    }
+
+    function consultarReceita() {
+      const raw = document.getElementById('fCnpj').value;
+      const dig = SchmidData.onlyDigits(raw);
+      if (dig.length !== 14) {
+        SchmidShell.toast('Informe um CNPJ completo com 14 dígitos para consultar.');
+        return;
+      }
+      const btn = document.getElementById('btnConsultarReceita');
+      btn.disabled = true;
+      btn.textContent = 'Consultando Receita…';
+
+      setTimeout(() => {
+        btn.disabled = false;
+        btn.textContent = 'Consultar Receita';
+
+        const match = dados.corretores.find(c => SchmidData.onlyDigits(c.cnpj) === dig);
+        const rec = match
+          ? {
+              nome: match.nome,
+              fantasia: match.nomeFantasia || '',
+              cidade: match.cidade || 'Vitória',
+              bairro: match.bairro || 'Centro',
+              uf: match.uf || 'ES',
+              situacao: match.situacaoReceita || 'ATIVA',
+              origem: 'Simulado a partir de DADOS'
+            }
+          : {
+              nome: `NOVA PARCEIRA CAPIXABA ${dig.slice(2, 5)} CORRETORA DE SEGUROS LTDA`,
+              fantasia: `Parceira ${dig.slice(2, 5)} Seguros`,
+              cidade: 'Vitória',
+              bairro: 'Enseada do Suá',
+              uf: 'ES',
+              situacao: SchmidData.validarCNPJ(dig) ? 'ATIVA' : 'INAPTA',
+              origem: 'Resposta simulada BrasilAPI (CNPJ novo)'
+            };
+
+        document.getElementById('fNome').value = rec.nome;
+        document.getElementById('fFantasia').value = rec.fantasia;
+        document.getElementById('fCidade').value = rec.cidade;
+        document.getElementById('fBairro').value = rec.bairro;
+        document.getElementById('fUf').value = rec.uf;
+        document.getElementById('fSituacaoReceita').value = rec.situacao;
+
+        const resBox = document.getElementById('receitaResult');
+        const isAtiva = rec.situacao === 'ATIVA';
+        resBox.hidden = false;
+        resBox.style.borderColor = isAtiva ? 'var(--success-border)' : 'var(--error-border)';
+        resBox.innerHTML = `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+            <strong style="color:${isAtiva ? 'var(--success-text)' : 'var(--error-text)'}">
+              ${isAtiva ? '✓ Receita Federal: ATIVA' : '⚠ Receita Federal: ' + SchmidData.escapeHtml(rec.situacao)}
+            </strong>
+            <span class="badge badge-neutral">${SchmidData.escapeHtml(rec.origem)}</span>
+          </div>
+          <div style="font-size:12.5px;color:var(--text-secondary);margin-top:4px">
+            Preenchidos: <strong>${SchmidData.escapeHtml(rec.nome)}</strong> · ${SchmidData.escapeHtml(rec.cidade)} / ${SchmidData.escapeHtml(rec.bairro)} (${SchmidData.escapeHtml(rec.uf)}).
+          </div>
+        `;
+        SchmidShell.toast(`Receita consultada: ${rec.situacao} (${rec.cidade}/${rec.uf}).`);
+        updatePreview();
+      }, 320);
+    }
+
+    function updatePreview() {
+      const nome = document.getElementById('fNome').value.trim() || 'Nova Corretora';
+      const cnpj = document.getElementById('fCnpj').value.trim() || '00.000.000/0000-00';
+      const cid = document.getElementById('fCidade').value.trim() || '—';
+      const uf = document.getElementById('fUf').value.trim() || 'ES';
+      const sit = document.getElementById('fSituacaoReceita').value;
+      const susep = document.getElementById('fSusep').value.trim();
+      const susepSit = document.getElementById('fSusepSit').value;
+      const etapa = document.getElementById('fEtapa').value;
+
+      document.getElementById('livePreview').innerHTML = `
+        <div style="font-weight:700;color:var(--text-primary);font-size:14px;margin-bottom:4px">${SchmidData.escapeHtml(nome)}</div>
+        <div class="mono" style="margin-bottom:8px">${SchmidData.escapeHtml(cnpj)} · ${SchmidData.escapeHtml(cid)}/${SchmidData.escapeHtml(uf)}</div>
+        <div style="display:flex;gap:5px;flex-wrap:wrap">
+          ${SchmidData.etapaBadge(etapa)}
+          ${SchmidData.receitaBadge(sit)}
+          ${SchmidData.susepBadge(susepSit, susep)}
+        </div>
+      `;
+    }
+
+    // Events
+    document.getElementById('fCnpj').addEventListener('input', e => {
+      e.target.value = SchmidData.fmtCNPJ(e.target.value);
+      updateCnpjBadge();
+      updatePreview();
+    });
+    document.getElementById('btnConsultarReceita').addEventListener('click', consultarReceita);
+    document.getElementById('btnAddContato').addEventListener('click', () => addContatoRow());
+    document.getElementById('fUltVisita').addEventListener('change', recalcProximaVisita);
+    document.getElementById('fIntervalo').addEventListener('input', recalcProximaVisita);
+    ['fNome', 'fCidade', 'fUf', 'fSituacaoReceita', 'fSusep', 'fSusepSit', 'fEtapa'].forEach(id => {
+      document.getElementById(id).addEventListener('input', updatePreview);
+      document.getElementById(id).addEventListener('change', updatePreview);
+    });
+
+    document.getElementById('btnLimparForm').addEventListener('click', () => {
+      document.getElementById('corrForm').reset();
+      document.getElementById('fUf').value = 'ES';
+      document.getElementById('receitaResult').hidden = true;
+      document.getElementById('contatosContainer').innerHTML = '';
+      addContatoRow();
+      updateCnpjBadge();
+      updatePreview();
+      SchmidShell.toast('Formulário limpo.');
+    });
+
+    document.getElementById('corrForm').addEventListener('submit', e => {
+      e.preventDefault();
+      const nome = document.getElementById('fNome').value.trim();
+      const cnpj = document.getElementById('fCnpj').value.trim();
+      if (!nome || SchmidData.onlyDigits(cnpj).length !== 14) {
+        SchmidShell.toast('Preencha um CNPJ de 14 dígitos e a Razão Social.');
+        return;
+      }
+      SchmidShell.openModal(`
+        <div class="form-dialog-head">
+          <h3 class="form-dialog-title">Cadastro validado (simulação)</h3>
+          <button type="button" class="icon-btn" onclick="SchmidShell.closeModal()" aria-label="Fechar">${SchmidShell.ICONS.close}</button>
+        </div>
+        <div class="form-dialog-body">
+          <p style="margin:0;font-size:13px;color:var(--text-secondary)">Os dados de <strong>${SchmidData.escapeHtml(nome)}</strong> (<span class="mono">${SchmidData.escapeHtml(cnpj)}</span>) passaram na validação de interface.</p>
+          <p style="margin:0;font-size:12px;color:var(--text-muted)">Este é um protótipo estático sem persistência em banco. Após aprovação das telas, a API da spec 011b fará o salvamento com RLS e procedência por campo.</p>
+        </div>
+        <div class="form-dialog-foot">
+          <button type="button" class="btn btn-secondary" onclick="SchmidShell.closeModal()">Continuar editando</button>
+          <a href="index.html" class="btn btn-primary">Ir para Base</a>
+        </div>
+      `);
+    });
+
+    // Prefill if editing
+    if (editing) {
+      document.getElementById('fCnpj').value = editing.cnpj || '';
+      document.getElementById('fNome').value = editing.nome || '';
+      document.getElementById('fFantasia').value = editing.nomeFantasia || '';
+      document.getElementById('fSituacaoReceita').value = editing.situacaoReceita || '';
+      document.getElementById('fSusep').value = editing.susep || '';
+      document.getElementById('fSusepSit').value = editing.susepSituacao || '';
+      document.getElementById('fCidade').value = editing.cidade || '';
+      document.getElementById('fBairro').value = editing.bairro || '';
+      document.getElementById('fUf').value = editing.uf || 'ES';
+      document.getElementById('fEtapa').value = editing.etapa || 'prospecto';
+      document.getElementById('fResp').value = editing.responsavel || 'A distribuir';
+      document.getElementById('fUltVisita').value = editing.ultimaVisita || '';
+      document.getElementById('fProxVisita').value = editing.proximaVisita || '';
+      dados.seguradoras.forEach(s => {
+        const a = SchmidData.analisarVinculo(editing.vinculos && editing.vinculos[s.codigo]);
+        const sel = document.getElementById('v_' + s.codigo);
+        if (sel && a.efetivo) sel.value = a.efetivo;
+      });
+      if (editing.contatos && editing.contatos.length) editing.contatos.forEach(addContatoRow);
+      else addContatoRow();
+    } else {
+      addContatoRow();
+    }
+
+    updateCnpjBadge();
+    updatePreview();
+  </script>
+</body>
+</html>

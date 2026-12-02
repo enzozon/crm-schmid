@@ -3,6 +3,7 @@
 !.env.bradesco.example
 mise.local.toml
 dados-reais/
+prototipos/base-corretores/dados.js
 
 # agentes
 .tasks/
