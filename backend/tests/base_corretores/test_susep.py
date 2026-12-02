@@ -344,3 +344,23 @@ def test_mudou_durante_consulta_nao_grava_nem_cria_revisao(
         "SELECT 1 FROM fila_revisao WHERE tipo = 'divergencia_susep'"
         " AND payload->>'motivo' = 'situacao'",
     )
+
+
+def test_cpf_mascarado_da_susep(tmp_path: Path) -> None:
+    cpf = "01234567890"
+
+    def com(mascara: str) -> httpx.Client:
+        reg = resposta(cpf)
+        reg["retorno"]["registros"][0]["cpfCnpj"] = mascara
+        return cliente(lambda req: httpx.Response(200, json=reg))
+
+    def consultar(mascara: str, pasta: str) -> Any:
+        d = tmp_path / pasta
+        d.mkdir()
+        return consultar_susep(cpf, d, com(mascara), lambda s: None)
+
+    assert isinstance(consultar("***345678**", "ok"), RegistroSusep)
+    assert consultar("***999999**", "outro") == "falha"
+    assert consultar("**345678**", "forma1") == "falha"
+    assert consultar("***345678*", "forma2") == "falha"
+    assert consultar("***34567890", "forma3") == "falha"

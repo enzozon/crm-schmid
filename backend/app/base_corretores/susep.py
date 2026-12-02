@@ -8,6 +8,7 @@ Falha não entra no cache.
 """
 
 import json
+import re
 import time
 from collections import Counter
 from collections.abc import Callable
@@ -41,6 +42,13 @@ def _digitos(valor: object) -> str:
     return "".join(c for c in str(valor) if c.isdigit())
 
 
+def _mesmo_documento(devolvido: object, documento: str) -> bool:
+    # A API devolve o CPF de PF mascarado (***dddddd**, miolo = documento[3:9]).
+    if len(documento) == 11 and (m := re.fullmatch(r"\*{3}(\d{6})\*{2}", str(devolvido))):
+        return m.group(1) == documento[3:9]
+    return _digitos(devolvido).zfill(len(documento)) == documento
+
+
 def _interpretar(d: object, documento: str) -> RegistroSusep | None | Literal["falha"]:
     ret = d.get("retorno") if isinstance(d, dict) else None
     if not isinstance(ret, dict):
@@ -55,7 +63,7 @@ def _interpretar(d: object, documento: str) -> RegistroSusep | None | Literal["f
     g = regs[0]
     if len(documento) not in (11, 14):
         return "falha"
-    if _digitos(g.get("cpfCnpj")).zfill(len(documento)) != documento:
+    if not _mesmo_documento(g.get("cpfCnpj"), documento):
         return "falha"
     return RegistroSusep(
         str(g.get("corretorId") or "").strip(),
