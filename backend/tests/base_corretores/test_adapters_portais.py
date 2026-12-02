@@ -8,6 +8,7 @@ from app.base_corretores.adapters import (
     FONTES,
     PARCIAIS,
     bradesco_csv,
+    consolidada_xlsx,
     ezze_csv,
     justos_csv,
     suhai_csv,
@@ -194,3 +195,42 @@ def test_portal_novo_linha_malformada(ler, tmp_path: Path) -> None:  # type: ign
     f.write_text(BRADESCO + "1;SEGREDO\n", encoding="utf-8-sig")
     with pytest.raises(ValueError, match="^Registro malformado na linha 2$"):
         ler(f)
+
+
+def _hash12(t: str) -> str:
+    return hashlib.sha256(t.encode()).hexdigest()[:12]
+
+
+def test_consolidada_contagem_e_normalizacao() -> None:
+    from tests.fixtures.base_corretores.gerar_planilha import ALFA, CPF, FICT_B, FICT_C, GAMA
+
+    f = FIX / "consolidada_ficticia.xlsx"
+    ler = consolidada_xlsx.ler
+    axa, exc, pot = ler(f, "axa"), ler(f, "excelsior"), ler(f, "pottencial")
+    assert (len(axa), len(exc), len(pot)) == (2, 3, 3)  # cabeçalho repetido e linha vazia fora
+    assert axa[0] == RegistroFonte(ALFA, "ALFA CORRETORA DE SEGUROS LTDA", ALFA, None, None)
+    assert axa[1].cnpj == FICT_C  # máscara removida
+    assert pot[0].codigo == FICT_B  # "Potencial" (um t) vira pottencial
+    assert pot[1].cnpj is None and pot[1].codigo.startswith("sem-doc-")  # sem documento
+    assert pot[2].cnpj is None and pot[2].codigo == "pf-" + _hash12(CPF)
+    # observação e "Não confirmado": cnpj None, CNPJ só como sugestão
+    assert (exc[1].cnpj, exc[1].cnpj_sugerido) == (None, GAMA)
+    assert exc[1].observacao and exc[1].codigo.startswith("sem-doc-")
+    assert exc[2].cnpj is None and exc[2].cnpj_sugerido is not None
+
+
+def test_consolidada_dv_invalido_cita_linha(tmp_path: Path) -> None:
+    from openpyxl import load_workbook
+
+    f = tmp_path / "c.xlsx"
+    wb = load_workbook(FIX / "consolidada_ficticia.xlsx")
+    wb.active["C2"] = "11.222.333/0001-99"  # type: ignore[index]
+    wb.save(f)
+    with pytest.raises(ValueError, match="linha 2") as exc:
+        consolidada_xlsx.ler(f, "axa")
+    assert "11222333" not in str(exc.value)
+
+
+def test_consolidada_registrada_e_completa() -> None:
+    for chave in ("axa", "excelsior", "pottencial"):
+        assert chave in ADAPTERS and chave not in PARCIAIS and chave not in FONTES

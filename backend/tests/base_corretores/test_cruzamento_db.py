@@ -10,6 +10,7 @@ from openpyxl import load_workbook
 from sqlalchemy import Engine, text
 
 from app import cli
+from app.base_corretores.adapters import ADAPTERS
 from app.base_corretores.cruzamento import cruzar
 from app.base_corretores.matcher import RegistroFonte
 from app.base_corretores.resolver_nome import resolver_registros
@@ -109,7 +110,7 @@ def test_seguradora_desconhecida(owner_engine: Engine, tenant: uuid.UUID) -> Non
 
 def test_cli_recusa_seguradora_sem_adapter(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit):
-        cli.main(["base-corretores", "cruzar", "axa", "x.csv", "--tenant", str(uuid.uuid4())])
+        cli.main(["base-corretores", "cruzar", "metlife", "x.csv", "--tenant", str(uuid.uuid4())])
     assert "invalid choice" in capsys.readouterr().err
 
 
@@ -372,3 +373,30 @@ def test_fonte_unica_susep_fora_da_base_vira_possivel_nova(
     (payload,) = [p for p in itens(owner_engine, "match_nome") if p["codigo"] == "700"]
     assert payload["cnpj_resolvido"] == novo and payload["origem_cnpj"] == "fonte_unica_susep"
     assert payload["candidatos_susep"][0]["situacao"] == "Ativo"
+
+
+def test_cli_excelsior_consolidada(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    carregar(owner_engine, tenant)
+    arq = (
+        Path(__file__).parent.parent / "fixtures" / "base_corretores" / "consolidada_ficticia.xlsx"
+    )
+    with owner_engine.begin() as conn:
+        c = cruzar(conn, tenant, "excelsior", ADAPTERS["excelsior"](arq), False).contagem
+    assert c["auto"] == 1  # só a linha com CNPJ documentado (ALFA)
+    v = consultar(
+        owner_engine,
+        "SELECT v.* FROM vinculos_seguradora v JOIN corretores c ON c.id = v.corretor_id"
+        " WHERE v.seguradora = 'excelsior' AND c.documento = :d",
+        d=ALFA,
+    )
+    assert v[0].status_verificado == "cadastrado"
+    # GAMA entrou só por nome (observação): sem vínculo verificado, item com a sugestão
+    assert not consultar(
+        owner_engine,
+        "SELECT 1 FROM vinculos_seguradora v JOIN corretores c ON c.id = v.corretor_id"
+        " WHERE v.seguradora = 'excelsior' AND c.documento = :d"
+        " AND v.status_verificado IS NOT NULL",
+        d=GAMA,
+    )
+    gama = [p for p in itens(owner_engine, "match_nome") if p.get("cnpj_sugerido") == GAMA]
+    assert len(gama) == 1 and gama[0]["observacao"].startswith("Foi localizado")

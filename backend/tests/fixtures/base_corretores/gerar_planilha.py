@@ -101,5 +101,47 @@ def gerar(destino: Path = DESTINO) -> None:
     wb.save(destino)
 
 
+DESTINO_CONSOLIDADA = Path(__file__).with_name("consolidada_ficticia.xlsx")
+CAB_CONSOLIDADA = [
+    "Nº", "Corretora", "CPF/CNPJ", "Tipo", "Situação na base", "Status na base", "Linha na base",
+    "Observação", "Seguradora", "Assessoria", "Razão social", "Data Base", "Canal", "KAM",
+    "Produtor",
+]  # fmt: skip
+OBS_DEDUZIDO = "Foi localizado um cadastro com nome semelhante, mas sem evidência suficiente."
+FICT_A = gerar_cnpj("998877660001")
+FICT_B = gerar_cnpj("887766550001")
+FICT_C = gerar_cnpj("776655440001")
+
+
+def mascarar(d: str) -> str:
+    return f"{d[:2]}.{d[2:5]}.{d[5:8]}/{d[8:12]}-{d[12:]}"
+
+
+def _lin(nome: str | None, doc: str | None, seg: str | None, tipo: str = "Pessoa Jurídica",
+         obs: str | None = None) -> list[Any]:  # fmt: skip
+    return [None, nome, doc, tipo, None, None, None, obs, seg] + [None] * 6
+
+
+def gerar_consolidada(destino: Path = DESTINO_CONSOLIDADA) -> None:
+    """Layout da planilha consolidada AXA/Excelsior/Pottencial (Q30), dados fictícios."""
+    wb = Workbook()
+    aba = wb.active
+    assert aba is not None
+    aba.title = "Vínculos por seguradora"
+    aba.append(CAB_CONSOLIDADA)
+    aba.append(_lin(NOME_ALFA, mascarar(ALFA), "AXA"))
+    aba.append(_lin(NOME_ALFA, mascarar(ALFA), "Excelsior"))
+    aba.append(_lin("GAMA CORRETORA", mascarar(GAMA), "Excelsior", obs=OBS_DEDUZIDO))
+    aba.append(_lin("IOTA CORRETORA FICTICIA", mascarar(FICT_A), "Excelsior", "Não confirmado"))
+    aba.append(_lin(None, None, None))  # linha em branco
+    aba.append(CAB_CONSOLIDADA)  # cabeçalho repetido no meio
+    aba.append(_lin("KAPPA CORRETORA FICTICIA", mascarar(FICT_B), "Potencial"))
+    aba.append(_lin("LAMBDA CORRETORA FICTICIA", None, "Potencial"))
+    aba.append(_lin("Fulano Corretor Fictício", mascarar(CPF), "Potencial", "Pessoa Física"))
+    aba.append(_lin("MI CORRETORA FICTICIA", mascarar(FICT_C), "AXA"))
+    wb.save(destino)
+
+
 if __name__ == "__main__":
     gerar()
+    gerar_consolidada()

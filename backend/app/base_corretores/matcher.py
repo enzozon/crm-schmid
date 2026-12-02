@@ -17,6 +17,8 @@ class RegistroFonte(NamedTuple):
     status_no_portal: str | None
     truncado_em: int | None
     origem_cnpj: str | None = None  # como o CNPJ foi resolvido pelo nome (Q29)
+    cnpj_sugerido: str | None = None  # CNPJ deduzido pela fonte, nunca prova (Q30)
+    observacao: str | None = None  # texto da fonte sobre a dedução (Q30)
 
 
 class CorretorBase(NamedTuple):

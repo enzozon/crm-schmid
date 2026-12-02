@@ -85,6 +85,9 @@ def cruzar(
             payload["motivo"] = motivo
         if reg.origem_cnpj:
             payload["origem_cnpj"] = reg.origem_cnpj
+        if reg.cnpj_sugerido:
+            payload["cnpj_sugerido"] = reg.cnpj_sugerido
+            payload["observacao"] = reg.observacao
         ex = (extras or {}).get(reg.codigo, {})
         if ex.get("candidatos_susep"):
             payload["candidatos_susep"] = ex["candidatos_susep"]
