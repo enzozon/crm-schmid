@@ -16,7 +16,7 @@ from sqlalchemy import Connection
 
 from app.base_corretores.importador import _Carga, inserir_revisao
 from app.base_corretores.matcher import Candidato, CorretorBase, RegistroFonte, casar
-from app.base_corretores.planilha import mapear_status
+from app.base_corretores.planilha import mapear_status_portal
 
 NEGATIVOS = {
     "sem_cadastro", "nao_verificado", "nao_tem_interesse", "outra_assessoria", "nao_aprovado",
@@ -161,8 +161,9 @@ def cruzar(
                 n=nome,
                 cod=reg.codigo,
             )
-        bruto = (reg.status_no_portal or "").strip()
-        mapeado = mapear_status(bruto) if bruto else "cadastrado"
+        # None = fonte sem coluna de status (presença = cadastrado); "" = status em branco
+        bruto = None if reg.status_no_portal is None else reg.status_no_portal.strip()
+        mapeado = "cadastrado" if bruto is None else mapear_status_portal(bruto)
         status = mapeado or "nao_verificado"  # desconhecido nunca vira cadastrado
         planilha = carga.sql(
             "INSERT INTO vinculos_seguradora (tenant_id, corretor_id, seguradora,"

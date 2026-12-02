@@ -22,8 +22,9 @@ def ler(caminho: Path) -> list[RegistroFonte]:
             nome, bruto = linha["Nome"].strip(), linha["CNPJ/CPF"]
             doc = normalizar_documento(bruto)
             cnpj = doc.digitos if doc.tipo == "pj" else None  # PF fica fora
-            codigo = re.sub(r"\D", "", linha["SUSEP"]) or re.sub(r"\D", "", bruto)
-            if not nome or not codigo:
+            susep = re.sub(r"\D", "", linha["SUSEP"])
+            codigo = susep or re.sub(r"\D", "", bruto)
+            if not nome or not codigo or (doc.motivo and not susep):
                 raise ValueError(f"Registro malformado na linha {n}")
             registros.append(RegistroFonte(codigo, nome, cnpj, None, None))
     return registros

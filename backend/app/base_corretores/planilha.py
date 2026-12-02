@@ -35,10 +35,11 @@ _STATUS = {
     "SEM CADASTRO": "sem_cadastro",
     "NAO APROVADO": "nao_aprovado",
     "PRODUTOR": "produtor",
-    "ATIVO": "cadastrado",  # portais: Youse, Suhai, Ezze
-    "AGUARDANDO DE ACORDO": "em_processo",  # Youse
     "": "nao_verificado",
 }
+
+# Status dos CSVs de portal (Youse, Suhai, Ezze); a planilha não os aceita.
+_STATUS_PORTAL = {"ATIVO": "cadastrado", "AGUARDANDO DE ACORDO": "em_processo"}
 
 # campo -> título normalizado da coluna (linha 2 da aba OFICIAL)
 _COLUNAS = {
@@ -82,6 +83,12 @@ class LinhaPlanilha:
 def mapear_status(texto: str | None) -> str | None:
     """Texto da planilha -> status_vinculo; None se desconhecido."""
     return _STATUS.get(normalizar_nome(texto or ""))
+
+
+def mapear_status_portal(texto: str | None) -> str | None:
+    """Status bruto de portal -> status_vinculo; None (vazio ou desconhecido) vai à revisão."""
+    chave = normalizar_nome(texto or "")
+    return (_STATUS_PORTAL.get(chave) or _STATUS.get(chave)) if chave else None
 
 
 def _texto(valor: Any) -> str | None:

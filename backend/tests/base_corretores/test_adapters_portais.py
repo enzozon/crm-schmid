@@ -12,7 +12,7 @@ from app.base_corretores.adapters import (
     youse_csv,
 )
 from app.base_corretores.matcher import RegistroFonte
-from app.base_corretores.planilha import mapear_status
+from app.base_corretores.planilha import mapear_status, mapear_status_portal
 
 FIX = Path(__file__).parent.parent / "fixtures" / "base_corretores"
 C1, C2 = "11222333000181", "44555666000181"
@@ -64,9 +64,48 @@ def test_justos_linha_malformada(tmp_path: Path) -> None:
 
 
 def test_status_dos_portais() -> None:
-    assert mapear_status("Ativo") == "cadastrado"
-    assert mapear_status("Aguardando de acordo") == "em_processo"
-    assert mapear_status("Inativo") is None  # sem status equivalente: vai à revisão
+    assert mapear_status_portal("Ativo") == "cadastrado"
+    assert mapear_status_portal("Aguardando de acordo") == "em_processo"
+    assert mapear_status_portal("Em processo") == "em_processo"  # cai no mapa da planilha
+    assert mapear_status_portal("Inativo") is None  # sem equivalente: vai à revisão
+    assert mapear_status_portal("") is None  # portal com status em branco: revisão
+    assert mapear_status_portal(None) is None
+
+
+def test_planilha_nao_aceita_status_de_portal() -> None:
+    assert mapear_status("Ativo") is None  # célula "Ativo" na planilha segue desconhecida
+    assert mapear_status("Aguardando de acordo") is None
+
+
+def test_status_em_branco_do_portal_e_preservado(tmp_path: Path) -> None:
+    f = tmp_path / "x.csv"
+    f.write_text("codigo;nome;cnpj;status\n1;OK;;\n", encoding="utf-8-sig")
+    assert youse_csv.ler(f)[0].status_no_portal == ""  # não None: None = "presença"
+
+
+def test_cabecalho_errado_ou_arquivo_vazio(tmp_path: Path) -> None:
+    f = tmp_path / "x.csv"
+    f.write_text("nome;codigo;cnpj;status\n1;OK;;Ativo\n", encoding="utf-8-sig")
+    with pytest.raises(ValueError, match="linha 1"):
+        youse_csv.ler(f)
+    f.write_text("", encoding="utf-8")
+    with pytest.raises(ValueError, match="linha 1"):
+        ezze_csv.ler(f)
+
+
+@pytest.mark.parametrize("doc", ["123", ""])
+def test_justos_documento_invalido_sem_susep(doc: str, tmp_path: Path) -> None:
+    f = tmp_path / "j.csv"
+    f.write_text(f"Nome;CNPJ/CPF;SUSEP\nSEGREDO;{doc};\n", encoding="utf-8-sig")
+    with pytest.raises(ValueError, match="linha 2") as exc:
+        justos_csv.ler(f)
+    assert "SEGREDO" not in str(exc.value)
+
+
+def test_justos_documento_invalido_com_susep_fica_sem_cnpj(tmp_path: Path) -> None:
+    f = tmp_path / "j.csv"
+    f.write_text("Nome;CNPJ/CPF;SUSEP\nOK;123;999\n", encoding="utf-8-sig")
+    assert justos_csv.ler(f) == [RegistroFonte("999", "OK", None, None, None)]
 
 
 def test_registro_completo_nao_parcial() -> None:

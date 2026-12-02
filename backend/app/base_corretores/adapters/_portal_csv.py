@@ -11,7 +11,9 @@ def ler_coletado(caminho: Path) -> list[RegistroFonte]:
     registros: list[RegistroFonte] = []
     with caminho.open(encoding="utf-8-sig", newline="") as f:
         leitor = csv.reader(f, delimiter=";")
-        next(leitor, None)
+        cab = next(leitor, None)
+        if not cab or cab[0].strip() != "codigo":
+            raise ValueError("Cabeçalho malformado na linha 1")
         for n, linha in enumerate(leitor, start=2):
             if not linha:
                 continue
@@ -22,8 +24,6 @@ def ler_coletado(caminho: Path) -> list[RegistroFonte]:
                 raise ValueError(f"Documento inválido na linha {n}")
             cnpj = doc.digitos if doc and doc.tipo == "pj" else None
             registros.append(
-                RegistroFonte(
-                    linha[0].strip(), linha[1].strip(), cnpj, linha[3].strip() or None, None
-                )
+                RegistroFonte(linha[0].strip(), linha[1].strip(), cnpj, linha[3].strip(), None)
             )
     return registros
