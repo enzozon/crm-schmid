@@ -27,8 +27,10 @@ import sys
 from collections.abc import Callable
 from datetime import date
 from pathlib import Path
+from typing import Any
 from uuid import UUID
 
+import httpx
 from fastapi import HTTPException
 from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.exc import DBAPIError
@@ -42,6 +44,7 @@ from app.base_corretores.exportar_prototipo import exportar
 from app.base_corretores.importador import importar as importar_planilha
 from app.base_corretores.planilha import ErroPlanilha, ler_planilha
 from app.base_corretores.receita import adotar_receita, cliente_http, enriquecer
+from app.base_corretores.resolver_nome import buscar_susep_nome, resolver_registros
 from app.base_corretores.revisao import aplicar_revisao_xlsx, gerar_revisao_xlsx
 from app.base_corretores.susep import cruzar_susep
 from app.db import make_app_engine, sqlalchemy_url
@@ -275,7 +278,12 @@ def cruzar_susep_cli(tenant: UUID, cache: Path, renovar: bool) -> int:
 
 
 def cruzar_cli(
-    seguradora: str, arquivo: Path, tenant: UUID, parcial: bool, saida: Path | None
+    seguradora: str,
+    arquivo: Path,
+    tenant: UUID,
+    parcial: bool,
+    saida: Path | None,
+    resolver: bool = True,
 ) -> int:
     """Cruza a lista da seguradora (spec 011, regras 10–12) numa transação e grava o xlsx;
     imprime só o Counter (nada de dado de corretor)."""
@@ -292,12 +300,39 @@ def cruzar_cli(
         print("Não foi possível ler o arquivo.", file=sys.stderr)
         return 2
     parcial = parcial or seguradora in PARCIAIS
+    extras: dict[str, dict[str, Any]] = {}
     saida = saida or RELATORIOS / f"cruzamento_{seguradora}_{date.today()}.xlsx"
     engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
     try:
         with engine.begin() as conn:
+            if resolver and seguradora in PARCIAIS and any(r.cnpj is None for r in registros):
+                conn.execute(text("SELECT set_config('app.tenant', :s, true)"), {"s": str(tenant)})
+                base = [
+                    (d, n)
+                    for d, nome, razao in conn.execute(
+                        text(
+                            "SELECT documento, nome, razao_social_receita FROM corretores"
+                            " WHERE tenant_id = :t AND tipo = 'pj' AND documento IS NOT NULL"
+                            " AND anonimizado_em IS NULL"
+                        ),
+                        {"t": tenant},
+                    )
+                    for n in (nome, razao)
+                    if n
+                ]
+                with httpx.Client(timeout=30) as http:
+                    registros, origens = resolver_registros(
+                        registros, base, lambda t: buscar_susep_nome(t, http), extras
+                    )
+                print(f"CNPJ pelo nome: {dict(origens)}")
             resultado = cruzar(
-                conn, tenant, seguradora, registros, parcial, FONTES.get(seguradora, "portal")
+                conn,
+                tenant,
+                seguradora,
+                registros,
+                parcial,
+                FONTES.get(seguradora, "portal"),
+                extras,
             )
             relatorios.gerar_cruzamento_xlsx(
                 conn, tenant, seguradora, saida, resultado, {r.codigo for r in registros}, parcial
@@ -505,6 +540,7 @@ def main(argv: list[str] | None = None) -> int:
     cru.add_argument("--tenant", required=True, type=UUID)
     cru.add_argument("--parcial", action="store_true", help="ausência vira conferir no portal")
     cru.add_argument("--saida", type=Path)
+    cru.add_argument("--sem-resolver", action="store_true", help="não resolve CNPJ pelo nome")
     rel = base_acoes.add_parser("relatorio", help="gera relatório xlsx a partir do banco")
     rel.add_argument("tipo", choices=sorted(RELATORIOS_TIPOS))
     rel.add_argument("--tenant", required=True, type=UUID)
@@ -531,7 +567,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.comando == "base-corretores" and args.acao == "aplicar-revisao":
         return aplicar_revisao_cli(args.arquivo, args.tenant, args.gestor)
     if args.comando == "base-corretores" and args.acao == "cruzar":
-        return cruzar_cli(args.seguradora, args.arquivo, args.tenant, args.parcial, args.saida)
+        return cruzar_cli(
+            args.seguradora,
+            args.arquivo,
+            args.tenant,
+            args.parcial,
+            args.saida,
+            not args.sem_resolver,
+        )
     if args.comando == "base-corretores" and args.acao == "relatorio":
         return relatorio_cli(args.tipo, args.tenant, args.saida)
     if args.comando == "base-corretores" and args.acao == "enriquecer-receita":

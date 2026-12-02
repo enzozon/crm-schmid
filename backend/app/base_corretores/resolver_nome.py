@@ -5,12 +5,17 @@ em silêncio filtros desconhecidos e devolve a base inteira: página cheia após
 """
 
 import re
+import threading
+import time
 import unicodedata
+from collections import Counter
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Literal, NamedTuple
 
 import httpx
 
+from app.base_corretores.matcher import RegistroFonte
 from app.base_corretores.normalizacao import normalizar_documento
 from app.base_corretores.susep import URL
 
@@ -19,24 +24,23 @@ _SUFIXOS = {"LTDA", "ME", "EPP", "EIRELI", "S", "A", "SA", "SS"}
 _SUFIXOS |= {"DE", "DA", "DO", "E", "DOS", "DAS"}
 
 
-def _canon(t: str) -> str:
-    if t.startswith("ADMIN") or t in ("ADMR", "ADMC"):
-        return "ADM"
-    if t.startswith("SEGU") or t == "SEGS":
-        return "SEG"
-    return t
+_LONGAS = {"ADM": "ADMINISTRADORA", "ADMR": "ADMINISTRADORA", "ADMC": "ADMINISTRADORA"}
+_LONGAS |= {"ADMIN": "ADMINISTRADORA", "SEG": "SEGUROS", "SEGS": "SEGUROS"}
 
 
-def chave(nome: str) -> list[str]:
+def chave(nome: str, canonico: bool = True) -> list[str]:
+    """Palavras sem sufixos. Canônico expande abreviações (menos a 1ª palavra, que identifica)."""
     s = unicodedata.normalize("NFKD", nome or "").encode("ascii", "ignore").decode().upper()
-    palavras = (_canon(t) for t in re.sub(r"[^A-Z0-9]+", " ", s).split())
-    return [t for t in palavras if t not in _SUFIXOS]
+    palavras = [t for t in re.sub(r"[^A-Z0-9]+", " ", s).split() if t not in _SUFIXOS]
+    if canonico:
+        palavras = palavras[:1] + [_LONGAS.get(t, t) for t in palavras[1:]]
+    return palavras
 
 
-def _palavras(nome: str, truncado_em: int | None) -> tuple[list[str], bool]:
+def _palavras(nome: str, truncado_em: int | None, canonico: bool = True) -> tuple[list[str], bool]:
     """Palavras da chave; truncado só se o nome enche o limite da fonte. Descarta a última."""
     truncado = truncado_em is not None and len((nome or "").strip()) >= truncado_em
-    q = chave(nome)
+    q = chave(nome, canonico)
     return (q[:-1] if truncado and len(q) > 1 else q), truncado
 
 
@@ -79,11 +83,12 @@ def resolver(
     palavras, _ = _palavras(nome, truncado_em)
     if not palavras:
         return "falha"
-    # nunca manda palavra cortada à API (a última já saiu de `palavras`)
-    termo = palavras[0] if len(palavras[0]) >= 3 else " ".join(palavras[:2])
+    # termo com as palavras originais (sem expansão); a última, que pode estar cortada, não vai
+    orig, _ = _palavras(nome, truncado_em, canonico=False)
+    termo = orig[0] if len(orig[0]) >= 3 else " ".join(orig[:2])
     regs = buscar(termo)
     if regs is not None and len(regs) >= PAGINA:
-        regs = buscar(" ".join(palavras[:2])) if len(palavras) > 1 else None
+        regs = buscar(" ".join(orig[:2])) if len(orig) > 1 else None
         if regs is not None and len(regs) >= PAGINA:
             regs = None  # ainda cheia: não dá para saber, nunca casa
     if regs is None:
@@ -99,7 +104,9 @@ def resolver(
     comum = set(a) & set(b)
     if len(comum) == 1:
         return Resolucao(comum.pop(), "base+susep", a, cands)
-    if len(chave(nome)) >= 2:  # nome de uma palavra só é genérico demais para fonte única
+    if (
+        len(palavras) >= 2
+    ):  # nome de uma palavra só (após o corte) é genérico demais para fonte única
         if len(a) == 1 and not b:
             return Resolucao(a[0], "fonte_unica_base", a, cands)
         if len(b) == 1 and not a:
@@ -125,3 +132,49 @@ def buscar_susep_nome(termo: str, cliente: httpx.Client) -> list[dict[str, Any]]
     if total <= len(regs) or len(regs) == PAGINA:
         return regs
     return None  # total maior que a página não cheia: resposta incompleta
+
+
+def resolver_registros(
+    registros: list[RegistroFonte],
+    base: list[tuple[str, str]],
+    buscar: Callable[[str], list[dict[str, Any]] | None],
+    extras: dict[str, dict[str, Any]] | None = None,
+    intervalo: float = 1.0,
+) -> tuple[list[RegistroFonte], Counter[str]]:
+    """Resolve o CNPJ dos registros sem CNPJ (6 threads, >= `intervalo` s entre pedidos de cada
+    uma). `extras[codigo]['candidatos_susep']` recebe os candidatos dos não resolvidos."""
+    local = threading.local()
+
+    def espacada(termo: str) -> list[dict[str, Any]] | None:
+        espera = intervalo - (time.monotonic() - getattr(local, "ultimo", -intervalo))
+        if espera > 0:
+            time.sleep(espera)
+        try:
+            return buscar(termo)
+        finally:
+            local.ultimo = time.monotonic()
+
+    pendentes = [r for r in registros if r.cnpj is None]
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        res = list(pool.map(lambda r: resolver(r.nome, r.truncado_em, base, espacada), pendentes))
+    por_id = {id(r): x for r, x in zip(pendentes, res, strict=True)}
+    contagem: Counter[str] = Counter()
+    saida: list[RegistroFonte] = []
+    for r in registros:
+        x = por_id.get(id(r))
+        if x is None:
+            saida.append(r)
+        elif x == "falha":
+            contagem["falha"] += 1
+            saida.append(r)
+        elif x.cnpj:
+            contagem[x.origem or ""] += 1
+            saida.append(r._replace(cnpj=x.cnpj, origem_cnpj=x.origem))
+        else:
+            contagem["fila"] += 1
+            saida.append(r)
+            if extras is not None and x.candidatos_susep:
+                extras.setdefault(r.codigo, {})["candidatos_susep"] = [
+                    {"cnpj": c, "nome": n, "situacao": s} for c, n, s in x.candidatos_susep
+                ]
+    return saida, contagem

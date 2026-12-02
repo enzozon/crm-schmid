@@ -12,6 +12,7 @@ from sqlalchemy import Engine, text
 from app import cli
 from app.base_corretores.cruzamento import cruzar
 from app.base_corretores.matcher import RegistroFonte
+from app.base_corretores.resolver_nome import resolver_registros
 from tests.base_corretores.test_adapter_mapfre import FIXTURE as MAPFRE
 from tests.base_corretores.test_importador_db import carregar, consultar
 from tests.fixtures.base_corretores.gerar_planilha import ALFA, BETA, GAMA, ZETA
@@ -137,7 +138,15 @@ def test_cli_zurich_sem_cnpj_nunca_gera_ausente_na_fonte(
         "codigo;nome;cnpj;status_no_portal;data_coleta\n900;OMEGA FICTICIA XYZ;;;2026-12-01\n",
         encoding="utf-8-sig",
     )
-    argv = ["base-corretores", "cruzar", "zurich", str(lista), "--tenant", str(tenant)]
+    argv = [
+        "base-corretores",
+        "cruzar",
+        "zurich",
+        str(lista),
+        "--tenant",
+        str(tenant),
+        "--sem-resolver",
+    ]
     assert cli.main(argv) == 0  # sem --parcial: Zurich é parcial (sem CNPJ na fonte)
     assert "'divergencia_status'" not in capsys.readouterr().out
     motivos = [p["motivo"] for p in itens(owner_engine, "divergencia_status")]
@@ -244,3 +253,80 @@ def test_cli_aceita_youse(owner_engine: Engine, tenant: uuid.UUID, tmp_path: Pat
     youse = Path(__file__).parent.parent / "fixtures" / "base_corretores" / "youse_ficticio.csv"
     argv = ["base-corretores", "cruzar", "youse", str(youse), "--tenant", str(tenant)]
     assert cli.main([*argv, "--saida", str(tmp_path / "c.xlsx")]) == 0
+
+
+NOME_CORTADO = "ALFA CORRETORA DE SEGUROS LTDA"  # 30 caracteres: nome cortado da Mapfre
+
+
+def _sus(*docs: str) -> Any:
+    return lambda termo: [
+        {"cpfCnpj": d, "nome": "ALFA CORRETORA DE SEGUROS LTDA", "situacao": "Ativo"} for d in docs
+    ]
+
+
+def resolvido(
+    owner_engine: Engine, tenant: uuid.UUID, *docs: str, base: bool = True
+) -> tuple[list[RegistroFonte], dict[str, dict[str, Any]], Counter[str]]:
+    extras: dict[str, dict[str, Any]] = {}
+    regs, origens = resolver_registros(
+        [RegistroFonte("100", NOME_CORTADO, None, None, 30)],
+        [(ALFA, NOME_CORTADO)] if base else [],
+        _sus(*docs),
+        extras,
+        intervalo=0,
+    )
+    return regs, extras, origens
+
+
+def test_mapfre_nome_resolvido_cria_vinculo_confirmado(
+    owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    carregar(owner_engine, tenant)
+    regs, extras, origens = resolvido(owner_engine, tenant, ALFA)
+    assert origens == {"base+susep": 1}
+    with owner_engine.begin() as conn:
+        c = cruzar(conn, tenant, "mapfre", regs, True, fonte="csv", extras=extras).contagem
+    assert (c["auto"], c["match_nome"]) == (1, 0)
+    v = vinculo(owner_engine, ALFA)
+    assert (v.status_verificado, v.fonte, v.codigo_na_seguradora) == ("cadastrado", "csv", "100")
+    alias = consultar(owner_engine, "SELECT * FROM aliases_seguradora WHERE codigo = '100'")[0]
+    assert (alias.status_revisao, alias.confianca) == ("auto", 100)
+    assert itens(owner_engine, "match_nome") == []
+
+
+def test_fonte_unica_grava_alias_com_confianca_95(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    carregar(owner_engine, tenant)
+    regs, origens = resolver_registros(
+        [RegistroFonte("100", NOME_CORTADO, None, None, 30)],
+        [(ALFA, NOME_CORTADO)],
+        lambda t: [],
+        intervalo=0,
+    )
+    assert origens == {"fonte_unica_base": 1}
+    with owner_engine.begin() as conn:
+        cruzar(conn, tenant, "mapfre", regs, True, fonte="csv")
+    alias = consultar(owner_engine, "SELECT * FROM aliases_seguradora WHERE codigo = '100'")[0]
+    assert (alias.status_revisao, alias.confianca) == ("auto", 95)
+
+
+def test_nome_resolvido_fecha_match_nome_antigo(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    rodar(owner_engine, tenant, [RegistroFonte("100", NOME_CORTADO, None, None, 30)], parcial=True)
+    assert [i["codigo"] for i in itens(owner_engine, "match_nome")] == ["100"]
+    regs, extras, _ = resolvido(owner_engine, tenant, ALFA)
+    with owner_engine.begin() as conn:
+        cruzar(conn, tenant, "mapfre", regs, True, fonte="csv", extras=extras)
+    item = consultar(owner_engine, "SELECT * FROM fila_revisao WHERE tipo = 'match_nome'")
+    assert len(item) == 1 and item[0].decisao == "fechado_por_cnpj"
+
+
+def test_homonimo_fica_na_fila_com_candidatos_susep(
+    owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    carregar(owner_engine, tenant)
+    regs, extras, origens = resolvido(owner_engine, tenant, ALFA, BETA, base=False)
+    assert origens == {"fila": 1} and regs[0].cnpj is None
+    with owner_engine.begin() as conn:
+        cruzar(conn, tenant, "mapfre", regs, True, fonte="csv", extras=extras)
+    (payload,) = itens(owner_engine, "match_nome")
+    assert {c["cnpj"] for c in payload["candidatos_susep"]} == {ALFA, BETA}
+    assert vinculo(owner_engine, ALFA).status_verificado is None

@@ -35,6 +35,7 @@ def cruzar(
     registros: list[RegistroFonte],
     parcial: bool,
     fonte: str = "portal",
+    extras: dict[str, dict[str, Any]] | None = None,
 ) -> ResultadoCruzamento:
     """Chaves da contagem: registros, auto, pendente, nao_encontrada, codigo_ambiguo,
     match_nome (itens novos), divergencia_status (itens novos), ausentes (cadastrado/filial
@@ -82,6 +83,10 @@ def cruzar(
         }
         if motivo:
             payload["motivo"] = motivo
+        if reg.origem_cnpj:
+            payload["origem_cnpj"] = reg.origem_cnpj
+        if sus := (extras or {}).get(reg.codigo, {}).get("candidatos_susep"):
+            payload["candidatos_susep"] = sus
         # dedup por (seguradora, código, motivo), mesmo resolvido: scores podem mudar
         contagem["match_nome"] += carga.sql(
             "INSERT INTO fila_revisao (tenant_id, tipo, payload)"
@@ -141,15 +146,17 @@ def cruzar(
             carga.sql(
                 "INSERT INTO aliases_seguradora (tenant_id, seguradora, codigo,"
                 " nome_na_seguradora, corretor_id, confianca, status_revisao)"
-                " VALUES (:t, :s, :cod, :n, :c, 100, 'auto')"
+                " VALUES (:t, :s, :cod, :n, :c, :conf, 'auto')"
                 " ON CONFLICT (tenant_id, seguradora, codigo) DO UPDATE"
                 " SET nome_na_seguradora = EXCLUDED.nome_na_seguradora,"
-                " corretor_id = EXCLUDED.corretor_id, confianca = 100, status_revisao = 'auto'"
+                " corretor_id = EXCLUDED.corretor_id, confianca = EXCLUDED.confianca,"
+                " status_revisao = 'auto'"
                 " WHERE aliases_seguradora.status_revisao <> 'aprovado'",
                 s=seg,
                 cod=reg.codigo,
                 n=reg.nome,
                 c=r.corretor_id,
+                conf=95 if (reg.origem_cnpj or "").startswith("fonte_unica") else 100,
             )
             # a prova (CNPJ/alias aprovado) encerra a revisão por nome do mesmo código
             carga.sql(

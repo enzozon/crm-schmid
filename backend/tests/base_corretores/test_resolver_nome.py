@@ -15,9 +15,9 @@ def reg(cnpj: str, nome: str, situacao: str = "Ativo") -> dict[str, Any]:
 
 def test_chave_normaliza() -> None:
     assert chave("Alfa Administradora e Corretora de Seguros S/A Ltda") == [
-        "ALFA", "ADM", "CORRETORA", "SEG",
+        "ALFA", "ADMINISTRADORA", "CORRETORA", "SEGUROS",
     ]  # fmt: skip
-    assert chave("BETA ADMR SEGS ME") == ["BETA", "ADM", "SEG"]
+    assert chave("BETA ADMR SEGS ME") == ["BETA", "ADMINISTRADORA", "SEGUROS"]
 
 
 def test_compativel_cortado_mapfre() -> None:
@@ -228,3 +228,27 @@ def test_timeout_explicito() -> None:
 
     buscar_susep_nome("ALFA", _cliente(h))
     assert vistos[0]["read"] == 30
+
+
+def test_primeira_palavra_nunca_e_canonizada() -> None:
+    cortado = "SEGURALLY CORRETORA E ADMINIST"
+    assert len(cortado) == 30
+    assert not compativel(cortado, "SEGUROS UNIDOS CORRETORA E ADMINISTRADORA LTDA", 30)
+    assert compativel(cortado, "SEGURALLY CORRETORA E ADMINISTRADORA DE SEGUROS LTDA", 30)
+    assert compativel(
+        "BRUMATTI ADMR E CORRETORA DE S", "BRUMATTI ADMINISTRADORA E CORRETORA DE SEGUROS LTDA", 30
+    )
+
+
+def test_termo_susep_usa_palavra_original_e_gate_apos_corte() -> None:
+    termos: list[str] = []
+
+    def sus(t: str) -> list[dict[str, Any]]:
+        termos.append(t)
+        return [reg(A, "SEGURALLY CORRETORA LTDA")]
+
+    resolver("SEGURALLY CORRETORA E ADMINIST", 30, [], sus)
+    assert termos == ["SEGURALLY"]
+    nome = "BETA" + " " + "X" * 25
+    r = resolver(nome, 30, [], lambda t: [reg(A, "BETA " + "X" * 25)])
+    assert r.cnpj is None  # type: ignore[union-attr]  # uma palavra após o corte: sem fonte única
