@@ -180,3 +180,33 @@ Verificação:
 - Sorteio de 30 pares corretor × seguradora: cada um conferido contra o arquivo da fonte e a SUSEP; precisa dar 30/30.
 - Contagens antes e depois registradas no `progress.md`.
 - A segunda execução de `aplicar-regras` dá tudo 0.
+
+---
+
+## Acréscimo (2026-12-02): recados e revisão do orquestrador (`.orq/revisao-feat-010-base-corretores.md`)
+
+### Task 9: Migração `0008a` — segurança da revisão, desfazer, ordem das seguradoras
+
+**Files:**
+- Create: `backend/alembic/versions/0008a_base_corretores_ajustes.py` (`revision = "0008a"`, `down_revision = "0008"`; a spec 012 do orquestrador usará `down_revision = "0008a"`)
+- Modify: `backend/app/base_corretores/revisao.py` (chamadas à função nova)
+- Test: `backend/tests/base_corretores/test_migracao_db.py`, `test_revisao_db.py`
+
+**Interfaces / requisitos:**
+1. `GRANT SELECT (ordem) ON seguradoras TO crm_app` (recado 2).
+2. **[ALTA]** Substituir `revisao_gravar_vinculo` por `revisao_gravar_vinculo(p_fila bigint, p_corretor uuid)`. Todo efeito (status, código, fonte e sobrescrever ou não o manual) é derivado **no banco**, a partir do item da fila (`tipo`, `decisao`, `payload`). Para `match_nome`, `p_corretor` tem de ser um dos `payload.candidatos[].corretor_id` ou o corretor cujo documento é o CNPJ de `decisao = 'trocar:<cnpj>'`; status `cadastrado`, fonte `manual`, código `payload.codigo`. Para `divergencia_status`, o corretor é o do item e o status é `payload.status_verificado`. Vínculo `manual` só é sobrescrito quando o item tem `motivo = 'manual_diverge'`. Testes de recusa: corretor fora dos candidatos, item de outro tipo, papel não gestor e item não resolvido nesta transação.
+3. **Desfazer (recado 1):** coluna `fila_revisao.antes jsonb`, que guarda as linhas afetadas antes da decisão (vínculo, alias e campos do corretor), gravada pela própria função de decisão. Nova função `revisao_desfazer(p_fila bigint)`, só para gestor, que restaura `antes` **apenas se** o valor atual ainda for o que a decisão gravou (senão `CR409` "alterado depois da decisão") e volta `decisao`/`resolvido_*` para `NULL`. Tipos sem `antes` → `CR409` "decisão final".
+4. **[MEDIA]** Unicidade da fila aberta: índice único parcial na chave lógica usada por `importador.inserir_revisao` (ler a função e usar a mesma chave), `WHERE resolvido_em IS NULL`; `inserir_revisao` passa a usar `ON CONFLICT DO NOTHING`.
+5. **[MEDIA]** No downgrade da 0008, remover só as seguradoras que a 0008 inseriu: a 0008a cria `_seguradoras_da_0008(codigo)` preenchida com os códigos sem vínculo anterior (tolerar a tabela ausente no downgrade da 0008, mantendo o comportamento atual).
+- Upgrade → downgrade → upgrade limpo em banco de teste; snapshot de schema atualizado.
+- **Commit** `feat(base-corretores): 0008a — revisão derivada no banco, desfazer, ordem das seguradoras`.
+
+### Task 10: Correções de aplicação da revisão do orquestrador
+
+**Files:** `backend/app/base_corretores/receita.py`, `susep.py`, `cli.py`, `prototipos/base-corretores/dados.exemplo.js`, `docs/specs/011-base-corretores.md`, testes correspondentes.
+1. **[ALTA]** `receita.py:196` e `susep.py:155`: depois do HTTP, gravar só depois de reler o corretor com `FOR UPDATE` e conferir que `documento` não mudou e que `anonimizado_em IS NULL`. Senão, pular e contar `mudou_durante_consulta`. O item de revisão só é criado depois de uma gravação válida. Testes simulam a mudança entre a consulta e a gravação.
+2. **[MEDIA]** Os logs do httpx (`httpx`/`httpcore`) ficam em nível WARNING durante as consultas, e nenhuma URL com documento é logada. O teste usa `caplog` e confere que nenhum documento aparece.
+3. **[MEDIA]** `aplicar-revisao` sai com código 1 quando alguma linha foi recusada (as contagens e os commits por linha continuam). Testar.
+4. **[MEDIA]** `dados.exemplo.js`: regenerar os CNPJs fictícios com o dígito verificador **inválido**, para não coincidir com empresas reais, e manter o aviso "dados fictícios". A validação de DV do cadastro vale só para o que o usuário digita.
+5. **[MEDIA]** Spec 011: a regra 9 e a Q9 passam a descrever a fonte efetiva (consulta pública por CPF/CNPJ; o ZIP respondeu 401) e a Q29 (busca por nome).
+- **Commit** `fix(base-corretores): correções da revisão do orquestrador`.
