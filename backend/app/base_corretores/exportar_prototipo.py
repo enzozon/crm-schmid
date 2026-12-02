@@ -11,6 +11,7 @@ KPIs (sobre corretores não anonimizados):
 """
 
 import json
+import re
 from collections import defaultdict
 from datetime import date, datetime
 from pathlib import Path
@@ -20,7 +21,7 @@ from uuid import UUID
 from sqlalchemy import Connection, bindparam, text
 
 from app.base_corretores.dias_uteis import proxima_visita
-from app.base_corretores.estado import listar_base
+from app.base_corretores.estado import listar_base, mascarar_documento
 from app.base_corretores.revisao import Item, _resumo
 
 TIPOS_FILA = (
@@ -29,12 +30,19 @@ TIPOS_FILA = (
 ).split()
 
 
+CPF = re.compile(r"(?<!\d)(?:\d{3}\.\d{3}\.\d{3}-\d{2}|\d{11})(?!\d)")
+
+
 def _doc(d: str | None) -> str | None:
+    """CNPJ formatado; CPF nunca sai inteiro (só o miolo mascarado)."""
     if d and len(d) == 14 and d.isdigit():
         return f"{d[:2]}.{d[2:5]}.{d[5:8]}/{d[8:12]}-{d[12:]}"
-    if d and len(d) == 11 and d.isdigit():
-        return f"{d[:3]}.{d[3:6]}.{d[6:9]}-{d[9:]}"
-    return d
+    return mascarar_documento(d) if d and len(d) == 11 and d.isdigit() else d
+
+
+def _sem_cpf(texto: str | None) -> str | None:
+    """CPF que apareça solto num texto da fila (payload livre) sai mascarado."""
+    return CPF.sub(lambda m: mascarar_documento(m.group()) or "", texto) if texto else texto
 
 
 def _dia(d: date | None) -> str | None:
@@ -146,9 +154,9 @@ def montar_dados(conn: Connection, tenant: UUID, hoje: date | None = None) -> di
             {
                 "id": item.id,
                 "tipo": item.tipo,
-                "motivo": pl.get("motivo") or pl.get("campo"),
+                "motivo": _sem_cpf(pl.get("motivo") or pl.get("campo")),
                 "seguradora": pl.get("seguradora"),
-                "resumo": _resumo(item, vivos[cid]["nome"] if cid in vivos else None),
+                "resumo": _sem_cpf(_resumo(item, vivos[cid]["nome"] if cid in vivos else None)),
                 "corretorId": cid,
                 "preAprovar": bool(pl.get("pre_aprovar")),
                 "candidatos": cands,

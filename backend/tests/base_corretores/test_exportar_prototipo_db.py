@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 from sqlalchemy import Engine, text
 
+import tests.test_carteira_db as carteira
 from app import cli
 from app.base_corretores.exportar_prototipo import montar_dados
 from tests.base_corretores.test_importador_db import carregar, consultar
@@ -22,6 +23,9 @@ CORRETOR = {
     "responsavel", "situacaoReceita", "susepSituacao", "ultimaVisita", "proximaVisita",
     "contatos", "interacoes", "vinculos", "razao_social", "nome_fantasia", "susep_alerta",
 }  # fmt: skip
+
+
+Pessoa = carteira.Pessoa
 
 
 def ler(caminho: Path) -> dict[str, Any]:
@@ -144,3 +148,25 @@ def test_kpis_e_exclusao_de_anonimizado(
     assert depois["kpis"]["total"] == n - 1
     assert corretor["id"] not in {c["id"] for c in depois["corretores"]}
     assert consultar(owner_engine, "SELECT count(*) FROM corretores")[0][0] == n
+
+
+def test_cpf_nunca_sai_inteiro(owner_engine: Engine, tenant: uuid.UUID, base: None) -> None:
+    with owner_engine.begin() as conn:
+        pf = Pessoa(owner_engine, tenant, "pf@exemplo.test", "comercial")
+        cid = carteira.inserir_corretor(conn, tenant, pf.id, "100000009")
+        cpf = conn.execute(
+            text("SELECT documento FROM corretores WHERE id = :i"), {"i": cid}
+        ).scalar_one()
+        conn.execute(
+            text(
+                "INSERT INTO fila_revisao (tenant_id, tipo, corretor_id, payload) VALUES"
+                " (:t, 'sem_cnpj', :c, CAST(:p AS jsonb))"
+            ),
+            {"t": tenant, "c": cid, "p": json.dumps({"campo": f"doc {cpf} / 123.456.789-09"})},
+        )
+        dados = montar_dados(conn, tenant)
+    c = next(c for c in dados["corretores"] if c["id"] == str(cid))
+    assert len(cpf) == 11 and c["cnpj"] == f"***.{cpf[3:6]}.{cpf[6:9]}-**"
+    saida = json.dumps(dados, ensure_ascii=False)
+    assert cpf not in saida and "123.456.789-09" not in saida
+    assert "***.456.789-**" in saida
