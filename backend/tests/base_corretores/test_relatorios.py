@@ -4,9 +4,10 @@ import uuid
 from collections import Counter
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 from openpyxl import load_workbook
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
 
 from app.base_corretores.cruzamento import cruzar
 from app.base_corretores.matcher import RegistroFonte
@@ -16,6 +17,7 @@ from app.base_corretores.relatorios import (
     gerar_carga_xlsx,
     gerar_conferencia_xlsx,
     gerar_cruzamento_xlsx,
+    gerar_regras_xlsx,
 )
 from tests.base_corretores.test_importador_db import carregar
 from tests.fixtures.base_corretores.gerar_planilha import ALFA, ZETA
@@ -183,3 +185,81 @@ def test_conferencia_base_digital_e_carga(
     linhas = {r[1]: r for r in bd["BASE DIGITAL"].iter_rows(min_row=2, values_only=True)}
     assert linhas[ZETA][3 + SEGURADORAS.index("Mapfre")] == "Cadastrado"  # verificado vence
     assert load_workbook(carga).sheetnames == ["Resumo"]
+
+
+COLUNAS = [
+    "razao_social", "cnpj", "seguradora", "status_planilha", "status_fonte", "fonte",
+    "origem_cnpj", "susep_situacao", "situacao_receita", "estado", "regra",
+]  # fmt: skip
+
+
+def test_regras_conferencia_resumo_e_sem_susep(
+    owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path
+) -> None:
+    carregar(owner_engine, tenant)
+    with owner_engine.begin() as conn:
+        conn.execute(text("DELETE FROM vinculos_seguradora"))
+        a, b = conn.execute(text("SELECT id FROM corretores ORDER BY nome LIMIT 2")).scalars().all()
+        conn.execute(
+            text(
+                "UPDATE corretores SET susep_consultada_em = now(), susep_situacao = 'SUSPENSO'"
+                " WHERE id = :a"
+            ),
+            {"a": a},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO vinculos_seguradora (tenant_id, corretor_id, seguradora,"
+                " status_planilha, status_verificado, fonte, codigo_na_seguradora) VALUES"
+                " (:t, :a, 'mapfre', 'sem_cadastro', 'cadastrado', 'csv', 'K1'),"
+                " (:t, :b, 'mapfre', 'cadastrado', NULL, 'planilha', NULL),"
+                " (:t, :b, 'suhai', 'cadastrado', NULL, 'planilha', NULL),"
+                " (:t, :a, 'ezze', 'outra_assessoria', NULL, 'planilha', NULL)"
+            ),
+            {"t": tenant, "a": a, "b": b},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO aliases_seguradora (tenant_id, seguradora, codigo, corretor_id,"
+                " confianca, status_revisao) VALUES (:t, 'mapfre', 'K1', :a, 100, 'auto')"
+            ),
+            {"t": tenant, "a": a},
+        )
+    saida = tmp_path / "r.xlsx"
+    with owner_engine.begin() as conn:
+        gerar_regras_xlsx(conn, tenant, saida)
+        n_corr = conn.execute(text("SELECT count(*) FROM corretores")).scalar_one()
+        n_seg = conn.execute(text("SELECT count(*) FROM seguradoras")).scalar_one()
+    wb = load_workbook(saida)
+    assert wb.sheetnames == ["Conferência", "Resumo", "Sem SUSEP"]
+    linhas = [dict(zip(COLUNAS, r, strict=True)) for r in wb["Conferência"].iter_rows(
+        min_row=2, values_only=True)]  # fmt: skip
+    assert [c.value for c in wb["Conferência"][1]] == COLUNAS
+    assert len(linhas) == n_corr * n_seg
+    por = {(r["razao_social"], r["seguradora"]): r for r in linhas}
+    mapfre = [r for r in linhas if r["seguradora"] == "Mapfre" and r["estado"] == "confirmado"]
+    assert len(mapfre) == 1
+    assert mapfre[0]["regra"] == "Q28.1 confirmado pela fonte"
+    assert (mapfre[0]["origem_cnpj"], mapfre[0]["status_fonte"], mapfre[0]["fonte"]) == (
+        "cnpj/base+susep", "cadastrado", "csv",
+    )  # fmt: skip
+    assert mapfre[0]["susep_situacao"] == "SUSPENSO"
+    regras = {r["estado"]: r["regra"] for r in linhas}
+    assert regras == {
+        "confirmado": "Q28.1 confirmado pela fonte",
+        "nao_achado_portal": "Q28.2 planilha diz cadastrado, fonte não tem",
+        "outra_assessoria": "Q28.3 outra assessoria (planilha)",
+        "so_planilha": "Q28.4 seguradora sem fonte: vale a planilha",
+        "sem_cadastro": "Q28.5 sem cadastro",
+    }
+    assert len(por) == len(linhas)
+    resumo: dict[Any, Any] = {
+        r[0]: r[1] for r in wb["Resumo"].iter_rows(min_row=2, values_only=True)
+    }
+    por_estado = sum(v for k, v in resumo.items() if str(k).startswith("Estado "))
+    assert por_estado == len(linhas)
+    assert resumo["SUSEP alerta — suspensa"] == 1
+    assert resumo["Origem CNPJ — cnpj/base+susep"] == 1
+    sem = list(wb["Sem SUSEP"].iter_rows(values_only=True))
+    assert sem[0] == ("razao_social", "cnpj", "susep_situacao", "susep_alerta")
+    assert len(sem) == 2 and sem[1][2:] == ("SUSPENSO", "suspensa")

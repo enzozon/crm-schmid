@@ -20,7 +20,7 @@ KPIS = {
 CORRETOR = {
     "id", "nome", "nomeFantasia", "cnpj", "susep", "cidade", "bairro", "uf", "etapa",
     "responsavel", "situacaoReceita", "susepSituacao", "ultimaVisita", "proximaVisita",
-    "contatos", "interacoes", "vinculos",
+    "contatos", "interacoes", "vinculos", "razao_social", "nome_fantasia", "susep_alerta",
 }  # fmt: skip
 
 
@@ -130,6 +130,9 @@ def test_kpis_e_exclusao_de_anonimizado(
     assert antes["kpis"]["filaAberta"] == len(antes["fila"])
     corretor = next(c for c in antes["corretores"] if "suhai" in c["vinculos"])
     assert corretor["vinculos"]["ezze"]["verificado"] is None
+    assert corretor["vinculos"]["ezze"]["estado"] == "nao_achado_portal"  # ezze tem fonte portal
+    assert corretor["vinculos"]["bradesco"]["estado"] == "confirmado"
+    assert corretor["razao_social"] and corretor["susep_alerta"] is None
     assert corretor["proximaVisita"] == "2020-01-13"
     sql(
         owner_engine,

@@ -20,6 +20,7 @@ from uuid import UUID
 from sqlalchemy import Connection, bindparam, text
 
 from app.base_corretores.dias_uteis import proxima_visita
+from app.base_corretores.estado import listar_base
 from app.base_corretores.revisao import Item, _resumo
 
 TIPOS_FILA = (
@@ -76,6 +77,7 @@ def montar_dados(conn: Connection, tenant: UUID, hoje: date | None = None) -> di
             "codigo": r["cod"],
             "verificadoEm": _dia(r["em"]),
         }
+    base = {b["id"]: b for b in listar_base(conn, tenant)}  # estado/regra únicos (Q28)
     corretores = []
     for c in rows(
         "SELECT c.id, c.nome, c.nome_fantasia, c.documento, c.susep, c.cidade, c.bairro, c.uf,"
@@ -85,6 +87,9 @@ def montar_dados(conn: Connection, tenant: UUID, hoje: date | None = None) -> di
         " WHERE c.tenant_id = :t AND c.anonimizado_em IS NULL ORDER BY c.nome, c.id"
     ):
         prox = proxima_visita(c["ultima_visita"], c["intervalo_visita_dias"])
+        b = base[str(c["id"])]
+        for cod, vinc in vinculos[c["id"]].items():
+            vinc["estado"] = b["vinculos"][cod]["estado"]
         corretores.append(
             {
                 "id": str(c["id"]),
@@ -104,6 +109,9 @@ def montar_dados(conn: Connection, tenant: UUID, hoje: date | None = None) -> di
                 "contatos": contatos[c["id"]],
                 "interacoes": interacoes[c["id"]],
                 "vinculos": vinculos[c["id"]],
+                "razao_social": b["razao_social"],
+                "nome_fantasia": b["nome_fantasia"],
+                "susep_alerta": b["susep_alerta"],
             }
         )
     vivos = {c["id"]: c for c in corretores}

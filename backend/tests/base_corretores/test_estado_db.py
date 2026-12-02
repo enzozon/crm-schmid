@@ -68,13 +68,14 @@ def test_listar_base_rls_e_estado(
     assert (ib["cidade"], ib["uf"]) == ("Vitória", "ES")
     assert list(ia["vinculos"])[:3] == ["bradesco", "suhai", "ezze"]
     assert len(ia["vinculos"]) == 13
-    assert ia["vinculos"]["mapfre"] == {
-        "estado": "confirmado", "fonte": "csv", "texto_planilha": "sem_cadastro",
-    }  # fmt: skip
+    mapfre = ia["vinculos"]["mapfre"]
+    assert (mapfre["estado"], mapfre["fonte"], mapfre["texto_planilha"]) == (
+        "confirmado", "csv", "sem_cadastro",
+    )  # fmt: skip
+    assert (mapfre["status_planilha"], mapfre["status_verificado"]) == (
+        "sem_cadastro", "cadastrado",
+    )  # fmt: skip
     assert ib["vinculos"]["mapfre"]["estado"] == "nao_achado_portal"  # mapfre tem fonte
     assert ib["vinculos"]["suhai"]["estado"] == "so_planilha"  # suhai não tem
-    assert ib["vinculos"]["ezze"] == {
-        "estado": "sem_cadastro",
-        "fonte": None,
-        "texto_planilha": None,
-    }
+    ezze = ib["vinculos"]["ezze"]
+    assert (ezze["estado"], ezze["fonte"], ezze["texto_planilha"]) == ("sem_cadastro", None, None)

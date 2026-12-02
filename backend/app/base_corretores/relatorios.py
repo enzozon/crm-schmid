@@ -17,6 +17,7 @@ from sqlalchemy import Connection, text
 
 from app.base_corretores.cruzamento import ResultadoCruzamento
 from app.base_corretores.dias_uteis import proxima_visita
+from app.base_corretores.estado import listar_base, regra_vinculo
 from app.base_corretores.receita import INATIVAS
 
 CADASTRO = {"cadastrado", "filial", "produtor"}
@@ -26,6 +27,12 @@ ROTULOS = {
     "sem_cadastro": "Sem cadastro", "nao_aprovado": "Não aprovado", "produtor": "Produtor",
     "nao_verificado": "",
 }  # fmt: skip
+
+
+COLUNAS_REGRAS = (
+    "razao_social", "cnpj", "seguradora", "status_planilha", "status_fonte", "fonte",
+    "origem_cnpj", "susep_situacao", "situacao_receita", "estado", "regra",
+)  # fmt: skip
 
 
 def _sql(conn: Connection, tenant: UUID, sql: str, **p: Any) -> Any:
@@ -314,4 +321,64 @@ def gerar_carga_xlsx(conn: Connection, tenant: UUID, saida: Path) -> None:
         ]
     wb = Workbook()
     _aba(wb, "Resumo", ("Indicador", "Valor"), linhas)
+    _salvar(wb, saida)
+
+
+def _doc_relatorio(documento: str | None) -> str | None:
+    """CPF (PF) nunca sai inteiro: `***.XXX.XXX-**`; CNPJ sai com 14 dígitos."""
+    if documento and len(documento) == 11:
+        return f"***.{documento[3:6]}.{documento[6:9]}-**"
+    return documento
+
+
+def _origem_cnpj(confianca: Any, status: str) -> str:
+    if status == "aprovado":
+        return "aprovado_gestor"
+    if confianca is not None and confianca >= 100:
+        return "cnpj/base+susep"
+    if confianca is not None and confianca >= 95:
+        return "fonte_unica"
+    return ""
+
+
+def gerar_regras_xlsx(conn: Connection, tenant: UUID, saida: Path) -> None:
+    """Auditoria (Q33): por corretor × seguradora, o que cada fonte disse e qual regra decidiu."""
+    origens = {
+        (r.seguradora, r.codigo): _origem_cnpj(r.confianca, r.status_revisao)
+        for r in _sql(
+            conn, tenant,
+            "SELECT seguradora, codigo, confianca, status_revisao::text AS status_revisao"
+            " FROM aliases_seguradora WHERE tenant_id = :t AND corretor_id IS NOT NULL",
+        )
+    }  # fmt: skip
+    nomes = dict(_sql(conn, tenant, "SELECT codigo, nome FROM seguradoras").all())
+    confer: list[tuple[Any, ...]] = []
+    sem_susep: list[tuple[Any, ...]] = []
+    for c in listar_base(conn, tenant):
+        doc = _doc_relatorio(c["documento"])
+        if c["susep_alerta"]:
+            sem_susep.append((c["razao_social"], doc, c["susep_situacao"], c["susep_alerta"]))
+        for seg, v in c["vinculos"].items():
+            estado, regra = regra_vinculo(
+                v["status_planilha"], v["status_verificado"], v["seguradora_tem_fonte"]
+            )
+            origem = origens.get((seg, v["codigo"]), "") if v["codigo"] else ""
+            confer.append((
+                c["razao_social"], doc, nomes.get(seg, seg), v["status_planilha"],
+                v["status_verificado"], v["fonte"], origem, c["susep_situacao"],
+                c["situacao_receita"], estado, regra,
+            ))  # fmt: skip
+    por_estado = Counter((r[9], r[2]) for r in confer)
+    resumo = [(f"Estado {e} — {s}", n) for (e, s), n in sorted(por_estado.items())]
+    resumo += [
+        (f"SUSEP alerta — {k}", n) for k, n in sorted(Counter(r[3] for r in sem_susep).items())
+    ]
+    resumo += [
+        (f"Origem CNPJ — {k or 'sem origem'}", n)
+        for k, n in sorted(Counter(r[6] for r in confer).items())
+    ]
+    wb = Workbook()
+    _aba(wb, "Conferência", COLUNAS_REGRAS, confer)
+    _aba(wb, "Resumo", ("Indicador", "Valor"), resumo)
+    _aba(wb, "Sem SUSEP", ("razao_social", "cnpj", "susep_situacao", "susep_alerta"), sem_susep)
     _salvar(wb, saida)

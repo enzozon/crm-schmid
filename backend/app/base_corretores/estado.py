@@ -20,18 +20,27 @@ ORDEM = (
 )  # fmt: skip
 
 
+def regra_vinculo(
+    status_planilha: str, status_verificado: str | None, seguradora_tem_fonte: bool
+) -> tuple[str, str]:
+    """(estado, regra): a linha da Q28 que decidiu, na ordem em que é avaliada."""
+    if status_verificado in POSITIVOS:
+        return "confirmado", "Q28.1 confirmado pela fonte"
+    if status_planilha in POSITIVOS:
+        if seguradora_tem_fonte:
+            return "nao_achado_portal", "Q28.2 planilha diz cadastrado, fonte não tem"
+        return "so_planilha", "Q28.4 seguradora sem fonte: vale a planilha"
+    if status_planilha == "outra_assessoria":
+        return "outra_assessoria", "Q28.3 outra assessoria (planilha)"
+    if not seguradora_tem_fonte and status_planilha not in ("nao_verificado", "sem_cadastro"):
+        return "so_planilha", "Q28.4 seguradora sem fonte: vale a planilha"
+    return "sem_cadastro", "Q28.5 sem cadastro"
+
+
 def estado_vinculo(
     status_planilha: str, status_verificado: str | None, seguradora_tem_fonte: bool
 ) -> str:
-    if status_verificado in POSITIVOS:
-        return "confirmado"
-    if status_planilha in POSITIVOS:
-        return "nao_achado_portal" if seguradora_tem_fonte else "so_planilha"
-    if status_planilha == "outra_assessoria":
-        return "outra_assessoria"
-    if not seguradora_tem_fonte and status_planilha not in ("nao_verificado", "sem_cadastro"):
-        return "so_planilha"
-    return "sem_cadastro"
+    return regra_vinculo(status_planilha, status_verificado, seguradora_tem_fonte)[0]
 
 
 def susep_alerta(susep_situacao: str | None, susep_consultada_em: datetime | None) -> str | None:
@@ -63,14 +72,15 @@ def listar_base(conn: Connection, tenant: UUID) -> list[dict[str, Any]]:
     por_corretor: dict[UUID, dict[str, Any]] = defaultdict(dict)
     for v in sql(
         "SELECT corretor_id, seguradora, status_planilha::text AS sp,"
-        " status_verificado::text AS sv, fonte::text AS fonte"
+        " status_verificado::text AS sv, fonte::text AS fonte, codigo_na_seguradora AS cod"
         " FROM vinculos_seguradora WHERE tenant_id = :t"
     ):
         por_corretor[v.corretor_id][v.seguradora] = v
 
     itens = []
     for c in sql(
-        "SELECT id, nome, razao_social_receita, nome_fantasia_receita, cidade, uf,"
+        "SELECT id, nome, documento, situacao_receita, razao_social_receita,"
+        " nome_fantasia_receita, cidade, uf,"
         " municipio_receita, uf_receita, susep_situacao, susep_consultada_em"
         " FROM corretores WHERE tenant_id = :t AND anonimizado_em IS NULL"
         " ORDER BY coalesce(razao_social_receita, nome), id"
@@ -87,11 +97,17 @@ def listar_base(conn: Connection, tenant: UUID) -> list[dict[str, Any]]:
                 "estado": estado_vinculo(sp, v.sv if v else None, cod in com_fonte),
                 "fonte": v.fonte if v else None,
                 "texto_planilha": None if sp == "nao_verificado" else sp,
+                "status_planilha": sp,
+                "status_verificado": v.sv if v else None,
+                "codigo": v.cod if v else None,
+                "seguradora_tem_fonte": cod in com_fonte,
             }
         itens.append(
             {
                 "id": str(c.id),
                 "razao_social": razao,
+                "documento": c.documento,
+                "situacao_receita": c.situacao_receita,
                 "nome_fantasia": fantasia,
                 "cidade": c.cidade or c.municipio_receita,
                 "uf": c.uf or c.uf_receita,

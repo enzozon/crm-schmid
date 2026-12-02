@@ -9,6 +9,7 @@ uv run python -m app.cli base-corretores enriquecer-receita --tenant <id> [--ren
 uv run python -m app.cli base-corretores cruzar-susep --tenant <id> [--renovar] [--cache dir]
 uv run python -m app.cli base-corretores cruzar <seguradora> <arquivo> --tenant <id> [--parcial]
 uv run python -m app.cli base-corretores relatorio carga|conferencia|base-digital --tenant <id>
+uv run python -m app.cli base-corretores relatorio regras --tenant <id>  (Q33)
 uv run python -m app.cli base-corretores gerar-revisao --tenant <id> [--saida arquivo.xlsx]
 uv run python -m app.cli base-corretores aplicar-revisao <xlsx> --tenant <id> --gestor <email>
 uv run python -m app.cli base-corretores adotar-receita --tenant <id>  (Q26, em lote)
@@ -523,6 +524,7 @@ RELATORIOS_TIPOS: dict[str, tuple[Callable[[Connection, UUID, Path], None], str]
     "carga": (relatorios.gerar_carga_xlsx, "relatorio_carga"),
     "conferencia": (relatorios.gerar_conferencia_xlsx, "conferencia_base"),
     "base-digital": (relatorios.gerar_base_digital_xlsx, "base_digital"),
+    "regras": (relatorios.gerar_regras_xlsx, "conferencia_regras"),
 }
 CACHE_CNPJ = Path(__file__).resolve().parents[2] / "dados-reais" / "cache_cnpj"
 CACHE_SUSEP = Path(__file__).resolve().parents[2] / "dados-reais" / "cache_susep"

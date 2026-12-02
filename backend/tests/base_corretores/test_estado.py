@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from app.base_corretores.estado import estado_vinculo, susep_alerta
+from app.base_corretores.estado import estado_vinculo, regra_vinculo, susep_alerta
 
 # (status_planilha, status_verificado, tem_fonte, esperado)
 ESTADOS = [
@@ -53,3 +53,17 @@ def test_susep_alerta(
     situacao: str | None, consultada: datetime | None, esperado: str | None
 ) -> None:
     assert susep_alerta(situacao, consultada) == esperado
+
+
+REGRAS = {
+    "confirmado": "Q28.1 confirmado pela fonte",
+    "nao_achado_portal": "Q28.2 planilha diz cadastrado, fonte não tem",
+    "outra_assessoria": "Q28.3 outra assessoria (planilha)",
+    "so_planilha": "Q28.4 seguradora sem fonte: vale a planilha",
+    "sem_cadastro": "Q28.5 sem cadastro",
+}
+
+
+@pytest.mark.parametrize(("planilha", "verificado", "fonte", "esperado"), ESTADOS)
+def test_regra_vinculo(planilha: str, verificado: str | None, fonte: bool, esperado: str) -> None:
+    assert regra_vinculo(planilha, verificado, fonte) == (esperado, REGRAS[esperado])
