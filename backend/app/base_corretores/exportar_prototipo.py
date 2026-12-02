@@ -89,7 +89,9 @@ def montar_dados(conn: Connection, tenant: UUID, hoje: date | None = None) -> di
         prox = proxima_visita(c["ultima_visita"], c["intervalo_visita_dias"])
         b = base[str(c["id"])]
         for cod, vinc in vinculos[c["id"]].items():
-            vinc["estado"] = b["vinculos"][cod]["estado"]
+            if cod in b["vinculos"]:  # código fora do catálogo: sem estado
+                vinc["estado"] = b["vinculos"][cod]["estado"]
+                vinc["tag"] = b["vinculos"][cod]["tag"]
         corretores.append(
             {
                 "id": str(c["id"]),

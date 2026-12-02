@@ -4,7 +4,12 @@ from datetime import UTC, datetime
 
 import pytest
 
-from app.base_corretores.estado import estado_vinculo, regra_vinculo, susep_alerta
+from app.base_corretores.estado import (
+    estado_vinculo,
+    mascarar_documento,
+    regra_vinculo,
+    susep_alerta,
+)
 
 # (status_planilha, status_verificado, tem_fonte, esperado)
 ESTADOS = [
@@ -67,3 +72,18 @@ REGRAS = {
 @pytest.mark.parametrize(("planilha", "verificado", "fonte", "esperado"), ESTADOS)
 def test_regra_vinculo(planilha: str, verificado: str | None, fonte: bool, esperado: str) -> None:
     assert regra_vinculo(planilha, verificado, fonte) == (esperado, REGRAS[esperado])
+
+
+@pytest.mark.parametrize(
+    ("doc", "esperado"),
+    [
+        ("12345678000190", "12345678000190"),
+        ("12.345.678/0001-90", "12345678000190"),
+        ("12345678901", "***.456.789-**"),
+        ("123.456.789-01", "***.456.789-**"),
+        ("123", "***"),
+        (None, None),
+    ],
+)
+def test_mascarar_documento(doc: str | None, esperado: str | None) -> None:
+    assert mascarar_documento(doc) == esperado

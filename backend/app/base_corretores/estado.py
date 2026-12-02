@@ -43,6 +43,16 @@ def estado_vinculo(
     return regra_vinculo(status_planilha, status_verificado, seguradora_tem_fonte)[0]
 
 
+def mascarar_documento(documento: str | None) -> str | None:
+    """CNPJ (14 dígitos) como está; CPF só `***.XXX.XXX-**` (miolo); outro tamanho: `***`."""
+    if documento is None:
+        return None
+    d = "".join(ch for ch in documento if ch.isdigit())
+    if len(d) == 14:
+        return d
+    return f"***.{d[3:6]}.{d[6:9]}-**" if len(d) == 11 else "***"
+
+
 def susep_alerta(susep_situacao: str | None, susep_consultada_em: datetime | None) -> str | None:
     if susep_consultada_em is None:
         return None
@@ -98,6 +108,7 @@ def listar_base(conn: Connection, tenant: UUID) -> list[dict[str, Any]]:
                 "fonte": v.fonte if v else None,
                 "texto_planilha": None if sp == "nao_verificado" else sp,
                 "status_planilha": sp,
+                "tag": (v.sv if v else None) or (None if sp == "nao_verificado" else sp),
                 "status_verificado": v.sv if v else None,
                 "codigo": v.cod if v else None,
                 "seguradora_tem_fonte": cod in com_fonte,
@@ -106,7 +117,7 @@ def listar_base(conn: Connection, tenant: UUID) -> list[dict[str, Any]]:
             {
                 "id": str(c.id),
                 "razao_social": razao,
-                "documento": c.documento,
+                "documento_mascarado": mascarar_documento(c.documento),
                 "situacao_receita": c.situacao_receita,
                 "nome_fantasia": fantasia,
                 "cidade": c.cidade or c.municipio_receita,

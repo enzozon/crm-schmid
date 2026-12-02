@@ -324,13 +324,6 @@ def gerar_carga_xlsx(conn: Connection, tenant: UUID, saida: Path) -> None:
     _salvar(wb, saida)
 
 
-def _doc_relatorio(documento: str | None) -> str | None:
-    """CPF (PF) nunca sai inteiro: `***.XXX.XXX-**`; CNPJ sai com 14 dígitos."""
-    if documento and len(documento) == 11:
-        return f"***.{documento[3:6]}.{documento[6:9]}-**"
-    return documento
-
-
 def _origem_cnpj(confianca: Any, status: str) -> str:
     if status == "aprovado":
         return "aprovado_gestor"
@@ -355,7 +348,7 @@ def gerar_regras_xlsx(conn: Connection, tenant: UUID, saida: Path) -> None:
     confer: list[tuple[Any, ...]] = []
     sem_susep: list[tuple[Any, ...]] = []
     for c in listar_base(conn, tenant):
-        doc = _doc_relatorio(c["documento"])
+        doc = c["documento_mascarado"]
         if c["susep_alerta"]:
             sem_susep.append((c["razao_social"], doc, c["susep_situacao"], c["susep_alerta"]))
         for seg, v in c["vinculos"].items():

@@ -1,12 +1,15 @@
 """listar_base no banco, como crm_app sob RLS. Só dados fictícios."""
 
 import uuid
+from pathlib import Path
 from typing import Any
 
+from openpyxl import load_workbook
 from sqlalchemy import Connection, Engine, text
 
 import tests.test_carteira_db as carteira
 from app.base_corretores.estado import listar_base
+from app.base_corretores.relatorios import gerar_regras_xlsx
 from tests.conftest import criar_inquilino
 
 Pessoa = carteira.Pessoa
@@ -27,7 +30,7 @@ def vincular(
 
 
 def test_listar_base_rls_e_estado(
-    app_engine: Engine, owner_engine: Engine, tenant: uuid.UUID
+    app_engine: Engine, owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path
 ) -> None:
     gestor = Pessoa(owner_engine, tenant, "gestora@exemplo.test", "gestor")
     comercial = Pessoa(owner_engine, tenant, "comercial@exemplo.test", "comercial")
@@ -77,5 +80,20 @@ def test_listar_base_rls_e_estado(
     )  # fmt: skip
     assert ib["vinculos"]["mapfre"]["estado"] == "nao_achado_portal"  # mapfre tem fonte
     assert ib["vinculos"]["suhai"]["estado"] == "so_planilha"  # suhai não tem
+    assert ia["documento_mascarado"].startswith("***.") and ia["documento_mascarado"].endswith(
+        "-**"
+    )
+    assert "documento" not in ia
+    assert mapfre["tag"] == "cadastrado"  # verificado vence a planilha (sem_cadastro)
+    assert ib["vinculos"]["mapfre"]["tag"] == "cadastrado"  # sem verificado: planilha
+    assert ib["vinculos"]["ezze"]["tag"] is None  # nao_verificado
+    with owner_engine.begin() as conn:
+        gerar_regras_xlsx(conn, tenant, tmp_path / "r.xlsx")
+    wb = load_workbook(tmp_path / "r.xlsx")
+    docs = {r[1] for r in wb["Conferência"].iter_rows(min_row=2, values_only=True)}
+    assert docs == {ia["documento_mascarado"], ib["documento_mascarado"]}
+    assert all(str(d).startswith("***.") for d in docs)
+    sem = list(wb["Sem SUSEP"].iter_rows(min_row=2, values_only=True))
+    assert [r[1] for r in sem] == [ia["documento_mascarado"]]
     ezze = ib["vinculos"]["ezze"]
     assert (ezze["estado"], ezze["fonte"], ezze["texto_planilha"]) == ("sem_cadastro", None, None)
