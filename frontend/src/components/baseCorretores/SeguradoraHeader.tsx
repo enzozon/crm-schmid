@@ -1,5 +1,6 @@
 import { useState, type CSSProperties } from 'react';
 import type { SeguradoraBase } from '../../api/baseCorretores';
+import { SEGURADORA_MARCA } from '../../utils/seguradoras';
 
 export interface SeguradoraMarcaInfo {
   cor: string;
@@ -9,7 +10,7 @@ export interface SeguradoraMarcaInfo {
 
 const COR_PADRAO = '#3f4753';
 
-// Fallback local caso frontend/src/utils/seguradoras.ts ainda não esteja disponível
+// Siglas (e cor de reserva) usadas quando o logo não carrega
 const MARCA_FALLBACK: Record<string, SeguradoraMarcaInfo> = {
   bradesco: { cor: '#cc092f', sigla: 'BRA' },
   suhai: { cor: '#16a34a', sigla: 'SUH' },
@@ -28,10 +29,10 @@ const MARCA_FALLBACK: Record<string, SeguradoraMarcaInfo> = {
 
 export function resolveMarcaSeguradora(
   seguradora: SeguradoraBase,
-  mapaExterno?: Record<string, { cor?: string; logo?: string; sigla?: string; nome?: string }>,
+  mapaExterno: Record<string, { cor?: string; logo?: string; sigla?: string; nome?: string }> = SEGURADORA_MARCA,
 ): SeguradoraMarcaInfo {
   const key = seguradora.codigo.toLowerCase();
-  const ext = mapaExterno?.[key] ?? mapaExterno?.[seguradora.codigo];
+  const ext = mapaExterno[key] ?? mapaExterno[seguradora.codigo];
   const fb = MARCA_FALLBACK[key];
   return {
     cor: ext?.cor ?? fb?.cor ?? COR_PADRAO,
