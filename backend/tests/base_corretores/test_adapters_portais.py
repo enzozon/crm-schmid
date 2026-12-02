@@ -112,8 +112,12 @@ def test_justos_documento_invalido_com_susep_fica_sem_cnpj(tmp_path: Path) -> No
 
 
 def test_registro_completo_nao_parcial() -> None:
-    for chave in ("youse", "suhai", "justos", "ezze", "bradesco", "zurich"):
+    for chave in ("youse", "suhai", "justos", "ezze", "bradesco"):
         assert chave in ADAPTERS and chave not in PARCIAIS and chave not in FONTES
+
+
+def test_zurich_e_parcial_sem_cnpj() -> None:
+    assert "zurich" in ADAPTERS and "zurich" in PARCIAIS and "zurich" not in FONTES
 
 
 CPF_FICTICIO = "12345678909"

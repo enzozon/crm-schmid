@@ -24,4 +24,5 @@ ADAPTERS: dict[str, Callable[[Path], list[RegistroFonte]]] = {
     "zurich": zurich_csv.ler,
 }
 FONTES = {"mapfre": "csv"}  # fonte_vinculo de cada adapter; ausente = portal
-PARCIAIS = {"mapfre"}  # Q19: lista parcial, ausência vira "conferir no portal"
+# Q19: lista parcial (Zurich não traz CNPJ), ausência vira "conferir no portal"
+PARCIAIS = {"mapfre", "zurich"}

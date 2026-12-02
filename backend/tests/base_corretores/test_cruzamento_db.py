@@ -128,6 +128,22 @@ def test_cli_mapfre_sempre_parcial_imprime_so_counter(
     assert cli.main([*argv, "--saida", str(rel)]) == 0 and rel.exists()
 
 
+def test_cli_zurich_sem_cnpj_nunca_gera_ausente_na_fonte(
+    owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    carregar(owner_engine, tenant)
+    lista = tmp_path / "zurich.csv"  # nenhum nome bate com a planilha fictícia
+    lista.write_text(
+        "codigo;nome;cnpj;status_no_portal;data_coleta\n900;OMEGA FICTICIA XYZ;;;2026-12-01\n",
+        encoding="utf-8-sig",
+    )
+    argv = ["base-corretores", "cruzar", "zurich", str(lista), "--tenant", str(tenant)]
+    assert cli.main(argv) == 0  # sem --parcial: Zurich é parcial (sem CNPJ na fonte)
+    assert "'divergencia_status'" not in capsys.readouterr().out
+    motivos = [p["motivo"] for p in itens(owner_engine, "divergencia_status")]
+    assert "ausente_na_fonte" not in motivos
+
+
 def executar(owner_engine: Engine, tenant: uuid.UUID, sql: str, **p: Any) -> None:
     with owner_engine.begin() as conn:
         conn.execute(text(sql), p)
