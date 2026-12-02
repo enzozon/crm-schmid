@@ -853,6 +853,15 @@ textarea:disabled {
 .crumb-current {
   font-weight: 600;
   color: var(--text-primary);
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.crumb-muted,
+.crumb-sep {
+  flex-shrink: 0;
 }
 
 .topbar-right {
@@ -3525,7 +3534,7 @@ dialog.crm-dialog:not([open]) {
 
 .ficha-seg-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(245px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
   gap: 10px;
 }
 
@@ -3936,8 +3945,11 @@ dialog.crm-dialog:not([open]) {
     margin-left: 0;
   }
 
+  /* Celular: a 1ª coluna fixa não pode ocupar a largura toda, senão as seguradoras somem. */
   .base-col-corretora {
-    min-width: 220px;
+    min-width: 0;
+    width: 180px;
+    max-width: 180px;
   }
 
   .ficha-seg-grid {
