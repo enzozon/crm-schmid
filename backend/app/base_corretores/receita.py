@@ -19,7 +19,14 @@ from uuid import UUID
 import httpx
 from sqlalchemy import Engine, text
 
-from app.base_corretores.importador import MAX_RESUMO, _Carga, _hash, inserir_revisao
+from app.base_corretores.importador import (
+    FONTE_SUBSTITUIDA,
+    MAX_RESUMO,
+    SUFIXO_SUBSTITUIDA,
+    _Carga,
+    _hash,
+    inserir_revisao,
+)
 from app.base_corretores.normalizacao import normalizar_nome
 
 BRASILAPI = "https://brasilapi.com.br/api/cnpj/v1/{}"
@@ -208,16 +215,18 @@ def enriquecer(
 # Q26: campo da divergencia_receita -> coluna da Receita adotada no cadastro
 ADOCAO = {"nome": "razao_social_receita", "cidade": "municipio_receita", "bairro": "bairro_receita"}
 CHAVES_ADOCAO = (
-    "itens", "aplicados", "ignorados_nao_ativa", "campos_nome", "campos_cidade", "campos_bairro",
+    "itens", "aplicados", "ignorados_nao_ativa", "ignorados_editado", "sem_valor_receita",
+    "campos_nome", "campos_cidade", "campos_bairro",
 )  # fmt: skip
 
 
 def adotar_receita(engine: Engine, tenant: UUID) -> Counter[str]:
     """Q26: adota nome/cidade/bairro da Receita nos itens abertos de divergencia_receita de
     corretor com situação ATIVA (os demais ficam para a revisão manual). Uma transação por
-    corretor; o valor antigo fica numa interação e a procedência passa a "receita", para a
-    próxima carga da planilha divergir em vez de reverter. itens/aplicados/ignorados contam
-    itens da fila; campos_* contam corretores alterados."""
+    corretor; o valor antigo fica numa interação e a procedência passa a "receita" (com o hash
+    da planilha substituída), para a próxima carga divergir só se a planilha mudar. Ficam
+    abertos: valor editado depois da detecção (ignorados_editado) e Receita sem valor para
+    nenhum campo (sem_valor_receita). Contagens de itens da fila; campos_* de corretores."""
     contagem: Counter[str] = Counter(dict.fromkeys(CHAVES_ADOCAO, 0))
     with engine.begin() as conn:
         conn.execute(text("SELECT set_config('app.tenant', :s, true)"), {"s": str(tenant)})
@@ -247,27 +256,45 @@ def adotar_receita(engine: Engine, tenant: UUID) -> Counter[str]:
             if c is None or c["situacao_receita"] != "ATIVA":
                 contagem["ignorados_nao_ativa"] += len(ids)
                 continue
-            pedidos = {k for item in campos if item for k in item}
+            vistos: dict[str, list[Any]] = {}  # campo -> valores da planilha que os itens viram
+            for item in campos:
+                for campo, valores in (item or {}).items():
+                    vistos.setdefault(campo, []).append((valores or {}).get("planilha"))
+            adotar = {
+                campo: c[coluna]
+                for campo, coluna in ADOCAO.items()
+                if campo in vistos and c[coluna] is not None
+            }
+            if not adotar:
+                contagem["sem_valor_receita"] += len(ids)
+                continue
+            if any(c[k] not in vistos[k] and c[k] != v for k, v in adotar.items()):
+                contagem["ignorados_editado"] += len(ids)  # mesmo guarda de revisao._adotar
+                continue
             antes: dict[str, Any] = {}
-            for campo, coluna in ADOCAO.items():
-                novo = c[coluna]
-                if campo not in pedidos or novo is None or novo == c[campo]:
+            for campo, novo in adotar.items():
+                if novo == c[campo]:
                     continue
                 carga.sql(
                     f"UPDATE corretores SET {campo} = :v WHERE tenant_id = :t AND id = :c",
                     v=novo,
                     c=corretor,
                 )
-                carga.sql(
-                    "INSERT INTO procedencia_campos (tenant_id, corretor_id, campo, valor_hash,"
-                    " fonte) VALUES (:t, :c, :campo, :h, 'receita')"
-                    " ON CONFLICT (tenant_id, corretor_id, campo) DO UPDATE"
-                    " SET valor_hash = EXCLUDED.valor_hash, fonte = EXCLUDED.fonte,"
-                    " gravado_em = now()",
-                    c=corretor,
-                    campo=campo,
-                    h=_hash(novo),
-                )
+                for chave, fonte, valor in (
+                    (campo, "receita", novo),
+                    (campo + SUFIXO_SUBSTITUIDA, FONTE_SUBSTITUIDA, c[campo]),
+                ):
+                    carga.sql(
+                        "INSERT INTO procedencia_campos (tenant_id, corretor_id, campo,"
+                        " valor_hash, fonte) VALUES (:t, :c, :campo, :h, :f)"
+                        " ON CONFLICT (tenant_id, corretor_id, campo) DO UPDATE"
+                        " SET valor_hash = EXCLUDED.valor_hash, fonte = EXCLUDED.fonte,"
+                        " gravado_em = now()",
+                        c=corretor,
+                        campo=chave,
+                        h=_hash(valor),
+                        f=fonte,
+                    )
                 antes[campo] = c[campo]
                 contagem[f"campos_{campo}"] += 1
             if "nome" in antes and c["nome_fantasia"] is None and c["tipo"] == "pj":
@@ -288,13 +315,12 @@ def adotar_receita(engine: Engine, tenant: UUID) -> Counter[str]:
                     a=carga.importacao,
                     r=resumo[:MAX_RESUMO],
                 )
-            carga.sql(
+            contagem["aplicados"] += carga.sql(
                 "UPDATE fila_revisao SET decisao = 'aprovar', resolvido_por = :u,"
                 " resolvido_em = now(),"
                 " payload = payload || jsonb_build_object('decisao_lote', 'Q26')"
                 " WHERE tenant_id = :t AND id = ANY(:ids) AND decisao IS NULL",
                 u=carga.importacao,
                 ids=list(ids),
-            )
-            contagem["aplicados"] += len(ids)
+            ).rowcount
     return contagem

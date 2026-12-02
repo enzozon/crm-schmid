@@ -2,6 +2,7 @@
 
 import csv
 import hashlib
+import re
 from pathlib import Path
 
 from app.base_corretores.matcher import RegistroFonte
@@ -25,12 +26,20 @@ def ler_coletado(
         for n, linha in enumerate(leitor, start=2):
             if not linha:
                 continue
-            if len(linha) < minimo or not linha[0].strip() or not linha[1].strip():
+            if (
+                len(linha) < minimo
+                or not linha[0].strip()
+                or not linha[1].strip()
+                or (sem_status and linha[3].strip())  # export sem status nunca o preenche
+            ):
                 raise ValueError(f"Registro malformado na linha {n}")
             bruto = linha[2 if documento is None else documento]
             doc = normalizar_documento(bruto) if bruto.strip() or documento is not None else None
             if doc is not None and doc.motivo:
                 raise ValueError(f"Documento inválido na linha {n}")
+            if documento is not None and linha[2].strip():  # cnpj preenchido = o documento
+                if doc is None or doc.tipo != "pj" or re.sub(r"\D", "", linha[2]) != doc.digitos:
+                    raise ValueError(f"Registro malformado na linha {n}")
             codigo = linha[0].strip()
             if documento is not None and doc and doc.tipo == "pf":
                 codigo = "pf-" + hashlib.sha256(str(doc.digitos).encode()).hexdigest()[:12]

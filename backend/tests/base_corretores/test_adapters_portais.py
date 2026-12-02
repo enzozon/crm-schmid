@@ -160,6 +160,30 @@ def test_zurich_sem_status_vira_presenca(tmp_path: Path) -> None:
     assert zurich_csv.ler(f) == [RegistroFonte("900", "ZETA FICTICIA", None, None, None)]
 
 
+@pytest.mark.parametrize("cnpj", [C2, "12345678909"])
+def test_bradesco_cnpj_diferente_do_documento(cnpj: str, tmp_path: Path) -> None:
+    f = tmp_path / "b.csv"
+    f.write_text(BRADESCO + f"700;SEGREDO;{cnpj};Vinculado;x;{C1}\n", encoding="utf-8-sig")
+    with pytest.raises(ValueError, match="^Registro malformado na linha 2$"):
+        bradesco_csv.ler(f)
+
+
+def test_bradesco_cnpj_formatado_igual_ao_documento(tmp_path: Path) -> None:
+    f = tmp_path / "b.csv"
+    f.write_text(BRADESCO + f"700;OK;11.222.333/0001-81;Vinculado;x;{C1}\n", encoding="utf-8-sig")
+    assert bradesco_csv.ler(f)[0].cnpj == C1
+
+
+def test_zurich_status_preenchido_e_recusado(tmp_path: Path) -> None:
+    f = tmp_path / "z.csv"
+    f.write_text(
+        "codigo;nome;cnpj;status_no_portal;data_coleta\n900;OK;;;x\n901;SEGREDO;;Ativo;x\n",
+        encoding="utf-8-sig",
+    )
+    with pytest.raises(ValueError, match="^Registro malformado na linha 3$"):
+        zurich_csv.ler(f)
+
+
 @pytest.mark.parametrize("ler", [bradesco_csv.ler, zurich_csv.ler])
 def test_portal_novo_linha_malformada(ler, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
     f = tmp_path / "x.csv"

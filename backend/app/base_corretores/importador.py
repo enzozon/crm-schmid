@@ -31,6 +31,10 @@ CAMPOS = (
     "intervalo_visita_dias",
 )  # fmt: skip
 PREFIXO_INFERIDO = "[ano inferido] "
+# Q26: hash do valor da planilha que a Receita substituiu, numa linha à parte de
+# procedencia_campos (campo + sufixo); a carga só diverge se a planilha mudar depois disso
+FONTE_SUBSTITUIDA = "planilha_substituida"
+SUFIXO_SUBSTITUIDA = ":" + FONTE_SUBSTITUIDA
 MAX_RESUMO = 2000
 SEM_LOGIN = "!sem-login"  # não é hash argon2: verificar_senha sempre recusa
 
@@ -75,7 +79,8 @@ def inserir_revisao(
                 " WHERE NOT EXISTS (SELECT 1 FROM fila_revisao f WHERE f.tenant_id = :t"
                 " AND f.tipo = CAST(:tipo AS tipo_revisao)"
                 " AND f.corretor_id IS NOT DISTINCT FROM CAST(:c AS uuid)"
-                " AND f.payload - 'linha' = CAST(:p AS jsonb) - 'linha')"
+                # decisao_lote é marca de fechamento em lote (Q26), não conteúdo do item
+                " AND f.payload - 'linha' - 'decisao_lote' = CAST(:p AS jsonb) - 'linha')"
             ),
             {
                 "t": tenant,
@@ -202,15 +207,16 @@ class _Carga:
         gravados = dict(
             self.sql(
                 # só valor gravado pela planilha é sobrescrito; o adotado da Receita (Q26) diverge
-                "SELECT campo, valor_hash FROM procedencia_campos"
-                " WHERE tenant_id = :t AND corretor_id = :c AND fonte = 'planilha'",
+                "SELECT campo, valor_hash FROM procedencia_campos WHERE tenant_id = :t"
+                " AND corretor_id = :c AND fonte IN ('planilha', :sub)",
                 c=corretor,
+                sub=FONTE_SUBSTITUIDA,
             ).all()
         )
         for campo in CAMPOS:
             novo, valor = novos[campo], atual[campo]
-            if novo == valor:
-                continue
+            if novo == valor or gravados.get(campo + SUFIXO_SUBSTITUIDA) == _hash(novo):
+                continue  # igual, ou a planilha não mudou desde que a Receita a substituiu
             some_susep_de_ativo = campo == "susep" and novo is None and atual["etapa"] == "ativo"
             if gravados.get(campo) == _hash(valor) and not some_susep_de_ativo:
                 self.sql(
