@@ -153,12 +153,8 @@ describe('BaseCorretoresPage (/base-corretores)', () => {
       expect(chip).toHaveStyle({ backgroundColor: bg, color: fg });
     }
 
-    // Cor reservada para em_transferencia no mapa
-    expect(SITUACAO_META.em_transferencia).toEqual({
-      label: 'Em transferencia',
-      bg: '#e6cff2',
-      fg: '#5a3286',
-    });
+    // "Em transferencia" não existe na planilha (decisão do Enzo)
+    expect(SITUACAO_META).not.toHaveProperty('em_transferencia');
 
     // Linha Beta: células null ficam vazias + selo Sem SUSEP com tooltip "suspensa"
     const betaRow = screen

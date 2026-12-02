@@ -6,7 +6,7 @@ type Schemas = components['schemas'];
 export type VinculoBase = Schemas['Vinculo'];
 export type EstadoVinculo = VinculoBase['estado'];
 export type SituacaoPlanilha = NonNullable<Schemas['SituacaoFicha']['situacao']>;
-export type SituacaoCodigo = SituacaoPlanilha | 'em_transferencia';
+export type SituacaoCodigo = SituacaoPlanilha;
 export type FiltroSituacao = SituacaoPlanilha | 'vazio';
 export type CorretoraBase = Schemas['CorretoraBase'];
 export type SusepAlerta = NonNullable<CorretoraBase['susep_alerta']>;
@@ -45,7 +45,7 @@ export interface SituacaoMeta {
   darkOutline?: boolean;
 }
 
-// Cores exatas da planilha aprovadas no v6 (inclui em_transferencia reservada para quando entrar no banco)
+// Cores exatas da planilha aprovadas no v6
 export const SITUACAO_META: Record<SituacaoCodigo, SituacaoMeta> = {
   em_processo: { label: 'Em processo', bg: '#ffe5a0', fg: '#473822' },
   cadastrado: { label: 'Cadastrado', bg: '#11734b', fg: '#ffffff' },
@@ -59,7 +59,6 @@ export const SITUACAO_META: Record<SituacaoCodigo, SituacaoMeta> = {
   },
   sem_cadastro: { label: 'Sem cadastro', bg: '#ffcfc9', fg: '#b10202' },
   nao_aprovado: { label: 'Não aprovado', bg: '#3d3d3d', fg: '#ffffff', darkOutline: true },
-  em_transferencia: { label: 'Em transferencia', bg: '#e6cff2', fg: '#5a3286' },
   produtor: { label: 'Produtor', bg: '#5a3286', fg: '#ffffff' },
 };
 
