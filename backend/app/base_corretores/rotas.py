@@ -5,13 +5,12 @@ CPF/CNPJ em log; mensagens de erro são códigos fixos."""
 
 import logging
 import uuid
+from collections import OrderedDict
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date
-from functools import cache
-from pathlib import Path
-from tempfile import TemporaryDirectory
-from threading import Lock
+from threading import BoundedSemaphore, Lock
+from time import monotonic
 from typing import Annotated
 
 import httpx
@@ -82,11 +81,21 @@ def _ocultar_cnpj_httpx(registro: logging.LogRecord) -> bool:
 
 logging.getLogger("httpx").addFilter(_ocultar_cnpj_httpx)
 _lock_receita = Lock()
+_vagas_receita = BoundedSemaphore(4)
+_TTL_RECEITA = 24 * 60 * 60
+_LIMITE_CACHE_RECEITA = 1024
+_cache_receita: OrderedDict[str, tuple[float, s.ReceitaSaida]] = OrderedDict()
+_proxima_receitaws = 0.0
 
 
-@cache
-def _cache_receita() -> TemporaryDirectory[str]:
-    return TemporaryDirectory(prefix="crm-receita-")
+def _reservar_receitaws() -> bool:
+    global _proxima_receitaws  # noqa: PLW0603
+    with _lock_receita:
+        agora = monotonic()
+        if agora < _proxima_receitaws:
+            return False
+        _proxima_receitaws = agora + receita.INTERVALO_RECEITAWS
+        return True
 
 
 @router.get(
@@ -111,43 +120,59 @@ def exportar(
     )
 
 
-def _receita_nao_encontrada(resposta: httpx.Response) -> bool:
-    if resposta.status_code == 404:
-        return True
-    if resposta.status_code != 200 or resposta.request.url.host != "receitaws.com.br":
-        return False
+def _buscar_receita(cliente: httpx.Client, url: str) -> tuple[s.ReceitaSaida | None, bool]:
     try:
-        resposta.read()
+        resposta = cliente.get(url, timeout=2.0)
+        if resposta.status_code == 404:
+            return None, True
+        if resposta.status_code != 200:
+            return None, False
         dados = resposta.json()
-    except ValueError:
-        return False
-    return (
+    except (httpx.HTTPError, ValueError):
+        return None, False
+    if isinstance(dados, dict) and receita._valido(dados):
+        return s.ReceitaSaida(**receita._interpretar(dados)._asdict()), False
+    ausente = (
         isinstance(dados, dict)
+        and resposta.request.url.host == "receitaws.com.br"
         and dados.get("status") == "ERROR"
         and "não encontrad" in str(dados.get("message", "")).lower()
     )
+    return None, ausente
 
 
 @router.post("/receita", responses={404: {}, 503: {}})
 def consultar_receita(corpo: s.ReceitaEntrada) -> s.ReceitaSaida:
-    ausente = False
-
-    def registrar(resposta: httpx.Response) -> None:
-        nonlocal ausente
-        ausente |= _receita_nao_encontrada(resposta)
-
-    # O serviço compartilha o limite da ReceitaWS e usa arquivo temporário por CNPJ.
-    with _lock_receita, receita.cliente_http() as cliente:
-        cliente.event_hooks["response"].append(registrar)
-        try:
-            dados = receita.consultar(corpo.cnpj, Path(_cache_receita().name), cliente)
-        except OSError:
-            raise HTTPException(503, detail="receita_indisponivel") from None
+    with _lock_receita:
+        entrada = _cache_receita.get(corpo.cnpj)
+        if entrada is not None:
+            expira, dados_cache = entrada
+            if expira > monotonic():
+                _cache_receita.move_to_end(corpo.cnpj)
+                return dados_cache
+            del _cache_receita[corpo.cnpj]
+    if not _vagas_receita.acquire(blocking=False):
+        raise HTTPException(503, detail="receita_indisponivel")
+    try:
+        with receita.cliente_http() as cliente:
+            dados, ausente = _buscar_receita(cliente, receita.BRASILAPI.format(corpo.cnpj))
+            if dados is None and _reservar_receitaws():
+                dados, ausente_reserva = _buscar_receita(
+                    cliente, receita.RECEITAWS.format(corpo.cnpj)
+                )
+                ausente = ausente or ausente_reserva
+    finally:
+        _vagas_receita.release()
     if dados is None:
         if ausente:
             raise HTTPException(404, detail="cnpj_nao_encontrado")
         raise HTTPException(503, detail="receita_indisponivel")
-    return s.ReceitaSaida(**dados._asdict())
+    with _lock_receita:
+        _cache_receita[corpo.cnpj] = (monotonic() + _TTL_RECEITA, dados)
+        _cache_receita.move_to_end(corpo.cnpj)
+        if len(_cache_receita) > _LIMITE_CACHE_RECEITA:
+            _cache_receita.popitem(last=False)
+    return dados
 
 
 @router.get("")
