@@ -516,4 +516,120 @@ describe('BaseCorretorCadastroPage (/base-corretores/nova e /:id/editar)', () =>
     render(<App />);
     expect(await screen.findByRole('heading', { name: 'Edição não permitida' })).toBeInTheDocument();
   });
+
+  it('conserva o ID de cada contato salvo antes do próximo para não duplicar em falha parcial', async () => {
+    window.history.replaceState(null, '', '/base-corretores/nova');
+
+    const createdId = '77777777-7777-4777-8777-777777777777';
+    const createdCorretor = makeCorretor({ id: createdId });
+    const postContatoNomes: string[] = [];
+    let segundoContatoTentativas = 0;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse(COMERCIAL_ME);
+      }
+      if (url.endsWith('/base-corretores/seguradoras')) {
+        return jsonResponse(SEGURADORAS);
+      }
+      if (url.endsWith('/corretores') && method === 'POST') {
+        return jsonResponse(createdCorretor, 201);
+      }
+      if (url.endsWith(`/corretores/${createdId}`) && method === 'PATCH') {
+        return jsonResponse(createdCorretor);
+      }
+      if (url.endsWith(`/base-corretores/${createdId}/contatos`) && method === 'POST') {
+        const body = JSON.parse(String(init?.body)) as {
+          nome: string | null;
+          cargo: string | null;
+          telefone: string | null;
+          email: string | null;
+          principal: boolean;
+        };
+        postContatoNomes.push(body.nome ?? '');
+        if (body.nome === 'Primeiro Contato') {
+          return jsonResponse(
+            {
+              id: 'ct-salvo-1',
+              nome: body.nome,
+              cargo: body.cargo,
+              telefone: body.telefone,
+              email: body.email,
+              principal: body.principal,
+            },
+            201,
+          );
+        }
+        segundoContatoTentativas += 1;
+        if (segundoContatoTentativas === 1) {
+          return jsonResponse({ detail: 'erro_temporario' }, 500);
+        }
+        return jsonResponse(
+          {
+            id: 'ct-salvo-2',
+            nome: body.nome,
+            cargo: body.cargo,
+            telefone: body.telefone,
+            email: body.email,
+            principal: body.principal,
+          },
+          201,
+        );
+      }
+      if (url.endsWith(`/corretores/${createdId}`) && method === 'GET') {
+        return jsonResponse(createdCorretor);
+      }
+      if (url.endsWith(`/base-corretores/${createdId}`) && method === 'GET') {
+        return jsonResponse({
+          id: createdId,
+          situacoes: [],
+          contatos: [],
+          ultima_visita: null,
+          intervalo_visita_dias: null,
+          proxima_visita: null,
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Nova corretora' })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('CNPJ *'), { target: { value: '11444777000161' } });
+    fireEvent.change(screen.getByLabelText('Razão social *'), {
+      target: { value: 'ALVORADA CORRETORA DE SEGUROS LTDA' },
+    });
+
+    // Adiciona segundo contato e preenche ambos
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar contato' }));
+    const nomeInputs = screen.getAllByLabelText('Nome do contato');
+    expect(nomeInputs).toHaveLength(2);
+    fireEvent.change(nomeInputs[0]!, { target: { value: 'Primeiro Contato' } });
+    fireEvent.change(nomeInputs[1]!, { target: { value: 'Segundo Contato' } });
+
+    // Primeira tentativa: 1º contato grava e 2º falha com 500
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar corretora' }));
+
+    expect(
+      await screen.findByText('Não foi possível salvar a corretora agora. Tente novamente.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Salvo')).toBeInTheDocument();
+    expect(screen.getByText('Novo')).toBeInTheDocument();
+
+    // Nova tentativa: 1º contato NÃO é reenviado via POST; apenas o 2º é gravado
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar corretora' }));
+
+    await waitFor(() => {
+      expect(window.location.pathname).toBe(`/corretores/${createdId}`);
+    });
+
+    expect(postContatoNomes).toEqual([
+      'Primeiro Contato',
+      'Segundo Contato',
+      'Segundo Contato',
+    ]);
+  });
 });

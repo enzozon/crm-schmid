@@ -794,7 +794,9 @@ export function BaseCorretorCadastroPage({
         setLoadedCorretor(atualizado);
       }
 
-      // Salva contatos (novos via POST; existentes alterados via PATCH; sem DELETE)
+      // Salva contatos (novos via POST; existentes alterados via PATCH; sem DELETE).
+      // Conserva o ID de cada contato gravado antes de tentar o próximo para evitar
+      // duplicação em caso de falha parcial seguida de nova tentativa.
       const novosOriginais: Record<string, ContatoBase> = { ...contatosOriginais };
       const contatosAtualizados: ContatoFormItem[] = [...contatos];
 
@@ -816,6 +818,8 @@ export function BaseCorretorCadastroPage({
             email: salvo.email ?? '',
             principal: salvo.principal,
           };
+          setContatos([...contatosAtualizados]);
+          setContatosOriginais({ ...novosOriginais });
         } else {
           const original = novosOriginais[ct.id];
           if (!original || contatoMudou(ct, original)) {
@@ -831,12 +835,11 @@ export function BaseCorretorCadastroPage({
               email: salvo.email ?? '',
               principal: salvo.principal,
             };
+            setContatos([...contatosAtualizados]);
+            setContatosOriginais({ ...novosOriginais });
           }
         }
       }
-
-      setContatos(contatosAtualizados);
-      setContatosOriginais(novosOriginais);
 
       // Salva vínculos por seguradora alterados
       const vinculosAlterados: Array<[string, SituacaoPlanilha | null]> = [];
