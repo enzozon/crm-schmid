@@ -4,6 +4,7 @@ revisao_gravar_vinculo (status/fonte/código/seguradora saem do payload do item;
 uma consulta sob RLS)."""
 
 import uuid
+from datetime import timedelta
 from typing import Any
 
 from sqlalchemy import text
@@ -80,6 +81,7 @@ def seguradoras(db: Session) -> list[s.Seguradora]:
 _BASE = """
 SELECT c.id, coalesce(c.razao_social_receita, c.nome) AS razao_social,
        coalesce(c.nome_fantasia, c.nome_fantasia_receita) AS nome_fantasia, c.cidade, c.uf,
+       CASE WHEN c.tipo = 'pj' THEN c.documento END AS cnpj, c.susep,
        c.susep_situacao, c.susep_consultada_em,
        coalesce(json_agg(json_build_object('seguradora', v.seguradora,
                 'planilha', v.status_planilha, 'verificado', v.status_verificado,
@@ -92,14 +94,20 @@ SELECT c.id, coalesce(c.razao_social_receita, c.nome) AS razao_social,
 """
 
 
+def situacao(status_planilha: str) -> s.Situacao | None:
+    return None if status_planilha == "nao_verificado" else status_planilha  # type: ignore[return-value]
+
+
 def listar_base(
     db: Session,
     busca: str | None,
     seguradora: str | None,
-    situacao: s.Estado | None,
+    situacoes: list[s.FiltroSituacao] | None,
     pagina: int,
     por_pagina: int,
 ) -> s.PaginaBase:
+    """Filtro de situação (nomes da planilha; "vazio" = sem informação) naquela seguradora ou,
+    sem seguradora, em qualquer uma. contagem_situacao ignora o filtro de situação."""
     filtro, params = "true", {}
     if busca and busca.strip():
         params["b"] = busca.strip().lower()
@@ -107,34 +115,41 @@ def listar_base(
             "(position(:b IN lower(c.nome)) > 0"
             " OR position(:b IN lower(coalesce(c.razao_social_receita, ''))) > 0"
             " OR position(:b IN lower(coalesce(c.nome_fantasia, ''))) > 0"
+            " OR position(:b IN lower(coalesce(c.susep, ''))) > 0"
         )
         if digitos := so_digitos(busca):
             params["d"] = digitos
             filtro += " OR starts_with(c.documento, :d)"
         filtro += ")"
-    # shortcut: estado calculado em Python sobre a base inteira (~650 linhas) para filtrar e
-    # paginar; levar para SQL/view quando a sessão de dados entregar estado no banco.
+    pedidas = set(situacoes or ())
+    contagem: dict[str, int] = {}
+    # shortcut: filtro e contagem em Python sobre a base inteira (~650 linhas); levar para SQL
+    # se a base crescer.
     itens = []
     for linha in db.execute(text(_BASE.format(filtro=filtro)), params).mappings():
-        vinculos = {
-            v["seguradora"]: estado_vinculo(v["planilha"], v["verificado"], v["fonte"])
-            for v in linha["vinculos"]
-        }
-        if seguradora or situacao:
-            if seguradora:
-                v = vinculos.get(seguradora)
-                estados = [v.estado if v else "sem_cadastro"]
-            else:
-                estados = [v.estado for v in vinculos.values()]
-            if situacao and situacao not in estados:
-                continue
-            if not situacao and estados == ["sem_cadastro"]:
-                continue
+        vinculos = {}
+        for v in linha["vinculos"]:
+            vinculo = estado_vinculo(v["planilha"], v["verificado"], v["fonte"])
+            vinculo.situacao = situacao(v["planilha"])
+            vinculos[v["seguradora"]] = vinculo
+        if seguradora:
+            v = vinculos.get(seguradora)
+            presentes = {(v.situacao if v else None) or "vazio"}
+        else:
+            presentes = {v.situacao or "vazio" for v in vinculos.values()}
+            if len(vinculos) < len(ORDEM):  # seguradora sem vínculo também é "vazio"
+                presentes.add("vazio")
+        for p in presentes:
+            contagem[p] = contagem.get(p, 0) + 1
+        if pedidas and not pedidas & presentes:
+            continue
         itens.append(
             s.CorretoraBase(
                 id=linha["id"],
                 razao_social=linha["razao_social"],
                 nome_fantasia=linha["nome_fantasia"],
+                cnpj=linha["cnpj"],
+                susep=linha["susep"],
                 cidade=linha["cidade"],
                 uf=linha["uf"],
                 susep_alerta=susep_alerta(linha["susep_situacao"], linha["susep_consultada_em"]),
@@ -142,7 +157,63 @@ def listar_base(
             )
         )
     inicio = (pagina - 1) * por_pagina
-    return s.PaginaBase(itens=itens[inicio : inicio + por_pagina], total=len(itens))
+    return s.PaginaBase(
+        itens=itens[inicio : inicio + por_pagina], total=len(itens), contagem_situacao=contagem
+    )
+
+
+def ficha(db: Session, corretor_id: uuid.UUID) -> s.Ficha | None:
+    """None se inexistente, anonimizado ou invisível pela RLS (outro tenant/fora da carteira)."""
+    c = db.execute(
+        text(
+            "SELECT id, ultima_visita, intervalo_visita_dias FROM corretores"
+            " WHERE id = :c AND anonimizado_em IS NULL"
+        ),
+        {"c": corretor_id},
+    ).first()
+    if c is None:
+        return None
+    vinc = {
+        seg: (pl, fonte)
+        for seg, pl, fonte in db.execute(
+            text(
+                "SELECT seguradora, status_planilha::text, fonte::text FROM vinculos_seguradora"
+                " WHERE corretor_id = :c"
+            ),
+            {"c": corretor_id},
+        )
+    }
+    situacoes = []
+    for seg in seguradoras(db):
+        pl, fonte = vinc.get(seg.codigo, (None, None))
+        situacoes.append(
+            s.SituacaoFicha(
+                seguradora=seg.codigo, situacao=situacao(pl) if pl else None, fonte=fonte
+            )
+        )
+    contatos = [
+        s.Contato.model_validate(r, from_attributes=True)
+        for r in db.execute(
+            text(
+                "SELECT id, nome, telefone, email, cargo, principal FROM contatos_corretor"
+                " WHERE corretor_id = :c ORDER BY principal DESC, nome NULLS LAST, id"
+            ),
+            {"c": corretor_id},
+        )
+    ]
+    proxima = (
+        c.ultima_visita + timedelta(days=c.intervalo_visita_dias)
+        if c.ultima_visita and c.intervalo_visita_dias
+        else None
+    )
+    return s.Ficha(
+        id=c.id,
+        situacoes=situacoes,
+        contatos=contatos,
+        ultima_visita=c.ultima_visita,
+        intervalo_visita_dias=c.intervalo_visita_dias,
+        proxima_visita=proxima,
+    )
 
 
 # --- fila (variação C: só itens abertos; as regras automáticas já não geram item) ---

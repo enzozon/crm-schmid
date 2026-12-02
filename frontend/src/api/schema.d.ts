@@ -407,6 +407,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/base-corretores/{corretor_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ficha
+         * @description Ficha do corretor; 404 também para outro tenant/fora da carteira (RLS esconde a linha).
+         */
+        get: operations["ficha_base_corretores__corretor_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/producao/importacoes": {
         parameters: {
             query?: never;
@@ -1122,6 +1142,24 @@ export interface components {
             /** Premio Total */
             premio_total: number;
         };
+        /** Contato */
+        Contato: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Nome */
+            nome: string | null;
+            /** Telefone */
+            telefone: string | null;
+            /** Email */
+            email: string | null;
+            /** Cargo */
+            cargo: string | null;
+            /** Principal */
+            principal: boolean;
+        };
         /** ConviteCorretorIn */
         ConviteCorretorIn: {
             /** Email */
@@ -1376,6 +1414,10 @@ export interface components {
             razao_social: string;
             /** Nome Fantasia */
             nome_fantasia: string | null;
+            /** Cnpj */
+            cnpj: string | null;
+            /** Susep */
+            susep: string | null;
             /** Cidade */
             cidade: string | null;
             /** Uf */
@@ -1504,6 +1546,24 @@ export interface components {
         EvolucaoProducao: {
             /** Serie */
             serie: components["schemas"]["EvolucaoPonto"][];
+        };
+        /** Ficha */
+        Ficha: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Situacoes */
+            situacoes: components["schemas"]["SituacaoFicha"][];
+            /** Contatos */
+            contatos: components["schemas"]["Contato"][];
+            /** Ultima Visita */
+            ultima_visita: string | null;
+            /** Intervalo Visita Dias */
+            intervalo_visita_dias: number | null;
+            /** Proxima Visita */
+            proxima_visita: string | null;
         };
         /** FichaCorretoraKpis */
         FichaCorretoraKpis: {
@@ -1912,6 +1972,10 @@ export interface components {
             itens: components["schemas"]["CorretoraBase"][];
             /** Total */
             total: number;
+            /** Contagem Situacao */
+            contagem_situacao: {
+                [key: string]: number;
+            };
         };
         /** PaginaCorretores */
         PaginaCorretores: {
@@ -2191,6 +2255,15 @@ export interface components {
             /** Premio */
             premio: components["schemas"]["CompetenciaPortal"][];
         };
+        /** SituacaoFicha */
+        SituacaoFicha: {
+            /** Seguradora */
+            seguradora: string;
+            /** Situacao */
+            situacao: ("cadastrado" | "filial" | "em_processo" | "outra_assessoria" | "nao_tem_interesse" | "sem_cadastro" | "nao_aprovado" | "produtor") | null;
+            /** Fonte */
+            fonte: string | null;
+        };
         /** SnapshotSubstituidoInfo */
         SnapshotSubstituidoInfo: {
             /**
@@ -2329,6 +2402,8 @@ export interface components {
             fonte?: string | null;
             /** Texto Planilha */
             texto_planilha?: string | null;
+            /** Situacao */
+            situacao?: ("cadastrado" | "filial" | "em_processo" | "outra_assessoria" | "nao_tem_interesse" | "sem_cadastro" | "nao_aprovado" | "produtor") | null;
         };
         /** VinculoOcorrencia */
         VinculoOcorrencia: {
@@ -3518,7 +3593,7 @@ export interface operations {
             query?: {
                 busca?: string | null;
                 seguradora?: string | null;
-                situacao?: ("confirmado" | "nao_achado_portal" | "so_planilha" | "outra_assessoria" | "sem_cadastro") | null;
+                situacao?: (("cadastrado" | "filial" | "em_processo" | "outra_assessoria" | "nao_tem_interesse" | "sem_cadastro" | "nao_aprovado" | "produtor") | "vazio")[] | null;
                 pagina?: number;
                 por_pagina?: number;
             };
@@ -3794,6 +3869,58 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    ficha_base_corretores__corretor_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                corretor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ficha"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

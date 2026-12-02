@@ -3,6 +3,7 @@ interno (RLS 0008, Q21); o corretor do portal nunca chega aqui (allowlist em mai
 só gestor (Q22; a RLS fila_revisao_decidir e revisao_gravar_vinculo também exigem). Nada de
 CPF/CNPJ em log; mensagens de erro são códigos fixos."""
 
+import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Annotated
@@ -51,7 +52,7 @@ def listar(
     db: DbDep,
     busca: Annotated[str | None, Query(max_length=200)] = None,
     seguradora: Annotated[str | None, Query(max_length=40)] = None,
-    situacao: s.Estado | None = None,
+    situacao: Annotated[list[s.FiltroSituacao] | None, Query()] = None,
     pagina: Annotated[int, Query(ge=1, le=100_000)] = 1,
     por_pagina: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> s.PaginaBase:
@@ -95,3 +96,12 @@ def desfazer(fila_id: int, _gestor: GestorDep, db: DbDep) -> None:
 def aprovar_pre_aprovados(gestor: GestorDep, db: DbDep) -> s.LoteSaida:
     aplicados, erros = q.aprovar_pre_aprovados(db, gestor.tenant_id, gestor.id)
     return s.LoteSaida(aplicados=aplicados, erros=[s.ErroLote(id=i, codigo=c) for i, c in erros])
+
+
+@router.get("/{corretor_id}", responses={404: {}})
+def ficha(corretor_id: uuid.UUID, db: DbDep) -> s.Ficha:
+    """Ficha do corretor; 404 também para outro tenant/fora da carteira (RLS esconde a linha)."""
+    f = q.ficha(db, corretor_id)
+    if f is None:
+        raise HTTPException(404, detail="corretor_inexistente")
+    return f

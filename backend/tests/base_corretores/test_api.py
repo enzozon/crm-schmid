@@ -79,19 +79,86 @@ def test_lista_para_internos_com_estado_e_filtros(clientes: dict[str, TestClient
     assert alfa["total"] == 1
     linha = alfa["itens"][0]
     assert linha["razao_social"].startswith("ALFA CORRETORA")
-    assert linha["vinculos"]["mapfre"] == {"estado": "confirmado", "fonte": "csv",
-                                          "texto_planilha": None}  # fmt: skip
+    assert linha["vinculos"]["mapfre"] == {
+        "estado": "confirmado", "fonte": "csv", "texto_planilha": None, "situacao": "cadastrado"
+    }  # fmt: skip
     assert linha["vinculos"]["youse"]["estado"] == "so_planilha"
-    assert set(linha) == {"id", "razao_social", "nome_fantasia", "cidade", "uf", "susep_alerta",
-                          "vinculos"}  # fmt: skip
+    assert linha["vinculos"]["youse"]["situacao"] == "filial"
+    assert set(linha) == {"id", "razao_social", "nome_fantasia", "cnpj", "susep", "cidade", "uf",
+                          "susep_alerta", "vinculos"}  # fmt: skip
+    assert linha["cnpj"] == ALFA and linha["susep"] == "123456"
+    por_susep = ana.get("/base-corretores", params={"busca": "123456"}).json()["itens"]
+    assert ALFA in {i["cnpj"] for i in por_susep}
     assert ana.get("/base-corretores", params={"busca": "gama corr"}).json()["total"] == 1
-    conf = ana.get("/base-corretores", params={"seguradora": "mapfre", "situacao": "confirmado"})
+    conf = ana.get("/base-corretores", params={"seguradora": "mapfre", "situacao": "cadastrado"})
     assert [i["razao_social"][:4] for i in conf.json()["itens"]] == ["ALFA"]
-    sem = ana.get("/base-corretores", params={"seguradora": "mapfre", "situacao": "sem_cadastro"})
-    assert "ALFA" not in {i["razao_social"][:4] for i in sem.json()["itens"]}
-    assert ana.get("/base-corretores", params={"situacao": "x"}).status_code == 422
+    vazio = ana.get("/base-corretores", params={"seguradora": "mapfre", "situacao": "vazio"})
+    assert "ALFA" not in {i["razao_social"][:4] for i in vazio.json()["itens"]}
+    for invalida in ("x", "confirmado", "nao_verificado"):
+        assert ana.get("/base-corretores", params={"situacao": invalida}).status_code == 422
     pagina = ana.get("/base-corretores", params={"por_pagina": 1, "pagina": 2}).json()
     assert len(pagina["itens"]) == 1 and pagina["total"] >= 3
+
+
+def nomes(r: Any) -> set[str]:
+    assert r.status_code == 200, r.text
+    return {i["razao_social"].split()[0] for i in r.json()["itens"]}
+
+
+def test_filtro_de_situacao_multiplo_vazio_e_contagem(clientes: dict[str, TestClient]) -> None:
+    ana = clientes["ana"]
+    # sem seguradora: situação em qualquer seguradora; lista repetível = OU
+    assert "ALFA" in nomes(ana.get("/base-corretores", params={"situacao": "em_processo"}))
+    duas = nomes(ana.get("/base-corretores", params=[("situacao", "em_processo"),
+                                                       ("situacao", "produtor")]))  # fmt: skip
+    assert {"ALFA", "Fulano"} <= duas
+    assert "GAMA" not in duas
+    # com seguradora: só naquela
+    params = {"seguradora": "bradesco", "situacao": "cadastrado"}
+    so_bradesco = nomes(ana.get("/base-corretores", params=params))
+    assert "GAMA" in so_bradesco and "ALFA" not in so_bradesco
+    vazio = nomes(ana.get("/base-corretores", params={"seguradora": "bradesco",
+                                                       "situacao": "vazio"}))  # fmt: skip
+    assert "ALFA" in vazio and "GAMA" not in vazio
+    # contagem: busca+seguradora, sem o filtro de situação; bate com o filtro de cada chip
+    base = {"seguradora": "mapfre"}
+    todos = ana.get("/base-corretores", params=base).json()
+    cont = todos["contagem_situacao"]
+    assert sum(cont.values()) == todos["total"]  # com seguradora, cada linha conta uma vez
+    assert cont["cadastrado"] == 1 and cont["vazio"] >= 1
+    filtrado = ana.get("/base-corretores", params={**base, "situacao": "cadastrado"}).json()
+    assert filtrado["contagem_situacao"] == cont and filtrado["total"] == 1
+    alfa = ana.get("/base-corretores", params={"busca": ALFA[:8]}).json()["contagem_situacao"]
+    assert alfa == {"cadastrado": 1, "filial": 1, "em_processo": 1, "vazio": 1}
+
+
+def test_ficha(clientes: dict[str, TestClient], owner_engine: Engine, tenant: uuid.UUID) -> None:
+    alfa = corretor(owner_engine, ALFA).id
+    for nome in PAPEIS:
+        assert clientes[nome].get(f"/base-corretores/{alfa}").status_code == 200
+    f = clientes["ana"].get(f"/base-corretores/{alfa}").json()
+    assert f["id"] == str(alfa)
+    assert [x["seguradora"] for x in f["situacoes"]][:2] == ["bradesco", "suhai"]
+    sit = {x["seguradora"]: x for x in f["situacoes"]}
+    assert sit["mapfre"] == {"seguradora": "mapfre", "situacao": "cadastrado", "fonte": "csv"}
+    assert sit["suhai"]["situacao"] == "em_processo"
+    assert sit["bradesco"]["situacao"] is None
+    assert (f["ultima_visita"], f["intervalo_visita_dias"], f["proxima_visita"]) == (
+        "2026-05-04",
+        30,
+        "2026-06-03",
+    )
+    assert f["contatos"] and set(f["contatos"][0]) == {"id", "nome", "telefone", "email", "cargo",
+                                                       "principal"}  # fmt: skip
+    # 404: inexistente e de outro tenant (RLS); 403: corretor do portal
+    outro = criar_inquilino(owner_engine, "Outra")
+    carregar(owner_engine, outro)
+    alheio = consultar(owner_engine, "SELECT id FROM corretores WHERE tenant_id = :t LIMIT 1",
+                       t=outro)[0].id  # fmt: skip
+    for cid in (uuid.uuid4(), alheio):
+        r = clientes["ana"].get(f"/base-corretores/{cid}")
+        assert r.status_code == 404 and r.json()["detail"] == "corretor_inexistente"
+    assert clientes["corretor"].get(f"/base-corretores/{alfa}").status_code == 403
 
 
 def test_seguradoras_na_ordem_da_planilha(clientes: dict[str, TestClient]) -> None:

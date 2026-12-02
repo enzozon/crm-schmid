@@ -1155,14 +1155,28 @@
             "schema": {
               "anyOf": [
                 {
-                  "enum": [
-                    "confirmado",
-                    "nao_achado_portal",
-                    "so_planilha",
-                    "outra_assessoria",
-                    "sem_cadastro"
-                  ],
-                  "type": "string"
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "cadastrado",
+                          "filial",
+                          "em_processo",
+                          "outra_assessoria",
+                          "nao_tem_interesse",
+                          "sem_cadastro",
+                          "nao_aprovado",
+                          "produtor"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "const": "vazio",
+                        "type": "string"
+                      }
+                    ]
+                  }
                 },
                 {
                   "type": "null"
@@ -1470,6 +1484,59 @@
           },
           "403": {
             "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/base-corretores/{corretor_id}": {
+      "get": {
+        "tags": [
+          "base-corretores"
+        ],
+        "summary": "Ficha",
+        "description": "Ficha do corretor; 404 tamb\u00e9m para outro tenant/fora da carteira (RLS esconde a linha).",
+        "operationId": "ficha_base_corretores__corretor_id__get",
+        "parameters": [
+          {
+            "name": "corretor_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Corretor Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ficha"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
         }
       }
@@ -4194,6 +4261,73 @@
         ],
         "title": "ConsultaParcelasResponseResumo"
       },
+      "Contato": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "nome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nome"
+          },
+          "telefone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Telefone"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "cargo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cargo"
+          },
+          "principal": {
+            "type": "boolean",
+            "title": "Principal"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "nome",
+          "telefone",
+          "email",
+          "cargo",
+          "principal"
+        ],
+        "title": "Contato"
+      },
       "ConviteCorretorIn": {
         "properties": {
           "email": {
@@ -5145,6 +5279,28 @@
             ],
             "title": "Nome Fantasia"
           },
+          "cnpj": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cnpj"
+          },
+          "susep": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Susep"
+          },
           "cidade": {
             "anyOf": [
               {
@@ -5195,6 +5351,8 @@
           "id",
           "razao_social",
           "nome_fantasia",
+          "cnpj",
+          "susep",
           "cidade",
           "uf",
           "susep_alerta",
@@ -5603,6 +5761,74 @@
           "serie"
         ],
         "title": "EvolucaoProducao"
+      },
+      "Ficha": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "situacoes": {
+            "items": {
+              "$ref": "#/components/schemas/SituacaoFicha"
+            },
+            "type": "array",
+            "title": "Situacoes"
+          },
+          "contatos": {
+            "items": {
+              "$ref": "#/components/schemas/Contato"
+            },
+            "type": "array",
+            "title": "Contatos"
+          },
+          "ultima_visita": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ultima Visita"
+          },
+          "intervalo_visita_dias": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intervalo Visita Dias"
+          },
+          "proxima_visita": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proxima Visita"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "situacoes",
+          "contatos",
+          "ultima_visita",
+          "intervalo_visita_dias",
+          "proxima_visita"
+        ],
+        "title": "Ficha"
       },
       "FichaCorretoraKpis": {
         "properties": {
@@ -7159,12 +7385,20 @@
           "total": {
             "type": "integer",
             "title": "Total"
+          },
+          "contagem_situacao": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Contagem Situacao"
           }
         },
         "type": "object",
         "required": [
           "itens",
-          "total"
+          "total",
+          "contagem_situacao"
         ],
         "title": "PaginaBase"
       },
@@ -8048,6 +8282,53 @@
         ],
         "title": "SeguradoraReferencias"
       },
+      "SituacaoFicha": {
+        "properties": {
+          "seguradora": {
+            "type": "string",
+            "title": "Seguradora"
+          },
+          "situacao": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "cadastrado",
+                  "filial",
+                  "em_processo",
+                  "outra_assessoria",
+                  "nao_tem_interesse",
+                  "sem_cadastro",
+                  "nao_aprovado",
+                  "produtor"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Situacao"
+          },
+          "fonte": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fonte"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seguradora",
+          "situacao",
+          "fonte"
+        ],
+        "title": "SituacaoFicha"
+      },
       "SnapshotSubstituidoInfo": {
         "properties": {
           "id": {
@@ -8453,6 +8734,27 @@
               }
             ],
             "title": "Texto Planilha"
+          },
+          "situacao": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "cadastrado",
+                  "filial",
+                  "em_processo",
+                  "outra_assessoria",
+                  "nao_tem_interesse",
+                  "sem_cadastro",
+                  "nao_aprovado",
+                  "produtor"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Situacao"
           }
         },
         "type": "object",

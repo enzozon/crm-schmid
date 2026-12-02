@@ -1,6 +1,7 @@
 """Contrato HTTP da base de corretores (telas da spec 011)."""
 
 import uuid
+from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -8,6 +9,12 @@ from pydantic import BaseModel, ConfigDict, Field
 Estado = Literal[
     "confirmado", "nao_achado_portal", "so_planilha", "outra_assessoria", "sem_cadastro"
 ]
+# status_vinculo da 0008 menos nao_verificado (que vira null / "vazio")
+Situacao = Literal[
+    "cadastrado", "filial", "em_processo", "outra_assessoria", "nao_tem_interesse",
+    "sem_cadastro", "nao_aprovado", "produtor",
+]  # fmt: skip
+FiltroSituacao = Situacao | Literal["vazio"]
 SusepAlerta = Literal["suspensa", "nao_encontrada"]
 Acao = Literal["aprovar", "trocar", "nova", "ignorar"]
 
@@ -16,12 +23,15 @@ class Vinculo(BaseModel):
     estado: Estado
     fonte: str | None = None
     texto_planilha: str | None = None
+    situacao: Situacao | None = None
 
 
 class CorretoraBase(BaseModel):
     id: uuid.UUID
     razao_social: str
     nome_fantasia: str | None
+    cnpj: str | None
+    susep: str | None
     cidade: str | None
     uf: str | None
     susep_alerta: SusepAlerta | None
@@ -31,6 +41,31 @@ class CorretoraBase(BaseModel):
 class PaginaBase(BaseModel):
     itens: list[CorretoraBase]
     total: int
+    contagem_situacao: dict[str, int]
+
+
+class SituacaoFicha(BaseModel):
+    seguradora: str
+    situacao: Situacao | None
+    fonte: str | None
+
+
+class Contato(BaseModel):
+    id: uuid.UUID
+    nome: str | None
+    telefone: str | None
+    email: str | None
+    cargo: str | None
+    principal: bool
+
+
+class Ficha(BaseModel):
+    id: uuid.UUID
+    situacoes: list[SituacaoFicha]
+    contatos: list[Contato]
+    ultima_visita: date | None
+    intervalo_visita_dias: int | None
+    proxima_visita: date | None
 
 
 class Seguradora(BaseModel):
