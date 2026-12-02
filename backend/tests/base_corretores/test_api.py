@@ -18,6 +18,7 @@ from tests.base_corretores.test_importador_db import carregar, consultar, corret
 from tests.base_corretores.test_revisao_db import item
 from tests.conftest import criar_inquilino, criar_usuario, logar, novo_cliente
 from tests.fixtures.base_corretores.gerar_planilha import ALFA, BETA, CPF, GAMA
+from tests.test_carteira_db import gerar_cnpj
 
 ALFA_MAPFRE = RegistroFonte("100", "ALFA NA SEGURADORA", ALFA, None, None)
 PAPEIS = {"gestor": "gestor", "adm": "administrativo", "ana": "comercial"}
@@ -290,7 +291,7 @@ def test_trocar_por_corretor_fora_dos_candidatos(
     assert r.status_code == 200 and r.json()["decisao"] == "trocar"
 
 
-@pytest.mark.parametrize(("busca", "visivel"), [(CPF[:4], False), (CPF, False), (CPF[3:9], True)])
+@pytest.mark.parametrize(("busca", "visivel"), [(CPF[:7], False), (CPF, False), (CPF[3:9], True)])
 def test_busca_documental_pf(clientes: dict[str, TestClient], busca: str, visivel: bool) -> None:
     gestor = clientes["gestor"]
     params = {"busca": busca, "seguradora": "mapfre"}
@@ -342,3 +343,78 @@ def test_fila_restringe_dados_do_payload(
     assert "email: ***" in dados["resumo"]
     for oculto in (telefone, email, CPF, "Campo livre fictício"):
         assert oculto not in r.text
+
+
+@pytest.mark.parametrize("falha", ["origem", "cabecalho", "ambos"])
+def test_csrf_mutacoes_da_base(
+    clientes: dict[str, TestClient],
+    owner_engine: Engine,
+    tenant: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+    falha: str,
+) -> None:
+    from app.base_corretores import receita
+
+    g = clientes["gestor"]
+    alfa = corretor(owner_engine, ALFA)
+    contato = g.post(f"/base-corretores/{alfa.id}/contatos", json={"nome": "Contato Fictício"})
+    assert contato.status_code == 201
+    contato_id = contato.json()["id"]
+    pendente = fila_aberta(owner_engine, "match_nome")[0]
+    resolvida = pendente.id
+    aprovada = g.post(f"/base-corretores/revisao/{resolvida}/decisao", json={"acao": "aprovar"})
+    assert aprovada.status_code == 200, aprovada.text
+    aberta = item(
+        owner_engine,
+        tenant,
+        "match_nome",
+        None,
+        **{**pendente.payload, "motivo": "fixture_csrf"},
+    )
+
+    def snapshot() -> list[list[Any]]:
+        return [
+            consultar(
+                owner_engine,
+                f"SELECT to_jsonb(t) FROM {tabela} t WHERE tenant_id = :tenant"
+                " ORDER BY to_jsonb(t)",
+                tenant=tenant,
+            )
+            for tabela in (
+                "corretores",
+                "contatos_corretor",
+                "vinculos_seguradora",
+                "fila_revisao",
+                "aliases_seguradora",
+            )  # fmt: skip
+        ]
+
+    def consulta_inesperada() -> None:
+        pytest.fail("CSRF deixou a consulta da Receita chegar ao cliente HTTP")
+
+    monkeypatch.setattr(receita, "cliente_http", consulta_inesperada)
+    antes = snapshot()
+    if falha in {"origem", "ambos"}:
+        g.headers["Origin"] = "https://origem-recusada.exemplo.test"
+    if falha in {"cabecalho", "ambos"}:
+        del g.headers["X-Requested-With"]
+    base = f"/base-corretores/{alfa.id}"
+    casos = [
+        (
+            "POST",
+            "/corretores",
+            {"tipo": "pj", "nome": "Corretora Fictícia", "documento": gerar_cnpj("876543210001")},
+        ),
+        ("PATCH", f"/corretores/{alfa.id}", {"nome": "Nome Alterado"}),
+        ("POST", f"{base}/contatos", {"nome": "Outro Contato Fictício"}),
+        ("PATCH", f"{base}/contatos/{contato_id}", {"nome": "Nome Alterado"}),
+        ("PUT", f"{base}/vinculos/mapfre", {"situacao": "filial"}),
+        ("POST", f"/base-corretores/revisao/{aberta}/decisao", {"acao": "ignorar"}),
+        ("POST", f"/base-corretores/revisao/{resolvida}/desfazer", None),
+        ("POST", "/base-corretores/revisao/pre-aprovados/aprovar", None),
+        ("POST", "/base-corretores/receita", {"cnpj": ALFA}),
+    ]
+    for metodo, rota, dados in casos:
+        r = g.request(metodo, rota, json=dados)
+        assert r.status_code == 403 and r.json() == {"detail": "Requisição recusada"}, rota
+        assert snapshot() == antes, rota
