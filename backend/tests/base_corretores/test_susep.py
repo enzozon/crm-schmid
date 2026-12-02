@@ -4,6 +4,7 @@ import json
 import logging
 import re
 import uuid
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,7 @@ import httpx
 import pytest
 from sqlalchemy import Engine, text
 
+from app.base_corretores._http import silenciar_logs_http
 from app.base_corretores.importador import importar
 from app.base_corretores.planilha import ler_planilha
 from app.base_corretores.susep import RegistroSusep, consultar_susep, cruzar_susep
@@ -247,6 +249,7 @@ def test_segunda_consulta_falha_mantem_primeira(
 def test_documento_fora_de_payload_e_log(
     owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
+    silenciar_logs_http()
     with caplog.at_level(logging.INFO):
         rodar(owner_engine, tenant, tmp_path, {BETA: resposta(BETA, "Cancelado", "777")})
     payloads = [
@@ -257,3 +260,55 @@ def test_documento_fora_de_payload_e_log(
     ]
     assert payloads and not any(re.search(r"\d{11}", p) for p in payloads)
     assert not any(re.search(r"\d{11}", r.getMessage()) for r in caplog.records)
+
+
+def _rodar_alfa(
+    owner_engine: Engine, tenant: uuid.UUID, tmp: Path, sequencia: Sequence[dict[str, Any] | None]
+) -> Any:
+    """ALFA responde `sequencia` em ordem (None = 404); os demais, VAZIA."""
+    fila = list(sequencia)
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.params["cpfCnpj"] != ALFA:
+            return httpx.Response(200, json=VAZIA)
+        corpo = fila.pop(0)
+        return httpx.Response(404) if corpo is None else httpx.Response(200, json=corpo)
+
+    lidas, contatos = ler_planilha(FIXTURE)
+    with owner_engine.begin() as conn:
+        importar(conn, tenant, lidas, contatos, CARGA)
+    return cruzar_susep(owner_engine, tenant, tmp, cliente(handler), lambda s: None)
+
+
+def test_nao_encontrada_duas_vezes_nao_conta_mudanca(
+    owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path
+) -> None:
+    contagem = _rodar_alfa(owner_engine, tenant, tmp_path, [VAZIA, VAZIA])
+    assert contagem["reconsulta_mudou"] == 0 and contagem["reconsulta_falhou"] == 0
+    assert motivos(owner_engine, ALFA) == ["nao_encontrada"]
+
+
+def test_suspenso_vira_ativo_na_segunda(
+    owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path
+) -> None:
+    seq = [resposta(ALFA, "Suspenso", "123456"), resposta(ALFA, "Ativo", "123456")]
+    contagem = _rodar_alfa(owner_engine, tenant, tmp_path, seq)
+    assert contagem["reconsulta_mudou"] == 1 and motivos(owner_engine, ALFA) == []
+
+
+def test_falha_na_segunda_apos_cache_preserva_cache(
+    owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path
+) -> None:
+    (tmp_path / f"{ALFA}.json").write_text(json.dumps(resposta(ALFA, "Cancelado", "123456")))
+    contagem = _rodar_alfa(owner_engine, tenant, tmp_path, [None])
+    assert contagem["reconsulta_falhou"] == 1 and motivos(owner_engine, ALFA) == ["situacao"]
+    assert "Cancelado" in (tmp_path / f"{ALFA}.json").read_text()
+
+
+def test_cpfcnpj_inteiro_e_documento_de_tamanho_estranho(tmp_path: Path) -> None:
+    cpf = "01234567890"
+    reg = resposta(cpf)
+    reg["retorno"]["registros"][0]["cpfCnpj"] = int(cpf)
+    c = cliente(lambda req: httpx.Response(200, json=reg))
+    assert isinstance(consultar_susep(cpf, tmp_path, c, lambda s: None), RegistroSusep)
+    assert consultar_susep("123", tmp_path, c, lambda s: None) == "falha"

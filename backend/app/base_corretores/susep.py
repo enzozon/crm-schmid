@@ -8,7 +8,6 @@ Falha não entra no cache.
 """
 
 import json
-import logging
 import time
 from collections import Counter
 from collections.abc import Callable
@@ -25,9 +24,6 @@ from app.base_corretores.receita import ESPERAS, _gravar_cache, _situacao
 URL = "https://www2.susep.gov.br/safe/corretoresapig/dadospublicos/pesquisar"
 INTERVALO = 1.0
 ATIVAS = {"ATIVO", "ATIVA"}
-
-# httpx loga a URL (com o documento) em INFO: silencia aqui.
-logging.getLogger("httpx").setLevel(logging.WARNING)
 
 _ultima: float | None = None
 
@@ -57,7 +53,9 @@ def _interpretar(d: object, documento: str) -> RegistroSusep | None | Literal["f
     if total != 1 or len(regs) != 1 or not isinstance(regs[0], dict):
         return "falha"
     g = regs[0]
-    if _digitos(g.get("cpfCnpj")) != documento:
+    if len(documento) not in (11, 14):
+        return "falha"
+    if _digitos(g.get("cpfCnpj")).zfill(len(documento)) != documento:
         return "falha"
     return RegistroSusep(
         str(g.get("corretorId") or "").strip(),
@@ -67,6 +65,10 @@ def _interpretar(d: object, documento: str) -> RegistroSusep | None | Literal["f
         bool(g.get("recadastrado")),
         str(g.get("produtos") or "").strip(),
     )
+
+
+def _chave(r: RegistroSusep | None) -> tuple[str, str] | None:
+    return (r.situacao, r.corretor_id) if r else None
 
 
 def _buscar(
@@ -137,14 +139,14 @@ def cruzar_susep(
             text(
                 "SELECT id, documento, susep FROM corretores WHERE tenant_id = :t"
                 " AND documento IS NOT NULL AND anonimizado_em IS NULL"
-                " ORDER BY id"
+                " AND length(documento) IN (11, 14) ORDER BY id"
             ),
             {"t": tenant},
         ).all()
         puladas = conn.execute(
             text(
                 "SELECT count(*) FROM corretores WHERE tenant_id = :t AND anonimizado_em IS NULL"
-                " AND documento IS NULL"
+                " AND (documento IS NULL OR length(documento) NOT IN (11, 14))"
             ),
             {"t": tenant},
         ).scalar_one()
@@ -155,10 +157,9 @@ def cruzar_susep(
         if r != "falha" and (r is None or r.situacao not in ATIVAS):
             r2 = consultar_susep(c.documento, cache_dir, cliente, dormir, renovar=True)
             if r2 == "falha":
-                contagem["reconsulta_falhou"] += (
-                    1  # mantém a 1ª: não grava falha sobre resposta real
-                )
-            elif r2 != r:
+                # mantém a 1ª: não grava falha sobre resposta real
+                contagem["reconsulta_falhou"] += 1
+            elif _chave(r2) != _chave(r):
                 contagem["reconsulta_mudou"] += 1
                 r = r2
         if r == "falha":
