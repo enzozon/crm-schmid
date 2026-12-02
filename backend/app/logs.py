@@ -30,6 +30,7 @@ _NOME = frozenset({"nome", "nome_segurado", "segurado", "segurado_nome", "client
 _TELEFONE = frozenset({"telefone", "celular", "fone", "whatsapp"})
 _DOCUMENTO = frozenset({"cpf", "cnpj", "documento", "cpf_cnpj", "documento_corretor"})
 _SEM_MASCARA = frozenset({"apolice", "numero_apolice", "proposta"})  # não é dado pessoal
+_NUMERICOS_OPERACIONAIS = frozenset({"status", "duracao_ms"})
 
 _QUERY = re.compile(r"(?<=[\w/%.\-])\?[^\s\"'<>]+")
 _CHAVE_VALOR = re.compile(
@@ -115,28 +116,38 @@ def mascarar_valor(valor: Any, chave: str | None = None) -> Any:
             return OMITIDO
         if k in _SEM_MASCARA and isinstance(valor, str | int):
             return str(valor)
+        if k in _NUMERICOS_OPERACIONAIS and isinstance(valor, int | float):
+            return valor
         if k in _TELEFONE | _DOCUMENTO and valor is not None:
             d = re.sub(r"\D", "", str(valor))
             if k in _TELEFONE:
                 return _fone(d[-4:])
             return _cnpj(d[-2:]) if len(d) == 14 else _cpf(d[-2:])
-    if valor is None or isinstance(valor, bool | int | float):
+    if isinstance(valor, int) and not isinstance(valor, bool):
+        texto = str(valor)
+        mascarado = _DIGITOS.sub(_digitos, texto)
+        return valor if mascarado == texto else mascarado
+    if valor is None or isinstance(valor, bool | float):
         return valor
     if isinstance(valor, str):
         return mascarar(valor)
     if isinstance(valor, dict):
-        return {str(k): mascarar_valor(v, str(k)) for k, v in valor.items()}
+        saida = {}
+        for chave_dict, item in valor.items():
+            k = str(chave_dict)
+            saida[mascarar(k)] = mascarar_valor(item, k)
+        return saida
     if isinstance(valor, list | tuple | set | frozenset):
         return [mascarar_valor(v) for v in valor]
     return mascarar(repr(valor))
 
 
-def _argumento(valor: Any) -> Any:
-    """Argumento de `%`: escalar fica como está (respeita `%d`); o resto vira texto mascarado."""
-    if valor is None or isinstance(valor, bool | int | float):
-        return valor
-    mascarado = mascarar_valor(valor)
-    return mascarado if isinstance(mascarado, str) else json.dumps(mascarado, ensure_ascii=False)
+def _argumento(valor: Any, chave: str | None = None) -> Any:
+    """Sanitiza argumentos antes da interpolação e serializa contêineres em JSON."""
+    mascarado = mascarar_valor(valor, chave)
+    if isinstance(mascarado, dict | list):
+        return json.dumps(mascarado, ensure_ascii=False)
+    return mascarado
 
 
 def excecao_segura(
@@ -174,7 +185,7 @@ class JsonMascarado(logging.Formatter):
             msg = str(record.msg)
             if record.args:
                 if isinstance(record.args, dict):
-                    msg = msg % {k: _argumento(v) for k, v in record.args.items()}
+                    msg = msg % {k: _argumento(v, str(k)) for k, v in record.args.items()}
                 else:
                     msg = msg % tuple(_argumento(a) for a in record.args)
             saida: dict[str, Any] = {
@@ -186,7 +197,7 @@ class JsonMascarado(logging.Formatter):
             }
             for chave, valor in record.__dict__.items():
                 if chave not in _PADRAO and chave != "request_id" and chave not in saida:
-                    saida[chave] = mascarar_valor(valor, chave)
+                    saida.setdefault(mascarar(chave), mascarar_valor(valor, chave))
             if record.exc_info:
                 saida["excecao"] = excecao_segura(record.exc_info)
             if record.stack_info:

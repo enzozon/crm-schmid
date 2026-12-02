@@ -109,6 +109,40 @@ def test_extra_com_segredos_e_nomes(logs: Captura) -> None:
     assert "abc123def" not in logs.texto and TOKEN not in logs.texto
 
 
+def test_args_mapeados_usam_chave_antes_de_interpolar(logs: Captura) -> None:
+    linha = emitir(
+        logs,
+        "%(email)s %(nome)s %(senha)s %(telefone)s %(status)d",
+        {
+            "email": EMAIL,
+            "nome": "Nome Fictício",
+            "senha": TOKEN,
+            "telefone": 27991001000,
+            "status": 200,
+        },
+    )
+    assert linha["msg"] == "f***@e***.test [omitido] [omitido] (**) *****-1000 200"
+    sem_marcadores(logs.texto)
+
+
+def test_extras_mascaram_chaves_dinamicas_e_inteiros(logs: Captura) -> None:
+    linha = emitir(
+        logs,
+        "evento",
+        extra={
+            EMAIL: {int(CPF): [int(CPF), int(CNPJ), int(TELEFONE), 42, True]},
+            "status": 200,
+            "duracao_ms": int(TELEFONE),
+        },
+    )
+    assert linha["f***@e***.test"] == {
+        "***.***.***-09": ["***.***.***-09", "**.***.***/****-81", "(**) *****-4321", 42, True]
+    }
+    assert type(linha["status"]) is int and linha["status"] == 200
+    assert type(linha["duracao_ms"]) is int and linha["duracao_ms"] == int(TELEFONE)
+    sem_marcadores(json.dumps(linha["f***@e***.test"]))
+
+
 @pytest.mark.parametrize(
     ("entrada", "esperado"),
     [
