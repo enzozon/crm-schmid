@@ -266,6 +266,9 @@ export function BaseCorretorCadastroPage({
   const [submitting, setSubmitting] = useState(false);
 
   const nextContatoSeq = useRef(2);
+  const formRef = useRef<CadastroFormState>(form);
+  const receitaRequestSeqRef = useRef(0);
+  const receitaAbortRef = useRef<AbortController | null>(null);
   const cnpjRef = useRef<HTMLInputElement | null>(null);
   const nomeRef = useRef<HTMLInputElement | null>(null);
   const susepRef = useRef<HTMLInputElement | null>(null);
@@ -294,6 +297,18 @@ export function BaseCorretorCadastroPage({
     clearSession();
     navigate('/entrar', { replace: true });
   }, [clearSession, navigate]);
+
+  useEffect(() => {
+    formRef.current = form;
+  }, [form]);
+
+  useEffect(() => {
+    return () => {
+      receitaRequestSeqRef.current += 1;
+      receitaAbortRef.current?.abort();
+      receitaAbortRef.current = null;
+    };
+  }, []);
 
   // Carrega seguradoras, responsáveis (se gestor/adm) e dados do corretor (se edição)
   useEffect(() => {
@@ -532,8 +547,18 @@ export function BaseCorretorCadastroPage({
     }
   };
 
+  const invalidarConsultaReceita = () => {
+    receitaRequestSeqRef.current += 1;
+    receitaAbortRef.current?.abort();
+    receitaAbortRef.current = null;
+    setConsultandoReceita(false);
+    setReceitaError(null);
+    setReceitaFeedback(null);
+    setSituacaoReceita(null);
+  };
+
   const handleConsultarReceita = async () => {
-    const digitos = soDigitos(form.cnpj);
+    const digitos = soDigitos(formRef.current.cnpj);
     setReceitaError(null);
 
     if (digitos.length !== 14 || !validarCnpj(digitos)) {
@@ -542,9 +567,22 @@ export function BaseCorretorCadastroPage({
       return;
     }
 
+    receitaAbortRef.current?.abort();
+    const controller = new AbortController();
+    receitaAbortRef.current = controller;
+    const requestId = receitaRequestSeqRef.current + 1;
+    receitaRequestSeqRef.current = requestId;
+
     setConsultandoReceita(true);
     try {
-      const dados: ReceitaSaida = await consultarReceitaCnpj(digitos);
+      const dados: ReceitaSaida = await consultarReceitaCnpj(digitos, controller.signal);
+      if (
+        requestId !== receitaRequestSeqRef.current ||
+        soDigitos(formRef.current.cnpj) !== digitos
+      ) {
+        return;
+      }
+
       const situacao = dados.situacao?.trim() || null;
       setSituacaoReceita(situacao);
 
@@ -568,6 +606,7 @@ export function BaseCorretorCadastroPage({
         },
       ];
 
+      const formAtual = formRef.current;
       const updates: Partial<CadastroFormState> = {};
       const preenchidos: string[] = [];
       const pendentes: ReceitaDiffItem[] = [];
@@ -576,7 +615,7 @@ export function BaseCorretorCadastroPage({
         if (!item.valor) {
           continue;
         }
-        const atual = form[item.field].trim();
+        const atual = formAtual[item.field].trim();
         if (!atual) {
           updates[item.field] = item.valor;
           preenchidos.push(item.label);
@@ -592,11 +631,19 @@ export function BaseCorretorCadastroPage({
 
       if (Object.keys(updates).length > 0) {
         setForm((prev) => ({ ...prev, ...updates }));
-        setErrors((prev) => ({ ...prev, nome: undefined }));
+        if (updates.nome) {
+          setErrors((prev) => ({ ...prev, nome: undefined }));
+        }
       }
 
       setReceitaFeedback({ situacao, preenchidos, pendentes });
     } catch (error: unknown) {
+      if (
+        requestId !== receitaRequestSeqRef.current ||
+        (error instanceof DOMException && error.name === 'AbortError')
+      ) {
+        return;
+      }
       if (error instanceof ApiError) {
         if (error.status === 401) {
           handleUnauthorized();
@@ -615,7 +662,12 @@ export function BaseCorretorCadastroPage({
         setReceitaError('Não foi possível conectar ao servidor.');
       }
     } finally {
-      setConsultandoReceita(false);
+      if (requestId === receitaRequestSeqRef.current) {
+        if (receitaAbortRef.current === controller) {
+          receitaAbortRef.current = null;
+        }
+        setConsultandoReceita(false);
+      }
     }
   };
 
@@ -1069,13 +1121,18 @@ export function BaseCorretorCadastroPage({
                   value={form.cnpj}
                   aria-invalid={errors.cnpj ? 'true' : undefined}
                   aria-describedby={errors.cnpj ? cnpjErrorId : undefined}
-                  disabled={submitting || consultandoReceita}
+                  disabled={submitting}
                   onChange={(event) => {
                     const formatted = isPj
                       ? formatarCnpj(event.target.value)
                       : formatarCpf(event.target.value);
+                    const mudouDocumento = soDigitos(formatted) !== soDigitos(form.cnpj);
                     updateField('cnpj', formatted);
-                    if (receitaError) setReceitaError(null);
+                    if (mudouDocumento) {
+                      invalidarConsultaReceita();
+                    } else if (receitaError) {
+                      setReceitaError(null);
+                    }
                   }}
                 />
                 {errors.cnpj ? (

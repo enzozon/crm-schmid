@@ -632,4 +632,106 @@ describe('BaseCorretorCadastroPage (/base-corretores/nova e /:id/editar)', () =>
       'Segundo Contato',
     ]);
   });
+
+  it('compara resposta da Receita com o formulário atual e invalida consulta/diffs ao trocar o CNPJ', async () => {
+    window.history.replaceState(null, '', '/base-corretores/nova');
+
+    const pendingReceita: Array<(response: Response) => void> = [];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+
+      if (url.endsWith('/auth/me')) {
+        return Promise.resolve(jsonResponse(COMERCIAL_ME));
+      }
+      if (url.endsWith('/base-corretores/seguradoras')) {
+        return Promise.resolve(jsonResponse(SEGURADORAS));
+      }
+      if (url.endsWith('/base-corretores/receita') && method === 'POST') {
+        return new Promise<Response>((resolve) => {
+          pendingReceita.push(resolve);
+        });
+      }
+      return Promise.resolve(new Response(null, { status: 404 }));
+    });
+
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Nova corretora' })).toBeInTheDocument();
+
+    // 1. Consulta com Razão Social inicialmente vazia; usuário digita antes da resposta chegar
+    fireEvent.change(screen.getByLabelText('CNPJ *'), { target: { value: '11444777000161' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Consultar Receita' }));
+
+    await waitFor(() => {
+      expect(pendingReceita).toHaveLength(1);
+    });
+
+    fireEvent.change(screen.getByLabelText('Razão social *'), {
+      target: { value: 'RAZAO DIGITADA DURANTE CONSULTA' },
+    });
+
+    // Resposta da Receita chega: não pode sobrescrever Razão Social; deve gerar diff com o valor atual
+    pendingReceita[0]!(
+      jsonResponse({
+        razao_social: 'RAZAO DA RECEITA LTDA',
+        nome_fantasia: null,
+        municipio: 'Vitória',
+        bairro: null,
+        uf: 'ES',
+        situacao: 'ATIVA',
+      }),
+    );
+
+    const receitaHeading = await screen.findByText(/Receita Federal: ATIVA/i);
+    const receitaBox = receitaHeading.closest('[role="status"]') as HTMLElement;
+    expect(receitaBox).not.toBeNull();
+    expect(screen.getByLabelText('Razão social *')).toHaveValue('RAZAO DIGITADA DURANTE CONSULTA');
+    expect(screen.getByLabelText('Cidade')).toHaveValue('Vitória');
+    expect(within(receitaBox).getByText('RAZAO DIGITADA DURANTE CONSULTA')).toBeInTheDocument();
+    expect(within(receitaBox).getByText('RAZAO DA RECEITA LTDA')).toBeInTheDocument();
+    expect(
+      within(receitaBox).getByRole('button', { name: 'Aplicar dados da Receita' }),
+    ).toBeInTheDocument();
+
+    // 2. Trocar o CNPJ limpa os diffs pendentes e feedback da consulta anterior
+    fireEvent.change(screen.getByLabelText('CNPJ *'), { target: { value: '11222333000181' } });
+
+    expect(screen.queryByText(/Receita Federal:/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Aplicar dados da Receita' }),
+    ).not.toBeInTheDocument();
+
+    // 3. Consulta em voo invalidada ao trocar o CNPJ antes da resposta chegar
+    fireEvent.change(screen.getByLabelText('Bairro'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Consultar Receita' }));
+
+    await waitFor(() => {
+      expect(pendingReceita).toHaveLength(2);
+    });
+
+    // Troca o CNPJ enquanto a segunda consulta está pendente
+    fireEvent.change(screen.getByLabelText('CNPJ *'), { target: { value: '11444777000161' } });
+
+    // Resposta antiga resolve depois da troca: deve ser ignorada
+    pendingReceita[1]!(
+      jsonResponse({
+        razao_social: 'OUTRA CORRETORA ANTIGA LTDA',
+        nome_fantasia: 'Fantasia Antiga',
+        municipio: 'Serra',
+        bairro: 'Laranjeiras',
+        uf: 'ES',
+        situacao: 'BAIXADA',
+      }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Consultar Receita' })).not.toBeDisabled();
+    });
+
+    expect(screen.queryByText(/Receita Federal:/i)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Bairro')).toHaveValue('');
+    expect(screen.getByLabelText('Nome fantasia')).toHaveValue('');
+    expect(screen.getByLabelText('Razão social *')).toHaveValue('RAZAO DIGITADA DURANTE CONSULTA');
+  });
 });
