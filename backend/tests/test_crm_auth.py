@@ -49,6 +49,7 @@ FUNCOES_CRM_AUTH = {
     "auth_2fa_troca_iniciar(bytea,bigint,bytea,bytea,bytea,text)",
     "auth_2fa_resetar(uuid,bigint,bytea,text)",
     "auth_registrar_tentativa(bytea,text)",
+    "auth_reautenticacao_ok(bytea)",  # #62
     "auth_limite_convite(bytea,boolean)",
     "auth_credencial(text)",
     "auth_convite_preview(bytea)",

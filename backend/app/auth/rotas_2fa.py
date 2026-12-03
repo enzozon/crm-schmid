@@ -311,6 +311,9 @@ def reautenticar(db: Session, usuario: UsuarioAtual, senha: str, ip: str) -> Non
         or credencial.usuario_id != usuario.id
     ):
         raise HTTPException(401, detail="Senha ou código inválido")
+    # Acerto zera o contador do e-mail, como no login: reautenticar não pode bloquear a conta.
+    db.execute(text("SELECT auth_reautenticacao_ok(:c)"), {"c": chave})
+    db.commit()
 
 
 @router.post("/troca/iniciar", status_code=202, responses={401: {}, 403: {}, 429: {}, 503: {}})
