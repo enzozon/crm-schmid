@@ -20,7 +20,10 @@ Decisão do Enzo (2026-12-03): antes de pagar a VPS, o CRM interno roda no noteb
 - `deploy/local/atualizar.sh <sha>`: rodado pelo Enzo depois de um merge. Recusa SHA fora da `main`; `pg_dump` antes de migrar; release em pasta própria + symlink atômico (mesma lógica do `crm-deploy`); `alembic upgrade head`; restart; health; volta o symlink se falhar. Sem deploy automático nesta fase.
 
 ### Dados reais
-- Carga feita **só pelo Enzo**, no terminal dele, com `deploy/local/carregar_dados.sh`: copia as tabelas definidas (lista a confirmar com a sessão da base de corretores) do banco de origem local para `crm_producao` com `pg_dump --data-only --table ...` | `psql`, sem arquivos intermediários fora de `~/.local/state/crm` (0700). Testado pelos agentes só com dados fictícios. Nenhum agente roda a carga nem lê o resultado.
+- **Base de corretores:** hoje só existe em `crm_base_corretores_dados` (na revisão `0008a`; cadeia `0007→0009→0008→0008a→0010…`). A carga é uma **cópia do banco inteiro** feita pelo Enzo: `createdb -T crm_base_corretores_dados crm_producao` (sem conexões abertas na origem), seguida de `alembic upgrade head` (0010–0013) pelo `deploy/local/carregar_dados.sh`. Isso mantém as decisões já tomadas na fila de revisão, contatos e interações, que reimportar pelo CLI perderia. O script é testado pelos agentes só num banco fictício na mesma revisão `0008a`; nenhum agente roda a carga nem lê o resultado.
+- Depois da cópia, a revisão da fila continua **em `crm_producao`** (pelo app); `crm_base_corretores_dados` vira só leitura e é apagado após a validação do Enzo.
+- Os 3 usuários copiados cadastram o 2FA no primeiro login (spec 013).
+- **Produção Bradesco:** ainda não há dado real em banco (#29 depende dos relatórios). Entra depois pelo importador do próprio app (spec 007), direto em `crm_producao`.
 - Backup: `pg_dump -Fc` diário criptografado com `age` (chave pública no script; chave privada só com o Enzo, fora do notebook) para `~/.local/state/crm/backup` (7 cópias) e cópia no HD externo/Windows pelo `backup-hd.sh` já existente. Teste de restauração documentado.
 - Logs sem dado pessoal (regra já existente); logs do Caddy e do cloudflared sem corpo de requisição.
 
