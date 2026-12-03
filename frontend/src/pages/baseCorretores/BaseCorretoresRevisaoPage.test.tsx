@@ -1,0 +1,703 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { App } from '../../App';
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+const FILA_MOCK = {
+  abas: {
+    match_nome: 2,
+    sem_cnpj: 1,
+  },
+  itens: [
+    {
+      id: 101,
+      tipo: 'match_nome',
+      corretor_id: null,
+      corretor_nome: null,
+      resumo: 'seguradora: mapfre; nome: ALPHA CORR SEG',
+      candidato: {
+        corretor_id: '11111111-1111-4111-8111-111111111111',
+        nome: 'ALPHA CORRETORA DE SEGUROS LTDA',
+        score: 96.4,
+      },
+      pre_aprovado: true,
+    },
+    {
+      id: 102,
+      tipo: 'sem_cnpj',
+      corretor_id: null,
+      corretor_nome: null,
+      resumo: 'linha 45; nome: CORRETORA SEM DOC',
+      candidato: null,
+      pre_aprovado: false,
+    },
+  ],
+  total: 3,
+};
+
+describe('BaseCorretoresRevisaoPage (/base-corretores/revisao)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('mostra botões de decisão, filtros por tipo, aprovar pré-aprovados e desfazer apenas para gestor', async () => {
+    window.history.replaceState(null, '', '/base-corretores/revisao');
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = init?.method ?? 'GET';
+
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          id: 'u-gestor',
+          nome: 'Ana Gestora',
+          email: 'ana@exemplo.test',
+          papel: 'gestor',
+        });
+      }
+      if (url.includes('/base-corretores/revisao/101/decisao') && method === 'POST') {
+        return jsonResponse({ id: 101, decisao: 'aprovar' });
+      }
+      if (url.includes('/base-corretores/revisao/101/desfazer') && method === 'POST') {
+        return jsonResponse({ detail: 'decisao_final' }, 409);
+      }
+      if (
+        url.includes('/base-corretores/revisao/pre-aprovados/aprovar') &&
+        method === 'POST'
+      ) {
+        return jsonResponse({ aplicados: 1, erros: [] });
+      }
+      if (url.includes('/base-corretores/revisao')) {
+        return jsonResponse(FILA_MOCK);
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+
+    expect(
+      await screen.findByRole('heading', { name: 'Fila de revisão' }),
+    ).toBeInTheDocument();
+
+    // Filtros por tipo (aguarda carregamento da fila)
+    expect(await screen.findByRole('button', { name: /Todos\s*3/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Match por nome\s*2/i })).toBeInTheDocument();
+    const semCnpjFiltro = screen.getByRole('button', { name: /Sem CNPJ\s*1/i });
+    expect(semCnpjFiltro).toBeInTheDocument();
+
+    // Item 101 com candidato, score e botões de decisão
+    const row101 = screen.getByText('#101').closest('tr')!;
+    expect(
+      within(row101).getByText('ALPHA CORRETORA DE SEGUROS LTDA'),
+    ).toBeInTheDocument();
+    expect(within(row101).getByText('96%')).toBeInTheDocument();
+    expect(within(row101).getByRole('button', { name: 'Aprovar' })).toBeInTheDocument();
+    expect(within(row101).getByRole('button', { name: 'Trocar' })).toBeInTheDocument();
+    expect(within(row101).getByRole('button', { name: 'Nova' })).toBeInTheDocument();
+    expect(within(row101).getByRole('button', { name: 'Ignorar' })).toBeInTheDocument();
+
+    // Aprovar item 101 -> exibe Desfazer
+    fireEvent.click(within(row101).getByRole('button', { name: 'Aprovar' }));
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        'http://localhost:8000/base-corretores/revisao/101/decisao',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({ acao: 'aprovar' }),
+        }),
+      );
+    });
+
+    const desfazerBtn = await within(row101).findByRole('button', { name: 'Desfazer' });
+    fireEvent.click(desfazerBtn);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Esta decisão é final e não pode ser desfeita.',
+    );
+
+    // Botão de lote "Aprovar todos os pré-aprovados"
+    const batchBtn = screen.getByRole('button', { name: /Aprovar todos os pré-aprovados/i });
+    fireEvent.click(batchBtn);
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        'http://localhost:8000/base-corretores/revisao/pre-aprovados/aprovar',
+        expect.objectContaining({ method: 'POST' }),
+      );
+    });
+    expect(
+      await screen.findByText(/1 item pré-aprovado confirmado/i),
+    ).toBeInTheDocument();
+
+    // Filtrar por aba Sem CNPJ
+    fireEvent.click(semCnpjFiltro);
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        expect.stringMatching(/\/base-corretores\/revisao\?.*tipo=sem_cnpj/),
+        expect.anything(),
+      );
+    });
+  });
+
+  it('exibe modo somente leitura sem botões de decisão para usuário comercial', async () => {
+    window.history.replaceState(null, '', '/base-corretores/revisao');
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          id: 'u-com',
+          nome: 'Carlos Comercial',
+          email: 'carlos@exemplo.test',
+          papel: 'comercial',
+        });
+      }
+      if (url.includes('/base-corretores/revisao')) {
+        return jsonResponse(FILA_MOCK);
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+
+    expect(
+      await screen.findByText(/Modo somente leitura — apenas gestores podem decidir/i),
+    ).toBeInTheDocument();
+    expect(await screen.findByText('#101')).toBeInTheDocument();
+
+    expect(
+      screen.queryByRole('button', { name: /Aprovar todos os pré-aprovados/i }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Aprovar' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Trocar' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Nova' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ignorar' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument();
+  });
+
+  it('exibe modo somente leitura sem botões quando API responde 403 para administrativo', async () => {
+    window.history.replaceState(null, '', '/base-corretores/revisao');
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          id: 'u-adm',
+          nome: 'Beatriz Admin',
+          email: 'bia@exemplo.test',
+          papel: 'administrativo',
+        });
+      }
+      if (url.includes('/base-corretores/revisao')) {
+        return new Response(null, { status: 403 });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+
+    expect(
+      await screen.findByText(/Modo somente leitura — apenas gestores podem decidir/i),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Visualização restrita à gestão' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Aprovar' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Aprovar todos os pré-aprovados/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('mantém pendência por item em decisões paralelas sem liberar o outro item', async () => {
+    window.history.replaceState(null, '', '/base-corretores/revisao');
+
+    let resolve101: ((res: Response) => void) | null = null;
+    let resolve102: ((res: Response) => void) | null = null;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+
+      if (url.endsWith('/auth/me')) {
+        return Promise.resolve(
+          jsonResponse({
+            id: 'u-gestor',
+            nome: 'Ana Gestora',
+            email: 'ana@exemplo.test',
+            papel: 'gestor',
+          }),
+        );
+      }
+      if (url.includes('/base-corretores/revisao/101/decisao') && method === 'POST') {
+        return new Promise<Response>((resolve) => {
+          resolve101 = resolve;
+        });
+      }
+      if (url.includes('/base-corretores/revisao/102/decisao') && method === 'POST') {
+        return new Promise<Response>((resolve) => {
+          resolve102 = resolve;
+        });
+      }
+      if (url.includes('/base-corretores/revisao')) {
+        return Promise.resolve(jsonResponse(FILA_MOCK));
+      }
+      return Promise.resolve(new Response(null, { status: 404 }));
+    });
+
+    render(<App />);
+    expect(await screen.findByText('#101')).toBeInTheDocument();
+
+    const row101 = screen.getByText('#101').closest('tr')!;
+    const row102 = screen.getByText('#102').closest('tr')!;
+
+    // Inicia decisão no item #101 -> só #101 fica ocupado
+    fireEvent.click(within(row101).getByRole('button', { name: 'Aprovar' }));
+    await waitFor(() => {
+      expect(within(row101).getByRole('button', { name: 'Aprovar' })).toBeDisabled();
+    });
+    expect(within(row102).getByRole('button', { name: 'Ignorar' })).not.toBeDisabled();
+
+    // Inicia decisão em paralelo no item #102 -> ambos permanecem ocupados (#102 não libera #101)
+    fireEvent.click(within(row102).getByRole('button', { name: 'Ignorar' }));
+    await waitFor(() => {
+      expect(within(row102).getByRole('button', { name: 'Ignorar' })).toBeDisabled();
+    });
+    expect(within(row101).getByRole('button', { name: 'Aprovar' })).toBeDisabled();
+
+    // Conclui #101 -> #101 finaliza, mas #102 continua ocupado (#101 não libera #102)
+    expect(resolve101).not.toBeNull();
+    resolve101!(jsonResponse({ id: 101, decisao: 'aprovar' }));
+
+    expect(await within(row101).findByRole('button', { name: 'Desfazer' })).not.toBeDisabled();
+    expect(within(row102).getByRole('button', { name: 'Ignorar' })).toBeDisabled();
+    expect(within(row102).getByRole('button', { name: 'Aprovar' })).toBeDisabled();
+
+    // Conclui #102 -> agora #102 finaliza
+    expect(resolve102).not.toBeNull();
+    resolve102!(jsonResponse({ id: 102, decisao: 'ignorar' }));
+
+    expect(await within(row102).findByRole('button', { name: 'Desfazer' })).not.toBeDisabled();
+  });
+
+  it('permite operar o seletor listbox do modal Trocar por teclado (setas, Enter e Esc)', async () => {
+    window.history.replaceState(null, '', '/base-corretores/revisao');
+
+    const CORRETORES_BUSCA = {
+      itens: [
+        {
+          id: '11111111-1111-4111-8111-111111111111',
+          tipo: 'pj',
+          nome: 'ALPHA CORRETORA LTDA',
+          documento: '11.444.777/0001-61',
+          etapa: 'ativo',
+          responsavel: { id: 'u-com-1', nome: 'Bruno Comercial', valido: true },
+        },
+        {
+          id: '22222222-2222-4222-8222-222222222222',
+          tipo: 'pj',
+          nome: 'BETA CORRETORA LTDA',
+          documento: '11.222.333/0001-81',
+          etapa: 'ativo',
+          responsavel: { id: 'u-com-1', nome: 'Bruno Comercial', valido: true },
+        },
+        {
+          id: '33333333-3333-4333-8333-333333333333',
+          tipo: 'pj',
+          nome: 'GAMA CORRETORA LTDA',
+          documento: null,
+          etapa: 'ativo',
+          responsavel: { id: 'u-com-1', nome: 'Bruno Comercial', valido: true },
+        },
+      ],
+      total: 3,
+      pagina: 1,
+      por_pagina: 10,
+    };
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          id: 'u-gestor',
+          nome: 'Ana Gestora',
+          email: 'ana@exemplo.test',
+          papel: 'gestor',
+        });
+      }
+      if (url.includes('/corretores?')) {
+        return jsonResponse(CORRETORES_BUSCA);
+      }
+      if (url.includes('/base-corretores/revisao/101/decisao') && method === 'POST') {
+        return jsonResponse({ id: 101, decisao: 'trocar' });
+      }
+      if (url.includes('/base-corretores/revisao')) {
+        return jsonResponse(FILA_MOCK);
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+    const row101 = (await screen.findByText('#101')).closest('tr')!;
+
+    // Abre modal Trocar e aguarda opções no listbox
+    fireEvent.click(within(row101).getByRole('button', { name: 'Trocar' }));
+
+    const listbox = await screen.findByRole('listbox', { name: 'Corretoras encontradas' });
+    const optAlpha = await within(listbox).findByRole('option', { name: /ALPHA CORRETORA LTDA/i });
+    const optBeta = within(listbox).getByRole('option', { name: /BETA CORRETORA LTDA/i });
+    const optGama = within(listbox).getByRole('option', { name: /GAMA CORRETORA LTDA/i });
+
+    // Navega com setas a partir do campo de busca e no listbox
+    const buscaInput = screen.getByLabelText('Buscar corretora na base');
+    fireEvent.keyDown(buscaInput, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(optAlpha);
+
+    fireEvent.keyDown(optAlpha, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(optBeta);
+
+    fireEvent.keyDown(optBeta, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(optGama);
+
+    fireEvent.keyDown(optGama, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(optBeta);
+
+    // Enter seleciona a opção focada
+    fireEvent.keyDown(optBeta, { key: 'Enter' });
+    expect(optBeta).toHaveAttribute('aria-selected', 'true');
+    expect(optAlpha).toHaveAttribute('aria-selected', 'false');
+
+    // Esc fecha o modal sem enviar decisão
+    fireEvent.keyDown(optBeta, { key: 'Escape' });
+    expect(
+      screen.queryByRole('listbox', { name: 'Corretoras encontradas' }),
+    ).not.toBeInTheDocument();
+    expect(fetchSpy).not.toHaveBeenCalledWith(
+      expect.stringContaining('/base-corretores/revisao/101/decisao'),
+      expect.anything(),
+    );
+
+    // Reabre, seleciona BETA por teclado (setas + Enter) e confirma a troca
+    fireEvent.click(within(row101).getByRole('button', { name: 'Trocar' }));
+    const listbox2 = await screen.findByRole('listbox', { name: 'Corretoras encontradas' });
+    await within(listbox2).findByRole('option', { name: /BETA CORRETORA LTDA/i });
+
+    fireEvent.keyDown(listbox2, { key: 'ArrowDown' });
+    fireEvent.keyDown(listbox2, { key: 'ArrowDown' });
+    fireEvent.keyDown(listbox2, { key: 'Enter' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar troca' }));
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        'http://localhost:8000/base-corretores/revisao/101/decisao',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({
+            acao: 'trocar',
+            corretor_id: '22222222-2222-4222-8222-222222222222',
+          }),
+        }),
+      );
+    });
+  });
+
+  it('envia o candidato exibido explicitamente ao aprovar match_nome sem pré-aprovação', async () => {
+    window.history.replaceState(null, '', '/base-corretores/revisao');
+
+    const candidatoId = '44444444-4444-4444-8444-444444444444';
+    const filaMatchSemPre = {
+      abas: { match_nome: 1 },
+      itens: [
+        {
+          id: 205,
+          tipo: 'match_nome',
+          corretor_id: null,
+          corretor_nome: null,
+          resumo: 'seguradora: bradesco; nome: BETA CORR SEG',
+          candidato: {
+            corretor_id: candidatoId,
+            nome: 'BETA CORRETORA DE SEGUROS LTDA',
+            score: 86.5,
+          },
+          pre_aprovado: false,
+        },
+      ],
+      total: 1,
+    };
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          id: 'u-gestor',
+          nome: 'Ana Gestora',
+          email: 'ana@exemplo.test',
+          papel: 'gestor',
+        });
+      }
+      if (url.includes('/base-corretores/revisao/205/decisao') && method === 'POST') {
+        return jsonResponse({ id: 205, decisao: 'trocar' });
+      }
+      if (url.includes('/base-corretores/revisao')) {
+        return jsonResponse(filaMatchSemPre);
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+    const row205 = (await screen.findByText('#205')).closest('tr')!;
+    expect(within(row205).getByText('BETA CORRETORA DE SEGUROS LTDA')).toBeInTheDocument();
+
+    fireEvent.click(within(row205).getByRole('button', { name: 'Aprovar' }));
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        'http://localhost:8000/base-corretores/revisao/205/decisao',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({
+            acao: 'trocar',
+            corretor_id: candidatoId,
+          }),
+        }),
+      );
+    });
+
+    expect(await within(row205).findByText('Aprovado')).toBeInTheDocument();
+    expect(within(row205).getByRole('button', { name: 'Desfazer' })).toBeInTheDocument();
+  });
+
+  it('recarrega total e ajusta a paginação após decisões sem pular itens deslocados no offset', async () => {
+    window.history.replaceState(null, '', '/base-corretores/revisao');
+
+    const pendentes = Array.from({ length: 55 }, (_, idx) => {
+      const id = idx + 1;
+      return {
+        id,
+        tipo: 'sem_cnpj',
+        corretor_id: null,
+        corretor_nome: null,
+        resumo: `linha ${id}; nome: CORRETORA ${id}`,
+        candidato: null,
+        pre_aprovado: false,
+      };
+    });
+
+    const paginasSolicitadas: number[] = [];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          id: 'u-gestor',
+          nome: 'Ana Gestora',
+          email: 'ana@exemplo.test',
+          papel: 'gestor',
+        });
+      }
+
+      const decisaoMatch = /\/base-corretores\/revisao\/(\d+)\/decisao$/.exec(url);
+      if (decisaoMatch && method === 'POST') {
+        const id = Number(decisaoMatch[1]);
+        const pos = pendentes.findIndex((it) => it.id === id);
+        if (pos >= 0) {
+          pendentes.splice(pos, 1);
+        }
+        return jsonResponse({ id, decisao: 'ignorar' });
+      }
+
+      if (url.includes('/base-corretores/revisao')) {
+        const parsed = new URL(url);
+        const pag = Number(parsed.searchParams.get('pagina') ?? '1');
+        const porPagina = Number(parsed.searchParams.get('por_pagina') ?? '50');
+        paginasSolicitadas.push(pag);
+        const offset = (pag - 1) * porPagina;
+        return jsonResponse({
+          abas: { sem_cnpj: pendentes.length },
+          itens: pendentes.slice(offset, offset + porPagina),
+          total: pendentes.length,
+        });
+      }
+
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+
+    expect(await screen.findByText('#1')).toBeInTheDocument();
+    expect(screen.getByText('Mostrando 1–50 de 55')).toBeInTheDocument();
+    expect(screen.getByText('Página 1 de 2')).toBeInTheDocument();
+
+    // Resolve 6 itens na página 1 -> total cai para 49 e itens #51..#55 recuam para a página 1
+    for (let id = 1; id <= 6; id += 1) {
+      const row = screen.getByText(`#${id}`).closest('tr')!;
+      fireEvent.click(within(row).getByRole('button', { name: 'Ignorar' }));
+      expect(await within(row).findByRole('button', { name: 'Desfazer' })).toBeInTheDocument();
+    }
+
+    // Próxima permanece disponível e recarrega a página 1 (não pula para página 2 vazia)
+    const proximaBtn = screen.getByRole('button', { name: 'Próxima' });
+    expect(proximaBtn).not.toBeDisabled();
+    fireEvent.click(proximaBtn);
+
+    expect(await screen.findByText('#51')).toBeInTheDocument();
+    expect(screen.getByText('#55')).toBeInTheDocument();
+    expect(screen.getByText('#7')).toBeInTheDocument();
+    expect(screen.queryByText('#1')).not.toBeInTheDocument();
+    expect(paginasSolicitadas).toEqual([1, 1]);
+  });
+
+  it('ajusta de volta para a página válida quando a página atual fica vazia após decisões', async () => {
+    window.history.replaceState(null, '', '/base-corretores/revisao');
+
+    const pendentes = Array.from({ length: 51 }, (_, idx) => {
+      const id = idx + 1;
+      return {
+        id,
+        tipo: 'sem_cnpj',
+        corretor_id: null,
+        corretor_nome: null,
+        resumo: `linha ${id}; nome: CORRETORA ${id}`,
+        candidato: null,
+        pre_aprovado: false,
+      };
+    });
+
+    const paginasSolicitadas: number[] = [];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          id: 'u-gestor',
+          nome: 'Ana Gestora',
+          email: 'ana@exemplo.test',
+          papel: 'gestor',
+        });
+      }
+
+      const decisaoMatch = /\/base-corretores\/revisao\/(\d+)\/decisao$/.exec(url);
+      if (decisaoMatch && method === 'POST') {
+        const id = Number(decisaoMatch[1]);
+        const pos = pendentes.findIndex((it) => it.id === id);
+        if (pos >= 0) {
+          pendentes.splice(pos, 1);
+        }
+        return jsonResponse({ id, decisao: 'ignorar' });
+      }
+
+      if (url.includes('/base-corretores/revisao')) {
+        const parsed = new URL(url);
+        const pag = Number(parsed.searchParams.get('pagina') ?? '1');
+        const porPagina = Number(parsed.searchParams.get('por_pagina') ?? '50');
+        paginasSolicitadas.push(pag);
+        const offset = (pag - 1) * porPagina;
+        return jsonResponse({
+          abas: { sem_cnpj: pendentes.length },
+          itens: pendentes.slice(offset, offset + porPagina),
+          total: pendentes.length,
+        });
+      }
+
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+
+    // Avança sem decisões para a página 2 (item #51)
+    expect(await screen.findByText('#1')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Próxima' }));
+
+    const row51 = (await screen.findByText('#51')).closest('tr')!;
+    expect(screen.getByText('Página 2 de 2')).toBeInTheDocument();
+
+    // Resolve o único item da página 2 -> total cai para 50 (máx. 1 página)
+    fireEvent.click(within(row51).getByRole('button', { name: 'Ignorar' }));
+    expect(await within(row51).findByRole('button', { name: 'Desfazer' })).toBeInTheDocument();
+
+    expect(screen.getByText('Restam 50 pendentes')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Próxima' })).toBeDisabled();
+
+    // Anterior volta para a página válida (1) e recarrega os 50 itens restantes
+    fireEvent.click(screen.getByRole('button', { name: 'Anterior' }));
+    expect(await screen.findByText('#1')).toBeInTheDocument();
+    expect(screen.getByText('#50')).toBeInTheDocument();
+    expect(paginasSolicitadas).toEqual([1, 2, 1]);
+  });
+
+  it('redireciona automaticamente para a última página válida se o backend devolver página além do total', async () => {
+    window.history.replaceState(null, '', '/base-corretores/revisao');
+
+    const pendentes = Array.from({ length: 52 }, (_, idx) => {
+      const id = idx + 1;
+      return {
+        id,
+        tipo: 'sem_cnpj',
+        corretor_id: null,
+        corretor_nome: null,
+        resumo: `linha ${id}; nome: CORRETORA ${id}`,
+        candidato: null,
+        pre_aprovado: false,
+      };
+    });
+
+    const paginasSolicitadas: number[] = [];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          id: 'u-gestor',
+          nome: 'Ana Gestora',
+          email: 'ana@exemplo.test',
+          papel: 'gestor',
+        });
+      }
+
+      if (url.includes('/base-corretores/revisao')) {
+        const parsed = new URL(url);
+        const pag = Number(parsed.searchParams.get('pagina') ?? '1');
+        const porPagina = Number(parsed.searchParams.get('por_pagina') ?? '50');
+        paginasSolicitadas.push(pag);
+        // Simula itens resolvidos externamente entre a carga da página 1 e o pedido da página 2
+        if (pag === 2 && pendentes.length > 40) {
+          pendentes.splice(40);
+        }
+        const offset = (pag - 1) * porPagina;
+        return jsonResponse({
+          abas: { sem_cnpj: pendentes.length },
+          itens: pendentes.slice(offset, offset + porPagina),
+          total: pendentes.length,
+        });
+      }
+
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+    expect(await screen.findByText('#1')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Próxima' }));
+
+    // Página 2 voltou vazia com total=40 -> ajustou automaticamente para página 1
+    expect(await screen.findByText('#40')).toBeInTheDocument();
+    expect(screen.queryByText('Nenhum item pendente')).not.toBeInTheDocument();
+    expect(paginasSolicitadas).toEqual([1, 2, 1]);
+  });
+});

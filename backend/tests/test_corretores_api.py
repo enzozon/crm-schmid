@@ -436,3 +436,34 @@ def test_campo_extra_422_sem_eco_da_chave(equipe: Equipe) -> None:
     assert r.status_code == 422
     assert CPF[3:9] not in r.text
     assert [e["loc"] for e in r.json()["detail"]] == [["body", "campo_desconhecido"]]
+
+
+def test_campos_do_cadastro_base(equipe: Equipe) -> None:
+    campos = {
+        "nome_fantasia": "Fantasia fictícia",
+        "susep": "12.3456",
+        "bairro": "Bairro fictício",
+        "grupo_economico": "Grupo fictício",
+        "multicalculo": "Sistema fictício",
+        "ultima_visita": "2026-11-20",
+        "intervalo_visita_dias": 30,
+    }
+    corretor = criar(equipe["ana"], CNPJ, tipo="pj", **campos)
+    rota = f"/corretores/{corretor['id']}"
+    assert {campo: corretor[campo] for campo in campos} == {**campos, "susep": "123456"}
+    for papel in ("gestor", "adm", "ana"):
+        r = equipe[papel].patch(rota, json={"grupo_economico": papel, "ultima_visita": None})
+        assert r.status_code == 200
+        assert r.json()["grupo_economico"] == papel and r.json()["ultima_visita"] is None
+    assert equipe["bruno"].patch(rota, json={"multicalculo": None}).status_code == 403
+    for invalido in (
+        {"intervalo_visita_dias": 0},
+        {"intervalo_visita_dias": 2**31},
+        {"intervalo_visita_dias": "30"},
+        {"ultima_visita": "2026-02-30"},
+        {"ultima_visita": 0},
+        {"situacao_receita": "ATIVA"},
+        {"razao_social_receita": "Nome fictício"},
+    ):
+        resposta = equipe["ana"].patch(rota, json=invalido)
+        assert resposta.status_code == 422 and resposta.json()["detail"][0]["type"]

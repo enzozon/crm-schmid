@@ -355,4 +355,199 @@ describe('CorretorPage (/corretores/:id)', () => {
       '/corretores',
     );
   });
+
+  it('exibe seções da ficha (Situação nas seguradoras, Contatos, Agenda de visitas) e botão Voltar à base', async () => {
+    window.history.replaceState({ from: '/base-corretores' }, '', '/corretores/c-1');
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse(COMERCIAL_ME);
+      }
+      if (url.endsWith('/corretores/c-1')) {
+        return jsonResponse({
+          ...CORRETOR_PF,
+          tipo: 'pj',
+          nome: 'ALPHA CORRETORA LTDA',
+          documento: '11444777000161',
+          susep: '202012345',
+        });
+      }
+      if (url.endsWith('/base-corretores/c-1')) {
+        return jsonResponse({
+          id: 'c-1',
+          situacoes: [
+            { seguradora: 'bradesco', situacao: 'cadastrado', fonte: 'portal' },
+            { seguradora: 'suhai', situacao: 'em_processo', fonte: null },
+            { seguradora: 'mapfre', situacao: null, fonte: null },
+          ],
+          contatos: [
+            {
+              id: 'ct-1',
+              nome: 'Mariana Sócia',
+              telefone: '(27) 99999-0001',
+              email: 'mariana@alpha.test',
+              cargo: 'Diretora Comercial',
+              principal: true,
+            },
+          ],
+          ultima_visita: '2026-11-10',
+          intervalo_visita_dias: 30,
+          proxima_visita: '2026-12-10',
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+
+    expect(
+      await screen.findByRole('heading', { name: 'ALPHA CORRETORA LTDA' }),
+    ).toBeInTheDocument();
+
+    // Botão Voltar à base via router state
+    const backBtn = screen.getByRole('link', { name: 'Voltar à base' });
+    expect(backBtn).toHaveAttribute('href', '/base-corretores');
+
+    // Situação nas seguradoras (logos + chips)
+    const sitHeading = await screen.findByRole('heading', { name: 'Situação nas seguradoras' });
+    const sitSection = sitHeading.closest('section')!;
+    expect(within(sitSection).getByAltText('Bradesco')).toHaveAttribute(
+      'src',
+      '/seguradoras/bradesco.svg',
+    );
+    expect(within(sitSection).getByText('Cadastrado')).toHaveStyle({
+      backgroundColor: 'rgb(17, 115, 75)',
+      color: 'rgb(255, 255, 255)',
+    });
+    expect(within(sitSection).getByText('Em processo')).toHaveStyle({
+      backgroundColor: 'rgb(255, 229, 160)',
+      color: 'rgb(71, 56, 34)',
+    });
+    expect(within(sitSection).getByText('Sem informação')).toBeInTheDocument();
+
+    // Agenda de visitas (última, próxima, intervalo)
+    const visitasSection = screen
+      .getByRole('heading', { name: 'Agenda de visitas' })
+      .closest('section')!;
+    expect(within(visitasSection).getByText('10/11/2026')).toBeInTheDocument();
+    expect(within(visitasSection).getByText('10/12/2026')).toBeInTheDocument();
+    expect(within(visitasSection).getByText('A cada 30 dias')).toBeInTheDocument();
+
+    // Contatos da ficha
+    const contatosSection = screen
+      .getByRole('heading', { name: /Contatos/i })
+      .closest('section')!;
+    expect(within(contatosSection).getByText('Mariana Sócia')).toBeInTheDocument();
+    expect(within(contatosSection).getByText('Principal')).toBeInTheDocument();
+    expect(within(contatosSection).getByText('Diretora Comercial')).toBeInTheDocument();
+    expect(within(contatosSection).getByText('(27) 99999-0001')).toBeInTheDocument();
+    expect(within(contatosSection).getByText('mariana@alpha.test')).toBeInTheDocument();
+
+    // Identificação existente preservada
+    expect(screen.getByRole('heading', { name: 'Identificação' })).toBeInTheDocument();
+  });
+
+  it('oculta seções da base sem quebrar a página quando GET /base-corretores/:id retorna 403', async () => {
+    window.history.replaceState(null, '', '/corretores/c-1');
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse(COMERCIAL_ME);
+      }
+      if (url.endsWith('/corretores/c-1')) {
+        return jsonResponse(CORRETOR_PF);
+      }
+      if (url.endsWith('/base-corretores/c-1')) {
+        return new Response(null, { status: 403 });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+
+    expect(
+      await screen.findByRole('heading', { name: 'Lucas Fictício' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Identificação' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Voltar para a carteira' })).toHaveAttribute(
+      'href',
+      '/corretores',
+    );
+    expect(
+      screen.queryByRole('heading', { name: 'Situação nas seguradoras' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Agenda de visitas' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('marca Base de Corretores no menu ao vir da base e restringe botão Editar para comercial fora da carteira', async () => {
+    window.history.replaceState({ from: '/base-corretores' }, '', '/corretores/c-1');
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse(COMERCIAL_ME);
+      }
+      if (url.endsWith('/corretores/c-1')) {
+        return jsonResponse({
+          ...CORRETOR_PF,
+          tipo: 'pj',
+          nome: 'CORRETORA PROPRIA LTDA',
+          responsavel: { id: 'u-com-1', nome: 'Bruno Comercial', valido: true },
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    const { unmount } = render(<App />);
+
+    expect(
+      await screen.findByRole('heading', { name: 'CORRETORA PROPRIA LTDA' }),
+    ).toBeInTheDocument();
+
+    // Menu lateral marca Base de Corretores (e não Carteira)
+    const nav = screen.getByRole('navigation', { name: 'Seções do sistema' });
+    expect(within(nav).getByRole('link', { name: 'Base de Corretores' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(within(nav).getByRole('link', { name: 'Carteira' })).not.toHaveAttribute('aria-current');
+
+    // Comercial dono vê botão Editar apontando para /base-corretores/c-1/editar
+    const editarLink = screen.getByRole('link', { name: 'Editar' });
+    expect(editarLink).toHaveAttribute('href', '/base-corretores/c-1/editar');
+
+    unmount();
+
+    // Comercial vendo corretora de OUTRO responsável não vê Editar nem Editar dados
+    window.history.replaceState({ from: '/base-corretores' }, '', '/corretores/c-2');
+    vi.restoreAllMocks();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse(COMERCIAL_ME);
+      }
+      if (url.endsWith('/corretores/c-2')) {
+        return jsonResponse({
+          ...CORRETOR_PF,
+          id: 'c-2',
+          tipo: 'pj',
+          nome: 'CORRETORA OUTRO RESPONSAVEL LTDA',
+          responsavel: { id: 'u-com-2', nome: 'Carla Comercial', valido: true },
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+    expect(
+      await screen.findByRole('heading', { name: 'CORRETORA OUTRO RESPONSAVEL LTDA' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Editar' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Editar dados' })).not.toBeInTheDocument();
+  });
 });
