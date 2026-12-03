@@ -3980,6 +3980,277 @@
         }
       }
     },
+    "/painel/resumo": {
+      "get": {
+        "tags": [
+          "painel"
+        ],
+        "summary": "Resumo",
+        "operationId": "resumo_painel_resumo_get",
+        "parameters": [
+          {
+            "name": "dias",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 30,
+              "minimum": 7,
+              "enum": [
+                7,
+                30
+              ],
+              "default": 30,
+              "title": "Dias"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PainelResumo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/painel/acessos-por-dia": {
+      "get": {
+        "tags": [
+          "painel"
+        ],
+        "summary": "Acessos Por Dia",
+        "operationId": "acessos_por_dia_painel_acessos_por_dia_get",
+        "parameters": [
+          {
+            "name": "dias",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 30,
+              "minimum": 7,
+              "enum": [
+                7,
+                30
+              ],
+              "default": 30,
+              "title": "Dias"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PainelAcessosDia"
+                  },
+                  "title": "Response Acessos Por Dia Painel Acessos Por Dia Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/painel/ultimo-acesso": {
+      "get": {
+        "tags": [
+          "painel"
+        ],
+        "summary": "Ultimo Acesso",
+        "operationId": "ultimo_acesso_painel_ultimo_acesso_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PainelUltimoAcessoItem"
+                  },
+                  "type": "array",
+                  "title": "Response Ultimo Acesso Painel Ultimo Acesso Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/auditoria": {
+      "get": {
+        "tags": [
+          "auditoria"
+        ],
+        "summary": "Listar Auditoria",
+        "operationId": "listar_auditoria_auditoria_get",
+        "parameters": [
+          {
+            "name": "de",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "De"
+            }
+          },
+          {
+            "name": "ate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ate"
+            }
+          },
+          {
+            "name": "evento",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Evento"
+            }
+          },
+          {
+            "name": "usuario_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Usuario Id"
+            }
+          },
+          {
+            "name": "pagina",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 42949673,
+              "minimum": 1,
+              "default": 1,
+              "title": "Pagina"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginaAuditoria"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "summary": "Health",
@@ -4097,6 +4368,87 @@
           "severidade"
         ],
         "title": "AlertaProducao"
+      },
+      "AuditoriaItem": {
+        "properties": {
+          "em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Em"
+          },
+          "evento": {
+            "type": "string",
+            "title": "Evento"
+          },
+          "ator_usuario_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ator Usuario Id"
+          },
+          "ator_email_mascarado": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ator Email Mascarado"
+          },
+          "usuario_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usuario Id"
+          },
+          "email_mascarado": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email Mascarado"
+          },
+          "ip_truncado": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ip Truncado"
+          }
+        },
+        "type": "object",
+        "required": [
+          "em",
+          "evento",
+          "ator_usuario_id",
+          "ator_email_mascarado",
+          "usuario_id",
+          "email_mascarado",
+          "ip_truncado"
+        ],
+        "title": "AuditoriaItem"
       },
       "Body_carregar_producao_importacoes_post": {
         "properties": {
@@ -8437,6 +8789,32 @@
         ],
         "title": "NaoVinculadoPrevia"
       },
+      "PaginaAuditoria": {
+        "properties": {
+          "itens": {
+            "items": {
+              "$ref": "#/components/schemas/AuditoriaItem"
+            },
+            "type": "array",
+            "title": "Itens"
+          },
+          "pagina": {
+            "type": "integer",
+            "title": "Pagina"
+          },
+          "tem_proxima": {
+            "type": "boolean",
+            "title": "Tem Proxima"
+          }
+        },
+        "type": "object",
+        "required": [
+          "itens",
+          "pagina",
+          "tem_proxima"
+        ],
+        "title": "PaginaAuditoria"
+      },
       "PaginaBase": {
         "properties": {
           "itens": {
@@ -8526,6 +8904,100 @@
           "total"
         ],
         "title": "PaginaInteracoes"
+      },
+      "PainelAcessosDia": {
+        "properties": {
+          "dia": {
+            "type": "string",
+            "format": "date",
+            "title": "Dia"
+          },
+          "acessos": {
+            "type": "integer",
+            "title": "Acessos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "dia",
+          "acessos"
+        ],
+        "title": "PainelAcessosDia"
+      },
+      "PainelResumo": {
+        "properties": {
+          "acessos": {
+            "type": "integer",
+            "title": "Acessos"
+          },
+          "usuarios_ativos": {
+            "type": "integer",
+            "title": "Usuarios Ativos"
+          },
+          "convites_pendentes": {
+            "type": "integer",
+            "title": "Convites Pendentes"
+          },
+          "convites_criados": {
+            "type": "integer",
+            "title": "Convites Criados"
+          },
+          "eventos_seguranca": {
+            "type": "integer",
+            "title": "Eventos Seguranca"
+          }
+        },
+        "type": "object",
+        "required": [
+          "acessos",
+          "usuarios_ativos",
+          "convites_pendentes",
+          "convites_criados",
+          "eventos_seguranca"
+        ],
+        "title": "PainelResumo"
+      },
+      "PainelUltimoAcessoItem": {
+        "properties": {
+          "usuario_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Usuario Id"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "papel": {
+            "type": "string",
+            "title": "Papel"
+          },
+          "ultimo_acesso_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ultimo Acesso Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "usuario_id",
+          "email",
+          "nome",
+          "papel",
+          "ultimo_acesso_em"
+        ],
+        "title": "PainelUltimoAcessoItem"
       },
       "ParcelaAceita": {
         "properties": {
