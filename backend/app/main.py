@@ -43,8 +43,16 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     yield
 
 
-configurar_logs(get_settings().app_env)
-app = FastAPI(title="CRM Schmid API", lifespan=lifespan, debug=False)
+app_env = get_settings().app_env
+configurar_logs(app_env)
+app = FastAPI(
+    title="CRM Schmid API",
+    lifespan=lifespan,
+    debug=False,
+    docs_url="/docs" if app_env == "development" else None,
+    redoc_url="/redoc" if app_env == "development" else None,
+    openapi_url="/openapi.json" if app_env == "development" else None,
+)
 
 
 METODOS_SEGUROS = {"GET", "HEAD", "OPTIONS"}

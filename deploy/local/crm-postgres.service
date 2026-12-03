@@ -1,0 +1,13 @@
+# Postgres local para a produção (spec 014, Fase 1). Unit systemd de USUÁRIO; o instalar.sh troca os @...@.
+# Sobe o mesmo cluster do pg-start no boot do WSL. Com a produção no ar, não use pg-stop.
+[Unit]
+Description=Postgres local do CRM (produção no notebook)
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c '/usr/lib/postgresql/16/bin/pg_ctl -D @PGDATA@ status >/dev/null || /usr/lib/postgresql/16/bin/pg_ctl -D @PGDATA@ -l %h/.local/state/postgresql/postgres.log -w start'
+ExecStop=/usr/lib/postgresql/16/bin/pg_ctl -D @PGDATA@ -m fast -w stop
+
+[Install]
+WantedBy=default.target

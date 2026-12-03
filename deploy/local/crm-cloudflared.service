@@ -1,0 +1,16 @@
+# Cloudflare Tunnel "crm" (spec 014, Fase 1): só conexão de saída, nenhuma porta aberta no notebook.
+# Credenciais em ~/.cloudflared (cloudflared tunnel login/create). Unit systemd de USUÁRIO.
+[Unit]
+Description=CRM Schmid Cloudflare Tunnel
+After=crm-caddy.service network-online.target
+
+[Service]
+Type=simple
+# loglevel info: nunca debug (o debug registra cabeçalhos)
+ExecStart=@CLOUDFLARED@ tunnel --no-autoupdate --loglevel info run --url http://127.0.0.1:8080 crm
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Migrações do staging (spec 014). Roda como crm-migra, chamado pelo crm-deploy via sudo:
+#   crm-migrar <sha>              alembic upgrade head no release <sha> (pulado se o banco
+#                                 está numa revisão que <sha> não conhece: rollback de código)
+#   crm-migrar --current <sha>    imprime as revisões alembic atuais (lidas do banco)
+#   crm-migrar --downgrade <rev>  alembic downgrade <rev> com o código do release atual
+# Só este usuário lê /etc/crm/migracao.env; os argumentos são validados aqui porque o
+# sudoers libera o comando com qualquer argumento.
+set -euo pipefail
+
+readonly RAIZ=/srv/crm
+readonly ENV_MIGRACAO=/etc/crm/migracao.env
+
+falha() { echo "crm-migrar: $*" >&2; exit 1; }
+
+valida_sha() { [[ "$1" =~ ^[0-9a-f]{40}$ ]] || falha "SHA inválido"; }
+
+backend_de() {
+  local dir="$1/backend"
+  [[ -x "$dir/.venv/bin/alembic" ]] || falha "release sem .venv/bin/alembic: $1"
+  printf '%s\n' "$dir"
+}
+
+# Revisões do banco (uma por linha), lidas de alembic_version sem o `alembic current`, que
+# quebra quando o banco está numa revisão que o código não conhece. Sai 3 se alguma não existe
+# nas migrações do release (banco mais novo: rollback só de código; expand/contract, decisão 6
+# da spec 014). Mesma lógica de deploy/local/comum.sh (revisoes_banco).
+revisoes_banco() {
+  .venv/bin/python - <<'PY'
+import os
+import sys
+
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+from sqlalchemy import create_engine, pool, text
+
+try:
+    url = os.environ["MIGRATION_DATABASE_URL"]
+    if url.startswith("postgresql://"):
+        url = "postgresql+psycopg://" + url.removeprefix("postgresql://")
+    engine = create_engine(url, poolclass=pool.NullPool, hide_parameters=True)
+    with engine.connect() as conexao:
+        revs = []
+        if conexao.execute(text("SELECT to_regclass('public.alembic_version')")).scalar():
+            revs = list(conexao.execute(text("SELECT version_num FROM alembic_version")).scalars())
+    conhecidas = {s.revision for s in ScriptDirectory.from_config(Config("alembic.ini")).walk_revisions()}
+except Exception as erro:  # a mensagem do driver pode trazer dados de conexão: só a classe
+    print(f"falha ao ler alembic_version: {type(erro).__name__}", file=sys.stderr)
+    sys.exit(1)
+print("\n".join(revs))
+sys.exit(3 if set(revs) - conhecidas else 0)
+PY
+}
+
+[[ "$(id -un)" == "crm-migra" ]] || falha "rode como crm-migra"
+[[ -r "$ENV_MIGRACAO" ]] || falha "sem acesso a $ENV_MIGRACAO"
+
+set -a
+# shellcheck source=/dev/null
+. "$ENV_MIGRACAO"
+set +a
+export PYTHONDONTWRITEBYTECODE=1
+
+case "${1:-}" in
+  --current)
+    [[ $# -eq 2 ]] || falha "uso: crm-migrar --current <sha>"
+    valida_sha "$2"
+    cd "$(backend_de "$RAIZ/releases/$2")"
+    estado=0
+    revisoes_banco || estado=$?
+    [[ $estado -eq 0 || $estado -eq 3 ]] || falha "não consegui ler a revisão alembic atual"
+    ;;
+  --downgrade)
+    [[ $# -eq 2 ]] || falha "uso: crm-migrar --downgrade <rev>"
+    [[ "$2" =~ ^[0-9A-Za-z_]{1,64}$ ]] || falha "revisão inválida"
+    cd "$(backend_de "$(readlink -f "$RAIZ/current")")"
+    .venv/bin/alembic downgrade "$2"
+    ;;
+  *)
+    [[ $# -eq 1 ]] || falha "uso: crm-migrar <sha> | --current <sha> | --downgrade <rev>"
+    valida_sha "$1"
+    cd "$(backend_de "$RAIZ/releases/$1")"
+    estado=0
+    revisoes_banco > /dev/null || estado=$?
+    case $estado in
+      0) .venv/bin/alembic upgrade head ;;
+      # rollback só de código: o banco já está adiante e as migrações são expand/contract
+      3) echo "crm-migrar: o banco está numa revisão que $1 não conhece; migração pulada, só o código volta" ;;
+      *) falha "não consegui ler a revisão alembic atual" ;;
+    esac
+    ;;
+esac

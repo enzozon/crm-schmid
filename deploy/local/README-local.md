@@ -1,0 +1,242 @@
+# Produção local do CRM no notebook (spec 014, Fase 1)
+
+O CRM interno roda no WSL2 do notebook e fica acessível em `https://crm.tschmid.com.br` pelo
+Cloudflare Tunnel. O Cloudflare Access fica na frente: só e-mails `@tschmid.com.br` passam.
+Nenhuma porta do notebook fica aberta: o `cloudflared` só faz conexões de saída.
+
+```
+navegador → Cloudflare (Access + TLS) → túnel → cloudflared → Caddy 127.0.0.1:8080
+            ├─ /        → ~/.local/state/crm/current/www
+            └─ /api/*   → uvicorn 127.0.0.1:8000 → Postgres local (crm_producao)
+```
+
+Tudo roda como o usuário `enzozon`, sem `sudo`, com units systemd **de usuário**:
+`crm-postgres`, `crm-api`, `crm-caddy`, `crm-cloudflared` e `crm-backup.timer`.
+
+Só o Enzo segue este roteiro: ele mexe em contas, segredos e dados reais. Agentes não rodam a
+carga, não leem os segredos e não leem o banco `crm_producao`.
+
+## 1. Windows e WSL (uma vez)
+
+1. **BitLocker:** confirme que está ligado no disco C: (Configurações > Privacidade e segurança >
+   Criptografia do dispositivo, ou `manage-bde -status` num PowerShell de administrador). Os dados
+   reais ficam no SSD; sem BitLocker, não siga.
+2. **Não suspender:** Configurações > Sistema > Energia: com o carregador ligado, "Suspender" e
+   "Desligar a tela" em **Nunca** (a tela pode desligar; o notebook não pode suspender).
+   Desligue também a hibernação da tampa: Painel de Controle > Opções de Energia > "Ao fechar a
+   tampa" > **Nada a fazer** (na tomada).
+3. **WSL iniciar com o Windows:** no Agendador de Tarefas, crie uma tarefa "WSL CRM":
+   - disparador "Ao fazer logon" do seu usuário;
+   - ação: programa `wsl.exe`, argumentos `-d Ubuntu-24.04 --exec /bin/sh -c "sleep infinity"`;
+   - marque "Executar estando o usuário conectado ou não" só se quiser o CRM no ar antes do
+     logon (pede a senha do Windows).
+   O WSL desliga sozinho quando nenhum processo o segura; esta tarefa o mantém vivo.
+4. **systemd de usuário sem sessão aberta:** no Ubuntu do WSL rode `loginctl enable-linger`.
+   Se der "Access denied", rode você mesmo `sudo loginctl enable-linger enzozon`.
+   Confira com `systemctl --user status` (o `/etc/wsl.conf` já precisa ter `systemd=true`).
+
+## 2. Segredos (só você; nunca no repositório)
+
+Crie os dois arquivos com permissão 0600 (`chmod 600`). Gere valores **novos**, diferentes dos de
+desenvolvimento (por exemplo `python3 -c "import secrets; print(secrets.token_urlsafe(48))"`).
+
+`~/.config/secrets/crm-producao.env` (lido pela `crm-api`):
+
+- `DATABASE_URL` (papel `crm_app`, banco `crm_producao`)
+- `AUTH_DATABASE_URL` (papel `crm_auth`, banco `crm_producao`)
+- `AUTH_SECRET`
+- `TOTP_ENCRYPTION_KEYS`
+- `TOTP_ENCRYPTION_KEY_ID`
+
+`~/.config/secrets/crm-producao-migracao.env` (lido só pelos scripts `atualizar.sh` e
+`carregar_dados.sh`, nunca pela API):
+
+- `MIGRATION_DATABASE_URL` (papel `crm_owner`, banco `crm_producao`; os scripts recusam
+  outro banco)
+
+`APP_ENV=production`, `TRUSTED_PROXY=127.0.0.1` e `FRONTEND_ORIGIN=https://crm.tschmid.com.br`
+já estão na unit `crm-api.service`.
+
+## 3. Chave do backup (age)
+
+O backup diário é cifrado com a chave **pública**. A chave **privada** nunca fica no notebook.
+
+1. Gere o par num pendrive ou no cofre de senhas, fora do notebook:
+   `age-keygen -o /caminho/no/pendrive/crm-backup.key` (o `age` vem do `mise` em
+   `~/.local/state/crm/deploy`; rode `mise -C ~/.local/state/crm/deploy x -- age-keygen ...`).
+2. Copie só a linha `# public key: age1...` (sem o `# public key: `) para
+   `~/.config/crm/backup.age.pub` (`mkdir -p ~/.config/crm`).
+3. Guarde a chave privada em dois lugares fora do notebook (pendrive + cofre de senhas).
+   Sem ela, nenhum backup pode ser restaurado.
+
+## 4. Instalação (uma vez, e de novo sempre que `deploy/local` mudar)
+
+```bash
+pg-start                          # se o Postgres estiver parado
+bash ~/code/crm-schmid/deploy/local/instalar.sh
+```
+
+O `instalar.sh` é idempotente. Ele faz o seguinte:
+
+- cria `~/.local/state/crm` (0700) com `releases/`, `backup/` e `deploy/` (cópia dos scripts);
+- instala caddy, cloudflared, age, uv, node e pnpm pelo `mise`, sem `sudo`;
+- faz um clone bare do repositório em `~/.local/state/crm/repo.git`;
+- grava as units em `~/.config/systemd/user` e habilita `crm-postgres`, `crm-api`, `crm-caddy`
+  e `crm-backup.timer`;
+- cria o banco `crm_producao` vazio, só se ele ainda não existir.
+
+Com a produção no ar, não use `pg-stop`: a `crm-postgres` sobe o mesmo cluster do `pg-start`.
+
+## 5. Cloudflare: DNS, túnel e Access
+
+### 5.1 Domínio (GoDaddy → Cloudflare)
+
+1. Crie a conta Cloudflare (plano Free) e adicione o site `tschmid.com.br`. A Cloudflare importa
+   os registros.
+2. **Antes de trocar os nameservers**, confira registro a registro com o painel DNS da GoDaddy:
+   - MX `smtp.secureserver.net` e `mailstore1.secureserver.net`;
+   - TXT SPF `v=spf1 include:secureserver.net -all`;
+   - `_dmarc` (TXT) e o DKIM do Titan (TXT ou CNAME);
+   - `autodiscover` e os demais CNAMEs de e-mail;
+   - `www` e o apex.
+   Todo registro de e-mail fica **DNS only** (nuvem cinza). Crie à mão o que faltar.
+3. Na GoDaddy, troque os nameservers para os dois que a Cloudflare indicar.
+4. Quando a Cloudflare mostrar o site como ativo, envie e receba um e-mail de teste pelo Titan.
+
+### 5.2 Access (antes de publicar o túnel)
+
+No painel Zero Trust da Cloudflare:
+
+1. **Settings > Authentication:** confirme o método **One-time PIN** (código por e-mail).
+2. **Access > Applications > Add an application > Self-hosted:**
+   - domínio `crm.tschmid.com.br` (o hostname inteiro, sem caminho);
+   - **Session Duration: 24 hours**.
+3. Política **Allow** com o seletor **Emails ending in** `@tschmid.com.br`.
+4. Crie a aplicação **antes** do passo 5.3: assim o hostname já nasce protegido e o CRM nunca fica
+   exposto só com o login.
+
+### 5.3 Túnel (só depois do Access)
+
+```bash
+cd ~/.local/state/crm/deploy
+mise x -- cloudflared tunnel login                         # abre o navegador; escolha tschmid.com.br
+mise x -- cloudflared tunnel create crm                    # grava ~/.cloudflared/<id>.json
+mise x -- cloudflared tunnel route dns crm crm.tschmid.com.br
+```
+
+O `route dns` cria o CNAME `crm` (proxied). Depois, ligue o serviço:
+
+```bash
+systemctl --user enable --now crm-cloudflared
+journalctl --user -u crm-cloudflared -n 20     # procure "Registered tunnel connection"
+```
+
+Teste numa janela anônima: um e-mail de fora tem de ser barrado antes do CRM; um da equipe
+recebe o código, entra e vê o login do CRM (senha + 2FA). Se o e-mail de fora passar, pare o
+túnel (`systemctl --user stop crm-cloudflared`) e revise o Access.
+
+## 6. Primeira subida e carga dos dados reais
+
+**Pré-condição:** BitLocker ligado no disco C: (item 1 da seção 1). Sem BitLocker, não faça a carga.
+
+1. Suba o código da `main` (SHA completo do último merge):
+   ```bash
+   cd ~/code/crm-schmid && git fetch origin && git rev-parse origin/main
+   systemctl --user start crm-caddy
+   ~/.local/state/crm/deploy/atualizar.sh <sha>
+   ```
+2. Carga da base de corretores (uma vez). Ela copia o banco inteiro e depois migra até a última
+   revisão:
+   ```bash
+   systemctl --user stop crm-api
+   # feche qualquer conexão com crm_base_corretores_dados (psql, app de dev, DBeaver)
+   ~/.local/state/crm/deploy/carregar_dados.sh crm_base_corretores_dados
+   systemctl --user start crm-api
+   ```
+   O script recusa a carga se `crm_producao` já tiver inquilinos ou usuários, ou se houver
+   conexões abertas. Ele imprime só as contagens por tabela da origem e do destino; confira se
+   batem.
+3. Conferência da cópia (só leitura; contagem e hash das chaves primárias, sem dado pessoal).
+   Rode nos dois bancos com o mesmo papel e compare:
+   ```bash
+   cd ~/code/crm-schmid-dados/scripts
+   psql -h ~/.local/run/postgresql -X -d crm_base_corretores_dados -f conferir_copia.sql > /tmp/origem.txt
+   psql -h ~/.local/run/postgresql -X -d crm_producao -f conferir_copia.sql > /tmp/copia.txt
+   diff /tmp/origem.txt /tmp/copia.txt; rm -f /tmp/origem.txt /tmp/copia.txt
+   ```
+   O diff só pode mostrar `alembic_version` (hash diferente) e as tabelas criadas pelas
+   migrações novas, com 0 linhas (por exemplo `auditoria_revisao` e `auth_*`). Qualquer outra
+   diferença: não siga e apague `crm_producao`.
+4. Entre no CRM com cada um dos 3 usuários copiados e cadastre o 2FA no primeiro login.
+5. Validação na tela, antes de liberar para a equipe:
+   - total de corretores e filtro por seguradora;
+   - três fichas conhecidas: vínculos, tags e selo "Sem SUSEP";
+   - fila de revisão: as abertas batem e os resolvidos não voltam;
+   - contatos e interações;
+   - próxima visita considerando os feriados de Vitória;
+   - exportação Excel;
+   - login do gestor com 2FA; usuários `@sistema.invalid` sem acesso;
+   - as 6 solicitações de inativação;
+   - auditoria registrada ao abrir uma ficha.
+6. Depois de validar, `crm_base_corretores_dados` fica só leitura e depois é apagado
+   (`dropdb -h ~/.local/run/postgresql crm_base_corretores_dados`).
+
+## 7. Atualização (depois de cada merge na `main`)
+
+```bash
+~/.local/state/crm/deploy/atualizar.sh <sha-completo-da-main>
+```
+
+O script faz, nesta ordem:
+
+1. recusa um SHA que não seja da `main`;
+2. monta o release em `releases/<sha>` (backend com `uv sync --locked`, front com `pnpm build`);
+3. grava o `pg_dump` cifrado em `backup/antes-<data>-<sha>.dump.age` (guarda os 5 últimos);
+4. roda `alembic upgrade head`. Se falhar, para aqui e a versão anterior segue no ar;
+5. troca o symlink `current`, reinicia a `crm-api` e confere `http://127.0.0.1:8080/api/health`;
+6. se o health falhar, volta o symlink para o release anterior e reinicia.
+
+O banco não desce (expand/contract). Para voltar o código, rode o `atualizar.sh` com o SHA
+anterior; ele reaproveita o release, se ainda existir, e pula a migração com aviso quando o banco
+está numa revisão que esse release não conhece. Se mudar algo em `deploy/local`, rode o
+`instalar.sh` de novo e depois `systemctl --user restart crm-caddy crm-api`.
+
+## 8. Backup e restauração
+
+- O `crm-backup.timer` roda o `backup.sh` todo dia às 12:30. Se o notebook estiver desligado
+  nesse horário, ele roda no próximo boot. O backup vai para
+  `~/.local/state/crm/backup/AAAA-MM-DD.dump.age` (guarda 7 cópias).
+- Rodar na hora: `systemctl --user start crm-backup.service`.
+- Ver a última execução: `journalctl --user -u crm-backup -n 5`.
+- Copie também para o HD externo com o `backup-hd.sh` de sempre.
+
+Para restaurar, use sempre um banco **novo**, com a chave privada vinda do pendrive:
+
+```bash
+~/.local/state/crm/deploy/restaurar.sh ~/.local/state/crm/backup/AAAA-MM-DD.dump.age \
+  /caminho/no/pendrive/crm-backup.key crm_restaurado_teste
+```
+
+O script imprime as contagens por tabela. Para o teste de restauração, confira e apague o banco
+(`dropdb -h ~/.local/run/postgresql crm_restaurado_teste`).
+
+Para trocar a produção por um backup, siga esta ordem:
+
+1. `systemctl --user stop crm-api`;
+2. restaure em `crm_restaurado`;
+3. renomeie os bancos com `psql -h ~/.local/run/postgresql -d postgres`:
+   `ALTER DATABASE crm_producao RENAME TO crm_producao_velho;` e depois
+   `ALTER DATABASE crm_restaurado RENAME TO crm_producao;`;
+4. `systemctl --user start crm-api` e valide no CRM;
+5. só então apague o `crm_producao_velho`.
+
+## 9. Operação
+
+- Estado: `systemctl --user status crm-api crm-caddy crm-cloudflared crm-postgres`.
+- Logs: `journalctl --user -u crm-api -u crm-caddy -u crm-cloudflared --since today`. O Caddy
+  registra só o método, o caminho sem a query string, o status e o IP truncado. Ele não registra
+  corpo nem cabeçalhos. Nunca ligue `--loglevel debug` no cloudflared.
+- IP real: o Caddy só confia no `127.0.0.1` (o cloudflared) e repassa o `Cf-Connecting-IP` como
+  o único valor do `X-Forwarded-For`. O backend o aceita porque `TRUSTED_PROXY=127.0.0.1`.
+- Notebook desligado, suspenso ou sem internet deixa o CRM fora do ar. Esse risco foi aceito na
+  Fase 1.

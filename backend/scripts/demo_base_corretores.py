@@ -266,6 +266,8 @@ def carregar(conn: Connection, dados: dict[str, Any], senha: str) -> dict[str, i
 
 
 def main() -> None:
+    if os.environ.get("APP_ENV") == "production":
+        raise SystemExit("A carga de demonstração é proibida em produção (APP_ENV=production).")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--senha", required=True)
     args = parser.parse_args()
