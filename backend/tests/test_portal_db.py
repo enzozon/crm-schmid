@@ -840,6 +840,17 @@ def test_cota_concorrente_nao_ultrapassa(owner_engine: Engine, mundo: Mundo) -> 
                 ).scalar_one()
             return ok
 
+        # A cota usa o minuto de início de cada transação. Se restar pouca folga,
+        # aguarda o próximo minuto pelo relógio do banco antes de abrir as 40 transações.
+        with owner_engine.connect() as conn:
+            conn.execute(
+                text(
+                    "SELECT pg_sleep(falta + 0.1) FROM ("
+                    " SELECT 60 - EXTRACT(SECOND FROM clock_timestamp()) AS falta"
+                    ") AS janela WHERE falta < 15"
+                )
+            )
+
         with ThreadPoolExecutor(8) as pool:
             resultados = list(pool.map(consumir, range(40)))
     finally:
