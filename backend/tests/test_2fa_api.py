@@ -503,6 +503,10 @@ def test_reautenticacao_correta_nao_conta_tentativa(
             rotas_2fa.reautenticar(db, usuario, SENHA, "203.0.113.9")
     iniciar(cliente, GESTORA)  # login também não fica bloqueado
     with Session(auth_engine) as db:
+        with pytest.raises(HTTPException) as falha:
+            rotas_2fa.reautenticar(db, usuario, "senha-errada", "203.0.113.9")
+        assert falha.value.status_code == 401
+        rotas_2fa.reautenticar(db, usuario, SENHA, "203.0.113.9")
         status = []
         for _ in range(6):
             try:
