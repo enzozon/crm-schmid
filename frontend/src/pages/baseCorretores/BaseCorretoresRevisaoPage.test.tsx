@@ -46,6 +46,128 @@ describe('BaseCorretoresRevisaoPage (/base-corretores/revisao)', () => {
     vi.restoreAllMocks();
   });
 
+  it('desfazer de corretor anonimizado mostra a mensagem da spec 011b', async () => {
+    window.history.replaceState(null, '', '/base-corretores/revisao');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({ id: 'u-g', nome: 'Gestora', email: 'g@exemplo.test', papel: 'gestor' });
+      }
+      if (url.includes('/revisao/101/decisao') && method === 'POST') {
+        return jsonResponse({ id: 101, decisao: 'aprovar' });
+      }
+      if (url.includes('/revisao/101/desfazer') && method === 'POST') {
+        return jsonResponse({ detail: 'corretor_anonimizado' }, 409);
+      }
+      if (url.includes('/base-corretores/revisao')) {
+        return jsonResponse(FILA_MOCK);
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+    await screen.findByRole('button', { name: /Todos\s*3/i });
+    const row101 = screen.getByText('#101').closest('tr')!;
+    fireEvent.click(within(row101).getByRole('button', { name: 'Aprovar' }));
+
+    const toast = await screen.findByRole('status');
+    expect(toast).toHaveTextContent(/até 90 dias/i);
+    expect(within(row101).queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument();
+
+    const desfazerBtn = within(toast).getByRole('button', { name: 'Desfazer' });
+    fireEvent.click(desfazerBtn);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Corretor anonimizado: a decisão não pode ser desfeita.');
+    expect(alert).toHaveAttribute('aria-live', 'assertive');
+    expect(screen.queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument();
+  });
+
+  it('oferece desfazer só no aviso com prazo de 90 dias, acessível por teclado, e reabre o item ao receber 200', async () => {
+    window.history.replaceState(null, '', '/base-corretores/revisao');
+
+    let revisaoCalls = 0;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({ id: 'u-g', nome: 'Gestora', email: 'g@exemplo.test', papel: 'gestor' });
+      }
+      if (url.includes('/revisao/101/decisao') && method === 'POST') {
+        return jsonResponse({ id: 101, decisao: 'aprovar' });
+      }
+      if (url.includes('/revisao/102/decisao') && method === 'POST') {
+        return jsonResponse({ id: 102, decisao: 'ignorar' });
+      }
+      if (url.includes('/revisao/102/desfazer') && method === 'POST') {
+        return jsonResponse({ id: 102, desfeito: true }, 200);
+      }
+      if (url.includes('/base-corretores/revisao')) {
+        revisaoCalls += 1;
+        return jsonResponse(FILA_MOCK);
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+    await screen.findByRole('button', { name: /Todos\s*3/i });
+
+    // Decide #101 -> botão Desfazer aparece só no toast com aria-live, prazo e foco automático
+    const row101 = screen.getByText('#101').closest('tr')!;
+    fireEvent.click(within(row101).getByRole('button', { name: 'Aprovar' }));
+
+    const toast101 = await screen.findByRole('status');
+    expect(toast101).toHaveAttribute('aria-live', 'polite');
+    expect(toast101).toHaveAttribute('aria-atomic', 'true');
+    expect(toast101).toHaveTextContent(/Item #101: aprovado com sucesso\./i);
+    expect(toast101).toHaveTextContent(/até 90 dias/i);
+    expect(within(row101).getByText('Aprovado')).toBeInTheDocument();
+    expect(within(row101).queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument();
+
+    const desfazer101 = within(toast101).getByRole('button', { name: 'Desfazer' });
+    expect(desfazer101).toHaveFocus();
+    expect(desfazer101).toHaveAccessibleDescription(/até 90 dias/i);
+
+    // Tecla Escape fecha o aviso pelo teclado
+    fireEvent.keyDown(desfazer101, { key: 'Escape' });
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument();
+
+    // Decide #102 -> foco vai para o Desfazer do novo aviso; ativar envia POST /desfazer (200)
+    const row102 = screen.getByText('#102').closest('tr')!;
+    fireEvent.click(within(row102).getByRole('button', { name: 'Ignorar' }));
+
+    const toast102 = await screen.findByRole('status');
+    expect(toast102).toHaveTextContent(/Item #102: ignorado com sucesso\./i);
+    expect(toast102).toHaveTextContent(/até 90 dias/i);
+    expect(within(row102).queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument();
+
+    const desfazer102 = within(toast102).getByRole('button', { name: 'Desfazer' });
+    expect(desfazer102).toHaveFocus();
+
+    fireEvent.click(document.activeElement!);
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        'http://localhost:8000/base-corretores/revisao/102/desfazer',
+        expect.objectContaining({ method: 'POST' }),
+      );
+    });
+
+    const toastDesfeito = await screen.findByRole('status');
+    expect(toastDesfeito).toHaveTextContent('Decisão do item #102 desfeita.');
+    expect(toastDesfeito).toHaveFocus();
+    expect(within(toastDesfeito).queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument();
+
+    // Fila recarregada com botões de decisão restaurados no item #102
+    await waitFor(() => {
+      expect(revisaoCalls).toBeGreaterThanOrEqual(2);
+    });
+    const row102Reaberta = (await screen.findByText('#102')).closest('tr')!;
+    expect(within(row102Reaberta).getByRole('button', { name: 'Ignorar' })).toBeInTheDocument();
+  });
+
   it('mostra botões de decisão, filtros por tipo, aprovar pré-aprovados e desfazer apenas para gestor', async () => {
     window.history.replaceState(null, '', '/base-corretores/revisao');
 
@@ -102,7 +224,7 @@ describe('BaseCorretoresRevisaoPage (/base-corretores/revisao)', () => {
     expect(within(row101).getByRole('button', { name: 'Nova' })).toBeInTheDocument();
     expect(within(row101).getByRole('button', { name: 'Ignorar' })).toBeInTheDocument();
 
-    // Aprovar item 101 -> exibe Desfazer
+    // Aprovar item 101 -> exibe Desfazer apenas no toast (não na linha)
     fireEvent.click(within(row101).getByRole('button', { name: 'Aprovar' }));
 
     await waitFor(() => {
@@ -115,7 +237,12 @@ describe('BaseCorretoresRevisaoPage (/base-corretores/revisao)', () => {
       );
     });
 
-    const desfazerBtn = await within(row101).findByRole('button', { name: 'Desfazer' });
+    const toast = await screen.findByRole('status');
+    expect(toast).toHaveTextContent(/até 90 dias/i);
+    expect(within(row101).getByText('Aprovado')).toBeInTheDocument();
+    expect(within(row101).queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument();
+
+    const desfazerBtn = within(toast).getByRole('button', { name: 'Desfazer' });
     fireEvent.click(desfazerBtn);
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -275,7 +402,9 @@ describe('BaseCorretoresRevisaoPage (/base-corretores/revisao)', () => {
     expect(resolve101).not.toBeNull();
     resolve101!(jsonResponse({ id: 101, decisao: 'aprovar' }));
 
-    expect(await within(row101).findByRole('button', { name: 'Desfazer' })).not.toBeDisabled();
+    expect(await within(row101).findByText('Aprovado')).toBeInTheDocument();
+    expect(within(row101).queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Desfazer' })).not.toBeDisabled();
     expect(within(row102).getByRole('button', { name: 'Ignorar' })).toBeDisabled();
     expect(within(row102).getByRole('button', { name: 'Aprovar' })).toBeDisabled();
 
@@ -283,7 +412,9 @@ describe('BaseCorretoresRevisaoPage (/base-corretores/revisao)', () => {
     expect(resolve102).not.toBeNull();
     resolve102!(jsonResponse({ id: 102, decisao: 'ignorar' }));
 
-    expect(await within(row102).findByRole('button', { name: 'Desfazer' })).not.toBeDisabled();
+    expect(await within(row102).findByText('Ignorado')).toBeInTheDocument();
+    expect(within(row102).queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Desfazer' })).not.toBeDisabled();
   });
 
   it('permite operar o seletor listbox do modal Trocar por teclado (setas, Enter e Esc)', async () => {
@@ -475,7 +606,10 @@ describe('BaseCorretoresRevisaoPage (/base-corretores/revisao)', () => {
     });
 
     expect(await within(row205).findByText('Aprovado')).toBeInTheDocument();
-    expect(within(row205).getByRole('button', { name: 'Desfazer' })).toBeInTheDocument();
+    expect(within(row205).queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument();
+    const toast = await screen.findByRole('status');
+    expect(toast).toHaveTextContent(/até 90 dias/i);
+    expect(within(toast).getByRole('button', { name: 'Desfazer' })).toBeInTheDocument();
   });
 
   it('recarrega total e ajusta a paginação após decisões sem pular itens deslocados no offset', async () => {
@@ -545,7 +679,7 @@ describe('BaseCorretoresRevisaoPage (/base-corretores/revisao)', () => {
     for (let id = 1; id <= 6; id += 1) {
       const row = screen.getByText(`#${id}`).closest('tr')!;
       fireEvent.click(within(row).getByRole('button', { name: 'Ignorar' }));
-      expect(await within(row).findByRole('button', { name: 'Desfazer' })).toBeInTheDocument();
+      expect(await within(row).findByText('Ignorado')).toBeInTheDocument();
     }
 
     // Próxima permanece disponível e recarrega a página 1 (não pula para página 2 vazia)
@@ -628,7 +762,7 @@ describe('BaseCorretoresRevisaoPage (/base-corretores/revisao)', () => {
 
     // Resolve o único item da página 2 -> total cai para 50 (máx. 1 página)
     fireEvent.click(within(row51).getByRole('button', { name: 'Ignorar' }));
-    expect(await within(row51).findByRole('button', { name: 'Desfazer' })).toBeInTheDocument();
+    expect(await within(row51).findByText('Ignorado')).toBeInTheDocument();
 
     expect(screen.getByText('Restam 50 pendentes')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Próxima' })).toBeDisabled();

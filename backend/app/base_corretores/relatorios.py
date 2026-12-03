@@ -117,8 +117,12 @@ def gerar_cruzamento_xlsx(
     ):  # fmt: skip
         linha: list[Any] = [p["codigo"], p["nome_na_seguradora"], "sim" if p["pre_aprovar"] else ""]
         for c in p["candidatos"]:
-            b = corretores.get(UUID(c["corretor_id"]))
-            linha += [f"{b.nome} ({b.documento})" if b else c["corretor_id"], c["score"]]
+            cid = c["corretor_id"]
+            b = corretores.get(UUID(cid)) if cid else None
+            linha += [
+                f"{b.nome} ({b.documento})" if b else cid or "Candidato anonimizado",
+                c["score"],
+            ]
         revisar.append(linha)
     so_seguradora = _sql(
         conn, tenant,

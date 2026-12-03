@@ -3,7 +3,6 @@ efeito de cada decisão de revisao.py: nenhum valor vindo do HTTP vai direto par
 revisao_gravar_vinculo (status/fonte/código/seguradora saem do payload do item; o corretor, de
 uma consulta sob RLS)."""
 
-import re
 import uuid
 from datetime import date, timedelta
 from typing import Any
@@ -213,15 +212,13 @@ _CAMPOS_RESUMO = {
     ),
     "atribuir_responsavel": ("seguradora", "motivo"),
 }
-_DADOS_PESSOAIS = re.compile(r"[^\s@]+@[^\s@]+|\+?\d(?:[(). /-]*\d){7,}")
 
 
 def _texto_fila(campo: str, valor: object) -> str:
+    # spec 011b P2 (decisão do controlador): papéis internos leem a fila sem máscara
     if not isinstance(valor, (str, int, float)) or not valor:
         return ""
-    if campo in {"telefone", "email"}:
-        return "***"
-    return _DADOS_PESSOAIS.sub("***", str(valor))
+    return str(valor)
 
 
 def _resumo_fila(item: Item, nome: str | None) -> str:
@@ -381,8 +378,9 @@ def codigo_sql(erro: DBAPIError) -> str:
 
 
 def desfazer(db: Session, fila_id: int) -> None:
-    """revisao_desfazer (0008a) restaura o estado de antes e reabre o item. ErroDecisao
-    decisao_final (sem estado guardado) ou alterado_depois (mudou depois da decisão)."""
+    """revisao_desfazer (0008a/0010) restaura o estado de antes e reabre o item. ErroDecisao
+    decisao_final (sem estado guardado ou mais de 90 dias), alterado_depois (mudou depois da
+    decisão) ou corretor_anonimizado."""
     try:
         with db.begin_nested():
             db.execute(text("SELECT revisao_desfazer(:f)"), {"f": fila_id})
@@ -390,9 +388,11 @@ def desfazer(db: Session, fila_id: int) -> None:
         if getattr(erro.orig, "sqlstate", None) != "CR409":
             raise
         mensagem = getattr(getattr(erro.orig, "diag", None), "message_primary", None) or ""
-        raise ErroDecisao(
-            "alterado_depois" if mensagem.startswith("alterado") else "decisao_final"
-        ) from None
+        if mensagem.startswith("alterado"):
+            raise ErroDecisao("alterado_depois") from None
+        if mensagem.startswith("corretor anonimizado"):
+            raise ErroDecisao("corretor_anonimizado") from None
+        raise ErroDecisao("decisao_final") from None
 
 
 def aprovar_pre_aprovados(

@@ -4,6 +4,7 @@ uv run python -m app.cli anonimizar-producao  (segurado do prêmio aceito, 5 ano
 uv run python -m app.cli importar-producao <arquivo> --tenant <id>
 uv run python -m app.cli limpar-previas-producao  (prévias expiradas, todos os tenants; spec 007).
 uv run python -m app.cli expurgar-auditoria  (auditorias com mais de 5 anos; spec 012).
+uv run python -m app.cli expurgar-fila-revisao  (retenção da fila de revisão; spec 011b).
 uv run python -m app.cli base-corretores importar <xlsx> --tenant <id> [--data-carga AAAA-MM-DD]
 uv run python -m app.cli base-corretores enriquecer-receita --tenant <id> [--renovar] [--cache dir]
 uv run python -m app.cli base-corretores cruzar-susep --tenant <id> [--renovar] [--cache dir]
@@ -545,6 +546,11 @@ ROTINAS = {
         "auditoria_expurgar",
         "Registros de auditoria expurgados",
         "apaga auditorias com mais de 5 anos (todas as tabelas auditoria_*)",
+    ),
+    "expurgar-fila-revisao": (
+        "fila_revisao_expurgar",
+        "Itens da fila de revisão expurgados",
+        "retenção da fila de revisão: desfazer 90 dias, payload 2 anos, aberto sem corretor 1 ano",
     ),
 }
 

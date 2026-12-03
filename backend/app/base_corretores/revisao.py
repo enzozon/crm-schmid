@@ -31,7 +31,7 @@ from app.base_corretores.relatorios import _aba, _salvar
 ABA = "Revisao"
 CABECALHO = ("id", "tipo", "motivo", "resumo", "candidatos", "DECISAO", "observacao")
 PALAVRAS = ("aprovar", "trocar:", "nova", "ignorar")
-OCULTOS = {"linha", "motivo", "candidatos", "pre_aprovar"}  # têm coluna própria
+OCULTOS = {"linha", "motivo", "candidatos", "pre_aprovar", "candidatos_anonimizados"}
 TIPOS_SQL = {"ultima_visita": "date", "intervalo_visita_dias": "integer"}  # demais: text
 CAMPOS_RECEITA = {"nome", "cidade", "bairro"}
 # A planilha só tira não-dígitos da Susep (sem limite); 3–20 cobre os números antigos (6) e os
@@ -91,7 +91,9 @@ def _candidatos(item: Item, rotulos: dict[str, str]) -> str:
     cands = item.payload.get("candidatos") or []
     partes = []
     for n, c in enumerate(cands, 1):
-        if isinstance(c, dict):  # match_nome: {corretor_id, score}
+        if c is None or (isinstance(c, dict) and c["corretor_id"] is None):
+            partes.append(f"{n}) Candidato anonimizado")
+        elif isinstance(c, dict):  # match_nome: {corretor_id, score}
             marca = " (pré-marcado)" if n == 1 and item.payload.get("pre_aprovar") else ""
             partes.append(f"{n}) {rotulos.get(c['corretor_id'], '?')} {c['score']}{marca}")
         else:  # contato_sem_corretor: ids
@@ -204,7 +206,10 @@ class _Aplicacao(NamedTuple):
             escolhido = cands[0]
         else:
             raise ErroDecisao("sem_pre_marcado")
-        return self.vivo(escolhido["corretor_id"] if isinstance(escolhido, dict) else escolhido)
+        corretor = escolhido["corretor_id"] if isinstance(escolhido, dict) else escolhido
+        if corretor is None:
+            raise ErroDecisao("corretor_indisponivel")
+        return self.vivo(corretor)
 
     def seguradora(self, nome: str) -> str:
         codigo: str | None = self.sql(

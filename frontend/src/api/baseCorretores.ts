@@ -128,6 +128,7 @@ const ERRO_FILA_MENSAGEM: Record<string, string> = {
   decisao_final: 'Esta decisão é final e não pode ser desfeita.',
   alterado_depois:
     'Não dá para desfazer: os dados mudaram depois desta decisão.',
+  corretor_anonimizado: 'Corretor anonimizado: a decisão não pode ser desfeita.',
   payload_invalido: 'Os dados do item estão incompletos para aplicar esta ação.',
 };
 

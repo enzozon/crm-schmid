@@ -170,10 +170,12 @@ def cruzar(
             # a prova (CNPJ/alias aprovado) encerra a revisão por nome do mesmo código
             carga.sql(
                 "UPDATE fila_revisao SET decisao = 'fechado_por_cnpj', resolvido_por = :u,"
-                " resolvido_em = now() WHERE tenant_id = :t AND tipo = 'match_nome'"
+                " resolvido_em = now(), corretor_id = :c"
+                " WHERE tenant_id = :t AND tipo = 'match_nome'"
                 " AND decisao IS NULL AND payload->>'seguradora' = :n"
                 " AND payload->>'codigo' = :cod",
                 u=carga.importacao,
+                c=r.corretor_id,
                 n=nome,
                 cod=reg.codigo,
             )
