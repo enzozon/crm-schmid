@@ -15,6 +15,7 @@ uv run python -m app.cli base-corretores gerar-revisao --tenant <id> [--saida ar
 uv run python -m app.cli base-corretores aplicar-revisao <xlsx> --tenant <id> --gestor <email>
 uv run python -m app.cli base-corretores adotar-receita --tenant <id>  (Q26, em lote)
 uv run python -m app.cli base-corretores aplicar-regras --tenant <id>  (Q14, Q27, Q31)
+uv run python -m app.cli base-corretores fechar-ausentes --seguradoras a,b --tenant <id>  (Q38)
 
 Atômico e único: auth_criar_primeiro_gestor usa pg_advisory_xact_lock e recusa se já existir
 qualquer gestor; cria o inquilino Schmid se faltar. Só o operador roda: conecta como crm_owner
@@ -47,7 +48,7 @@ from app.base_corretores.exportar_prototipo import exportar
 from app.base_corretores.importador import importar as importar_planilha
 from app.base_corretores.planilha import ErroPlanilha, ler_planilha
 from app.base_corretores.receita import adotar_receita, cliente_http, enriquecer
-from app.base_corretores.regras import aplicar_regras
+from app.base_corretores.regras import aplicar_regras, fechar_ausentes
 from app.base_corretores.resolver_nome import buscar_susep_nome, resolver_registros
 from app.base_corretores.revisao import aplicar_revisao_xlsx, gerar_revisao_xlsx
 from app.base_corretores.susep import cruzar_susep
@@ -271,6 +272,29 @@ def aplicar_regras_cli(tenant: UUID) -> int:
             contagem = aplicar_regras(conn, tenant)
     except DBAPIError:
         print("Falha de banco ao aplicar as regras; nada foi gravado.", file=sys.stderr)
+        return 1
+    finally:
+        engine.dispose()
+    print(dict(contagem))
+    return 0
+
+
+def fechar_ausentes_cli(tenant: UUID, seguradoras: list[str]) -> int:
+    """Q38: planilha Cadastrado ausente da lista completa vira Sem cadastro."""
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        with engine.begin() as conn:
+            conhecidos = set(conn.execute(text("SELECT codigo FROM seguradoras")).scalars())
+            if desconhecidos := sorted(set(seguradoras) - conhecidos):
+                print(f"Seguradora desconhecida: {', '.join(desconhecidos)}", file=sys.stderr)
+                return 2
+            contagem = fechar_ausentes(conn, tenant, seguradoras)
+    except DBAPIError:
+        print("Falha de banco ao fechar os ausentes; nada foi gravado.", file=sys.stderr)
         return 1
     finally:
         engine.dispose()
@@ -607,9 +631,16 @@ def main(argv: list[str] | None = None) -> int:
     ado.add_argument("--tenant", required=True, type=UUID)
     reg = base_acoes.add_parser("aplicar-regras", help="Q14/Q27/Q31: fecha fila e ajusta etapa")
     reg.add_argument("--tenant", required=True, type=UUID)
+    fec = base_acoes.add_parser(
+        "fechar-ausentes", help="Q38: Cadastrado ausente da lista = Sem cadastro"
+    )
+    fec.add_argument("--tenant", required=True, type=UUID)
+    fec.add_argument("--seguradoras", required=True, help="códigos separados por vírgula")
     args = parser.parse_args(argv)
     if args.comando == "base-corretores" and args.acao == "aplicar-regras":
         return aplicar_regras_cli(args.tenant)
+    if args.comando == "base-corretores" and args.acao == "fechar-ausentes":
+        return fechar_ausentes_cli(args.tenant, [s.strip() for s in args.seguradoras.split(",")])
     if args.comando == "base-corretores" and args.acao == "adotar-receita":
         return adotar_receita_cli(args.tenant)
     if args.comando == "base-corretores" and args.acao == "exportar-prototipo":

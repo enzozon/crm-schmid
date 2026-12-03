@@ -29,6 +29,9 @@ CODIGOS = {s: s.lower() for s in SEGURADORAS}
 _STATUS = {
     "CADASTRADO": "cadastrado",
     "FILIAL": "filial",
+    "FILIAL DIGITAL": "filial",  # Q40
+    "PAUSADO": "sem_cadastro",  # Q40
+    "EM TRANSFERENCIA": "sem_cadastro",  # Q40: não existe estado em transferência
     "EM PROCESSO": "em_processo",
     "OUTRA ASSESSORIA": "outra_assessoria",
     "NAO TEM INTERESSE": "nao_tem_interesse",
@@ -43,6 +46,9 @@ _STATUS_PORTAL = {
     "ATIVO": "cadastrado",
     "VINCULADO": "cadastrado",  # Bradesco
     "AGUARDANDO DE ACORDO": "em_processo",
+    "INATIVO": "sem_cadastro",  # Ezze, Youse (Q36)
+    "CANCELADO": "sem_cadastro",  # Youse (Q36)
+    "VIABILIDADE EM ANALISE": "em_processo",  # Youse (Q36)
 }
 
 # campo -> título normalizado da coluna (linha 2 da aba OFICIAL)

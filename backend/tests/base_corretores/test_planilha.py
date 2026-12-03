@@ -42,6 +42,9 @@ def test_status_vazio_vira_nao_verificado() -> None:
     assert mapear_status(None) == "nao_verificado"
     assert mapear_status(" não  APROVADO ") == "nao_aprovado"
     assert mapear_status("Outra Assessoria") == "outra_assessoria"
+    assert mapear_status("Filial Digital") == "filial"  # Q40
+    assert mapear_status("Pausado") == "sem_cadastro"
+    assert mapear_status("Em transferência") == "sem_cadastro"
     assert mapear_status("Status Fictício") is None
 
 
