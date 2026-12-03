@@ -210,8 +210,14 @@ class _Carga:
                 sub=FONTE_SUBSTITUIDA,
             ).all()
         )
+        # célula ilegível não é vazia: o parser a vira None, mas o valor atual fica (#52);
+        # o item de revisão sai em importar()
+        coluna = {"intervalo_dias": "intervalo_visita_dias"}
+        ilegiveis = {coluna.get(c, c) for c in linha.ilegiveis}
         for campo in CAMPOS:
             novo, valor = novos[campo], atual[campo]
+            if campo in ilegiveis:
+                continue
             if novo == valor or gravados.get(campo + SUFIXO_SUBSTITUIDA) == _hash(novo):
                 continue  # igual, ou a planilha não mudou desde que a Receita a substituiu
             some_susep_de_ativo = campo == "susep" and novo is None and atual["etapa"] == "ativo"

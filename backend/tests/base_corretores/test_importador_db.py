@@ -165,6 +165,51 @@ def test_campo_editado_no_sistema_nao_e_sobrescrito(
     assert [i[2].get("campo") for i in revisoes(owner_engine)].count("cidade") == 1
 
 
+ILEGIVEIS = {"ultima_visita": "31/02/2026", "intervalo_dias": "quinzenal"}
+
+
+def test_celula_ilegivel_nao_apaga_visita_nem_intervalo(
+    owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    linhas, _ = ler_planilha(FIXTURE)
+    linhas[0] = dataclasses.replace(linhas[0], ultima_visita=date(2026, 5, 1), intervalo_dias=30)
+    carregar(owner_engine, tenant, linhas)
+    linhas[0] = dataclasses.replace(
+        linhas[0], ultima_visita=None, intervalo_dias=None, ilegiveis=ILEGIVEIS
+    )
+    carregar(owner_engine, tenant, linhas)
+    alfa = corretor(owner_engine, ALFA)
+    assert (alfa.ultima_visita, alfa.intervalo_visita_dias) == (date(2026, 5, 1), 30)
+    campos = [i[2].get("campo") for i in revisoes(owner_engine) if "motivo" in i[2]]
+    assert {"ultima_visita", "intervalo_dias"} <= set(campos)
+
+
+def test_celula_vazia_ainda_limpa_visita_e_intervalo(
+    owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    linhas, _ = ler_planilha(FIXTURE)
+    linhas[0] = dataclasses.replace(linhas[0], ultima_visita=date(2026, 5, 1), intervalo_dias=30)
+    carregar(owner_engine, tenant, linhas)
+    linhas[0] = dataclasses.replace(linhas[0], ultima_visita=None, intervalo_dias=None)
+    carregar(owner_engine, tenant, linhas)
+    alfa = corretor(owner_engine, ALFA)
+    assert (alfa.ultima_visita, alfa.intervalo_visita_dias) == (None, None)
+
+
+def test_insercao_com_celula_ilegivel_fica_nula_e_vai_para_revisao(
+    owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    linhas, _ = ler_planilha(FIXTURE)
+    linhas[0] = dataclasses.replace(
+        linhas[0], ultima_visita=None, intervalo_dias=None, ilegiveis=ILEGIVEIS
+    )
+    carregar(owner_engine, tenant, linhas)
+    alfa = corretor(owner_engine, ALFA)
+    assert (alfa.ultima_visita, alfa.intervalo_visita_dias) == (None, None)
+    campos = [i[2].get("campo") for i in revisoes(owner_engine) if "motivo" in i[2]]
+    assert {"ultima_visita", "intervalo_dias"} <= set(campos)
+
+
 def test_etapa_ativo_exige_cadastro_e_susep(owner_engine: Engine, tenant: uuid.UUID) -> None:
     carregar(owner_engine, tenant)
     etapas = dict(consultar(owner_engine, "SELECT nome, etapa::text FROM corretores"))
