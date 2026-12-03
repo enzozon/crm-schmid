@@ -1,6 +1,6 @@
 # Spec 014 — Hospedagem e deploy (Fase 1: notebook + Cloudflare; Fase 2: VPS)
 
-- **Status:** Fase 2 aprovada (Enzo, 2026-12-03); Fase 1 (notebook + Cloudflare Tunnel) aguardando aprovação
+- **Status:** Fase 2 aprovada (Enzo, 2026-12-03); Fase 1 aprovada (Enzo, 2026-12-03)
 - **Issue:** #15
 - **Tamanho (/maestro):** crítica (integração externa, segredos, migração no deploy)
 - **Autor / data:** orquestrador — 2026-12-03
@@ -10,7 +10,7 @@ Decisão do Enzo (2026-12-03): antes de pagar a VPS, o CRM interno roda no noteb
 
 ### Arquitetura
 - `crm.tschmid.com.br` → Cloudflare (DNS do domínio transferido da GoDaddy para a Cloudflare, plano grátis) → **Cloudflare Tunnel** (`cloudflared` no WSL, conexão só de saída, nenhuma porta aberta no notebook) → Caddy em `127.0.0.1:8080` (front estático + `handle_path /api/*` → uvicorn `127.0.0.1:8000`).
-- **Cloudflare Access** na frente de todo o hostname: só os e-mails da equipe interna (lista mantida pelo Enzo), código por e-mail, sessão de 24 h. O login do CRM com 2FA continua valendo por trás.
+- **Cloudflare Access** na frente de todo o hostname: política "Emails ending in @tschmid.com.br" (decisão do Enzo), código por e-mail, sessão de 24 h. O login do CRM com 2FA continua valendo por trás.
 - Banco **`crm_producao`** novo no Postgres local, criado do zero com `alembic upgrade head` e os mesmos papéis. Não reutiliza `crm_base_corretores_dados` nem bancos de worktree.
 - `APP_ENV=production` (HSTS, sem `/docs`), segredos novos (`AUTH_SECRET`, chaves TOTP) gerados pelo Enzo em `~/.config/secrets/crm-producao.env`, nunca no repositório.
 - IP real do cliente: o Caddy confia só em `127.0.0.1` (cloudflared) e usa `Cf-Connecting-IP`; `TRUSTED_PROXY=127.0.0.1`. Critério: dois IPs externos diferentes gravam IPs diferentes.
@@ -35,7 +35,7 @@ Decisão do Enzo (2026-12-03): antes de pagar a VPS, o CRM interno roda no noteb
 
 ### Riscos aceitos na Fase 1
 - Notebook desligado, suspenso ou sem internet = CRM fora do ar.
-- Dados reais no SSD do notebook: depende da criptografia do disco do Windows (BitLocker — Enzo confirma que está ligado) e do backup criptografado.
+- Dados reais no SSD do notebook: depende da criptografia do disco do Windows (BitLocker: estava desligado em 2026-12-03; o Enzo liga antes da carga, e a carga não acontece sem isso) e do backup criptografado.
 - Sem staging separado: mudanças vão direto para `crm_producao` após o merge; mitigado por CI, revisão, `pg_dump` antes de cada atualização e rollback do symlink.
 
 ### Critérios de aceite da Fase 1
