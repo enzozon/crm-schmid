@@ -68,8 +68,7 @@ export function LoginPage() {
   const concluir = async () => {
     const me = await refreshSession();
     if (!me) {
-      setFormError('Não foi possível confirmar sua sessão. Tente novamente.');
-      return;
+      throw new Error('Sessão indisponível');
     }
 
     const from = location.state?.from;
@@ -124,11 +123,7 @@ export function LoginPage() {
     try {
       const etapa = await login({ email: trimmedEmail, senha });
       setSenha('');
-      if (etapa) {
-        setDesafio(etapa);
-        return;
-      }
-      await concluir();
+      setDesafio(etapa);
     } catch (error) {
       if (error instanceof ApiError) {
         if (error.status === 429) {

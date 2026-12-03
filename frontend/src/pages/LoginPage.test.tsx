@@ -125,6 +125,9 @@ describe('LoginPage (/entrar)', () => {
         });
       }
       if (url.endsWith('/auth/login')) {
+        return jsonResponse({ etapa: 'verificar', expira_em: new Date(Date.now() + 600_000).toISOString() }, 202);
+      }
+      if (url.endsWith('/auth/2fa/verificar')) {
         loggedIn = true;
         return new Response(null, { status: 204 });
       }
@@ -143,6 +146,9 @@ describe('LoginPage (/entrar)', () => {
       target: { value: 'minha-senha-segura-12' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Entrar' }));
+    fireEvent.change(await screen.findByLabelText('Código do autenticador'), { target: { value: '012345' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }));
+
 
     expect(await screen.findByRole('heading', { name: 'Olá, Bruno Comercial' })).toBeInTheDocument();
     await waitFor(() => {

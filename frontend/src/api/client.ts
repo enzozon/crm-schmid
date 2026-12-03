@@ -169,9 +169,9 @@ export async function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
   return { status: data.status };
 }
 
-export async function login(payload: LoginRequest): Promise<Desafio | null> {
+export async function login(payload: LoginRequest): Promise<Desafio> {
   const response = await apiFetch('/auth/login', { method: 'POST', body: payload });
-  return response.status === 202 ? parseJson<Desafio>(response) : null;
+  return parseJson<Desafio>(response);
 }
 
 export async function logout(): Promise<void> {
@@ -195,12 +195,12 @@ export async function previewConvite(
   return parseJson<ConvitePreviewResponse>(response);
 }
 
-export async function aceitarConvite(payload: AceitarConviteRequest): Promise<Desafio | null> {
+export async function aceitarConvite(payload: AceitarConviteRequest): Promise<Desafio> {
   const response = await apiFetch('/auth/convites/aceitar', {
     method: 'POST',
     body: payload,
   });
-  return response.status === 202 ? parseJson<Desafio>(response) : null;
+  return parseJson<Desafio>(response);
 }
 
 export async function listUsuarios(signal?: AbortSignal): Promise<UsuarioItem[]> {

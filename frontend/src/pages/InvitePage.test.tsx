@@ -24,7 +24,13 @@ describe('InvitePage (/convite)', () => {
         return jsonResponse({ nome: 'Carla Administrativa' });
       }
       if (url.endsWith('/auth/convites/aceitar')) {
-        return new Response(null, { status: 204 });
+        return jsonResponse({ etapa: 'cadastrar', expira_em: new Date(Date.now() + 600_000).toISOString() }, 202);
+      }
+      if (url.endsWith('/auth/2fa/cadastro/iniciar')) {
+        return jsonResponse({ uri_otpauth: 'otpauth://totp/Ficticio', chave_manual: 'CHAVEFICTICIA' });
+      }
+      if (url.endsWith('/auth/2fa/cadastro/confirmar')) {
+        return jsonResponse({ codigos_recuperacao: ['CODIGO-FICTICIO'] });
       }
       if (url.endsWith('/auth/me')) {
         return jsonResponse({
@@ -87,6 +93,12 @@ describe('InvitePage (/convite)', () => {
     // Senha válida >= 12 caracteres aceita convite e entra no app
     fireEvent.change(confirmarInput, { target: { value: 'frase-secreta-bem-longa' } });
     fireEvent.click(screen.getByRole('button', { name: 'Definir senha e entrar' }));
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Mostrar QR e chave manual' }));
+    fireEvent.change(await screen.findByLabelText('Código do autenticador'), { target: { value: '012345' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }));
+    expect(await screen.findByText('CODIGO-FICTICIO')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar' }));
 
     await waitFor(() => {
       expect(window.location.pathname).toBe('/');

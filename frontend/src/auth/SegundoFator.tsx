@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { ApiError, apiFetch } from '../api/client';
 
@@ -34,7 +34,13 @@ export function SegundoFator({ desafio, concluir, cancelar }: {
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState('');
   const verificar = desafio.etapa === 'verificar';
-  const podeAdiar = desafio.carencia_ate && Date.parse(desafio.carencia_ate) > Date.now();
+  const carencia = desafio.carencia_ate;
+  const [podeAdiar, setPodeAdiar] = useState(() => !!carencia && Date.parse(carencia) > Date.now());
+  useEffect(() => {
+    if (!carencia) return;
+    const timer = window.setTimeout(() => setPodeAdiar(false), Date.parse(carencia) - Date.now());
+    return () => window.clearTimeout(timer);
+  }, [carencia]);
 
   async function executar(acao: () => Promise<void>) {
     setOcupado(true);
@@ -122,9 +128,9 @@ export function SegundoFator({ desafio, concluir, cancelar }: {
                 setCadastro(await resposta.json());
               })}>Mostrar QR e chave manual</button>
           )}
-          {podeAdiar && (
+          {podeAdiar && carencia && (
             <>
-              <p>Configure até {new Date(desafio.carencia_ate!).toLocaleString('pt-BR')}.</p>
+              <p>Configure até {new Date(carencia).toLocaleString('pt-BR')}.</p>
               <button className="btn" type="button" disabled={ocupado} onClick={() => void executar(async () => {
                 await apiFetch('/auth/2fa/adiar', { method: 'POST' });
                 await concluir();
