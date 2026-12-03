@@ -729,6 +729,33 @@ def test_papel_corretor_nunca_troca(
 # --- termo (regra 14) ---
 
 
+@pytest.mark.parametrize(
+    ("ip", "esperado"),
+    [
+        ("203.0.113.77", "203.0.113.0/24"),
+        ("2001:db8:1:2::5", "2001:db8:1::/48"),
+        ("abc", None),
+    ],
+)
+def test_aceite_termo_normaliza_ip(
+    app_engine: Engine, owner_engine: Engine, mundo: Mundo, ip: str, esperado: str | None
+) -> None:
+    parametros = {"u": mundo.usuarios["a"], "v": TERMO}
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("DELETE FROM aceites_termo WHERE usuario_id = :u AND versao = :v"), parametros
+        )
+
+    with app_engine.begin() as conn:
+        como(conn, mundo, "a")
+        conn.execute(text("SELECT portal_aceitar_termo(:v, :ip)"), {"v": TERMO, "ip": ip})
+        gravado = conn.execute(
+            text("SELECT ip_truncado FROM aceites_termo WHERE usuario_id = :u AND versao = :v"),
+            parametros,
+        ).scalar_one()
+        assert gravado == esperado
+
+
 def test_termo_pendente_zera_e_aceite_idempotente(
     app_engine: Engine, owner_engine: Engine, mundo: Mundo
 ) -> None:
