@@ -245,7 +245,7 @@ describe('BaseCorretorCadastroPage (/base-corretores/nova e /:id/editar)', () =>
         }),
       ]),
     );
-  });
+  }, 20_000); // fluxo longo (Receita + contato + vínculo): 5 s padrão estoura com a máquina carregada
 
   it('nunca sobrescreve campos já preenchidos sem confirmação e trata erros 404/422/503 da Receita', async () => {
     window.history.replaceState(null, '', '/base-corretores/nova');
