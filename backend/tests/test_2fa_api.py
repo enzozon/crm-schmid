@@ -8,6 +8,7 @@ from threading import Event
 from typing import Any
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, Row, text
 from sqlalchemy.exc import DBAPIError
@@ -15,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app import cli
 from app.auth import mfa, rotas_2fa
-from app.auth.deps import nome_cookie, nome_cookie_desafio
+from app.auth.deps import UsuarioAtual, nome_cookie, nome_cookie_desafio
 from app.main import app
 from app.settings import get_settings
 from tests.conftest import (
@@ -490,3 +491,25 @@ def test_rotacao_do_chaveiro(configurar_chaveiro: Callable[[str, str], None]) ->
     configurar_chaveiro("nova", f"nova:{nova_chave}")
     with pytest.raises(mfa.ChaveIndisponivel):
         mfa.decifrar(antigo, *ids)
+
+
+def test_reautenticacao_correta_nao_conta_tentativa(
+    cliente: TestClient, auth_engine: Engine, gestor: uuid.UUID, tenant: uuid.UUID
+) -> None:
+    """#62: acerto na reautenticação zera o contador do e-mail; erro continua contando."""
+    usuario = UsuarioAtual(gestor, tenant, "Gestora", GESTORA, "gestor")
+    with Session(auth_engine) as db:
+        for _ in range(7):
+            rotas_2fa.reautenticar(db, usuario, SENHA, "203.0.113.9")
+    iniciar(cliente, GESTORA)  # login também não fica bloqueado
+    with Session(auth_engine) as db:
+        status = []
+        for _ in range(6):
+            try:
+                rotas_2fa.reautenticar(db, usuario, "senha-errada", "203.0.113.9")
+            except HTTPException as erro:
+                status.append(erro.status_code)
+        assert status == [401] * 5 + [429]
+        with pytest.raises(HTTPException) as bloqueio:
+            rotas_2fa.reautenticar(db, usuario, SENHA, "203.0.113.9")
+        assert bloqueio.value.status_code == 429
