@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { ApiError, apiFetch } from '../api/client';
 
@@ -36,6 +36,13 @@ export function SegundoFator({ desafio, concluir, cancelar }: {
   const verificar = desafio.etapa === 'verificar';
   const carencia = desafio.carencia_ate;
   const [podeAdiar, setPodeAdiar] = useState(() => !!carencia && Date.parse(carencia) > Date.now());
+  const tituloRef = useRef<HTMLHeadingElement | null>(null);
+  const etapaAtual = codigos ? 'codigos' : cadastro ? 'qr' : desafio.etapa;
+
+  useEffect(() => {
+    tituloRef.current?.focus();
+  }, [etapaAtual]);
+
   useEffect(() => {
     if (!carencia) return;
     const timer = window.setTimeout(() => setPodeAdiar(false), Date.parse(carencia) - Date.now());
@@ -87,7 +94,9 @@ export function SegundoFator({ desafio, concluir, cancelar }: {
 
   return (
     <section className="auth-card form-stack" aria-label="Autenticação em dois fatores">
-      <h1>{codigos ? 'Códigos de recuperação' : verificar ? 'Verifique sua identidade' : 'Configure seu autenticador'}</h1>
+      <h1 ref={tituloRef} tabIndex={-1}>
+        {codigos ? 'Códigos de recuperação' : verificar ? 'Verifique sua identidade' : 'Configure seu autenticador'}
+      </h1>
       {erro && <p role="alert">{erro}</p>}
       {codigos ? (
         <>

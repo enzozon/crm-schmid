@@ -178,7 +178,11 @@ export function InvitePage() {
 
   if (desafio) return (
     <main className="auth-page">
-      <SegundoFator desafio={desafio} concluir={concluir} cancelar={() => navigate('/entrar', { replace: true })} />
+      <SegundoFator
+        desafio={desafio}
+        concluir={concluir}
+        cancelar={() => navigate('/entrar', { replace: true, state: { from: '/convite' } })}
+      />
     </main>
   );
 

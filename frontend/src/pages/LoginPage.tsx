@@ -1,5 +1,5 @@
 import { SegundoFator, type Desafio } from '../auth/SegundoFator';
-import { useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ApiError, login } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { IconAlert, IconEye, IconEyeOff, IconMoon, IconSun } from '../components/Icons';
@@ -62,8 +62,19 @@ export function LoginPage() {
   const senhaId = useId();
   const senhaErrorId = useId();
 
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+  const tinhaDesafioRef = useRef(false);
   const emailRef = useRef<HTMLInputElement | null>(null);
   const senhaRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (desafio) {
+      tinhaDesafioRef.current = true;
+    } else if (tinhaDesafioRef.current || location.state?.from === '/convite') {
+      tinhaDesafioRef.current = false;
+      headingRef.current?.focus();
+    }
+  }, [desafio, location.state?.from]);
 
   const concluir = async () => {
     const me = await refreshSession();
@@ -173,7 +184,7 @@ export function LoginPage() {
 
           <section className="auth-card" aria-labelledby="login-heading">
             <div className="auth-card-head">
-              <h1 id="login-heading" className="auth-card-title">
+              <h1 ref={headingRef} id="login-heading" className="auth-card-title" tabIndex={-1}>
                 Entrar
               </h1>
               <p className="auth-card-desc">

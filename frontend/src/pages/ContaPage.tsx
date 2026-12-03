@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { apiFetch } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { erroSegundoFator, SegundoFator, type Desafio } from '../auth/SegundoFator';
@@ -11,7 +11,14 @@ export function ContaPage() {
   const [recuperacao, setRecuperacao] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState('');
+  const tituloRef = useRef<HTMLHeadingElement | null>(null);
   const destino = user?.papel === 'corretor' ? '/portal' : '/';
+
+  useEffect(() => {
+    if (!desafio) {
+      tituloRef.current?.focus();
+    }
+  }, [desafio]);
 
   async function iniciar(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -42,7 +49,7 @@ export function ContaPage() {
         }} />
       ) : (
         <section className="auth-card form-stack">
-          <h1>Minha conta</h1>
+          <h1 ref={tituloRef} tabIndex={-1}>Minha conta</h1>
           {erro && <p role="alert">{erro}</p>}
           {user?.mfa_pendente ? (
             <>

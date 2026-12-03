@@ -1,0 +1,128 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { App } from '../App';
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+describe('ContaPage (/minha-conta)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('move o foco para o título em cada etapa da troca de autenticador e ao voltar para Minha conta', async () => {
+    window.history.replaceState(null, '', '/minha-conta');
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          id: 'u-1',
+          nome: 'Ana Gestora',
+          email: 'ana@exemplo.test',
+          papel: 'gestor',
+          mfa_ativo: true,
+          mfa_pendente: false,
+        });
+      }
+      if (url.endsWith('/auth/2fa/troca/iniciar')) {
+        return jsonResponse(
+          { etapa: 'trocar', expira_em: new Date(Date.now() + 600_000).toISOString() },
+          202,
+        );
+      }
+      if (url.endsWith('/auth/2fa/cadastro/iniciar')) {
+        return jsonResponse({
+          uri_otpauth: 'otpauth://totp/Ficticio',
+          chave_manual: 'CHAVEFICTICIA',
+        });
+      }
+      if (url.endsWith('/auth/2fa/cadastro/confirmar')) {
+        return jsonResponse({ codigos_recuperacao: ['CODIGO-FICTICIO-1'] });
+      }
+      if (url.endsWith('/auth/2fa/cancelar')) {
+        return new Response(null, { status: 204 });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+
+    const contaHeading = await screen.findByRole('heading', { name: 'Minha conta' });
+    expect(contaHeading).toHaveAttribute('tabindex', '-1');
+    expect(document.activeElement).toBe(contaHeading);
+
+    // Inicia troca de autenticador
+    fireEvent.change(screen.getByLabelText('Senha atual'), {
+      target: { value: 'minha-senha-segura-12' },
+    });
+    fireEvent.change(screen.getByLabelText('Código do autenticador'), {
+      target: { value: '123456' },
+    });
+    const trocarBtn = screen.getByRole('button', { name: 'Trocar autenticador' });
+    trocarBtn.focus();
+    fireEvent.click(trocarBtn);
+
+    const configHeading = await screen.findByRole('heading', {
+      name: 'Configure seu autenticador',
+    });
+    expect(configHeading).toHaveAttribute('tabindex', '-1');
+    expect(document.activeElement).toBe(configHeading);
+
+    // Mostra QR e chave manual (botão acionado sai do DOM)
+    const mostrarQrBtn = screen.getByRole('button', { name: 'Mostrar QR e chave manual' });
+    mostrarQrBtn.focus();
+    fireEvent.click(mostrarQrBtn);
+
+    const novoCodigoInput = await screen.findByLabelText('Código do autenticador');
+    expect(document.activeElement).toBe(
+      screen.getByRole('heading', { name: 'Configure seu autenticador' }),
+    );
+
+    // Confirma cadastro e exibe códigos de recuperação
+    fireEvent.change(novoCodigoInput, { target: { value: '654321' } });
+    const confirmarBtn = screen.getByRole('button', { name: 'Confirmar' });
+    confirmarBtn.focus();
+    fireEvent.click(confirmarBtn);
+
+    const codigosHeading = await screen.findByRole('heading', {
+      name: 'Códigos de recuperação',
+    });
+    expect(codigosHeading).toHaveAttribute('tabindex', '-1');
+    expect(document.activeElement).toBe(codigosHeading);
+
+    // Conclui e volta para Minha conta
+    const continuarBtn = screen.getByRole('button', { name: 'Continuar' });
+    continuarBtn.focus();
+    fireEvent.click(continuarBtn);
+
+    const contaHeadingVolta = await screen.findByRole('heading', { name: 'Minha conta' });
+    expect(document.activeElement).toBe(contaHeadingVolta);
+
+    // Inicia troca novamente e cancela de volta para Minha conta
+    fireEvent.change(screen.getByLabelText('Senha atual'), {
+      target: { value: 'minha-senha-segura-12' },
+    });
+    fireEvent.change(screen.getByLabelText('Código do autenticador'), {
+      target: { value: '123456' },
+    });
+    const trocarBtn2 = screen.getByRole('button', { name: 'Trocar autenticador' });
+    trocarBtn2.focus();
+    fireEvent.click(trocarBtn2);
+
+    expect(
+      await screen.findByRole('heading', { name: 'Configure seu autenticador' }),
+    ).toHaveFocus();
+
+    const cancelarBtn = screen.getByRole('button', { name: 'Cancelar' });
+    cancelarBtn.focus();
+    fireEvent.click(cancelarBtn);
+
+    const contaHeadingAposCancelar = await screen.findByRole('heading', { name: 'Minha conta' });
+    expect(document.activeElement).toBe(contaHeadingAposCancelar);
+  });
+});

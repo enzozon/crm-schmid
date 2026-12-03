@@ -92,12 +92,30 @@ describe('InvitePage (/convite)', () => {
 
     // Senha válida >= 12 caracteres aceita convite e entra no app
     fireEvent.change(confirmarInput, { target: { value: 'frase-secreta-bem-longa' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Definir senha e entrar' }));
+    const definirBtn = screen.getByRole('button', { name: 'Definir senha e entrar' });
+    definirBtn.focus();
+    fireEvent.click(definirBtn);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Mostrar QR e chave manual' }));
-    fireEvent.change(await screen.findByLabelText('Código do autenticador'), { target: { value: '012345' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }));
-    expect(await screen.findByText('CODIGO-FICTICIO')).toBeInTheDocument();
+    const cadastroHeading = await screen.findByRole('heading', { name: 'Configure seu autenticador' });
+    expect(cadastroHeading).toHaveAttribute('tabindex', '-1');
+    expect(document.activeElement).toBe(cadastroHeading);
+
+    const mostrarQrBtn = screen.getByRole('button', { name: 'Mostrar QR e chave manual' });
+    mostrarQrBtn.focus();
+    fireEvent.click(mostrarQrBtn);
+
+    const codigoInput = await screen.findByLabelText('Código do autenticador');
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Configure seu autenticador' }));
+
+    fireEvent.change(codigoInput, { target: { value: '012345' } });
+    const confirmarBtn = screen.getByRole('button', { name: 'Confirmar' });
+    confirmarBtn.focus();
+    fireEvent.click(confirmarBtn);
+
+    const codigosHeading = await screen.findByRole('heading', { name: 'Códigos de recuperação' });
+    expect(codigosHeading).toHaveAttribute('tabindex', '-1');
+    expect(document.activeElement).toBe(codigosHeading);
+    expect(screen.getByText('CODIGO-FICTICIO')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Continuar' }));
 
     await waitFor(() => {
@@ -146,5 +164,55 @@ describe('InvitePage (/convite)', () => {
 
     expect(await screen.findByRole('heading', { name: 'Convite inválido' })).toBeInTheDocument();
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('move o foco para o título de Entrar ao cancelar o cadastro de 2FA do convite', async () => {
+    window.history.replaceState(null, '', '/convite#t=token-cancelar-2fa');
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/convites/preview')) {
+        return jsonResponse({ nome: 'Carla Administrativa' });
+      }
+      if (url.endsWith('/auth/convites/aceitar')) {
+        return jsonResponse(
+          { etapa: 'cadastrar', expira_em: new Date(Date.now() + 600_000).toISOString() },
+          202,
+        );
+      }
+      if (url.endsWith('/auth/2fa/cancelar')) {
+        return new Response(null, { status: 204 });
+      }
+      if (url.endsWith('/auth/me')) {
+        return new Response(null, { status: 401 });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+
+    await screen.findByRole('heading', { name: 'Olá, Carla Administrativa' });
+    fireEvent.change(screen.getByLabelText('Nova senha'), {
+      target: { value: 'frase-secreta-bem-longa' },
+    });
+    fireEvent.change(screen.getByLabelText('Confirmar senha'), {
+      target: { value: 'frase-secreta-bem-longa' },
+    });
+    const definirBtn = screen.getByRole('button', { name: 'Definir senha e entrar' });
+    definirBtn.focus();
+    fireEvent.click(definirBtn);
+
+    const cadastroHeading = await screen.findByRole('heading', {
+      name: 'Configure seu autenticador',
+    });
+    expect(document.activeElement).toBe(cadastroHeading);
+
+    const cancelarBtn = screen.getByRole('button', { name: 'Cancelar' });
+    cancelarBtn.focus();
+    fireEvent.click(cancelarBtn);
+
+    const loginHeading = await screen.findByRole('heading', { name: 'Entrar' });
+    expect(loginHeading).toHaveAttribute('tabindex', '-1');
+    expect(document.activeElement).toBe(loginHeading);
   });
 });
