@@ -79,12 +79,12 @@ def _ler_linhas(linhas: Iterator[tuple[object, ...]]) -> LoteNormalizado:
             break
         if tuple(map(normalizar, linha[1:3])) == CABECALHO[1:3]:
             continue
-        if not c:
+        if not c and not any(texto(valor) for valor in linha[3:]):
             titulo = " ".join(filter(None, (a, b)))
             if "atualizado ate" in normalizar(titulo):
                 definir_corte(lote, titulo)
                 continue
-            if normalizar(b or a) in MESES and not any(texto(valor) for valor in linha[3:]):
+            if normalizar(b or a) in MESES:
                 continue
         resumo = normalizar(a) == "resumo"
         geral = normalizar(a) == "total" and not b

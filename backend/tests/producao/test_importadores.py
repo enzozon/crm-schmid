@@ -4,7 +4,7 @@ from io import BytesIO
 
 import pytest
 import xlwt  # type: ignore[import-untyped]
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 from reportlab.pdfgen.canvas import Canvas  # type: ignore[import-untyped]
 
 from app.producao.importadores import ErroImportacao, ler_arquivo
@@ -148,6 +148,20 @@ def test_bi_ignora_titulos_e_cabecalho_repetido() -> None:
             if linha.produto == "residencial" and linha.periodo == "mes"
         )
         == -1998
+    )
+
+
+def test_bi_preserva_total_de_corretor_com_texto_de_titulo() -> None:
+    nome = "Corretora Atualizado Até"
+    livro = load_workbook(BytesIO(xlsx(nome_corretor=nome)))
+    livro["Export"]["C3"] = None  # O rótulo vazio também representa total.
+    arquivo = BytesIO()
+    livro.save(arquivo)
+
+    lote = ler_arquivo("bi.xlsx", arquivo.getvalue())
+    assert any(
+        linha.nome_origem == nome and linha.produto == "total" and linha.realizado == -1998
+        for linha in lote.producao
     )
 
 
