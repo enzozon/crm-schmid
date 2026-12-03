@@ -106,15 +106,14 @@ deploy() {
   sudo -n -u crm-migra /usr/local/bin/crm-migrar "$sha" || falha "migração falhou; current não foi trocado"
 
   troca_current "$dir"
-  reinicia_api
 
-  if ! saudavel; then
+  if ! reinicia_api || ! saudavel; then
     if [[ -n "$anterior" && "$anterior" != "$dir" ]]; then
-      info "health falhou; voltando para $(basename "$anterior")"
+      info "restart ou health falhou; voltando para $(basename "$anterior")"
       troca_current "$anterior"
-      reinicia_api
+      reinicia_api || falha "release anterior restaurado, mas a API não reiniciou"
     fi
-    falha "health check falhou para $sha"
+    falha "restart ou health check falhou para $sha"
   fi
 
   info "staging no ar com $sha"
