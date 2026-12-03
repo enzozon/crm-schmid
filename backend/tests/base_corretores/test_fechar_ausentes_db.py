@@ -13,7 +13,7 @@ from tests.base_corretores.test_importador_db import carregar, consultar, corret
 from tests.conftest import criar_inquilino
 from tests.fixtures.base_corretores.gerar_planilha import ALFA, BETA, GAMA
 
-ZEROS = {"vinculo_sem_cadastro": 0, "fechado": 0, "pulado_manual": 0}
+ZEROS = {"vinculo_sem_cadastro": 0, "fechado": 0, "pulado_manual": 0, "pulado_mudou": 0}
 LISTA = ["bradesco", "excelsior"]
 
 
@@ -125,3 +125,29 @@ def test_cli(owner_engine: Engine, tenant: uuid.UUID, capsys: pytest.CaptureFixt
     assert cli.main([*ok, "--seguradoras", "bradesco,excelsior"]) == 0
     assert "'fechado': 1" in capsys.readouterr().out
     assert cli.main([*ok, "--seguradoras", "bradesco,naoexiste"]) == 2  # código desconhecido
+
+
+def test_vinculo_mudou_depois_do_item_nao_e_tocado(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    carregar(owner_engine, tenant)
+    ausente(owner_engine, tenant, ALFA, "bradesco")
+    ausente(owner_engine, tenant, BETA, "bradesco")
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE vinculos_seguradora SET status_verificado = 'cadastrado'"
+                " WHERE seguradora = 'bradesco' AND corretor_id = :c"
+            ),
+            {"c": corretor(owner_engine, ALFA).id},
+        )
+        conn.execute(
+            text(
+                "UPDATE vinculos_seguradora SET status_planilha = 'filial'"
+                " WHERE seguradora = 'bradesco' AND corretor_id = :c"
+            ),
+            {"c": corretor(owner_engine, BETA).id},
+        )
+    assert fechar(owner_engine, tenant) == {**ZEROS, "pulado_mudou": 2}
+    assert vinculo(owner_engine, ALFA, "bradesco").status_verificado == "cadastrado"
+    assert vinculo(owner_engine, BETA, "bradesco").status_verificado is None
+    assert item(owner_engine, ALFA, "bradesco").decisao is None
+    assert item(owner_engine, BETA, "bradesco").decisao is None

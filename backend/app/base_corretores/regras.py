@@ -132,11 +132,16 @@ def fechar_ausentes(conn: Connection, tenant: UUID, seguradoras: list[str]) -> C
     segue aberto). Só `cadastrado`: Filial fica como está (Q39)."""
     carga = _Carga(conn, tenant, date.today())
     contagem: Counter[str] = Counter(
-        dict.fromkeys(("vinculo_sem_cadastro", "fechado", "pulado_manual"), 0)
+        dict.fromkeys(("vinculo_sem_cadastro", "fechado", "pulado_manual", "pulado_mudou"), 0)
     )
+    # o payload é só o filtro: o estado atual do vínculo é que decide (pode ter mudado depois)
     abertos = carga.sql(
-        "SELECT f.id, f.corretor_id, s.codigo FROM fila_revisao f"
+        "SELECT f.id, f.corretor_id, s.codigo, v.fonte::text AS fonte,"
+        " (v.status_planilha = 'cadastrado' AND coalesce(v.status_verificado::text,"
+        " 'nao_verificado') = 'nao_verificado') AS atual FROM fila_revisao f"
         " JOIN seguradoras s ON s.nome = f.payload->>'seguradora'"
+        " LEFT JOIN vinculos_seguradora v ON v.tenant_id = f.tenant_id"
+        " AND v.corretor_id = f.corretor_id AND v.seguradora = s.codigo"
         " WHERE f.tenant_id = :t AND f.tipo = 'divergencia_status' AND f.decisao IS NULL"
         " AND f.resolvido_em IS NULL AND f.corretor_id IS NOT NULL"
         " AND f.payload->>'motivo' = 'ausente_na_fonte'"
@@ -145,22 +150,21 @@ def fechar_ausentes(conn: Connection, tenant: UUID, seguradoras: list[str]) -> C
         cods=seguradoras,
     ).all()
     for item in abertos:
-        gravou = carga.sql(
-            "INSERT INTO vinculos_seguradora (tenant_id, corretor_id, seguradora,"
-            " status_verificado, fonte, verificado_em, verificado_por)"
-            " VALUES (:t, :c, :s, 'sem_cadastro', CAST(:f AS fonte_vinculo), now(), :u)"
-            " ON CONFLICT (tenant_id, corretor_id, seguradora) DO UPDATE"
-            " SET status_verificado = EXCLUDED.status_verificado, fonte = EXCLUDED.fonte,"
-            " verificado_em = EXCLUDED.verificado_em, verificado_por = EXCLUDED.verificado_por"
-            " WHERE vinculos_seguradora.fonte <> 'manual' RETURNING 1",
+        if item.fonte == "manual":
+            contagem["pulado_manual"] += 1
+            continue
+        if not item.atual:  # sem vínculo, planilha mudou ou a fonte já o confirmou
+            contagem["pulado_mudou"] += 1
+            continue
+        carga.sql(
+            "UPDATE vinculos_seguradora SET status_verificado = 'sem_cadastro',"
+            " fonte = CAST(:f AS fonte_vinculo), verificado_em = now(), verificado_por = :u"
+            " WHERE tenant_id = :t AND corretor_id = :c AND seguradora = :s",
             c=item.corretor_id,
             s=item.codigo,
             f=FONTES.get(item.codigo, "portal"),
             u=carga.importacao,
-        ).first()
-        if gravou is None:
-            contagem["pulado_manual"] += 1
-            continue
+        )
         contagem["vinculo_sem_cadastro"] += 1
         contagem["fechado"] += carga.sql(
             "UPDATE fila_revisao SET decisao = 'aprovar', resolvido_por = :u, resolvido_em = now(),"
