@@ -76,6 +76,8 @@ def test_mapa_rejeita_produto_desconhecido_e_sinaliza_resumo_ausente() -> None:
 def xlsx(
     *,
     data: bool = False,
+    crescimento: bool = False,
+    total_duplicado: bool = False,
     cabecalho_invalido: bool = False,
     titulos: bool = False,
     repetido: bool = False,
@@ -102,7 +104,15 @@ def xlsx(
     aba.append([None, None, "Auto", 0, None, 0, 105, 30, 2])
     aba.append([None, None, "Residencial", -1998, 30.5, 0, 0, None, 0])
     aba.append([None, None, "Demais RE", 0, None, 0, 0, None, 0])
-    aba.append(["Total", None, None, -2000, 90.4, 0, 100, 80, 2])
+    if total_duplicado:
+        aba.append(["Total", None, None, -1998, 90.4, 0, 105, 80, 2])
+    if crescimento:
+        colunas = ("% Cresc Real Mês", "% Cresc Real Ano", "% Cresc Itens Mês", "% Cresc Itens Ano")
+        for coluna, titulo in enumerate(colunas, 10):
+            aba.cell(1, coluna, titulo)
+        for linha in (2, 3):
+            for coluna, valor in enumerate(("-5,5", "27,7", 0, 3), 10):
+                aba.cell(linha, coluna, valor)
     aba.merge_cells("A2:A6")
     aba.merge_cells("B3:B6")
     if titulos:
@@ -121,7 +131,7 @@ def xlsx(
 
 
 def test_bi_usa_blocos_posicionais_e_mantem_percentual_separado() -> None:
-    lote = ler_arquivo("bi.xlsx", xlsx(data=True))
+    lote = ler_arquivo("bi_2026-11-24.xlsx", xlsx(data=True, crescimento=True))
     assert lote.referencia == date(2024, 2, 29)
     assert lote.estrutura_completa
     assert lote.total_confere == {("mes", "total"): True, ("ano", "total"): False}
@@ -132,7 +142,32 @@ def test_bi_usa_blocos_posicionais_e_mantem_percentual_separado() -> None:
     assert lote.producao[0].pct_real_obj is None
     assert lote.producao[0].pct_obj_grupo_bi == Decimal("30.5")
     assert lote.grupo[0].pct_real_obj == Decimal("90.4")
-    assert ler_arquivo("bi.xlsx", xlsx()).referencia is None
+    for mes, ano in (lote.grupo[:2], lote.producao[:2]):
+        assert (mes.pct_cresc_real, ano.pct_cresc_real) == (Decimal("-5.5"), Decimal("27.7"))
+        assert (mes.pct_cresc_itens, ano.pct_cresc_itens) == (Decimal(0), Decimal(3))
+
+
+@pytest.mark.parametrize(
+    ("nome", "referencia"),
+    [("bi.xlsx", None), ("bi_2026-11.xlsx", None), ("bi_2026-11-24.xlsx", date(2026, 11, 24))],
+)
+def test_bi_nove_colunas_sem_rodape(nome: str, referencia: date | None) -> None:
+    lote = ler_arquivo(nome, xlsx())
+    assert lote.referencia == referencia
+    assert lote.estrutura_completa
+    assert len(lote.grupo) == 2
+    assert {linha.nome_origem for linha in lote.producao} == {NOME}
+    assert lote.total_confere == {("mes", "total"): True, ("ano", "total"): False}
+    assert all(
+        linha.pct_cresc_real is None and linha.pct_cresc_itens is None
+        for linha in [*lote.grupo, *lote.producao]
+    )
+
+
+@pytest.mark.parametrize("crescimento", [False, True])
+def test_bi_rejeita_total_do_grupo_duplicado(crescimento: bool) -> None:
+    with pytest.raises(ErroImportacao, match="Total do grupo duplicado na linha 7"):
+        ler_arquivo("bi.xlsx", xlsx(crescimento=crescimento, total_duplicado=True))
 
 
 def test_bi_ignora_titulos_e_cabecalho_repetido() -> None:
@@ -166,7 +201,7 @@ def test_bi_preserva_total_de_corretor_com_texto_de_titulo() -> None:
 
 
 def test_bi_rejeita_coluna_obrigatoria_ausente() -> None:
-    with pytest.raises(ErroImportacao, match="Cabeçalho obrigatório"):
+    with pytest.raises(ErroImportacao, match="Fonte de produção não reconhecida"):
         ler_arquivo("bi.xlsx", xlsx(cabecalho_invalido=True))
 
 

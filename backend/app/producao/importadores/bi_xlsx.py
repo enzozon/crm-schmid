@@ -1,4 +1,6 @@
+import re
 from collections.abc import Iterator
+from datetime import date
 from io import BytesIO
 from pathlib import PurePath
 
@@ -33,6 +35,23 @@ CABECALHO = (
     "itens",
 )
 
+CABECALHO_COM_CRESCIMENTO = (
+    *CABECALHO,
+    "cresc real mes",
+    "cresc real ano",
+    "cresc itens mes",
+    "cresc itens ano",
+)
+DATA_NO_NOME = re.compile(r"(?<![0-9])[0-9]{4}-[0-9]{2}-[0-9]{2}(?![0-9])")
+
+
+def _cabecalho(linha: tuple[object, ...]) -> tuple[str, ...]:
+    campos = tuple(map(normalizar, linha))
+    fim = len(campos)
+    while fim and not campos[fim - 1]:
+        fim -= 1
+    return campos[:fim]
+
 
 def detectar(nome: str, dados: bytes) -> bool:
     if PurePath(nome).suffix.lower() != ".xlsx" or not dados.startswith(b"PK"):
@@ -41,8 +60,8 @@ def detectar(nome: str, dados: bytes) -> bool:
         livro = load_workbook(BytesIO(dados), read_only=True)
         try:
             linhas = livro["Export"].values
-            cabecalho = tuple(map(normalizar, next(linhas, ())))
-            return cabecalho[1:3] == CABECALHO[1:3]
+            cabecalho = _cabecalho(next(linhas, ()))
+            return cabecalho in (CABECALHO, CABECALHO_COM_CRESCIMENTO)
         finally:
             livro.close()
     except Exception:
@@ -53,7 +72,7 @@ def ler(dados: bytes, *, nome: str = "") -> LoteNormalizado:
     try:
         livro = load_workbook(BytesIO(dados), read_only=True, data_only=True)
         try:
-            return _ler_linhas(livro["Export"].values)
+            return _ler_linhas(livro["Export"].values, nome=nome)
         finally:
             livro.close()
     except ErroImportacao:
@@ -62,9 +81,10 @@ def ler(dados: bytes, *, nome: str = "") -> LoteNormalizado:
         raise ErroImportacao("Não foi possível ler a planilha BI.") from None
 
 
-def _ler_linhas(linhas: Iterator[tuple[object, ...]]) -> LoteNormalizado:
-    cabecalho = tuple(map(normalizar, next(linhas, ())))
-    if cabecalho[:9] != CABECALHO:
+def _ler_linhas(linhas: Iterator[tuple[object, ...]], *, nome: str) -> LoteNormalizado:
+    cabecalho = _cabecalho(next(linhas, ()))
+    com_crescimento = cabecalho == CABECALHO_COM_CRESCIMENTO
+    if cabecalho != CABECALHO and not com_crescimento:
         raise ErroImportacao("Cabeçalho obrigatório ausente na aba Export.")
     lote = LoteNormalizado(fonte="bi_xlsx")
     totais: dict[ChaveTotal, LinhaGrupo] = {}
@@ -115,14 +135,17 @@ def _ler_linhas(linhas: Iterator[tuple[object, ...]]) -> LoteNormalizado:
                 pct_real_obj=pct if total_grupo else None,
                 itens=inteiro(itens, ordinal, inicio + 3),
                 pct_cresc_real=numero(linha[cr_real], ordinal, cr_real + 1)
-                if len(linha) > cr_real
+                if com_crescimento
                 else None,
                 pct_cresc_itens=numero(linha[cr_itens], ordinal, cr_itens + 1)
-                if len(linha) > cr_itens
+                if com_crescimento
                 else None,
             )
             if total_grupo:
-                totais[periodo, produto] = registro
+                chave = periodo, produto
+                if chave in totais:
+                    raise ErroImportacao(f"Total do grupo duplicado na linha {ordinal}.")
+                totais[chave] = registro
             else:
                 lote.producao.append(
                     linha_producao(
@@ -133,5 +156,12 @@ def _ler_linhas(linhas: Iterator[tuple[object, ...]]) -> LoteNormalizado:
                         pct_obj_grupo_bi=pct,
                     )
                 )
+    if not com_crescimento and lote.referencia is None:
+        data_no_nome = DATA_NO_NOME.search(PurePath(nome).stem)
+        if data_no_nome:
+            try:
+                lote.referencia = date.fromisoformat(data_no_nome[0])
+            except ValueError:
+                raise ErroImportacao("Data de corte inválida no nome do arquivo.") from None
     lote.grupo = list(totais.values())
     return validar_producao(lote)
