@@ -85,10 +85,11 @@ def abrir(
     db: Session, ip: str, desafio_hash: bytes | None = None, sessao_hash: bytes | None = None
 ) -> Row[Any] | None:
     """Trava conta e IP até o fim da transação e devolve o estado (None = inválido)."""
-    linha = db.execute(
-        text("SELECT * FROM auth_2fa_abrir(:d, :s, :i)"),
-        {"d": desafio_hash, "s": sessao_hash, "i": mfa.chave_ip(ip)},
-    ).first()
+    with erros_de_negocio():
+        linha = db.execute(
+            text("SELECT * FROM auth_2fa_abrir(:d, :s, :i)"),
+            {"d": desafio_hash, "s": sessao_hash, "i": mfa.chave_ip(ip)},
+        ).first()
     if linha is not None and linha.bloqueado:
         db.commit()
         raise muitas_tentativas(linha.retry_after)

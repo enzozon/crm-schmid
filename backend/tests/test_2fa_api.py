@@ -14,6 +14,7 @@ from tests.conftest import (
     SENHA,
     cadastrar_2fa,
     codigo_totp,
+    criar_inquilino,
     criar_usuario,
     novo_cliente,
 )
@@ -105,9 +106,14 @@ def test_reset_registra_ator_e_exige_cadastro(
     iniciar(cliente, GESTORA)
     segredo, _ = cadastrar_2fa(cliente, deslocamento=-1)
     alvo_id = criar_usuario(owner_engine, tenant, "alvo@exemplo.test")
+    outro_tenant = criar_inquilino(owner_engine, "Outra corretora fictícia")
+    outro_alvo = criar_usuario(owner_engine, outro_tenant, "outro-alvo@exemplo.test")
+    prova = {"senha": SENHA, "codigo_totp": codigo_totp(segredo, 1)}
+    assert cliente.post(f"/usuarios/{outro_alvo}/2fa/resetar", json=prova).status_code == 404
     with novo_cliente() as alvo:
         iniciar(alvo, "alvo@exemplo.test")
         _, antigos = cadastrar_2fa(alvo)
+        assert alvo.post(f"/usuarios/{gestor}/2fa/resetar", json=prova).status_code == 403
         r = cliente.post(
             f"/usuarios/{alvo_id}/2fa/resetar",
             json={"senha": SENHA, "codigo_totp": codigo_totp(segredo, 1)},

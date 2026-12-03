@@ -208,6 +208,8 @@ def resetar_2fa(
     """Spec 013, regra 6: gestor com sessão completa, senha atual e TOTP novo. Zera fator,
     códigos, desafios e sessões do alvo e devolve o convite de redefinição (só o titular cadastra
     o novo fator). Auditado com ator e alvo."""
+    if gestor.papel != "gestor":
+        raise HTTPException(403, detail="Sem permissão")
     ip = seguranca.ip_cliente(request)
     token = token_do_cookie(request)
     assert token is not None  # usuario_atual já exigiu
