@@ -1,5 +1,4 @@
-"""fila de revisão: item ligado ao corretor decidido, anonimização pelo alias e candidatos,
-retenção, auditoria de decisão/desfazer/expiração
+"""Fila de revisão: vínculo histórico, anonimização de candidatos, retenção e auditoria.
 
 Revision ID: 0010
 Revises: 0008a
@@ -10,9 +9,9 @@ Spec 011b (#53). Cadeia: 0007 -> 0009 -> 0008 -> 0008a -> 0010.
 - revisao_gravar_vinculo grava fila_revisao.corretor_id (match_nome) e completa o corretor da
   linha de auditoria; revisao_desfazer recusa corretor anonimizado e decisão com mais de 90
   dias, e zera o corretor do match_nome desfeito.
-- corretores_anonimizar_vencidos também limpa o match_nome resolvido cujo alias aponta para o
-  corretor anonimizado e tira o anonimizado dos candidatos de itens abertos.
-- Backfill de corretor_id nos match_nome resolvidos (pelo alias aprovado/auto) e regra de
+- corretores_anonimizar_vencidos limpa o match_nome resolvido ligado ao corretor anonimizado
+  ou sem vínculo histórico seguro, e preserva a posição dos candidatos de itens abertos.
+- Backfill de corretor_id nos match_nome resolvidos (pelo snapshot da decisão) e regra de
   anonimização aplicada aos já anonimizados. Só contagens no log.
 - auditoria_revisao (5 anos, padrão 0009) escrita só pelo gatilho fila_revisao_auditar.
 - fila_revisao_expurgar() (só crm_owner): retenção da spec (90 dias, 2 anos, 1 ano).
@@ -108,19 +107,27 @@ REVISAO_DESFAZER = _troca(
 MARCA = M08A.MARCA_ANONIMIZADO
 ID_CANDIDATO = "(CASE WHEN jsonb_typeof(e) = 'object' THEN e->>'corretor_id' ELSE e #>> '{{}}' END)"
 ANONIMIZAR_EXTRA = f"""
-    -- spec 011b: match_nome resolvido cujo alias aponta para o anonimizado
+    -- Sem vínculo histórico, qualquer anonimização no tenant pode atingir o match legado.
     UPDATE public.fila_revisao f SET payload = {MARCA}, antes = NULL, depois = NULL
-      FROM public.aliases_seguradora a JOIN public.seguradoras s ON s.codigo = a.seguradora
      WHERE f.tipo = 'match_nome' AND f.resolvido_em IS NOT NULL
-       AND a.tenant_id = f.tenant_id AND a.corretor_id = ANY ({{ids}})
-       AND s.nome = f.payload->>'seguradora' AND a.codigo = f.payload->>'codigo';
-    -- itens abertos: o anonimizado sai dos candidatos e o item segue revisável, sem pré-marca
+       AND NOT (f.payload ?| ARRAY['anonimizado', 'expurgado'])
+       AND (f.corretor_id = ANY ({{ids}}) OR (
+           f.corretor_id IS NULL AND EXISTS (
+               SELECT 1 FROM public.corretores c
+                WHERE c.tenant_id = f.tenant_id AND c.id = ANY ({{ids}})
+           )
+       ));
+    -- Preserva a numeração da planilha e distingue itens que convergiriam no índice único.
     UPDATE public.fila_revisao f
-       SET payload = jsonb_set(f.payload, '{{{{candidatos}}}}', coalesce((
-               SELECT jsonb_agg(e ORDER BY o)
-                 FROM jsonb_array_elements(f.payload->'candidatos') WITH ORDINALITY x(e, o)
-                WHERE {ID_CANDIDATO} <> ALL ({{ids}}::text[])), '[]'))
-           || jsonb_build_object('pre_aprovar', false)
+       SET payload = jsonb_set(f.payload, '{{{{candidatos}}}}', (
+               SELECT jsonb_agg(CASE WHEN {ID_CANDIDATO} = ANY ({{ids}}::text[])
+                                 THEN CASE WHEN jsonb_typeof(e) = 'object'
+                                           THEN jsonb_build_object('corretor_id', NULL,
+                                                                   'score', NULL)
+                                           ELSE 'null'::jsonb END
+                                 ELSE e END ORDER BY o)
+                 FROM jsonb_array_elements(f.payload->'candidatos') WITH ORDINALITY x(e, o)))
+           || jsonb_build_object('pre_aprovar', false, 'candidatos_anonimizados', f.id)
      WHERE f.resolvido_em IS NULL AND jsonb_typeof(f.payload->'candidatos') = 'array'
        AND EXISTS (SELECT 1 FROM jsonb_array_elements(f.payload->'candidatos') e
                     WHERE {ID_CANDIDATO} = ANY ({{ids}}::text[]));"""
@@ -133,20 +140,20 @@ def _anonimizar(apagar: str) -> str:
 
 
 BACKFILL = """
-UPDATE fila_revisao f SET corretor_id = a.corretor_id
-  FROM aliases_seguradora a JOIN seguradoras s ON s.codigo = a.seguradora
+UPDATE fila_revisao f SET corretor_id = c.id
+  FROM corretores c
  WHERE f.tipo = 'match_nome' AND f.resolvido_em IS NOT NULL AND f.corretor_id IS NULL
-   AND coalesce(f.decisao, '') NOT IN ('ignorar', 'nova')
-   AND a.tenant_id = f.tenant_id AND a.status_revisao IN ('aprovado', 'auto')
-   AND a.corretor_id IS NOT NULL
-   AND s.nome = f.payload->>'seguradora' AND a.codigo = f.payload->>'codigo'
+   AND f.decisao ~ '^(aprovar(:[0-9]+)?|trocar:[0-9]+)$'
+   AND f.depois #>> '{alias,status_revisao}' = 'aprovado'
+   AND c.tenant_id = f.tenant_id AND c.id::text = f.depois #>> '{alias,corretor_id}'
 """
 
 # --- CHECK: expirado (CLI, sem usuário) ---
 CHECK_FILA_0008 = "num_nonnulls(decisao, resolvido_por, resolvido_em) IN (0, 3)"
 CHECK_FILA = (
-    "num_nonnulls(decisao, resolvido_em) IN (0, 2)"
-    " AND (resolvido_por IS NOT NULL OR decisao IS NULL OR decisao = 'expirado')"
+    "num_nonnulls(decisao, resolvido_por, resolvido_em) = 0 OR"
+    " (decisao IS NOT NULL AND resolvido_em IS NOT NULL"
+    " AND (resolvido_por IS NOT NULL OR decisao = 'expirado'))"
 )
 
 # --- auditoria_revisao (padrão 0004/0009) ---
@@ -171,7 +178,7 @@ CREATE POLICY auditoria_revisao_funcoes ON auditoria_revisao TO crm_owner
     USING (true) WITH CHECK (true);
 
 -- Toda resolução, desfazer e expiração, por qualquer caminho (API, xlsx, regras, CLI), sem
--- payload; CPF (trocar:<11 dígitos>) nunca entra.
+-- payload ou argumentos livres. IDs vêm das colunas tipadas da fila.
 CREATE FUNCTION public.fila_revisao_auditar() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -192,9 +199,12 @@ BEGIN
     ELSE
         RETURN NULL;
     END IF;
-    IF v_decisao ~ '^trocar:[0-9]{11}$' THEN
-        v_decisao := 'trocar:***';
-    END IF;
+    v_decisao := CASE
+        WHEN v_decisao IN ('aprovar', 'nova', 'ignorar', 'expirado', 'fechado_por_cnpj',
+                          'fechado_regra_q27', 'fechado_regra_q31') THEN v_decisao
+        WHEN v_decisao ~ '^aprovar:[0-9]+$' THEN 'aprovar'
+        WHEN v_decisao ~ '^trocar:[0-9]+$' THEN 'trocar'
+    END;
     INSERT INTO public.auditoria_revisao (tenant_id, fila_id, tipo, acao, decisao, corretor_id,
                                           usuario_id)
     VALUES (NEW.tenant_id, NEW.id, NEW.tipo, v_acao, v_decisao,
@@ -295,7 +305,7 @@ def upgrade() -> None:
     for sql in ANONIMIZAR_EXTRA.format(ids=ANONIMIZADOS).split(";"):
         if sql.strip():
             op.execute(sql)
-    log.info("0010: %d item(ns) match_nome ligado(s) ao corretor pelo alias", ligados)
+    log.info("0010: %d item(ns) match_nome ligado(s) ao corretor pelo snapshot", ligados)
     op.execute(INVENTARIO)
 
 
