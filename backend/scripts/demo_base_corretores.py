@@ -58,6 +58,18 @@ def usuario(conn: Connection, papel: str, senha: str) -> UUID:
     return cast(UUID, atual.id)
 
 
+def cnpj_demo(valor: str) -> str:
+    # A fonte fictícia preserva a base de cada CNPJ, mas usa dígitos ilustrativos.
+    base = so_digitos(valor)[:12]
+    for pesos in (
+        (5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2),
+        (6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2),
+    ):
+        resto = sum(int(digito) * peso for digito, peso in zip(base, pesos, strict=True)) % 11
+        base += str(0 if resto < 2 else 11 - resto)
+    return base
+
+
 def corretor(
     conn: Connection, c: dict[str, Any], comercial: UUID, gestor: UUID, consultada: datetime
 ) -> None:
@@ -81,7 +93,7 @@ def corretor(
             tenant=TENANT,
             nome=c["nome"],
             fantasia=c["nomeFantasia"] or None,
-            documento=so_digitos(c["cnpj"]),
+            documento=cnpj_demo(c["cnpj"]),
             susep=c["susep"] or None,
             cidade=c["cidade"],
             bairro=c["bairro"],
