@@ -599,3 +599,47 @@ def test_422_nao_ecoa_senha(cliente: TestClient, caplog: pytest.LogCaptureFixtur
         assert r.status_code == 422
         assert senha not in r.text and "input" not in r.json()["detail"][0]
     assert senha not in caplog.text
+
+
+def test_cli_redefinir_senha_troca_derruba_sessoes_e_audita(
+    cliente: TestClient,
+    owner_engine: Engine,
+    tenant: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    usuario = criar_usuario(owner_engine, tenant, "redefinir@exemplo.test")
+    assert (
+        cliente.post(
+            "/auth/login", json={"email": "redefinir@exemplo.test", "senha": SENHA}
+        ).status_code
+        != 401
+    )
+    nova = "nova-senha-redefinida-123"
+    monkeypatch.setattr("getpass.getpass", lambda _prompt="": nova)
+    assert cli.main(["redefinir-senha", "--email", " Redefinir@Exemplo.TEST "]) == 0
+    assert nova not in capsys.readouterr().err
+
+    assert (
+        contar(owner_engine, "SELECT count(*) FROM sessoes WHERE usuario_id = :u", u=usuario) == 0
+    )
+    sql = (
+        "SELECT count(*) FROM auditoria_auth WHERE usuario_id = :u AND evento = 'acesso_redefinido'"
+    )
+    assert contar(owner_engine, sql, u=usuario) == 1
+    antiga = cliente.post("/auth/login", json={"email": "redefinir@exemplo.test", "senha": SENHA})
+    assert antiga.status_code == 401
+    r = cliente.post("/auth/login", json={"email": "redefinir@exemplo.test", "senha": nova})
+    assert r.status_code != 401
+
+
+def test_cli_redefinir_senha_recusa_inativo_pendente_e_desconhecido(
+    limpa_auth: None, owner_engine: Engine, tenant: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    criar_usuario(owner_engine, tenant, "inativo@exemplo.test", ativo=False)
+    criar_usuario(owner_engine, tenant, "pendente2@exemplo.test", senha=None)
+    monkeypatch.setattr("getpass.getpass", lambda _prompt="": "nova-senha-redefinida-123")
+    for email in ("inativo@exemplo.test", "pendente2@exemplo.test", "ninguem@exemplo.test"):
+        assert cli.main(["redefinir-senha", "--email", email]) == 1
+    monkeypatch.setattr("getpass.getpass", lambda _prompt="": "curta")
+    assert cli.main(["redefinir-senha", "--email", "inativo@exemplo.test"]) == 2

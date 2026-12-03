@@ -145,6 +145,57 @@ def mfa_exigido(estado: str, tenant: UUID | None) -> int:
     return 0
 
 
+def redefinir_senha(email: str) -> int:
+    """Recuperação operacional de senha (operador, crm_owner): só com identidade comprovada fora
+    do CRM. Troca a senha, preserva o 2FA (spec 013, regra 6), derruba as sessões e audita como
+    acesso_redefinido. Contas pendentes, inativas ou de sistema usam o convite."""
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    email = canonizar_email(email)
+    senha = getpass.getpass("Nova senha (12 a 256 caracteres): ")
+    if not 12 <= len(senha) <= 256:
+        print("A senha precisa ter entre 12 e 256 caracteres.", file=sys.stderr)
+        return 2
+    if getpass.getpass("Confirme a senha: ") != senha:
+        print("As senhas não conferem.", file=sys.stderr)
+        return 2
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        with Session(engine) as session, session.begin():
+            alvo = session.execute(
+                text(
+                    "SELECT tenant_id, id FROM usuarios WHERE email = :e AND ativo"
+                    " AND NOT sistema AND senha_hash IS NOT NULL FOR UPDATE"
+                ),
+                {"e": email},
+            ).one_or_none()
+            if alvo is None:
+                print("Recusado: usuário ativo com senha não encontrado.", file=sys.stderr)
+                return 1
+            session.execute(
+                text(
+                    "UPDATE usuarios SET senha_hash = :h, atualizado_em = now(),"
+                    " credencial_versao = credencial_versao + 1"
+                    " WHERE tenant_id = :t AND id = :u"
+                ),
+                {"h": gerar_hash_senha(senha), "t": alvo.tenant_id, "u": alvo.id},
+            )
+            session.execute(
+                text("DELETE FROM sessoes WHERE tenant_id = :t AND usuario_id = :u"),
+                {"t": alvo.tenant_id, "u": alvo.id},
+            )
+            session.execute(
+                text("SELECT auth_auditar(:t, :u, 'acesso_redefinido', NULL)"),
+                {"t": alvo.tenant_id, "u": alvo.id},
+            )
+    finally:
+        engine.dispose()
+    print("Senha redefinida; as sessões abertas foram encerradas.")
+    return 0
+
+
 def rotina_do_dono(funcao: str, rotulo: str) -> int:
     """Roda uma rotina sem argumentos como crm_owner; imprime só a contagem."""
     url = get_settings().migration_database_url
@@ -645,6 +696,8 @@ def main(argv: list[str] | None = None) -> int:
     politica = comandos.add_parser("mfa-exigido", help="liga/desliga o 2FA obrigatório (operador)")
     politica.add_argument("estado", choices=("on", "off"))
     politica.add_argument("--tenant", type=UUID)
+    senha = comandos.add_parser("redefinir-senha", help="troca a senha de um usuário (operador)")
+    senha.add_argument("--email", required=True)
     importar = comandos.add_parser("importar-producao", help="publica um arquivo de produção")
     importar.add_argument("arquivo", type=Path)
     importar.add_argument("--tenant", required=True, type=UUID)
@@ -734,6 +787,8 @@ def main(argv: list[str] | None = None) -> int:
         return resetar_2fa(args.email)
     if args.comando == "mfa-exigido":
         return mfa_exigido(args.estado, args.tenant)
+    if args.comando == "redefinir-senha":
+        return redefinir_senha(args.email)
     if args.comando in ROTINAS:
         funcao, rotulo, _ = ROTINAS[args.comando]
         return rotina_do_dono(funcao, rotulo)
