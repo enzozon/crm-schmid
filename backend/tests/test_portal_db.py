@@ -729,6 +729,36 @@ def test_papel_corretor_nunca_troca(
 # --- termo (regra 14) ---
 
 
+@pytest.mark.parametrize(
+    ("ip", "esperado"),
+    [
+        ("203.0.113.77", "203.0.113.0/24"),
+        ("2001:db8:1:2::5", "2001:db8:1::/48"),
+        ("203.0.113.0/24", "203.0.113.0/24"),
+        ("2001:db8:1::/48", "2001:db8:1::/48"),
+        ("abc", None),
+        (None, None),
+    ],
+)
+def test_aceite_termo_normaliza_ip(
+    app_engine: Engine, owner_engine: Engine, mundo: Mundo, ip: str | None, esperado: str | None
+) -> None:
+    parametros = {"u": mundo.usuarios["a"], "v": TERMO}
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("DELETE FROM aceites_termo WHERE usuario_id = :u AND versao = :v"), parametros
+        )
+
+    with app_engine.begin() as conn:
+        como(conn, mundo, "a")
+        conn.execute(text("SELECT portal_aceitar_termo(:v, :ip)"), {"v": TERMO, "ip": ip})
+        gravado = conn.execute(
+            text("SELECT ip_truncado FROM aceites_termo WHERE usuario_id = :u AND versao = :v"),
+            parametros,
+        ).scalar_one()
+        assert gravado == esperado
+
+
 def test_termo_pendente_zera_e_aceite_idempotente(
     app_engine: Engine, owner_engine: Engine, mundo: Mundo
 ) -> None:
@@ -1057,3 +1087,50 @@ def test_0007_desce_limpa_e_recusa_atomicamente(
     depois = _snapshot(owner_engine)
     assert _alembic("upgrade", "head").returncode == 0
     assert depois == antes
+
+
+def test_0013_normaliza_ips_preexistentes_e_preserva_no_downgrade(
+    owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    casos = [
+        ("203.0.113.42", "203.0.113.0/24"),
+        ("2001:db8:1:2::42", "2001:db8:1::/48"),
+        ("198.51.100.0/24", "198.51.100.0/24"),
+        ("ip-invalido", None),
+        (None, None),
+    ]
+    usuarios = [
+        criar_usuario(owner_engine, tenant, f"backfill-{i}@exemplo.test", "comercial")
+        for i in range(len(casos))
+    ]
+    esperados = {usuario: esperado for usuario, (_, esperado) in zip(usuarios, casos, strict=True)}
+    try:
+        migracao = _alembic("downgrade", "0012")
+        assert migracao.returncode == 0, migracao.stderr
+        with owner_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO aceites_termo (tenant_id, usuario_id, versao, ip_truncado)"
+                    " VALUES (:tenant, :usuario, :versao, :ip)"
+                ),
+                [
+                    {"tenant": tenant, "usuario": usuario, "versao": TERMO, "ip": ip}
+                    for usuario, (ip, _) in zip(usuarios, casos, strict=True)
+                ],
+            )
+
+        for comando, revisao in (("upgrade", "0013"), ("downgrade", "0012")):
+            migracao = _alembic(comando, revisao)
+            assert migracao.returncode == 0, migracao.stderr
+            with owner_engine.connect() as conn:
+                aceites = conn.execute(
+                    text(
+                        "SELECT usuario_id, ip_truncado FROM aceites_termo"
+                        " WHERE usuario_id = ANY(:u)"
+                    ),
+                    {"u": usuarios},
+                )
+                assert {usuario: ip for usuario, ip in aceites} == esperados
+    finally:
+        migracao = _alembic("upgrade", "head")
+        assert migracao.returncode == 0, migracao.stderr
