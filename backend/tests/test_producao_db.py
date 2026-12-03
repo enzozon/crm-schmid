@@ -708,6 +708,30 @@ def pa_publicado(
     return importacao, pendentes
 
 
+def test_pa_e_carteira_colidem_apos_corte_do_nome(
+    app_engine: Engine,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    corretores: dict[str, uuid.UUID],
+) -> None:
+    gestor = equipe["gestor"]
+    nome = "CORRETORA FICTICIA     NOME COM SUFIXO EXTENSO"
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE corretores SET nome = :nome WHERE id = :id"),
+            {"nome": nome, "id": corretores["y"]},
+        )
+
+    pa_publicado(app_engine, gestor, [{"nome_corretor": nome}])
+
+    with app_engine.begin() as conn:
+        entrar(conn, gestor)
+        assert contar(conn, "vinculos_producao") == 0
+        bi = nova_previa(conn, fonte="bi_xlsx")
+        linhas_mapa(conn, bi, [nome[:32]])
+        assert preparar(conn, bi) == {0: "ambiguo"}
+
+
 def test_pa_descarta_chaves_ambiguas_e_preserva_depara_manual(
     app_engine: Engine, equipe: dict[str, Pessoa], corretores: dict[str, uuid.UUID]
 ) -> None:

@@ -40,7 +40,7 @@ _APRENDER = """
             UNION
             SELECT chave, c.id
               FROM public.corretores c
-              JOIN chaves ON chave = public.producao_chave(c.nome)
+              JOIN chaves ON chave = public.producao_chave(left(btrim(c.nome), 32))
              WHERE c.tenant_id = v_tenant AND c.anonimizado_em IS NULL
         ), resolvidos AS (
             SELECT chave, array_agg(id) AS ids FROM candidatos GROUP BY chave
@@ -86,6 +86,12 @@ def upgrade() -> None:
     )
     previa = (
         previa.replace(
+            "public.producao_chave(c.nome) = v_chave",
+            """public.producao_chave(CASE WHEN v_imp.fonte = 'bi_xlsx'
+                               THEN left(btrim(c.nome), 32)
+                               ELSE c.nome END) = v_chave""",
+        )
+        .replace(
             "public.producao_chave(pp.nome_corretor) = v_chave",
             """public.producao_chave(CASE WHEN v_imp.fonte = 'bi_xlsx'
                                THEN left(btrim(pp.nome_corretor), 32)
