@@ -1,0 +1,228 @@
+"""Cruzamento com a consulta pública da SUSEP (spec 011, regra 9), uma consulta por CNPJ/CPF.
+
+A API ignora em silêncio filtros desconhecidos e devolve a base inteira (~171 mil): só vale
+resposta com totalRegistros 0 ou 1 e o mesmo CNPJ consultado; o resto é falha, nunca casamento.
+PJ (CNPJ) e PF (CPF) são consultados (Q31); resposta problemática (não encontrada ou situação
+fora de ATIVAS) é reconsultada antes de gravar. O documento nunca vai a log nem a payload.
+Falha não entra no cache.
+"""
+
+import json
+import re
+import time
+from collections import Counter
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, Literal, NamedTuple
+from uuid import UUID
+
+import httpx
+from sqlalchemy import Engine, text
+from sqlalchemy.exc import IntegrityError
+
+from app.base_corretores.importador import inserir_revisao
+from app.base_corretores.receita import ESPERAS, _gravar_cache, _situacao, corretor_inalterado
+
+URL = "https://www2.susep.gov.br/safe/corretoresapig/dadospublicos/pesquisar"
+INTERVALO = 1.0
+ATIVAS = {"ATIVO", "ATIVA"}
+
+_ultima: float | None = None
+
+
+class RegistroSusep(NamedTuple):
+    corretor_id: str
+    cpf_cnpj: str
+    nome: str
+    situacao: str
+    recadastrado: bool
+    produtos: str
+
+
+def _digitos(valor: object) -> str:
+    return "".join(c for c in str(valor) if c.isdigit())
+
+
+def _mesmo_documento(devolvido: object, documento: str) -> bool:
+    # A API devolve o CPF de PF mascarado (***dddddd**, miolo = documento[3:9]).
+    if len(documento) == 11 and (m := re.fullmatch(r"\*{3}(\d{6})\*{2}", str(devolvido))):
+        return m.group(1) == documento[3:9]
+    return _digitos(devolvido).zfill(len(documento)) == documento
+
+
+def _interpretar(d: object, documento: str) -> RegistroSusep | None | Literal["falha"]:
+    ret = d.get("retorno") if isinstance(d, dict) else None
+    if not isinstance(ret, dict):
+        return "falha"
+    total, regs = ret.get("totalRegistros"), ret.get("registros")
+    if isinstance(total, bool) or not isinstance(regs, list):
+        return "falha"
+    if total == 0 and not regs:
+        return None
+    if total != 1 or len(regs) != 1 or not isinstance(regs[0], dict):
+        return "falha"
+    g = regs[0]
+    if len(documento) not in (11, 14):
+        return "falha"
+    if not _mesmo_documento(g.get("cpfCnpj"), documento):
+        return "falha"
+    return RegistroSusep(
+        str(g.get("corretorId") or "").strip(),
+        documento,
+        str(g.get("nome") or "").strip(),
+        _situacao(g.get("situacao")) or "",
+        bool(g.get("recadastrado")),
+        str(g.get("produtos") or "").strip(),
+    )
+
+
+def _chave(r: RegistroSusep | None) -> tuple[str, str] | None:
+    return (r.situacao, r.corretor_id) if r else None
+
+
+def _buscar(
+    cnpj: str, cliente: httpx.Client, dormir: Callable[[float], None]
+) -> dict[str, Any] | None:
+    """Repete só em 429/5xx/erro de rede; outro status ou corpo inválido desiste na hora."""
+    global _ultima  # noqa: PLW0603
+    for espera in ESPERAS:
+        if _ultima is not None and (falta := INTERVALO - (time.monotonic() - _ultima)) > 0:
+            dormir(falta)
+        try:
+            r = cliente.get(URL, params={"cpfCnpj": cnpj, "page": 1})
+        except httpx.HTTPError:
+            r = None
+        _ultima = time.monotonic()
+        if r is not None and r.status_code == 200:
+            try:
+                d = r.json()
+            except ValueError:
+                return None
+            return d if isinstance(d, dict) else None
+        if r is not None and r.status_code != 429 and r.status_code < 500:
+            return None
+        dormir(espera)
+    return None
+
+
+def consultar_susep(
+    cnpj: str,
+    cache_dir: Path,
+    cliente: httpx.Client,
+    dormir: Callable[[float], None] = time.sleep,
+    renovar: bool = False,
+) -> RegistroSusep | None | Literal["falha"]:
+    arquivo = cache_dir / f"{cnpj}.json"
+    if not renovar and arquivo.exists():
+        try:
+            em_cache = json.loads(arquivo.read_text(encoding="utf-8"))
+        except (ValueError, OSError):
+            em_cache = None  # cache ilegível: consulta de novo
+        if isinstance(em_cache, dict) and _interpretar(em_cache, cnpj) != "falha":
+            return _interpretar(em_cache, cnpj)
+    dados = _buscar(cnpj, cliente, dormir)
+    if dados is None:
+        return "falha"
+    resultado = _interpretar(dados, cnpj)
+    if resultado != "falha":
+        _gravar_cache(arquivo, dados)
+    return resultado
+
+
+def cruzar_susep(
+    engine: Engine,
+    tenant: UUID,
+    cache_dir: Path,
+    cliente: httpx.Client,
+    dormir: Callable[[float], None] = time.sleep,
+    renovar: bool = False,
+) -> Counter[str]:
+    """Chaves: regular, divergente, nao_encontrada, nao_consultado (falha de
+    consulta ou sem documento), reconsulta_mudou, reconsulta_falhou,
+    mudou_durante_consulta (documento trocado ou anonimizado entre a consulta e a gravação),
+    rebaixado_prospecto (ativo sem número SUSEP cuja situação deixou de ser ativa: Q14),
+    falha_gravacao (violação de restrição na gravação do corretor; o resto da rodada segue).
+
+    Não altera `susep`; só rebaixa a etapa nesse caso.
+    HTTP fora de transação; uma transação curta por corretor."""
+    fixar = text("SELECT set_config('app.tenant', :s, true)")
+    with engine.begin() as conn:
+        conn.execute(fixar, {"s": str(tenant)})
+        corretores = conn.execute(
+            text(
+                "SELECT id, documento, susep, etapa::text AS etapa FROM corretores"
+                " WHERE tenant_id = :t"
+                " AND documento IS NOT NULL AND anonimizado_em IS NULL"
+                " AND length(documento) IN (11, 14) ORDER BY id"
+            ),
+            {"t": tenant},
+        ).all()
+        puladas = conn.execute(
+            text(
+                "SELECT count(*) FROM corretores WHERE tenant_id = :t AND anonimizado_em IS NULL"
+                " AND (documento IS NULL OR length(documento) NOT IN (11, 14))"
+            ),
+            {"t": tenant},
+        ).scalar_one()
+    contagem: Counter[str] = Counter()
+    contagem["nao_consultado"] += puladas
+    for c in corretores:
+        r = consultar_susep(c.documento, cache_dir, cliente, dormir, renovar)
+        if r != "falha" and (r is None or r.situacao not in ATIVAS):
+            r2 = consultar_susep(c.documento, cache_dir, cliente, dormir, renovar=True)
+            if r2 == "falha":
+                # mantém a 1ª: não grava falha sobre resposta real
+                contagem["reconsulta_falhou"] += 1
+            elif _chave(r2) != _chave(r):
+                contagem["reconsulta_mudou"] += 1
+                r = r2
+        if r == "falha":
+            contagem["nao_consultado"] += 1
+            continue
+        ativa = r is not None and r.situacao in ATIVAS
+        # Q14: ativo exige SUSEP; sem número e sem situação ativa, o CHECK não o aceita
+        rebaixar = c.etapa == "ativo" and c.susep is None and not ativa
+        parcial: Counter[str] = Counter()
+        try:
+            with engine.begin() as conn:
+                conn.execute(fixar, {"s": str(tenant)})
+                if not corretor_inalterado(conn, tenant, c.id, c.documento):
+                    contagem["mudou_durante_consulta"] += 1
+                    continue
+                with conn.begin_nested():  # um corretor que falha não aborta a rodada
+                    conn.execute(
+                        text(
+                            "UPDATE corretores SET susep_situacao = :s,"
+                            " susep_consultada_em = now(),"
+                            " etapa = CASE WHEN :reb AND etapa = 'ativo' AND susep IS NULL"
+                            " THEN 'prospecto' ELSE etapa END"
+                            " WHERE tenant_id = :t AND id = :c"
+                        ),
+                        {"t": tenant, "c": c.id, "s": r.situacao if r else None, "reb": rebaixar},
+                    )
+                    motivos: list[dict[str, Any]] = []
+                    if r is None:
+                        parcial["nao_encontrada"] += 1
+                        motivos.append({"motivo": "nao_encontrada"})
+                    else:
+                        if r.situacao not in ATIVAS:
+                            motivos.append({"motivo": "situacao", "situacao": r.situacao})
+                        planilha = (c.susep or "").strip()
+                        if (
+                            r.corretor_id.isdigit()
+                            and planilha.isdigit()
+                            and r.corretor_id != planilha
+                        ):
+                            motivos.append(
+                                {"motivo": "numero", "oficial": r.corretor_id, "planilha": planilha}
+                            )
+                        parcial["divergente" if motivos else "regular"] += 1
+                    for m in motivos:
+                        inserir_revisao(conn, tenant, "divergencia_susep", c.id, m)
+        except IntegrityError:
+            contagem["falha_gravacao"] += 1
+            continue
+        if rebaixar:
+            parcial["rebaixado_prospecto"] += 1
+        contagem.update(parcial)
+    return contagem

@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Base de Corretores (Variação B · Planilha Densa) · Schmid CRM</title>
+  <link rel="icon" type="image/jpeg" href="../assets/logo-schmid.jpg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="estilo.css" />
+  <script src="dados.exemplo.js"></script>
+  <script src="dados.js" onerror="void 0"></script>
+  <script src="shell.js"></script>
+  <script src="lista-core.js"></script>
+</head>
+<body>
+  <div id="appRoot">
+    <div class="page-header" style="margin-bottom:10px">
+      <div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <h1 class="page-title" style="font-size:18px">Base de Corretores</h1>
+          <span class="badge badge-warn">Variação B · Planilha Densa</span>
+        </div>
+        <p class="page-desc" style="font-size:12px">Máxima densidade operacional estilo grade/Excel. Use <kbd class="kbd">↑</kbd> <kbd class="kbd">↓</kbd> para navegar, <kbd class="kbd">Espaço</kbd> para selecionar e <kbd class="kbd">Enter</kbd> para abrir a ficha.</p>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <div id="variantSwitchMount"></div>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnTopExport">Exportar .xlsx</button>
+      </div>
+    </div>
+
+    <!-- Compact inline KPI + Filter strip -->
+    <div class="filter-bar" style="padding:9px 12px;gap:8px;margin-bottom:10px">
+      <div class="filter-row" style="gap:6px">
+        <div class="search-box" style="min-width:210px">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>
+          <input type="search" id="fBusca" class="input" style="height:29px;font-size:12.5px" placeholder="Filtrar nome, CNPJ ou SUSEP…" />
+        </div>
+        <select id="fSeguradora" class="select" style="height:29px;font-size:12px;min-width:120px"></select>
+        <select id="fStatus" class="select" style="height:29px;font-size:12px;min-width:130px"></select>
+        <select id="fEtapa" class="select" style="height:29px;font-size:12px;min-width:110px">
+          <option value="">Etapa: Todas</option>
+          <option value="ativo">Ativo</option>
+          <option value="prospecto">Prospecto</option>
+          <option value="em_contato">Em contato</option>
+          <option value="negociando">Negociando</option>
+          <option value="inativo">Inativo</option>
+          <option value="encerrado">Encerrado</option>
+          <option value="perdido">Perdido</option>
+        </select>
+        <select id="fCidade" class="select" style="height:29px;font-size:12px;min-width:120px"></select>
+        <select id="fResponsavel" class="select" style="height:29px;font-size:12px;min-width:125px"></select>
+        <select id="fReceita" class="select" style="height:29px;font-size:12px;min-width:115px">
+          <option value="">Receita: Todas</option>
+          <option value="ATIVA">Ativa</option>
+          <option value="inativa">Inativa</option>
+          <option value="nao_consultada">N/C</option>
+        </select>
+        <select id="fVisita" class="select" style="height:29px;font-size:12px;min-width:115px">
+          <option value="">Visita: Todas</option>
+          <option value="atrasada">Atrasadas</option>
+          <option value="breve">Próx. 7d</option>
+          <option value="sem_agenda">Sem agenda</option>
+        </select>
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:11.5px">
+        <div id="miniStats" style="display:flex;gap:12px;flex-wrap:wrap;color:var(--text-secondary)"></div>
+        <div class="legend-bar" style="gap:10px;font-size:11px">
+          <span><i class="legend-swatch confere"></i>Confere</span>
+          <span><i class="legend-swatch diverge"></i>Diverge (!)</span>
+          <span><i class="legend-swatch nao_verificado"></i>Planilha</span>
+          <span><i class="legend-swatch sem_vinculo"></i>Vazio</span>
+        </div>
+      </div>
+      <div class="chips-strip" id="activeChips" hidden></div>
+    </div>
+
+    <div class="batch-bar" id="batchBar" hidden style="padding:6px 12px;margin-bottom:8px">
+      <div class="batch-bar-left" style="font-size:12.5px"><span id="batchCount">0 selecionadas</span></div>
+      <div class="batch-bar-right">
+        <button type="button" class="btn btn-primary btn-sm" id="btnBatchAssign">Atribuir responsável</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnBatchExport">Exportar .xlsx</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnBatchClear">Limpar</button>
+      </div>
+    </div>
+
+    <div class="table-wrap dense-table-wrap">
+      <div class="table-scroll">
+        <table class="data-table dense" id="mainTable">
+          <thead id="tableHead"></thead>
+          <tbody id="tableBody"></tbody>
+        </table>
+      </div>
+      <div class="pager-bar" style="padding:7px 12px">
+        <div id="pagerInfo"></div>
+        <div class="pager-controls">
+          <select id="pageSizeSel" class="select" style="height:25px;padding:1px 6px;font-size:11.5px">
+            <option value="25">25 linhas</option>
+            <option value="50">50 linhas</option>
+            <option value="100">100 linhas</option>
+          </select>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnPrevPage">‹ Ant.</button>
+          <span id="pagerPage" class="tabular" style="padding:0 6px"></span>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnNextPage">Próx. ›</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    SchmidShell.mount({
+      activeNav: 'base',
+      breadcrumb: [{ label: 'Base de Corretores', href: 'index.html' }, { label: 'Variação B · Planilha Densa' }],
+      wide: true,
+      footerHints: '<span><kbd class="kbd">↑</kbd> <kbd class="kbd">↓</kbd> Linha</span><span><kbd class="kbd">Espaço</kbd> Selecionar</span><span><kbd class="kbd">Enter</kbd> Ficha</span><span><kbd class="kbd">Ctrl K</kbd> Comandos</span>'
+    });
+
+    document.getElementById('variantSwitchMount').innerHTML = SchmidShell.renderVariantSwitch('lista', 'index-b.html');
+
+    let api = null;
+    api = BaseLista.init({
+      defaultPageSize: 50,
+      renderBody({ dados, state, rows, filtered }) {
+        const k = dados.kpis;
+        document.getElementById('miniStats').innerHTML = `
+          <span><strong>${filtered.length}</strong> exibidas de <strong>${k.total}</strong></span>
+          <span>Ativos: <strong>${k.ativos}</strong></span>
+          <span>Verificado: <strong style="color:var(--accent)">${k.verificadosPct}%</strong></span>
+          <span>Divergências: <strong style="color:var(--error-text)">${k.divergencias}</strong></span>
+          <span>Inativas Receita: <strong>${k.inativasReceita}</strong></span>
+          <span>Visitas atrasadas: <strong>${k.visitasAtrasadas}</strong></span>
+        `;
+
+        const thead = document.getElementById('tableHead');
+        const tbody = document.getElementById('tableBody');
+        const allChecked = rows.length > 0 && rows.every(r => state.selected.has(r.id));
+        const sortArrow = key => state.sortKey === key ? (state.sortDir === 'asc' ? '↑' : '↓') : '';
+
+        thead.innerHTML = `<tr>
+          <th class="sticky-1"><input type="checkbox" id="chkAll" ${allChecked ? 'checked' : ''} aria-label="Selecionar página" /></th>
+          <th class="sticky-2"><button type="button" class="th-sort" data-sort="nome">Razão Social ${sortArrow('nome')}</button></th>
+          <th class="sticky-3">CNPJ</th>
+          <th>SUSEP</th>
+          <th><button type="button" class="th-sort" data-sort="etapa">Etapa ${sortArrow('etapa')}</button></th>
+          <th>Rec.</th>
+          <th><button type="button" class="th-sort" data-sort="cidade">Cidade ${sortArrow('cidade')}</button></th>
+          <th>Resp.</th>
+          <th><button type="button" class="th-sort" data-sort="visita">Visita ${sortArrow('visita')}</button></th>
+          <th><button type="button" class="th-sort" data-sort="diverge">Div. ${sortArrow('diverge')}</button></th>
+          ${dados.seguradoras.map(s => `<th class="ins-col" title="${SchmidData.escapeHtml(s.nome)}">${SchmidData.escapeHtml(SchmidData.SEG_SIGLA[s.codigo] || s.nome.slice(0,3).toUpperCase())}</th>`).join('')}
+        </tr>`;
+
+        document.getElementById('chkAll').addEventListener('change', e => api.toggleSelectAllPage(e.target.checked));
+        thead.querySelectorAll('[data-sort]').forEach(b => b.addEventListener('click', () => api.toggleSort(b.dataset.sort)));
+
+        if (!rows.length) {
+          tbody.innerHTML = `<tr><td colspan="${10 + dados.seguradoras.length}"><div class="empty-state"><h3>Sem registros</h3></div></td></tr>`;
+          return;
+        }
+
+        tbody.innerHTML = rows.map((c, idx) => {
+          const isSel = state.selected.has(c.id);
+          const kb = idx === state.kbIndex;
+          const cnt = SchmidData.contarDivergenciasCorretor(c, dados.seguradoras);
+          const inat = SchmidData.isReceitaInativa(c);
+          const atr = SchmidData.isVisitaAtrasada(c, dados.refDate);
+
+          return `<tr class="${isSel ? 'selected' : ''}${kb ? ' kb-focus' : ''}" data-id="${SchmidData.escapeHtml(c.id)}" data-idx="${idx}">
+            <td class="sticky-1" data-noclick="1"><input type="checkbox" class="row-chk" data-id="${SchmidData.escapeHtml(c.id)}" ${isSel ? 'checked' : ''} /></td>
+            <td class="sticky-2"><span class="corr-name" title="${SchmidData.escapeHtml(c.nome)}">${SchmidData.escapeHtml(c.nome)}</span></td>
+            <td class="sticky-3 mono" style="font-size:11px;color:var(--text-secondary)">${SchmidData.escapeHtml(c.cnpj || '—')}</td>
+            <td class="mono" style="font-size:11px;color:${c.susepSituacao === 'SUSPENSO' ? 'var(--error-text)' : (c.susep ? 'var(--text-secondary)' : 'var(--warn-text)')}">${SchmidData.escapeHtml(c.susep || 'FALTA')}</td>
+            <td><span style="font-weight:600;color:${c.etapa === 'ativo' ? 'var(--success-text)' : 'var(--text-secondary)'}">${SchmidData.escapeHtml((SchmidData.ETAPA_META[c.etapa] || {}).label || c.etapa)}</span></td>
+            <td style="font-weight:700;color:${inat ? 'var(--error-text)' : (c.situacaoReceita === 'ATIVA' ? 'var(--success-text)' : 'var(--text-muted)')}">${SchmidData.escapeHtml(c.situacaoReceita ? c.situacaoReceita.slice(0,4) : '—')}</td>
+            <td style="white-space:nowrap">${SchmidData.escapeHtml(c.cidade || '—')}</td>
+            <td style="white-space:nowrap;color:var(--text-muted)">${SchmidData.escapeHtml((c.responsavel || 'A distribuir').split(' ')[0])}</td>
+            <td class="tabular" style="white-space:nowrap;color:${atr ? 'var(--error-text)' : 'var(--text-secondary)'};font-weight:${atr ? 700 : 400}">${SchmidData.fmtDate(c.proximaVisita)}</td>
+            <td class="tabular" style="text-align:center;font-weight:700;color:${cnt.diverge ? 'var(--error-text)' : 'var(--text-muted)'}">${cnt.diverge || '0'}</td>
+            ${dados.seguradoras.map(s => `<td class="ins-col">${SchmidData.renderVinculoChip(c.vinculos && c.vinculos[s.codigo], s.nome)}</td>`).join('')}
+          </tr>`;
+        }).join('');
+
+        tbody.querySelectorAll('.row-chk').forEach(chk => {
+          chk.addEventListener('change', e => {
+            e.stopPropagation();
+            if (chk.checked) state.selected.add(chk.dataset.id);
+            else state.selected.delete(chk.dataset.id);
+            api.render();
+          });
+        });
+        tbody.querySelectorAll('tr[data-id]').forEach(tr => {
+          tr.addEventListener('click', e => {
+            if (e.target.closest('[data-noclick]') || e.target.tagName === 'INPUT') return;
+            window.location.href = `ficha.html?id=${encodeURIComponent(tr.dataset.id)}`;
+          });
+        });
+      }
+    });
+
+    // Keyboard grid navigation
+    document.addEventListener('keydown', e => {
+      const tag = (e.target && e.target.tagName) || '';
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+      const rows = api.getPageRows();
+      if (!rows.length) return;
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        api.state.kbIndex = Math.min(rows.length - 1, api.state.kbIndex + 1);
+        api.render();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        api.state.kbIndex = Math.max(0, api.state.kbIndex - 1);
+        api.render();
+      } else if (e.key === ' ' && api.state.kbIndex >= 0) {
+        e.preventDefault();
+        const id = rows[api.state.kbIndex].id;
+        if (api.state.selected.has(id)) api.state.selected.delete(id);
+        else api.state.selected.add(id);
+        api.render();
+      } else if (e.key === 'Enter' && api.state.kbIndex >= 0) {
+        e.preventDefault();
+        window.location.href = `ficha.html?id=${encodeURIComponent(rows[api.state.kbIndex].id)}`;
+      }
+    });
+  </script>
+</body>
+</html>

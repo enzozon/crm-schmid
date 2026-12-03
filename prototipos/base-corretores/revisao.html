@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fila de Revisão · Schmid CRM</title>
+  <link rel="icon" type="image/jpeg" href="../assets/logo-schmid.jpg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="estilo.css" />
+  <script src="dados.exemplo.js"></script>
+  <script src="dados.js" onerror="void 0"></script>
+  <script src="shell.js"></script>
+  <script src="revisao-core.js"></script>
+</head>
+<body>
+  <div id="appRoot">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">Fila de Revisão</h1>
+        <p class="page-desc">Aprovação humana obrigatória para matches por nome, divergências de status, Receita e SUSEP. Navegue e decida pelo teclado.</p>
+      </div>
+      <div id="variantSwitchMount"></div>
+    </div>
+
+    <!-- Progresso + Filtros -->
+    <div class="progress-strip">
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+        <strong class="tabular" id="progText" style="font-size:14px">0 de 0 revisados</strong>
+        <span class="badge badge-warn" id="progPending">0 pendentes</span>
+        <span class="badge badge-success" id="progPre">0 pré-aprovados</span>
+      </div>
+      <div class="progress-track"><div class="progress-fill" id="progFill" style="width:0%"></div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <select id="fTipo" class="select" style="height:30px;font-size:12px" aria-label="Filtrar por tipo"></select>
+        <select id="fSeg" class="select" style="height:30px;font-size:12px" aria-label="Filtrar por seguradora"></select>
+        <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--text-secondary);cursor:pointer">
+          <input type="checkbox" id="fOnlyPending" /> Só pendentes
+        </label>
+      </div>
+    </div>
+
+    <!-- Item atual em destaque -->
+    <section class="panel" id="focusCard" style="margin-bottom:16px"></section>
+
+    <!-- Faixa de próximos itens -->
+    <section class="panel">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title diamond">Próximos itens da fila filtrada</h2>
+          <p class="section-sub">Clique em qualquer item para trazê-lo para o foco</p>
+        </div>
+        <span id="queuePosLabel" class="badge badge-neutral tabular"></span>
+      </div>
+      <div id="miniQueue" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:8px"></div>
+    </section>
+  </div>
+
+  <script>
+    SchmidShell.mount({
+      activeNav: 'revisao',
+      breadcrumb: [{ label: 'Fila de Revisão' }],
+      footerHints: '<span><kbd class="kbd">A</kbd> Aprovar</span><span><kbd class="kbd">T</kbd> Trocar</span><span><kbd class="kbd">N</kbd> Nova</span><span><kbd class="kbd">I</kbd> Ignorar</span><span><kbd class="kbd">←</kbd> <kbd class="kbd">→</kbd> Navegar</span><span><kbd class="kbd">Z</kbd> Desfazer</span>'
+    });
+    document.getElementById('variantSwitchMount').innerHTML = SchmidShell.renderVariantSwitch('fila', 'revisao.html');
+
+    const dados = SchmidData.getDados();
+    const params = new URLSearchParams(window.location.search);
+    const reqItemId = Number(params.get('item')) || null;
+
+    const decisions = new Map(); // item.id -> { acao, detalhe }
+    const pickedCand = new Map(); // item.id -> corretorId
+    let filterTipo = '';
+    let filterSeg = '';
+    let onlyPending = false;
+    let curIdx = 0;
+
+    // Populate filters
+    const tipoCounts = {};
+    dados.fila.forEach(f => { tipoCounts[f.tipo] = (tipoCounts[f.tipo] || 0) + 1; });
+    document.getElementById('fTipo').innerHTML = '<option value="">Tipo: Todos (' + dados.fila.length + ')</option>' +
+      Object.entries(tipoCounts).map(([t, n]) =>
+        `<option value="${t}">${SchmidData.escapeHtml((SchmidData.TIPO_FILA_META[t] || {}).label || t)} (${n})</option>`
+      ).join('');
+
+    const segsFila = Array.from(new Set(dados.fila.map(f => f.seguradora).filter(Boolean))).sort();
+    document.getElementById('fSeg').innerHTML = '<option value="">Seguradora: Todas</option><option value="__sem">Base / Receita / SUSEP</option>' +
+      segsFila.map(s => `<option value="${SchmidData.escapeHtml(s)}">${SchmidData.escapeHtml(s)}</option>`).join('');
+
+    function getFiltered() {
+      return dados.fila.filter(f => {
+        if (filterTipo && f.tipo !== filterTipo) return false;
+        if (filterSeg === '__sem' && f.seguradora) return false;
+        else if (filterSeg && filterSeg !== '__sem' && f.seguradora !== filterSeg) return false;
+        if (onlyPending && decisions.has(f.id)) return false;
+        return true;
+      });
+    }
+
+    if (reqItemId) {
+      const idx = dados.fila.findIndex(f => f.id === reqItemId);
+      if (idx >= 0) curIdx = idx;
+    }
+
+    function decide(item, acao, detalhe) {
+      decisions.set(item.id, { acao, detalhe });
+      SchmidShell.toast(`Item #${item.id}: ${(FilaRevisao.DECISAO_META[acao] || {}).label || acao} (simulado).`);
+      const list = getFiltered();
+      // Advance automatically to next pending item
+      const nextIdx = list.findIndex((it, i) => i > curIdx && !decisions.has(it.id));
+      if (nextIdx >= 0) curIdx = nextIdx;
+      else if (curIdx < list.length - 1) curIdx++;
+      render();
+    }
+
+    function triggerAction(item, acao) {
+      if (!item) return;
+      if (acao === 'trocar') {
+        FilaRevisao.openTrocarModal(item, dados, det => decide(item, 'trocar', det));
+        return;
+      }
+      if (acao === 'aprovar') {
+        const cid = pickedCand.get(item.id) || (item.candidatos && item.candidatos[0] && item.candidatos[0].corretorId);
+        const cd = (item.candidatos || []).find(x => x.corretorId === cid);
+        decide(item, 'aprovar', cd ? `Vinculado a ${cd.nome}` : 'Aprovado');
+      } else if (acao === 'nova') {
+        decide(item, 'nova', 'Marcado para criar nova corretora / possíveis novas');
+      } else if (acao === 'ignorar') {
+        decide(item, 'ignorar', 'Descartado / mantido valor anterior');
+      }
+    }
+
+    function render() {
+      const list = getFiltered();
+      const total = dados.fila.length;
+      const done = decisions.size;
+      const pending = total - done;
+      const preCount = dados.fila.filter(f => f.preAprovar && !decisions.has(f.id)).length;
+
+      document.getElementById('progText').textContent = `${done} de ${total} revisados`;
+      document.getElementById('progPending').textContent = `${pending} pendentes`;
+      document.getElementById('progPre').textContent = `${preCount} pré-aprovados`;
+      document.getElementById('progFill').style.width = `${total ? Math.round((done / total) * 100) : 0}%`;
+      const navBadge = document.getElementById('navFilaCount');
+      if (navBadge) navBadge.textContent = String(pending);
+
+      const focus = document.getElementById('focusCard');
+      if (!list.length) {
+        focus.innerHTML = '<div class="empty-state"><h3>Fila vazia neste filtro</h3><p>Todos os itens deste recorte foram revisados ou ajuste os filtros acima.</p></div>';
+        document.getElementById('miniQueue').innerHTML = '';
+        document.getElementById('queuePosLabel').textContent = '0 / 0';
+        return;
+      }
+
+      if (curIdx >= list.length) curIdx = list.length - 1;
+      if (curIdx < 0) curIdx = 0;
+      const item = list[curIdx];
+      document.getElementById('queuePosLabel').textContent = `Item ${curIdx + 1} de ${list.length}`;
+
+      focus.innerHTML = FilaRevisao.renderDetailCard(item, {
+        dados,
+        decision: decisions.get(item.id),
+        selectedCandId: pickedCand.get(item.id),
+        disablePrev: curIdx <= 0,
+        disableNext: curIdx >= list.length - 1
+      });
+
+      focus.querySelectorAll('[data-pick-cand]').forEach(el => {
+        el.addEventListener('click', () => {
+          pickedCand.set(item.id, el.dataset.pickCand);
+          render();
+        });
+      });
+      focus.querySelectorAll('[data-act]').forEach(btn => {
+        btn.addEventListener('click', () => triggerAction(item, btn.dataset.act));
+      });
+      const bPrev = focus.querySelector('[data-nav="prev"]');
+      const bNext = focus.querySelector('[data-nav="next"]');
+      if (bPrev) bPrev.addEventListener('click', () => { if (curIdx > 0) { curIdx--; render(); } });
+      if (bNext) bNext.addEventListener('click', () => { if (curIdx < list.length - 1) { curIdx++; render(); } });
+      const bUndo = focus.querySelector('[data-undo-item]');
+      if (bUndo) bUndo.addEventListener('click', () => { decisions.delete(item.id); render(); SchmidShell.toast(`Decisão do item #${item.id} desfeita.`); });
+
+      // Mini queue
+      document.getElementById('miniQueue').innerHTML = list.map((it, idx) => {
+        const tm = SchmidData.TIPO_FILA_META[it.tipo] || { label: it.tipo, cls: 'badge-neutral' };
+        const dec = decisions.get(it.id);
+        return `<button type="button" class="cand-card${idx === curIdx ? ' selected' : ''}" data-jump="${idx}" style="text-align:left;opacity:${dec ? 0.65 : 1}">
+          <div style="display:flex;justify-content:space-between;gap:6px;align-items:center">
+            <span class="badge ${tm.cls}" style="font-size:10px;padding:1px 6px">#${it.id} · ${SchmidData.escapeHtml(tm.label)}</span>
+            ${dec ? `<span class="badge ${(FilaRevisao.DECISAO_META[dec.acao] || {}).cls}" style="font-size:10px;padding:1px 6px">${(FilaRevisao.DECISAO_META[dec.acao] || {}).label}</span>` : (it.preAprovar ? '<span style="font-size:11px;color:var(--success-text);font-weight:700">★ Pré</span>' : '')}
+          </div>
+          <div style="font-size:12px;font-weight:600;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${SchmidData.escapeHtml(it.resumo)}</div>
+        </button>`;
+      }).join('');
+
+      document.querySelectorAll('[data-jump]').forEach(b => {
+        b.addEventListener('click', () => { curIdx = Number(b.dataset.jump); render(); });
+      });
+    }
+
+    document.getElementById('fTipo').addEventListener('change', e => { filterTipo = e.target.value; curIdx = 0; render(); });
+    document.getElementById('fSeg').addEventListener('change', e => { filterSeg = e.target.value; curIdx = 0; render(); });
+    document.getElementById('fOnlyPending').addEventListener('change', e => { onlyPending = e.target.checked; curIdx = 0; render(); });
+
+    document.addEventListener('keydown', e => {
+      const tag = (e.target && e.target.tagName) || '';
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (document.querySelector('.modal-backdrop.open')) return;
+      const list = getFiltered();
+      const item = list[curIdx];
+      if (!item) return;
+      const k = e.key.toLowerCase();
+      if (k === 'a') { e.preventDefault(); triggerAction(item, 'aprovar'); }
+      else if (k === 't') { e.preventDefault(); triggerAction(item, 'trocar'); }
+      else if (k === 'n') { e.preventDefault(); triggerAction(item, 'nova'); }
+      else if (k === 'i') { e.preventDefault(); triggerAction(item, 'ignorar'); }
+      else if (k === 'z' && decisions.has(item.id)) { e.preventDefault(); decisions.delete(item.id); render(); SchmidShell.toast(`Item #${item.id} reaberto.`); }
+      else if (e.key === 'ArrowRight' && curIdx < list.length - 1) { e.preventDefault(); curIdx++; render(); }
+      else if (e.key === 'ArrowLeft' && curIdx > 0) { e.preventDefault(); curIdx--; render(); }
+    });
+
+    render();
+  </script>
+</body>
+</html>

@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ficha da Corretora · Schmid CRM</title>
+  <link rel="icon" type="image/jpeg" href="../assets/logo-schmid.jpg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="estilo.css" />
+  <script src="dados.exemplo.js"></script>
+  <script src="dados.js" onerror="void 0"></script>
+  <script src="shell.js"></script>
+</head>
+<body>
+  <div id="appRoot">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap">
+      <a href="index.html" class="btn btn-ghost btn-sm">← Voltar para Base de Corretores</a>
+      <div style="display:flex;align-items:center;gap:6px">
+        <label for="quickCorrSel" style="font-size:12px;color:var(--text-muted)">Trocar corretora:</label>
+        <select id="quickCorrSel" class="select" style="height:28px;font-size:12px;max-width:290px"></select>
+      </div>
+    </div>
+
+    <div id="fichaBanner" hidden style="margin-bottom:14px"></div>
+    <div class="detail-header" id="detailHeader"></div>
+
+    <div class="detail-grid">
+      <div>
+        <!-- Grade de Vínculos por Seguradora -->
+        <section class="panel" style="margin-bottom:16px">
+          <div class="section-head">
+            <div>
+              <h2 class="section-title diamond">Grade de vínculos por seguradora</h2>
+              <p class="section-sub">Regra central: o status <strong>verificado no portal</strong> é a verdade; a <strong>planilha</strong> é mantida como histórico. Divergências ficam destacadas.</p>
+            </div>
+            <div id="vinculosResumo" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+          </div>
+          <div class="table-wrap" style="border-radius:var(--radius-md)">
+            <div class="table-scroll" style="max-height:none;min-height:0">
+              <table class="data-table" style="min-width:680px">
+                <thead>
+                  <tr>
+                    <th>Seguradora</th>
+                    <th>Conferência</th>
+                    <th>Verificado (verdade)</th>
+                    <th>Planilha (histórico)</th>
+                    <th>Fonte</th>
+                    <th>Código</th>
+                    <th>Verificado em</th>
+                  </tr>
+                </thead>
+                <tbody id="vinculosBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- Linha do tempo de interações -->
+        <section class="panel">
+          <div class="section-head">
+            <div>
+              <h2 class="section-title diamond">Linha do tempo de interações</h2>
+              <p class="section-sub">Observações importadas da planilha e registros comerciais da equipe</p>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" id="btnTimelineAdd">+ Registrar contato</button>
+          </div>
+          <div class="timeline" id="timelineList"></div>
+        </section>
+      </div>
+
+      <!-- Inspetor lateral -->
+      <aside>
+        <div class="inspector" id="visitasBox"></div>
+        <div class="inspector" id="contatosBox"></div>
+        <div class="inspector" id="filaCorretorBox"></div>
+        <div class="inspector" id="cadastroBox"></div>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    const dados = SchmidData.getDados();
+    const params = new URLSearchParams(window.location.search);
+    const reqId = params.get('id');
+    let corr = dados.corretores.find(c => c.id === reqId) || dados.corretores[0];
+
+    SchmidShell.mount({
+      activeNav: 'ficha',
+      breadcrumb: [
+        { label: 'Base de Corretores', href: 'index.html' },
+        { label: corr ? corr.nome : 'Ficha' }
+      ]
+    });
+
+    const quickSel = document.getElementById('quickCorrSel');
+    quickSel.innerHTML = dados.corretores.map(c =>
+      `<option value="${SchmidData.escapeHtml(c.id)}" ${corr && c.id === corr.id ? 'selected' : ''}>${SchmidData.escapeHtml(c.nome)}</option>`
+    ).join('');
+    quickSel.addEventListener('change', () => {
+      window.location.href = `ficha.html?id=${encodeURIComponent(quickSel.value)}`;
+    });
+
+    let inativacaoSolicitada = null;
+
+    function renderFicha() {
+      if (!corr) {
+        document.getElementById('detailHeader').innerHTML = '<div class="empty-state"><h3>Corretora não encontrada</h3></div>';
+        return;
+      }
+
+      const cnt = SchmidData.contarDivergenciasCorretor(corr, dados.seguradoras);
+      const inativaRec = SchmidData.isReceitaInativa(corr);
+      const atrasada = SchmidData.isVisitaAtrasada(corr, dados.refDate);
+      const breve = SchmidData.isVisitaEmBreve(corr, dados.refDate);
+
+      // Alert banner if Receita inactive or inativação requested
+      const banner = document.getElementById('fichaBanner');
+      if (inativacaoSolicitada) {
+        banner.hidden = false;
+        banner.innerHTML = `<div class="panel" style="border-color:var(--error-border);background:var(--error-bg);padding:12px 16px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+          <div><strong style="color:var(--error-text)">Solicitação de inativação registrada (simulada)</strong><div style="font-size:12.5px;color:var(--text-secondary)">Motivo: ${SchmidData.escapeHtml(inativacaoSolicitada.motivo)} · Seguradoras: ${SchmidData.escapeHtml(inativacaoSolicitada.segs.join(', ') || 'Todas')}</div></div>
+          <span class="badge badge-warn">Aguardando aprovação gestor</span>
+        </div>`;
+      } else if (inativaRec) {
+        banner.hidden = false;
+        banner.innerHTML = `<div class="panel" style="border-color:var(--error-border);background:var(--error-bg);padding:12px 16px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+          <div><strong style="color:var(--error-text)">Atenção: CNPJ com situação ${SchmidData.escapeHtml(corr.situacaoReceita)} na Receita Federal</strong><div style="font-size:12.5px;color:var(--text-secondary)">Pela regra Q14, a corretora não é inativada automaticamente; revise na fila ou solicite inativação.</div></div>
+          <a href="revisao.html" class="btn btn-danger btn-sm">Ver na fila de revisão</a>
+        </div>`;
+      } else {
+        banner.hidden = true;
+      }
+
+      // Header with seals
+      const receitaSelo = corr.situacaoReceita === 'ATIVA'
+        ? '<span class="badge badge-success">✓ Verificado na Receita · ATIVA</span>'
+        : (corr.situacaoReceita
+          ? `<span class="badge badge-error">⚠ Verificado na Receita · ${SchmidData.escapeHtml(corr.situacaoReceita)}</span>`
+          : '<span class="badge badge-neutral">Receita não consultada</span>');
+
+      const susepSelo = corr.susepSituacao === 'ATIVO'
+        ? `<span class="badge badge-success">✓ SUSEP regular · ${SchmidData.escapeHtml(corr.susep || '')}</span>`
+        : (corr.susepSituacao === 'SUSPENSO'
+          ? `<span class="badge badge-error">⚠ SUSEP suspensa · ${SchmidData.escapeHtml(corr.susep || '')}</span>`
+          : `<span class="badge badge-warn">SUSEP pendente${corr.susep ? ' · ' + SchmidData.escapeHtml(corr.susep) : ''}</span>`);
+
+      document.getElementById('detailHeader').innerHTML = `
+        <div class="detail-id-block">
+          <div class="detail-avatar">${SchmidData.escapeHtml(SchmidData.getInitials(corr.nome))}</div>
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <h1 class="detail-name">${SchmidData.escapeHtml(corr.nome)}</h1>
+              ${SchmidData.etapaBadge(corr.etapa)}
+            </div>
+            ${corr.nomeFantasia ? `<div style="font-size:13px;color:var(--text-secondary);margin-top:2px">Nome fantasia: <strong>${SchmidData.escapeHtml(corr.nomeFantasia)}</strong></div>` : ''}
+            <div class="detail-meta-row">
+              <span>CNPJ: <button type="button" class="mono" id="btnCopyCnpj" style="color:var(--text-primary);font-weight:600;text-decoration:underline dotted" title="Clique para copiar">${SchmidData.escapeHtml(corr.cnpj || '—')}</button></span>
+              <span>•</span>
+              <span>${corr.cidade ? `${SchmidData.escapeHtml(corr.cidade)}${corr.bairro ? ' · ' + SchmidData.escapeHtml(corr.bairro) : ''} / ${SchmidData.escapeHtml(corr.uf || 'ES')}` : '<span style="color:var(--warn-text)">Cidade não informada</span>'}</span>
+              <span>•</span>
+              <span>Responsável: <strong style="color:var(--text-primary)">${SchmidData.escapeHtml(corr.responsavel || 'A distribuir')}</strong></span>
+            </div>
+            <div class="detail-seals">
+              ${receitaSelo}
+              ${susepSelo}
+              ${cnt.diverge ? `<span class="badge badge-error">${cnt.diverge} divergência${cnt.diverge > 1 ? 's' : ''} em seguradoras</span>` : '<span class="badge badge-info">Sem divergências abertas</span>'}
+            </div>
+          </div>
+        </div>
+        <div class="detail-actions">
+          <button type="button" class="btn btn-primary" id="btnRegContato">+ Registrar contato</button>
+          <a href="cadastro.html?id=${encodeURIComponent(corr.id)}" class="btn btn-secondary">Editar cadastro</a>
+          <button type="button" class="btn btn-danger" id="btnSolInativacao">Solicitar inativação</button>
+        </div>
+      `;
+
+      document.getElementById('btnCopyCnpj').addEventListener('click', () => SchmidData.copyText(corr.cnpj, 'CNPJ'));
+      document.getElementById('btnRegContato').addEventListener('click', openRegistrarContatoModal);
+      document.getElementById('btnSolInativacao').addEventListener('click', openSolicitarInativacaoModal);
+
+      // Grade de vínculos
+      document.getElementById('vinculosResumo').innerHTML = `
+        <span class="badge badge-success">${cnt.confere} confere</span>
+        <span class="badge badge-error">${cnt.diverge} diverge</span>
+        <span class="badge badge-info">${cnt.naoVerificado} não verificado</span>
+      `;
+
+      document.getElementById('vinculosBody').innerHTML = dados.seguradoras.map(s => {
+        const raw = corr.vinculos && corr.vinculos[s.codigo];
+        const a = SchmidData.analisarVinculo(raw);
+        let confBadge = '<span class="vchip sem_vinculo">Sem vínculo</span>';
+        if (a.estado === 'confere') confBadge = '<span class="vchip confere">Confere</span>';
+        else if (a.estado === 'diverge') confBadge = '<span class="vchip diverge">Diverge!</span>';
+        else if (a.estado === 'nao_verificado') confBadge = '<span class="vchip nao_verificado">Não verificado</span>';
+
+        const verCell = a.verificado
+          ? `<strong style="color:${a.estado === 'diverge' ? 'var(--accent)' : 'var(--text-primary)'}">${SchmidData.escapeHtml(SchmidData.statusLabel(a.verificado))}</strong>${a.estado === 'diverge' ? ' <span class="badge badge-warn" style="font-size:10px;padding:0 5px">verdade</span>' : ''}`
+          : '<span style="color:var(--text-muted)">—</span>';
+
+        const planCell = a.planilha
+          ? `<span style="color:${a.estado === 'diverge' ? 'var(--text-muted);text-decoration:line-through' : 'var(--text-secondary)'}">${SchmidData.escapeHtml(SchmidData.statusLabel(a.planilha))}</span>`
+          : '<span style="color:var(--text-muted)">—</span>';
+
+        return `<tr style="cursor:default">
+          <td style="font-weight:600">${SchmidData.escapeHtml(s.nome)}</td>
+          <td>${confBadge}</td>
+          <td>${verCell}</td>
+          <td>${planCell}</td>
+          <td>${a.fonte ? `<span class="badge badge-neutral" style="font-size:10.5px">${SchmidData.escapeHtml(a.fonte)}</span>` : '—'}</td>
+          <td class="mono" style="font-size:12px;color:var(--text-secondary)">${SchmidData.escapeHtml(a.codigo || '—')}</td>
+          <td class="tabular" style="color:var(--text-muted)">${SchmidData.fmtDate(a.verificadoEm)}</td>
+        </tr>`;
+      }).join('');
+
+      // Timeline
+      const ints = [...(corr.interacoes || [])].sort((a, b) => String(b.em || '').localeCompare(String(a.em || '')));
+      document.getElementById('timelineList').innerHTML = ints.length
+        ? ints.map(it => `
+          <div class="timeline-item">
+            <div class="timeline-icon" aria-hidden="true">•</div>
+            <div class="timeline-card">
+              <div class="timeline-head">
+                <strong style="color:var(--text-primary)">${SchmidData.escapeHtml(it.autor || 'Registro comercial / Planilha')}</strong>
+                <span class="tabular">${SchmidData.fmtDate(it.em)}</span>
+              </div>
+              <p class="timeline-body">${SchmidData.escapeHtml(it.texto)}</p>
+            </div>
+          </div>
+        `).join('')
+        : '<div class="empty-state" style="padding:28px"><h3>Sem interações registradas</h3><p>Clique em "Registrar contato" para incluir a primeira interação.</p></div>';
+
+      // Sidebar: Visitas
+      document.getElementById('visitasBox').innerHTML = `
+        <h3 class="inspector-title">Agenda de visitas</h3>
+        <div class="attr-list">
+          <div class="attr-row">
+            <span class="attr-key">Última visita</span>
+            <span class="attr-val tabular">${SchmidData.fmtDate(corr.ultimaVisita)}</span>
+          </div>
+          <div class="attr-row">
+            <span class="attr-key">Próxima visita (calculada dias úteis)</span>
+            <span class="attr-val tabular" style="display:flex;align-items:center;gap:8px">
+              ${SchmidData.fmtDate(corr.proximaVisita)}
+              ${atrasada ? '<span class="badge badge-error">Atrasada</span>' : (breve ? '<span class="badge badge-warn">Em breve</span>' : '')}
+            </span>
+          </div>
+        </div>
+      `;
+
+      // Sidebar: Contatos
+      const contatos = corr.contatos || [];
+      document.getElementById('contatosBox').innerHTML = `
+        <h3 class="inspector-title"><span>Contatos (${contatos.length})</span></h3>
+        ${contatos.length ? `<div class="attr-list">${contatos.map(ct => `
+          <div class="attr-row">
+            <span class="attr-val" style="font-weight:700">${SchmidData.escapeHtml(ct.nome)}</span>
+            <span style="font-size:12.5px;color:var(--text-secondary)">
+              <button type="button" class="mono" style="text-decoration:underline dotted" onclick="SchmidData.copyText('${SchmidData.escapeHtml(ct.telefone || '')}','Telefone')">${SchmidData.escapeHtml(ct.telefone || 'Sem telefone')}</button>
+            </span>
+            <span style="font-size:12px;color:var(--text-muted)">${SchmidData.escapeHtml(ct.email || 'Sem e-mail')}</span>
+          </div>
+        `).join('')}</div>` : '<div style="font-size:12.5px;color:var(--warn-text)">Nenhum contato vinculado a esta corretora.</div>'}
+      `;
+
+      // Sidebar: Fila de revisão da corretora
+      const itensFila = dados.fila.filter(f => f.corretorId === corr.id || (f.candidatos || []).some(cd => cd.corretorId === corr.id));
+      document.getElementById('filaCorretorBox').innerHTML = `
+        <h3 class="inspector-title"><span>Fila de revisão (${itensFila.length})</span></h3>
+        ${itensFila.length ? `<div class="attr-list">${itensFila.map(f => {
+          const tm = SchmidData.TIPO_FILA_META[f.tipo] || { label: f.tipo, cls: 'badge-neutral' };
+          return `<div class="attr-row">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <span class="badge ${tm.cls}" style="font-size:10.5px">${SchmidData.escapeHtml(tm.label)}</span>
+              ${f.seguradora ? `<span class="badge badge-neutral" style="font-size:10.5px">${SchmidData.escapeHtml(f.seguradora)}</span>` : ''}
+            </div>
+            <span style="font-size:12.5px;color:var(--text-secondary);margin-top:3px">${SchmidData.escapeHtml(f.resumo)}</span>
+            <a href="revisao.html?item=${f.id}" style="font-size:12px;color:var(--accent);font-weight:600;margin-top:2px">Resolver na fila →</a>
+          </div>`;
+        }).join('')}</div>` : '<div style="font-size:12.5px;color:var(--text-muted)">Nenhum item pendente na fila para esta corretora.</div>'}
+      `;
+
+      // Sidebar: Dados cadastrais
+      document.getElementById('cadastroBox').innerHTML = `
+        <h3 class="inspector-title">Dados cadastrais</h3>
+        <div class="attr-list">
+          <div class="attr-row"><span class="attr-key">CNPJ</span><span class="attr-val mono">${SchmidData.escapeHtml(corr.cnpj || '—')}</span></div>
+          <div class="attr-row"><span class="attr-key">Registro SUSEP</span><span class="attr-val mono">${SchmidData.escapeHtml(corr.susep || 'Não informado')} (${SchmidData.escapeHtml(corr.susepSituacao || 'N/C')})</span></div>
+          <div class="attr-row"><span class="attr-key">Município / Bairro / UF</span><span class="attr-val">${SchmidData.escapeHtml(corr.cidade || '—')} · ${SchmidData.escapeHtml(corr.bairro || '—')} / ${SchmidData.escapeHtml(corr.uf || 'ES')}</span></div>
+          <div class="attr-row"><span class="attr-key">Responsável comercial</span><span class="attr-val">${SchmidData.escapeHtml(corr.responsavel || 'A distribuir')}</span></div>
+        </div>
+      `;
+    }
+
+    function openRegistrarContatoModal() {
+      SchmidShell.openModal(`
+        <div class="form-dialog-head">
+          <h3 class="form-dialog-title">Registrar contato / interação</h3>
+          <button type="button" class="icon-btn" onclick="SchmidShell.closeModal()" aria-label="Fechar">${SchmidShell.ICONS.close}</button>
+        </div>
+        <div class="form-dialog-body">
+          <div class="field">
+            <label for="mTipoContato">Canal</label>
+            <select id="mTipoContato" class="select">
+              <option value="Visita presencial">Visita presencial</option>
+              <option value="Ligação telefônica">Ligação telefônica</option>
+              <option value="WhatsApp">WhatsApp</option>
+              <option value="E-mail">E-mail</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="mDataContato">Data</label>
+            <input type="date" id="mDataContato" class="input" value="${dados.refDate}" />
+          </div>
+          <div class="field">
+            <label for="mTextoContato">Resumo da conversa</label>
+            <textarea id="mTextoContato" class="textarea" rows="4" placeholder="Ex.: Alinhada ativação do cadastro na Ezze e renovação da carteira Auto…"></textarea>
+          </div>
+          <div class="field">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+              <input type="checkbox" id="mAtualizarVisita" checked /> Atualizar data da última visita
+            </label>
+          </div>
+          <span style="font-size:11.5px;color:var(--text-muted)">Protótipo sem backend — o registro aparece na linha do tempo apenas nesta sessão.</span>
+        </div>
+        <div class="form-dialog-foot">
+          <button type="button" class="btn btn-secondary" onclick="SchmidShell.closeModal()">Cancelar</button>
+          <button type="button" class="btn btn-primary" id="btnSalvarContato">Salvar interação</button>
+        </div>
+      `);
+      document.getElementById('btnSalvarContato').addEventListener('click', () => {
+        const canal = document.getElementById('mTipoContato').value;
+        const dt = document.getElementById('mDataContato').value || dados.refDate;
+        const txt = document.getElementById('mTextoContato').value.trim();
+        if (!txt) { SchmidShell.toast('Preencha o resumo da conversa.'); return; }
+        corr.interacoes = corr.interacoes || [];
+        corr.interacoes.unshift({ em: dt, texto: `[${canal}] ${txt}`, autor: 'Enzo (simulado)' });
+        if (document.getElementById('mAtualizarVisita').checked) corr.ultimaVisita = dt;
+        SchmidShell.closeModal();
+        SchmidShell.toast('Contato registrado na linha do tempo (simulado).');
+        renderFicha();
+      });
+    }
+
+    function openSolicitarInativacaoModal() {
+      const segsAtivas = dados.seguradoras.filter(s => {
+        const a = SchmidData.analisarVinculo(corr.vinculos && corr.vinculos[s.codigo]);
+        return a.estado !== 'sem_vinculo';
+      });
+      SchmidShell.openModal(`
+        <div class="form-dialog-head">
+          <h3 class="form-dialog-title">Solicitar inativação da corretora</h3>
+          <button type="button" class="icon-btn" onclick="SchmidShell.closeModal()" aria-label="Fechar">${SchmidShell.ICONS.close}</button>
+        </div>
+        <div class="form-dialog-body">
+          <p style="margin:0;font-size:13px;color:var(--text-secondary)">Gera um registro em <code>solicitacoes_inativacao</code>. A etapa da corretora só muda após aprovação do gestor.</p>
+          <div class="field">
+            <label for="mMotivoInat">Motivo</label>
+            <select id="mMotivoInat" class="select">
+              <option value="CNPJ baixado / inapto na Receita Federal">CNPJ baixado / inapto na Receita Federal</option>
+              <option value="SUSEP suspensa ou cancelada">SUSEP suspensa ou cancelada</option>
+              <option value="Encerrou atividades / migrou assessoria">Encerrou atividades / migrou assessoria</option>
+              <option value="Sem produção há mais de 12 meses">Sem produção há mais de 12 meses</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Seguradoras afetadas</label>
+            <div style="display:flex;flex-wrap:wrap;gap:6px">
+              ${(segsAtivas.length ? segsAtivas : dados.seguradoras.slice(0, 5)).map(s => `
+                <label class="chip" style="cursor:pointer"><input type="checkbox" class="inat-seg" value="${SchmidData.escapeHtml(s.nome)}" checked /> ${SchmidData.escapeHtml(s.nome)}</label>
+              `).join('')}
+            </div>
+          </div>
+          <div class="field">
+            <label for="mObsInat">Observação adicional</label>
+            <textarea id="mObsInat" class="textarea" rows="2" placeholder="Opcional…"></textarea>
+          </div>
+        </div>
+        <div class="form-dialog-foot">
+          <button type="button" class="btn btn-secondary" onclick="SchmidShell.closeModal()">Cancelar</button>
+          <button type="button" class="btn btn-danger" id="btnConfirmInat">Enviar solicitação</button>
+        </div>
+      `);
+      document.getElementById('btnConfirmInat').addEventListener('click', () => {
+        const motivo = document.getElementById('mMotivoInat').value;
+        const segs = Array.from(document.querySelectorAll('.inat-seg:checked')).map(i => i.value);
+        inativacaoSolicitada = { motivo, segs };
+        SchmidShell.closeModal();
+        SchmidShell.toast('Solicitação de inativação registrada para aprovação (simulado).');
+        renderFicha();
+      });
+    }
+
+    document.getElementById('btnTimelineAdd').addEventListener('click', openRegistrarContatoModal);
+    renderFicha();
+  </script>
+</body>
+</html>

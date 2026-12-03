@@ -419,3 +419,36 @@ def test_limite_convite_apaga_falhas_vencidas(owner_engine: Engine, limpa_auth: 
             .all()
         )
     assert restantes == [b"\x03"]
+
+
+def test_gestao_recusa_usuario_de_sistema(
+    auth_engine: Engine, owner_engine: Engine, tenant: uuid.UUID, gestor: uuid.UUID
+) -> None:
+    """Spec 011: "A distribuir" e "Importação planilha" nunca viram login."""
+    with owner_engine.begin() as conn:
+        distribuir, importacao = (
+            conn.execute(
+                text(
+                    "INSERT INTO usuarios (tenant_id, email, nome, papel, senha_hash, ativo,"
+                    " sistema) VALUES (:t, :e, :n, CAST(:p AS papel_usuario), :h, :a, true)"
+                    " RETURNING id"
+                ),
+                {"t": tenant, "e": e, "n": n, "p": p, "h": h, "a": a},
+            ).scalar_one()
+            for e, n, p, h, a in (
+                ("a-distribuir+x@sistema.invalid", "A distribuir", "comercial", "!sem-login", True),
+                ("importacao+x@sistema.invalid", "Importação", "administrativo", None, False),
+            )
+        )
+    token = criar_sessao(owner_engine, tenant, gestor)
+    for sql, usuario in (
+        ("SELECT auth_redefinir_acesso(:u, '\x01', null)", distribuir),
+        ("SELECT auth_reemitir_convite(:u, '\x02', null)", distribuir),
+        ("SELECT auth_alterar_usuario(:u, null, null, false, null)", distribuir),
+        ("SELECT auth_alterar_usuario(:u, null, null, true, null)", importacao),
+        ("SELECT auth_alterar_usuario(:u, null, 'gestor', null, null)", importacao),
+    ):
+        with auth_engine.begin() as conn, pytest.raises(DBAPIError) as erro:
+            com_gestor(conn, tenant, token)
+            conn.execute(text(sql), {"u": usuario})
+        assert getattr(erro.value.orig, "sqlstate", None) == "CR409", sql

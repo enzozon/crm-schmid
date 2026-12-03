@@ -1021,7 +1021,8 @@ def test_0007_desce_limpa_e_recusa_atomicamente(
     auth_engine.dispose()
     assert _alembic("downgrade", "0006").returncode == 0
     antes = _snapshot(owner_engine)
-    assert _alembic("upgrade", "head").returncode == 0
+    # só até a 0007: com migrações acima, downgrade 0006 desce a 0008 antes da recusa da 0007
+    assert _alembic("upgrade", "0007").returncode == 0
     gestor = criar_usuario(owner_engine, tenant, "g@exemplo.test", "comercial")
     with owner_engine.begin() as conn:
         a = carteira.inserir_corretor(conn, tenant, gestor, "100000001")

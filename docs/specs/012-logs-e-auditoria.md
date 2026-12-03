@@ -104,6 +104,8 @@ de `crm_app` (#42).
 Migração: `0009_auditoria_so_funcao` com `down_revision = "0007"`. O número 0008 está
 reservado ao branch da base de corretores (ainda não mesclado); se ele entrar antes,
 esta migração é rebaseada para `down_revision = "0008"` (renumerar não é preciso).
+Nota: após o rebase a cadeia terminou como 0007 -> 0009 -> 0008 -> 0008a (a 0009 ficou
+antes da 0008).
 - Upgrade: cria `auditoria_ip` e `auditoria_expurgar`; troca `auth_auditar`, `auth_limpar` e
   `portal_cota_consumir`; `REVOKE EXECUTE ... FROM PUBLIC` nas internas; `REVOKE ALL` nas
   quatro auditorias e sequências; ao fim, **inventário da ACL efetiva** (regra 9) em `DO`:

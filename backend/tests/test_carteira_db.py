@@ -63,9 +63,16 @@ def contexto(conn: Connection, tenant: uuid.UUID, token: str | None) -> None:
 
 
 class Pessoa:
-    def __init__(self, owner_engine: Engine, tenant: uuid.UUID, email: str, papel: str) -> None:
+    def __init__(
+        self,
+        owner_engine: Engine,
+        tenant: uuid.UUID,
+        email: str,
+        papel: str,
+        corretor_id: uuid.UUID | None = None,
+    ) -> None:
         self.tenant = tenant
-        self.id = criar_usuario(owner_engine, tenant, email, papel)
+        self.id = criar_usuario(owner_engine, tenant, email, papel, corretor_id=corretor_id)
         self.token = criar_sessao(owner_engine, tenant, self.id)
 
 
@@ -127,19 +134,22 @@ def sqlstate(erro: pytest.ExceptionInfo[DBAPIError]) -> str | None:
 # --- isolamento por carteira ---
 
 
-def test_comercial_ve_so_a_propria_carteira(
+def test_comercial_ve_outras_carteiras_mas_so_edita_a_propria(
     app_engine: Engine,
     tenant: uuid.UUID,
     equipe: dict[str, Pessoa],
     carteiras: dict[str, uuid.UUID],
 ) -> None:
+    """Spec 011, Q21/Q22: leitura para todo papel interno; edição só na própria carteira."""
     with app_engine.begin() as conn:
         contexto(conn, tenant, equipe["comercial_b"].token)
-        assert ids_visiveis(conn) == {carteiras["y"]}
-        alterados = conn.execute(
+        assert ids_visiveis(conn) == {carteiras["x"], carteiras["y"]}
+    with app_engine.begin() as conn, pytest.raises(DBAPIError) as erro:
+        contexto(conn, tenant, equipe["comercial_b"].token)
+        conn.execute(
             text("UPDATE corretores SET nome = 'Outro' WHERE id = :id"), {"id": carteiras["x"]}
-        ).rowcount
-        assert alterados == 0
+        )
+    assert sqlstate(erro) == "42501"
     for papel in ("administrativo", "gestor"):
         with app_engine.begin() as conn:
             contexto(conn, tenant, equipe[papel].token)
@@ -174,7 +184,11 @@ def test_forjar_papel_ou_usuario_nao_muda_nada(
             ),
             {"u": str(equipe["gestor"].id)},
         )
-        assert ids_visiveis(conn) == {carteiras["y"]}
+        with pytest.raises(DBAPIError) as erro:  # edição fora da carteira continua recusada
+            conn.execute(
+                text("UPDATE corretores SET nome = 'Outro' WHERE id = :id"), {"id": carteiras["x"]}
+            )
+    assert sqlstate(erro) == "42501"
 
 
 @pytest.mark.parametrize("sessao", ["", "nao-e-hex", "zz", "00" * 32])
@@ -275,15 +289,21 @@ def test_so_administrativo_ou_gestor_troca_responsavel(
         contexto(conn, tenant, equipe["comercial"].token)
         conn.execute(trocar, {"r": equipe["comercial_b"].id, "id": carteiras["x"]})
     assert sqlstate(erro) == "42501"
+    responsavel = text("SELECT responsavel_id FROM corretores WHERE id = :id")
     with app_engine.begin() as conn:
         contexto(conn, tenant, equipe["comercial"].token)
-        assert ids_visiveis(conn) == {carteiras["x"]}
+        assert (
+            conn.execute(responsavel, {"id": carteiras["x"]}).scalar_one() == equipe["comercial"].id
+        )
     with app_engine.begin() as conn:
         contexto(conn, tenant, equipe["administrativo"].token)
         conn.execute(trocar, {"r": equipe["comercial_b"].id, "id": carteiras["x"]})
     with app_engine.begin() as conn:
         contexto(conn, tenant, equipe["comercial_b"].token)
-        assert ids_visiveis(conn) == {carteiras["x"], carteiras["y"]}
+        assert (
+            conn.execute(responsavel, {"id": carteiras["x"]}).scalar_one()
+            == equipe["comercial_b"].id
+        )
 
 
 # --- regras de cadastro ---
@@ -565,13 +585,13 @@ def test_interacao_autor_vem_da_sessao(
             text(INTERAGIR.format(c=", autor_id", v=", :a")),
             {"t": tenant, "id": carteiras["x"], "a": equipe["gestor"].id},
         )
-    # corretor de outra carteira
-    with app_engine.begin() as conn, pytest.raises(DBAPIError, match="row-level security"):
+    # corretor de outra carteira: qualquer interno registra e lê (spec 011, Q22)
+    with app_engine.begin() as conn:
         contexto(conn, tenant, com.token)
         conn.execute(text(INTERAGIR.format(c="", v="")), {"t": tenant, "id": carteiras["y"]})
     with app_engine.begin() as conn:
         contexto(conn, tenant, equipe["comercial_b"].token)
-        assert conn.execute(text("SELECT count(*) FROM interacoes_corretor")).scalar_one() == 0
+        assert conn.execute(text("SELECT count(*) FROM interacoes_corretor")).scalar_one() == 2
     for sql in ("UPDATE interacoes_corretor SET resumo = 'x'", "DELETE FROM interacoes_corretor"):
         with app_engine.begin() as conn, pytest.raises(DBAPIError, match="permission denied"):
             contexto(conn, tenant, equipe["gestor"].token)

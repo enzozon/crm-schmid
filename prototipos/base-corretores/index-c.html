@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Base de Corretores (Variação C · Cards) · Schmid CRM</title>
+  <link rel="icon" type="image/jpeg" href="../assets/logo-schmid.jpg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="estilo.css" />
+  <script src="dados.exemplo.js"></script>
+  <script src="dados.js" onerror="void 0"></script>
+  <script src="shell.js"></script>
+  <script src="lista-core.js"></script>
+</head>
+<body>
+  <div id="appRoot">
+    <div class="page-header">
+      <div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <h1 class="page-title">Base de Corretores</h1>
+          <span class="badge badge-info">Variação C · Cards</span>
+        </div>
+        <p class="page-desc">Leitura visual por corretora com selos Receita/SUSEP, vínculos agrupados por status e agenda de visitas sem rolagem horizontal.</p>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <div id="variantSwitchMount"></div>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnTopExport">Exportar Excel (.xlsx)</button>
+      </div>
+    </div>
+
+    <div class="kpi-grid" id="kpiStrip"></div>
+
+    <div class="filter-bar">
+      <div class="filter-row">
+        <div class="search-box">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>
+          <input type="search" id="fBusca" class="input" placeholder="Buscar por razão social, fantasia, CNPJ ou SUSEP…" />
+        </div>
+        <select id="fSeguradora" class="select"></select>
+        <select id="fStatus" class="select"></select>
+        <select id="fEtapa" class="select">
+          <option value="">Etapa: Todas</option>
+          <option value="ativo">Ativo</option>
+          <option value="prospecto">Prospecto</option>
+          <option value="em_contato">Em contato</option>
+          <option value="negociando">Negociando</option>
+          <option value="inativo">Inativo</option>
+          <option value="encerrado">Encerrado</option>
+          <option value="perdido">Perdido</option>
+        </select>
+        <select id="fCidade" class="select"></select>
+        <select id="fResponsavel" class="select"></select>
+        <select id="fReceita" class="select">
+          <option value="">Receita: Todas</option>
+          <option value="ATIVA">Ativa</option>
+          <option value="inativa">Inativa</option>
+          <option value="nao_consultada">Não consultada</option>
+        </select>
+        <select id="fVisita" class="select">
+          <option value="">Visita: Todas</option>
+          <option value="atrasada">Atrasadas</option>
+          <option value="breve">Próx. 7 dias</option>
+          <option value="sem_agenda">Sem agenda</option>
+        </select>
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+        <div class="legend-bar">
+          <span><i class="legend-swatch confere"></i>Confere</span>
+          <span><i class="legend-swatch diverge"></i>Diverge (!)</span>
+          <span><i class="legend-swatch nao_verificado"></i>Não verificado</span>
+          <span><i class="legend-swatch sem_vinculo"></i>Sem vínculo</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <div class="chips-strip" id="activeChips" hidden></div>
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-muted);cursor:pointer">
+            <input type="checkbox" id="chkAllCards" /> Selecionar página
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <div class="batch-bar" id="batchBar" hidden>
+      <div class="batch-bar-left"><span id="batchCount">0 selecionadas</span></div>
+      <div class="batch-bar-right">
+        <button type="button" class="btn btn-primary btn-sm" id="btnBatchAssign">Atribuir responsável</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnBatchExport">Exportar selecionadas (.xlsx)</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnBatchClear">Limpar</button>
+      </div>
+    </div>
+
+    <div class="cards-grid" id="cardsGrid"></div>
+
+    <div class="card" style="margin-top:14px;overflow:hidden">
+      <div class="pager-bar" style="border-top:none">
+        <div id="pagerInfo"></div>
+        <div class="pager-controls">
+          <select id="pageSizeSel" class="select" style="height:27px;padding:2px 8px;font-size:12px">
+            <option value="12">12 cards / página</option>
+            <option value="24">24 cards / página</option>
+            <option value="48">48 cards / página</option>
+          </select>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnPrevPage">Anterior</button>
+          <span id="pagerPage" class="tabular" style="padding:0 6px"></span>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnNextPage">Próxima</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    SchmidShell.mount({
+      activeNav: 'base',
+      breadcrumb: [{ label: 'Base de Corretores', href: 'index.html' }, { label: 'Variação C · Cards' }]
+    });
+
+    document.getElementById('variantSwitchMount').innerHTML = SchmidShell.renderVariantSwitch('lista', 'index-c.html');
+
+    let api = null;
+    api = BaseLista.init({
+      defaultPageSize: 12,
+      renderBody({ dados, state, rows }) {
+        const grid = document.getElementById('cardsGrid');
+        const chkAll = document.getElementById('chkAllCards');
+        chkAll.checked = rows.length > 0 && rows.every(r => state.selected.has(r.id));
+
+        if (!rows.length) {
+          grid.innerHTML = '<div class="card" style="grid-column:1/-1"><div class="empty-state"><h3>Nenhuma corretora encontrada</h3><p>Limpe ou altere os filtros acima.</p></div></div>';
+          return;
+        }
+
+        grid.innerHTML = rows.map(c => {
+          const isSel = state.selected.has(c.id);
+          const cnt = SchmidData.contarDivergenciasCorretor(c, dados.seguradoras);
+          const atr = SchmidData.isVisitaAtrasada(c, dados.refDate);
+          const vinculosPresentes = dados.seguradoras.filter(s => {
+            const a = SchmidData.analisarVinculo(c.vinculos && c.vinculos[s.codigo]);
+            return a.estado !== 'sem_vinculo';
+          });
+
+          return `<article class="corr-card${isSel ? ' selected' : ''}">
+            <div class="corr-card-head">
+              <div style="display:flex;gap:9px;align-items:flex-start;min-width:0">
+                <input type="checkbox" class="card-chk" data-id="${SchmidData.escapeHtml(c.id)}" ${isSel ? 'checked' : ''} style="margin-top:3px" aria-label="Selecionar ${SchmidData.escapeHtml(c.nome)}" />
+                <div style="min-width:0">
+                  <a href="ficha.html?id=${encodeURIComponent(c.id)}" class="corr-card-title" style="display:block">${SchmidData.escapeHtml(c.nome)}</a>
+                  ${c.nomeFantasia ? `<div style="font-size:12px;color:var(--text-muted)">${SchmidData.escapeHtml(c.nomeFantasia)}</div>` : ''}
+                </div>
+              </div>
+              ${SchmidData.etapaBadge(c.etapa)}
+            </div>
+
+            <div class="corr-card-meta">
+              <span class="mono">${SchmidData.escapeHtml(c.cnpj || 'Sem CNPJ')}</span>
+              <span>${c.cidade ? `${SchmidData.escapeHtml(c.cidade)}/${SchmidData.escapeHtml(c.uf || 'ES')}` : '<strong style="color:var(--warn-text)">Sem cidade</strong>'}</span>
+              <span>Resp.: <strong>${SchmidData.escapeHtml(c.responsavel || 'A distribuir')}</strong></span>
+            </div>
+
+            <div style="display:flex;gap:5px;flex-wrap:wrap">
+              ${SchmidData.receitaBadge(c.situacaoReceita)}
+              ${SchmidData.susepBadge(c.susepSituacao, c.susep)}
+              ${cnt.diverge ? `<span class="badge badge-error">${cnt.diverge} divergência${cnt.diverge > 1 ? 's' : ''}</span>` : ''}
+            </div>
+
+            <div>
+              <div style="font-size:11px;color:var(--text-muted);margin-bottom:5px;font-weight:600">Vínculos (${vinculosPresentes.length} de ${dados.seguradoras.length} seguradoras)</div>
+              <div class="corr-card-ins">
+                ${vinculosPresentes.length
+                  ? vinculosPresentes.map(s => SchmidData.renderVinculoChip(c.vinculos[s.codigo], s.nome, { showName: SchmidData.SEG_SIGLA[s.codigo] || s.nome.slice(0,3) })).join('')
+                  : '<span class="vchip sem_vinculo">Sem vínculos registrados</span>'}
+              </div>
+            </div>
+
+            <div class="corr-card-foot">
+              <span>${(c.contatos && c.contatos.length) ? `${c.contatos.length} contato(s)` : '<strong style="color:var(--warn-text)">Sem contato</strong>'} · Próx. visita: <strong style="color:${atr ? 'var(--error-text)' : 'var(--text-primary)'}">${SchmidData.fmtDate(c.proximaVisita)}</strong></span>
+              <a href="ficha.html?id=${encodeURIComponent(c.id)}" class="btn btn-secondary btn-sm">Abrir ficha →</a>
+            </div>
+          </article>`;
+        }).join('');
+
+        grid.querySelectorAll('.card-chk').forEach(chk => {
+          chk.addEventListener('change', () => {
+            if (chk.checked) state.selected.add(chk.dataset.id);
+            else state.selected.delete(chk.dataset.id);
+            api.render();
+          });
+        });
+      }
+    });
+
+    document.getElementById('chkAllCards').addEventListener('change', e => api.toggleSelectAllPage(e.target.checked));
+  </script>
+</body>
+</html>

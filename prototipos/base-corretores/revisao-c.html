@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fila de Revisão (Variação C · Lote Pré-aprovados) · Schmid CRM</title>
+  <link rel="icon" type="image/jpeg" href="../assets/logo-schmid.jpg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="estilo.css" />
+  <script src="dados.exemplo.js"></script>
+  <script src="dados.js" onerror="void 0"></script>
+  <script src="shell.js"></script>
+  <script src="revisao-core.js"></script>
+</head>
+<body>
+  <div id="appRoot">
+    <div class="page-header">
+      <div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <h1 class="page-title">Fila de Revisão</h1>
+          <span class="badge badge-info">Variação C · Lista com Lote</span>
+        </div>
+        <p class="page-desc">Triagem rápida em tabela: aprove em 1 clique todos os itens pré-aprovados (score ≥ 92, candidato único) e foque nos casos ambíguos.</p>
+      </div>
+      <div id="variantSwitchMount"></div>
+    </div>
+
+    <!-- Banner de aprovação em lote para pré-aprovados -->
+    <div class="panel" id="preBanner" style="margin-bottom:14px;border-color:var(--accent-border);background:linear-gradient(135deg, rgba(232,183,52,.11), transparent 70%), var(--bg-surface);display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap">
+      <div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <span class="badge badge-success">★ Alta confiança (Q7)</span>
+          <strong id="preBannerTitle" style="font-size:14.5px">0 itens pré-aprovados aguardando confirmação</strong>
+        </div>
+        <div style="font-size:12.5px;color:var(--text-secondary);margin-top:3px">Matches por nome com score ≥ 92 e candidato único, ou divergências com fonte oficial verificada.</div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button type="button" class="btn btn-secondary btn-sm" id="btnSelectPre">Selecionar pré-aprovados</button>
+        <button type="button" class="btn btn-primary" id="btnApproveAllPre">Aprovar todos os pré-aprovados</button>
+      </div>
+    </div>
+
+    <!-- Filtros + abas -->
+    <div class="filter-bar">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+        <div class="chips-strip" id="tabStrip"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <select id="fTipo" class="select" style="height:30px;font-size:12px"></select>
+          <select id="fSeg" class="select" style="height:30px;font-size:12px"></select>
+          <strong class="tabular" id="progText" style="font-size:12.5px;color:var(--text-muted)"></strong>
+        </div>
+      </div>
+    </div>
+
+    <!-- Barra de lote para seleção manual -->
+    <div class="batch-bar" id="batchBar" hidden>
+      <div class="batch-bar-left"><span id="batchCount">0 itens selecionados</span></div>
+      <div class="batch-bar-right">
+        <button type="button" class="btn btn-primary btn-sm" id="btnBatchApprove">Aprovar selecionados</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnBatchIgnore">Ignorar selecionados</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnBatchClear">Limpar seleção</button>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <div class="table-scroll" style="max-height:calc(100vh - 340px)">
+        <table class="data-table" style="min-width:980px">
+          <thead>
+            <tr>
+              <th style="width:34px;text-align:center"><input type="checkbox" id="chkAll" aria-label="Selecionar todos" /></th>
+              <th>Item / Tipo</th>
+              <th>Origem / Resumo</th>
+              <th>Principal candidato na base</th>
+              <th style="width:120px">Score</th>
+              <th style="width:280px;text-align:right">Decisão rápida</th>
+            </tr>
+          </thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    SchmidShell.mount({
+      activeNav: 'revisao',
+      breadcrumb: [{ label: 'Fila de Revisão', href: 'revisao.html' }, { label: 'Variação C · Lote Pré-aprovados' }],
+      wide: true
+    });
+    document.getElementById('variantSwitchMount').innerHTML = SchmidShell.renderVariantSwitch('fila', 'revisao-c.html');
+
+    const dados = SchmidData.getDados();
+    const decisions = new Map();
+    const selected = new Set();
+    let tab = 'todos'; // todos | pre | manual | decididos
+    let filterTipo = '';
+    let filterSeg = '';
+
+    const tipoCounts = {};
+    dados.fila.forEach(f => { tipoCounts[f.tipo] = (tipoCounts[f.tipo] || 0) + 1; });
+    document.getElementById('fTipo').innerHTML = '<option value="">Tipo: Todos</option>' +
+      Object.entries(tipoCounts).map(([t, n]) => `<option value="${t}">${SchmidData.escapeHtml((SchmidData.TIPO_FILA_META[t] || {}).label || t)} (${n})</option>`).join('');
+    const segsFila = Array.from(new Set(dados.fila.map(f => f.seguradora).filter(Boolean))).sort();
+    document.getElementById('fSeg').innerHTML = '<option value="">Seguradora: Todas</option><option value="__sem">Base / Receita / SUSEP</option>' +
+      segsFila.map(s => `<option value="${SchmidData.escapeHtml(s)}">${SchmidData.escapeHtml(s)}</option>`).join('');
+
+    function getFiltered() {
+      return dados.fila.filter(f => {
+        if (filterTipo && f.tipo !== filterTipo) return false;
+        if (filterSeg === '__sem' && f.seguradora) return false;
+        else if (filterSeg && filterSeg !== '__sem' && f.seguradora !== filterSeg) return false;
+        const isDone = decisions.has(f.id);
+        if (tab === 'pre' && (!f.preAprovar || isDone)) return false;
+        if (tab === 'manual' && (f.preAprovar || isDone)) return false;
+        if (tab === 'decididos' && !isDone) return false;
+        return true;
+      });
+    }
+
+    function render() {
+      const prePendentes = dados.fila.filter(f => f.preAprovar && !decisions.has(f.id));
+      const manPendentes = dados.fila.filter(f => !f.preAprovar && !decisions.has(f.id));
+      document.getElementById('preBannerTitle').textContent = prePendentes.length
+        ? `${prePendentes.length} itens pré-aprovados prontos para aprovação em lote`
+        : 'Todos os itens pré-aprovados já foram decididos!';
+      document.getElementById('btnApproveAllPre').disabled = prePendentes.length === 0;
+      document.getElementById('btnSelectPre').disabled = prePendentes.length === 0;
+      document.getElementById('progText').textContent = `${decisions.size} de ${dados.fila.length} decididos`;
+
+      const tabs = [
+        { k: 'todos', l: `Todos (${dados.fila.length})` },
+        { k: 'pre', l: `★ Pré-aprovados (${prePendentes.length})` },
+        { k: 'manual', l: `Análise manual (${manPendentes.length})` },
+        { k: 'decididos', l: `Decididos (${decisions.size})` }
+      ];
+      const strip = document.getElementById('tabStrip');
+      strip.innerHTML = tabs.map(t => `<button type="button" class="chip${tab === t.k ? ' active' : ''}" data-tab="${t.k}">${t.l}</button>`).join('');
+      strip.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => { tab = b.dataset.tab; render(); }));
+
+      const batchBar = document.getElementById('batchBar');
+      batchBar.hidden = selected.size === 0;
+      document.getElementById('batchCount').textContent = `${selected.size} ${selected.size === 1 ? 'item selecionado' : 'itens selecionados'}`;
+
+      const list = getFiltered();
+      document.getElementById('chkAll').checked = list.length > 0 && list.every(f => selected.has(f.id));
+
+      const tbody = document.getElementById('tbody');
+      if (!list.length) {
+        tbody.innerHTML = '<tr><td colspan="6"><div class="empty-state"><h3>Nenhum item nesta aba</h3></div></td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = list.map(it => {
+        const tm = SchmidData.TIPO_FILA_META[it.tipo] || { label: it.tipo, cls: 'badge-neutral' };
+        const top = it.candidatos && it.candidatos[0];
+        const sc = top ? Number(top.score || 0) : null;
+        const dec = decisions.get(it.id);
+        const isSel = selected.has(it.id);
+
+        return `<tr class="${isSel ? 'selected' : ''}" style="cursor:default;opacity:${dec ? 0.68 : 1}">
+          <td style="text-align:center"><input type="checkbox" class="r-chk" data-id="${it.id}" ${isSel ? 'checked' : ''} /></td>
+          <td>
+            <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">
+              <span class="mono" style="font-size:11px;color:var(--text-muted)">#${it.id}</span>
+              <span class="badge ${tm.cls}" style="font-size:10.5px">${SchmidData.escapeHtml(tm.label)}</span>
+              ${it.preAprovar ? '<span class="badge badge-success" style="font-size:10px">★ Pré</span>' : ''}
+            </div>
+            <div style="font-size:11.5px;color:var(--text-muted);margin-top:3px">${SchmidData.escapeHtml(it.seguradora || 'Base / Receita / SUSEP')}</div>
+          </td>
+          <td style="max-width:340px">
+            <div style="font-weight:600;color:var(--text-primary);line-height:1.3">${SchmidData.escapeHtml(it.resumo)}</div>
+            ${it.motivo ? `<div style="font-size:11.5px;color:var(--text-muted);margin-top:2px">${SchmidData.escapeHtml(it.motivo)}</div>` : ''}
+          </td>
+          <td>
+            ${top
+              ? `<div style="font-weight:600;font-size:12.5px">${SchmidData.escapeHtml(top.nome)}</div>
+                 <div class="mono" style="font-size:11px;color:var(--text-muted)">${SchmidData.escapeHtml(top.cnpj || '—')}${it.candidatos.length > 1 ? ` · +${it.candidatos.length - 1} candidato(s)` : ''}</div>`
+              : '<span style="color:var(--text-muted);font-size:12px">Sem candidato</span>'}
+          </td>
+          <td>
+            ${sc !== null ? `<div class="score-row"><div class="score-bar"><div class="score-fill ${FilaRevisao.scoreClass(sc)}" style="width:${Math.min(100, sc)}%"></div></div><span class="tabular" style="font-size:11.5px;font-weight:700">${sc.toFixed(0)}%</span></div>` : '—'}
+          </td>
+          <td style="text-align:right;white-space:nowrap">
+            ${dec
+              ? `<span class="badge ${(FilaRevisao.DECISAO_META[dec.acao] || {}).cls}">${(FilaRevisao.DECISAO_META[dec.acao] || {}).label}</span>
+                 <button type="button" class="btn btn-ghost btn-sm" data-undo="${it.id}">Desfazer</button>`
+              : `<button type="button" class="btn btn-primary btn-sm" data-row-act="aprovar" data-id="${it.id}">Aprovar</button>
+                 <button type="button" class="btn btn-secondary btn-sm" data-row-act="trocar" data-id="${it.id}">Trocar</button>
+                 <button type="button" class="btn btn-secondary btn-sm" data-row-act="nova" data-id="${it.id}">Nova</button>
+                 <button type="button" class="btn btn-ghost btn-sm" data-row-act="ignorar" data-id="${it.id}">Ignorar</button>`}
+          </td>
+        </tr>`;
+      }).join('');
+
+      tbody.querySelectorAll('.r-chk').forEach(c => {
+        c.addEventListener('change', () => {
+          const id = Number(c.dataset.id);
+          if (c.checked) selected.add(id); else selected.delete(id);
+          render();
+        });
+      });
+
+      tbody.querySelectorAll('[data-row-act]').forEach(b => {
+        b.addEventListener('click', () => {
+          const item = dados.fila.find(x => x.id === Number(b.dataset.id));
+          const act = b.dataset.rowAct;
+          if (act === 'trocar') {
+            FilaRevisao.openTrocarModal(item, dados, det => { decisions.set(item.id, { acao: 'trocar', detalhe: det }); selected.delete(item.id); render(); });
+          } else {
+            decisions.set(item.id, { acao: act, detalhe: 'Decisão individual' });
+            selected.delete(item.id);
+            SchmidShell.toast(`Item #${item.id}: ${(FilaRevisao.DECISAO_META[act] || {}).label} (simulado).`);
+            render();
+          }
+        });
+      });
+
+      tbody.querySelectorAll('[data-undo]').forEach(b => {
+        b.addEventListener('click', () => { decisions.delete(Number(b.dataset.undo)); render(); });
+      });
+    }
+
+    document.getElementById('chkAll').addEventListener('change', e => {
+      getFiltered().forEach(f => e.target.checked ? selected.add(f.id) : selected.delete(f.id));
+      render();
+    });
+    document.getElementById('btnSelectPre').addEventListener('click', () => {
+      dados.fila.forEach(f => { if (f.preAprovar && !decisions.has(f.id)) selected.add(f.id); });
+      tab = 'pre';
+      render();
+      SchmidShell.toast(`${selected.size} itens pré-aprovados selecionados.`);
+    });
+    document.getElementById('btnApproveAllPre').addEventListener('click', () => {
+      let n = 0;
+      dados.fila.forEach(f => {
+        if (f.preAprovar && !decisions.has(f.id)) {
+          decisions.set(f.id, { acao: 'aprovar', detalhe: 'Aprovado em lote (pré-aprovado)' });
+          selected.delete(f.id);
+          n++;
+        }
+      });
+      SchmidShell.toast(`${n} itens pré-aprovados confirmados em lote (simulado).`);
+      render();
+    });
+    document.getElementById('btnBatchApprove').addEventListener('click', () => {
+      const n = selected.size;
+      selected.forEach(id => decisions.set(id, { acao: 'aprovar', detalhe: 'Aprovado em lote' }));
+      selected.clear();
+      SchmidShell.toast(`${n} itens aprovados em lote (simulado).`);
+      render();
+    });
+    document.getElementById('btnBatchIgnore').addEventListener('click', () => {
+      const n = selected.size;
+      selected.forEach(id => decisions.set(id, { acao: 'ignorar', detalhe: 'Ignorado em lote' }));
+      selected.clear();
+      SchmidShell.toast(`${n} itens ignorados em lote (simulado).`);
+      render();
+    });
+    document.getElementById('btnBatchClear').addEventListener('click', () => { selected.clear(); render(); });
+    document.getElementById('fTipo').addEventListener('change', e => { filterTipo = e.target.value; render(); });
+    document.getElementById('fSeg').addEventListener('change', e => { filterSeg = e.target.value; render(); });
+
+    render();
+  </script>
+</body>
+</html>

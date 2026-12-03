@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Conferência & Divergências · Schmid CRM</title>
+  <link rel="icon" type="image/jpeg" href="../assets/logo-schmid.jpg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="estilo.css" />
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
+  <script src="dados.exemplo.js"></script>
+  <script src="dados.js" onerror="void 0"></script>
+  <script src="shell.js"></script>
+</head>
+<body>
+  <div id="appRoot">
+    <!-- Hero resumo (padrão Grafite Pro + Dashboard) -->
+    <section class="hero-banner">
+      <div class="hero-inner">
+        <div>
+          <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>Conferência da base · Spec 011</div>
+          <h1 class="page-title" style="font-size:24px">Conferência & Divergências</h1>
+          <p class="page-desc" style="max-width:66ch">Cruzamento entre a planilha histórica, os 7 portais/CSV das seguradoras, a Receita Federal e a SUSEP. Clique em qualquer barra ou célula para ir direto à corretora.</p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <a href="revisao.html" class="btn btn-primary">Abrir fila de revisão (<span id="heroFilaN">0</span>)</a>
+          <a href="index.html?vinculo=diverge" class="btn btn-secondary">Ver divergências na base</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6 KPIs -->
+    <div class="kpi-grid" id="confKpis"></div>
+
+    <!-- Gráficos ECharts -->
+    <div class="dash-grid">
+      <section class="panel c7">
+        <div class="section-head">
+          <div>
+            <h2 class="section-title diamond">Divergências e cobertura por seguradora</h2>
+            <p class="section-sub">Comparativo de vínculos verificados (confere × diverge) vs. apenas planilha nas 13 seguradoras. Clique numa barra para filtrar.</p>
+          </div>
+          <div class="legend-bar" style="gap:10px;font-size:11.5px">
+            <span><i class="legend-swatch confere"></i>Confere</span>
+            <span><i class="legend-swatch diverge"></i>Diverge</span>
+            <span><i class="legend-swatch nao_verificado"></i>Não verificado</span>
+          </div>
+        </div>
+        <div class="chart-box" id="chSeguradoras"></div>
+      </section>
+
+      <section class="panel c5">
+        <div class="section-head">
+          <div>
+            <h2 class="section-title diamond">Saúde cadastral da base</h2>
+            <p class="section-sub">Composição por etapa comercial e pendências de higienização</p>
+          </div>
+        </div>
+        <div class="chart-box short" id="chEtapas"></div>
+        <div id="saudeLista" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px"></div>
+      </section>
+
+      <!-- Matriz Corretora x Seguradora (Heatmap ECharts + opção Grade HTML) -->
+      <section class="panel c12">
+        <div class="section-head">
+          <div>
+            <h2 class="section-title diamond">Matriz Corretora × Seguradora</h2>
+            <p class="section-sub">Mapa de calor das corretoras prioritárias (ordenadas por número de divergências). Clique numa célula para abrir a ficha.</p>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <div class="chips-strip" id="heatFilterStrip">
+              <button type="button" class="chip active" data-hf="diverge">Com divergências</button>
+              <button type="button" class="chip" data-hf="top20">Top 20 da base</button>
+            </div>
+            <div class="chips-strip" id="heatModeStrip">
+              <button type="button" class="chip active" data-hm="echarts">Heatmap ECharts</button>
+              <button type="button" class="chip" data-hm="grade">Grade colorida</button>
+            </div>
+          </div>
+        </div>
+        <div class="chart-box tall" id="chHeatmap"></div>
+        <div id="htmlMatrixWrap" hidden class="table-wrap" style="border-radius:var(--radius-md)">
+          <div class="table-scroll" style="max-height:440px">
+            <table class="data-table dense" id="htmlMatrixTable"></table>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Listas de Ação -->
+    <section class="panel">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title diamond">Listas de ação prioritárias</h2>
+          <p class="section-sub">Ações geradas automaticamente a partir das divergências, situação na Receita/SUSEP e fila de revisão</p>
+        </div>
+        <div class="chips-strip" id="actionTabs"></div>
+      </div>
+      <div class="table-wrap" style="border-radius:var(--radius-md)">
+        <div class="table-scroll" style="max-height:380px;min-height:160px">
+          <table class="data-table" id="actionTable"></table>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    SchmidShell.mount({
+      activeNav: 'conferencia',
+      breadcrumb: [{ label: 'Conferência & Divergências' }],
+      wide: true
+    });
+
+    const dados = SchmidData.getDados();
+    const k = dados.kpis;
+    document.getElementById('heroFilaN').textContent = String(k.filaAberta);
+
+    // 6 KPIs
+    const kpiCards = [
+      { label: '% Verificado', val: `${k.verificadosPct}%`, sub: 'Vínculos conferidos em portais/CSV', hero: true, pct: k.verificadosPct, href: 'index.html?vinculo=confere' },
+      { label: 'Divergências', val: k.divergencias, sub: 'Status verificado ≠ planilha', danger: true, href: 'index.html?vinculo=diverge' },
+      { label: 'Inativas na Receita', val: k.inativasReceita, sub: 'BAIXADA, INAPTA ou SUSPENSA', href: 'index.html?receita=inativa' },
+      { label: 'Sem contato', val: k.semContato, sub: 'Corretoras sem telefone/contato', href: 'index.html' },
+      { label: 'Sem cidade', val: k.semCidade, sub: 'Elegíveis a preenchimento Receita', href: 'index.html?cidade=__sem' },
+      { label: 'Visitas atrasadas', val: k.visitasAtrasadas, sub: `Referência ${SchmidData.fmtDate(dados.refDate)}`, href: 'index.html?visita=atrasada' }
+    ];
+    document.getElementById('confKpis').innerHTML = kpiCards.map(c => `
+      <a href="${c.href}" class="kpi-card clickable${c.hero ? ' hero-kpi' : ''}">
+        <span class="kpi-label"><span>${c.label}</span>${c.danger ? '<span class="badge badge-error" style="padding:0 6px;font-size:10px">Prioridade</span>' : ''}</span>
+        <span class="kpi-value tabular">${c.val}</span>
+        <span class="kpi-sub">${c.sub}</span>
+        ${c.pct !== undefined ? `<div class="kpi-bar"><span style="width:${Math.min(100, c.pct)}%"></span></div>` : ''}
+      </a>
+    `).join('');
+
+    // Per-insurer stats
+    const segStats = dados.seguradoras.map(s => {
+      let confere = 0, diverge = 0, naoVerif = 0, sem = 0;
+      dados.corretores.forEach(c => {
+        const a = SchmidData.analisarVinculo(c.vinculos && c.vinculos[s.codigo]);
+        if (a.estado === 'confere') confere++;
+        else if (a.estado === 'diverge') diverge++;
+        else if (a.estado === 'nao_verificado') naoVerif++;
+        else sem++;
+      });
+      return { ...s, confere, diverge, naoVerif, sem };
+    });
+
+    // Saúde cadastral mini cards
+    const semSusep = dados.corretores.filter(c => !c.susep || c.susepSituacao !== 'ATIVO').length;
+    const preFila = dados.fila.filter(f => f.preAprovar).length;
+    document.getElementById('saudeLista').innerHTML = [
+      { l: 'SUSEP pendente/suspensa', v: semSusep, href: 'revisao.html' },
+      { l: 'Pré-aprovados na fila', v: preFila, href: 'revisao-c.html' },
+      { l: 'Ativos na base', v: k.ativos, href: 'index.html?etapa=ativo' },
+      { l: 'Prospectos', v: k.prospectos, href: 'index.html?etapa=prospecto' }
+    ].map(x => `
+      <a href="${x.href}" style="background:var(--bg-surface-subtle);border:1px solid var(--border-hairline);border-radius:var(--radius-sm);padding:8px 10px;display:flex;justify-content:space-between;align-items:center">
+        <span style="font-size:12px;color:var(--text-secondary)">${x.l}</span>
+        <strong class="tabular" style="font-size:14px">${x.v}</strong>
+      </a>
+    `).join('');
+
+    // Heatmap state
+    let heatFilter = 'diverge';
+    let heatMode = 'echarts';
+    const charts = [];
+
+    function getHeatRows() {
+      const scored = dados.corretores.map(c => ({
+        c,
+        cnt: SchmidData.contarDivergenciasCorretor(c, dados.seguradoras)
+      }));
+      scored.sort((a, b) => (b.cnt.diverge - a.cnt.diverge) || (b.cnt.confere - a.cnt.confere) || a.c.nome.localeCompare(b.c.nome, 'pt-BR'));
+      const filtered = heatFilter === 'diverge' ? scored.filter(x => x.cnt.diverge > 0) : scored;
+      return (filtered.length ? filtered : scored).slice(0, 20).map(x => x.c);
+    }
+
+    function themeColors() {
+      const isLight = SchmidShell.getTheme() === 'light';
+      return {
+        text: isLight ? '#1A1A19' : '#FBFCFB',
+        muted: isLight ? '#595954' : '#A3AAB5',
+        line: isLight ? 'rgba(26,26,25,0.10)' : 'rgba(251,252,251,0.08)',
+        tipBg: isLight ? '#FBFCFB' : '#2A313D',
+        tipBorder: isLight ? '#D8D8D4' : '#3F4753',
+        confere: isLight ? '#22863A' : '#7FD69A',
+        diverge: isLight ? '#C62828' : '#E05A50',
+        naoVerif: isLight ? '#2563EB' : '#5EA0F3',
+        sem: isLight ? '#E6E6E0' : '#232933',
+        gold: '#E8B734'
+      };
+    }
+
+    function renderHtmlMatrix() {
+      const rows = getHeatRows();
+      const tbl = document.getElementById('htmlMatrixTable');
+      tbl.innerHTML = `<thead><tr>
+        <th class="sticky-2" style="left:0">Corretora</th>
+        ${dados.seguradoras.map(s => `<th class="ins-col" title="${SchmidData.escapeHtml(s.nome)}">${SchmidData.escapeHtml(SchmidData.SEG_SIGLA[s.codigo] || s.nome.slice(0,3))}</th>`).join('')}
+      </tr></thead><tbody>${rows.map(c => `
+        <tr onclick="window.location.href='ficha.html?id=${encodeURIComponent(c.id)}'">
+          <td class="sticky-2" style="left:0"><span class="corr-name">${SchmidData.escapeHtml(c.nome)}</span></td>
+          ${dados.seguradoras.map(s => `<td class="ins-col">${SchmidData.renderVinculoChip(c.vinculos && c.vinculos[s.codigo], s.nome)}</td>`).join('')}
+        </tr>
+      `).join('')}</tbody>`;
+    }
+
+    function renderCharts() {
+      charts.forEach(ch => ch.dispose());
+      charts.length = 0;
+
+      const heatEl = document.getElementById('chHeatmap');
+      const matWrap = document.getElementById('htmlMatrixWrap');
+
+      if (typeof window.echarts === 'undefined') {
+        document.getElementById('chSeguradoras').innerHTML = '<div class="empty-state"><h3>ECharts CDN indisponível offline</h3><p>Conecte-se à internet para ver os gráficos ECharts ou use a Grade colorida abaixo.</p></div>';
+        document.getElementById('chEtapas').innerHTML = '<div class="empty-state"><p>Gráfico ECharts requer conexão com CDN.</p></div>';
+        heatEl.hidden = true;
+        matWrap.hidden = false;
+        renderHtmlMatrix();
+        return;
+      }
+
+      const tc = themeColors();
+
+      // 1. Bar chart: Divergências e Cobertura por Seguradora
+      const chSeg = echarts.init(document.getElementById('chSeguradoras'));
+      charts.push(chSeg);
+      chSeg.setOption({
+        backgroundColor: 'transparent',
+        tooltip: {
+          trigger: 'axis',
+          axisPointer: { type: 'shadow' },
+          backgroundColor: tc.tipBg,
+          borderColor: tc.tipBorder,
+          textStyle: { color: tc.text, fontFamily: 'Hanken Grotesk, sans-serif' }
+        },
+        grid: { left: 82, right: 20, top: 12, bottom: 26 },
+        xAxis: {
+          type: 'value',
+          axisLabel: { color: tc.muted, fontSize: 11 },
+          splitLine: { lineStyle: { color: tc.line } }
+        },
+        yAxis: {
+          type: 'category',
+          inverse: true,
+          data: segStats.map(s => s.nome),
+          axisLabel: { color: tc.text, fontSize: 12, fontWeight: 600 },
+          axisLine: { lineStyle: { color: tc.line } }
+        },
+        series: [
+          { name: 'Confere', type: 'bar', stack: 'tot', barMaxWidth: 16, itemStyle: { color: tc.confere, borderRadius: [0,0,0,0] }, data: segStats.map(s => s.confere) },
+          { name: 'Diverge', type: 'bar', stack: 'tot', barMaxWidth: 16, itemStyle: { color: tc.diverge }, data: segStats.map(s => s.diverge) },
+          { name: 'Não verificado', type: 'bar', stack: 'tot', barMaxWidth: 16, itemStyle: { color: tc.naoVerif, borderRadius: [0,3,3,0] }, data: segStats.map(s => s.naoVerif) }
+        ]
+      });
+      chSeg.on('click', params => {
+        const seg = segStats[params.dataIndex];
+        if (!seg) return;
+        const vin = params.seriesName === 'Diverge' ? '&vinculo=diverge' : (params.seriesName === 'Confere' ? '&vinculo=confere' : '');
+        window.location.href = `index.html?seguradora=${encodeURIComponent(seg.codigo)}${vin}`;
+      });
+
+      // 2. Donut: Composição por Etapa
+      const etapaCounts = {};
+      dados.corretores.forEach(c => { etapaCounts[c.etapa] = (etapaCounts[c.etapa] || 0) + 1; });
+      const chEt = echarts.init(document.getElementById('chEtapas'));
+      charts.push(chEt);
+      chEt.setOption({
+        backgroundColor: 'transparent',
+        tooltip: {
+          trigger: 'item',
+          backgroundColor: tc.tipBg,
+          borderColor: tc.tipBorder,
+          textStyle: { color: tc.text, fontFamily: 'Hanken Grotesk, sans-serif' }
+        },
+        legend: { bottom: 0, textStyle: { color: tc.muted, fontSize: 11 }, itemWidth: 10, itemHeight: 10 },
+        series: [{
+          type: 'pie',
+          radius: ['52%', '74%'],
+          center: ['50%', '43%'],
+          label: { show: false },
+          itemStyle: { borderColor: SchmidShell.getTheme() === 'light' ? '#FBFCFB' : '#232933', borderWidth: 2 },
+          color: [tc.confere, tc.naoVerif, tc.gold, '#F59E0B', tc.diverge, '#6B7280', '#9CA3AF'],
+          data: Object.entries(etapaCounts).map(([et, val]) => ({
+            name: (SchmidData.ETAPA_META[et] || {}).label || et,
+            value: val
+          }))
+        }]
+      });
+
+      // 3. Heatmap Matriz Corretora x Seguradora
+      if (heatMode === 'grade') {
+        heatEl.hidden = true;
+        matWrap.hidden = false;
+        renderHtmlMatrix();
+      } else {
+        heatEl.hidden = false;
+        matWrap.hidden = true;
+        const heatRows = getHeatRows();
+        const segNames = dados.seguradoras.map(s => s.nome);
+        const corrNames = heatRows.map(c => c.nome.length > 28 ? c.nome.slice(0, 27) + '…' : c.nome);
+        const heatData = [];
+        // 0 = sem_vinculo, 1 = nao_verificado, 2 = confere, 3 = diverge
+        heatRows.forEach((c, y) => {
+          dados.seguradoras.forEach((s, x) => {
+            const a = SchmidData.analisarVinculo(c.vinculos && c.vinculos[s.codigo]);
+            const code = a.estado === 'diverge' ? 3 : (a.estado === 'confere' ? 2 : (a.estado === 'nao_verificado' ? 1 : 0));
+            heatData.push({ value: [x, y, code], corr: c, seg: s, a });
+          });
+        });
+
+        const chHeat = echarts.init(heatEl);
+        charts.push(chHeat);
+        chHeat.setOption({
+          backgroundColor: 'transparent',
+          tooltip: {
+            position: 'top',
+            backgroundColor: tc.tipBg,
+            borderColor: tc.tipBorder,
+            textStyle: { color: tc.text, fontFamily: 'Hanken Grotesk, sans-serif', fontSize: 12 },
+            formatter: p => {
+              const d = p.data;
+              if (!d) return '';
+              const stLabel = d.a.estado === 'diverge'
+                ? `<strong style="color:${tc.diverge}">DIVERGE</strong><br>Verificado: <b>${SchmidData.statusLabel(d.a.verificado)}</b><br>Planilha: ${SchmidData.statusLabel(d.a.planilha)}`
+                : (d.a.estado === 'confere'
+                  ? `<strong style="color:${tc.confere}">CONFERE</strong> · ${SchmidData.statusLabel(d.a.verificado)}`
+                  : (d.a.estado === 'nao_verificado'
+                    ? `<strong style="color:${tc.naoVerif}">NÃO VERIFICADO</strong> · Planilha: ${SchmidData.statusLabel(d.a.planilha)}`
+                    : 'Sem vínculo'));
+              return `<strong>${SchmidData.escapeHtml(d.corr.nome)}</strong><br>${SchmidData.escapeHtml(d.seg.nome)}<br>${stLabel}`;
+            }
+          },
+          grid: { left: 215, right: 16, top: 28, bottom: 18 },
+          xAxis: {
+            type: 'category',
+            position: 'top',
+            data: segNames,
+            axisLabel: { color: tc.text, fontSize: 11, fontWeight: 600 },
+            axisLine: { show: false },
+            axisTick: { show: false }
+          },
+          yAxis: {
+            type: 'category',
+            inverse: true,
+            data: corrNames,
+            axisLabel: { color: tc.muted, fontSize: 11 },
+            axisLine: { show: false },
+            axisTick: { show: false }
+          },
+          visualMap: {
+            type: 'piecewise',
+            show: false,
+            pieces: [
+              { value: 0, color: tc.sem },
+              { value: 1, color: tc.naoVerif },
+              { value: 2, color: tc.confere },
+              { value: 3, color: tc.diverge }
+            ]
+          },
+          series: [{
+            type: 'heatmap',
+            data: heatData,
+            itemStyle: {
+              borderColor: SchmidShell.getTheme() === 'light' ? '#FBFCFB' : '#1B2028',
+              borderWidth: 2,
+              borderRadius: 3
+            },
+            emphasis: {
+              itemStyle: { borderColor: tc.gold, borderWidth: 2 }
+            }
+          }]
+        });
+        chHeat.on('click', p => {
+          if (p.data && p.data.corr) window.location.href = `ficha.html?id=${encodeURIComponent(p.data.corr.id)}`;
+        });
+      }
+    }
+
+    // Heatmap controls
+    document.getElementById('heatFilterStrip').querySelectorAll('[data-hf]').forEach(b => {
+      b.addEventListener('click', () => {
+        heatFilter = b.dataset.hf;
+        document.querySelectorAll('[data-hf]').forEach(x => x.classList.toggle('active', x.dataset.hf === heatFilter));
+        renderCharts();
+      });
+    });
+    document.getElementById('heatModeStrip').querySelectorAll('[data-hm]').forEach(b => {
+      b.addEventListener('click', () => {
+        heatMode = b.dataset.hm;
+        document.querySelectorAll('[data-hm]').forEach(x => x.classList.toggle('active', x.dataset.hm === heatMode));
+        renderCharts();
+      });
+    });
+
+    // Action Lists (Regularizar / Inativar / Possíveis novas)
+    const listRegularizar = [];
+    dados.corretores.forEach(c => {
+      const cnt = SchmidData.contarDivergenciasCorretor(c, dados.seguradoras);
+      const pendencias = [];
+      if (cnt.diverge) pendencias.push(`${cnt.diverge} divergência(s) em seguradoras`);
+      if (!c.susep || c.susepSituacao !== 'ATIVO') pendencias.push(c.susepSituacao === 'SUSPENSO' ? 'SUSEP suspensa' : 'SUSEP pendente');
+      if (!c.cidade) pendencias.push('Sem cidade');
+      if (!c.contatos || !c.contatos.length) pendencias.push('Sem contato');
+      if (pendencias.length && !SchmidData.isReceitaInativa(c)) {
+        listRegularizar.push({ c, pendencias, sev: cnt.diverge * 2 + pendencias.length });
+      }
+    });
+    listRegularizar.sort((a, b) => b.sev - a.sev);
+
+    const listInativar = dados.corretores.filter(c => SchmidData.isReceitaInativa(c));
+
+    const listNovas = dados.fila.filter(f =>
+      !f.corretorId || f.tipo === 'sem_cnpj' || f.tipo === 'cnpj_invalido' || (f.tipo === 'match_nome' && (!f.candidatos || !f.candidatos.length || f.candidatos[0].score < 75))
+    );
+
+    let actTab = 'regularizar';
+    function renderActionLists() {
+      const tabs = [
+        { k: 'regularizar', l: `Regularizar cadastros (${listRegularizar.length})` },
+        { k: 'inativar', l: `Inativar — Receita (${listInativar.length})` },
+        { k: 'novas', l: `Possíveis novas (${listNovas.length})` }
+      ];
+      const strip = document.getElementById('actionTabs');
+      strip.innerHTML = tabs.map(t => `<button type="button" class="chip${actTab === t.k ? ' active' : ''}" data-at="${t.k}">${t.l}</button>`).join('');
+      strip.querySelectorAll('[data-at]').forEach(b => b.addEventListener('click', () => { actTab = b.dataset.at; renderActionLists(); }));
+
+      const tbl = document.getElementById('actionTable');
+      if (actTab === 'regularizar') {
+        tbl.innerHTML = `<thead><tr><th>Corretora</th><th>CNPJ</th><th>Pendências detectadas</th><th>Responsável</th><th style="text-align:right">Ação</th></tr></thead><tbody>
+          ${listRegularizar.slice(0, 25).map(({ c, pendencias }) => `<tr onclick="window.location.href='ficha.html?id=${encodeURIComponent(c.id)}'">
+            <td style="font-weight:600">${SchmidData.escapeHtml(c.nome)}</td>
+            <td class="mono" style="font-size:12px;color:var(--text-secondary)">${SchmidData.escapeHtml(c.cnpj || '—')}</td>
+            <td><div style="display:flex;gap:5px;flex-wrap:wrap">${pendencias.map(p => `<span class="badge ${p.includes('diverg') || p.includes('susp') ? 'badge-error' : 'badge-warn'}" style="font-size:11px">${SchmidData.escapeHtml(p)}</span>`).join('')}</div></td>
+            <td>${SchmidData.escapeHtml(c.responsavel || 'A distribuir')}</td>
+            <td style="text-align:right"><a href="ficha.html?id=${encodeURIComponent(c.id)}" class="btn btn-secondary btn-sm">Abrir ficha →</a></td>
+          </tr>`).join('')}
+        </tbody>`;
+      } else if (actTab === 'inativar') {
+        tbl.innerHTML = `<thead><tr><th>Corretora</th><th>CNPJ</th><th>Situação Receita</th><th>Etapa atual</th><th style="text-align:right">Ação</th></tr></thead><tbody>
+          ${listInativar.map(c => `<tr onclick="window.location.href='ficha.html?id=${encodeURIComponent(c.id)}'">
+            <td style="font-weight:600">${SchmidData.escapeHtml(c.nome)}</td>
+            <td class="mono" style="font-size:12px">${SchmidData.escapeHtml(c.cnpj || '—')}</td>
+            <td>${SchmidData.receitaBadge(c.situacaoReceita)}</td>
+            <td>${SchmidData.etapaBadge(c.etapa)}</td>
+            <td style="text-align:right;white-space:nowrap">
+              <a href="ficha.html?id=${encodeURIComponent(c.id)}" class="btn btn-secondary btn-sm">Ficha</a>
+              <a href="revisao.html" class="btn btn-danger btn-sm">Revisar inativação</a>
+            </td>
+          </tr>`).join('') || '<tr><td colspan="5"><div class="empty-state"><h3>Nenhuma corretora inativa na Receita</h3></div></td></tr>'}
+        </tbody>`;
+      } else {
+        tbl.innerHTML = `<thead><tr><th>Item</th><th>Tipo</th><th>Origem</th><th>Descrição</th><th style="text-align:right">Ação</th></tr></thead><tbody>
+          ${listNovas.map(f => {
+            const tm = SchmidData.TIPO_FILA_META[f.tipo] || { label: f.tipo, cls: 'badge-neutral' };
+            return `<tr onclick="window.location.href='revisao.html?item=${f.id}'">
+              <td class="mono">#${f.id}</td>
+              <td><span class="badge ${tm.cls}">${SchmidData.escapeHtml(tm.label)}</span></td>
+              <td>${SchmidData.escapeHtml(f.seguradora || 'Planilha')}</td>
+              <td><strong>${SchmidData.escapeHtml(f.resumo)}</strong><div style="font-size:11.5px;color:var(--text-muted)">${SchmidData.escapeHtml(f.motivo || '')}</div></td>
+              <td style="text-align:right"><a href="revisao.html?item=${f.id}" class="btn btn-primary btn-sm">Decidir na fila →</a></td>
+            </tr>`;
+          }).join('') || '<tr><td colspan="5"><div class="empty-state"><h3>Nenhuma possível nova pendente</h3></div></td></tr>'}
+        </tbody>`;
+      }
+    }
+
+    renderCharts();
+    renderActionLists();
+
+    window.addEventListener('schmid:theme-change', renderCharts);
+    window.addEventListener('resize', () => charts.forEach(c => c.resize()));
+  </script>
+</body>
+</html>

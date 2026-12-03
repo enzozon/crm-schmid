@@ -4,6 +4,16 @@ uv run python -m app.cli anonimizar-producao  (segurado do prêmio aceito, 5 ano
 uv run python -m app.cli importar-producao <arquivo> --tenant <id>
 uv run python -m app.cli limpar-previas-producao  (prévias expiradas, todos os tenants; spec 007).
 uv run python -m app.cli expurgar-auditoria  (auditorias com mais de 5 anos; spec 012).
+uv run python -m app.cli base-corretores importar <xlsx> --tenant <id> [--data-carga AAAA-MM-DD]
+uv run python -m app.cli base-corretores enriquecer-receita --tenant <id> [--renovar] [--cache dir]
+uv run python -m app.cli base-corretores cruzar-susep --tenant <id> [--renovar] [--cache dir]
+uv run python -m app.cli base-corretores cruzar <seguradora> <arquivo> --tenant <id> [--parcial]
+uv run python -m app.cli base-corretores relatorio carga|conferencia|base-digital --tenant <id>
+uv run python -m app.cli base-corretores relatorio regras --tenant <id>  (Q33)
+uv run python -m app.cli base-corretores gerar-revisao --tenant <id> [--saida arquivo.xlsx]
+uv run python -m app.cli base-corretores aplicar-revisao <xlsx> --tenant <id> --gestor <email>
+uv run python -m app.cli base-corretores adotar-receita --tenant <id>  (Q26, em lote)
+uv run python -m app.cli base-corretores aplicar-regras --tenant <id>  (Q14, Q27, Q31)
 
 Atômico e único: auth_criar_primeiro_gestor usa pg_advisory_xact_lock e recusa se já existir
 qualquer gestor; cria o inquilino Schmid se faltar. Só o operador roda: conecta como crm_owner
@@ -16,17 +26,31 @@ import logging
 import re
 import secrets
 import sys
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
+from typing import Any
 from uuid import UUID
 
+import httpx
 from fastapi import HTTPException
-from sqlalchemy import create_engine, text
+from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.auth.seguranca import EMAIL_PADRAO, canonizar_email, gerar_hash_senha
-from app.db import sqlalchemy_url
+from app.base_corretores import relatorios
+from app.base_corretores.adapters import ADAPTERS, FONTES, PARCIAIS
+from app.base_corretores.cruzamento import cruzar
+from app.base_corretores.exportar_prototipo import exportar
+from app.base_corretores.importador import importar as importar_planilha
+from app.base_corretores.planilha import ErroPlanilha, ler_planilha
+from app.base_corretores.receita import adotar_receita, cliente_http, enriquecer
+from app.base_corretores.regras import aplicar_regras
+from app.base_corretores.resolver_nome import buscar_susep_nome, resolver_registros
+from app.base_corretores.revisao import aplicar_revisao_xlsx, gerar_revisao_xlsx
+from app.base_corretores.susep import cruzar_susep
+from app.db import make_app_engine, sqlalchemy_url
 from app.logs import configurar_logs
 from app.producao.importacoes import MAX_ARQUIVO, gravar_previa, publicar
 from app.producao.schemas import ConfirmarImportacaoRequest
@@ -156,6 +180,351 @@ def importar_producao(
     return 0
 
 
+def importar_base_corretores(arquivo: Path, tenant: UUID, data_carga: date | None) -> int:
+    """Carga da planilha (spec 011) numa transação; imprime só contagens (nada da planilha)."""
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    try:
+        linhas, contatos = ler_planilha(arquivo)
+    except ErroPlanilha as erro:  # mensagem só com nomes de abas/colunas
+        print(f"Planilha inválida: {erro}", file=sys.stderr)
+        return 2
+    except Exception:  # noqa: BLE001 — erro do leitor pode citar conteúdo de célula
+        print("Não foi possível ler a planilha.", file=sys.stderr)
+        return 2
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        with engine.begin() as conn:
+            rel = importar_planilha(conn, tenant, linhas, contatos, data_carga or date.today())
+    except DBAPIError:
+        print("Falha de banco na carga; nada foi gravado.", file=sys.stderr)
+        return 1
+    except Exception:  # noqa: BLE001 — sem traceback: a mensagem pode citar dado da planilha
+        print("Erro inesperado na carga; nada foi gravado.", file=sys.stderr)
+        return 1
+    finally:
+        engine.dispose()
+    print(
+        f"Linhas: {rel.total_linhas} | Inseridos: {rel.inseridos} | "
+        f"Atualizados: {rel.atualizados} | Inalterados: {rel.inalterados} | "
+        f"Só revisão: {rel.rejeitadas}"
+    )
+    print("Revisão: " + (", ".join(f"{t}={n}" for t, n in sorted(rel.em_revisao.items())) or "0"))
+    return 0
+
+
+def enriquecer_receita(tenant: UUID, cache: Path, renovar: bool) -> int:
+    """Consulta a Receita (spec 011, regra 8); imprime só o Counter (nada de dado de corretor)."""
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        with cliente_http() as http:
+            contagem = enriquecer(engine, tenant, cache, http, renovar=renovar)
+    except DBAPIError:
+        print("Falha de banco no enriquecimento; reexecute para retomar.", file=sys.stderr)
+        return 1
+    except Exception:  # noqa: BLE001 — sem traceback: a mensagem pode citar dado de corretor
+        print("Erro inesperado no enriquecimento; reexecute para retomar.", file=sys.stderr)
+        return 1
+    finally:
+        engine.dispose()
+    print(dict(contagem))
+    return 0
+
+
+def adotar_receita_cli(tenant: UUID) -> int:
+    """Q26: adota nome/cidade/bairro da Receita (corretor ATIVA); imprime só contagens."""
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        contagem = adotar_receita(engine, tenant)
+    except DBAPIError:
+        print("Falha de banco na adoção; reexecute para retomar.", file=sys.stderr)
+        return 1
+    except Exception:  # noqa: BLE001 — sem traceback: a mensagem pode citar dado de corretor
+        print("Erro inesperado na adoção; reexecute para retomar.", file=sys.stderr)
+        return 1
+    finally:
+        engine.dispose()
+    print(dict(contagem))
+    return 0
+
+
+def aplicar_regras_cli(tenant: UUID) -> int:
+    """Q14/Q27/Q31: fecha a fila já resolvida, preenche campos vazios, promove a ativo."""
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        with engine.begin() as conn:
+            contagem = aplicar_regras(conn, tenant)
+    except DBAPIError:
+        print("Falha de banco ao aplicar as regras; nada foi gravado.", file=sys.stderr)
+        return 1
+    finally:
+        engine.dispose()
+    print(dict(contagem))
+    return 0
+
+
+def cruzar_susep_cli(tenant: UUID, cache: Path, renovar: bool) -> int:
+    """Cruza com a SUSEP (spec 011, regra 9); imprime só o Counter."""
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        with cliente_http() as http:
+            contagem = cruzar_susep(engine, tenant, cache, http, renovar=renovar)
+    except DBAPIError:
+        print("Falha de banco no cruzamento; reexecute para retomar.", file=sys.stderr)
+        return 1
+    except Exception:  # noqa: BLE001 — sem traceback: a mensagem pode citar dado de corretor
+        print("Erro inesperado no cruzamento; reexecute para retomar.", file=sys.stderr)
+        return 1
+    finally:
+        engine.dispose()
+    print(dict(contagem))
+    return 0
+
+
+def cruzar_cli(
+    seguradora: str,
+    arquivo: Path,
+    tenant: UUID,
+    parcial: bool,
+    saida: Path | None,
+    resolver: bool = True,
+) -> int:
+    """Cruza a lista da seguradora (spec 011, regras 10–12) numa transação e grava o xlsx;
+    imprime só o Counter (nada de dado de corretor)."""
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    try:
+        registros = ADAPTERS[seguradora](arquivo)
+    except ValueError as erro:  # mensagem do adapter só cita o número da linha
+        print(f"Arquivo inválido: {erro}", file=sys.stderr)
+        return 2
+    except OSError:
+        print("Não foi possível ler o arquivo.", file=sys.stderr)
+        return 2
+    parcial = parcial or seguradora in PARCIAIS
+    extras: dict[str, dict[str, Any]] = {}
+    saida = saida or RELATORIOS / f"cruzamento_{seguradora}_{date.today()}.xlsx"
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        # observacao = dúvida humana da fonte (Q30): só revisão; PF não tem SUSEP de corretora PJ
+        duvida = frozenset(
+            r.codigo for r in registros if r.observacao or r.codigo.startswith("pf-")
+        )
+        if resolver and any(r.cnpj is None and r.codigo not in duvida for r in registros):
+            # leitura curta; a rede (SUSEP) roda fora de qualquer transação de escrita
+            with engine.begin() as conn:
+                conn.execute(text("SELECT set_config('app.tenant', :s, true)"), {"s": str(tenant)})
+                base = [
+                    (d, n)
+                    for d, nome, razao in conn.execute(
+                        text(
+                            "SELECT documento, nome, razao_social_receita FROM corretores"
+                            " WHERE tenant_id = :t AND tipo = 'pj' AND documento IS NOT NULL"
+                            " AND anonimizado_em IS NULL"
+                        ),
+                        {"t": tenant},
+                    )
+                    for n in (nome, razao)
+                    if n
+                ]
+                aprovados = frozenset(
+                    conn.execute(
+                        text(
+                            "SELECT codigo FROM aliases_seguradora WHERE tenant_id = :t"
+                            " AND seguradora = :s AND status_revisao = 'aprovado'"
+                        ),
+                        {"t": tenant, "s": seguradora},
+                    ).scalars()
+                )
+            with httpx.Client(timeout=30) as http:
+                registros, origens = resolver_registros(
+                    registros,
+                    base,
+                    lambda t: buscar_susep_nome(t, http),
+                    extras,
+                    pular=aprovados | duvida,
+                )
+            print(f"CNPJ pelo nome: {dict(origens)}")
+        with engine.begin() as conn:
+            resultado = cruzar(
+                conn,
+                tenant,
+                seguradora,
+                registros,
+                parcial,
+                FONTES.get(seguradora, "portal"),
+                extras,
+            )
+            relatorios.gerar_cruzamento_xlsx(
+                conn, tenant, seguradora, saida, resultado, {r.codigo for r in registros}, parcial
+            )
+    except DBAPIError:
+        print("Falha de banco no cruzamento; nada foi gravado.", file=sys.stderr)
+        return 1
+    except Exception:  # noqa: BLE001 — sem traceback: a mensagem pode citar dado de corretor
+        print("Erro inesperado no cruzamento; nada foi gravado.", file=sys.stderr)
+        return 1
+    finally:
+        engine.dispose()
+    print(dict(resultado.contagem))
+    return 0
+
+
+def relatorio_cli(tipo: str, tenant: UUID, saida: Path | None) -> int:
+    """Gera o xlsx a partir do banco (dado real só no disco); não imprime conteúdo."""
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    gerar, nome = RELATORIOS_TIPOS[tipo]
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        with engine.begin() as conn:
+            gerar(conn, tenant, saida or RELATORIOS / f"{nome}_{date.today()}.xlsx")
+    except DBAPIError:
+        print("Falha de banco no relatório.", file=sys.stderr)
+        return 1
+    except Exception:  # noqa: BLE001 — sem traceback: a mensagem pode citar dado de corretor
+        print("Erro inesperado no relatório.", file=sys.stderr)
+        return 1
+    finally:
+        engine.dispose()
+    print("Relatório gerado.")
+    return 0
+
+
+def gerar_revisao_cli(tenant: UUID, saida: Path | None) -> int:
+    """xlsx com os itens abertos da fila (dado real só no disco); imprime só a contagem."""
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        with engine.begin() as conn:
+            total = gerar_revisao_xlsx(
+                conn, tenant, saida or RELATORIOS / f"revisao_{date.today()}.xlsx"
+            )
+    except DBAPIError:
+        print("Falha de banco na revisão.", file=sys.stderr)
+        return 1
+    except Exception:  # noqa: BLE001 — sem traceback: a mensagem pode citar dado de corretor
+        print("Erro inesperado na revisão.", file=sys.stderr)
+        return 1
+    finally:
+        engine.dispose()
+    print(f"Itens na revisão: {total}")
+    return 0
+
+
+def exportar_prototipo_cli(tenant: UUID, saida: Path) -> int:
+    """Grava o dados.js dos protótipos (dado real só no disco); imprime só contagens."""
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        with engine.begin() as conn:
+            n_corretores, n_fila = exportar(conn, tenant, saida)
+    except DBAPIError:
+        print("Falha de banco na exportação.", file=sys.stderr)
+        return 1
+    except Exception:  # noqa: BLE001 — sem traceback: a mensagem pode citar dado de corretor
+        print("Erro inesperado na exportação.", file=sys.stderr)
+        return 1
+    finally:
+        engine.dispose()
+    print(f"Corretores: {n_corretores}; fila: {n_fila}")
+    return 0
+
+
+def aplicar_revisao_cli(arquivo: Path, tenant: UUID, email: str) -> int:
+    """Aplica as decisões como crm_app na sessão do gestor (a RLS garante "só gestor"); o dono
+    só resolve o gestor e abre/fecha a sessão. Imprime contagens e erros como linha + código."""
+    config = get_settings()
+    if not (config.migration_database_url and config.database_url):
+        print("Defina MIGRATION_DATABASE_URL e DATABASE_URL.", file=sys.stderr)
+        return 2
+    dono = create_engine(sqlalchemy_url(config.migration_database_url), hide_parameters=True)
+    app_engine = make_app_engine(config.database_url, pool_size=1, max_overflow=0)
+    sessao = secrets.token_bytes(32)
+    try:
+        with dono.begin() as conn:
+            gestor = conn.execute(
+                text(
+                    "INSERT INTO sessoes (token_hash, tenant_id, usuario_id)"
+                    " SELECT :h, tenant_id, id FROM usuarios WHERE tenant_id = :t AND email = :e"
+                    " AND papel = 'gestor' AND ativo AND NOT sistema AND senha_hash IS NOT NULL"
+                    " RETURNING usuario_id"
+                ),
+                {"h": sessao, "t": tenant, "e": canonizar_email(email)},
+            ).scalar_one_or_none()
+        if gestor is None:
+            print("Recusado: e-mail não é de gestor ativo neste tenant.", file=sys.stderr)
+            return 2
+        erros: list[tuple[int, str]] = []
+        with app_engine.connect() as conn:
+            conn.execute(text("SELECT set_config('app.sessao', :s, false)"), {"s": sessao.hex()})
+            conn.commit()
+            contagem = aplicar_revisao_xlsx(conn, tenant, gestor, arquivo, erros)
+    except PermissionError:
+        print("Recusado: sessão sem papel gestor.", file=sys.stderr)
+        return 2
+    except DBAPIError:
+        print("Falha de banco na revisão.", file=sys.stderr)
+        return 1
+    except Exception:  # noqa: BLE001 — sem traceback: a mensagem pode citar célula do xlsx
+        print("Erro ao ler ou aplicar o xlsx da revisão.", file=sys.stderr)
+        return 2
+    finally:
+        try:
+            with dono.begin() as conn:
+                conn.execute(text("DELETE FROM sessoes WHERE token_hash = :h"), {"h": sessao})
+        except Exception:  # noqa: BLE001 — não mascara o erro real; a sessão expira sozinha
+            print("Aviso: sessão temporária não foi apagada.", file=sys.stderr)
+        app_engine.dispose()
+        dono.dispose()
+    for linha, codigo in erros:
+        print(f"linha {linha}: {codigo}")
+    print(dict(sorted(contagem.items())))
+    print(
+        f"Aguardam a próxima importação: {contagem['aguarda_importar']}"
+        " (trocar CNPJ / nova versão do duplicado: rode base-corretores importar de novo)"
+    )
+    return 1 if erros else 0  # linha recusada: o commit por linha ficou, mas o script precisa saber
+
+
+RELATORIOS = Path(__file__).resolve().parents[2] / "dados-reais" / "relatorios"
+RELATORIOS_TIPOS: dict[str, tuple[Callable[[Connection, UUID, Path], None], str]] = {
+    "carga": (relatorios.gerar_carga_xlsx, "relatorio_carga"),
+    "conferencia": (relatorios.gerar_conferencia_xlsx, "conferencia_base"),
+    "base-digital": (relatorios.gerar_base_digital_xlsx, "base_digital"),
+    "regras": (relatorios.gerar_regras_xlsx, "conferencia_regras"),
+}
+CACHE_CNPJ = Path(__file__).resolve().parents[2] / "dados-reais" / "cache_cnpj"
+CACHE_SUSEP = Path(__file__).resolve().parents[2] / "dados-reais" / "cache_susep"
+
 ROTINAS = {
     "anonimizar-corretores": (
         "corretores_anonimizar_vencidos",
@@ -193,7 +562,73 @@ def main(argv: list[str] | None = None) -> int:
     importar.add_argument("--forcar-motivo")
     for nome, (_, _, ajuda) in ROTINAS.items():
         comandos.add_parser(nome, help=ajuda)
+    base = comandos.add_parser("base-corretores", help="base de corretores (spec 011)")
+    base_acoes = base.add_subparsers(dest="acao", required=True)
+    carga = base_acoes.add_parser("importar", help="carga idempotente do xlsx da planilha")
+    carga.add_argument("arquivo", type=Path)
+    carga.add_argument("--tenant", required=True, type=UUID)
+    carga.add_argument("--data-carga", type=date.fromisoformat)
+    rec = base_acoes.add_parser("enriquecer-receita", help="consulta CNPJ na Receita (cache)")
+    rec.add_argument("--tenant", required=True, type=UUID)
+    rec.add_argument("--renovar", action="store_true", help="ignora o cache existente")
+    rec.add_argument("--cache", type=Path, default=CACHE_CNPJ)
+    sus = base_acoes.add_parser("cruzar-susep", help="cruza com a consulta pública da SUSEP")
+    sus.add_argument("--tenant", required=True, type=UUID)
+    sus.add_argument("--renovar", action="store_true", help="ignora o cache existente")
+    sus.add_argument("--cache", type=Path, default=CACHE_SUSEP)
+    cru = base_acoes.add_parser("cruzar", help="cruza a lista de uma seguradora com a base")
+    cru.add_argument("seguradora", choices=sorted(ADAPTERS))
+    cru.add_argument("arquivo", type=Path)
+    cru.add_argument("--tenant", required=True, type=UUID)
+    cru.add_argument("--parcial", action="store_true", help="ausência vira conferir no portal")
+    cru.add_argument("--saida", type=Path)
+    cru.add_argument("--sem-resolver", action="store_true", help="não resolve CNPJ pelo nome")
+    rel = base_acoes.add_parser("relatorio", help="gera relatório xlsx a partir do banco")
+    rel.add_argument("tipo", choices=sorted(RELATORIOS_TIPOS))
+    rel.add_argument("--tenant", required=True, type=UUID)
+    rel.add_argument("--saida", type=Path)
+    ger = base_acoes.add_parser("gerar-revisao", help="xlsx com os itens abertos da revisão")
+    ger.add_argument("--tenant", required=True, type=UUID)
+    ger.add_argument("--saida", type=Path)
+    exp = base_acoes.add_parser("exportar-prototipo", help="gera o dados.js dos protótipos")
+    exp.add_argument("--tenant", required=True, type=UUID)
+    exp.add_argument("--saida", required=True, type=Path)
+    apl = base_acoes.add_parser("aplicar-revisao", help="aplica a coluna DECISAO (só gestor)")
+    apl.add_argument("arquivo", type=Path)
+    apl.add_argument("--tenant", required=True, type=UUID)
+    apl.add_argument("--gestor", required=True, help="e-mail do gestor que decide")
+    ado = base_acoes.add_parser("adotar-receita", help="Q26: adota os dados da Receita (ATIVA)")
+    ado.add_argument("--tenant", required=True, type=UUID)
+    reg = base_acoes.add_parser("aplicar-regras", help="Q14/Q27/Q31: fecha fila e ajusta etapa")
+    reg.add_argument("--tenant", required=True, type=UUID)
     args = parser.parse_args(argv)
+    if args.comando == "base-corretores" and args.acao == "aplicar-regras":
+        return aplicar_regras_cli(args.tenant)
+    if args.comando == "base-corretores" and args.acao == "adotar-receita":
+        return adotar_receita_cli(args.tenant)
+    if args.comando == "base-corretores" and args.acao == "exportar-prototipo":
+        return exportar_prototipo_cli(args.tenant, args.saida)
+    if args.comando == "base-corretores" and args.acao == "gerar-revisao":
+        return gerar_revisao_cli(args.tenant, args.saida)
+    if args.comando == "base-corretores" and args.acao == "aplicar-revisao":
+        return aplicar_revisao_cli(args.arquivo, args.tenant, args.gestor)
+    if args.comando == "base-corretores" and args.acao == "cruzar":
+        return cruzar_cli(
+            args.seguradora,
+            args.arquivo,
+            args.tenant,
+            args.parcial,
+            args.saida,
+            not args.sem_resolver,
+        )
+    if args.comando == "base-corretores" and args.acao == "relatorio":
+        return relatorio_cli(args.tipo, args.tenant, args.saida)
+    if args.comando == "base-corretores" and args.acao == "enriquecer-receita":
+        return enriquecer_receita(args.tenant, args.cache, args.renovar)
+    if args.comando == "base-corretores" and args.acao == "cruzar-susep":
+        return cruzar_susep_cli(args.tenant, args.cache, args.renovar)
+    if args.comando == "base-corretores":
+        return importar_base_corretores(args.arquivo, args.tenant, args.data_carga)
     if args.comando == "importar-producao":
         if args.forcar_motivo is not None and len(args.forcar_motivo) > 1000:
             importar.error("motivo deve ter no máximo 1000 caracteres")

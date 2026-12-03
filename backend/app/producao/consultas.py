@@ -20,7 +20,14 @@ def linhas(db: Session, sql: str, **params: Any) -> list[Row]:
 
 
 def corretor(db: Session, id: UUID) -> Row:
-    encontrados = linhas(db, "SELECT id, nome, documento FROM corretores WHERE id = :id", id=id)
+    # spec 007: produção por carteira, mesmo com corretores lidos por todo interno (spec 011)
+    encontrados = linhas(
+        db,
+        "SELECT id, nome, documento FROM corretores WHERE id = :id"
+        " AND (app_current_papel() IN ('gestor', 'administrativo')"
+        " OR responsavel_id = app_current_usuario())",
+        id=id,
+    )
     if not encontrados:
         raise HTTPException(404, "Corretor não encontrado")
     return encontrados[0]
