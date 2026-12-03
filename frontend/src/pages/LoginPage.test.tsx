@@ -125,6 +125,9 @@ describe('LoginPage (/entrar)', () => {
         });
       }
       if (url.endsWith('/auth/login')) {
+        return jsonResponse({ etapa: 'verificar', expira_em: new Date(Date.now() + 600_000).toISOString() }, 202);
+      }
+      if (url.endsWith('/auth/2fa/verificar')) {
         loggedIn = true;
         return new Response(null, { status: 204 });
       }
@@ -142,11 +145,63 @@ describe('LoginPage (/entrar)', () => {
     fireEvent.change(screen.getByLabelText('Senha'), {
       target: { value: 'minha-senha-segura-12' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Entrar' }));
+    const submit = screen.getByRole('button', { name: 'Entrar' });
+    submit.focus();
+    fireEvent.click(submit);
+
+    const heading2fa = await screen.findByRole('heading', { name: 'Verifique sua identidade' });
+    expect(heading2fa).toHaveAttribute('tabindex', '-1');
+    expect(document.activeElement).toBe(heading2fa);
+
+    fireEvent.change(screen.getByLabelText('Código do autenticador'), { target: { value: '012345' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }));
+
 
     expect(await screen.findByRole('heading', { name: 'Olá, Bruno Comercial' })).toBeInTheDocument();
     await waitFor(() => {
       expect(window.location.pathname).toBe('/');
     });
+  });
+
+  it('move o foco para o título ao entrar no 2º passo do login e ao cancelar de volta para Entrar', async () => {
+    window.history.replaceState(null, '', '/entrar');
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) {
+        return new Response(null, { status: 401 });
+      }
+      if (url.endsWith('/auth/login')) {
+        return jsonResponse({ etapa: 'verificar', expira_em: new Date(Date.now() + 600_000).toISOString() }, 202);
+      }
+      if (url.endsWith('/auth/2fa/cancelar')) {
+        return new Response(null, { status: 204 });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+
+    fireEvent.change(await screen.findByLabelText('E-mail'), {
+      target: { value: 'bruno@exemplo.test' },
+    });
+    fireEvent.change(screen.getByLabelText('Senha'), {
+      target: { value: 'minha-senha-segura-12' },
+    });
+    const entrarBtn = screen.getByRole('button', { name: 'Entrar' });
+    entrarBtn.focus();
+    fireEvent.click(entrarBtn);
+
+    const heading2fa = await screen.findByRole('heading', { name: 'Verifique sua identidade' });
+    expect(heading2fa).toHaveAttribute('tabindex', '-1');
+    expect(document.activeElement).toBe(heading2fa);
+
+    const cancelarBtn = screen.getByRole('button', { name: 'Cancelar' });
+    cancelarBtn.focus();
+    fireEvent.click(cancelarBtn);
+
+    const loginHeading = await screen.findByRole('heading', { name: 'Entrar' });
+    expect(loginHeading).toHaveAttribute('tabindex', '-1');
+    expect(document.activeElement).toBe(loginHeading);
   });
 });

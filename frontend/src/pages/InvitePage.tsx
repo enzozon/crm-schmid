@@ -1,3 +1,4 @@
+import { SegundoFator, type Desafio } from '../auth/SegundoFator';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { aceitarConvite, ApiError, previewConvite } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
@@ -46,6 +47,7 @@ export function InvitePage() {
   const [confirmacao, setConfirmacao] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
+  const [desafio, setDesafio] = useState<Desafio | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [senhaError, setSenhaError] = useState<string | null>(null);
   const [confirmacaoError, setConfirmacaoError] = useState<string | null>(null);
@@ -99,6 +101,17 @@ export function InvitePage() {
     };
   }, [token]);
 
+  const concluir = async () => {
+    const me = await refreshSession();
+    if (!me) {
+      navigate('/entrar', { replace: true });
+    } else if (me.papel === 'corretor') {
+      navigate('/portal', { replace: true });
+    } else {
+      navigate('/', { replace: true });
+    }
+  };
+
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!token) {
@@ -134,16 +147,11 @@ export function InvitePage() {
 
     setSubmitting(true);
     try {
-      await aceitarConvite({ token, senha });
+      const etapa = await aceitarConvite({ token, senha });
       setToken(null);
-      const me = await refreshSession();
-      if (!me) {
-        navigate('/entrar', { replace: true });
-      } else if (me.papel === 'corretor') {
-        navigate('/portal', { replace: true });
-      } else {
-        navigate('/', { replace: true });
-      }
+      setSenha('');
+      setConfirmacao('');
+      setDesafio(etapa);
     } catch (error) {
       if (error instanceof ApiError) {
         if (error.status === 404) {
@@ -167,6 +175,16 @@ export function InvitePage() {
 
   const senhaDescribedBy = senhaError ? `${senhaHintId} ${senhaErrorId}` : senhaHintId;
   const senhaAtendeMinimo = senha.length >= MIN_PASSWORD_LENGTH && senha.length <= MAX_PASSWORD_LENGTH;
+
+  if (desafio) return (
+    <main className="auth-page">
+      <SegundoFator
+        desafio={desafio}
+        concluir={concluir}
+        cancelar={() => navigate('/entrar', { replace: true, state: { from: '/convite' } })}
+      />
+    </main>
+  );
 
   return (
     <>

@@ -13,7 +13,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Login */
+        /**
+         * Login
+         * @description Senha conferida abre só o desafio do segundo fator (cookie próprio, 10 min).
+         */
         post: operations["login_auth_login_post"];
         delete?: never;
         options?: never;
@@ -81,8 +84,113 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Convite Aceitar */
+        /**
+         * Convite Aceitar
+         * @description Grava a senha e consome o convite; a sessão só vem depois do cadastro do 2FA.
+         */
         post: operations["convite_aceitar_auth_convites_aceitar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/2fa/cadastro/iniciar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cadastro Iniciar */
+        post: operations["cadastro_iniciar_auth_2fa_cadastro_iniciar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/2fa/cadastro/confirmar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cadastro Confirmar */
+        post: operations["cadastro_confirmar_auth_2fa_cadastro_confirmar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/2fa/verificar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verificar */
+        post: operations["verificar_auth_2fa_verificar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/2fa/adiar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Adiar */
+        post: operations["adiar_auth_2fa_adiar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/2fa/cancelar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancelar */
+        post: operations["cancelar_auth_2fa_cancelar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/2fa/troca/iniciar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Troca Iniciar */
+        post: operations["troca_iniciar_auth_2fa_troca_iniciar_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -188,6 +296,28 @@ export interface paths {
         put?: never;
         /** Redefinir Acesso */
         post: operations["redefinir_acesso_usuarios__usuario_id__redefinir_acesso_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/usuarios/{usuario_id}/2fa/resetar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resetar 2Fa
+         * @description Spec 013, regra 6: gestor com sessão completa, senha atual e TOTP novo. Zera fator,
+         *     códigos, desafios e sessões do alvo e devolve o convite de redefinição (só o titular cadastra
+         *     o novo fator). Auditado com ator e alvo.
+         */
+        post: operations["resetar_2fa_usuarios__usuario_id__2fa_resetar_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -972,6 +1102,13 @@ export interface components {
             /** Referencia */
             referencia?: string | null;
         };
+        /** CadastroOut */
+        CadastroOut: {
+            /** Uri Otpauth */
+            uri_otpauth: string;
+            /** Chave Manual */
+            chave_manual: string;
+        };
         /** Candidato */
         Candidato: {
             /**
@@ -993,6 +1130,11 @@ export interface components {
             corretor_id: string;
             /** Nome */
             nome: string;
+        };
+        /** CodigosOut */
+        CodigosOut: {
+            /** Codigos Recuperacao */
+            codigos_recuperacao: string[];
         };
         /** ComparativoKpis */
         ComparativoKpis: {
@@ -1165,6 +1307,11 @@ export interface components {
             vinculos: components["schemas"]["VinculoOcorrencia"][];
             /** Forcar Motivo */
             forcar_motivo?: string | null;
+        };
+        /** ConfirmarIn */
+        ConfirmarIn: {
+            /** Codigo */
+            codigo: string;
         };
         /** ConsultaParcelasPortalIn */
         ConsultaParcelasPortalIn: {
@@ -1659,6 +1806,24 @@ export interface components {
             /** Codigo */
             codigo: string;
         };
+        /**
+         * EtapaOut
+         * @description Primeiro passo aceito (spec 013): segue para o segundo fator ou para o cadastro.
+         */
+        EtapaOut: {
+            /**
+             * Etapa
+             * @enum {string}
+             */
+            etapa: "verificar" | "cadastrar";
+            /**
+             * Expira Em
+             * Format: date-time
+             */
+            expira_em: string;
+            /** Carencia Ate */
+            carencia_ate?: string | null;
+        };
         /** EvolucaoPonto */
         EvolucaoPonto: {
             /**
@@ -2067,6 +2232,18 @@ export interface components {
              * @default false
              */
             termo_pendente: boolean;
+            /**
+             * Mfa Ativo
+             * @default false
+             */
+            mfa_ativo: boolean;
+            /**
+             * Mfa Pendente
+             * @default false
+             */
+            mfa_pendente: boolean;
+            /** Mfa Carencia Ate */
+            mfa_carencia_ate?: string | null;
         };
         /** MixProdutoItem */
         MixProdutoItem: {
@@ -2353,6 +2530,13 @@ export interface components {
             /** Linhas Alteradas */
             linhas_alteradas: number;
         };
+        /** Reset2faIn */
+        Reset2faIn: {
+            /** Senha */
+            senha: string;
+            /** Codigo Totp */
+            codigo_totp: string;
+        };
         /** Responsavel */
         Responsavel: {
             /**
@@ -2496,6 +2680,31 @@ export interface components {
             /** Itens */
             itens: components["schemas"]["TreemapCorretoraItem"][];
         };
+        /** TrocaIn */
+        TrocaIn: {
+            /** Senha */
+            senha: string;
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "totp" | "recuperacao";
+            /** Codigo */
+            codigo: string;
+        };
+        /** TrocaOut */
+        TrocaOut: {
+            /**
+             * Etapa
+             * @constant
+             */
+            etapa: "trocar";
+            /**
+             * Expira Em
+             * Format: date-time
+             */
+            expira_em: string;
+        };
         /** UsuarioOut */
         UsuarioOut: {
             /**
@@ -2556,6 +2765,16 @@ export interface components {
             valor: number;
             /** Fonte */
             fonte: ("mapa_pdf" | "bi_xlsx" | "premio_aceito_xls" | "api_bradesco") | null;
+        };
+        /** VerificarIn */
+        VerificarIn: {
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "totp" | "recuperacao";
+            /** Codigo */
+            codigo: string;
         };
         /** Vinculo */
         Vinculo: {
@@ -2688,11 +2907,13 @@ export interface operations {
         };
         responses: {
             /** @description Successful Response */
-            204: {
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["EtapaOut"];
+                };
             };
             /** @description Unauthorized */
             401: {
@@ -2846,14 +3067,309 @@ export interface operations {
         };
         responses: {
             /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EtapaOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    cadastro_iniciar_auth_2fa_cadastro_iniciar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CadastroOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    cadastro_confirmar_auth_2fa_cadastro_confirmar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmarIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodigosOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    verificar_auth_2fa_verificar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerificarIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Not Found */
-            404: {
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    adiar_auth_2fa_adiar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    cancelar_auth_2fa_cancelar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    troca_iniciar_auth_2fa_troca_iniciar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrocaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrocaOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3180,6 +3696,83 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    resetar_2fa_usuarios__usuario_id__2fa_resetar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                usuario_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Reset2faIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConviteOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

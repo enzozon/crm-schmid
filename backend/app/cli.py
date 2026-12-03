@@ -4,6 +4,7 @@ uv run python -m app.cli anonimizar-producao  (segurado do prêmio aceito, 5 ano
 uv run python -m app.cli importar-producao <arquivo> --tenant <id>
 uv run python -m app.cli limpar-previas-producao  (prévias expiradas, todos os tenants; spec 007).
 uv run python -m app.cli expurgar-auditoria  (auditorias com mais de 5 anos; spec 012).
+uv run python -m app.cli resetar-2fa --email ... (gestor único sem fator; spec 013).
 uv run python -m app.cli expurgar-fila-revisao  (retenção da fila de revisão; spec 011b).
 uv run python -m app.cli base-corretores importar <xlsx> --tenant <id> [--data-carga AAAA-MM-DD]
 uv run python -m app.cli base-corretores enriquecer-receita --tenant <id> [--renovar] [--cache dir]
@@ -92,6 +93,31 @@ def criar_gestor(email: str, nome: str) -> int:
     finally:
         engine.dispose()
     print("Gestor criado.")
+    return 0
+
+
+def resetar_2fa(email: str) -> int:
+    """Recuperação operacional (spec 013, regra 6): só com identidade comprovada e autorização
+    fora do CRM. Apaga fator, códigos, desafios e sessões; a senha fica e o próximo login exige
+    novo cadastro. Auditado como mfa_reset_operacional."""
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        with Session(engine) as session, session.begin():
+            session.execute(
+                text("SELECT auth_2fa_reset_operacional(:e)"), {"e": canonizar_email(email)}
+            )
+    except DBAPIError as erro:
+        if getattr(erro.orig, "sqlstate", None) in {"CR404", "CR409"}:
+            print("Recusado: a recuperação operacional exige gestor único ativo.", file=sys.stderr)
+            return 1
+        raise
+    finally:
+        engine.dispose()
+    print("2FA zerado; o próximo login exige novo cadastro.")
     return 0
 
 
@@ -551,6 +577,11 @@ CACHE_CNPJ = Path(__file__).resolve().parents[2] / "dados-reais" / "cache_cnpj"
 CACHE_SUSEP = Path(__file__).resolve().parents[2] / "dados-reais" / "cache_susep"
 
 ROTINAS = {
+    "expurgar-2fa": (
+        "auth_2fa_expurgar",
+        "Registros de 2FA expurgados",
+        "apaga desafios vencidos e falhas de 2FA fora da janela de bloqueio",
+    ),
     "anonimizar-corretores": (
         "corretores_anonimizar_vencidos",
         "Corretores anonimizados",
@@ -585,6 +616,8 @@ def main(argv: list[str] | None = None) -> int:
     gestor = comandos.add_parser("criar-gestor", help="cria o primeiro gestor (uma única vez)")
     gestor.add_argument("--email", required=True)
     gestor.add_argument("--nome", required=True)
+    reset2fa = comandos.add_parser("resetar-2fa", help="zera o 2FA (gestor único; operador)")
+    reset2fa.add_argument("--email", required=True)
     importar = comandos.add_parser("importar-producao", help="publica um arquivo de produção")
     importar.add_argument("arquivo", type=Path)
     importar.add_argument("--tenant", required=True, type=UUID)
@@ -670,6 +703,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.forcar_motivo is not None and len(args.forcar_motivo) > 1000:
             importar.error("motivo deve ter no máximo 1000 caracteres")
         return importar_producao(args.arquivo, args.tenant, args.referencia, args.forcar_motivo)
+    if args.comando == "resetar-2fa":
+        return resetar_2fa(args.email)
     if args.comando in ROTINAS:
         funcao, rotulo, _ = ROTINAS[args.comando]
         return rotina_do_dono(funcao, rotulo)

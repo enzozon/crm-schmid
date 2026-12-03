@@ -337,6 +337,11 @@ export function AppShell({ sectionTitle, wide = false, children }: AppShellProps
                       </div>
                     </div>
 
+                    {(user.mfa_ativo || user.mfa_pendente) && (
+                      <Link className="user-menu-item" to="/minha-conta">
+                        Minha conta{user.mfa_pendente ? ' · 2FA pendente' : ''}
+                      </Link>
+                    )}
                     <button
                       type="button"
                       className="user-menu-item user-menu-item-danger"

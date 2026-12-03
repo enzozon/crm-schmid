@@ -1,3 +1,4 @@
+import { ContaPage } from './pages/ContaPage';
 import { useEffect } from 'react';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import { BaseCorretorCadastroPage } from './pages/baseCorretores/BaseCorretorCadastroPage';
@@ -51,7 +52,7 @@ function AppRoutes() {
   }
 
   if (location.pathname === '/entrar') {
-    if (status === 'authenticated') {
+    if (status === 'authenticated' && !(user?.mfa_pendente && location.search === '?configurar-2fa')) {
       return <Redirect to={user?.papel === 'corretor' ? '/portal' : '/'} />;
     }
     return <LoginPage />;
@@ -60,6 +61,8 @@ function AppRoutes() {
   if (status !== 'authenticated' || !user) {
     return <Redirect to="/entrar" from={location.pathname} />;
   }
+
+  if (location.pathname === '/minha-conta') return <ContaPage />;
 
   const isPortalRoute =
     location.pathname === '/portal' || location.pathname.startsWith('/portal/');

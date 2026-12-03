@@ -1,6 +1,7 @@
 """/auth: login, logout, me e aceite de convite."""
 
-from typing import Annotated
+from datetime import datetime
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
@@ -14,7 +15,9 @@ from app.auth.deps import (
     UsuarioAtual,
     UsuarioAtualDep,
     apagar_cookie,
-    gravar_cookie,
+    apagar_cookie_desafio,
+    desafio_do_cookie,
+    gravar_cookie_desafio,
     token_do_cookie,
 )
 
@@ -29,6 +32,15 @@ class LoginIn(BaseModel):
     senha: Senha
 
 
+class EtapaOut(BaseModel):
+    """Primeiro passo aceito (spec 013): segue para o segundo fator ou para o cadastro."""
+
+    etapa: Literal["verificar", "cadastrar"]
+    expira_em: datetime
+    # prazo da carência ("Configurar depois"); NULL = cadastro obrigatório agora
+    carencia_ate: datetime | None = None
+
+
 class MeOut(BaseModel):
     id: str
     nome: str
@@ -36,6 +48,10 @@ class MeOut(BaseModel):
     papel: str
     # corretor sem aceite do termo vigente (spec 010, regra 14); internos: sempre false
     termo_pendente: bool = False
+    # spec 013: fator cadastrado; sessão de carência (sem 2FA) e o prazo dela
+    mfa_ativo: bool = False
+    mfa_pendente: bool = False
+    mfa_carencia_ate: datetime | None = None
 
 
 class ConviteTokenIn(BaseModel):
@@ -55,10 +71,6 @@ _CREDENCIAIS_INVALIDAS = "E-mail ou senha inválidos"
 _CONVITE_INVALIDO = "Convite inválido ou expirado"
 
 
-def _user_agent(request: Request) -> str:
-    return request.headers.get("user-agent", "")[:200]
-
-
 def _muitas_tentativas(retry_after: int) -> HTTPException:
     return HTTPException(
         429,
@@ -67,8 +79,14 @@ def _muitas_tentativas(retry_after: int) -> HTTPException:
     )
 
 
-@router.post("/login", status_code=204, responses={401: {}, 429: {}, 503: {}})
-def login(dados: LoginIn, request: Request, response: Response, db: DbAuthDep) -> None:
+def _desafio_anterior(request: Request) -> bytes | None:
+    anterior = desafio_do_cookie(request)
+    return seguranca.hash_token(anterior) if anterior else None
+
+
+@router.post("/login", status_code=202, responses={401: {}, 429: {}, 503: {}})
+def login(dados: LoginIn, request: Request, response: Response, db: DbAuthDep) -> EtapaOut:
+    """Senha conferida abre só o desafio do segundo fator (cookie próprio, 10 min)."""
     ip = seguranca.ip_cliente(request)
     chave = seguranca.chave_email(dados.email)
     # Transação 1: limite e credencial. O commit devolve a conexão antes do Argon2 (spec 009) e
@@ -90,45 +108,49 @@ def login(dados: LoginIn, request: Request, response: Response, db: DbAuthDep) -
     if not seguranca.verificar_senha(senha_hash, dados.senha) or credencial is None:
         raise HTTPException(401, detail=_CREDENCIAIS_INVALIDAS)
     # Transação 2: recusa se a credencial mudou durante o Argon2.
-    token = seguranca.novo_token()
-    anterior = token_do_cookie(request)
-    sessao = db.execute(
-        text(
-            "SELECT tenant_id, expira_em_absoluto"
-            " FROM auth_criar_sessao(:u, :v, :h, :a, :ip, :ua, :c)"
-        ),
+    desafio = seguranca.novo_token()
+    etapa = db.execute(
+        text("SELECT etapa, expira_em, carencia_ate FROM auth_2fa_iniciar(:u, :v, :h, :a, :c)"),
         {
             "u": credencial.usuario_id,
             "v": credencial.credencial_versao,
-            "h": seguranca.hash_token(token),
-            "a": seguranca.hash_token(anterior) if anterior else None,
-            "ip": seguranca.truncar_ip(ip),
-            "ua": _user_agent(request),
+            "h": seguranca.hash_token(desafio),
+            "a": _desafio_anterior(request),
             "c": chave,
         },
     ).first()
-    if sessao is None:  # credencial mudou (desativado, rebaixado, redefinido) no meio do login
+    if etapa is None:  # credencial mudou (desativado, rebaixado, redefinido) no meio do login
         raise HTTPException(401, detail=_CREDENCIAIS_INVALIDAS)
-    gravar_cookie(response, token, sessao.expira_em_absoluto)
+    gravar_cookie_desafio(response, desafio, etapa.expira_em)
+    return EtapaOut(etapa=etapa.etapa, expira_em=etapa.expira_em, carencia_ate=etapa.carencia_ate)
 
 
 @router.post("/logout", status_code=204, responses={401: {}})
 def logout(_usuario: UsuarioAtualDep, request: Request, response: Response, db: DbDep) -> None:
     token = token_do_cookie(request)
     if token:
+        # a sessão some e, com ela, o desafio de troca que nasceu dela (auth_2fa_desafio)
         db.execute(text("SELECT auth_encerrar_sessao(:h)"), {"h": seguranca.hash_token(token)})
     apagar_cookie(response)
+    apagar_cookie_desafio(response)
 
 
 @router.get("/me", responses={401: {}})
 def me(usuario: UsuarioAtualDep, db: DbDep) -> MeOut:
     pendente = usuario.papel == "corretor" and termo_pendente(db, usuario)
+    estado = db.execute(
+        text("SELECT mfa_ativo, carencia_ate, sessao_verificada FROM auth_mfa_estado()")
+    ).first()
+    sem_2fa = estado is not None and not estado.sessao_verificada
     return MeOut(
         id=str(usuario.id),
         nome=usuario.nome,
         email=usuario.email,
         papel=usuario.papel,
         termo_pendente=pendente,
+        mfa_ativo=bool(estado and estado.mfa_ativo),
+        mfa_pendente=sem_2fa,
+        mfa_carencia_ate=estado.carencia_ate if sem_2fa and estado else None,
     )
 
 
@@ -175,32 +197,29 @@ def convite_preview(dados: ConviteTokenIn, request: Request, db: DbAuthDep) -> C
     return ConvitePreviewOut(nome=_preview(db, seguranca.hash_token(dados.token), ip))
 
 
-@router.post("/convites/aceitar", status_code=204, responses={404: {}, 429: {}, 503: {}})
+@router.post("/convites/aceitar", status_code=202, responses={404: {}, 429: {}, 503: {}})
 def convite_aceitar(
     dados: AceitarConviteIn, request: Request, response: Response, db: DbAuthDep
-) -> None:
+) -> EtapaOut:
+    """Grava a senha e consome o convite; a sessão só vem depois do cadastro do 2FA."""
     ip = seguranca.ip_cliente(request)
     token_convite = seguranca.hash_token(dados.token)
     _preview(db, token_convite, ip)  # confirma: Argon2 sem conexão presa em transação
     senha_hash = seguranca.gerar_hash_senha(dados.senha)
-    token = seguranca.novo_token()
-    anterior = token_do_cookie(request)
-    sessao = db.execute(
-        text(
-            "SELECT usuario_id, expira_em_absoluto"
-            " FROM auth_aceitar_convite(:t, :s, :h, :ip, :ua, :a)"
-        ),
+    desafio = seguranca.novo_token()
+    etapa = db.execute(
+        text("SELECT etapa, expira_em FROM auth_2fa_aceitar_convite(:t, :s, :h, :ip, :a)"),
         {
             "t": token_convite,
             "s": senha_hash,
-            "h": seguranca.hash_token(token),
+            "h": seguranca.hash_token(desafio),
             "ip": seguranca.truncar_ip(ip),
-            "ua": _user_agent(request),
-            "a": seguranca.hash_token(anterior) if anterior else None,
+            "a": _desafio_anterior(request),
         },
     ).first()
-    if sessao is None:  # usado, reemitido ou expirado durante o Argon2
+    if etapa is None:  # usado, reemitido ou expirado durante o Argon2
         db.rollback()
         _limite_convite(db, ip, falhou=True)
         raise HTTPException(404, detail=_CONVITE_INVALIDO)
-    gravar_cookie(response, token, sessao.expira_em_absoluto)
+    gravar_cookie_desafio(response, desafio, etapa.expira_em)
+    return EtapaOut(etapa=etapa.etapa, expira_em=etapa.expira_em)

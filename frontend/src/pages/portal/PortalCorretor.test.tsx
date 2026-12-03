@@ -25,6 +25,8 @@ const CORRETOR_A: UsuarioSessao = {
   email: 'horizonte@exemplo.test',
   papel: 'corretor',
   termo_pendente: false,
+  mfa_ativo: false,
+  mfa_pendente: false,
 };
 
 const CORRETOR_B: UsuarioSessao = {
@@ -33,6 +35,8 @@ const CORRETOR_B: UsuarioSessao = {
   email: 'pinheiros@exemplo.test',
   papel: 'corretor',
   termo_pendente: false,
+  mfa_ativo: false,
+  mfa_pendente: false,
 };
 
 const REFERENCIAS_MOCK: PortalReferencias = {
@@ -313,6 +317,9 @@ describe('Portal do corretor (/portal/*)', () => {
         return new Response(null, { status: 204 });
       }
       if (url.endsWith('/auth/login') && method === 'POST') {
+        return jsonResponse({ etapa: 'verificar', expira_em: new Date(Date.now() + 600_000).toISOString() }, 202);
+      }
+      if (url.endsWith('/auth/2fa/verificar')) {
         contaAtual = 'b';
         return new Response(null, { status: 204 });
       }
@@ -344,6 +351,9 @@ describe('Portal do corretor (/portal/*)', () => {
       target: { value: 'senha-segura-corretor-b' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Entrar' }));
+    fireEvent.change(await screen.findByLabelText('Código do autenticador'), { target: { value: '012345' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }));
+
 
     expect(await screen.findByText('Corretora Pinheiros Ltda')).toBeInTheDocument();
     expect((await screen.findAllByText(/R\$\s*45\.000/)).length).toBeGreaterThanOrEqual(1);

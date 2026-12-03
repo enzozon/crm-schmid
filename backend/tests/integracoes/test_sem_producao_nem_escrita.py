@@ -12,7 +12,7 @@ ALVOS = [
 # padrões montados em partes para este arquivo não acusar a si mesmo
 PRODUCAO = re.compile(r"(?<![\w.-])(s" r"auto|parceiros)\.(bradescoseguros|digiseg)\.com\.br")
 ESCRITA = re.compile(
-    r"/(v2/)?(calc"
+    r"(?<!/auth/2fa)/(v2/)?(calc"
     r"ulo|efetiva\w*|cancela\w*|transmit\w*|reserv\w*|impress\w*|"
     r"pagamento\w*|p"
     r"ix|emitir\w*|endossar\w*)\b",
@@ -45,4 +45,5 @@ def test_padroes_detectam_exemplos() -> None:
     assert PRODUCAO.search("https://sauto.bradescoseguros.com.br/V2/")
     assert not PRODUCAO.search("https://sauto.dsv.bradescoseguros.com.br/V2/")
     assert ESCRITA.search("/V2/calculo")
+    assert not ESCRITA.search("/auth/2fa/cancelar")
     assert not ESCRITA.search("/service/lista-endossos")

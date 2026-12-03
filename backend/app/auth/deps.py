@@ -21,7 +21,7 @@ DbDep = Annotated[Session, Depends(sessao_db, scope="function")]
 # Conexão crm_auth (spec 009): só login, convites e as rotas de gestão de usuários que escrevem.
 DbAuthDep = Annotated[Session, Depends(sessao_db_auth, scope="function")]
 
-_HTTP_POR_SQLSTATE = {"CR404": 404, "CR409": 409, "CR422": 422, "42501": 403}
+_HTTP_POR_SQLSTATE = {"CR401": 401, "CR404": 404, "CR409": 409, "CR422": 422, "42501": 403}
 
 
 @dataclass(frozen=True)
@@ -59,6 +59,27 @@ def apagar_cookie(response: Response) -> None:
 
 def token_do_cookie(request: Request) -> str | None:
     return request.cookies.get(nome_cookie()) or None
+
+
+# Desafio de 2FA (spec 013, regra 8): cookie exclusivo, nunca autoriza rota protegida.
+DESAFIO_MAX_AGE = 10 * 60
+
+
+def nome_cookie_desafio() -> str:
+    return "crm_2fa" if _desenvolvimento() else "__Host-crm_2fa"
+
+
+def gravar_cookie_desafio(response: Response, token: str, expira_em: datetime) -> None:
+    max_age = max(0, min(DESAFIO_MAX_AGE, int((expira_em - datetime.now(UTC)).total_seconds())))
+    response.set_cookie(nome_cookie_desafio(), token, max_age=max_age, **_atributos_cookie())
+
+
+def apagar_cookie_desafio(response: Response) -> None:
+    response.delete_cookie(nome_cookie_desafio(), **_atributos_cookie())
+
+
+def desafio_do_cookie(request: Request) -> str | None:
+    return request.cookies.get(nome_cookie_desafio()) or None
 
 
 @contextmanager
@@ -160,9 +181,8 @@ def exige_papel(*papeis: str) -> Callable[[UsuarioAtual], UsuarioAtual]:
     return dependencia
 
 
-def db_auth_de_gestor(request: Request, usuario: UsuarioAtualDep, db_auth: DbAuthDep) -> Session:
-    """Conexão crm_auth com a sessão já validada em crm_app: app.tenant e app.sessao (SET LOCAL)
-    para auth_exige_gestor() revalidar o gestor dentro da função SECURITY DEFINER."""
+def fixar_gestor(db_auth: Session, request: Request, usuario: UsuarioAtual) -> None:
+    """app.tenant e app.sessao (SET LOCAL) na conexão crm_auth; refazer após cada commit."""
     token = token_do_cookie(request)
     if token is None:
         raise _nao_autenticado()
@@ -170,6 +190,12 @@ def db_auth_de_gestor(request: Request, usuario: UsuarioAtualDep, db_auth: DbAut
         text("SELECT set_config('app.tenant', :t, true), set_config('app.sessao', :s, true)"),
         {"t": str(usuario.tenant_id), "s": hash_token(token).hex()},
     )
+
+
+def db_auth_de_gestor(request: Request, usuario: UsuarioAtualDep, db_auth: DbAuthDep) -> Session:
+    """Conexão crm_auth com a sessão já validada em crm_app: app.tenant e app.sessao (SET LOCAL)
+    para auth_exige_gestor() revalidar o gestor dentro da função SECURITY DEFINER."""
+    fixar_gestor(db_auth, request, usuario)
     return db_auth
 
 

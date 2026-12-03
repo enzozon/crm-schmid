@@ -31,18 +31,27 @@ from app.db import (
 )
 from app.main import app
 from app.settings import Settings
-from tests.conftest import SENHA, criar_sessao, criar_usuario, novo_cliente
+from tests.conftest import SENHA, cadastrar_2fa, criar_sessao, criar_usuario, novo_cliente
 
 BACKEND = Path(__file__).resolve().parents[1]
 
 FUNCOES_CRM_AUTH = {
     "auth_limpar()",
+    "auth_2fa_iniciar(uuid,integer,bytea,bytea,bytea)",
+    "auth_2fa_aceitar_convite(bytea,text,bytea,text,bytea)",
+    "auth_2fa_abrir(bytea,bytea,bytea)",
+    "auth_2fa_falha(bytea,bytea,bytea,text)",
+    "auth_2fa_pendente(bytea,uuid,text,bytea,bytea)",
+    "auth_2fa_confirmar(bytea,bigint,bytea[],bytea,bytea,text,text)",
+    "auth_2fa_verificar(bytea,bigint,bytea,bytea,bytea,text,text)",
+    "auth_2fa_adiar(bytea,bytea,bytea,text,text)",
+    "auth_2fa_cancelar(bytea)",
+    "auth_2fa_troca_iniciar(bytea,bigint,bytea,bytea,bytea,text)",
+    "auth_2fa_resetar(uuid,bigint,bytea,text)",
     "auth_registrar_tentativa(bytea,text)",
     "auth_limite_convite(bytea,boolean)",
     "auth_credencial(text)",
-    "auth_criar_sessao(uuid,integer,bytea,bytea,text,text,bytea)",
     "auth_convite_preview(bytea)",
-    "auth_aceitar_convite(bytea,text,bytea,text,text,bytea)",
     "auth_convidar(text,text,papel_usuario,bytea,text)",
     "auth_reemitir_convite(uuid,bytea,text)",
     "auth_redefinir_acesso(uuid,bytea,text)",
@@ -197,9 +206,9 @@ def test_crm_app_de_gestor_nao_cria_sessao_nem_convite(
     token = criar_sessao(owner_engine, tenant, gestor)
     for sql in (
         "SELECT * FROM auth_credencial('gestora@exemplo.test')",
-        "SELECT * FROM auth_criar_sessao(:g, 0, '\\x01', null, null, 'ua', '\\x01')",
+        "SELECT * FROM auth_2fa_iniciar(:g, 0, '\\x01', null, '\\x01')",
         "SELECT * FROM auth_convidar('n@exemplo.test', 'N', 'gestor', '\\x01', null)",
-        "SELECT * FROM auth_aceitar_convite('\\x01', 'h', '\\x02', null, 'ua')",
+        "SELECT * FROM auth_2fa_aceitar_convite('\\x01', 'h', '\\x02', null, null)",
         "SELECT auth_alterar_usuario(:g, null, 'gestor', true, null)",
     ):
         with app_engine.begin() as conn, pytest.raises(DBAPIError) as erro:
@@ -272,8 +281,9 @@ def test_argon2_do_login_sem_conexao_presa(
 
     monkeypatch.setattr(seguranca, "verificar_senha", verificar)
     r = cliente.post("/auth/login", json={"email": "gestora@exemplo.test", "senha": SENHA})
-    assert r.status_code == 204
+    assert r.status_code == 202
     assert presas == [0]
+    assert cliente.post("/auth/2fa/adiar").status_code == 204
     assert cliente.get("/auth/me").status_code == 200  # commit antes do cookie
 
 
@@ -301,7 +311,8 @@ def test_aceite_argon2_sem_conexao_presa(
     monkeypatch.setattr(seguranca, "gerar_hash_senha", gerar)
     with novo_cliente() as outro:
         r = outro.post("/auth/convites/aceitar", json={"token": token, "senha": SENHA})
-        assert r.status_code == 204
+        assert r.status_code == 202
+        cadastrar_2fa(outro)
         assert outro.get("/auth/me").status_code == 200
     assert presas == [0]
 
@@ -437,6 +448,13 @@ def test_so_rotas_do_inventario_usam_crm_auth() -> None:
     }
     assert rotas == {
         ("POST", "/auth/login"),
+        ("POST", "/auth/2fa/cadastro/iniciar"),
+        ("POST", "/auth/2fa/cadastro/confirmar"),
+        ("POST", "/auth/2fa/verificar"),
+        ("POST", "/auth/2fa/adiar"),
+        ("POST", "/auth/2fa/cancelar"),
+        ("POST", "/auth/2fa/troca/iniciar"),
+        ("POST", "/usuarios/{usuario_id}/2fa/resetar"),
         ("POST", "/auth/convites/preview"),
         ("POST", "/auth/convites/aceitar"),
         ("POST", "/usuarios/convites"),

@@ -1,3 +1,5 @@
+import { erroSegundoFator } from '../auth/SegundoFator';
+import { apiFetch } from '../api/client';
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
   ApiError,
@@ -33,6 +35,7 @@ import { Link, useRouter } from '../router';
 
 type ConfirmAction =
   | { kind: 'reemitir'; user: UsuarioItem }
+  | { kind: 'resetar-2fa'; user: UsuarioItem }
   | { kind: 'redefinir'; user: UsuarioItem }
   | { kind: 'toggle-ativo'; user: UsuarioItem };
 
@@ -487,6 +490,34 @@ export function UsersPage() {
     }
   };
 
+  const resetar2fa = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (confirmAction?.kind !== 'resetar-2fa') return;
+    const form = event.currentTarget;
+    const dados = new FormData(form);
+    setConfirmError(null);
+    setConfirmSubmitting(true);
+    try {
+      const response = await apiFetch(`/usuarios/${encodeURIComponent(confirmAction.user.id)}/2fa/resetar`, {
+        method: 'POST',
+        body: { senha: dados.get('senha'), codigo_totp: dados.get('codigo') },
+      });
+      const resultado: LinkConviteResponse = await response.json();
+      setCreatedLink({
+        recipientName: confirmAction.user.nome,
+        title: '2FA redefinido',
+        link: resultado.link,
+        expiraEm: resultado.expira_em,
+      });
+      await reloadUsers();
+    } catch (error) {
+      setConfirmError(erroSegundoFator(error));
+    } finally {
+      form.reset();
+      setConfirmSubmitting(false);
+    }
+  };
+
   const handleConfirmSubmit = async () => {
     if (!confirmAction) {
       return;
@@ -606,33 +637,40 @@ export function UsersPage() {
   }
 
   const confirmMeta = confirmAction
-    ? confirmAction.kind === 'reemitir'
+    ? confirmAction.kind === 'resetar-2fa'
       ? {
-          title: 'Reemitir convite',
-          description: `Um novo link será gerado para ${confirmAction.user.nome} e o link anterior deixará de funcionar.`,
-          confirmLabel: confirmSubmitting ? 'Reemitindo…' : 'Confirmar reemissão',
-          danger: false,
+          title: 'Redefinir 2FA',
+          description: `Verifique a identidade de ${confirmAction.user.nome} pelo canal já conhecido e entregue o novo link pelo mesmo canal.`,
+          confirmLabel: confirmSubmitting ? 'Redefinindo…' : 'Redefinir 2FA',
+          danger: true,
         }
-      : confirmAction.kind === 'redefinir'
+      : confirmAction.kind === 'reemitir'
         ? {
-            title: 'Redefinir acesso',
-            description: `A senha de ${confirmAction.user.nome} será apagada, todas as sessões abertas serão encerradas e um novo link de convite será gerado.`,
-            confirmLabel: confirmSubmitting ? 'Redefinindo…' : 'Confirmar redefinição',
-            danger: true,
+            title: 'Reemitir convite',
+            description: `Um novo link será gerado para ${confirmAction.user.nome} e o link anterior deixará de funcionar.`,
+            confirmLabel: confirmSubmitting ? 'Reemitindo…' : 'Confirmar reemissão',
+            danger: false,
           }
-        : confirmAction.user.ativo
+        : confirmAction.kind === 'redefinir'
           ? {
-              title: 'Desativar usuário',
-              description: `Desativar ${confirmAction.user.nome} encerrará imediatamente todas as sessões abertas e bloqueará novos acessos.`,
-              confirmLabel: confirmSubmitting ? 'Desativando…' : 'Confirmar desativação',
+              title: 'Redefinir acesso',
+              description: `A senha de ${confirmAction.user.nome} será apagada, todas as sessões abertas serão encerradas e um novo link de convite será gerado.`,
+              confirmLabel: confirmSubmitting ? 'Redefinindo…' : 'Confirmar redefinição',
               danger: true,
             }
-          : {
-              title: 'Reativar usuário',
-              description: `Reativar ${confirmAction.user.nome} permitirá que o usuário volte a acessar o CRM.`,
-              confirmLabel: confirmSubmitting ? 'Reativando…' : 'Confirmar reativação',
-              danger: false,
-            }
+          : confirmAction.user.ativo
+            ? {
+                title: 'Desativar usuário',
+                description: `Desativar ${confirmAction.user.nome} encerrará imediatamente todas as sessões abertas e bloqueará novos acessos.`,
+                confirmLabel: confirmSubmitting ? 'Desativando…' : 'Confirmar desativação',
+                danger: true,
+              }
+            : {
+                title: 'Reativar usuário',
+                description: `Reativar ${confirmAction.user.nome} permitirá que o usuário volte a acessar o CRM.`,
+                confirmLabel: confirmSubmitting ? 'Reativando…' : 'Confirmar reativação',
+                danger: false,
+              }
     : null;
 
   return (
@@ -778,6 +816,13 @@ export function UsersPage() {
                               Reemitir convite
                             </button>
                           ) : null}
+
+                          {estado === 'ativo' && currentUser?.mfa_ativo && usuario.id !== currentUser.id && (
+                            <button type="button" className="btn btn-secondary btn-sm"
+                              onClick={() => openConfirmDialog({ kind: 'resetar-2fa', user: usuario })}>
+                              Redefinir 2FA
+                            </button>
+                          )}
 
                           {estado === 'ativo' ? (
                             <button
@@ -1230,9 +1275,10 @@ export function UsersPage() {
                 Cancelar
               </button>
               <button
-                type="button"
+                type={confirmAction?.kind === 'resetar-2fa' ? 'submit' : 'button'}
+                form={confirmAction?.kind === 'resetar-2fa' ? 'form-resetar-2fa' : undefined}
                 className={confirmMeta?.danger ? 'btn btn-danger' : 'btn btn-primary'}
-                onClick={handleConfirmSubmit}
+                onClick={confirmAction?.kind === 'resetar-2fa' ? undefined : handleConfirmSubmit}
                 disabled={confirmSubmitting}
                 aria-busy={confirmSubmitting}
               >
@@ -1273,6 +1319,18 @@ export function UsersPage() {
               </div>
             </div>
           </>
+        ) : confirmAction?.kind === 'resetar-2fa' ? (
+          <form id="form-resetar-2fa" className="form-stack" onSubmit={resetar2fa}>
+            {confirmError && <p role="alert">{confirmError}</p>}
+            <label><input type="checkbox" required /> Confirmei a identidade por canal conhecido</label>
+            <label className="field">Sua senha
+              <input className="input" name="senha" type="password" autoComplete="current-password" required />
+            </label>
+            <label className="field">Seu código do autenticador
+              <input className="input" name="codigo" autoComplete="one-time-code" inputMode="numeric"
+                pattern="[0-9]{6}" required />
+            </label>
+          </form>
         ) : confirmError ? (
           <div className="alert alert-error" role="alert">
             {IconAlert}

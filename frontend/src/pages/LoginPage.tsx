@@ -1,4 +1,5 @@
-import { useId, useRef, useState, type FormEvent } from 'react';
+import { SegundoFator, type Desafio } from '../auth/SegundoFator';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ApiError, login } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { IconAlert, IconEye, IconEyeOff, IconMoon, IconSun } from '../components/Icons';
@@ -50,6 +51,7 @@ export function LoginPage() {
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [desafio, setDesafio] = useState<Desafio | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [emailError, setEmailError] = useState<string | null>(null);
   const [senhaError, setSenhaError] = useState<string | null>(null);
@@ -60,8 +62,43 @@ export function LoginPage() {
   const senhaId = useId();
   const senhaErrorId = useId();
 
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+  const tinhaDesafioRef = useRef(false);
   const emailRef = useRef<HTMLInputElement | null>(null);
   const senhaRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (desafio) {
+      tinhaDesafioRef.current = true;
+    } else if (tinhaDesafioRef.current || location.state?.from === '/convite') {
+      tinhaDesafioRef.current = false;
+      headingRef.current?.focus();
+    }
+  }, [desafio, location.state?.from]);
+
+  const concluir = async () => {
+    const me = await refreshSession();
+    if (!me) {
+      throw new Error('Sessão indisponível');
+    }
+
+    const from = location.state?.from;
+    let targetPath = '/';
+    if (me.papel === 'corretor') {
+      targetPath =
+        from && (from === '/portal' || from.startsWith('/portal/')) ? from : '/portal';
+    } else if (
+      from &&
+      from.startsWith('/') &&
+      from !== '/entrar' &&
+      from !== '/convite' &&
+      from !== '/portal' &&
+      !from.startsWith('/portal/')
+    ) {
+      targetPath = from;
+    }
+    navigate(targetPath, { replace: true });
+  };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -95,29 +132,9 @@ export function LoginPage() {
 
     setSubmitting(true);
     try {
-      await login({ email: trimmedEmail, senha });
-      const me = await refreshSession();
-      if (!me) {
-        setFormError('Não foi possível confirmar sua sessão. Tente novamente.');
-        return;
-      }
-
-      const from = location.state?.from;
-      let targetPath = '/';
-      if (me.papel === 'corretor') {
-        targetPath =
-          from && (from === '/portal' || from.startsWith('/portal/')) ? from : '/portal';
-      } else if (
-        from &&
-        from.startsWith('/') &&
-        from !== '/entrar' &&
-        from !== '/convite' &&
-        from !== '/portal' &&
-        !from.startsWith('/portal/')
-      ) {
-        targetPath = from;
-      }
-      navigate(targetPath, { replace: true });
+      const etapa = await login({ email: trimmedEmail, senha });
+      setSenha('');
+      setDesafio(etapa);
     } catch (error) {
       if (error instanceof ApiError) {
         if (error.status === 429) {
@@ -137,6 +154,12 @@ export function LoginPage() {
       setSubmitting(false);
     }
   };
+
+  if (desafio) return (
+    <main className="auth-page">
+      <SegundoFator desafio={desafio} concluir={concluir} cancelar={() => setDesafio(null)} />
+    </main>
+  );
 
   return (
     <>
@@ -161,7 +184,7 @@ export function LoginPage() {
 
           <section className="auth-card" aria-labelledby="login-heading">
             <div className="auth-card-head">
-              <h1 id="login-heading" className="auth-card-title">
+              <h1 ref={headingRef} id="login-heading" className="auth-card-title" tabIndex={-1}>
                 Entrar
               </h1>
               <p className="auth-card-desc">

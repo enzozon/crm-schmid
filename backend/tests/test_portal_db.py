@@ -18,7 +18,14 @@ from sqlalchemy.exc import DBAPIError
 
 import tests.test_carteira_db as carteira
 from app.auth.seguranca import gerar_hash_senha, hash_token
-from tests.conftest import criar_inquilino, criar_sessao, criar_usuario, exige_crm_auth
+from tests.conftest import (
+    criar_inquilino,
+    criar_sessao,
+    criar_usuario,
+    exige_crm_auth,
+    logar_2fa,
+    novo_cliente,
+)
 
 BACKEND = Path(__file__).resolve().parent.parent
 REF = date(2026, 11, 20)
@@ -478,19 +485,24 @@ def test_interno_segue_12h_7d(app_engine: Engine, owner_engine: Engine, mundo: M
         assert conn.execute(text("SELECT app_current_usuario()")).scalar_one() == mundo.gestor.id
 
 
-def test_emissao_grava_24h_para_corretor(auth_engine: Engine, mundo: Mundo) -> None:
-    with auth_engine.begin() as conn:
-        versao = conn.execute(
-            text("SELECT credencial_versao FROM auth_credencial('corretor.a@exemplo.test')")
-        ).scalar_one()
-        expira = conn.execute(
-            text(
-                "SELECT expira_em_absoluto - now() FROM auth_criar_sessao(:u, :v, '\\x0a',"
-                " NULL, NULL, '', '\\x00')"
-            ),
-            {"u": mundo.usuarios["a"], "v": versao},
-        ).scalar_one()
-    assert expira.total_seconds() == 24 * 3600
+def test_emissao_grava_24h_para_corretor(owner_engine: Engine, mundo: Mundo) -> None:
+    with novo_cliente() as cliente:
+        logar_2fa(cliente, "corretor.a@exemplo.test")
+        assert cliente.get("/auth/me").status_code == 200
+    with owner_engine.connect() as conn:
+        expira = (
+            conn.execute(
+                text(
+                    "SELECT expira_em_absoluto - criada_em FROM sessoes"
+                    " WHERE usuario_id = :u AND mfa_verificado_em IS NOT NULL"
+                    " ORDER BY criada_em DESC"
+                ),
+                {"u": mundo.usuarios["a"]},
+            )
+            .scalars()
+            .first()
+        )
+    assert expira is not None and expira.total_seconds() == 24 * 3600
 
 
 # --- revogação (regras 4 e 6) ---
@@ -591,7 +603,7 @@ def test_corrida_aceite_x_encerramento_sem_sessao_valida(
             with auth_engine.begin() as c:
                 resultado.append(
                     c.execute(
-                        text("SELECT * FROM auth_aceitar_convite(:t, :s, '\\x0b', NULL, '')"),
+                        text("SELECT * FROM auth_2fa_aceitar_convite(:t, :s, '\\x0b', NULL, NULL)"),
                         {"t": convite, "s": gerar_hash_senha("senha-ficticia-123")},
                     ).first()
                 )

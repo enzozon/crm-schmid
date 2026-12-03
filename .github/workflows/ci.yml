@@ -64,6 +64,9 @@ jobs:
       AUTH_DATABASE_URL: postgresql://crm_auth:crm_auth@localhost:5432/app_test
       # valores fictícios só para os testes de autenticação (spec 005)
       AUTH_SECRET: segredo-de-teste-do-ci
+      # spec 013: chaveiro fictício do TOTP (32 bytes de zeros, base64url), só para os testes
+      TOTP_ENCRYPTION_KEY_ID: teste
+      TOTP_ENCRYPTION_KEYS: teste:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
       FRONTEND_ORIGIN: http://localhost:5173
     steps:
       - uses: actions/checkout@v4

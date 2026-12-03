@@ -11,6 +11,7 @@
           "auth"
         ],
         "summary": "Login",
+        "description": "Senha conferida abre s\u00f3 o desafio do segundo fator (cookie pr\u00f3prio, 10 min).",
         "operationId": "login_auth_login_post",
         "requestBody": {
           "content": {
@@ -23,8 +24,15 @@
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "Successful Response"
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EtapaOut"
+                }
+              }
+            }
           },
           "401": {
             "description": "Unauthorized"
@@ -145,6 +153,7 @@
           "auth"
         ],
         "summary": "Convite Aceitar",
+        "description": "Grava a senha e consome o convite; a sess\u00e3o s\u00f3 vem depois do cadastro do 2FA.",
         "operationId": "convite_aceitar_auth_convites_aceitar_post",
         "requestBody": {
           "content": {
@@ -157,11 +166,243 @@
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "Successful Response"
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EtapaOut"
+                }
+              }
+            }
           },
           "404": {
             "description": "Not Found"
+          },
+          "429": {
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/2fa/cadastro/iniciar": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Cadastro Iniciar",
+        "operationId": "cadastro_iniciar_auth_2fa_cadastro_iniciar_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CadastroOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "429": {
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
+    "/auth/2fa/cadastro/confirmar": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Cadastro Confirmar",
+        "operationId": "cadastro_confirmar_auth_2fa_cadastro_confirmar_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmarIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodigosOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "429": {
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/2fa/verificar": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Verificar",
+        "operationId": "verificar_auth_2fa_verificar_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerificarIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "429": {
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/2fa/adiar": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Adiar",
+        "operationId": "adiar_auth_2fa_adiar_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
+    "/auth/2fa/cancelar": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Cancelar",
+        "operationId": "cancelar_auth_2fa_cancelar_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
+    "/auth/2fa/troca/iniciar": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Troca Iniciar",
+        "operationId": "troca_iniciar_auth_2fa_troca_iniciar_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrocaIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrocaOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
           },
           "429": {
             "description": "Too Many Requests"
@@ -437,6 +678,78 @@
           },
           "409": {
             "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/usuarios/{usuario_id}/2fa/resetar": {
+      "post": {
+        "tags": [
+          "usuarios"
+        ],
+        "summary": "Resetar 2Fa",
+        "description": "Spec 013, regra 6: gestor com sess\u00e3o completa, senha atual e TOTP novo. Zera fator,\nc\u00f3digos, desafios e sess\u00f5es do alvo e devolve o convite de redefini\u00e7\u00e3o (s\u00f3 o titular cadastra\no novo fator). Auditado com ator e alvo.",
+        "operationId": "resetar_2fa_usuarios__usuario_id__2fa_resetar_post",
+        "parameters": [
+          {
+            "name": "usuario_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Usuario Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reset2faIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConviteOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "429": {
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "description": "Service Unavailable"
           },
           "422": {
             "description": "Validation Error",
@@ -3811,6 +4124,24 @@
         ],
         "title": "Body_carregar_producao_importacoes_post"
       },
+      "CadastroOut": {
+        "properties": {
+          "uri_otpauth": {
+            "type": "string",
+            "title": "Uri Otpauth"
+          },
+          "chave_manual": {
+            "type": "string",
+            "title": "Chave Manual"
+          }
+        },
+        "type": "object",
+        "required": [
+          "uri_otpauth",
+          "chave_manual"
+        ],
+        "title": "CadastroOut"
+      },
       "Candidato": {
         "properties": {
           "corretor_id": {
@@ -3867,6 +4198,22 @@
           "nome"
         ],
         "title": "CandidatoVinculo"
+      },
+      "CodigosOut": {
+        "properties": {
+          "codigos_recuperacao": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Codigos Recuperacao"
+          }
+        },
+        "type": "object",
+        "required": [
+          "codigos_recuperacao"
+        ],
+        "title": "CodigosOut"
       },
       "ComparativoKpis": {
         "properties": {
@@ -4443,6 +4790,21 @@
           "vinculos"
         ],
         "title": "ConfirmarImportacaoRequest"
+      },
+      "ConfirmarIn": {
+        "properties": {
+          "codigo": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Codigo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "codigo"
+        ],
+        "title": "ConfirmarIn"
       },
       "ConsultaParcelasPortalIn": {
         "properties": {
@@ -6315,6 +6677,42 @@
         ],
         "title": "ErroLote"
       },
+      "EtapaOut": {
+        "properties": {
+          "etapa": {
+            "type": "string",
+            "enum": [
+              "verificar",
+              "cadastrar"
+            ],
+            "title": "Etapa"
+          },
+          "expira_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expira Em"
+          },
+          "carencia_ate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carencia Ate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "etapa",
+          "expira_em"
+        ],
+        "title": "EtapaOut",
+        "description": "Primeiro passo aceito (spec 013): segue para o segundo fator ou para o cadastro."
+      },
       "EvolucaoPonto": {
         "properties": {
           "competencia": {
@@ -7842,6 +8240,28 @@
             "type": "boolean",
             "title": "Termo Pendente",
             "default": false
+          },
+          "mfa_ativo": {
+            "type": "boolean",
+            "title": "Mfa Ativo",
+            "default": false
+          },
+          "mfa_pendente": {
+            "type": "boolean",
+            "title": "Mfa Pendente",
+            "default": false
+          },
+          "mfa_carencia_ate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mfa Carencia Ate"
           }
         },
         "type": "object",
@@ -8835,6 +9255,28 @@
         ],
         "title": "ReprocessarResponse"
       },
+      "Reset2faIn": {
+        "properties": {
+          "senha": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 12,
+            "title": "Senha"
+          },
+          "codigo_totp": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Codigo Totp"
+          }
+        },
+        "type": "object",
+        "required": [
+          "senha",
+          "codigo_totp"
+        ],
+        "title": "Reset2faIn"
+      },
       "Responsavel": {
         "properties": {
           "id": {
@@ -9229,6 +9671,57 @@
         ],
         "title": "TreemapProdutoGrupo"
       },
+      "TrocaIn": {
+        "properties": {
+          "senha": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 12,
+            "title": "Senha"
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "totp",
+              "recuperacao"
+            ],
+            "title": "Tipo"
+          },
+          "codigo": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Codigo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "senha",
+          "tipo",
+          "codigo"
+        ],
+        "title": "TrocaIn"
+      },
+      "TrocaOut": {
+        "properties": {
+          "etapa": {
+            "type": "string",
+            "const": "trocar",
+            "title": "Etapa"
+          },
+          "expira_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expira Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "etapa",
+          "expira_em"
+        ],
+        "title": "TrocaOut"
+      },
       "UsuarioOut": {
         "properties": {
           "id": {
@@ -9426,6 +9919,30 @@
           "fonte"
         ],
         "title": "ValorComFonte"
+      },
+      "VerificarIn": {
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "totp",
+              "recuperacao"
+            ],
+            "title": "Tipo"
+          },
+          "codigo": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Codigo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tipo",
+          "codigo"
+        ],
+        "title": "VerificarIn"
       },
       "Vinculo": {
         "properties": {
