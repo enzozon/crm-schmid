@@ -13,7 +13,9 @@ _NACIONAIS_FIXOS = {
     (11, 20),
     (12, 25),
 }
-FERIADOS_ES = {(5, 23)}  # confirmar lista com o Enzo (issue #47)
+# Enzo (issue #47): ES só tem 23/05; municipais só de Vitória; ponto facultativo é dia útil.
+FERIADOS_ES = {(5, 23)}
+FERIADOS_VITORIA = {(9, 8)}  # aniversário de Vitória
 
 
 def _pascoa(ano: int) -> date:
@@ -31,8 +33,9 @@ def _pascoa(ano: int) -> date:
 
 def feriados(ano: int) -> set[date]:
     p = _pascoa(ano)
-    moveis = {p - timedelta(48), p - timedelta(47), p - timedelta(2), p + timedelta(60)}
-    return {date(ano, m, d) for m, d in _NACIONAIS_FIXOS | FERIADOS_ES} | moveis
+    # Carnaval seg/ter, Sexta Santa, Corpus Christi e N. Sra. da Penha (Vitória: Páscoa + 8)
+    moveis = {p - timedelta(n) for n in (48, 47, 2)} | {p + timedelta(n) for n in (60, 8)}
+    return {date(ano, m, d) for m, d in _NACIONAIS_FIXOS | FERIADOS_ES | FERIADOS_VITORIA} | moveis
 
 
 def proxima_visita(ultima: date | None, dias: int | None) -> date | None:
