@@ -1,6 +1,7 @@
 """/base-corretores: lista da base e fila de revisão (spec 011, telas). Leitura: todo papel
 interno (RLS 0008, Q21); o corretor do portal nunca chega aqui (allowlist em main.py). Fila:
-só gestor (Q22; a RLS fila_revisao_decidir e revisao_gravar_vinculo também exigem). Nada de
+todo papel interno lê, sem máscara (spec 011b P2); decidir/desfazer só gestor (Q22; a RLS
+fila_revisao_decidir e revisao_gravar_vinculo também exigem). Nada de
 CPF/CNPJ em log; mensagens de erro são códigos fixos."""
 
 import logging
@@ -43,6 +44,7 @@ _HTTP_ERRO = {
     "conflito": 409,
     "decisao_final": 409,
     "alterado_depois": 409,
+    "corretor_anonimizado": 409,
     "sem_permissao": 403,
 }
 
@@ -195,7 +197,7 @@ def seguradoras(db: DbDep) -> list[s.Seguradora]:
 
 @router.get("/revisao")
 def fila(
-    _gestor: GestorDep,
+    _interno: InternoDep,
     db: DbDep,
     tipo: Annotated[str | None, Query(max_length=40)] = None,
     pagina: Annotated[int, Query(ge=1, le=100_000)] = 1,
@@ -213,8 +215,8 @@ def decidir(fila_id: int, corpo: s.DecisaoEntrada, gestor: GestorDep, db: DbDep)
 
 @router.post("/revisao/{fila_id}/desfazer", responses={404: {}, 409: {}})
 def desfazer(fila_id: int, _gestor: GestorDep, db: DbDep) -> None:
-    """revisao_desfazer (0008a): 409 decisao_final (tipo sem estado guardado) ou
-    alterado_depois (o banco mudou depois da decisão)."""
+    """revisao_desfazer (0010): 409 decisao_final (sem estado guardado ou mais de 90 dias),
+    alterado_depois (o banco mudou depois da decisão) ou corretor_anonimizado."""
     with erros_fila():
         q.desfazer(db, fila_id)
 
