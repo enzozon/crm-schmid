@@ -1,6 +1,6 @@
 """/base-corretores pela API (spec 011, telas): leitura para internos, corretor do portal barrado,
-fila só do gestor, decisão reaproveitando revisao.py, lote dos pré-aprovados, isolamento entre
-tenants. Só dados fictícios."""
+fila lida por todo interno sem máscara (spec 011b P2) e decidida só pelo gestor, decisão
+reaproveitando revisao.py, lote dos pré-aprovados, isolamento entre tenants. Só dados fictícios."""
 
 import uuid
 from collections.abc import Iterator
@@ -159,11 +159,13 @@ def test_sem_sessao_401(cliente: TestClient) -> None:
     assert cliente.get("/base-corretores").status_code == 401
 
 
-def test_fila_so_gestor(clientes: dict[str, TestClient], owner_engine: Engine) -> None:
+def test_fila_le_todo_interno_e_decide_so_gestor(
+    clientes: dict[str, TestClient], owner_engine: Engine
+) -> None:
     fila_id = fila_aberta(owner_engine, "match_nome")[0].id
     for nome in ("adm", "ana"):
         c = clientes[nome]
-        assert c.get("/base-corretores/revisao").status_code == 403
+        assert c.get("/base-corretores/revisao").status_code == 200  # spec 011b P2
         r = c.post(f"/base-corretores/revisao/{fila_id}/decisao", json={"acao": "ignorar"})
         assert r.status_code == 403
         assert c.post("/base-corretores/revisao/pre-aprovados/aprovar").status_code == 403
@@ -345,7 +347,7 @@ def test_busca_documental_pf(clientes: dict[str, TestClient], busca: str, visive
     assert any(str(linha[0]).startswith("Fulano") for linha in aba.values) == visivel
 
 
-def test_fila_restringe_dados_do_payload(
+def test_fila_sem_mascara_para_internos(
     clientes: dict[str, TestClient], owner_engine: Engine, tenant: uuid.UUID
 ) -> None:
     telefone = "+55 (27) 90000-1234"
@@ -369,15 +371,37 @@ def test_fila_restringe_dados_do_payload(
             }
         ],
     )
-    r = clientes["gestor"].get("/base-corretores/revisao", params={"tipo": "contato_sem_corretor"})
-    assert r.status_code == 200
-    dados = next(i for i in r.json()["itens"] if i["id"] == fila_id)
-    assert dados["candidato"]["score"] == 99
-    assert "Corretora Fictícia" in dados["resumo"]
-    assert "telefone: ***" in dados["resumo"]
-    assert "email: ***" in dados["resumo"]
-    for oculto in (telefone, email, CPF, "Campo livre fictício"):
-        assert oculto not in r.text
+    # spec 011b P2 (decisão do controlador): todo papel interno vê os dados sem máscara
+    for nome in PAPEIS:
+        r = clientes[nome].get("/base-corretores/revisao", params={"tipo": "contato_sem_corretor"})
+        assert r.status_code == 200
+        dados = next(i for i in r.json()["itens"] if i["id"] == fila_id)
+        assert dados["candidato"]["score"] == 99
+        assert "Corretora Fictícia" in dados["resumo"]
+        assert f"telefone: {telefone}" in dados["resumo"]
+        assert f"email: {email}" in dados["resumo"]
+        assert CPF in dados["resumo"]
+        assert "***" not in dados["resumo"]
+    assert clientes["corretor"].get("/base-corretores/revisao").status_code == 403
+
+
+def test_desfazer_corretor_anonimizado_409(
+    clientes: dict[str, TestClient], owner_engine: Engine
+) -> None:
+    g = clientes["gestor"]
+    it = fila_aberta(owner_engine, "match_nome")[0]
+    rota = f"/base-corretores/revisao/{it.id}"
+    assert g.post(f"{rota}/decisao", json={"acao": "aprovar"}).status_code == 200
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE corretores SET anonimizado_em = now(), documento = NULL"
+                " WHERE id = (SELECT corretor_id FROM fila_revisao WHERE id = :f)"
+            ),
+            {"f": it.id},
+        )
+    r = g.post(f"{rota}/desfazer")
+    assert r.status_code == 409 and r.json()["detail"] == "corretor_anonimizado"
 
 
 @pytest.mark.parametrize("falha", ["origem", "cabecalho", "ambos"])

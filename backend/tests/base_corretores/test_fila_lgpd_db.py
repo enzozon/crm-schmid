@@ -1,0 +1,198 @@
+"""Spec 011b: item ligado ao corretor decidido, auditoria, anonimização, retenção e leitura da
+fila por papel/tenant (P2: papéis internos leem tudo; portal e outro tenant, nada). Só dados
+fictícios."""
+
+import uuid
+from pathlib import Path
+from typing import Any
+
+import pytest
+from sqlalchemy import Engine, text
+from sqlalchemy.exc import DBAPIError
+
+import tests.test_carteira_db as carteira
+from app import cli
+from tests.base_corretores.test_importador_db import carregar, consultar, corretor
+from tests.base_corretores.test_revisao_db import (
+    Pessoa,
+    decidir,
+    desfazer,
+    fila,
+    item,
+    sqlstate_desfazer,
+)
+from tests.conftest import criar_inquilino
+from tests.fixtures.base_corretores.gerar_planilha import ALFA, BETA
+
+pytestmark = pytest.mark.usefixtures("carga")
+
+
+@pytest.fixture
+def carga(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    carregar(owner_engine, tenant)
+
+
+@pytest.fixture
+def gestor_p(owner_engine: Engine, tenant: uuid.UUID) -> Pessoa:
+    return Pessoa(owner_engine, tenant, "gestora@exemplo.test", "gestor")
+
+
+def auditoria(owner_engine: Engine, fila_id: int) -> list[Any]:
+    return consultar(
+        owner_engine,
+        "SELECT acao, decisao, corretor_id, usuario_id FROM auditoria_revisao"
+        " WHERE fila_id = :f ORDER BY id",
+        f=fila_id,
+    )
+
+
+def match(owner_engine: Engine, tenant: uuid.UUID, codigo: str) -> int:
+    alfa, beta = (str(corretor(owner_engine, d).id) for d in (ALFA, BETA))
+    with owner_engine.begin() as conn:  # o cruzamento deixa o alias pendente junto do item
+        conn.execute(
+            text(
+                "INSERT INTO aliases_seguradora (tenant_id, seguradora, codigo,"
+                " nome_na_seguradora, confianca, status_revisao)"
+                " VALUES (:t, 'mapfre', :cod, 'NOME FICTICIO NA SEGURADORA', 80, 'pendente')"
+            ),
+            {"t": tenant, "cod": codigo},
+        )
+    return item(owner_engine, tenant, "match_nome", None, seguradora="Mapfre", codigo=codigo,
+                nome_na_seguradora="NOME FICTICIO NA SEGURADORA", pre_aprovar=False,
+                candidatos=[{"corretor_id": alfa, "score": 80},
+                            {"corretor_id": beta, "score": 70}])  # fmt: skip
+
+
+def test_aprovar_n_liga_o_item_audita_e_desfazer_solta(
+    owner_engine: Engine, app_engine: Engine, tenant: uuid.UUID, tmp_path: Path,
+    gestor_p: Pessoa,
+) -> None:  # fmt: skip
+    m = match(owner_engine, tenant, "400")
+    beta = corretor(owner_engine, BETA).id
+    c, erros = decidir(owner_engine, app_engine, gestor_p, tmp_path, {m: "aprovar:2"})
+    assert c["aplicado"] == 1, erros
+    assert fila(owner_engine, m).corretor_id == beta
+    assert [tuple(r) for r in auditoria(owner_engine, m)] == [
+        ("decidir", "aprovar:2", beta, gestor_p.id)
+    ]
+    desfazer(app_engine, gestor_p, m)
+    f = fila(owner_engine, m)
+    assert (f.corretor_id, f.resolvido_em, f.decisao) == (None, None, None)
+    assert [tuple(r) for r in auditoria(owner_engine, m)][1] == (
+        "desfazer", "aprovar:2", beta, gestor_p.id,
+    )  # fmt: skip
+
+
+def test_anonimizacao_limpa_match_pelo_alias_e_tira_candidato(
+    owner_engine: Engine, app_engine: Engine, tenant: uuid.UUID, tmp_path: Path,
+    gestor_p: Pessoa,
+) -> None:  # fmt: skip
+    decidido = match(owner_engine, tenant, "410")
+    aberto = match(owner_engine, tenant, "411")
+    c, erros = decidir(owner_engine, app_engine, gestor_p, tmp_path, {decidido: "aprovar:2"})
+    assert c["aplicado"] == 1, erros
+    alfa, beta = (corretor(owner_engine, d).id for d in (ALFA, BETA))
+    with owner_engine.begin() as conn:
+        # item decidido antes da 0010 (sem corretor_id): só o alias leva ao corretor
+        conn.execute(text("UPDATE fila_revisao SET corretor_id = NULL WHERE id = :f"),
+                     {"f": decidido})  # fmt: skip
+        # etapa antes, depois o fim da parceria (o gatilho da etapa fixa a data)
+        conn.execute(text("UPDATE corretores SET etapa = 'perdido' WHERE id = :c"), {"c": beta})
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE corretores SET fim_parceria_em = current_date - 800 WHERE id = :c"),
+            {"c": beta},
+        )
+        assert conn.execute(text("SELECT corretores_anonimizar_vencidos()")).scalar_one() == 1
+    f = fila(owner_engine, decidido)
+    assert f.payload == {"anonimizado": decidido} and f.antes is None and f.depois is None
+    alias = consultar(owner_engine, "SELECT * FROM aliases_seguradora WHERE codigo = '410'")[0]
+    assert alias.nome_na_seguradora is None
+    a = fila(owner_engine, aberto)
+    assert a.resolvido_em is None and a.payload["pre_aprovar"] is False
+    assert a.payload["candidatos"] == [{"corretor_id": str(alfa), "score": 80}]
+    assert a.payload["nome_na_seguradora"] == "NOME FICTICIO NA SEGURADORA"
+
+
+def test_desfazer_recusa_corretor_anonimizado(
+    owner_engine: Engine, app_engine: Engine, tenant: uuid.UUID, tmp_path: Path,
+    gestor_p: Pessoa,
+) -> None:  # fmt: skip
+    m = match(owner_engine, tenant, "420")
+    decidir(owner_engine, app_engine, gestor_p, tmp_path, {m: "aprovar:2"})
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE corretores SET anonimizado_em = now(), documento = NULL WHERE id = :c"),
+            {"c": corretor(owner_engine, BETA).id},
+        )
+    with pytest.raises(DBAPIError) as erro:
+        desfazer(app_engine, gestor_p, m)
+    assert carteira.sqlstate(erro) == "CR409"
+    assert "corretor anonimizado" in str(erro.value.orig)
+
+
+def test_retencao_90_dias_e_expiracao_de_1_ano(
+    owner_engine: Engine, app_engine: Engine, tenant: uuid.UUID, tmp_path: Path,
+    gestor_p: Pessoa, capsys: pytest.CaptureFixture[str],
+) -> None:  # fmt: skip
+    m = match(owner_engine, tenant, "430")
+    decidir(owner_engine, app_engine, gestor_p, tmp_path, {m: "aprovar:2"})
+    velho = item(owner_engine, tenant, "contato_sem_corretor", None,
+                 telefone="(11) 90000-0000", contato="Contato Ficticio")  # fmt: skip
+    novo = item(owner_engine, tenant, "contato_sem_corretor", None,
+                telefone="(11) 90000-0001", contato="Outro Ficticio")  # fmt: skip
+    with owner_engine.begin() as conn:
+        conn.execute(text("UPDATE fila_revisao SET resolvido_em = now() - interval '91 days'"
+                          " WHERE id = :f"), {"f": m})  # fmt: skip
+        conn.execute(text("UPDATE fila_revisao SET criado_em = now() - interval '366 days'"
+                          " WHERE id = :f"), {"f": velho})  # fmt: skip
+    # mesmo sem o expurgo rodar, o prazo de 90 dias já vale
+    assert sqlstate_desfazer(app_engine, gestor_p, m) == "CR409"
+    assert cli.main(["expurgar-fila-revisao"]) == 0
+    saida = capsys.readouterr().out
+    assert saida.startswith("Itens da fila de revisão expurgados: ") and "9000" not in saida
+    f = fila(owner_engine, m)
+    assert f.antes is None and f.depois is None and f.payload["codigo"] == "430"
+    v = fila(owner_engine, velho)
+    assert (v.decisao, v.resolvido_por, v.payload) == ("expirado", None, {"expurgado": velho})
+    assert [r.acao for r in auditoria(owner_engine, velho)] == ["expirar"]
+    assert fila(owner_engine, novo).resolvido_em is None
+
+
+def contar(app_engine: Engine, pessoa: Pessoa | None, tenant: uuid.UUID, sql: str) -> int:
+    with app_engine.begin() as conn:
+        carteira.contexto(conn, tenant, pessoa.token if pessoa else None)
+        n: int = conn.execute(text(sql)).scalar_one()
+    return n
+
+
+def test_leitura_da_fila_por_papel_e_tenant(
+    owner_engine: Engine, app_engine: Engine, tenant: uuid.UUID, gestor_p: Pessoa
+) -> None:
+    item(owner_engine, tenant, "sem_cnpj", None, cnpj_bruto="12345678909", nome="Ficticio")
+    sql = "SELECT count(*) FROM fila_revisao WHERE payload->>'cnpj_bruto' = '12345678909'"
+    # P2: todos os papéis internos leem
+    for papel in ("comercial", "administrativo"):
+        assert contar(app_engine, Pessoa(owner_engine, tenant, f"{papel}@x.test", papel),
+                      tenant, sql) == 1  # fmt: skip
+    assert contar(app_engine, gestor_p, tenant, sql) == 1
+    portal = Pessoa(owner_engine, tenant, "corretor@x.test", "corretor",
+                    corretor_id=corretor(owner_engine, ALFA).id)  # fmt: skip
+    assert contar(app_engine, portal, tenant, sql) == 0
+    assert contar(app_engine, None, tenant, sql) == 0
+    outro = criar_inquilino(owner_engine, "Outro")
+    gestor_outro = Pessoa(owner_engine, outro, "gestor@outro.test", "gestor")
+    assert contar(app_engine, gestor_outro, outro, sql) == 0
+    fila_id = consultar(owner_engine, "SELECT id FROM fila_revisao ORDER BY id")[0].id
+    assert sqlstate_desfazer(app_engine, gestor_outro, fila_id) == "CR404"
+
+
+def test_crm_app_nao_toca_auditoria_revisao(app_engine: Engine, gestor_p: Pessoa) -> None:
+    for sql in (
+        "SELECT count(*) FROM auditoria_revisao",
+        "DELETE FROM auditoria_revisao",
+        "SELECT fila_revisao_expurgar()",
+    ):
+        with pytest.raises(DBAPIError) as erro:
+            contar(app_engine, gestor_p, gestor_p.tenant, sql)
+        assert carteira.sqlstate(erro) == "42501"
