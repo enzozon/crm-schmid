@@ -243,7 +243,7 @@ def test_0010_upgrade_downgrade_com_fila_e_alias_reatribuido(
         assert fila(owner_engine, historico).resolvido_por == gestor_p.id
         assert not consultar(owner_engine, "SELECT id FROM fila_revisao WHERE id = :f", f=expirado)
     finally:
-        migrar("upgrade", "0010")
+        migrar("upgrade", "head")
 
 
 def test_desfazer_recusa_corretor_anonimizado(
