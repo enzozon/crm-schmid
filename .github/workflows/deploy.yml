@@ -1,0 +1,113 @@
+name: deploy
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: SHA completo de um commit da main
+        required: true
+        type: string
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  build:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.revision.outputs.sha }}
+    steps:
+      - name: Validar SHA
+        id: revision
+        env:
+          SHA: ${{ inputs.sha || github.event.workflow_run.head_sha }}
+        run: |
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.revision.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validar ancestralidade na main
+        env:
+          SHA: ${{ steps.revision.outputs.sha }}
+        run: git merge-base --is-ancestor "$SHA" origin/main
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+        working-directory: frontend
+      - run: pnpm build
+        working-directory: frontend
+        env:
+          VITE_API_URL: /api
+      - name: Empacotar frontend
+        env:
+          SHA: ${{ steps.revision.outputs.sha }}
+        run: |
+          tar -czf "www-$SHA.tar.gz" -C frontend/dist .
+          sha256sum "www-$SHA.tar.gz" > "www-$SHA.tar.gz.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: www-${{ steps.revision.outputs.sha }}
+          path: www-${{ steps.revision.outputs.sha }}.tar.gz*
+          if-no-files-found: error
+          overwrite: true
+
+  staging:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: staging
+      url: ${{ vars.STAGING_URL }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: www-${{ needs.build.outputs.sha }}
+      - name: Enviar artefato e executar deploy
+        env:
+          SHA: ${{ needs.build.outputs.sha }}
+          STAGING_HOST: ${{ vars.STAGING_HOST }}
+          STAGING_SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
+          STAGING_SSH_KNOWN_HOSTS: ${{ secrets.STAGING_SSH_KNOWN_HOSTS }}
+        run: |
+          archive="www-$SHA.tar.gz"
+          sha256sum --check "$archive.sha256"
+          read -r checksum _ < "$archive.sha256"
+          [[ "$checksum" =~ ^[0-9a-f]{64}$ ]]
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf "$ssh_dir"' EXIT
+          umask 077
+          printf '%s\n' "$STAGING_SSH_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$STAGING_SSH_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          # O comando forçado recebe o tar pelo stdin.
+          ssh -T -i "$ssh_dir/key" -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$ssh_dir/known_hosts" \
+            "deploy@$STAGING_HOST" "deploy $SHA $checksum" < "$archive"
+
+  production:
+    # Habilitar quando houver VPS de produção.
+    if: ${{ false }}
+    needs: staging
+    runs-on: ubuntu-24.04
+    environment: production
+    steps:
+      - run: exit 1
