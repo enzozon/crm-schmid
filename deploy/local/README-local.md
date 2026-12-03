@@ -138,8 +138,8 @@ No painel Zero Trust da Cloudflare:
 1. Suba o código da `main` (SHA completo do último merge):
    ```bash
    cd ~/code/crm-schmid && git fetch origin && git rev-parse origin/main
-   ~/.local/state/crm/deploy/atualizar.sh <sha>
    systemctl --user start crm-caddy
+   ~/.local/state/crm/deploy/atualizar.sh <sha>
    ```
 2. Carga da base de corretores (uma vez). Ela copia o banco inteiro e depois migra até a última
    revisão:
