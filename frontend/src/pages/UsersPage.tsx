@@ -644,33 +644,33 @@ export function UsersPage() {
           confirmLabel: confirmSubmitting ? 'Redefinindo…' : 'Redefinir 2FA',
           danger: true,
         }
-      : confirmAction.kind === 'reemitir' 
-      ? {
-          title: 'Reemitir convite',
-          description: `Um novo link será gerado para ${confirmAction.user.nome} e o link anterior deixará de funcionar.`,
-          confirmLabel: confirmSubmitting ? 'Reemitindo…' : 'Confirmar reemissão',
-          danger: false,
-        }
-      : confirmAction.kind === 'redefinir'
+      : confirmAction.kind === 'reemitir'
         ? {
-            title: 'Redefinir acesso',
-            description: `A senha de ${confirmAction.user.nome} será apagada, todas as sessões abertas serão encerradas e um novo link de convite será gerado.`,
-            confirmLabel: confirmSubmitting ? 'Redefinindo…' : 'Confirmar redefinição',
-            danger: true,
+            title: 'Reemitir convite',
+            description: `Um novo link será gerado para ${confirmAction.user.nome} e o link anterior deixará de funcionar.`,
+            confirmLabel: confirmSubmitting ? 'Reemitindo…' : 'Confirmar reemissão',
+            danger: false,
           }
-        : confirmAction.user.ativo
+        : confirmAction.kind === 'redefinir'
           ? {
-              title: 'Desativar usuário',
-              description: `Desativar ${confirmAction.user.nome} encerrará imediatamente todas as sessões abertas e bloqueará novos acessos.`,
-              confirmLabel: confirmSubmitting ? 'Desativando…' : 'Confirmar desativação',
+              title: 'Redefinir acesso',
+              description: `A senha de ${confirmAction.user.nome} será apagada, todas as sessões abertas serão encerradas e um novo link de convite será gerado.`,
+              confirmLabel: confirmSubmitting ? 'Redefinindo…' : 'Confirmar redefinição',
               danger: true,
             }
-          : {
-              title: 'Reativar usuário',
-              description: `Reativar ${confirmAction.user.nome} permitirá que o usuário volte a acessar o CRM.`,
-              confirmLabel: confirmSubmitting ? 'Reativando…' : 'Confirmar reativação',
-              danger: false,
-            }
+          : confirmAction.user.ativo
+            ? {
+                title: 'Desativar usuário',
+                description: `Desativar ${confirmAction.user.nome} encerrará imediatamente todas as sessões abertas e bloqueará novos acessos.`,
+                confirmLabel: confirmSubmitting ? 'Desativando…' : 'Confirmar desativação',
+                danger: true,
+              }
+            : {
+                title: 'Reativar usuário',
+                description: `Reativar ${confirmAction.user.nome} permitirá que o usuário volte a acessar o CRM.`,
+                confirmLabel: confirmSubmitting ? 'Reativando…' : 'Confirmar reativação',
+                danger: false,
+              }
     : null;
 
   return (

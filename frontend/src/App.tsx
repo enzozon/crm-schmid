@@ -1,4 +1,4 @@
-import { ContaPage } from "./pages/ContaPage";
+import { ContaPage } from './pages/ContaPage';
 import { useEffect } from 'react';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import { BaseCorretorCadastroPage } from './pages/baseCorretores/BaseCorretorCadastroPage';

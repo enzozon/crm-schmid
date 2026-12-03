@@ -120,9 +120,9 @@ export function PortalShell({ children }: PortalShellProps) {
             </button>
 
             {(user?.mfa_ativo || user?.mfa_pendente) && (
-              <a className="btn btn-secondary btn-sm" href="/minha-conta">
+              <Link className="btn btn-secondary btn-sm" to="/minha-conta">
                 Minha conta{user.mfa_pendente ? ' · 2FA pendente' : ''}
-              </a>
+              </Link>
             )}
             <button
               type="button"
