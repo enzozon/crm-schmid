@@ -17,6 +17,7 @@ import {
   getTipoRevisaoLabel,
   listFilaRevisao,
   type AcaoRevisao,
+  type DecisaoEntrada,
   type ItemRevisao,
 } from '../../api/baseCorretores';
 import { ApiError, listCorretores } from '../../api/client';
@@ -513,12 +514,24 @@ export function BaseCorretoresRevisaoPage() {
       setTrocarError(null);
     }
 
+    const candidatoExplicito =
+      acao === 'aprovar' && !item.pre_aprovado && TROCA_POR_CORRETOR_TIPOS.has(item.tipo)
+        ? item.candidato
+        : null;
+
+    const payload: DecisaoEntrada = candidatoExplicito
+      ? {
+          acao: 'trocar',
+          corretor_id: candidatoExplicito.corretor_id,
+        }
+      : {
+          acao,
+          corretor_id: extra?.corretor_id,
+          valor: extra?.valor,
+        };
+
     try {
-      const res = await decidirItemRevisao(item.id, {
-        acao,
-        corretor_id: extra?.corretor_id,
-        valor: extra?.valor,
-      });
+      const res = await decidirItemRevisao(item.id, payload);
       setDecisoesSessao((prev) => ({
         ...prev,
         [item.id]: { acao, decisao: res.decisao },

@@ -409,4 +409,72 @@ describe('BaseCorretoresRevisaoPage (/base-corretores/revisao)', () => {
       );
     });
   });
+
+  it('envia o candidato exibido explicitamente ao aprovar match_nome sem pré-aprovação', async () => {
+    window.history.replaceState(null, '', '/base-corretores/revisao');
+
+    const candidatoId = '44444444-4444-4444-8444-444444444444';
+    const filaMatchSemPre = {
+      abas: { match_nome: 1 },
+      itens: [
+        {
+          id: 205,
+          tipo: 'match_nome',
+          corretor_id: null,
+          corretor_nome: null,
+          resumo: 'seguradora: bradesco; nome: BETA CORR SEG',
+          candidato: {
+            corretor_id: candidatoId,
+            nome: 'BETA CORRETORA DE SEGUROS LTDA',
+            score: 86.5,
+          },
+          pre_aprovado: false,
+        },
+      ],
+      total: 1,
+    };
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          id: 'u-gestor',
+          nome: 'Ana Gestora',
+          email: 'ana@exemplo.test',
+          papel: 'gestor',
+        });
+      }
+      if (url.includes('/base-corretores/revisao/205/decisao') && method === 'POST') {
+        return jsonResponse({ id: 205, decisao: 'trocar' });
+      }
+      if (url.includes('/base-corretores/revisao')) {
+        return jsonResponse(filaMatchSemPre);
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+    const row205 = (await screen.findByText('#205')).closest('tr')!;
+    expect(within(row205).getByText('BETA CORRETORA DE SEGUROS LTDA')).toBeInTheDocument();
+
+    fireEvent.click(within(row205).getByRole('button', { name: 'Aprovar' }));
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        'http://localhost:8000/base-corretores/revisao/205/decisao',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({
+            acao: 'trocar',
+            corretor_id: candidatoId,
+          }),
+        }),
+      );
+    });
+
+    expect(await within(row205).findByText('Aprovado')).toBeInTheDocument();
+    expect(within(row205).getByRole('button', { name: 'Desfazer' })).toBeInTheDocument();
+  });
 });
