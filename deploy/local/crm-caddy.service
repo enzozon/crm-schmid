@@ -1,0 +1,16 @@
+# Caddy da produção local (spec 014, Fase 1): 127.0.0.1:8080, só o cloudflared chega aqui.
+# Unit systemd de USUÁRIO; o instalar.sh troca os @...@.
+[Unit]
+Description=CRM Schmid Caddy (produção local)
+After=crm-api.service
+
+[Service]
+Type=simple
+Environment=CRM_RAIZ=@RAIZ@
+ExecStart=@CADDY@ run --config @RAIZ@/deploy/Caddyfile --adapter caddyfile
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

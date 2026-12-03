@@ -1,0 +1,10 @@
+# Ferramentas da produção local (spec 014, Fase 1), sem sudo. O instalar.sh copia este arquivo
+# para ~/.local/state/crm/deploy, roda `mise trust` e `mise install` lá.
+# Versões fixas: suba de propósito, rode o instalar.sh de novo e confira o health.
+[tools]
+age = "1.4.0"
+caddy = "2.11.9"
+cloudflared = "2026.11.2"
+node = "lts"
+pnpm = "12.23.0"
+uv = "latest"

@@ -1,0 +1,23 @@
+# API do CRM na produção local (spec 014, Fase 1). Unit systemd de USUÁRIO; o instalar.sh troca os @...@.
+[Unit]
+Description=CRM Schmid API (produção local)
+After=crm-postgres.service
+Wants=crm-postgres.service
+
+[Service]
+Type=simple
+# o symlink é resolvido a cada restart: o atualizar.sh troca o current e reinicia
+WorkingDirectory=@RAIZ@/current/backend
+Environment=APP_ENV=production TRUSTED_PROXY=127.0.0.1 FRONTEND_ORIGIN=https://crm.tschmid.com.br PYTHONDONTWRITEBYTECODE=1
+# segredos do app (DATABASE_URL, AUTH_DATABASE_URL, AUTH_SECRET, TOTP_*); nunca as credenciais de migração
+EnvironmentFile=%h/.config/secrets/crm-producao.env
+ExecStartPre=/usr/lib/postgresql/16/bin/pg_isready -q -t 30 -h %h/.local/run/postgresql
+# sem --proxy-headers: o IP real vem do TRUSTED_PROXY (Caddy); sem access log (o do Caddy já mascara)
+ExecStart=@RAIZ@/current/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

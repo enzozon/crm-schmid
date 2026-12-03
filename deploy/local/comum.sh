@@ -1,0 +1,131 @@
+# shellcheck shell=bash disable=SC2034
+# Funções comuns de deploy/local (spec 014, Fase 1). Carregado pelos outros scripts com `.`.
+# Mesma lógica do deploy/staging/crm-deploy (release + symlink atômico + health + rollback),
+# adaptada ao notebook: usuário único, sem sudo, serviços systemd de usuário.
+# CRM_RAIZ e CRM_BANCO existem para testar com bancos fictícios; em produção ficam no padrão.
+
+set -euo pipefail
+umask 077
+
+readonly RAIZ=${CRM_RAIZ:-$HOME/.local/state/crm}
+readonly RELEASES=$RAIZ/releases
+readonly BACKUPS=$RAIZ/backup
+readonly BANCO=${CRM_BANCO:-crm_producao}
+# Segredos do Enzo (nunca no git): o app lê crm-producao.env; só os scripts leem o de migração.
+readonly ENV_MIGRACAO=${CRM_ENV_MIGRACAO:-$HOME/.config/secrets/crm-producao-migracao.env}
+# Chave pública age (não é segredo, mas fica fora do git porque é do ambiente).
+readonly AGE_PUB=${CRM_AGE_PUB:-$HOME/.config/crm/backup.age.pub}
+readonly PGBIN=/usr/lib/postgresql/16/bin
+readonly PGDATA_LOCAL=$HOME/.local/share/postgresql/16/data
+# sempre o cluster local (o mesmo do pg-start e do wt-db), como superusuário via socket
+export PGHOST="$HOME/.local/run/postgresql" PGPORT=5432
+AQUI=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+readonly AQUI
+NOME=$(basename "$0")
+readonly NOME
+
+falha() { echo "$NOME: $*" >&2; exit 1; }
+info() { echo "$NOME: $*"; }
+
+# ferramentas fixadas no mise.toml ao lado (age, caddy, uv, pnpm...)
+ferramentas() {
+  local caminhos
+  caminhos=$("${MISE:-mise}" -C "$AQUI" bin-paths | paste -sd: -) || falha "mise sem as ferramentas; rode o instalar.sh"
+  PATH="$caminhos:$PATH"
+}
+
+valida_banco() { [[ "$1" =~ ^[a-z][a-z0-9_]{0,62}$ ]] || falha "nome de banco inválido: $1"; }
+
+psql_adm() { "$PGBIN/psql" -X -d postgres -v ON_ERROR_STOP=1 -qAt "$@"; }
+
+postgres_no_ar() { "$PGBIN/pg_isready" -q -t 5 || falha "Postgres parado (rode pg-start ou systemctl --user start crm-postgres)"; }
+
+# os nomes já passaram por valida_banco
+banco_existe() { [[ -n "$(psql_adm -c "SELECT 1 FROM pg_database WHERE datname = '$1'")" ]]; }
+
+conexoes() { psql_adm -c "SELECT count(*) FROM pg_stat_activity WHERE datname = '$1' AND pid <> pg_backend_pid()"; }
+
+# privilégios de banco não vão no template nem no dump: os mesmos do wt-db
+concede_banco() {
+  psql_adm -d "$1" <<SQL
+GRANT CONNECT ON DATABASE $1 TO crm_app;
+REVOKE TEMPORARY ON DATABASE $1 FROM PUBLIC;
+DO \$\$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'crm_auth') THEN GRANT CONNECT ON DATABASE $1 TO crm_auth; END IF; END \$\$;
+SQL
+}
+
+# "tabela contagem" por tabela de public, ordenado; nunca linhas
+contagens() {
+  "$PGBIN/psql" -X -d "$1" -v ON_ERROR_STOP=1 -qAt -F ' ' <<'SQL'
+SELECT c.relname,
+       (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %I.%I', n.nspname, c.relname), false, true, '')))[1]::text
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND NOT c.relispartition
+ ORDER BY 1;
+SQL
+}
+
+# pg_dump -Fc cifrado com age; grava em .parcial e renomeia só no fim
+dump_cifrado() {
+  local banco=$1 destino=$2
+  [[ -r "$AGE_PUB" ]] || falha "sem a chave pública age em $AGE_PUB (veja README-local.md)"
+  mkdir -p "$(dirname "$destino")"
+  "$PGBIN/pg_dump" -Fc -d "$banco" | age -R "$AGE_PUB" > "$destino.parcial"
+  mv -f "$destino.parcial" "$destino"
+}
+
+# mantém os N mais recentes que casam com o padrão (nomes com data/hora ordenam certo)
+mantem_ultimos() {
+  local n=$1 padrao=$2
+  find "$BACKUPS" -maxdepth 1 -type f -name "$padrao" -print | sort -r | tail -n +$((n + 1)) \
+    | while IFS= read -r velho; do info "removendo $(basename "$velho")"; rm -f "$velho"; done
+}
+
+# carrega as credenciais de migração (use só dentro de subshell) e confere que apontam para $BANCO
+carrega_env_migracao() {
+  local url alvo
+  if [[ -r "$ENV_MIGRACAO" ]]; then
+    set -a
+    # shellcheck source=/dev/null
+    . "$ENV_MIGRACAO"
+    set +a
+  fi
+  url=${MIGRATION_DATABASE_URL:?MIGRATION_DATABASE_URL ausente (veja README-local.md)}
+  alvo=${url##*/}
+  alvo=${alvo%%\?*}
+  [[ "$alvo" == "$BANCO" ]] || falha "MIGRATION_DATABASE_URL aponta para outro banco, não para $BANCO"
+}
+
+confere_migracao() { (carrega_env_migracao); }
+
+# alembic no backend dado, com as credenciais de migração
+alembic_migracao() {
+  local backend=$1; shift
+  [[ -x "$backend/.venv/bin/alembic" ]] || falha "sem $backend/.venv/bin/alembic"
+  (
+    carrega_env_migracao
+    export APP_ENV=production PYTHONDONTWRITEBYTECODE=1
+    cd "$backend"
+    .venv/bin/alembic "$@"
+  )
+}
+
+troca_current() {
+  ln -sfn "$1" "$RAIZ/current.tmp"
+  mv -T "$RAIZ/current.tmp" "$RAIZ/current"
+}
+
+reinicia_api() { systemctl --user restart crm-api.service; }
+
+saudavel() {
+  local i
+  for i in $(seq 1 15); do
+    # passa pelo Caddy local, como o túnel
+    if curl -fsS --max-time 5 -o /dev/null http://127.0.0.1:8080/api/health; then
+      return 0
+    fi
+    info "health ainda falhando (tentativa $i)"
+    sleep 2
+  done
+  return 1
+}

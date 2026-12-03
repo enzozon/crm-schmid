@@ -1,0 +1,9 @@
+# Backup cifrado diário (spec 014, Fase 1); disparado pelo crm-backup.timer.
+[Unit]
+Description=CRM Schmid backup cifrado de crm_producao
+After=crm-postgres.service
+
+[Service]
+Type=oneshot
+Environment=MISE=@MISE@
+ExecStart=@RAIZ@/deploy/backup.sh

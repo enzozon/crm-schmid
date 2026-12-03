@@ -1,5 +1,9 @@
 # Deploy do staging (spec 014)
 
+> **Fase 1 (atual):** a produção interna roda no notebook (WSL2) com Cloudflare Tunnel e
+> Cloudflare Access. Os scripts e o passo a passo ficam em [`local/README-local.md`](local/README-local.md).
+> O staging abaixo é a Fase 2.
+
 Staging em `https://crm-staging.tschmid.com.br`, numa VM Ampere A1 (Ubuntu 24.04, aarch64) do
 Oracle Cloud Always Free, região São Paulo. Só dados fictícios (LGPD).
 
