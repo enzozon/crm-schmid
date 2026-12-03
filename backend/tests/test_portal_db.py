@@ -807,6 +807,18 @@ def _restaura_termo(termo_original: None) -> None:
 # --- cota (regra 15) ---
 
 
+def _longe_da_virada_do_minuto(conn: Connection, folga_s: int = 15) -> None:
+    # A cota usa o minuto de início da transação. Aguarda pelo relógio do banco.
+    conn.execute(
+        text(
+            "SELECT pg_sleep(falta + 0.1) FROM ("
+            " SELECT 60 - EXTRACT(SECOND FROM clock_timestamp()) AS falta"
+            ") AS janela WHERE falta < :folga_s"
+        ),
+        {"folga_s": folga_s},
+    )
+
+
 def test_cota_por_usuario_somando_sessoes_e_concorrente(
     app_engine: Engine, owner_engine: Engine, mundo: Mundo
 ) -> None:
@@ -819,6 +831,9 @@ def test_cota_por_usuario_somando_sessoes_e_concorrente(
                 text("SELECT portal_cota_consumir('parcelas', :ip)"), {"ip": f"10.0.{i}.0/24"}
             ).scalar_one()
         return ok
+
+    with owner_engine.connect() as conn:
+        _longe_da_virada_do_minuto(conn)
 
     with ThreadPoolExecutor(1) as pool:  # app_engine tem 1 conexão: concorrência no próximo
         resultados = list(pool.map(consumir, range(35)))
@@ -839,6 +854,9 @@ def test_cota_concorrente_nao_ultrapassa(owner_engine: Engine, mundo: Mundo) -> 
                     text("SELECT portal_cota_consumir('parcelas', '10.1.1.0/24')")
                 ).scalar_one()
             return ok
+
+        with owner_engine.connect() as conn:
+            _longe_da_virada_do_minuto(conn)
 
         with ThreadPoolExecutor(8) as pool:
             resultados = list(pool.map(consumir, range(40)))
@@ -881,6 +899,8 @@ def test_cota_de_ip_so_em_parcelas_e_entre_tenants(
     # tráfego de outras rotas no mesmo IP não conta
     assert all(consumir("a", "producao") for _ in range(100))
     assert all(consumir("z", "referencias") for _ in range(100))
+    with owner_engine.connect() as conn:
+        _longe_da_virada_do_minuto(conn)
     assert all(consumir(k, "parcelas") for k in ("a", "b", "z", "a2") for _ in range(30))
     assert not consumir("z2", "parcelas")  # 121ª do IP, vinda do outro tenant
     assert consumir("z2", "parcelas", "10.9.8.0/24")
