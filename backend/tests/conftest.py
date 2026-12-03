@@ -89,6 +89,8 @@ def limpa_auth(owner_engine: Engine) -> Iterator[None]:
     def limpar() -> None:
         with owner_engine.begin() as conn:
             conn.execute(text(f"TRUNCATE {TABELAS_AUTH}"))
+            # O portal usa uma seguradora fictícia fora do catálogo semeado.
+            conn.execute(text("DELETE FROM seguradoras WHERE codigo = 'outra'"))
 
     limpar()
     yield
