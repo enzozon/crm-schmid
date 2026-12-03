@@ -73,7 +73,14 @@ def test_mapa_rejeita_produto_desconhecido_e_sinaliza_resumo_ausente() -> None:
     assert not ler_arquivo("mapa.pdf", pdf(sem_resumo=True)).estrutura_completa
 
 
-def xlsx(*, data: bool = False, cabecalho_invalido: bool = False) -> bytes:
+def xlsx(
+    *,
+    data: bool = False,
+    cabecalho_invalido: bool = False,
+    titulos: bool = False,
+    repetido: bool = False,
+    nome_corretor: str = NOME,
+) -> bytes:
     arquivo = BytesIO()
     livro = Workbook()
     aba = livro.create_sheet("Export")
@@ -91,13 +98,22 @@ def xlsx(*, data: bool = False, cabecalho_invalido: bool = False) -> bytes:
         ]
     )
     aba.append(["Grupo", "Total", None, "-2.000,00", "90,4", 0, 100, 80, 2])
-    aba.append([None, NOME, "Total", -1998, 30.5, 0, 105, 30, 2])
+    aba.append([None, nome_corretor, "Total", -1998, 30.5, 0, 105, 30, 2])
     aba.append([None, None, "Auto", 0, None, 0, 105, 30, 2])
     aba.append([None, None, "Residencial", -1998, 30.5, 0, 0, None, 0])
     aba.append([None, None, "Demais RE", 0, None, 0, 0, None, 0])
     aba.append(["Total", None, None, -2000, 90.4, 0, 100, 80, 2])
     aba.merge_cells("A2:A6")
     aba.merge_cells("B3:B6")
+    if titulos:
+        aba.append(["Resumo", "Residencial", None, -1998, None, 0, 0, None, 0])
+        aba.insert_rows(2, 3)
+        aba.cell(2, 2, "SCHMID Atualizado até:")
+        aba.cell(3, 2, "DEZEMBRO")
+        for coluna, celula in enumerate(aba[1], 1):
+            aba.cell(4, coluna, celula.value)
+    if repetido:
+        aba.append(["Grupo", nome_corretor, "Total", 0, None, 0, 0, None, 0])
     if data:
         aba.append(["Filtros aplicados:\nAtualizado até: 29/02/2024"])
     livro.save(arquivo)
@@ -119,6 +135,22 @@ def test_bi_usa_blocos_posicionais_e_mantem_percentual_separado() -> None:
     assert ler_arquivo("bi.xlsx", xlsx()).referencia is None
 
 
+def test_bi_ignora_titulos_e_cabecalho_repetido() -> None:
+    lote = ler_arquivo("bi.xlsx", xlsx(titulos=True, data=True))
+    assert lote.referencia == date(2024, 2, 29)
+    assert lote.estrutura_completa
+    assert len(lote.producao) == 8
+    assert {linha.nome_origem for linha in lote.producao} == {NOME}
+    assert (
+        sum(
+            linha.realizado or 0
+            for linha in lote.producao
+            if linha.produto == "residencial" and linha.periodo == "mes"
+        )
+        == -1998
+    )
+
+
 def test_bi_rejeita_coluna_obrigatoria_ausente() -> None:
     with pytest.raises(ErroImportacao, match="Cabeçalho obrigatório"):
         ler_arquivo("bi.xlsx", xlsx(cabecalho_invalido=True))
@@ -130,6 +162,7 @@ def xls(
     ramo: str = "Ramo Inteno",
     documento: str = "00.000.000/0000-00",
     segurado: str = "SEGURADO-SINTETICO",
+    nome_corretor: str = "Corretora Fictícia",
 ) -> bytes:
     arquivo = BytesIO()
     livro = xlwt.Workbook()
@@ -167,7 +200,7 @@ def xls(
             2,
             "001",
             documento,
-            "Corretora Fictícia",
+            nome_corretor,
             "RE",
             12 if linha < 3 else 13,
             "00002" if linha < 4 else "",

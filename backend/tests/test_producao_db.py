@@ -708,6 +708,60 @@ def pa_publicado(
     return importacao, pendentes
 
 
+def test_pa_descarta_chaves_ambiguas_e_preserva_depara_manual(
+    app_engine: Engine, equipe: dict[str, Pessoa], corretores: dict[str, uuid.UUID]
+) -> None:
+    gestor = equipe["gestor"]
+    with app_engine.begin() as conn:
+        entrar(conn, gestor)
+        conn.execute(
+            text("SELECT producao_vincular('ALIAS MANUAL', :corretor, ARRAY[]::uuid[])"),
+            {"corretor": corretores["y"]},
+        )
+    pa_publicado(
+        app_engine,
+        gestor,
+        [
+            {"nome_corretor": "Alias manual"},
+            {"nome_corretor": "Alias compartilhado"},
+            {"nome_corretor": "Alias compartilhado", "documento_corretor": DOC_Y},
+            {"nome_corretor": "Alias de outro mês"},
+        ],
+    )
+    with app_engine.begin() as conn:
+        entrar(conn, gestor)
+        assert dict(
+            conn.execute(text("SELECT chave_origem, corretor_id FROM vinculos_producao"))
+            .tuples()
+            .all()
+        ) == {
+            "ALIAS MANUAL": corretores["y"],
+            "ALIAS DE OUTRO MES": corretores["x"],
+        }
+        seguinte = nova_previa(
+            conn,
+            fonte="premio_aceito_xls",
+            referencia=date(2026, 11, 1),
+            resumo={"estrutura_completa": True, "total_confere": "nao_aplicavel"},
+        )
+        inserir_parcelas(
+            conn,
+            seguinte,
+            [
+                {"nome_corretor": "Alias de outro mês", "documento_corretor": DOC_Y},
+            ],
+        )
+        assert preparar(conn, seguinte) == {}
+        publicar(conn, seguinte)
+        assert conn.execute(text("SELECT chave_origem FROM vinculos_producao")).scalars().all() == [
+            "ALIAS MANUAL"
+        ]
+
+        bi = nova_previa(conn, fonte="bi_xlsx")
+        linhas_mapa(conn, bi, ["Alias compartilhado", "Alias compartilhado", "Alias de outro mês"])
+        assert preparar(conn, bi) == {0: "ambiguo", 1: "ambiguo", 2: "ambiguo"}
+
+
 def test_premio_aceito_por_documento_resumo_e_reprocessamento(
     app_engine: Engine,
     owner_engine: Engine,
