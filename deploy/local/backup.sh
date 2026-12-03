@@ -2,7 +2,7 @@
 # Backup diário da produção local (spec 014, Fase 1). Chamado pelo crm-backup.timer:
 #   pg_dump -Fc crm_producao | age -R <chave pública> > ~/.local/state/crm/backup/AAAA-MM-DD.dump.age
 # Mantém as 7 cópias diárias mais recentes. A chave privada fica só com o Enzo, fora do notebook.
-# shellcheck source=comum.sh
+# shellcheck source=comum.sh source-path=SCRIPTDIR
 . "$(dirname "$0")/comum.sh"
 
 valida_banco "$BANCO"

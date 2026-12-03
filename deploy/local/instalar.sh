@@ -5,7 +5,7 @@
 # Cria ~/.local/state/crm (0700) com releases/, backup/ e deploy/ (cópia destes scripts),
 # instala as ferramentas do mise.toml, o clone bare do repositório, as units systemd de usuário
 # e o banco crm_producao (vazio, só se não existir). Não liga o túnel nem toca em segredos.
-# shellcheck source=comum.sh
+# shellcheck source=comum.sh source-path=SCRIPTDIR
 . "$(dirname "$0")/comum.sh"
 
 readonly UNITS=${CRM_UNITS:-$HOME/.config/systemd/user}

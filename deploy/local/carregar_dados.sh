@@ -5,7 +5,7 @@
 # Copia o banco inteiro (createdb -T <origem>) para crm_producao e roda alembic upgrade head
 # com o código do release atual e as credenciais de migração. Imprime só contagens por tabela.
 # Recusa se crm_producao já tiver dados (inquilinos ou usuários) ou se houver conexões abertas.
-# shellcheck source=comum.sh
+# shellcheck source=comum.sh source-path=SCRIPTDIR
 . "$(dirname "$0")/comum.sh"
 
 readonly BACKEND=${CRM_BACKEND:-$RAIZ/current/backend}

@@ -5,7 +5,7 @@
 # troca o symlink current, reinicia a API e confere o health; se falhar, volta o symlink.
 # O banco não desce (expand/contract, decisão 6 da spec 014): voltar para um SHA anterior pula a
 # migração quando o banco está numa revisão que esse release não conhece.
-# shellcheck source=comum.sh
+# shellcheck source=comum.sh source-path=SCRIPTDIR
 . "$(dirname "$0")/comum.sh"
 
 readonly REPO=$RAIZ/repo.git

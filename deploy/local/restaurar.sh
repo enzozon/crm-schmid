@@ -4,7 +4,7 @@
 # A chave privada vem do pendrive/cofre do Enzo só para a restauração; não copie para o notebook.
 # Nunca restaura por cima de um banco existente. Para trocar a produção, veja README-local.md.
 # Imprime só as contagens por tabela do banco restaurado.
-# shellcheck source=comum.sh
+# shellcheck source=comum.sh source-path=SCRIPTDIR
 . "$(dirname "$0")/comum.sh"
 
 [[ $# -eq 3 ]] || falha "uso: restaurar.sh <arquivo.dump.age> <chave-privada-age> <banco-novo>"
