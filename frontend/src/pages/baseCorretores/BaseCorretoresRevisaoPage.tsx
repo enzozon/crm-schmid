@@ -623,9 +623,12 @@ export function BaseCorretoresRevisaoPage() {
         handleUnauthorized();
         return;
       }
+      // spec 011b: corretor anonimizado (LGPD) não volta pelo desfazer
       const msg =
         error instanceof ApiError
-          ? formatarErroFila(error.detail, 'Não foi possível desfazer a decisão.')
+          ? error.detail === 'corretor_anonimizado'
+            ? 'Corretor anonimizado: a decisão não pode ser desfeita.'
+            : formatarErroFila(error.detail, 'Não foi possível desfazer a decisão.')
           : 'Não foi possível desfazer a decisão.';
       setFeedback({ kind: 'error', text: msg });
     } finally {

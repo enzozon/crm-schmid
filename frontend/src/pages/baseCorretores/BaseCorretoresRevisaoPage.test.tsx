@@ -46,6 +46,36 @@ describe('BaseCorretoresRevisaoPage (/base-corretores/revisao)', () => {
     vi.restoreAllMocks();
   });
 
+  it('desfazer de corretor anonimizado mostra a mensagem da spec 011b', async () => {
+    window.history.replaceState(null, '', '/base-corretores/revisao');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({ id: 'u-g', nome: 'Gestora', email: 'g@exemplo.test', papel: 'gestor' });
+      }
+      if (url.includes('/revisao/101/decisao') && method === 'POST') {
+        return jsonResponse({ id: 101, decisao: 'aprovar' });
+      }
+      if (url.includes('/revisao/101/desfazer') && method === 'POST') {
+        return jsonResponse({ detail: 'corretor_anonimizado' }, 409);
+      }
+      if (url.includes('/base-corretores/revisao')) {
+        return jsonResponse(FILA_MOCK);
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+    await screen.findByRole('button', { name: /Todos\s*3/i });
+    const row101 = screen.getByText('#101').closest('tr')!;
+    fireEvent.click(within(row101).getByRole('button', { name: 'Aprovar' }));
+    fireEvent.click(await within(row101).findByRole('button', { name: 'Desfazer' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Corretor anonimizado: a decisão não pode ser desfeita.',
+    );
+  });
+
   it('mostra botões de decisão, filtros por tipo, aprovar pré-aprovados e desfazer apenas para gestor', async () => {
     window.history.replaceState(null, '', '/base-corretores/revisao');
 
