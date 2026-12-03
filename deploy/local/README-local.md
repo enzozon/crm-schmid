@@ -208,8 +208,8 @@ está numa revisão que esse release não conhece. Se mudar algo em `deploy/loca
   `~/.local/state/crm/backup/AAAA-MM-DD.dump.age` (guarda 7 cópias).
 - Rodar na hora: `systemctl --user start crm-backup.service`.
 - Ver a última execução: `journalctl --user -u crm-backup -n 5`.
-- Cópia fora do notebook: com o Google Drive para computador aberto, grave a pasta de destino
-  (caminho Windows, uma linha) e o backup diário copia o arquivo cifrado para lá (guarda 30):
+- Cópia fora do notebook: com o Google Drive para computador aberto, crie a pasta de destino e grave o caminho
+  Windows em uma linha e o backup diário copia o arquivo cifrado para lá (guarda 30):
   `echo 'G:\Meu Drive\backups_schmid' > ~/.config/crm/backup-destino-windows`.
   Se o Drive estiver fechado, o backup local fica feito e o serviço marca falha no journal.
 - Copie também para o HD externo com o `backup-hd.sh` de sempre.
