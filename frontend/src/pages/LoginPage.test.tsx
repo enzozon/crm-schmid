@@ -70,6 +70,7 @@ describe('LoginPage (/entrar)', () => {
         body: JSON.stringify({
           email: 'comercial@exemplo.test',
           senha: 'senha-errada-123',
+          configurar_2fa: false,
         }),
       }),
     );

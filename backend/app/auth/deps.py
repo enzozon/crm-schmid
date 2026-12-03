@@ -21,7 +21,14 @@ DbDep = Annotated[Session, Depends(sessao_db, scope="function")]
 # Conexão crm_auth (spec 009): só login, convites e as rotas de gestão de usuários que escrevem.
 DbAuthDep = Annotated[Session, Depends(sessao_db_auth, scope="function")]
 
-_HTTP_POR_SQLSTATE = {"CR401": 401, "CR404": 404, "CR409": 409, "CR422": 422, "42501": 403}
+_HTTP_POR_SQLSTATE = {
+    "CR401": 401,
+    "CR403": 403,
+    "CR404": 404,
+    "CR409": 409,
+    "CR422": 422,
+    "42501": 403,
+}
 
 
 @dataclass(frozen=True)
@@ -84,7 +91,7 @@ def desafio_do_cookie(request: Request) -> str | None:
 
 @contextmanager
 def erros_de_negocio() -> Iterator[None]:
-    """Traduz os SQLSTATE das funções auth_* (CR404/CR409/CR422/42501) em HTTP."""
+    """Traduz os SQLSTATE de negócio das funções do banco em HTTP."""
     try:
         yield
     except DBAPIError as erro:

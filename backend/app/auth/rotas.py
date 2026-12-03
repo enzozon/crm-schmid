@@ -1,6 +1,6 @@
 """/auth: login, logout, me e aceite de convite."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -17,9 +17,11 @@ from app.auth.deps import (
     apagar_cookie,
     apagar_cookie_desafio,
     desafio_do_cookie,
+    gravar_cookie,
     gravar_cookie_desafio,
     token_do_cookie,
 )
+from app.auth.rotas_2fa import user_agent
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -30,12 +32,15 @@ Token = Annotated[str, Field(min_length=1, max_length=200, repr=False)]
 class LoginIn(BaseModel):
     email: Annotated[str, Field(min_length=3, max_length=320, repr=False)]
     senha: Senha
+    # cadastro voluntário (Minha conta) com o 2FA dispensado pela política (spec 015)
+    configurar_2fa: bool = False
 
 
 class EtapaOut(BaseModel):
     """Primeiro passo aceito (spec 013): segue para o segundo fator ou para o cadastro."""
 
-    etapa: Literal["verificar", "cadastrar"]
+    # concluido: 2FA dispensado pela política do inquilino; sessão emitida (spec 015)
+    etapa: Literal["verificar", "cadastrar", "concluido"]
     expira_em: datetime
     # prazo da carência ("Configurar depois"); NULL = cadastro obrigatório agora
     carencia_ate: datetime | None = None
@@ -52,6 +57,8 @@ class MeOut(BaseModel):
     mfa_ativo: bool = False
     mfa_pendente: bool = False
     mfa_carencia_ate: datetime | None = None
+    # spec 015: sessão sem 2FA fora da carência = dispensada pela política (cadastro voluntário)
+    mfa_dispensado: bool = False
 
 
 class ConviteTokenIn(BaseModel):
@@ -81,6 +88,33 @@ def _muitas_tentativas(retry_after: int) -> HTTPException:
 
 def _desafio_anterior(request: Request) -> bytes | None:
     anterior = desafio_do_cookie(request)
+    return seguranca.hash_token(anterior) if anterior else None
+
+
+def _dispensar(
+    db: Session, request: Request, response: Response, ip: str, desafio: str
+) -> EtapaOut | None:
+    """Política do inquilino sem 2FA e usuário sem fator: o desafio de cadastro vira sessão."""
+    token = seguranca.novo_token()
+    expira: datetime | None = db.execute(
+        text("SELECT auth_2fa_dispensar(:d, :s, :a, :ip, :ua)"),
+        {
+            "d": seguranca.hash_token(desafio),
+            "s": seguranca.hash_token(token),
+            "a": _sessao_anterior(request),
+            "ip": seguranca.truncar_ip(ip),
+            "ua": user_agent(request),
+        },
+    ).scalar_one()
+    if expira is None:
+        return None
+    gravar_cookie(response, token, expira)
+    apagar_cookie_desafio(response)
+    return EtapaOut(etapa="concluido", expira_em=expira)
+
+
+def _sessao_anterior(request: Request) -> bytes | None:
+    anterior = token_do_cookie(request)
     return seguranca.hash_token(anterior) if anterior else None
 
 
@@ -121,6 +155,10 @@ def login(dados: LoginIn, request: Request, response: Response, db: DbAuthDep) -
     ).first()
     if etapa is None:  # credencial mudou (desativado, rebaixado, redefinido) no meio do login
         raise HTTPException(401, detail=_CREDENCIAIS_INVALIDAS)
+    if etapa.etapa == "cadastrar" and not dados.configurar_2fa:
+        concluido = _dispensar(db, request, response, ip, desafio)
+        if concluido:
+            return concluido
     gravar_cookie_desafio(response, desafio, etapa.expira_em)
     return EtapaOut(etapa=etapa.etapa, expira_em=etapa.expira_em, carencia_ate=etapa.carencia_ate)
 
@@ -142,6 +180,8 @@ def me(usuario: UsuarioAtualDep, db: DbDep) -> MeOut:
         text("SELECT mfa_ativo, carencia_ate, sessao_verificada FROM auth_mfa_estado()")
     ).first()
     sem_2fa = estado is not None and not estado.sessao_verificada
+    na_carencia = bool(estado and estado.carencia_ate and estado.carencia_ate > datetime.now(UTC))
+    dispensado = sem_2fa and not na_carencia
     return MeOut(
         id=str(usuario.id),
         nome=usuario.nome,
@@ -149,8 +189,9 @@ def me(usuario: UsuarioAtualDep, db: DbDep) -> MeOut:
         papel=usuario.papel,
         termo_pendente=pendente,
         mfa_ativo=bool(estado and estado.mfa_ativo),
-        mfa_pendente=sem_2fa,
+        mfa_pendente=sem_2fa and not dispensado,
         mfa_carencia_ate=estado.carencia_ate if sem_2fa and estado else None,
+        mfa_dispensado=dispensado,
     )
 
 
@@ -201,7 +242,7 @@ def convite_preview(dados: ConviteTokenIn, request: Request, db: DbAuthDep) -> C
 def convite_aceitar(
     dados: AceitarConviteIn, request: Request, response: Response, db: DbAuthDep
 ) -> EtapaOut:
-    """Grava a senha e consome o convite; a sessão só vem depois do cadastro do 2FA."""
+    """Grava a senha e consome o convite; a sessão vem do cadastro do 2FA (ou já, se dispensado)."""
     ip = seguranca.ip_cliente(request)
     token_convite = seguranca.hash_token(dados.token)
     _preview(db, token_convite, ip)  # confirma: Argon2 sem conexão presa em transação
@@ -221,5 +262,9 @@ def convite_aceitar(
         db.rollback()
         _limite_convite(db, ip, falhou=True)
         raise HTTPException(404, detail=_CONVITE_INVALIDO)
+    if etapa.etapa == "cadastrar":
+        concluido = _dispensar(db, request, response, ip, desafio)
+        if concluido:
+            return concluido
     gravar_cookie_desafio(response, desafio, etapa.expira_em)
     return EtapaOut(etapa=etapa.etapa, expira_em=etapa.expira_em)

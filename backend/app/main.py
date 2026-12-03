@@ -26,6 +26,7 @@ from app.base_corretores.rotas import router as base_corretores_router
 from app.corretores.rotas import router as corretores_router
 from app.db import conferir_papeis
 from app.logs import configurar_logs, mascarar, request_id_var
+from app.painel.rotas import router as painel_router
 from app.portal.rotas import router as portal_router
 from app.producao.rotas import router as producao_router
 from app.settings import get_settings
@@ -305,6 +306,7 @@ app.include_router(corretores_router)
 app.include_router(base_corretores_router)
 app.include_router(producao_router)
 app.include_router(portal_router)
+app.include_router(painel_router)
 
 
 class HealthOut(BaseModel):

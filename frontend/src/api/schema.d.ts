@@ -86,7 +86,7 @@ export interface paths {
         put?: never;
         /**
          * Convite Aceitar
-         * @description Grava a senha e consome o convite; a sessão só vem depois do cadastro do 2FA.
+         * @description Grava a senha e consome o convite; a sessão vem do cadastro do 2FA (ou já, se dispensado).
          */
         post: operations["convite_aceitar_auth_convites_aceitar_post"];
         delete?: never;
@@ -1039,6 +1039,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/painel/resumo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Resumo */
+        get: operations["resumo_painel_resumo_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/painel/acessos-por-dia": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Acessos Por Dia */
+        get: operations["acessos_por_dia_painel_acessos_por_dia_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/painel/ultimo-acesso": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ultimo Acesso */
+        get: operations["ultimo_acesso_painel_ultimo_acesso_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auditoria": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Listar Auditoria */
+        get: operations["listar_auditoria_auditoria_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -1094,6 +1162,26 @@ export interface components {
              * @enum {string}
              */
             severidade: "bad" | "warn";
+        };
+        /** AuditoriaItem */
+        AuditoriaItem: {
+            /**
+             * Em
+             * Format: date-time
+             */
+            em: string;
+            /** Evento */
+            evento: string;
+            /** Ator Usuario Id */
+            ator_usuario_id: string | null;
+            /** Ator Email Mascarado */
+            ator_email_mascarado: string | null;
+            /** Usuario Id */
+            usuario_id: string | null;
+            /** Email Mascarado */
+            email_mascarado: string | null;
+            /** Ip Truncado */
+            ip_truncado: string | null;
         };
         /** Body_carregar_producao_importacoes_post */
         Body_carregar_producao_importacoes_post: {
@@ -1815,7 +1903,7 @@ export interface components {
              * Etapa
              * @enum {string}
              */
-            etapa: "verificar" | "cadastrar";
+            etapa: "verificar" | "cadastrar" | "concluido";
             /**
              * Expira Em
              * Format: date-time
@@ -2209,6 +2297,11 @@ export interface components {
             email: string;
             /** Senha */
             senha: string;
+            /**
+             * Configurar 2Fa
+             * @default false
+             */
+            configurar_2fa: boolean;
         };
         /** LoteSaida */
         LoteSaida: {
@@ -2244,6 +2337,11 @@ export interface components {
             mfa_pendente: boolean;
             /** Mfa Carencia Ate */
             mfa_carencia_ate?: string | null;
+            /**
+             * Mfa Dispensado
+             * @default false
+             */
+            mfa_dispensado: boolean;
         };
         /** MixProdutoItem */
         MixProdutoItem: {
@@ -2289,6 +2387,15 @@ export interface components {
             /** Candidatos */
             candidatos: components["schemas"]["CandidatoVinculo"][];
         };
+        /** PaginaAuditoria */
+        PaginaAuditoria: {
+            /** Itens */
+            itens: components["schemas"]["AuditoriaItem"][];
+            /** Pagina */
+            pagina: number;
+            /** Tem Proxima */
+            tem_proxima: boolean;
+        };
         /** PaginaBase */
         PaginaBase: {
             /** Itens */
@@ -2317,6 +2424,45 @@ export interface components {
             itens: components["schemas"]["Interacao"][];
             /** Total */
             total: number;
+        };
+        /** PainelAcessosDia */
+        PainelAcessosDia: {
+            /**
+             * Dia
+             * Format: date
+             */
+            dia: string;
+            /** Acessos */
+            acessos: number;
+        };
+        /** PainelResumo */
+        PainelResumo: {
+            /** Acessos */
+            acessos: number;
+            /** Usuarios Ativos */
+            usuarios_ativos: number;
+            /** Convites Pendentes */
+            convites_pendentes: number;
+            /** Convites Criados */
+            convites_criados: number;
+            /** Eventos Seguranca */
+            eventos_seguranca: number;
+        };
+        /** PainelUltimoAcessoItem */
+        PainelUltimoAcessoItem: {
+            /**
+             * Usuario Id
+             * Format: uuid
+             */
+            usuario_id: string;
+            /** Email */
+            email: string;
+            /** Nome */
+            nome: string;
+            /** Papel */
+            papel: string;
+            /** Ultimo Acesso Em */
+            ultimo_acesso_em: string | null;
         };
         /** ParcelaAceita */
         ParcelaAceita: {
@@ -6254,6 +6400,179 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    resumo_painel_resumo_get: {
+        parameters: {
+            query?: {
+                dias?: 7 | 30;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PainelResumo"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    acessos_por_dia_painel_acessos_por_dia_get: {
+        parameters: {
+            query?: {
+                dias?: 7 | 30;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PainelAcessosDia"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ultimo_acesso_painel_ultimo_acesso_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PainelUltimoAcessoItem"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listar_auditoria_auditoria_get: {
+        parameters: {
+            query?: {
+                de?: string | null;
+                ate?: string | null;
+                evento?: string | null;
+                usuario_id?: string | null;
+                pagina?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginaAuditoria"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

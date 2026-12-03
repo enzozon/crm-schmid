@@ -27,6 +27,7 @@ const CORRETOR_A: UsuarioSessao = {
   termo_pendente: false,
   mfa_ativo: false,
   mfa_pendente: false,
+  mfa_dispensado: false,
 };
 
 const CORRETOR_B: UsuarioSessao = {
@@ -37,6 +38,7 @@ const CORRETOR_B: UsuarioSessao = {
   termo_pendente: false,
   mfa_ativo: false,
   mfa_pendente: false,
+  mfa_dispensado: false,
 };
 
 const REFERENCIAS_MOCK: PortalReferencias = {

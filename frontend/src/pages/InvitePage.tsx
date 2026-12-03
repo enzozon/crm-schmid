@@ -151,7 +151,8 @@ export function InvitePage() {
       setToken(null);
       setSenha('');
       setConfirmacao('');
-      setDesafio(etapa);
+      if (etapa.etapa === 'concluido') await concluir();
+      else setDesafio(etapa);
     } catch (error) {
       if (error instanceof ApiError) {
         if (error.status === 404) {

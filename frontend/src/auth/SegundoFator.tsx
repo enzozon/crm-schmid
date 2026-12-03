@@ -3,7 +3,8 @@ import { QRCodeSVG } from 'qrcode.react';
 import { ApiError, apiFetch } from '../api/client';
 
 export interface Desafio {
-  etapa: 'verificar' | 'cadastrar' | 'trocar';
+  // concluido: 2FA dispensado pela política do inquilino; a sessão já foi emitida (spec 015)
+  etapa: 'verificar' | 'cadastrar' | 'trocar' | 'concluido';
   expira_em: string;
   carencia_ate?: string | null;
 }

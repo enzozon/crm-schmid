@@ -121,6 +121,30 @@ def resetar_2fa(email: str) -> int:
     return 0
 
 
+def mfa_exigido(estado: str, tenant: UUID | None) -> int:
+    """Liga/desliga o 2FA obrigatório do inquilino (spec 015, regra 2). Ao religar, contas sem
+    fator ganham 7 dias de carência. Auditado como mfa_politica_alterada."""
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        with Session(engine) as session, session.begin():
+            session.execute(
+                text("SELECT auth_mfa_politica(:x, :t)"), {"x": estado == "on", "t": tenant}
+            )
+    except DBAPIError as erro:
+        if getattr(erro.orig, "sqlstate", None) in {"CR404", "CR409"}:
+            print("Recusado: informe um --tenant existente.", file=sys.stderr)
+            return 1
+        raise
+    finally:
+        engine.dispose()
+    print(f"2FA obrigatório: {estado}.")
+    return 0
+
+
 def redefinir_senha(email: str) -> int:
     """Recuperação operacional de senha (operador, crm_owner): só com identidade comprovada fora
     do CRM. Troca a senha, preserva o 2FA (spec 013, regra 6), derruba as sessões e audita como
@@ -669,6 +693,9 @@ def main(argv: list[str] | None = None) -> int:
     gestor.add_argument("--nome", required=True)
     reset2fa = comandos.add_parser("resetar-2fa", help="zera o 2FA (gestor único; operador)")
     reset2fa.add_argument("--email", required=True)
+    politica = comandos.add_parser("mfa-exigido", help="liga/desliga o 2FA obrigatório (operador)")
+    politica.add_argument("estado", choices=("on", "off"))
+    politica.add_argument("--tenant", type=UUID)
     senha = comandos.add_parser("redefinir-senha", help="troca a senha de um usuário (operador)")
     senha.add_argument("--email", required=True)
     importar = comandos.add_parser("importar-producao", help="publica um arquivo de produção")
@@ -758,6 +785,8 @@ def main(argv: list[str] | None = None) -> int:
         return importar_producao(args.arquivo, args.tenant, args.referencia, args.forcar_motivo)
     if args.comando == "resetar-2fa":
         return resetar_2fa(args.email)
+    if args.comando == "mfa-exigido":
+        return mfa_exigido(args.estado, args.tenant)
     if args.comando == "redefinir-senha":
         return redefinir_senha(args.email)
     if args.comando in ROTINAS:
