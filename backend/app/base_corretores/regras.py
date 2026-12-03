@@ -10,6 +10,7 @@ from uuid import UUID
 
 from sqlalchemy import Connection
 
+from app.base_corretores.adapters import FONTES
 from app.base_corretores.estado import POSITIVOS, susep_alerta
 from app.base_corretores.importador import (
     CADASTRO,
@@ -121,5 +122,51 @@ def aplicar_regras(conn: Connection, tenant: UUID) -> Counter[str]:
             "UPDATE corretores SET etapa = 'ativo' WHERE tenant_id = :t AND id = ANY(:ids)"
             " AND etapa = 'prospecto'",
             ids=promover,
+        ).rowcount
+    return contagem
+
+
+def fechar_ausentes(conn: Connection, tenant: UUID, seguradoras: list[str]) -> Counter[str]:
+    """Q38: planilha "Cadastrado" ausente da lista completa da seguradora vira Sem cadastro e o
+    item ausente_na_fonte fecha (aprovar, decisao_lote Q38). Vínculo manual não é tocado (o item
+    segue aberto). Só `cadastrado`: Filial fica como está (Q39)."""
+    carga = _Carga(conn, tenant, date.today())
+    contagem: Counter[str] = Counter(
+        dict.fromkeys(("vinculo_sem_cadastro", "fechado", "pulado_manual"), 0)
+    )
+    abertos = carga.sql(
+        "SELECT f.id, f.corretor_id, s.codigo FROM fila_revisao f"
+        " JOIN seguradoras s ON s.nome = f.payload->>'seguradora'"
+        " WHERE f.tenant_id = :t AND f.tipo = 'divergencia_status' AND f.decisao IS NULL"
+        " AND f.resolvido_em IS NULL AND f.corretor_id IS NOT NULL"
+        " AND f.payload->>'motivo' = 'ausente_na_fonte'"
+        " AND f.payload->>'status_planilha' = 'cadastrado' AND s.codigo = ANY(:cods)"
+        " ORDER BY f.id",
+        cods=seguradoras,
+    ).all()
+    for item in abertos:
+        gravou = carga.sql(
+            "INSERT INTO vinculos_seguradora (tenant_id, corretor_id, seguradora,"
+            " status_verificado, fonte, verificado_em, verificado_por)"
+            " VALUES (:t, :c, :s, 'sem_cadastro', CAST(:f AS fonte_vinculo), now(), :u)"
+            " ON CONFLICT (tenant_id, corretor_id, seguradora) DO UPDATE"
+            " SET status_verificado = EXCLUDED.status_verificado, fonte = EXCLUDED.fonte,"
+            " verificado_em = EXCLUDED.verificado_em, verificado_por = EXCLUDED.verificado_por"
+            " WHERE vinculos_seguradora.fonte <> 'manual' RETURNING 1",
+            c=item.corretor_id,
+            s=item.codigo,
+            f=FONTES.get(item.codigo, "portal"),
+            u=carga.importacao,
+        ).first()
+        if gravou is None:
+            contagem["pulado_manual"] += 1
+            continue
+        contagem["vinculo_sem_cadastro"] += 1
+        contagem["fechado"] += carga.sql(
+            "UPDATE fila_revisao SET decisao = 'aprovar', resolvido_por = :u, resolvido_em = now(),"
+            " payload = payload || jsonb_build_object('decisao_lote', 'Q38')"
+            " WHERE tenant_id = :t AND id = :i AND decisao IS NULL",
+            u=carga.importacao,
+            i=item.id,
         ).rowcount
     return contagem

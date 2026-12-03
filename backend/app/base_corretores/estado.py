@@ -20,6 +20,10 @@ def regra_vinculo(
     """(estado, regra): a linha da Q28 que decidiu, na ordem em que é avaliada."""
     if status_verificado in POSITIVOS:
         return "confirmado", "Q28.1 confirmado pela fonte"
+    if status_verificado == "outra_assessoria":  # Q37
+        return "outra_assessoria", "Q28.3 outra assessoria (fonte)"
+    if status_verificado not in (None, "nao_verificado"):  # Q37: a fonte disse que não há
+        return "sem_cadastro", "Q28.1b fonte diz sem cadastro"
     if status_planilha in POSITIVOS:
         if seguradora_tem_fonte:
             return "nao_achado_portal", "Q28.2 planilha diz cadastrado, fonte não tem"

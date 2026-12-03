@@ -19,7 +19,6 @@ ESTADOS = [
     ("nao_verificado", "em_processo", True, "confirmado"),
     ("cadastrado", None, True, "nao_achado_portal"),
     ("filial", None, True, "nao_achado_portal"),
-    ("em_processo", "sem_cadastro", True, "nao_achado_portal"),
     ("cadastrado", None, False, "so_planilha"),
     ("produtor", None, False, "so_planilha"),
     ("outra_assessoria", None, True, "outra_assessoria"),
@@ -27,7 +26,6 @@ ESTADOS = [
     ("nao_tem_interesse", None, False, "so_planilha"),
     ("nao_aprovado", None, False, "so_planilha"),
     ("nao_tem_interesse", None, True, "sem_cadastro"),
-    ("nao_aprovado", "nao_aprovado", True, "sem_cadastro"),
     ("sem_cadastro", None, False, "sem_cadastro"),
     ("sem_cadastro", None, True, "sem_cadastro"),
     ("nao_verificado", None, False, "sem_cadastro"),
@@ -72,6 +70,24 @@ REGRAS = {
 @pytest.mark.parametrize(("planilha", "verificado", "fonte", "esperado"), ESTADOS)
 def test_regra_vinculo(planilha: str, verificado: str | None, fonte: bool, esperado: str) -> None:
     assert regra_vinculo(planilha, verificado, fonte) == (esperado, REGRAS[esperado])
+
+
+# Q37: a fonte disse explicitamente que não há cadastro (nao_verificado = sem status)
+FONTE_NEGATIVA = [
+    ("cadastrado", "sem_cadastro", True, "sem_cadastro", "Q28.1b fonte diz sem cadastro"),
+    ("em_processo", "sem_cadastro", True, "sem_cadastro", "Q28.1b fonte diz sem cadastro"),
+    ("cadastrado", "nao_aprovado", False, "sem_cadastro", "Q28.1b fonte diz sem cadastro"),
+    ("filial", "nao_tem_interesse", True, "sem_cadastro", "Q28.1b fonte diz sem cadastro"),
+    ("cadastrado", "outra_assessoria", True, "outra_assessoria", "Q28.3 outra assessoria (fonte)"),
+    ("cadastrado", "nao_verificado", True, "nao_achado_portal", REGRAS["nao_achado_portal"]),
+]
+
+
+@pytest.mark.parametrize(("planilha", "verificado", "fonte", "estado", "regra"), FONTE_NEGATIVA)
+def test_fonte_negativa_q37(
+    planilha: str, verificado: str, fonte: bool, estado: str, regra: str
+) -> None:
+    assert regra_vinculo(planilha, verificado, fonte) == (estado, regra)
 
 
 @pytest.mark.parametrize(

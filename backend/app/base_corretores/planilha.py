@@ -43,6 +43,9 @@ _STATUS_PORTAL = {
     "ATIVO": "cadastrado",
     "VINCULADO": "cadastrado",  # Bradesco
     "AGUARDANDO DE ACORDO": "em_processo",
+    "INATIVO": "sem_cadastro",  # Ezze, Youse (Q36)
+    "CANCELADO": "sem_cadastro",  # Youse (Q36)
+    "VIABILIDADE EM ANALISE": "em_processo",  # Youse (Q36)
 }
 
 # campo -> título normalizado da coluna (linha 2 da aba OFICIAL)

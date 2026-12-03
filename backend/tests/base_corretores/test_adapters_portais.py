@@ -71,7 +71,10 @@ def test_status_dos_portais() -> None:
     assert mapear_status_portal("Ativo") == "cadastrado"
     assert mapear_status_portal("Aguardando de acordo") == "em_processo"
     assert mapear_status_portal("Em processo") == "em_processo"  # cai no mapa da planilha
-    assert mapear_status_portal("Inativo") is None  # sem equivalente: vai à revisão
+    assert mapear_status_portal("Inativo") == "sem_cadastro"  # Q36 (Ezze)
+    assert mapear_status_portal("Cancelado") == "sem_cadastro"
+    assert mapear_status_portal("Viabilidade em análise") == "em_processo"
+    assert mapear_status_portal("Suspenso") is None  # sem equivalente: vai à revisão
     assert mapear_status_portal("") is None  # portal com status em branco: revisão
     assert mapear_status_portal(None) is None
 
