@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
 
 from app.base_corretores.matcher import RegistroFonte
 from tests.base_corretores.test_cruzamento_db import POR_NOME_GAMA, rodar
@@ -289,6 +289,41 @@ def test_trocar_por_corretor_fora_dos_candidatos(
         json={"acao": "trocar", "corretor_id": str(outro.id)},
     )
     assert r.status_code == 200 and r.json()["decisao"] == "trocar"
+
+
+def test_busca_por_nome_fantasia_receita(
+    clientes: dict[str, TestClient], owner_engine: Engine
+) -> None:
+    fantasia = "Horizonte Fictício"
+    alfa = corretor(owner_engine, ALFA).id
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE corretores SET nome_fantasia = NULL, nome_fantasia_receita = :fantasia"
+                " WHERE id = :id"
+            ),
+            {"fantasia": fantasia, "id": alfa},
+        )
+
+    gestor = clientes["gestor"]
+    params = {"busca": " horizonte ", "seguradora": "mapfre"}
+    lista = gestor.get("/base-corretores", params=params)
+    assert lista.status_code == 200
+    dados = lista.json()
+    assert dados["total"] == 1
+    assert dados["contagem_situacao"] == {"cadastrado": 1}
+    assert [(linha["id"], linha["nome_fantasia"]) for linha in dados["itens"]] == [
+        (str(alfa), fantasia)
+    ]
+
+    excel = gestor.get("/base-corretores/exportar.xlsx", params=params)
+    assert excel.status_code == 200
+    planilha = load_workbook(BytesIO(excel.content))
+    aba = planilha.active
+    assert aba is not None
+    linhas = list(aba.values)
+    assert len(linhas) == 2
+    assert fantasia in linhas[1]
 
 
 @pytest.mark.parametrize(("busca", "visivel"), [(CPF[:7], False), (CPF, False), (CPF[3:9], True)])

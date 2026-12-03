@@ -58,6 +58,7 @@ def listar_base(
             "(position(:b IN lower(c.nome)) > 0"
             " OR position(:b IN lower(coalesce(c.razao_social_receita, ''))) > 0"
             " OR position(:b IN lower(coalesce(c.nome_fantasia, ''))) > 0"
+            " OR position(:b IN lower(coalesce(c.nome_fantasia_receita, ''))) > 0"
             " OR position(:b IN lower(coalesce(c.susep, ''))) > 0"
         )
         if digitos := so_digitos(busca):
