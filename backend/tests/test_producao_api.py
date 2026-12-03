@@ -12,7 +12,7 @@ from app.auth.deps import nome_cookie
 from app.cli import main as cli
 from app.logs import mascarar
 from tests.conftest import novo_cliente
-from tests.producao.test_importadores import pdf, xls, xlsx
+from tests.producao.test_importadores import NOME, pdf, xls, xlsx
 from tests.test_producao_db import DOC_X, MARCADOR, Pessoa
 from tests.test_producao_db import corretores as corretores
 from tests.test_producao_db import equipe as equipe
@@ -322,3 +322,33 @@ def test_pa_sem_competencia_pode_ser_datado_na_confirmacao(
         assert resposta.status_code == 200
         assert resposta.json()["total"] == 4
         assert all(p["segurado_nome"] is None for p in resposta.json()["itens"])
+
+
+def test_bi_vincula_ocorrencias_pelo_nome_do_pa(
+    equipe: dict[str, Pessoa],
+    corretores: dict[str, UUID],
+) -> None:
+    nome_pa = NOME.replace(" ", "  ", 1) + " Ltda"
+    nome_bi = nome_pa[:32]
+    arquivo = xlsx(titulos=True, repetido=True, data=True, nome_corretor=nome_bi)
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["administrativo"])
+        pa = carregar(cliente, "PA_2026-11.xls", xls(documento=DOC_X, nome_corretor=nome_pa))
+        assert pa["nao_vinculados"] == []
+        assert cliente.get(f"{BASE}/vinculos").json() == []
+        assert confirmar(cliente, pa) == 200
+        (vinculo,) = cliente.get(f"{BASE}/vinculos").json()
+        assert vinculo["chave_origem"] == " ".join(nome_bi.upper().split())
+        assert vinculo["corretor_id"] == str(corretores["x"])
+
+        bi = carregar(cliente, "bi.xlsx", arquivo)
+        assert bi["nao_vinculados"] == []
+        assert confirmar(cliente, bi, forcar_motivo="Divergência no arquivo de teste") == 200
+        assert cliente.get(f"{BASE}/nao-vinculados").json() == []
+
+        entrar(cliente, equipe["gestor_t2"])
+        assert cliente.get(f"{BASE}/vinculos").json() == []
+        outra_previa = carregar(cliente, "bi.xlsx", arquivo)
+        pendentes = outra_previa["nao_vinculados"]
+        assert isinstance(pendentes, list)
+        assert {p["nome_origem"] for p in pendentes} == {nome_bi}

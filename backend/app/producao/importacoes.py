@@ -193,6 +193,7 @@ def gravar_previa(
                             k: v for k, v in itens if k not in {"chave_origem", "nome_truncado"}
                         },
                     ),
+                    "nome_origem": p.nome_origem[:32] if lote.fonte == "bi_xlsx" else p.nome_origem,
                 }
                 for p in lote.producao
             ],

@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from time import perf_counter
 from typing import Any
 
 import pytest
@@ -706,6 +707,187 @@ def pa_publicado(
         pendentes = preparar(conn, importacao)
         publicar(conn, importacao)
     return importacao, pendentes
+
+
+def test_previa_bi_com_50_mil_parcelas_pa(
+    app_engine: Engine, equipe: dict[str, Pessoa], corretores: dict[str, uuid.UUID]
+) -> None:
+    nome = "CORRETORA FICTICIA COM NOME MAIS EXTENSO"
+    with app_engine.begin() as conn:
+        entrar(conn, equipe["gestor"])
+        pa = nova_previa(
+            conn,
+            fonte="premio_aceito_xls",
+            referencia=COMPETENCIA,
+            resumo={"estrutura_completa": True, "total_confere": "nao_aplicavel"},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO premio_aceito_parcelas (tenant_id, importacao_id, linha_origem,"
+                " competencia, documento_corretor, nome_corretor, ramo, apolice, parcela, premio)"
+                " SELECT app_current_tenant(), :pa, n, :competencia, :doc, :nome, 'AUT',"
+                " n::text, '1', 100 FROM generate_series(1, 50000) AS n"
+            ),
+            {"pa": pa, "competencia": COMPETENCIA, "doc": DOC_X, "nome": nome},
+        )
+        assert preparar(conn, pa) == {}
+        publicar(conn, pa)
+
+        bi = nova_previa(conn, fonte="bi_xlsx")
+        linhas_mapa(conn, bi, [nome[:32], *(f"Sem candidato {n}" for n in range(1, 1300))])
+        conn.execute(text("SET LOCAL statement_timeout = '10s'"))
+        inicio = perf_counter()
+        pendentes = preparar(conn, bi)
+        duracao = perf_counter() - inicio
+        print(f"Prévia BI: {duracao:.3f} s")
+        assert duracao < 10
+        assert pendentes == dict.fromkeys(range(1, 1300), "sem_candidato")
+        assert (
+            conn.execute(
+                text(
+                    "SELECT corretor_id FROM producao_corretor"
+                    " WHERE importacao_id = :bi AND linha_origem = 0"
+                ),
+                {"bi": bi},
+            ).scalar_one()
+            == corretores["x"]
+        )
+
+
+def test_pa_e_carteira_colidem_apos_corte_do_nome(
+    app_engine: Engine,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    corretores: dict[str, uuid.UUID],
+) -> None:
+    gestor = equipe["gestor"]
+    nome = "CORRETORA FICTICIA     NOME COM SUFIXO EXTENSO"
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE corretores SET nome = :nome WHERE id = :id"),
+            {"nome": nome, "id": corretores["y"]},
+        )
+
+    pa_publicado(app_engine, gestor, [{"nome_corretor": nome}])
+
+    with app_engine.begin() as conn:
+        entrar(conn, gestor)
+        assert contar(conn, "vinculos_producao") == 0
+        bi = nova_previa(conn, fonte="bi_xlsx")
+        linhas_mapa(conn, bi, [nome[:32]])
+        assert preparar(conn, bi) == {0: "ambiguo"}
+
+
+def test_pa_descarta_chaves_ambiguas_e_preserva_depara_manual(
+    app_engine: Engine, equipe: dict[str, Pessoa], corretores: dict[str, uuid.UUID]
+) -> None:
+    gestor = equipe["gestor"]
+    with app_engine.begin() as conn:
+        entrar(conn, gestor)
+        conn.execute(
+            text("SELECT producao_vincular('ALIAS MANUAL', :corretor, ARRAY[]::uuid[])"),
+            {"corretor": corretores["y"]},
+        )
+    pa_publicado(
+        app_engine,
+        gestor,
+        [
+            {"nome_corretor": "Alias manual"},
+            {"nome_corretor": "Alias compartilhado"},
+            {"nome_corretor": "Alias compartilhado", "documento_corretor": DOC_Y},
+            {"nome_corretor": "Alias de outro mês"},
+        ],
+    )
+    with app_engine.begin() as conn:
+        entrar(conn, gestor)
+        assert dict(
+            conn.execute(text("SELECT chave_origem, corretor_id FROM vinculos_producao"))
+            .tuples()
+            .all()
+        ) == {
+            "ALIAS MANUAL": corretores["y"],
+            "ALIAS DE OUTRO MES": corretores["x"],
+        }
+        seguinte = nova_previa(
+            conn,
+            fonte="premio_aceito_xls",
+            referencia=date(2026, 11, 1),
+            resumo={"estrutura_completa": True, "total_confere": "nao_aplicavel"},
+        )
+        inserir_parcelas(
+            conn,
+            seguinte,
+            [
+                {"nome_corretor": "Alias de outro mês", "documento_corretor": DOC_Y},
+            ],
+        )
+        assert preparar(conn, seguinte) == {}
+        publicar(conn, seguinte)
+        assert conn.execute(text("SELECT chave_origem FROM vinculos_producao")).scalars().all() == [
+            "ALIAS MANUAL"
+        ]
+
+        bi = nova_previa(conn, fonte="bi_xlsx")
+        linhas_mapa(conn, bi, ["Alias compartilhado", "Alias compartilhado", "Alias de outro mês"])
+        assert preparar(conn, bi) == {0: "ambiguo", 1: "ambiguo", 2: "ambiguo"}
+
+
+@pytest.mark.parametrize("substituto", [True, False])
+def test_pa_reconcilia_vinculo_automatico_apos_anonimizacao(
+    app_engine: Engine,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    corretores: dict[str, uuid.UUID],
+    substituto: bool,
+) -> None:
+    gestor = equipe["gestor"]
+    pa_publicado(app_engine, gestor, [{"nome_corretor": "Alias reaproveitado"}])
+    with app_engine.begin() as conn:
+        entrar(conn, gestor)
+        assert (
+            conn.execute(
+                text("SELECT corretor_id FROM vinculos_producao WHERE automatico_pa")
+            ).scalar_one()
+            == corretores["x"]
+        )
+        conn.execute(
+            text("SELECT producao_vincular('ALIAS MANUAL', :id, ARRAY[]::uuid[])"),
+            {"id": corretores["y"]},
+        )
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE corretores SET anonimizado_em = now() WHERE id = :id"),
+            {"id": corretores["x"]},
+        )
+
+    with app_engine.begin() as conn:
+        entrar(conn, gestor)
+        seguinte = nova_previa(
+            conn,
+            fonte="premio_aceito_xls",
+            referencia=date(2026, 11, 1),
+            resumo={"estrutura_completa": True, "total_confere": "nao_aplicavel"},
+        )
+        nome = "Alias reaproveitado" if substituto else "Alias manual"
+        inserir_parcelas(conn, seguinte, [{"nome_corretor": nome, "documento_corretor": DOC_Y}])
+        assert preparar(conn, seguinte) == {}
+        publicar(conn, seguinte)
+        vinculos: dict[str, uuid.UUID] = dict(
+            conn.execute(text("SELECT chave_origem, corretor_id FROM vinculos_producao"))
+            .tuples()
+            .all()
+        )
+        esperado = {"ALIAS MANUAL": corretores["y"]}
+        if substituto:
+            esperado["ALIAS REAPROVEITADO"] = corretores["y"]
+        assert vinculos == esperado
+        assert (
+            conn.execute(
+                text("SELECT automatico_pa FROM vinculos_producao WHERE chave_origem = :chave"),
+                {"chave": "ALIAS MANUAL"},
+            ).scalar_one()
+            is False
+        )
 
 
 def test_premio_aceito_por_documento_resumo_e_reprocessamento(

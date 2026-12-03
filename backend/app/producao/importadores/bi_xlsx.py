@@ -15,6 +15,12 @@ from .normalizacao import (
     validar_producao,
 )
 
+MESES = frozenset(
+    (
+        "janeiro fevereiro marco abril maio junho julho agosto setembro outubro novembro dezembro"
+    ).split()
+)
+
 CABECALHO = (
     "grupo ou assessoria",
     "ipssoa",
@@ -71,6 +77,15 @@ def _ler_linhas(linhas: Iterator[tuple[object, ...]]) -> LoteNormalizado:
         if normalizar(a).startswith("filtros"):
             definir_corte(lote, a)
             break
+        if tuple(map(normalizar, linha[1:3])) == CABECALHO[1:3]:
+            continue
+        if not c and not any(texto(valor) for valor in linha[3:]):
+            titulo = " ".join(filter(None, (a, b)))
+            if "atualizado ate" in normalizar(titulo):
+                definir_corte(lote, titulo)
+                continue
+            if normalizar(b or a) in MESES:
+                continue
         resumo = normalizar(a) == "resumo"
         geral = normalizar(a) == "total" and not b
         if not (resumo or geral):
