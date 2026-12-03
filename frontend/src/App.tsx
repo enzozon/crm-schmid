@@ -1,6 +1,7 @@
 import { ContaPage } from './pages/ContaPage';
 import { useEffect } from 'react';
 import { AuthProvider, useAuth } from './auth/AuthContext';
+import { AuditoriaPage } from './pages/AuditoriaPage';
 import { BaseCorretorCadastroPage } from './pages/baseCorretores/BaseCorretorCadastroPage';
 import { BaseCorretoresPage } from './pages/baseCorretores/BaseCorretoresPage';
 import { BaseCorretoresRevisaoPage } from './pages/baseCorretores/BaseCorretoresRevisaoPage';
@@ -9,6 +10,7 @@ import { CorretorPage } from './pages/CorretorPage';
 import { HomePage } from './pages/HomePage';
 import { InvitePage } from './pages/InvitePage';
 import { LoginPage } from './pages/LoginPage';
+import { PainelPage } from './pages/PainelPage';
 import { PortalApp } from './pages/portal/PortalApp';
 import { ProducaoComparativoPage } from './pages/producao/ProducaoComparativoPage';
 import { ProducaoCorretorasPage } from './pages/producao/ProducaoCorretorasPage';
@@ -78,6 +80,14 @@ function AppRoutes() {
   // Usuários internos não montam o portal externo.
   if (isPortalRoute) {
     return <Redirect to="/" />;
+  }
+
+  if (location.pathname === '/painel' || location.pathname === '/painel/') {
+    return <PainelPage />;
+  }
+
+  if (location.pathname === '/auditoria' || location.pathname === '/auditoria/') {
+    return <AuditoriaPage />;
   }
 
   if (location.pathname === '/usuarios') {
