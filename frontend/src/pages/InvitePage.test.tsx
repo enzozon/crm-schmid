@@ -98,14 +98,16 @@ describe('InvitePage (/convite)', () => {
 
     const cadastroHeading = await screen.findByRole('heading', { name: 'Configure seu autenticador' });
     expect(cadastroHeading).toHaveAttribute('tabindex', '-1');
-    expect(document.activeElement).toBe(cadastroHeading);
+    await waitFor(() => expect(cadastroHeading).toHaveFocus());
 
     const mostrarQrBtn = screen.getByRole('button', { name: 'Mostrar QR e chave manual' });
     mostrarQrBtn.focus();
     fireEvent.click(mostrarQrBtn);
 
     const codigoInput = await screen.findByLabelText('Código do autenticador');
-    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Configure seu autenticador' }));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Configure seu autenticador' })).toHaveFocus();
+    });
 
     fireEvent.change(codigoInput, { target: { value: '012345' } });
     const confirmarBtn = screen.getByRole('button', { name: 'Confirmar' });
@@ -114,7 +116,7 @@ describe('InvitePage (/convite)', () => {
 
     const codigosHeading = await screen.findByRole('heading', { name: 'Códigos de recuperação' });
     expect(codigosHeading).toHaveAttribute('tabindex', '-1');
-    expect(document.activeElement).toBe(codigosHeading);
+    await waitFor(() => expect(codigosHeading).toHaveFocus());
     expect(screen.getByText('CODIGO-FICTICIO')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Continuar' }));
 
@@ -205,7 +207,7 @@ describe('InvitePage (/convite)', () => {
     const cadastroHeading = await screen.findByRole('heading', {
       name: 'Configure seu autenticador',
     });
-    expect(document.activeElement).toBe(cadastroHeading);
+    await waitFor(() => expect(cadastroHeading).toHaveFocus());
 
     const cancelarBtn = screen.getByRole('button', { name: 'Cancelar' });
     cancelarBtn.focus();
@@ -213,6 +215,6 @@ describe('InvitePage (/convite)', () => {
 
     const loginHeading = await screen.findByRole('heading', { name: 'Entrar' });
     expect(loginHeading).toHaveAttribute('tabindex', '-1');
-    expect(document.activeElement).toBe(loginHeading);
+    await waitFor(() => expect(loginHeading).toHaveFocus());
   });
 });

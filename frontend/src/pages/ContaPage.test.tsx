@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 
@@ -54,7 +54,7 @@ describe('ContaPage (/minha-conta)', () => {
 
     const contaHeading = await screen.findByRole('heading', { name: 'Minha conta' });
     expect(contaHeading).toHaveAttribute('tabindex', '-1');
-    expect(document.activeElement).toBe(contaHeading);
+    await waitFor(() => expect(contaHeading).toHaveFocus());
 
     // Inicia troca de autenticador
     fireEvent.change(screen.getByLabelText('Senha atual'), {
@@ -71,7 +71,7 @@ describe('ContaPage (/minha-conta)', () => {
       name: 'Configure seu autenticador',
     });
     expect(configHeading).toHaveAttribute('tabindex', '-1');
-    expect(document.activeElement).toBe(configHeading);
+    await waitFor(() => expect(configHeading).toHaveFocus());
 
     // Mostra QR e chave manual (botão acionado sai do DOM)
     const mostrarQrBtn = screen.getByRole('button', { name: 'Mostrar QR e chave manual' });
@@ -79,9 +79,11 @@ describe('ContaPage (/minha-conta)', () => {
     fireEvent.click(mostrarQrBtn);
 
     const novoCodigoInput = await screen.findByLabelText('Código do autenticador');
-    expect(document.activeElement).toBe(
-      screen.getByRole('heading', { name: 'Configure seu autenticador' }),
-    );
+    await waitFor(() => {
+      expect(
+        screen.getByRole('heading', { name: 'Configure seu autenticador' }),
+      ).toHaveFocus();
+    });
 
     // Confirma cadastro e exibe códigos de recuperação
     fireEvent.change(novoCodigoInput, { target: { value: '654321' } });
@@ -93,7 +95,7 @@ describe('ContaPage (/minha-conta)', () => {
       name: 'Códigos de recuperação',
     });
     expect(codigosHeading).toHaveAttribute('tabindex', '-1');
-    expect(document.activeElement).toBe(codigosHeading);
+    await waitFor(() => expect(codigosHeading).toHaveFocus());
 
     // Conclui e volta para Minha conta
     const continuarBtn = screen.getByRole('button', { name: 'Continuar' });
@@ -101,7 +103,7 @@ describe('ContaPage (/minha-conta)', () => {
     fireEvent.click(continuarBtn);
 
     const contaHeadingVolta = await screen.findByRole('heading', { name: 'Minha conta' });
-    expect(document.activeElement).toBe(contaHeadingVolta);
+    await waitFor(() => expect(contaHeadingVolta).toHaveFocus());
 
     // Inicia troca novamente e cancela de volta para Minha conta
     fireEvent.change(screen.getByLabelText('Senha atual'), {
@@ -114,15 +116,16 @@ describe('ContaPage (/minha-conta)', () => {
     trocarBtn2.focus();
     fireEvent.click(trocarBtn2);
 
-    expect(
-      await screen.findByRole('heading', { name: 'Configure seu autenticador' }),
-    ).toHaveFocus();
+    const configHeading2 = await screen.findByRole('heading', {
+      name: 'Configure seu autenticador',
+    });
+    await waitFor(() => expect(configHeading2).toHaveFocus());
 
     const cancelarBtn = screen.getByRole('button', { name: 'Cancelar' });
     cancelarBtn.focus();
     fireEvent.click(cancelarBtn);
 
     const contaHeadingAposCancelar = await screen.findByRole('heading', { name: 'Minha conta' });
-    expect(document.activeElement).toBe(contaHeadingAposCancelar);
+    await waitFor(() => expect(contaHeadingAposCancelar).toHaveFocus());
   });
 });

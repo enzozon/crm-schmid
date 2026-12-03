@@ -151,7 +151,7 @@ describe('LoginPage (/entrar)', () => {
 
     const heading2fa = await screen.findByRole('heading', { name: 'Verifique sua identidade' });
     expect(heading2fa).toHaveAttribute('tabindex', '-1');
-    expect(document.activeElement).toBe(heading2fa);
+    await waitFor(() => expect(heading2fa).toHaveFocus());
 
     fireEvent.change(screen.getByLabelText('Código do autenticador'), { target: { value: '012345' } });
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }));
@@ -194,7 +194,7 @@ describe('LoginPage (/entrar)', () => {
 
     const heading2fa = await screen.findByRole('heading', { name: 'Verifique sua identidade' });
     expect(heading2fa).toHaveAttribute('tabindex', '-1');
-    expect(document.activeElement).toBe(heading2fa);
+    await waitFor(() => expect(heading2fa).toHaveFocus());
 
     const cancelarBtn = screen.getByRole('button', { name: 'Cancelar' });
     cancelarBtn.focus();
@@ -202,6 +202,6 @@ describe('LoginPage (/entrar)', () => {
 
     const loginHeading = await screen.findByRole('heading', { name: 'Entrar' });
     expect(loginHeading).toHaveAttribute('tabindex', '-1');
-    expect(document.activeElement).toBe(loginHeading);
+    await waitFor(() => expect(loginHeading).toHaveFocus());
   });
 });
