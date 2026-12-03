@@ -1,6 +1,6 @@
 # Spec 011b — Fila de revisão da base de corretores: vínculo do item, LGPD e desfazer
 
-- **Status:** rascunho (aguarda aprovação do Enzo)
+- **Status:** aprovada (decisões do Enzo em 02/12/2026; ver "Decisões")
 - **Issue:** #53
 - **Tamanho (/maestro):** crítica (dados pessoais, RLS, migração de banco)
 - **Autor / data:** Claude (executor s011b) — 2026-12-02
@@ -41,9 +41,12 @@ não deixa rastro de auditoria e não tem prazo.
    a) `match_nome` cujo alias `(seguradora, codigo)` aponta para corretor anonimizado;
    b) itens abertos onde o corretor anonimizado aparece em `candidatos`: o candidato sai do
       array (os outros candidatos ficam; o item continua revisável).
-4. **Leitura da fila só pelo gestor** (recomendado, P2): RLS `fila_revisao_ver` passa a
-   `SO_GESTOR`. Nenhuma outra tela lê a fila; CLIs rodam como `crm_owner`. Mascaramento em
-   view fica desnecessário (o único leitor é quem decide e precisa ver o valor para decidir).
+4. **Leitura da fila por todos os papéis internos, sem máscara** (decisão do controlador, P2):
+   gestor, comercial e administrativo leem a fila (RLS `fila_revisao_ver` = `LEITURA`, sem
+   mudança) e `GET /base-corretores/revisao` devolve o resumo sem máscara de telefone, e-mail
+   ou CPF. Justificativa do controlador: todos os papéis trabalham a fila. Decidir e desfazer
+   continuam só do gestor. Portal/corretor externo segue sem acesso (RLS e allowlist). Logs
+   continuam mascarados.
 5. **Retenção** (P3):
    - Item **resolvido**: `antes`/`depois` apagados 90 dias após `resolvido_em` (o desfazer
      passa a responder `decisao_final`); payload trocado por `{"expurgado": <id>}` 2 anos
@@ -52,17 +55,24 @@ não deixa rastro de auditoria e não tem prazo.
      `contato_sem_corretor`, `duplicado`): fechado como `expirado` (resolvido_por NULL) e
      payload expurgado 1 ano após `criado_em`. Itens abertos com corretor seguem a retenção do
      corretor (anonimização da spec 006).
-   - Executa pela CLI `uv run python -m app.cli base-corretores expurgar-fila` (operador,
-     `crm_owner`), agendada com os demais expurgos. Retorna só contagens.
-6. **Auditoria de decisão e desfazer** (P4): toda decisão via API/lote e todo desfazer grava
-   uma linha em `auditoria_revisao` pela função SECURITY DEFINER, sem payload.
+   - Executa pela CLI `uv run python -m app.cli expurgar-fila-revisao` (operador,
+     `crm_owner`), como `expurgar-auditoria` (spec 012), agendada com os demais expurgos.
+     Imprime só a contagem. O desfazer também recusa (`decisao_final`) decisão com mais de
+     90 dias mesmo antes do expurgo rodar.
+   - O CHECK de `fila_revisao` passa a aceitar `decisao = 'expirado'` com `resolvido_por` NULL.
+6. **Auditoria de decisão e desfazer** (P4): toda decisão (API, xlsx, regras/carga), todo
+   desfazer e toda expiração gravam uma linha em `auditoria_revisao`, sem payload, pelo
+   gatilho SECURITY DEFINER `fila_revisao_auditar` (AFTER UPDATE OF resolvido_em): cobre todos
+   os caminhos sem dar EXECUTE ao `crm_app`. `revisao_gravar_vinculo` completa o
+   `corretor_id` da linha `decidir` da mesma transação. Decisão `trocar:<11 dígitos>` (CPF)
+   entra como `trocar:***`.
 7. **Desfazer**: só o gestor; só item com `antes`/`depois` (decisão via API/xlsx dentro de 90
    dias); só se o estado atual do banco ainda é o `depois`; corretor anonimizado → 409.
 
 ## Modelo de dados
 | Tabela | Campo | Tipo | Nulo? | Observação (FK, índice, RLS) |
 |---|---|---|---|---|
-| fila_revisao | (sem coluna nova) | | | backfill de `corretor_id` em `match_nome` resolvido; RLS `_ver` só gestor |
+| fila_revisao | (sem coluna nova) | | | backfill de `corretor_id` em `match_nome` resolvido; CHECK aceita `expirado` sem `resolvido_por`; RLS sem mudança (P2) |
 | auditoria_revisao | id | bigint identity | não | PK |
 | auditoria_revisao | tenant_id | uuid | não | FK tenants; RLS tenant + só gestor lê; escrita só função (padrão 0009) |
 | auditoria_revisao | fila_id | bigint | não | sem FK (o item pode ser expurgado) |
@@ -80,13 +90,14 @@ não deixa rastro de auditoria e não tem prazo.
    JOIN seguradoras s … WHERE f.tipo='match_nome' AND f.resolvido_em IS NOT NULL AND
    f.corretor_id IS NULL AND a.status_revisao IN ('aprovado','auto') AND a.codigo =
    f.payload->>'codigo'`. Em seguida aplica a regra 3a nos já anonimizados.
-3. `auditoria_revisao` + função `auditoria_revisao_registrar` (SECURITY DEFINER, só chamada pelas
-   funções de revisão; `REVOKE ALL … FROM PUBLIC, crm_app, crm_auth`); entra no inventário de
-   ACL da 0009 e no `expurgar-auditoria` (5 anos).
-4. `DROP POLICY fila_revisao_ver; CREATE POLICY … USING (SO_GESTOR)`.
+3. `auditoria_revisao` (RLS FORCE, política `_funcoes` TO crm_owner, padrão 0004/0009) + gatilho
+   `fila_revisao_auditar` (SECURITY DEFINER; `REVOKE ALL … FROM PUBLIC, crm_app, crm_auth`);
+   entra no inventário de ACL da 0009 e no `expurgar-auditoria` (5 anos).
+4. CHECK `fila_revisao_check` aceita `expirado` sem `resolvido_por` (RLS de leitura sem mudança, P2).
 5. Função `fila_revisao_expurgar()` (só `crm_owner`) para a regra 5.
-- **Reversível:** sim. Downgrade recria as funções da 0008a e a política `LEITURA`, apaga
-  `auditoria_revisao` e `fila_revisao_expurgar`. Backfill de `corretor_id` e payloads
+- **Reversível:** sim. Downgrade recria as funções da 0008a e o CHECK da 0008 (apaga antes os
+  itens `expirado`, já sem dado pessoal), apaga `auditoria_revisao`, o gatilho e
+  `fila_revisao_expurgar`. Backfill de `corretor_id` e payloads
   anonimizados/expurgados **não voltam** (perda intencional de dado pessoal; documentar).
 
 ## Contrato da API
@@ -94,7 +105,7 @@ não deixa rastro de auditoria e não tem prazo.
 |---|---|---|---|---|---|
 | POST | /base-corretores/revisao/{id}/desfazer | gestor | — | 204 | 403 papel; 404 `item_inexistente` (inclui outro tenant); 409 `decisao_final` (sem estado, >90 dias, `fechado_por_cnpj`, lote Q26/regra); 409 `alterado_depois` (estado mudou ou CHECK violado); 409 `corretor_anonimizado` |
 | POST | /base-corretores/revisao/{id}/decisao | gestor | inalterado | inalterado | inalterado; passa a auditar |
-| GET | /base-corretores/revisao | gestor | inalterado | `ItemRevisao` ganha `pode_desfazer: bool` só nos itens resolvidos recentes (P5) | — |
+| GET | /base-corretores/revisao | gestor, comercial, administrativo (P2) | inalterado | inalterado, resumo sem máscara (P2); sem `pode_desfazer` (P5: desfazer só no toast) | 403 corretor/portal |
 
 Desfazer roda numa transação: trava item, alias, vínculos e corretor; compara `revisao_estado`
 com `depois`; restaura; reabre; audita. Qualquer erro desfaz tudo (inclusive a auditoria).
@@ -103,7 +114,8 @@ com `depois`; restaura; reabre; audita. Qualquer erro desfaz tudo (inclusive a a
 - Fila C: após decidir, toast "Desfeito em 90 dias" com botão **Desfazer** (já existe).
   Mensagens por código: `decisao_final` "Essa decisão não pode mais ser desfeita";
   `alterado_depois` "O cadastro mudou depois da decisão; ajuste na ficha";
-  `corretor_anonimizado` "Corretor anonimizado". Comercial/administrativo não veem a aba.
+  `corretor_anonimizado` "Corretor anonimizado". Comercial/administrativo veem a fila (P2),
+  sem os botões de decidir/desfazer.
 
 ## Casos de borda
 - Dois gestores desfazem o mesmo item ao mesmo tempo → o segundo espera o lock e recebe 409
@@ -120,7 +132,7 @@ com `depois`; restaura; reabre; audita. Qualquer erro desfaz tudo (inclusive a a
   contagem na migração, sem valores).
 
 ## Permissões
-- `fila_revisao`: SELECT e UPDATE (decisão) só gestor do tenant; INSERT só `crm_owner`.
+- `fila_revisao`: SELECT por papel interno do tenant (P2); UPDATE (decisão) só gestor; INSERT só `crm_owner`.
 - `revisao_desfazer`, `revisao_gravar_vinculo`: EXECUTE `crm_app`; checam papel gestor dentro.
 - `auditoria_revisao`: sem privilégio para `crm_app`/`crm_auth`/`PUBLIC`; escrita só pela função;
   leitura por relatório do operador (`crm_owner`) — fora desta spec.
@@ -128,7 +140,8 @@ com `depois`; restaura; reabre; audita. Qualquer erro desfaz tudo (inclusive a a
 
 ## Dados pessoais envolvidos
 - Payload da fila: nome na seguradora, CPF/CNPJ bruto, telefone, e-mail, nome do contato,
-  observações livres. Finalidade: o gestor decidir o item. Acesso: só gestor.
+  observações livres. Finalidade: trabalhar e decidir o item. Acesso: papéis internos do
+  tenant, sem máscara (decisão do controlador, P2); decidir só gestor; portal nunca.
 - Retenção: regra 5; anonimização: regra 3. Auditoria sem payload, sem CPF/telefone/e-mail.
 - Logs: CLI e migração imprimem só contagens. Atualizar `docs/produto/lgpd.md` (tabela de
   auditorias + "Outras retenções").
@@ -147,37 +160,36 @@ com `depois`; restaura; reabre; audita. Qualquer erro desfaz tudo (inclusive a a
   `nome_na_seguradora`, e o alias tem `nome_na_seguradora` NULL.
 - **Dado** item aberto com o corretor anonimizado entre os candidatos **quando** a anonimização
   roda **então** o candidato sai de `candidatos` e o item continua aberto.
-- **Dado** usuário comercial ou administrativo **quando** faz `SELECT * FROM fila_revisao` como
-  `crm_app` **então** vê 0 linhas; **e** a rota `GET /revisao` responde 403.
+- **Dado** usuário comercial ou administrativo **quando** chama `GET /revisao` **então** recebe a
+  fila com telefone/CPF sem máscara (P2); **e** decidir/desfazer respondem 403.
+- **Dado** usuário corretor (portal) ou de outro tenant **quando** lê `fila_revisao` como
+  `crm_app` **então** vê 0 linhas; a rota responde 403.
 - **Dado** gestor do tenant A **quando** desfaz item do tenant B **então** 404 e nada muda.
-- **Dado** item decidido há 91 dias **quando** roda `expurgar-fila` e o gestor desfaz **então**
+- **Dado** item decidido há 91 dias **quando** roda `expurgar-fila-revisao` e o gestor desfaz **então**
   409 `decisao_final`.
-- **Dado** `contato_sem_corretor` aberto há 366 dias **quando** roda `expurgar-fila` **então** o
+- **Dado** `contato_sem_corretor` aberto há 366 dias **quando** roda `expurgar-fila-revisao` **então** o
   item fica `expirado`, payload `{"expurgado": id}`, e a CLI imprime só contagens.
 - **Dado** a 0010 aplicada **quando** roda `alembic downgrade 0008a` e `upgrade head` **então**
   ambos passam e as políticas/funções voltam ao estado de cada revisão.
 
 ## Testes que provam o isolamento
-- `base_corretores/test_revisao_db.py`: SELECT/UPDATE em `fila_revisao` por papel (gestor vê; comercial,
-  administrativo, corretor, sem papel: 0 linhas) e por tenant (gestor A não vê B).
+- `base_corretores/test_revisao_db.py`: SELECT em `fila_revisao` por papel (internos veem; corretor,
+  sem papel: 0 linhas) e por tenant (gestor A não vê B).
 - `base_corretores/test_revisao_db.py`: `revisao_desfazer` por não gestor → 42501; item de outro tenant → CR404.
 - `test_auditoria_db.py`: `crm_app` não lê/insere/apaga `auditoria_revisao`; inventário de ACL.
 - `base_corretores/test_anonimizar_db.py` (novo): regras 3a/3b com dois corretores fictícios (um anonimizado).
 - `base_corretores/test_api.py`: rota desfazer 204/403/404/409 (três códigos) e corpo sem dado pessoal.
 - Migração: up/down/up no banco do worktree.
 
-## Perguntas para o Enzo
-- **P1 — Ligar item ao corretor:** gravar `corretor_id` no item na decisão (e backfill)?
-  *Recomendo sim*; seguir só o alias falha quando o alias é reaberto por código ambíguo.
-- **P2 — Leitura da fila:** restringir SELECT ao gestor (RLS) ou view mascarada para todos?
-  *Recomendo só gestor*: ninguém mais usa a fila e o gestor precisa do valor para decidir.
-- **P3 — Retenção:** desfazer por 90 dias; payload de resolvido por 2 anos; aberto sem corretor
-  expira em 1 ano? *Recomendo esses prazos*; o item expirado reaparece se a próxima carga
-  trouxer a mesma linha.
-- **P4 — Auditoria:** nova tabela `auditoria_revisao` (5 anos, padrão 0009)? *Recomendo sim*;
-  `resolvido_por` some no desfazer e não registra quem desfez.
-- **P5 — Tela:** desfazer só no toast logo após decidir, ou também numa aba "Resolvidos
-  recentes"? *Recomendo só o toast agora*; aba fica para depois.
+## Decisões (Enzo, 02/12/2026)
+- **P1:** sim — gravar `corretor_id` na decisão + backfill pelo alias.
+- **P2 (decisão do controlador, contra a recomendação):** todos os papéis internos (gestor,
+  comercial, administrativo) leem a fila com todos os dados, sem máscara de telefone/CPF.
+  Justificativa: todos os papéis trabalham a fila. Portal/corretor externo continua sem acesso;
+  logs continuam mascarados.
+- **P3:** retenção aprovada (desfazer 90 dias; payload resolvido 2 anos; aberto sem corretor 1 ano).
+- **P4:** `auditoria_revisao`, 5 anos.
+- **P5:** desfazer só no toast.
 
 ## Fora do escopo
 - Aba de itens resolvidos, relatório de auditoria, desfazer em lote.
