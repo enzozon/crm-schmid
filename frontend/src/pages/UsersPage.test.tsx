@@ -426,4 +426,41 @@ describe('UsersPage (/usuarios)', () => {
       'Limite do piloto atingido: o portal permite no máximo 5 corretores ativos antes da ativação do 2FA.',
     );
   });
+
+  it('mostra mensagem clara quando o convite interno falha com 422 dominio_nao_permitido', async () => {
+    window.history.replaceState(null, '', '/usuarios');
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse(GESTOR_ME);
+      }
+      if (url.endsWith('/usuarios') && method === 'GET') {
+        return jsonResponse(INITIAL_USERS);
+      }
+      if (url.endsWith('/usuarios/convites') && method === 'POST') {
+        return jsonResponse({ detail: 'dominio_nao_permitido' }, 422);
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Usuários' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Convidar usuário' }));
+
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Nome completo'), {
+      target: { value: 'Fulano Externo' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('E-mail'), {
+      target: { value: 'fulano@externo.test' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Gerar convite' }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Só e-mails @tschmid.com.br podem ser convidados para a equipe interna.',
+    );
+  });
 });

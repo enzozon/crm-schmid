@@ -4346,6 +4346,40 @@ dialog.crm-dialog:not([open]) {
 }
 
 /* ==========================================================================
+   Painel e Auditoria do gestor (/painel e /auditoria)
+   ========================================================================== */
+.audit-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+}
+
+.audit-filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 155px;
+}
+
+.audit-filter-select {
+  min-width: 210px;
+  flex: 1 1 210px;
+  max-width: 280px;
+}
+
+.audit-filter-actions {
+  display: flex;
+  align-items: center;
+  padding-bottom: 2px;
+}
+
+/* ==========================================================================
    Reduced Motion (obrigatório — WCAG 2.3.3)
    ========================================================================== */
 @media (prefers-reduced-motion: reduce) {

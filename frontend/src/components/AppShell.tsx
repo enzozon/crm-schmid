@@ -8,11 +8,13 @@ import {
   IconBriefcase,
   IconCheck,
   IconChevronDown,
+  IconDashboard,
   IconHome,
   IconList,
   IconLogout,
   IconMenu,
   IconMoon,
+  IconShield,
   IconSidebar,
   IconSun,
   IconUsers,
@@ -105,6 +107,9 @@ export function AppShell({ sectionTitle, wide = false, children }: AppShellProps
     (location.pathname === '/corretores' || location.pathname.startsWith('/corretores/'));
   const isProducaoRoute =
     location.pathname === '/producao' || location.pathname.startsWith('/producao/');
+  const isPainelRoute = location.pathname === '/painel' || location.pathname === '/painel/';
+  const isAuditoriaRoute =
+    location.pathname === '/auditoria' || location.pathname === '/auditoria/';
   const initials = getIniciais(user.nome);
   const papelLabel = PAPEL_LABEL[user.papel];
 
@@ -237,6 +242,28 @@ export function AppShell({ sectionTitle, wide = false, children }: AppShellProps
               <div>
                 <div className="nav-group-label">Administração</div>
                 <ul className="nav-list">
+                  <li>
+                    <Link
+                      to="/painel"
+                      className="nav-item"
+                      aria-current={isPainelRoute ? 'page' : undefined}
+                      onClick={() => setMobileMenuOpen(false)}
+                    >
+                      {IconDashboard}
+                      <span className="nav-label">Painel</span>
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      to="/auditoria"
+                      className="nav-item"
+                      aria-current={isAuditoriaRoute ? 'page' : undefined}
+                      onClick={() => setMobileMenuOpen(false)}
+                    >
+                      {IconShield}
+                      <span className="nav-label">Auditoria</span>
+                    </Link>
+                  </li>
                   <li>
                     <Link
                       to="/usuarios"

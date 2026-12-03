@@ -59,6 +59,19 @@ function formatExpiration(isoString: string): string {
   return DATE_TIME_BR.format(date);
 }
 
+const DOMINIO_EMAIL_INTERNO_PADRAO = 'tschmid.com.br';
+
+function extrairDominioNaoPermitido(detail: string | undefined): string | null {
+  if (!detail || !/dominio_nao_permitido/i.test(detail)) {
+    return null;
+  }
+  const resto = detail.replace(/dominio_nao_permitido/i, '');
+  const match = /@?([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+)/i.exec(
+    resto,
+  );
+  return match?.[1] ?? DOMINIO_EMAIL_INTERNO_PADRAO;
+}
+
 const ESTADO_BADGE_CLASS: Record<EstadoUsuario, string> = {
   ativo: 'badge badge-success',
   pendente: 'badge badge-warn',
@@ -352,7 +365,14 @@ export function UsersPage() {
         if (error.status === 409) {
           setInviteError('Já existe um usuário cadastrado com este e-mail.');
         } else if (error.status === 422) {
-          setInviteError('Verifique os dados informados (nome, e-mail ou papel inválido).');
+          const dominioPermitido = extrairDominioNaoPermitido(error.detail);
+          if (dominioPermitido) {
+            setInviteError(
+              `Só e-mails @${dominioPermitido} podem ser convidados para a equipe interna.`,
+            );
+          } else {
+            setInviteError('Verifique os dados informados (nome, e-mail ou papel inválido).');
+          }
         } else {
           setInviteError('Não foi possível criar o convite agora. Tente novamente.');
         }
