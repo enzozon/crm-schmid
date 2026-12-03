@@ -40,6 +40,8 @@ Na VM: `/srv/crm/releases/<sha>` (backend + `.venv` + `www`), `/srv/crm/current`
      `STAGING_SSH_KNOWN_HOSTS` (saída de `ssh-keyscan -t ed25519 IP`, conferida contra
      `sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` na VM);
    - variables `STAGING_HOST` (IP ou nome) e `STAGING_URL` (`crm-staging.tschmid.com.br`).
+     Enquanto `STAGING_HOST` não existir, o job `staging` do workflow `deploy` é pulado (o merge na
+     `main` não fica vermelho); o build do front roda do mesmo jeito.
 9. Basic auth (ligado até o primeiro uso real): `caddy hash-password`, editar `/etc/caddy/Caddyfile`
    conforme o comentário e `sudo systemctl reload caddy`.
 10. Rodar o workflow `deploy` (ou fazer merge na `main`). A API sobe no primeiro deploy.
@@ -51,14 +53,14 @@ O workflow envia o front no stdin: `ssh deploy@HOST "deploy <sha> <sha256>" < ww
 
 1. aceita só SHA `^[0-9a-f]{40}$` e sha256 de 64 hex; busca a `main` e recusa SHA que não seja ancestral de `origin/main`;
 2. monta `/srv/crm/releases/<sha>` (`git archive` do backend, `uv sync --locked --no-dev`, front após conferir o sha256); reaproveita o release se já existir;
-3. grava a revisão alembic atual em `.alembic_antes` e roda `sudo -u crm-migra crm-migrar <sha>` (`alembic upgrade head`); se falhar, para e o `current` antigo segue no ar;
+3. grava a revisão alembic atual em `.alembic_antes` (lida de `alembic_version`) e roda `sudo -u crm-migra crm-migrar <sha>` (`alembic upgrade head`); se falhar, para e o `current` antigo segue no ar. Se o banco estiver numa revisão que o release não conhece (volta para um SHA anterior), a migração é pulada com aviso na saída e só o código muda;
 4. troca `/srv/crm/current` de forma atômica (`ln -sfn` + `mv -T`) e reinicia `crm-api`;
 5. confere `https://crm-staging.tschmid.com.br/api/health` pelo Caddy local por até 30 s; se falhar, volta o symlink, reinicia e o job falha (o banco não desce: expand/contract);
 6. mantém os 5 releases mais novos (nunca apaga o atual nem o anterior).
 
 ## Rollback
 
-- **Código:** no GitHub, *Actions > deploy > Run workflow* com o SHA anterior da `main`. O release é reaproveitado se ainda existir.
+- **Código:** no GitHub, *Actions > deploy > Run workflow* com o SHA anterior da `main`. O release é reaproveitado se ainda existir. O banco fica na revisão nova (expand/contract) e o `crm-migrar` pula a migração.
 - **Migração não compatível** (exceção ao expand/contract), sempre manual, **antes** de voltar o código:
   1. ver a revisão anterior: `cat /srv/crm/releases/<sha-atual>/.alembic_antes`;
   2. `sudo -u deploy /usr/local/bin/crm-deploy --downgrade <rev>` (roda `alembic downgrade` com o código **atual**, que conhece a revisão nova);

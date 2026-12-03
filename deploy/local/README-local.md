@@ -133,6 +133,8 @@ No painel Zero Trust da Cloudflare:
 
 ## 6. Primeira subida e carga dos dados reais
 
+**Pré-condição:** BitLocker ligado no disco C: (item 1 da seção 1). Sem BitLocker, não faça a carga.
+
 1. Suba o código da `main` (SHA completo do último merge):
    ```bash
    cd ~/code/crm-schmid && git fetch origin && git rev-parse origin/main
@@ -150,8 +152,29 @@ No painel Zero Trust da Cloudflare:
    O script recusa a carga se `crm_producao` já tiver inquilinos ou usuários, ou se houver
    conexões abertas. Ele imprime só as contagens por tabela da origem e do destino; confira se
    batem.
-3. Entre no CRM com cada um dos 3 usuários copiados e cadastre o 2FA no primeiro login.
-4. Depois de validar, `crm_base_corretores_dados` fica só leitura e depois é apagado
+3. Conferência da cópia (só leitura; contagem e hash das chaves primárias, sem dado pessoal).
+   Rode nos dois bancos com o mesmo papel e compare:
+   ```bash
+   cd ~/code/crm-schmid-dados/scripts
+   psql -h ~/.local/run/postgresql -X -d crm_base_corretores_dados -f conferir_copia.sql > /tmp/origem.txt
+   psql -h ~/.local/run/postgresql -X -d crm_producao -f conferir_copia.sql > /tmp/copia.txt
+   diff /tmp/origem.txt /tmp/copia.txt; rm -f /tmp/origem.txt /tmp/copia.txt
+   ```
+   O diff só pode mostrar `alembic_version` (hash diferente) e as tabelas criadas pelas
+   migrações novas, com 0 linhas (por exemplo `auditoria_revisao` e `auth_*`). Qualquer outra
+   diferença: não siga e apague `crm_producao`.
+4. Entre no CRM com cada um dos 3 usuários copiados e cadastre o 2FA no primeiro login.
+5. Validação na tela, antes de liberar para a equipe:
+   - total de corretores e filtro por seguradora;
+   - três fichas conhecidas: vínculos, tags e selo "Sem SUSEP";
+   - fila de revisão: as abertas batem e os resolvidos não voltam;
+   - contatos e interações;
+   - próxima visita considerando os feriados de Vitória;
+   - exportação Excel;
+   - login do gestor com 2FA; usuários `@sistema.invalid` sem acesso;
+   - as 6 solicitações de inativação;
+   - auditoria registrada ao abrir uma ficha.
+6. Depois de validar, `crm_base_corretores_dados` fica só leitura e depois é apagado
    (`dropdb -h ~/.local/run/postgresql crm_base_corretores_dados`).
 
 ## 7. Atualização (depois de cada merge na `main`)
@@ -170,7 +193,8 @@ O script faz, nesta ordem:
 6. se o health falhar, volta o symlink para o release anterior e reinicia.
 
 O banco não desce (expand/contract). Para voltar o código, rode o `atualizar.sh` com o SHA
-anterior; ele reaproveita o release, se ainda existir. Se mudar algo em `deploy/local`, rode o
+anterior; ele reaproveita o release, se ainda existir, e pula a migração com aviso quando o banco
+está numa revisão que esse release não conhece. Se mudar algo em `deploy/local`, rode o
 `instalar.sh` de novo e depois `systemctl --user restart crm-caddy crm-api`.
 
 ## 8. Backup e restauração

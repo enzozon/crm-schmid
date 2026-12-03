@@ -73,6 +73,8 @@ jobs:
           overwrite: true
 
   staging:
+    # Sem a variable STAGING_HOST (staging ainda não provisionado) o job é pulado, não falha.
+    if: ${{ vars.STAGING_HOST != '' }}
     needs: build
     runs-on: ubuntu-24.04
     environment:
@@ -104,8 +106,8 @@ jobs:
             "deploy@$STAGING_HOST" "deploy $SHA $checksum" < "$archive"
 
   production:
-    # Habilitar quando houver VPS de produção.
-    if: ${{ false }}
+    # Habilitar quando houver VPS de produção (variable PRODUCTION_ENABLED=true).
+    if: ${{ vars.PRODUCTION_ENABLED == 'true' }}
     needs: staging
     runs-on: ubuntu-24.04
     environment: production

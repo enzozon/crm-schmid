@@ -3,7 +3,8 @@
 #   ~/.local/state/crm/deploy/atualizar.sh <sha-de-40-caracteres>
 # Passos: confere o SHA na main, monta o release, pg_dump cifrado, alembic upgrade head,
 # troca o symlink current, reinicia a API e confere o health; se falhar, volta o symlink.
-# O banco não desce (expand/contract, decisão 6 da spec 014).
+# O banco não desce (expand/contract, decisão 6 da spec 014): voltar para um SHA anterior pula a
+# migração quando o banco está numa revisão que esse release não conhece.
 # shellcheck source=comum.sh
 . "$(dirname "$0")/comum.sh"
 
@@ -61,15 +62,22 @@ dir=$RELEASES/$sha
 anterior=""
 [[ -L "$RAIZ/current" ]] && anterior=$(readlink -f "$RAIZ/current")
 
-alembic_migracao "$dir/backend" current 2>/dev/null | awk 'NF {print $1}' | tail -n 1 > "$dir/.alembic_antes"
-info "revisão antes: $(cat "$dir/.alembic_antes")"
+estado=0
+revisoes_banco "$dir/backend" > "$dir/.alembic_antes" || estado=$?
+[[ $estado -eq 0 || $estado -eq 3 ]] || falha "não consegui ler a revisão alembic atual"
+info "revisão antes: $(paste -sd' ' "$dir/.alembic_antes")"
 
 copia="$BACKUPS/antes-$(date +%Y%m%d-%H%M%S)-${sha:0:12}.dump.age"
 dump_cifrado "$BANCO" "$copia"
 info "pg_dump cifrado em $copia"
 
-# se falhar, para aqui: o current antigo segue no ar
-alembic_migracao "$dir/backend" upgrade head || falha "migração falhou; current não foi trocado (cópia: $copia)"
+if [[ $estado -eq 3 ]]; then
+  # rollback só de código: o banco já está adiante e as migrações são expand/contract
+  info "o banco está numa revisão que $sha não conhece; migração pulada, só o código volta"
+else
+  # se falhar, para aqui: o current antigo segue no ar
+  alembic_migracao "$dir/backend" upgrade head || falha "migração falhou; current não foi trocado (cópia: $copia)"
+fi
 
 troca_current "$dir"
 

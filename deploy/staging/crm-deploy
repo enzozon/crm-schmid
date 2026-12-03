@@ -99,9 +99,10 @@ deploy() {
   # shellcheck disable=SC2024
   sudo -n -u crm-migra /usr/local/bin/crm-migrar --current "$sha" > "$dir/.alembic_antes" \
     || falha "não consegui ler a revisão alembic atual"
-  info "revisão antes: $(cat "$dir/.alembic_antes")"
+  info "revisão antes: $(paste -sd' ' "$dir/.alembic_antes")"
 
-  # se falhar, para aqui: o current antigo segue no ar
+  # se falhar, para aqui: o current antigo segue no ar. Voltando para um SHA anterior, o
+  # crm-migrar pula a migração e avisa (o banco não desce; decisão 6 da spec 014)
   sudo -n -u crm-migra /usr/local/bin/crm-migrar "$sha" || falha "migração falhou; current não foi trocado"
 
   troca_current "$dir"

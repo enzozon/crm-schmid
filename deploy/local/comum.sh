@@ -19,6 +19,7 @@ readonly PGBIN=/usr/lib/postgresql/16/bin
 readonly PGDATA_LOCAL=$HOME/.local/share/postgresql/16/data
 # sempre o cluster local (o mesmo do pg-start e do wt-db), como superusuário via socket
 export PGHOST="$HOME/.local/run/postgresql" PGPORT=5432
+export PYTHONDONTWRITEBYTECODE=1
 AQUI=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 readonly AQUI
 NOME=$(basename "$0")
@@ -104,9 +105,47 @@ alembic_migracao() {
   [[ -x "$backend/.venv/bin/alembic" ]] || falha "sem $backend/.venv/bin/alembic"
   (
     carrega_env_migracao
-    export APP_ENV=production PYTHONDONTWRITEBYTECODE=1
+    export APP_ENV=production
     cd "$backend"
     .venv/bin/alembic "$@"
+  )
+}
+
+# Imprime as revisões alembic do banco (uma por linha) lendo alembic_version direto, sem o
+# `alembic current`, que quebra quando o banco está numa revisão que o código não conhece.
+# Sai 3 se alguma revisão não existe nas migrações do backend dado: banco mais novo que o
+# código (rollback só de código; expand/contract, decisão 6 da spec 014). Mesma lógica do
+# deploy/staging/crm-migrar.
+revisoes_banco() {
+  local backend=$1
+  [[ -x "$backend/.venv/bin/python" ]] || falha "sem $backend/.venv/bin/python"
+  (
+    carrega_env_migracao
+    cd "$backend"
+    .venv/bin/python - <<'PY'
+import os
+import sys
+
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+from sqlalchemy import create_engine, pool, text
+
+try:
+    url = os.environ["MIGRATION_DATABASE_URL"]
+    if url.startswith("postgresql://"):
+        url = "postgresql+psycopg://" + url.removeprefix("postgresql://")
+    engine = create_engine(url, poolclass=pool.NullPool, hide_parameters=True)
+    with engine.connect() as conexao:
+        revs = []
+        if conexao.execute(text("SELECT to_regclass('public.alembic_version')")).scalar():
+            revs = list(conexao.execute(text("SELECT version_num FROM alembic_version")).scalars())
+    conhecidas = {s.revision for s in ScriptDirectory.from_config(Config("alembic.ini")).walk_revisions()}
+except Exception as erro:  # a mensagem do driver pode trazer dados de conexão: só a classe
+    print(f"falha ao ler alembic_version: {type(erro).__name__}", file=sys.stderr)
+    sys.exit(1)
+print("\n".join(revs))
+sys.exit(3 if set(revs) - conhecidas else 0)
+PY
   )
 }
 
