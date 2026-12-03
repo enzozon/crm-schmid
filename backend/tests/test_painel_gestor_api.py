@@ -167,3 +167,7 @@ def test_convite_corretor_aceita_dominio_externo(
     )
     assert resposta.status_code == 201
     assert cliente.post(f"/usuarios/{resposta.json()['usuario_id']}/convite").status_code == 201
+    # o evento gravado pelo convite de corretor é um filtro aceito pela auditoria
+    auditoria = cliente.get("/auditoria", params={"evento": "convite_criado:gestor"})
+    assert auditoria.status_code == 200
+    assert [i["evento"] for i in auditoria.json()["itens"]] == ["convite_criado:gestor"]

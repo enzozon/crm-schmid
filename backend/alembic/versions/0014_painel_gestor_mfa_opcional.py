@@ -59,10 +59,12 @@ EVENTOS_SEGURANCA = (
     "mfa_reset_operacional",
     "mfa_politica_alterada",
 )
+# Convite de usuário interno (0002) e de corretor, com a origem no sufixo (0007).
+EVENTOS_CONVITE_CRIADO = ("convite_criado", "convite_criado:gestor")
 EVENTOS = (
     "login_ok",
     "logout",
-    "convite_criado",
+    *EVENTOS_CONVITE_CRIADO,
     "convite_reemitido",
     "convite_aceito",
     "acesso_redefinido",
