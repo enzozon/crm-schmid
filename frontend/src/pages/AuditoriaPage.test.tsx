@@ -168,6 +168,16 @@ describe('AuditoriaPage (/auditoria)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'O período máximo de consulta é de 366 dias.',
     );
+
+    // Limite inclusivo: 366 dias corridos passam; 367 (366 dias de diferença) não
+    fireEvent.change(screen.getByLabelText('Até'), { target: { value: '2024-12-31' } });
+    await waitFor(() => {
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+    fireEvent.change(screen.getByLabelText('Até'), { target: { value: '2025-01-01' } });
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'O período máximo de consulta é de 366 dias.',
+    );
   });
 
   it('exibe mensagem sem acesso quando /auditoria responde 403', async () => {

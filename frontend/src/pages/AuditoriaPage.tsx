@@ -48,8 +48,8 @@ function validarPeriodo(de: string, ate: string): string | null {
   const inicioMs = Date.parse(`${de}T00:00:00Z`);
   const fimMs = Date.parse(`${ate}T00:00:00Z`);
   if (!Number.isNaN(inicioMs) && !Number.isNaN(fimMs)) {
-    const diffDias = Math.round((fimMs - inicioMs) / 86_400_000);
-    if (diffDias > AUDITORIA_MAX_DIAS) {
+    const diasInclusivos = Math.round((fimMs - inicioMs) / 86_400_000) + 1;
+    if (diasInclusivos > AUDITORIA_MAX_DIAS) {
       return `O período máximo de consulta é de ${AUDITORIA_MAX_DIAS} dias.`;
     }
   }

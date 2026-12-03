@@ -9,6 +9,7 @@ import type { Papel } from './types';
 export type DiasPainel = 7 | 30;
 
 export const AUDITORIA_DIAS_PADRAO = 30;
+// Dias corridos com início e fim incluídos; a API leva o fim ao último instante do dia.
 export const AUDITORIA_MAX_DIAS = 366;
 
 export interface PainelResumo {
