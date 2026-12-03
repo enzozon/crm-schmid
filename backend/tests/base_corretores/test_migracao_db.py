@@ -622,6 +622,8 @@ def test_0008a_downgrade_recusa_ativo_sem_susep(owner_engine: Engine, tenant: uu
     finally:
         with owner_engine.begin() as conn:
             conn.execute(text("DELETE FROM corretores WHERE id = :c"), {"c": corretor})
+        # a 0010 desce na sua transação antes da recusa da 0008a
+        assert alembic("upgrade", "head").returncode == 0
 
 
 @pytest.mark.usefixtures("sem_conexoes_do_app")

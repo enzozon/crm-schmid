@@ -1891,7 +1891,7 @@
           "base-corretores"
         ],
         "summary": "Desfazer",
-        "description": "revisao_desfazer (0008a): 409 decisao_final (tipo sem estado guardado) ou\nalterado_depois (o banco mudou depois da decis\u00e3o).",
+        "description": "revisao_desfazer (0010): 409 decisao_final (sem estado guardado ou mais de 90 dias),\nalterado_depois (o banco mudou depois da decis\u00e3o) ou corretor_anonimizado.",
         "operationId": "desfazer_base_corretores_revisao__fila_id__desfazer_post",
         "parameters": [
           {

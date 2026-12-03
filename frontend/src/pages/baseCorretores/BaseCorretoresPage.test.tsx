@@ -359,10 +359,11 @@ describe('BaseCorretoresPage (/base-corretores)', () => {
           nome: 'Corretor Externo',
           email: 'corr@exemplo.test',
           papel: 'corretor',
+          termo_pendente: false,
         });
       }
-      if (url.includes('/portal/')) {
-        return jsonResponse({ aceito: true, termo_versao: '1' });
+      if (url.endsWith('/portal/referencias')) {
+        return jsonResponse({ seguradoras: [] });
       }
       return new Response(null, { status: 404 });
     });
@@ -372,6 +373,10 @@ describe('BaseCorretoresPage (/base-corretores)', () => {
     await waitFor(() => {
       expect(window.location.pathname).toBe('/portal');
     });
+    expect(await screen.findByRole('heading', { name: 'Minha produção' })).toBeInTheDocument();
+    expect(
+      await screen.findByText('Sua produção ainda não foi carregada'),
+    ).toBeInTheDocument();
     expect(
       screen.queryByRole('heading', { name: 'Base de Corretores' }),
     ).not.toBeInTheDocument();

@@ -24,7 +24,7 @@ import { ApiError, listCorretores } from '../../api/client';
 import type { CorretorResumo } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
-import { IconAlert, IconCheck, IconSearch } from '../../components/Icons';
+import { IconAlert, IconCheck, IconClose, IconSearch } from '../../components/Icons';
 import { ModalDialog } from '../../components/ModalDialog';
 import { BaseCorretoresSubnav } from '../../components/baseCorretores/BaseCorretoresSubnav';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
@@ -42,6 +42,14 @@ const DECISAO_BADGE: Record<AcaoRevisao, { label: string; className: string }> =
 interface DecisaoSessao {
   acao: AcaoRevisao;
   decisao: string;
+}
+
+interface FeedbackToast {
+  id: number;
+  kind: 'success' | 'error';
+  text: string;
+  hint?: string;
+  undoItemId?: number;
 }
 
 function getScoreTone(score: number): 'high' | 'mid' | 'low' {
@@ -396,12 +404,38 @@ export function BaseCorretoresRevisaoPage() {
   const [busyItemIds, setBusyItemIds] = useState<ReadonlySet<number>>(() => new Set());
   const busyItemIdsRef = useRef<Set<number>>(new Set());
   const [batchBusy, setBatchBusy] = useState(false);
-  const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(
-    null,
-  );
+  const [feedback, setFeedback] = useState<FeedbackToast | null>(null);
+  const feedbackSeqRef = useRef(0);
+  const lastFocusedFeedbackIdRef = useRef<number | null>(null);
+  const toastRef = useRef<HTMLDivElement | null>(null);
+  const undoButtonRef = useRef<HTMLButtonElement | null>(null);
+  const toastMessageId = useId();
 
   const [trocarItem, setTrocarItem] = useState<ItemRevisao | null>(null);
   const [trocarError, setTrocarError] = useState<string | null>(null);
+
+  const showFeedback = useCallback((next: Omit<FeedbackToast, 'id'>) => {
+    feedbackSeqRef.current += 1;
+    setFeedback({ id: feedbackSeqRef.current, ...next });
+  }, []);
+
+  const feedbackId = feedback?.id ?? null;
+  const hasUndoAction = feedback?.undoItemId !== undefined;
+
+  useEffect(() => {
+    if (feedbackId === null || trocarItem !== null) {
+      return;
+    }
+    if (lastFocusedFeedbackIdRef.current === feedbackId) {
+      return;
+    }
+    lastFocusedFeedbackIdRef.current = feedbackId;
+    if (hasUndoAction && undoButtonRef.current && !undoButtonRef.current.disabled) {
+      undoButtonRef.current.focus();
+    } else if (toastRef.current) {
+      toastRef.current.focus();
+    }
+  }, [feedbackId, hasUndoAction, trocarItem]);
 
   const queryKey = JSON.stringify({ tipoFiltro, pagina, reloadKey });
   const queryKeyRef = useRef(queryKey);
@@ -578,9 +612,11 @@ export function BaseCorretoresRevisaoPage() {
         setReloadKey((prev) => prev + 1);
       }
       setTrocarItem((prev) => (prev?.id === item.id ? null : prev));
-      setFeedback({
+      showFeedback({
         kind: 'success',
         text: `Item #${item.id}: ${DECISAO_BADGE[acao].label.toLowerCase()} com sucesso.`,
+        hint: 'Você pode desfazer em até 90 dias.',
+        undoItemId: item.id,
       });
     } catch (error: unknown) {
       if (error instanceof ApiError && error.status === 401) {
@@ -594,28 +630,27 @@ export function BaseCorretoresRevisaoPage() {
       if (acao === 'trocar') {
         setTrocarError(msg);
       } else {
-        setFeedback({ kind: 'error', text: msg });
+        showFeedback({ kind: 'error', text: msg });
       }
     } finally {
       unmarkItemBusy(item.id);
     }
   };
 
-  const handleDesfazer = async (item: ItemRevisao) => {
-    if (!isGestor || busyItemIdsRef.current.has(item.id)) return;
-    markItemBusy(item.id);
-    setFeedback(null);
+  const handleDesfazer = async (itemId: number) => {
+    if (!isGestor || busyItemIdsRef.current.has(itemId)) return;
+    markItemBusy(itemId);
 
     try {
-      await desfazerItemRevisao(item.id);
+      await desfazerItemRevisao(itemId);
       setDecisoesSessao((prev) => {
         const next = { ...prev };
-        delete next[item.id];
+        delete next[itemId];
         return next;
       });
-      setFeedback({
+      showFeedback({
         kind: 'success',
-        text: `Decisão do item #${item.id} desfeita.`,
+        text: `Decisão do item #${itemId} desfeita.`,
       });
       setReloadKey((prev) => prev + 1);
     } catch (error: unknown) {
@@ -627,9 +662,9 @@ export function BaseCorretoresRevisaoPage() {
         error instanceof ApiError
           ? formatarErroFila(error.detail, 'Não foi possível desfazer a decisão.')
           : 'Não foi possível desfazer a decisão.';
-      setFeedback({ kind: 'error', text: msg });
+      showFeedback({ kind: 'error', text: msg });
     } finally {
-      unmarkItemBusy(item.id);
+      unmarkItemBusy(itemId);
     }
   };
 
@@ -642,7 +677,7 @@ export function BaseCorretoresRevisaoPage() {
       const res = await aprovarPreAprovadosRevisao();
       const resumoErros =
         res.erros.length > 0 ? ` (${res.erros.length} com erro não aplicados)` : '';
-      setFeedback({
+      showFeedback({
         kind: 'success',
         text:
           res.aplicados > 0
@@ -661,7 +696,7 @@ export function BaseCorretoresRevisaoPage() {
         error instanceof ApiError
           ? formatarErroFila(error.detail, 'Não foi possível aprovar os pré-aprovados.')
           : 'Não foi possível aprovar os pré-aprovados.';
-      setFeedback({ kind: 'error', text: msg });
+      showFeedback({ kind: 'error', text: msg });
     } finally {
       setBatchBusy(false);
     }
@@ -752,18 +787,6 @@ export function BaseCorretoresRevisaoPage() {
           </button>
         </div>
       )}
-
-      {feedback ? (
-        <div
-          className={feedback.kind === 'error' ? 'alert alert-error' : 'alert alert-success'}
-          role={feedback.kind === 'error' ? 'alert' : 'status'}
-          aria-live="polite"
-          style={{ marginBottom: '14px' }}
-        >
-          {feedback.kind === 'error' ? IconAlert : IconCheck}
-          <span>{feedback.text}</span>
-        </div>
-      ) : null}
 
       {pageError ? (
         <div className="alert alert-error" role="alert" style={{ marginBottom: '14px' }}>
@@ -924,14 +947,6 @@ export function BaseCorretoresRevisaoPage() {
                                     <span className={DECISAO_BADGE[decisao.acao].className}>
                                       {DECISAO_BADGE[decisao.acao].label}
                                     </span>
-                                    <button
-                                      type="button"
-                                      className="btn btn-ghost btn-sm"
-                                      disabled={isBusy}
-                                      onClick={() => handleDesfazer(item)}
-                                    >
-                                      Desfazer
-                                    </button>
                                   </div>
                                 ) : (
                                   <div className="revisao-actions-cell">
@@ -1020,6 +1035,66 @@ export function BaseCorretoresRevisaoPage() {
           </div>
         </>
       )}
+
+      <div className="revisao-toast-region">
+        {feedback ? (
+          <div
+            key={feedback.id}
+            ref={toastRef}
+            tabIndex={-1}
+            className={
+              feedback.kind === 'error'
+                ? 'revisao-toast revisao-toast-error'
+                : 'revisao-toast revisao-toast-success'
+            }
+            role={feedback.kind === 'error' ? 'alert' : 'status'}
+            aria-live={feedback.kind === 'error' ? 'assertive' : 'polite'}
+            aria-atomic="true"
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                setFeedback(null);
+              }
+            }}
+          >
+            <span className="revisao-toast-icon">
+              {feedback.kind === 'error' ? IconAlert : IconCheck}
+            </span>
+            <div id={toastMessageId} className="revisao-toast-body">
+              <span className="revisao-toast-text">{feedback.text}</span>
+              {feedback.hint ? (
+                <span className="revisao-toast-hint">{feedback.hint}</span>
+              ) : null}
+            </div>
+            <div className="revisao-toast-actions">
+              {isGestor && feedback.undoItemId !== undefined ? (
+                <button
+                  ref={undoButtonRef}
+                  type="button"
+                  className="btn btn-secondary btn-sm revisao-toast-undo"
+                  aria-describedby={toastMessageId}
+                  disabled={busyItemIds.has(feedback.undoItemId) || batchBusy}
+                  onClick={() => {
+                    if (feedback.undoItemId !== undefined) {
+                      void handleDesfazer(feedback.undoItemId);
+                    }
+                  }}
+                >
+                  {busyItemIds.has(feedback.undoItemId) ? 'Desfazendo…' : 'Desfazer'}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm revisao-toast-close"
+                aria-label="Fechar aviso"
+                onClick={() => setFeedback(null)}
+              >
+                {IconClose}
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </div>
 
       {isGestor ? (
         <TrocarItemModal

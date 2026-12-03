@@ -2,7 +2,7 @@
 bloqueio
 
 Revision ID: 0011
-Revises: 0008a
+Revises: 0010
 Create Date: 2026-12-03
 
 Spec 013 (#57). A senha (ou o aceite do convite) não cria mais sessão: cria um desafio de 10 min
@@ -29,7 +29,7 @@ from types import ModuleType
 from alembic import op
 
 revision: str = "0011"
-down_revision: str | None = "0008a"
+down_revision: str | None = "0010"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

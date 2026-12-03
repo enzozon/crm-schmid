@@ -543,8 +543,8 @@ export interface paths {
         put?: never;
         /**
          * Desfazer
-         * @description revisao_desfazer (0008a): 409 decisao_final (tipo sem estado guardado) ou
-         *     alterado_depois (o banco mudou depois da decisão).
+         * @description revisao_desfazer (0010): 409 decisao_final (sem estado guardado ou mais de 90 dias),
+         *     alterado_depois (o banco mudou depois da decisão) ou corretor_anonimizado.
          */
         post: operations["desfazer_base_corretores_revisao__fila_id__desfazer_post"];
         delete?: never;
