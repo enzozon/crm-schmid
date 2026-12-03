@@ -17,3 +17,14 @@ def test_feriados_moveis_2026() -> None:
     f = feriados(2026)
     assert {date(2026, 2, 16), date(2026, 2, 17), date(2026, 4, 3), date(2026, 6, 4)} <= f
     assert date(2026, 5, 23) in f
+
+
+def test_feriados_de_vitoria() -> None:
+    assert {date(2026, 4, 13), date(2026, 9, 8)} <= feriados(2026)  # Penha e aniversário
+    assert date(2027, 4, 5) in feriados(2027)  # Páscoa 2027: 28/03
+
+
+def test_ponto_facultativo_e_dia_util() -> None:
+    assert date(2026, 2, 18) not in feriados(2026)  # Quarta de Cinzas
+    assert date(2026, 10, 28) not in feriados(2026)
+    assert date(2026, 12, 24) not in feriados(2026)
