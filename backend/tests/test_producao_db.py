@@ -786,6 +786,64 @@ def test_pa_descarta_chaves_ambiguas_e_preserva_depara_manual(
         assert preparar(conn, bi) == {0: "ambiguo", 1: "ambiguo", 2: "ambiguo"}
 
 
+@pytest.mark.parametrize("substituto", [True, False])
+def test_pa_reconcilia_vinculo_automatico_apos_anonimizacao(
+    app_engine: Engine,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    corretores: dict[str, uuid.UUID],
+    substituto: bool,
+) -> None:
+    gestor = equipe["gestor"]
+    pa_publicado(app_engine, gestor, [{"nome_corretor": "Alias reaproveitado"}])
+    with app_engine.begin() as conn:
+        entrar(conn, gestor)
+        assert (
+            conn.execute(
+                text("SELECT corretor_id FROM vinculos_producao WHERE automatico_pa")
+            ).scalar_one()
+            == corretores["x"]
+        )
+        conn.execute(
+            text("SELECT producao_vincular('ALIAS MANUAL', :id, ARRAY[]::uuid[])"),
+            {"id": corretores["y"]},
+        )
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE corretores SET anonimizado_em = now() WHERE id = :id"),
+            {"id": corretores["x"]},
+        )
+
+    with app_engine.begin() as conn:
+        entrar(conn, gestor)
+        seguinte = nova_previa(
+            conn,
+            fonte="premio_aceito_xls",
+            referencia=date(2026, 11, 1),
+            resumo={"estrutura_completa": True, "total_confere": "nao_aplicavel"},
+        )
+        nome = "Alias reaproveitado" if substituto else "Alias manual"
+        inserir_parcelas(conn, seguinte, [{"nome_corretor": nome, "documento_corretor": DOC_Y}])
+        assert preparar(conn, seguinte) == {}
+        publicar(conn, seguinte)
+        vinculos: dict[str, uuid.UUID] = dict(
+            conn.execute(text("SELECT chave_origem, corretor_id FROM vinculos_producao"))
+            .tuples()
+            .all()
+        )
+        esperado = {"ALIAS MANUAL": corretores["y"]}
+        if substituto:
+            esperado["ALIAS REAPROVEITADO"] = corretores["y"]
+        assert vinculos == esperado
+        assert (
+            conn.execute(
+                text("SELECT automatico_pa FROM vinculos_producao WHERE chave_origem = :chave"),
+                {"chave": "ALIAS MANUAL"},
+            ).scalar_one()
+            is False
+        )
+
+
 def test_premio_aceito_por_documento_resumo_e_reprocessamento(
     app_engine: Engine,
     owner_engine: Engine,

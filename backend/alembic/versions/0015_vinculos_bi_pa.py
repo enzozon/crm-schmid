@@ -23,10 +23,17 @@ _APRENDER = """
         -- Serializa publicações de competências diferentes do mesmo tenant.
         PERFORM pg_advisory_xact_lock(hashtextextended('producao:pa:' || v_tenant::text, 0));
         -- O BI corta o nome de origem antes de o banco normalizar a chave.
-        WITH chaves AS (
-            SELECT DISTINCT public.producao_chave(left(btrim(p.nome_corretor), 32)) AS chave
+        FOR v_vinculo_pa IN
+        WITH atuais AS (
+            SELECT DISTINCT public.producao_chave(left(btrim(p.nome_corretor), 32)) AS chave,
+                   p.corretor_id
               FROM public.premio_aceito_parcelas p
              WHERE p.tenant_id = v_tenant AND p.importacao_id = p_importacao
+        ), chaves AS (
+            SELECT chave FROM atuais WHERE chave IS NOT NULL
+            UNION
+            SELECT v.chave_origem FROM public.vinculos_producao v
+             WHERE v.tenant_id = v_tenant AND v.automatico_pa
         ), candidatos AS (
             SELECT chave, c.id
               FROM public.premio_aceito_parcelas p
@@ -44,27 +51,31 @@ _APRENDER = """
              WHERE c.tenant_id = v_tenant AND c.anonimizado_em IS NULL
         ), resolvidos AS (
             SELECT chave, array_agg(id) AS ids FROM candidatos GROUP BY chave
-        ), invalidos AS (
-            DELETE FROM public.vinculos_producao v
-             USING resolvidos r
-             WHERE v.tenant_id = v_tenant AND v.chave_origem = r.chave
-               AND v.automatico_pa
-               AND (cardinality(r.ids) > 1 OR v.corretor_id <> r.ids[1])
         )
-        INSERT INTO public.vinculos_producao
-            (tenant_id, chave_origem, corretor_id, criado_por, automatico_pa)
-        SELECT DISTINCT v_tenant, r.chave, r.ids[1], v_usuario, true
-          FROM resolvidos r
-          JOIN public.premio_aceito_parcelas p
-            ON r.chave = public.producao_chave(left(btrim(p.nome_corretor), 32))
-           AND p.corretor_id = r.ids[1]
-         WHERE p.tenant_id = v_tenant AND p.importacao_id = p_importacao
-           AND cardinality(r.ids) = 1
-           AND NOT EXISTS (
-               SELECT 1 FROM public.vinculos_producao v
-                WHERE v.tenant_id = v_tenant AND v.chave_origem = r.chave
-           )
-         ON CONFLICT (tenant_id, chave_origem) DO NOTHING;
+        SELECT ch.chave, r.ids[1] AS corretor_id,
+               cardinality(r.ids) = 1 AS unico,
+               EXISTS (SELECT 1 FROM atuais a
+                        WHERE a.chave = ch.chave AND a.corretor_id = r.ids[1]) AS confirmado
+          FROM chaves ch LEFT JOIN resolvidos r USING (chave)
+         ORDER BY ch.chave
+        LOOP
+            IF v_vinculo_pa.unico AND v_vinculo_pa.confirmado THEN
+                INSERT INTO public.vinculos_producao AS v
+                    (tenant_id, chave_origem, corretor_id, criado_por, automatico_pa)
+                VALUES (v_tenant, v_vinculo_pa.chave, v_vinculo_pa.corretor_id, v_usuario, true)
+                ON CONFLICT (tenant_id, chave_origem) DO UPDATE
+                    SET corretor_id = EXCLUDED.corretor_id,
+                        criado_por = EXCLUDED.criado_por,
+                        criado_em = now()
+                  WHERE v.automatico_pa AND v.corretor_id <> EXCLUDED.corretor_id;
+            ELSE
+                DELETE FROM public.vinculos_producao v
+                 WHERE v.tenant_id = v_tenant AND v.chave_origem = v_vinculo_pa.chave
+                   AND v.automatico_pa
+                   AND (v_vinculo_pa.unico IS NOT TRUE
+                        OR v.corretor_id <> v_vinculo_pa.corretor_id);
+            END IF;
+        END LOOP;
     END IF;
 """
 
@@ -113,6 +124,9 @@ def upgrade() -> None:
     )
     op.execute(previa)
     publicar = _PUBLICAR.replace(
+        "    v_imp public.importacoes_producao;",
+        "    v_imp public.importacoes_producao;\n    v_vinculo_pa record;",
+    ).replace(
         "                   criado_em = now();",
         "                   criado_em = now(), automatico_pa = false;",
     )
