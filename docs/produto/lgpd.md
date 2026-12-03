@@ -36,3 +36,11 @@ Configuração recomendada no deploy, para o banco não registrar valores fora d
 - Carteira (spec 006): `anonimizar-corretores` — 5 anos após o fim da parceria; 2 anos se perdido.
 - Produção (spec 007): `anonimizar-producao` — segurado do prêmio aceito, 5 anos;
   `limpar-previas-producao` — prévias expiradas.
+
+### Autenticação em dois fatores
+
+O backend cifra os segredos TOTP ativos e pendentes. Configure o identificador da chave ativa
+em `TOTP_ENCRYPTION_KEY_ID` e o chaveiro em `TOTP_ENCRYPTION_KEYS` no cofre do deploy.
+Mantenha chaves anteriores durante a recifragem e o prazo de retenção dos backups.
+Os códigos de recuperação são armazenados como hashes e removidos após o uso.
+A auditoria do reset registra os identificadores internos do gestor e da conta afetada.

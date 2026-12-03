@@ -1,3 +1,4 @@
+import type { Desafio } from '../auth/SegundoFator';
 import { clearQueryCache } from './queryCache';
 import type { components } from './schema';
 import type {
@@ -168,8 +169,9 @@ export async function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
   return { status: data.status };
 }
 
-export async function login(payload: LoginRequest): Promise<void> {
-  await apiFetch('/auth/login', { method: 'POST', body: payload });
+export async function login(payload: LoginRequest): Promise<Desafio | null> {
+  const response = await apiFetch('/auth/login', { method: 'POST', body: payload });
+  return response.status === 202 ? parseJson<Desafio>(response) : null;
 }
 
 export async function logout(): Promise<void> {
@@ -193,11 +195,12 @@ export async function previewConvite(
   return parseJson<ConvitePreviewResponse>(response);
 }
 
-export async function aceitarConvite(payload: AceitarConviteRequest): Promise<void> {
-  await apiFetch('/auth/convites/aceitar', {
+export async function aceitarConvite(payload: AceitarConviteRequest): Promise<Desafio | null> {
+  const response = await apiFetch('/auth/convites/aceitar', {
     method: 'POST',
     body: payload,
   });
+  return response.status === 202 ? parseJson<Desafio>(response) : null;
 }
 
 export async function listUsuarios(signal?: AbortSignal): Promise<UsuarioItem[]> {

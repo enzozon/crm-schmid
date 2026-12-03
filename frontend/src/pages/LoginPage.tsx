@@ -1,3 +1,4 @@
+import { SegundoFator, type Desafio } from '../auth/SegundoFator';
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { ApiError, login } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
@@ -50,6 +51,7 @@ export function LoginPage() {
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [desafio, setDesafio] = useState<Desafio | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [emailError, setEmailError] = useState<string | null>(null);
   const [senhaError, setSenhaError] = useState<string | null>(null);
@@ -62,6 +64,31 @@ export function LoginPage() {
 
   const emailRef = useRef<HTMLInputElement | null>(null);
   const senhaRef = useRef<HTMLInputElement | null>(null);
+
+  const concluir = async () => {
+    const me = await refreshSession();
+    if (!me) {
+      setFormError('Não foi possível confirmar sua sessão. Tente novamente.');
+      return;
+    }
+
+    const from = location.state?.from;
+    let targetPath = '/';
+    if (me.papel === 'corretor') {
+      targetPath =
+        from && (from === '/portal' || from.startsWith('/portal/')) ? from : '/portal';
+    } else if (
+      from &&
+      from.startsWith('/') &&
+      from !== '/entrar' &&
+      from !== '/convite' &&
+      from !== '/portal' &&
+      !from.startsWith('/portal/')
+    ) {
+      targetPath = from;
+    }
+    navigate(targetPath, { replace: true });
+  };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -95,29 +122,13 @@ export function LoginPage() {
 
     setSubmitting(true);
     try {
-      await login({ email: trimmedEmail, senha });
-      const me = await refreshSession();
-      if (!me) {
-        setFormError('Não foi possível confirmar sua sessão. Tente novamente.');
+      const etapa = await login({ email: trimmedEmail, senha });
+      setSenha('');
+      if (etapa) {
+        setDesafio(etapa);
         return;
       }
-
-      const from = location.state?.from;
-      let targetPath = '/';
-      if (me.papel === 'corretor') {
-        targetPath =
-          from && (from === '/portal' || from.startsWith('/portal/')) ? from : '/portal';
-      } else if (
-        from &&
-        from.startsWith('/') &&
-        from !== '/entrar' &&
-        from !== '/convite' &&
-        from !== '/portal' &&
-        !from.startsWith('/portal/')
-      ) {
-        targetPath = from;
-      }
-      navigate(targetPath, { replace: true });
+      await concluir();
     } catch (error) {
       if (error instanceof ApiError) {
         if (error.status === 429) {
@@ -137,6 +148,12 @@ export function LoginPage() {
       setSubmitting(false);
     }
   };
+
+  if (desafio) return (
+    <main className="auth-page">
+      <SegundoFator desafio={desafio} concluir={concluir} cancelar={() => setDesafio(null)} />
+    </main>
+  );
 
   return (
     <>
