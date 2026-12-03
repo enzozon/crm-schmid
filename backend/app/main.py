@@ -146,6 +146,7 @@ ROTAS_CORRETOR = frozenset(
         ("POST", "/portal/parcelas/consulta"),
         ("GET", "/auth/me"),
         ("POST", "/auth/logout"),
+        ("POST", "/auth/login"),
         # spec 013: segundo fator (o desafio não é sessão; com sessão de carência também)
         ("POST", "/auth/2fa/cadastro/iniciar"),
         ("POST", "/auth/2fa/cadastro/confirmar"),

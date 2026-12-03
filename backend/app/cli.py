@@ -110,8 +110,8 @@ def resetar_2fa(email: str) -> int:
                 text("SELECT auth_2fa_reset_operacional(:e)"), {"e": canonizar_email(email)}
             )
     except DBAPIError as erro:
-        if getattr(erro.orig, "sqlstate", None) == "CR404":
-            print("Recusado: usuário ativo não encontrado.", file=sys.stderr)
+        if getattr(erro.orig, "sqlstate", None) in {"CR404", "CR409"}:
+            print("Recusado: a recuperação operacional exige gestor único ativo.", file=sys.stderr)
             return 1
         raise
     finally:
@@ -553,6 +553,11 @@ CACHE_CNPJ = Path(__file__).resolve().parents[2] / "dados-reais" / "cache_cnpj"
 CACHE_SUSEP = Path(__file__).resolve().parents[2] / "dados-reais" / "cache_susep"
 
 ROTINAS = {
+    "expurgar-2fa": (
+        "auth_2fa_expurgar",
+        "Registros de 2FA expurgados",
+        "apaga desafios vencidos e falhas de 2FA fora da janela de bloqueio",
+    ),
     "anonimizar-corretores": (
         "corretores_anonimizar_vencidos",
         "Corretores anonimizados",

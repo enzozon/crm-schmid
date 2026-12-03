@@ -110,9 +110,9 @@ def test_crm_app_sem_permissao(app_engine: Engine, limpa_auth: None, sql: str) -
         "SELECT * FROM auth_registrar_tentativa('\\x01', '1')",
         "SELECT * FROM auth_limite_convite('\\x01', true)",
         "SELECT * FROM auth_credencial('x@exemplo.test')",
-        "SELECT * FROM auth_criar_sessao(gen_random_uuid(), 0, '\\x01', null, null, 'ua', '\\x01')",
+        "SELECT * FROM auth_2fa_iniciar(gen_random_uuid(), 0, '\\x01', null, '\\x01')",
         "SELECT auth_convite_preview('\\x01')",
-        "SELECT * FROM auth_aceitar_convite('\\x01', 'h', '\\x02', null, 'ua')",
+        "SELECT * FROM auth_2fa_aceitar_convite('\\x01', 'h', '\\x02', null, null)",
         "SELECT auth_convidar('n@exemplo.test', 'N', 'comercial', '\\x01', null)",
         "SELECT auth_reemitir_convite(gen_random_uuid(), '\\x01', null)",
         "SELECT auth_redefinir_acesso(gen_random_uuid(), '\\x01', null)",
@@ -147,7 +147,6 @@ def test_funcoes_endurecidas(owner_engine: Engine, auth_engine: Engine) -> None:
                 " FROM pg_proc p WHERE p.proname LIKE 'auth\\_%'"
             )
         ).all()
-    assert len(funcoes) == 22
     internas = {
         "auth_mascarar_email",
         "auth_auditar",
@@ -157,15 +156,24 @@ def test_funcoes_endurecidas(owner_engine: Engine, auth_engine: Engine) -> None:
         "auth_criar_primeiro_gestor",  # bootstrap só do operador (crm_owner)
         "auth_corretor_com_acesso",  # spec 010
         "auth_exige_vinculo_valido",
+        "auth_auditar_ator",
+        "auth_2fa_apagar",
+        "auth_2fa_bloqueio",
+        "auth_2fa_titular",
+        "auth_2fa_emitir",
+        "auth_2fa_desafio",
+        "auth_2fa_consumir_prova",
+        "auth_2fa_reset_operacional",
+        "auth_2fa_expurgar",
     }
+    app = {"auth_sessao", "auth_encerrar_sessao", "auth_mfa_estado"}
+    assert internas | app <= {f.proname for f in funcoes}
     for f in funcoes:
         assert f.dono == "crm_owner"
         assert "search_path=pg_catalog, public, pg_temp" in f.proconfig
         assert f.publico is False, f.proname  # papel sem grant não executa
-        assert f.app is (f.proname in {"auth_sessao", "auth_encerrar_sessao"}), f.proname
-        assert f.auth is (f.proname not in internas | {"auth_sessao", "auth_encerrar_sessao"}), (
-            f.proname
-        )
+        assert f.app is (f.proname in app), f.proname
+        assert f.auth is (f.proname not in internas | app), f.proname
         assert f.prosecdef or f.proname == "auth_mascarar_email"
 
 
@@ -255,7 +263,7 @@ def test_expurgo_retem_auditoria_por_5_anos(
 # --- concorrência ---
 
 
-def test_dois_aceites_simultaneos_so_um_cria_sessao(
+def test_dois_aceites_simultaneos_so_um_cria_desafio(
     engine_concorrente: Engine, owner_engine: Engine, tenant: uuid.UUID
 ) -> None:
     usuario = criar_usuario(owner_engine, tenant, "par@exemplo.test", senha=None)
@@ -268,15 +276,16 @@ def test_dois_aceites_simultaneos_so_um_cria_sessao(
 
     def aceitar(conn: Connection) -> Any:
         return conn.execute(
-            text("SELECT usuario_id FROM auth_aceitar_convite(:t, :s, :h, null, 'ua')"),
+            text("SELECT etapa FROM auth_2fa_aceitar_convite(:t, :s, :h, null, null)"),
             {"t": hash_token("tok"), "s": senha_hash, "h": hash_token(str(uuid.uuid4()))},
         ).first()
 
     primeiro, segundo = corrida(engine_concorrente, aceitar, aceitar)
-    assert primeiro is not None and primeiro.usuario_id == usuario
+    assert primeiro is not None and primeiro.etapa == "cadastrar"
     assert segundo is None
     with owner_engine.connect() as conn:
-        assert conn.execute(text("SELECT count(*) FROM sessoes")).scalar_one() == 1
+        assert conn.execute(text("SELECT count(*) FROM sessoes")).scalar_one() == 0
+        assert conn.execute(text("SELECT count(*) FROM auth_desafios_2fa")).scalar_one() == 1
 
 
 def test_aceite_concorrente_com_reemissao(
@@ -300,7 +309,7 @@ def test_aceite_concorrente_com_reemissao(
 
     def aceitar(conn: Connection) -> Any:
         return conn.execute(
-            text("SELECT usuario_id FROM auth_aceitar_convite(:t, 'h', :h, null, 'ua')"),
+            text("SELECT etapa FROM auth_2fa_aceitar_convite(:t, 'h', :h, null, null)"),
             {"t": hash_token("velho"), "h": hash_token("sessao")},
         ).first()
 

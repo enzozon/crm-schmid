@@ -17,6 +17,7 @@ from app.auth.deps import DbDep, UsuarioAtualDep
 from app.settings import get_settings
 from tests.conftest import (
     SENHA,
+    cadastrar_2fa,
     criar_inquilino,
     criar_sessao,
     criar_usuario,
@@ -69,7 +70,9 @@ def convidar(gestor: TestClient, email: str, papel: str = "comercial") -> tuple[
 def aceitar(token: str) -> TestClient:
     c = novo_cliente()
     r = c.post("/auth/convites/aceitar", json={"token": token, "senha": SENHA})
-    assert r.status_code == 204, r.text
+    assert r.status_code == 202, r.text
+    assert c.get("/auth/me").status_code == 401
+    cadastrar_2fa(c)
     return c
 
 
@@ -89,9 +92,11 @@ def test_cli_cria_gestor_loga_e_recusa_segunda_vez(
     assert cli.main(["criar-gestor", "--email", " Gestora@Exemplo.TEST ", "--nome", "G"]) == 0
 
     r = cliente.post("/auth/login", json={"email": GESTORA, "senha": SENHA})
-    assert r.status_code == 204
+    assert r.status_code == 202
+    assert cliente.get("/auth/me").status_code == 401
+    cadastrar_2fa(cliente)
     cookie = r.headers["set-cookie"]
-    assert cookie.startswith("crm_sessao=")
+    assert cookie.startswith("crm_2fa=")
     assert "HttpOnly" in cookie and "SameSite=lax" in cookie and "Path=/" in cookie
     assert "Domain" not in cookie
     assert cliente.get("/auth/me").json()["papel"] == "gestor"
@@ -180,7 +185,7 @@ def test_cookie_fora_de_development(
     get_settings.cache_clear()
     r = cliente.post("/auth/login", json={"email": GESTORA, "senha": SENHA})
     cookie = r.headers["set-cookie"]
-    assert cookie.startswith("__Host-crm_sessao=")
+    assert cookie.startswith("__Host-crm_2fa=")
     assert "Secure" in cookie and "HttpOnly" in cookie and "Path=/" in cookie
     assert "Domain" not in cookie
 
@@ -197,7 +202,7 @@ def test_logout_apaga_sessao_e_cookie(
         assert c.get("/auth/me").status_code == 401
     eventos = "SELECT array_agg(evento ORDER BY id) FROM auditoria_auth"
     with owner_engine.connect() as conn:
-        assert conn.execute(text(eventos)).scalar_one() == ["login_ok", "logout"]
+        assert conn.execute(text(eventos)).scalar_one() == ["mfa_adiado", "login_ok", "logout"]
         mascarado = conn.execute(text("SELECT email_mascarado FROM auditoria_auth")).first()
     assert mascarado is not None and mascarado[0] == "g***@e***.test"
 
@@ -267,7 +272,10 @@ def test_convite_preview_aceite_e_reaceite(gestor_logado: TestClient, owner_engi
         r2 = anonimo.post("/auth/convites/aceitar", json={"token": token, "senha": SENHA})
         assert r2.status_code == 404
         assert anonimo.post("/auth/convites/preview", json={"token": token}).status_code == 404
-    logar(novo_cliente(), "comercial@exemplo.test")
+    resposta = novo_cliente().post(
+        "/auth/login", json={"email": "comercial@exemplo.test", "senha": SENHA}
+    )
+    assert resposta.status_code == 202 and resposta.json()["etapa"] == "verificar"
 
 
 def test_convite_email_existente_da_409(gestor_logado: TestClient) -> None:

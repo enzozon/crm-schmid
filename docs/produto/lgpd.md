@@ -56,3 +56,6 @@ em `TOTP_ENCRYPTION_KEY_ID` e o chaveiro em `TOTP_ENCRYPTION_KEYS` no cofre do d
 Mantenha chaves anteriores durante a recifragem e o prazo de retenção dos backups.
 Os códigos de recuperação são armazenados como hashes e removidos após o uso.
 A auditoria do reset registra os identificadores internos do gestor e da conta afetada.
+
+Agende `uv run python -m app.cli expurgar-2fa` a cada hora com `crm_owner` no deploy para
+remover desafios expirados e tentativas antigas mesmo sem tráfego de login.

@@ -80,7 +80,7 @@ AUTH_LIMPAR = M7._troca(
     "    DELETE FROM public.convites WHERE expira_em <= now();\n",
     "    DELETE FROM public.convites WHERE expira_em <= now();\n"
     "    DELETE FROM public.auth_desafios_2fa WHERE expira_em <= now();\n"
-    "    DELETE FROM public.auth_tentativas_2fa WHERE em < now() - interval '1 day';\n",
+    "    DELETE FROM public.auth_tentativas_2fa WHERE em < now() - interval '30 minutes';\n",
 )
 # Revogação definitiva do portal também apaga o fator, os códigos e os desafios.
 REVOGAR_PORTAL = M7._troca(
@@ -110,6 +110,17 @@ LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $
       FROM public.usuarios u WHERE u.tenant_id = p_tenant AND u.id = p_usuario
 $$;
 
+CREATE FUNCTION public.auth_2fa_expurgar() RETURNS bigint
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+    WITH desafios AS (
+        DELETE FROM public.auth_desafios_2fa WHERE expira_em <= now() RETURNING 1
+    ), tentativas AS (
+        DELETE FROM public.auth_tentativas_2fa WHERE em <= now() - interval '30 minutes'
+        RETURNING 1
+    )
+    SELECT (SELECT count(*) FROM desafios) + (SELECT count(*) FROM tentativas)
+$$;
+
 -- Fator, códigos e desafios do usuário (troca, reset, revogação). Usuário já travado.
 CREATE FUNCTION public.auth_2fa_apagar(p_tenant uuid, p_usuario uuid) RETURNS void
 LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
@@ -123,34 +134,23 @@ $$;
 -- Cotas de falha (regra 7): 5 por conta e 30 por IP em 15 min; só falhas contam.
 CREATE FUNCTION public.auth_2fa_bloqueio(p_usuario uuid, p_ip_chave bytea)
 RETURNS TABLE (bloqueado boolean, retry_after integer)
-LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-DECLARE
-    v_inicio timestamptz := now() - interval '15 minutes';
-    v_conta integer;
-    v_ip integer;
-    v_libera timestamptz := now();
-    v_em timestamptz;
-BEGIN
-    SELECT count(*) INTO v_conta FROM public.auth_tentativas_2fa t
-     WHERE t.usuario_id = p_usuario AND t.em > v_inicio;
-    SELECT count(*) INTO v_ip FROM public.auth_tentativas_2fa t
-     WHERE t.ip_chave = p_ip_chave AND t.em > v_inicio;
-    IF v_conta >= 5 THEN
-        -- a (n-4)-ésima mais antiga é a que precisa sair da janela para liberar
-        SELECT t.em INTO v_em FROM public.auth_tentativas_2fa t
-         WHERE t.usuario_id = p_usuario AND t.em > v_inicio
-         ORDER BY t.em OFFSET v_conta - 5 LIMIT 1;
-        v_libera := greatest(v_libera, v_em + interval '15 minutes');
-    END IF;
-    IF v_ip >= 30 THEN
-        SELECT t.em INTO v_em FROM public.auth_tentativas_2fa t
-         WHERE t.ip_chave = p_ip_chave AND t.em > v_inicio
-         ORDER BY t.em OFFSET v_ip - 30 LIMIT 1;
-        v_libera := greatest(v_libera, v_em + interval '15 minutes');
-    END IF;
-    RETURN QUERY SELECT v_conta >= 5 OR v_ip >= 30,
-        greatest(1, ceil(extract(epoch FROM v_libera - now())))::integer;
-END;
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+    WITH conta AS (
+        SELECT em FROM public.auth_tentativas_2fa WHERE usuario_id = p_usuario
+         ORDER BY em DESC LIMIT 5
+    ), ip AS (
+        SELECT em FROM public.auth_tentativas_2fa WHERE ip_chave = p_ip_chave
+         ORDER BY em DESC LIMIT 30
+    ), limites AS (
+        SELECT max(em) + interval '15 minutes' AS ate FROM conta
+          HAVING count(*) = 5 AND max(em) - min(em) < interval '15 minutes'
+        UNION ALL
+        SELECT max(em) + interval '15 minutes' FROM ip
+          HAVING count(*) = 30 AND max(em) - min(em) < interval '15 minutes'
+    )
+    SELECT coalesce(max(ate) > now(), false),
+           greatest(0, ceil(extract(epoch FROM max(ate) - now())))::integer
+      FROM limites
 $$;
 
 -- Titular pelo desafio vivo ou pela sessão completa (mfa_verificado_em) válida.
@@ -190,6 +190,10 @@ BEGIN
     IF NOT FOUND THEN
         RETURN;
     END IF;
+    IF p_desafio_hash IS NULL AND p_sessao_hash IS NOT NULL
+       AND current_setting('app.sessao', true) = encode(p_sessao_hash, 'hex') THEN
+        PERFORM public.auth_exige_gestor();
+    END IF;
     PERFORM pg_advisory_xact_lock(hashtextextended('auth_2fa_u:' || v_usuario::text, 0));
     PERFORM pg_advisory_xact_lock(
         hashtextextended('auth_2fa_i:' || encode(p_ip_chave, 'hex'), 0));
@@ -203,6 +207,16 @@ BEGIN
      WHERE u.tenant_id = v_tenant AND u.id = v_usuario;
     IF v_corretor IS NOT NULL
        AND NOT public.auth_corretor_com_acesso(v_tenant, v_corretor) THEN
+        RETURN;
+    END IF;
+    PERFORM 1 FROM public.usuarios u
+     WHERE u.tenant_id = v_tenant AND u.id = v_usuario FOR UPDATE;
+    IF NOT FOUND THEN
+        RETURN;
+    END IF;
+    PERFORM 1 FROM public.auth_2fa_titular(p_desafio_hash, p_sessao_hash) t
+     WHERE t.usuario_id = v_usuario;
+    IF NOT FOUND THEN
         RETURN;
     END IF;
     IF p_desafio_hash IS NOT NULL THEN
@@ -318,9 +332,15 @@ BEGIN
     IF NOT FOUND THEN
         RAISE EXCEPTION 'desafio inválido' USING ERRCODE = 'CR401';
     END IF;
+    SELECT d.* INTO v_d FROM public.auth_desafios_2fa d
+     WHERE d.token_hash = p_desafio_hash AND d.expira_em > now() FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'desafio inválido' USING ERRCODE = 'CR401';
+    END IF;
     IF v_d.finalidade = 'troca' AND NOT EXISTS (
         SELECT 1 FROM public.sessoes s
-         WHERE s.token_hash = v_d.sessao_origem_hash AND s.expira_em_absoluto > now()) THEN
+         JOIN public.usuarios u ON u.tenant_id = s.tenant_id AND u.id = s.usuario_id
+                 WHERE s.token_hash = v_d.sessao_origem_hash AND {SESSAO_VALIDA}) THEN
         RAISE EXCEPTION 'desafio inválido' USING ERRCODE = 'CR401';
     END IF;
     RETURN v_d;
@@ -666,9 +686,19 @@ DECLARE
     v_usuario uuid;
 BEGIN
     SELECT u.tenant_id, u.id INTO v_tenant, v_usuario FROM public.usuarios u
-     WHERE u.email = lower(btrim(p_email)) AND u.ativo FOR UPDATE;
+     WHERE u.email = lower(btrim(p_email)) AND u.ativo AND u.papel = 'gestor';
     IF NOT FOUND THEN
-        RAISE EXCEPTION 'usuário não encontrado' USING ERRCODE = 'CR404';
+        RAISE EXCEPTION 'gestor ativo não encontrado' USING ERRCODE = 'CR404';
+    END IF;
+    PERFORM pg_advisory_xact_lock(hashtextextended('auth_gestores:' || v_tenant::text, 0));
+    PERFORM 1 FROM public.usuarios u
+     WHERE u.tenant_id = v_tenant AND u.id = v_usuario
+       AND u.ativo AND u.papel = 'gestor' AND u.senha_hash IS NOT NULL FOR UPDATE;
+    IF NOT FOUND OR EXISTS (
+        SELECT 1 FROM public.usuarios u WHERE u.tenant_id = v_tenant AND u.id <> v_usuario
+          AND u.ativo AND u.papel = 'gestor' AND u.senha_hash IS NOT NULL
+    ) THEN
+        RAISE EXCEPTION 'a recuperação operacional requer gestor único' USING ERRCODE = 'CR409';
     END IF;
     UPDATE public.usuarios u SET mfa_carencia_ate = NULL, atualizado_em = now(),
            credencial_versao = u.credencial_versao + 1
@@ -696,6 +726,7 @@ FUNCOES_AUTH = (
 )
 FUNCOES_APP = ("auth_mfa_estado()",)
 FUNCOES_INTERNAS = (
+    "auth_2fa_expurgar()",
     "auth_2fa_reset_operacional(text)",
     "auth_2fa_consumir_prova(uuid, uuid, bigint, bytea, text)",
     "auth_2fa_desafio(bytea, text[])",
@@ -826,7 +857,7 @@ def downgrade() -> None:
         op.execute(f"REVOKE EXECUTE ON FUNCTION public.{assinatura} FROM PUBLIC")
         op.execute(f"GRANT EXECUTE ON FUNCTION public.{assinatura} TO crm_auth")
     for assinatura in (*FUNCOES_AUTH, *FUNCOES_APP, *FUNCOES_INTERNAS):
-        op.execute(f"DROP FUNCTION public.{assinatura}")
+        op.execute(f"DROP FUNCTION IF EXISTS public.{assinatura}")
     op.execute(f"DROP TABLE {', '.join(TABELAS)}")
     op.execute(
         "ALTER TABLE auditoria_auth DROP CONSTRAINT auditoria_auth_ator_fk,"

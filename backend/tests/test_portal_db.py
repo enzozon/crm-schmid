@@ -591,7 +591,7 @@ def test_corrida_aceite_x_encerramento_sem_sessao_valida(
             with auth_engine.begin() as c:
                 resultado.append(
                     c.execute(
-                        text("SELECT * FROM auth_aceitar_convite(:t, :s, '\\x0b', NULL, '')"),
+                        text("SELECT * FROM auth_2fa_aceitar_convite(:t, :s, '\\x0b', NULL, NULL)"),
                         {"t": convite, "s": gerar_hash_senha("senha-ficticia-123")},
                     ).first()
                 )

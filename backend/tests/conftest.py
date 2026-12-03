@@ -96,9 +96,16 @@ TABELAS_AUTH = (
 def limpa_auth(owner_engine: Engine) -> Iterator[None]:
     def limpar() -> None:
         with owner_engine.begin() as conn:
-            conn.execute(text(f"TRUNCATE {TABELAS_AUTH}"))
+            existentes = set(
+                conn.execute(
+                    text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
+                ).scalars()
+            )
+            tabelas = ", ".join(t for t in TABELAS_AUTH.split(", ") if t in existentes)
+            conn.execute(text(f"TRUNCATE {tabelas}"))
             # O portal usa uma seguradora fictícia fora do catálogo semeado.
-            conn.execute(text("DELETE FROM seguradoras WHERE codigo = 'outra'"))
+            if "seguradoras" in existentes:
+                conn.execute(text("DELETE FROM seguradoras WHERE codigo = 'outra'"))
 
     limpar()
     yield
@@ -152,8 +159,7 @@ def criar_usuario(
         if carencia and senha and tem_coluna:
             conn.execute(
                 text(
-                    "UPDATE usuarios SET mfa_carencia_ate = now() + interval '7 days'"
-                    " WHERE id = :u"
+                    "UPDATE usuarios SET mfa_carencia_ate = now() + interval '7 days' WHERE id = :u"
                 ),
                 {"u": usuario},
             )

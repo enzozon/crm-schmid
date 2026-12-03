@@ -12,7 +12,6 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import Row, text
-from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.auth import mfa, seguranca
@@ -82,10 +81,6 @@ def indisponivel() -> HTTPException:
     return HTTPException(503, detail="Serviço indisponível; tente de novo")
 
 
-def sqlstate(erro: DBAPIError) -> str | None:
-    return getattr(erro.orig, "sqlstate", None)
-
-
 def abrir(
     db: Session, ip: str, desafio_hash: bytes | None = None, sessao_hash: bytes | None = None
 ) -> Row[Any] | None:
@@ -107,8 +102,7 @@ def falhou(
     sessao_hash: bytes | None = None,
     detalhe: str = _CODIGO_INVALIDO,
 ) -> HTTPException:
-    """Registra a falha numa transação própria (sobrevive ao erro HTTP) e devolve 401/429."""
-    db.rollback()
+    """Persiste a falha sob os locks da verificação antes de devolver 401/429."""
     limite = db.execute(
         text("SELECT bloqueado, retry_after FROM auth_2fa_falha(:d, :s, :i, :ip)"),
         {
@@ -243,7 +237,7 @@ def verificar(dados: VerificarIn, request: Request, response: Response, db: DbAu
         raise HTTPException(401, detail=_ETAPA_INVALIDA)
     if linha.finalidade != "login":
         raise HTTPException(409, detail="Etapa fora de ordem")
-    segredo = segredo_ativo(linha) if dados.tipo == "totp" else None
+    segredo = segredo_ativo(linha)
     passo, codigo_hash = _prova(dados.tipo, dados.codigo, segredo)
     if passo is None and codigo_hash is None:
         raise falhou(db, ip, desafio_hash=desafio_hash)
@@ -334,7 +328,7 @@ def troca_iniciar(
     linha = abrir(db, ip, sessao_hash=sessao_hash)
     if linha is None:
         raise HTTPException(403, detail="Entre com o 2FA para trocar o autenticador")
-    segredo = segredo_ativo(linha) if dados.tipo == "totp" else None
+    segredo = segredo_ativo(linha)
     passo, codigo_hash = _prova(dados.tipo, dados.codigo, segredo)
     if passo is None and codigo_hash is None:
         raise falhou(db, ip, sessao_hash=sessao_hash, detalhe="Senha ou código inválido")

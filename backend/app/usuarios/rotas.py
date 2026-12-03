@@ -221,22 +221,18 @@ def resetar_2fa(
     if passo is None:
         raise falhou(db, ip, sessao_hash=sessao_hash, detalhe="Senha ou código inválido")
     novo = seguranca.novo_token()
-    try:
-        with erros_de_negocio():
-            expira_em = db.execute(
-                text("SELECT auth_2fa_resetar(:u, :p, :h, :ip)"),
-                {
-                    "u": usuario_id,
-                    "p": passo,
-                    "h": seguranca.hash_token(novo),
-                    "ip": seguranca.truncar_ip(ip),
-                },
-            ).scalar_one()
-    except HTTPException as erro:
-        if erro.status_code == 401:  # passo do gestor já usado (repetição)
-            detalhe = "Senha ou código inválido"
-            raise falhou(db, ip, sessao_hash=sessao_hash, detalhe=detalhe) from None
-        raise
+    with erros_de_negocio():
+        expira_em = db.execute(
+            text("SELECT auth_2fa_resetar(:u, :p, :h, :ip)"),
+            {
+                "u": usuario_id,
+                "p": passo,
+                "h": seguranca.hash_token(novo),
+                "ip": seguranca.truncar_ip(ip),
+            },
+        ).scalar_one()
+    if expira_em is None:
+        raise falhou(db, ip, sessao_hash=sessao_hash, detalhe="Senha ou código inválido")
     return ConviteOut(link=_link(novo), expira_em=expira_em)
 
 
