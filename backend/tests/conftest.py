@@ -3,16 +3,22 @@ import os
 import secrets
 import uuid
 from collections.abc import Iterator
+from datetime import UTC, datetime
 
-import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import Engine, create_engine, text
-from sqlalchemy.exc import OperationalError
+# Chaveiro fictício do TOTP (spec 013) antes de importar o app (Settings em cache).
+os.environ.setdefault("TOTP_ENCRYPTION_KEY_ID", "teste")
+os.environ.setdefault("TOTP_ENCRYPTION_KEYS", "teste:" + "A" * 43)
 
-from app.auth.seguranca import gerar_hash_senha, hash_token
-from app.db import make_app_engine, make_auth_engine, sqlalchemy_url
-from app.main import app
-from app.settings import get_settings
+import pyotp  # noqa: E402
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy import Engine, create_engine, text  # noqa: E402
+from sqlalchemy.exc import OperationalError  # noqa: E402
+
+from app.auth.seguranca import gerar_hash_senha, hash_token  # noqa: E402
+from app.db import make_app_engine, make_auth_engine, sqlalchemy_url  # noqa: E402
+from app.main import app  # noqa: E402
+from app.settings import get_settings  # noqa: E402
 
 
 def db_url(var: str) -> str:
@@ -80,6 +86,7 @@ TABELAS_AUTH = (
     "auditoria_producao, vinculos_producao, ramos_internos, premio_aceito_corretor, "
     "premio_aceito_parcelas, producao_corretor, producao_grupo, importacoes_producao, "
     "auditoria_dados_bancarios, interacoes_corretor, corretor_dados_bancarios, corretores, "
+    "auth_tentativas_2fa, auth_desafios_2fa, auth_recuperacao, auth_totp, "
     "login_tentativas, auditoria_auth, convites, sessoes, usuarios, inquilinos"
 )
 
@@ -111,8 +118,10 @@ def criar_usuario(
     senha: str | None = SENHA,
     ativo: bool = True,
     corretor_id: uuid.UUID | None = None,
+    carencia: bool = True,
 ) -> uuid.UUID:
-    """Grava como crm_owner (política TO crm_owner), como as funções SECURITY DEFINER."""
+    """Grava como crm_owner (política TO crm_owner), como as funções SECURITY DEFINER.
+    carencia: conta existente na ativação do 2FA (7 dias para cadastrar; spec 013)."""
     with owner_engine.begin() as conn:
         usuario: uuid.UUID = conn.execute(
             text(
@@ -130,16 +139,42 @@ def criar_usuario(
                 "c": corretor_id,
             },
         ).scalar_one()
+        # testes de migração também criam usuários em esquemas anteriores à 0011
+        tem_coluna = conn.execute(
+            text(
+                "SELECT 1 FROM information_schema.columns"
+                " WHERE table_name = 'usuarios' AND column_name = 'mfa_carencia_ate'"
+            )
+        ).first()
+        if carencia and senha and tem_coluna:
+            conn.execute(
+                text(
+                    "UPDATE usuarios SET mfa_carencia_ate = now() + interval '7 days'"
+                    " WHERE id = :u"
+                ),
+                {"u": usuario},
+            )
     return usuario
 
 
 def criar_sessao(owner_engine: Engine, tenant: uuid.UUID, usuario: uuid.UUID) -> str:
+    """Sessão completa (2FA verificado)."""
     token = secrets.token_urlsafe(32)
     with owner_engine.begin() as conn:
         conn.execute(
             text("INSERT INTO sessoes (token_hash, tenant_id, usuario_id) VALUES (:h, :t, :u)"),
             {"h": hash_token(token), "t": tenant, "u": usuario},
         )
+        if conn.execute(
+            text(
+                "SELECT 1 FROM information_schema.columns"
+                " WHERE table_name = 'sessoes' AND column_name = 'mfa_verificado_em'"
+            )
+        ).first():
+            conn.execute(
+                text("UPDATE sessoes SET mfa_verificado_em = now() WHERE token_hash = :h"),
+                {"h": hash_token(token)},
+            )
     return token
 
 
@@ -168,9 +203,37 @@ def cliente(limpa_auth: None, auth_engine: Engine) -> Iterator[TestClient]:
 
 
 def logar(cliente: TestClient, email: str, senha: str = SENHA) -> TestClient:
+    """Senha + "Configurar depois" (conta na carência): sessão sem 2FA, como antes da spec 013."""
     resposta = cliente.post("/auth/login", json={"email": email, "senha": senha})
-    assert resposta.status_code == 204, resposta.text
+    assert resposta.status_code == 202, resposta.text
+    assert resposta.json()["etapa"] == "cadastrar", resposta.text
+    adiar = cliente.post("/auth/2fa/adiar")
+    assert adiar.status_code == 204, adiar.text
     return cliente
+
+
+def codigo_totp(segredo: str, deslocamento: int = 0) -> str:
+    totp = pyotp.TOTP(segredo)
+    return totp.generate_otp(totp.timecode(datetime.now(UTC)) + deslocamento)
+
+
+def cadastrar_2fa(cliente: TestClient, deslocamento: int = 0) -> tuple[str, list[str]]:
+    """Com o desafio de cadastro/troca no cookie: QR -> confirmação. (segredo, códigos)."""
+    r = cliente.post("/auth/2fa/cadastro/iniciar")
+    assert r.status_code == 200, r.text
+    segredo = r.json()["chave_manual"]
+    r = cliente.post(
+        "/auth/2fa/cadastro/confirmar", json={"codigo": codigo_totp(segredo, deslocamento)}
+    )
+    assert r.status_code == 200, r.text
+    return segredo, r.json()["codigos_recuperacao"]
+
+
+def logar_2fa(cliente: TestClient, email: str, senha: str = SENHA) -> tuple[str, list[str]]:
+    """Login com cadastro do 2FA (sessão completa). Devolve (segredo, códigos)."""
+    r = cliente.post("/auth/login", json={"email": email, "senha": senha})
+    assert r.status_code == 202 and r.json()["etapa"] == "cadastrar", r.text
+    return cadastrar_2fa(cliente)
 
 
 @pytest.fixture

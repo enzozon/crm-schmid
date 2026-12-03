@@ -19,7 +19,9 @@ from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.auth.deps import papel_da_sessao, token_do_cookie
+from app.auth.mfa import validar_config as validar_chaveiro_totp
 from app.auth.rotas import router as auth_router
+from app.auth.rotas_2fa import router as auth_2fa_router
 from app.base_corretores.rotas import router as base_corretores_router
 from app.corretores.rotas import router as corretores_router
 from app.db import conferir_papeis
@@ -33,8 +35,10 @@ from app.usuarios.rotas import router_responsaveis
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    """Não aceita tráfego sem os dois papéis certos (crm_app e crm_auth, spec 009)."""
+    """Não aceita tráfego sem os dois papéis certos (crm_app e crm_auth, spec 009) nem sem o
+    chaveiro do TOTP (spec 013, regra 9)."""
     settings = get_settings()
+    validar_chaveiro_totp()
     conferir_papeis(settings.database_url, settings.auth_database_url)
     yield
 
@@ -142,6 +146,13 @@ ROTAS_CORRETOR = frozenset(
         ("POST", "/portal/parcelas/consulta"),
         ("GET", "/auth/me"),
         ("POST", "/auth/logout"),
+        # spec 013: segundo fator (o desafio não é sessão; com sessão de carência também)
+        ("POST", "/auth/2fa/cadastro/iniciar"),
+        ("POST", "/auth/2fa/cadastro/confirmar"),
+        ("POST", "/auth/2fa/verificar"),
+        ("POST", "/auth/2fa/adiar"),
+        ("POST", "/auth/2fa/cancelar"),
+        ("POST", "/auth/2fa/troca/iniciar"),
         ("GET", "/health"),
     }
 )
@@ -278,6 +289,7 @@ app.add_middleware(
 )
 
 app.include_router(auth_router)
+app.include_router(auth_2fa_router)
 app.include_router(router_responsaveis)
 app.include_router(usuarios_router)
 app.include_router(corretores_router)

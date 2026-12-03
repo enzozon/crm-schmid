@@ -10,8 +10,17 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import TextClause, text
 from sqlalchemy.orm import Session
 
-from app.auth import seguranca
-from app.auth.deps import DbDep, DbGestorAuthDep, erros_de_negocio, exige_papel
+from app.auth import mfa, seguranca
+from app.auth.deps import (
+    DbDep,
+    DbGestorAuthDep,
+    UsuarioAtualDep,
+    erros_de_negocio,
+    exige_papel,
+    fixar_gestor,
+    token_do_cookie,
+)
+from app.auth.rotas_2fa import abrir, falhou, reautenticar, segredo_ativo
 from app.settings import get_settings
 
 router = APIRouter(
@@ -181,6 +190,54 @@ def reemitir_convite(usuario_id: uuid.UUID, request: Request, db: DbGestorAuthDe
 @router.post("/{usuario_id}/redefinir-acesso", status_code=201, responses={404: {}, 409: {}})
 def redefinir_acesso(usuario_id: uuid.UUID, request: Request, db: DbGestorAuthDep) -> ConviteOut:
     return _novo_link(_REDEFINIR, usuario_id, request, db)
+
+
+class Reset2faIn(BaseModel):
+    senha: Annotated[str, Field(min_length=12, max_length=256, repr=False)]
+    codigo_totp: Annotated[str, Field(min_length=1, max_length=64, repr=False)]
+
+
+@router.post("/{usuario_id}/2fa/resetar", responses={401: {}, 404: {}, 409: {}, 429: {}, 503: {}})
+def resetar_2fa(
+    usuario_id: uuid.UUID,
+    dados: Reset2faIn,
+    request: Request,
+    gestor: UsuarioAtualDep,
+    db: DbGestorAuthDep,
+) -> ConviteOut:
+    """Spec 013, regra 6: gestor com sessão completa, senha atual e TOTP novo. Zera fator,
+    códigos, desafios e sessões do alvo e devolve o convite de redefinição (só o titular cadastra
+    o novo fator). Auditado com ator e alvo."""
+    ip = seguranca.ip_cliente(request)
+    token = token_do_cookie(request)
+    assert token is not None  # usuario_atual já exigiu
+    sessao_hash = seguranca.hash_token(token)
+    reautenticar(db, gestor, dados.senha, ip)
+    fixar_gestor(db, request, gestor)  # o commit da reautenticação limpou os SET LOCAL
+    linha = abrir(db, ip, sessao_hash=sessao_hash)
+    if linha is None:
+        raise HTTPException(403, detail="Entre com o 2FA para zerar o de outra pessoa")
+    passo = mfa.passo_aceito(segredo_ativo(linha), dados.codigo_totp)
+    if passo is None:
+        raise falhou(db, ip, sessao_hash=sessao_hash, detalhe="Senha ou código inválido")
+    novo = seguranca.novo_token()
+    try:
+        with erros_de_negocio():
+            expira_em = db.execute(
+                text("SELECT auth_2fa_resetar(:u, :p, :h, :ip)"),
+                {
+                    "u": usuario_id,
+                    "p": passo,
+                    "h": seguranca.hash_token(novo),
+                    "ip": seguranca.truncar_ip(ip),
+                },
+            ).scalar_one()
+    except HTTPException as erro:
+        if erro.status_code == 401:  # passo do gestor já usado (repetição)
+            detalhe = "Senha ou código inválido"
+            raise falhou(db, ip, sessao_hash=sessao_hash, detalhe=detalhe) from None
+        raise
+    return ConviteOut(link=_link(novo), expira_em=expira_em)
 
 
 @router.patch("/{usuario_id}", responses={404: {}, 409: {}})

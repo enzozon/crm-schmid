@@ -56,6 +56,11 @@ def chave_convite(ip: str) -> bytes:
     return _hmac("convite:" + ip)
 
 
+def hmac_dominio(dominio: str, valor: str) -> bytes:
+    """HMAC com prefixo de domínio: espaços de chave separados (e-mail, convite, 2FA)."""
+    return _hmac(f"{dominio}:{valor}")
+
+
 def novo_token() -> str:
     return secrets.token_urlsafe(32)
 
