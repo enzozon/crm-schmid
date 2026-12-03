@@ -192,7 +192,7 @@ BEGIN
            count(DISTINCT a.usuario_id) FILTER (WHERE a.evento = 'login_ok'),
            (SELECT count(*) FROM public.convites c
              WHERE c.tenant_id = v_tenant AND c.usado_em IS NULL AND c.expira_em > now()),
-           count(*) FILTER (WHERE a.evento = 'convite_criado'),
+           count(*) FILTER (WHERE a.evento = ANY ({_lista(EVENTOS_CONVITE_CRIADO)})),
            count(*) FILTER (WHERE a.evento = ANY ({_lista(EVENTOS_SEGURANCA)}))
       FROM public.auditoria_auth a
      WHERE a.tenant_id = v_tenant AND a.em > now() - make_interval(days => p_dias);

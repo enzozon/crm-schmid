@@ -171,3 +171,4 @@ def test_convite_corretor_aceita_dominio_externo(
     auditoria = cliente.get("/auditoria", params={"evento": "convite_criado:gestor"})
     assert auditoria.status_code == 200
     assert [i["evento"] for i in auditoria.json()["itens"]] == ["convite_criado:gestor"]
+    assert cliente.get("/painel/resumo").json()["convites_criados"] == 1
