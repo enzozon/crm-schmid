@@ -4206,6 +4206,90 @@ dialog.crm-dialog:not([open]) {
   text-align: center;
 }
 
+.revisao-toast-region {
+  position: fixed;
+  right: 20px;
+  bottom: calc(var(--statusbar-h) + 16px);
+  z-index: 80;
+  max-width: min(540px, calc(100vw - 24px));
+  pointer-events: none;
+}
+
+.revisao-toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-left-width: 3px;
+  box-shadow: var(--shadow-md);
+  color: var(--text-primary);
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+
+.revisao-toast:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.revisao-toast-success {
+  border-color: var(--success-border);
+  border-left-color: var(--success-text);
+}
+
+.revisao-toast-error {
+  border-color: var(--error-border);
+  border-left-color: var(--error-text);
+}
+
+.revisao-toast-icon {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.revisao-toast-success .revisao-toast-icon {
+  color: var(--success-text);
+}
+
+.revisao-toast-error .revisao-toast-icon {
+  color: var(--error-text);
+}
+
+.revisao-toast-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.revisao-toast-text {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.revisao-toast-hint {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.revisao-toast-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.revisao-toast-close {
+  padding: 4px;
+  min-width: 28px;
+}
+
 @media (max-width: 1040px) {
   .ficha-detail-grid {
     grid-template-columns: 1fr;
