@@ -57,6 +57,7 @@ Motivo: a conferência de 2026-12-02 errou em casos reais. A FIDELIX ESSENCE (63
 | Q37 | **Fonte negativa (Enzo, 2026-12-03):** quando a fonte diz explicitamente que não há cadastro (sem cadastro, não aprovado, não tem interesse), o estado é `sem_cadastro`, mesmo que a planilha diga Cadastrado. Se a fonte diz outra assessoria, o estado é `outra_assessoria`. |
 | Q38 | **Ausentes (Enzo, 2026-12-03):** planilha "Cadastrado" ausente na lista completa da seguradora vira Sem cadastro (`base-corretores fechar-ausentes --seguradoras ...`), exceto Suhai, cuja lista pode trazer só as ativas (Enzo confere). Vínculo manual nunca é sobrescrito. |
 | Q39 | **Filial e SUSEP (Enzo, 2026-12-03):** planilha "Filial" ausente na fonte mantém Filial (ignorar). Itens de SUSEP suspensa ou não encontrada são fechados como ciente; o selo "Sem SUSEP" continua. |
+| Q40 | **Planilha (Enzo, 2026-12-03):** Filial Digital = Filial; Pausado e Em transferência = Sem cadastro (não existe o estado "em transferência"). |
 
 ## Abordagens consideradas
 1. **Escolhida — extensão do CRM + coleta assistida via claude-in-chrome.** Reaproveita `corretores`, RLS, validação de CNPJ e telas existentes; coleta lê a tabela ou o endpoint JSON do portal com a sessão do Enzo. Custo baixo, sem scraper para manter.
