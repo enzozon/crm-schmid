@@ -1,0 +1,38 @@
+# Staging do CRM (spec 014). Instalado em /etc/caddy/Caddyfile pelo provisionar.sh.
+# HTTPS automático pelo Let's Encrypt (o registro A crm-staging precisa apontar para a VM).
+
+crm-staging.tschmid.com.br {
+	encode zstd gzip
+
+	header {
+		X-Robots-Tag "noindex, nofollow"
+		# sem includeSubDomains: nunca afetar o apex nem o e-mail (Titan)
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	# basic_auth: ligar até o primeiro uso real. Gere o hash com
+	#   caddy hash-password
+	# troque USUARIO e HASH abaixo, descomente as 4 linhas e rode
+	#   sudo systemctl reload caddy
+	# O /api/health fica de fora para o health check do deploy.
+	# @protegido not path /api/health
+	# basic_auth @protegido {
+	# 	USUARIO HASH
+	# }
+
+	handle_path /api/* {
+		reverse_proxy 127.0.0.1:8000
+	}
+
+	handle {
+		root * /srv/crm/current/www
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		header ?Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}

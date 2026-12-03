@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Migrações do staging (spec 014). Roda como crm-migra, chamado pelo crm-deploy via sudo:
+#   crm-migrar <sha>              alembic upgrade head no release <sha>
+#   crm-migrar --current <sha>    imprime a revisão alembic atual (usando o código de <sha>)
+#   crm-migrar --downgrade <rev>  alembic downgrade <rev> com o código do release atual
+# Só este usuário lê /etc/crm/migracao.env; os argumentos são validados aqui porque o
+# sudoers libera o comando com qualquer argumento.
+set -euo pipefail
+
+readonly RAIZ=/srv/crm
+readonly ENV_MIGRACAO=/etc/crm/migracao.env
+
+falha() { echo "crm-migrar: $*" >&2; exit 1; }
+
+valida_sha() { [[ "$1" =~ ^[0-9a-f]{40}$ ]] || falha "SHA inválido"; }
+
+backend_de() {
+  local dir="$1/backend"
+  [[ -x "$dir/.venv/bin/alembic" ]] || falha "release sem .venv/bin/alembic: $1"
+  printf '%s\n' "$dir"
+}
+
+[[ "$(id -un)" == "crm-migra" ]] || falha "rode como crm-migra"
+[[ -r "$ENV_MIGRACAO" ]] || falha "sem acesso a $ENV_MIGRACAO"
+
+set -a
+# shellcheck source=/dev/null
+. "$ENV_MIGRACAO"
+set +a
+export PYTHONDONTWRITEBYTECODE=1
+
+case "${1:-}" in
+  --current)
+    [[ $# -eq 2 ]] || falha "uso: crm-migrar --current <sha>"
+    valida_sha "$2"
+    cd "$(backend_de "$RAIZ/releases/$2")"
+    # só a revisão (primeira palavra da linha), sem logs
+    .venv/bin/alembic current 2>/dev/null | awk 'NF {print $1}' | tail -n 1
+    ;;
+  --downgrade)
+    [[ $# -eq 2 ]] || falha "uso: crm-migrar --downgrade <rev>"
+    [[ "$2" =~ ^[0-9A-Za-z_]{1,64}$ ]] || falha "revisão inválida"
+    cd "$(backend_de "$(readlink -f "$RAIZ/current")")"
+    .venv/bin/alembic downgrade "$2"
+    ;;
+  *)
+    [[ $# -eq 1 ]] || falha "uso: crm-migrar <sha> | --current <sha> | --downgrade <rev>"
+    valida_sha "$1"
+    cd "$(backend_de "$RAIZ/releases/$1")"
+    .venv/bin/alembic upgrade head
+    ;;
+esac

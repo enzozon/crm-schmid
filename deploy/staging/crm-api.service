@@ -1,0 +1,36 @@
+# API do CRM no staging (spec 014). Instalado em /etc/systemd/system pelo provisionar.sh.
+[Unit]
+Description=CRM Schmid API (staging)
+After=network-online.target postgresql.service
+Wants=network-online.target
+Requires=postgresql.service
+
+[Service]
+Type=simple
+User=crm
+Group=crm
+# o symlink é resolvido a cada restart: o crm-deploy troca o current e reinicia
+WorkingDirectory=/srv/crm/current/backend
+EnvironmentFile=/etc/crm/staging.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+# sem --proxy-headers: o IP real vem do TRUSTED_PROXY (Caddy em 127.0.0.1)
+ExecStart=/srv/crm/current/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+Restart=on-failure
+RestartSec=3
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
