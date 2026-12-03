@@ -14,7 +14,7 @@ WorkingDirectory=/srv/crm/current/backend
 EnvironmentFile=/etc/crm/staging.env
 Environment=PYTHONDONTWRITEBYTECODE=1
 # sem --proxy-headers: o IP real vem do TRUSTED_PROXY (Caddy em 127.0.0.1)
-ExecStart=/srv/crm/current/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+ExecStart=/srv/crm/current/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log --no-proxy-headers
 Restart=on-failure
 RestartSec=3
 

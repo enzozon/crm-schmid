@@ -13,7 +13,7 @@ Environment=APP_ENV=production TRUSTED_PROXY=127.0.0.1 FRONTEND_ORIGIN=https://c
 EnvironmentFile=%h/.config/secrets/crm-producao.env
 ExecStartPre=/usr/lib/postgresql/16/bin/pg_isready -q -t 30 -h %h/.local/run/postgresql
 # sem --proxy-headers: o IP real vem do TRUSTED_PROXY (Caddy); sem access log (o do Caddy já mascara)
-ExecStart=@RAIZ@/current/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log
+ExecStart=@RAIZ@/current/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log --no-proxy-headers
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=yes

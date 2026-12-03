@@ -103,7 +103,19 @@ Com a produção no ar, não use `pg-stop`: a `crm-postgres` sobe o mesmo cluste
 3. Na GoDaddy, troque os nameservers para os dois que a Cloudflare indicar.
 4. Quando a Cloudflare mostrar o site como ativo, envie e receba um e-mail de teste pelo Titan.
 
-### 5.2 Túnel
+### 5.2 Access (antes de publicar o túnel)
+
+No painel Zero Trust da Cloudflare:
+
+1. **Settings > Authentication:** confirme o método **One-time PIN** (código por e-mail).
+2. **Access > Applications > Add an application > Self-hosted:**
+   - domínio `crm.tschmid.com.br` (o hostname inteiro, sem caminho);
+   - **Session Duration: 24 hours**.
+3. Política **Allow** com o seletor **Emails ending in** `@tschmid.com.br`.
+4. Crie a aplicação **antes** do passo 5.3: assim o hostname já nasce protegido e o CRM nunca fica
+   exposto só com o login.
+
+### 5.3 Túnel (só depois do Access)
 
 ```bash
 cd ~/.local/state/crm/deploy
@@ -119,17 +131,9 @@ systemctl --user enable --now crm-cloudflared
 journalctl --user -u crm-cloudflared -n 20     # procure "Registered tunnel connection"
 ```
 
-### 5.3 Access (antes de abrir para a equipe)
-
-No painel Zero Trust da Cloudflare:
-
-1. **Settings > Authentication:** confirme o método **One-time PIN** (código por e-mail).
-2. **Access > Applications > Add an application > Self-hosted:**
-   - domínio `crm.tschmid.com.br` (o hostname inteiro, sem caminho);
-   - **Session Duration: 24 hours**.
-3. Política **Allow** com o seletor **Emails ending in** `@tschmid.com.br`.
-4. Teste numa janela anônima: um e-mail de fora tem de ser barrado antes do CRM; um da equipe
-   recebe o código, entra e vê o login do CRM (senha + 2FA).
+Teste numa janela anônima: um e-mail de fora tem de ser barrado antes do CRM; um da equipe
+recebe o código, entra e vê o login do CRM (senha + 2FA). Se o e-mail de fora passar, pare o
+túnel (`systemctl --user stop crm-cloudflared`) e revise o Access.
 
 ## 6. Primeira subida e carga dos dados reais
 
