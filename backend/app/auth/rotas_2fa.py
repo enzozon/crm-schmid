@@ -334,14 +334,16 @@ def troca_iniciar(
     if passo is None and codigo_hash is None:
         raise falhou(db, ip, sessao_hash=sessao_hash, detalhe="Senha ou código inválido")
     desafio = seguranca.novo_token()
+    anterior = desafio_do_cookie(request)
     with erros_de_negocio():
         expira = db.execute(
-            text("SELECT auth_2fa_troca_iniciar(:s, :p, :c, :d, :ip)"),
+            text("SELECT auth_2fa_troca_iniciar(:s, :p, :c, :d, :a, :ip)"),
             {
                 "s": sessao_hash,
                 "p": passo,
                 "c": codigo_hash,
                 "d": seguranca.hash_token(desafio),
+                "a": seguranca.hash_token(anterior) if anterior else None,
                 "ip": seguranca.truncar_ip(ip),
             },
         ).scalar_one()

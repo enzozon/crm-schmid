@@ -50,14 +50,16 @@ def _chaveiro() -> tuple[str, dict[str, bytes]]:
     chaves: dict[str, bytes] = {}
     for item in filter(None, (p.strip() for p in bruto.split(","))):
         chave_id, sep, valor = item.partition(":")
-        if not sep or not chave_id:
+        if not sep or not chave_id or chave_id in chaves:
             raise ChaveIndisponivel("TOTP_ENCRYPTION_KEYS malformada")
         try:
-            chave = base64.urlsafe_b64decode(valor + "=" * (-len(valor) % 4))
+            chave = base64.b64decode(valor + "=", altchars=b"-_", validate=True)
         except ValueError:
             raise ChaveIndisponivel("TOTP_ENCRYPTION_KEYS malformada") from None
         if len(chave) != 32:
             raise ChaveIndisponivel("chave TOTP precisa ter 32 bytes")
+        if base64.urlsafe_b64encode(chave).decode().rstrip("=") != valor:
+            raise ChaveIndisponivel("chave TOTP precisa estar em Base64url canônico")
         chaves[chave_id] = chave
     if not ativa or ativa not in chaves:
         raise ChaveIndisponivel("TOTP_ENCRYPTION_KEY_ID ausente do chaveiro")

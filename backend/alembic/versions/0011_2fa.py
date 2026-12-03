@@ -579,7 +579,8 @@ $$;
 -- Troca pelo titular (sessão completa + senha conferida no backend + prova nova): consome a
 -- prova e abre o desafio de troca ligado à sessão de origem. NULL = prova recusada.
 CREATE FUNCTION public.auth_2fa_troca_iniciar(
-    p_sessao_hash bytea, p_passo bigint, p_codigo_hash bytea, p_desafio_hash bytea, p_ip text
+    p_sessao_hash bytea, p_passo bigint, p_codigo_hash bytea, p_desafio_hash bytea,
+    p_desafio_anterior bytea, p_ip text
 ) RETURNS timestamptz
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -599,7 +600,8 @@ BEGIN
         RETURN NULL;
     END IF;
     DELETE FROM public.auth_desafios_2fa d
-     WHERE d.tenant_id = v_tenant AND d.usuario_id = v_usuario AND d.finalidade = 'troca';
+     WHERE d.token_hash = p_desafio_anterior
+        OR (d.tenant_id = v_tenant AND d.usuario_id = v_usuario AND d.finalidade = 'troca');
     INSERT INTO public.auth_desafios_2fa AS d
         (token_hash, tenant_id, usuario_id, credencial_versao, finalidade, sessao_origem_hash)
     VALUES (p_desafio_hash, v_tenant, v_usuario, v_versao, 'troca', p_sessao_hash)
@@ -721,7 +723,7 @@ FUNCOES_AUTH = (
     "auth_2fa_verificar(bytea, bigint, bytea, bytea, bytea, text, text)",
     "auth_2fa_adiar(bytea, bytea, bytea, text, text)",
     "auth_2fa_cancelar(bytea)",
-    "auth_2fa_troca_iniciar(bytea, bigint, bytea, bytea, text)",
+    "auth_2fa_troca_iniciar(bytea, bigint, bytea, bytea, bytea, text)",
     "auth_2fa_resetar(uuid, bigint, bytea, text)",
 )
 FUNCOES_APP = ("auth_mfa_estado()",)

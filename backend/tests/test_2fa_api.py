@@ -1,15 +1,23 @@
 """Aceite da spec 013 com as conexões reais dos três papéis do banco."""
 
+import base64
 import uuid
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, Row, text
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm import Session
 
 from app import cli
-from app.auth import mfa
+from app.auth import mfa, rotas_2fa
+from app.auth.deps import nome_cookie, nome_cookie_desafio
+from app.main import app
+from app.settings import get_settings
 from tests.conftest import (
     SENHA,
     cadastrar_2fa,
@@ -52,6 +60,29 @@ def test_desafio_nao_autoriza(
     assert cliente.post("/auth/2fa/adiar").status_code == 409
     cadastrar_2fa(cliente)
     assert cliente.get("/auth/me").json()["papel"] == papel
+
+
+def test_sessao_exige_prova_da_etapa(cliente: TestClient, gestor: uuid.UUID) -> None:
+    iniciar(cliente, GESTORA)
+    assert verificar(cliente, "000000") == 409
+    assert (
+        cliente.post("/auth/2fa/cadastro/confirmar", json={"codigo": "000000"}).status_code == 409
+    )
+    assert nome_cookie() not in cliente.cookies
+    cadastro = cliente.post("/auth/2fa/cadastro/iniciar")
+    assert cadastro.status_code == 200
+    assert (
+        cliente.post("/auth/2fa/cadastro/confirmar", json={"codigo": "invalido"}).status_code == 401
+    )
+    assert nome_cookie() not in cliente.cookies
+    assert cliente.get("/auth/me").status_code == 401
+    cadastrar_2fa(cliente)
+    assert cliente.post("/auth/logout").status_code == 204
+    assert iniciar(cliente, GESTORA)["etapa"] == "verificar"
+    assert cliente.post("/auth/2fa/adiar").status_code == 409
+    assert verificar(cliente, "invalido") == 401
+    assert nome_cookie() not in cliente.cookies
+    assert cliente.get("/auth/me").status_code == 401
 
 
 def test_cifra_repeticao_e_recuperacao_concorrente(
@@ -256,17 +287,28 @@ def test_troca_revoga_sessao_e_codigos_anteriores(cliente: TestClient, gestor: u
     assert verificar(outra_sessao, novos[0], "recuperacao") == 204
 
 
-def test_cifra_adulterada_impede_sessao(
-    cliente: TestClient, owner_engine: Engine, gestor: uuid.UUID, caplog: pytest.LogCaptureFixture
+@pytest.mark.parametrize("campo", ["cifra", "chave_id"])
+def test_material_indisponivel_impede_sessao(
+    cliente: TestClient,
+    owner_engine: Engine,
+    gestor: uuid.UUID,
+    caplog: pytest.LogCaptureFixture,
+    campo: str,
 ) -> None:
     iniciar(cliente, GESTORA)
     segredo, codigos = cadastrar_2fa(cliente, deslocamento=-1)
     with owner_engine.begin() as conn:
-        conn.execute(text("UPDATE auth_totp SET cifra = :c"), {"c": b"cifra-ficticia-adulterada"})
+        if campo == "cifra":
+            conn.execute(
+                text("UPDATE auth_totp SET cifra = :c"), {"c": b"cifra-ficticia-adulterada"}
+            )
+        else:
+            conn.execute(text("UPDATE auth_totp SET chave_id = 'desconhecida'"))
     with novo_cliente() as outro:
         iniciar(outro, GESTORA)
         assert verificar(outro, codigo_totp(segredo, 1)) == 503
         assert verificar(outro, codigos[0], "recuperacao") == 503
+        assert nome_cookie() not in outro.cookies
         assert outro.get("/auth/me").status_code == 401
     assert segredo not in caplog.text
 
@@ -294,3 +336,157 @@ def test_material_2fa_com_rls_e_sem_acesso_direto(
         with engine.begin() as conn, pytest.raises(DBAPIError) as erro:
             conn.execute(text(f"SELECT * FROM public.{tabela}"))
         assert getattr(erro.value.orig, "sqlstate", None) == "42501"
+
+
+@pytest.mark.parametrize("etapa", ["verificar", "cadastrar"])
+def test_inicio_da_troca_invalida_cookie_anterior(
+    cliente: TestClient, owner_engine: Engine, gestor: uuid.UUID, tenant: uuid.UUID, etapa: str
+) -> None:
+    iniciar(cliente, GESTORA)
+    _, codigos = cadastrar_2fa(cliente)
+    email = GESTORA
+    if etapa == "cadastrar":
+        email = "outra@exemplo.test"
+        criar_usuario(owner_engine, tenant, email)
+    assert iniciar(cliente, email)["etapa"] == etapa
+    anterior = cliente.cookies[nome_cookie_desafio()]
+    troca = cliente.post(
+        "/auth/2fa/troca/iniciar",
+        json={"tipo": "recuperacao", "codigo": codigos[0], "senha": SENHA},
+    )
+    assert troca.status_code == 202, troca.text
+    assert cliente.cookies[nome_cookie_desafio()] != anterior
+    assert cliente.post("/auth/2fa/cadastro/iniciar").status_code == 200
+    with novo_cliente() as antigo:
+        antigo.cookies.set(nome_cookie_desafio(), anterior)
+        if etapa == "verificar":
+            assert verificar(antigo, codigos[1], "recuperacao") == 401
+        else:
+            assert antigo.post("/auth/2fa/cadastro/iniciar").status_code == 401
+        assert nome_cookie() not in antigo.cookies
+
+
+@pytest.mark.parametrize("logout", [False, True])
+def test_troca_sem_confirmacao_preserva_fator(
+    cliente: TestClient, gestor: uuid.UUID, logout: bool
+) -> None:
+    iniciar(cliente, GESTORA)
+    segredo, codigos = cadastrar_2fa(cliente, deslocamento=-1)
+    troca = cliente.post(
+        "/auth/2fa/troca/iniciar",
+        json={"tipo": "recuperacao", "codigo": codigos[0], "senha": SENHA},
+    )
+    assert troca.status_code == 202, troca.text
+    pendente = cliente.post("/auth/2fa/cadastro/iniciar")
+    assert pendente.status_code == 200
+    if logout:
+        desafio = cliente.cookies[nome_cookie_desafio()]
+        assert cliente.post("/auth/logout").status_code == 204
+        cliente.cookies.set(nome_cookie_desafio(), desafio)
+        resposta = cliente.post(
+            "/auth/2fa/cadastro/confirmar",
+            json={"codigo": codigo_totp(pendente.json()["chave_manual"], 1)},
+        )
+        assert resposta.status_code == 401
+        assert nome_cookie() not in resposta.cookies
+        assert cliente.get("/auth/me").status_code == 401
+    with novo_cliente() as outro:
+        iniciar(outro, GESTORA)
+        assert verificar(outro, codigos[0], "recuperacao") == 401
+        assert verificar(outro, codigos[1], "recuperacao") == 204
+        iniciar(outro, GESTORA)
+        assert verificar(outro, codigo_totp(segredo, 1)) == 204
+
+
+def test_reset_concorrente_recusa_verificacao(
+    cliente: TestClient,
+    owner_engine: Engine,
+    gestor: uuid.UUID,
+    tenant: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    iniciar(cliente, GESTORA)
+    segredo, _ = cadastrar_2fa(cliente, deslocamento=-1)
+    email = "alvo@exemplo.test"
+    alvo_id = criar_usuario(owner_engine, tenant, email)
+    verificando, resetado = Event(), Event()
+    abrir_original = rotas_2fa.abrir
+
+    def abrir(
+        db: Session, ip: str, desafio_hash: bytes | None = None, sessao_hash: bytes | None = None
+    ) -> Row[Any] | None:
+        if desafio_hash is not None:
+            verificando.set()
+            assert resetado.wait(timeout=10)
+        return abrir_original(db, ip, desafio_hash, sessao_hash)
+
+    with novo_cliente() as alvo, ThreadPoolExecutor(max_workers=1) as pool:
+        iniciar(alvo, email)
+        _, codigos = cadastrar_2fa(alvo)
+        assert alvo.post("/auth/logout").status_code == 204
+        iniciar(alvo, email)
+        monkeypatch.setattr(rotas_2fa, "abrir", abrir)
+        verificacao = pool.submit(verificar, alvo, codigos[0], "recuperacao")
+        try:
+            assert verificando.wait(timeout=10)
+            resposta = cliente.post(
+                f"/usuarios/{alvo_id}/2fa/resetar",
+                json={"senha": SENHA, "codigo_totp": codigo_totp(segredo, 1)},
+            )
+            assert resposta.status_code == 200, resposta.text
+        finally:
+            resetado.set()
+        assert verificacao.result(timeout=10) == 401
+        assert nome_cookie() not in alvo.cookies
+        assert alvo.get("/auth/me").status_code == 401
+
+
+@pytest.fixture
+def configurar_chaveiro(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[str, str], None]]:
+    def configurar(ativa: str, chaves: str) -> None:
+        config = get_settings().model_copy(
+            update={"totp_encryption_key_id": ativa, "totp_encryption_keys": chaves}
+        )
+        monkeypatch.setattr(mfa, "get_settings", lambda: config)
+        mfa._chaveiro.cache_clear()
+
+    yield configurar
+    mfa._chaveiro.cache_clear()
+
+
+_CHAVE = "A" * 43
+
+
+@pytest.mark.parametrize(
+    "chaves",
+    [
+        f"teste:{_CHAVE}!!!!",
+        f"teste:{_CHAVE}=",
+        f"teste:{_CHAVE[:-1]}B",
+        f"teste:{_CHAVE[:-1]}",
+        f"teste:{_CHAVE},teste:{_CHAVE}",
+        f"outra:{_CHAVE}",
+    ],
+)
+def test_configuracao_invalida_impede_subida(
+    chaves: str, configurar_chaveiro: Callable[[str, str], None]
+) -> None:
+    configurar_chaveiro("teste", chaves)
+    with pytest.raises(mfa.ChaveIndisponivel), TestClient(app):
+        pytest.fail("a aplicação aceitou o chaveiro inválido")
+
+
+def test_rotacao_do_chaveiro(configurar_chaveiro: Callable[[str, str], None]) -> None:
+    ids = (uuid.uuid4(), uuid.uuid4(), uuid.uuid4())
+    segredo = mfa.novo_segredo()
+    configurar_chaveiro("teste", f"teste:{_CHAVE}")
+    antigo = mfa.cifrar(segredo, *ids)
+    nova_chave = base64.urlsafe_b64encode(bytes([255]) * 32).decode().rstrip("=")
+    configurar_chaveiro("nova", f"teste:{_CHAVE},nova:{nova_chave}")
+    novo = mfa.cifrar(segredo, *ids)
+    assert novo.chave_id == "nova"
+    assert mfa.decifrar(antigo, *ids) == segredo
+    assert mfa.decifrar(novo, *ids) == segredo
+    configurar_chaveiro("nova", f"nova:{nova_chave}")
+    with pytest.raises(mfa.ChaveIndisponivel):
+        mfa.decifrar(antigo, *ids)
