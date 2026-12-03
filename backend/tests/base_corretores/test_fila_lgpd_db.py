@@ -131,7 +131,7 @@ def test_desfazer_recusa_corretor_anonimizado(
     assert "corretor anonimizado" in str(erro.value.orig)
 
 
-def test_retencao_90_dias_e_expiracao_de_1_ano(
+def test_retencao_90_dias_1_ano_e_2_anos(
     owner_engine: Engine, app_engine: Engine, tenant: uuid.UUID, tmp_path: Path,
     gestor_p: Pessoa, capsys: pytest.CaptureFixture[str],
 ) -> None:  # fmt: skip
@@ -157,6 +157,14 @@ def test_retencao_90_dias_e_expiracao_de_1_ano(
     assert (v.decisao, v.resolvido_por, v.payload) == ("expirado", None, {"expurgado": velho})
     assert [r.acao for r in auditoria(owner_engine, velho)] == ["expirar"]
     assert fila(owner_engine, novo).resolvido_em is None
+
+    with owner_engine.begin() as conn:
+        conn.execute(text("UPDATE fila_revisao SET resolvido_em = now() - interval '3 years'"
+                          " WHERE id = :f"), {"f": m})  # fmt: skip
+    assert cli.main(["expurgar-fila-revisao"]) == 0
+    f = fila(owner_engine, m)
+    assert f.payload == {"expurgado": m}
+    assert f.decisao == "aprovar:2" and f.resolvido_por == gestor_p.id
 
 
 def contar(app_engine: Engine, pessoa: Pessoa | None, tenant: uuid.UUID, sql: str) -> int:
