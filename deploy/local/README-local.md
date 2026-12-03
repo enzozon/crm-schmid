@@ -45,6 +45,7 @@ desenvolvimento (por exemplo `python3 -c "import secrets; print(secrets.token_ur
 - `DATABASE_URL` (papel `crm_app`, banco `crm_producao`)
 - `AUTH_DATABASE_URL` (papel `crm_auth`, banco `crm_producao`)
 - `AUTH_SECRET`
+- `DOMINIO_EMAIL_INTERNO=tschmid.com.br`
 - `TOTP_ENCRYPTION_KEYS`
 - `TOTP_ENCRYPTION_KEY_ID`
 

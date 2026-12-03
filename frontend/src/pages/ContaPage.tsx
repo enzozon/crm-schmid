@@ -51,9 +51,11 @@ export function ContaPage() {
         <section className="auth-card form-stack">
           <h1 ref={tituloRef} tabIndex={-1}>Minha conta</h1>
           {erro && <p role="alert">{erro}</p>}
-          {user?.mfa_pendente ? (
+          {user?.mfa_pendente || user?.mfa_dispensado ? (
             <>
-              <p>2FA pendente{user.mfa_carencia_ate && ` até ${new Date(user.mfa_carencia_ate).toLocaleString('pt-BR')}`}.</p>
+              {user.mfa_dispensado
+                ? <p>2FA opcional nesta fase. Você pode ativá-lo agora.</p>
+                : <p>2FA pendente{user.mfa_carencia_ate && ` até ${new Date(user.mfa_carencia_ate).toLocaleString('pt-BR')}`}.</p>}
               <a className="btn btn-primary" href="/entrar?configurar-2fa">Configurar 2FA com minha senha</a>
             </>
           ) : (

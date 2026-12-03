@@ -165,6 +165,8 @@ def test_funcoes_endurecidas(owner_engine: Engine, auth_engine: Engine) -> None:
         "auth_2fa_consumir_prova",
         "auth_2fa_reset_operacional",
         "auth_2fa_expurgar",
+        "auth_mfa_politica",  # spec 015: operador
+        "auth_mfa_dispensado",
     }
     app = {"auth_sessao", "auth_encerrar_sessao", "auth_mfa_estado"}
     assert internas | app <= {f.proname for f in funcoes}
