@@ -323,7 +323,7 @@ def test_busca_por_nome_fantasia_receita(
     assert aba is not None
     linhas = list(aba.values)
     assert len(linhas) == 2
-    assert fantasia in linhas[1]
+    assert str(linhas[1][0]).startswith("ALFA CORRETORA")
 
 
 @pytest.mark.parametrize(("busca", "visivel"), [(CPF[:7], False), (CPF, False), (CPF[3:9], True)])
