@@ -95,7 +95,8 @@ def test_exporta_contrato(
     assert all(set(c) == CORRETOR for c in d["corretores"])
     assert impresso == f"Corretores: {len(d['corretores'])}; fila: {len(d['fila'])}\n"
     ordens = [s["ordem"] for s in d["seguradoras"]]
-    assert ordens == sorted(ordens) and len(ordens) >= 13 and d["seguradoras"][0] == {
+    assert ordens == list(range(1, 14))
+    assert d["seguradoras"][0] == {
         "codigo": "bradesco", "nome": "Bradesco", "ordem": 1,
     }  # fmt: skip
     assert all(c["cnpj"] is None or len(c["cnpj"]) in (14, 18) for c in d["corretores"]) and any(
