@@ -1,11 +1,49 @@
-# Spec 014 — Staging e deploy (Oracle Cloud Free)
+# Spec 014 — Hospedagem e deploy (Fase 1: notebook + Cloudflare; Fase 2: VPS)
 
-- **Status:** aprovada (Enzo, 2026-12-03); revisada com a revisão adversarial
+- **Status:** Fase 2 aprovada (Enzo, 2026-12-03); Fase 1 (notebook + Cloudflare Tunnel) aguardando aprovação
 - **Issue:** #15
 - **Tamanho (/maestro):** crítica (integração externa, segredos, migração no deploy)
 - **Autor / data:** orquestrador — 2026-12-03
 
-## Objetivo
+## Fase 1 (atual): produção interna no notebook + Cloudflare Tunnel
+Decisão do Enzo (2026-12-03): antes de pagar a VPS, o CRM interno roda no notebook (WSL2) com **dados reais** (produção Bradesco e base de corretores), sem custo. Só a equipe interna acessa. O staging da Oracle descrito abaixo vira a **Fase 2**: os mesmos scripts servem para a VPS paga.
+
+### Arquitetura
+- `crm.tschmid.com.br` → Cloudflare (DNS do domínio transferido da GoDaddy para a Cloudflare, plano grátis) → **Cloudflare Tunnel** (`cloudflared` no WSL, conexão só de saída, nenhuma porta aberta no notebook) → Caddy em `127.0.0.1:8080` (front estático + `handle_path /api/*` → uvicorn `127.0.0.1:8000`).
+- **Cloudflare Access** na frente de todo o hostname: só os e-mails da equipe interna (lista mantida pelo Enzo), código por e-mail, sessão de 24 h. O login do CRM com 2FA continua valendo por trás.
+- Banco **`crm_producao`** novo no Postgres local, criado do zero com `alembic upgrade head` e os mesmos papéis. Não reutiliza `crm_base_corretores_dados` nem bancos de worktree.
+- `APP_ENV=production` (HSTS, sem `/docs`), segredos novos (`AUTH_SECRET`, chaves TOTP) gerados pelo Enzo em `~/.config/secrets/crm-producao.env`, nunca no repositório.
+- IP real do cliente: o Caddy confia só em `127.0.0.1` (cloudflared) e usa `Cf-Connecting-IP`; `TRUSTED_PROXY=127.0.0.1`. Critério: dois IPs externos diferentes gravam IPs diferentes.
+- `cloudflared`, `caddy` e o backend instalados via `mise` (sem sudo) e rodando como serviços **systemd de usuário** no WSL; o Enzo configura o WSL para iniciar com o Windows e o Windows para não suspender com o carregador ligado.
+
+### Atualização
+- `deploy/local/atualizar.sh <sha>`: rodado pelo Enzo depois de um merge. Recusa SHA fora da `main`; `pg_dump` antes de migrar; release em pasta própria + symlink atômico (mesma lógica do `crm-deploy`); `alembic upgrade head`; restart; health; volta o symlink se falhar. Sem deploy automático nesta fase.
+
+### Dados reais
+- Carga feita **só pelo Enzo**, no terminal dele, com `deploy/local/carregar_dados.sh`: copia as tabelas definidas (lista a confirmar com a sessão da base de corretores) do banco de origem local para `crm_producao` com `pg_dump --data-only --table ...` | `psql`, sem arquivos intermediários fora de `~/.local/state/crm` (0700). Testado pelos agentes só com dados fictícios. Nenhum agente roda a carga nem lê o resultado.
+- Backup: `pg_dump -Fc` diário criptografado com `age` (chave pública no script; chave privada só com o Enzo, fora do notebook) para `~/.local/state/crm/backup` (7 cópias) e cópia no HD externo/Windows pelo `backup-hd.sh` já existente. Teste de restauração documentado.
+- Logs sem dado pessoal (regra já existente); logs do Caddy e do cloudflared sem corpo de requisição.
+
+### DNS (GoDaddy → Cloudflare)
+1. Enzo cria a conta Cloudflare (grátis) e adiciona `tschmid.com.br`; a Cloudflare importa os registros.
+2. Antes de trocar os nameservers, Enzo confere registro a registro com a lista do painel GoDaddy: MX (`smtp.secureserver.net`, `mailstore1.secureserver.net`), TXT SPF (`v=spf1 include:secureserver.net -all`), `_dmarc`, DKIM do Titan, `autodiscover`/CNAMEs de e-mail, `www` e apex. Registros de e-mail ficam **DNS only** (nuvem cinza).
+3. Troca dos nameservers na GoDaddy para os da Cloudflare; depois, teste de envio e recebimento de e-mail.
+4. O túnel cria o CNAME `crm` automaticamente.
+
+### Riscos aceitos na Fase 1
+- Notebook desligado, suspenso ou sem internet = CRM fora do ar.
+- Dados reais no SSD do notebook: depende da criptografia do disco do Windows (BitLocker — Enzo confirma que está ligado) e do backup criptografado.
+- Sem staging separado: mudanças vão direto para `crm_producao` após o merge; mitigado por CI, revisão, `pg_dump` antes de cada atualização e rollback do symlink.
+
+### Critérios de aceite da Fase 1
+- **Dado** um e-mail fora da lista **quando** acessa `crm.tschmid.com.br` **então** o Cloudflare Access bloqueia antes do CRM.
+- **Dado** a equipe interna **quando** acessa **então** vê o CRM com HTTPS e entra com senha + 2FA.
+- Nenhuma porta do notebook fica aberta para fora (o túnel é só de saída).
+- E-mail Titan envia e recebe depois da troca de DNS.
+- `atualizar.sh` com migração com erro mantém a versão anterior no ar; com sucesso, gera `pg_dump` antes.
+- Backup criptografado diário existe e foi restaurado uma vez num banco de teste.
+
+## Objetivo (Fase 2)
 Ter um staging público com HTTPS em `crm-staging.tschmid.com.br`, atualizado automaticamente a cada merge na `main`, para testar o CRM fora do notebook. O workflow já deixa preparado o environment `production` (`crm.tschmid.com.br`), com aprovação manual, mas sem servidor até a contratação da VPS.
 
 ## Decisões
