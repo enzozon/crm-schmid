@@ -103,8 +103,19 @@ def listar(db: DbDep) -> list[UsuarioOut]:
     return [UsuarioOut.model_validate(dict(linha)) for linha in linhas]
 
 
+def _validar_dominio(email: str, papel: str, dominio: str) -> None:
+    if dominio and papel != "corretor" and email.rpartition("@")[2] != dominio:
+        raise HTTPException(422, detail="dominio_nao_permitido")
+
+
+def _dominio_interno() -> str:
+    return seguranca.canonizar_email(get_settings().dominio_email_interno)
+
+
 @router.post("/convites", status_code=201, responses={409: {}})
 def convidar(dados: ConviteIn, request: Request, db: DbGestorAuthDep) -> ConviteCriadoOut:
+    email = seguranca.canonizar_email(dados.email)
+    _validar_dominio(email, dados.papel, _dominio_interno())
     token = seguranca.novo_token()
     with erros_de_negocio():
         criado = db.execute(
@@ -113,7 +124,7 @@ def convidar(dados: ConviteIn, request: Request, db: DbGestorAuthDep) -> Convite
                 "auth_convidar(:e, :n, CAST(:p AS papel_usuario), :h, :ip)"
             ),
             {
-                "e": seguranca.canonizar_email(dados.email),
+                "e": email,
                 "n": dados.nome.strip(),
                 "p": dados.papel,
                 "h": seguranca.hash_token(token),
@@ -183,7 +194,26 @@ def _novo_link(
 
 
 @router.post("/{usuario_id}/convite", status_code=201, responses={404: {}, 409: {}})
-def reemitir_convite(usuario_id: uuid.UUID, request: Request, db: DbGestorAuthDep) -> ConviteOut:
+def reemitir_convite(
+    usuario_id: uuid.UUID,
+    request: Request,
+    db: DbGestorAuthDep,
+    leitura: DbDep,
+    gestor: UsuarioAtualDep,
+) -> ConviteOut:
+    dominio = _dominio_interno()
+    if dominio:
+        # Mesmo advisory de auth_exige_gestor, na conexão que grava o convite.
+        # Serializa a leitura do papel com as mudanças de usuário e a reemissão.
+        db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended('auth_gestores:' || :t, 0))"),
+            {"t": str(gestor.tenant_id)},
+        )
+        alvo = leitura.execute(
+            text("SELECT email, papel FROM usuarios WHERE id = :u"), {"u": usuario_id}
+        ).one_or_none()
+        if alvo is not None:
+            _validar_dominio(seguranca.canonizar_email(alvo.email), alvo.papel, dominio)
     return _novo_link(_REEMITIR, usuario_id, request, db)
 
 

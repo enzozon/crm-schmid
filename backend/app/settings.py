@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     totp_encryption_key_id: str | None = None
     # Origem exata do frontend: CSRF (Origin) e CORS com credenciais.
     frontend_origin: str | None = None
+    dominio_email_interno: str = ""
     # IP do proxy reverso confiável; só com ele o X-Forwarded-For é lido.
     trusted_proxy: str | None = None
 
