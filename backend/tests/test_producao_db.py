@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from time import perf_counter
 from typing import Any
 
 import pytest
@@ -706,6 +707,51 @@ def pa_publicado(
         pendentes = preparar(conn, importacao)
         publicar(conn, importacao)
     return importacao, pendentes
+
+
+def test_previa_bi_com_50_mil_parcelas_pa(
+    app_engine: Engine, equipe: dict[str, Pessoa], corretores: dict[str, uuid.UUID]
+) -> None:
+    nome = "CORRETORA FICTICIA COM NOME MAIS EXTENSO"
+    with app_engine.begin() as conn:
+        entrar(conn, equipe["gestor"])
+        pa = nova_previa(
+            conn,
+            fonte="premio_aceito_xls",
+            referencia=COMPETENCIA,
+            resumo={"estrutura_completa": True, "total_confere": "nao_aplicavel"},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO premio_aceito_parcelas (tenant_id, importacao_id, linha_origem,"
+                " competencia, documento_corretor, nome_corretor, ramo, apolice, parcela, premio)"
+                " SELECT app_current_tenant(), :pa, n, :competencia, :doc, :nome, 'AUT',"
+                " n::text, '1', 100 FROM generate_series(1, 50000) AS n"
+            ),
+            {"pa": pa, "competencia": COMPETENCIA, "doc": DOC_X, "nome": nome},
+        )
+        assert preparar(conn, pa) == {}
+        publicar(conn, pa)
+
+        bi = nova_previa(conn, fonte="bi_xlsx")
+        linhas_mapa(conn, bi, [nome[:32], *(f"Sem candidato {n}" for n in range(1, 1300))])
+        conn.execute(text("SET LOCAL statement_timeout = '10s'"))
+        inicio = perf_counter()
+        pendentes = preparar(conn, bi)
+        duracao = perf_counter() - inicio
+        print(f"Prévia BI: {duracao:.3f} s")
+        assert duracao < 10
+        assert pendentes == dict.fromkeys(range(1, 1300), "sem_candidato")
+        assert (
+            conn.execute(
+                text(
+                    "SELECT corretor_id FROM producao_corretor"
+                    " WHERE importacao_id = :bi AND linha_origem = 0"
+                ),
+                {"bi": bi},
+            ).scalar_one()
+            == corretores["x"]
+        )
 
 
 def test_pa_e_carteira_colidem_apos_corte_do_nome(

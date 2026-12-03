@@ -80,6 +80,46 @@ _APRENDER = """
 """
 
 
+_CANDIDATOS_PREVIA = """
+    FOR v_linha, v_chave, v_repetida, v_cands IN
+        WITH nomes_pa AS (
+            SELECT DISTINCT pp.nome_corretor, pp.documento_corretor
+              FROM public.premio_aceito_parcelas pp
+              JOIN public.importacoes_producao i
+                ON (i.tenant_id, i.id) = (pp.tenant_id, pp.importacao_id)
+             WHERE pp.tenant_id = v_tenant AND i.situacao IN ('ativo', 'substituido')
+        ), candidatos AS (
+            SELECT public.producao_chave(CASE WHEN v_imp.fonte = 'bi_xlsx'
+                       THEN left(btrim(c.nome), 32) ELSE c.nome END) AS chave, c.id
+              FROM public.corretores c
+             WHERE c.tenant_id = v_tenant AND c.anonimizado_em IS NULL
+            UNION
+            SELECT public.producao_chave(CASE WHEN v_imp.fonte = 'bi_xlsx'
+                       THEN left(btrim(p.nome_corretor), 32) ELSE p.nome_corretor END), c.id
+              FROM nomes_pa p
+              JOIN public.corretores c ON c.tenant_id = v_tenant
+                                     AND c.documento = p.documento_corretor
+             WHERE c.anonimizado_em IS NULL
+        ), por_chave AS (
+            SELECT chave, array_agg(id ORDER BY id) AS ids FROM candidatos GROUP BY chave
+        ), linhas AS (
+            SELECT pc.linha_origem, min(pc.chave_origem) AS chave,
+                   bool_or(EXISTS (
+                       SELECT 1 FROM public.producao_corretor o
+                        WHERE o.importacao_id = p_importacao AND o.chave_origem = pc.chave_origem
+                          AND o.produto = pc.produto AND o.periodo = pc.periodo
+                          AND o.linha_origem <> pc.linha_origem)) AS repetida
+              FROM public.producao_corretor pc
+             WHERE pc.tenant_id = v_tenant AND pc.importacao_id = p_importacao
+             GROUP BY pc.linha_origem
+        )
+        SELECT l.linha_origem, l.chave, l.repetida, coalesce(p.ids, ARRAY[]::uuid[])
+          FROM linhas l LEFT JOIN por_chave p USING (chave)
+         ORDER BY l.linha_origem
+    LOOP
+"""
+
+
 def _previa_original() -> str:
     inicio = _FUNCOES.index("CREATE FUNCTION public.producao_preparar_previa(")
     fim = _FUNCOES.index("$$;", inicio) + len("$$;")
@@ -95,32 +135,20 @@ def upgrade() -> None:
     previa = previa.replace(
         "    v_depara uuid;", "    v_depara uuid;\n    v_automatico_pa boolean;"
     )
-    previa = (
-        previa.replace(
-            "public.producao_chave(c.nome) = v_chave",
-            """public.producao_chave(CASE WHEN v_imp.fonte = 'bi_xlsx'
-                               THEN left(btrim(c.nome), 32)
-                               ELSE c.nome END) = v_chave""",
-        )
-        .replace(
-            "public.producao_chave(pp.nome_corretor) = v_chave",
-            """public.producao_chave(CASE WHEN v_imp.fonte = 'bi_xlsx'
-                               THEN left(btrim(pp.nome_corretor), 32)
-                               ELSE pp.nome_corretor END) = v_chave""",
-        )
-        .replace(
-            "SELECT v.corretor_id INTO v_depara",
-            "SELECT v.corretor_id, v.automatico_pa INTO v_depara, v_automatico_pa",
-        )
-        .replace(
-            "        IF v_repetida THEN\n",
-            """        IF v_imp.fonte = 'bi_xlsx' AND cardinality(v_cands) > 1
+    inicio = previa.index("    FOR v_linha, v_chave, v_repetida IN")
+    fim = previa.index("        SELECT v.corretor_id INTO", inicio)
+    previa = previa[:inicio] + _CANDIDATOS_PREVIA + previa[fim:]
+    previa = previa.replace(
+        "SELECT v.corretor_id INTO v_depara",
+        "SELECT v.corretor_id, v.automatico_pa INTO v_depara, v_automatico_pa",
+    ).replace(
+        "        IF v_repetida THEN\n",
+        """        IF v_imp.fonte = 'bi_xlsx' AND cardinality(v_cands) > 1
            AND (v_repetida OR v_automatico_pa) THEN
             v_motivo := 'ambiguo';
         ELSIF v_repetida AND (v_imp.fonte <> 'bi_xlsx'
               OR (v_depara IS NULL AND cardinality(v_cands) = 0)) THEN
 """,
-        )
     )
     op.execute(previa)
     publicar = _PUBLICAR.replace(
