@@ -61,7 +61,13 @@ def test_cifra_repeticao_e_recuperacao_concorrente(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     iniciar(cliente, GESTORA)
-    segredo, codigos = cadastrar_2fa(cliente, deslocamento=1)
+    cadastro = cliente.post("/auth/2fa/cadastro/iniciar")
+    assert cadastro.status_code == 200
+    segredo = cadastro.json()["chave_manual"]
+    codigo_usado = codigo_totp(segredo, 1)
+    confirmacao = cliente.post("/auth/2fa/cadastro/confirmar", json={"codigo": codigo_usado})
+    assert confirmacao.status_code == 200
+    codigos = confirmacao.json()["codigos_recuperacao"]
     assert len(set(codigos)) == 10
     with owner_engine.connect() as conn:
         cifra = conn.execute(text("SELECT cifra FROM auth_totp")).scalar_one()
@@ -71,7 +77,7 @@ def test_cifra_repeticao_e_recuperacao_concorrente(
     with novo_cliente() as a, novo_cliente() as b:
         for c in (a, b):
             assert iniciar(c, GESTORA)["etapa"] == "verificar"
-        assert verificar(a, codigo_totp(segredo, 1)) == 401
+        assert verificar(a, codigo_usado) == 401
         with ThreadPoolExecutor(max_workers=2) as pool:
             resultados = list(pool.map(lambda c: verificar(c, codigos[0], "recuperacao"), (a, b)))
         assert sorted(resultados) == [204, 401]
