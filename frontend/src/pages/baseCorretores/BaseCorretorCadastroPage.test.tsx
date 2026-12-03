@@ -734,4 +734,187 @@ describe('BaseCorretorCadastroPage (/base-corretores/nova e /:id/editar)', () =>
     expect(screen.getByLabelText('Nome fantasia')).toHaveValue('');
     expect(screen.getByLabelText('Razão social *')).toHaveValue('RAZAO DIGITADA DURANTE CONSULTA');
   });
+
+  it('permite salvar edição não relacionada em corretora ativa sem SUSEP, mas valida se etapa mudar para ativo ou SUSEP for alterada', async () => {
+    const cid = '22222222-2222-4222-8222-222222222222';
+    window.history.replaceState(null, '', `/base-corretores/${cid}/editar`);
+
+    const corretoraSemSusep = makeCorretor({
+      id: cid,
+      etapa: 'ativo',
+      susep: null,
+      ultima_visita: '2026-11-10',
+    });
+
+    let patchCorretorBody: Record<string, unknown> | null = null;
+    let patchContatoBody: Record<string, unknown> | null = null;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse(GESTOR_ME);
+      }
+      if (url.endsWith('/base-corretores/seguradoras')) {
+        return jsonResponse(SEGURADORAS);
+      }
+      if (url.endsWith('/usuarios/responsaveis')) {
+        return jsonResponse(RESPONSAVEIS);
+      }
+      if (url.endsWith(`/corretores/${cid}`) && method === 'GET') {
+        return jsonResponse(corretoraSemSusep);
+      }
+      if (url.endsWith(`/corretores/${cid}`) && method === 'PATCH') {
+        patchCorretorBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return jsonResponse({ ...corretoraSemSusep, ...patchCorretorBody });
+      }
+      if (url.endsWith(`/base-corretores/${cid}`) && method === 'GET') {
+        return jsonResponse({
+          id: cid,
+          situacoes: [],
+          contatos: [
+            {
+              id: 'ct-1',
+              nome: 'Joana Sócia',
+              cargo: null,
+              telefone: '(27) 99999-1111',
+              email: null,
+              principal: true,
+            },
+          ],
+          ultima_visita: '2026-11-10',
+          intervalo_visita_dias: 30,
+          proxima_visita: '2026-12-10',
+        });
+      }
+      if (url.endsWith(`/base-corretores/${cid}/contatos/ct-1`) && method === 'PATCH') {
+        patchContatoBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return jsonResponse({
+          id: 'ct-1',
+          nome: 'Joana Atualizada',
+          cargo: null,
+          telefone: '(27) 99999-1111',
+          email: null,
+          principal: true,
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    const { unmount } = render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Editar corretora' })).toBeInTheDocument();
+
+    // 1. Se alterar a SUSEP para um valor inválido, continua bloqueando
+    fireEvent.change(screen.getByLabelText(/^SUSEP/), { target: { value: 'abc' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar alterações' }));
+    expect(await screen.findByText('Código SUSEP inválido.')).toBeInTheDocument();
+    expect(patchCorretorBody).toBeNull();
+
+    // 2. Ao restaurar SUSEP vazia (sem alterar etapa/SUSEP) e editar visita + contato, salva normalmente
+    fireEvent.change(screen.getByLabelText(/^SUSEP/), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Última visita'), { target: { value: '2026-11-25' } });
+    fireEvent.change(screen.getByLabelText('Nome do contato'), {
+      target: { value: 'Joana Atualizada' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar alterações' }));
+
+    await waitFor(() => {
+      expect(window.location.pathname).toBe(`/corretores/${cid}`);
+    });
+    expect(patchCorretorBody).toEqual(
+      expect.objectContaining({ ultima_visita: '2026-11-25', etapa: 'ativo' }),
+    );
+    expect(patchCorretorBody).not.toHaveProperty('susep');
+    expect(patchContatoBody).toEqual(expect.objectContaining({ nome: 'Joana Atualizada' }));
+
+    unmount();
+
+    // 3. Prospecto sem SUSEP: mudar etapa para "ativo" continua exigindo SUSEP
+    window.history.replaceState(null, '', `/base-corretores/${cid}/editar`);
+    vi.restoreAllMocks();
+    const prospectoSemSusep = makeCorretor({ id: cid, etapa: 'prospecto', susep: null });
+    let patchChamadoProspecto = false;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);
+      if (url.endsWith('/base-corretores/seguradoras')) return jsonResponse(SEGURADORAS);
+      if (url.endsWith('/usuarios/responsaveis')) return jsonResponse(RESPONSAVEIS);
+      if (url.endsWith(`/corretores/${cid}`) && method === 'GET') {
+        return jsonResponse(prospectoSemSusep);
+      }
+      if (url.endsWith(`/corretores/${cid}`) && method === 'PATCH') {
+        patchChamadoProspecto = true;
+        return jsonResponse(prospectoSemSusep);
+      }
+      if (url.endsWith(`/base-corretores/${cid}`) && method === 'GET') {
+        return jsonResponse({
+          id: cid,
+          situacoes: [],
+          contatos: [],
+          ultima_visita: null,
+          intervalo_visita_dias: null,
+          proxima_visita: null,
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    const { unmount: unmount2 } = render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Editar corretora' })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Etapa'), { target: { value: 'ativo' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar alterações' }));
+
+    expect(
+      await screen.findByText('SUSEP é obrigatória para corretora ativa.'),
+    ).toBeInTheDocument();
+    expect(patchChamadoProspecto).toBe(false);
+
+    unmount2();
+
+    // 4. Corretora ativa com SUSEP preenchida: limpar a SUSEP continua bloqueando
+    window.history.replaceState(null, '', `/base-corretores/${cid}/editar`);
+    vi.restoreAllMocks();
+    const ativaComSusep = makeCorretor({ id: cid, etapa: 'ativo', susep: '202010000' });
+    let patchChamadoLimpar = false;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);
+      if (url.endsWith('/base-corretores/seguradoras')) return jsonResponse(SEGURADORAS);
+      if (url.endsWith('/usuarios/responsaveis')) return jsonResponse(RESPONSAVEIS);
+      if (url.endsWith(`/corretores/${cid}`) && method === 'GET') {
+        return jsonResponse(ativaComSusep);
+      }
+      if (url.endsWith(`/corretores/${cid}`) && method === 'PATCH') {
+        patchChamadoLimpar = true;
+        return jsonResponse(ativaComSusep);
+      }
+      if (url.endsWith(`/base-corretores/${cid}`) && method === 'GET') {
+        return jsonResponse({
+          id: cid,
+          situacoes: [],
+          contatos: [],
+          ultima_visita: null,
+          intervalo_visita_dias: null,
+          proxima_visita: null,
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Editar corretora' })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/^SUSEP/), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar alterações' }));
+
+    expect(
+      await screen.findByText('SUSEP é obrigatória para corretora ativa.'),
+    ).toBeInTheDocument();
+    expect(patchChamadoLimpar).toBe(false);
+  });
 });

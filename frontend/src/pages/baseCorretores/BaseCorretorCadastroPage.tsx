@@ -510,6 +510,8 @@ export function BaseCorretorCadastroPage({
     setForm((prev) => ({ ...prev, [key]: value }));
     if (key in errors) {
       setErrors((prev) => ({ ...prev, [key]: undefined }));
+    } else if (key === 'etapa' && errors.susep) {
+      setErrors((prev) => ({ ...prev, susep: undefined }));
     }
   };
 
@@ -725,10 +727,17 @@ export function BaseCorretorCadastroPage({
       }
     }
 
-    if (form.etapa === 'ativo' && !trimmedSusep) {
-      nextErrors.susep = 'SUSEP é obrigatória para corretora ativa.';
-    } else if (trimmedSusep && !validarSusep(trimmedSusep)) {
-      nextErrors.susep = 'Código SUSEP inválido.';
+    const susepOriginal = (loadedCorretor?.susep ?? '').trim();
+    const mudouEtapaParaAtivo =
+      form.etapa === 'ativo' && (isCreating || loadedCorretor?.etapa !== 'ativo');
+    const alterouSusep = isCreating ? trimmedSusep.length > 0 : trimmedSusep !== susepOriginal;
+
+    if (mudouEtapaParaAtivo || alterouSusep) {
+      if (form.etapa === 'ativo' && !trimmedSusep) {
+        nextErrors.susep = 'SUSEP é obrigatória para corretora ativa.';
+      } else if (trimmedSusep && !validarSusep(trimmedSusep)) {
+        nextErrors.susep = 'Código SUSEP inválido.';
+      }
     }
 
     if (isCreating && canManage && !form.responsavel_id) {
@@ -826,7 +835,7 @@ export function BaseCorretorCadastroPage({
           nome: trimmedNome,
           ...(isPj ? { nome_fantasia: optionalText(form.nome_fantasia) } : {}),
           ...(docDigitos ? { documento: docDigitos } : {}),
-          susep: optionalText(form.susep),
+          ...(alterouSusep ? { susep: optionalText(form.susep) } : {}),
           cidade: optionalText(form.cidade),
           bairro: optionalText(form.bairro),
           uf: optionalText(form.uf),
@@ -974,6 +983,9 @@ export function BaseCorretorCadastroPage({
 
   const receitaBadge = badgeSituacaoReceita(situacaoReceita);
   const receitaAtiva = situacaoReceita?.trim().toUpperCase() === 'ATIVA';
+  const susepObrigatoria =
+    form.etapa === 'ativo' &&
+    (!persistedId || loadedCorretor?.etapa !== 'ativo' || Boolean(loadedCorretor?.susep?.trim()));
 
   if (loading) {
     return (
@@ -1293,7 +1305,7 @@ export function BaseCorretorCadastroPage({
 
               <div className="field cadastro-col-4">
                 <label htmlFor={susepId} className="field-label">
-                  SUSEP{form.etapa === 'ativo' ? ' *' : ''}
+                  SUSEP{susepObrigatoria ? ' *' : ''}
                 </label>
                 <input
                   ref={susepRef}
