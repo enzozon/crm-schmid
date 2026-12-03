@@ -27,6 +27,7 @@ describe('ContaPage (/minha-conta)', () => {
           papel: 'gestor',
           mfa_ativo: true,
           mfa_pendente: false,
+          mfa_dispensado: false,
         });
       }
       if (url.endsWith('/auth/2fa/troca/iniciar')) {

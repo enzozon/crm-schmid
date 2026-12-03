@@ -153,7 +153,7 @@
           "auth"
         ],
         "summary": "Convite Aceitar",
-        "description": "Grava a senha e consome o convite; a sess\u00e3o s\u00f3 vem depois do cadastro do 2FA.",
+        "description": "Grava a senha e consome o convite; a sess\u00e3o vem do cadastro do 2FA (ou j\u00e1, se dispensado).",
         "operationId": "convite_aceitar_auth_convites_aceitar_post",
         "requestBody": {
           "content": {
@@ -6683,7 +6683,8 @@
             "type": "string",
             "enum": [
               "verificar",
-              "cadastrar"
+              "cadastrar",
+              "concluido"
             ],
             "title": "Etapa"
           },
@@ -8188,6 +8189,11 @@
             "maxLength": 256,
             "minLength": 12,
             "title": "Senha"
+          },
+          "configurar_2fa": {
+            "type": "boolean",
+            "title": "Configurar 2Fa",
+            "default": false
           }
         },
         "type": "object",
@@ -8262,6 +8268,11 @@
               }
             ],
             "title": "Mfa Carencia Ate"
+          },
+          "mfa_dispensado": {
+            "type": "boolean",
+            "title": "Mfa Dispensado",
+            "default": false
           }
         },
         "type": "object",

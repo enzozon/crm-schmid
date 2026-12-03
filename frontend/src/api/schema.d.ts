@@ -86,7 +86,7 @@ export interface paths {
         put?: never;
         /**
          * Convite Aceitar
-         * @description Grava a senha e consome o convite; a sessão só vem depois do cadastro do 2FA.
+         * @description Grava a senha e consome o convite; a sessão vem do cadastro do 2FA (ou já, se dispensado).
          */
         post: operations["convite_aceitar_auth_convites_aceitar_post"];
         delete?: never;
@@ -1815,7 +1815,7 @@ export interface components {
              * Etapa
              * @enum {string}
              */
-            etapa: "verificar" | "cadastrar";
+            etapa: "verificar" | "cadastrar" | "concluido";
             /**
              * Expira Em
              * Format: date-time
@@ -2209,6 +2209,11 @@ export interface components {
             email: string;
             /** Senha */
             senha: string;
+            /**
+             * Configurar 2Fa
+             * @default false
+             */
+            configurar_2fa: boolean;
         };
         /** LoteSaida */
         LoteSaida: {
@@ -2244,6 +2249,11 @@ export interface components {
             mfa_pendente: boolean;
             /** Mfa Carencia Ate */
             mfa_carencia_ate?: string | null;
+            /**
+             * Mfa Dispensado
+             * @default false
+             */
+            mfa_dispensado: boolean;
         };
         /** MixProdutoItem */
         MixProdutoItem: {

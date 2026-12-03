@@ -54,7 +54,7 @@ function AppRoutes() {
   }
 
   if (location.pathname === '/entrar') {
-    if (status === 'authenticated' && !(user?.mfa_pendente && location.search === '?configurar-2fa')) {
+    if (status === 'authenticated' && !((user?.mfa_pendente || user?.mfa_dispensado) && location.search === '?configurar-2fa')) {
       return <Redirect to={user?.papel === 'corretor' ? '/portal' : '/'} />;
     }
     return <LoginPage />;

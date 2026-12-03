@@ -132,9 +132,14 @@ export function LoginPage() {
 
     setSubmitting(true);
     try {
-      const etapa = await login({ email: trimmedEmail, senha });
+      const etapa = await login({
+        email: trimmedEmail,
+        senha,
+        configurar_2fa: location.search === '?configurar-2fa',
+      });
       setSenha('');
-      setDesafio(etapa);
+      if (etapa.etapa === 'concluido') await concluir();
+      else setDesafio(etapa);
     } catch (error) {
       if (error instanceof ApiError) {
         if (error.status === 429) {
