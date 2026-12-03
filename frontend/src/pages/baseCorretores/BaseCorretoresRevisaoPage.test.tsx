@@ -477,4 +477,227 @@ describe('BaseCorretoresRevisaoPage (/base-corretores/revisao)', () => {
     expect(await within(row205).findByText('Aprovado')).toBeInTheDocument();
     expect(within(row205).getByRole('button', { name: 'Desfazer' })).toBeInTheDocument();
   });
+
+  it('recarrega total e ajusta a paginação após decisões sem pular itens deslocados no offset', async () => {
+    window.history.replaceState(null, '', '/base-corretores/revisao');
+
+    const pendentes = Array.from({ length: 55 }, (_, idx) => {
+      const id = idx + 1;
+      return {
+        id,
+        tipo: 'sem_cnpj',
+        corretor_id: null,
+        corretor_nome: null,
+        resumo: `linha ${id}; nome: CORRETORA ${id}`,
+        candidato: null,
+        pre_aprovado: false,
+      };
+    });
+
+    const paginasSolicitadas: number[] = [];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          id: 'u-gestor',
+          nome: 'Ana Gestora',
+          email: 'ana@exemplo.test',
+          papel: 'gestor',
+        });
+      }
+
+      const decisaoMatch = /\/base-corretores\/revisao\/(\d+)\/decisao$/.exec(url);
+      if (decisaoMatch && method === 'POST') {
+        const id = Number(decisaoMatch[1]);
+        const pos = pendentes.findIndex((it) => it.id === id);
+        if (pos >= 0) {
+          pendentes.splice(pos, 1);
+        }
+        return jsonResponse({ id, decisao: 'ignorar' });
+      }
+
+      if (url.includes('/base-corretores/revisao')) {
+        const parsed = new URL(url);
+        const pag = Number(parsed.searchParams.get('pagina') ?? '1');
+        const porPagina = Number(parsed.searchParams.get('por_pagina') ?? '50');
+        paginasSolicitadas.push(pag);
+        const offset = (pag - 1) * porPagina;
+        return jsonResponse({
+          abas: { sem_cnpj: pendentes.length },
+          itens: pendentes.slice(offset, offset + porPagina),
+          total: pendentes.length,
+        });
+      }
+
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+
+    expect(await screen.findByText('#1')).toBeInTheDocument();
+    expect(screen.getByText('Mostrando 1–50 de 55')).toBeInTheDocument();
+    expect(screen.getByText('Página 1 de 2')).toBeInTheDocument();
+
+    // Resolve 6 itens na página 1 -> total cai para 49 e itens #51..#55 recuam para a página 1
+    for (let id = 1; id <= 6; id += 1) {
+      const row = screen.getByText(`#${id}`).closest('tr')!;
+      fireEvent.click(within(row).getByRole('button', { name: 'Ignorar' }));
+      expect(await within(row).findByRole('button', { name: 'Desfazer' })).toBeInTheDocument();
+    }
+
+    // Próxima permanece disponível e recarrega a página 1 (não pula para página 2 vazia)
+    const proximaBtn = screen.getByRole('button', { name: 'Próxima' });
+    expect(proximaBtn).not.toBeDisabled();
+    fireEvent.click(proximaBtn);
+
+    expect(await screen.findByText('#51')).toBeInTheDocument();
+    expect(screen.getByText('#55')).toBeInTheDocument();
+    expect(screen.getByText('#7')).toBeInTheDocument();
+    expect(screen.queryByText('#1')).not.toBeInTheDocument();
+    expect(paginasSolicitadas).toEqual([1, 1]);
+  });
+
+  it('ajusta de volta para a página válida quando a página atual fica vazia após decisões', async () => {
+    window.history.replaceState(null, '', '/base-corretores/revisao');
+
+    const pendentes = Array.from({ length: 51 }, (_, idx) => {
+      const id = idx + 1;
+      return {
+        id,
+        tipo: 'sem_cnpj',
+        corretor_id: null,
+        corretor_nome: null,
+        resumo: `linha ${id}; nome: CORRETORA ${id}`,
+        candidato: null,
+        pre_aprovado: false,
+      };
+    });
+
+    const paginasSolicitadas: number[] = [];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          id: 'u-gestor',
+          nome: 'Ana Gestora',
+          email: 'ana@exemplo.test',
+          papel: 'gestor',
+        });
+      }
+
+      const decisaoMatch = /\/base-corretores\/revisao\/(\d+)\/decisao$/.exec(url);
+      if (decisaoMatch && method === 'POST') {
+        const id = Number(decisaoMatch[1]);
+        const pos = pendentes.findIndex((it) => it.id === id);
+        if (pos >= 0) {
+          pendentes.splice(pos, 1);
+        }
+        return jsonResponse({ id, decisao: 'ignorar' });
+      }
+
+      if (url.includes('/base-corretores/revisao')) {
+        const parsed = new URL(url);
+        const pag = Number(parsed.searchParams.get('pagina') ?? '1');
+        const porPagina = Number(parsed.searchParams.get('por_pagina') ?? '50');
+        paginasSolicitadas.push(pag);
+        const offset = (pag - 1) * porPagina;
+        return jsonResponse({
+          abas: { sem_cnpj: pendentes.length },
+          itens: pendentes.slice(offset, offset + porPagina),
+          total: pendentes.length,
+        });
+      }
+
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+
+    // Avança sem decisões para a página 2 (item #51)
+    expect(await screen.findByText('#1')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Próxima' }));
+
+    const row51 = (await screen.findByText('#51')).closest('tr')!;
+    expect(screen.getByText('Página 2 de 2')).toBeInTheDocument();
+
+    // Resolve o único item da página 2 -> total cai para 50 (máx. 1 página)
+    fireEvent.click(within(row51).getByRole('button', { name: 'Ignorar' }));
+    expect(await within(row51).findByRole('button', { name: 'Desfazer' })).toBeInTheDocument();
+
+    expect(screen.getByText('Restam 50 pendentes')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Próxima' })).toBeDisabled();
+
+    // Anterior volta para a página válida (1) e recarrega os 50 itens restantes
+    fireEvent.click(screen.getByRole('button', { name: 'Anterior' }));
+    expect(await screen.findByText('#1')).toBeInTheDocument();
+    expect(screen.getByText('#50')).toBeInTheDocument();
+    expect(paginasSolicitadas).toEqual([1, 2, 1]);
+  });
+
+  it('redireciona automaticamente para a última página válida se o backend devolver página além do total', async () => {
+    window.history.replaceState(null, '', '/base-corretores/revisao');
+
+    const pendentes = Array.from({ length: 52 }, (_, idx) => {
+      const id = idx + 1;
+      return {
+        id,
+        tipo: 'sem_cnpj',
+        corretor_id: null,
+        corretor_nome: null,
+        resumo: `linha ${id}; nome: CORRETORA ${id}`,
+        candidato: null,
+        pre_aprovado: false,
+      };
+    });
+
+    const paginasSolicitadas: number[] = [];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          id: 'u-gestor',
+          nome: 'Ana Gestora',
+          email: 'ana@exemplo.test',
+          papel: 'gestor',
+        });
+      }
+
+      if (url.includes('/base-corretores/revisao')) {
+        const parsed = new URL(url);
+        const pag = Number(parsed.searchParams.get('pagina') ?? '1');
+        const porPagina = Number(parsed.searchParams.get('por_pagina') ?? '50');
+        paginasSolicitadas.push(pag);
+        // Simula itens resolvidos externamente entre a carga da página 1 e o pedido da página 2
+        if (pag === 2 && pendentes.length > 40) {
+          pendentes.splice(40);
+        }
+        const offset = (pag - 1) * porPagina;
+        return jsonResponse({
+          abas: { sem_cnpj: pendentes.length },
+          itens: pendentes.slice(offset, offset + porPagina),
+          total: pendentes.length,
+        });
+      }
+
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+    expect(await screen.findByText('#1')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Próxima' }));
+
+    // Página 2 voltou vazia com total=40 -> ajustou automaticamente para página 1
+    expect(await screen.findByText('#40')).toBeInTheDocument();
+    expect(screen.queryByText('Nenhum item pendente')).not.toBeInTheDocument();
+    expect(paginasSolicitadas).toEqual([1, 2, 1]);
+  });
 });

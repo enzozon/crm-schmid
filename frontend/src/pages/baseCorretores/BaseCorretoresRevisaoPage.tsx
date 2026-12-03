@@ -404,7 +404,12 @@ export function BaseCorretoresRevisaoPage() {
   const [trocarError, setTrocarError] = useState<string | null>(null);
 
   const queryKey = JSON.stringify({ tipoFiltro, pagina, reloadKey });
+  const queryKeyRef = useRef(queryKey);
   const loading = settledQueryKey !== queryKey;
+
+  useEffect(() => {
+    queryKeyRef.current = queryKey;
+  }, [queryKey]);
 
   const handleUnauthorized = useCallback(() => {
     clearSession();
@@ -413,6 +418,7 @@ export function BaseCorretoresRevisaoPage() {
 
   useEffect(() => {
     let active = true;
+    let redirected = false;
     const controller = new AbortController();
 
     listFilaRevisao(
@@ -425,9 +431,32 @@ export function BaseCorretoresRevisaoPage() {
     )
       .then((res) => {
         if (!active) return;
+        const maxPagina = Math.max(1, Math.ceil(res.total / POR_PAGINA));
+        if (pagina > maxPagina) {
+          redirected = true;
+          setAbas(res.abas);
+          setTotal(res.total);
+          setDecisoesSessao({});
+          setPagina(maxPagina);
+          return;
+        }
         setAbas(res.abas);
         setItens(res.itens);
         setTotal(res.total);
+        setDecisoesSessao((prev) => {
+          const idsAtuais = new Set(res.itens.map((it) => it.id));
+          let mudou = false;
+          const next: Record<number, DecisaoSessao> = {};
+          for (const [k, v] of Object.entries(prev)) {
+            const id = Number(k);
+            if (idsAtuais.has(id)) {
+              next[id] = v;
+            } else {
+              mudou = true;
+            }
+          }
+          return mudou ? next : prev;
+        });
         setPageError(null);
         setReadOnlyRestricted(false);
       })
@@ -448,7 +477,7 @@ export function BaseCorretoresRevisaoPage() {
         setPageError('Não foi possível carregar a fila de revisão.');
       })
       .finally(() => {
-        if (!active) return;
+        if (!active || redirected) return;
         setSettledQueryKey(queryKey);
       });
 
@@ -530,17 +559,24 @@ export function BaseCorretoresRevisaoPage() {
           valor: extra?.valor,
         };
 
+    const requestQueryKey = queryKeyRef.current;
+
     try {
       const res = await decidirItemRevisao(item.id, payload);
-      setDecisoesSessao((prev) => ({
-        ...prev,
-        [item.id]: { acao, decisao: res.decisao },
-      }));
-      setAbas((prev) => {
-        const atual = prev[item.tipo] ?? 0;
-        if (atual <= 0) return prev;
-        return { ...prev, [item.tipo]: atual - 1 };
-      });
+      if (queryKeyRef.current === requestQueryKey) {
+        setDecisoesSessao((prev) => ({
+          ...prev,
+          [item.id]: { acao, decisao: res.decisao },
+        }));
+        setAbas((prev) => {
+          const atual = prev[item.tipo] ?? 0;
+          if (atual <= 0) return prev;
+          return { ...prev, [item.tipo]: atual - 1 };
+        });
+        setTotal((prev) => Math.max(0, prev - 1));
+      } else {
+        setReloadKey((prev) => prev + 1);
+      }
       setTrocarItem((prev) => (prev?.id === item.id ? null : prev));
       setFeedback({
         kind: 'success',
@@ -632,8 +668,41 @@ export function BaseCorretoresRevisaoPage() {
   };
 
   const totalPaginas = Math.max(1, Math.ceil(total / POR_PAGINA));
-  const inicioRegistro = total === 0 ? 0 : (pagina - 1) * POR_PAGINA + 1;
-  const fimRegistro = Math.min(total, pagina * POR_PAGINA);
+  const decisoesNaPagina = useMemo(
+    () => itens.filter((it) => Boolean(decisoesSessao[it.id])).length,
+    [itens, decisoesSessao],
+  );
+  const pendentesNaPagina = itens.length - decisoesNaPagina;
+  const temItensAposPagina =
+    decisoesNaPagina > 0 && total > (pagina - 1) * POR_PAGINA + pendentesNaPagina;
+  const paginaForaDoLimite = pagina > totalPaginas;
+  const mostrarPaginacao = total > POR_PAGINA || pagina > 1 || temItensAposPagina;
+  const inicioRegistro = total === 0 || paginaForaDoLimite ? 0 : (pagina - 1) * POR_PAGINA + 1;
+  const fimRegistro = paginaForaDoLimite ? 0 : Math.min(total, pagina * POR_PAGINA);
+
+  const handlePaginaAnterior = () => {
+    const destino = Math.min(totalPaginas, Math.max(1, pagina - 1));
+    setDecisoesSessao({});
+    if (destino !== pagina) {
+      setPagina(destino);
+    } else {
+      setReloadKey((prev) => prev + 1);
+    }
+  };
+
+  const handleProximaPagina = () => {
+    setDecisoesSessao({});
+    if (decisoesNaPagina > 0) {
+      const destino = Math.min(pagina, totalPaginas);
+      if (destino !== pagina) {
+        setPagina(destino);
+      } else {
+        setReloadKey((prev) => prev + 1);
+      }
+      return;
+    }
+    setPagina((prev) => Math.min(totalPaginas, prev + 1));
+  };
 
   return (
     <AppShell sectionTitle="Fila de revisão" wide>
@@ -912,34 +981,34 @@ export function BaseCorretoresRevisaoPage() {
                   </table>
                 </div>
 
-                {total > POR_PAGINA ? (
+                {mostrarPaginacao ? (
                   <div className="pagination-bar" aria-label="Paginação da fila de revisão">
                     <span className="tabular">
-                      Mostrando {inicioRegistro}–{fimRegistro} de {total}
+                      {paginaForaDoLimite
+                        ? total > 0
+                          ? `Restam ${total} pendentes`
+                          : 'Nenhum item pendente'
+                        : `Mostrando ${inicioRegistro}–${fimRegistro} de ${total}`}
                     </span>
                     <div className="pagination-actions">
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
                         disabled={pagina <= 1}
-                        onClick={() => {
-                          setPagina((prev) => Math.max(1, prev - 1));
-                          setDecisoesSessao({});
-                        }}
+                        onClick={handlePaginaAnterior}
                       >
                         Anterior
                       </button>
                       <span className="tabular">
-                        Página {pagina} de {totalPaginas}
+                        {paginaForaDoLimite
+                          ? `Página ${pagina} (máx. ${totalPaginas})`
+                          : `Página ${pagina} de ${totalPaginas}`}
                       </span>
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
-                        disabled={pagina >= totalPaginas}
-                        onClick={() => {
-                          setPagina((prev) => Math.min(totalPaginas, prev + 1));
-                          setDecisoesSessao({});
-                        }}
+                        disabled={pagina >= totalPaginas && !temItensAposPagina}
+                        onClick={handleProximaPagina}
                       >
                         Próxima
                       </button>
