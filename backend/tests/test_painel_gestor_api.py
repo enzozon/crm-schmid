@@ -172,3 +172,15 @@ def test_convite_corretor_aceita_dominio_externo(
     assert auditoria.status_code == 200
     assert [i["evento"] for i in auditoria.json()["itens"]] == ["convite_criado:gestor"]
     assert cliente.get("/painel/resumo").json()["convites_criados"] == 1
+
+
+def test_auditoria_periodo_maximo_inclusivo(
+    cliente: TestClient, owner_engine: Engine, tenant: uuid.UUID, gestor: uuid.UUID
+) -> None:
+    # Mesmo limite da tela: até 366 dias corridos com início e fim incluídos.
+    cliente.cookies.set(nome_cookie(), criar_sessao(owner_engine, tenant, gestor))
+    inicio = datetime(2024, 1, 1).date()
+    for dias, status in ((366, 200), (367, 422)):
+        ate = inicio + timedelta(days=dias - 1)
+        resposta = cliente.get("/auditoria", params={"de": inicio.isoformat(), "ate": str(ate)})
+        assert resposta.status_code == status, dias
