@@ -22,12 +22,15 @@ mantem_ultimos 7 '????-??-??.dump.age'
 # linha em ~/.config/crm/backup-destino-windows (ex.: G:\Meu Drive\backups_schmid). Vai cifrada.
 destino_win_cfg=${CRM_BACKUP_DESTINO_WIN:-$HOME/.config/crm/backup-destino-windows}
 if [[ -r "$destino_win_cfg" ]]; then
+  # Caminho do destino fora do journal: pode conter o nome do usuário do Windows.
   ORIGEM=$(wslpath -w "$arquivo") DESTINO=$(head -n1 "$destino_win_cfg" | tr -d '\r') \
     WSLENV=ORIGEM:DESTINO /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe \
     -NoProfile -NonInteractive -Command '$ErrorActionPreference = "Stop"
+      if (-not (Test-Path -LiteralPath $env:DESTINO -PathType Container)) { exit 3 }
       Copy-Item -LiteralPath $env:ORIGEM -Destination $env:DESTINO -Force
-      Get-ChildItem -LiteralPath $env:DESTINO -Filter "????-??-??.dump.age" | Sort-Object Name -Descending |
-        Select-Object -Skip 30 | Remove-Item -Force' \
-    || falha "backup local ok, mas a cópia para $(head -n1 "$destino_win_cfg") falhou (Google Drive aberto?)"
-  info "cópia enviada para $(head -n1 "$destino_win_cfg" | tr -d '\r') (guarda 30)"
+      Get-ChildItem -LiteralPath $env:DESTINO -File |
+        Where-Object { $_.Name -match "^\d{4}-\d{2}-\d{2}\.dump\.age$" } |
+        Sort-Object Name -Descending | Select-Object -Skip 30 | Remove-Item -Force' > /dev/null 2>&1 \
+    || falha "backup local ok, mas a cópia para o Google Drive falhou (Drive aberto? pasta existe?)"
+  info "cópia enviada para o Google Drive (guarda 30)"
 fi
