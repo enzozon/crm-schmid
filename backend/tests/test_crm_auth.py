@@ -45,6 +45,7 @@ FUNCOES_CRM_AUTH = {
     "auth_2fa_confirmar(bytea,bigint,bytea[],bytea,bytea,text,text)",
     "auth_2fa_verificar(bytea,bigint,bytea,bytea,bytea,text,text)",
     "auth_2fa_adiar(bytea,bytea,bytea,text,text)",
+    "auth_2fa_dispensar(bytea,bytea,bytea,text,text)",  # spec 015
     "auth_2fa_cancelar(bytea)",
     "auth_2fa_troca_iniciar(bytea,bigint,bytea,bytea,bytea,text)",
     "auth_2fa_resetar(uuid,bigint,bytea,text)",
