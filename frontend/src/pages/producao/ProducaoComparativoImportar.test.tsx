@@ -82,6 +82,74 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
     expect(screen.queryByRole('link', { name: /Importar/i })).not.toBeInTheDocument();
   });
 
+  it('cartão mostra o total do grupo com a % oficial, rotula estimativa e o seletor envia a referência', async () => {
+    window.history.replaceState(null, '', '/producao/comparativo');
+    const urls: URL[] = [];
+    const referencias = {
+      ...REFERENCIAS_ATIVAS,
+      bi: [
+        ...REFERENCIAS_ATIVAS.bi,
+        { referencia: '2025-12-30', fonte: 'bi_xlsx', importado_em: '2026-01-02T10:00:00Z' },
+      ],
+    };
+    const oficial = {
+      ...COMPARATIVO_FIXTURE,
+      kpis: {
+        ...COMPARATIVO_FIXTURE.kpis,
+        realizado_atual: 11719951,
+        realizado_base: 11719951 / 1.277,
+        variacao_pct: 27.7,
+      },
+    };
+    const estimado = {
+      ...COMPARATIVO_FIXTURE,
+      referencia: '2025-12-30',
+      ano_anterior: 2024,
+      ano_atual: 2025,
+      base_fonte: 'estimativa' as const,
+      base_referencia: '2024-12-30',
+      fator_estimativa: 0.997,
+      kpis: {
+        ...COMPARATIVO_FIXTURE.kpis,
+        variacao_fonte: 'comparaveis' as const,
+        variacao_estimada: true,
+      },
+    };
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = new URL(String(input), window.location.origin);
+      urls.push(url);
+      if (url.pathname.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);
+      if (url.pathname.endsWith('/producao/referencias')) return jsonResponse(referencias);
+      if (url.pathname.endsWith('/producao/comparativo')) {
+        return jsonResponse(
+          url.searchParams.get('referencia') === '2025-12-30' ? estimado : oficial,
+        );
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Comparativo 2025 × 2026' }, { timeout: 3000 });
+    expect(screen.getByText(/Total do grupo: R\$\s*11\.719\.951/)).toBeInTheDocument();
+    expect(screen.getByText(/\+27,7% contra o mesmo período/)).toBeInTheDocument();
+    expect(screen.queryByText('Estimativa')).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Referência Mapa/BI' }), {
+      target: { value: '2025-12-30' },
+    });
+    await screen.findByRole('heading', { name: 'Comparativo 2024 × 2025' });
+    expect(
+      urls.some(
+        (u) =>
+          u.pathname.endsWith('/producao/comparativo') &&
+          u.searchParams.get('referencia') === '2025-12-30',
+      ),
+    ).toBe(true);
+    expect(screen.getByText('Estimativa')).toBeInTheDocument();
+    expect(screen.getAllByText(/Estimada: corte de 30\/12\/2024/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/só corretoras comparáveis/)).toBeInTheDocument();
+  });
+
   it.each([409, 200])('permite remover a busca após resposta %i para o recorte', async (status) => {
     window.history.replaceState(null, '', '/producao/comparativo');
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {

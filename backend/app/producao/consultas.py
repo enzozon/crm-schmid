@@ -96,6 +96,46 @@ def pa(db: Session) -> list[Row]:
     )
 
 
+GRUPO_METRICAS = (
+    "realizado",
+    "objetivo",
+    "itens",
+    "pct_real_obj",
+    "pct_cresc_real",
+    "pct_cresc_itens",
+)
+
+
+def grupo(
+    db: Session, ref: date | None, periodo: s.PeriodoProducao, produto: s.ProdutoProducao | None
+) -> Row | None:
+    """Total publicado do grupo; por métrica, Mapa antes de BI (spec 007)."""
+    if ref is None:
+        return None
+    rows = linhas(
+        db,
+        """
+        SELECT g.*, i.fonte::text AS fonte
+          FROM producao_grupo g
+          JOIN importacoes_producao i ON (i.tenant_id, i.id) = (g.tenant_id, g.importacao_id)
+         WHERE i.situacao = 'ativo' AND i.referencia = :ref AND g.periodo = :periodo
+           AND g.produto = :prod AND i.fonte IN ('mapa_pdf', 'bi_xlsx')
+         ORDER BY (i.fonte = 'mapa_pdf') DESC
+        """,
+        ref=ref,
+        periodo=periodo,
+        prod=produto or "total",
+    )
+    if not rows:
+        return None
+    meta: Row = {}
+    for campo in GRUPO_METRICAS:
+        oficial = next((g for g in rows if g[campo] is not None), None)
+        meta[campo] = oficial[campo] if oficial else None
+        meta[f"fonte_{campo}"] = oficial["fonte"] if oficial else None
+    return meta
+
+
 def identidade(row: Row) -> tuple[Any, ...]:
     if row["corretor_id"] is not None:
         return (row["corretor_id"],)

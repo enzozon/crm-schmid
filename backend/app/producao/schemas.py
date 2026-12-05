@@ -25,6 +25,9 @@ ProdutoRamoInterno = ProdutoProducao | Literal["re_sem_classificacao"]
 SituacaoImportacao = Literal["previa", "ativo", "substituido", "descartado"]
 
 ModoComparativo = Literal["proporcional", "ano_cheio"]
+BaseFonteComparativo = Literal[
+    "crescimento_oficial", "corte_equivalente", "estimativa", "ano_cheio"
+]
 
 StatusComparativo = Literal["cresceu", "caiu", "nova", "parou", "indisponivel"]
 
@@ -271,8 +274,15 @@ class ConsultaParcelasResponse(BaseModel):
 
 class ComparativoKpis(BaseModel):
     realizado_atual: float
+    realizado_atual_fonte: Literal["grupo", "corretoras"]
     realizado_base: float | None
     variacao_pct: float | None
+    variacao_fonte: Literal["grupo", "comparaveis"] | None
+    variacao_estimada: bool
+    comparaveis_atual: float
+    comparaveis_base: float | None
+    comparaveis_variacao_pct: float | None
+    comparaveis_qtd: int
     realizado_ano_anterior_cheio: float | None
     pct_atingido_ano_anterior: float | None
     realizado_mes_atual: float | None
@@ -333,6 +343,9 @@ class ComparativoProducao(BaseModel):
     modo: ModoComparativo
     permite_ano_cheio: bool
     usa_crescimento_oficial: bool
+    base_fonte: BaseFonteComparativo | None
+    base_referencia: date | None
+    fator_estimativa: float | None
     nota_metodo: str
     escopo: EscopoProducao
     contagens: ComparativoProducaoContagens

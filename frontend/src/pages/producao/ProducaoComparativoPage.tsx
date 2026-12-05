@@ -23,6 +23,10 @@ import {
 } from '../../components/producao/ProducaoStates';
 import { ProducaoSubnav } from '../../components/producao/ProducaoSubnav';
 import {
+  listarReferenciasPel,
+  SeletorReferencia,
+} from '../../components/producao/SeletorReferencia';
+import {
   buildAxisStyle,
   buildTooltipStyle,
   getChartPalette,
@@ -68,6 +72,24 @@ function statusBadge(status: StatusComparativo | null, anoAtual: number) {
   return <span className="badge badge-neutral">Parou em {anoAtual}</span>;
 }
 
+/** De onde veio a base do ano anterior (spec 007): % oficial, corte real ou estimativa. */
+function rotuloBase(dados: ComparativoProducao): string {
+  switch (dados.base_fonte) {
+    case 'crescimento_oficial':
+      return 'Pela % de crescimento oficial do Mapa/BI';
+    case 'corte_equivalente':
+      return `Corte real de ${dados.base_referencia ? formatarData(dados.base_referencia) : '—'}`;
+    case 'estimativa':
+      return `Estimada: corte de ${
+        dados.base_referencia ? formatarData(dados.base_referencia) : '—'
+      } × ${formatarPctPontos((dados.fator_estimativa ?? 0) * 100)} do ano decorrido`;
+    case 'ano_cheio':
+      return `Mapa de 31/12/${dados.ano_anterior}`;
+    default:
+      return 'Base indisponível';
+  }
+}
+
 export function ProducaoComparativoPage() {
   useDocumentTitle('Produção · Comparativo 2025×2026');
 
@@ -79,6 +101,7 @@ export function ProducaoComparativoPage() {
   const [refsLoaded, setRefsLoaded] = useState(false);
 
   const [modo, setModo] = useState<ModoComparativo>('proporcional');
+  const [referenciaEscolhida, setReferenciaEscolhida] = useState('');
   const [produto, setProduto] = useState<ProdutoProducao | ''>('');
   const [buscaInput, setBuscaInput] = useState('');
   const [buscaAplicada, setBuscaAplicada] = useState('');
@@ -94,6 +117,7 @@ export function ProducaoComparativoPage() {
   const [csvError, setCsvError] = useState<string | null>(null);
 
   const buscaInputId = useId();
+  const refSelectId = useId();
 
   const handleUnauthorized = useCallback(() => {
     clearSession();
@@ -136,7 +160,8 @@ export function ProducaoComparativoPage() {
     };
   }, [reloadKey, handleUnauthorized]);
 
-  const referenciaAtiva = referencias?.atual?.referencia;
+  const referenciasPel = useMemo(() => listarReferenciasPel(referencias), [referencias]);
+  const referenciaAtiva = referenciaEscolhida || referencias?.atual?.referencia;
   const temReferencia = Boolean(referencias?.atual);
 
   const requestKey = temReferencia
@@ -489,6 +514,13 @@ export function ProducaoComparativoPage() {
       {temReferencia ? (
         <div className="prod-filters" role="region" aria-label="Filtros do comparativo">
           <div className="prod-filters-row">
+            <SeletorReferencia
+              id={refSelectId}
+              referencias={referenciasPel}
+              valor={referenciaAtiva ?? ''}
+              onChange={setReferenciaEscolhida}
+            />
+
             <div className="seg-control" role="group" aria-label="Modo de comparação">
               <button
                 type="button"
@@ -621,18 +653,33 @@ export function ProducaoComparativoPage() {
               <div className="kpi-label">
                 {dados.ano_atual} até {formatarData(dados.referencia)} · PEL
               </div>
-              <div className="kpi-value">{formatarCurto(dados.kpis.realizado_atual)}</div>
+              <div className="kpi-value" title={formatarMoeda(dados.kpis.realizado_atual)}>
+                {formatarCurto(dados.kpis.realizado_atual)}
+              </div>
+              <div className="kpi-sub">
+                {dados.kpis.realizado_atual_fonte === 'grupo'
+                  ? `Total do grupo: ${formatarMoeda(dados.kpis.realizado_atual)}`
+                  : `Soma das corretoras: ${formatarMoeda(dados.kpis.realizado_atual)}`}
+              </div>
               <div className="kpi-sub">
                 {dados.kpis.variacao_pct !== null ? (
                   <span className={dados.kpis.variacao_pct >= 0 ? 'val-up' : 'val-down'}>
                     {dados.kpis.variacao_pct >= 0 ? '▲' : '▼'}{' '}
-                    {formatarPctPontos(Math.abs(dados.kpis.variacao_pct))} contra{' '}
+                    {formatarPctPontos(dados.kpis.variacao_pct, 1, true)} contra{' '}
                     {modo === 'ano_cheio' ? 'o ano todo' : 'o mesmo período'}
+                    {dados.kpis.variacao_fonte === 'comparaveis'
+                      ? ` (só corretoras comparáveis: ${formatarInteiro(dados.kpis.comparaveis_qtd)})`
+                      : ''}
                   </span>
                 ) : (
                   'Sem variação calculada'
                 )}
               </div>
+              {dados.kpis.variacao_estimada ? (
+                <div className="kpi-sub">
+                  <span className="badge badge-warn">Estimativa</span> {rotuloBase(dados)}
+                </div>
+              ) : null}
             </article>
 
             <article className="kpi-card">
@@ -643,9 +690,7 @@ export function ProducaoComparativoPage() {
               <div className="kpi-sub">
                 {dados.kpis.realizado_ano_anterior_cheio !== null
                   ? `Ano cheio: ${formatarCurto(dados.kpis.realizado_ano_anterior_cheio)}`
-                  : dados.usa_crescimento_oficial
-                    ? 'Pelo % oficial do Mapa'
-                    : 'Base proporcional'}
+                  : rotuloBase(dados)}
               </div>
             </article>
 
