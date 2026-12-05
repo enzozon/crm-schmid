@@ -78,6 +78,7 @@ def xlsx(
     data: bool = False,
     crescimento: bool = False,
     total_duplicado: bool = False,
+    totais_gerais: tuple[int, ...] = (),
     cabecalho_invalido: bool = False,
     titulos: bool = False,
     repetido: bool = False,
@@ -105,12 +106,15 @@ def xlsx(
     aba.append([None, None, "Residencial", -1998, 30.5, 0, 0, None, 0])
     aba.append([None, None, "Demais RE", 0, None, 0, 0, None, 0])
     if total_duplicado:
-        aba.append(["Total", None, None, -1998, 90.4, 0, 105, 80, 2])
+        aba.append([None, "Total", None, -2000, 90.4, 0, 100, 80, 2])
+    primeira_linha_geral = aba.max_row + 1
+    for realizado_ano in totais_gerais:
+        aba.append(["Total", None, None, -2000, 90.4, 0, realizado_ano, 80, 2])
     if crescimento:
         colunas = ("% Cresc Real Mês", "% Cresc Real Ano", "% Cresc Itens Mês", "% Cresc Itens Ano")
         for coluna, titulo in enumerate(colunas, 10):
             aba.cell(1, coluna, titulo)
-        for linha in (2, 3):
+        for linha in (2, 3, *range(primeira_linha_geral, aba.max_row + 1)):
             for coluna, valor in enumerate(("-5,5", "27,7", 0, 3), 10):
                 aba.cell(linha, coluna, valor)
     aba.merge_cells("A2:A6")
@@ -178,6 +182,23 @@ def test_bi_nove_colunas_rejeita_data_invalida_no_nome() -> None:
 def test_bi_rejeita_total_do_grupo_duplicado(crescimento: bool) -> None:
     with pytest.raises(ErroImportacao, match="Total do grupo duplicado na linha 7"):
         ler_arquivo("bi.xlsx", xlsx(crescimento=crescimento, total_duplicado=True))
+
+
+@pytest.mark.parametrize("crescimento", [False, True])
+@pytest.mark.parametrize("realizado_ano", [100, 105])
+def test_bi_confere_pelo_total_de_abertura_com_total_geral(
+    crescimento: bool, realizado_ano: int
+) -> None:
+    lote = ler_arquivo("bi.xlsx", xlsx(crescimento=crescimento, totais_gerais=(realizado_ano,)))
+    assert len(lote.grupo) == 2
+    assert lote.total_confere == {("mes", "total"): True, ("ano", "total"): False}
+    assert lote.grupo[1].realizado == 100
+
+
+@pytest.mark.parametrize("crescimento", [False, True])
+def test_bi_rejeita_total_geral_duplicado(crescimento: bool) -> None:
+    with pytest.raises(ErroImportacao, match="Total geral duplicado na linha 8"):
+        ler_arquivo("bi.xlsx", xlsx(crescimento=crescimento, totais_gerais=(100, 100)))
 
 
 def test_bi_ignora_titulos_e_cabecalho_repetido() -> None:

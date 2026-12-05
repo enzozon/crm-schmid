@@ -88,6 +88,7 @@ def _ler_linhas(linhas: Iterator[tuple[object, ...]], *, nome: str) -> LoteNorma
         raise ErroImportacao("Cabeçalho obrigatório ausente na aba Export.")
     lote = LoteNormalizado(fonte="bi_xlsx")
     totais: dict[ChaveTotal, LinhaGrupo] = {}
+    totais_vistos: set[tuple[bool, ChaveTotal]] = set()
     grupo = corretor = ""
     linha_corretor = 0
     for ordinal, linha in enumerate(linhas, 2):
@@ -143,9 +144,11 @@ def _ler_linhas(linhas: Iterator[tuple[object, ...]], *, nome: str) -> LoteNorma
             )
             if total_grupo:
                 chave = periodo, produto
-                if chave in totais:
-                    raise ErroImportacao(f"Total do grupo duplicado na linha {ordinal}.")
-                totais[chave] = registro
+                if (geral, chave) in totais_vistos:
+                    tipo = "geral" if geral else "do grupo"
+                    raise ErroImportacao(f"Total {tipo} duplicado na linha {ordinal}.")
+                totais_vistos.add((geral, chave))
+                totais.setdefault(chave, registro)
             else:
                 lote.producao.append(
                     linha_producao(
