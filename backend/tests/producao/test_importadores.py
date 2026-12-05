@@ -164,6 +164,16 @@ def test_bi_nove_colunas_sem_rodape(nome: str, referencia: date | None) -> None:
     )
 
 
+def test_bi_nove_colunas_prioriza_data_no_conteudo() -> None:
+    lote = ler_arquivo("bi_2026-11-24.xlsx", xlsx(data=True))
+    assert lote.referencia == date(2024, 2, 29)
+
+
+def test_bi_nove_colunas_rejeita_data_invalida_no_nome() -> None:
+    with pytest.raises(ErroImportacao, match="Data de corte inválida no nome do arquivo"):
+        ler_arquivo("bi_2026-02-29.xlsx", xlsx())
+
+
 @pytest.mark.parametrize("crescimento", [False, True])
 def test_bi_rejeita_total_do_grupo_duplicado(crescimento: bool) -> None:
     with pytest.raises(ErroImportacao, match="Total do grupo duplicado na linha 7"):
