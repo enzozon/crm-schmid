@@ -25,6 +25,34 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
     vi.restoreAllMocks();
   });
 
+  it('Comparativo ano cheio com base de BI de 30/12 mostra a data de corte (spec 007)', async () => {
+    window.history.replaceState(null, '', '/producao/comparativo');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);
+      if (url.endsWith('/producao/referencias')) return jsonResponse(REFERENCIAS_ATIVAS);
+      if (url.includes('/producao/comparativo')) {
+        const anoCheio = url.includes('modo=ano_cheio');
+        return jsonResponse({
+          ...COMPARATIVO_FIXTURE,
+          permite_ano_cheio: true,
+          ...(anoCheio
+            ? { modo: 'ano_cheio', base_fonte: 'ano_cheio', base_referencia: '2025-12-30' }
+            : {}),
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+    const botao = await screen.findByRole('button', { name: '2025 ano cheio' }, { timeout: 3000 });
+    await waitFor(() => expect(botao).toBeEnabled());
+    fireEvent.click(botao);
+    expect(
+      (await screen.findAllByText(/2025 ano cheio · BI até 30\/12\/2025/)).length,
+    ).toBeGreaterThan(0);
+  });
+
   it('Comparativo exibe modo proporcional/ano cheio, base estimada (*), base indisponível (—) e trata 409', async () => {
     window.history.replaceState(null, '', '/producao/comparativo');
     const requestedUrls: string[] = [];

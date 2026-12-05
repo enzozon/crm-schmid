@@ -429,9 +429,18 @@ def comparativo(
     if ref is None or ref.year < 2 or not any(r.referencia == ref for r in refs.mapa + refs.bi):
         raise HTTPException(409, "Produção indisponível na referência")
     fim = date(ref.year - 1, 12, 31)
-    cheio = next((r.referencia for r in refs.mapa if r.referencia == fim), None)
+    # spec 007: Mapa de 31/12 prevalece; sem ele, BI com corte >= 30/12 vale como ano fechado
+    cheio_bi = max(
+        (r.referencia for r in refs.bi if date(fim.year, 12, 30) <= r.referencia <= fim),
+        default=None,
+    )
+    cheio = fim if any(r.referencia == fim for r in refs.mapa) else cheio_bi
     if modo == "ano_cheio" and cheio is None:
-        raise HTTPException(409, "Snapshot do ano anterior indisponível")
+        raise HTTPException(
+            409,
+            f"Snapshot do ano anterior indisponível: importe o Mapa de 31/12/{fim.year}"
+            f" ou um BI com corte a partir de 30/12/{fim.year}",
+        )
     cortes = {r.referencia for r in refs.mapa + refs.bi if r.referencia.year == fim.year}
     equivalente = date(fim.year, ref.month, min(ref.day, 28 if ref.month == 2 else ref.day))
     if ref.month == 2 and ref.day == 29 and isleap(fim.year):
@@ -599,11 +608,19 @@ def comparativo(
         permite_ano_cheio=cheio is not None,
         usa_crescimento_oficial=oficial or base_grupo is not None,
         base_fonte=base_fonte,
-        base_referencia=anterior if base_fonte in ("estimativa", "corte_equivalente") else None,
+        base_referencia=(
+            anterior
+            if base_fonte in ("estimativa", "corte_equivalente")
+            else cheio
+            if base_fonte == "ano_cheio" and cheio != fim
+            else None
+        ),
         fator_estimativa=fator if base_fonte == "estimativa" else None,
         escopo=escopo,
         nota_metodo=(
-            "Base do Mapa de 31/12 do ano anterior"
+            f"Base do BI até {cheio:%d/%m/%Y} (ano anterior fechado)"
+            if modo == "ano_cheio" and cheio is not None and cheio != fim
+            else "Base do Mapa de 31/12 do ano anterior"
             if modo == "ano_cheio"
             else "Base pela % de crescimento oficial do Mapa/BI; sem ela, pelo corte equivalente"
             " do ano anterior ou estimada pelos dias decorridos (rotulada estimativa)"

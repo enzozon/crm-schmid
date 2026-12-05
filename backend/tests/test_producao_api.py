@@ -366,11 +366,12 @@ def snapshot_bi(
     ref: str,
     grupo: dict[str, tuple[float, float | None]],
     corretoras: list[tuple[str, float]],
+    fonte: str = "bi_xlsx",
 ) -> None:
     """BI sintético publicado: total do grupo por período e corretoras sem % própria."""
     with app_engine.begin() as conn:
         db.entrar(conn, gestor)
-        importacao = db.nova_previa(conn, "bi_xlsx", date.fromisoformat(ref))
+        importacao = db.nova_previa(conn, fonte, date.fromisoformat(ref))
         for periodo, (realizado, pct) in grupo.items():
             conn.execute(
                 text(
@@ -456,3 +457,48 @@ def test_comparativo_corte_equivalente_real_nao_e_estimativa(
         assert dados["fator_estimativa"] is None
         assert dados["kpis"]["variacao_estimada"] is False
         assert dados["kpis"]["realizado_base"] == pytest.approx(8e6)
+
+
+@pytest.mark.parametrize("corte", ["2025-12-30", "2025-12-28"])
+def test_ano_cheio_aceita_bi_com_corte_a_partir_de_30_12(
+    equipe: dict[str, Pessoa], app_engine: Engine, corte: str
+) -> None:
+    gestor = equipe["gestor"]
+    snapshot_bi(app_engine, gestor, corte, {"ano": (10_874_885, None)}, [(ANTIGA, 9e6)])
+    snapshot_bi(app_engine, gestor, "2026-11-24", {"ano": (11_719_951, None)}, ATUAIS)
+    with novo_cliente() as cliente:
+        entrar(cliente, gestor)
+        resposta = cliente.get(f"{BASE}/comparativo", params={"modo": "ano_cheio"})
+        if corte == "2025-12-28":
+            assert resposta.status_code == 409
+            assert "30/12/2025" in resposta.json()["detail"]
+            assert "31/12/2025" in resposta.json()["detail"]
+            assert cliente.get(f"{BASE}/comparativo").json()["permite_ano_cheio"] is False
+            return
+        assert resposta.status_code == 200, resposta.text
+        dados = resposta.json()
+        assert dados["permite_ano_cheio"] is True
+        assert dados["base_fonte"] == "ano_cheio"
+        assert dados["base_referencia"] == "2025-12-30"
+        assert "BI até 30/12/2025" in dados["nota_metodo"]
+        assert dados["kpis"]["realizado_base"] == pytest.approx(9e6)
+
+
+def test_ano_cheio_mapa_31_12_prevalece_sobre_bi(
+    equipe: dict[str, Pessoa], app_engine: Engine
+) -> None:
+    gestor = equipe["gestor"]
+    snapshot_bi(app_engine, gestor, "2025-12-30", {"ano": (10e6, None)}, [(ANTIGA, 9e6)])
+    snapshot_bi(
+        app_engine, gestor, "2025-12-31", {"ano": (11e6, None)}, [(ANTIGA, 95e5)], "mapa_pdf"
+    )
+    snapshot_bi(app_engine, gestor, "2026-11-24", {"ano": (11_719_951, None)}, ATUAIS)
+    with novo_cliente() as cliente:
+        entrar(cliente, gestor)
+        # o Mapa vira a referência padrão; o comparativo é pedido para o BI de 2026
+        params = {"modo": "ano_cheio", "referencia": "2026-11-24"}
+        dados = cliente.get(f"{BASE}/comparativo", params=params).json()
+        assert dados["base_fonte"] == "ano_cheio"
+        assert dados["base_referencia"] is None
+        assert dados["nota_metodo"] == "Base do Mapa de 31/12 do ano anterior"
+        assert dados["kpis"]["realizado_base"] == pytest.approx(95e5)

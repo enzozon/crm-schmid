@@ -84,7 +84,9 @@ function rotuloBase(dados: ComparativoProducao): string {
         dados.base_referencia ? formatarData(dados.base_referencia) : '—'
       } × ${formatarPctPontos((dados.fator_estimativa ?? 0) * 100)} do ano decorrido`;
     case 'ano_cheio':
-      return `Mapa de 31/12/${dados.ano_anterior}`;
+      return dados.base_referencia
+        ? `BI até ${formatarData(dados.base_referencia)}`
+        : `Mapa de 31/12/${dados.ano_anterior}`;
     default:
       return 'Base indisponível';
   }
@@ -415,7 +417,17 @@ export function ProducaoComparativoPage() {
   const anoAnterior = dados?.ano_anterior ?? Number(referenciaAtiva?.slice(0, 4)) - 1;
   const permiteAnoCheio =
     dados?.permite_ano_cheio ??
-    referencias?.mapa.some((ref) => ref.referencia === `${anoAnterior}-12-31`);
+    (referencias?.mapa.some((ref) => ref.referencia === `${anoAnterior}-12-31`) ||
+      // spec 007: BI com corte a partir de 30/12 vale como ano fechado
+      referencias?.bi.some(
+        (ref) =>
+          ref.referencia >= `${anoAnterior}-12-30` && ref.referencia <= `${anoAnterior}-12-31`,
+      ));
+  // "2025 ano cheio · BI até 30/12/2025" quando a base do ano cheio é um BI
+  const rotuloAnoCheio =
+    dados?.base_fonte === 'ano_cheio' && dados.base_referencia
+      ? `ano cheio · BI até ${formatarData(dados.base_referencia)}`
+      : 'ano cheio';
 
   const atualizadoAte = dados?.referencia ?? referencias?.atual?.referencia ?? null;
   const temBaseEstimada = Boolean(dados?.linhas.some((l) => l.base_estimada));
@@ -538,7 +550,7 @@ export function ProducaoComparativoPage() {
                 title={
                   permiteAnoCheio
                     ? undefined
-                    : `Requer snapshot ativo do Mapa de Produção em 31/12/${anoAnterior}`
+                    : `Requer o Mapa de Produção de 31/12/${anoAnterior} ou um BI com corte a partir de 30/12/${anoAnterior}`
                 }
                 onClick={() => setModo('ano_cheio')}
               >
@@ -684,7 +696,7 @@ export function ProducaoComparativoPage() {
 
             <article className="kpi-card">
               <div className="kpi-label">
-                {dados.ano_anterior} {modo === 'ano_cheio' ? 'ano cheio' : 'mesmo período'}
+                {dados.ano_anterior} {modo === 'ano_cheio' ? rotuloAnoCheio : 'mesmo período'}
               </div>
               <div className="kpi-value">{formatarCurto(dados.kpis.realizado_base)}</div>
               <div className="kpi-sub">
@@ -752,7 +764,7 @@ export function ProducaoComparativoPage() {
               <div>
                 <h2 className="chart-card-title">Por produto</h2>
                 <p className="chart-card-sub">
-                  {dados.ano_anterior} {modo === 'ano_cheio' ? 'ano cheio' : 'mesmo período'} ×{' '}
+                  {dados.ano_anterior} {modo === 'ano_cheio' ? rotuloAnoCheio : 'mesmo período'} ×{' '}
                   {dados.ano_atual}
                 </p>
               </div>
