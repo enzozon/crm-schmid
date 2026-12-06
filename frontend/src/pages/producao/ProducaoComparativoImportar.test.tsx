@@ -178,6 +178,30 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
     expect(screen.getByText(/só corretoras comparáveis/)).toBeInTheDocument();
   });
 
+  it('mostra o KPI do grupo quando a lista de corretoras está vazia', async () => {
+    window.history.replaceState(null, '', '/producao/comparativo');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = new URL(String(input), window.location.origin);
+      if (url.pathname.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);
+      if (url.pathname.endsWith('/producao/referencias')) return jsonResponse(REFERENCIAS_ATIVAS);
+      if (url.pathname.endsWith('/producao/comparativo')) {
+        return jsonResponse({
+          ...COMPARATIVO_FIXTURE,
+          linhas: [],
+          por_produto: [],
+          altas_quedas: [],
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+    expect(await screen.findByRole('region', { name: 'Indicadores do comparativo' })).toBeVisible();
+    expect(screen.getByText(/^Total do grupo:/)).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Nenhuma corretora no recorte' })).toBeVisible();
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
   it.each([409, 200])('permite remover a busca após resposta %i para o recorte', async (status) => {
     window.history.replaceState(null, '', '/producao/comparativo');
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {

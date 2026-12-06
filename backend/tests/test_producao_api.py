@@ -369,8 +369,10 @@ def snapshot_bi(
     fonte: str = "bi_xlsx",
     *,
     pct_corretoras: float | None = None,
+    mensais: tuple[tuple[str, float], ...] = (),
+    taxas: dict[str, float] | None = None,
 ) -> None:
-    """Snapshot sintético com total do grupo por período e corretoras anuais."""
+    """Snapshot sintético com total do grupo por período e corretoras."""
     with app_engine.begin() as conn:
         db.entrar(conn, gestor)
         importacao = db.nova_previa(conn, fonte, date.fromisoformat(ref))
@@ -383,14 +385,24 @@ def snapshot_bi(
                 ),
                 {"i": importacao, "p": periodo, "r": realizado, "pct": pct},
             )
-        for linha, (nome, realizado) in enumerate(corretoras):
+        linhas = [(nome, valor, "ano") for nome, valor in corretoras]
+        linhas += [(nome, valor, "mes") for nome, valor in mensais]
+        for linha, (nome, realizado, periodo) in enumerate(linhas):
             conn.execute(
                 text(
                     "INSERT INTO producao_corretor (tenant_id, importacao_id, linha_origem,"
                     " nome_origem, produto, periodo, realizado, pct_cresc_real)"
-                    " VALUES (app_current_tenant(), :i, :l, :n, 'total', 'ano', :r, :pct)"
+                    " VALUES (app_current_tenant(), :i, :l, :n, 'total',"
+                    " CAST(:p AS periodo_producao), :r, :pct)"
                 ),
-                {"i": importacao, "l": linha, "n": nome, "r": realizado, "pct": pct_corretoras},
+                {
+                    "i": importacao,
+                    "l": linha,
+                    "n": nome,
+                    "p": periodo,
+                    "r": realizado,
+                    "pct": (taxas or {}).get(nome, pct_corretoras),
+                },
             )
         db.preparar(conn, importacao)
         db.publicar(conn, importacao, motivo="Conferência sintética")
@@ -475,6 +487,77 @@ def test_comparativo_corte_equivalente_real_nao_e_estimativa(
         assert dados["fator_estimativa"] is None
         assert dados["kpis"]["variacao_estimada"] is False
         assert dados["kpis"]["realizado_base"] == pytest.approx(8e6)
+
+
+@pytest.mark.parametrize("corte", ["2025-11-24", "2025-12-30"])
+def test_comparativo_mensal_sem_taxa_usa_snapshot_anterior(
+    equipe: dict[str, Pessoa], app_engine: Engine, corte: str
+) -> None:
+    gestor = equipe["gestor"]
+    snapshot_bi(app_engine, gestor, corte, {}, [(ANTIGA, 400)], mensais=((ANTIGA, 80),))
+    snapshot_bi(
+        app_engine,
+        gestor,
+        "2026-11-24",
+        {"ano": (500, 25), "mes": (100, None)},
+        [(ANTIGA, 500)],
+        mensais=((ANTIGA, 100),),
+    )
+    estimado = corte == "2025-12-30"
+    base = 80 * (328 / 365 if estimado else 1)
+    with novo_cliente() as cliente:
+        entrar(cliente, gestor)
+        resposta = cliente.get(f"{BASE}/comparativo")
+        assert resposta.status_code == 200, resposta.text
+        dados = resposta.json()
+        assert dados["kpis"]["variacao_mes_pct"] == pytest.approx(100 * (100 - base) / base)
+        assert ("Variação mensal com base estimada" in dados["nota_metodo"]) == estimado
+
+
+@pytest.mark.parametrize("pct", [-100, -110])
+def test_comparativo_rotula_base_mista_e_recorre_ao_corte_quando_taxa_invalida(
+    equipe: dict[str, Pessoa], app_engine: Engine, pct: float
+) -> None:
+    gestor = equipe["gestor"]
+    snapshot_bi(app_engine, gestor, "2025-11-24", {}, [(ANTIGA, 90), (NOVA, 50)])
+    snapshot_bi(
+        app_engine,
+        gestor,
+        "2026-11-24",
+        {},
+        [(ANTIGA, 125), (NOVA, 25)],
+        taxas={ANTIGA: 25, NOVA: pct},
+    )
+    with novo_cliente() as cliente:
+        entrar(cliente, gestor)
+        resposta = cliente.get(f"{BASE}/comparativo")
+        assert resposta.status_code == 200, resposta.text
+        dados = resposta.json()
+        assert dados["base_fonte"] == "corte_equivalente"
+        assert dados["base_referencia"] == "2025-11-24"
+        assert dados["usa_crescimento_oficial"] is True
+        assert dados["kpis"]["variacao_fonte"] == "comparaveis"
+        assert dados["kpis"]["realizado_base"] == pytest.approx(150)
+        _, linha_fallback = dados["linhas"]
+        assert linha_fallback["valor_base"] == pytest.approx(50)
+        assert linha_fallback["base_indisponivel"] is False
+
+
+@pytest.mark.parametrize("pct", [None, 25])
+def test_comparativo_mostra_total_do_grupo_sem_corretoras(
+    equipe: dict[str, Pessoa], app_engine: Engine, pct: float | None
+) -> None:
+    gestor = equipe["gestor"]
+    snapshot_bi(app_engine, gestor, "2026-11-24", {"ano": (500, pct)}, [])
+    with novo_cliente() as cliente:
+        entrar(cliente, gestor)
+        resposta = cliente.get(f"{BASE}/comparativo")
+        assert resposta.status_code == 200, resposta.text
+        dados = resposta.json()
+        assert dados["linhas"] == []
+        assert dados["kpis"]["realizado_atual"] == 500
+        assert dados["kpis"]["realizado_atual_fonte"] == "grupo"
+        assert dados["kpis"]["variacao_fonte"] == ("grupo" if pct is not None else None)
 
 
 @pytest.mark.parametrize("corte", ["2025-12-31", "2025-12-30", "2025-12-28"])

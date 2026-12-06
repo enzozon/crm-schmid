@@ -74,13 +74,14 @@ function statusBadge(status: StatusComparativo | null, anoAtual: number) {
 
 /** De onde veio a base do ano anterior (spec 007): % oficial, corte real ou estimativa. */
 function rotuloBase(dados: ComparativoProducao): string {
+  const parteOficial = dados.usa_crescimento_oficial ? '% oficial do Mapa/BI + ' : '';
   switch (dados.base_fonte) {
     case 'crescimento_oficial':
       return 'Pela % de crescimento oficial do Mapa/BI';
     case 'corte_equivalente':
-      return `Corte real de ${dados.base_referencia ? formatarData(dados.base_referencia) : '—'}`;
+      return `${parteOficial}Corte real de ${dados.base_referencia ? formatarData(dados.base_referencia) : '—'}`;
     case 'estimativa':
-      return `Estimada: corte de ${
+      return `${parteOficial}Estimada: corte de ${
         dados.base_referencia ? formatarData(dados.base_referencia) : '—'
       } × ${formatarPctPontos((dados.fator_estimativa ?? 0) * 100)} do ano decorrido`;
     case 'ano_cheio':
@@ -655,12 +656,10 @@ export function ProducaoComparativoPage() {
         </div>
       ) : null}
 
-      {loading || baseAusente || !dados ? null : dados.linhas.length === 0 ? (
-        <ProducaoVazio
-          titulo="Nenhuma corretora no recorte"
-          descricao="Ajuste os filtros para consultar outras corretoras."
-        />
-      ) : (
+      {!loading &&
+      !baseAusente &&
+      dados &&
+      (dados.linhas.length > 0 || dados.kpis.realizado_atual_fonte === 'grupo') ? (
         <>
           <section className="kpi-grid" aria-label="Indicadores do comparativo">
             <article className="kpi-card kpi-hero">
@@ -706,6 +705,11 @@ export function ProducaoComparativoPage() {
                   ? `Ano cheio: ${formatarCurto(dados.kpis.realizado_ano_anterior_cheio)}`
                   : rotuloBase(dados)}
               </div>
+              {dados.kpis.realizado_ano_anterior_cheio !== null &&
+              dados.base_fonte === 'corte_equivalente' &&
+              dados.usa_crescimento_oficial ? (
+                <div className="kpi-sub">{rotuloBase(dados)}</div>
+              ) : null}
             </article>
 
             <article className="kpi-card">
@@ -760,7 +764,16 @@ export function ProducaoComparativoPage() {
               </div>
             </article>
           </section>
+        </>
+      ) : null}
 
+      {loading || baseAusente || !dados ? null : dados.linhas.length === 0 ? (
+        <ProducaoVazio
+          titulo="Nenhuma corretora no recorte"
+          descricao="Ajuste os filtros para consultar outras corretoras."
+        />
+      ) : (
+        <>
           <div className="prod-grid" style={{ marginBottom: '16px' }}>
             <section className="chart-card col-5">
               <div>
