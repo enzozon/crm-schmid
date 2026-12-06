@@ -115,7 +115,9 @@ def _ler_linhas(linhas: Iterator[tuple[object, ...]], *, nome: str) -> LoteNorma
         if not (resumo or geral):
             if a and a != grupo:
                 grupo, corretor = a, ""
-            if b:
+            # no export de 9 colunas o nome se repete em cada linha de produto;
+            # o bloco de cada corretor começa na linha "Total" (homônimos seguidos)
+            if b and (b != corretor or normalizar(c) in ("", "total")):
                 corretor = b
                 linha_corretor = ordinal
         total_grupo = geral or resumo or normalizar(corretor) == "total"
