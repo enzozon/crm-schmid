@@ -367,8 +367,10 @@ def snapshot_bi(
     grupo: dict[str, tuple[float, float | None]],
     corretoras: list[tuple[str, float]],
     fonte: str = "bi_xlsx",
+    *,
+    pct_corretoras: float | None = None,
 ) -> None:
-    """BI sintético publicado: total do grupo por período e corretoras sem % própria."""
+    """Snapshot sintético com total do grupo por período e corretoras anuais."""
     with app_engine.begin() as conn:
         db.entrar(conn, gestor)
         importacao = db.nova_previa(conn, fonte, date.fromisoformat(ref))
@@ -385,10 +387,10 @@ def snapshot_bi(
             conn.execute(
                 text(
                     "INSERT INTO producao_corretor (tenant_id, importacao_id, linha_origem,"
-                    " nome_origem, produto, periodo, realizado)"
-                    " VALUES (app_current_tenant(), :i, :l, :n, 'total', 'ano', :r)"
+                    " nome_origem, produto, periodo, realizado, pct_cresc_real)"
+                    " VALUES (app_current_tenant(), :i, :l, :n, 'total', 'ano', :r, :pct)"
                 ),
-                {"i": importacao, "l": linha, "n": nome, "r": realizado},
+                {"i": importacao, "l": linha, "n": nome, "r": realizado, "pct": pct_corretoras},
             )
         db.preparar(conn, importacao)
         db.publicar(conn, importacao, motivo="Conferência sintética")
@@ -440,6 +442,22 @@ def test_comparativo_cartao_usa_total_e_crescimento_oficial_do_grupo(
         ).json()
         assert visao["referencia"] == "2025-12-30"
         assert visao["kpis"]["realizado"]["valor"] == 10_874_885
+
+
+def test_comparativo_usa_crescimento_oficial_da_corretora_no_bi(
+    equipe: dict[str, Pessoa], app_engine: Engine
+) -> None:
+    gestor = equipe["gestor"]
+    snapshot_bi(app_engine, gestor, "2026-11-24", {}, [(ANTIGA, 125.0)], pct_corretoras=25)
+    with novo_cliente() as cliente:
+        entrar(cliente, gestor)
+        resposta = cliente.get(f"{BASE}/comparativo")
+        assert resposta.status_code == 200, resposta.text
+        dados = resposta.json()
+        assert dados["base_fonte"] == "crescimento_oficial"
+        (linha,) = dados["linhas"]
+        assert linha["valor_base"] == pytest.approx(100)
+        assert linha["base_estimada"] is False
 
 
 def test_comparativo_corte_equivalente_real_nao_e_estimativa(
