@@ -163,7 +163,9 @@ export function ProducaoComparativoPage() {
   }, [reloadKey, handleUnauthorized]);
 
   const referenciasPel = useMemo(() => listarReferenciasPel(referencias), [referencias]);
-  const referenciaAtiva = referenciaEscolhida || referencias?.atual?.referencia;
+  const referenciaAtiva = referenciasPel.includes(referenciaEscolhida)
+    ? referenciaEscolhida
+    : referencias?.atual?.referencia;
   const temReferencia = Boolean(referencias?.atual);
 
   const requestKey = temReferencia

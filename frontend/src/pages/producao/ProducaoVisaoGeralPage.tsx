@@ -125,7 +125,9 @@ export function ProducaoVisaoGeralPage() {
     referencias && (referencias.atual !== null || referencias.premio.length > 0),
   );
   const referenciasPel = useMemo(() => listarReferenciasPel(referencias), [referencias]);
-  const referenciaAtiva = referenciaEscolhida || referencias?.atual?.referencia;
+  const referenciaAtiva = referenciasPel.includes(referenciaEscolhida)
+    ? referenciaEscolhida
+    : referencias?.atual?.referencia;
   const competenciaPadrao = referencias?.premio[0]?.competencia ?? '';
 
   const requestKey = temSnapshot
