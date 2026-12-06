@@ -123,7 +123,16 @@ describe('ProducaoVisaoGeralPage (/producao)', () => {
       requestedUrls.push(url);
       if (url.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);
       if (url.endsWith('/producao/referencias')) return jsonResponse(REFERENCIAS_ATIVAS);
-      if (url.includes('/producao/visao-geral')) return jsonResponse(VISAO_GERAL_FIXTURE);
+      if (url.includes('/producao/visao-geral')) {
+        // nomes de ícone como o backend envia
+        return jsonResponse({
+          ...VISAO_GERAL_FIXTURE,
+          insights: VISAO_GERAL_FIXTURE.insights.map((ins, i) => ({
+            ...ins,
+            icone: i === 0 ? 'trofeu' : 'grafico',
+          })),
+        });
+      }
       if (url.includes('/producao/evolucao')) return jsonResponse(EVOLUCAO_FIXTURE);
       if (url.includes('/producao/corretoras/corr-gama/parcelas/consulta')) {
         return jsonResponse(PARCELAS_FIXTURE);
@@ -149,6 +158,12 @@ describe('ProducaoVisaoGeralPage (/producao)', () => {
     expect(screen.getByText('BI')).toBeInTheDocument();
     // Nunca expõe segurado na Visão geral
     expect(screen.queryByText('SEGURADO-MARCADOR-TESTE')).not.toBeInTheDocument();
+    // Insights: o nome do ícone vira SVG, nunca texto
+    expect(screen.queryByText('trofeu')).not.toBeInTheDocument();
+    expect(screen.queryByText('grafico')).not.toBeInTheDocument();
+    const badges = document.querySelectorAll('.insights-badge');
+    expect(badges).toHaveLength(2);
+    badges.forEach((b) => expect(b.querySelector('svg')).not.toBeNull());
 
     // Cross-filter por produto via atalho do Mix
     const mixGroup = screen.getByRole('group', { name: 'Atalho de filtro por produto' });

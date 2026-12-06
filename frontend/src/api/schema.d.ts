@@ -1369,6 +1369,12 @@ export interface components {
             valor_atual: number;
             /** Variacao Pct */
             variacao_pct: number | null;
+            /**
+             * Fonte
+             * @default comparaveis
+             * @enum {string}
+             */
+            fonte: "grupo" | "comparaveis";
         };
         /** ComparativoVariacaoItem */
         ComparativoVariacaoItem: {

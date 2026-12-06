@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useState } from 'react';
 import type { ECElementEvent, EChartsCoreOption } from 'echarts/core';
 import { ApiError } from '../../api/client';
 import {
@@ -13,7 +13,7 @@ import {
 } from '../../api/producao';
 import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
-import { IconWarning } from '../../components/Icons';
+import { IconBarChart, IconTrendingUp, IconWarning } from '../../components/Icons';
 import { EChart } from '../../components/producao/EChart';
 import {
   ProducaoErro,
@@ -44,6 +44,12 @@ import {
   PRODUTO_LABEL,
   PRODUTOS_LISTA,
 } from '../../utils/producaoFormat';
+
+// O backend manda o nome do ícone ('trofeu', 'grafico'); nunca renderizar o texto.
+const INSIGHT_ICONE: Record<string, ReactNode> = {
+  trofeu: IconTrendingUp,
+  grafico: IconBarChart,
+};
 
 export function ProducaoVisaoGeralPage() {
   useDocumentTitle('Produção · Visão geral');
@@ -1153,7 +1159,7 @@ export function ProducaoVisaoGeralPage() {
                   {visao.insights.slice(0, 5).map((ins) => (
                     <li key={ins.codigo} className="insights-item">
                       <span className="insights-badge" aria-hidden="true">
-                        {ins.icone}
+                        {INSIGHT_ICONE[ins.icone] ?? IconBarChart}
                       </span>
                       <span>{ins.texto}</span>
                     </li>

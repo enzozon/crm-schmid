@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useState, type FormEvent } from 'react';
-import { ApiError, listCorretores } from '../../api/client';
+import { ApiError } from '../../api/client';
+import { listarTodosCorretores } from '../../components/producao/listarTodosCorretores';
 import {
   getReferenciasProducao,
   listImportacoesProducao,
@@ -119,12 +120,12 @@ export function ProducaoNaoVinculadosPage() {
 
     void Promise.all([
       safeLookup(getReferenciasProducao(controller.signal)),
-      safeLookup(listCorretores({ porPagina: 200 }, controller.signal)),
+      safeLookup(listarTodosCorretores(controller.signal)),
       safeLookup(listImportacoesProducao({ pagina: 1 }, controller.signal)),
     ]).then(([refsData, corretoresData, impData]) => {
       if (!active) return;
       if (refsData) setReferencias(refsData);
-      if (corretoresData) setCorretores(corretoresData.itens);
+      if (corretoresData) setCorretores(corretoresData);
       if (impData) {
         setImportacoesPel(
           impData.itens.filter(

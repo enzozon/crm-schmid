@@ -5086,6 +5086,15 @@
               }
             ],
             "title": "Variacao Pct"
+          },
+          "fonte": {
+            "type": "string",
+            "enum": [
+              "grupo",
+              "comparaveis"
+            ],
+            "title": "Fonte",
+            "default": "comparaveis"
           }
         },
         "type": "object",

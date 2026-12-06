@@ -127,7 +127,17 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
         realizado_atual: 11719951,
         realizado_base: 11719951 / 1.277,
         variacao_pct: 27.7,
+        pct_real_obj_atual: 91.2,
       },
+      por_produto: [
+        {
+          produto: 'auto' as const,
+          valor_base: 8000000 / 1.3,
+          valor_atual: 8000000,
+          variacao_pct: 30,
+          fonte: 'grupo' as const,
+        },
+      ],
     };
     const estimado = {
       ...COMPARATIVO_FIXTURE,
@@ -161,6 +171,9 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
     expect(screen.getByText(/Total do grupo: R\$\s*11\.719\.951/)).toBeInTheDocument();
     expect(screen.getByText(/\+27,7% contra o mesmo período/)).toBeInTheDocument();
     expect(screen.queryByText('Estimativa')).not.toBeInTheDocument();
+    // % do objetivo publicada do grupo e gráfico por produto pelo total do grupo
+    expect(screen.getByText('91,2%')).toBeInTheDocument();
+    expect(screen.getByText('Total do grupo, base pela % oficial do produto')).toBeInTheDocument();
 
     fireEvent.change(screen.getByRole('combobox', { name: 'Referência Mapa/BI' }), {
       target: { value: '2025-12-30' },
@@ -176,6 +189,9 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
     expect(screen.getByText('Estimativa')).toBeInTheDocument();
     expect(screen.getAllByText(/Estimada: corte de 30\/12\/2024/).length).toBeGreaterThan(0);
     expect(screen.getByText(/só corretoras comparáveis/)).toBeInTheDocument();
+    expect(
+      screen.getByText('Recorte comparável: corretoras com base nos dois anos'),
+    ).toBeInTheDocument();
   });
 
   it('mostra o KPI do grupo quando a lista de corretoras está vazia', async () => {

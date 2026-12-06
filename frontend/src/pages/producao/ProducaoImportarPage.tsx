@@ -7,7 +7,8 @@ import {
   type ChangeEvent,
   type DragEvent,
 } from 'react';
-import { ApiError, listCorretores } from '../../api/client';
+import { ApiError } from '../../api/client';
+import { listarTodosCorretores } from '../../components/producao/listarTodosCorretores';
 import {
   confirmarImportacaoProducao,
   descartarImportacaoProducao,
@@ -121,10 +122,10 @@ export function ProducaoImportarPage() {
     let active = true;
     const controller = new AbortController();
 
-    listCorretores({ porPagina: 200 }, controller.signal)
-      .then((res) => {
+    listarTodosCorretores(controller.signal)
+      .then((itens) => {
         if (!active) return;
-        setCorretores(res.itens);
+        setCorretores(itens);
       })
       .catch((error: unknown) => {
         if (!active) return;

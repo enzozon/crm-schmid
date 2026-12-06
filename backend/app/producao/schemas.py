@@ -300,6 +300,8 @@ class ComparativoProdutoItem(BaseModel):
     valor_base: float | None
     valor_atual: float
     variacao_pct: float | None
+    # grupo: total publicado do produto com a % oficial; comparaveis: só corretoras com base
+    fonte: Literal["grupo", "comparaveis"] = "comparaveis"
 
 
 class ComparativoVariacaoItem(BaseModel):
