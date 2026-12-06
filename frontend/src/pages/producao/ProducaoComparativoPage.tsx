@@ -94,11 +94,12 @@ function rotuloBase(dados: ComparativoProducao): string {
 }
 
 // spec 007: o gráfico usa o total do grupo com a % oficial do produto; sem ela, o recorte comparável.
-function rotuloFonteProduto(itens: { fonte?: 'grupo' | 'comparaveis' }[]): string {
-  const grupo = itens.filter((item) => item.fonte === 'grupo').length;
-  if (grupo === itens.length) return 'Total do grupo, base pela % oficial do produto';
-  if (grupo === 0) return 'Recorte comparável: corretoras com base nos dois anos';
-  return 'Total do grupo onde há % oficial; demais produtos pelo recorte comparável';
+function rotuloFonteProduto(itens: ComparativoProducao['por_produto']): string {
+  const grupo = itens.filter((item) => item.fonte === 'grupo');
+  if (grupo.length === itens.length) return 'Total do grupo, base pela % oficial do produto';
+  if (grupo.length === 0) return 'Recorte comparável: corretoras com base nos dois anos';
+  const nomes = grupo.map((item) => PRODUTO_LABEL[item.produto]).join(', ');
+  return `Total do grupo com % oficial (${nomes}). Outros produtos pelo recorte comparável.`;
 }
 
 export function ProducaoComparativoPage() {
