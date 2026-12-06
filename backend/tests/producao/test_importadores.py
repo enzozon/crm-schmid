@@ -360,3 +360,28 @@ def test_bi_linhas_curtas_e_rodape_em_ingles() -> None:
     assert lote.producao[-1].itens is None
     assert lote.estrutura_completa
     assert {linha.nome_origem for linha in lote.producao} == {NOME}
+
+
+def test_bi_nome_repetido_em_cada_linha_de_produto_e_um_corretor() -> None:
+    from openpyxl import load_workbook
+
+    from app.producao.importadores.bi_xlsx import _ler_linhas
+
+    livro = load_workbook(BytesIO(xlsx()), read_only=True, data_only=True)
+    linhas: list[tuple[object, ...]] = [tuple(linha) for linha in livro["Export"].values]
+    livro.close()
+    # export real de 9 colunas: sem células mescladas, o nome se repete nas linhas de produto
+    linhas = [
+        linha
+        if linha[2] not in ("Auto", "Residencial", "Demais RE")
+        else (linha[0], NOME, *linha[2:])
+        for linha in linhas
+    ]
+    lote = _ler_linhas(iter(linhas), nome="bi.xlsx")
+    assert {linha.linha_origem_corretor for linha in lote.producao} == {3}
+    assert {linha.produto for linha in lote.producao} == {
+        "total",
+        "auto",
+        "residencial",
+        "demais_re",
+    }
