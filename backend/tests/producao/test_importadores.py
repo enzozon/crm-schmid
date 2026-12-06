@@ -339,8 +339,6 @@ def test_rejeita_arquivo_ilegivel(extensao: str) -> None:
 
 
 def test_bi_linhas_curtas_e_rodape_em_ingles() -> None:
-    from openpyxl import load_workbook
-
     from app.producao.importadores.bi_xlsx import _ler_linhas
 
     livro = load_workbook(BytesIO(xlsx()), read_only=True, data_only=True)
@@ -355,6 +353,10 @@ def test_bi_linhas_curtas_e_rodape_em_ingles() -> None:
 
     # export real: openpyxl em read_only devolve linhas sem as células vazias do fim
     linhas = [linhas[0], *map(cortar, linhas[1:]), (), ("Applied filters:\nIPSSOA is not (Blank)",)]
-    lote = _ler_linhas(iter(linhas), nome="bi.xlsx")
+    # A última linha de produto também pode vir sem os itens do acumulado.
+    linhas[5] = cortar((*linhas[5][:-1], None))
+    lote = _ler_linhas(iter(linhas), nome="bi_2026-11-24.xlsx")
+    assert lote.referencia == date(2026, 11, 24)
+    assert lote.producao[-1].itens is None
     assert lote.estrutura_completa
     assert {linha.nome_origem for linha in lote.producao} == {NOME}
