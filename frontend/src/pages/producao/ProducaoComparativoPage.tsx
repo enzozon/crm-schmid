@@ -23,6 +23,10 @@ import {
 } from '../../components/producao/ProducaoStates';
 import { ProducaoSubnav } from '../../components/producao/ProducaoSubnav';
 import {
+  listarReferenciasPel,
+  SeletorReferencia,
+} from '../../components/producao/SeletorReferencia';
+import {
   buildAxisStyle,
   buildTooltipStyle,
   getChartPalette,
@@ -68,6 +72,27 @@ function statusBadge(status: StatusComparativo | null, anoAtual: number) {
   return <span className="badge badge-neutral">Parou em {anoAtual}</span>;
 }
 
+/** De onde veio a base do ano anterior (spec 007): % oficial, corte real ou estimativa. */
+function rotuloBase(dados: ComparativoProducao): string {
+  const parteOficial = dados.usa_crescimento_oficial ? '% oficial do Mapa/BI + ' : '';
+  switch (dados.base_fonte) {
+    case 'crescimento_oficial':
+      return 'Pela % de crescimento oficial do Mapa/BI';
+    case 'corte_equivalente':
+      return `${parteOficial}Corte real de ${dados.base_referencia ? formatarData(dados.base_referencia) : '—'}`;
+    case 'estimativa':
+      return `${parteOficial}Estimada: corte de ${
+        dados.base_referencia ? formatarData(dados.base_referencia) : '—'
+      } × ${formatarPctPontos((dados.fator_estimativa ?? 0) * 100)} do ano decorrido`;
+    case 'ano_cheio':
+      return dados.base_referencia
+        ? `BI até ${formatarData(dados.base_referencia)}`
+        : `Mapa de 31/12/${dados.ano_anterior}`;
+    default:
+      return 'Base indisponível';
+  }
+}
+
 export function ProducaoComparativoPage() {
   useDocumentTitle('Produção · Comparativo 2025×2026');
 
@@ -79,6 +104,7 @@ export function ProducaoComparativoPage() {
   const [refsLoaded, setRefsLoaded] = useState(false);
 
   const [modo, setModo] = useState<ModoComparativo>('proporcional');
+  const [referenciaEscolhida, setReferenciaEscolhida] = useState('');
   const [produto, setProduto] = useState<ProdutoProducao | ''>('');
   const [buscaInput, setBuscaInput] = useState('');
   const [buscaAplicada, setBuscaAplicada] = useState('');
@@ -94,6 +120,7 @@ export function ProducaoComparativoPage() {
   const [csvError, setCsvError] = useState<string | null>(null);
 
   const buscaInputId = useId();
+  const refSelectId = useId();
 
   const handleUnauthorized = useCallback(() => {
     clearSession();
@@ -136,7 +163,10 @@ export function ProducaoComparativoPage() {
     };
   }, [reloadKey, handleUnauthorized]);
 
-  const referenciaAtiva = referencias?.atual?.referencia;
+  const referenciasPel = useMemo(() => listarReferenciasPel(referencias), [referencias]);
+  const referenciaAtiva = referenciasPel.includes(referenciaEscolhida)
+    ? referenciaEscolhida
+    : referencias?.atual?.referencia;
   const temReferencia = Boolean(referencias?.atual);
 
   const requestKey = temReferencia
@@ -390,7 +420,17 @@ export function ProducaoComparativoPage() {
   const anoAnterior = dados?.ano_anterior ?? Number(referenciaAtiva?.slice(0, 4)) - 1;
   const permiteAnoCheio =
     dados?.permite_ano_cheio ??
-    referencias?.mapa.some((ref) => ref.referencia === `${anoAnterior}-12-31`);
+    (referencias?.mapa.some((ref) => ref.referencia === `${anoAnterior}-12-31`) ||
+      // spec 007: BI com corte a partir de 30/12 vale como ano fechado
+      referencias?.bi.some(
+        (ref) =>
+          ref.referencia >= `${anoAnterior}-12-30` && ref.referencia <= `${anoAnterior}-12-31`,
+      ));
+  // "2025 ano cheio · BI até 30/12/2025" quando a base do ano cheio é um BI
+  const rotuloAnoCheio =
+    dados?.base_fonte === 'ano_cheio' && dados.base_referencia
+      ? `ano cheio · BI até ${formatarData(dados.base_referencia)}`
+      : 'ano cheio';
 
   const atualizadoAte = dados?.referencia ?? referencias?.atual?.referencia ?? null;
   const temBaseEstimada = Boolean(dados?.linhas.some((l) => l.base_estimada));
@@ -489,6 +529,13 @@ export function ProducaoComparativoPage() {
       {temReferencia ? (
         <div className="prod-filters" role="region" aria-label="Filtros do comparativo">
           <div className="prod-filters-row">
+            <SeletorReferencia
+              id={refSelectId}
+              referencias={referenciasPel}
+              valor={referenciaAtiva ?? ''}
+              onChange={setReferenciaEscolhida}
+            />
+
             <div className="seg-control" role="group" aria-label="Modo de comparação">
               <button
                 type="button"
@@ -506,7 +553,7 @@ export function ProducaoComparativoPage() {
                 title={
                   permiteAnoCheio
                     ? undefined
-                    : `Requer snapshot ativo do Mapa de Produção em 31/12/${anoAnterior}`
+                    : `Requer o Mapa de Produção de 31/12/${anoAnterior} ou um BI com corte a partir de 30/12/${anoAnterior}`
                 }
                 onClick={() => setModo('ano_cheio')}
               >
@@ -609,44 +656,60 @@ export function ProducaoComparativoPage() {
         </div>
       ) : null}
 
-      {loading || baseAusente || !dados ? null : dados.linhas.length === 0 ? (
-        <ProducaoVazio
-          titulo="Nenhuma corretora no recorte"
-          descricao="Ajuste os filtros para consultar outras corretoras."
-        />
-      ) : (
+      {!loading &&
+      !baseAusente &&
+      dados &&
+      (dados.linhas.length > 0 || dados.kpis.realizado_atual_fonte === 'grupo') ? (
         <>
           <section className="kpi-grid" aria-label="Indicadores do comparativo">
             <article className="kpi-card kpi-hero">
               <div className="kpi-label">
                 {dados.ano_atual} até {formatarData(dados.referencia)} · PEL
               </div>
-              <div className="kpi-value">{formatarCurto(dados.kpis.realizado_atual)}</div>
+              <div className="kpi-value" title={formatarMoeda(dados.kpis.realizado_atual)}>
+                {formatarCurto(dados.kpis.realizado_atual)}
+              </div>
+              <div className="kpi-sub">
+                {dados.kpis.realizado_atual_fonte === 'grupo'
+                  ? `Total do grupo: ${formatarMoeda(dados.kpis.realizado_atual)}`
+                  : `Soma das corretoras: ${formatarMoeda(dados.kpis.realizado_atual)}`}
+              </div>
               <div className="kpi-sub">
                 {dados.kpis.variacao_pct !== null ? (
                   <span className={dados.kpis.variacao_pct >= 0 ? 'val-up' : 'val-down'}>
                     {dados.kpis.variacao_pct >= 0 ? '▲' : '▼'}{' '}
-                    {formatarPctPontos(Math.abs(dados.kpis.variacao_pct))} contra{' '}
+                    {formatarPctPontos(dados.kpis.variacao_pct, 1, true)} contra{' '}
                     {modo === 'ano_cheio' ? 'o ano todo' : 'o mesmo período'}
+                    {dados.kpis.variacao_fonte === 'comparaveis'
+                      ? ` (só corretoras comparáveis: ${formatarInteiro(dados.kpis.comparaveis_qtd)})`
+                      : ''}
                   </span>
                 ) : (
                   'Sem variação calculada'
                 )}
               </div>
+              {dados.kpis.variacao_estimada ? (
+                <div className="kpi-sub">
+                  <span className="badge badge-warn">Estimativa</span> {rotuloBase(dados)}
+                </div>
+              ) : null}
             </article>
 
             <article className="kpi-card">
               <div className="kpi-label">
-                {dados.ano_anterior} {modo === 'ano_cheio' ? 'ano cheio' : 'mesmo período'}
+                {dados.ano_anterior} {modo === 'ano_cheio' ? rotuloAnoCheio : 'mesmo período'}
               </div>
               <div className="kpi-value">{formatarCurto(dados.kpis.realizado_base)}</div>
               <div className="kpi-sub">
                 {dados.kpis.realizado_ano_anterior_cheio !== null
                   ? `Ano cheio: ${formatarCurto(dados.kpis.realizado_ano_anterior_cheio)}`
-                  : dados.usa_crescimento_oficial
-                    ? 'Pelo % oficial do Mapa'
-                    : 'Base proporcional'}
+                  : rotuloBase(dados)}
               </div>
+              {dados.kpis.realizado_ano_anterior_cheio !== null &&
+              dados.base_fonte === 'corte_equivalente' &&
+              dados.usa_crescimento_oficial ? (
+                <div className="kpi-sub">{rotuloBase(dados)}</div>
+              ) : null}
             </article>
 
             <article className="kpi-card">
@@ -701,13 +764,22 @@ export function ProducaoComparativoPage() {
               </div>
             </article>
           </section>
+        </>
+      ) : null}
 
+      {loading || baseAusente || !dados ? null : dados.linhas.length === 0 ? (
+        <ProducaoVazio
+          titulo="Nenhuma corretora no recorte"
+          descricao="Ajuste os filtros para consultar outras corretoras."
+        />
+      ) : (
+        <>
           <div className="prod-grid" style={{ marginBottom: '16px' }}>
             <section className="chart-card col-5">
               <div>
                 <h2 className="chart-card-title">Por produto</h2>
                 <p className="chart-card-sub">
-                  {dados.ano_anterior} {modo === 'ano_cheio' ? 'ano cheio' : 'mesmo período'} ×{' '}
+                  {dados.ano_anterior} {modo === 'ano_cheio' ? rotuloAnoCheio : 'mesmo período'} ×{' '}
                   {dados.ano_atual}
                 </p>
               </div>

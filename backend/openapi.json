@@ -4573,6 +4573,14 @@
             "type": "number",
             "title": "Realizado Atual"
           },
+          "realizado_atual_fonte": {
+            "type": "string",
+            "enum": [
+              "grupo",
+              "corretoras"
+            ],
+            "title": "Realizado Atual Fonte"
+          },
           "realizado_base": {
             "anyOf": [
               {
@@ -4594,6 +4602,55 @@
               }
             ],
             "title": "Variacao Pct"
+          },
+          "variacao_fonte": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "grupo",
+                  "comparaveis"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variacao Fonte"
+          },
+          "variacao_estimada": {
+            "type": "boolean",
+            "title": "Variacao Estimada"
+          },
+          "comparaveis_atual": {
+            "type": "number",
+            "title": "Comparaveis Atual"
+          },
+          "comparaveis_base": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comparaveis Base"
+          },
+          "comparaveis_variacao_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comparaveis Variacao Pct"
+          },
+          "comparaveis_qtd": {
+            "type": "integer",
+            "title": "Comparaveis Qtd"
           },
           "realizado_ano_anterior_cheio": {
             "anyOf": [
@@ -4709,8 +4766,15 @@
         "type": "object",
         "required": [
           "realizado_atual",
+          "realizado_atual_fonte",
           "realizado_base",
           "variacao_pct",
+          "variacao_fonte",
+          "variacao_estimada",
+          "comparaveis_atual",
+          "comparaveis_base",
+          "comparaveis_variacao_pct",
+          "comparaveis_qtd",
           "realizado_ano_anterior_cheio",
           "pct_atingido_ano_anterior",
           "realizado_mes_atual",
@@ -4852,6 +4916,46 @@
             "type": "boolean",
             "title": "Usa Crescimento Oficial"
           },
+          "base_fonte": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "crescimento_oficial",
+                  "corte_equivalente",
+                  "estimativa",
+                  "ano_cheio"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Fonte"
+          },
+          "base_referencia": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Referencia"
+          },
+          "fator_estimativa": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fator Estimativa"
+          },
           "nota_metodo": {
             "type": "string",
             "title": "Nota Metodo"
@@ -4900,6 +5004,9 @@
           "modo",
           "permite_ano_cheio",
           "usa_crescimento_oficial",
+          "base_fonte",
+          "base_referencia",
+          "fator_estimativa",
           "nota_metodo",
           "escopo",
           "contagens",

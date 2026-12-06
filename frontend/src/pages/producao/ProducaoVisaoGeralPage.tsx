@@ -22,6 +22,10 @@ import {
 } from '../../components/producao/ProducaoStates';
 import { ProducaoSubnav } from '../../components/producao/ProducaoSubnav';
 import {
+  listarReferenciasPel,
+  SeletorReferencia,
+} from '../../components/producao/SeletorReferencia';
+import {
   buildAxisStyle,
   buildTooltipStyle,
   getChartPalette,
@@ -55,6 +59,7 @@ export function ProducaoVisaoGeralPage() {
   const [periodo, setPeriodo] = useState<PeriodoProducao>('mes');
   const [produto, setProduto] = useState<ProdutoProducao | ''>('');
   const [competenciaPa, setCompetenciaPa] = useState<string>('');
+  const [referenciaEscolhida, setReferenciaEscolhida] = useState<string>('');
   const [buscaInput, setBuscaInput] = useState('');
   const [buscaAplicada, setBuscaAplicada] = useState('');
   const [rankTop, setRankTop] = useState<15 | 30>(15);
@@ -66,6 +71,7 @@ export function ProducaoVisaoGeralPage() {
   const [pageError, setPageError] = useState<string | null>(null);
 
   const compSelectId = useId();
+  const refSelectId = useId();
   const buscaInputId = useId();
 
   const handleUnauthorized = useCallback(() => {
@@ -92,7 +98,7 @@ export function ProducaoVisaoGeralPage() {
         if (!active) return;
         setReferencias(data);
         setRefsError(null);
-        const ultimaComp = data.premio[data.premio.length - 1]?.competencia ?? '';
+        const ultimaComp = data.premio[0]?.competencia ?? '';
         setCompetenciaPa((prev) => prev || ultimaComp);
       })
       .catch((error: unknown) => {
@@ -118,8 +124,11 @@ export function ProducaoVisaoGeralPage() {
   const temSnapshot = Boolean(
     referencias && (referencias.atual !== null || referencias.premio.length > 0),
   );
-  const referenciaAtiva = referencias?.atual?.referencia;
-  const competenciaPadrao = referencias?.premio[referencias.premio.length - 1]?.competencia ?? '';
+  const referenciasPel = useMemo(() => listarReferenciasPel(referencias), [referencias]);
+  const referenciaAtiva = referenciasPel.includes(referenciaEscolhida)
+    ? referenciaEscolhida
+    : referencias?.atual?.referencia;
+  const competenciaPadrao = referencias?.premio[0]?.competencia ?? '';
 
   const requestKey = temSnapshot
     ? JSON.stringify({
@@ -784,6 +793,13 @@ export function ProducaoVisaoGeralPage() {
                   </button>
                 ))}
               </div>
+
+              <SeletorReferencia
+                id={refSelectId}
+                referencias={referenciasPel}
+                valor={referenciaAtiva ?? ''}
+                onChange={setReferenciaEscolhida}
+              />
 
               <div>
                 <label htmlFor={compSelectId} className="sr-only">

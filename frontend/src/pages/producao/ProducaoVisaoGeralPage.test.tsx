@@ -174,4 +174,41 @@ describe('ProducaoVisaoGeralPage (/producao)', () => {
     ).toBeInTheDocument();
     expect(window.location.pathname).toBe('/producao/corretoras/corr-gama');
   });
+
+  it('abre o PA na competência mais recente e o seletor envia a referência Mapa/BI escolhida', async () => {
+    window.history.replaceState(null, '', '/producao');
+    const urls: URL[] = [];
+    const referencias = {
+      ...REFERENCIAS_ATIVAS,
+      bi: [
+        ...REFERENCIAS_ATIVAS.bi,
+        { referencia: '2025-12-30', fonte: 'bi_xlsx' as const, importado_em: '2026-01-02T10:00:00Z' },
+      ],
+    };
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = new URL(String(input), window.location.origin);
+      urls.push(url);
+      if (url.pathname.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);
+      if (url.pathname.endsWith('/producao/referencias')) return jsonResponse(referencias);
+      if (url.pathname.endsWith('/producao/visao-geral')) return jsonResponse(VISAO_GERAL_FIXTURE);
+      if (url.pathname.endsWith('/producao/evolucao')) return jsonResponse(EVOLUCAO_FIXTURE);
+      return new Response(null, { status: 404 });
+    });
+    const visoes = () => urls.filter((u) => u.pathname.endsWith('/producao/visao-geral'));
+
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Visão geral da produção' }, { timeout: 3000 });
+    expect(screen.getByRole('combobox', { name: 'Competência do prêmio aceito' })).toHaveValue(
+      '2026-10-01',
+    );
+    expect(visoes().every((u) => u.searchParams.get('competencia_pa') !== '2026-09-01')).toBe(true);
+    expect(visoes()[0]?.searchParams.get('referencia')).toBe('2026-11-25');
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Referência Mapa/BI' }), {
+      target: { value: '2025-12-30' },
+    });
+    await waitFor(() => {
+      expect(visoes().some((u) => u.searchParams.get('referencia') === '2025-12-30')).toBe(true);
+    });
+  });
 });

@@ -49,8 +49,9 @@ export const REFERENCIAS_SO_PA: ReferenciasProducao = {
   mapa: [],
   bi: [],
   premio: [
-    { competencia: '2026-09-01', importado_em: '2026-10-02T10:00:00Z' },
+    // a API devolve a lista em ordem decrescente
     { competencia: '2026-10-01', importado_em: '2026-11-02T10:00:00Z' },
+    { competencia: '2026-09-01', importado_em: '2026-10-02T10:00:00Z' },
   ],
   atual: null,
 };
@@ -59,8 +60,9 @@ export const REFERENCIAS_ATIVAS: ReferenciasProducao = {
   mapa: [{ referencia: '2026-11-25', fonte: 'mapa_pdf', importado_em: '2026-11-25T18:00:00Z' }],
   bi: [{ referencia: '2026-11-25', fonte: 'bi_xlsx', importado_em: '2026-11-25T18:05:00Z' }],
   premio: [
-    { competencia: '2026-09-01', importado_em: '2026-10-02T10:00:00Z' },
+    // a API devolve a lista em ordem decrescente
     { competencia: '2026-10-01', importado_em: '2026-11-02T10:00:00Z' },
+    { competencia: '2026-09-01', importado_em: '2026-10-02T10:00:00Z' },
   ],
   atual: { referencia: '2026-11-25', fonte: 'mapa_pdf', importado_em: '2026-11-25T18:00:00Z' },
 };
@@ -386,6 +388,9 @@ export const COMPARATIVO_FIXTURE: ComparativoProducao = {
   modo: 'proporcional',
   permite_ano_cheio: true,
   usa_crescimento_oficial: true,
+  base_fonte: 'crescimento_oficial',
+  base_referencia: null,
+  fator_estimativa: null,
   nota_metodo: 'Mesmo período: base 2025 calculada pelo % de crescimento oficial do Mapa.',
   escopo: 'grupo',
   contagens: {
@@ -397,8 +402,15 @@ export const COMPARATIVO_FIXTURE: ComparativoProducao = {
   },
   kpis: {
     realizado_atual: 4800000,
+    realizado_atual_fonte: 'grupo',
     realizado_base: 4100000,
     variacao_pct: 17.1,
+    variacao_fonte: 'grupo',
+    variacao_estimada: false,
+    comparaveis_atual: 4700000,
+    comparaveis_base: 4100000,
+    comparaveis_variacao_pct: 14.6,
+    comparaveis_qtd: 2,
     realizado_ano_anterior_cheio: 4500000,
     pct_atingido_ano_anterior: 106.7,
     realizado_mes_atual: 480000,

@@ -105,7 +105,7 @@ export function ProducaoCorretorasPage() {
       .then((data) => {
         if (!active) return;
         setReferencias(data);
-        const ultimaComp = data.premio[data.premio.length - 1]?.competencia ?? '';
+        const ultimaComp = data.premio[0]?.competencia ?? '';
         setCompetenciaPa((prev) => prev || ultimaComp);
       })
       .catch((error: unknown) => {
@@ -132,7 +132,7 @@ export function ProducaoCorretorasPage() {
     referencias && (referencias.atual !== null || referencias.premio.length > 0),
   );
   const referenciaAtiva = referencias?.atual?.referencia;
-  const competenciaPadrao = referencias?.premio[referencias.premio.length - 1]?.competencia ?? '';
+  const competenciaPadrao = referencias?.premio[0]?.competencia ?? '';
   const ordemParam = `${sortCol}:${sortDir}`;
 
   const requestKey = temSnapshot

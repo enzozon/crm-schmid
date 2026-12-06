@@ -1228,10 +1228,27 @@ export interface components {
         ComparativoKpis: {
             /** Realizado Atual */
             realizado_atual: number;
+            /**
+             * Realizado Atual Fonte
+             * @enum {string}
+             */
+            realizado_atual_fonte: "grupo" | "corretoras";
             /** Realizado Base */
             realizado_base: number | null;
             /** Variacao Pct */
             variacao_pct: number | null;
+            /** Variacao Fonte */
+            variacao_fonte: ("grupo" | "comparaveis") | null;
+            /** Variacao Estimada */
+            variacao_estimada: boolean;
+            /** Comparaveis Atual */
+            comparaveis_atual: number;
+            /** Comparaveis Base */
+            comparaveis_base: number | null;
+            /** Comparaveis Variacao Pct */
+            comparaveis_variacao_pct: number | null;
+            /** Comparaveis Qtd */
+            comparaveis_qtd: number;
             /** Realizado Ano Anterior Cheio */
             realizado_ano_anterior_cheio: number | null;
             /** Pct Atingido Ano Anterior */
@@ -1304,6 +1321,12 @@ export interface components {
             permite_ano_cheio: boolean;
             /** Usa Crescimento Oficial */
             usa_crescimento_oficial: boolean;
+            /** Base Fonte */
+            base_fonte: ("crescimento_oficial" | "corte_equivalente" | "estimativa" | "ano_cheio") | null;
+            /** Base Referencia */
+            base_referencia: string | null;
+            /** Fator Estimativa */
+            fator_estimativa: number | null;
             /** Nota Metodo */
             nota_metodo: string;
             /**
