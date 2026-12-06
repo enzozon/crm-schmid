@@ -336,3 +336,27 @@ def test_premio_aceito_rejeita_competencia_ambigua_e_premio_invalido_sem_expor_v
 def test_rejeita_arquivo_ilegivel(extensao: str) -> None:
     with pytest.raises(ErroImportacao, match="Fonte de produção não reconhecida"):
         ler_arquivo(f"arquivo.{extensao}", b"conteudo invalido")
+
+
+def test_bi_linhas_curtas_e_rodape_em_ingles() -> None:
+    from app.producao.importadores.bi_xlsx import _ler_linhas
+
+    livro = load_workbook(BytesIO(xlsx()), read_only=True, data_only=True)
+    linhas: list[tuple[object, ...]] = [tuple(linha) for linha in livro["Export"].values]
+    livro.close()
+
+    def cortar(linha: tuple[object, ...]) -> tuple[object, ...]:
+        fim = len(linha)
+        while fim and linha[fim - 1] is None:
+            fim -= 1
+        return linha[:fim]
+
+    # export real: openpyxl em read_only devolve linhas sem as células vazias do fim
+    linhas = [linhas[0], *map(cortar, linhas[1:]), (), ("Applied filters:\nIPSSOA is not (Blank)",)]
+    # A última linha de produto também pode vir sem os itens do acumulado.
+    linhas[5] = cortar((*linhas[5][:-1], None))
+    lote = _ler_linhas(iter(linhas), nome="bi_2026-11-24.xlsx")
+    assert lote.referencia == date(2026, 11, 24)
+    assert lote.producao[-1].itens is None
+    assert lote.estrutura_completa
+    assert {linha.nome_origem for linha in lote.producao} == {NOME}

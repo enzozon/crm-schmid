@@ -91,11 +91,14 @@ def _ler_linhas(linhas: Iterator[tuple[object, ...]], *, nome: str) -> LoteNorma
     totais_vistos: set[tuple[bool, ChaveTotal]] = set()
     grupo = corretor = ""
     linha_corretor = 0
+    largura = len(CABECALHO_COM_CRESCIMENTO)
     for ordinal, linha in enumerate(linhas, 2):
+        # openpyxl em read_only corta células vazias no fim da linha
+        linha = (*linha, *(None,) * (largura - len(linha)))
         if not any(texto(valor) for valor in linha):
             continue
         a, b, c = (texto(valor) for valor in linha[:3])
-        if normalizar(a).startswith("filtros"):
+        if normalizar(a).startswith(("filtros", "applied filters")):
             definir_corte(lote, a)
             break
         if tuple(map(normalizar, linha[1:3])) == CABECALHO[1:3]:
