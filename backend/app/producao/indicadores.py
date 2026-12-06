@@ -434,7 +434,9 @@ def comparativo(
         (r.referencia for r in refs.bi if date(fim.year, 12, 30) <= r.referencia <= fim),
         default=None,
     )
-    cheio = fim if any(r.referencia == fim for r in refs.mapa) else cheio_bi
+    tem_mapa_fechado = any(r.referencia == fim for r in refs.mapa)
+    referencia_bi = None if tem_mapa_fechado else cheio_bi
+    cheio = fim if tem_mapa_fechado else referencia_bi
     if modo == "ano_cheio" and cheio is None:
         raise HTTPException(
             409,
@@ -611,15 +613,15 @@ def comparativo(
         base_referencia=(
             anterior
             if base_fonte in ("estimativa", "corte_equivalente")
-            else cheio
-            if base_fonte == "ano_cheio" and cheio != fim
+            else referencia_bi
+            if modo == "ano_cheio"
             else None
         ),
         fator_estimativa=fator if base_fonte == "estimativa" else None,
         escopo=escopo,
         nota_metodo=(
-            f"Base do BI até {cheio:%d/%m/%Y} (ano anterior fechado)"
-            if modo == "ano_cheio" and cheio is not None and cheio != fim
+            f"Base do BI até {referencia_bi:%d/%m/%Y} (ano anterior fechado)"
+            if modo == "ano_cheio" and referencia_bi is not None
             else "Base do Mapa de 31/12 do ano anterior"
             if modo == "ano_cheio"
             else "Base pela % de crescimento oficial do Mapa/BI; sem ela, pelo corte equivalente"

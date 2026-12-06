@@ -459,7 +459,7 @@ def test_comparativo_corte_equivalente_real_nao_e_estimativa(
         assert dados["kpis"]["realizado_base"] == pytest.approx(8e6)
 
 
-@pytest.mark.parametrize("corte", ["2025-12-30", "2025-12-28"])
+@pytest.mark.parametrize("corte", ["2025-12-31", "2025-12-30", "2025-12-28"])
 def test_ano_cheio_aceita_bi_com_corte_a_partir_de_30_12(
     equipe: dict[str, Pessoa], app_engine: Engine, corte: str
 ) -> None:
@@ -479,8 +479,8 @@ def test_ano_cheio_aceita_bi_com_corte_a_partir_de_30_12(
         dados = resposta.json()
         assert dados["permite_ano_cheio"] is True
         assert dados["base_fonte"] == "ano_cheio"
-        assert dados["base_referencia"] == "2025-12-30"
-        assert "BI até 30/12/2025" in dados["nota_metodo"]
+        assert dados["base_referencia"] == corte
+        assert f"BI até {corte[-2:]}/12/2025" in dados["nota_metodo"]
         assert dados["kpis"]["realizado_base"] == pytest.approx(9e6)
 
 
