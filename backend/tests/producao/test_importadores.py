@@ -385,3 +385,23 @@ def test_bi_nome_repetido_em_cada_linha_de_produto_e_um_corretor() -> None:
         "residencial",
         "demais_re",
     }
+
+
+def test_bi_homonimos_seguidos_sao_corretores_distintos() -> None:
+    from openpyxl import load_workbook
+
+    from app.producao.importadores.bi_xlsx import _ler_linhas
+
+    for repetir_nome in (False, True):
+        livro = load_workbook(BytesIO(xlsx(repetido=True)), read_only=True, data_only=True)
+        linhas: list[tuple[object, ...]] = [tuple(linha) for linha in livro["Export"].values]
+        livro.close()
+        if repetir_nome:
+            linhas = [
+                (linha[0], NOME, *linha[2:])
+                if linha[2] in ("Auto", "Residencial", "Demais RE")
+                else linha
+                for linha in linhas
+            ]
+        lote = _ler_linhas(iter(linhas), nome="bi.xlsx")
+        assert len({linha.linha_origem_corretor for linha in lote.producao}) == 2
