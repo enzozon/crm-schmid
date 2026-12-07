@@ -1,0 +1,11 @@
+// Publicação do site estático (out/) como Worker com Static Assets (Cloudflare Workers Builds).
+// O nome precisa ser igual ao do projeto no painel da Cloudflare.
+{
+  "name": "crm-schmid",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./out",
+    "not_found_handling": "404-page",
+    "html_handling": "auto-trailing-slash"
+  }
+}

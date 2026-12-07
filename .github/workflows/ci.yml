@@ -87,6 +87,8 @@ jobs:
           CREATE ROLE crm_app   LOGIN PASSWORD 'crm_app'   NOSUPERUSER NOBYPASSRLS;
           CREATE EXTENSION IF NOT EXISTS vector;
           ALTER SCHEMA public OWNER TO crm_owner;
+          -- como no wt-db (banco do crm_owner): os testes do inventário do crm_publico criam esquemas
+          GRANT CREATE ON DATABASE app_test TO crm_owner;
           GRANT USAGE ON SCHEMA public TO crm_app;
           ALTER DEFAULT PRIVILEGES FOR ROLE crm_owner IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO crm_app;
           ALTER DEFAULT PRIVILEGES FOR ROLE crm_owner IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO crm_app;

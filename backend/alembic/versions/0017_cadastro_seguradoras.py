@@ -24,6 +24,8 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 FINAIS = "('concluido', 'recusado', 'cancelado')"
+# regra 14: códigos dos itens obrigatórios do aceite (spec 017a)
+ITENS_ACEITE = "'termo', 'ia_anthropic', 'envio_seguradoras', 'exclusao_12_meses'"
 
 TABELAS = f"""
 CREATE TYPE status_pedido_seguradora AS ENUM (
@@ -274,6 +276,7 @@ DECLARE
     v_tenant uuid := public.app_current_tenant();
     v_usuario uuid := public.app_current_usuario();
     v_papel public.papel_usuario := public.app_current_papel();
+    v_cnpj text;
     v_de public.status_pedido_seguradora;
     v_pedido uuid;
     v_ok boolean;
@@ -284,6 +287,14 @@ BEGIN
     IF p_para IS NULL OR p_para IN ('enviado', 'envio_indeterminado') THEN
         RAISE EXCEPTION 'transição reservada ao robô' USING ERRCODE = '22023';
     END IF;
+    SELECT s.cnpj INTO v_cnpj FROM public.pedido_seguradoras s
+     WHERE s.tenant_id = v_tenant AND s.id = p_par;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'par não encontrado' USING ERRCODE = 'P0002';
+    END IF;
+    -- Mesma trava do portal, antes da trava da linha.
+    PERFORM pg_advisory_xact_lock(
+        hashtextextended(format('cadastro:%s:%s', v_tenant, v_cnpj), 0));
     SELECT s.status, s.pedido_id INTO v_de, v_pedido FROM public.pedido_seguradoras s
      WHERE s.tenant_id = v_tenant AND s.id = p_par FOR UPDATE;
     IF NOT FOUND THEN
@@ -436,16 +447,24 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
 $$;
 
 -- Regras 3, 4, 6, 8, 9 e 14. Devolve só o protocolo (mesmo formato com ou sem duplicado).
+-- Toda falha sai como P0001 'pedido_invalido' com DETAIL = nome do campo, nunca o valor.
 CREATE FUNCTION public.publico_criar_pedido(p_dados jsonb, p_token_hash bytea)
 RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
+    v_campo text := 'portal';
+    v_estado text;
     v_tenant uuid;
-    v_cnpj text := regexp_replace(coalesce(p_dados ->> 'cnpj', ''), '\\D', '', 'g');
+    v_cnpj text;
     v_segs text[];
+    v_itens text[];
     v_ciencia text[];
-    v_banco jsonb := p_dados -> 'bancario';
-    v_aceite jsonb := p_dados -> 'aceite';
+    v_banco jsonb;
+    v_aceite jsonb;
+    v_pix_tipo text;
+    v_pix text;
+    v_texto text;
+    v_cep text;
     v_iss numeric;
     v_producao numeric;
     v_sha bytea;
@@ -454,71 +473,179 @@ DECLARE
     v_duplicado uuid;
     v_par uuid;
     v_seg text;
-    v_lista text;
 BEGIN
     SELECT p.tenant_id INTO v_tenant FROM public.portal_inquilino p;
     IF v_tenant IS NULL THEN
-        RAISE EXCEPTION 'portal sem inquilino' USING ERRCODE = '55000';
+        RAISE EXCEPTION 'portal sem inquilino';
     END IF;
+
+    -- tipos JSON antes de qualquer conversão
+    v_campo := 'dados';
     IF jsonb_typeof(p_dados) IS DISTINCT FROM 'object' THEN
-        RAISE EXCEPTION 'dados inválidos' USING ERRCODE = '22023';
+        RAISE EXCEPTION 'tipo';
     END IF;
-    IF v_cnpj !~ '^\\d{{14}}$' OR NOT public.cnpj_valido(v_cnpj) THEN
-        RAISE EXCEPTION 'CNPJ inválido' USING ERRCODE = '22023';
-    END IF;
-    IF coalesce(btrim(p_dados ->> 'razao_social'), '') = '' THEN
-        RAISE EXCEPTION 'razão social obrigatória' USING ERRCODE = '22023';
-    END IF;
-    IF octet_length(p_token_hash) IS DISTINCT FROM 32 THEN
-        RAISE EXCEPTION 'token inválido' USING ERRCODE = '22023';
-    END IF;
-    FOREACH v_lista IN ARRAY ARRAY['seguradoras', 'multicalculo', 'foco'] LOOP
-        IF jsonb_typeof(p_dados -> v_lista) NOT IN ('array', 'null') THEN
-            RAISE EXCEPTION 'lista inválida: %', v_lista USING ERRCODE = '22023';
+    FOREACH v_campo IN ARRAY ARRAY['cnpj', 'razao_social', 'susep', 'cep', 'logradouro',
+        'numero', 'complemento', 'bairro', 'cidade', 'uf', 'contato_nome', 'email',
+        'telefone', 'whatsapp', 'inscricao_municipal'] LOOP
+        IF coalesce(jsonb_typeof(p_dados -> v_campo), 'null') NOT IN ('string', 'null') THEN
+            RAISE EXCEPTION 'tipo';
         END IF;
     END LOOP;
+    FOREACH v_campo IN ARRAY ARRAY['aliquota_iss', 'producao_ano'] LOOP
+        IF coalesce(jsonb_typeof(p_dados -> v_campo), 'null') NOT IN ('number', 'null') THEN
+            RAISE EXCEPTION 'tipo';
+        END IF;
+    END LOOP;
+    FOREACH v_campo IN ARRAY ARRAY['simples', 'autopreenchimento_falhou'] LOOP
+        IF coalesce(jsonb_typeof(p_dados -> v_campo), 'null') NOT IN ('boolean', 'null') THEN
+            RAISE EXCEPTION 'tipo';
+        END IF;
+    END LOOP;
+    FOREACH v_campo IN ARRAY ARRAY['seguradoras', 'multicalculo', 'foco'] LOOP
+        IF coalesce(jsonb_typeof(p_dados -> v_campo), 'null') NOT IN ('array', 'null')
+           OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(
+                          p_dados -> v_campo) = 'array' THEN p_dados -> v_campo END) e
+                       WHERE jsonb_typeof(e) <> 'string') THEN
+            RAISE EXCEPTION 'tipo';
+        END IF;
+    END LOOP;
+    v_campo := 'bancario';
+    v_banco := p_dados -> 'bancario';
+    IF jsonb_typeof(v_banco) IS DISTINCT FROM 'object' THEN
+        RAISE EXCEPTION 'tipo';
+    END IF;
+    FOREACH v_campo IN ARRAY ARRAY['banco_codigo', 'agencia', 'conta', 'digito', 'pix_tipo',
+        'pix_chave'] LOOP
+        IF coalesce(jsonb_typeof(v_banco -> v_campo), 'null') NOT IN ('string', 'null') THEN
+            RAISE EXCEPTION 'tipo';
+        END IF;
+    END LOOP;
+    v_campo := 'aceite';
+    v_aceite := p_dados -> 'aceite';
+    IF jsonb_typeof(v_aceite) IS DISTINCT FROM 'object'
+       OR jsonb_typeof(v_aceite -> 'termo_versao') IS DISTINCT FROM 'string'
+       OR jsonb_typeof(v_aceite -> 'texto_sha256') IS DISTINCT FROM 'string' THEN
+        RAISE EXCEPTION 'tipo';
+    END IF;
+    FOREACH v_texto IN ARRAY ARRAY['itens', 'seguradoras_ciencia'] LOOP
+        v_campo := 'aceite.' || v_texto;
+        IF jsonb_typeof(v_aceite -> v_texto) IS DISTINCT FROM 'array'
+           OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(
+                          v_aceite -> v_texto) = 'array' THEN v_aceite -> v_texto END) e
+                       WHERE jsonb_typeof(e) <> 'string') THEN
+            RAISE EXCEPTION 'tipo';
+        END IF;
+    END LOOP;
+
+    -- valores
+    v_campo := 'cnpj';
+    v_cnpj := regexp_replace(coalesce(p_dados ->> 'cnpj', ''), '\\D', '', 'g');
+    IF v_cnpj !~ '^\\d{{14}}$' OR NOT public.cnpj_valido(v_cnpj) THEN
+        RAISE EXCEPTION 'valor';
+    END IF;
+    v_campo := 'razao_social';
+    IF coalesce(btrim(p_dados ->> 'razao_social'), '') = '' THEN
+        RAISE EXCEPTION 'valor';
+    END IF;
+    v_campo := 'token';
+    IF octet_length(p_token_hash) IS DISTINCT FROM 32 THEN
+        RAISE EXCEPTION 'valor';
+    END IF;
     -- seguradoras: ao menos uma, todas habilitadas (com configuração) no tenant do portal
+    v_campo := 'seguradoras';
     v_segs := ARRAY(SELECT DISTINCT jsonb_array_elements_text(p_dados -> 'seguradoras') ORDER BY 1);
     IF cardinality(v_segs) = 0
        OR (SELECT count(*) FROM public.seguradora_config c
             WHERE c.tenant_id = v_tenant AND c.seguradora = ANY (v_segs)) <> cardinality(v_segs)
     THEN
-        RAISE EXCEPTION 'seguradoras inválidas' USING ERRCODE = '22023';
+        RAISE EXCEPTION 'valor';
     END IF;
-    -- Simples/ISS (regra 8) e produção
+    -- Simples/ISS (regra 8) e produção (número JSON: sempre finito)
+    v_campo := 'aliquota_iss';
     v_iss := (p_dados ->> 'aliquota_iss')::numeric;
-    IF v_iss IS NOT NULL AND v_iss NOT BETWEEN 0.01 AND 5 THEN
-        RAISE EXCEPTION 'alíquota de ISS fora da faixa' USING ERRCODE = '22023';
+    IF v_iss NOT BETWEEN 0.01 AND 5 THEN
+        RAISE EXCEPTION 'valor';
     END IF;
+    v_campo := 'producao_ano';
     v_producao := (p_dados ->> 'producao_ano')::numeric;
     IF v_producao < 0 THEN
-        RAISE EXCEPTION 'produção inválida' USING ERRCODE = '22023';
+        RAISE EXCEPTION 'valor';
     END IF;
-    -- pagamento (regra 9): conta completa ou PIX completo
-    IF jsonb_typeof(v_banco) IS DISTINCT FROM 'object' OR NOT (
-        (coalesce(btrim(v_banco ->> 'banco_codigo'), '') <> ''
-         AND coalesce(btrim(v_banco ->> 'agencia'), '') <> ''
-         AND coalesce(btrim(v_banco ->> 'conta'), '') <> ''
-         AND coalesce(btrim(v_banco ->> 'digito'), '') <> '')
-        OR (coalesce(btrim(v_banco ->> 'pix_tipo'), '') <> ''
-            AND coalesce(btrim(v_banco ->> 'pix_chave'), '') <> '')) THEN
-        RAISE EXCEPTION 'informe conta completa ou PIX' USING ERRCODE = '22023';
+    v_campo := 'cep';
+    v_texto := p_dados ->> 'cep';
+    v_cep := translate(v_texto, '.-', '');
+    IF v_texto !~ '^[0-9.-]+$' OR v_cep !~ '^[0-9]{{8}}$' THEN
+        RAISE EXCEPTION 'valor';
     END IF;
-    -- aceite (regra 14): evidência própria, com a Ciência de cada seguradora escolhida
-    IF jsonb_typeof(v_aceite) IS DISTINCT FROM 'object'
-       OR coalesce(btrim(v_aceite ->> 'termo_versao'), '') = ''
-       OR jsonb_typeof(v_aceite -> 'itens') IS DISTINCT FROM 'array'
-       OR jsonb_array_length(v_aceite -> 'itens') = 0
-       OR jsonb_typeof(v_aceite -> 'seguradoras_ciencia') IS DISTINCT FROM 'array'
-       OR coalesce(v_aceite ->> 'texto_sha256', '') !~ '^[0-9a-f]{{64}}$' THEN
-        RAISE EXCEPTION 'aceite inválido' USING ERRCODE = '22023';
+    v_campo := 'uf';
+    IF nullif(upper(btrim(p_dados ->> 'uf')), '') !~ '^[A-Z]{{2}}$' THEN
+        RAISE EXCEPTION 'valor';
     END IF;
-    v_ciencia := ARRAY(SELECT jsonb_array_elements_text(v_aceite -> 'seguradoras_ciencia'));
-    IF NOT v_segs <@ v_ciencia THEN
-        RAISE EXCEPTION 'falta a ciência de uma seguradora escolhida' USING ERRCODE = '22023';
+    v_campo := 'email';
+    IF nullif(btrim(p_dados ->> 'email'), '') !~ '^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$' THEN
+        RAISE EXCEPTION 'valor';
+    END IF;
+    FOREACH v_campo IN ARRAY ARRAY['telefone', 'whatsapp'] LOOP
+        v_texto := nullif(btrim(p_dados ->> v_campo), '');
+        IF v_texto !~ '^\\+?[0-9 ()-]+$'
+           OR length(regexp_replace(v_texto, '\\D', '', 'g')) NOT BETWEEN 10 AND 13 THEN
+            RAISE EXCEPTION 'valor';
+        END IF;
+    END LOOP;
+    -- pagamento (regra 9): conta completa ou PIX completo, chave compatível com o tipo
+    v_campo := 'bancario';
+    IF NOT ((coalesce(btrim(v_banco ->> 'banco_codigo'), '') <> ''
+             AND coalesce(btrim(v_banco ->> 'agencia'), '') <> ''
+             AND coalesce(btrim(v_banco ->> 'conta'), '') <> ''
+             AND coalesce(btrim(v_banco ->> 'digito'), '') <> '')
+            OR (coalesce(btrim(v_banco ->> 'pix_tipo'), '') <> ''
+                AND coalesce(btrim(v_banco ->> 'pix_chave'), '') <> '')) THEN
+        RAISE EXCEPTION 'valor';
+    END IF;
+    v_pix_tipo := nullif(btrim(v_banco ->> 'pix_tipo'), '');
+    v_pix := nullif(btrim(v_banco ->> 'pix_chave'), '');
+    v_campo := 'pix_tipo';
+    IF (v_pix IS NOT NULL AND v_pix_tipo IS NULL)
+       OR v_pix_tipo NOT IN ('cpf', 'cnpj', 'email', 'telefone', 'aleatoria') THEN
+        RAISE EXCEPTION 'valor';
+    END IF;
+    v_campo := 'pix_chave';
+    IF v_pix_tipo IS NOT NULL AND (v_pix IS NULL OR NOT CASE v_pix_tipo
+        WHEN 'cpf' THEN v_pix ~ '^[0-9. -]+$'
+            AND length(regexp_replace(v_pix, '\\D', '', 'g')) = 11
+        WHEN 'cnpj' THEN v_pix ~ '^[0-9./ -]+$'
+            AND length(regexp_replace(v_pix, '\\D', '', 'g')) = 14
+        WHEN 'email' THEN v_pix ~ '^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$'
+        WHEN 'telefone' THEN v_pix ~ '^\\+?[0-9 ()-]+$'
+            AND length(regexp_replace(v_pix, '\\D', '', 'g')) BETWEEN 10 AND 13
+        ELSE v_pix ~* '^[0-9a-f]{{8}}-([0-9a-f]{{4}}-){{3}}[0-9a-f]{{12}}$'
+    END) THEN
+        RAISE EXCEPTION 'valor';
+    END IF;
+    -- aceite (regra 14): exatamente os itens obrigatórios e a Ciência de cada seguradora
+    v_campo := 'aceite';
+    IF btrim(v_aceite ->> 'termo_versao') = ''
+       OR v_aceite ->> 'texto_sha256' !~ '^[0-9a-f]{{64}}$' THEN
+        RAISE EXCEPTION 'valor';
+    END IF;
+    v_campo := 'aceite.itens';
+    v_itens := ARRAY(SELECT jsonb_array_elements_text(v_aceite -> 'itens'));
+    IF cardinality(v_itens) <> 4 OR NOT v_itens @> ARRAY[{ITENS_ACEITE}]
+       OR NOT v_itens <@ ARRAY[{ITENS_ACEITE}] THEN
+        RAISE EXCEPTION 'valor';
+    END IF;
+    v_campo := 'aceite.seguradoras_ciencia';
+    v_ciencia := ARRAY(SELECT DISTINCT jsonb_array_elements_text(
+        v_aceite -> 'seguradoras_ciencia') ORDER BY 1);
+    IF v_ciencia IS DISTINCT FROM v_segs THEN
+        RAISE EXCEPTION 'valor';
     END IF;
     v_sha := decode(v_aceite ->> 'texto_sha256', 'hex');
 
+    -- Regras 3 e 4: serializa todos os pedidos do CNPJ no tenant até o fim da transação.
+    v_campo := 'seguradoras';
+    PERFORM pg_advisory_xact_lock(
+        hashtextextended(format('cadastro:%s:%s', v_tenant, v_cnpj), 0));
     -- regra 4: CNPJ com par ativo -> pedido novo "duplicado", nada antigo muda
     SELECT s.pedido_id INTO v_duplicado FROM public.pedido_seguradoras s
      WHERE s.tenant_id = v_tenant AND s.cnpj = v_cnpj AND s.status NOT IN {FINAIS}
@@ -528,6 +655,7 @@ BEGIN
         EXIT WHEN NOT EXISTS (SELECT 1 FROM public.pedidos_cadastro c
                                WHERE c.tenant_id = v_tenant AND c.protocolo = v_protocolo);
     END LOOP;
+    v_campo := 'pedido';
     INSERT INTO public.pedidos_cadastro (tenant_id, protocolo, cnpj, razao_social, susep, cep,
         logradouro, numero, complemento, bairro, cidade, uf, contato_nome, email, telefone,
         whatsapp, multicalculo, foco, producao_ano, simples, aliquota_iss, inscricao_municipal,
@@ -535,7 +663,7 @@ BEGIN
         token_expira_em)
     VALUES (v_tenant, v_protocolo, v_cnpj, btrim(p_dados ->> 'razao_social'),
         nullif(btrim(p_dados ->> 'susep'), ''),
-        nullif(regexp_replace(coalesce(p_dados ->> 'cep', ''), '\\D', '', 'g'), ''),
+        v_cep,
         nullif(btrim(p_dados ->> 'logradouro'), ''), nullif(btrim(p_dados ->> 'numero'), ''),
         nullif(btrim(p_dados ->> 'complemento'), ''), nullif(btrim(p_dados ->> 'bairro'), ''),
         nullif(btrim(p_dados ->> 'cidade'), ''), nullif(upper(btrim(p_dados ->> 'uf')), ''),
@@ -551,68 +679,103 @@ BEGIN
           WHERE c.tenant_id = v_tenant AND c.seguradora = ANY (v_segs)),
         p_token_hash, now() + interval '30 days')
     RETURNING id INTO v_pedido;
+    v_campo := 'bancario';
     INSERT INTO public.pedido_dados_bancarios (tenant_id, pedido_id, banco_codigo, agencia, conta,
         digito, pix_tipo, pix_chave)
     VALUES (v_tenant, v_pedido, nullif(btrim(v_banco ->> 'banco_codigo'), ''),
         nullif(btrim(v_banco ->> 'agencia'), ''), nullif(btrim(v_banco ->> 'conta'), ''),
-        nullif(btrim(v_banco ->> 'digito'), ''), nullif(btrim(v_banco ->> 'pix_tipo'), ''),
-        nullif(btrim(v_banco ->> 'pix_chave'), ''));
+        nullif(btrim(v_banco ->> 'digito'), ''), v_pix_tipo, v_pix);
+    v_campo := 'aceite';
     INSERT INTO public.pedido_aceites (tenant_id, pedido_id, termo_versao, itens, texto_sha256,
         seguradoras_ciencia)
-    VALUES (v_tenant, v_pedido, btrim(v_aceite ->> 'termo_versao'),
-        ARRAY(SELECT jsonb_array_elements_text(v_aceite -> 'itens')), v_sha, v_ciencia);
-    -- regra 3: o índice único parcial decide; em concorrência o par perdedor é descartado
+    VALUES (v_tenant, v_pedido, btrim(v_aceite ->> 'termo_versao'), v_itens, v_sha, v_ciencia);
+    -- um par por seguradora sem par ativo; o índice único parcial continua como garantia
+    v_campo := 'seguradoras';
     FOREACH v_seg IN ARRAY v_segs LOOP
-        v_par := NULL;
-        INSERT INTO public.pedido_seguradoras (tenant_id, pedido_id, seguradora, cnpj)
-        VALUES (v_tenant, v_pedido, v_seg, v_cnpj)
-        ON CONFLICT (tenant_id, cnpj, seguradora) WHERE status NOT IN {FINAIS} DO NOTHING
-        RETURNING id INTO v_par;
-        IF v_par IS NULL THEN
-            IF v_duplicado IS NULL THEN
-                SELECT s.pedido_id INTO v_duplicado FROM public.pedido_seguradoras s
-                 WHERE s.tenant_id = v_tenant AND s.cnpj = v_cnpj AND s.seguradora = v_seg
-                   AND s.status NOT IN {FINAIS};
-                UPDATE public.pedidos_cadastro SET duplicado_de = v_duplicado
-                 WHERE tenant_id = v_tenant AND id = v_pedido;
-            END IF;
-        ELSE
+        IF NOT EXISTS (SELECT 1 FROM public.pedido_seguradoras s
+                        WHERE s.tenant_id = v_tenant AND s.cnpj = v_cnpj AND s.seguradora = v_seg
+                          AND s.status NOT IN {FINAIS}) THEN
+            INSERT INTO public.pedido_seguradoras (tenant_id, pedido_id, seguradora, cnpj)
+            VALUES (v_tenant, v_pedido, v_seg, v_cnpj)
+            RETURNING id INTO v_par;
             INSERT INTO public.pedido_historico (tenant_id, par_id, de, para, origem)
             VALUES (v_tenant, v_par, NULL, 'pendente', 'portal');
         END IF;
     END LOOP;
     RETURN v_protocolo;
+EXCEPTION WHEN OTHERS THEN
+    -- nunca repassar a mensagem original: cast e constraint trazem o valor ou a linha
+    GET STACKED DIAGNOSTICS v_estado = RETURNED_SQLSTATE;
+    IF v_estado LIKE '40%' THEN  -- deadlock/serialização: o cliente pode repetir
+        RAISE EXCEPTION 'pedido_repetir' USING ERRCODE = v_estado, DETAIL = v_campo;
+    END IF;
+    RAISE EXCEPTION 'pedido_invalido' USING ERRCODE = 'P0001', DETAIL = v_campo;
 END;
 $$;
 """
 
-# ACL efetiva do crm_publico: nenhuma tabela e só as publico_* (funções de extensão à parte).
+# Inventário do crm_publico: sem atributo nem membership, e nada executável/legível fora das
+# publico_* em esquema de usuário (catálogos do sistema à parte). Exceção explícita: funções de
+# extensão (pg_depend 'e', ex.: pgvector), que não tocam tabela de cliente.
 INVENTARIO = """
 DO $$
 DECLARE
     v_nome text;
 BEGIN
-    IF pg_has_role('crm_publico', 'crm_owner', 'MEMBER')
-       OR pg_has_role('crm_publico', 'crm_app', 'MEMBER')
-       OR pg_has_role('crm_publico', 'crm_auth', 'MEMBER') THEN
-        RAISE EXCEPTION 'ACL do portal: crm_publico herda outro papel';
+    SELECT rolname INTO v_nome FROM pg_roles
+     WHERE rolname = 'crm_publico'
+       AND (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication);
+    IF FOUND THEN
+        RAISE EXCEPTION 'ACL do portal: crm_publico com atributo de papel privilegiado';
     END IF;
     FOR v_nome IN
-        SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-         WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm')
+        SELECT g.rolname FROM pg_auth_members m
+          JOIN pg_roles g ON g.oid = m.roleid JOIN pg_roles r ON r.oid = m.member
+         WHERE r.rolname = 'crm_publico'
+    LOOP
+        RAISE EXCEPTION 'ACL do portal: crm_publico é membro de %', v_nome;
+    END LOOP;
+    FOR v_nome IN
+        SELECT n.nspname FROM pg_namespace n
+         WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+           AND n.nspname NOT LIKE 'pg\\_%'
+           AND has_schema_privilege('crm_publico', n.oid, 'CREATE')
+    LOOP
+        RAISE EXCEPTION 'ACL do portal: crm_publico cria objetos no esquema %', v_nome;
+    END LOOP;
+    FOR v_nome IN
+        SELECT c.oid::regclass::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+           AND n.nspname NOT LIKE 'pg\\_%'
+           AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
            AND (has_table_privilege('crm_publico', c.oid,
                     'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
-                OR has_any_column_privilege('crm_publico', c.oid, 'SELECT,INSERT,UPDATE'))
+                OR has_any_column_privilege('crm_publico', c.oid,
+                    'SELECT,INSERT,UPDATE,REFERENCES'))
     LOOP
         RAISE EXCEPTION 'ACL do portal: crm_publico acessa %', v_nome;
     END LOOP;
     FOR v_nome IN
+        SELECT c.oid::regclass::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+           AND n.nspname NOT LIKE 'pg\\_%'
+           AND CASE WHEN c.relkind = 'S'
+                    THEN has_sequence_privilege('crm_publico', c.oid, 'USAGE,SELECT,UPDATE') END
+    LOOP
+        RAISE EXCEPTION 'ACL do portal: crm_publico usa a sequência %', v_nome;
+    END LOOP;
+    FOR v_nome IN
         SELECT p.oid::regprocedure::text FROM pg_proc p
           JOIN pg_namespace n ON n.oid = p.pronamespace
-         WHERE n.nspname = 'public' AND has_function_privilege('crm_publico', p.oid, 'EXECUTE')
-           AND p.proname NOT IN ('publico_requisitos', 'publico_criar_pedido')
+         WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+           AND n.nspname NOT LIKE 'pg\\_%'
+           AND has_function_privilege('crm_publico', p.oid, 'EXECUTE')
+           AND p.oid::regprocedure::text NOT IN (
+               'public.publico_requisitos()'::regprocedure::text,
+               'public.publico_criar_pedido(jsonb, bytea)'::regprocedure::text)
            AND NOT EXISTS (SELECT 1 FROM pg_depend d
-                            WHERE d.objid = p.oid AND d.deptype = 'e')
+                            WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid
+                              AND d.deptype = 'e')
     LOOP
         RAISE EXCEPTION 'ACL do portal: crm_publico executa %', v_nome;
     END LOOP;
