@@ -82,6 +82,41 @@ def pel(db: Session, ref: date | None, periodo: s.PeriodoProducao) -> list[Row]:
     )
 
 
+def pel_bi(db: Session, ref: date, periodo: s.PeriodoProducao) -> list[Row]:
+    """Linhas só do BI ativo na referência (sem o Mapa da mesma data), com a identidade da
+    producao_vigente (issue #93: a âncora da última % oficial é sempre um BI)."""
+    return linhas(
+        db,
+        """
+        WITH o AS (
+            SELECT c.*, count(*) OVER (
+                       PARTITION BY c.periodo, c.produto, c.corretor_id,
+                                    CASE WHEN c.corretor_id IS NULL THEN c.chave_origem END
+                   ) AS ocorrencias
+              FROM producao_corretor c
+              JOIN importacoes_producao_ativas i
+                ON (i.tenant_id, i.id) = (c.tenant_id, c.importacao_id)
+             WHERE i.fonte = 'bi_xlsx' AND i.referencia = :ref
+        ), ambiguas AS (
+            SELECT chave_origem FROM o WHERE corretor_id IS NULL GROUP BY chave_origem
+            HAVING count(DISTINCT linha_origem_corretor) > 1 OR max(ocorrencias) > 1
+        )
+        SELECT o.*, coalesce(c.nome, o.nome_origem) AS nome, c.documento,
+               CASE WHEN o.corretor_id IS NOT NULL THEN o.corretor_id::text
+                    WHEN a.chave_origem IS NOT NULL THEN
+                         concat('ocorrencia:bi_xlsx:', o.chave_origem, ':',
+                                coalesce(o.linha_origem_corretor, o.linha_origem))
+                    ELSE 'nome:' || o.chave_origem END AS identidade
+          FROM o LEFT JOIN ambiguas a USING (chave_origem)
+          LEFT JOIN corretores c ON (c.tenant_id, c.id) = (o.tenant_id, o.corretor_id)
+         WHERE o.periodo = :periodo
+         ORDER BY o.linha_origem, o.produto
+        """,
+        ref=ref,
+        periodo=periodo,
+    )
+
+
 def pa(db: Session) -> list[Row]:
     return linhas(
         db,
@@ -107,7 +142,11 @@ GRUPO_METRICAS = (
 
 
 def grupo(
-    db: Session, ref: date | None, periodo: s.PeriodoProducao, produto: s.ProdutoProducao | None
+    db: Session,
+    ref: date | None,
+    periodo: s.PeriodoProducao,
+    produto: s.ProdutoProducao | None,
+    somente_bi: bool = False,
 ) -> Row | None:
     """Total publicado do grupo; por métrica, Mapa antes de BI (spec 007)."""
     if ref is None:
@@ -120,11 +159,13 @@ def grupo(
           JOIN importacoes_producao i ON (i.tenant_id, i.id) = (g.tenant_id, g.importacao_id)
          WHERE i.situacao = 'ativo' AND i.referencia = :ref AND g.periodo = :periodo
            AND g.produto = :prod AND i.fonte IN ('mapa_pdf', 'bi_xlsx')
+           AND (NOT :somente_bi OR i.fonte = 'bi_xlsx')
          ORDER BY (i.fonte = 'mapa_pdf') DESC
         """,
         ref=ref,
         periodo=periodo,
         prod=produto or "total",
+        somente_bi=somente_bi,
     )
     if not rows:
         return None

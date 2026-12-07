@@ -13,6 +13,7 @@ import tests.test_producao_db as db
 from app.auth.deps import nome_cookie
 from app.cli import main as cli
 from app.logs import mascarar
+from app.producao.indicadores import dias_uteis
 from tests.conftest import novo_cliente
 from tests.producao.test_importadores import NOME, pdf, xls, xlsx
 from tests.test_producao_db import DOC_X, MARCADOR, Pessoa
@@ -373,6 +374,7 @@ def snapshot_bi(
     taxas: dict[str, float] | None = None,
     pct_obj: dict[str, float] | None = None,
     produtos: dict[str, tuple[float, float | None]] | None = None,
+    itens: dict[str, tuple[float, float | None]] | None = None,
 ) -> None:
     """Snapshot sintético com total do grupo por período (e por produto, no ano) e corretoras."""
     with app_engine.begin() as conn:
@@ -403,9 +405,9 @@ def snapshot_bi(
             conn.execute(
                 text(
                     "INSERT INTO producao_corretor (tenant_id, importacao_id, linha_origem,"
-                    " nome_origem, produto, periodo, realizado, pct_cresc_real)"
-                    " VALUES (app_current_tenant(), :i, :l, :n, 'total',"
-                    " CAST(:p AS periodo_producao), :r, :pct)"
+                    " nome_origem, produto, periodo, realizado, pct_cresc_real, itens,"
+                    " pct_cresc_itens) VALUES (app_current_tenant(), :i, :l, :n, 'total',"
+                    " CAST(:p AS periodo_producao), :r, :pct, :it, :pit)"
                 ),
                 {
                     "i": importacao,
@@ -414,6 +416,8 @@ def snapshot_bi(
                     "p": periodo,
                     "r": realizado,
                     "pct": (taxas or {}).get(nome, pct_corretoras),
+                    "it": (itens or {}).get(nome, (None, None))[0] if periodo == "ano" else None,
+                    "pit": (itens or {}).get(nome, (None, None))[1] if periodo == "ano" else None,
                 },
             )
         db.preparar(conn, importacao)
@@ -442,8 +446,9 @@ def test_comparativo_cartao_usa_total_e_crescimento_oficial_do_grupo(
         dados = cliente.get(f"{BASE}/comparativo").json()
         kpis = dados["kpis"]
         # corretora nova entra no total do cartão e fica fora do recorte comparável
-        assert kpis["realizado_atual"] == 11_719_951
-        assert kpis["realizado_atual_fonte"] == "grupo"
+        # issue #93: sem base do grupo, o cartão fica só nas comparáveis (mesmo conjunto)
+        assert kpis["realizado_atual"] == (11_719_951 if pct is not None else 11_619_951)
+        assert kpis["realizado_atual_fonte"] == ("grupo" if pct is not None else "corretoras")
         assert kpis["comparaveis_atual"] == 11_619_951
         assert kpis["comparaveis_qtd"] == 1
         assert {linha["nome"]: linha["status"] for linha in dados["linhas"]}[NOVA] == "nova"
@@ -548,15 +553,16 @@ def test_comparativo_mensal_sem_taxa_usa_snapshot_anterior(
         [(ANTIGA, 500)],
         mensais=((ANTIGA, 100),),
     )
-    estimado = corte == "2025-12-30"
-    base = 80 * (328 / 365 if estimado else 1)
+    # issue #93: sem corte equivalente nem snapshot de nov/2025, sem base mensal
+    outro_mes = corte == "2025-12-30"
     with novo_cliente() as cliente:
         entrar(cliente, gestor)
         resposta = cliente.get(f"{BASE}/comparativo")
         assert resposta.status_code == 200, resposta.text
         dados = resposta.json()
-        assert dados["kpis"]["variacao_mes_pct"] == pytest.approx(100 * (100 - base) / base)
-        assert ("Variação mensal com base estimada" in dados["nota_metodo"]) == estimado
+        esperado = None if outro_mes else pytest.approx(100 * (100 - 80) / 80)
+        assert dados["kpis"]["variacao_mes_pct"] == esperado
+        assert "Variação mensal com base estimada" not in dados["nota_metodo"]
 
 
 @pytest.mark.parametrize("pct", [-100, -110])
@@ -679,3 +685,95 @@ def test_coletas_permissoes_ultima_e_conflito(equipe: dict[str, Pessoa]) -> None
         assert cliente.get(f"{rota}/ultima").json() == coleta
         entrar(cliente, equipe["gestor_t2"])
         assert cliente.get(f"{rota}/ultima").json() is None
+
+
+def test_dias_uteis_sem_feriados_nacionais() -> None:
+    assert dias_uteis(date(2025, 1, 1), date(2025, 11, 30)) == 230
+    assert dias_uteis(date(2025, 12, 1), date(2025, 12, 30)) == 21
+    assert dias_uteis(date(2026, 12, 1), date(2026, 12, 31)) == 22
+    assert dias_uteis(date(2026, 12, 2), date(2026, 12, 1)) == 0
+
+
+@pytest.mark.parametrize("com_ultima", [True, False])
+def test_comparativo_sem_pct_usa_ultima_oficial_e_dias_uteis(
+    equipe: dict[str, Pessoa], app_engine: Engine, com_ultima: bool
+) -> None:
+    gestor = equipe["gestor"]
+    snapshot_bi(
+        app_engine,
+        gestor,
+        "2025-12-30",
+        {"ano": (10_000_000, None), "mes": (1_050_000, None)},
+        [(ANTIGA, 9e6)],
+        mensais=((ANTIGA, 900_000),),
+        produtos={"auto": (7_000_000, None)},
+    )
+    pct = 25.0 if com_ultima else None
+    snapshot_bi(
+        app_engine,
+        gestor,
+        "2026-11-24",
+        {"ano": (11_000_000, pct)},
+        [(ANTIGA, 10e6), (NOVA, 90_000)],
+        pct_corretoras=pct,
+        produtos={"auto": (8e6, 30.0 if com_ultima else None)},
+    )
+    snapshot_bi(
+        app_engine,
+        gestor,
+        "2026-12-04",
+        {"ano": (11_500_000, None), "mes": (200_000, None)},
+        [(ANTIGA, 10_400_000), (NOVA, 100_000)],
+        mensais=((ANTIGA, 180_000),),
+        produtos={"auto": (8_500_000, None)},
+    )
+
+    # (24/11/2025, 04/12/2025]: 4 dias úteis em nov e 4 em dez; 230 jan–nov e 21 em dez
+    def incremento(ano: float, mes: float) -> float:
+        return (ano - mes) * 4 / 230 + mes * 4 / 21
+
+    base_mes = 1_050_000 * 4 / 22  # 4 de 22 dias úteis de dez/2026
+    with novo_cliente() as cliente:
+        entrar(cliente, gestor)
+        resposta = cliente.get(f"{BASE}/comparativo")
+        assert resposta.status_code == 200, resposta.text
+        dados = resposta.json()
+        kpis = dados["kpis"]
+        linhas = {linha["nome"]: linha for linha in dados["linhas"]}
+        assert kpis["variacao_mes_pct"] == pytest.approx(100 * (200_000 - base_mes) / base_mes)
+        assert "mesmo mês de 2025 × 4/22 dias úteis" in dados["nota_metodo"]
+        assert kpis["variacao_estimada"] is True
+        if not com_ultima:
+            # sem BI com % no ano: regra anterior (corte de 30/12 × fração do ano)
+            fator = 338 / 365
+            assert dados["base_fonte"] == "estimativa"
+            assert dados["fator_estimativa"] == pytest.approx(fator)
+            assert kpis["realizado_atual"] == 10_400_000
+            assert kpis["realizado_atual_fonte"] == "corretoras"
+            assert kpis["realizado_base"] == pytest.approx(9e6 * fator)
+            assert linhas[NOVA]["status"] == "nova"
+            return
+        base_grupo = 11e6 / 1.25 + incremento(10e6, 1_050_000)
+        assert dados["base_fonte"] == "ultima_oficial"
+        assert dados["base_referencia"] == "2026-11-24"
+        assert dados["fator_estimativa"] is None
+        assert dados["usa_crescimento_oficial"] is False
+        assert (
+            "Estimada: última % oficial (24/11/2026) + dias úteis de 2025" in (dados["nota_metodo"])
+        )
+        assert kpis["realizado_atual"] == 11_500_000
+        assert kpis["realizado_atual_fonte"] == "grupo"
+        assert kpis["variacao_fonte"] == "grupo"
+        assert kpis["realizado_base"] == pytest.approx(base_grupo)
+        assert kpis["variacao_pct"] == pytest.approx(100 * (11_500_000 - base_grupo) / base_grupo)
+        antiga = 8e6 + incremento(9e6, 900_000)
+        assert linhas[ANTIGA]["valor_base"] == pytest.approx(antiga)
+        assert linhas[ANTIGA]["base_estimada"] is True
+        # sem linha no fechamento de 2025: incremento zero
+        assert linhas[NOVA]["valor_base"] == pytest.approx(90_000 / 1.25)
+        assert kpis["comparaveis_base"] == pytest.approx(antiga + 72_000)
+        auto = {item["produto"]: item for item in dados["por_produto"]}["auto"]
+        base_auto = 8e6 / 1.3 + 7e6 * 4 / 230
+        assert auto["fonte"] == "grupo"
+        assert auto["valor_base"] == pytest.approx(base_auto)
+        assert auto["variacao_pct"] == pytest.approx(100 * (8_500_000 - base_auto) / base_auto)

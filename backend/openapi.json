@@ -5106,6 +5106,7 @@
                   "crescimento_oficial",
                   "corte_equivalente",
                   "estimativa",
+                  "ultima_oficial",
                   "ano_cheio"
                 ]
               },

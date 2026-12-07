@@ -26,7 +26,7 @@ SituacaoImportacao = Literal["previa", "ativo", "substituido", "descartado"]
 
 ModoComparativo = Literal["proporcional", "ano_cheio"]
 BaseFonteComparativo = Literal[
-    "crescimento_oficial", "corte_equivalente", "estimativa", "ano_cheio"
+    "crescimento_oficial", "corte_equivalente", "estimativa", "ultima_oficial", "ano_cheio"
 ]
 
 StatusComparativo = Literal["cresceu", "caiu", "nova", "parou", "indisponivel"]
