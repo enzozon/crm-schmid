@@ -1,6 +1,8 @@
 """Contrato do operador Bradesco com banco e planilhas fictícias."""
 
 import json
+from dataclasses import replace
+from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
 from uuid import UUID
@@ -13,6 +15,8 @@ from sqlalchemy import Engine, text
 
 from app.auth.deps import nome_cookie
 from app.cli import main as cli
+from app.producao.importacoes import impressao_conteudo
+from app.producao.importadores import LoteNormalizado, ler_arquivo
 from tests.conftest import novo_cliente
 from tests.producao.test_importadores import pdf, xls, xlsx
 from tests.test_producao_db import Pessoa
@@ -198,3 +202,71 @@ def test_importacao_automatica(
     # Coleta automática não aparece no histórico como feita pelo gestor.
     assert len(itens) == 7
     assert all(item["resumo"]["automatico"] is True for item in itens)
+
+
+def test_impressao_conteudo_deterministica() -> None:
+    lote_bi = ler_arquivo("bi.xlsx", xlsx())
+    # Reordenar linhas, deslocar linha_origem e variar escala de Decimal/-0.0 não muda o hash.
+    lote_bi_reordenado = LoteNormalizado(
+        fonte=lote_bi.fonte,
+        grupo=[
+            replace(
+                g,
+                realizado=Decimal(f"{g.realizado:.2f}") if g.realizado is not None else None,
+            )
+            for g in reversed(lote_bi.grupo)
+        ],
+        producao=[
+            replace(
+                p,
+                linha_origem=p.linha_origem + 10,
+                linha_origem_corretor=p.linha_origem_corretor + 10,
+                realizado=Decimal("-0.0")
+                if p.realizado == 0
+                else (Decimal(f"{p.realizado:.2f}") if p.realizado is not None else None),
+            )
+            for p in reversed(lote_bi.producao)
+        ],
+    )
+    assert impressao_conteudo(lote_bi) == impressao_conteudo(lote_bi_reordenado)
+
+    # Homônimos trocando valores entre si precisam gerar hashes diferentes.
+    base = lote_bi.producao[0]
+    h1_a = replace(
+        base, linha_origem=3, linha_origem_corretor=3, produto="auto", realizado=Decimal("100")
+    )
+    h1_r = replace(
+        base, linha_origem=4, linha_origem_corretor=3, produto="residencial", realizado=Decimal("0")
+    )
+    h2_a = replace(
+        base, linha_origem=5, linha_origem_corretor=5, produto="auto", realizado=Decimal("0")
+    )
+    h2_r = replace(
+        base,
+        linha_origem=6,
+        linha_origem_corretor=5,
+        produto="residencial",
+        realizado=Decimal("50"),
+    )
+    lote_h1 = LoteNormalizado(fonte="bi_xlsx", producao=[h1_a, h1_r, h2_a, h2_r])
+    lote_h2 = LoteNormalizado(
+        fonte="bi_xlsx",
+        producao=[
+            h1_a,
+            replace(h2_r, linha_origem=4, linha_origem_corretor=3),
+            h2_a,
+            replace(h1_r, linha_origem=6, linha_origem_corretor=5),
+        ],
+    )
+    assert impressao_conteudo(lote_h1) != impressao_conteudo(lote_h2)
+
+    # Prêmio Aceito com parcelas em outra ordem e prêmio em outra escala mantém o mesmo hash.
+    lote_pa = ler_arquivo("pa.xls", xls())
+    lote_pa_reordenado = LoteNormalizado(
+        fonte=lote_pa.fonte,
+        parcelas=[
+            replace(p, linha_origem=p.linha_origem + 5, premio=Decimal(f"{p.premio:.4f}"))
+            for p in reversed(lote_pa.parcelas)
+        ],
+    )
+    assert impressao_conteudo(lote_pa) == impressao_conteudo(lote_pa_reordenado)

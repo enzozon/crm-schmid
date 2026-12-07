@@ -7,6 +7,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import date
+from decimal import Decimal
 from pathlib import PurePath
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -77,11 +78,33 @@ def totais(lote: LoteNormalizado) -> list[s.TotalConfereItem] | Literal["nao_apl
     ]
 
 
+_CAMPOS_POSICAO = frozenset({"linha_origem", "linha_origem_corretor"})
+
+
+def _valor_impressao(valor: object) -> object:
+    if isinstance(valor, Decimal):
+        return "0" if valor == 0 else str(valor.normalize())
+    if isinstance(valor, float):
+        return "0" if valor == 0 else str(Decimal(str(valor)).normalize())
+    return valor
+
+
+def _linha_impressao(registro: Any, ignorar: frozenset[str] = frozenset()) -> str:
+    dados = {k: _valor_impressao(v) for k, v in asdict(registro).items() if k not in ignorar}
+    return json.dumps(dados, sort_keys=True, default=str)
+
+
 def impressao_conteudo(lote: LoteNormalizado) -> str:
     """SHA-256 do conteúdo lido: o xlsx do Power BI muda de bytes sem mudar de dados."""
+    por_corretor: dict[int, list[str]] = {}
+    for linha in lote.producao:
+        por_corretor.setdefault(linha.linha_origem_corretor, []).append(
+            _linha_impressao(linha, _CAMPOS_POSICAO)
+        )
     conteudo = [
-        sorted(json.dumps(asdict(x), sort_keys=True, default=str) for x in linhas_)
-        for linhas_ in (lote.grupo, lote.producao, lote.parcelas)
+        sorted(_linha_impressao(x) for x in lote.grupo),
+        sorted(sorted(bloco) for bloco in por_corretor.values()),
+        sorted(_linha_impressao(x, _CAMPOS_POSICAO) for x in lote.parcelas),
     ]
     return hashlib.sha256(json.dumps([lote.fonte, conteudo]).encode()).hexdigest()
 
