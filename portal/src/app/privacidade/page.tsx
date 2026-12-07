@@ -1,0 +1,10 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { PageHero } from "@/components/content/page-hero";
+import { site } from "@/data/site";
+
+export const metadata: Metadata = { title: "Política de privacidade", description: "Informações provisórias sobre o tratamento de dados no site demonstrativo da Schmid Assessoria de Seguros.", robots: { index: false, follow: false } };
+
+export default function PrivacidadePage() {
+  return <><PageHero eyebrow="Informações de privacidade" title="Transparência sobre seus dados." description="Esta página contém o texto provisório para a demonstração local. O conteúdo final deverá ser revisado e aprovado pela Schmid antes da publicação." /><section className="section-pad"><div className="container-shell max-w-4xl space-y-9 text-sm leading-8 text-[#59636f]"><div className="border-l-2 border-[#D8AF45] bg-[#F1F2F4] px-6 py-5 font-semibold text-[#242932]">Conteúdo provisório — validar com a empresa e responsável jurídico antes de publicar.</div><div><h2 className="text-xl font-semibold text-[#242932]">Como funciona este site demonstrativo</h2><p className="mt-3">Os formulários exibidos neste MVP não enviam dados a um servidor nem armazenam respostas. Após o preenchimento, seu dispositivo abre o aplicativo de e-mail com uma mensagem preparada. O envio só acontece se você confirmar no aplicativo.</p></div><div><h2 className="text-xl font-semibold text-[#242932]">Dados informados no contato</h2><p className="mt-3">Nome, e-mail, telefone, perfil, assunto e mensagem são utilizados para compor o e-mail de contato. O formulário de parceria também permite informar a empresa. Evite incluir dados sensíveis ou documentos nesta mensagem inicial.</p></div><div><h2 className="text-xl font-semibold text-[#242932]">Contato</h2><p className="mt-3">Para dúvidas relacionadas a este site demonstrativo, escreva para <a className="underline decoration-[#D8AF45] underline-offset-4" href={`mailto:${site.generalEmail}`}>{site.generalEmail}</a>.</p></div><p><Link href="/contato" className="font-semibold text-[#9a721d] underline underline-offset-4">Voltar para contato</Link></p></div></section></>;
+}

@@ -1,0 +1,33 @@
+export const partnerLogos = {
+  zurich: "/partners/zurich.png",
+  sompo: "/partners/sompo.png",
+  pottencial: "/partners/pottencial.png",
+  excelsior: "/partners/excelsior.png",
+  axa: "/partners/axa.png",
+  ezze: "/partners/ezze.png",
+  metlife: "/partners/metlife.png",
+  suhai: "/partners/suhai.png",
+  mapfre: "/partners/mapfre.png",
+  bradesco: "/partners/bradesco-seguros.png",
+  darwin: "/partners/darwin-logo.png",
+  swissRe: "/partners/swiss-re.png",
+  justos: "/partners/justos.png",
+  youse: "/partners/youse.png",
+} as const;
+
+export const featuredPartners = [
+  { name: "Mapfre", logo: partnerLogos.mapfre },
+  { name: "MetLife", logo: partnerLogos.metlife },
+  { name: "Bradesco Seguros", logo: partnerLogos.bradesco },
+  { name: "Zurich", logo: partnerLogos.zurich },
+  { name: "Darwin", logo: partnerLogos.darwin },
+  { name: "Suhai Seguradora", logo: partnerLogos.suhai },
+  { name: "Sompo Seguros", logo: partnerLogos.sompo },
+  { name: "Pottencial", logo: partnerLogos.pottencial },
+  { name: "Excelsior Seguros", logo: partnerLogos.excelsior },
+  { name: "AXA", logo: partnerLogos.axa },
+  { name: "Ezze Seguros", logo: partnerLogos.ezze },
+  { name: "Swiss Re", logo: partnerLogos.swissRe },
+  { name: "Justos", logo: partnerLogos.justos },
+  { name: "Youse", logo: partnerLogos.youse },
+] as const;
