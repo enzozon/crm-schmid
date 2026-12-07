@@ -260,17 +260,31 @@ async def premio_aceito(pg: Page, competencias: list[date]) -> list[dict[str, st
         if not achado or not linha[1].startswith(EMPRESA):
             continue
         competencia = date(int(achado[2]), MESES.index(achado[1].lower()) + 1, 1)
-        await (
-            pg.locator("tr")
-            .filter(has_text=linha[0])
-            .filter(has_text=linha[1])  # linha da empresa exata, não só a competência
-            .locator("td.mat-column-RELATORIO button")
-            .first.click()
+        await _sem_modal(pg)
+        # clique pelo DOM na linha exata (competência + empresa); o Playwright esperava
+        # visibilidade que a tabela do portal nem sempre reporta
+        achou = await pg.evaluate(
+            "(l)=>{const r=[...document.querySelectorAll('tr')].find(r=>{const t=[...r."
+            "querySelectorAll('td')].map(x=>x.innerText.trim());"
+            "return t[0]===l[0]&&t[1]===l[1]});"
+            "const b=r&&r.querySelector('td.mat-column-RELATORIO button');"
+            "if(b)b.click();return !!b}",
+            linha[:2],
         )
+        if not achou:
+            raise RuntimeError("botão de relatório do Prêmio Aceito não encontrado")
         await pg.wait_for_timeout(1500)
-        await pg.get_by_text(".XLS", exact=True).click()
+        await pg.get_by_text(".XLS", exact=True).wait_for(state="attached")
+        await pg.evaluate(
+            "()=>{const l=[...document.querySelectorAll('label')].find(x=>x.innerText.trim()"
+            "==='.XLS');const i=l&&document.getElementById(l.htmlFor);(i||l).click()}"
+        )
+        await pg.wait_for_timeout(500)
         antes = _estado_downloads()
-        await pg.get_by_role("button", name="Exportar").click()
+        await pg.evaluate(
+            "()=>[...document.querySelectorAll('button')].filter(x=>x.offsetParent&&"
+            "x.innerText.trim()==='Exportar').pop().click()"
+        )
         baixado = await _esperar_arquivo(antes)
         destino = DL / f"PremioAceito_{competencia:%Y-%m}{baixado.suffix or '.xls'}"
         baixado.replace(destino)
