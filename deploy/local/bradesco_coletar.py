@@ -241,7 +241,8 @@ async def premio_aceito(pg: Page, competencias: list[date]) -> list[dict[str, st
         ".click()"
     )
     linhas: list[list[str]] = []
-    for _ in range(20):  # até ~60 s; lista vazia só vale com a mensagem de "nenhum"
+    # a tabela mostra "nenhum" antes de os dados chegarem: vazio só depois do prazo inteiro
+    for _ in range(20):  # até ~60 s
         await pg.wait_for_timeout(3000)
         linhas = await pg.evaluate(
             "()=>[...document.querySelectorAll('tr')].map(r=>[...r.querySelectorAll('td')]"
@@ -249,10 +250,10 @@ async def premio_aceito(pg: Page, competencias: list[date]) -> list[dict[str, st
         )
         if linhas:
             break
+    else:
         texto = await pg.evaluate("document.body.innerText")
         if re.search(r"nenhum|não (foram )?encontrad", texto, re.IGNORECASE):
             return []
-    else:
         raise RuntimeError("lista do Prêmio Aceito não carregou")
     saida = []
     for linha in linhas:

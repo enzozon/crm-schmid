@@ -25,7 +25,7 @@ modo=${1:-agora}
 [[ "$modo" =~ ^(agenda|pedidos|agora)$ ]] || falha "uso: bradesco.sh agenda|pedidos|agora"
 
 avisar() {
-  if command -v notificar > /dev/null; then notificar "$1" "$2"; else info "$1: $2"; fi
+  if command -v notificar > /dev/null; then notificar "$1" "$2" < /dev/null; else info "$1: $2"; fi
 }
 
 cli() (
@@ -89,7 +89,9 @@ if [[ "$situacao" == ok ]]; then
   rm -f "$marca_login"
   while IFS=$'\t' read -r fonte caminho referencia; do
     set +e
-    linha=$(cli importar-producao "$caminho" --tenant "$tenant" --referencia "$referencia" --automatico)
+    # < /dev/null: o python não pode consumir a lista de arquivos do while
+    linha=$(cli importar-producao "$caminho" --tenant "$tenant" --referencia "$referencia" \
+      --automatico < /dev/null)
     codigo=$?
     set -e
     case $codigo in
