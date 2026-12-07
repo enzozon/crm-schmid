@@ -141,7 +141,7 @@ async def escolher_vinculo(pg: Page) -> None:
     await pg.wait_for_timeout(3000)
     linha = (
         pg.locator("tr")
-        .filter(has_text=VINCULO)
+        .filter(has=pg.locator("td", has_text=re.compile(rf"^\s*{re.escape(VINCULO)}\s*$")))
         .filter(has=pg.get_by_role("button", name="Acessar"))
     )
     if await linha.count() != 1:
