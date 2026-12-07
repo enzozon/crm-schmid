@@ -76,10 +76,40 @@ def auth_engine() -> Iterator[Engine]:
     engine.dispose()
 
 
+@functools.cache
+def _crm_publico_conecta() -> bool:
+    engine = create_engine(sqlalchemy_url(db_url("PUBLICO_DATABASE_URL")))
+    try:
+        with engine.connect():
+            return True
+    except OperationalError:
+        if os.environ.get("CI"):
+            raise
+        return False
+    finally:
+        engine.dispose()
+
+
+@pytest.fixture(scope="session")
+def publico_engine() -> Iterator[Engine]:
+    """Spec 017a: portal público (crm_publico, só EXECUTE nas publico_*). Fora do CI, sem o
+    papel no cluster local -> skip."""
+    if not os.environ.get("PUBLICO_DATABASE_URL") and not os.environ.get("CI"):
+        pytest.skip("PUBLICO_DATABASE_URL não definida (spec 017a)")
+    if not _crm_publico_conecta():
+        pytest.skip("papel crm_publico indisponível (spec 017a)")
+    engine = create_engine(sqlalchemy_url(db_url("PUBLICO_DATABASE_URL")))
+    yield engine
+    engine.dispose()
+
+
 # --- autenticação (spec 005): só dados fictícios (@exemplo.test) ---
 
 SENHA = "senha-ficticia-123"
 TABELAS_AUTH = (
+    "auditoria_cadastro, eventos_portal, pedido_documentos, pedido_historico,"
+    " pedido_seguradoras, pedido_dados_bancarios, pedido_aceites, pedidos_cadastro,"
+    " seguradora_config_versoes, seguradora_config, portal_inquilino, "
     "auditoria_revisao, procedencia_campos, solicitacoes_inativacao, fila_revisao,"
     " contatos_corretor, "
     "aliases_seguradora, vinculos_seguradora, "  # seguradoras: catálogo global semeado
