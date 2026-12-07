@@ -1,17 +1,20 @@
 """Indicadores calculados sobre o conjunto visível e filtrado."""
 
-from calendar import isleap
+from calendar import isleap, monthrange
 from collections import Counter, defaultdict
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from app.base_corretores.dias_uteis import _NACIONAIS_FIXOS, _pascoa
 from app.producao import consultas as q
 from app.producao import schemas as s
 
+REAL = ("realizado", "pct_cresc_real")
+ITENS = ("itens", "pct_cresc_itens")
 JANELA_ALERTA = 3
 MEDIA_MINIMA_ALERTA = 5000
 FRACAO_ALERTA = 0.7
@@ -344,24 +347,96 @@ def base_oficial(valor: Any, pct: Any) -> float | None:
     return float(valor) / (1 + float(pct) / 100)
 
 
+def base_somente_oficial(rows: list[q.Row], campo: str, crescimento: str) -> float | None:
+    """Soma das bases pela % oficial; None se alguma linha com valor não tem % válida."""
+    bases = [base_oficial(r[campo], r[crescimento]) for r in rows if r[campo] is not None]
+    if not bases or any(b is None for b in bases):
+        return None
+    return sum(b for b in bases if b is not None)
+
+
+def dias_uteis(inicio: date, fim: date) -> int:
+    """Dias de seg–sex de inicio a fim (inclusive), sem feriados nacionais (Carnaval incluso)."""
+    feriados: dict[int, set[date]] = {}
+    total = 0
+    dia = inicio
+    while dia <= fim:
+        if dia.year not in feriados:
+            p = _pascoa(dia.year)
+            feriados[dia.year] = (
+                {date(dia.year, m, d) for m, d in _NACIONAIS_FIXOS}
+                | {p - timedelta(n) for n in (48, 47, 2)}
+                | {p + timedelta(60)}
+            )
+        total += dia.weekday() < 5 and dia not in feriados[dia.year]
+        dia += timedelta(1)
+    return total
+
+
+def um_ano_antes(dia: date) -> date:
+    return date(dia.year - 1, dia.month, 28 if (dia.month, dia.day) == (2, 29) else dia.day)
+
+
+class BaseUltimaOficial:
+    """Issue #93: sem % oficial na referência R, base = base oficial do último BI com % (A)
+    + produção do ano anterior entre A−1 ano e R−1 ano, rateada por dia útil a partir do
+    fechamento (BI de 30/12): dezembro pelo mês de dezembro, o resto pelo ano menos dezembro."""
+
+    def __init__(self, ultima: date, ref: date, fechamento: date) -> None:
+        self.ultima = ultima
+        dez = date(fechamento.year, 12, 1)
+        inicio, fim = um_ano_antes(ultima) + timedelta(1), min(um_ano_antes(ref), fechamento)
+        self.du_resto = dias_uteis(date(fechamento.year, 1, 1), dez - timedelta(1))
+        self.du_dez = dias_uteis(dez, fechamento)
+        self.n_resto = dias_uteis(inicio, min(fim, dez - timedelta(1)))
+        self.n_dez = dias_uteis(max(inicio, dez), fim)
+
+    def incremento(self, ano: float | None, mes: float | None) -> float:
+        if ano is None:
+            return 0  # sem linha no fechamento: nada a somar
+        dez = mes or 0
+        resto = (ano - dez) * self.n_resto / self.du_resto if self.du_resto else 0
+        return resto + (dez * self.n_dez / self.du_dez if self.du_dez else 0)
+
+    def base(
+        self,
+        na_ultima: list[q.Row],
+        fechamento_ano: list[q.Row],
+        fechamento_mes: list[q.Row],
+        campo: str,
+        crescimento: str,
+    ) -> float | None:
+        oficial = base_somente_oficial(na_ultima, campo, crescimento)
+        if oficial is None:
+            return None
+        return oficial + self.incremento(
+            q.soma(fechamento_ano, campo), q.soma(fechamento_mes, campo)
+        )
+
+
 def base_proporcional(
     atuais: list[q.Row],
     anterior: float | None,
     fator: float | None,
     campo: str,
     crescimento: str,
-) -> tuple[float | None, bool, bool, bool]:
-    """(base, estimada, indisponível, oficial). Prioridade: % oficial do Mapa ou do BI; depois o
-    corte equivalente real do ano anterior (fator None); por último a estimativa proporcional."""
+    ultima: float | None = None,
+) -> tuple[float | None, bool, bool, s.BaseFonteComparativo | None]:
+    """(base, estimada, indisponível, origem). Prioridade: % oficial do Mapa ou do BI; depois o
+    corte equivalente real do ano anterior (fator None); depois a última % oficial + dias úteis
+    (só passada sem corte equivalente); por último a estimativa proporcional."""
     valores = [r for r in atuais if r[campo] is not None]
-    bases = [base_oficial(r[campo], r[crescimento]) for r in valores]
-    oficiais = [base for base in bases if base is not None]
-    if bases and len(oficiais) == len(bases):
-        return sum(oficiais), False, False, True
+    oficial = base_somente_oficial(valores, campo, crescimento)
+    if oficial is not None:
+        return oficial, False, False, "crescimento_oficial"
+    if ultima is not None:
+        return ultima, True, False, "ultima_oficial"
     if anterior is None:
         taxa_invalida = any(r[crescimento] is not None and r[crescimento] <= -100 for r in valores)
-        return None, False, taxa_invalida, False
-    return anterior * (fator or 1), fator is not None, False, False
+        return None, False, taxa_invalida, None
+    if fator is None:
+        return anterior, False, False, "corte_equivalente"
+    return anterior * fator, True, False, "estimativa"
 
 
 def linha_comparativa(
@@ -371,19 +446,21 @@ def linha_comparativa(
     fator: float | None,
     modo: s.ModoComparativo,
     tem_snapshot_anterior: bool,
-) -> tuple[s.LinhaComparativo, bool]:
+    ultima: float | None = None,
+) -> tuple[s.LinhaComparativo, s.BaseFonteComparativo | None]:
     r = (atuais or anteriores or cheios)[0]
     atual = q.soma(atuais, "realizado") or 0
     cheio = q.soma(cheios, "realizado")
     if modo == "ano_cheio":
-        base, estimada, indisponivel, oficial = cheio, False, False, False
+        base, estimada, indisponivel, origem = cheio, False, False, None
     else:
-        base, estimada, indisponivel, oficial = base_proporcional(
+        base, estimada, indisponivel, origem = base_proporcional(
             atuais,
             q.soma(anteriores, "realizado"),
             fator,
             "realizado",
             "pct_cresc_real",
+            ultima,
         )
         indisponivel = indisponivel or (base is None and not tem_snapshot_anterior)
     status: s.StatusComparativo | None = None
@@ -410,7 +487,7 @@ def linha_comparativa(
             "base_indisponivel": indisponivel,
             "status": status,
         }
-    ), oficial
+    ), origem
 
 
 def comparativo(
@@ -462,48 +539,120 @@ def comparativo(
     atual, ant, completo = map(filtrar, (atual_ref, ant_ref, completo_ref))
     mensal = filtrar(q.pel(db, ref, "mes"))
 
+    def ancora(campo: str, crescimento: str) -> BaseUltimaOficial | None:
+        """Último BI do ano antes de R com realizado e % válidos (grupo ou alguma corretora).
+        Só BI: o Mapa, mesmo na mesma data, nunca é âncora; BI inválido não esconde anterior."""
+        if modo != "proporcional" or fator is None or cheio is None:
+            return None
+        for r in refs.bi:
+            if r.referencia.year != ref.year or r.referencia >= ref:
+                continue
+            g = q.grupo(db, r.referencia, "ano", None, somente_bi=True)
+            linhas_a = [*([g] if g else []), *q.pel_bi(db, r.referencia, "ano")]
+            if any(base_oficial(x[campo], x[crescimento]) is not None for x in linhas_a):
+                return BaseUltimaOficial(r.referencia, ref, cheio)
+        return None
+
+    # issue #93: sem corte equivalente, a última % oficial do ano + dias úteis do ano anterior;
+    # itens têm âncora própria (pct_cresc_itens)
+    ancoras = {"realizado": ancora(*REAL), "itens": ancora(*ITENS)}
+    est = ancoras["realizado"]
+    na_ultima = {
+        a.ultima: q.agrupar(filtrar(q.pel_bi(db, a.ultima, "ano")))
+        for a in ancoras.values()
+        if a is not None
+    }
+    fech_ano = q.agrupar(completo) if na_ultima else {}
+    fech_mes = q.agrupar(filtrar(q.pel(db, cheio, "mes"))) if na_ultima else {}
+
+    def estimar(
+        k: tuple[Any, ...], p: s.ProdutoProducao | None, campo: str, crescimento: str
+    ) -> float | None:
+        a = ancoras[campo]
+        if a is None:
+            return None
+        return a.base(
+            q.principais(na_ultima[a.ultima].get(k, []), p),
+            q.principais(fech_ano.get(k, []), p),
+            q.principais(fech_mes.get(k, []), p),
+            campo,
+            crescimento,
+        )
+
+    def base_do_grupo(
+        p: s.ProdutoProducao | None, campo: str = "realizado", crescimento: str = "pct_cresc_real"
+    ) -> tuple[float | None, bool]:
+        """(base, estimada) do total publicado do grupo: % oficial ou a regra da issue #93."""
+        g = q.grupo(db, ref, "ano", p) or {}
+        if g.get(campo) is None:
+            return None, False
+        oficial = base_oficial(g.get(campo), g.get(crescimento))
+        a = ancoras[campo]
+        if oficial is not None or a is None:
+            return oficial, False
+
+        def linhas_grupo(
+            dia: date | None, periodo: s.PeriodoProducao, somente_bi: bool = False
+        ) -> list[q.Row]:
+            return [g] if (g := q.grupo(db, dia, periodo, p, somente_bi)) else []
+
+        base = a.base(
+            linhas_grupo(a.ultima, "ano", somente_bi=True),
+            linhas_grupo(cheio, "ano"),
+            linhas_grupo(cheio, "mes"),
+            campo,
+            crescimento,
+        )
+        return base, base is not None
+
     def comparar(
         a: list[q.Row],
         b: list[q.Row],
         c: list[q.Row],
         p: s.ProdutoProducao | None,
-    ) -> tuple[list[s.LinhaComparativo], int, list[tuple[float | None, float | None]]]:
+    ) -> tuple[
+        list[s.LinhaComparativo],
+        Counter[s.BaseFonteComparativo | None],
+        list[tuple[float | None, float | None]],
+    ]:
         ar, br, cr = [q.agrupar(rows) for rows in (a, b, c)]
         resultados = []
-        bases_itens = []
-        qtd_oficiais = 0
+        bases_itens: list[tuple[float | None, float | None]] = []
+        origens: Counter[s.BaseFonteComparativo | None] = Counter()
         for k in dict.fromkeys([*ar, *br, *cr]):
             rs, bs, cs = [q.principais(g.get(k, []), p) for g in (ar, br, cr)]
             if not (rs or bs or cs):
                 continue
-            linha, usou = linha_comparativa(rs, bs, cs, fator, modo, anterior is not None)
+            linha, origem = linha_comparativa(
+                rs, bs, cs, fator, modo, anterior is not None, estimar(k, p, *REAL)
+            )
             resultados.append(linha)
-            qtd_oficiais += usou
+            if linha.valor_base is not None:
+                origens[origem] += 1
             bi = (
                 q.soma(cs, "itens")
                 if modo == "ano_cheio"
-                else base_proporcional(rs, q.soma(bs, "itens"), fator, "itens", "pct_cresc_itens")[
-                    0
-                ]
+                else base_proporcional(
+                    rs, q.soma(bs, "itens"), fator, *ITENS, estimar(k, p, *ITENS)
+                )[0]
             )
-            if linha.valor_base is not None:
+            if bi is not None:  # elegibilidade própria de itens
                 bases_itens.append((q.soma(rs, "itens"), bi))
         resultados.sort(
             key=lambda i: (-i.valor_atual, i.nome.casefold(), str(i.corretor_id), i.chave_origem)
         )
-        return resultados, qtd_oficiais, bases_itens
+        return resultados, origens, bases_itens
 
-    linhas, qtd_oficiais, itens = comparar(atual, ant, completo, produto)
+    linhas, origens, itens = comparar(atual, ant, completo, produto)
+    qtd_oficiais = origens["crescimento_oficial"]
     comparaveis = [linha for linha in linhas if linha.valor_base is not None]
     # spec 007: cartão com o total publicado do grupo e a % de crescimento oficial
     usa_grupo = escopo == "grupo" and not termo
     grupo_ano = q.grupo(db, ref, "ano", produto) if usa_grupo else None
     grupo_mes = q.grupo(db, ref, "mes", produto) if usa_grupo else None
     g_ano, g_mes = grupo_ano or {}, grupo_mes or {}
-    base_grupo = (
-        base_oficial(g_ano.get("realizado"), g_ano.get("pct_cresc_real"))
-        if modo == "proporcional"
-        else None
+    base_grupo, grupo_estimado = (
+        base_do_grupo(produto) if usa_grupo and modo == "proporcional" else (None, False)
     )
     somente_total_grupo = not linhas and g_ano.get("realizado") is not None
     if (
@@ -522,16 +671,11 @@ def comparativo(
     total_base = sum(linha.valor_base or 0 for linha in comparaveis) if comparaveis else None
     total_atual = sum(linha.valor_atual for linha in comparaveis)
     realizado_grupo = g_ano.get("realizado")
-    cartao_atual = (
-        float(realizado_grupo)
-        if realizado_grupo is not None
-        else sum(linha.valor_atual for linha in linhas)
-    )
-    estimada = any(linha.base_estimada for linha in comparaveis)
     base_fonte: s.BaseFonteComparativo | None
     cartao_base: float | None
     if base_grupo is not None:
-        cartao_base, base_fonte = base_grupo, "crescimento_oficial"
+        cartao_base = base_grupo
+        base_fonte = "ultima_oficial" if grupo_estimado else "crescimento_oficial"
     elif total_base is None:
         cartao_base, base_fonte = None, None
     else:
@@ -540,11 +684,22 @@ def comparativo(
             "ano_cheio"
             if modo == "ano_cheio"
             else "estimativa"
-            if estimada
+            if origens["estimativa"]
+            else "ultima_oficial"
+            if origens["ultima_oficial"]
             else "crescimento_oficial"
             if qtd_oficiais == len(comparaveis)
             else "corte_equivalente"
         )
+    # issue #93: numerador e denominador do cartão sobre o mesmo conjunto
+    cartao_grupo = realizado_grupo is not None and (base_grupo is not None or cartao_base is None)
+    cartao_atual = (
+        float(realizado_grupo or 0)
+        if cartao_grupo
+        else total_atual
+        if cartao_base is not None
+        else sum(linha.valor_atual for linha in linhas)
+    )
     cheio_valores = [
         linha.valor_anterior_cheio for linha in linhas if linha.valor_anterior_cheio is not None
     ]
@@ -554,35 +709,80 @@ def comparativo(
     mes_pares: list[tuple[float, float]] = []
     mes_estimado = False
     variacao_mes = None
+    # issue #93: sem corte equivalente, o mesmo mês do ano anterior × dias úteis decorridos
+    # shortcut: usa o último snapshot do mês no ano anterior como mês cheio; refinar se faltar
+    mesmo_mes = (
+        max(
+            (
+                r.referencia
+                for r in refs.mapa + refs.bi
+                if (r.referencia.year, r.referencia.month) == (fim.year, ref.month)
+            ),
+            default=None,
+        )
+        if fator is not None
+        else None
+    )
+    inicio_mes = ref.replace(day=1)
+    du_mes = (
+        dias_uteis(inicio_mes, inicio_mes.replace(day=monthrange(ref.year, ref.month)[1])),
+        dias_uteis(inicio_mes, ref),
+    )
+    # sem corte equivalente: só o mesmo mês do ano anterior; sem ele, sem base mensal
+    mes_ref, mes_fator = (
+        (anterior, None)
+        if fator is None
+        else (mesmo_mes, du_mes[1] / du_mes[0])
+        if mesmo_mes is not None and du_mes[0]
+        else (None, None)
+    )
     base_grupo_mes = base_oficial(g_mes.get("realizado"), g_mes.get("pct_cresc_real"))
+    g_mesmo_mes = (
+        (q.grupo(db, mesmo_mes, "mes", produto) or {})
+        if mesmo_mes is not None and g_mes.get("realizado") is not None and base_grupo_mes is None
+        else {}
+    )
+    if base_grupo_mes is None and g_mesmo_mes.get("realizado") is not None and mes_fator:
+        base_grupo_mes, mes_estimado = float(g_mesmo_mes["realizado"]) * mes_fator, True
     if base_grupo_mes is not None:
         variacao_mes = variacao(float(g_mes["realizado"]), base_grupo_mes)
     elif total_mes is not None:
-        grupos_mes_anterior = q.agrupar(filtrar(q.pel(db, anterior, "mes")))
+        grupos_mes_anterior = q.agrupar(filtrar(q.pel(db, mes_ref, "mes")))
         for chave in dict.fromkeys([*mes_atual, *grupos_mes_anterior]):
             rs = mes_atual.get(chave, [])
             bs = q.principais(grupos_mes_anterior.get(chave, []), produto)
             base, estimada_mes, _, _ = base_proporcional(
-                rs, q.soma(bs, "realizado"), fator, "realizado", "pct_cresc_real"
+                rs, q.soma(bs, "realizado"), mes_fator, "realizado", "pct_cresc_real"
             )
             if base is not None:
                 mes_pares.append((q.soma(rs, "realizado") or 0, base))
                 mes_estimado |= estimada_mes
         variacao_mes = variacao(sum(v for v, _ in mes_pares), sum(b for _, b in mes_pares))
+    # issue #93: itens atual, base e variação sobre o mesmo conjunto (grupo ou corretoras)
     itens_pares = [(v or 0, b) for v, b in itens if b is not None]
     itens_base = sum(b for _, b in itens_pares) if itens_pares else None
-    variacao_itens = variacao(sum(v for v, _ in itens_pares), itens_base)
-    if (b := base_oficial(g_ano.get("itens"), g_ano.get("pct_cresc_itens"))) is not None and (
-        modo == "proporcional"
-    ):
-        itens_base, variacao_itens = b, variacao(float(g_ano["itens"]), b)
+    itens_atual = (
+        sum(v for v, _ in itens_pares)
+        if itens_pares
+        else g_ano["itens"]
+        if g_ano.get("itens") is not None
+        else q.soma(
+            [r for grupo in q.agrupar(atual).values() for r in q.principais(grupo, produto)],
+            "itens",
+        )
+    )
+    if usa_grupo and modo == "proporcional":
+        b, _ = base_do_grupo(produto, *ITENS)
+        if b is not None:
+            itens_base, itens_atual = b, g_ano["itens"]
+    variacao_itens = variacao(itens_atual, itens_base) if itens_base is not None else None
     por_produto = []
     for p in (produto,) if produto else q.PRODUTOS:
-        # spec 007: mesma regra do cartão; recorte comparável só quando o grupo não publicou
-        g_prod = (q.grupo(db, ref, "ano", p) or {}) if base_grupo is not None else {}
-        base_prod = base_oficial(g_prod.get("realizado"), g_prod.get("pct_cresc_real"))
+        # spec 007: mesma regra do cartão por produto, mesmo sem base do total geral;
+        # recorte comparável só quando o produto do grupo não tem base
+        base_prod = base_do_grupo(p)[0] if usa_grupo and modo == "proporcional" else None
         if base_prod is not None:
-            valor_prod = float(g_prod["realizado"])
+            valor_prod = float((q.grupo(db, ref, "ano", p) or {})["realizado"])
             por_produto.append(
                 s.ComparativoProdutoItem(
                     produto=p,
@@ -624,11 +824,13 @@ def comparativo(
         ano_atual=ref.year,
         modo=modo,
         permite_ano_cheio=cheio is not None,
-        usa_crescimento_oficial=base_grupo is not None or qtd_oficiais > 0,
+        usa_crescimento_oficial=(base_grupo is not None and not grupo_estimado) or qtd_oficiais > 0,
         base_fonte=base_fonte,
         base_referencia=(
             anterior
             if base_fonte in ("estimativa", "corte_equivalente")
+            else est.ultima
+            if base_fonte == "ultima_oficial" and est
             else referencia_bi
             if modo == "ano_cheio"
             else None
@@ -641,17 +843,19 @@ def comparativo(
                 if modo == "ano_cheio" and referencia_bi is not None
                 else "Base do Mapa de 31/12 do ano anterior"
                 if modo == "ano_cheio"
+                else f"Estimada: última % oficial ({est.ultima:%d/%m/%Y}) + dias úteis"
+                f" de {fim.year}"
+                if base_fonte == "ultima_oficial" and est
                 else "Base pela % de crescimento oficial do Mapa/BI; sem ela, pelo corte"
                 " equivalente do ano anterior ou estimada pelos dias decorridos"
                 " (rotulada estimativa)"
             )
             + (
-                f". Variação mensal com base estimada: corte de {anterior:%d/%m/%Y}"
-                f" × {100 * fator:.1f}% do ano decorrido."
-                if variacao_mes is not None
-                and mes_estimado
-                and anterior is not None
-                and fator is not None
+                ""
+                if variacao_mes is None or not mes_estimado
+                else f". Variação mensal com base estimada: mesmo mês de {fim.year}"
+                f" × {du_mes[1]}/{du_mes[0]} dias úteis decorridos."
+                if mesmo_mes is not None
                 else ""
             )
         ),
@@ -665,19 +869,15 @@ def comparativo(
         kpis=s.ComparativoKpis.model_validate(
             {
                 "realizado_atual": cartao_atual,
-                "realizado_atual_fonte": "grupo" if realizado_grupo is not None else "corretoras",
+                "realizado_atual_fonte": "grupo" if cartao_grupo else "corretoras",
                 "realizado_base": cartao_base,
-                "variacao_pct": (
-                    variacao(cartao_atual, cartao_base)
-                    if base_grupo is not None
-                    else variacao(total_atual, total_base)
-                ),
+                "variacao_pct": variacao(cartao_atual, cartao_base),
                 "variacao_fonte": "grupo"
                 if base_grupo is not None
                 else "comparaveis"
                 if total_base is not None
                 else None,
-                "variacao_estimada": base_fonte == "estimativa",
+                "variacao_estimada": base_fonte in ("estimativa", "ultima_oficial"),
                 "comparaveis_atual": total_atual,
                 "comparaveis_base": total_base,
                 "comparaveis_variacao_pct": variacao(total_atual, total_base),
@@ -698,18 +898,7 @@ def comparativo(
                     float(g_mes["realizado"]) if g_mes.get("realizado") is not None else total_mes
                 ),
                 "variacao_mes_pct": variacao_mes,
-                "itens_atual": (
-                    g_ano["itens"]
-                    if g_ano.get("itens") is not None
-                    else q.soma(
-                        [
-                            r
-                            for grupo in q.agrupar(atual).values()
-                            for r in q.principais(grupo, produto)
-                        ],
-                        "itens",
-                    )
-                ),
+                "itens_atual": itens_atual,
                 "itens_base": round(itens_base) if itens_base is not None else None,
                 "variacao_itens_pct": variacao_itens,
                 # regra 8.5: grupo sem busca usa a % publicada do grupo

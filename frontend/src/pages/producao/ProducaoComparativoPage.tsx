@@ -84,6 +84,10 @@ function rotuloBase(dados: ComparativoProducao): string {
       return `${parteOficial}Estimada: corte de ${
         dados.base_referencia ? formatarData(dados.base_referencia) : '—'
       } × ${formatarPctPontos((dados.fator_estimativa ?? 0) * 100)} do ano decorrido`;
+    case 'ultima_oficial':
+      return `Estimada: última % oficial (${
+        dados.base_referencia ? formatarData(dados.base_referencia) : '—'
+      }) + dias úteis de ${dados.ano_anterior}`;
     case 'ano_cheio':
       return dados.base_referencia
         ? `BI até ${formatarData(dados.base_referencia)}`
@@ -93,13 +97,13 @@ function rotuloBase(dados: ComparativoProducao): string {
   }
 }
 
-// spec 007: o gráfico usa o total do grupo com a % oficial do produto; sem ela, o recorte comparável.
+// spec 007: o gráfico usa a base do grupo por produto quando disponível.
 function rotuloFonteProduto(itens: ComparativoProducao['por_produto']): string {
   const grupo = itens.filter((item) => item.fonte === 'grupo');
-  if (grupo.length === itens.length) return 'Total do grupo, base pela % oficial do produto';
+  if (grupo.length === itens.length) return 'Total do grupo por produto';
   if (grupo.length === 0) return 'Recorte comparável: corretoras com base nos dois anos';
   const nomes = grupo.map((item) => PRODUTO_LABEL[item.produto]).join(', ');
-  return `Total do grupo com % oficial (${nomes}). Outros produtos pelo recorte comparável.`;
+  return `Total do grupo (${nomes}). Outros produtos pelo recorte comparável.`;
 }
 
 export function ProducaoComparativoPage() {

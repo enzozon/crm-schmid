@@ -1322,7 +1322,7 @@ export interface components {
             /** Usa Crescimento Oficial */
             usa_crescimento_oficial: boolean;
             /** Base Fonte */
-            base_fonte: ("crescimento_oficial" | "corte_equivalente" | "estimativa" | "ano_cheio") | null;
+            base_fonte: ("crescimento_oficial" | "corte_equivalente" | "estimativa" | "ultima_oficial" | "ano_cheio") | null;
             /** Base Referencia */
             base_referencia: string | null;
             /** Fator Estimativa */
