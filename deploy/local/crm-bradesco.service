@@ -1,0 +1,10 @@
+# Coleta do Bradesco pela agenda (spec 016); disparado pelo crm-bradesco.timer.
+[Unit]
+Description=CRM Schmid coleta do Bradesco (agenda)
+After=crm-postgres.service
+
+[Service]
+Type=oneshot
+Environment=MISE=@MISE@
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin:/mnt/c/Windows/System32:/mnt/c/Windows/System32/WindowsPowerShell/v1.0
+ExecStart=@RAIZ@/deploy/bradesco.sh agenda

@@ -1,0 +1,10 @@
+# Pedidos do botão "Atualizar do Bradesco agora" e nova tentativa de login (spec 016).
+[Unit]
+Description=CRM Schmid pedidos de coleta do Bradesco
+After=crm-postgres.service
+
+[Service]
+Type=oneshot
+Environment=MISE=@MISE@
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin:/mnt/c/Windows/System32:/mnt/c/Windows/System32/WindowsPowerShell/v1.0
+ExecStart=@RAIZ@/deploy/bradesco.sh pedidos

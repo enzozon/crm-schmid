@@ -1,0 +1,311 @@
+"""Coletor do portal Bradesco (spec 016).
+
+Roda no WSL contra o Chrome do Windows (perfil chrome-bradesco, CDP 127.0.0.1:9223), já logado
+pelo usuário. Exporta o Mapa de Produção ("Dados com layout atual") e o Prêmio Aceito das
+competências pedidas e imprime uma linha JSON:
+  {"situacao": "ok"|"precisa_login"|"erro", "arquivos": [{"fonte", "caminho", "referencia"}],
+   "erro": str|null}
+Nunca lê, digita nem guarda senha: no login só clica, e o gerenciador de senhas do Chrome
+preenche (regra 6).
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import re
+import subprocess
+import time
+import urllib.request
+from datetime import date
+from pathlib import Path
+
+from playwright.async_api import Frame, Page, async_playwright
+
+CDP = os.environ.get("CRM_BRADESCO_CDP", "http://127.0.0.1:9223")
+DL_WIN = os.environ.get("CRM_BRADESCO_DL_WIN", r"C:\Users\user\Downloads\crm-bradesco")
+DL = Path(os.environ.get("CRM_BRADESCO_DL", "/mnt/c/Users/user/Downloads/crm-bradesco"))
+# código da empresa no Prêmio Aceito (fica no ~/.config/crm/bradesco.env, fora do git)
+EMPRESA = os.environ.get("CRM_BRADESCO_EMPRESA", "")
+PORTAL = "https://wwwn.bradescoseguros.com.br/pnegocios/wps/myportal/portalnegocios/arealogada"
+HOME = f"{PORTAL}/home"
+BARE = f"{PORTAL}/painel-do-usuario/assessorias/relatorios-gerenciais-bare/"
+MESES = [
+    "janeiro", "fevereiro", "março", "abril", "maio", "junho",
+    "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
+]  # fmt: skip
+
+
+class PrecisaLogin(Exception):
+    pass
+
+
+def garantir_chrome() -> None:
+    if _cdp_no_ar():
+        return
+    perfil = r"$env:LOCALAPPDATA\chrome-bradesco"
+    subprocess.run(
+        [
+            "powershell.exe", "-NoProfile", "-Command",
+            f"Start-Process chrome -ArgumentList '--user-data-dir={perfil}',"
+            "'--remote-debugging-port=9223'",
+        ],
+        check=False, capture_output=True, timeout=60,
+    )  # fmt: skip
+    for _ in range(30):
+        time.sleep(2)
+        if _cdp_no_ar():
+            return
+    raise RuntimeError("Chrome com depuração (9223) não abriu")
+
+
+def _cdp_no_ar() -> bool:
+    try:
+        urllib.request.urlopen(f"{CDP}/json/version", timeout=3).read()
+    except OSError:
+        return False
+    return True
+
+
+async def logado(pg: Page) -> bool:
+    if "/arealogada/" not in pg.url:
+        return False
+    texto = await pg.evaluate("document.body.innerText")
+    return "Corretora:" in texto and await pg.locator("input[type=password]").count() == 0
+
+
+async def entrar(pg: Page) -> None:
+    """Abre o portal; se a sessão caiu, tenta o login com o preenchimento do Chrome."""
+    await pg.goto(HOME, wait_until="domcontentloaded", timeout=90000)
+    await pg.wait_for_timeout(4000)
+    if await logado(pg):
+        return
+    if await pg.locator("input[type=password]").count() == 0:
+        entrar_link = pg.get_by_text("Entrar", exact=True)
+        if await entrar_link.count():
+            await entrar_link.first.click()
+            await pg.wait_for_timeout(5000)
+    senha = pg.locator("input[type=password]")
+    if await senha.count():
+        # clique real nos campos libera o valor que o Chrome preencheu; nada é digitado
+        campos = pg.locator("input:not([type=hidden]):not([type=password])")
+        if await campos.count():
+            await campos.first.click()
+        await senha.first.click()
+        await pg.wait_for_timeout(1000)
+        await senha.first.press("Enter")
+        await pg.wait_for_timeout(10000)
+        await pg.goto(HOME, wait_until="domcontentloaded", timeout=90000)
+        await pg.wait_for_timeout(4000)
+    if not await logado(pg):
+        raise PrecisaLogin
+
+
+async def _sem_modal(pg: Page) -> None:
+    await pg.evaluate("document.querySelectorAll('.modal,.modal-backdrop').forEach(e=>e.remove())")
+
+
+def _estado_downloads() -> dict[str, float]:
+    return {n: (DL / n).stat().st_mtime for n in os.listdir(DL)}
+
+
+async def _esperar_arquivo(antes: dict[str, float], limite: int = 180) -> Path:
+    # o Chrome sobrescreve um data.xlsx antigo: vale arquivo novo ou com data mudada
+    for _ in range(limite // 2):
+        await asyncio.sleep(2)
+        novos = [
+            n
+            for n, quando in _estado_downloads().items()
+            if antes.get(n) != quando and not n.endswith((".crdownload", ".tmp"))
+        ]
+        if novos:
+            await asyncio.sleep(2)
+            return DL / novos[0]
+    raise RuntimeError("download não terminou")
+
+
+async def _frame_powerbi(pg: Page) -> Frame:
+    for _ in range(60):
+        for f in pg.frames:
+            if "powerbi" in f.url:
+                texto = await f.evaluate("document.body.innerText")
+                if "Dados até" in texto and await f.locator("[role=columnheader]").count():
+                    return f
+        await pg.wait_for_timeout(2000)
+    raise RuntimeError("relatório do Mapa de Produção não carregou")
+
+
+async def mapa(pg: Page) -> dict[str, str]:
+    await pg.goto(BARE, wait_until="domcontentloaded", timeout=90000)
+    await pg.wait_for_timeout(5000)
+    await _sem_modal(pg)
+    linha = pg.locator("tr", has_text="MAPA DE PRODUÇÃO").first
+    await linha.wait_for(state="attached", timeout=60000)
+    await _sem_modal(pg)
+    await linha.locator("button.action-button, td:last-child a, td:last-child button").last.click(
+        force=True
+    )
+    f = await _frame_powerbi(pg)
+    texto = await f.evaluate("document.body.innerText")
+    achado = re.search(r"Dados até:\s*(\d{2})/(\d{2})/(\d{4})", texto)
+    if not achado:
+        raise RuntimeError("'Dados até' não encontrado no relatório")
+    dia, mes, ano = achado.groups()
+    referencia = date(int(ano), int(mes), int(dia))
+    moldura = await f.frame_element()
+    await moldura.evaluate("e=>e.scrollIntoView()")
+    # o relatório também rola dentro do iframe; volta ao topo para o cabeçalho da tabela aparecer
+    await f.evaluate(
+        "()=>document.querySelectorAll('*').forEach(e=>{if(e.scrollTop>0&&"
+        "!e.closest('[role=grid]'))e.scrollTop=0})"
+    )
+    await pg.wait_for_timeout(1500)
+    fb = await moldura.bounding_box()
+    assert fb
+    # cartões do cabeçalho também usam role=grid: a tabela é o maior deles
+    tabela = await f.evaluate(
+        "()=>{const g=[...document.querySelectorAll('[role=grid]')].map(e=>[e,"
+        "e.getBoundingClientRect()]).sort((a,b)=>b[1].width*b[1].height-a[1].width*a[1].height)[0];"
+        "if(!g||!g[1].width)return null;g[0].setAttribute('data-crm-alvo','1');"
+        "const r=g[1];return [r.x,r.y,r.width,r.height]}"
+    )
+    if not tabela:
+        raise RuntimeError("tabela do Mapa não encontrada")
+    x, y, w, h = tabela
+    for dx, dy in ((w / 2, h / 2), (w - 60, 40), (w - 30, 20)):
+        await pg.mouse.move(fb["x"] + x + dx, fb["y"] + y + dy)
+        await pg.wait_for_timeout(700)
+    # o "Mais opções" certo é o do visual que contém a tabela (há outros no relatório)
+    botao = await f.evaluate(
+        "()=>{let melhor=null,nivel=99;for(const b of document.querySelectorAll("
+        "'button[aria-label=\\\"Mais opções\\\"]')){const r=b.getBoundingClientRect();"
+        "if(!r.width)continue;let a=b;for(let k=0;k<15&&a;k++){a=a.parentElement;"
+        "if(a&&a.querySelector('[data-crm-alvo]')){if(k<nivel){nivel=k;melhor=r}break}}}"
+        "return melhor?[melhor.x+melhor.width/2,melhor.y+melhor.height/2]:null}"
+    )
+    if not botao:
+        raise RuntimeError("menu da tabela do Mapa não apareceu")
+    await pg.mouse.click(fb["x"] + botao[0], fb["y"] + botao[1])
+    await pg.wait_for_timeout(1500)
+    await f.get_by_role("menuitem", name="Exportar dados").click()
+    await pg.wait_for_timeout(3000)
+    # já vem marcado por padrão; o clique só garante
+    await f.get_by_text("Dados com layout atual", exact=True).click(force=True, timeout=5000)
+    await pg.wait_for_timeout(1000)
+    antes = _estado_downloads()
+    await f.get_by_role("button", name="Exportar").last.click()
+    baixado = await _esperar_arquivo(antes)
+    destino = DL / f"Producao_BI_{referencia.isoformat()}.xlsx"
+    baixado.replace(destino)
+    return {"fonte": "bi_xlsx", "caminho": str(destino), "referencia": referencia.isoformat()}
+
+
+async def premio_aceito(pg: Page, competencias: list[date]) -> list[dict[str, str]]:
+    if not EMPRESA:
+        raise RuntimeError("defina CRM_BRADESCO_EMPRESA em ~/.config/crm/bradesco.env")
+    await pg.goto(HOME, wait_until="domcontentloaded", timeout=90000)
+    await pg.wait_for_timeout(4000)
+    await _sem_modal(pg)
+    # menu do usuário → Extratos e relatórios → Remunerações (layout 1600×1000)
+    await pg.mouse.click(1435, 32)
+    await pg.wait_for_timeout(1500)
+    await pg.mouse.click(1290, 84)
+    await pg.wait_for_timeout(1500)
+    await pg.mouse.click(1290, 159)
+    await pg.wait_for_timeout(9000)
+    await pg.wait_for_load_state("domcontentloaded")
+    inicio, fim = min(competencias), max(competencias)
+    ok = await pg.evaluate(
+        "(d)=>{const i=[...document.querySelectorAll('input')].find(x=>x._flatpickr);"
+        "if(!i)return false;i._flatpickr.setDate([new Date(d[0],d[1]-1,1),"
+        "new Date(d[2],d[3]-1,1)],true);i._flatpickr.close();return true}",
+        [inicio.year, inicio.month, fim.year, fim.month],
+    )
+    if not ok:
+        raise RuntimeError("filtro de competência do Prêmio Aceito não encontrado")
+    await pg.mouse.click(5, 5)
+    await pg.evaluate(
+        "()=>[...document.querySelectorAll('button')].find(x=>x.innerText.trim()==='Buscar')"
+        ".click()"
+    )
+    await pg.wait_for_timeout(6000)
+    linhas = await pg.evaluate(
+        "()=>[...document.querySelectorAll('tr')].map(r=>[...r.querySelectorAll('td')]"
+        ".map(t=>t.innerText.trim())).filter(r=>r.length>=4&&/20\\d\\d/.test(r[0]))"
+    )
+    saida = []
+    for linha in linhas:
+        achado = re.match(r"(\w+)\s+(\d{4})", linha[0])
+        if not achado or not linha[1].startswith(EMPRESA):
+            continue
+        competencia = date(int(achado[2]), MESES.index(achado[1].lower()) + 1, 1)
+        await pg.locator("tr", has_text=linha[0]).locator(
+            "td.mat-column-RELATORIO button"
+        ).first.click()
+        await pg.wait_for_timeout(1500)
+        await pg.get_by_text(".XLS", exact=True).click()
+        antes = _estado_downloads()
+        await pg.get_by_role("button", name="Exportar").click()
+        baixado = await _esperar_arquivo(antes)
+        destino = DL / f"PremioAceito_{competencia:%Y-%m}{baixado.suffix or '.xls'}"
+        baixado.replace(destino)
+        saida.append(
+            {
+                "fonte": "premio_aceito_xls",
+                "caminho": str(destino),
+                "referencia": competencia.isoformat(),
+            }
+        )
+        await pg.wait_for_timeout(1500)
+    return saida
+
+
+def competencias_padrao(hoje: date) -> list[date]:
+    anterior = date(hoje.year - (hoje.month == 1), (hoje.month - 2) % 12 + 1, 1)
+    return [anterior, hoje.replace(day=1)]
+
+
+async def coletar(fontes: set[str]) -> dict[str, object]:
+    DL.mkdir(parents=True, exist_ok=True)
+    garantir_chrome()
+    async with async_playwright() as p:
+        navegador = await p.chromium.connect_over_cdp(CDP)
+        cdp = await navegador.new_browser_cdp_session()
+        await cdp.send(
+            "Browser.setDownloadBehavior",
+            {"behavior": "allow", "downloadPath": DL_WIN, "eventsEnabled": True},
+        )
+        pg = await navegador.contexts[0].new_page()
+        try:
+            await pg.set_viewport_size({"width": 1600, "height": 1000})
+            await entrar(pg)
+            arquivos = []
+            if "mapa" in fontes:
+                arquivos.append(await mapa(pg))
+            if "pa" in fontes:
+                arquivos += await premio_aceito(pg, competencias_padrao(date.today()))
+            return {"situacao": "ok", "arquivos": arquivos, "erro": None}
+        finally:
+            await pg.close()  # fecha só a aba que abriu
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--fontes", default="mapa,pa")
+    args = parser.parse_args()
+    try:
+        resultado = asyncio.run(coletar(set(args.fontes.split(","))))
+    except PrecisaLogin:
+        resultado = {"situacao": "precisa_login", "arquivos": [], "erro": None}
+    except Exception as erro:  # o wrapper registra a falha na coleta
+        resultado = {"situacao": "erro", "arquivos": [], "erro": str(erro)[:300]}
+    print(json.dumps(resultado, ensure_ascii=False))
+    return 0 if resultado["situacao"] == "ok" else 1
+
+
+if __name__ == "__main__":
+    assert competencias_padrao(date(2026, 1, 15)) == [date(2025, 12, 1), date(2026, 1, 1)]
+    assert competencias_padrao(date(2026, 12, 7)) == [date(2026, 11, 1), date(2026, 12, 1)]
+    raise SystemExit(main())
