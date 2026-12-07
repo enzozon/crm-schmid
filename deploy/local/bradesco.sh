@@ -88,23 +88,25 @@ diagnostico() { # tipo detalhe -> título, explicação e solução (uma por lin
 abrir_issue() { # tipo [detalhe]
   local tipo=$1 detalhe=${2:-} linhas titulo corpo numero
   if [[ "$tipo" == coletor ]]; then # texto do portal/Playwright: pode trazer números e nomes
-    detalhe=$(sed -E 's/[0-9][0-9./-]{4,}[0-9]/<número>/g' <<< "${detalhe:0:800}")
+    detalhe=$(sed -E 's/[0-9][0-9./-]{4,}[0-9]/<número>/g' <<< "${detalhe:0:800}") || return 1
     [[ -n "${CRM_BRADESCO_VINCULO:-}" ]] && detalhe=${detalhe//"$CRM_BRADESCO_VINCULO"/<vínculo>}
     [[ -n "${CRM_BRADESCO_EMPRESA:-}" ]] && detalhe=${detalhe//"$CRM_BRADESCO_EMPRESA"/<empresa>}
   fi
-  mapfile -t linhas < <(diagnostico "$tipo" "$detalhe")
+  mapfile -t linhas < <(diagnostico "$tipo" "$detalhe") || return 1
+  [[ ${#linhas[@]} -eq 3 ]] || return 1
   titulo="Coleta Bradesco: ${linhas[0]}"
   # shellcheck disable=SC2016 # crases do markdown, não expansão
   corpo=$(printf '**Quando:** %s (modo %s)\n\n**O que aconteceu:** %s\n\n**Possível solução:** %s\n\n**Erro (sem dados reais):**\n```\n%s\n```\n\n_Aberta automaticamente por deploy/local/bradesco.sh._' \
-    "$(date '+%d/%m/%Y %H:%M')" "$modo" "${linhas[1]}" "${linhas[2]}" "${detalhe:-—}")
-  command -v gh > /dev/null || return 0
+    "$(date '+%d/%m/%Y %H:%M')" "$modo" "${linhas[1]}" "${linhas[2]}" "${detalhe:-—}") || return 1
+  command -v gh > /dev/null || return 1
   numero=$(timeout 30 gh issue list -R "$REPO_ISSUES" --state open --search "in:title \"$titulo\"" \
-    --json number,title -q ".[] | select(.title == \"$titulo\") | .number" 2> /dev/null | head -n 1) || true
+    --json number,title -q ".[] | select(.title == \"$titulo\") | .number" 2> /dev/null) || return 1
+  numero=${numero%%$'\n'*}
   if [[ -n "$numero" ]]; then
-    timeout 30 gh issue comment "$numero" -R "$REPO_ISSUES" --body "$corpo" > /dev/null 2>&1 || true
+    timeout 30 gh issue comment "$numero" -R "$REPO_ISSUES" --body "$corpo" > /dev/null 2>&1
   else
     timeout 30 gh issue create -R "$REPO_ISSUES" --title "$titulo" --label bug --body "$corpo" \
-      > /dev/null 2>&1 || true
+      > /dev/null 2>&1
   fi
 }
 
@@ -144,7 +146,7 @@ case $codigo in
   0) ;;
   3) info "coleta já rodando"; exit 0 ;;
   4) exit 0 ;; # nenhum pedido pendente
-  *) abrir_issue iniciar "código $codigo"; falha "coleta-iniciar falhou ($codigo)" ;;
+  *) abrir_issue iniciar "código $codigo" || true; falha "coleta-iniciar falhou ($codigo)" ;;
 esac
 
 find "$DL" -maxdepth 1 -type f -mtime +30 -delete 2> /dev/null || true
@@ -159,7 +161,7 @@ echo '{}' > "$resumo"
 finalizada=0
 # qualquer falha daqui em diante ainda registra a coleta como erro (não fica "rodando")
 encerrar() {
-  ((finalizada)) || abrir_issue wrapper
+  ((finalizada)) || abrir_issue wrapper || true
   ((finalizada)) || cli coleta-finalizar --tenant "$tenant" --id "$coleta" --situacao erro \
     --resumo "$resumo" || true
   rm -f "$resumo" "$resumo.novo"
@@ -179,7 +181,7 @@ if [[ "$situacao" == ok ]]; then
       0) resultado=publicada ;;
       5) resultado=sem_novidade ;;
       6) resultado=previa; avisar "Bradesco: revisar importação" "$fonte $referencia ficou como prévia no CRM" ;;
-      *) resultado=erro; final=erro; abrir_issue importar "$fonte $referencia, código $codigo" ;;
+      *) resultado=erro; final=erro; abrir_issue importar "$fonte $referencia, código $codigo" || true ;;
     esac
     # resumo só com contagens (schema ResumoColeta): {fonte: [{fonte, referencia, situacao, ...}]}
     jq --arg f "$fonte" --arg r "$referencia" --arg s "$resultado" --arg l "${linha:-}" \
@@ -192,15 +194,15 @@ elif [[ "$situacao" == precisa_login ]]; then
   touch "$marca_login"
   # login que não se resolve em 3 h (várias tentativas de 15 min) vira issue, uma vez por queda
   [[ -e "$marca_login.desde" ]] || touch "$marca_login.desde"
-  if [[ -n "$(find "$marca_login.desde" -mmin +180)" && ! -e "$marca_login.issue" ]]; then
-    abrir_issue login
+  if [[ -n "$(find "$marca_login.desde" -mmin +180)" && ! -e "$marca_login.issue" ]] \
+    && abrir_issue login; then
     touch "$marca_login.issue"
   fi
   avisar "Bradesco: entre no portal" "Faça login no Chrome do Bradesco; a coleta tenta de novo em 15 min"
 else
   rm -f "$marca_login" "$marca_login.desde" "$marca_login.issue" # erro não é login: volta para a agenda normal
   info "coletor: $(jq -r '.erro // "falha no coletor"' <<< "$saida")" >&2
-  abrir_issue coletor "$(jq -r '.erro // "falha no coletor"' <<< "$saida")"
+  abrir_issue coletor "$(jq -r '.erro // "falha no coletor"' <<< "$saida")" || true
   avisar "Bradesco: coleta falhou" "Veja Produção → Importar no CRM"
 fi
 cli coleta-finalizar --tenant "$tenant" --id "$coleta" --situacao "$final" --resumo "$resumo"
