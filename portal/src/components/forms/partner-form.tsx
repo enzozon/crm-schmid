@@ -296,7 +296,7 @@ export function PartnerForm() {
             {completed === cadastroSteps.length ? "Todas as etapas completas" : `Etapa ${current + 1} de ${cadastroSteps.length}: ${cadastroSteps[current].label}`}
           </p>
           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-line" aria-hidden="true">
-            <div className="h-full bg-ink transition-[width] duration-500 ease-out" style={{ width: `${(completed / cadastroSteps.length) * 100}%` }} />
+            <div className="h-full origin-left bg-ink transition-transform duration-500 ease-out" style={{ transform: `scaleX(${completed / cadastroSteps.length})` }} />
           </div>
           <ol className="mt-6 hidden space-y-1 lg:block">
             {cadastroSteps.map((step, index) => (

@@ -24,20 +24,6 @@ export const navigation = [
 
 export const primaryCta = { label: "Quero ser parceira", href: "/cadastro" } as const;
 
-export const strengths = [
-  { number: "01", title: "Atendimento especializado", description: "Apoio atento às particularidades de cada demanda e de cada perfil." },
-  { number: "02", title: "Agilidade operacional", description: "Comunicação objetiva para dar andamento às oportunidades com eficiência." },
-  { number: "03", title: "Soluções para diferentes riscos", description: "Uma visão ampla dos segmentos para orientar conversas mais completas." },
-] as const;
-
-export const brokerBenefits = [
-  { title: "Atendimento especializado", description: "Um ponto de apoio para analisar necessidades e encaminhar demandas de seguros." },
-  { title: "Agilidade operacional", description: "Fluxos de comunicação claros para acompanhar cotações e solicitações." },
-  { title: "Suporte personalizado", description: "Proximidade na rotina comercial e operacional do corretor parceiro." },
-  { title: "Diversificação do portfólio", description: "Apoio para explorar oportunidades em diferentes segmentos de proteção." },
-  { title: "Apoio em demandas de seguros", description: "Orientação durante as etapas de atendimento relacionadas à assessoria." },
-] as const;
-
 export const contactChannels = [
   { title: "Cadastro e parceria", email: "cadastro@tschmid.com.br", subject: "Cadastro e parceria - Schmid" },
   { title: "Cotações e outros segmentos", email: "cotacao@tschmid.com.br", subject: "Solicitação de cotação - Schmid" },
