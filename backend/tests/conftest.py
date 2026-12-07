@@ -8,6 +8,8 @@ from datetime import UTC, datetime
 # Chaveiro fictício do TOTP (spec 013) antes de importar o app (Settings em cache).
 os.environ.setdefault("TOTP_ENCRYPTION_KEY_ID", "teste")
 os.environ.setdefault("TOTP_ENCRYPTION_KEYS", "teste:" + "A" * 43)
+# Origem fictícia do portal público (spec 017e): CORS e Origin das rotas /publico.
+os.environ.setdefault("PORTAL_ORIGIN", "http://portal.exemplo.test")
 
 import pyotp  # noqa: E402
 import pytest  # noqa: E402

@@ -30,6 +30,8 @@ from app.logs import configurar_logs, mascarar, request_id_var
 from app.painel.rotas import router as painel_router
 from app.portal.rotas import router as portal_router
 from app.producao.rotas import router as producao_router
+from app.publico.config import get_publico_settings
+from app.publico.rotas import router as publico_router
 from app.settings import get_settings
 from app.usuarios.rotas import router as usuarios_router
 from app.usuarios.rotas import router_responsaveis
@@ -207,7 +209,8 @@ async def csrf_e_cabecalhos(
 ) -> Response:
     """CSRF em todo método não seguro (inclusive login/aceite): origem exata + X-Requested-With.
     Cabeçalhos de segurança e no-store em toda resposta, inclusive erros (spec 010, regra 19)."""
-    if request.method not in METODOS_SEGUROS:
+    # /publico/*: sem cookie nem sessão; origem exata do portal checada no próprio router
+    if request.method not in METODOS_SEGUROS and not request.url.path.startswith("/publico/"):
         origem = get_settings().frontend_origin
         if (
             not origem
@@ -288,16 +291,38 @@ class Observabilidade:
 
 app.add_middleware(Observabilidade)
 
+
+class CorsPorCaminho:
+    """/publico/*: só a origem do portal, sem credenciais (spec 017e); o resto: CORS do CRM."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        origem = get_settings().frontend_origin
+        self.crm = CORSMiddleware(
+            app,
+            allow_origins=[origem] if origem else [],
+            allow_credentials=True,
+            allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
+            allow_headers=["Content-Type", "X-Requested-With"],
+            expose_headers=["Retry-After", "Content-Disposition", "X-Request-ID"],
+        )
+        portal = get_publico_settings().origem
+        self.publico = CORSMiddleware(
+            app,
+            allow_origins=[portal] if portal else [],
+            allow_credentials=False,
+            allow_methods=["GET", "POST"],
+            allow_headers=["Content-Type", "X-Turnstile-Token"],
+            expose_headers=["Retry-After", "X-Request-ID"],
+            max_age=600,
+        )
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        publico = scope["type"] == "http" and scope["path"].startswith("/publico/")
+        await (self.publico if publico else self.crm)(scope, receive, send)
+
+
 # Por último = mais externo: o preflight e as respostas 403 do CSRF levam os cabeçalhos CORS.
-_origem = get_settings().frontend_origin
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[_origem] if _origem else [],
-    allow_credentials=True,
-    allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
-    allow_headers=["Content-Type", "X-Requested-With"],
-    expose_headers=["Retry-After", "Content-Disposition", "X-Request-ID"],
-)
+app.add_middleware(CorsPorCaminho)
 
 app.include_router(auth_router)
 app.include_router(auth_2fa_router)
@@ -309,6 +334,7 @@ app.include_router(producao_router)
 app.include_router(portal_router)
 app.include_router(painel_router)
 app.include_router(cadastros_router)
+app.include_router(publico_router)
 
 
 class HealthOut(BaseModel):

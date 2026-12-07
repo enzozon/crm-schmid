@@ -1,0 +1,394 @@
+"""Spec 017e (F2b1): rotas /publico, CORS do portal, IP confiável, Turnstile, limites e 503.
+
+Só dados fictícios (CNPJ gerado, utm genérico). Nada sai para a rede: siteverify e consulta de
+CNPJ são substituídos.
+"""
+
+import json
+import os
+import uuid
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine, text
+from sqlalchemy.exc import DBAPIError
+from starlette.requests import Request
+
+from app.base_corretores.susep import RegistroSusep
+from app.main import app
+from app.publico import cnpj as consulta_cnpj
+from app.publico import rotas, seguranca
+from app.publico.config import get_publico_settings
+from app.publico.db import get_publico_engine, make_publico_engine
+from tests.conftest import criar_inquilino, db_url
+
+PORTAL = os.environ["PORTAL_ORIGIN"]
+CNPJ = "11222333000181"  # dígitos válidos, fictício
+CNPJ_DV_ERRADO = "11222333000182"
+
+
+@pytest.fixture(autouse=True)
+def zera_estado() -> Iterator[None]:
+    for limite in rotas.LIMITES.values():
+        limite.limpar()
+    consulta_cnpj._cache.clear()
+    yield
+    get_publico_settings.cache_clear()
+
+
+@pytest.fixture
+def portal() -> TestClient:
+    return TestClient(app, headers={"Origin": PORTAL})
+
+
+@pytest.fixture
+def com_banco(publico_engine: Engine, limpa_auth: None) -> None:
+    if get_publico_engine() is None:
+        pytest.skip("PUBLICO_DATABASE_URL não definida")
+
+
+@pytest.fixture
+def tenant_portal(owner_engine: Engine, com_banco: None) -> uuid.UUID:
+    tenant = criar_inquilino(owner_engine, "Portal")
+    with owner_engine.begin() as conn:
+        conn.execute(text("INSERT INTO portal_inquilino (tenant_id) VALUES (:t)"), {"t": tenant})
+        conn.execute(
+            text(
+                "INSERT INTO seguradora_config (tenant_id, seguradora, valores_fixos, requisitos)"
+                " VALUES (:t, 'bradesco', CAST(:v AS jsonb), CAST(:r AS jsonb))"
+            ),
+            {
+                "t": tenant,
+                "v": json.dumps({"segredo_interno": "x"}),
+                "r": json.dumps({"campos": ["email"], "documentos": ["contrato_social"]}),
+            },
+        )
+    return tenant
+
+
+def _contagem(owner_engine: Engine) -> list[tuple[str, str | None, int]]:
+    with owner_engine.connect() as conn:
+        return [
+            (r.tipo, r.utm_source, r.total)
+            for r in conn.execute(
+                text("SELECT tipo, utm_source, total FROM eventos_portal ORDER BY tipo")
+            )
+        ]
+
+
+# --- requisitos ---
+
+
+def test_requisitos_sem_valores_fixos(portal: TestClient, tenant_portal: uuid.UUID) -> None:
+    r = portal.get("/publico/requisitos")
+    assert r.status_code == 200
+    assert [i["seguradora"] for i in r.json()] == ["bradesco"]
+    assert "segredo_interno" not in r.text
+    assert portal.get("/publico/requisitos?seguradoras=excelsior").json() == []
+    assert portal.get("/publico/requisitos?seguradoras=x%27y").status_code == 422
+
+
+def test_requisitos_503_sem_tenant_configurado(portal: TestClient, com_banco: None) -> None:
+    assert portal.get("/publico/requisitos").status_code == 503
+
+
+def test_503_sem_url_do_banco(portal: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.publico.db.get_publico_engine", lambda: None)
+    assert portal.get("/publico/requisitos").status_code == 503
+
+
+# --- eventos ---
+
+
+def test_evento_soma_no_dia_sem_ip(
+    portal: TestClient, owner_engine: Engine, tenant_portal: uuid.UUID
+) -> None:
+    for _ in range(2):
+        r = portal.post("/publico/eventos", json={"tipo": "abriu_landing", "utm_source": "ig"})
+        assert r.status_code == 204
+    portal.post("/publico/eventos", json={"tipo": "comecou_cadastro"})
+    assert _contagem(owner_engine) == [("abriu_landing", "ig", 2), ("comecou_cadastro", None, 1)]
+
+
+@pytest.mark.parametrize(
+    "corpo",
+    [
+        {"tipo": "outro"},
+        {"tipo": "abriu_landing", "utm_source": "fulano@exemplo.com"},
+        {"tipo": "abriu_landing", "ip": "203.0.113.1"},
+    ],
+)
+def test_evento_invalido_422_sem_eco(
+    portal: TestClient, tenant_portal: uuid.UUID, corpo: dict[str, Any]
+) -> None:
+    r = portal.post("/publico/eventos", json=corpo)
+    assert r.status_code == 422
+    for valor in corpo.values():
+        assert valor not in r.text
+
+
+def test_evento_503_sem_tenant(portal: TestClient, com_banco: None) -> None:
+    assert portal.post("/publico/eventos", json={"tipo": "abriu_landing"}).status_code == 503
+
+
+def test_evento_exige_origem_do_portal(tenant_portal: uuid.UUID) -> None:
+    for headers in ({}, {"Origin": "https://atacante.exemplo.test"}):
+        r = TestClient(app, headers=headers).post(
+            "/publico/eventos", json={"tipo": "abriu_landing"}
+        )
+        assert r.status_code == 403
+
+
+def test_evento_corpo_grande_413(portal: TestClient, tenant_portal: uuid.UUID) -> None:
+    corpo = json.dumps({"tipo": "abriu_landing", "utm_source": "a" * 3000})
+    r = portal.post("/publico/eventos", content=corpo, headers={"Content-Type": "application/json"})
+    assert r.status_code == 413
+
+
+def test_evento_limite_por_ip_ignora_cf_connecting_ip_de_fora(
+    portal: TestClient, tenant_portal: uuid.UUID
+) -> None:
+    """Socket não loopback (testclient): trocar o Cf-Connecting-IP não foge do limite."""
+    status = [
+        portal.post(
+            "/publico/eventos",
+            json={"tipo": "abriu_landing"},
+            headers={"Cf-Connecting-IP": f"198.51.100.{i}"},
+        ).status_code
+        for i in range(31)
+    ]
+    assert status[:30] == [204] * 30
+    assert status[30] == 429
+
+
+def test_publico_evento_no_banco_recusa_utm_com_campo(
+    publico_engine: Engine, tenant_portal: uuid.UUID
+) -> None:
+    with pytest.raises(DBAPIError) as erro, publico_engine.begin() as conn:
+        conn.execute(text("SELECT publico_evento('abriu_landing', 'A B')"))
+    orig: Any = erro.value.orig
+    assert orig.sqlstate == "P0001"
+    assert orig.diag.message_detail == "utm_source"
+
+
+# --- CORS ---
+
+
+def test_cors_publico_so_para_o_portal_sem_credenciais() -> None:
+    c = TestClient(app)
+    pre = {
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "content-type",
+    }
+    ok = c.options("/publico/eventos", headers={"Origin": PORTAL, **pre})
+    assert ok.status_code == 200
+    assert ok.headers["access-control-allow-origin"] == PORTAL
+    assert "access-control-allow-credentials" not in ok.headers
+    outra = c.options("/publico/eventos", headers={"Origin": "https://outra.exemplo.test", **pre})
+    assert "access-control-allow-origin" not in outra.headers
+    # o portal não ganha CORS nas rotas do CRM
+    crm = c.options("/cadastros/pares", headers={"Origin": PORTAL, **pre})
+    assert "access-control-allow-origin" not in crm.headers
+
+
+def test_cors_publico_recusa_origem_do_crm() -> None:
+    crm = os.environ.get("FRONTEND_ORIGIN")
+    if not crm or crm == PORTAL:
+        pytest.skip("FRONTEND_ORIGIN não definida")
+    r = TestClient(app).options(
+        "/publico/eventos", headers={"Origin": crm, "Access-Control-Request-Method": "POST"}
+    )
+    assert "access-control-allow-origin" not in r.headers
+
+
+# --- IP confiável ---
+
+
+def _req(host: str, headers: dict[str, str]) -> Request:
+    escopo = {
+        "type": "http",
+        "client": (host, 1234),
+        "headers": [(k.lower().encode(), v.encode()) for k, v in headers.items()],
+    }
+    return Request(escopo)
+
+
+@pytest.mark.parametrize(
+    ("socket", "cabecalhos", "esperado"),
+    [
+        ("127.0.0.1", {"Cf-Connecting-IP": "203.0.113.7"}, "203.0.113.7"),
+        ("::1", {"Cf-Connecting-IP": "2001:db8::1"}, "2001:db8::1"),
+        ("127.0.0.1", {"Cf-Connecting-IP": "lixo"}, "127.0.0.1"),
+        ("127.0.0.1", {"X-Forwarded-For": "203.0.113.7"}, "127.0.0.1"),
+        ("198.51.100.4", {"Cf-Connecting-IP": "203.0.113.7"}, "198.51.100.4"),
+    ],
+)
+def test_ip_publico(socket: str, cabecalhos: dict[str, str], esperado: str) -> None:
+    assert seguranca.ip_publico(_req(socket, cabecalhos)) == esperado
+
+
+# --- CNPJ e Turnstile ---
+
+
+@pytest.fixture
+def consulta(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    chamadas: list[str] = []
+
+    def falsa(cnpj: str) -> consulta_cnpj.CnpjSaida:
+        chamadas.append(cnpj)
+        return consulta_cnpj.CnpjSaida(
+            receita="ok", razao_social="Corretora Ficticia", susep="ausente"
+        )
+
+    monkeypatch.setattr(consulta_cnpj, "consultar", falsa)
+    return chamadas
+
+
+@pytest.fixture
+def siteverify(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    resposta: dict[str, Any] = {"success": True, "hostname": "example.com", "action": ""}
+    monkeypatch.setattr(seguranca, "_siteverify", lambda _dados: resposta)
+    return resposta
+
+
+TOKEN = {"X-Turnstile-Token": "token-ficticio"}
+
+
+def test_cnpj_ok_com_turnstile(
+    portal: TestClient, consulta: list[str], siteverify: dict[str, Any]
+) -> None:
+    r = portal.get(f"/publico/cnpj/{CNPJ}", headers=TOKEN)
+    assert r.status_code == 200
+    assert r.json()["razao_social"] == "Corretora Ficticia"
+    assert CNPJ not in r.text
+    assert consulta == [CNPJ]
+
+
+def test_cnpj_sem_turnstile_ou_invalido_nao_consulta(
+    portal: TestClient, consulta: list[str], siteverify: dict[str, Any]
+) -> None:
+    assert portal.get(f"/publico/cnpj/{CNPJ}").status_code == 403
+    siteverify["success"] = False
+    assert portal.get(f"/publico/cnpj/{CNPJ}", headers=TOKEN).status_code == 403
+    assert consulta == []
+
+
+def test_cnpj_digito_errado_422_sem_eco(portal: TestClient, consulta: list[str]) -> None:
+    r = portal.get(f"/publico/cnpj/{CNPJ_DV_ERRADO}", headers=TOKEN)
+    assert r.status_code == 422
+    assert r.json() == {"detail": {"campo": "cnpj"}}
+    assert portal.get("/publico/cnpj/123", headers=TOKEN).status_code == 422
+    assert consulta == []
+
+
+def test_cnpj_limite_por_cnpj_e_por_ip(
+    portal: TestClient, consulta: list[str], siteverify: dict[str, Any]
+) -> None:
+    status = [portal.get(f"/publico/cnpj/{CNPJ}", headers=TOKEN).status_code for _ in range(6)]
+    assert status == [200] * 5 + [429]
+    outro = "11444777000161"
+    status = [portal.get(f"/publico/cnpj/{outro}", headers=TOKEN).status_code for _ in range(5)]
+    assert status[:4] == [200] * 4 and status[4] == 429  # 10 por IP no minuto
+
+
+def test_turnstile_producao_sem_chave_503(
+    portal: TestClient, consulta: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.delenv("TURNSTILE_SECRET_KEY", raising=False)
+    get_publico_settings.cache_clear()
+    assert portal.get(f"/publico/cnpj/{CNPJ}", headers=TOKEN).status_code == 503
+    assert consulta == []
+
+
+def test_turnstile_producao_confere_hostname_e_action(
+    portal: TestClient,
+    consulta: list[str],
+    siteverify: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("TURNSTILE_SECRET_KEY", "segredo-ficticio")
+    get_publico_settings.cache_clear()
+    host = PORTAL.split("://")[1]
+    siteverify.update(hostname="outro.exemplo.test", action="cnpj")
+    assert portal.get(f"/publico/cnpj/{CNPJ}", headers=TOKEN).status_code == 403
+    siteverify.update(hostname=host, action="login")
+    assert portal.get(f"/publico/cnpj/{CNPJ}", headers=TOKEN).status_code == 403
+    siteverify.update(hostname=host, action="cnpj")
+    assert portal.get(f"/publico/cnpj/{CNPJ}", headers=TOKEN).status_code == 200
+    assert consulta == [CNPJ]
+
+
+def test_turnstile_envia_segredo_token_e_ip(monkeypatch: pytest.MonkeyPatch) -> None:
+    enviados: list[dict[str, str]] = []
+
+    def falso(dados: dict[str, str]) -> dict[str, Any]:
+        enviados.append(dados)
+        return {"success": True}
+
+    monkeypatch.setattr(seguranca, "_siteverify", falso)
+    seguranca.validar_turnstile(_req("127.0.0.1", TOKEN), "cnpj", "203.0.113.7")
+    assert enviados == [
+        {"secret": "1x0000000000000000000000000000000AA", "response": "token-ficticio",
+         "remoteip": "203.0.113.7"}
+    ]  # fmt: skip
+
+
+# --- projeção e situações do CNPJ ---
+
+
+def test_projecao_brasilapi_e_receitaws() -> None:
+    razao, end = consulta_cnpj._projetar(
+        {"razao_social": "CORRETORA FICTICIA LTDA", "descricao_tipo_de_logradouro": "RUA",
+         "logradouro": "DAS FLORES", "numero": "10", "complemento": "", "bairro": "CENTRO",
+         "municipio": "VITORIA", "uf": "ES", "cep": "29000000", "email": "x@exemplo.com"}
+    )  # fmt: skip
+    assert razao == "CORRETORA FICTICIA LTDA"
+    assert end.logradouro == "RUA DAS FLORES" and end.cep == "29000000"
+    assert end.complemento is None
+    razao, end = consulta_cnpj._projetar(
+        {"nome": "OUTRA FICTICIA", "logradouro": "AV. BRASIL", "cep": "29.000-100", "uf": "ES"}
+    )
+    assert razao == "OUTRA FICTICIA" and end.cep == "29000100"
+
+
+def test_consulta_distingue_susep_ausente_de_falha(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(consulta_cnpj, "_receita", lambda _c: ("falha", None))
+    monkeypatch.setattr(consulta_cnpj, "_susep", lambda _c, _l: None)
+    assert consulta_cnpj.consultar(CNPJ) == consulta_cnpj.CnpjSaida(
+        receita="falha", susep="ausente"
+    )
+    monkeypatch.setattr(consulta_cnpj, "_susep", lambda _c, _l: "falha")
+    saida = consulta_cnpj.consultar(CNPJ)
+    assert saida is not None and saida.susep == "falha"
+    reg = RegistroSusep("123456", CNPJ, "NOME", "ATIVO", True, "")
+    monkeypatch.setattr(consulta_cnpj, "_receita", lambda _c: ("ok", {"razao_social": "F"}))
+    monkeypatch.setattr(consulta_cnpj, "_susep", lambda _c, _l: reg)
+    saida = consulta_cnpj.consultar(CNPJ)
+    assert saida is not None
+    assert (saida.susep, saida.susep_codigo, saida.susep_situacao) == ("ok", "123456", "ATIVO")
+    assert "NOME" not in saida.model_dump_json()
+
+
+# --- papel da conexão ---
+
+
+def test_engine_publico_recusa_crm_app() -> None:
+    engine = make_publico_engine(db_url("DATABASE_URL"))
+    try:
+        with pytest.raises(RuntimeError, match="crm_publico"), engine.connect():
+            pass
+    finally:
+        engine.dispose()
+
+
+def test_engine_publico_aceita_crm_publico(com_banco: None) -> None:
+    engine = make_publico_engine(db_url("PUBLICO_DATABASE_URL"))
+    try:
+        with engine.connect() as conn:
+            assert conn.execute(text("SELECT current_user")).scalar_one() == "crm_publico"
+    finally:
+        engine.dispose()

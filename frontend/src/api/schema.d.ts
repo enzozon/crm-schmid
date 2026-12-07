@@ -1277,6 +1277,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/publico/cnpj/{cnpj}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Autopreencher */
+        get: operations["autopreencher_publico_cnpj__cnpj__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/publico/requisitos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Requisitos
+         * @description Seguradoras habilitadas no tenant do portal e seus requisitos (sem valores fixos).
+         *     Lista vazia = portal sem tenant ou sem seguradora configurada: 503.
+         */
+        get: operations["requisitos_publico_requisitos_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/publico/eventos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Registrar Evento
+         * @description Contagem agregada por dia; sem IP nem dado pessoal. Só limite, sem Turnstile.
+         */
+        post: operations["registrar_evento_publico_eventos_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -1434,6 +1492,26 @@ export interface components {
             corretor_id: string;
             /** Nome */
             nome: string;
+        };
+        /** CnpjSaida */
+        CnpjSaida: {
+            /**
+             * Receita
+             * @enum {string}
+             */
+            receita: "ok" | "ausente" | "falha";
+            /** Razao Social */
+            razao_social?: string | null;
+            endereco?: components["schemas"]["Endereco"] | null;
+            /**
+             * Susep
+             * @enum {string}
+             */
+            susep: "ok" | "ausente" | "falha";
+            /** Susep Codigo */
+            susep_codigo?: string | null;
+            /** Susep Situacao */
+            susep_situacao?: string | null;
         };
         /** CodigosOut */
         CodigosOut: {
@@ -2219,6 +2297,23 @@ export interface components {
             /** Documento */
             documento: string;
         };
+        /** Endereco */
+        Endereco: {
+            /** Cep */
+            cep: string | null;
+            /** Logradouro */
+            logradouro: string | null;
+            /** Numero */
+            numero: string | null;
+            /** Complemento */
+            complemento: string | null;
+            /** Bairro */
+            bairro: string | null;
+            /** Municipio */
+            municipio: string | null;
+            /** Uf */
+            uf: string | null;
+        };
         /** ErroLote */
         ErroLote: {
             /** Id */
@@ -2243,6 +2338,16 @@ export interface components {
             expira_em: string;
             /** Carencia Ate */
             carencia_ate?: string | null;
+        };
+        /** Evento */
+        Evento: {
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "abriu_landing" | "comecou_cadastro" | "enviou_cadastro";
+            /** Utm Source */
+            utm_source?: string | null;
         };
         /** EvolucaoPonto */
         EvolucaoPonto: {
@@ -3260,6 +3365,19 @@ export interface components {
         ReprocessarResponse: {
             /** Linhas Alteradas */
             linhas_alteradas: number;
+        };
+        /** Requisito */
+        Requisito: {
+            /** Seguradora */
+            seguradora: string;
+            /** Nome */
+            nome: string;
+            /** Requisitos */
+            requisitos: {
+                [key: string]: unknown;
+            };
+            /** Versao */
+            versao: number;
         };
         /** Reset2faIn */
         Reset2faIn: {
@@ -7687,6 +7805,158 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    autopreencher_publico_cnpj__cnpj__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cnpj: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CnpjSaida"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    requisitos_publico_requisitos_get: {
+        parameters: {
+            query?: {
+                seguradoras?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Requisito"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    registrar_evento_publico_eventos_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Evento"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
