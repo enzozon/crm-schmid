@@ -777,3 +777,26 @@ def test_comparativo_sem_pct_usa_ultima_oficial_e_dias_uteis(
         assert auto["fonte"] == "grupo"
         assert auto["valor_base"] == pytest.approx(base_auto)
         assert auto["variacao_pct"] == pytest.approx(100 * (8_500_000 - base_auto) / base_auto)
+
+
+def test_pct_ano_cheio_usa_o_total_do_grupo(equipe: dict[str, Pessoa], app_engine: Engine) -> None:
+    gestor = equipe["gestor"]
+    # corretoras somam menos que o grupo em 2025: o % do cartão do grupo usa o fechamento do grupo
+    snapshot_bi(app_engine, gestor, "2025-12-30", {"ano": (10e6, None)}, [(ANTIGA, 9e6)])
+    snapshot_bi(
+        app_engine, gestor, "2026-11-24", {"ano": (11_719_951, 25.0)}, ATUAIS, pct_corretoras=25.0
+    )
+    with novo_cliente() as cliente:
+        entrar(cliente, gestor)
+        kpis = cliente.get(f"{BASE}/comparativo").json()["kpis"]
+        assert kpis["realizado_atual_fonte"] == "grupo"
+        assert kpis["realizado_ano_anterior_cheio"] == pytest.approx(10e6)
+        assert kpis["pct_atingido_ano_anterior"] == pytest.approx(117.19951)
+
+
+def test_insights_em_formato_brasileiro() -> None:
+    from app.producao.indicadores import _brl, _pct_br
+
+    assert _brl(-18209.54) == "R$ -18.209,54"
+    assert _brl(1234567.8) == "R$ 1.234.567,80"
+    assert _pct_br(34.34) == "34,3%"

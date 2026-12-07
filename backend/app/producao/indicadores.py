@@ -20,6 +20,15 @@ MEDIA_MINIMA_ALERTA = 5000
 FRACAO_ALERTA = 0.7
 
 
+def _pct_br(valor: float) -> str:
+    return f"{valor:.1f}%".replace(".", ",")
+
+
+def _brl(valor: float) -> str:
+    # 1234567.8 -> "R$ 1.234.567,80"
+    return "R$ " + f"{valor:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
+
+
 def mes_anterior(comp: date, n: int = 1) -> date:
     ano, mes = divmod(comp.year * 12 + comp.month - 1 - n, 12)
     return date(ano, mes + 1, 1)
@@ -148,7 +157,7 @@ def visao(
             s.InsightProducao(
                 codigo="lider",
                 icone="trofeu",
-                texto=f"{lider.nome} lidera com {pct:.1f}% do PEL positivo",
+                texto=f"{lider.nome} lidera com {_pct_br(pct)} do PEL positivo",
             )
         )
         top5 = 100 * sum(i.total or 0 for i in positivos[:5]) / soma_positivos
@@ -156,14 +165,14 @@ def visao(
             s.InsightProducao(
                 codigo="top5",
                 icone="grafico",
-                texto=f"As cinco maiores concentram {top5:.1f}% do PEL positivo",
+                texto=f"As cinco maiores concentram {_pct_br(top5)} do PEL positivo",
             )
         )
     sinais = [
         (
             len(negativos),
             "negativas",
-            f"corretoras com PEL negativo (R$ {sum(i.total or 0 for i in negativos):.2f})",
+            f"corretoras com PEL negativo ({_brl(sum(i.total or 0 for i in negativos))})",
         ),
         (
             sum(bool(i.auto) and not (i.residencial or i.demais_re) for i in pel),
@@ -704,6 +713,13 @@ def comparativo(
         linha.valor_anterior_cheio for linha in linhas if linha.valor_anterior_cheio is not None
     ]
     valor_cheio = sum(cheio_valores) if cheio_valores else None
+    atual_cheio = sum(
+        linha.valor_atual for linha in linhas if linha.valor_anterior_cheio is not None
+    )
+    # "% do ano cheio" no mesmo conjunto do cartão: com o total do grupo, o fechamento do grupo
+    g_cheio = q.grupo(db, cheio, "ano", produto) if cartao_grupo and cheio is not None else None
+    if g_cheio and g_cheio.get("realizado"):
+        valor_cheio, atual_cheio = float(g_cheio["realizado"]), cartao_atual
     mes_atual = {chave: q.principais(rows, produto) for chave, rows in q.agrupar(mensal).items()}
     total_mes = q.soma([r for rows in mes_atual.values() for r in rows], "realizado")
     mes_pares: list[tuple[float, float]] = []
@@ -884,15 +900,7 @@ def comparativo(
                 "comparaveis_qtd": len(comparaveis),
                 "realizado_ano_anterior_cheio": valor_cheio,
                 "pct_atingido_ano_anterior": (
-                    100
-                    * sum(
-                        linha.valor_atual
-                        for linha in linhas
-                        if linha.valor_anterior_cheio is not None
-                    )
-                    / valor_cheio
-                    if valor_cheio
-                    else None
+                    100 * atual_cheio / valor_cheio if valor_cheio else None
                 ),
                 "realizado_mes_atual": (
                     float(g_mes["realizado"]) if g_mes.get("realizado") is not None else total_mes
