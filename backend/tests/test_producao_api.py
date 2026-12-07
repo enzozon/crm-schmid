@@ -777,3 +777,53 @@ def test_comparativo_sem_pct_usa_ultima_oficial_e_dias_uteis(
         assert auto["fonte"] == "grupo"
         assert auto["valor_base"] == pytest.approx(base_auto)
         assert auto["variacao_pct"] == pytest.approx(100 * (8_500_000 - base_auto) / base_auto)
+
+
+@pytest.mark.parametrize("fechamento_grupo", [10e6, 0.0])
+def test_pct_ano_cheio_usa_o_total_do_grupo(
+    equipe: dict[str, Pessoa], app_engine: Engine, fechamento_grupo: float
+) -> None:
+    gestor = equipe["gestor"]
+    # corretoras somam diferente do grupo em 2025: cartão do grupo usa o fechamento do grupo
+    snapshot_bi(
+        app_engine, gestor, "2025-12-30", {"ano": (fechamento_grupo, None)}, [(ANTIGA, 9e6)]
+    )
+    snapshot_bi(
+        app_engine, gestor, "2026-11-24", {"ano": (11_719_951, 25.0)}, ATUAIS, pct_corretoras=25.0
+    )
+    with novo_cliente() as cliente:
+        entrar(cliente, gestor)
+        kpis = cliente.get(f"{BASE}/comparativo").json()["kpis"]
+        assert kpis["realizado_atual_fonte"] == "grupo"
+        assert kpis["realizado_ano_anterior_cheio"] == pytest.approx(fechamento_grupo)
+        assert kpis["pct_atingido_ano_anterior"] == (
+            pytest.approx(117.19951) if fechamento_grupo else None
+        )
+        recorte = cliente.get(f"{BASE}/comparativo", params={"busca": "Antiga"}).json()["kpis"]
+        assert recorte["realizado_atual_fonte"] == "corretoras"
+        assert recorte["realizado_ano_anterior_cheio"] == pytest.approx(9e6)
+        assert recorte["pct_atingido_ano_anterior"] == pytest.approx(100 * 11_619_951 / 9e6)
+
+
+def test_insights_em_formato_brasileiro(equipe: dict[str, Pessoa], app_engine: Engine) -> None:
+    from app.producao.indicadores import _brl, _pct_br
+
+    assert _brl(-18209.54) == "R$ -18.209,54"
+    assert _brl(1234567.8) == "R$ 1.234.567,80"
+    assert _pct_br(34.34) == "34,3%"
+
+    gestor = equipe["gestor"]
+    snapshot_bi(
+        app_engine,
+        gestor,
+        "2026-11-24",
+        {},
+        [(NOVA, 656.6), (ANTIGA, 343.4), ("Corretora Negativa Ficticia", -18209.54)],
+    )
+    with novo_cliente() as cliente:
+        entrar(cliente, gestor)
+        visao = cliente.get(f"{BASE}/visao-geral", params={"periodo": "ano"}).json()
+        por_codigo = {item["codigo"]: item["texto"] for item in visao["insights"]}
+        assert por_codigo["lider"] == f"{NOVA} lidera com 65,7% do PEL positivo"
+        assert por_codigo["top5"] == "As cinco maiores concentram 100,0% do PEL positivo"
+        assert por_codigo["negativas"] == "1 corretoras com PEL negativo (R$ -18.209,54)"
