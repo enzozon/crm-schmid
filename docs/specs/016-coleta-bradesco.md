@@ -13,7 +13,7 @@ Manter a Produção do CRM sempre atualizada com o portal Bradesco sem o gestor 
 2. **Mapa de Produção:** abre Relatórios Gerenciais BARE → MAPA DE PRODUÇÃO, lê "Dados até: dd/mm/aaaa" do cabeçalho do relatório e exporta a tabela por "Exportar dados → Dados com layout atual (.xlsx)". A referência da importação é a data "Dados até".
 3. **Prêmio Aceito:** exporta a competência do mês corrente e a do mês anterior (Remunerações → relatório .XLS). Competência sem detalhe (só cabeçalho) é ignorada.
 4. **Publicação automática** pelo CLI de operador já existente (`app.cli importar-producao`), atribuída a um gestor ativo, só quando: estrutura completa, totais conferem e a referência é ≥ a última ativa da fonte. Se falhar algum critério, fica como prévia no CRM e o gestor é avisado.
-5. **Arquivo igual** (mesmo SHA-256 de uma importação ativa) → não reimporta, registra "sem novidade".
+5. **Sem novidade** → não reimporta nem grava prévia, registra "sem novidade": (a) mesmo SHA-256 de uma importação ativa; (b) mesmo conteúdo lido (impressão SHA-256 determinística das linhas de grupo, produção e parcelas extraídas pelo importador, guardada em `resumo.conteudo_sha256`) de uma importação ativa da mesma fonte e referência — o xlsx do Power BI nunca sai byte a byte igual (#100); (c) Prêmio Aceito com cabeçalho válido e zero parcelas (mês ainda sem movimento, #97).
 6. **Sessão expirada:** o coletor abre a tela de login. Se o gerenciador de senhas do Chrome preencher usuário e senha, clica em "Entrar"; o coletor **nunca lê, digita ou guarda senha**. Se pedir token/captcha ou não houver preenchimento, avisa o usuário ("Entre no Bradesco no Chrome") e tenta de novo a cada 15 minutos até 18h.
 7. **Agenda:** dias úteis às 09:00 e 14:00 (timer do systemd do usuário no WSL). Comando manual: `crm-bradesco-atualizar`.
 8. **Botão no CRM** (Produção → Importar, só gestor): "Atualizar do Bradesco agora" cria um pedido; o coletor consulta pedidos pendentes a cada 2 minutos e executa. A tela mostra o estado do último pedido (pendente, rodando, concluído, precisa de login, erro) e o resumo.
@@ -62,6 +62,8 @@ Migração 0016: cria a tabela com RLS; reversível (drop).
 - **Dado** um gestor **quando** clica "Atualizar do Bradesco agora" **então** em até 2 min a coleta começa e a tela mostra o resultado.
 - **Dado** totais que não conferem **quando** a coleta importa **então** fica prévia (não publica) e o gestor é avisado.
 - **Dado** arquivo idêntico ao ativo **quando** a coleta roda **então** nada é publicado e o resumo diz "sem novidade".
+- **Dado** um BI com bytes diferentes mas o mesmo conteúdo do ativo da mesma referência **quando** a coleta roda **então** sai 5 e nada é gravado; conteúdo diferente publica normalmente.
+- **Dado** um Prêmio Aceito só com cabeçalho **quando** a coleta roda **então** sai 5, sem prévia e sem aviso.
 
 ## Fora do escopo
 - Guardar senha do Bradesco ou automatizar 2FA/captcha.
@@ -70,4 +72,4 @@ Migração 0016: cria a tabela com RLS; reversível (drop).
 ## Contrato interno coletor ↔ backend (CLI de operador, `python -m app.cli`)
 - `coleta-iniciar --tenant T [--agenda]` → imprime o id da coleta que passa a `rodando` (a pendente mais antiga; com `--agenda`, cria uma se não houver). Sai 3 se já houver uma `rodando` há menos de 30 min; sai 4 sem pendente e sem `--agenda`.
 - `coleta-finalizar --tenant T --id ID --situacao concluida|precisa_login|erro --resumo ARQ.json`.
-- `importar-producao ARQ --tenant T --referencia D --automatico` → com `--automatico`: SHA igual a importação ativa → sai 5 e não grava nada ("sem novidade"); prévia sem estrutura completa, sem total conferido ou com referência < última ativa da fonte → mantém a prévia, não publica, sai 6; publica → sai 0. Imprime uma linha JSON `{"fonte","referencia","situacao","corretoras","linhas","parcelas","pendencias"}`.
+- `importar-producao ARQ --tenant T --referencia D --automatico` → com `--automatico`: SHA igual a importação ativa, mesmo conteúdo lido (`resumo.conteudo_sha256`) de importação ativa da mesma fonte e referência, ou Prêmio Aceito sem parcelas → sai 5 e não grava nada ("sem novidade"); prévia sem estrutura completa, sem total conferido ou com referência < última ativa da fonte → mantém a prévia, não publica, sai 6; publica → sai 0. Imprime uma linha JSON `{"fonte","referencia","situacao","corretoras","linhas","parcelas","pendencias"}`.

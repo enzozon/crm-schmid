@@ -1,10 +1,14 @@
 """Contrato do operador Bradesco com banco e planilhas fictícias."""
 
 import json
+from io import BytesIO
 from pathlib import Path
 from uuid import UUID
 
 import pytest
+import xlrd  # type: ignore[import-untyped]
+import xlwt  # type: ignore[import-untyped]
+from openpyxl import load_workbook
 from sqlalchemy import Engine, text
 
 from app.cli import main as cli
@@ -133,12 +137,38 @@ def test_importacao_automatica(
         assert registro["situacao"] == situacao
         assert registro["referencia"] == referencia
 
+    def bi(realizado_ano: int, autor: str) -> bytes:
+        # Total do grupo igual à soma dos corretores, para a prévia ser publicável.
+        livro = load_workbook(BytesIO(xlsx()))
+        aba = livro["Export"]
+        aba["D2"], aba["G2"], aba["G3"], aba["G4"] = -1998, realizado_ano, realizado_ano, 0
+        livro.properties.creator = autor
+        saida = BytesIO()
+        livro.save(saida)
+        return saida.getvalue()
+
+    def pa_vazio() -> bytes:
+        # Só o cabeçalho do Prêmio Aceito: mês ainda sem parcelas.
+        origem = xlrd.open_workbook(file_contents=xls()).sheet_by_index(0)
+        livro = xlwt.Workbook()
+        aba = livro.add_sheet("Prêmio Aceito")
+        for coluna, valor in enumerate(origem.row_values(0)):
+            aba.write(0, coluna, valor)
+        saida = BytesIO()
+        livro.save(saida)
+        return saida.getvalue()
+
     atual = xls()
+    importar("pa.xls", pa_vazio(), "2026-12-01", 5, "sem_novidade")
     importar("pa.xls", atual, "2026-11-01", 0, "publicada")
     importar("pa.xls", atual, "2026-11-01", 5, "sem_novidade")
     importar("pa.xls", xls(premio=400), "2026-10-01", 6, "previa")
     importar("pa.xls", xls(premio=500), "2026-11-01", 0, "publicada")
     importar("bi.xlsx", xlsx(), "2026-11-27", 6, "previa")
+    assert bi(105, "a") != bi(105, "b")
+    importar("bi.xlsx", bi(105, "a"), "2026-11-27", 0, "publicada")
+    importar("bi.xlsx", bi(105, "b"), "2026-11-27", 5, "sem_novidade")
+    importar("bi.xlsx", bi(110, "c"), "2026-11-27", 0, "publicada")
     importar("mapa.pdf", pdf(sem_resumo=True), "2026-11-27", 6, "previa")
     with owner_engine.begin() as conn:
         importacoes = conn.execute(
@@ -149,5 +179,14 @@ def test_importacao_automatica(
             {"t": gestor.tenant},
         ).all()
     assert importacoes == [
-        (situacao, gestor.id) for situacao in ("ativo", "previa", "previa", "previa", "substituido")
+        (situacao, gestor.id)
+        for situacao in (
+            "ativo",
+            "ativo",
+            "previa",
+            "previa",
+            "previa",
+            "substituido",
+            "substituido",
+        )
     ]

@@ -58,7 +58,8 @@ from app.base_corretores.susep import cruzar_susep
 from app.db import make_app_engine, sqlalchemy_url
 from app.logs import configurar_logs
 from app.producao.coletas import travar_fila
-from app.producao.importacoes import MAX_ARQUIVO, gravar_previa, publicar
+from app.producao.importacoes import MAX_ARQUIVO, gravar_previa, impressao_conteudo, publicar
+from app.producao.importadores import ErroImportacao, LoteNormalizado, ler_arquivo
 from app.producao.schemas import (
     ConfirmarImportacaoRequest,
     Entrada,
@@ -322,7 +323,25 @@ def coleta_cli(
     return codigo
 
 
-def _importacao_identica(db: Session, tenant: UUID, dados: bytes) -> dict[str, Any] | None:
+def _sem_novidade(fonte: str, referencia: date | None, **contagens: int) -> dict[str, Any]:
+    return {
+        "fonte": fonte,
+        "referencia": referencia.isoformat() if referencia else None,
+        "situacao": "sem_novidade",
+        "corretoras": 0,
+        "linhas": 0,
+        "parcelas": 0,
+        "pendencias": 0,
+        **contagens,
+    }
+
+
+def _importacao_identica(
+    db: Session, tenant: UUID, dados: bytes, lote: LoteNormalizado | None, referencia: date | None
+) -> dict[str, Any] | None:
+    if lote is not None and lote.fonte == "premio_aceito_xls" and not lote.parcelas:
+        # Prêmio Aceito só com cabeçalho: o mês ainda não tem parcelas, não é falha (#97).
+        return _sem_novidade(lote.fonte, lote.referencia or referencia)
     ativa = db.execute(
         text("""
             SELECT fonte, referencia, resumo,
@@ -332,22 +351,30 @@ def _importacao_identica(db: Session, tenant: UUID, dados: bytes) -> dict[str, A
                      WHERE tenant_id = :t AND importacao_id = i.id AND corretor_id IS NULL)
                    AS pendencias
               FROM importacoes_producao i
-             WHERE tenant_id = :t AND situacao = 'ativo' AND arquivo_sha256 = :sha
+             WHERE tenant_id = :t AND situacao = 'ativo'
+               AND (arquivo_sha256 = :sha
+                    OR (fonte::text = :fonte AND referencia = :ref
+                        AND resumo ->> 'conteudo_sha256' = :conteudo))
              ORDER BY referencia DESC, id LIMIT 1
         """),
-        {"t": tenant, "sha": hashlib.sha256(dados).hexdigest()},
+        {
+            "t": tenant,
+            "sha": hashlib.sha256(dados).hexdigest(),
+            "fonte": lote.fonte if lote else None,
+            "ref": (lote.referencia or referencia) if lote else None,
+            "conteudo": impressao_conteudo(lote) if lote else None,
+        },
     ).one_or_none()
     if ativa is None:
         return None
-    return {
-        "fonte": ativa.fonte,
-        "referencia": ativa.referencia.isoformat(),
-        "situacao": "sem_novidade",
-        "corretoras": ativa.resumo.get("corretoras", 0),
-        "linhas": ativa.resumo.get("linhas", 0),
-        "parcelas": ativa.resumo.get("parcelas", 0),
-        "pendencias": ativa.pendencias,
-    }
+    return _sem_novidade(
+        ativa.fonte,
+        ativa.referencia,
+        corretoras=ativa.resumo.get("corretoras", 0),
+        linhas=ativa.resumo.get("linhas", 0),
+        parcelas=ativa.resumo.get("parcelas", 0),
+        pendencias=ativa.pendencias,
+    )
 
 
 def _publicavel_automaticamente(db: Session, tenant: UUID, previa: PreviaImportacao) -> bool:
@@ -390,7 +417,11 @@ def importar_producao(
             if automatico:
                 # Protege a checagem de SHA e referência também contra publicação manual.
                 session.execute(text("LOCK TABLE importacoes_producao IN EXCLUSIVE MODE"))
-                if identica := _importacao_identica(session, tenant, dados):
+                try:
+                    lote = ler_arquivo(arquivo.name, dados) if len(dados) <= MAX_ARQUIVO else None
+                except ErroImportacao:
+                    lote = None  # gravar_previa recusa com a mensagem do importador
+                if identica := _importacao_identica(session, tenant, dados, lote, referencia):
                     print(json.dumps(identica))
                     return 5
             # As funções exigem uma sessão válida e atribuem a publicação ao usuário.

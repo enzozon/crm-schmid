@@ -77,6 +77,15 @@ def totais(lote: LoteNormalizado) -> list[s.TotalConfereItem] | Literal["nao_apl
     ]
 
 
+def impressao_conteudo(lote: LoteNormalizado) -> str:
+    """SHA-256 do conteúdo lido: o xlsx do Power BI muda de bytes sem mudar de dados."""
+    conteudo = [
+        sorted(json.dumps(asdict(x), sort_keys=True, default=str) for x in linhas_)
+        for linhas_ in (lote.grupo, lote.producao, lote.parcelas)
+    ]
+    return hashlib.sha256(json.dumps([lote.fonte, conteudo]).encode()).hexdigest()
+
+
 @router.post(
     "/importacoes",
     status_code=201,
@@ -145,6 +154,7 @@ def gravar_previa(
             avisos.append("Arquivo já importado")
         resumo = {
             **contagens.model_dump(),
+            "conteudo_sha256": impressao_conteudo(lote),
             "soma": soma,
             "avisos": avisos,
             "estrutura_completa": lote.estrutura_completa,
