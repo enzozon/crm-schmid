@@ -31,7 +31,7 @@ Sem mudança (F1a/0017).
 Sem mudança: usa as rotas da 017b (`GET /cadastros/pares`, `GET /cadastros/pedidos/{id}`, `GET /cadastros/pedidos/{id}/bancarios`, `POST /cadastros/pares/{id}/status`, `POST /cadastros/pares/{id}/aviso`, `GET /cadastros/config`, `PUT /cadastros/config/{seguradora}`), com os tipos de `frontend/src/api/schema.d.ts`.
 
 ## Telas
-- **Pedidos recebidos** (`/cadastros`): tabela de pares (protocolo, corretora + CNPJ, seguradora, status, atualizado em, corretor avisado). Filtros: status, seguradora, período (desde/até) e busca por CNPJ, razão social ou protocolo; 50 por página. Estados: carregando, vazio (com e sem filtro), erro com "Tentar novamente".
+- **Pedidos recebidos** (`/cadastros`): tabela de pares (protocolo, corretora + CNPJ, seguradora, status, atualizado em, corretor avisado). Filtros: status, seguradora, período de atualização ("Atualizado de" / "Atualizado até", filtra `atualizado_em`) e busca por CNPJ, razão social ou protocolo; 50 por página. Estados: carregando, vazio (com e sem filtro), erro com "Tentar novamente".
 - **Detalhe do pedido** (`/cadastros/pedidos/{id}`):
   - cabeçalho com razão social, CNPJ, protocolo, origem e selos (duplicado, autopreenchimento falhou);
   - dados da corretora (identificação, endereço, contato, fiscal);
@@ -46,7 +46,8 @@ Sem mudança: usa as rotas da 017b (`GET /cadastros/pares`, `GET /cadastros/pedi
 - Pedido inexistente ou de outro tenant (404) → "Pedido não encontrado", com link para a lista.
 - 401 em qualquer chamada → limpa a sessão e vai para `/entrar`.
 - 409 ao mudar status → mensagem e recarga do pedido; o diálogo continua aberto para nova escolha.
-- 422 no aviso ou na config → mostra o campo inválido, nunca o valor.
+- 422 no aviso ou na config → mostra o rótulo do campo inválido (`detail.campo` ou `loc`), nunca o valor; o campo recebe foco e `aria-invalid`.
+- Falha ao recarregar com o pedido na tela → alerta com "Tentar novamente"; 404/403 na recarga → "não encontrado".
 - Par em status final → sem botão "Mudar status".
 - JSON inválido nos valores fixos → erro no campo, sem enviar.
 

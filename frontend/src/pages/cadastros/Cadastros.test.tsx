@@ -118,12 +118,15 @@ const CONFIG = [
 
 interface Opcoes {
   papel: Papel;
+  /** Substitui a resposta do GET do pedido. */
+  detalhe?: () => Response;
   status?: (body: unknown) => Response;
+  aviso?: (body: unknown) => Response;
   bancarios?: () => Response;
   salvarConfig?: () => Response;
 }
 
-function mockApi({ papel, status, bancarios, salvarConfig }: Opcoes) {
+function mockApi({ papel, detalhe, status, aviso, bancarios, salvarConfig }: Opcoes) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = typeof input === 'string' ? input : input.toString();
     const method = init?.method ?? 'GET';
@@ -153,7 +156,10 @@ function mockApi({ papel, status, bancarios, salvarConfig }: Opcoes) {
       return bancarios ? bancarios() : json({}, 500);
     }
     if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}`)) {
-      return json(pedido(papel));
+      return detalhe ? detalhe() : json(pedido(papel));
+    }
+    if (url.includes('/aviso') && method === 'POST') {
+      return aviso ? aviso(JSON.parse(String(init?.body))) : json({}, 500);
     }
     if (url.includes('/status') && method === 'POST') {
       return status ? status(JSON.parse(String(init?.body))) : json({}, 500);
@@ -169,10 +175,15 @@ function mockApi({ papel, status, bancarios, salvarConfig }: Opcoes) {
   });
 }
 
-async function abrirPedido(opcoes: Opcoes) {
+function renderPedido(opcoes: Opcoes) {
   window.history.replaceState(null, '', `/cadastros/pedidos/${PEDIDO_ID}`);
   const spy = mockApi(opcoes);
   render(<App />);
+  return spy;
+}
+
+async function abrirPedido(opcoes: Opcoes) {
+  const spy = renderPedido(opcoes);
   await screen.findByRole('heading', { name: 'CORRETORA FICTÍCIA DE TESTE LTDA' });
   return spy;
 }
@@ -312,5 +323,94 @@ describe('Cadastros — telas internas (spec 017d)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/objeto JSON válido/);
     expect(screen.getByLabelText('Requisitos (JSON)')).toHaveAttribute('aria-invalid', 'true');
     expect(spy.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
+  });
+
+  it('404 no detalhe mostra não encontrado com link para a lista', async () => {
+    renderPedido({ papel: 'gestor', detalhe: () => json({ detail: 'Não encontrado' }, 404) });
+    expect(await screen.findByRole('heading', { name: 'Pedido não encontrado' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Pedidos recebidos' })).toHaveAttribute('href', '/cadastros');
+  });
+
+  it('401 no detalhe leva para /entrar', async () => {
+    renderPedido({ papel: 'gestor', detalhe: () => json({ detail: 'Sessão expirada' }, 401) });
+    await waitFor(() => expect(window.location.pathname).toBe('/entrar'));
+  });
+
+  it('par em status final não oferece "Mudar status"', async () => {
+    const base = pedido('gestor');
+    await abrirPedido({
+      papel: 'gestor',
+      detalhe: () => json({ ...base, pares: [par(PAR_ANALISE, 'excelsior', 'concluido')] }),
+    });
+    const card = cardDe('Excelsior');
+    expect(within(card).queryByRole('button', { name: 'Mudar status' })).not.toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'Registrar aviso' })).toBeInTheDocument();
+  });
+
+  it('registra o aviso ao corretor e fecha o diálogo', async () => {
+    const aviso = vi.fn<(body: unknown) => Response>(() => json(par(PAR_ANALISE, 'excelsior', 'em_analise')));
+    await abrirPedido({ papel: 'administrativo', aviso });
+    fireEvent.click(within(cardDe('Excelsior')).getByRole('button', { name: 'Registrar aviso' }));
+    const dialogo = await screen.findByRole('dialog');
+    fireEvent.change(within(dialogo).getByLabelText('Observação (opcional)'), {
+      target: { value: 'Avisado por telefone' },
+    });
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Registrar aviso' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(aviso).toHaveBeenCalledTimes(1);
+    const corpo = aviso.mock.calls[0]![0] as { em: string; observacao: string };
+    expect(corpo.observacao).toBe('Avisado por telefone');
+    expect(Number.isNaN(Date.parse(corpo.em))).toBe(false);
+  });
+
+  it('422 no aviso aponta o campo sem repetir o valor', async () => {
+    await abrirPedido({ papel: 'gestor', aviso: () => json({ detail: { campo: 'em' } }, 422) });
+    fireEvent.click(within(cardDe('Excelsior')).getByRole('button', { name: 'Registrar aviso' }));
+    const dialogo = await screen.findByRole('dialog');
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Registrar aviso' }));
+
+    expect(await within(dialogo).findByRole('alert')).toHaveTextContent('O campo “Avisado em” está inválido');
+    const campo = within(dialogo).getByLabelText('Avisado em');
+    expect(campo).toHaveAttribute('aria-invalid', 'true');
+    expect(campo).toHaveFocus();
+  });
+
+  it('422 na configuração aponta valores fixos', async () => {
+    window.history.replaceState(null, '', '/cadastros/configuracao');
+    mockApi({ papel: 'gestor', salvarConfig: () => json({ detail: { campo: 'valores_fixos' } }, 422) });
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Editar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar nova versão' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('O campo “Valores fixos (JSON)” está inválido');
+    const campo = screen.getByLabelText('Valores fixos (JSON)');
+    expect(campo).toHaveAttribute('aria-invalid', 'true');
+    expect(campo).toHaveFocus();
+  });
+
+  it('fechar os dados bancários devolve o foco e descarta os dados', async () => {
+    const bancarios = vi.fn(() =>
+      json({ banco_codigo: '001', agencia: '0000', conta: '12345', digito: '6', pix_tipo: null, pix_chave: null }),
+    );
+    await abrirPedido({ papel: 'gestor', bancarios });
+    const botao = screen.getByRole('button', { name: 'Ver dados bancários' });
+    botao.focus();
+    fireEvent.click(botao);
+    let dialogo = await screen.findByRole('dialog');
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Ver dados e registrar leitura' }));
+    expect(await within(dialogo).findByText('12345')).toBeInTheDocument();
+
+    // O polyfill do jsdom não move o foco: simula o foco dentro do diálogo antes de fechar.
+    const fechar = within(dialogo).getByRole('button', { name: 'Fechar' });
+    fechar.focus();
+    fireEvent.click(fechar);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(botao).toHaveFocus();
+    expect(screen.queryByText('12345')).not.toBeInTheDocument();
+
+    fireEvent.click(botao);
+    dialogo = await screen.findByRole('dialog');
+    expect(within(dialogo).queryByText('12345')).not.toBeInTheDocument();
+    expect(within(dialogo).getByText(/fica registrada na auditoria/)).toBeInTheDocument();
   });
 });
