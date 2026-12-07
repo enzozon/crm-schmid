@@ -718,7 +718,7 @@ def comparativo(
     )
     # "% do ano cheio" no mesmo conjunto do cartão: com o total do grupo, o fechamento do grupo
     g_cheio = q.grupo(db, cheio, "ano", produto) if cartao_grupo and cheio is not None else None
-    if g_cheio and g_cheio.get("realizado"):
+    if g_cheio and g_cheio.get("realizado") is not None:
         valor_cheio, atual_cheio = float(g_cheio["realizado"]), cartao_atual
     mes_atual = {chave: q.principais(rows, produto) for chave, rows in q.agrupar(mensal).items()}
     total_mes = q.soma([r for rows in mes_atual.values() for r in rows], "realizado")
