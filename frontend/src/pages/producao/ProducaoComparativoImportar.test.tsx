@@ -174,7 +174,7 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
     expect(screen.queryByText('Estimativa')).not.toBeInTheDocument();
     // % do objetivo publicada do grupo e gráfico por produto pelo total do grupo
     expect(screen.getByText('91,2%')).toBeInTheDocument();
-    expect(screen.getByText(/Total do grupo com % oficial \(Auto\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Total do grupo \(Auto\)/)).toBeInTheDocument();
 
     fireEvent.change(screen.getByRole('combobox', { name: 'Referência Mapa/BI' }), {
       target: { value: '2025-12-30' },
