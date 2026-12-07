@@ -7,6 +7,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import date
+from decimal import Decimal
 from pathlib import PurePath
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -77,6 +78,37 @@ def totais(lote: LoteNormalizado) -> list[s.TotalConfereItem] | Literal["nao_apl
     ]
 
 
+_CAMPOS_POSICAO = frozenset({"linha_origem", "linha_origem_corretor"})
+
+
+def _valor_impressao(valor: object) -> object:
+    if isinstance(valor, Decimal):
+        return "0" if valor == 0 else str(valor.normalize())
+    if isinstance(valor, float):
+        return "0" if valor == 0 else str(Decimal(str(valor)).normalize())
+    return valor
+
+
+def _linha_impressao(registro: Any, ignorar: frozenset[str] = frozenset()) -> str:
+    dados = {k: _valor_impressao(v) for k, v in asdict(registro).items() if k not in ignorar}
+    return json.dumps(dados, sort_keys=True, default=str)
+
+
+def impressao_conteudo(lote: LoteNormalizado) -> str:
+    """SHA-256 do conteúdo lido: o xlsx do Power BI muda de bytes sem mudar de dados."""
+    por_corretor: dict[int, list[str]] = {}
+    for linha in lote.producao:
+        por_corretor.setdefault(linha.linha_origem_corretor, []).append(
+            _linha_impressao(linha, _CAMPOS_POSICAO)
+        )
+    conteudo = [
+        sorted(_linha_impressao(x) for x in lote.grupo),
+        sorted(sorted(bloco) for bloco in por_corretor.values()),
+        sorted(_linha_impressao(x, _CAMPOS_POSICAO) for x in lote.parcelas),
+    ]
+    return hashlib.sha256(json.dumps([lote.fonte, conteudo]).encode()).hexdigest()
+
+
 @router.post(
     "/importacoes",
     status_code=201,
@@ -98,7 +130,12 @@ def carregar(
 
 
 def gravar_previa(
-    db: Session, tenant_id: UUID, nome: str, dados: bytes, referencia: date | None
+    db: Session,
+    tenant_id: UUID,
+    nome: str,
+    dados: bytes,
+    referencia: date | None,
+    automatico: bool = False,
 ) -> s.PreviaImportacao:
     if len(dados) > MAX_ARQUIVO:
         raise HTTPException(413, "Arquivo excede 20 MB")
@@ -145,6 +182,7 @@ def gravar_previa(
             avisos.append("Arquivo já importado")
         resumo = {
             **contagens.model_dump(),
+            "conteudo_sha256": impressao_conteudo(lote),
             "soma": soma,
             "avisos": avisos,
             "estrutura_completa": lote.estrutura_completa,
@@ -157,6 +195,8 @@ def gravar_previa(
                 confere if isinstance(confere, str) else [c.model_dump() for c in confere]
             ),
         }
+        if automatico:
+            resumo["automatico"] = True  # Coleta agendada: o histórico não a atribui ao gestor.
         imp = linhas(
             db,
             """

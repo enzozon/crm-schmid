@@ -311,6 +311,10 @@ def test_cli_importa_producao_com_isolamento(
             historico = resposta.json()
             assert historico["total"] == total
             assert sum(linha["situacao"] == "ativo" for linha in historico["itens"]) == 1
+            assert all(
+                "automatico" not in linha["resumo"] and linha["importado_por_nome"]
+                for linha in historico["itens"]
+            )
 
 
 def test_pa_sem_competencia_pode_ser_datado_na_confirmacao(

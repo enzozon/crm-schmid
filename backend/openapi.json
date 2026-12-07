@@ -8153,6 +8153,17 @@
               }
             ],
             "title": "Avisos"
+          },
+          "automatico": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Automatico"
           }
         },
         "type": "object",

@@ -13,6 +13,8 @@ import {
   REFERENCIAS_ATIVAS,
 } from '../../test/fixtures/producaoFixtures';
 
+type ListaItem = (typeof HISTORICO_FIXTURE.itens)[number];
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -353,7 +355,12 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
         return jsonResponse(HISTORICO_FIXTURE.itens[0], 200);
       }
       if (url.includes('/producao/importacoes') && method === 'GET') {
-        return jsonResponse(HISTORICO_FIXTURE);
+        // Segunda linha vira coleta automática: mesmo usuário gravado, rótulo do sistema.
+        const [manual, coleta] = HISTORICO_FIXTURE.itens as [ListaItem, ListaItem];
+        return jsonResponse({
+          ...HISTORICO_FIXTURE,
+          itens: [manual, { ...coleta, resumo: { ...coleta.resumo, automatico: true } }],
+        });
       }
       return new Response(null, { status: 404 });
     });
@@ -418,6 +425,11 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
     ).toBeInTheDocument();
     expect(await screen.findByText('Mapa_2026_11_25.pdf')).toBeInTheDocument();
     expect(screen.getByText('Diferença de centavos validada com a assessoria')).toBeInTheDocument();
+    expect(screen.getByText('Helena Gestora')).toBeInTheDocument();
+    expect(screen.getByText('Coleta automática')).toBeInTheDocument();
+    const linhaColeta = screen.getByText('PremioAceito_2026-10.xls').closest('tr');
+    expect(linhaColeta).toHaveTextContent('Coleta automática');
+    expect(linhaColeta).not.toHaveTextContent('Eva Administrativa');
   });
 
   it('ao escolher referência depois do upload, atualiza a prévia pela API, exibe substituição e mantém detecção de concorrência (409)', async () => {
