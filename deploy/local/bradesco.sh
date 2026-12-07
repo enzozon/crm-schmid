@@ -6,11 +6,11 @@
 #                          login a cada 15 min até 18h
 #   bradesco.sh agora    — comando manual (atalho crm-bradesco-atualizar)
 set -euo pipefail
-. "$(dirname "$(readlink -f "$0")")/comum.sh"
+SCRIPT_DIR=$(dirname "$(readlink -f "$0")")
+. "$SCRIPT_DIR/comum.sh"
 
 readonly BACKEND=$RAIZ/current/backend
 readonly ESTADO=$RAIZ/bradesco
-readonly DL=${CRM_BRADESCO_DL:-/mnt/c/Users/user/Downloads/crm-bradesco}
 mkdir -p "$ESTADO"
 chmod 0700 "$ESTADO"
 if [[ -r "$HOME/.config/crm/bradesco.env" ]]; then
@@ -19,6 +19,7 @@ if [[ -r "$HOME/.config/crm/bradesco.env" ]]; then
   . "$HOME/.config/crm/bradesco.env"
   set +a
 fi
+readonly DL=${CRM_BRADESCO_DL:-/mnt/c/Users/user/Downloads/crm-bradesco}
 
 modo=${1:-agora}
 [[ "$modo" =~ ^(agenda|pedidos|agora)$ ]] || falha "uso: bradesco.sh agenda|pedidos|agora"
@@ -67,9 +68,9 @@ case $codigo in
 esac
 
 find "$DL" -maxdepth 1 -type f -mtime +30 -delete 2> /dev/null || true
-saida=$(cd /tmp && "${MISE:-mise}" -C "$(dirname "$(readlink -f "$0")")" exec -- \
+saida=$(cd /tmp && "${MISE:-mise}" -C "$SCRIPT_DIR" exec -- \
   uv run --quiet --no-project --with playwright==1.65.3 \
-  python -I "$(dirname "$(readlink -f "$0")")/bradesco_coletar.py" | tail -n 1) || true
+  python -I "$SCRIPT_DIR/bradesco_coletar.py" | tail -n 1) || true
 jq -e . > /dev/null 2>&1 <<< "$saida" || saida='{"situacao": "erro", "erro": "coletor sem saída"}'
 situacao=$(jq -r '.situacao // "erro"' <<< "$saida")
 
