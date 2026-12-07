@@ -2703,6 +2703,78 @@
         }
       }
     },
+    "/producao/coletas": {
+      "post": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Pedir Coleta",
+        "operationId": "pedir_coleta_producao_coletas_post",
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ColetaBradesco"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ColetaBradesco"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/producao/coletas/ultima": {
+      "get": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Ultima Coleta",
+        "operationId": "ultima_coleta_producao_coletas_ultima_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ColetaBradesco"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Ultima Coleta Producao Coletas Ultima Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
     "/producao/referencias": {
       "get": {
         "tags": [
@@ -4566,6 +4638,116 @@
           "codigos_recuperacao"
         ],
         "title": "CodigosOut"
+      },
+      "ColetaBradesco": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "pendente",
+              "rodando",
+              "concluida",
+              "precisa_login",
+              "erro"
+            ],
+            "title": "Situacao"
+          },
+          "pedido_por_nome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pedido Por Nome"
+          },
+          "criado_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Criado Em"
+          },
+          "iniciado_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Iniciado Em"
+          },
+          "concluido_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Concluido Em"
+          },
+          "resumo": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ResumoFonteColeta"
+                    },
+                    {
+                      "items": {
+                        "$ref": "#/components/schemas/ResumoFonteColeta"
+                      },
+                      "type": "array"
+                    }
+                  ]
+                },
+                "propertyNames": {
+                  "enum": [
+                    "mapa_pdf",
+                    "bi_xlsx",
+                    "premio_aceito_xls",
+                    "api_bradesco"
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resumo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "situacao",
+          "pedido_por_nome",
+          "criado_em",
+          "iniciado_em",
+          "concluido_em",
+          "resumo"
+        ],
+        "title": "ColetaBradesco"
       },
       "ComparativoKpis": {
         "properties": {
@@ -9933,6 +10115,103 @@
           "nome"
         ],
         "title": "ResponsavelOut"
+      },
+      "ResumoFonteColeta": {
+        "properties": {
+          "fonte": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "mapa_pdf",
+                  "bi_xlsx",
+                  "premio_aceito_xls",
+                  "api_bradesco"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fonte"
+          },
+          "referencia": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Referencia"
+          },
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "publicada",
+              "previa",
+              "sem_novidade",
+              "erro"
+            ],
+            "title": "Situacao"
+          },
+          "corretoras": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corretoras"
+          },
+          "linhas": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linhas"
+          },
+          "parcelas": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parcelas"
+          },
+          "pendencias": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pendencias"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "situacao"
+        ],
+        "title": "ResumoFonteColeta"
       },
       "SalvarVinculoRequest": {
         "properties": {

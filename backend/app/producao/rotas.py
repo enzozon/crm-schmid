@@ -13,6 +13,7 @@ from app.auth.deps import DbDep, UsuarioAtual, exige_papel
 from app.producao import consultas as q
 from app.producao import indicadores as i
 from app.producao import schemas as s
+from app.producao.coletas import router as coletas_router
 from app.producao.importacoes import erros_producao
 from app.producao.importacoes import router as importacoes_router
 
@@ -25,6 +26,7 @@ router = APIRouter(
     responses={401: {}, 403: {}},
 )
 router.include_router(importacoes_router)
+router.include_router(coletas_router)
 
 
 class Filtros(BaseModel):

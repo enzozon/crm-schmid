@@ -648,3 +648,34 @@ def test_ano_cheio_mapa_31_12_prevalece_sobre_bi(
         assert dados["base_referencia"] is None
         assert dados["nota_metodo"] == "Base do Mapa de 31/12 do ano anterior"
         assert dados["kpis"]["realizado_base"] == pytest.approx(95e5)
+
+
+def test_coletas_permissoes_ultima_e_conflito(equipe: dict[str, Pessoa]) -> None:
+    rota = f"{BASE}/coletas"
+    with novo_cliente() as cliente:
+        assert cliente.get(f"{rota}/ultima").status_code == 401
+        assert cliente.post(rota).status_code == 401
+        entrar(cliente, equipe["comercial"])
+        assert cliente.get(f"{rota}/ultima").status_code == 403
+        assert cliente.post(rota).status_code == 403
+        entrar(cliente, equipe["administrativo"])
+        vazia = cliente.get(f"{rota}/ultima")
+        assert vazia.status_code == 200
+        assert vazia.json() is None
+        assert cliente.post(rota).status_code == 403
+
+        entrar(cliente, equipe["gestor"])
+        criada = cliente.post(rota)
+        assert criada.status_code == 201
+        coleta = criada.json()
+        assert coleta["situacao"] == "pendente"
+        assert coleta["pedido_por_nome"]
+        assert coleta["criado_em"]
+        assert coleta["iniciado_em"] is coleta["concluido_em"] is coleta["resumo"] is None
+        conflito = cliente.post(rota)
+        assert conflito.status_code == 409
+        assert conflito.json() == coleta
+        entrar(cliente, equipe["administrativo"])
+        assert cliente.get(f"{rota}/ultima").json() == coleta
+        entrar(cliente, equipe["gestor_t2"])
+        assert cliente.get(f"{rota}/ultima").json() is None

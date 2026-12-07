@@ -1165,3 +1165,25 @@ def test_migracao_desce_e_sobe() -> None:
     exige_crm_auth()  # 0005 exige o papel crm_auth
     for alvo in (("downgrade", "0003"), ("upgrade", "head")):
         subprocess.run(["alembic", *alvo], cwd=BACKEND, check=True, capture_output=True)
+
+
+def test_coletas_rls_entre_tenants(app_engine: Engine, equipe: dict[str, Pessoa]) -> None:
+    gestor, outro = equipe["gestor"], equipe["gestor_t2"]
+    inserir = """
+        INSERT INTO coletas_bradesco (tenant_id, pedido_por)
+        VALUES (:t, :u) RETURNING id
+    """
+    with app_engine.begin() as app:
+        entrar(app, gestor)
+        id_coleta = app.execute(text(inserir), {"t": gestor.tenant, "u": gestor.id}).scalar_one()
+        entrar(app, outro)
+        assert app.execute(text("SELECT id FROM coletas_bradesco")).all() == []
+        assert erro_sql(app, inserir, {"t": gestor.tenant, "u": outro.id}) == "42501"
+        assert erro_sql(app, inserir, {"t": outro.tenant, "u": gestor.id}) == "42501"
+        propria = app.execute(text(inserir), {"t": outro.tenant, "u": outro.id}).scalar_one()
+        assert app.execute(text("SELECT id FROM coletas_bradesco")).scalars().all() == [propria]
+        entrar(app, gestor)
+        assert app.execute(text("SELECT id FROM coletas_bradesco")).scalars().all() == [id_coleta]
+        entrar(app, equipe["comercial"])
+        assert app.execute(text("SELECT id FROM coletas_bradesco")).all() == []
+        assert erro_sql(app, inserir, {"t": gestor.tenant, "u": equipe["comercial"].id}) == "42501"

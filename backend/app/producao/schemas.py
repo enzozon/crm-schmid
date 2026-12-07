@@ -479,3 +479,29 @@ class NaoVinculadoItem(BaseModel):
 class RamoInternoItem(BaseModel):
     codigo: int
     produto: ProdutoRamoInterno
+
+
+SituacaoColeta = Literal["pendente", "rodando", "concluida", "precisa_login", "erro"]
+
+
+class ResumoFonteColeta(Entrada):
+    fonte: FonteProducao | None = None
+    referencia: date | None = None
+    situacao: Literal["publicada", "previa", "sem_novidade", "erro"]
+    corretoras: int | None = Field(default=None, ge=0)
+    linhas: int | None = Field(default=None, ge=0)
+    parcelas: int | None = Field(default=None, ge=0)
+    pendencias: int | None = Field(default=None, ge=0)
+
+
+ResumoColeta = dict[FonteProducao, ResumoFonteColeta | list[ResumoFonteColeta]]
+
+
+class ColetaBradesco(BaseModel):
+    id: UUID
+    situacao: SituacaoColeta
+    pedido_por_nome: str | None
+    criado_em: datetime | None
+    iniciado_em: datetime | None
+    concluido_em: datetime | None
+    resumo: ResumoColeta | None
