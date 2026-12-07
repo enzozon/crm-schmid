@@ -36,6 +36,15 @@ const SITUACAO_DOC: Record<Documento['situacao'], { label: string; cls: string }
 };
 
 const NUM_BR = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
+const MOEDA_BR = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+const PERCENTUAL_BR = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
+
+/** Decimal da API (string) formatado; mantém o texto se não for número. */
+function numero(valor: string | null, formatar: (n: number) => string): string {
+  if (!valor?.trim()) return '—';
+  const n = Number(valor);
+  return Number.isFinite(n) ? formatar(n) : valor;
+}
 
 function tamanho(bytes: number): string {
   if (bytes < 1024) return `${bytes}\u00a0B`;
@@ -71,6 +80,8 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
     'carregando',
   );
   const [reloadKey, setReloadKey] = useState(0);
+  // Última recarga falhou com o pedido já na tela.
+  const [falhou, setFalhou] = useState(false);
   const [dialogo, setDialogo] = useState<Dialogo>(null);
 
   useDocumentTitle(pedido ? `Pedido ${pedido.protocolo}` : 'Pedido de cadastro');
@@ -80,7 +91,10 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
     navigate('/entrar', { replace: true });
   }, [clearSession, navigate]);
 
-  const recarregar = useCallback(() => setReloadKey((k) => k + 1), []);
+  const recarregar = useCallback(() => {
+    setEstado('carregando');
+    setReloadKey((k) => k + 1);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -90,6 +104,7 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
         if (!active) return;
         setPedido(p);
         setEstado('ok');
+        setFalhou(false);
       })
       .catch((error: unknown) => {
         if (!active || (error instanceof DOMException && error.name === 'AbortError')) return;
@@ -99,10 +114,12 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
         }
         // 403 e 404 têm o mesmo corpo na API (não revela se o pedido existe).
         if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
+          setPedido(null);
           setEstado('nao-encontrado');
           return;
         }
         setEstado('erro');
+        setFalhou(true);
       });
     return () => {
       active = false;
@@ -133,13 +150,7 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
             </p>
           </section>
         ) : (
-          <div className="alert alert-error" role="alert">
-            {IconAlert}
-            <span style={{ flex: 1 }}>Não foi possível carregar o pedido.</span>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={recarregar}>
-              Tentar novamente
-            </button>
-          </div>
+          <FalhaCarga onTentar={recarregar} />
         )}
       </AppShell>
     );
@@ -149,6 +160,9 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
     dialogo && dialogo.tipo !== 'bancarios'
       ? pedido.pares.find((p) => p.id === dialogo.parId) ?? null
       : null;
+  // Um 409 pode levar o par a status final: aí o diálogo de status some.
+  const statusAberto =
+    parAberto && dialogo?.tipo === 'status' && TRANSICOES[parAberto.status].length > 0;
   const endereco = [
     pedido.logradouro,
     pedido.numero,
@@ -162,6 +176,14 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
   return (
     <AppShell sectionTitle="Cadastros" wide>
       {voltar}
+
+      {falhou ? (
+        <FalhaCarga
+          onTentar={recarregar}
+          carregando={estado === 'carregando'}
+          texto="Não foi possível atualizar o pedido. Os dados abaixo podem estar desatualizados."
+        />
+      ) : null}
 
       <section className="detail-header-card" aria-labelledby="pedido-titulo">
         <div className="detail-header-top">
@@ -295,7 +317,9 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
               Perfil e fiscal
             </h2>
             <dl className="detail-grid">
-              <Campo rotulo="Produção anual">{texto(pedido.producao_ano)}</Campo>
+              <Campo rotulo="Produção anual">
+                {numero(pedido.producao_ano, (n) => MOEDA_BR.format(n))}
+              </Campo>
               <Campo rotulo="Foco">{pedido.foco.length ? pedido.foco.join(', ') : '—'}</Campo>
               <Campo rotulo="Multicálculo">
                 {pedido.multicalculo.length ? pedido.multicalculo.join(', ') : '—'}
@@ -303,7 +327,9 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
               <Campo rotulo="Simples Nacional">
                 {pedido.simples === null ? '—' : pedido.simples ? 'Sim' : 'Não'}
               </Campo>
-              <Campo rotulo="Alíquota de ISS">{texto(pedido.aliquota_iss)}</Campo>
+              <Campo rotulo="Alíquota de ISS">
+                {numero(pedido.aliquota_iss, (n) => `${PERCENTUAL_BR.format(n)}\u00a0%`)}
+              </Campo>
               <Campo rotulo="Inscrição municipal">{texto(pedido.inscricao_municipal)}</Campo>
             </dl>
           </section>
@@ -312,7 +338,7 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
 
       </div>
 
-      {parAberto && dialogo?.tipo === 'status' ? (
+      {parAberto && statusAberto ? (
         <MudarStatusDialog
           par={parAberto}
           seguradoraNome={obterMarcaSeguradora(parAberto.seguradora).nome}
@@ -354,7 +380,10 @@ function ParCard({
 }) {
   const marca = obterMarcaSeguradora(par.seguradora);
   const tituloId = `par-${par.id}`;
-  const historico = [...par.historico].sort((a, b) => b.criado_em.localeCompare(a.criado_em));
+  // Mais recente primeiro; no mesmo instante, o id maior (inserido depois) vem antes.
+  const historico = [...par.historico].sort(
+    (a, b) => Date.parse(b.criado_em) - Date.parse(a.criado_em) || b.id - a.id,
+  );
 
   return (
     <section className="surface-card" aria-labelledby={tituloId}>
@@ -406,5 +435,31 @@ function ParCard({
         ))}
       </ol>
     </section>
+  );
+}
+
+function FalhaCarga({
+  onTentar,
+  carregando = false,
+  texto = 'Não foi possível carregar o pedido.',
+}: {
+  onTentar: () => void;
+  carregando?: boolean;
+  texto?: string;
+}) {
+  return (
+    <div className="alert alert-error" role="alert">
+      {IconAlert}
+      <span style={{ flex: 1 }}>{texto}</span>
+      <button
+        type="button"
+        className="btn btn-secondary btn-sm"
+        onClick={onTentar}
+        disabled={carregando}
+        aria-busy={carregando}
+      >
+        {carregando ? 'Tentando…' : 'Tentar novamente'}
+      </button>
+    </div>
   );
 }

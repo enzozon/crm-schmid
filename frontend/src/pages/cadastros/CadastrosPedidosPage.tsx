@@ -218,7 +218,7 @@ export function CadastrosPedidosPage() {
 
         <div className="cad-filtro">
           <label htmlFor={desdeId} className="cad-filtro-label">
-            Recebido de
+            Atualizado de
           </label>
           <input
             id={desdeId}
@@ -235,7 +235,7 @@ export function CadastrosPedidosPage() {
 
         <div className="cad-filtro">
           <label htmlFor={ateId} className="cad-filtro-label">
-            até
+            Atualizado até
           </label>
           <input
             id={ateId}
@@ -265,8 +265,10 @@ export function CadastrosPedidosPage() {
             type="button"
             className="btn btn-secondary btn-sm"
             onClick={() => setReloadKey((k) => k + 1)}
+            disabled={loading}
+            aria-busy={loading}
           >
-            Tentar novamente
+            {loading ? 'Tentando…' : 'Tentar novamente'}
           </button>
         </div>
       ) : null}

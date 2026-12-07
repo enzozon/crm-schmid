@@ -5,7 +5,7 @@ import { AppShell } from '../../components/AppShell';
 import { IconAlert, IconCheck } from '../../components/Icons';
 import { SeguradoraLogoBox } from '../../components/baseCorretores/SeguradoraHeader';
 import '../../components/cadastros/cadastros.css';
-import { mensagemErro } from '../../components/cadastros/dialogos';
+import { campoInvalido, mensagemErro } from '../../components/cadastros/dialogos';
 import { CadastrosSubnav } from '../../components/cadastros/status';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { useRouter } from '../../router';
@@ -99,7 +99,11 @@ export function CadastrosConfigPage() {
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            onClick={() => setReloadKey((k) => k + 1)}
+            onClick={() => {
+              setErro(false);
+              setLista(null);
+              setReloadKey((k) => k + 1);
+            }}
           >
             Tentar novamente
           </button>
@@ -189,8 +193,15 @@ function ConfigCard({
         onUnauthorized();
         return;
       }
-      if (error instanceof ApiError && error.status === 422) setErroCampo('requisitos');
-      setErro(mensagemErro(error, 'salvar a configuração'));
+      const campo = campoInvalido(error, ['requisitos', 'valores_fixos'] as const);
+      setErroCampo(campo);
+      setErro(
+        mensagemErro(error, 'salvar a configuração', {
+          requisitos: 'Requisitos (JSON)',
+          valores_fixos: 'Valores fixos (JSON)',
+        }),
+      );
+      if (campo) (campo === 'requisitos' ? reqRef : fixosRef).current?.focus();
     } finally {
       setEnviando(false);
     }
@@ -315,7 +326,7 @@ function ConfigCard({
               <p className="surface-card-desc">Nenhum documento.</p>
             )}
           </div>
-          {cfg.valores_fixos !== undefined ? (
+          {editavel && cfg.valores_fixos !== undefined ? (
             <div>
               <h3 className="field-label">Valores fixos</h3>
               <pre className="cad-pre">{json(cfg.valores_fixos)}</pre>
