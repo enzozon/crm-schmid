@@ -1,0 +1,10 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { PageHero } from "@/components/content/page-hero";
+import { site } from "@/data/site";
+
+export const metadata: Metadata = { title: "Política de privacidade", description: "Informações provisórias sobre o tratamento de dados no site demonstrativo da Schmid Assessoria de Seguros.", robots: { index: false, follow: false }, alternates: { canonical: "/privacidade" } };
+
+export default function PrivacidadePage() {
+  return <><PageHero title="Política de privacidade" description="Esta página contém o texto provisório para a demonstração local. O conteúdo final deverá ser revisado e aprovado pela Schmid antes da publicação." /><section className="section"><div className="wrap max-w-3xl space-y-9 text-base leading-8 text-ink-2"><div className="rounded-xs border border-brand bg-brand/15 px-6 py-5 font-semibold text-ink">Conteúdo provisório — validar com a empresa e responsável jurídico antes de publicar.</div><div><h2 className="t-h3">Como funciona este site demonstrativo</h2><p className="mt-3">Os formulários exibidos neste MVP não enviam dados a um servidor nem armazenam respostas. No contato, seu dispositivo abre o aplicativo de e-mail com uma mensagem preparada. O envio só acontece se você confirmar no aplicativo. No cadastro de corretoras, os dados e PDFs são validados apenas nesta página.</p></div><div><h2 className="t-h3">Dados informados no contato</h2><p className="mt-3">Nome, e-mail, telefone, perfil, assunto e mensagem são utilizados para compor o e-mail de contato. O formulário de contato também permite informar a corretora. Evite incluir dados sensíveis ou documentos nesta mensagem inicial.</p></div><div><h2 className="t-h3">Cookies e rastreamento</h2><p className="mt-3">Este site não usa cookies, Google Analytics nem Meta Pixel.</p></div><div><h2 className="t-h3">Contato</h2><p className="mt-3">Para dúvidas relacionadas a este site demonstrativo, escreva para <a className="link" href={`mailto:${site.generalEmail}`}>{site.generalEmail}</a>.</p></div><p><Link href="/contato" className="link">Voltar para contato</Link></p></div></section></>;
+}

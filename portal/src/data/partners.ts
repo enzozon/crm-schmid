@@ -1,0 +1,33 @@
+export const partnerLogos = {
+  zurich: "/partners/zurich.webp",
+  sompo: "/partners/sompo.webp",
+  pottencial: "/partners/pottencial.webp",
+  excelsior: "/partners/excelsior.webp",
+  axa: "/partners/axa.webp",
+  ezze: "/partners/ezze.webp",
+  metlife: "/partners/metlife.webp",
+  suhai: "/partners/suhai.webp",
+  mapfre: "/partners/mapfre.webp",
+  bradesco: "/partners/bradesco-seguros.webp",
+  darwin: "/partners/darwin-logo.webp",
+  swissRe: "/partners/swiss-re.webp",
+  justos: "/partners/justos.webp",
+  youse: "/partners/youse.webp",
+} as const;
+
+export const featuredPartners = [
+  { name: "Mapfre", logo: partnerLogos.mapfre },
+  { name: "MetLife", logo: partnerLogos.metlife },
+  { name: "Bradesco Seguros", logo: partnerLogos.bradesco },
+  { name: "Zurich", logo: partnerLogos.zurich },
+  { name: "Darwin", logo: partnerLogos.darwin },
+  { name: "Suhai Seguradora", logo: partnerLogos.suhai },
+  { name: "Sompo Seguros", logo: partnerLogos.sompo },
+  { name: "Pottencial", logo: partnerLogos.pottencial },
+  { name: "Excelsior Seguros", logo: partnerLogos.excelsior },
+  { name: "AXA", logo: partnerLogos.axa },
+  { name: "Ezze Seguros", logo: partnerLogos.ezze },
+  { name: "Swiss Re", logo: partnerLogos.swissRe },
+  { name: "Justos", logo: partnerLogos.justos },
+  { name: "Youse", logo: partnerLogos.youse },
+] as const;

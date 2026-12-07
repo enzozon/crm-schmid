@@ -1,0 +1,10 @@
+node_modules/
+.next/
+out/
+.netlify/
+coverage/
+.env
+.env.*
+*.tsbuildinfo
+*.log
+.DS_Store

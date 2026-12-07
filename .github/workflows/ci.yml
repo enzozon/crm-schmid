@@ -1,6 +1,7 @@
 # ci.yml — check obrigatório para merge ("ci"). Copie para .github/workflows/ci.yml.
 # Backend (backend/pyproject.toml): ruff, mypy, pytest com Postgres 16 + pgvector de serviço.
 # Frontend (frontend/package.json): pnpm lint, typecheck, test.
+# Portal (portal/package.json): pnpm lint, tsc --noEmit, build (export estático).
 # Cada parte só roda se a pasta existir; o job "ci" agrega tudo e é o único check exigido na proteção da main.
 name: ci
 on:
@@ -19,12 +20,14 @@ jobs:
     outputs:
       backend: ${{ steps.d.outputs.backend }}
       frontend: ${{ steps.d.outputs.frontend }}
+      portal: ${{ steps.d.outputs.portal }}
     steps:
       - uses: actions/checkout@v4
       - id: d
         run: |
           echo "backend=$([ -f backend/pyproject.toml ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "frontend=$([ -f frontend/package.json ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "portal=$([ -f portal/package.json ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
   gitleaks:
     runs-on: ubuntu-24.04
@@ -139,11 +142,35 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
 
+  portal:
+    # site institucional (Next.js, export estático para o Cloudflare Pages)
+    needs: detectar
+    if: needs.detectar.outputs.portal == 'true'
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: portal
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: portal/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: portal/.nvmrc
+          cache: pnpm
+          cache-dependency-path: portal/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm exec tsc --noEmit
+      - run: pnpm build
+      - run: test -f out/sitemap.xml && test -f out/robots.txt && test -f out/_redirects
+
   ci:
     # único check obrigatório: falha se qualquer parte falhar; partes puladas (pasta ausente) contam como ok.
     # !cancelled() em vez de always(): execução cancelada por um push mais novo não vira um "ci" vermelho falso.
     if: ${{ !cancelled() }}
-    needs: [detectar, gitleaks, backend, frontend]
+    needs: [detectar, gitleaks, backend, frontend, portal]
     runs-on: ubuntu-24.04
     steps:
       - run: |
