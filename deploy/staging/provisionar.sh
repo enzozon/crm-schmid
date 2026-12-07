@@ -121,6 +121,7 @@ valor_de() { # arquivo chave
 S_OWNER=$(senha_de /etc/crm/migracao.env crm_owner)
 S_APP=$(senha_de /etc/crm/staging.env crm_app)
 S_AUTH=$(senha_de /etc/crm/staging.env crm_auth)
+S_PUBLICO=$(senha_de /etc/crm/staging.env crm_publico)
 
 passo "papéis e banco (atributos iguais ao ci.yml)"
 psql_pg() { runuser -u postgres -- psql -X -q -v ON_ERROR_STOP=1 "$@"; }
@@ -131,17 +132,21 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'crm_owner') THEN CREATE ROLE crm_owner; END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'crm_app') THEN CREATE ROLE crm_app; END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'crm_auth') THEN CREATE ROLE crm_auth; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'crm_publico') THEN CREATE ROLE crm_publico; END IF;
 END
 \$\$;
 ALTER ROLE crm_owner LOGIN NOSUPERUSER NOBYPASSRLS;
 ALTER ROLE crm_app   LOGIN NOSUPERUSER NOBYPASSRLS;
 ALTER ROLE crm_auth  LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
+ALTER ROLE crm_publico LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
 \set s_owner '$S_OWNER'
 \set s_app '$S_APP'
 \set s_auth '$S_AUTH'
+\set s_publico '$S_PUBLICO'
 ALTER ROLE crm_owner PASSWORD :'s_owner';
 ALTER ROLE crm_app   PASSWORD :'s_app';
 ALTER ROLE crm_auth  PASSWORD :'s_auth';
+ALTER ROLE crm_publico PASSWORD :'s_publico';
 SELECT 'CREATE DATABASE $BANCO' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = '$BANCO') \gexec
 SQL
 
@@ -153,7 +158,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE crm_owner IN SCHEMA public GRANT SELECT, INSER
 ALTER DEFAULT PRIVILEGES FOR ROLE crm_owner IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO crm_app;
 REVOKE TEMP ON DATABASE $BANCO FROM PUBLIC;
 REVOKE CONNECT ON DATABASE $BANCO FROM PUBLIC;
-GRANT CONNECT ON DATABASE $BANCO TO crm_owner, crm_app, crm_auth;
+GRANT CONNECT ON DATABASE $BANCO TO crm_owner, crm_app, crm_auth, crm_publico;
 SQL
 
 # ---------------------------------------------------------------- /etc/crm
@@ -181,6 +186,7 @@ escreve_env /etc/crm/staging.env crm <<EOF
 APP_ENV=staging
 DATABASE_URL=postgresql://crm_app:$S_APP@127.0.0.1:5432/$BANCO
 AUTH_DATABASE_URL=postgresql://crm_auth:$S_AUTH@127.0.0.1:5432/$BANCO
+PUBLICO_DATABASE_URL=postgresql://crm_publico:$S_PUBLICO@127.0.0.1:5432/$BANCO
 AUTH_SECRET=$AUTH_SECRET
 TOTP_ENCRYPTION_KEY_ID=$TOTP_ID
 TOTP_ENCRYPTION_KEYS=$TOTP_KEYS
