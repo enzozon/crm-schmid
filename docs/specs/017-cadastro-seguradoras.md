@@ -46,7 +46,13 @@ O mapa do prompt confere, com estes ajustes:
 
 ## Abordagens (decisões de construção)
 
-**A. Onde fica o portal público** (decisão D1)
+**A. Onde fica o portal público** (decisão D1). Em qualquer opção, o ingresso público é **separado do CRM**:
+- bloco próprio no Caddy só para `hero.tschmid.com.br`;
+- encaminha só `/api/publico/*` e os arquivos do portal, e nega o resto (404);
+- o host público nunca alcança `/api/*` interno, a SPA do CRM nem o OpenAPI;
+- o `X-Robots-Tag: noindex` atual fica só no host do CRM.
+
+Há teste de ingresso para isso. Hoje o Caddy atende qualquer host e encaminha todo `/api/*`; isso muda na F2b1.
 - **A1 — tudo no notebook** (como pedido: "mesma hospedagem"): novo hostname `hero.tschmid.com.br` no túnel, fora do Access. O Caddy serve a landing estática e encaminha só `/api/publico/*`. Simples, mas a landing cai junto com o notebook e expõe o notebook à internet aberta.
 - **A2 — landing estática no Cloudflare Pages + cadastro/API no notebook** *(recomendada)*: a landing fica sempre no ar e rápida (CDN), sem custo, o que importa para Google e Instagram. `/cadastro` e `/api/publico/*` vão pelo túnel. Se o notebook estiver desligado, a página de cadastro mostra "volte em instantes" e nenhum dado se perde (nada é aceito). É mais uma peça na Cloudflare, configurada pelo usuário.
 - A3 — tudo num servidor/VPS novo: descartada, porque traz custo, outra máquina para manter e os dados longe do backup atual.
@@ -62,40 +68,87 @@ O mapa do prompt confere, com estes ajustes:
 
 ## Regras de negócio
 
-1. **Pedido** = um envio do portal: uma corretora (CNPJ) mais as seguradoras escolhidas. Cada par pedido × seguradora tem status próprio, com histórico (quem, quando, de → para, observação).
-2. **Status:** `pendente` · `documentacao_incompleta` · `em_analise` · `pronto_para_envio` · `enviado` (aguardando seguradora) · `concluido` · `recusado` · `cancelado`. Transições livres para usuário interno, sempre com histórico. `enviado` só pelo robô ou pela ação "marcar envio manual".
-3. **Idempotência:** no máximo um par ativo (fora de `recusado`/`cancelado`) por CNPJ × seguradora, garantido no banco (índice único parcial). Um segundo pedido do mesmo CNPJ para a mesma seguradora vira observação no pedido ativo, não um novo par.
-4. **Formulário dinâmico:**
-   - O corretor marca primeiro as seguradoras.
-   - O portal pede a **união** dos campos e documentos exigidos por elas, conforme a matriz configurável (`seguradora_requisitos`).
-   - Cada pedido recebe um link secreto "completar cadastro", guardado só como hash, que vale 30 dias. Ele serve para adicionar seguradoras ou documentos depois.
-5. **CNPJ primeiro:** valida o dígito e autopreenche pelo backend a razão social, o endereço (Receita/BrasilAPI) e a SUSEP (`consultar_susep`). O corretor pode corrigir o endereço; ViaCEP no CEP.
-6. **Simples/ISS:** Simples sim/não; alíquota de ISS numérica de 0,01 a 5. Aviso não bloqueante abaixo de 2. Texto de ajuda: "Deve ser informado se houver incidência de ISS. Valor entre 0,01 e 5." Ver a decisão D7.
-7. **Pagamento:** exigir conta (banco, agência, conta, dígito) **ou** PIX (tipo + chave).
-8. **Valores fixos por seguradora** (assessoria 44.922.658/0001-26, "Bradesco" em "com quais trabalha", "Google" em "como conheceu", especialidade 51, contato tipo Comercial…) ficam em `seguradora_config`, editável na tela e auditado; nunca no código.
-9. **IA (F3)** só em documentos:
-   - Extrai dados bancários, WhatsApp, Inscrição Municipal, sócios/responsável técnico e validade. A Inscrição Municipal precisa ser válida ou emitida há menos de 180 dias.
-   - Cada campo vem com valor, confiança e trecho de origem.
-   - Compara com o que o corretor digitou e marca as divergências.
-   - Nunca preenche nada sem revisão humana.
-   - Não usa IA para CNPJ, razão social, endereço nem SUSEP.
-   - Registra tokens e custo por pedido. Há um teto mensal configurável; estourado, o pedido vai para revisão manual.
-10. **Robô Excelsior (F4):**
-    1. "Disparar cadastro" (interno) põe o par na fila.
-    2. O worker preenche as 3 etapas e para antes de "Finalizar".
-    3. O worker guarda os prints (etapas e formulário pronto) e grava `preparado`.
-    4. O CRM mostra a prévia.
-    5. "Confirmar envio" (interno, outro clique) põe na fila a finalização.
-    6. O worker refaz o preenchimento, finaliza, guarda o print final/protocolo e muda o status para `enviado`.
+1. **Pedido** = um envio do portal: uma corretora (CNPJ) mais as seguradoras escolhidas. Cada par pedido × seguradora tem status próprio, com histórico append-only (quem, quando, de → para, observação).
+2. **Máquina de estados** (o servidor valida; cada ação tem pré-condição):
 
-    Travas:
-    - Se `existe-cnpj` disser que o CNPJ já existe, o robô para sem preencher (D2).
-    - Uma trava no banco por par impede dois envios.
-    - **Em dev/teste, o passo de finalizar não existe:** a flag `CRM_ROBO_FINALIZAR` vem desligada por padrão e o teste roda contra uma página falsa local.
-11. **Canário:** teste agendado (dias úteis, 1×) que abre a Excelsior e confere se todos os seletores do mapa existem, sem digitar CNPJ nem enviar nada. Se falhar, o disparo fica desativado, os pares na fila voltam para "manual" e a tela mostra um alerta (e abre issue, como a coleta).
-12. **Sem notificação automática ao corretor.** O histórico tem "corretor avisado em" (data + observação).
-13. **Retenção (LGPD):** documentos e prints são excluídos 12 meses após o par chegar a `concluido`/`recusado`/`cancelado` (job diário). Os dados cadastrais ficam enquanto houver vínculo.
-14. **Concluído → carteira (D3):** proposta: ao concluir, criar a corretora na carteira se o CNPJ ainda não existir e marcar `vinculos_seguradora` como `cadastrado` (fonte `manual`, por quem concluiu).
+   | De | Para |
+   |---|---|
+   | `pendente` | `documentacao_incompleta`, `em_analise`, `cancelado` |
+   | `documentacao_incompleta` | `em_analise`, `cancelado` |
+   | `em_analise` | `documentacao_incompleta`, `pronto_para_envio`, `recusado`, `cancelado` |
+   | `pronto_para_envio` | `em_analise`; `enviado` (só pelo robô ou pela ação "marquei envio manual"); `cancelado` |
+   | `enviado` | `concluido`, `recusado`; `envio_indeterminado` (só pelo robô) |
+   | `envio_indeterminado` | `enviado` ou `pronto_para_envio`, só por reconciliação humana com registro do que foi visto na seguradora |
+
+   `concluido`, `recusado` e `cancelado` são finais. Reabrir cria um par novo.
+3. **Idempotência:** no máximo um par ativo por **(tenant, CNPJ canônico, seguradora)**. O índice único parcial fica na própria tabela do par, que guarda o CNPJ, e a FK para o pedido é composta com o tenant. A criação é uma transação só; se houver concorrência, vence o primeiro.
+4. **Reenvio anônimo nunca altera nada existente.**
+   - Um novo envio do portal para um CNPJ que já tem par ativo **não muda** dados, documentos nem dados bancários do pedido anterior.
+   - Ele vira um pedido novo marcado "duplicado — revisar", visível só internamente, e só cria pares para seguradoras sem par ativo.
+   - A resposta pública é **sempre a mesma** ("recebemos seu pedido"), sem revelar se o CNPJ já existia.
+   - Alterar um pedido existente exige o link "completar cadastro" ou uma ação interna.
+5. **Link "completar cadastro":**
+   - É um token aleatório de alta entropia (≥ 128 bits), guardado só como hash e enviado em cabeçalho, nunca no caminho nem na query.
+   - O link abre a página, que lê o token do fragmento (`#`), que não vai ao servidor nem ao log.
+   - Vale 30 dias, pode ser revogado e reemitido internamente, e é de uso limitado: só adiciona seguradoras e documentos.
+   - Nunca devolve os dados já enviados.
+   - Vem com `Cache-Control: no-store` e `Referrer-Policy: no-referrer`.
+6. **Formulário dinâmico:**
+   - O corretor marca primeiro as seguradoras.
+   - O portal pede a **união** dos campos e documentos exigidos pela matriz `seguradora_config`.
+   - Cada pedido guarda a **versão** da matriz que valia no envio.
+   - Requisitos em conflito: vale o mais exigente.
+   - A correspondência entre o catálogo `seguradoras` e as opções do Forms é aprovada pelo usuário na F1 e fica habilitada por tenant.
+7. **CNPJ primeiro:**
+   - Valida o dígito e autopreenche pelo backend a razão social e o endereço, a partir do adaptador da **rota** Receita (o `receita.py` atual não devolve endereço completo: a F2b1 define a projeção mínima), e a SUSEP (`consultar_susep`).
+   - Cache com TTL e cota, orçamento total de latência de 5 s. Se passar disso, o corretor preenche à mão.
+   - "SUSEP ausente" e "consulta falhou" são casos distintos.
+   - ViaCEP no CEP.
+8. **Simples/ISS:** Simples sim/não. Alíquota de ISS numérica de 0,01 a 5, com aviso não bloqueante abaixo de 2 e o texto de ajuda: "Deve ser informado se houver incidência de ISS. Valor entre 0,01 e 5." Ver a decisão D7.
+9. **Pagamento:** conta (banco, agência, conta, dígito) **ou** PIX (tipo + chave).
+10. **Valores fixos por seguradora** ficam em `seguradora_config`, editável na tela (só gestor), versionado e auditado. Nunca no código. Exemplos: assessoria 44.922.658/0001-26, "Bradesco" em "com quais trabalha", "Google", especialidade 51, contato Comercial.
+11. **IA (F3)** só em documentos:
+    - **O que extrai:** dados bancários, WhatsApp, IM (válida ou emitida há < 180 dias), sócios/responsável técnico e validade dos documentos.
+    - **Cada campo:** valor, confiança e trecho de origem.
+    - **Uso:** compara com o que o corretor digitou e marca divergências. Nunca preenche sem revisão humana.
+    - **Fora da IA:** CNPJ, razão social, endereço e SUSEP.
+    - **Isolamento:** o documento é entrada não confiável. A chamada ao modelo não tem ferramentas, a saída passa por validação de esquema e texto do documento nunca vira instrução.
+    - **Custo:** o orçamento é **reservado atomicamente** antes de cada chamada, inclusive reprocessamentos. Se o teto mensal estourar, o pedido vai para revisão manual.
+    - **Condição:** a F3 só começa depois de D10 (base legal, transferência internacional e retenção no fornecedor).
+12. **Robô Excelsior (F4):**
+    1. "Disparar" (interno) põe o par na fila do worker (unit systemd com lease, como a 016).
+    2. O worker preenche as 3 etapas e **para antes de "Finalizar"**.
+    3. Ele grava a **prévia estruturada**: os campos exatamente como serão enviados, mascarados na tela conforme o papel. Também grava o hash imutável do conjunto (dados + documentos + versão da config + aceite).
+    4. "Confirmar envio" (gestor) vincula a aprovação a esse hash. A prévia expira em 24 h e qualquer mudança nos dados a invalida.
+    5. O worker refaz o preenchimento, recalcula o hash e só finaliza se ele for igual ao aprovado.
+    6. **Antes de clicar**, o worker confere de novo que está no modo "cadastro novo". Isso inclui `existe-cnpj` = não, a ausência de "Atualize seus dados" e a ausência de "Sair". Qualquer dúvida para, com revisão manual.
+    7. O worker **grava a intenção de clicar** antes do clique. Depois do clique: com o protocolo lido, muda o status para `enviado` e guarda a evidência final. Com timeout ou queda, muda para `envio_indeterminado` e só a reconciliação humana decide; o robô **nunca reenvia sozinho**.
+    8. **CNPJ já cadastrado na Excelsior (D2):** para sem preencher e marca "já cadastrado — conferir".
+
+    Executor de envio isolado:
+    - Em dev/teste, o robô **só fala com a página falsa local**, porque a URL real é recusada fora de `APP_ENV=production`.
+    - Em produção, o envio real só liga depois que o gestor ativa na configuração da seguradora, e o primeiro envio é supervisionado.
+    - Desligar é imediato.
+13. **Canário:**
+    - Agendado para dias úteis, 1× por dia.
+    - Abre a Excelsior e confere os seletores da **etapa 1**, que é o que dá para ver sem CNPJ. As etapas 2 e 3 são testadas com fixture salva da página.
+    - Se falhar, o servidor **e** o worker recusam disparos, inclusive os que já estão na fila. Esses pares voltam para "manual" com alerta na tela e abre-se uma issue, como na coleta.
+14. **Aceite (portal anônimo):**
+    - `aceites_termo` exige usuário logado, então o portal usa evidência própria e versionada no pedido: versão do termo, itens marcados, data e hash do texto.
+    - **Itens do aceite:**
+      - termo atual do Forms;
+      - tratamento por IA (Anthropic);
+      - envio dos dados às seguradoras escolhidas;
+      - exclusão dos documentos em 12 meses;
+      - **Ciência específica de cada seguradora** escolhida (o texto "Termos e Condições" de cada uma). É o que autoriza o robô a marcar `#termos`.
+    - Histórico importado (F6) não tem aceite. Os pares importados ficam bloqueados para o robô até um novo aceite pelo link "completar".
+15. **Sem notificação automática ao corretor.** O histórico tem "corretor avisado em" (data + observação).
+16. **Retenção (LGPD):**
+    - **Documentos, prévias e evidências do robô:** excluídos 12 meses depois do **último** par do pedido chegar a estado final.
+    - **Pedido abandonado** (nenhum par sai de `pendente`/`documentacao_incompleta`): documentos excluídos depois de D9 meses sem mudança.
+    - A exclusão alcança derivados (extrações e prévias) e é refeita depois de restaurar backup.
+    - Os uploads entram num **backup cifrado próprio**. Hoje o `backup.sh` só cifra o dump do banco. Há teste de restauração dos arquivos **antes** do portal real.
+17. **Concluído → carteira (D3):** numa transação só, cria a corretora na carteira se o CNPJ não existir e marca `vinculos_seguradora` como `cadastrado` (fonte `manual`, por quem concluiu). Se a corretora ou o vínculo já existir, não pisa na procedência da spec 011: grava o conferido e deixa a divergência para a fila de revisão.
 
 ## Modelo de dados (resumo; detalhe em cada fase)
 
@@ -113,23 +166,38 @@ Todas as tabelas têm `tenant_id`, RLS e teste de isolamento. A auditoria é gra
 | `robo_execucoes` | par, etapa (preparar/finalizar), situação, prints, erro, trava | F4 |
 | `eventos_portal` | abriu_landing / começou_cadastro / enviou_cadastro, `utm_source`, dia; sem IP nem dado pessoal | F2a |
 
-**Papel de banco novo `crm_publico`:** sem SELECT/UPDATE/DELETE em nada. Só `EXECUTE` em funções `SECURITY DEFINER`:
-- `publico_criar_pedido(jsonb)`;
-- `publico_completar_pedido(token, jsonb)`;
-- `publico_registrar_documento(...)`;
-- `publico_evento(...)`.
-
-O tenant do portal vem da configuração.
+**Papel de banco novo `crm_publico`:**
+- É login próprio sem nenhuma membership. `EXECUTE` é revogado de `PUBLIC` nas funções novas e conferido contra o ACL efetivo da 0009.
+- Só pode executar as funções do portal, todas `SECURITY DEFINER` com dono dedicado sem `BYPASSRLS` e `search_path` fixo, validando cada campo:
+  - `publico_requisitos()`: leitura mínima dos requisitos;
+  - `publico_criar_pedido(jsonb)`;
+  - `publico_completar_pedido(hash_token, jsonb)`;
+  - `publico_registrar_documento(...)`;
+  - `publico_evento(...)`.
+- O tenant do portal vem de uma linha de configuração **no banco** associada a essa credencial; nunca é parâmetro do chamador.
+- Todas as tabelas usam `FORCE ROW LEVEL SECURITY` e FKs compostas por tenant.
+- Testes rodam sob os papéis efetivos: público, app, worker e pool reutilizado.
 
 ## Contrato da API (esboço)
 
-- **Público** (`/api/publico/*`, router isolado, conexão `crm_publico`, CORS só da origem do portal, Turnstile validado no backend, limite por IP):
-  - `GET  /api/publico/seguradoras`: lista + requisitos (sem valores fixos).
-  - `GET  /api/publico/cnpj/{cnpj}`: autopreenchimento (Receita + SUSEP), com cache e limite.
-  - `POST /api/publico/pedidos`: cria o pedido e devolve o protocolo (o link "completar" segue só por e-mail? ver D8).
-  - `POST /api/publico/pedidos/{token}/documentos`: upload (PDF/JPG/PNG, tipo real por assinatura, ≤ 10 MB).
-  - `POST /api/publico/eventos`.
-- **Interno** (`/api/cadastros/*`, sessão + papel):
+- **Público** (`/api/publico/*`, router isolado, conexão `crm_publico`):
+  - **CORS:** origem exata do portal, sem credenciais.
+  - **IP do limite:** só o `Cf-Connecting-IP` recebido pela cadeia Tunnel → Caddy → API. O Caddy sobrescreve os cabeçalhos encaminhados e há teste com IP adulterado.
+  - **Limites:** por IP e global, por operação.
+  - **Turnstile:** validado no servidor (hostname, action e uso único), **antes** de qualquer operação cara. Se a validação falhar, a requisição é negada. Cobre criação, complemento, upload e consulta de CNPJ; eventos ficam só com limite.
+  - **Respostas:** uniformes, e `422` nunca ecoa valores enviados.
+  - **Rotas:**
+    - `GET  /api/publico/requisitos`: seguradoras + requisitos (sem valores fixos).
+    - `POST /api/publico/cnpj`: autopreenchimento (Receita + SUSEP), com cache, cota e orçamento de latência.
+    - `POST /api/publico/pedidos`: cria o pedido e devolve um protocolo curto + o link "completar" uma única vez na resposta.
+    - `POST /api/publico/complemento` (token em cabeçalho): adiciona seguradoras ou documentos.
+    - `POST /api/publico/documentos` (escopo do pedido/tipo autorizado):
+      - corpo limitado em streaming, ≤ 10 MB;
+      - cota por pedido e global, com checagem de disco;
+      - PDF/JPG/PNG pelo conteúdo real, em quarentena até validar;
+      - banco e disco reconciliados.
+    - `POST /api/publico/eventos`.
+- **Interno** (`/api/cadastros/*`, sessão + papel; autorização e auditoria **por recurso**: documento, dados bancários, extração e prévia). O documento sai como anexo (`Content-Disposition: attachment`) por link de uso único preso à sessão (5 min):
   - lista com filtros (status, seguradora, período, responsável);
   - detalhe, mudança de status, link temporário de documento;
   - configuração por seguradora;
@@ -154,7 +222,7 @@ O tenant do portal vem da configuração.
 
 | Ação | gestor | administrativo | comercial |
 |---|---|---|---|
-| Ver pedidos e situação | sim | sim | sim, sem documentos nem dados bancários |
+| Ver pedidos e situação | sim | sim | sim, sem documentos, dados bancários, extrações nem prévias |
 | Ver documentos e dados bancários (auditado) | sim | sim | não |
 | Mudar status / registrar "corretor avisado" | sim | sim | não |
 | Revisar resultado da IA | sim | sim | não |
@@ -184,13 +252,12 @@ O mesmo aceite cobre a "Ciência" que o robô marca.
 
 ## Casos de borda
 
-- CNPJ inválido ou baixado na Receita: bloqueia o envio. SUSEP não encontrada: aceita, com o alerta "Sem SUSEP" (como na carteira).
-- BrasilAPI/SUSEP fora do ar: o corretor preenche à mão; o pedido marca "autopreenchimento falhou".
-- Arquivo com extensão de PDF e conteúdo de outro tipo: recusado. Mais de 10 MB: recusado.
-- Corretor reenvia o formulário: o CNPJ já tem pedido ativo, então os dados entram no pedido existente como nova versão, com aviso interno.
-- Portal acessado com o notebook desligado (A2): a página de cadastro avisa que está fora do ar e não perde nada.
-- Excelsior muda a tela: o canário desliga o disparo. Se o robô falhar no meio, o par volta para `pronto_para_envio` com o erro.
-- Teto de IA estourado: segue sem IA e marca "revisão manual".
+- CNPJ inválido ou baixado na Receita: bloqueia o envio. SUSEP ausente: aceita, com alerta "Sem SUSEP". Consulta falhou: preenchimento manual, marcado "autopreenchimento falhou".
+- Upload com extensão de PDF e conteúdo de outro tipo, mais de 10 MB, cota estourada ou disco cheio: recusado sem gravar nada.
+- Reenvio do mesmo CNPJ: regra 4 (pedido novo "duplicado — revisar"; nada antigo muda; resposta igual).
+- Portal com o notebook desligado (A2): a página de cadastro avisa que está fora do ar; nada é aceito pela metade.
+- Excelsior muda a tela: o canário bloqueia no servidor e no worker. Falha antes do clique: volta para `pronto_para_envio`. Falha depois do clique: `envio_indeterminado` (regra 12.7).
+- Teto de IA estourado: segue sem IA, marcado "revisão manual".
 
 ## Critérios de aceite (gerais; cada fase detalha)
 
@@ -198,7 +265,12 @@ O mesmo aceite cobre a "Ciência" que o robô marca.
 - **Dado** um par ativo CNPJ × Excelsior **quando** chega outro pedido do mesmo CNPJ para a Excelsior **então** não nasce um segundo par.
 - **Dado** o papel `crm_publico` **quando** tenta SELECT em qualquer tabela **então** recebe erro de permissão. Teste de RLS para cada tabela.
 - **Dado** um upload `.pdf` com conteúdo PNG renomeado para executável **quando** enviado **então** recebe 422.
-- **Dado** `CRM_ROBO_FINALIZAR` desligado **quando** o robô roda **então** nunca clica em "Finalizar" (teste contra página falsa).
+- **Dado** `APP_ENV` diferente de production **quando** o robô tenta abrir a URL real da Excelsior **então** é recusado (só a página falsa).
+- **Dado** uma prévia aprovada **quando** os dados mudam antes da finalização **então** a aprovação é invalidada.
+- **Dado** um timeout logo depois do clique em Finalizar **quando** o worker volta **então** o par fica `envio_indeterminado` e nada é reenviado.
+- **Dado** um reenvio anônimo de CNPJ com par ativo **quando** chega **então** nada do pedido antigo muda e a resposta é idêntica à de um CNPJ novo.
+- **Dado** o host `hero` **quando** alguém pede `/api/auth/*`, `/api/openapi.json` ou `/` do CRM **então** recebe 404.
+- **Dado** um token "completar" **quando** a requisição é registrada no log do Caddy **então** o token não aparece.
 - **Dado** um CNPJ que a Excelsior diz já existir **quando** o robô prepara **então** para sem preencher e marca "já cadastrado na Excelsior".
 - **Dado** o canário falhando **quando** alguém tenta disparar **então** o botão fica desativado com alerta.
 
@@ -206,20 +278,23 @@ O mesmo aceite cobre a "Ciência" que o robô marca.
 
 | Fase | Entrega | Responsável | Depende de | Pronto quando |
 |---|---|---|---|---|
-| F1a | Migração 0017: tabelas, `crm_publico`, RLS, funções de auditoria | claude (executor) | — | migração up/down, testes de RLS e de `crm_publico` |
-| F1b | Rotas internas (pedidos, status, histórico, config) + OpenAPI | codex | F1a | testes de aceite da F1 verdes |
+| F1a | Migração 0017: tabelas, máquina de estados, `crm_publico` (ACL), RLS/FORCE, FKs compostas, auditoria, evidência de aceite | claude (executor) | D2–D4, D9 | migração up/down; testes de RLS e de ACL sob os papéis efetivos |
+| F1b | Rotas internas (pedidos, status, histórico, config versionada, link temporário) + OpenAPI | codex | F1a | testes de aceite da F1, autorização por recurso |
 | F1c | Telas internas: pedidos, detalhe, situação, configuração | claude (executor) | F1b | typecheck, vitest, revisão de UI (agy só leitura) |
-| F2a | Landing estática (`portal/`), SEO, eventos | claude (executor) | D1, conteúdo | Lighthouse mobile ≥ 90, HTML válido, CWV ok |
-| F2b | Router público + cadastro dinâmico + uploads + Turnstile + limite | claude (executor) | F1a, F2a | testes de segurança (CORS, captcha, MIME, limite) |
-| F3 | Extração de documentos (API Claude) + tela de revisão + custo | claude (executor) | F2b | testes com documentos fictícios e cliente da API simulado |
-| F4 | Robô Excelsior (worker, prévia, confirmar) + canário | claude (executor); canário: codex | F1b, F2b | teste contra página falsa; canário real só lendo seletores |
-| F5 | Dashboard | claude (executor) | F1 | números conferidos com consulta SQL |
-| F6 | Importador do histórico (Forms + planilha) | codex | F1a | testes com planilha fictícia; o usuário roda com dados reais |
-| F7 | Próximas seguradoras, uma por PR | codex/claude | F4 | idem F4 |
+| F2b1 | Ingresso público: Caddy/túnel por host, router público, CORS, IP confiável, Turnstile, limites, `cnpj`, `requisitos`, `eventos` | claude (executor) | F1a, D1 | testes de ingresso (host público não alcança o CRM), IP adulterado, captcha |
+| F2a | Landing estática (`portal/`), SEO, eventos | claude (executor) | F2b1 (eventos), conteúdo | Lighthouse mobile ≥ 90, HTML válido, CWV ok |
+| F2b2 | Cadastro dinâmico + pedido + aceite + link "completar" | claude (executor) | F2b1 | regras 3–6 e 14 com testes |
+| F2b3 | Upload: streaming, quarentena, cotas, storage, backup cifrado dos arquivos + teste de restauração | claude (executor); backup: codex | F2b2 | testes de MIME/limite/cota; restauração ok **antes** de abrir o portal real |
+| F3 | Extração de documentos (API Claude) + revisão + orçamento atômico | claude (executor) | F2b3, **D10** | testes com documentos fictícios e cliente da API simulado; injeção no documento não muda a saída |
+| F4a | Robô: worker com lease, preparar, prévia estruturada com hash, página falsa | claude (executor) | F1b, F2b2 | testes contra a página falsa; URL real recusada fora de produção |
+| F4b | Confirmar/finalizar com recheque, intenção gravada, `envio_indeterminado`, ativação por seguradora + canário | claude (executor); canário: codex | F4a | testes de concorrência e de falha entre o clique e a gravação; primeiro envio real supervisionado |
+| F5 | Dashboard | claude (executor) | F1, F4 | números conferidos com consulta SQL |
+| F6 | Importador do histórico (Forms + planilha), sem aceite, bloqueado para o robô | codex | F1a, política de dedupe da regra 4 | testes com planilha fictícia; o usuário roda com dados reais |
+| F7 | Próximas seguradoras, uma por PR | codex/claude | F4b estável (30 dias sem incidente) | idem F4 |
 
-- **Revisão:** codex em toda PR. Quando houver tela, também o agy/agy2, só leitura.
-- **Merge:** fases críticas (F1a, F2b, F3, F4) seguem a regra do repositório.
-- **Ordem sugerida:** F1 → F2a e F2b em paralelo → F3 → F4 → F5 → F6.
+- **Revisão:** codex em toda PR; nas fases com tela, também agy/agy2 só leitura.
+- **Merge:** F1a, F2b*, F3 e F4* são críticas e seguem a regra do repositório.
+- **Ordem:** F1a → F1b → F1c ‖ F2b1 → F2a ‖ F2b2 → F2b3 → F3 → F4a → F4b → F5 → F6 → F7.
 
 ## Skills
 
@@ -243,6 +318,8 @@ O mesmo aceite cobre a "Ciência" que o robô marca.
 - **D5. Google Analytics/Meta Pixel:** *Recomendo não por agora* (só os eventos próprios, sem cookie e sem banner). Se sim, banner LGPD e o Pixel só depois do aceite.
 - **D6. Instalar `impeccable`** (`pbakaus/impeccable`)? Sem ela, as telas internas usam `frontend-design` + `unslop-anything`.
 - **D7. ISS com Simples = não:** a Excelsior só pede ISS com Simples = sim. Pedir ISS só quando Simples = sim?
+- **D9. Pedido abandonado:** excluir os documentos depois de quantos meses sem andamento? *Recomendo 6.*
+- **D10. Antes da F3 (IA):** base legal para os documentos de sócios e do responsável técnico (dados de terceiros), transferência internacional para a Anthropic e retenção no fornecedor. Precisa do seu ok (e do jurídico, se houver). Sem ele, a F3 não começa e a revisão segue manual.
 - **D8. Link "completar cadastro":** sem notificação automática, a equipe envia o link por fora (WhatsApp/e-mail)? E mostrar o link na tela de "enviado" para o corretor guardar? *Recomendo as duas coisas.*
 
 ### Fora do código (com você)
@@ -252,6 +329,10 @@ O mesmo aceite cobre a "Ciência" que o robô marca.
 - `ANTHROPIC_API_KEY` em `~/.config/secrets/crm-producao.env`.
 - BitLocker ligado no Windows (documentos ficam no disco do notebook).
 - **[PREENCHER] da landing:** números (corretoras atendidas, tempo de mercado), seguradoras parceiras e logos autorizados, depoimentos, endereço em Vitória, telefone/WhatsApp, @ do Instagram, texto atual do termo LGPD do Forms.
+
+## Revisão adversarial (codex, rodada 1) — triagem
+
+25 apontamentos (18 ALTO, 7 MÉDIO) e 1 BAIXO informativo (escopo da revisão, sem mudança). Todos foram **aplicados** nesta versão: entraram nas regras 2–7, 11–17, no papel `crm_publico`, no contrato público, nas permissões, nos casos de borda, nos critérios de aceite e no plano. Os que dependem do usuário viraram D9 e D10. Nenhum foi rejeitado.
 
 ## Fora do escopo
 
