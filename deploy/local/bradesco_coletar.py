@@ -30,6 +30,8 @@ DL_WIN = os.environ.get("CRM_BRADESCO_DL_WIN", r"C:\Users\user\Downloads\crm-bra
 DL = Path(os.environ.get("CRM_BRADESCO_DL", "/mnt/c/Users/user/Downloads/crm-bradesco"))
 # código da empresa no Prêmio Aceito (fica no ~/.config/crm/bradesco.env, fora do git)
 EMPRESA = os.environ.get("CRM_BRADESCO_EMPRESA", "")
+# nome do vínculo (corretora) escolhido em "Lista de vínculos" quando a sessão volta sem ele
+VINCULO = os.environ.get("CRM_BRADESCO_VINCULO", "")
 PORTAL = "https://wwwn.bradescoseguros.com.br/pnegocios/wps/myportal/portalnegocios/arealogada"
 HOME = f"{PORTAL}/home"
 BARE = f"{PORTAL}/painel-do-usuario/assessorias/relatorios-gerenciais-bare/"
@@ -90,6 +92,11 @@ async def entrar(pg: Page) -> None:
         if await entrar_link.count():
             await entrar_link.first.click()
             await pg.wait_for_timeout(5000)
+    # tela de login nova: CPF/CNPJ já preenchido pelo Chrome, senha só depois de "Continuar"
+    continuar = pg.get_by_role("button", name="Continuar")
+    if await pg.locator("input[type=password]").count() == 0 and await continuar.count():
+        await continuar.first.click()
+        await pg.wait_for_timeout(5000)
     senha = pg.locator("input[type=password]")
     # só envia se o Chrome preencheu (pseudo-classe; o valor nunca é lido)
     if await senha.count() and await senha.first.evaluate("e=>e.matches(':-webkit-autofill')"):
@@ -104,7 +111,47 @@ async def entrar(pg: Page) -> None:
         await pg.goto(HOME, wait_until="domcontentloaded", timeout=90000)
         await pg.wait_for_timeout(4000)
     if not await logado(pg):
+        await escolher_vinculo(pg)
+    if not await logado(pg):
         raise PrecisaLogin
+
+
+async def escolher_vinculo(pg: Page) -> None:
+    """Sessão sem corretora escolhida: entra no vínculo configurado, como o usuário faz."""
+    if not VINCULO:
+        return
+    if "alterarvinculo" not in pg.url:
+        await pg.goto(
+            f"{PORTAL}/painel-do-usuario/alterarvinculo/",
+            wait_until="domcontentloaded",
+            timeout=90000,
+        )
+        await pg.wait_for_timeout(5000)
+    if "/arealogada/" not in pg.url:
+        return  # sem login não há lista de vínculos
+    # a lista é paginada: filtra pelo nome, como o usuário faz
+    busca = pg.locator("#input-search")
+    try:
+        await busca.wait_for(timeout=30000)
+    except PlaywrightTimeout:
+        return  # sem lista disponível, entrar sinaliza a necessidade de login
+    await busca.click()
+    await busca.fill("")
+    await busca.press_sequentially(VINCULO, delay=40)  # o filtro só reage a teclas
+    await pg.wait_for_timeout(3000)
+    linha = (
+        pg.locator("tr")
+        .filter(has=pg.locator("td", has_text=re.compile(rf"^\s*{re.escape(VINCULO)}\s*$")))
+        .filter(has=pg.get_by_role("button", name="Acessar"))
+    )
+    if await linha.count() != 1:
+        return  # nenhum ou ambíguo: melhor pedir login que entrar na corretora errada
+    acessar = linha.get_by_role("button", name="Acessar")
+    if await acessar.is_enabled():  # desabilitado = já é o vínculo atual
+        await acessar.click()
+    await pg.wait_for_timeout(8000)
+    await pg.goto(HOME, wait_until="domcontentloaded", timeout=90000)
+    await pg.wait_for_timeout(4000)
 
 
 async def _sem_modal(pg: Page) -> None:
