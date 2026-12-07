@@ -371,19 +371,31 @@ def snapshot_bi(
     pct_corretoras: float | None = None,
     mensais: tuple[tuple[str, float], ...] = (),
     taxas: dict[str, float] | None = None,
+    pct_obj: dict[str, float] | None = None,
+    produtos: dict[str, tuple[float, float | None]] | None = None,
 ) -> None:
-    """Snapshot sintético com total do grupo por período e corretoras."""
+    """Snapshot sintético com total do grupo por período (e por produto, no ano) e corretoras."""
     with app_engine.begin() as conn:
         db.entrar(conn, gestor)
         importacao = db.nova_previa(conn, fonte, date.fromisoformat(ref))
-        for periodo, (realizado, pct) in grupo.items():
+        grupos = [("total", periodo, r, pct) for periodo, (r, pct) in grupo.items()]
+        grupos += [(prod, "ano", r, pct) for prod, (r, pct) in (produtos or {}).items()]
+        for produto, periodo, realizado, pct in grupos:
             conn.execute(
                 text(
                     "INSERT INTO producao_grupo (tenant_id, importacao_id, produto, periodo,"
-                    " realizado, itens, pct_cresc_real) VALUES (app_current_tenant(), :i,"
-                    " 'total', CAST(:p AS periodo_producao), :r, 100, :pct)"
+                    " realizado, itens, pct_cresc_real, pct_real_obj) VALUES"
+                    " (app_current_tenant(), :i, CAST(:prod AS produto_producao),"
+                    " CAST(:p AS periodo_producao), :r, 100, :pct, :obj)"
                 ),
-                {"i": importacao, "p": periodo, "r": realizado, "pct": pct},
+                {
+                    "i": importacao,
+                    "prod": produto,
+                    "p": periodo,
+                    "r": realizado,
+                    "pct": pct,
+                    "obj": (pct_obj or {}).get(periodo) if produto == "total" else None,
+                },
             )
         linhas = [(nome, valor, "ano") for nome, valor in corretoras]
         linhas += [(nome, valor, "mes") for nome, valor in mensais]
@@ -454,6 +466,39 @@ def test_comparativo_cartao_usa_total_e_crescimento_oficial_do_grupo(
         ).json()
         assert visao["referencia"] == "2025-12-30"
         assert visao["kpis"]["realizado"]["valor"] == 10_874_885
+
+
+def test_comparativo_usa_pct_objetivo_e_produtos_do_grupo(
+    equipe: dict[str, Pessoa], app_engine: Engine
+) -> None:
+    gestor = equipe["gestor"]
+    snapshot_bi(app_engine, gestor, "2025-12-30", {"ano": (10_874_885, None)}, [(ANTIGA, 9e6)])
+    snapshot_bi(
+        app_engine,
+        gestor,
+        "2026-11-24",
+        {"ano": (11_719_951, 27.7), "mes": (1_000_000, None)},
+        ATUAIS,
+        pct_obj={"ano": 91.2, "mes": 88.4},
+        produtos={"auto": (8_000_000, 30.0), "residencial": (500_000, None)},
+    )
+    with novo_cliente() as cliente:
+        entrar(cliente, gestor)
+        dados = cliente.get(f"{BASE}/comparativo").json()
+        # regra 8.5: escopo grupo sem busca usa a % de objetivo publicada do grupo
+        assert dados["kpis"]["pct_real_obj_atual"] == pytest.approx(91.2)
+        assert dados["kpis"]["pct_real_obj_mes"] == pytest.approx(88.4)
+        produtos = {item["produto"]: item for item in dados["por_produto"]}
+        auto = produtos["auto"]
+        assert auto["fonte"] == "grupo"
+        assert auto["valor_atual"] == 8_000_000
+        assert auto["valor_base"] == pytest.approx(8_000_000 / 1.3)
+        assert auto["variacao_pct"] == pytest.approx(30.0)
+        # sem % oficial do produto: cai no recorte comparável (sem linhas de residencial aqui)
+        assert all(item["fonte"] == "comparaveis" for p, item in produtos.items() if p != "auto")
+        busca = cliente.get(f"{BASE}/comparativo", params={"busca": "Antiga"}).json()
+        assert busca["kpis"]["pct_real_obj_atual"] is None
+        assert all(item["fonte"] == "comparaveis" for item in busca["por_produto"])
 
 
 def test_comparativo_usa_crescimento_oficial_da_corretora_no_bi(

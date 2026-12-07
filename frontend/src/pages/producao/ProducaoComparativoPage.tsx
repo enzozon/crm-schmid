@@ -93,6 +93,15 @@ function rotuloBase(dados: ComparativoProducao): string {
   }
 }
 
+// spec 007: o gráfico usa o total do grupo com a % oficial do produto; sem ela, o recorte comparável.
+function rotuloFonteProduto(itens: ComparativoProducao['por_produto']): string {
+  const grupo = itens.filter((item) => item.fonte === 'grupo');
+  if (grupo.length === itens.length) return 'Total do grupo, base pela % oficial do produto';
+  if (grupo.length === 0) return 'Recorte comparável: corretoras com base nos dois anos';
+  const nomes = grupo.map((item) => PRODUTO_LABEL[item.produto]).join(', ');
+  return `Total do grupo com % oficial (${nomes}). Outros produtos pelo recorte comparável.`;
+}
+
 export function ProducaoComparativoPage() {
   useDocumentTitle('Produção · Comparativo 2025×2026');
 
@@ -782,6 +791,9 @@ export function ProducaoComparativoPage() {
                   {dados.ano_anterior} {modo === 'ano_cheio' ? rotuloAnoCheio : 'mesmo período'} ×{' '}
                   {dados.ano_atual}
                 </p>
+                {dados.por_produto.length > 0 ? (
+                  <p className="chart-card-sub">{rotuloFonteProduto(dados.por_produto)}</p>
+                ) : null}
               </div>
               <div className="chart-legend">
                 <span className="chart-legend-item">

@@ -578,6 +578,21 @@ def comparativo(
         itens_base, variacao_itens = b, variacao(float(g_ano["itens"]), b)
     por_produto = []
     for p in (produto,) if produto else q.PRODUTOS:
+        # spec 007: mesma regra do cartão; recorte comparável só quando o grupo não publicou
+        g_prod = (q.grupo(db, ref, "ano", p) or {}) if base_grupo is not None else {}
+        base_prod = base_oficial(g_prod.get("realizado"), g_prod.get("pct_cresc_real"))
+        if base_prod is not None:
+            valor_prod = float(g_prod["realizado"])
+            por_produto.append(
+                s.ComparativoProdutoItem(
+                    produto=p,
+                    valor_base=base_prod,
+                    valor_atual=valor_prod,
+                    variacao_pct=variacao(valor_prod, base_prod),
+                    fonte="grupo",
+                )
+            )
+            continue
         ls, _, _ = comparar(atual, ant, completo, p)
         if not ls:
             continue
@@ -697,8 +712,17 @@ def comparativo(
                 ),
                 "itens_base": round(itens_base) if itens_base is not None else None,
                 "variacao_itens_pct": variacao_itens,
-                "pct_real_obj_atual": percentual(atual),
-                "pct_real_obj_mes": percentual(mensal),
+                # regra 8.5: grupo sem busca usa a % publicada do grupo
+                "pct_real_obj_atual": (
+                    g_ano["pct_real_obj"]
+                    if g_ano.get("pct_real_obj") is not None
+                    else percentual(atual)
+                ),
+                "pct_real_obj_mes": (
+                    g_mes["pct_real_obj"]
+                    if g_mes.get("pct_real_obj") is not None
+                    else percentual(mensal)
+                ),
                 "pct_real_obj_anterior": percentual(completo),
             }
         ),

@@ -423,9 +423,9 @@ export const COMPARATIVO_FIXTURE: ComparativoProducao = {
     pct_real_obj_anterior: 101.2,
   },
   por_produto: [
-    { produto: 'auto', valor_base: 2800000, valor_atual: 3300000, variacao_pct: 17.9 },
-    { produto: 'residencial', valor_base: 800000, valor_atual: 950000, variacao_pct: 18.8 },
-    { produto: 'demais_re', valor_base: 500000, valor_atual: 550000, variacao_pct: 10.0 },
+    { produto: 'auto', valor_base: 2800000, valor_atual: 3300000, variacao_pct: 17.9, fonte: 'comparaveis' },
+    { produto: 'residencial', valor_base: 800000, valor_atual: 950000, variacao_pct: 18.8, fonte: 'comparaveis' },
+    { produto: 'demais_re', valor_base: 500000, valor_atual: 550000, variacao_pct: 10.0, fonte: 'comparaveis' },
   ],
   altas_quedas: [
     {
