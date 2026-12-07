@@ -618,8 +618,15 @@ def test_inventario_falha_com_privilegio_a_mais(
 
 
 def test_inventario_falha_com_atributo_de_papel(owner_engine: Engine, cad: Cad) -> None:
-    # crm_owner tem CREATEDB: o mesmo inventário aplicado a ele tem de recusar
-    erro = _inventario(owner_engine, papel="crm_owner")
+    # Simula a linha do catálogo com CREATEDB, sem depender dos atributos do cluster de testes.
+    erro = _inventario(
+        owner_engine,
+        "CREATE SCHEMA inv_teste;"
+        " CREATE VIEW inv_teste.pg_roles AS SELECT rolname, rolsuper, rolbypassrls,"
+        " rolcreaterole, true AS rolcreatedb, rolreplication, oid FROM pg_catalog.pg_roles"
+        " WHERE rolname = 'crm_publico';"
+        " SET LOCAL search_path = inv_teste, pg_catalog, public",
+    )
     assert erro is not None and "atributo" in erro
 
 
