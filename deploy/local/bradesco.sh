@@ -75,8 +75,15 @@ jq -e . > /dev/null 2>&1 <<< "$saida" || saida='{"situacao": "erro", "erro": "co
 situacao=$(jq -r '.situacao // "erro"' <<< "$saida")
 
 resumo=$(mktemp)
-trap 'rm -f "$resumo"' EXIT
 echo '{}' > "$resumo"
+finalizada=0
+# qualquer falha daqui em diante ainda registra a coleta como erro (não fica "rodando")
+encerrar() {
+  ((finalizada)) || cli coleta-finalizar --tenant "$tenant" --id "$coleta" --situacao erro \
+    --resumo "$resumo" || true
+  rm -f "$resumo" "$resumo.novo"
+}
+trap encerrar EXIT
 final=$situacao
 if [[ "$situacao" == ok ]]; then
   rm -f "$marca_login"
@@ -102,8 +109,10 @@ elif [[ "$situacao" == precisa_login ]]; then
   touch "$marca_login"
   avisar "Bradesco: entre no portal" "Faça login no Chrome do Bradesco; a coleta tenta de novo em 15 min"
 else
+  rm -f "$marca_login" # erro não é login: volta para a agenda normal
   info "coletor: $(jq -r '.erro // "falha no coletor"' <<< "$saida")" >&2
   avisar "Bradesco: coleta falhou" "Veja Produção → Importar no CRM"
 fi
 cli coleta-finalizar --tenant "$tenant" --id "$coleta" --situacao "$final" --resumo "$resumo"
+finalizada=1
 info "coleta $coleta: $final"
