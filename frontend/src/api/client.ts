@@ -41,18 +41,41 @@ export class ApiError extends Error {
   readonly status: number;
   readonly detail: string | undefined;
   readonly retryAfter: number | undefined;
+  /** Nome do campo inválido num 422 (nunca o valor enviado). */
+  readonly campo: string | undefined;
 
   constructor(
     status: number,
     message: string,
-    options?: { detail?: string; retryAfter?: number },
+    options?: { detail?: string; retryAfter?: number; campo?: string },
   ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.detail = options?.detail;
     this.retryAfter = options?.retryAfter;
+    this.campo = options?.campo;
   }
+}
+
+/** Campo do 422: `detail.campo` (rotas de cadastro) ou o último nome em `detail[0].loc`. */
+function campoDoErro(parsed: unknown): string | undefined {
+  if (typeof parsed !== 'object' || parsed === null || !('detail' in parsed)) {
+    return undefined;
+  }
+  const detail = (parsed as { detail: unknown }).detail;
+  if (typeof detail === 'object' && detail !== null && !Array.isArray(detail)) {
+    const campo = (detail as { campo?: unknown }).campo;
+    return typeof campo === 'string' ? campo : undefined;
+  }
+  if (Array.isArray(detail) && typeof detail[0] === 'object' && detail[0] !== null) {
+    const loc = (detail[0] as { loc?: unknown }).loc;
+    if (Array.isArray(loc)) {
+      const nomes = loc.filter((parte): parte is string => typeof parte === 'string');
+      return nomes.length > 1 ? nomes[nomes.length - 1] : undefined;
+    }
+  }
+  return undefined;
 }
 
 function parseRetryAfter(headerValue: string | null): number | undefined {
@@ -70,38 +93,38 @@ function parseRetryAfter(headerValue: string | null): number | undefined {
   return undefined;
 }
 
-async function parseErrorDetail(response: Response): Promise<string | undefined> {
+async function parseErrorBody(response: Response): Promise<unknown> {
   try {
     const text = await response.text();
-    if (!text) {
-      return undefined;
-    }
-    const parsed: unknown = JSON.parse(text);
-    if (typeof parsed === 'object' && parsed !== null && 'detail' in parsed) {
-      const detail = (parsed as { detail: unknown }).detail;
-      if (typeof detail === 'string') {
-        return detail;
-      }
-      if (typeof detail === 'object' && detail !== null) {
-        if ('code' in detail && typeof (detail as { code: unknown }).code === 'string') {
-          return (detail as { code: string }).code;
-        }
-        if ('message' in detail && typeof (detail as { message: unknown }).message === 'string') {
-          return (detail as { message: string }).message;
-        }
-      }
-      if (Array.isArray(detail) && detail.length > 0) {
-        const first = detail[0];
-        if (typeof first === 'object' && first !== null && 'msg' in first) {
-          const msg = (first as { msg: unknown }).msg;
-          if (typeof msg === 'string' && msg.trim().length > 0) {
-            return msg.replace(/^Value error,\s*/i, '');
-          }
-        }
-      }
-    }
+    return text ? (JSON.parse(text) as unknown) : undefined;
   } catch {
     return undefined;
+  }
+}
+
+function parseErrorDetail(parsed: unknown): string | undefined {
+  if (typeof parsed === 'object' && parsed !== null && 'detail' in parsed) {
+    const detail = (parsed as { detail: unknown }).detail;
+    if (typeof detail === 'string') {
+      return detail;
+    }
+    if (typeof detail === 'object' && detail !== null) {
+      if ('code' in detail && typeof (detail as { code: unknown }).code === 'string') {
+        return (detail as { code: string }).code;
+      }
+      if ('message' in detail && typeof (detail as { message: unknown }).message === 'string') {
+        return (detail as { message: string }).message;
+      }
+    }
+    if (Array.isArray(detail) && detail.length > 0) {
+      const first = detail[0];
+      if (typeof first === 'object' && first !== null && 'msg' in first) {
+        const msg = (first as { msg: unknown }).msg;
+        if (typeof msg === 'string' && msg.trim().length > 0) {
+          return msg.replace(/^Value error,\s*/i, '');
+        }
+      }
+    }
   }
   return undefined;
 }
@@ -138,11 +161,13 @@ export async function apiFetch(path: string, options: ApiRequestOptions = {}): P
     if (response.status === 401) {
       clearQueryCache();
     }
-    const detail = await parseErrorDetail(response);
+    const corpo = await parseErrorBody(response);
+    const detail = parseErrorDetail(corpo);
     const retryAfter = parseRetryAfter(response.headers.get('Retry-After'));
     throw new ApiError(response.status, detail ?? `Erro HTTP ${response.status}`, {
       detail,
       retryAfter,
+      campo: response.status === 422 ? campoDoErro(corpo) : undefined,
     });
   }
 

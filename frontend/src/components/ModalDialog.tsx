@@ -25,33 +25,31 @@ export function ModalDialog({
   const titleId = useId();
   const descId = useId();
 
+  // O cleanup fecha e devolve o foco tanto ao passar `open` para false quanto ao desmontar.
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (!dialog) {
+    if (!dialog || !open) {
       return;
     }
-
-    if (open) {
-      if (!dialog.open) {
-        previousFocusRef.current =
-          document.activeElement instanceof HTMLElement ? document.activeElement : null;
-        if (typeof dialog.showModal === 'function') {
-          dialog.showModal();
-        } else {
-          dialog.setAttribute('open', '');
-        }
+    if (!dialog.open) {
+      previousFocusRef.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      if (typeof dialog.showModal === 'function') {
+        dialog.showModal();
+      } else {
+        dialog.setAttribute('open', '');
       }
-      return;
     }
-
-    if (dialog.open) {
-      dialog.close();
-    }
-    const previous = previousFocusRef.current;
-    if (previous && previous.isConnected) {
-      previous.focus();
-    }
-    previousFocusRef.current = null;
+    return () => {
+      if (dialog.open) {
+        dialog.close();
+      }
+      const previous = previousFocusRef.current;
+      if (previous && previous.isConnected) {
+        previous.focus();
+      }
+      previousFocusRef.current = null;
+    };
   }, [open]);
 
   useEffect(() => {
