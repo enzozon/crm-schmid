@@ -140,3 +140,13 @@ Todas as tabelas seguem o mesmo padrão:
 - `cadastro_mudar_status` só aceita `envio_indeterminado` → `pronto_para_envio` com observação; `envio_indeterminado` → `enviado` fica para a função do robô (F4).
 - `cadastro_registrar_aviso` grava no histórico uma linha com `de = para` (status atual) e a observação do aviso.
 - `conftest.py`: as tabelas novas entraram em `TABELAS_AUTH` (o `TRUNCATE` de `inquilinos` falharia sem elas).
+
+## Decisões da revisão do PR #115 (F1a)
+
+- **Itens do aceite (regra 14):** `aceite.itens` tem exatamente os códigos `termo` (termo atual do Forms), `ia_anthropic` (tratamento por IA), `envio_seguradoras` (envio dos dados às seguradoras escolhidas) e `exclusao_12_meses` (exclusão dos documentos em 12 meses). `aceite.seguradoras_ciencia` é exatamente o conjunto das seguradoras escolhidas. Item ou seguradora nulo, desconhecido ou faltando: erro.
+- **Tipos e formatos** (`publico_criar_pedido`): o tipo JSON de cada campo é conferido com `jsonb_typeof` antes de converter. Texto é string; listas só têm strings; ISS e produção são números JSON (sempre finitos), produção ≥ 0; `simples` é booleano.
+  - E-mail: `algo@dominio.tld`. Telefone e WhatsApp: só dígitos, espaço, `()`, `-` e `+` inicial, com 10 a 13 dígitos.
+  - PIX: `cpf` 11 dígitos, `cnpj` 14, `email` como o e-mail, `telefone` como o telefone, `aleatoria` UUID. Chave sem tipo: erro.
+- **Erros sem dados:** toda falha da função sai como `P0001`, `MESSAGE 'pedido_invalido'` e `DETAIL` só com o nome do campo (ex.: `email`, `pix_chave`, `aceite.itens`). Deadlock e serialização (classe `40`) saem com o SQLSTATE original e `MESSAGE 'pedido_repetir'`, para o cliente repetir.
+- **Concorrência (regra 3):** antes de ler os pares ativos, a função trava `pg_advisory_xact_lock(hashtextextended(format('cadastro:%s:%s:%s', tenant, cnpj, seguradora), 0))` para cada seguradora, em ordem. O pedido perdedor espera o vencedor: se o par vencedor ainda está ativo, vira `duplicado_de`; se já foi finalizado, cria o próprio par. O índice único parcial continua como garantia.
+- **Inventário do `crm_publico`** (fim do upgrade): falha se o papel tiver `SUPERUSER`, `BYPASSRLS`, `CREATEROLE`, `CREATEDB` ou qualquer membership. Falha também se ele tiver privilégio em tabela, coluna, sequência ou função de esquema de usuário (fora de `pg_catalog`, `information_schema` e `pg_*`), exceto as duas `publico_*`. As funções de extensão (`pg_depend` tipo `e`, ex.: pgvector) são exceção explícita.
