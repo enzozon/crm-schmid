@@ -4323,6 +4323,521 @@
         }
       }
     },
+    "/cadastros/pares": {
+      "get": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Listar Pares",
+        "operationId": "listar_pares_cadastros_pares_get",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pendente",
+                    "documentacao_incompleta",
+                    "em_analise",
+                    "pronto_para_envio",
+                    "enviado",
+                    "envio_indeterminado",
+                    "concluido",
+                    "recusado",
+                    "cancelado"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "seguradora",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Seguradora"
+            }
+          },
+          {
+            "name": "desde",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Desde"
+            }
+          },
+          {
+            "name": "ate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ate"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "pagina",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "default": 1,
+              "title": "Pagina"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaPares"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cadastros/pedidos/{id}": {
+      "get": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Detalhe Pedido",
+        "operationId": "detalhe_pedido_cadastros_pedidos__id__get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Pedido"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cadastros/pedidos/{id}/bancarios": {
+      "get": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Bancarios",
+        "operationId": "bancarios_cadastros_pedidos__id__bancarios_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Bancarios"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cadastros/pares/{id}/status": {
+      "post": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Mudar Status",
+        "operationId": "mudar_status_cadastros_pares__id__status_post",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlterarStatus"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusAlterado"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransicaoInvalida"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cadastros/pares/{id}/aviso": {
+      "post": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Registrar Aviso",
+        "operationId": "registrar_aviso_cadastros_pares__id__aviso_post",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistrarAviso"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Par"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cadastros/config": {
+      "get": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Listar Config",
+        "operationId": "listar_config_cadastros_config_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/ConfigGestor"
+                      },
+                      {
+                        "$ref": "#/components/schemas/Config"
+                      }
+                    ]
+                  },
+                  "type": "array",
+                  "title": "Response Listar Config Cadastros Config Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/cadastros/config/{seguradora}": {
+      "put": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Salvar Config",
+        "operationId": "salvar_config_cadastros_config__seguradora__put",
+        "parameters": [
+          {
+            "name": "seguradora",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "title": "Seguradora"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SalvarConfig"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NovaVersao"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cadastros/resumo": {
+      "get": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Resumo",
+        "operationId": "resumo_cadastros_resumo_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TotalStatus"
+                  },
+                  "type": "array",
+                  "title": "Response Resumo Cadastros Resumo Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "summary": "Health",
@@ -4365,6 +4880,52 @@
           "senha"
         ],
         "title": "AceitarConviteIn"
+      },
+      "Aceite": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "termo_versao": {
+            "type": "string",
+            "title": "Termo Versao"
+          },
+          "itens": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Itens"
+          },
+          "texto_sha256": {
+            "type": "string",
+            "title": "Texto Sha256"
+          },
+          "seguradoras_ciencia": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Seguradoras Ciencia"
+          },
+          "aceito_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Aceito Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "termo_versao",
+          "itens",
+          "texto_sha256",
+          "seguradoras_ciencia",
+          "aceito_em"
+        ],
+        "title": "Aceite"
       },
       "AceiteTermoIn": {
         "properties": {
@@ -4440,6 +5001,41 @@
           "severidade"
         ],
         "title": "AlertaProducao"
+      },
+      "AlterarStatus": {
+        "properties": {
+          "para": {
+            "type": "string",
+            "enum": [
+              "pendente",
+              "documentacao_incompleta",
+              "em_analise",
+              "pronto_para_envio",
+              "enviado",
+              "envio_indeterminado",
+              "concluido",
+              "recusado",
+              "cancelado"
+            ],
+            "title": "Para"
+          },
+          "observacao": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observacao"
+          }
+        },
+        "type": "object",
+        "required": [
+          "para"
+        ],
+        "title": "AlterarStatus"
       },
       "AuditoriaItem": {
         "properties": {
@@ -4521,6 +5117,86 @@
           "ip_truncado"
         ],
         "title": "AuditoriaItem"
+      },
+      "Bancarios": {
+        "properties": {
+          "banco_codigo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Banco Codigo"
+          },
+          "agencia": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agencia"
+          },
+          "conta": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conta"
+          },
+          "digito": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Digito"
+          },
+          "pix_tipo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pix Tipo"
+          },
+          "pix_chave": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pix Chave"
+          }
+        },
+        "type": "object",
+        "required": [
+          "banco_codigo",
+          "agencia",
+          "conta",
+          "digito",
+          "pix_tipo",
+          "pix_chave"
+        ],
+        "title": "Bancarios"
       },
       "Body_carregar_producao_importacoes_post": {
         "properties": {
@@ -5387,6 +6063,80 @@
           "competencia"
         ],
         "title": "CompetenciaPortal"
+      },
+      "Config": {
+        "properties": {
+          "seguradora": {
+            "type": "string",
+            "title": "Seguradora"
+          },
+          "requisitos": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Requisitos"
+          },
+          "versao": {
+            "type": "integer",
+            "title": "Versao"
+          },
+          "disparo_automatico": {
+            "type": "boolean",
+            "title": "Disparo Automatico"
+          },
+          "envio_real_ativo": {
+            "type": "boolean",
+            "title": "Envio Real Ativo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seguradora",
+          "requisitos",
+          "versao",
+          "disparo_automatico",
+          "envio_real_ativo"
+        ],
+        "title": "Config"
+      },
+      "ConfigGestor": {
+        "properties": {
+          "seguradora": {
+            "type": "string",
+            "title": "Seguradora"
+          },
+          "requisitos": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Requisitos"
+          },
+          "versao": {
+            "type": "integer",
+            "title": "Versao"
+          },
+          "disparo_automatico": {
+            "type": "boolean",
+            "title": "Disparo Automatico"
+          },
+          "envio_real_ativo": {
+            "type": "boolean",
+            "title": "Envio Real Ativo"
+          },
+          "valores_fixos": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Valores Fixos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seguradora",
+          "requisitos",
+          "versao",
+          "disparo_automatico",
+          "envio_real_ativo",
+          "valores_fixos"
+        ],
+        "title": "ConfigGestor"
       },
       "ConfirmarImportacaoRequest": {
         "properties": {
@@ -7295,6 +8045,69 @@
         ],
         "title": "DecisaoSaida"
       },
+      "Documento": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "tipo": {
+            "type": "string",
+            "title": "Tipo"
+          },
+          "mime": {
+            "type": "string",
+            "title": "Mime"
+          },
+          "tamanho": {
+            "type": "integer",
+            "title": "Tamanho"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          },
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "quarentena",
+              "ok",
+              "recusado"
+            ],
+            "title": "Situacao"
+          },
+          "excluir_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Excluir Em"
+          },
+          "criado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Criado Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "tipo",
+          "mime",
+          "tamanho",
+          "sha256",
+          "situacao",
+          "excluir_em",
+          "criado_em"
+        ],
+        "title": "Documento"
+      },
       "DocumentoRequest": {
         "properties": {
           "documento": {
@@ -7956,6 +8769,106 @@
         ],
         "title": "HeatmapLinha"
       },
+      "Historico": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "par_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Par Id"
+          },
+          "de": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "pendente",
+                  "documentacao_incompleta",
+                  "em_analise",
+                  "pronto_para_envio",
+                  "enviado",
+                  "envio_indeterminado",
+                  "concluido",
+                  "recusado",
+                  "cancelado"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "De"
+          },
+          "para": {
+            "type": "string",
+            "enum": [
+              "pendente",
+              "documentacao_incompleta",
+              "em_analise",
+              "pronto_para_envio",
+              "enviado",
+              "envio_indeterminado",
+              "concluido",
+              "recusado",
+              "cancelado"
+            ],
+            "title": "Para"
+          },
+          "usuario_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usuario Id"
+          },
+          "origem": {
+            "type": "string",
+            "enum": [
+              "interno",
+              "portal",
+              "robo",
+              "importacao"
+            ],
+            "title": "Origem"
+          },
+          "observacao": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observacao"
+          },
+          "criado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Criado Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "par_id",
+          "de",
+          "para",
+          "usuario_id",
+          "origem",
+          "observacao",
+          "criado_em"
+        ],
+        "title": "Historico"
+      },
       "ImportacaoItem": {
         "properties": {
           "id": {
@@ -8280,6 +9193,86 @@
           "resumo"
         ],
         "title": "InteracaoIn"
+      },
+      "ItemPar": {
+        "properties": {
+          "par_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Par Id"
+          },
+          "pedido_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Pedido Id"
+          },
+          "protocolo": {
+            "type": "string",
+            "title": "Protocolo"
+          },
+          "cnpj": {
+            "type": "string",
+            "title": "Cnpj"
+          },
+          "razao_social": {
+            "type": "string",
+            "title": "Razao Social"
+          },
+          "seguradora": {
+            "type": "string",
+            "title": "Seguradora"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pendente",
+              "documentacao_incompleta",
+              "em_analise",
+              "pronto_para_envio",
+              "enviado",
+              "envio_indeterminado",
+              "concluido",
+              "recusado",
+              "cancelado"
+            ],
+            "title": "Status"
+          },
+          "atualizado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Atualizado Em"
+          },
+          "corretor_avisado_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corretor Avisado Em"
+          },
+          "duplicado": {
+            "type": "boolean",
+            "title": "Duplicado"
+          }
+        },
+        "type": "object",
+        "required": [
+          "par_id",
+          "pedido_id",
+          "protocolo",
+          "cnpj",
+          "razao_social",
+          "seguradora",
+          "status",
+          "atualizado_em",
+          "corretor_avisado_em",
+          "duplicado"
+        ],
+        "title": "ItemPar"
       },
       "ItemRevisao": {
         "properties": {
@@ -8838,6 +9831,27 @@
         ],
         "title": "ListaImportacoes"
       },
+      "ListaPares": {
+        "properties": {
+          "itens": {
+            "items": {
+              "$ref": "#/components/schemas/ItemPar"
+            },
+            "type": "array",
+            "title": "Itens"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "itens",
+          "total"
+        ],
+        "title": "ListaPares"
+      },
       "LoginIn": {
         "properties": {
           "email": {
@@ -9099,6 +10113,19 @@
         ],
         "title": "NaoVinculadoPrevia"
       },
+      "NovaVersao": {
+        "properties": {
+          "versao": {
+            "type": "integer",
+            "title": "Versao"
+          }
+        },
+        "type": "object",
+        "required": [
+          "versao"
+        ],
+        "title": "NovaVersao"
+      },
       "PaginaAuditoria": {
         "properties": {
           "itens": {
@@ -9308,6 +10335,230 @@
           "ultimo_acesso_em"
         ],
         "title": "PainelUltimoAcessoItem"
+      },
+      "Par": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "pedido_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Pedido Id"
+          },
+          "seguradora": {
+            "type": "string",
+            "title": "Seguradora"
+          },
+          "cnpj": {
+            "type": "string",
+            "title": "Cnpj"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pendente",
+              "documentacao_incompleta",
+              "em_analise",
+              "pronto_para_envio",
+              "enviado",
+              "envio_indeterminado",
+              "concluido",
+              "recusado",
+              "cancelado"
+            ],
+            "title": "Status"
+          },
+          "responsavel_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Responsavel Id"
+          },
+          "protocolo_seguradora": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Protocolo Seguradora"
+          },
+          "corretor_avisado_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corretor Avisado Em"
+          },
+          "corretor_avisado_obs": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corretor Avisado Obs"
+          },
+          "criado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Criado Em"
+          },
+          "atualizado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Atualizado Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "pedido_id",
+          "seguradora",
+          "cnpj",
+          "status",
+          "responsavel_id",
+          "protocolo_seguradora",
+          "corretor_avisado_em",
+          "corretor_avisado_obs",
+          "criado_em",
+          "atualizado_em"
+        ],
+        "title": "Par"
+      },
+      "ParDetalhado": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "pedido_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Pedido Id"
+          },
+          "seguradora": {
+            "type": "string",
+            "title": "Seguradora"
+          },
+          "cnpj": {
+            "type": "string",
+            "title": "Cnpj"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pendente",
+              "documentacao_incompleta",
+              "em_analise",
+              "pronto_para_envio",
+              "enviado",
+              "envio_indeterminado",
+              "concluido",
+              "recusado",
+              "cancelado"
+            ],
+            "title": "Status"
+          },
+          "responsavel_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Responsavel Id"
+          },
+          "protocolo_seguradora": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Protocolo Seguradora"
+          },
+          "corretor_avisado_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corretor Avisado Em"
+          },
+          "corretor_avisado_obs": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corretor Avisado Obs"
+          },
+          "criado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Criado Em"
+          },
+          "atualizado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Atualizado Em"
+          },
+          "historico": {
+            "items": {
+              "$ref": "#/components/schemas/Historico"
+            },
+            "type": "array",
+            "title": "Historico"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "pedido_id",
+          "seguradora",
+          "cnpj",
+          "status",
+          "responsavel_id",
+          "protocolo_seguradora",
+          "corretor_avisado_em",
+          "corretor_avisado_obs",
+          "criado_em",
+          "atualizado_em",
+          "historico"
+        ],
+        "title": "ParDetalhado"
       },
       "ParcelaAceita": {
         "properties": {
@@ -9526,6 +10777,368 @@
           "acumulado_pct"
         ],
         "title": "ParetoPonto"
+      },
+      "Pedido": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "protocolo": {
+            "type": "string",
+            "title": "Protocolo"
+          },
+          "cnpj": {
+            "type": "string",
+            "title": "Cnpj"
+          },
+          "razao_social": {
+            "type": "string",
+            "title": "Razao Social"
+          },
+          "susep": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Susep"
+          },
+          "cep": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cep"
+          },
+          "logradouro": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logradouro"
+          },
+          "numero": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Numero"
+          },
+          "complemento": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Complemento"
+          },
+          "bairro": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bairro"
+          },
+          "cidade": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cidade"
+          },
+          "uf": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uf"
+          },
+          "contato_nome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contato Nome"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "telefone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Telefone"
+          },
+          "whatsapp": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Whatsapp"
+          },
+          "multicalculo": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Multicalculo"
+          },
+          "foco": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Foco"
+          },
+          "producao_ano": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Producao Ano"
+          },
+          "simples": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Simples"
+          },
+          "aliquota_iss": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aliquota Iss"
+          },
+          "inscricao_municipal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inscricao Municipal"
+          },
+          "origem": {
+            "type": "string",
+            "enum": [
+              "portal",
+              "importado"
+            ],
+            "title": "Origem"
+          },
+          "duplicado_de": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duplicado De"
+          },
+          "autopreenchimento_falhou": {
+            "type": "boolean",
+            "title": "Autopreenchimento Falhou"
+          },
+          "requisitos_versao": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Requisitos Versao"
+          },
+          "corretor_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corretor Id"
+          },
+          "responsavel_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Responsavel Id"
+          },
+          "token_expira_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token Expira Em"
+          },
+          "token_revogado_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token Revogado Em"
+          },
+          "criado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Criado Em"
+          },
+          "pares": {
+            "items": {
+              "$ref": "#/components/schemas/ParDetalhado"
+            },
+            "type": "array",
+            "title": "Pares"
+          },
+          "aceite": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Aceite"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "documentos": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Documento"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Documentos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "protocolo",
+          "cnpj",
+          "razao_social",
+          "susep",
+          "cep",
+          "logradouro",
+          "numero",
+          "complemento",
+          "bairro",
+          "cidade",
+          "uf",
+          "contato_nome",
+          "email",
+          "telefone",
+          "whatsapp",
+          "multicalculo",
+          "foco",
+          "producao_ano",
+          "simples",
+          "aliquota_iss",
+          "inscricao_municipal",
+          "origem",
+          "duplicado_de",
+          "autopreenchimento_falhou",
+          "requisitos_versao",
+          "corretor_id",
+          "responsavel_id",
+          "token_expira_em",
+          "token_revogado_em",
+          "criado_em",
+          "pares",
+          "aceite",
+          "documentos"
+        ],
+        "title": "Pedido"
       },
       "PreviaImportacao": {
         "properties": {
@@ -10035,6 +11648,31 @@
         ],
         "title": "ReferenciasProducao"
       },
+      "RegistrarAviso": {
+        "properties": {
+          "em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Em"
+          },
+          "observacao": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observacao"
+          }
+        },
+        "type": "object",
+        "required": [
+          "em"
+        ],
+        "title": "RegistrarAviso"
+      },
       "ReprocessarResponse": {
         "properties": {
           "linhas_alteradas": {
@@ -10224,6 +11862,26 @@
           "situacao"
         ],
         "title": "ResumoFonteColeta"
+      },
+      "SalvarConfig": {
+        "properties": {
+          "valores_fixos": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Valores Fixos"
+          },
+          "requisitos": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Requisitos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "valores_fixos",
+          "requisitos"
+        ],
+        "title": "SalvarConfig"
       },
       "SalvarVinculoRequest": {
         "properties": {
@@ -10426,6 +12084,22 @@
         ],
         "title": "SnapshotSubstituidoInfo"
       },
+      "StatusAlterado": {
+        "properties": {
+          "par": {
+            "$ref": "#/components/schemas/Par"
+          },
+          "historico": {
+            "$ref": "#/components/schemas/Historico"
+          }
+        },
+        "type": "object",
+        "required": [
+          "par",
+          "historico"
+        ],
+        "title": "StatusAlterado"
+      },
       "TermoOut": {
         "properties": {
           "versao": {
@@ -10498,6 +12172,52 @@
           "confere"
         ],
         "title": "TotalConfereItem"
+      },
+      "TotalStatus": {
+        "properties": {
+          "seguradora": {
+            "type": "string",
+            "title": "Seguradora"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pendente",
+              "documentacao_incompleta",
+              "em_analise",
+              "pronto_para_envio",
+              "enviado",
+              "envio_indeterminado",
+              "concluido",
+              "recusado",
+              "cancelado"
+            ],
+            "title": "Status"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seguradora",
+          "status",
+          "total"
+        ],
+        "title": "TotalStatus"
+      },
+      "TransicaoInvalida": {
+        "properties": {
+          "codigo": {
+            "type": "string",
+            "const": "transicao_invalida",
+            "title": "Codigo",
+            "default": "transicao_invalida"
+          }
+        },
+        "type": "object",
+        "title": "TransicaoInvalida"
       },
       "TreemapCorretoraItem": {
         "properties": {
