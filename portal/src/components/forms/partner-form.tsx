@@ -247,7 +247,7 @@ export function PartnerForm() {
       if (!Object.keys(current).length) return current;
       const now = invalidFields(root);
       const next = Object.fromEntries(Object.entries(current).filter(([name]) => now[name]).map(([name]) => [name, now[name]]));
-      return Object.keys(next).length === Object.keys(current).length ? current : next;
+      return Object.entries(current).every(([name, message]) => next[name] === message) ? current : next;
     });
   }, []);
 
