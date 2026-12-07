@@ -5,6 +5,9 @@ import { AuditoriaPage } from './pages/AuditoriaPage';
 import { BaseCorretorCadastroPage } from './pages/baseCorretores/BaseCorretorCadastroPage';
 import { BaseCorretoresPage } from './pages/baseCorretores/BaseCorretoresPage';
 import { BaseCorretoresRevisaoPage } from './pages/baseCorretores/BaseCorretoresRevisaoPage';
+import { CadastroPedidoPage } from './pages/cadastros/CadastroPedidoPage';
+import { CadastrosConfigPage } from './pages/cadastros/CadastrosConfigPage';
+import { CadastrosPedidosPage } from './pages/cadastros/CadastrosPedidosPage';
 import { CarteiraPage } from './pages/CarteiraPage';
 import { CorretorPage } from './pages/CorretorPage';
 import { HomePage } from './pages/HomePage';
@@ -25,6 +28,7 @@ import { RouterProvider, useRouter } from './router';
 
 const CORRETOR_DETALHE_RE = /^\/corretores\/([^/]+)\/?$/;
 const BASE_CORRETOR_EDITAR_RE = /^\/base-corretores\/([^/]+)\/editar\/?$/;
+const CADASTRO_PEDIDO_RE = /^\/cadastros\/pedidos\/([^/]+)\/?$/;
 const PRODUCAO_FICHA_RE = /^\/producao\/corretoras\/([^/]+)\/?$/;
 
 function Redirect({ to, from }: { to: string; from?: string }) {
@@ -139,6 +143,28 @@ function AppRoutes() {
       // mantém o segmento bruto caso tenha escape inválido
     }
     return <CorretorPage key={decodedId} corretorId={decodedId} />;
+  }
+
+  if (location.pathname === '/cadastros' || location.pathname === '/cadastros/') {
+    return <CadastrosPedidosPage />;
+  }
+
+  if (
+    location.pathname === '/cadastros/configuracao' ||
+    location.pathname === '/cadastros/configuracao/'
+  ) {
+    return <CadastrosConfigPage />;
+  }
+
+  const cadastroPedidoMatch = CADASTRO_PEDIDO_RE.exec(location.pathname);
+  if (cadastroPedidoMatch?.[1]) {
+    let decodedId = cadastroPedidoMatch[1];
+    try {
+      decodedId = decodeURIComponent(cadastroPedidoMatch[1]);
+    } catch {
+      // mantém o segmento bruto caso tenha escape inválido
+    }
+    return <CadastroPedidoPage key={decodedId} pedidoId={decodedId} />;
   }
 
   if (location.pathname === '/producao' || location.pathname === '/producao/') {

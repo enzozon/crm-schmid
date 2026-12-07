@@ -9,6 +9,7 @@ import {
   IconCheck,
   IconChevronDown,
   IconDashboard,
+  IconDocument,
   IconHome,
   IconList,
   IconLogout,
@@ -107,6 +108,8 @@ export function AppShell({ sectionTitle, wide = false, children }: AppShellProps
     (location.pathname === '/corretores' || location.pathname.startsWith('/corretores/'));
   const isProducaoRoute =
     location.pathname === '/producao' || location.pathname.startsWith('/producao/');
+  const isCadastrosRoute =
+    location.pathname === '/cadastros' || location.pathname.startsWith('/cadastros/');
   const isPainelRoute = location.pathname === '/painel' || location.pathname === '/painel/';
   const isAuditoriaRoute =
     location.pathname === '/auditoria' || location.pathname === '/auditoria/';
@@ -231,6 +234,17 @@ export function AppShell({ sectionTitle, wide = false, children }: AppShellProps
                       >
                         {IconBarChart}
                         <span className="nav-label">Produção</span>
+                      </Link>
+                    </li>
+                    <li>
+                      <Link
+                        to="/cadastros"
+                        className="nav-item"
+                        aria-current={isCadastrosRoute ? 'page' : undefined}
+                        onClick={() => setMobileMenuOpen(false)}
+                      >
+                        {IconDocument}
+                        <span className="nav-label">Cadastros</span>
                       </Link>
                     </li>
                   </>
