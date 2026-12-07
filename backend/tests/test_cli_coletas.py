@@ -11,7 +11,9 @@ import xlwt  # type: ignore[import-untyped]
 from openpyxl import load_workbook
 from sqlalchemy import Engine, text
 
+from app.auth.deps import nome_cookie
 from app.cli import main as cli
+from tests.conftest import novo_cliente
 from tests.producao.test_importadores import pdf, xls, xlsx
 from tests.test_producao_db import Pessoa
 from tests.test_producao_db import equipe as equipe
@@ -190,3 +192,9 @@ def test_importacao_automatica(
             "substituido",
         )
     ]
+    with novo_cliente() as cliente:
+        cliente.cookies.set(nome_cookie(), gestor.token)
+        itens = cliente.get("/producao/importacoes").json()["itens"]
+    # Coleta automática não aparece no histórico como feita pelo gestor.
+    assert len(itens) == 7
+    assert all(item["resumo"]["automatico"] is True for item in itens)

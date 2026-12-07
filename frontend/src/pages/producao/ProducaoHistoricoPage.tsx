@@ -216,7 +216,11 @@ export function ProducaoHistoricoPage() {
                 {itens.map((item) => (
                   <tr key={item.id}>
                     <td className="tabular">{formatarDataHora(item.importado_em)}</td>
-                    <td>{item.importado_por_nome ?? 'CLI / Sistema'}</td>
+                    <td>
+                      {item.resumo.automatico
+                        ? 'Coleta automática'
+                        : (item.importado_por_nome ?? 'CLI / Sistema')}
+                    </td>
                     <td>{FONTE_CURTA[item.fonte]}</td>
                     <td className="tabular">
                       {item.referencia

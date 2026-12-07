@@ -449,7 +449,7 @@ def importar_producao(
                 ),
                 {"tenant": str(tenant), "sessao": sessao_hash.hex()},
             )
-            previa = gravar_previa(session, tenant, arquivo.name, dados, referencia)
+            previa = gravar_previa(session, tenant, arquivo.name, dados, referencia, automatico)
             publicada = not automatico or _publicavel_automaticamente(session, tenant, previa)
             if publicada:
                 publicar(

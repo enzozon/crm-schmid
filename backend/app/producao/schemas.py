@@ -423,6 +423,7 @@ class ImportacaoResumo(BaseModel):
     soma: float | None = None
     total_confere: Literal["nao_aplicavel"] | list[TotalConfereItem] | None = None
     avisos: list[str] | None = None
+    automatico: bool | None = None
 
 
 class ImportacaoItem(BaseModel):

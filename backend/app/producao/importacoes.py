@@ -107,7 +107,12 @@ def carregar(
 
 
 def gravar_previa(
-    db: Session, tenant_id: UUID, nome: str, dados: bytes, referencia: date | None
+    db: Session,
+    tenant_id: UUID,
+    nome: str,
+    dados: bytes,
+    referencia: date | None,
+    automatico: bool = False,
 ) -> s.PreviaImportacao:
     if len(dados) > MAX_ARQUIVO:
         raise HTTPException(413, "Arquivo excede 20 MB")
@@ -167,6 +172,8 @@ def gravar_previa(
                 confere if isinstance(confere, str) else [c.model_dump() for c in confere]
             ),
         }
+        if automatico:
+            resumo["automatico"] = True  # Coleta agendada: o histórico não a atribui ao gestor.
         imp = linhas(
             db,
             """

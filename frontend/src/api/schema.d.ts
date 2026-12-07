@@ -2204,6 +2204,8 @@ export interface components {
             total_confere?: "nao_aplicavel" | components["schemas"]["TotalConfereItem"][] | null;
             /** Avisos */
             avisos?: string[] | null;
+            /** Automatico */
+            automatico?: boolean | null;
         };
         /** InsightProducao */
         InsightProducao: {
