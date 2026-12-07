@@ -23,6 +23,7 @@ from datetime import date
 from pathlib import Path
 
 from playwright.async_api import Frame, Page, async_playwright
+from playwright.async_api import TimeoutError as PlaywrightTimeout
 
 CDP = os.environ.get("CRM_BRADESCO_CDP", "http://127.0.0.1:9223")
 DL_WIN = os.environ.get("CRM_BRADESCO_DL_WIN", r"C:\Users\user\Downloads\crm-bradesco")
@@ -141,11 +142,17 @@ async def _frame_powerbi(pg: Page) -> Frame:
 
 
 async def mapa(pg: Page) -> dict[str, str]:
-    await pg.goto(BARE, wait_until="domcontentloaded", timeout=90000)
-    await pg.wait_for_timeout(5000)
-    await _sem_modal(pg)
     linha = pg.locator("tr", has_text="MAPA DE PRODUÇÃO").first
-    await linha.wait_for(state="attached", timeout=60000)
+    for tentativa in range(2):  # a lista às vezes não carrega; recarregar resolve
+        await pg.goto(BARE, wait_until="domcontentloaded", timeout=90000)
+        await pg.wait_for_timeout(5000)
+        await _sem_modal(pg)
+        try:
+            await linha.wait_for(state="attached", timeout=60000)
+            break
+        except PlaywrightTimeout:
+            if tentativa:
+                raise RuntimeError("lista de relatórios do portal não carregou") from None
     await _sem_modal(pg)
     await linha.locator("button.action-button, td:last-child a, td:last-child button").last.click(
         force=True
