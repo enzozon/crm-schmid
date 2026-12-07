@@ -145,7 +145,7 @@ export function MudarStatusDialog({
             required={obsObrigatoria}
             aria-required={obsObrigatoria}
             placeholder={
-              obsObrigatoria ? 'O que aparece no portal da seguradora para este CNPJ' : undefined
+              obsObrigatoria ? 'O que aparece no portal da seguradora para este CNPJ…' : undefined
             }
             value={observacao}
             onChange={(e) => setObservacao(e.target.value)}
@@ -254,7 +254,7 @@ export function AvisoDialog({
             className="textarea"
             rows={3}
             maxLength={2000}
-            placeholder="Canal usado e o que foi combinado"
+            placeholder="Canal usado e o que foi combinado…"
             value={observacao}
             onChange={(e) => setObservacao(e.target.value)}
           />

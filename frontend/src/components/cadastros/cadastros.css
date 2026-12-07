@@ -8,6 +8,10 @@
   margin-bottom: 14px;
 }
 
+.cad-filtros .input::placeholder {
+  color: var(--text-muted);
+}
+
 .cad-filtro {
   display: flex;
   flex-direction: column;
@@ -50,10 +54,10 @@
   color: var(--text-muted);
 }
 
-/* Detalhe */
+/* Detalhe: os pares (o trabalho) vêm primeiro, também na ordem de leitura. */
 .cad-detalhe {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }

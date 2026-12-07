@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ApiError } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
@@ -154,6 +154,8 @@ function ConfigCard({
   const reqId = useId();
   const fixosId = useId();
   const erroId = useId();
+  const reqRef = useRef<HTMLTextAreaElement | null>(null);
+  const fixosRef = useRef<HTMLTextAreaElement | null>(null);
 
   const abrir = () => {
     setReqTexto(json(cfg.requisitos));
@@ -171,6 +173,7 @@ function ConfigCard({
     if (!requisitos || !valoresFixos) {
       setErroCampo(!requisitos ? 'requisitos' : 'valores_fixos');
       setErro('O conteúdo precisa ser um objeto JSON válido, entre chaves { }.');
+      (!requisitos ? reqRef : fixosRef).current?.focus();
       return;
     }
     setEnviando(true);
@@ -240,6 +243,7 @@ function ConfigCard({
               </label>
               <textarea
                 id={reqId}
+                ref={reqRef}
                 className="textarea cad-json"
                 spellCheck={false}
                 value={reqTexto}
@@ -257,6 +261,7 @@ function ConfigCard({
               </label>
               <textarea
                 id={fixosId}
+                ref={fixosRef}
                 className="textarea cad-json"
                 spellCheck={false}
                 value={fixosTexto}

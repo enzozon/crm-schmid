@@ -35,10 +35,12 @@ const SITUACAO_DOC: Record<Documento['situacao'], { label: string; cls: string }
   recusado: { label: 'Recusado', cls: 'badge badge-error' },
 };
 
+const NUM_BR = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
+
 function tamanho(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`;
+  if (bytes < 1024) return `${bytes}\u00a0B`;
+  if (bytes < 1024 * 1024) return `${NUM_BR.format(Math.round(bytes / 1024))}\u00a0KB`;
+  return `${NUM_BR.format(bytes / (1024 * 1024))}\u00a0MB`;
 }
 
 function Campo({ rotulo, children }: { rotulo: string; children: ReactNode }) {
@@ -208,44 +210,16 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
 
       <div className="cad-detalhe">
         <div className="cad-coluna">
-          <section className="surface-card" aria-labelledby="sec-corretora">
-            <h2 id="sec-corretora" className="surface-card-title">
-              Corretora
-            </h2>
-            <dl className="detail-grid">
-              <Campo rotulo="SUSEP">
-                <span className="mono">{texto(pedido.susep)}</span>
-              </Campo>
-              <Campo rotulo="Contato">{texto(pedido.contato_nome)}</Campo>
-              <Campo rotulo="E-mail">{texto(pedido.email)}</Campo>
-              <Campo rotulo="Telefone">{texto(pedido.telefone)}</Campo>
-              <Campo rotulo="WhatsApp">{texto(pedido.whatsapp)}</Campo>
-              <Campo rotulo="Endereço">{texto(endereco)}</Campo>
-              <Campo rotulo="Cidade">{texto(cidade)}</Campo>
-              <Campo rotulo="CEP">
-                {pedido.cep ? formatarCep(pedido.cep) : '—'}
-              </Campo>
-            </dl>
-          </section>
-
-          <section className="surface-card" aria-labelledby="sec-perfil">
-            <h2 id="sec-perfil" className="surface-card-title">
-              Perfil e fiscal
-            </h2>
-            <dl className="detail-grid">
-              <Campo rotulo="Produção anual">{texto(pedido.producao_ano)}</Campo>
-              <Campo rotulo="Foco">{pedido.foco.length ? pedido.foco.join(', ') : '—'}</Campo>
-              <Campo rotulo="Multicálculo">
-                {pedido.multicalculo.length ? pedido.multicalculo.join(', ') : '—'}
-              </Campo>
-              <Campo rotulo="Simples Nacional">
-                {pedido.simples === null ? '—' : pedido.simples ? 'Sim' : 'Não'}
-              </Campo>
-              <Campo rotulo="Alíquota de ISS">{texto(pedido.aliquota_iss)}</Campo>
-              <Campo rotulo="Inscrição municipal">{texto(pedido.inscricao_municipal)}</Campo>
-            </dl>
-          </section>
-
+          <h2 className="sr-only">Seguradoras</h2>
+          {pedido.pares.map((par) => (
+            <ParCard
+              key={par.id}
+              par={par}
+              podeEditar={podeEditar}
+              onStatus={() => setDialogo({ tipo: 'status', parId: par.id })}
+              onAviso={() => setDialogo({ tipo: 'aviso', parId: par.id })}
+            />
+          ))}
           <section className="surface-card" aria-labelledby="sec-aceite">
             <h2 id="sec-aceite" className="surface-card-title">
               Aceite e documentos
@@ -296,17 +270,46 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
         </div>
 
         <div className="cad-coluna">
-          <h2 className="sr-only">Seguradoras</h2>
-          {pedido.pares.map((par) => (
-            <ParCard
-              key={par.id}
-              par={par}
-              podeEditar={podeEditar}
-              onStatus={() => setDialogo({ tipo: 'status', parId: par.id })}
-              onAviso={() => setDialogo({ tipo: 'aviso', parId: par.id })}
-            />
-          ))}
+          <section className="surface-card" aria-labelledby="sec-corretora">
+            <h2 id="sec-corretora" className="surface-card-title">
+              Corretora
+            </h2>
+            <dl className="detail-grid">
+              <Campo rotulo="SUSEP">
+                <span className="mono">{texto(pedido.susep)}</span>
+              </Campo>
+              <Campo rotulo="Contato">{texto(pedido.contato_nome)}</Campo>
+              <Campo rotulo="E-mail">{texto(pedido.email)}</Campo>
+              <Campo rotulo="Telefone">{texto(pedido.telefone)}</Campo>
+              <Campo rotulo="WhatsApp">{texto(pedido.whatsapp)}</Campo>
+              <Campo rotulo="Endereço">{texto(endereco)}</Campo>
+              <Campo rotulo="Cidade">{texto(cidade)}</Campo>
+              <Campo rotulo="CEP">
+                {pedido.cep ? formatarCep(pedido.cep) : '—'}
+              </Campo>
+            </dl>
+          </section>
+
+          <section className="surface-card" aria-labelledby="sec-perfil">
+            <h2 id="sec-perfil" className="surface-card-title">
+              Perfil e fiscal
+            </h2>
+            <dl className="detail-grid">
+              <Campo rotulo="Produção anual">{texto(pedido.producao_ano)}</Campo>
+              <Campo rotulo="Foco">{pedido.foco.length ? pedido.foco.join(', ') : '—'}</Campo>
+              <Campo rotulo="Multicálculo">
+                {pedido.multicalculo.length ? pedido.multicalculo.join(', ') : '—'}
+              </Campo>
+              <Campo rotulo="Simples Nacional">
+                {pedido.simples === null ? '—' : pedido.simples ? 'Sim' : 'Não'}
+              </Campo>
+              <Campo rotulo="Alíquota de ISS">{texto(pedido.aliquota_iss)}</Campo>
+              <Campo rotulo="Inscrição municipal">{texto(pedido.inscricao_municipal)}</Campo>
+            </dl>
+          </section>
+
         </div>
+
       </div>
 
       {parAberto && dialogo?.tipo === 'status' ? (

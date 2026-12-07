@@ -166,7 +166,7 @@ export function CadastrosPedidosPage() {
             id={buscaId}
             type="search"
             className="input"
-            placeholder="CNPJ, razão social ou protocolo"
+            placeholder="CNPJ, razão social ou protocolo…"
             value={buscaInput}
             onChange={(e) => setBuscaInput(e.target.value)}
           />
