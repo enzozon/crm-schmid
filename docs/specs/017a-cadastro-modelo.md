@@ -129,3 +129,14 @@ Todas as tabelas seguem o mesmo padrão:
 - Robô (F4).
 - Extração de documentos por IA (F3).
 - Promoção do pedido concluído para a carteira (regra 17), que entra na F1b junto com a rota.
+
+## Desvios registrados na implementação (F1a)
+
+- A coluna da seguradora se chama `seguradora` (texto, FK para `seguradoras.codigo`), como nas outras tabelas, e não `seguradora_id`: o catálogo não tem `id`.
+- "Seguradora habilitada" = existe linha em `seguradora_config` no tenant. Desabilitar fica para a F1b (coluna nova ou remoção da linha).
+- `seguradora_config_versoes` guarda quem substituiu a versão (`substituida_por`, `substituida_em`); a linha atual guarda `atualizado_por`.
+- `auditoria_cadastro` tem a coluna `seguradora`, para registrar `salvar_config` (que não tem pedido nem par).
+- O `crm_app` lê `pedidos_cadastro` por coluna, sem `token_hash`: `SELECT *` falha nessa tabela.
+- `cadastro_mudar_status` só aceita `envio_indeterminado` → `pronto_para_envio` com observação; `envio_indeterminado` → `enviado` fica para a função do robô (F4).
+- `cadastro_registrar_aviso` grava no histórico uma linha com `de = para` (status atual) e a observação do aviso.
+- `conftest.py`: as tabelas novas entraram em `TABELAS_AUTH` (o `TRUNCATE` de `inquilinos` falharia sem elas).
