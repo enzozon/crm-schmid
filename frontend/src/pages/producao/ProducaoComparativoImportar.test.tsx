@@ -427,7 +427,9 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
     expect(screen.getByText('Diferença de centavos validada com a assessoria')).toBeInTheDocument();
     expect(screen.getByText('Helena Gestora')).toBeInTheDocument();
     expect(screen.getByText('Coleta automática')).toBeInTheDocument();
-    expect(screen.queryByText('Eva Administrativa')).not.toBeInTheDocument();
+    const linhaColeta = screen.getByText('PremioAceito_2026-10.xls').closest('tr');
+    expect(linhaColeta).toHaveTextContent('Coleta automática');
+    expect(linhaColeta).not.toHaveTextContent('Eva Administrativa');
   });
 
   it('ao escolher referência depois do upload, atualiza a prévia pela API, exibe substituição e mantém detecção de concorrência (409)', async () => {
