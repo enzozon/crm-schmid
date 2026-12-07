@@ -381,7 +381,7 @@ def _divergencia_status(a: _Aplicacao, item: Item, d: Decisao) -> None:
     fonte) é informativo. ignorar mantém o status da planilha."""
     _so(d, "aprovar", "ignorar")
     p, motivo = item.payload, str(item.payload.get("motivo") or "")
-    if d.acao == "ignorar" or motivo in ("", "status_desconhecido"):
+    if d.acao == "ignorar" or motivo in ("", "status_desconhecido", "cadastro_concluido"):
         return
     assert item.corretor_id is not None
     a.seguradora(p["seguradora"])

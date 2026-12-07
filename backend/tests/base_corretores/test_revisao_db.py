@@ -435,6 +435,8 @@ def test_funcao_de_vinculo_deriva_tudo_do_item(
          f"trocar:{BETA}", gama),  # trocar aponta outro corretor
         ("divergencia_status", ZETA, status, "aprovar", alfa),  # o corretor do item é Zeta
         ("divergencia_status", ZETA, {**status, "x": 1}, "ignorar", zeta),  # sem efeito
+        ("divergencia_status", ZETA, {**status, "motivo": "cadastro_concluido"},
+         "aprovar", zeta),
         ("divergencia_receita", ALFA, {"campos": {}}, "aprovar", alfa),  # outro tipo
     )  # fmt: skip
     for tipo, doc, payload, decisao, quem in recusas:
