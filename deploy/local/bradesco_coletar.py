@@ -131,7 +131,10 @@ async def escolher_vinculo(pg: Page) -> None:
         return  # sem login não há lista de vínculos
     # a lista é paginada: filtra pelo nome, como o usuário faz
     busca = pg.locator("#input-search")
-    await busca.wait_for(timeout=30000)
+    try:
+        await busca.wait_for(timeout=30000)
+    except PlaywrightTimeout:
+        return  # sem lista disponível, entrar sinaliza a necessidade de login
     await busca.click()
     await busca.fill("")
     await busca.press_sequentially(VINCULO, delay=40)  # o filtro só reage a teclas
