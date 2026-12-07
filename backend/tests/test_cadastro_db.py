@@ -4,6 +4,7 @@ Dois tenants; o portal público grava como crm_publico só pelas publico_*; a eq
 crm_app sob RLS e escreve só pelas cadastro_*. Só dados fictícios (CNPJ gerado, @exemplo.com).
 """
 
+import importlib.util
 import json
 import os
 import re
@@ -57,6 +58,8 @@ FUNCOES = (
     "publico_criar_pedido(jsonb, bytea)",
 )
 PROTOCOLO = re.compile(r"^[0-9A-F]{10}$")
+# regra 14: códigos dos itens obrigatórios do aceite (spec 017a)
+ITENS_ACEITE = ("termo", "ia_anthropic", "envio_seguradoras", "exclusao_12_meses")
 REQUISITOS = {"campos": ["susep"], "documentos": [{"tipo": "contrato_social", "max": 1}]}
 
 
@@ -102,13 +105,16 @@ def dados(
         "bancario": {"banco_codigo": "001", "agencia": "1234", "conta": "56789", "digito": "0"},
         "aceite": {
             "termo_versao": "2026-12-07",
-            "itens": ["termo", "ia", "envio", "exclusao_12m"],
+            "itens": list(ITENS_ACEITE),
             "texto_sha256": "ab" * 32,
             "seguradoras_ciencia": list(seguradoras),
         },
     }
     d.update(mudar)
     return d
+
+
+ACEITE = dados()["aceite"]
 
 
 def criar(publico_engine: Engine, d: dict[str, Any]) -> str:
@@ -355,6 +361,30 @@ def test_concorrencia_mesmo_cnpj_um_so_par_ativo(
         },
         {"seguradoras": ["mapfre"], "aceite": None},  # sem configuração no tenant
         {"seguradoras": []},
+        {"aceite": {**ACEITE, "itens": list(ITENS_ACEITE[:3])}},
+        {"aceite": {**ACEITE, "itens": [*ITENS_ACEITE, "outro"]}},
+        {"aceite": {**ACEITE, "itens": [*ITENS_ACEITE[:3], None]}},
+        {"aceite": {**ACEITE, "seguradoras_ciencia": ["excelsior", "bradesco", None]}},
+        {"aceite": {**ACEITE, "seguradoras_ciencia": ["excelsior", "bradesco", "mapfre"]}},
+        {"razao_social": 123},
+        {"cidade": ["Sao Paulo"]},
+        {"multicalculo": [1]},
+        {"foco": [None]},
+        {"seguradoras": ["excelsior", None]},
+        {"producao_ano": "NaN"},
+        {"producao_ano": "100"},
+        {"simples": "true"},
+        {"aliquota_iss": "2"},
+        {"email": "contato@exemplo"},
+        {"telefone": "abc"},
+        {"whatsapp": "123"},
+        {"bancario": {"banco_codigo": "001", "agencia": 1234, "conta": "56789", "digito": "0"}},
+        {"bancario": {"pix_tipo": "cpf", "pix_chave": "123"}},
+        {"bancario": {"pix_tipo": "cnpj", "pix_chave": "1234567800019"}},
+        {"bancario": {"pix_tipo": "email", "pix_chave": "sem-arroba"}},
+        {"bancario": {"pix_tipo": "telefone", "pix_chave": "12"}},
+        {"bancario": {"pix_tipo": "aleatoria", "pix_chave": "nao-e-uuid"}},
+        {"bancario": {"pix_tipo": "boleto", "pix_chave": "x"}},
     ],
     ids=[
         "conta_incompleta",
@@ -366,6 +396,30 @@ def test_concorrencia_mesmo_cnpj_um_so_par_ativo(
         "sem_ciencia",
         "seguradora_desabilitada",
         "sem_seguradora",
+        "item_faltando",
+        "item_desconhecido",
+        "item_nulo",
+        "ciencia_nula",
+        "ciencia_desconhecida",
+        "texto_numero",
+        "texto_lista",
+        "lista_numero",
+        "lista_nulo",
+        "seguradora_nula",
+        "producao_nan",
+        "producao_texto",
+        "booleano_texto",
+        "iss_texto",
+        "email_sem_dominio",
+        "telefone_letras",
+        "whatsapp_curto",
+        "agencia_numero",
+        "pix_cpf",
+        "pix_cnpj",
+        "pix_email",
+        "pix_telefone",
+        "pix_aleatoria",
+        "pix_tipo",
     ],
 )
 def test_dados_invalidos_nao_gravam_nada(
@@ -380,6 +434,32 @@ def test_dados_invalidos_nao_gravam_nada(
     assert contagens(owner_engine) == antes
 
 
+@pytest.mark.parametrize(
+    ("mudar", "campo", "valor"),
+    [
+        ({"email": "fict.sem.arroba.998877"}, "email", "998877"),
+        (
+            {"bancario": {"pix_tipo": "boleto", "pix_chave": "CHAVE-FICT-554433"}},
+            "pix_tipo",
+            "554433",
+        ),
+        ({"bancario": {"pix_tipo": "cpf", "pix_chave": "77788899"}}, "pix_chave", "77788899"),
+    ],
+    ids=["email", "pix_tipo", "pix_chave"],
+)
+def test_erro_do_portal_sem_dados(
+    publico_engine: Engine, cad: Cad, mudar: dict[str, Any], campo: str, valor: str
+) -> None:
+    with pytest.raises(DBAPIError) as erro:
+        criar(publico_engine, dados(**mudar))
+    orig = erro.value.orig
+    assert sqlstate(erro.value) == "P0001"
+    diag = getattr(orig, "diag", None)
+    assert diag is not None and diag.message_primary == "pedido_invalido"
+    assert diag.message_detail == campo
+    assert valor not in str(orig) and valor not in str(diag.context)
+
+
 def test_publico_requisitos_sem_valores_fixos(publico_engine: Engine, cad: Cad) -> None:
     with publico_engine.connect() as conn:
         linhas = list(conn.execute(text("SELECT * FROM publico_requisitos()")).mappings())
@@ -389,7 +469,134 @@ def test_publico_requisitos_sem_valores_fixos(publico_engine: Engine, cad: Cad) 
         assert "assessoria" not in json.dumps({k: str(v) for k, v in r.items()})
 
 
+def test_par_vencedor_finalizado_durante_a_espera_nao_deixa_pedido_orfao(
+    owner_engine: Engine, publico_engine: Engine, cad: Cad
+) -> None:
+    """Regra 3 x 4: o perdedor espera a trava do par; se o vencedor finaliza, ele fica com o par."""
+    criar(publico_engine, dados(seguradoras=("excelsior",)))
+    vencedor = par_de(owner_engine, "excelsior")
+    d = json.dumps(dados(seguradoras=("excelsior",)))
+    erros: list[BaseException] = []
+
+    def perdedor() -> None:
+        try:
+            with publico_engine.begin() as conn:
+                conn.execute(
+                    text("SELECT publico_criar_pedido(CAST(:d AS jsonb), :h)"),
+                    {"d": d, "h": os.urandom(32)},
+                )
+        except BaseException as erro:  # noqa: BLE001 (repassado ao teste)
+            erros.append(erro)
+
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "SELECT pg_advisory_xact_lock(hashtextextended("
+                "format('cadastro:%s:%s:%s', CAST(:t AS uuid), CAST(:c AS text), 'excelsior'), 0))"
+            ),
+            {"t": cad.tenant, "c": CNPJ_A},
+        )
+        outra = threading.Thread(target=perdedor)
+        outra.start()
+        time.sleep(0.5)  # o perdedor espera a trava (tenant, CNPJ, seguradora)
+        assert outra.is_alive()
+        conn.execute(
+            text("UPDATE pedido_seguradoras SET status = 'cancelado' WHERE id = :i"),
+            {"i": vencedor},
+        )
+    outra.join(10)
+    assert not outra.is_alive() and erros == []
+    with owner_engine.connect() as conn:
+        orfaos = conn.execute(
+            text(
+                "SELECT count(*) FROM pedidos_cadastro c WHERE c.duplicado_de IS NULL"
+                " AND NOT EXISTS (SELECT 1 FROM pedido_seguradoras s WHERE s.pedido_id = c.id)"
+            )
+        ).scalar_one()
+    ativos = [p for p in pares(owner_engine) if p["status"] == "pendente"]
+    assert orfaos == 0 and len(ativos) == 1 and ativos[0]["id"] != vencedor
+
+
 # --- permissões de crm_publico ---
+
+
+def _migracao_0017() -> Any:
+    caminho = BACKEND / "alembic" / "versions" / "0017_cadastro_seguradoras.py"
+    spec = importlib.util.spec_from_file_location("migracao_0017", caminho)
+    assert spec is not None and spec.loader is not None
+    modulo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(modulo)
+    return modulo
+
+
+def _inventario(owner_engine: Engine, preparo: str = "", papel: str = "crm_publico") -> str | None:
+    """Roda o inventário da 0017 numa transação desfeita; devolve a mensagem de erro."""
+    sql = _migracao_0017().INVENTARIO.replace("crm_publico", papel)
+    with owner_engine.connect() as conn:
+        try:
+            if preparo:
+                conn.execute(text(preparo))
+            conn.execute(text(sql))
+        except DBAPIError as erro:
+            diag: Any = getattr(erro.orig, "diag", None)
+            return str(diag.message_primary if diag else erro)
+        finally:
+            conn.rollback()
+    return None
+
+
+def test_inventario_passa_no_banco_migrado(owner_engine: Engine, cad: Cad) -> None:
+    assert _inventario(owner_engine) is None
+
+
+@pytest.mark.parametrize(
+    ("preparo", "esperado"),
+    [
+        ("GRANT USAGE ON SEQUENCE seguradora_config_versoes_id_seq TO crm_publico", "sequência"),
+        ("GRANT SELECT (cnpj) ON pedidos_cadastro TO crm_publico", "acessa"),
+        ("GRANT EXECUTE ON FUNCTION cnpj_valido(text) TO crm_publico", "executa"),
+        (
+            "CREATE SCHEMA inv_teste; CREATE FUNCTION inv_teste.f() RETURNS int"
+            " LANGUAGE sql AS 'SELECT 1'; GRANT EXECUTE ON FUNCTION inv_teste.f() TO crm_publico",
+            "executa",
+        ),
+        (
+            "CREATE SCHEMA inv_teste; CREATE TABLE inv_teste.t (x int);"
+            " GRANT USAGE ON SCHEMA inv_teste TO crm_publico;"
+            " GRANT SELECT ON inv_teste.t TO crm_publico",
+            "acessa",
+        ),
+    ],
+    ids=["sequencia", "coluna", "funcao_public", "funcao_outro_schema", "tabela_outro_schema"],
+)
+def test_inventario_falha_com_privilegio_a_mais(
+    owner_engine: Engine, cad: Cad, preparo: str, esperado: str
+) -> None:
+    erro = _inventario(owner_engine, preparo)
+    assert erro is not None and esperado in erro
+
+
+def test_inventario_falha_com_atributo_de_papel(owner_engine: Engine, cad: Cad) -> None:
+    # crm_owner tem CREATEDB: o mesmo inventário aplicado a ele tem de recusar
+    erro = _inventario(owner_engine, papel="crm_owner")
+    assert erro is not None and "atributo" in erro
+
+
+def test_inventario_aceita_funcao_de_extensao(owner_engine: Engine, cad: Cad) -> None:
+    with owner_engine.connect() as conn:
+        extensao = conn.execute(
+            text(
+                "SELECT count(*) FROM pg_proc p JOIN pg_depend d ON d.objid = p.oid"
+                " AND d.deptype = 'e' JOIN pg_namespace n ON n.oid = p.pronamespace"
+                " WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')"
+                " AND has_function_privilege('crm_publico', p.oid, 'EXECUTE')"
+            )
+        ).scalar_one()
+    assert extensao > 0  # pgvector: exceção explícita do inventário
+    assert _inventario(owner_engine) is None
+
+
+# --- permissões de crm_publico (ACL) ---
 
 
 def _tabelas_public(owner_engine: Engine) -> list[str]:
@@ -446,7 +653,7 @@ def test_crm_publico_executa_so_as_publico(owner_engine: Engine, cad: Cad) -> No
 
 
 @pytest.fixture
-def dois_tenants(owner_engine: Engine, publico_engine: Engine, cad: Cad) -> Cad:
+def dois_tenants(owner_engine: Engine, publico_engine: Engine, app_engine: Engine, cad: Cad) -> Cad:
     criar(publico_engine, dados())
     portal_para(owner_engine, cad.tenant2)
     criar(publico_engine, dados(cnpj=CNPJ_B, seguradoras=("excelsior",)))
@@ -469,6 +676,8 @@ def dois_tenants(owner_engine: Engine, publico_engine: Engine, cad: Cad) -> Cad:
                 ),
                 {"t": t},
             )
+    for p in (cad.gestor, cad.gestor2):
+        chamar(app_engine, p, SALVAR, s="excelsior", v="{}", r=json.dumps(NOVOS_REQUISITOS))
     return cad
 
 
@@ -477,9 +686,6 @@ def test_tenant_le_so_o_proprio(app_engine: Engine, dois_tenants: Cad, tabela: s
     c = dois_tenants
     for p, t in ((c.gestor, c.tenant), (c.gestor2, c.tenant2)):
         linhas = chamar(app_engine, p, f"SELECT tenant_id FROM {tabela}")
-        if tabela == "seguradora_config_versoes":
-            assert linhas == []
-            continue
         assert linhas and {r["tenant_id"] for r in linhas} == {t}
 
 
@@ -524,7 +730,10 @@ def test_funcoes_nao_alcancam_outro_tenant(
     )
     assert chamar(app_engine, c.adm, "SELECT * FROM cadastro_ler_bancarios(:p)", p=pedido_b) == []
     with owner_engine.connect() as conn:
-        assert conn.execute(text("SELECT count(*) FROM auditoria_cadastro")).scalar_one() == 0
+        acoes = conn.execute(
+            text("SELECT count(*) FROM auditoria_cadastro WHERE acao <> 'salvar_config'")
+        ).scalar_one()
+        assert acoes == 0
         status = conn.execute(
             text("SELECT status FROM pedido_seguradoras WHERE id = :p"), {"p": par_b}
         ).scalar_one()
