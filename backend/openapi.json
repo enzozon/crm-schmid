@@ -5022,7 +5022,9 @@
           "observacao": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 2000,
+                "pattern": "^[^\\u0000]*$"
               },
               {
                 "type": "null"
@@ -5031,6 +5033,7 @@
             "title": "Observacao"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "para"
@@ -11658,7 +11661,9 @@
           "observacao": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 2000,
+                "pattern": "^[^\\u0000]*$"
               },
               {
                 "type": "null"
@@ -11667,6 +11672,7 @@
             "title": "Observacao"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "em"
@@ -11876,6 +11882,7 @@
             "title": "Requisitos"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "valores_fixos",

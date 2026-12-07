@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 StatusCadastro = Literal[
     "pendente",
@@ -143,8 +143,10 @@ class Bancarios(BaseModel):
 
 
 class AlterarStatus(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     para: StatusCadastro
-    observacao: str | None = None
+    observacao: str | None = Field(default=None, max_length=2000, pattern=r"^[^\u0000]*$")
 
 
 class StatusAlterado(BaseModel):
@@ -157,8 +159,10 @@ class TransicaoInvalida(BaseModel):
 
 
 class RegistrarAviso(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     em: AwareDatetime
-    observacao: str | None = None
+    observacao: str | None = Field(default=None, max_length=2000, pattern=r"^[^\u0000]*$")
 
 
 class Config(BaseModel):
@@ -174,6 +178,8 @@ class ConfigGestor(Config):
 
 
 class SalvarConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     valores_fixos: dict[str, Any]
     requisitos: dict[str, Any]
 

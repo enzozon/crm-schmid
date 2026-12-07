@@ -1,5 +1,7 @@
 """Critérios da spec 017b via HTTP com dados e sessões de teste."""
 
+import json
+import logging
 from datetime import datetime
 from uuid import UUID, uuid4
 
@@ -8,6 +10,9 @@ from sqlalchemy import Engine, text
 
 from tests.conftest import novo_cliente
 from tests.test_cadastro_db import CNPJ_A, REQUISITOS, cnpj_ficticio
+from tests.test_carteira_db import inserir_corretor
+from tests.test_logs import Captura
+from tests.test_logs import logs as logs
 from tests.test_producao_api import entrar
 from tests.test_producao_db import Pessoa
 from tests.test_producao_db import equipe as equipe
@@ -55,6 +60,15 @@ def cadastro(owner_engine: Engine, equipe: dict[str, Pessoa]) -> tuple[UUID, UUI
                     (tenant_id, pedido_id, termo_versao, itens, texto_sha256, seguradoras_ciencia)
                 VALUES (:t, :p, '1', ARRAY['termo'], decode(repeat('bb', 32), 'hex'),
                         ARRAY['excelsior'])
+            """),
+            {"t": tenant, "p": pedido},
+        )
+        conn.execute(
+            text("""
+                INSERT INTO pedido_documentos
+                    (tenant_id, pedido_id, tipo, storage_chave, mime, tamanho, sha256)
+                VALUES (:t, :p, 'contrato_social', 'objeto-ficticio',
+                        'application/pdf', 10, decode(repeat('cc', 32), 'hex'))
             """),
             {"t": tenant, "p": pedido},
         )
@@ -147,7 +161,17 @@ def test_detalhe_bancarios_auditoria_e_isolamento(
         detalhe = cliente.get(pedido)
         assert detalhe.headers["cache-control"] == "no-store"
         assert detalhe.json()["aceite"]["texto_sha256"] == "bb" * 32
-        assert detalhe.json()["documentos"] == []
+        for papel in ("administrativo", "gestor"):
+            entrar(cliente, equipe[papel])
+            documentos = cliente.get(pedido).json()["documentos"]
+            assert len(documentos) == 1
+            documento = documentos[0]
+            assert documento["tipo"] == "contrato_social"
+            assert documento["mime"] == "application/pdf"
+            assert documento["tamanho"] == 10
+            assert documento["sha256"] == "cc" * 32
+            assert "storage_chave" not in documento
+        entrar(cliente, equipe["administrativo"])
         banco = cliente.get(f"{pedido}/bancarios")
         assert banco.status_code == 200
         assert banco.headers["cache-control"] == "no-store"
@@ -198,33 +222,137 @@ def test_status_aviso_e_csrf(cadastro: tuple[UUID, UUID], equipe: dict[str, Pess
         detalhe = cliente.get(f"{BASE}/pedidos/{cadastro[0]}").json()
         assert len(detalhe["pares"][0]["historico"]) == 2
         entrar(cliente, equipe["gestor_t2"])
-        assert cliente.post(f"{par}/status", json={"para": "enviado"}).status_code == 404
+        for destino in ("enviado", "em_analise"):
+            assert cliente.post(f"{par}/status", json={"para": destino}).status_code == 404
         assert cliente.post(f"{par}/aviso", json={"em": "2026-12-02T12:00:00Z"}).status_code == 404
 
 
-def test_config_e_validacao_sem_dados_sensiveis(
-    cadastro: tuple[UUID, UUID], equipe: dict[str, Pessoa], caplog: pytest.LogCaptureFixture
-) -> None:
+def test_config_permissoes_e_versao(cadastro: tuple[UUID, UUID], equipe: dict[str, Pessoa]) -> None:
     rota = f"{BASE}/config"
     dados = {"valores_fixos": {"novo": True}, "requisitos": REQUISITOS}
-    marcadores = (EMAIL, FONE, CONTA, PIX)
     with novo_cliente() as cliente:
-        caplog.set_level("INFO", logger="app.acesso")
-        entrar(cliente, equipe["administrativo"])
-        assert cliente.get(rota).json()[0].get("valores_fixos") is None
-        assert cliente.put(f"{rota}/excelsior", json=dados).status_code == 403
+        for papel in ("administrativo", "comercial"):
+            entrar(cliente, equipe[papel])
+            assert "valores_fixos" not in cliente.get(rota).json()[0]
+            proibido = cliente.put(f"{rota}/excelsior", json=dados)
+            assert proibido.status_code == 403
+        par = f"{BASE}/pares/{cadastro[1]}"
+        assert cliente.post(f"{par}/aviso", json={"em": "2026-12-02T12:00:00Z"}).status_code == 403
         entrar(cliente, equipe["gestor"])
+        ausente = cliente.put(f"{rota}/inexistente", json=dados)
+        assert ausente.status_code == 404
+        assert ausente.json() == proibido.json()
         assert cliente.get(rota).json()[0]["valores_fixos"] == {"teste": True}
         assert cliente.put(f"{rota}/excelsior", json=dados).json() == {"versao": 2}
         assert cliente.get(rota).json()[0]["versao"] == 2
-        par = f"{BASE}/pares/{cadastro[1]}"
-        assert cliente.get(f"{BASE}/pedidos/{cadastro[0]}/bancarios").status_code == 200
+
+
+def test_corretor_sem_acesso(
+    cadastro: tuple[UUID, UUID], owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    comercial = equipe["comercial"]
+    with owner_engine.begin() as conn:
+        corretor_id = inserir_corretor(conn, comercial.tenant, comercial.id, "100000001")
+    corretor = Pessoa(
+        owner_engine, comercial.tenant, "corretor@exemplo.test", "corretor", corretor_id
+    )
+    pedido = f"{BASE}/pedidos/{cadastro[0]}"
+    par = f"{BASE}/pares/{cadastro[1]}"
+    with novo_cliente() as cliente:
+        entrar(cliente, corretor)
+        for rota in (
+            f"{BASE}/pares",
+            pedido,
+            f"{pedido}/bancarios",
+            f"{BASE}/resumo",
+            f"{BASE}/config",
+        ):
+            assert cliente.get(rota).status_code == 403
+        assert cliente.post(f"{par}/status", json={"para": "em_analise"}).status_code == 403
+        assert cliente.post(f"{par}/aviso", json={"em": "2026-12-02T12:00:00Z"}).status_code == 403
+        assert (
+            cliente.put(
+                f"{BASE}/config/excelsior", json={"valores_fixos": {}, "requisitos": REQUISITOS}
+            ).status_code
+            == 403
+        )
+
+
+def test_logs_e_respostas_422_sem_dados_sensiveis(
+    cadastro: tuple[UUID, UUID], equipe: dict[str, Pessoa], logs: Captura
+) -> None:
+    pedido = f"{BASE}/pedidos/{cadastro[0]}"
+    par = f"{BASE}/pares/{cadastro[1]}"
+    marcadores = (EMAIL, FONE, CONTA, PIX)
+    valor = " ".join(marcadores)
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["gestor"])
+        leituras = [
+            cliente.get(pedido),
+            cliente.get(f"{BASE}/pares", params={"q": valor}),
+            cliente.get(f"{pedido}/bancarios"),
+        ]
+        assert all(resposta.status_code == 200 for resposta in leituras)
         respostas = [
-            cliente.post(f"{par}/status", json={"para": " ".join(marcadores)}),
-            cliente.put(f"{rota}/excelsior", json={**dados, "requisitos": {"campos": marcadores}}),
+            cliente.post(f"{par}/status", json={"para": "em_analise", "extra": valor}),
+            cliente.post(f"{par}/aviso", json={"em": "2026-12-02T12:00:00Z", "extra": valor}),
+            cliente.put(
+                f"{BASE}/config/excelsior",
+                json={"valores_fixos": {}, "requisitos": REQUISITOS, "envio_real_ativo": valor},
+            ),
         ]
         for resposta in respostas:
             assert resposta.status_code == 422
+            assert resposta.json()["detail"][0]["type"] == "extra_forbidden"
             assert all(marcador not in resposta.text for marcador in marcadores)
-    assert any(record.name == "app.acesso" for record in caplog.records)
-    assert all(marcador not in caplog.text for marcador in marcadores)
+    acessos = {
+        linha["request_id"]: linha["status"]
+        for linha in logs.linhas()
+        if linha["logger"] == "app.acesso"
+    }
+    for resposta in leituras + respostas:
+        assert acessos[resposta.headers["X-Request-ID"]] == resposta.status_code
+    assert all(marcador not in logs.texto for marcador in marcadores)
+
+
+def test_mascara_chaves_bancarias(logs: Captura) -> None:
+    logging.getLogger("app.teste").info(
+        "Teste bancário",
+        extra={"conta": CONTA, "agencia": "1234", "digito": "9", "pix_chave": PIX},
+    )
+    linha = logs.linhas()[-1]
+    assert all(linha[chave] == "[omitido]" for chave in ("conta", "agencia", "digito", "pix_chave"))
+
+
+@pytest.mark.parametrize("sufixo", ["status", "aviso"])
+@pytest.mark.parametrize("observacao", ["a" * 2001, "texto\x00fictício"])
+def test_observacao_invalida(
+    cadastro: tuple[UUID, UUID], equipe: dict[str, Pessoa], sufixo: str, observacao: str
+) -> None:
+    dados = {"para": "em_analise"} if sufixo == "status" else {"em": "2026-12-02T12:00:00Z"}
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["gestor"])
+        resposta = cliente.post(
+            f"{BASE}/pares/{cadastro[1]}/{sufixo}", json={**dados, "observacao": observacao}
+        )
+    assert resposta.status_code == 422
+
+
+@pytest.mark.parametrize("valor", ['"fictício\\u0000"', '{"aninhado": [NaN]}'])
+def test_config_json_invalido(
+    cadastro: tuple[UUID, UUID], equipe: dict[str, Pessoa], valor: str
+) -> None:
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["gestor"])
+        resposta = cliente.put(
+            f"{BASE}/config/excelsior",
+            content='{"valores_fixos": {"teste": '
+            + valor
+            + '}, "requisitos": '
+            + json.dumps(REQUISITOS)
+            + "}",
+            headers={"Content-Type": "application/json"},
+        )
+    assert resposta.status_code == 422
+    if "NaN" in valor:
+        assert resposta.json()["detail"] == {"campo": "valores_fixos"}
