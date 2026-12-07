@@ -1,0 +1,316 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { App } from '../../App';
+
+// Só dados fictícios.
+const PEDIDO_ID = 'aaaaaaaa-0000-4000-8000-000000000001';
+const PAR_ANALISE = 'bbbbbbbb-0000-4000-8000-000000000001';
+const PAR_INDET = 'bbbbbbbb-0000-4000-8000-000000000002';
+
+type Papel = 'gestor' | 'administrativo' | 'comercial';
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+function par(id: string, seguradora: string, status: string) {
+  return {
+    id,
+    pedido_id: PEDIDO_ID,
+    seguradora,
+    cnpj: '11444777000161',
+    status,
+    responsavel_id: null,
+    protocolo_seguradora: null,
+    corretor_avisado_em: null,
+    corretor_avisado_obs: null,
+    criado_em: '2026-12-01T12:00:00Z',
+    atualizado_em: '2026-12-02T12:00:00Z',
+    historico: [
+      {
+        id: 1,
+        par_id: id,
+        de: null,
+        para: 'pendente',
+        usuario_id: null,
+        origem: 'portal',
+        observacao: null,
+        criado_em: '2026-12-01T12:00:00Z',
+      },
+    ],
+  };
+}
+
+function pedido(papel: Papel) {
+  const interno = papel !== 'comercial';
+  return {
+    id: PEDIDO_ID,
+    protocolo: 'CAD-2026-0001',
+    cnpj: '11444777000161',
+    razao_social: 'CORRETORA FICTÍCIA DE TESTE LTDA',
+    susep: '202012345',
+    cep: '29000000',
+    logradouro: 'Rua Exemplo',
+    numero: '100',
+    complemento: null,
+    bairro: 'Centro',
+    cidade: 'Vitória',
+    uf: 'ES',
+    contato_nome: 'Fulano de Teste',
+    email: 'contato@exemplo.test',
+    telefone: '27900000000',
+    whatsapp: null,
+    multicalculo: [],
+    foco: ['auto'],
+    producao_ano: null,
+    simples: true,
+    aliquota_iss: null,
+    inscricao_municipal: null,
+    origem: 'portal',
+    duplicado_de: null,
+    autopreenchimento_falhou: false,
+    requisitos_versao: {},
+    corretor_id: null,
+    responsavel_id: null,
+    token_expira_em: null,
+    token_revogado_em: null,
+    criado_em: '2026-12-01T12:00:00Z',
+    pares: [par(PAR_ANALISE, 'excelsior', 'em_analise'), par(PAR_INDET, 'axa', 'envio_indeterminado')],
+    aceite: interno
+      ? {
+          id: 'cccccccc-0000-4000-8000-000000000001',
+          termo_versao: 'v1',
+          itens: [],
+          texto_sha256: 'x'.repeat(64),
+          seguradoras_ciencia: ['excelsior'],
+          aceito_em: '2026-12-01T12:00:00Z',
+        }
+      : null,
+    documentos: interno
+      ? [
+          {
+            id: 'dddddddd-0000-4000-8000-000000000001',
+            tipo: 'contrato_social',
+            mime: 'application/pdf',
+            tamanho: 204800,
+            sha256: 'y'.repeat(64),
+            situacao: 'ok',
+            excluir_em: null,
+            criado_em: '2026-12-01T12:00:00Z',
+          },
+        ]
+      : null,
+  };
+}
+
+const CONFIG = [
+  {
+    seguradora: 'excelsior',
+    requisitos: { campos: ['susep'], documentos: [{ tipo: 'contrato_social', max: 1 }] },
+    versao: 3,
+    disparo_automatico: false,
+    envio_real_ativo: false,
+  },
+];
+
+interface Opcoes {
+  papel: Papel;
+  status?: (body: unknown) => Response;
+  bancarios?: () => Response;
+  salvarConfig?: () => Response;
+}
+
+function mockApi({ papel, status, bancarios, salvarConfig }: Opcoes) {
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = typeof input === 'string' ? input : input.toString();
+    const method = init?.method ?? 'GET';
+    if (url.endsWith('/auth/me')) {
+      return json({ id: 'u-1', nome: 'Pessoa Teste', email: 'pessoa@exemplo.test', papel });
+    }
+    if (url.includes('/cadastros/pares?')) {
+      return json({
+        itens: [
+          {
+            par_id: PAR_ANALISE,
+            pedido_id: PEDIDO_ID,
+            protocolo: 'CAD-2026-0001',
+            cnpj: '11444777000161',
+            razao_social: 'CORRETORA FICTÍCIA DE TESTE LTDA',
+            seguradora: 'excelsior',
+            status: 'em_analise',
+            atualizado_em: '2026-12-02T12:00:00Z',
+            corretor_avisado_em: null,
+            duplicado: true,
+          },
+        ],
+        total: 1,
+      });
+    }
+    if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/bancarios`)) {
+      return bancarios ? bancarios() : json({}, 500);
+    }
+    if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}`)) {
+      return json(pedido(papel));
+    }
+    if (url.includes('/status') && method === 'POST') {
+      return status ? status(JSON.parse(String(init?.body))) : json({}, 500);
+    }
+    if (url.endsWith('/cadastros/config') && method === 'GET') {
+      const base = papel === 'gestor' ? CONFIG.map((c) => ({ ...c, valores_fixos: { origem: 'Google' } })) : CONFIG;
+      return json(base);
+    }
+    if (url.includes('/cadastros/config/') && method === 'PUT') {
+      return salvarConfig ? salvarConfig() : json({ versao: 4 });
+    }
+    return new Response(null, { status: 404 });
+  });
+}
+
+async function abrirPedido(opcoes: Opcoes) {
+  window.history.replaceState(null, '', `/cadastros/pedidos/${PEDIDO_ID}`);
+  const spy = mockApi(opcoes);
+  render(<App />);
+  await screen.findByRole('heading', { name: 'CORRETORA FICTÍCIA DE TESTE LTDA' });
+  return spy;
+}
+
+function cardDe(nome: string): HTMLElement {
+  return screen.getByRole('heading', { name: nome, level: 3 }).closest('section')!;
+}
+
+describe('Cadastros — telas internas (spec 017d)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('lista pares com filtros, selo de duplicado e link no menu', async () => {
+    window.history.replaceState(null, '', '/cadastros');
+    const spy = mockApi({ papel: 'comercial' });
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Pedidos recebidos' })).toBeInTheDocument();
+    expect(await screen.findByText('CORRETORA FICTÍCIA DE TESTE LTDA')).toBeInTheDocument();
+    expect(screen.getByText('Duplicado — revisar')).toBeInTheDocument();
+    expect(screen.getByText('11.444.777/0001-61')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Cadastros' })).toHaveAttribute('aria-current', 'page');
+
+    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'pendente' } });
+    await waitFor(() =>
+      expect(
+        spy.mock.calls.some(([u]) => String(u).includes('status=pendente') && String(u).includes('pagina=1')),
+      ).toBe(true),
+    );
+  });
+
+  it('comercial não vê dados bancários, ações nem aceite', async () => {
+    await abrirPedido({ papel: 'comercial' });
+    expect(screen.queryByRole('button', { name: /dados bancários/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Mudar status' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Registrar aviso' })).not.toBeInTheDocument();
+    expect(screen.getByText(/visíveis só para gestor e administrativo/)).toBeInTheDocument();
+  });
+
+  it('oferece só as transições válidas para o par em análise', async () => {
+    await abrirPedido({ papel: 'gestor' });
+    expect(screen.getByText('contrato_social')).toBeInTheDocument();
+
+    fireEvent.click(within(cardDe('Excelsior')).getByRole('button', { name: 'Mudar status' }));
+    const dialogo = await screen.findByRole('dialog');
+    const opcoes = within(dialogo)
+      .getAllByRole('radio')
+      .map((r) => (r as HTMLInputElement).value);
+    expect(opcoes).toEqual(['documentacao_incompleta', 'pronto_para_envio', 'recusado', 'cancelado']);
+  });
+
+  it('envio indeterminado exige observação e só volta para pronto para envio', async () => {
+    const spy = await abrirPedido({ papel: 'administrativo', status: () => json({}, 500) });
+    fireEvent.click(within(cardDe('AXA')).getByRole('button', { name: 'Mudar status' }));
+    const dialogo = await screen.findByRole('dialog');
+    const radios = within(dialogo).getAllByRole('radio');
+    expect(radios.map((r) => (r as HTMLInputElement).value)).toEqual(['pronto_para_envio']);
+
+    fireEvent.click(radios[0]!);
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Confirmar' }));
+    expect(await within(dialogo).findByRole('alert')).toHaveTextContent(/o que foi visto/);
+    expect(spy.mock.calls.some(([u]) => String(u).includes('/status'))).toBe(false);
+  });
+
+  it('409 mostra conflito e recarrega o pedido', async () => {
+    const spy = await abrirPedido({
+      papel: 'gestor',
+      status: () => json({ codigo: 'transicao_invalida' }, 409),
+    });
+    const leiturasAntes = spy.mock.calls.filter(([u]) => String(u).endsWith(`/pedidos/${PEDIDO_ID}`)).length;
+
+    fireEvent.click(within(cardDe('Excelsior')).getByRole('button', { name: 'Mudar status' }));
+    const dialogo = await screen.findByRole('dialog');
+    fireEvent.click(within(dialogo).getByRole('radio', { name: 'Pronto para envio' }));
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Confirmar' }));
+
+    expect(await within(dialogo).findByRole('alert')).toHaveTextContent(/status mudou/);
+    await waitFor(() =>
+      expect(
+        spy.mock.calls.filter(([u]) => String(u).endsWith(`/pedidos/${PEDIDO_ID}`)).length,
+      ).toBeGreaterThan(leiturasAntes),
+    );
+  });
+
+  it('403 ao mudar status mostra sem permissão', async () => {
+    await abrirPedido({ papel: 'administrativo', status: () => json({ detail: 'Sem permissão' }, 403) });
+    fireEvent.click(within(cardDe('Excelsior')).getByRole('button', { name: 'Mudar status' }));
+    const dialogo = await screen.findByRole('dialog');
+    fireEvent.click(within(dialogo).getByRole('radio', { name: 'Recusado' }));
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Confirmar' }));
+    expect(await within(dialogo).findByRole('alert')).toHaveTextContent(/não tem permissão/);
+  });
+
+  it('dados bancários só são lidos depois de confirmar o aviso de auditoria', async () => {
+    const bancarios = vi.fn(() =>
+      json({ banco_codigo: '001', agencia: '0000', conta: '12345', digito: '6', pix_tipo: null, pix_chave: null }),
+    );
+    await abrirPedido({ papel: 'administrativo', bancarios });
+    fireEvent.click(screen.getByRole('button', { name: 'Ver dados bancários' }));
+    const dialogo = await screen.findByRole('dialog');
+    expect(within(dialogo).getByText(/fica registrada na auditoria/)).toBeInTheDocument();
+    expect(bancarios).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Ver dados e registrar leitura' }));
+    expect(await within(dialogo).findByText('12345')).toBeInTheDocument();
+    expect(bancarios).toHaveBeenCalledTimes(1);
+  });
+
+  it('configuração: comercial só lê; gestor edita e vê valores fixos', async () => {
+    window.history.replaceState(null, '', '/cadastros/configuracao');
+    mockApi({ papel: 'comercial' });
+    const { unmount } = render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Excelsior' })).toBeInTheDocument();
+    expect(screen.getByText('Versão 3')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Editar' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Valores fixos')).not.toBeInTheDocument();
+    unmount();
+    vi.restoreAllMocks();
+
+    window.history.replaceState(null, '', '/cadastros/configuracao');
+    mockApi({ papel: 'gestor', salvarConfig: () => json({ detail: 'Sem permissão' }, 403) });
+    render(<App />);
+    expect(await screen.findByText('Valores fixos')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar nova versão' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/não tem permissão/);
+  });
+
+  it('configuração recusa JSON inválido sem chamar a API', async () => {
+    window.history.replaceState(null, '', '/cadastros/configuracao');
+    const spy = mockApi({ papel: 'gestor' });
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Editar' }));
+    fireEvent.change(screen.getByLabelText('Requisitos (JSON)'), { target: { value: '[1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar nova versão' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/objeto JSON válido/);
+    expect(screen.getByLabelText('Requisitos (JSON)')).toHaveAttribute('aria-invalid', 'true');
+    expect(spy.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
+  });
+});
