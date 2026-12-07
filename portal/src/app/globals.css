@@ -58,3 +58,5 @@ details > summary::-webkit-details-marker { display: none; }
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; transition-duration: .01ms !important; }
 }
+html:has(#etapa-dados) { scroll-padding-top: 11rem; }
+@media (min-width: 1024px) { html:has(#etapa-dados) { scroll-padding-top: 8rem; } }

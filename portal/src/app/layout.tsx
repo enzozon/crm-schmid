@@ -10,17 +10,15 @@ const publicSans = Public_Sans({ subsets: ["latin"], display: "swap", variable: 
 
 export const metadata: Metadata = {
   metadataBase: new URL(site.url),
-  title: { default: "Assessoria de seguros em Vitória (ES) para corretoras | Schmid", template: "%s | Schmid Assessoria de Seguros" },
+  title: { default: "Assessoria de seguros em Vitória (ES) para corretoras | Schmid", template: "%s | Schmid" },
   description: site.description,
   applicationName: site.name,
   icons: { icon: { url: site.logo.src, type: "image/png" } },
   robots: { index: true, follow: true },
-  alternates: { canonical: "/" },
   openGraph: {
     type: "website",
     locale: "pt_BR",
     siteName: site.name,
-    url: "/",
     images: [{ url: "/og.jpg", width: 1200, height: 630, alt: "Equipe da Schmid Assessoria de Seguros no escritório em Vitória" }],
   },
   twitter: { card: "summary_large_image" },

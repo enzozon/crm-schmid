@@ -31,7 +31,7 @@ export default function Home() {
     <section aria-labelledby="hero-title" className="border-b border-line">
       <div className="wrap grid gap-10 pb-12 pt-10 sm:pt-14 lg:grid-cols-12 lg:items-center lg:gap-8 lg:py-20">
         <div className="lg:col-span-7">
-          <h1 id="hero-title" className="t-display max-w-[16ch]">Assessoria de seguros para corretoras em Vitória (ES)</h1>
+          <h1 id="hero-title" className="t-display max-w-[17ch]">Assessoria de seguros para corretoras em Vitória (ES)</h1>
           <p className="t-lead mt-6 max-w-[52ch]">Cadastre sua corretora nas seguradoras parceiras da Schmid, como Zurich, Mapfre e Bradesco Seguros, e conte com uma equipe que apoia cotação, negociação e riscos especiais.</p>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
             <Button asChild size="lg" className="w-full sm:w-auto"><Link href={primaryCta.href}>{primaryCta.label}<ArrowRight aria-hidden="true" className="size-5" /></Link></Button>

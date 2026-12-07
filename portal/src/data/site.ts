@@ -16,10 +16,10 @@ export const site = {
 } as const;
 
 export const navigation = [
-  { label: "Para corretoras", href: "/corretores" },
-  { label: "Seguradoras", href: "/seguradoras" },
-  { label: "Sobre nós", href: "/sobre" },
-  { label: "Contato", href: "/contato" },
+  { label: "Para corretoras", short: "Corretoras", href: "/corretores" },
+  { label: "Seguradoras", short: "Seguradoras", href: "/seguradoras" },
+  { label: "Sobre nós", short: "Sobre", href: "/sobre" },
+  { label: "Contato", short: "Contato", href: "/contato" },
 ] as const;
 
 export const primaryCta = { label: "Quero ser parceira", href: "/cadastro" } as const;
