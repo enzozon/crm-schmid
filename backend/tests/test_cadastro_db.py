@@ -56,6 +56,7 @@ FUNCOES = (
     "cadastro_ler_bancarios(uuid)",
     "publico_requisitos()",
     "publico_criar_pedido(jsonb, bytea)",
+    "publico_evento(text, text)",  # 0019 (spec 017e)
 )
 PROTOCOLO = re.compile(r"^[0-9A-F]{10}$")
 # regra 14: códigos dos itens obrigatórios do aceite (spec 017a)
@@ -545,9 +546,10 @@ def test_par_vencedor_finalizado_durante_a_espera_nao_deixa_pedido_orfao(
 # --- permissões de crm_publico ---
 
 
-def _migracao_0017() -> Any:
-    caminho = BACKEND / "alembic" / "versions" / "0017_cadastro_seguradoras.py"
-    spec = importlib.util.spec_from_file_location("migracao_0017", caminho)
+def _migracao_inventario() -> Any:
+    """A última migração que redefine o inventário do crm_publico (0019, spec 017e)."""
+    caminho = BACKEND / "alembic" / "versions" / "0019_publico_evento.py"
+    spec = importlib.util.spec_from_file_location("migracao_0019", caminho)
     assert spec is not None and spec.loader is not None
     modulo = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(modulo)
@@ -555,8 +557,8 @@ def _migracao_0017() -> Any:
 
 
 def _inventario(owner_engine: Engine, preparo: str = "", papel: str = "crm_publico") -> str | None:
-    """Roda o inventário da 0017 numa transação desfeita; devolve a mensagem de erro."""
-    sql = _migracao_0017().INVENTARIO.replace("crm_publico", papel)
+    """Roda o inventário atual numa transação desfeita; devolve a mensagem de erro."""
+    sql = _migracao_inventario().INVENTARIO.replace("crm_publico", papel)
     with owner_engine.connect() as conn:
         try:
             if preparo:
@@ -706,8 +708,8 @@ def test_crm_publico_executa_so_as_publico(owner_engine: Engine, cad: Cad) -> No
     with owner_engine.connect() as conn:
         publico = list(conn.execute(text(sql), {"r": "crm_publico"}).scalars())
         app = set(conn.execute(text(sql), {"r": "crm_app"}).scalars())
-    assert publico == ["publico_criar_pedido", "publico_requisitos"]
-    assert not app & {"publico_criar_pedido", "publico_requisitos"}
+    assert publico == ["publico_criar_pedido", "publico_evento", "publico_requisitos"]
+    assert not app & {"publico_criar_pedido", "publico_evento", "publico_requisitos"}
 
 
 # --- isolamento por tenant e D4 ---
