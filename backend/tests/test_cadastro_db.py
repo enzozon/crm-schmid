@@ -235,6 +235,19 @@ def test_criar_pedido_gera_pares_pendentes_com_historico(
     assert banco["conta"] == "56789" and banco["pix_chave"] is None
 
 
+def test_criar_pedido_aceita_pix_sem_conta(
+    owner_engine: Engine, publico_engine: Engine, cad: Cad
+) -> None:
+    pix = {"pix_tipo": "email", "pix_chave": "pix@exemplo.com"}
+    protocolo = criar(publico_engine, dados(bancario=pix))
+    assert PROTOCOLO.fullmatch(protocolo)
+    with owner_engine.connect() as conn:
+        banco = conn.execute(text("SELECT * FROM pedido_dados_bancarios")).mappings().one()
+    assert banco["pix_tipo"] == pix["pix_tipo"]
+    assert banco["pix_chave"] == pix["pix_chave"]
+    assert banco["conta"] is None
+
+
 def test_reenvio_vira_duplicado_sem_mudar_o_antigo(
     owner_engine: Engine, publico_engine: Engine, cad: Cad
 ) -> None:
