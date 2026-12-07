@@ -122,6 +122,16 @@ jobs:
           DATABASE_URL="$MIGRATION_DATABASE_URL" uv run alembic upgrade head
           DATABASE_URL="$MIGRATION_DATABASE_URL" uv run alembic downgrade base
           DATABASE_URL="$MIGRATION_DATABASE_URL" uv run alembic upgrade head
+      - name: caddy para o teste de ingresso (spec 017e), mesma versão do deploy/local/mise.toml
+        run: |
+          v=2.11.9
+          cd "$RUNNER_TEMP"
+          base="https://github.com/caddyserver/caddy/releases/download/v${v}"
+          curl -fsSLO "$base/caddy_${v}_linux_amd64.tar.gz"
+          curl -fsSLO "$base/caddy_${v}_checksums.txt"
+          grep " caddy_${v}_linux_amd64.tar.gz$" "caddy_${v}_checksums.txt" | sha512sum -c -
+          tar -xzf "caddy_${v}_linux_amd64.tar.gz" caddy
+          echo "CADDY=$RUNNER_TEMP/caddy" >> "$GITHUB_ENV"
       - run: uv run pytest -q
 
   frontend:

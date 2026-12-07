@@ -48,6 +48,9 @@ desenvolvimento (por exemplo `python3 -c "import secrets; print(secrets.token_ur
 - `DOMINIO_EMAIL_INTERNO=tschmid.com.br`
 - `TOTP_ENCRYPTION_KEYS`
 - `TOTP_ENCRYPTION_KEY_ID`
+- `PUBLICO_DATABASE_URL` (papel `crm_publico`, banco `crm_producao`; spec 017e, portal público)
+- `TURNSTILE_SECRET_KEY` (chave secreta do widget Turnstile do portal; sem ela, a API pública
+  responde 503)
 
 `~/.config/secrets/crm-producao-migracao.env` (lido só pelos scripts `atualizar.sh` e
 `carregar_dados.sh`, nunca pela API):
@@ -135,6 +138,34 @@ journalctl --user -u crm-cloudflared -n 20     # procure "Registered tunnel conn
 Teste numa janela anônima: um e-mail de fora tem de ser barrado antes do CRM; um da equipe
 recebe o código, entra e vê o login do CRM (senha + 2FA). Se o e-mail de fora passar, pare o
 túnel (`systemctl --user stop crm-cloudflared`) e revise o Access.
+
+### 5.4 API pública do portal (spec 017e), fora do Access
+
+A landing fica no Cloudflare (`hero.tschmid.com.br`); só a API pública passa pelo notebook, num
+host próprio **sem** Access. O Caddy atende esse host só em `/api/publico/*` (o resto é 404) e o
+host do CRM não atende `/api/publico`.
+
+1. Papel do banco (se ainda não existir; senha nova, só no cofre): `CREATE ROLE crm_publico LOGIN PASSWORD
+   '...' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;` como superusuário do
+   cluster, antes de migrar a 0017.
+2. **Turnstile > Add widget:** hostname `hero.tschmid.com.br`; a site key vai para o portal, a
+   secret key para `TURNSTILE_SECRET_KEY` (seção 2).
+3. Hostname no túnel (o mesmo túnel `crm`; o Caddy separa pelo host):
+
+   ```bash
+   cd ~/.local/state/crm/deploy
+   mise x -- cloudflared tunnel route dns crm hero-api.tschmid.com.br
+   ```
+
+4. **Não** crie aplicação do Access para `hero-api.tschmid.com.br`. Confira que o Access do CRM
+   cobre só `crm.tschmid.com.br` (sem curinga `*.tschmid.com.br`).
+5. Rode o `instalar.sh` (Caddyfile novo) e reinicie `crm-api` e `crm-caddy`.
+6. Teste: `curl -i https://hero-api.tschmid.com.br/api/health` dá 404;
+   `curl -i https://hero-api.tschmid.com.br/api/publico/requisitos` dá 200 (ou 503 sem
+   `portal_inquilino`); `https://crm.tschmid.com.br/api/publico/requisitos` dá 404.
+
+A origem aceita pelo CORS é `https://hero.tschmid.com.br` (padrão de produção; `PORTAL_ORIGIN`
+troca, só em dev).
 
 ## 6. Primeira subida e carga dos dados reais
 
