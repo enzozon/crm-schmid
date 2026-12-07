@@ -285,10 +285,12 @@ async def premio_aceito(pg: Page, competencias: list[date]) -> list[dict[str, st
             raise RuntimeError("opção .XLS do Prêmio Aceito não encontrada")
         await pg.wait_for_timeout(500)
         antes = _estado_downloads()
-        await pg.evaluate(
-            "()=>[...document.querySelectorAll('button')].filter(x=>x.offsetParent&&"
-            "x.innerText.trim()==='Exportar').pop().click()"
+        achou_exp = await pg.evaluate(
+            "()=>{const b=[...document.querySelectorAll('button')].filter(x=>x.offsetParent&&"
+            "x.innerText.trim()==='Exportar').pop();if(b)b.click();return !!b}"
         )
+        if not achou_exp:
+            raise RuntimeError("botão Exportar do Prêmio Aceito não encontrado")
         baixado = await _esperar_arquivo(antes)
         destino = DL / f"PremioAceito_{competencia:%Y-%m}{baixado.suffix or '.xls'}"
         baixado.replace(destino)
