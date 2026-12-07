@@ -88,7 +88,9 @@ diagnostico() { # tipo detalhe -> título, explicação e solução (uma por lin
 abrir_issue() { # tipo [detalhe]
   local tipo=$1 detalhe=${2:-} linhas titulo corpo numero
   if [[ "$tipo" == coletor ]]; then # texto do portal/Playwright: pode trazer números e nomes
-    detalhe=$(sed -E 's/[0-9][0-9./-]{4,}[0-9]/<número>/g' <<< "${detalhe:0:800}") || return 1
+    # só a 1ª linha (sem o call log do Playwright), sem e-mails e sem números longos
+    detalhe=$(head -n 1 <<< "${detalhe:0:300}" \
+      | sed -E 's/[[:alnum:]._%+-]+@[[:alnum:].-]+/<e-mail>/g; s/[0-9][0-9 ./()-]{4,}[0-9]/<número>/g') || return 1
     [[ -n "${CRM_BRADESCO_VINCULO:-}" ]] && detalhe=${detalhe//"$CRM_BRADESCO_VINCULO"/<vínculo>}
     [[ -n "${CRM_BRADESCO_EMPRESA:-}" ]] && detalhe=${detalhe//"$CRM_BRADESCO_EMPRESA"/<empresa>}
   fi
