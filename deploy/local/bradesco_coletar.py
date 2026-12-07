@@ -241,9 +241,11 @@ async def premio_aceito(pg: Page, competencias: list[date]) -> list[dict[str, st
         if not achado or not linha[1].startswith(EMPRESA):
             continue
         competencia = date(int(achado[2]), MESES.index(achado[1].lower()) + 1, 1)
-        await pg.locator("tr", has_text=linha[0]).locator(
-            "td.mat-column-RELATORIO button"
-        ).first.click()
+        await (
+            pg.locator("tr", has_text=linha[0])
+            .locator("td.mat-column-RELATORIO button")
+            .first.click()
+        )
         await pg.wait_for_timeout(1500)
         await pg.get_by_text(".XLS", exact=True).click()
         antes = _estado_downloads()
