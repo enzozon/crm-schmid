@@ -312,8 +312,9 @@ def test_reenvio_so_cria_par_para_seguradora_sem_par_ativo(
     assert dono is not None
 
 
-def test_concorrencia_mesmo_cnpj_um_so_par_ativo(
-    owner_engine: Engine, publico_engine: Engine, cad: Cad
+@pytest.mark.parametrize("seg", ["excelsior", "bradesco"])
+def test_concorrencia_mesmo_cnpj(
+    owner_engine: Engine, publico_engine: Engine, cad: Cad, seg: str
 ) -> None:
     d = json.dumps(dados(seguradoras=("excelsior",)))
     sql = text("SELECT publico_criar_pedido(CAST(:d AS jsonb), :h)")
@@ -322,7 +323,7 @@ def test_concorrencia_mesmo_cnpj_um_so_par_ativo(
     def segunda() -> None:
         try:
             with publico_engine.begin() as conn:
-                conn.execute(sql, {"d": d, "h": os.urandom(32)})
+                conn.execute(sql, {"d": json.dumps(dados(seguradoras=(seg,))), "h": os.urandom(32)})
         except BaseException as erro:  # noqa: BLE001 (repassado ao teste)
             erros.append(erro)
 
@@ -330,11 +331,11 @@ def test_concorrencia_mesmo_cnpj_um_so_par_ativo(
         conn.execute(sql, {"d": d, "h": os.urandom(32)})
         outra = threading.Thread(target=segunda)
         outra.start()
-        time.sleep(0.5)  # a segunda espera no índice único parcial
+        time.sleep(0.5)  # a segunda espera pela trava do CNPJ
         assert outra.is_alive()
     outra.join(10)
     assert not outra.is_alive() and erros == []
-    assert len(pares(owner_engine)) == 1
+    assert len(pares(owner_engine)) == len({"excelsior", seg})
     with owner_engine.connect() as conn:
         duplicados = conn.execute(
             text("SELECT count(*) FROM pedidos_cadastro WHERE duplicado_de IS NOT NULL")
@@ -378,6 +379,17 @@ def test_concorrencia_mesmo_cnpj_um_so_par_ativo(
         {"email": "contato@exemplo"},
         {"telefone": "abc"},
         {"whatsapp": "123"},
+        {"cep": "abc"},
+        {"cep": "01001abc000"},
+        {
+            "bancario": {
+                "banco_codigo": "001",
+                "agencia": "1234",
+                "conta": "56789",
+                "digito": "0",
+                "pix_chave": "pix@exemplo.com",
+            }
+        },
         {"bancario": {"banco_codigo": "001", "agencia": 1234, "conta": "56789", "digito": "0"}},
         {"bancario": {"pix_tipo": "cpf", "pix_chave": "123"}},
         {"bancario": {"pix_tipo": "cnpj", "pix_chave": "1234567800019"}},
@@ -413,6 +425,9 @@ def test_concorrencia_mesmo_cnpj_um_so_par_ativo(
         "email_sem_dominio",
         "telefone_letras",
         "whatsapp_curto",
+        "cep_letras",
+        "cep_letras_e_digitos",
+        "pix_chave_sem_tipo_com_conta",
         "agencia_numero",
         "pix_cpf",
         "pix_cnpj",
@@ -460,6 +475,25 @@ def test_erro_do_portal_sem_dados(
     assert valor not in str(orig) and valor not in str(diag.context)
 
 
+def test_erro_nativo_do_portal_sem_detail_original(
+    owner_engine: Engine, publico_engine: Engine, cad: Cad
+) -> None:
+    sql = text("SELECT publico_criar_pedido(CAST(:d AS jsonb), :h)")
+    token = bytes.fromhex("ab" * 32)
+    params = {"d": json.dumps(dados()), "h": token}
+    with publico_engine.begin() as conn:
+        conn.execute(sql, params)
+    antes = contagens(owner_engine)
+    with pytest.raises(DBAPIError) as erro, publico_engine.begin() as conn:
+        conn.execute(sql, params)
+    diag = getattr(erro.value.orig, "diag", None)
+    assert sqlstate(erro.value) == "P0001"
+    assert diag is not None and diag.message_primary == "pedido_invalido"
+    assert diag.message_detail == "pedido"
+    assert token.hex() not in str(erro.value.orig)
+    assert contagens(owner_engine) == antes
+
+
 def test_publico_requisitos_sem_valores_fixos(publico_engine: Engine, cad: Cad) -> None:
     with publico_engine.connect() as conn:
         linhas = list(conn.execute(text("SELECT * FROM publico_requisitos()")).mappings())
@@ -470,9 +504,9 @@ def test_publico_requisitos_sem_valores_fixos(publico_engine: Engine, cad: Cad) 
 
 
 def test_par_vencedor_finalizado_durante_a_espera_nao_deixa_pedido_orfao(
-    owner_engine: Engine, publico_engine: Engine, cad: Cad
+    owner_engine: Engine, app_engine: Engine, publico_engine: Engine, cad: Cad
 ) -> None:
-    """Regra 3 x 4: o perdedor espera a trava do par; se o vencedor finaliza, ele fica com o par."""
+    """O reenvio espera a finalização e cria um novo par ativo."""
     criar(publico_engine, dados(seguradoras=("excelsior",)))
     vencedor = par_de(owner_engine, "excelsior")
     d = json.dumps(dados(seguradoras=("excelsior",)))
@@ -488,22 +522,13 @@ def test_par_vencedor_finalizado_durante_a_espera_nao_deixa_pedido_orfao(
         except BaseException as erro:  # noqa: BLE001 (repassado ao teste)
             erros.append(erro)
 
-    with owner_engine.begin() as conn:
-        conn.execute(
-            text(
-                "SELECT pg_advisory_xact_lock(hashtextextended("
-                "format('cadastro:%s:%s:%s', CAST(:t AS uuid), CAST(:c AS text), 'excelsior'), 0))"
-            ),
-            {"t": cad.tenant, "c": CNPJ_A},
-        )
+    with app_engine.begin() as conn:
+        como(conn, cad.gestor)
+        conn.execute(text(MUDAR), {"p": vencedor, "s": "cancelado", "o": None})
         outra = threading.Thread(target=perdedor)
         outra.start()
-        time.sleep(0.5)  # o perdedor espera a trava (tenant, CNPJ, seguradora)
+        time.sleep(0.5)  # espera a transação que finalizou o par liberar a trava do CNPJ
         assert outra.is_alive()
-        conn.execute(
-            text("UPDATE pedido_seguradoras SET status = 'cancelado' WHERE id = :i"),
-            {"i": vencedor},
-        )
     outra.join(10)
     assert not outra.is_alive() and erros == []
     with owner_engine.connect() as conn:
@@ -554,6 +579,13 @@ def test_inventario_passa_no_banco_migrado(owner_engine: Engine, cad: Cad) -> No
     [
         ("GRANT USAGE ON SEQUENCE seguradora_config_versoes_id_seq TO crm_publico", "sequência"),
         ("GRANT SELECT (cnpj) ON pedidos_cadastro TO crm_publico", "acessa"),
+        ("GRANT REFERENCES (cnpj) ON pedidos_cadastro TO crm_publico", "acessa"),
+        ("CREATE SCHEMA inv_teste; GRANT CREATE ON SCHEMA inv_teste TO crm_publico", "cria"),
+        (
+            "CREATE FUNCTION publico_requisitos(int) RETURNS int LANGUAGE sql AS 'SELECT 1';"
+            " GRANT EXECUTE ON FUNCTION publico_requisitos(int) TO crm_publico",
+            "publico_requisitos(integer)",
+        ),
         ("GRANT EXECUTE ON FUNCTION cnpj_valido(text) TO crm_publico", "executa"),
         (
             "CREATE SCHEMA inv_teste; CREATE FUNCTION inv_teste.f() RETURNS int"
@@ -567,7 +599,16 @@ def test_inventario_passa_no_banco_migrado(owner_engine: Engine, cad: Cad) -> No
             "acessa",
         ),
     ],
-    ids=["sequencia", "coluna", "funcao_public", "funcao_outro_schema", "tabela_outro_schema"],
+    ids=[
+        "sequencia",
+        "coluna",
+        "references_coluna",
+        "create_schema",
+        "sobrecarga",
+        "funcao_public",
+        "funcao_outro_schema",
+        "tabela_outro_schema",
+    ],
 )
 def test_inventario_falha_com_privilegio_a_mais(
     owner_engine: Engine, cad: Cad, preparo: str, esperado: str
@@ -579,6 +620,19 @@ def test_inventario_falha_com_privilegio_a_mais(
 def test_inventario_falha_com_atributo_de_papel(owner_engine: Engine, cad: Cad) -> None:
     # crm_owner tem CREATEDB: o mesmo inventário aplicado a ele tem de recusar
     erro = _inventario(owner_engine, papel="crm_owner")
+    assert erro is not None and "atributo" in erro
+
+
+def test_inventario_falha_com_replicacao(owner_engine: Engine, cad: Cad) -> None:
+    # Simula a linha do catálogo sem conceder replicação no cluster de testes.
+    erro = _inventario(
+        owner_engine,
+        "CREATE SCHEMA inv_teste;"
+        " CREATE VIEW inv_teste.pg_roles AS SELECT rolname, rolsuper, rolbypassrls,"
+        " rolcreaterole, rolcreatedb, true AS rolreplication, oid FROM pg_catalog.pg_roles"
+        " WHERE rolname = 'crm_publico';"
+        " SET LOCAL search_path = inv_teste, pg_catalog, public",
+    )
     assert erro is not None and "atributo" in erro
 
 

@@ -276,6 +276,7 @@ DECLARE
     v_tenant uuid := public.app_current_tenant();
     v_usuario uuid := public.app_current_usuario();
     v_papel public.papel_usuario := public.app_current_papel();
+    v_cnpj text;
     v_de public.status_pedido_seguradora;
     v_pedido uuid;
     v_ok boolean;
@@ -286,6 +287,14 @@ BEGIN
     IF p_para IS NULL OR p_para IN ('enviado', 'envio_indeterminado') THEN
         RAISE EXCEPTION 'transição reservada ao robô' USING ERRCODE = '22023';
     END IF;
+    SELECT s.cnpj INTO v_cnpj FROM public.pedido_seguradoras s
+     WHERE s.tenant_id = v_tenant AND s.id = p_par;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'par não encontrado' USING ERRCODE = 'P0002';
+    END IF;
+    -- Mesma trava do portal, antes da trava da linha.
+    PERFORM pg_advisory_xact_lock(
+        hashtextextended(format('cadastro:%s:%s', v_tenant, v_cnpj), 0));
     SELECT s.status, s.pedido_id INTO v_de, v_pedido FROM public.pedido_seguradoras s
      WHERE s.tenant_id = v_tenant AND s.id = p_par FOR UPDATE;
     IF NOT FOUND THEN
@@ -455,6 +464,7 @@ DECLARE
     v_pix_tipo text;
     v_pix text;
     v_texto text;
+    v_cep text;
     v_iss numeric;
     v_producao numeric;
     v_sha bytea;
@@ -562,8 +572,9 @@ BEGIN
         RAISE EXCEPTION 'valor';
     END IF;
     v_campo := 'cep';
-    v_texto := nullif(regexp_replace(coalesce(p_dados ->> 'cep', ''), '\\D', '', 'g'), '');
-    IF v_texto !~ '^\\d{{8}}$' THEN
+    v_texto := p_dados ->> 'cep';
+    v_cep := translate(v_texto, '.-', '');
+    IF v_texto !~ '^[0-9.-]+$' OR v_cep !~ '^[0-9]{{8}}$' THEN
         RAISE EXCEPTION 'valor';
     END IF;
     v_campo := 'uf';
@@ -631,13 +642,10 @@ BEGIN
     END IF;
     v_sha := decode(v_aceite ->> 'texto_sha256', 'hex');
 
-    -- regra 3: trava por (tenant, CNPJ, seguradora), em ordem (v_segs ordenado), até o fim da
-    -- transação; com ela, o par ativo lido abaixo não muda de dono entre a leitura e o INSERT
+    -- Regras 3 e 4: serializa todos os pedidos do CNPJ no tenant até o fim da transação.
     v_campo := 'seguradoras';
-    FOREACH v_seg IN ARRAY v_segs LOOP
-        PERFORM pg_advisory_xact_lock(
-            hashtextextended(format('cadastro:%s:%s:%s', v_tenant, v_cnpj, v_seg), 0));
-    END LOOP;
+    PERFORM pg_advisory_xact_lock(
+        hashtextextended(format('cadastro:%s:%s', v_tenant, v_cnpj), 0));
     -- regra 4: CNPJ com par ativo -> pedido novo "duplicado", nada antigo muda
     SELECT s.pedido_id INTO v_duplicado FROM public.pedido_seguradoras s
      WHERE s.tenant_id = v_tenant AND s.cnpj = v_cnpj AND s.status NOT IN {FINAIS}
@@ -655,7 +663,7 @@ BEGIN
         token_expira_em)
     VALUES (v_tenant, v_protocolo, v_cnpj, btrim(p_dados ->> 'razao_social'),
         nullif(btrim(p_dados ->> 'susep'), ''),
-        nullif(regexp_replace(coalesce(p_dados ->> 'cep', ''), '\\D', '', 'g'), ''),
+        v_cep,
         nullif(btrim(p_dados ->> 'logradouro'), ''), nullif(btrim(p_dados ->> 'numero'), ''),
         nullif(btrim(p_dados ->> 'complemento'), ''), nullif(btrim(p_dados ->> 'bairro'), ''),
         nullif(btrim(p_dados ->> 'cidade'), ''), nullif(upper(btrim(p_dados ->> 'uf')), ''),
@@ -716,7 +724,7 @@ DECLARE
 BEGIN
     SELECT rolname INTO v_nome FROM pg_roles
      WHERE rolname = 'crm_publico'
-       AND (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb);
+       AND (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication);
     IF FOUND THEN
         RAISE EXCEPTION 'ACL do portal: crm_publico com atributo de papel privilegiado';
     END IF;
@@ -728,13 +736,22 @@ BEGIN
         RAISE EXCEPTION 'ACL do portal: crm_publico é membro de %', v_nome;
     END LOOP;
     FOR v_nome IN
+        SELECT n.nspname FROM pg_namespace n
+         WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+           AND n.nspname NOT LIKE 'pg\\_%'
+           AND has_schema_privilege('crm_publico', n.oid, 'CREATE')
+    LOOP
+        RAISE EXCEPTION 'ACL do portal: crm_publico cria objetos no esquema %', v_nome;
+    END LOOP;
+    FOR v_nome IN
         SELECT c.oid::regclass::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
            AND n.nspname NOT LIKE 'pg\\_%'
            AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
            AND (has_table_privilege('crm_publico', c.oid,
                     'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
-                OR has_any_column_privilege('crm_publico', c.oid, 'SELECT,INSERT,UPDATE'))
+                OR has_any_column_privilege('crm_publico', c.oid,
+                    'SELECT,INSERT,UPDATE,REFERENCES'))
     LOOP
         RAISE EXCEPTION 'ACL do portal: crm_publico acessa %', v_nome;
     END LOOP;
@@ -753,8 +770,9 @@ BEGIN
          WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
            AND n.nspname NOT LIKE 'pg\\_%'
            AND has_function_privilege('crm_publico', p.oid, 'EXECUTE')
-           AND NOT (n.nspname = 'public'
-                    AND p.proname IN ('publico_requisitos', 'publico_criar_pedido'))
+           AND p.oid::regprocedure::text NOT IN (
+               'public.publico_requisitos()'::regprocedure::text,
+               'public.publico_criar_pedido(jsonb, bytea)'::regprocedure::text)
            AND NOT EXISTS (SELECT 1 FROM pg_depend d
                             WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid
                               AND d.deptype = 'e')
