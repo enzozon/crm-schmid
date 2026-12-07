@@ -20,7 +20,7 @@ export const metadata: Metadata = {
 export default function CorretoresPage() {
   return <>
     <PageHero title="Parceria para corretoras de seguros" description="A Schmid abre o acesso a 14 seguradoras e apoia a corretora na cotação, na negociação e nos riscos especiais."
-      aside={<div className="photo-frame relative aspect-[958/702]"><Image src="/about/encontro-setor.webp" alt="Corretores reunidos em um encontro promovido pela Schmid" fill priority sizes="(min-width: 1024px) 400px, calc(100vw - 2.5rem)" className="object-cover" /></div>}>
+      aside={<div className="photo-frame relative aspect-[958/702]"><Image src="/about/encontro-setor.webp" alt="Participantes reunidos em um encontro profissional" fill priority sizes="(min-width: 1024px) 400px, calc(100vw - 2.5rem)" className="object-cover" /></div>}>
       <Button asChild size="lg"><Link href={primaryCta.href}>{primaryCta.label}<ArrowRight aria-hidden="true" className="size-5" /></Link></Button>
       <Button asChild size="lg" variant="outline"><Link href="#guias">Ler os guias</Link></Button>
     </PageHero>
