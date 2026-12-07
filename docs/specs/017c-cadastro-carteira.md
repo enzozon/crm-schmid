@@ -11,7 +11,7 @@ Quando um par (pedido × seguradora) vai para `concluido`, a corretora passa a e
 
 ## Regras de negócio
 
-1. **Mesma transação:** `cadastro_mudar_status(par, 'concluido', obs)` chama `cadastro_promover_carteira(par)` depois de gravar o status e o histórico. Se a promoção falhar, o status também volta.
+1. **Mesma transação:** `cadastro_mudar_status(par, 'concluido', obs)` chama `carteira_promover_pedido(par)` depois de gravar o status e o histórico. Se a promoção falhar, o status também volta.
 2. **Corretora nova** (não existe corretor do tenant com `documento = cnpj`):
    - cria `corretores` com `tipo = 'pj'`, `origem = 'forms'`, `nome = razao_social` e os campos conferidos do pedido: `susep`, `email` (minúsculo), `telefone`, `whatsapp`, endereço (`cep`, `logradouro`, `numero`, `complemento`, `bairro`, `cidade`, `uf`) e `multicalculo` (lista unida por `, `);
    - `etapa = 'ativo'` se o pedido tem SUSEP; senão `prospecto` (mesma regra do importador da planilha);
@@ -32,7 +32,7 @@ Quando um par (pedido × seguradora) vai para `concluido`, a corretora passa a e
 | auditoria_cadastro | acao | text | não | CHECK ganha `promover_carteira` |
 
 Migração `0018`:
-- cria `cadastro_promover_carteira(uuid) RETURNS uuid`: `SECURITY DEFINER`, dono `crm_owner`, `SET search_path = pg_catalog, public, pg_temp`, `REVOKE EXECUTE FROM PUBLIC`, sem grant ao `crm_app` (só a `cadastro_mudar_status` chama);
+- cria `carteira_promover_pedido(uuid) RETURNS uuid`: `SECURITY DEFINER`, dono `crm_owner`, `SET search_path = pg_catalog, public, pg_temp`, `REVOKE EXECUTE FROM PUBLIC`, sem grant ao `crm_app` (só a `cadastro_mudar_status` chama);
 - recria `cadastro_mudar_status` com a chamada (o texto vem da 0017, com uma linha a mais);
 - reversível: o downgrade restaura a função da 0017, remove a nova, apaga as linhas `promover_carteira` da auditoria e volta o CHECK. Corretores, vínculos e itens de revisão já criados ficam (são dados da carteira).
 
