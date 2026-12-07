@@ -374,6 +374,7 @@ def snapshot_bi(
     taxas: dict[str, float] | None = None,
     pct_obj: dict[str, float] | None = None,
     produtos: dict[str, tuple[float, float | None]] | None = None,
+    itens: dict[str, tuple[float, float | None]] | None = None,
 ) -> None:
     """Snapshot sintético com total do grupo por período (e por produto, no ano) e corretoras."""
     with app_engine.begin() as conn:
@@ -404,9 +405,9 @@ def snapshot_bi(
             conn.execute(
                 text(
                     "INSERT INTO producao_corretor (tenant_id, importacao_id, linha_origem,"
-                    " nome_origem, produto, periodo, realizado, pct_cresc_real)"
-                    " VALUES (app_current_tenant(), :i, :l, :n, 'total',"
-                    " CAST(:p AS periodo_producao), :r, :pct)"
+                    " nome_origem, produto, periodo, realizado, pct_cresc_real, itens,"
+                    " pct_cresc_itens) VALUES (app_current_tenant(), :i, :l, :n, 'total',"
+                    " CAST(:p AS periodo_producao), :r, :pct, :it, :pit)"
                 ),
                 {
                     "i": importacao,
@@ -415,6 +416,8 @@ def snapshot_bi(
                     "p": periodo,
                     "r": realizado,
                     "pct": (taxas or {}).get(nome, pct_corretoras),
+                    "it": (itens or {}).get(nome, (None, None))[0] if periodo == "ano" else None,
+                    "pit": (itens or {}).get(nome, (None, None))[1] if periodo == "ano" else None,
                 },
             )
         db.preparar(conn, importacao)
@@ -550,15 +553,16 @@ def test_comparativo_mensal_sem_taxa_usa_snapshot_anterior(
         [(ANTIGA, 500)],
         mensais=((ANTIGA, 100),),
     )
-    estimado = corte == "2025-12-30"
-    base = 80 * (328 / 365 if estimado else 1)
+    # issue #93: sem corte equivalente nem snapshot de nov/2025, sem base mensal
+    outro_mes = corte == "2025-12-30"
     with novo_cliente() as cliente:
         entrar(cliente, gestor)
         resposta = cliente.get(f"{BASE}/comparativo")
         assert resposta.status_code == 200, resposta.text
         dados = resposta.json()
-        assert dados["kpis"]["variacao_mes_pct"] == pytest.approx(100 * (100 - base) / base)
-        assert ("Variação mensal com base estimada" in dados["nota_metodo"]) == estimado
+        esperado = None if outro_mes else pytest.approx(100 * (100 - 80) / 80)
+        assert dados["kpis"]["variacao_mes_pct"] == esperado
+        assert "Variação mensal com base estimada" not in dados["nota_metodo"]
 
 
 @pytest.mark.parametrize("pct", [-100, -110])
