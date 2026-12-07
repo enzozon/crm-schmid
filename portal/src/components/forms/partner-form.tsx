@@ -316,7 +316,9 @@ export function PartnerForm() {
 
         {/* A prévia não deve enviar dados, mesmo antes de o JavaScript carregar. */}
         <form ref={form} method="dialog" noValidate onSubmit={validateForm} onBlur={onBlur}
-          onInput={() => { setValidated(false); refresh(); }} onChange={refresh}
+          onInput={() => { setValidated(false); refresh(); }}
+          // A escolha pode montar ou desmontar um campo obrigatório neste render.
+          onChange={() => { requestAnimationFrame(refresh); }}
           className="space-y-14 lg:col-span-8 lg:col-start-5">
           {summary > 0 && Object.keys(errors).length > 0 && (
             <div ref={summaryRef} tabIndex={-1} role="alert" className="rounded-xs border border-danger bg-danger/5 px-5 py-4">
