@@ -3,7 +3,7 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 from json import dumps
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
@@ -42,6 +42,8 @@ def erros_cadastro(*, campo: str | None = None, config: bool = False) -> Iterato
             raise indisponivel(403) from None
         if estado == "P0002" or (config and estado == "23503"):
             raise indisponivel() from None
+        if config and estado == "22P05":
+            raise HTTPException(422, detail="JSON inválido") from None
         if campo is not None and estado in {"22023", "22007", "22008", "22P02"}:
             raise HTTPException(422, detail={"campo": campo}) from None
         raise
@@ -117,6 +119,13 @@ def listar_config(db: DbDep, usuario: InternoDep) -> list[s.ConfigGestor | s.Con
     return q.config(db, gestor=usuario.papel == "gestor")
 
 
+def serializar_config(dados: dict[str, Any], campo: str) -> str:
+    try:
+        return dumps(dados, allow_nan=False)
+    except ValueError:
+        raise HTTPException(422, detail={"campo": campo}) from None
+
+
 @router.put("/config/{seguradora}", dependencies=[Depends(_gestor)], responses={404: {}})
 def salvar_config(
     seguradora: Annotated[str, Path(max_length=100)], dados: s.SalvarConfig, db: DbDep
@@ -129,8 +138,8 @@ def salvar_config(
             ),
             {
                 "seguradora": seguradora,
-                "fixos": dumps(dados.valores_fixos),
-                "req": dumps(dados.requisitos),
+                "fixos": serializar_config(dados.valores_fixos, "valores_fixos"),
+                "req": serializar_config(dados.requisitos, "requisitos"),
             },
         ).scalar_one()
     return s.NovaVersao(versao=versao)
