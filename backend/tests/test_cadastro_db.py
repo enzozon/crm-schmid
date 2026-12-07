@@ -674,7 +674,7 @@ def test_salvar_config_so_gestor_versiona(
             {"t": cad.tenant},
         ).one()
         anterior = conn.execute(
-            text("SELECT versao, requisitos, salvo_por FROM seguradora_config_versoes")
+            text("SELECT versao, requisitos, substituida_por FROM seguradora_config_versoes")
         ).one()
         acao = conn.execute(text("SELECT acao, seguradora FROM auditoria_cadastro")).one()
     assert tuple(atual) == (2, NOVOS_REQUISITOS, {"x": 1})
