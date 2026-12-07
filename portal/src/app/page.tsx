@@ -89,7 +89,7 @@ export default function Home() {
     <section aria-labelledby="equipe" className="section bg-mist">
       <div className="wrap">
         <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-          <SectionHeading id="equipe" title="A equipe que atende a sua corretora" description="Cada carteira e cada seguradora tem uma pessoa responsável. Você sabe com quem fala." />
+          <SectionHeading id="equipe" title="A equipe que atende a sua corretora" description="Cada pessoa da equipe cuida de seguradoras específicas. Você sabe com quem fala." />
           <Link href="/sobre#equipe" className="link inline-flex min-h-11 shrink-0 items-center">Ver o que cada um faz</Link>
         </div>
         <div className="mt-12"><TeamGrid /></div>

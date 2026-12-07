@@ -9,7 +9,7 @@ export const partnershipBenefits = [
   { title: "Acesso a 14 seguradoras", description: "Zurich, Mapfre, Bradesco Seguros, Sompo, AXA, MetLife e outras. Você escolhe as de interesse no mesmo cadastro." },
   { title: "Ajuda para cotar e negociar", description: "A equipe tira dúvidas de produto, apoia cotações e negociações e orienta a aplicação de descontos." },
   { title: "Riscos especiais com análise dedicada", description: "Um especialista estuda a operação, identifica os riscos e consulta as seguradoras parceiras por cobertura." },
-  { title: "Atendimento por carteira e seguradora", description: "Cada carteira e cada seguradora tem uma pessoa responsável na equipe, que você conhece pelo nome." },
+  { title: "Atendimento por carteira e seguradora", description: "Cada pessoa da equipe cuida de seguradoras específicas, e você sabe pelo nome com quem fala." },
 ] as const;
 
 export const requiredDocuments = [
