@@ -26,7 +26,19 @@ FALHA = "[log omitido: falha no mascaramento]"
 ORIGENS_RUIDOSAS = ("sqlalchemy.engine", "sqlalchemy.pool", "httpx", "httpcore")
 
 _SEGREDO = re.compile(r"senha|password|token|secret|segredo|authorization|cookie|crm_sessao")
-_NOME = frozenset({"nome", "nome_segurado", "segurado", "segurado_nome", "cliente"})
+_NOME = frozenset(
+    {
+        "nome",
+        "nome_segurado",
+        "segurado",
+        "segurado_nome",
+        "cliente",
+        "conta",
+        "agencia",
+        "digito",
+        "pix_chave",
+    }
+)
 _TELEFONE = frozenset({"telefone", "celular", "fone", "whatsapp"})
 _DOCUMENTO = frozenset({"cpf", "cnpj", "documento", "cpf_cnpj", "documento_corretor"})
 _SEM_MASCARA = frozenset({"apolice", "numero_apolice", "proposta"})  # não é dado pessoal

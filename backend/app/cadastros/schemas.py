@@ -1,0 +1,194 @@
+"""Contratos HTTP das rotas internas de cadastro."""
+
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any, Literal
+from uuid import UUID
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+
+StatusCadastro = Literal[
+    "pendente",
+    "documentacao_incompleta",
+    "em_analise",
+    "pronto_para_envio",
+    "enviado",
+    "envio_indeterminado",
+    "concluido",
+    "recusado",
+    "cancelado",
+]
+
+
+class FiltrosPares(BaseModel):
+    status: StatusCadastro | None = None
+    seguradora: str | None = Field(default=None, max_length=100)
+    desde: date | None = None
+    ate: date | None = None
+    q: str | None = Field(default=None, max_length=200)
+    pagina: int = Field(default=1, ge=1, le=2**31 - 1)
+
+
+class ItemPar(BaseModel):
+    par_id: UUID
+    pedido_id: UUID
+    protocolo: str
+    cnpj: str
+    razao_social: str
+    seguradora: str
+    status: StatusCadastro
+    atualizado_em: datetime
+    corretor_avisado_em: datetime | None
+    duplicado: bool
+
+
+class ListaPares(BaseModel):
+    itens: list[ItemPar]
+    total: int
+
+
+class Historico(BaseModel):
+    id: int
+    par_id: UUID
+    de: StatusCadastro | None
+    para: StatusCadastro
+    usuario_id: UUID | None
+    origem: Literal["interno", "portal", "robo", "importacao"]
+    observacao: str | None
+    criado_em: datetime
+
+
+class Par(BaseModel):
+    id: UUID
+    pedido_id: UUID
+    seguradora: str
+    cnpj: str
+    status: StatusCadastro
+    responsavel_id: UUID | None
+    protocolo_seguradora: str | None
+    corretor_avisado_em: datetime | None
+    corretor_avisado_obs: str | None
+    criado_em: datetime
+    atualizado_em: datetime
+
+
+class ParDetalhado(Par):
+    historico: list[Historico]
+
+
+class Aceite(BaseModel):
+    id: UUID
+    termo_versao: str
+    itens: list[str]
+    texto_sha256: str
+    seguradoras_ciencia: list[str]
+    aceito_em: datetime
+
+
+class Documento(BaseModel):
+    id: UUID
+    tipo: str
+    mime: str
+    tamanho: int
+    sha256: str
+    situacao: Literal["quarentena", "ok", "recusado"]
+    excluir_em: datetime | None
+    criado_em: datetime
+
+
+class Pedido(BaseModel):
+    id: UUID
+    protocolo: str
+    cnpj: str
+    razao_social: str
+    susep: str | None
+    cep: str | None
+    logradouro: str | None
+    numero: str | None
+    complemento: str | None
+    bairro: str | None
+    cidade: str | None
+    uf: str | None
+    contato_nome: str | None
+    email: str | None
+    telefone: str | None
+    whatsapp: str | None
+    multicalculo: list[str]
+    foco: list[str]
+    producao_ano: Decimal | None
+    simples: bool | None
+    aliquota_iss: Decimal | None
+    inscricao_municipal: str | None
+    origem: Literal["portal", "importado"]
+    duplicado_de: UUID | None
+    autopreenchimento_falhou: bool
+    requisitos_versao: dict[str, Any]
+    corretor_id: UUID | None
+    responsavel_id: UUID | None
+    token_expira_em: datetime | None
+    token_revogado_em: datetime | None
+    criado_em: datetime
+    pares: list[ParDetalhado]
+    aceite: Aceite | None
+    documentos: list[Documento] | None
+
+
+class Bancarios(BaseModel):
+    banco_codigo: str | None
+    agencia: str | None
+    conta: str | None
+    digito: str | None
+    pix_tipo: str | None
+    pix_chave: str | None
+
+
+class AlterarStatus(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    para: StatusCadastro
+    observacao: str | None = Field(default=None, max_length=2000, pattern=r"^[^\u0000]*$")
+
+
+class StatusAlterado(BaseModel):
+    par: Par
+    historico: Historico
+
+
+class TransicaoInvalida(BaseModel):
+    codigo: Literal["transicao_invalida"] = "transicao_invalida"
+
+
+class RegistrarAviso(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    em: AwareDatetime
+    observacao: str | None = Field(default=None, max_length=2000, pattern=r"^[^\u0000]*$")
+
+
+class Config(BaseModel):
+    seguradora: str
+    requisitos: dict[str, Any]
+    versao: int
+    disparo_automatico: bool
+    envio_real_ativo: bool
+
+
+class ConfigGestor(Config):
+    valores_fixos: dict[str, Any]
+
+
+class SalvarConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    valores_fixos: dict[str, Any]
+    requisitos: dict[str, Any]
+
+
+class NovaVersao(BaseModel):
+    versao: int
+
+
+class TotalStatus(BaseModel):
+    seguradora: str
+    status: StatusCadastro
+    total: int

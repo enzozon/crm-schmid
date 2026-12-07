@@ -23,6 +23,7 @@ from app.auth.mfa import validar_config as validar_chaveiro_totp
 from app.auth.rotas import router as auth_router
 from app.auth.rotas_2fa import router as auth_2fa_router
 from app.base_corretores.rotas import router as base_corretores_router
+from app.cadastros.rotas import router as cadastros_router
 from app.corretores.rotas import router as corretores_router
 from app.db import conferir_papeis
 from app.logs import configurar_logs, mascarar, request_id_var
@@ -307,6 +308,7 @@ app.include_router(base_corretores_router)
 app.include_router(producao_router)
 app.include_router(portal_router)
 app.include_router(painel_router)
+app.include_router(cadastros_router)
 
 
 class HealthOut(BaseModel):
