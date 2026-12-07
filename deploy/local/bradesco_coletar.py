@@ -274,11 +274,15 @@ async def premio_aceito(pg: Page, competencias: list[date]) -> list[dict[str, st
         if not achou:
             raise RuntimeError("botão de relatório do Prêmio Aceito não encontrado")
         await pg.wait_for_timeout(1500)
-        await pg.get_by_text(".XLS", exact=True).wait_for(state="attached")
-        await pg.evaluate(
-            "()=>{const l=[...document.querySelectorAll('label')].find(x=>x.innerText.trim()"
-            "==='.XLS');const i=l&&document.getElementById(l.htmlFor);(i||l).click()}"
+        await pg.get_by_text(".XLS", exact=True).last.wait_for(state="attached")
+        achou_xls = await pg.evaluate(
+            "()=>{const ls=[...document.querySelectorAll('label')].filter(x=>x.innerText.trim()"
+            "==='.XLS');const l=ls.filter(x=>x.offsetParent).pop()||ls.pop();"
+            "const i=l&&document.getElementById(l.htmlFor);const a=i||l;"
+            "if(a)a.click();return !!a}"
         )
+        if not achou_xls:
+            raise RuntimeError("opção .XLS do Prêmio Aceito não encontrada")
         await pg.wait_for_timeout(500)
         antes = _estado_downloads()
         await pg.evaluate(
