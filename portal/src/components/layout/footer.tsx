@@ -1,16 +1,34 @@
 import Link from "next/link";
-import { ArrowUpRight, MapPin } from "lucide-react";
 import { Brand } from "@/components/layout/brand";
-import { contactChannels, navigation, site } from "@/data/site";
+import { contactChannels, navigation, primaryCta, site } from "@/data/site";
 
 export function Footer() {
-  return <footer className="bg-[#242932] text-white">
-    <div className="container-shell grid gap-12 py-16 md:grid-cols-2 lg:grid-cols-[1.3fr_0.8fr_1.2fr_1.1fr] lg:gap-10 lg:py-20">
-      <div><Brand light /><p className="mt-7 max-w-xs text-sm leading-7 text-[#aeb5bf]">Soluções em seguros e suporte especializado para clientes e corretores parceiros.</p><p className="mt-5 text-xs font-semibold uppercase tracking-[0.18em] text-[#D8AF45]">Vitória · Espírito Santo</p></div>
-      <div><h2 className="footer-title">Navegação</h2><ul className="mt-6 space-y-3">{navigation.map(item => <li key={item.href}><Link href={item.href} className="footer-link">{item.label}</Link></li>)}</ul></div>
-      <div><h2 className="footer-title">Canais de atendimento</h2><ul className="mt-6 space-y-4">{contactChannels.map(channel => <li key={channel.email}><span className="block text-xs text-[#9fa8b4]">{channel.title}</span><a className="footer-link break-all" href={`mailto:${channel.email}`}>{channel.email}</a></li>)}</ul></div>
-      <div><h2 className="footer-title">Onde estamos</h2><p className="mt-6 flex items-start gap-2 text-sm leading-6 text-[#aeb5bf]"><MapPin className="mt-1 size-4 shrink-0 text-[#D8AF45]" />{site.address}</p><a href={site.mapsUrl} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-[#D8AF45] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D8AF45]">Ver no mapa <ArrowUpRight className="size-4" /></a></div>
+  return <footer className="on-dark bg-ink text-white">
+    <div className="wrap grid gap-12 py-16 md:grid-cols-2 lg:grid-cols-12 lg:gap-8 lg:py-20">
+      <div className="lg:col-span-4">
+        <Brand light />
+        <p className="mt-6 max-w-xs text-[0.9375rem] leading-7 text-on-dark">Assessoria de seguros para corretoras e clientes em Vitória, Espírito Santo.</p>
+        <Link href={primaryCta.href} className="mt-6 inline-flex min-h-11 items-center font-semibold text-white underline decoration-brand decoration-2 underline-offset-[6px] hover:decoration-4">{primaryCta.label}</Link>
+      </div>
+      <div className="lg:col-span-2">
+        <h2 className="text-sm font-semibold text-white">Páginas</h2>
+        <ul className="mt-4">{navigation.map(item => <li key={item.href}><Link href={item.href} className="inline-flex min-h-10 items-center text-[0.9375rem] text-on-dark transition-colors hover:text-white">{item.label}</Link></li>)}</ul>
+      </div>
+      <div className="lg:col-span-3">
+        <h2 className="text-sm font-semibold text-white">E-mails</h2>
+        <ul className="mt-4 space-y-4">{contactChannels.map(channel => <li key={channel.email}><span className="block text-sm text-on-dark">{channel.title}</span><a className="inline-flex min-h-8 items-center break-all text-[0.9375rem] text-white underline decoration-white/30 underline-offset-4 hover:decoration-brand" href={`mailto:${channel.email}`}>{channel.email}</a></li>)}</ul>
+      </div>
+      <div className="lg:col-span-3">
+        <h2 className="text-sm font-semibold text-white">Escritório</h2>
+        <address className="mt-4 text-[0.9375rem] not-italic leading-7 text-on-dark">{site.address}</address>
+        <a href={site.mapsUrl} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex min-h-10 items-center text-[0.9375rem] font-semibold text-white underline decoration-brand decoration-2 underline-offset-[6px] hover:decoration-4">Ver no mapa<span className="sr-only"> (abre em nova aba)</span></a>
+      </div>
     </div>
-    <div className="border-t border-white/10"><div className="container-shell flex flex-col gap-3 py-6 text-xs text-[#909aa6] sm:flex-row sm:items-center sm:justify-between"><span>© {new Date().getFullYear()} Schmid Assessoria de Seguros. Todos os direitos reservados.</span><Link href="/privacidade" className="w-fit hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D8AF45]">Política de privacidade</Link></div></div>
+    <div className="border-t border-white/10">
+      <div className="wrap flex flex-col gap-2 py-6 text-sm text-on-dark sm:flex-row sm:items-center sm:justify-between">
+        <span>© {new Date().getFullYear()} {site.name}</span>
+        <Link href="/privacidade" className="inline-flex min-h-10 items-center hover:text-white">Política de privacidade</Link>
+      </div>
+    </div>
   </footer>;
 }

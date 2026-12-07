@@ -1,14 +1,37 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { ArrowUpRight, Mail, MapPin } from "lucide-react";
 import { PageHero } from "@/components/content/page-hero";
 import { ContactForm } from "@/components/forms/contact-form";
 import { contactChannels, mailto, site } from "@/data/site";
 
-export const metadata: Metadata = { title: "Contato e localização", description: "Fale com a Schmid Assessoria de Seguros em Vitória, Espírito Santo. Encontre os canais de atendimento e a localização." };
+export const metadata: Metadata = {
+  title: "Contato e endereço em Vitória (ES)",
+  description: "Fale com a Schmid Assessoria de Seguros: formulário para clientes e corretoras, e-mails de cotação e cadastro e endereço no Centro de Vitória (ES).",
+  alternates: { canonical: "/contato" },
+};
 
 export default function ContatoPage() {
-  return <><PageHero eyebrow="Contato" title="Uma boa conversa é o primeiro passo." description="Selecione seu perfil, conte o que precisa e escolha o canal mais adequado para falar com a Schmid." />
-    <section className="section-pad"><div className="container-shell grid gap-14 lg:grid-cols-[1.2fr_.8fr] lg:gap-20"><div><div className="mb-9"><p className="eyebrow">Envie sua mensagem</p><h2 className="mt-4 text-3xl font-semibold tracking-[-.04em]">Como podemos ajudar?</h2><p className="mt-3 text-sm leading-7 text-[#68727d]">O formulário prepara um e-mail no seu dispositivo. Revise e confirme o envio no aplicativo de e-mail.</p></div><Suspense fallback={<p>Carregando formulário...</p>}><ContactForm /></Suspense></div><aside className="space-y-5"><div className="bg-[#F1F2F4] p-7 sm:p-9"><MapPin className="size-7 text-[#b58d31]" /><h2 className="mt-7 text-xl font-semibold">Nosso endereço</h2><address className="mt-3 text-sm not-italic leading-7 text-[#68727d]">{site.address}</address><a href={site.mapsUrl} target="_blank" rel="noopener noreferrer" className="mt-5 inline-flex items-center gap-2 text-sm font-bold text-[#9a721d] hover:text-[#242932] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D8AF45]">Abrir no Google Maps <ArrowUpRight className="size-4" /></a></div><div className="border border-[#e5e7e9] p-7 sm:p-9"><Mail className="size-7 text-[#b58d31]" /><h2 className="mt-7 text-xl font-semibold">Canais de e-mail</h2><ul className="mt-5 space-y-5">{contactChannels.map(channel => <li key={channel.email}><p className="text-xs font-semibold text-[#818b96]">{channel.title}</p><a className="mt-1 block break-all text-sm font-semibold text-[#242932] underline decoration-[#D8AF45] underline-offset-4 hover:text-[#9a721d] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D8AF45]" href={mailto(channel.email, channel.subject)}>{channel.email}</a></li>)}</ul></div></aside></div></section>
+  return <>
+    <PageHero title="Fale com a Schmid" description="Escolha o seu perfil, conte o que precisa e o formulário prepara um e-mail para a equipe certa." />
+    <section aria-labelledby="formulario" className="section">
+      <div className="wrap grid gap-14 lg:grid-cols-12 lg:gap-8">
+        <div className="lg:col-span-7">
+          <h2 id="formulario" className="t-h2">Mensagem para a equipe</h2>
+          <p className="t-body mt-3 max-w-[56ch]">O formulário abre o seu aplicativo de e-mail com a mensagem pronta. Revise e confirme o envio por lá.</p>
+          <div className="mt-8"><Suspense fallback={<p className="t-body">Carregando formulário…</p>}><ContactForm /></Suspense></div>
+        </div>
+        <aside aria-label="Endereço e e-mails" className="space-y-10 lg:col-span-4 lg:col-start-9">
+          <div className="border-t-2 border-ink pt-6">
+            <h2 className="t-h3">Endereço</h2>
+            <address className="t-body mt-3 not-italic">{site.address}</address>
+            <a href={site.mapsUrl} target="_blank" rel="noopener noreferrer" className="link mt-3 inline-flex min-h-11 items-center">Abrir no Google Maps<span className="sr-only"> (abre em nova aba)</span></a>
+          </div>
+          <div className="border-t-2 border-ink pt-6">
+            <h2 className="t-h3">E-mails</h2>
+            <ul className="mt-4 space-y-5">{contactChannels.map(channel => <li key={channel.email}><p className="text-sm text-muted">{channel.title}</p><a className="link inline-flex min-h-11 items-center break-all" href={mailto(channel.email, channel.subject)}>{channel.email}</a></li>)}</ul>
+          </div>
+        </aside>
+      </div>
+    </section>
   </>;
 }

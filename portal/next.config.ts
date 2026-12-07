@@ -1,20 +1,14 @@
 import type { NextConfig } from "next";
 
+// HTML estático para o Cloudflare Pages. Redirecionamentos ficam em public/_redirects.
 const nextConfig: NextConfig = {
+  output: "export",
+  trailingSlash: false,
   reactStrictMode: true,
   devIndicators: false,
   agentRules: false,
-  async redirects() {
-    return [
-      { source: "/clientes", destination: "/seguradoras", permanent: true },
-      {
-        source: "/contato",
-        has: [{ type: "query", key: "perfil", value: "nova-parceria" }],
-        destination: "/seja-parceiro",
-        permanent: false,
-      },
-    ];
-  },
+  // As imagens já saem otimizadas em WebP de public/; o export não tem otimizador.
+  images: { unoptimized: true },
 };
 
 export default nextConfig;

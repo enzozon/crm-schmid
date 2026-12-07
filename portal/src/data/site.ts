@@ -1,6 +1,13 @@
 export const site = {
   name: "Schmid Assessoria de Seguros",
   shortName: "Schmid",
+  url: "https://hero.tschmid.com.br",
+  description: "Assessoria de seguros em Vitória (ES) para corretoras: acesso a 14 seguradoras, apoio comercial por carteira e suporte operacional.",
+  streetAddress: "Avenida Jerônimo Monteiro, 1000, Centro",
+  city: "Vitória",
+  region: "ES",
+  // [PREENCHER: perfis oficiais da Schmid (Instagram, LinkedIn) para o JSON-LD sameAs]
+  sameAs: [] as string[],
   logo: { src: "/schmid-monograma.png", width: 384, height: 384 },
   location: "Vitória, Espírito Santo",
   address: "Avenida Jerônimo Monteiro, 1000, Centro, Vitória — ES",
@@ -9,12 +16,13 @@ export const site = {
 } as const;
 
 export const navigation = [
-  { label: "Início", href: "/" },
+  { label: "Para corretoras", href: "/corretores" },
   { label: "Seguradoras", href: "/seguradoras" },
-  { label: "Corretores", href: "/corretores" },
   { label: "Sobre nós", href: "/sobre" },
   { label: "Contato", href: "/contato" },
 ] as const;
+
+export const primaryCta = { label: "Quero ser parceira", href: "/cadastro" } as const;
 
 export const strengths = [
   { number: "01", title: "Atendimento especializado", description: "Apoio atento às particularidades de cada demanda e de cada perfil." },

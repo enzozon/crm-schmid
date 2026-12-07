@@ -32,7 +32,7 @@ export const brokerKnowledge = [
       "Informe os segmentos em que atua e as seguradoras de interesse.",
       "Selecione os documentos solicitados em PDF e valide o preenchimento.",
     ],
-    href: "/seja-parceiro",
+    href: "/cadastro",
     action: "Abrir cadastro de parceria",
   },
 ] as const;

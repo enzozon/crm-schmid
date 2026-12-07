@@ -1,55 +1,61 @@
 import type { Metadata } from "next";
 import Image from "next/image";
-import { Handshake, ShieldCheck } from "lucide-react";
 import { PageHero } from "@/components/content/page-hero";
 import { SectionHeading } from "@/components/content/section-heading";
 import { CtaBand } from "@/components/content/cta-band";
-import { Reveal } from "@/components/content/reveal";
 import { AboutGallery } from "@/components/content/about-gallery";
+import { TeamGrid } from "@/components/content/team-grid";
+import { founder } from "@/data/team";
+import { primaryCta } from "@/data/site";
 
-export const metadata: Metadata = { title: "Sobre a Schmid", description: "Conheça a atuação institucional da Schmid Assessoria de Seguros e sua equipe comercial." };
-
-const commercialTeam = [
-  { name: "Hevelyn Valério", photo: "/about/hevelyn-valerio.png", description: "Hevelyn atende os corretores nas carteiras de Automóvel Individual, Residencial e Vida Individual das seguradoras Mapfre, Zurich, Youse e Justos. Ela esclarece dúvidas sobre produtos, auxilia em cotações, negociações e aplicação de descontos, e acompanha as demandas comerciais para facilitar o fechamento de negócios." },
-  { name: "Elder Cavassani", photo: "/about/elder-cavassani.png", description: "Elder atende corretores que precisam de seguro para riscos especiais. Ele analisa as características de cada operação, identifica os riscos envolvidos e consulta as seguradoras parceiras para encontrar alternativas de cobertura adequadas à necessidade apresentada." },
-  { name: "Lucas Lyrio", photo: "/about/lucas-lyrio.png", description: "Lucas é responsável pelo atendimento comercial das seguradoras Ezze e Suhai e responde exclusivamente pela Bradesco na equipe da Schmid. Ele acompanha os corretores da base, ajuda a desenvolver novas oportunidades de negócio e oferece suporte comercial e estratégico às demandas do dia a dia." },
-] as const;
+export const metadata: Metadata = {
+  title: "Sobre a Schmid e a equipe comercial",
+  description: "Conheça a Schmid Assessoria de Seguros, em Vitória (ES), o fundador Thiago Schmid e a equipe que atende as corretoras parceiras.",
+  alternates: { canonical: "/sobre" },
+};
 
 export default function SobrePage() {
-  return <><PageHero eyebrow="Sobre a Schmid" title="Pessoas, proteção e parceria no centro de cada conversa." description="Em Vitória, a Schmid Assessoria de Seguros apoia clientes e corretores com atendimento especializado e compromisso com relações de confiança." />
-    <section className="section-pad"><div className="container-shell grid gap-12 lg:grid-cols-2 lg:items-center lg:gap-24"><Reveal><SectionHeading eyebrow="Nossa essência" title="Uma assessoria feita para aproximar soluções e necessidades." description="A Schmid atua no apoio a demandas de seguros, com atenção às particularidades de cada situação. Para corretores parceiros, oferece suporte comercial e operacional; para clientes, um caminho de orientação e atendimento." /><p className="mt-6 text-base leading-8 text-[#65707d]">Nosso compromisso é cultivar uma comunicação clara, responsável e próxima em cada interação.</p></Reveal><Reveal delay={.1}><div className="grid gap-4 sm:grid-cols-2"><div className="flex min-h-52 flex-col justify-between bg-[#F1F2F4] p-7"><ShieldCheck className="size-8 text-[#b58d31]" /><p className="text-lg font-semibold">Atenção a diferentes necessidades de proteção.</p></div><div className="flex min-h-52 flex-col justify-between bg-[#242932] p-7 text-white"><Handshake className="size-8 text-[#D8AF45]" /><p className="text-lg font-semibold">Parcerias construídas com proximidade.</p></div></div></Reveal></div></section>
-    <AboutGallery />
-    <section id="equipe" className="section-pad scroll-mt-24 bg-[#F1F2F4]">
-      <div className="container-shell">
-        <Reveal><h2 className="text-3xl font-semibold tracking-[-0.045em] sm:text-4xl">Equipe comercial</h2></Reveal>
-        <article className="mt-10 grid overflow-hidden bg-white lg:grid-cols-[.8fr_1.2fr]">
-          <div className="relative min-h-80 bg-[#343a44] lg:min-h-[430px]">
-            <Image src="/about/thiago-schmid.png" alt="Thiago Schmid" fill sizes="(max-width: 1023px) calc(100vw - 40px), 460px" className="object-cover object-center" />
-          </div>
-          <div className="flex flex-col justify-center p-8 sm:p-12 lg:p-16">
-            <p className="eyebrow">Fundador e diretor</p>
-            <h3 className="mt-4 text-3xl font-semibold tracking-[-.04em]">Thiago Schmid</h3>
-            <p className="mt-5 text-base leading-8 text-[#65707d]">Thiago iniciou sua carreira na área comercial e trabalhou por anos na Autoglass. Essa experiência inspirou a criação da Schmid Assessoria de Seguros, que ele dirige desde 2022. Hoje, coordena a operação e o relacionamento com uma rede de mais de 600 corretoras aliadas e 14 seguradoras parceiras.</p>
-            <div className="mt-5 gold-rule" />
-          </div>
-        </article>
-        <div className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {commercialTeam.map(member => (
-            <article key={member.name} className="overflow-hidden bg-white">
-              <div className="relative aspect-[4/5] bg-[#e4e7eb]">
-                <Image src={member.photo} alt={member.name} fill sizes="(max-width: 639px) calc(100vw - 40px), (max-width: 1023px) 45vw, 30vw" className="object-cover object-[center_42%]" />
-              </div>
-              <div className="p-6 sm:p-8">
-                <h3 className="text-xl font-semibold tracking-[-.03em]">{member.name}</h3>
-                {member.description && <p className="mt-4 text-sm leading-7 text-[#65707d]">{member.description}</p>}
-                <div className="mt-4 gold-rule" />
-              </div>
-            </article>
-          ))}
+  return <>
+    <PageHero title="Sobre a Schmid Assessoria de Seguros" description="Assessoria de seguros no Centro de Vitória, dirigida por Thiago Schmid desde 2022. Atende corretoras parceiras e clientes que procuram seguro."
+      aside={<div className="photo-frame relative aspect-[953/911]"><Image src="/about/grupo-parceiros.webp" alt="Equipe da Schmid e corretores parceiros reunidos em um encontro profissional" fill priority sizes="(min-width: 1024px) 400px, calc(100vw - 2.5rem)" className="object-cover object-[center_44%]" /></div>} />
+
+    <section aria-labelledby="atuacao" className="section">
+      <div className="wrap grid gap-10 lg:grid-cols-12 lg:gap-8">
+        <div className="lg:col-span-4"><SectionHeading id="atuacao" title="Como a Schmid atua" /></div>
+        <div className="space-y-5 lg:col-span-7 lg:col-start-6">
+          <p className="t-lead">A Schmid atua no apoio a demandas de seguros, com atenção às particularidades de cada situação. Para corretores parceiros, oferece suporte comercial e operacional. Para clientes, um caminho de orientação e atendimento.</p>
+          <p className="t-body">A Schmid trabalha com seguradoras parceiras como Mapfre, Zurich, Bradesco Seguros, Ezze, Suhai, Youse, Justos e AXA. Essa rede oferece alternativas para diferentes tipos de seguro e ajuda a equipe a apoiar os corretores conforme a necessidade de cada cliente.</p>
         </div>
       </div>
     </section>
-    <section className="section-pad"><div className="container-shell"><Reveal><SectionHeading eyebrow="Parceiros comerciais" title="Relações que ampliam possibilidades." description="A Schmid trabalha com seguradoras parceiras como Mapfre, Zurich, Bradesco Seguros, Ezze, Suhai, Youse, Justos e AXA. Essa rede oferece alternativas para diferentes tipos de seguro e ajuda nossa equipe a apoiar os corretores conforme a necessidade de cada cliente." /></Reveal></div></section>
-    <CtaBand />
+
+    <section aria-labelledby="fundador" className="section bg-mist">
+      <div className="wrap grid gap-10 lg:grid-cols-12 lg:items-center lg:gap-8">
+        <div className="photo-frame relative aspect-[578/607] lg:col-span-5">
+          <Image src={founder.photo.src} alt={`${founder.name}, ${founder.role.toLowerCase()} da Schmid`} fill loading="lazy" sizes="(min-width: 1024px) 480px, calc(100vw - 2.5rem)" className="object-cover" />
+        </div>
+        <div className="lg:col-span-6 lg:col-start-7">
+          <h2 id="fundador" className="t-h2">{founder.name}</h2>
+          <p className="mt-2 text-lg font-medium text-brand-ink">{founder.role}</p>
+          <p className="t-lead mt-6">{founder.bio}</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="equipe" aria-labelledby="equipe-titulo" className="section">
+      <div className="wrap">
+        <SectionHeading id="equipe-titulo" title="Equipe comercial" description="Quem atende as corretoras parceiras, por carteira e por seguradora." />
+        <div className="mt-12"><TeamGrid withBios includeFounder={false} /></div>
+      </div>
+    </section>
+
+    <section aria-labelledby="escritorio" className="section border-t border-line">
+      <div className="wrap">
+        <SectionHeading id="escritorio" title="O escritório e os encontros com corretores" />
+        <div className="mt-10"><AboutGallery /></div>
+      </div>
+    </section>
+
+    <CtaBand title="Trabalhe com a equipe da Schmid" description="Cadastre a sua corretora e escolha as seguradoras de interesse." href={primaryCta.href} label={primaryCta.label} secondary={{ href: "/contato", label: "Falar com a Schmid" }} />
   </>;
 }

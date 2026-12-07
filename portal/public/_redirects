@@ -1,0 +1,6 @@
+# Cloudflare Pages. O Pages não casa query string aqui:
+# /contato?perfil=nova-parceria é redirecionado para /cadastro no próprio /contato (ContactForm).
+/seja-parceiro   /cadastro   301
+/seja-parceiro/  /cadastro   301
+/clientes        /seguradoras 301
+/clientes/       /seguradoras 301

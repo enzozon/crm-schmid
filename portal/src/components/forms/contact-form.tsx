@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowUpRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,8 @@ export function ContactForm() {
   const requestedProfile = searchParams.get("perfil");
   const initialProfile: Profile = requestedProfile === "parceira" || requestedProfile === "corretor" ? "parceira" : "cliente";
   const [profile, setProfile] = useState<Profile>(initialProfile);
+  // Link antigo do cadastro: /contato?perfil=nova-parceria (o _redirects do Pages não casa query string).
+  useEffect(() => { if (requestedProfile === "nova-parceria") router.replace("/cadastro"); }, [requestedProfile, router]);
   const [subject, setSubject] = useState("");
   const selectedInsurer = profile === "cliente"
     ? insurerProfiles.find(item => item.brand === searchParams.get("seguradora"))
@@ -33,7 +35,7 @@ export function ContactForm() {
 
   function handleProfileChange(value: string) {
     if (value === "nova-parceria") {
-      router.push("/seja-parceiro");
+      router.push("/cadastro");
       return;
     }
     setProfile(value === "parceira" ? "parceira" : "cliente");
@@ -64,18 +66,18 @@ export function ContactForm() {
 
   return <form onSubmit={onSubmit} className="space-y-5" noValidate={false}>
     <div className="grid gap-5 sm:grid-cols-2"><div className="space-y-2"><Label htmlFor="contact-name">Nome *</Label><Input id="contact-name" name="nome" autoComplete="name" required minLength={2} placeholder="Seu nome" /></div><div className="space-y-2"><Label htmlFor="contact-email">E-mail *</Label><Input id="contact-email" name="email" type="email" autoComplete="email" required placeholder="voce@exemplo.com" /></div></div>
-    <div className="grid gap-5 sm:grid-cols-2"><div className="space-y-2"><Label htmlFor="contact-phone">Telefone *</Label><Input id="contact-phone" name="telefone" type="tel" autoComplete="tel" required minLength={8} placeholder="(27) 99999-9999" /></div><div className="space-y-2"><Label htmlFor="contact-profile">Como deseja falar com a Schmid? *</Label><select id="contact-profile" name="perfil" value={profile} onChange={event => handleProfileChange(event.target.value)} className="h-12 w-full rounded-sm border border-[#d9dce0] bg-white px-4 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D8AF45]"><option value="cliente">Quero atendimento sobre um seguro</option><option value="parceira">Sou uma corretora parceira</option><option value="nova-parceria">Quero ser uma corretora parceira</option></select></div></div>
+    <div className="grid gap-5 sm:grid-cols-2"><div className="space-y-2"><Label htmlFor="contact-phone">Telefone *</Label><Input id="contact-phone" name="telefone" type="tel" autoComplete="tel" required minLength={8} placeholder="(27) 99999-9999" /></div><div className="space-y-2"><Label htmlFor="contact-profile">Como deseja falar com a Schmid? *</Label><select id="contact-profile" name="perfil" value={profile} onChange={event => handleProfileChange(event.target.value)} className="h-12 w-full rounded-xs border border-field bg-white px-4 text-base text-ink focus-visible:border-ink focus-visible:shadow-[0_0_0_3px_rgba(252,196,0,.45)] focus-visible:outline-none"><option value="cliente">Quero atendimento sobre um seguro</option><option value="parceira">Sou uma corretora parceira</option><option value="nova-parceria">Quero ser uma corretora parceira</option></select></div></div>
     <div className="space-y-2">
       <Label htmlFor="contact-brokerage">Corretora</Label>
       <Input id="contact-brokerage" name="corretora" autoComplete="organization" placeholder="Nome da corretora, se houver" />
     </div>
-    <div className="space-y-2"><Label htmlFor="contact-subject">Assunto *</Label><select id="contact-subject" name="assunto" value={subject} onChange={event => setSubject(event.target.value)} required className="h-12 w-full rounded-sm border border-[#d9dce0] bg-white px-4 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D8AF45]"><option value="">Selecione um assunto</option>{subjects[profile].map(item => <option key={item} value={item}>{item}</option>)}</select></div>
-    {selectedInsurer && <p className="border-l-2 border-[#d8af45] bg-[#fbf7eb] px-4 py-3 text-sm">Seguradora de interesse <strong>{selectedInsurer.name}</strong></p>}
+    <div className="space-y-2"><Label htmlFor="contact-subject">Assunto *</Label><select id="contact-subject" name="assunto" value={subject} onChange={event => setSubject(event.target.value)} required className="h-12 w-full rounded-xs border border-field bg-white px-4 text-base text-ink focus-visible:border-ink focus-visible:shadow-[0_0_0_3px_rgba(252,196,0,.45)] focus-visible:outline-none"><option value="">Selecione um assunto</option>{subjects[profile].map(item => <option key={item} value={item}>{item}</option>)}</select></div>
+    {selectedInsurer && <p className="rounded-xs border border-brand bg-brand/10 px-4 py-3 text-sm">Seguradora de interesse <strong>{selectedInsurer.name}</strong></p>}
     <div className="space-y-2"><Label htmlFor="contact-message">Mensagem *</Label><Textarea id="contact-message" name="mensagem" required minLength={10} maxLength={3000} placeholder="Conte brevemente como podemos ajudar" /></div>
-    <div className="flex items-start gap-3"><Checkbox id="contact-consent" checked={consent} onCheckedChange={value => setConsent(value === true)} aria-describedby="consent-description" /><div><Label htmlFor="contact-consent" className="cursor-pointer leading-6">Concordo com o uso dos meus dados para responder a este contato. *</Label><p id="consent-description" className="mt-1 text-xs leading-5 text-[#68727d]">A mensagem será aberta em seu aplicativo de e-mail. Consulte nossa <a href="/privacidade" className="underline underline-offset-2">política de privacidade</a>.</p></div></div>
-    {error && <p role="alert" className="border-l-2 border-red-600 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>}
-    {prepared && <p role="status" className="border-l-2 border-[#D8AF45] bg-[#fbf7eb] px-4 py-3 text-sm text-[#5b4a22]">Mensagem preparada. Confirme o envio no seu aplicativo de e-mail. Se ele não abriu, escreva para <a className="underline" href={`mailto:${site.generalEmail}`}>{site.generalEmail}</a>.</p>}
-    <Button type="submit" size="lg" className="w-full sm:w-auto">Preparar e-mail <ArrowUpRight className="size-5" /></Button>
-    <p className="text-xs leading-6 text-[#7c8590]">Este site de demonstração não envia nem armazena as informações do formulário.</p>
+    <div className="flex items-start gap-3"><Checkbox id="contact-consent" checked={consent} onCheckedChange={value => setConsent(value === true)} aria-describedby="consent-description" /><div><Label htmlFor="contact-consent" className="cursor-pointer leading-6">Concordo com o uso dos meus dados para responder a este contato. *</Label><p id="consent-description" className="mt-1 text-sm leading-6 text-muted">A mensagem será aberta em seu aplicativo de e-mail. Consulte nossa <a href="/privacidade" className="link">política de privacidade</a>.</p></div></div>
+    {error && <p role="alert" className="rounded-xs border border-danger bg-danger/5 px-4 py-3 text-sm text-danger">{error}</p>}
+    {prepared && <p role="status" className="rounded-xs border border-brand bg-brand/10 px-4 py-3 text-sm text-ink">Mensagem preparada. Confirme o envio no seu aplicativo de e-mail. Se ele não abriu, escreva para <a className="underline" href={`mailto:${site.generalEmail}`}>{site.generalEmail}</a>.</p>}
+    <Button type="submit" size="lg" className="w-full sm:w-auto">Preparar e-mail <ArrowUpRight aria-hidden="true" className="size-5" /></Button>
+    <p className="text-sm leading-6 text-muted">Este site de demonstração não envia nem armazena as informações do formulário.</p>
   </form>;
 }

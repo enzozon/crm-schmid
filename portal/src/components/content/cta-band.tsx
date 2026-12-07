@@ -1,7 +1,19 @@
 import Link from "next/link";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-export function CtaBand({ eyebrow = "Vamos conversar", title = "A próxima conversa pode fazer a diferença.", description = "Conte com a Schmid para entender suas necessidades e encontrar o canal de atendimento adequado.", href = "/contato", label = "Entrar em contato" }: { eyebrow?: string; title?: string; description?: string; href?: string; label?: string }) {
-  return <section className="bg-[#242932] py-16 text-white lg:py-20"><div className="container-shell flex flex-col gap-8 lg:flex-row lg:items-center lg:justify-between"><div className="max-w-2xl"><p className="eyebrow">{eyebrow}</p><h2 className="mt-4 text-3xl font-semibold leading-tight tracking-[-0.04em] sm:text-4xl">{title}</h2><p className="mt-4 max-w-xl text-sm leading-7 text-[#b6bec8]">{description}</p></div><Button asChild size="lg" className="w-fit shrink-0"><Link href={href}>{label}<ArrowUpRight className="size-5" /></Link></Button></div></section>;
+// Fechamento de página: faixa inteira no amarelo da marca.
+export function CtaBand({ title, description, href, label, secondary }: { title: string; description: string; href: string; label: string; secondary?: { href: string; label: string } }) {
+  return <section aria-labelledby="cta-final" className="bg-brand text-ink">
+    <div className="wrap grid gap-8 py-16 lg:grid-cols-12 lg:items-end lg:py-24">
+      <div className="lg:col-span-8">
+        <h2 id="cta-final" className="t-h2 max-w-[20ch]">{title}</h2>
+        <p className="mt-4 max-w-[56ch] text-lg leading-8 text-ink">{description}</p>
+      </div>
+      <div className="flex flex-col gap-3 lg:col-span-4 lg:items-end">
+        <Button asChild variant="dark" size="lg" className="w-full sm:w-fit"><Link href={href}>{label}<ArrowRight aria-hidden="true" className="size-5" /></Link></Button>
+        {secondary && <Link href={secondary.href} className="inline-flex min-h-11 items-center font-semibold underline decoration-ink/40 decoration-2 underline-offset-[6px] hover:decoration-ink">{secondary.label}</Link>}
+      </div>
+    </div>
+  </section>;
 }
