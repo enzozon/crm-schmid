@@ -8,9 +8,12 @@
 """
 
 import importlib.util
+import os
 from collections.abc import Sequence
 from pathlib import Path
 from types import ModuleType
+
+from sqlalchemy import text
 
 from alembic import op
 
@@ -31,6 +34,22 @@ def _migracao(nome: str) -> ModuleType:
 
 
 M17 = _migracao("0017_cadastro_seguradoras")
+M10 = _migracao("0010_fila_revisao_lgpd")
+
+CHAVE_FILA_0017 = M10.M08A.CHAVE_FILA
+CHAVE_FILA = CHAVE_FILA_0017.replace(
+    "(payload - 'linha')",
+    """((CASE WHEN (tipo = 'divergencia_planilha' AND payload->>'origem' = 'cadastro')
+        OR (tipo = 'divergencia_status' AND payload->>'motivo' = 'cadastro_concluido')
+        THEN payload - 'protocolo' ELSE payload END) - 'linha')""",
+)
+REVISAO_0017 = M10.REVISAO_GRAVAR_VINCULO.split("$$;", 1)[0] + "$$;"
+_MOTIVO_INFORMATIVO = "coalesce(v_motivo, 'status_desconhecido') = 'status_desconhecido'"
+assert REVISAO_0017.count(_MOTIVO_INFORMATIVO) == 1
+REVISAO = REVISAO_0017.replace(
+    _MOTIVO_INFORMATIVO,
+    "coalesce(v_motivo, 'status_desconhecido') IN ('status_desconhecido', 'cadastro_concluido')",
+)
 
 # texto da 0017, recriado com CREATE OR REPLACE (mantém dono e grants)
 _INICIO = "CREATE FUNCTION public.cadastro_mudar_status("
@@ -58,6 +77,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp 
 DECLARE
     v_tenant uuid := public.app_current_tenant();
     v_usuario uuid := public.app_current_usuario();
+    v_papel public.papel_usuario := public.app_current_papel();
     v_seg text;
     v_seg_nome text;
     p public.pedidos_cadastro%ROWTYPE;
@@ -70,6 +90,9 @@ DECLARE
     v_antes text;
     v_existia boolean;
 BEGIN
+    IF v_usuario IS NULL OR v_papel IS NULL OR v_papel NOT IN ('gestor', 'administrativo') THEN
+        RAISE EXCEPTION 'sem permissão para promover pedido' USING ERRCODE = '42501';
+    END IF;
     SELECT s.seguradora, g.nome INTO v_seg, v_seg_nome
       FROM public.pedido_seguradoras s JOIN public.seguradoras g ON g.codigo = s.seguradora
      WHERE s.tenant_id = v_tenant AND s.id = p_par AND s.status = 'concluido';
@@ -79,9 +102,7 @@ BEGIN
     SELECT d.* INTO p FROM public.pedidos_cadastro d JOIN public.pedido_seguradoras s
         ON s.tenant_id = d.tenant_id AND s.pedido_id = d.id
      WHERE s.tenant_id = v_tenant AND s.id = p_par FOR UPDATE OF d;
-    -- regra 7 da 017c: dois pares do mesmo CNPJ não criam dois corretores
-    PERFORM pg_advisory_xact_lock(
-        hashtextextended(format('carteira:%s:%s', v_tenant, p.cnpj), 0));
+    -- cadastro_mudar_status já detém a trava do CNPJ no tenant.
 
     -- campos conferidos; nulo/vazio não grava nem diverge
     v_campos := jsonb_strip_nulls(jsonb_build_object(
@@ -97,10 +118,13 @@ BEGIN
         'bairro', nullif(btrim(p.bairro), ''),
         'cidade', nullif(btrim(p.cidade), ''),
         'uf', nullif(btrim(p.uf), ''),
-        'multicalculo', nullif(array_to_string(p.multicalculo, ', '), '')));
+        'multicalculo', (SELECT string_agg(btrim(m), ', ' ORDER BY ord)
+                          FROM unnest(p.multicalculo) WITH ORDINALITY AS x(m, ord)
+                         WHERE btrim(m) <> '')));
 
     SELECT c.id INTO v_corretor FROM public.corretores c
-     WHERE c.tenant_id = v_tenant AND c.documento = p.cnpj FOR UPDATE;
+     WHERE c.tenant_id = v_tenant AND c.documento = p.cnpj
+       AND c.anonimizado_em IS NULL FOR UPDATE;
     IF NOT FOUND THEN
         -- responsável: o do pedido se for comercial ativo; senão "A distribuir" (importador)
         SELECT u.id INTO v_resp FROM public.usuarios u
@@ -120,7 +144,8 @@ BEGIN
                origem, nome, susep, email, telefone, whatsapp, cep, logradouro, numero,
                complemento, bairro, cidade, uf, multicalculo)
         VALUES (v_tenant, 'pj', p.cnpj,
-                CASE WHEN v_campos ? 'susep' THEN 'ativo' ELSE 'prospecto' END::etapa_corretor,
+                CASE WHEN v_campos ? 'susep' THEN 'ativo'
+                     ELSE 'prospecto' END::public.etapa_corretor,
                 v_resp, 'forms', v_campos->>'nome', v_campos->>'susep', v_campos->>'email',
                 v_campos->>'telefone', v_campos->>'whatsapp', v_campos->>'cep',
                 v_campos->>'logradouro', v_campos->>'numero', v_campos->>'complemento',
@@ -149,7 +174,7 @@ BEGIN
     END IF;
 
     -- vínculo: grava o conferido; status_planilha nunca muda
-    SELECT coalesce(v.status_verificado::text,
+    SELECT coalesce(nullif(v.status_verificado::text, 'nao_verificado'),
                     nullif(v.status_planilha::text, 'nao_verificado')), true
       INTO v_antes, v_existia
       FROM public.vinculos_seguradora v
@@ -166,7 +191,7 @@ BEGIN
         VALUES (v_tenant, 'divergencia_status', v_corretor, jsonb_build_object(
             'seguradora', v_seg_nome, 'motivo', 'cadastro_concluido',
             'status_verificado', 'cadastrado', 'status_anterior', v_antes,
-            'protocolo', p.protocolo))
+            'origem', 'cadastro', 'protocolo', p.protocolo))
         ON CONFLICT DO NOTHING;
     END IF;
 
@@ -178,7 +203,27 @@ BEGIN
     RETURN v_corretor;
 END;
 $$;
-REVOKE ALL ON FUNCTION {ASSINATURA} FROM PUBLIC;
+REVOKE ALL ON FUNCTION {ASSINATURA} FROM PUBLIC, crm_app, crm_auth, crm_publico;
+"""
+
+CHECAR_ACL = f"""
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_proc WHERE oid = '{ASSINATURA}'::regprocedure
+          AND proowner = 'crm_owner'::regrole
+          AND NOT EXISTS (
+              SELECT 1 FROM aclexplode(coalesce(proacl, acldefault('f', proowner)))
+               WHERE grantee = 0 AND privilege_type = 'EXECUTE'
+          )
+    ) OR EXISTS (
+        SELECT 1 FROM unnest(ARRAY['crm_app', 'crm_auth', 'crm_publico']) AS r
+         WHERE has_function_privilege(r, '{ASSINATURA}', 'EXECUTE')
+    ) THEN
+        RAISE EXCEPTION 'ACL inesperada em carteira_promover_pedido';
+    END IF;
+END;
+$$;
 """
 
 
@@ -189,14 +234,38 @@ def _check(acoes: str) -> str:
     )
 
 
+def _recriar_chave(chave: str) -> None:
+    op.execute("DROP INDEX public.fila_revisao_chave")
+    op.execute(f"CREATE UNIQUE INDEX fila_revisao_chave ON public.fila_revisao ({chave})")
+
+
 def upgrade() -> None:
+    _recriar_chave(CHAVE_FILA)
+    op.execute(REVISAO)
     op.execute(_check(ACOES))
     op.execute(PROMOVER)
+    op.execute(CHECAR_ACL)
     op.execute(MUDAR_STATUS)
 
 
 def downgrade() -> None:
+    if (
+        os.environ.get("CRM_PERMITIR_DOWNGRADE_COM_DADOS") != "1"
+        and op.get_bind()
+        .execute(
+            text(
+                "SELECT EXISTS (SELECT 1 FROM auditoria_cadastro WHERE acao = 'promover_carteira')"
+            )
+        )
+        .scalar_one()
+    ):
+        raise RuntimeError(
+            "Downgrade da 0018 recusado: apagaria auditoria de promoção "
+            "(CRM_PERMITIR_DOWNGRADE_COM_DADOS=1 para confirmar)"
+        )
     op.execute(MUDAR_STATUS_0017)
+    op.execute(REVISAO_0017)
+    _recriar_chave(CHAVE_FILA_0017)
     op.execute(f"DROP FUNCTION {ASSINATURA}")
     op.execute("DELETE FROM auditoria_cadastro WHERE acao = 'promover_carteira'")
     op.execute(_check(ACOES_0017))
