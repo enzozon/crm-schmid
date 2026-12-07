@@ -52,6 +52,7 @@ concede_banco() {
 GRANT CONNECT ON DATABASE $1 TO crm_app;
 REVOKE TEMPORARY ON DATABASE $1 FROM PUBLIC;
 DO \$\$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'crm_auth') THEN GRANT CONNECT ON DATABASE $1 TO crm_auth; END IF; END \$\$;
+DO \$\$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'crm_publico') THEN GRANT CONNECT ON DATABASE $1 TO crm_publico; END IF; END \$\$;
 SQL
 }
 

@@ -65,6 +65,8 @@ jobs:
       MIGRATION_DATABASE_URL: postgresql://crm_owner:crm_owner@localhost:5432/app_test
       # spec 009: login, convite e gestão de usuários rodam como crm_auth
       AUTH_DATABASE_URL: postgresql://crm_auth:crm_auth@localhost:5432/app_test
+      # spec 017a: portal público de cadastro roda como crm_publico (só EXECUTE nas publico_*)
+      PUBLICO_DATABASE_URL: postgresql://crm_publico:crm_publico@localhost:5432/app_test
       # valores fictícios só para os testes de autenticação (spec 005)
       AUTH_SECRET: segredo-de-teste-do-ci
       # spec 013: chaveiro fictício do TOTP (32 bytes de zeros, base64url), só para os testes
@@ -103,12 +105,13 @@ jobs:
           grep -q "Papel 'crm_auth' não existe no cluster" saida.log
           DATABASE_URL="$MIGRATION_DATABASE_URL" uv run alembic current | grep -q "0004"
           DATABASE_URL="$MIGRATION_DATABASE_URL" uv run alembic downgrade base
-      - name: papel crm_auth e TEMP (spec 009)
+      - name: papéis crm_auth e crm_publico e TEMP (specs 009 e 017a)
         env:
           PGPASSWORD: postgres
         run: |
           psql -h localhost -U postgres -d app_test -v ON_ERROR_STOP=1 <<'SQL'
           CREATE ROLE crm_auth LOGIN PASSWORD 'crm_auth' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
+          CREATE ROLE crm_publico LOGIN PASSWORD 'crm_publico' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
           REVOKE TEMP ON DATABASE app_test FROM PUBLIC;
           SQL
       - name: migrações (sobe, desce, sobe)
