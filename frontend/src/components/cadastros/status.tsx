@@ -1,0 +1,103 @@
+import type { StatusPar } from '../../pages/cadastros/api';
+import { Link, useRouter } from '../../router';
+import { IconList, IconTag } from '../Icons';
+
+export const STATUS_ORDEM: readonly StatusPar[] = [
+  'pendente',
+  'documentacao_incompleta',
+  'em_analise',
+  'pronto_para_envio',
+  'enviado',
+  'envio_indeterminado',
+  'concluido',
+  'recusado',
+  'cancelado',
+];
+
+export const STATUS_LABEL: Record<StatusPar, string> = {
+  pendente: 'Pendente',
+  documentacao_incompleta: 'Documentação incompleta',
+  em_analise: 'Em análise',
+  pronto_para_envio: 'Pronto para envio',
+  enviado: 'Enviado',
+  envio_indeterminado: 'Envio indeterminado',
+  concluido: 'Concluído',
+  recusado: 'Recusado',
+  cancelado: 'Cancelado',
+};
+
+const STATUS_BADGE: Record<StatusPar, string> = {
+  pendente: 'badge badge-neutral',
+  documentacao_incompleta: 'badge badge-warn',
+  em_analise: 'badge',
+  pronto_para_envio: 'badge',
+  enviado: 'badge',
+  envio_indeterminado: 'badge badge-warn',
+  concluido: 'badge badge-success',
+  recusado: 'badge badge-error',
+  cancelado: 'badge badge-neutral',
+};
+
+// Espelha cadastro_mudar_status (migração 0017); enviado e envio_indeterminado são do robô.
+export const TRANSICOES: Record<StatusPar, readonly StatusPar[]> = {
+  pendente: ['documentacao_incompleta', 'em_analise', 'cancelado'],
+  documentacao_incompleta: ['em_analise', 'cancelado'],
+  em_analise: ['documentacao_incompleta', 'pronto_para_envio', 'recusado', 'cancelado'],
+  pronto_para_envio: ['em_analise', 'cancelado'],
+  enviado: ['concluido', 'recusado'],
+  envio_indeterminado: ['pronto_para_envio'],
+  concluido: [],
+  recusado: [],
+  cancelado: [],
+};
+
+/** Reconciliação humana do envio indeterminado exige registrar o que foi visto. */
+export function exigeObservacao(de: StatusPar): boolean {
+  return de === 'envio_indeterminado';
+}
+
+export function StatusBadge({ status }: { status: StatusPar }) {
+  return (
+    <span className={STATUS_BADGE[status]}>
+      <span className="badge-dot" aria-hidden="true" />
+      <span>{STATUS_LABEL[status]}</span>
+    </span>
+  );
+}
+
+export function DuplicadoBadge() {
+  return (
+    <span className="badge badge-warn" title="Reenvio para um CNPJ com pedido ativo">
+      Duplicado — revisar
+    </span>
+  );
+}
+
+export function CadastrosSubnav() {
+  const { location } = useRouter();
+  const path = location.pathname.replace(/\/+$/, '');
+  const isConfig = path === '/cadastros/configuracao';
+
+  return (
+    <div className="producao-subnav">
+      <nav className="producao-subnav-links" aria-label="Navegação de Cadastros">
+        <Link
+          to="/cadastros"
+          className="producao-subnav-link"
+          aria-current={path === '/cadastros' ? 'page' : undefined}
+        >
+          {IconList}
+          <span>Pedidos recebidos</span>
+        </Link>
+        <Link
+          to="/cadastros/configuracao"
+          className="producao-subnav-link"
+          aria-current={isConfig ? 'page' : undefined}
+        >
+          {IconTag}
+          <span>Configuração</span>
+        </Link>
+      </nav>
+    </div>
+  );
+}

@@ -1,0 +1,240 @@
+/* Telas internas de cadastro nas seguradoras (spec 017d). Só tokens existentes. */
+
+.cad-filtros {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.cad-filtros .input::placeholder {
+  color: var(--text-muted);
+}
+
+.cad-filtro {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cad-filtro-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.cad-data {
+  width: 150px;
+}
+
+.cad-limpar {
+  align-self: flex-end;
+}
+
+.cad-tabela td {
+  white-space: nowrap;
+}
+
+.cad-corretora {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  white-space: normal;
+}
+
+.cad-sub {
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.cad-vazio {
+  color: var(--text-muted);
+}
+
+/* Detalhe: os pares (o trabalho) vêm primeiro, também na ordem de leitura. */
+.cad-detalhe {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.cad-coluna {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+@media (max-width: 1120px) {
+  .cad-detalhe {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.cad-par-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.cad-par-titulo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cad-par-acoes {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cad-historico {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.cad-historico li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-hairline);
+  font-size: 13.5px;
+}
+
+.cad-historico li:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.cad-hist-quando {
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cad-hist-obs {
+  grid-column: 1 / -1;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.cad-docs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.cad-docs li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border-hairline);
+  font-size: 13.5px;
+}
+
+.cad-docs li:last-child {
+  border-bottom: none;
+}
+
+.cad-opcoes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.cad-opcao {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.cad-opcao:has(input:checked) {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cad-opcao:hover {
+    background: var(--bg-hover);
+  }
+}
+
+.cad-opcao input {
+  accent-color: var(--accent);
+}
+
+/* Configuração */
+.cad-config-lista {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.cad-config-meta {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cad-config-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px 20px;
+}
+
+.cad-lista-simples {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13.5px;
+  color: var(--text-secondary);
+}
+
+.cad-json {
+  font-family: var(--fonte-mono);
+  font-size: 12.5px;
+  min-height: 140px;
+  resize: vertical;
+}
+
+.cad-pre {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-hairline);
+  font-family: var(--fonte-mono);
+  font-size: 12.5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+}
+
+.cad-acoes-form {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
