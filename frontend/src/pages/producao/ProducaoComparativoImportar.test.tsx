@@ -195,6 +195,32 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
     ).toBeInTheDocument();
   });
 
+  it('rotula a base pela última % oficial + dias úteis (issue #93)', async () => {
+    window.history.replaceState(null, '', '/producao/comparativo');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = new URL(String(input), window.location.origin);
+      if (url.pathname.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);
+      if (url.pathname.endsWith('/producao/referencias')) return jsonResponse(REFERENCIAS_ATIVAS);
+      if (url.pathname.endsWith('/producao/comparativo')) {
+        return jsonResponse({
+          ...COMPARATIVO_FIXTURE,
+          base_fonte: 'ultima_oficial',
+          base_referencia: '2026-11-24',
+          usa_crescimento_oficial: false,
+          kpis: { ...COMPARATIVO_FIXTURE.kpis, variacao_estimada: true },
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+    expect(await screen.findByText('Estimativa', {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(
+      screen.getAllByText(/Estimada: última % oficial \(24\/11\/2026\) \+ dias úteis de 2025/)
+        .length,
+    ).toBeGreaterThan(0);
+  });
+
   it('mostra o KPI do grupo quando a lista de corretoras está vazia', async () => {
     window.history.replaceState(null, '', '/producao/comparativo');
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {

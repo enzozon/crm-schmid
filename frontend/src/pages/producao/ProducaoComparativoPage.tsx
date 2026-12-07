@@ -84,6 +84,10 @@ function rotuloBase(dados: ComparativoProducao): string {
       return `${parteOficial}Estimada: corte de ${
         dados.base_referencia ? formatarData(dados.base_referencia) : '—'
       } × ${formatarPctPontos((dados.fator_estimativa ?? 0) * 100)} do ano decorrido`;
+    case 'ultima_oficial':
+      return `Estimada: última % oficial (${
+        dados.base_referencia ? formatarData(dados.base_referencia) : '—'
+      }) + dias úteis de ${dados.ano_anterior}`;
     case 'ano_cheio':
       return dados.base_referencia
         ? `BI até ${formatarData(dados.base_referencia)}`
