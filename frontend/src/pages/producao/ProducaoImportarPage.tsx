@@ -8,6 +8,7 @@ import {
   type DragEvent,
 } from 'react';
 import { ApiError } from '../../api/client';
+import { BradescoColetaCard } from '../../components/producao/BradescoColetaCard';
 import { listarTodosCorretores } from '../../components/producao/listarTodosCorretores';
 import {
   confirmarImportacaoProducao,
@@ -522,6 +523,12 @@ export function ProducaoImportarPage() {
       </div>
 
       <div className="prod-grid">
+        <BradescoColetaCard
+          canSolicitar={user?.papel === 'gestor'}
+          onUnauthorized={handleUnauthorized}
+          onStatusLive={setStatusLive}
+        />
+
         <section className="chart-card col-7">
           <div>
             <h2 className="chart-card-title">Envio de arquivos</h2>

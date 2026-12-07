@@ -25,6 +25,8 @@ qualquer gestor; cria o inquilino Schmid se faltar. Só o operador roda: conecta
 
 import argparse
 import getpass
+import hashlib
+import json
 import logging
 import re
 import secrets
@@ -55,8 +57,14 @@ from app.base_corretores.revisao import aplicar_revisao_xlsx, gerar_revisao_xlsx
 from app.base_corretores.susep import cruzar_susep
 from app.db import make_app_engine, sqlalchemy_url
 from app.logs import configurar_logs
+from app.producao.coletas import travar_fila
 from app.producao.importacoes import MAX_ARQUIVO, gravar_previa, publicar
-from app.producao.schemas import ConfirmarImportacaoRequest
+from app.producao.schemas import (
+    ConfirmarImportacaoRequest,
+    Entrada,
+    PreviaImportacao,
+    ResumoColeta,
+)
 from app.settings import get_settings
 
 
@@ -212,8 +220,159 @@ def rotina_do_dono(funcao: str, rotulo: str) -> int:
     return 0
 
 
+def coleta_iniciar(db: Session, tenant: UUID, agenda: bool) -> tuple[int, UUID | None]:
+    travar_fila(db, tenant)
+    db.execute(
+        text("""
+            UPDATE coletas_bradesco SET situacao = 'erro', concluido_em = now()
+            WHERE tenant_id = :t AND situacao = 'rodando'
+              AND (iniciado_em IS NULL OR iniciado_em <= now() - interval '30 minutes')
+        """),
+        {"t": tenant},
+    )
+    ativa = db.execute(
+        text("""
+            SELECT id, situacao FROM coletas_bradesco
+            WHERE tenant_id = :t AND situacao IN ('pendente', 'rodando')
+            ORDER BY criado_em ASC NULLS LAST, id LIMIT 1
+        """),
+        {"t": tenant},
+    ).one_or_none()
+    if ativa is not None:
+        if ativa.situacao == "rodando":
+            return 3, None
+        db.execute(
+            text("""
+                UPDATE coletas_bradesco SET situacao = 'rodando', iniciado_em = now()
+                WHERE tenant_id = :t AND id = :id
+            """),
+            {"t": tenant, "id": ativa.id},
+        )
+        return 0, ativa.id
+    if not agenda:
+        return 4, None
+    nova: UUID = db.execute(
+        text("""
+            INSERT INTO coletas_bradesco (tenant_id, situacao, iniciado_em)
+            VALUES (:t, 'rodando', now()) RETURNING id
+        """),
+        {"t": tenant},
+    ).scalar_one()
+    return 0, nova
+
+
+class _ResumoColetaArquivo(Entrada):
+    resumo: ResumoColeta
+
+
+def coleta_cli(
+    tenant: UUID,
+    agenda: bool = False,
+    *,
+    finalizar: tuple[UUID, str, Path] | None = None,
+) -> int:
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    resumo = None
+    if finalizar is not None:
+        id_coleta, situacao, arquivo = finalizar
+        try:
+            resumo = _ResumoColetaArquivo.model_validate(
+                {"resumo": json.loads(arquivo.read_text(encoding="utf-8"))}
+            )
+        except (OSError, ValueError):
+            print("Arquivo de resumo inválido.", file=sys.stderr)
+            return 2
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        with Session(engine) as db, db.begin():
+            if resumo is not None:
+                travar_fila(db, tenant)
+                concluida = db.execute(
+                    text("""
+                        UPDATE coletas_bradesco
+                        SET situacao = :situacao, concluido_em = now(),
+                            resumo = CAST(:resumo AS jsonb)
+                        WHERE tenant_id = :t AND id = :id AND situacao = 'rodando'
+                        RETURNING id
+                    """),
+                    {
+                        "t": tenant,
+                        "id": id_coleta,
+                        "situacao": situacao,
+                        "resumo": json.dumps(
+                            resumo.model_dump(mode="json", exclude_unset=True)["resumo"]
+                        ),
+                    },
+                ).scalar_one_or_none()
+                if concluida is None:
+                    print("Coleta em andamento não encontrada.", file=sys.stderr)
+                    return 1
+                return 0
+            codigo, iniciada = coleta_iniciar(db, tenant, agenda)
+    except DBAPIError:
+        print("Falha de banco na coleta.", file=sys.stderr)
+        return 1
+    finally:
+        engine.dispose()
+    if iniciada is not None:
+        print(iniciada)
+    return codigo
+
+
+def _importacao_identica(db: Session, tenant: UUID, dados: bytes) -> dict[str, Any] | None:
+    ativa = db.execute(
+        text("""
+            SELECT fonte, referencia, resumo,
+                   (SELECT count(DISTINCT linha_origem) FROM producao_corretor
+                     WHERE tenant_id = :t AND importacao_id = i.id AND corretor_id IS NULL)
+                 + (SELECT count(*) FROM premio_aceito_parcelas
+                     WHERE tenant_id = :t AND importacao_id = i.id AND corretor_id IS NULL)
+                   AS pendencias
+              FROM importacoes_producao i
+             WHERE tenant_id = :t AND situacao = 'ativo' AND arquivo_sha256 = :sha
+             ORDER BY referencia DESC, id LIMIT 1
+        """),
+        {"t": tenant, "sha": hashlib.sha256(dados).hexdigest()},
+    ).one_or_none()
+    if ativa is None:
+        return None
+    return {
+        "fonte": ativa.fonte,
+        "referencia": ativa.referencia.isoformat(),
+        "situacao": "sem_novidade",
+        "corretoras": ativa.resumo.get("corretoras", 0),
+        "linhas": ativa.resumo.get("linhas", 0),
+        "parcelas": ativa.resumo.get("parcelas", 0),
+        "pendencias": ativa.pendencias,
+    }
+
+
+def _publicavel_automaticamente(db: Session, tenant: UUID, previa: PreviaImportacao) -> bool:
+    if not previa.estrutura_completa or previa.referencia is None:
+        return False
+    ultima, confere = db.execute(
+        text("""
+            SELECT
+                (SELECT max(referencia) FROM importacoes_producao
+                  WHERE tenant_id = :t AND seguradora = 'bradesco'
+                    AND fonte = :fonte AND situacao = 'ativo'),
+                producao_total_confere(resumo -> 'total_confere')
+              FROM importacoes_producao WHERE tenant_id = :t AND id = :id
+        """),
+        {"t": tenant, "id": previa.id, "fonte": previa.fonte},
+    ).one()
+    return bool(confere and (ultima is None or previa.referencia >= ultima))
+
+
 def importar_producao(
-    arquivo: Path, tenant: UUID, referencia: date | None, forcar_motivo: str | None
+    arquivo: Path,
+    tenant: UUID,
+    referencia: date | None,
+    forcar_motivo: str | None,
+    automatico: bool = False,
 ) -> int:
     url = get_settings().migration_database_url
     if not url:
@@ -228,6 +387,12 @@ def importar_producao(
     engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
     try:
         with Session(engine) as session, session.begin():
+            if automatico:
+                # Protege a checagem de SHA e referência também contra publicação manual.
+                session.execute(text("LOCK TABLE importacoes_producao IN EXCLUSIVE MODE"))
+                if identica := _importacao_identica(session, tenant, dados):
+                    print(json.dumps(identica))
+                    return 5
             # As funções exigem uma sessão válida e atribuem a publicação ao usuário.
             sessao_hash = secrets.token_bytes(32)
             usuario = session.execute(
@@ -236,16 +401,15 @@ def importar_producao(
                     SELECT :hash, tenant_id, id FROM usuarios
                     WHERE session_user = 'crm_owner' AND tenant_id = :tenant
                       AND papel IN ('gestor', 'administrativo') AND ativo AND NOT pendente
+                      AND (NOT :automatico OR (papel = 'gestor' AND NOT sistema))
                     ORDER BY papel, id LIMIT 1
                     RETURNING usuario_id
                 """),
-                {"hash": sessao_hash, "tenant": tenant},
+                {"hash": sessao_hash, "tenant": tenant, "automatico": automatico},
             ).scalar_one_or_none()
             if usuario is None:
-                print(
-                    "A importação exige crm_owner e gestor ou administrativo ativo no tenant.",
-                    file=sys.stderr,
-                )
+                papel = "gestor ativo" if automatico else "gestor ou administrativo ativo"
+                print(f"A importação exige crm_owner e {papel} no tenant.", file=sys.stderr)
                 return 2
             session.execute(
                 text(
@@ -255,26 +419,42 @@ def importar_producao(
                 {"tenant": str(tenant), "sessao": sessao_hash.hex()},
             )
             previa = gravar_previa(session, tenant, arquivo.name, dados, referencia)
-            publicar(
-                session,
-                previa.id,
-                ConfirmarImportacaoRequest(
-                    substitui_esperado=previa.substitui.id if previa.substitui else None,
-                    forcar_motivo=forcar_motivo,
-                    vinculos=[],
-                ),
-            )
+            publicada = not automatico or _publicavel_automaticamente(session, tenant, previa)
+            if publicada:
+                publicar(
+                    session,
+                    previa.id,
+                    ConfirmarImportacaoRequest(
+                        substitui_esperado=previa.substitui.id if previa.substitui else None,
+                        forcar_motivo=forcar_motivo,
+                        vinculos=[],
+                    ),
+                )
             session.execute(
                 text("DELETE FROM sessoes WHERE token_hash = :hash"), {"hash": sessao_hash}
             )
     except HTTPException as erro:
-        print(f"Importação recusada ({erro.status_code}).", file=sys.stderr)
+        detalhe = f" {erro.detail}" if automatico and erro.status_code in {413, 415, 422} else ""
+        print(f"Importação recusada ({erro.status_code}).{detalhe}", file=sys.stderr)
         return 1
     except DBAPIError:
         print("Falha de banco na importação.", file=sys.stderr)
         return 1
     finally:
         engine.dispose()
+    if automatico:
+        print(
+            json.dumps(
+                {
+                    "fonte": previa.fonte,
+                    "referencia": previa.referencia.isoformat() if previa.referencia else None,
+                    "situacao": "publicada" if publicada else "previa",
+                    **previa.contagens.model_dump(),
+                    "pendencias": len(previa.nao_vinculados),
+                }
+            )
+        )
+        return 0 if publicada else 6
     print(
         f"Importação publicada ({previa.fonte}, {previa.referencia}). "
         f"Corretoras: {previa.contagens.corretoras} | Linhas: {previa.contagens.linhas} | "
@@ -702,7 +882,19 @@ def main(argv: list[str] | None = None) -> int:
     importar.add_argument("arquivo", type=Path)
     importar.add_argument("--tenant", required=True, type=UUID)
     importar.add_argument("--referencia", type=date.fromisoformat)
-    importar.add_argument("--forcar-motivo")
+    modo = importar.add_mutually_exclusive_group()
+    modo.add_argument("--forcar-motivo")
+    modo.add_argument("--automatico", action="store_true")
+    iniciar = comandos.add_parser("coleta-iniciar", help="assume um pedido de coleta Bradesco")
+    iniciar.add_argument("--tenant", required=True, type=UUID)
+    iniciar.add_argument("--agenda", action="store_true")
+    finalizar = comandos.add_parser("coleta-finalizar", help="registra o resultado da coleta")
+    finalizar.add_argument("--tenant", required=True, type=UUID)
+    finalizar.add_argument("--id", required=True, type=UUID)
+    finalizar.add_argument(
+        "--situacao", required=True, choices=("concluida", "precisa_login", "erro")
+    )
+    finalizar.add_argument("--resumo", required=True, type=Path)
     for nome, (_, _, ajuda) in ROTINAS.items():
         comandos.add_parser(nome, help=ajuda)
     base = comandos.add_parser("base-corretores", help="base de corretores (spec 011)")
@@ -782,7 +974,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.comando == "importar-producao":
         if args.forcar_motivo is not None and len(args.forcar_motivo) > 1000:
             importar.error("motivo deve ter no máximo 1000 caracteres")
-        return importar_producao(args.arquivo, args.tenant, args.referencia, args.forcar_motivo)
+        if args.automatico and args.referencia is None:
+            importar.error("--automatico exige --referencia")
+        return importar_producao(
+            args.arquivo, args.tenant, args.referencia, args.forcar_motivo, args.automatico
+        )
+    if args.comando == "coleta-iniciar":
+        return coleta_cli(args.tenant, args.agenda)
+    if args.comando == "coleta-finalizar":
+        return coleta_cli(args.tenant, finalizar=(args.id, args.situacao, args.resumo))
     if args.comando == "resetar-2fa":
         return resetar_2fa(args.email)
     if args.comando == "mfa-exigido":

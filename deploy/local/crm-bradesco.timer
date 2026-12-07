@@ -1,0 +1,11 @@
+# Dias úteis às 09:00 e 14:00; Persistent roda no boot se o notebook estava desligado.
+[Unit]
+Description=CRM Schmid coleta do Bradesco
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 09:00
+OnCalendar=Mon..Fri *-*-* 14:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -245,3 +245,13 @@ Para trocar a produção por um backup, siga esta ordem:
   o único valor do `X-Forwarded-For`. O backend o aceita porque `TRUSTED_PROXY=127.0.0.1`.
 - Notebook desligado, suspenso ou sem internet deixa o CRM fora do ar. Esse risco foi aceito na
   Fase 1.
+
+## 10. Coleta automática do Bradesco (spec 016)
+
+- Uma vez: abra o Chrome do Bradesco com depuração (perfil `chrome-bradesco`, porta 9223), entre no portal e deixe o gerenciador de senhas do Chrome salvar o login. O coletor nunca lê nem digita senha; ele só clica para o Chrome preencher.
+- Crie `~/.config/crm/bradesco.env` (fora do git, `chmod 600`) com `CRM_BRADESCO_EMPRESA=<código da empresa no Prêmio Aceito>`. Com mais de um inquilino, acrescente `CRM_TENANT=<uuid>`.
+- O `instalar.sh` instala `bradesco.sh`, o coletor, o atalho `~/.local/bin/crm-bradesco-atualizar` e os timers:
+  - `crm-bradesco.timer`: dias úteis às 09:00 e 14:00.
+  - `crm-bradesco-pedidos.timer`: a cada 2 min atende o botão "Atualizar do Bradesco agora" e, se a sessão caiu, tenta de novo a cada 15 min até 18h.
+- Manual: `crm-bradesco-atualizar`. Log: `journalctl --user -u crm-bradesco -u crm-bradesco-pedidos`.
+- Os downloads ficam em `C:\Users\user\Downloads\crm-bradesco` e são apagados depois de 30 dias.

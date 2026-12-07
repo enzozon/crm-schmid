@@ -319,6 +319,7 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
       const method = (init?.method ?? 'GET').toUpperCase();
 
       if (url.endsWith('/auth/me')) return jsonResponse(ADMIN_ME);
+      if (url.endsWith('/producao/coletas/ultima') && method === 'GET') return jsonResponse(null);
       if (url.includes('/corretores') && method === 'GET') {
         return jsonResponse({
           itens: [
@@ -432,6 +433,7 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
       const method = (init?.method ?? 'GET').toUpperCase();
 
       if (url.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);
+      if (url.endsWith('/producao/coletas/ultima') && method === 'GET') return jsonResponse(null);
       if (url.includes('/corretores') && method === 'GET') {
         return jsonResponse({ itens: [], total: 0, por_etapa: {} });
       }

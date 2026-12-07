@@ -1,0 +1,10 @@
+# A cada 2 minutos consulta pedidos de coleta feitos no CRM.
+[Unit]
+Description=CRM Schmid pedidos de coleta do Bradesco (2 min)
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=2min
+
+[Install]
+WantedBy=timers.target

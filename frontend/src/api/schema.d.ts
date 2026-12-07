@@ -767,6 +767,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/producao/coletas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pedir Coleta */
+        post: operations["pedir_coleta_producao_coletas_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/producao/coletas/ultima": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ultima Coleta */
+        get: operations["ultima_coleta_producao_coletas_ultima_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/producao/referencias": {
         parameters: {
             query?: never;
@@ -1223,6 +1257,31 @@ export interface components {
         CodigosOut: {
             /** Codigos Recuperacao */
             codigos_recuperacao: string[];
+        };
+        /** ColetaBradesco */
+        ColetaBradesco: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Situacao
+             * @enum {string}
+             */
+            situacao: "pendente" | "rodando" | "concluida" | "precisa_login" | "erro";
+            /** Pedido Por Nome */
+            pedido_por_nome: string | null;
+            /** Criado Em */
+            criado_em: string | null;
+            /** Iniciado Em */
+            iniciado_em: string | null;
+            /** Concluido Em */
+            concluido_em: string | null;
+            /** Resumo */
+            resumo: {
+                [key: string]: components["schemas"]["ResumoFonteColeta"] | components["schemas"]["ResumoFonteColeta"][];
+            } | null;
         };
         /** ComparativoKpis */
         ComparativoKpis: {
@@ -2741,6 +2800,26 @@ export interface components {
             id: string;
             /** Nome */
             nome: string;
+        };
+        /** ResumoFonteColeta */
+        ResumoFonteColeta: {
+            /** Fonte */
+            fonte?: ("mapa_pdf" | "bi_xlsx" | "premio_aceito_xls" | "api_bradesco") | null;
+            /** Referencia */
+            referencia?: string | null;
+            /**
+             * Situacao
+             * @enum {string}
+             */
+            situacao: "publicada" | "previa" | "sem_novidade" | "erro";
+            /** Corretoras */
+            corretoras?: number | null;
+            /** Linhas */
+            linhas?: number | null;
+            /** Parcelas */
+            parcelas?: number | null;
+            /** Pendencias */
+            pendencias?: number | null;
         };
         /** SalvarVinculoRequest */
         SalvarVinculoRequest: {
@@ -5632,6 +5711,83 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    pedir_coleta_producao_coletas_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ColetaBradesco"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ColetaBradesco"];
+                };
+            };
+        };
+    };
+    ultima_coleta_producao_coletas_ultima_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ColetaBradesco"] | null;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
