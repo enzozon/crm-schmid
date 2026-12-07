@@ -45,15 +45,17 @@ class PrecisaLogin(Exception):
 def garantir_chrome() -> None:
     if _cdp_no_ar():
         return
-    perfil = r"$env:LOCALAPPDATA\chrome-bradesco"
+    comando = (
+        '$perfil = Join-Path $env:LOCALAPPDATA "chrome-bradesco"; '
+        'Start-Process chrome -ArgumentList "--user-data-dir=`"$perfil`"",'
+        "'--remote-debugging-port=9223'"
+    )
     subprocess.run(
-        [
-            "powershell.exe", "-NoProfile", "-Command",
-            f"Start-Process chrome -ArgumentList '--user-data-dir={perfil}',"
-            "'--remote-debugging-port=9223'",
-        ],
-        check=False, capture_output=True, timeout=60,
-    )  # fmt: skip
+        ["powershell.exe", "-NoProfile", "-Command", comando],
+        check=False,
+        capture_output=True,
+        timeout=60,
+    )
     for _ in range(30):
         time.sleep(2)
         if _cdp_no_ar():
@@ -88,7 +90,8 @@ async def entrar(pg: Page) -> None:
             await entrar_link.first.click()
             await pg.wait_for_timeout(5000)
     senha = pg.locator("input[type=password]")
-    if await senha.count():
+    # só envia se o Chrome preencheu (pseudo-classe; o valor nunca é lido)
+    if await senha.count() and await senha.first.evaluate("e=>e.matches(':-webkit-autofill')"):
         # clique real nos campos libera o valor que o Chrome preencheu; nada é digitado
         campos = pg.locator("input:not([type=hidden]):not([type=password])")
         if await campos.count():
@@ -230,11 +233,20 @@ async def premio_aceito(pg: Page, competencias: list[date]) -> list[dict[str, st
         "()=>[...document.querySelectorAll('button')].find(x=>x.innerText.trim()==='Buscar')"
         ".click()"
     )
-    await pg.wait_for_timeout(6000)
-    linhas = await pg.evaluate(
-        "()=>[...document.querySelectorAll('tr')].map(r=>[...r.querySelectorAll('td')]"
-        ".map(t=>t.innerText.trim())).filter(r=>r.length>=4&&/20\\d\\d/.test(r[0]))"
-    )
+    linhas: list[list[str]] = []
+    for _ in range(20):  # até ~60 s; lista vazia só vale com a mensagem de "nenhum"
+        await pg.wait_for_timeout(3000)
+        linhas = await pg.evaluate(
+            "()=>[...document.querySelectorAll('tr')].map(r=>[...r.querySelectorAll('td')]"
+            ".map(t=>t.innerText.trim())).filter(r=>r.length>=4&&/20\\d\\d/.test(r[0]))"
+        )
+        if linhas:
+            break
+        texto = await pg.evaluate("document.body.innerText")
+        if re.search(r"nenhum|não (foram )?encontrad", texto, re.IGNORECASE):
+            return []
+    else:
+        raise RuntimeError("lista do Prêmio Aceito não carregou")
     saida = []
     for linha in linhas:
         achado = re.match(r"(\w+)\s+(\d{4})", linha[0])
@@ -242,7 +254,9 @@ async def premio_aceito(pg: Page, competencias: list[date]) -> list[dict[str, st
             continue
         competencia = date(int(achado[2]), MESES.index(achado[1].lower()) + 1, 1)
         await (
-            pg.locator("tr", has_text=linha[0])
+            pg.locator("tr")
+            .filter(has_text=linha[0])
+            .filter(has_text=linha[1])  # linha da empresa exata, não só a competência
             .locator("td.mat-column-RELATORIO button")
             .first.click()
         )
@@ -280,9 +294,14 @@ async def coletar(fontes: set[str]) -> dict[str, object]:
             {"behavior": "allow", "downloadPath": DL_WIN, "eventsEnabled": True},
         )
         pg = await navegador.contexts[0].new_page()
+        manter_aberta = False
         try:
             await pg.set_viewport_size({"width": 1600, "height": 1000})
-            await entrar(pg)
+            try:
+                await entrar(pg)
+            except PrecisaLogin:
+                manter_aberta = True  # a tela de login/2FA fica aberta para o usuário
+                raise
             arquivos = []
             if "mapa" in fontes:
                 arquivos.append(await mapa(pg))
@@ -290,7 +309,8 @@ async def coletar(fontes: set[str]) -> dict[str, object]:
                 arquivos += await premio_aceito(pg, competencias_padrao(date.today()))
             return {"situacao": "ok", "arquivos": arquivos, "erro": None}
         finally:
-            await pg.close()  # fecha só a aba que abriu
+            if not manter_aberta:
+                await pg.close()  # fecha só a aba que abriu
 
 
 def main() -> int:
