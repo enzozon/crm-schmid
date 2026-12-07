@@ -339,9 +339,15 @@ def _sem_novidade(fonte: str, referencia: date | None, **contagens: int) -> dict
 def _importacao_identica(
     db: Session, tenant: UUID, dados: bytes, lote: LoteNormalizado | None, referencia: date | None
 ) -> dict[str, Any] | None:
+    ref = (lote.referencia or referencia) if lote else None
+    if lote is not None and (
+        (referencia and lote.referencia and referencia != lote.referencia)
+        or (lote.fonte == "premio_aceito_xls" and ref is not None and ref.day != 1)
+    ):
+        return None
     if lote is not None and lote.fonte == "premio_aceito_xls" and not lote.parcelas:
         # Prêmio Aceito só com cabeçalho: o mês ainda não tem parcelas, não é falha (#97).
-        return _sem_novidade(lote.fonte, lote.referencia or referencia)
+        return _sem_novidade(lote.fonte, ref)
     ativa = db.execute(
         text("""
             SELECT fonte, referencia, resumo,
@@ -361,7 +367,7 @@ def _importacao_identica(
             "t": tenant,
             "sha": hashlib.sha256(dados).hexdigest(),
             "fonte": lote.fonte if lote else None,
-            "ref": (lote.referencia or referencia) if lote else None,
+            "ref": ref,
             "conteudo": impressao_conteudo(lote) if lote else None,
         },
     ).one_or_none()

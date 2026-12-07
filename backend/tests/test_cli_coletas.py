@@ -203,6 +203,31 @@ def test_importacao_automatica(
     assert len(itens) == 7
     assert all(item["resumo"]["automatico"] is True for item in itens)
 
+    # Mesmo conteúdo em nova referência publica; divergência de referência/dia/arquivo recusa (1).
+    importar("bi.xlsx", bi(110, "d"), "2026-11-28", 0, "publicada")
+    for nome, dados, ref in (
+        ("pa.xls", pa_vazio(), "2026-12-15"),
+        ("PremioAceito_2026-12.xls", pa_vazio(), "2026-11-01"),
+        ("invalido.xlsx", b"nao e xlsx", "2026-11-28"),
+    ):
+        caminho = tmp_path / nome
+        caminho.write_bytes(dados)
+        assert (
+            cli(
+                [
+                    "importar-producao",
+                    str(caminho),
+                    "--tenant",
+                    str(gestor.tenant),
+                    "--referencia",
+                    ref,
+                    "--automatico",
+                ]
+            )
+            == 1
+        )
+        assert "422" in capsys.readouterr().err
+
 
 def test_impressao_conteudo_deterministica() -> None:
     lote_bi = ler_arquivo("bi.xlsx", xlsx())
