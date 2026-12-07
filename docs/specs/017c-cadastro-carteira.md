@@ -13,16 +13,16 @@ Quando um par (pedido × seguradora) vai para `concluido`, a corretora passa a e
 
 1. **Mesma transação:** `cadastro_mudar_status(par, 'concluido', obs)` chama `carteira_promover_pedido(par)` depois de gravar o status e o histórico. Se a promoção falhar, o status também volta.
 2. **Corretora nova** (não existe corretor do tenant com `documento = cnpj`):
-   - cria `corretores` com `tipo = 'pj'`, `origem = 'forms'`, `nome = razao_social` e os campos conferidos do pedido: `susep`, `email` (minúsculo), `telefone`, `whatsapp`, endereço (`cep`, `logradouro`, `numero`, `complemento`, `bairro`, `cidade`, `uf`) e `multicalculo` (lista unida por `, `);
+   - cria `corretores` com `tipo = 'pj'`, `origem = 'forms'`, `nome = razao_social` e os campos conferidos do pedido: `susep`, `email` (minúsculo), `telefone`, `whatsapp`, endereço (`cep`, `logradouro`, `numero`, `complemento`, `bairro`, `cidade`, `uf`) e `multicalculo` (itens aparados, sem vazios, unidos por `, `);
    - `etapa = 'ativo'` se o pedido tem SUSEP; senão `prospecto` (mesma regra do importador da planilha);
    - responsável: o `responsavel_id` do pedido, se for comercial ativo; senão o usuário de sistema "A distribuir" (o mesmo do importador, criado se faltar);
    - grava `procedencia_campos` de cada campo preenchido com `fonte = 'cadastro'`. A carga da planilha só sobrescreve campo com fonte `planilha`, então diverge em vez de reverter o cadastro.
 3. **Corretora existente:** não altera `corretores` nem `procedencia_campos`. Cada campo do pedido preenchido e diferente do valor da carteira vira um item `divergencia_planilha` na fila de revisão, com payload `{campo, planilha: <valor do cadastro>, sistema: <valor da carteira>, origem: 'cadastro', protocolo}`. `aprovar` adota o valor do cadastro (mesmo efeito do item da planilha); `ignorar` mantém o da carteira.
 4. **Vínculo:** `vinculos_seguradora (corretor, seguradora)` recebe o conferido: `status_verificado = 'cadastrado'`, `fonte = 'manual'`, `verificado_em = now()`, `verificado_por` = quem concluiu. `status_planilha` nunca muda (vínculo novo fica com o default `nao_verificado`).
-   - Se o status anterior (o conferido, ou o da planilha quando não há conferido e não é `nao_verificado`) era diferente de `cadastrado`, grava um item `divergencia_status` com payload `{seguradora: <nome>, motivo: 'cadastro_concluido', status_verificado: 'cadastrado', status_anterior, protocolo}`. O item é informativo: como o vínculo já é manual, `aprovar` não muda nada (a `revisao_gravar_vinculo` não sobrescreve manual) e `ignorar` só fecha.
+   - Se o status anterior (o conferido, ou o da planilha se o conferido falta ou é `nao_verificado`; valores `nao_verificado` são descartados) era diferente de `cadastrado`, grava um item `divergencia_status` com payload `{seguradora: <nome>, motivo: 'cadastro_concluido', status_verificado: 'cadastrado', status_anterior, origem: 'cadastro', protocolo}`. O item é informativo: `aprovar` e `ignorar` só fecham o item. A função `revisao_gravar_vinculo` recusa esse motivo.
 5. **Liga o pedido:** `pedidos_cadastro.corretor_id` recebe o corretor (criado ou achado).
-6. **Idempotência:** concluir outro par do mesmo CNPJ (outra seguradora ou pedido novo) acha o corretor pelo CNPJ, faz upsert do vínculo pela PK e a fila descarta item igual (`fila_revisao_chave`). Nada duplica.
-7. **Concorrência:** a função trava `pg_advisory_xact_lock(hashtextextended('carteira:<tenant>:<cnpj>', 0))` antes de procurar o corretor. Dois pares do mesmo CNPJ concluídos ao mesmo tempo criam um só corretor.
+6. **Idempotência:** concluir outro par do mesmo CNPJ (outra seguradora ou pedido novo) acha o corretor pelo CNPJ, faz upsert do vínculo pela PK e a fila descarta item igual (`fila_revisao_chave` desconsidera o protocolo nos itens gerados pelo cadastro). Nada duplica.
+7. **Concorrência:** `cadastro_mudar_status` preserva a trava da 0017 pelo par (tenant, CNPJ), compartilhada com o envio pelo portal. Dois pares do mesmo CNPJ concluídos ao mesmo tempo criam um só corretor.
 8. **Auditoria:** grava `auditoria_cadastro` com `acao = 'promover_carteira'`, pedido, par e seguradora.
 
 ## Modelo de dados
@@ -32,9 +32,9 @@ Quando um par (pedido × seguradora) vai para `concluido`, a corretora passa a e
 | auditoria_cadastro | acao | text | não | CHECK ganha `promover_carteira` |
 
 Migração `0018`:
-- cria `carteira_promover_pedido(uuid) RETURNS uuid`: `SECURITY DEFINER`, dono `crm_owner`, `SET search_path = pg_catalog, public, pg_temp`, `REVOKE EXECUTE FROM PUBLIC`, sem grant ao `crm_app` (só a `cadastro_mudar_status` chama);
+- cria `carteira_promover_pedido(uuid) RETURNS uuid`: `SECURITY DEFINER`, dono `crm_owner`, `SET search_path = pg_catalog, public, pg_temp`, EXECUTE revogado de `PUBLIC`, `crm_app`, `crm_auth` e `crm_publico` (só a `cadastro_mudar_status` chama);
 - recria `cadastro_mudar_status` com a chamada (o texto vem da 0017, com uma linha a mais);
-- reversível: o downgrade restaura a função da 0017, remove a nova, apaga as linhas `promover_carteira` da auditoria e volta o CHECK. Corretores, vínculos e itens de revisão já criados ficam (são dados da carteira).
+- reversível: o downgrade restaura a função da 0017, remove a nova, restaura a chave da fila e a função de revisão e volta o CHECK. Se houver auditoria `promover_carteira`, exige `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1` para apagá-la. Corretores, vínculos e itens de revisão já criados ficam (são dados da carteira).
 
 ## Contrato da API
 
@@ -54,7 +54,7 @@ N/A nesta fase: a rota de mudança de status é da F1b.
 
 ## Dados pessoais envolvidos
 
-- E-mail, telefone, WhatsApp e endereço da corretora vão para `corretores` (carteira) e, em divergência, para o payload da fila (retenção da spec 011b). Nada vai para log. Testes só com dados fictícios.
+- E-mail, telefone, WhatsApp e endereço da corretora vão para `corretores` (carteira) e, em divergência, para o payload da fila (retenção da spec 011b). O resumo da fila mascara e-mail, telefone, WhatsApp e os campos pessoais do endereço. Nada vai para log. Testes só com dados fictícios.
 
 ## Critérios de aceite (`backend/tests/test_cadastro_carteira_db.py`)
 

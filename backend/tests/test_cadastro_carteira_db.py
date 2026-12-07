@@ -4,10 +4,20 @@
 
 import hashlib
 import uuid
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from queue import Queue
+from time import monotonic, sleep
 from typing import Any
 
+import pytest
 from sqlalchemy import Engine, text
 
+from app.base_corretores.normalizacao import normalizar_documento
+from app.base_corretores.planilha import ler_planilha
+from app.db import make_app_engine
+from tests.base_corretores.test_importador_db import FIXTURE, carregar
+from tests.conftest import criar_usuario, db_url
 from tests.test_cadastro_db import (  # noqa: F401  (cad é fixture)
     CNPJ_A,
     MUDAR,
@@ -15,6 +25,7 @@ from tests.test_cadastro_db import (  # noqa: F401  (cad é fixture)
     _alembic,
     cad,
     chamar,
+    como,
     criar,
     dados,
     erro_chamar,
@@ -69,8 +80,8 @@ def corretor_existente(owner_engine: Engine, cad: Cad) -> uuid.UUID:
         conn.execute(
             text(
                 "INSERT INTO vinculos_seguradora (tenant_id, corretor_id, seguradora,"
-                " status_planilha, fonte) VALUES (:t, :c, 'excelsior', 'outra_assessoria',"
-                " 'planilha')"
+                " status_planilha, status_verificado, fonte)"
+                " VALUES (:t, :c, 'excelsior', 'outra_assessoria', 'nao_verificado', 'planilha')"
             ),
             {"t": cad.tenant, "c": corretor},
         )
@@ -86,7 +97,7 @@ def fila(owner_engine: Engine) -> list[Any]:
 def test_concluir_cnpj_novo_cria_corretora_e_vinculo(
     app_engine: Engine, owner_engine: Engine, publico_engine: Engine, cad: Cad
 ) -> None:
-    criar(publico_engine, dados())
+    criar(publico_engine, dados(multicalculo=[" Agger ", "", "  "]))
     par = par_de(owner_engine, "excelsior")
     concluir(app_engine, owner_engine, cad, par)
 
@@ -214,9 +225,7 @@ def test_concluir_de_novo_nao_duplica(
         ("bradesco", "cadastrado"),
         ("excelsior", "cadastrado"),
     ]
-    # bradesco: vínculo novo, sem divergência; o 2º pedido só muda o protocolo dos itens de campo
-    tipos = [i["tipo"] for i in fila(owner_engine)[itens:]]
-    assert "divergencia_status" not in tipos
+    assert len(fila(owner_engine)) == itens
     assert len({r["corretor_id"] for r in um(owner_engine, "SELECT corretor_id FROM"
                                              " pedidos_cadastro")}) == 1  # fmt: skip
 
@@ -262,31 +271,54 @@ def test_erro_na_promocao_desfaz_o_status(
     assert um(owner_engine, "SELECT 1 FROM corretores") == []
 
 
-def test_promover_nao_executavel_pelo_app(
-    app_engine: Engine, owner_engine: Engine, cad: Cad
-) -> None:
+def test_promover_acl(owner_engine: Engine) -> None:
     acl = um(
         owner_engine,
         "SELECT has_function_privilege(r, 'carteira_promover_pedido(uuid)', 'EXECUTE') AS ok"
-        " FROM unnest(ARRAY['crm_app', 'crm_publico']) r",
+        " FROM unnest(ARRAY['crm_app', 'crm_auth', 'crm_publico']) r",
     )
-    assert [a["ok"] for a in acl] == [False, False]
+    assert [a["ok"] for a in acl] == [False, False, False]
     [f] = um(
         owner_engine,
-        "SELECT prosecdef, proconfig FROM pg_proc WHERE proname = 'carteira_promover_pedido'",
+        "SELECT prosecdef, proconfig, proowner::regrole::text AS dono, EXISTS ("
+        " SELECT 1 FROM aclexplode(coalesce(proacl, acldefault('f', proowner)))"
+        " WHERE grantee = 0 AND privilege_type = 'EXECUTE') AS publico"
+        " FROM pg_proc WHERE oid = 'public.carteira_promover_pedido(uuid)'::regprocedure",
     )
+    assert (f["dono"], f["publico"]) == ("crm_owner", False)
     assert f["prosecdef"] and f["proconfig"] == ["search_path=pg_catalog, public, pg_temp"]
 
 
-def test_migracao_0018_desce_e_sobe(owner_engine: Engine, limpa_auth: None) -> None:
+def test_migracao_0018_desce_e_sobe(
+    app_engine: Engine,
+    owner_engine: Engine,
+    publico_engine: Engine,
+    cad: Cad,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    criar(publico_engine, dados(seguradoras=("excelsior",)))
+    concluir(app_engine, owner_engine, cad, par_de(owner_engine, "excelsior"))
+    monkeypatch.delenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", raising=False)
+
     def existe() -> bool:
         return bool(um(owner_engine, "SELECT 1 FROM pg_proc WHERE proname ="
                        " 'carteira_promover_pedido'"))  # fmt: skip
 
+    auditoria = "SELECT 1 FROM auditoria_cadastro WHERE acao = 'promover_carteira'"
     try:
+        recusado = _alembic("downgrade", "0017")
+        assert recusado.returncode != 0
+        assert "CRM_PERMITIR_DOWNGRADE_COM_DADOS=1" in recusado.stderr
+        assert existe()
+        assert um(owner_engine, auditoria)
+        monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")
         desce = _alembic("downgrade", "0017")
         assert desce.returncode == 0, desce.stderr
         assert not existe()
+        assert not um(
+            owner_engine, "SELECT 1 FROM auditoria_cadastro WHERE acao = 'promover_carteira'"
+        )
+        assert len(um(owner_engine, "SELECT 1 FROM corretores")) == 1
         [src] = um(owner_engine, "SELECT prosrc FROM pg_proc WHERE proname ="
                    " 'cadastro_mudar_status'")  # fmt: skip
         assert "promover" not in src["prosrc"]
@@ -294,3 +326,129 @@ def test_migracao_0018_desce_e_sobe(owner_engine: Engine, limpa_auth: None) -> N
         sobe = _alembic("upgrade", "head")
         assert sobe.returncode == 0, sobe.stderr
     assert existe()
+
+
+def test_cnpj_em_outro_tenant_e_administrativo_conclui(
+    app_engine: Engine, owner_engine: Engine, publico_engine: Engine, cad: Cad
+) -> None:
+    comercial = criar_usuario(owner_engine, cad.tenant2, "comercial2@exemplo.test", "comercial")
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO corretores (tenant_id, tipo, documento, nome, responsavel_id)"
+                " VALUES (:t, 'pj', :d, 'Corretora de outro tenant', :r)"
+            ),
+            {"t": cad.tenant2, "d": CNPJ_A, "r": comercial},
+        )
+    criar(publico_engine, dados(seguradoras=("excelsior",)))
+    par = par_de(owner_engine, "excelsior")
+    enviar(owner_engine, par)
+    with owner_engine.begin() as conn:
+        conn.execute(text("UPDATE pedidos_cadastro SET responsavel_id = :r"), {"r": cad.adm.id})
+    chamar(app_engine, cad.adm, MUDAR, p=par, s="concluido", o=None)
+
+    assert {
+        r["tenant_id"]
+        for r in um(
+            owner_engine,
+            "SELECT tenant_id FROM corretores WHERE documento = :d",
+            d=CNPJ_A,
+        )
+    } == {cad.tenant, cad.tenant2}
+    [v] = um(owner_engine, "SELECT tenant_id, verificado_por FROM vinculos_seguradora")
+    assert (v["tenant_id"], v["verificado_por"]) == (cad.tenant, cad.adm.id)
+    [r] = um(
+        owner_engine,
+        "SELECT u.nome, u.sistema FROM corretores c JOIN usuarios u"
+        " ON u.id = c.responsavel_id WHERE c.tenant_id = :t",
+        t=cad.tenant,
+    )
+    assert (r["nome"], r["sistema"]) == ("A distribuir", True)
+    assert fila(owner_engine) == []
+
+
+def test_cnpj_de_anonimizado_cria_novo_corretor(
+    app_engine: Engine, owner_engine: Engine, publico_engine: Engine, cad: Cad
+) -> None:
+    antigo = corretor_existente(owner_engine, cad)
+    with owner_engine.begin() as conn:
+        conn.execute(text("UPDATE corretores SET etapa = 'perdido' WHERE id = :c"), {"c": antigo})
+        conn.execute(
+            text("UPDATE corretores SET fim_parceria_em = current_date - 800 WHERE id = :c"),
+            {"c": antigo},
+        )
+        assert conn.execute(text("SELECT corretores_anonimizar_vencidos()")).scalar_one() == 1
+    criar(publico_engine, dados(seguradoras=("excelsior",)))
+    concluir(app_engine, owner_engine, cad, par_de(owner_engine, "excelsior"))
+    [novo] = um(owner_engine, "SELECT id FROM corretores WHERE documento = :d", d=CNPJ_A)
+    [pedido] = um(owner_engine, "SELECT corretor_id FROM pedidos_cadastro")
+    assert novo["id"] == pedido["corretor_id"] != antigo
+
+
+def test_conclusoes_concorrentes_esperam_a_trava_do_portal(
+    owner_engine: Engine, publico_engine: Engine, cad: Cad
+) -> None:
+    criar(publico_engine, dados())
+    pares = [par_de(owner_engine, seg) for seg in ("excelsior", "bradesco")]
+    for par in pares:
+        enviar(owner_engine, par)
+    pids: Queue[int] = Queue()
+
+    def mudar(par: uuid.UUID) -> None:
+        with app_engine.begin() as conn:
+            como(conn, cad.gestor)
+            conn.execute(text("SET LOCAL statement_timeout = '15s'"))
+            pids.put(conn.execute(text("SELECT pg_backend_pid()")).scalar_one())
+            conn.execute(text(MUDAR), {"p": par, "s": "concluido", "o": None})
+
+    app_engine = make_app_engine(db_url("DATABASE_URL"), pool_size=2, max_overflow=0)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            with owner_engine.begin() as conn:
+                conn.execute(
+                    text("SELECT pg_advisory_xact_lock(hashtextextended(:chave, 0))"),
+                    {"chave": f"cadastro:{cad.tenant}:{CNPJ_A}"},
+                )
+                futuros = [pool.submit(mudar, par) for par in pares]
+                aguardados = {pids.get(timeout=5), pids.get(timeout=5)}
+                limite = monotonic() + 5
+                while True:
+                    bloqueados = set(
+                        conn.execute(
+                            text(
+                                "SELECT pid FROM pg_locks WHERE locktype = 'advisory'"
+                                " AND NOT granted AND pid = ANY(:pids)"
+                            ),
+                            {"pids": list(aguardados)},
+                        ).scalars()
+                    )
+                    if bloqueados == aguardados:
+                        break
+                    assert monotonic() < limite and not any(f.done() for f in futuros)
+                    sleep(0.01)
+            for futuro in futuros:
+                futuro.result(timeout=15)
+    finally:
+        app_engine.dispose()
+    assert len(um(owner_engine, "SELECT 1 FROM corretores")) == 1
+    assert len(um(owner_engine, "SELECT 1 FROM vinculos_seguradora")) == 2
+    assert fila(owner_engine) == []
+
+
+def test_importador_preserva_procedencia_do_cadastro(
+    app_engine: Engine, owner_engine: Engine, publico_engine: Engine, cad: Cad
+) -> None:
+    criar(publico_engine, dados(seguradoras=("excelsior",)))
+    concluir(app_engine, owner_engine, cad, par_de(owner_engine, "excelsior"))
+
+    linhas, _ = ler_planilha(FIXTURE)
+    linha = replace(linhas[0], documento=normalizar_documento(CNPJ_A), cidade="Campinas")
+    carregar(owner_engine, cad.tenant, [linha])
+    [cidade] = um(
+        owner_engine,
+        "SELECT c.cidade, p.fonte FROM corretores c JOIN procedencia_campos p"
+        " ON p.corretor_id = c.id WHERE c.documento = :d AND p.campo = 'cidade'",
+        d=CNPJ_A,
+    )
+    assert (cidade["cidade"], cidade["fonte"]) == ("Sao Paulo", "cadastro")
+    assert any(i["payload"].get("campo") == "cidade" for i in fila(owner_engine))
