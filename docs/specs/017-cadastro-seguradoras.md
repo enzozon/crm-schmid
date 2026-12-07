@@ -1,6 +1,6 @@
 # Spec 017 — Cadastro de corretoras nas seguradoras
 
-- **Status:** rascunho (PORTÃO 1)
+- **Status:** aprovada (PORTÃO 1 em 2026-12-07)
 - **Issue:** #109
 - **Tamanho (/maestro):** crítica (dados pessoais e bancários, upload de documentos, endpoint público, integração externa, API de IA)
 - **Autor / data:** orquestrador (Claude) — 2026-12-07
@@ -57,10 +57,12 @@ Há teste de ingresso para isso. Hoje o Caddy atende qualquer host e encaminha t
 - **A2 — landing estática no Cloudflare Pages + cadastro/API no notebook** *(recomendada)*: a landing fica sempre no ar e rápida (CDN), sem custo, o que importa para Google e Instagram. `/cadastro` e `/api/publico/*` vão pelo túnel. Se o notebook estiver desligado, a página de cadastro mostra "volte em instantes" e nenhum dado se perde (nada é aceito). É mais uma peça na Cloudflare, configurada pelo usuário.
 - A3 — tudo num servidor/VPS novo: descartada, porque traz custo, outra máquina para manter e os dados longe do backup atual.
 
-**B. Como a landing sai pronta do servidor (SEO)**
-- **B1 — `portal/` com Vite multi-página** *(recomendada)*: a landing é HTML + CSS estáticos escritos à mão (zero JS de framework, Core Web Vitals bons no celular) e o `/cadastro` é React SPA com `noindex`, reaproveitando tipos gerados do OpenAPI. Mesma stack do repo (pnpm, Vite, React).
-- B2 — Astro: bom para landing, mas é framework novo só para uma página.
-- B3 — SSR no FastAPI: mistura HTML público no backend do CRM; descartada.
+**B. Landing (decidido no PORTÃO 1):** reaproveitar o site institucional que já existe (Next.js App Router, repositório `lucas-favero027/schmid-assessoria-site`, no estado da PR #1, sem mesclá-la lá).
+- O site entra no monorepo como `portal/` (pnpm), com exportação estática (`output: "export"`). Cada página sai como HTML pronto, o que é bom para SEO e para Core Web Vitals.
+- O site vai para o Cloudflare Pages. Os redirecionamentos passam para `_redirects`.
+- A reformulação é mais corporativa e focada em conversão.
+- `/seja-parceiro` vira `/cadastro` (`noindex`) e na F2b2 passa a enviar ao router público.
+- Até lá, continua no fluxo atual (e-mail).
 
 **C. Robô:** Playwright Python **em worker separado** (unit systemd + fila no banco, como a coleta Bradesco), com Chromium headless próprio e sem sessão. Nunca roda no processo da API nem no Chrome da coleta.
 
@@ -282,7 +284,7 @@ O mesmo aceite cobre a "Ciência" que o robô marca.
 | F1b | Rotas internas (pedidos, status, histórico, config versionada, link temporário) + OpenAPI | codex | F1a | testes de aceite da F1, autorização por recurso |
 | F1c | Telas internas: pedidos, detalhe, situação, configuração | claude (executor) | F1b | typecheck, vitest, revisão de UI (agy só leitura) |
 | F2b1 | Ingresso público: Caddy/túnel por host, router público, CORS, IP confiável, Turnstile, limites, `cnpj`, `requisitos`, `eventos` | claude (executor) | F1a, D1 | testes de ingresso (host público não alcança o CRM), IP adulterado, captcha |
-| F2a | Landing estática (`portal/`), SEO, eventos | claude (executor) | F2b1 (eventos), conteúdo | Lighthouse mobile ≥ 90, HTML válido, CWV ok |
+| F2a | Landing estática (`portal/`), SEO, eventos | claude (executor) | conteúdo; os eventos ficam para depois da F2b1 | Lighthouse mobile ≥ 90, HTML válido, CWV ok |
 | F2b2 | Cadastro dinâmico + pedido + aceite + link "completar" | claude (executor) | F2b1 | regras 3–6 e 14 com testes |
 | F2b3 | Upload: streaming, quarentena, cotas, storage, backup cifrado dos arquivos + teste de restauração | claude (executor); backup: codex | F2b2 | testes de MIME/limite/cota; restauração ok **antes** de abrir o portal real |
 | F3 | Extração de documentos (API Claude) + revisão + orçamento atômico | claude (executor) | F2b3, **D10** | testes com documentos fictícios e cliente da API simulado; injeção no documento não muda a saída |
@@ -294,6 +296,7 @@ O mesmo aceite cobre a "Ciência" que o robô marca.
 
 - **Revisão:** codex em toda PR; nas fases com tela, também agy/agy2 só leitura.
 - **Merge:** F1a, F2b*, F3 e F4* são críticas e seguem a regra do repositório.
+- **Site (F2a):** a reformulação do site existente roda já, em paralelo com a F1.
 - **Ordem:** F1a → F1b → F1c ‖ F2b1 → F2a ‖ F2b2 → F2b3 → F3 → F4a → F4b → F5 → F6 → F7.
 
 ## Skills
@@ -309,18 +312,22 @@ O mesmo aceite cobre a "Ciência" que o robô marca.
 | unslop-anything | **instalada** no projeto (`.claude/skills/unslop-anything`, v3.5.0, sem hook; código lido, sem rede nem `child_process`) | npm `unslop-anything` ← erkamyaman/unslop-anything |
 | impeccable | **faltando**: fonte `pbakaus/impeccable`, fora da lista autorizada (D6) | GitHub |
 
-## Decisões para o PORTÃO 1
+## Decisões do PORTÃO 1 (2026-12-07)
 
-- **D1. Hospedagem do portal:** A2 (landing no Cloudflare Pages + cadastro/API no notebook) ou A1 (tudo no notebook)? *Recomendo A2.*
-- **D2. CNPJ já cadastrado na Excelsior:** o robô para e marca "já cadastrado — conferir" (nunca atualiza)? *Recomendo sim.*
-- **D3. Concluído → carteira:** criar a corretora na carteira e marcar o vínculo como `cadastrado`? *Recomendo sim.*
-- **D4. Permissões:** a tabela acima. Confirmar envio só gestor?
-- **D5. Google Analytics/Meta Pixel:** *Recomendo não por agora* (só os eventos próprios, sem cookie e sem banner). Se sim, banner LGPD e o Pixel só depois do aceite.
-- **D6. Instalar `impeccable`** (`pbakaus/impeccable`)? Sem ela, as telas internas usam `frontend-design` + `unslop-anything`.
-- **D7. ISS com Simples = não:** a Excelsior só pede ISS com Simples = sim. Pedir ISS só quando Simples = sim?
-- **D9. Pedido abandonado:** excluir os documentos depois de quantos meses sem andamento? *Recomendo 6.*
-- **D10. Antes da F3 (IA):** base legal para os documentos de sócios e do responsável técnico (dados de terceiros), transferência internacional para a Anthropic e retenção no fornecedor. Precisa do seu ok (e do jurídico, se houver). Sem ele, a F3 não começa e a revisão segue manual.
-- **D8. Link "completar cadastro":** sem notificação automática, a equipe envia o link por fora (WhatsApp/e-mail)? E mostrar o link na tela de "enviado" para o corretor guardar? *Recomendo as duas coisas.*
+| # | Decisão |
+|---|---|
+| D1 | Landing no Cloudflare Pages; cadastro e API pública no notebook (A2) |
+| D2 | CNPJ já cadastrado na Excelsior: o robô para e marca "já cadastrado — conferir" |
+| D3 | Concluído: cria a corretora na carteira e marca o vínculo como `cadastrado` (regra 17) |
+| D4 | Permissões conforme a tabela; confirmar envio só gestor |
+| D5 | Sem GA e sem Meta Pixel; só eventos próprios, sem cookie e sem banner |
+| D6 | `impeccable` instalada no projeto (v4.13.1, sem hook; o motor é baixado do release oficial com sha256 conferido) |
+| D7 | ISS só quando Simples = sim |
+| D8 | O link "completar" aparece uma vez ao corretor; a equipe reenvia por fora |
+| D9 | Pedido abandonado: documentos excluídos depois de 6 meses |
+| D10 | Autorizado o envio dos documentos à API da Anthropic (inclusive de sócios e responsável técnico, com transferência internacional), com o item de aceite próprio |
+
+BitLocker já ligado.
 
 ### Fora do código (com você)
 
