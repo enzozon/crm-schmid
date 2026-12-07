@@ -48,7 +48,7 @@ case $modo in
   pedidos)
     argumentos=()
     # nova tentativa automática depois de "precisa de login": 15 em 15 min, só até 18h
-    if [[ -e "$marca_login" ]] && (($(date +%H) < 18)) \
+    if [[ -e "$marca_login" ]] && ((10#$(date +%H) < 18)) \
       && [[ -n "$(find "$marca_login" -mmin +15)" ]]; then
       argumentos=(--agenda)
     fi
