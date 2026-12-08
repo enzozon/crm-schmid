@@ -100,7 +100,7 @@ describe('PainelPage (/painel)', () => {
     expect(screen.getByRole('link', { name: 'Auditoria' })).toBeInTheDocument();
 
     // 5 cards renderizados com valores de 30 dias
-    const kpis = screen.getByRole('region', { name: 'Indicadores do painel' });
+    const kpis = await screen.findByRole('region', { name: 'Indicadores do painel' });
     expect(within(kpis).getByText('128')).toBeInTheDocument();
     expect(within(kpis).getByText('9')).toBeInTheDocument();
     expect(within(kpis).getByText('2')).toBeInTheDocument();
@@ -113,7 +113,7 @@ describe('PainelPage (/painel)', () => {
     ).toBeInTheDocument();
 
     // Tabela de último acesso
-    const tabela = screen.getByRole('table');
+    const tabela = await screen.findByRole('table');
     expect(within(tabela).getByText('ana@exemplo.test')).toBeInTheDocument();
     expect(within(tabela).getByText('diego@exemplo.test')).toBeInTheDocument();
     expect(within(tabela).getByText('Nunca acessou')).toBeInTheDocument();
@@ -163,8 +163,8 @@ describe('PainelPage (/painel)', () => {
     render(<App />);
 
     expect(await screen.findByText('Sem acessos no período')).toBeInTheDocument();
+    expect(await screen.findByText('Nenhum usuário encontrado.')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByText('Nenhum usuário encontrado.')).toBeInTheDocument();
   });
 
   it('exibe mensagem sem acesso quando a API responde 403', async () => {
@@ -229,9 +229,11 @@ describe('PainelPage (/painel)', () => {
 
     render(<App />);
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Não foi possível carregar os indicadores do painel.',
-    );
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Não foi possível carregar os indicadores do painel.',
+      );
+    });
 
     falhar = false;
     fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }));
