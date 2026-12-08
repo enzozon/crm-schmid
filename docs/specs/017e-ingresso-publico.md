@@ -77,7 +77,7 @@ Sem tabela nova. Migração **0019** (pequena):
 
 | Objeto | Observação |
 |---|---|
-| `publico_evento(p_tipo text, p_utm text) RETURNS void` | `SECURITY DEFINER`, `search_path` fixo; soma 1 em `eventos_portal` (tenant de `portal_inquilino`, dia em America/Sao_Paulo). `utm_source` só `[a-z0-9_.-]{1,40}`. Falha: P0001 `pedido_invalido`, DETAIL = campo |
+| `publico_evento(p_tipo text, p_utm text) RETURNS void` | `SECURITY DEFINER`, `search_path` fixo; soma 1 em `eventos_portal` (tenant de `portal_inquilino`, dia em America/Sao_Paulo). `utm_source` só da lista (instagram, google, facebook, whatsapp, linkedin, email, direto); o resto vira `outro`. Erro `40*` propaga (o app devolve 503 com `Retry-After`). Falha: P0001 `pedido_invalido`, DETAIL = campo |
 
 - `EXECUTE` é revogado de `PUBLIC` e concedido só a `crm_publico`.
 - O inventário de ACL da 0017 roda de novo, com a função na lista permitida.
@@ -111,6 +111,10 @@ Prefixo no backend: `/publico`. No host público, o caminho é `/api/publico/...
 ## Dados pessoais envolvidos
 - O CNPJ consultado vai só para a Receita e a SUSEP. Ele não é gravado nem logado: a URL da
   SUSEP é mascarada no log do httpx, e a da Receita já era.
+- O access log do Caddy não grava a URI do host público; no host do CRM, caminho recusado de
+  `/api/publico/*` vira `?_`. O cache da SUSEP guarda só código e situação, em arquivo com
+  nome derivado de hash.
+- Em `/publico` não há redirect de barra final nem leitura do cookie do CRM; o 422 é `{campo}`.
 - Os eventos não têm IP nem dado pessoal; `utm_source` restrito impede colar e-mail ou telefone.
 - Nos testes, só CNPJ gerado e dados fictícios.
 
