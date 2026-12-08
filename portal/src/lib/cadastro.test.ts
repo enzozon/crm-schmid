@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   AJUDA_COMPROVANTE_BANCARIO, ajudaDocumento, autopreenchimentoPorCnpj, campoDoFormulario, cnpjValido,
-  enderecoDaReceita, formatarCep, garantirComprovanteBancario, mensagemErroCep, montarAceite, montarPedido,
-  numero, prepararPedido, sha256Hex, textoAceite, uniao,
+  ehCampoEndereco, enderecoDaReceita, enderecoReceitaCompleto, formatarCep, garantirComprovanteBancario,
+  mensagemErroCep, montarAceite, montarPedido, numero, prepararPedido, sha256Hex, textoAceite, uniao,
 } from "./cadastro";
 import { ErroPublico, type SeguradoraPublica } from "./publico";
 
@@ -229,6 +229,38 @@ describe("endereço da Receita e consulta de CEP", () => {
       cep: "29050000", logradouro: "Rua Exemplo", numero: "100", complemento: "",
       bairro: "Centro", cidade: "Vitoria", uf: "ES",
     });
+    expect(enderecoDaReceita({
+      cep: "29050000", logradouro: null, numero: null, complemento: null,
+      bairro: null, municipio: null, uf: null,
+    })).toEqual({
+      cep: "29050000", logradouro: "", numero: "", complemento: "",
+      bairro: "", cidade: "", uf: "",
+    });
+  });
+
+  it("considera endereço da Receita completo só quando tem CEP (8 dígitos), logradouro, bairro, cidade e UF", () => {
+    const completo = enderecoDaReceita({
+      cep: "29050000", logradouro: "Rua Exemplo", numero: null, complemento: null,
+      bairro: "Centro", municipio: "Vitoria", uf: "ES",
+    });
+    expect(enderecoReceitaCompleto(completo)).toBe(true);
+    expect(enderecoReceitaCompleto(null)).toBe(false);
+
+    // Falta cada um dos 5 campos essenciais -> incompleto (parcial)
+    expect(enderecoReceitaCompleto({ ...completo!, cep: "" })).toBe(false);
+    expect(enderecoReceitaCompleto({ ...completo!, cep: "29050" })).toBe(false);
+    expect(enderecoReceitaCompleto({ ...completo!, logradouro: "" })).toBe(false);
+    expect(enderecoReceitaCompleto({ ...completo!, bairro: "" })).toBe(false);
+    expect(enderecoReceitaCompleto({ ...completo!, cidade: "" })).toBe(false);
+    expect(enderecoReceitaCompleto({ ...completo!, uf: "" })).toBe(false);
+  });
+
+  it("identifica todos os campos de endereço", () => {
+    for (const campo of ["cep", "logradouro", "numero", "complemento", "bairro", "cidade", "uf"]) {
+      expect(ehCampoEndereco(campo)).toBe(true);
+    }
+    expect(ehCampoEndereco("email")).toBe(false);
+    expect(ehCampoEndereco("razao_social")).toBe(false);
   });
 
   it("formata CEP com 8 dígitos", () => {

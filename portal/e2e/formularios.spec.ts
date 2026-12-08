@@ -24,6 +24,8 @@ const DADOS_FICTICIOS = {
   cnpjDigitos: "11222333000181",
   cnpjSemEndereco: "11.444.777/0001-61",
   cnpjSemEnderecoDigitos: "11444777000161",
+  cnpjEnderecoParcial: "22.333.444/0001-81",
+  cnpjEnderecoParcialDigitos: "22333444000181",
   cepValido: "29050000",
   cepInexistente: "29099999",
   razaoSocial: "Corretora Exemplo Ficticia Ltda",
@@ -104,11 +106,16 @@ async function verificarSemArmazenamento(page: Page, context: BrowserContext) {
   expect(cookies).toEqual([]);
 }
 
-async function configurarRotasSimuladas(page: Page, portalOrigin: string) {
+async function configurarRotasSimuladas(
+  page: Page,
+  portalOrigin: string,
+  opcoes: { primeiroPedido422Campo?: string } = {},
+) {
   const chamadasApi: RequisicaoRegistrada[] = [];
   const chamadasTurnstile: string[] = [];
   const terceirosInesperados: RequisicaoRegistrada[] = [];
   let completouSeguradoras = false;
+  let falhouPrimeiroPedido = false;
 
   const corsHeaders = {
     "access-control-allow-origin": portalOrigin,
@@ -202,6 +209,31 @@ async function configurarRotasSimuladas(page: Page, portalOrigin: string) {
         return;
       }
 
+      if (url === `${API_BASE}/publico/cnpj/${DADOS_FICTICIOS.cnpjEnderecoParcialDigitos}` && req.method() === "GET") {
+        await route.fulfill({
+          status: 200,
+          headers: corsHeaders,
+          contentType: "application/json; charset=utf-8",
+          body: JSON.stringify({
+            receita: "ok",
+            razao_social: DADOS_FICTICIOS.razaoSocial,
+            endereco: {
+              cep: null,
+              logradouro: null,
+              numero: null,
+              complemento: null,
+              bairro: null,
+              municipio: "Vitoria",
+              uf: "ES",
+            },
+            susep: "ausente",
+            susep_codigo: null,
+            susep_situacao: null,
+          }),
+        });
+        return;
+      }
+
       if (url === `${API_BASE}/publico/cep/${DADOS_FICTICIOS.cepValido}` && req.method() === "GET") {
         await route.fulfill({
           status: 200,
@@ -229,6 +261,16 @@ async function configurarRotasSimuladas(page: Page, portalOrigin: string) {
       }
 
       if (url === `${API_BASE}/publico/pedidos` && req.method() === "POST") {
+        if (opcoes.primeiroPedido422Campo && !falhouPrimeiroPedido) {
+          falhouPrimeiroPedido = true;
+          await route.fulfill({
+            status: 422,
+            headers: corsHeaders,
+            contentType: "application/json; charset=utf-8",
+            body: JSON.stringify({ detail: { campo: opcoes.primeiroPedido422Campo } }),
+          });
+          return;
+        }
         await route.fulfill({
           status: 201,
           headers: corsHeaders,
@@ -416,7 +458,11 @@ test.describe("Com JS e API simulada — todos os formulários e envio de docume
 
     // Endereço da Receita só leitura (número já veio "100"; complemento vazio fica editável)
     await expect(page.getByText("Endereço da Receita")).toBeVisible();
+    await expect(page.locator('input[name="cep"][type="hidden"]')).toHaveValue("29050000");
     await expect(page.locator('input[name="logradouro"][type="hidden"]')).toHaveValue("Rua Exemplo");
+    await expect(page.locator('input[name="bairro"][type="hidden"]')).toHaveValue("Centro");
+    await expect(page.locator('input[name="cidade"][type="hidden"]')).toHaveValue("Vitoria");
+    await expect(page.locator('input[name="uf"][type="hidden"]')).toHaveValue("ES");
     await expect(page.locator('input[name="numero"][type="hidden"]')).toHaveValue("100");
     await expect(page.locator('input[name="complemento"]:not([type="hidden"])')).toBeVisible();
     await page.locator('input[name="complemento"]').fill("Sala 402");
@@ -727,6 +773,131 @@ test.describe("Com JS e API simulada — todos os formulários e envio de docume
       numero: "250",
       complemento: "Andar 3",
       bairro: "Praia Ficticia",
+      cidade: "Vitoria",
+      uf: "ES",
+    });
+  });
+
+  test("/cadastro com endereço parcial da Receita mostra fluxo de CEP, fallback só nos campos vazios e completa pelo CEP", async ({
+    page,
+    portalOrigin,
+  }) => {
+    const { chamadasApi } = await configurarRotasSimuladas(page, portalOrigin);
+
+    await page.goto("/cadastro");
+    await expect(page.getByLabel("Excelsior")).toBeVisible({ timeout: 15_000 });
+
+    await page.locator('input[name="cnpj"]').fill(DADOS_FICTICIOS.cnpjEnderecoParcial);
+    await page.getByRole("button", { name: "Buscar dados do CNPJ" }).click();
+    await expect(page.locator('input[name="razao_social"]')).toHaveValue(DADOS_FICTICIOS.razaoSocial);
+
+    // Receita trouxe só cidade e UF: mostra fluxo de CEP e preserva os campos vindos da Receita
+    await expect(page.getByText("Endereço parcial da Receita")).toBeVisible();
+    await expect(page.getByText("Vitoria/ES")).toBeVisible();
+    await expect(page.locator('input[name="cep"]:not([type="hidden"])')).toBeVisible();
+    await expect(page.locator('input[name="cidade"][type="hidden"]')).toHaveValue("Vitoria");
+    await expect(page.locator('input[name="uf"][type="hidden"]')).toHaveValue("ES");
+
+    // Se o CEP falhar, libera edição manual só dos campos vazios (cidade/UF continuam só leitura)
+    await page.locator('input[name="cep"]').fill(DADOS_FICTICIOS.cepInexistente);
+    await expect(page.getByText(/CEP não encontrado/)).toBeVisible();
+    await expect(page.locator('input[name="logradouro"]:not([type="hidden"])')).toBeVisible();
+    await expect(page.locator('input[name="bairro"]:not([type="hidden"])')).toBeVisible();
+    await expect(page.locator('input[name="numero"]:not([type="hidden"])')).toBeVisible();
+    await expect(page.locator('input[name="complemento"]:not([type="hidden"])')).toBeVisible();
+    await expect(page.locator('input[name="cidade"][type="hidden"]')).toHaveValue("Vitoria");
+    await expect(page.locator('input[name="cidade"]:not([type="hidden"])')).toHaveCount(0);
+    await expect(page.locator('input[name="uf"][type="hidden"]')).toHaveValue("ES");
+    await expect(page.locator('input[name="uf"]:not([type="hidden"])')).toHaveCount(0);
+
+    // CEP válido completa o endereço e permite enviar o cadastro completo
+    await page.locator('input[name="cep"]').fill(DADOS_FICTICIOS.cepValido);
+    await expect(page.getByText("Endereço pelo CEP")).toBeVisible();
+    await expect(page.getByText("Avenida Exemplo Ficticia")).toBeVisible();
+    await expect(page.locator('input[name="logradouro"][type="hidden"]')).toHaveValue("Avenida Exemplo Ficticia");
+    await expect(page.locator('input[name="bairro"][type="hidden"]')).toHaveValue("Praia Ficticia");
+    await page.locator('input[name="numero"]').fill("320");
+    await page.locator('input[name="complemento"]').fill("Sala 10");
+
+    await page.getByLabel("Excelsior").check();
+    await page.locator('input[name="contato_nome"]').fill(DADOS_FICTICIOS.contatoNome);
+    await page.locator('input[name="email"]').fill(DADOS_FICTICIOS.email);
+    await page.locator('input[name="banco_codigo"]').fill(DADOS_FICTICIOS.bancoCodigo);
+    await page.locator('input[name="agencia"]').fill(DADOS_FICTICIOS.agencia);
+    await page.locator('input[name="conta"]').fill(DADOS_FICTICIOS.conta);
+    await page.locator('input[name="digito"]').fill(DADOS_FICTICIOS.digito);
+
+    const aceites = page.locator('#etapa-consentimento input[type="checkbox"]');
+    for (let i = 0; i < (await aceites.count()); i++) {
+      await aceites.nth(i).check();
+    }
+
+    await page.getByRole("button", { name: "Enviar cadastro" }).click();
+    await expect(page.getByRole("heading", { name: "Recebemos o seu cadastro" })).toBeVisible();
+
+    const envio = chamadasApi.find((r) => r.url === `${API_BASE}/publico/pedidos`);
+    expect(envio).toBeDefined();
+    expect(JSON.parse(envio!.postData ?? "{}")).toMatchObject({
+      cep: "29050-000",
+      logradouro: "Avenida Exemplo Ficticia",
+      numero: "320",
+      complemento: "Sala 10",
+      bairro: "Praia Ficticia",
+      cidade: "Vitoria",
+      uf: "ES",
+    });
+  });
+
+  test("/cadastro em 422 campo_invalido no logradouro libera edição mesmo com endereço da Receita", async ({
+    page,
+    portalOrigin,
+  }) => {
+    const { chamadasApi } = await configurarRotasSimuladas(page, portalOrigin, {
+      primeiroPedido422Campo: "logradouro",
+    });
+
+    await page.goto("/cadastro");
+    await expect(page.getByLabel("Excelsior")).toBeVisible({ timeout: 15_000 });
+
+    await page.locator('input[name="cnpj"]').fill(DADOS_FICTICIOS.cnpj);
+    await page.getByRole("button", { name: "Buscar dados do CNPJ" }).click();
+    await expect(page.locator('input[name="razao_social"]')).toHaveValue(DADOS_FICTICIOS.razaoSocial);
+    await expect(page.locator('input[name="logradouro"][type="hidden"]')).toHaveValue("Rua Exemplo");
+
+    await page.getByLabel("Excelsior").check();
+    await page.locator('input[name="contato_nome"]').fill(DADOS_FICTICIOS.contatoNome);
+    await page.locator('input[name="email"]').fill(DADOS_FICTICIOS.email);
+    await page.locator('input[name="banco_codigo"]').fill(DADOS_FICTICIOS.bancoCodigo);
+    await page.locator('input[name="agencia"]').fill(DADOS_FICTICIOS.agencia);
+    await page.locator('input[name="conta"]').fill(DADOS_FICTICIOS.conta);
+    await page.locator('input[name="digito"]').fill(DADOS_FICTICIOS.digito);
+
+    const aceites = page.locator('#etapa-consentimento input[type="checkbox"]');
+    for (let i = 0; i < (await aceites.count()); i++) {
+      await aceites.nth(i).check();
+    }
+
+    await page.getByRole("button", { name: "Enviar cadastro" }).click();
+
+    // Após 422 em logradouro, o campo deixa de ser oculto e fica editável com erro
+    await expect(page.locator('input[name="logradouro"][type="hidden"]')).toHaveCount(0);
+    const campoLogradouro = page.locator('input[name="logradouro"]:not([type="hidden"])');
+    await expect(campoLogradouro).toBeVisible();
+    await expect(campoLogradouro).toHaveValue("Rua Exemplo");
+    await expect(campoLogradouro).toHaveAttribute("aria-invalid", "true");
+    await expect(page.locator("#logradouro-erro")).toContainText("Confira este campo.");
+
+    await campoLogradouro.fill("Rua Exemplo Corrigida");
+    await page.getByRole("button", { name: "Enviar cadastro" }).click();
+    await expect(page.getByRole("heading", { name: "Recebemos o seu cadastro" })).toBeVisible();
+
+    const envios = chamadasApi.filter((r) => r.url === `${API_BASE}/publico/pedidos`);
+    expect(envios).toHaveLength(2);
+    expect(JSON.parse(envios[1].postData ?? "{}")).toMatchObject({
+      logradouro: "Rua Exemplo Corrigida",
+      cep: "29050000",
+      numero: "100",
+      bairro: "Centro",
       cidade: "Vitoria",
       uf: "ES",
     });

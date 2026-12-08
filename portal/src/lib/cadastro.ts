@@ -65,6 +65,16 @@ export function ajudaDocumento(tipo: string): string | null {
   return tipo === DOCUMENTO_BANCARIO.tipo ? AJUDA_COMPROVANTE_BANCARIO : null;
 }
 
+export const CAMPOS_ENDERECO = [
+  "cep", "logradouro", "numero", "complemento", "bairro", "cidade", "uf",
+] as const;
+export type CampoEndereco = (typeof CAMPOS_ENDERECO)[number];
+const camposEndereco = new Set<string>(CAMPOS_ENDERECO);
+
+export function ehCampoEndereco(campo: string): campo is CampoEndereco {
+  return camposEndereco.has(campo);
+}
+
 export type EnderecoNormalizado = {
   cep: string;
   logradouro: string;
@@ -75,7 +85,7 @@ export type EnderecoNormalizado = {
   uf: string;
 };
 
-/** Normaliza o endereço vindo da consulta do CNPJ; null quando a Receita não trouxe endereço. */
+/** Normaliza o endereço vindo da consulta do CNPJ; null quando a Receita não trouxe nenhum campo de endereço. */
 export function enderecoDaReceita(e: CnpjSaida["endereco"] | null | undefined): EnderecoNormalizado | null {
   if (!e) return null;
   const normalizado: EnderecoNormalizado = {
@@ -87,8 +97,13 @@ export function enderecoDaReceita(e: CnpjSaida["endereco"] | null | undefined): 
     cidade: e.municipio?.trim() || "",
     uf: e.uf?.trim().toUpperCase() || "",
   };
-  if (!normalizado.logradouro && !normalizado.cidade && !normalizado.uf) return null;
+  if (Object.values(normalizado).every(v => !v)) return null;
   return normalizado;
+}
+
+/** Endereço da Receita só é considerado completo quando traz CEP (8 dígitos), logradouro, bairro, cidade e UF. */
+export function enderecoReceitaCompleto(e: EnderecoNormalizado | null | undefined): boolean {
+  return Boolean(e && soDigitos(e.cep).length === 8 && e.logradouro && e.bairro && e.cidade && e.uf);
 }
 
 export function formatarCep(valor: string): string {

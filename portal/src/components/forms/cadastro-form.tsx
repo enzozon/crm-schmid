@@ -9,9 +9,10 @@ import { Label } from "@/components/ui/label";
 import { Turnstile, type TurnstileHandle } from "@/components/forms/turnstile";
 import { EnvioDocumentos } from "@/components/forms/envio-documentos";
 import {
-  ajudaDocumento, autopreenchimentoPorCnpj, campoDoFormulario, cnpjValido, enderecoDaReceita, formatarCep,
-  garantirComprovanteBancario, ITENS_ACEITE, mensagemErroCep, nomeDocumento, prepararPedido, soDigitos,
-  textoCiencia, uniao, type CampoExigivel, type Documento, type EnderecoNormalizado,
+  ajudaDocumento, autopreenchimentoPorCnpj, campoDoFormulario, cnpjValido, ehCampoEndereco, enderecoDaReceita,
+  enderecoReceitaCompleto, formatarCep, garantirComprovanteBancario, ITENS_ACEITE, mensagemErroCep, nomeDocumento,
+  prepararPedido, soDigitos, textoCiencia, uniao, type CampoEndereco, type CampoExigivel, type Documento,
+  type EnderecoNormalizado,
 } from "@/lib/cadastro";
 import { ErroPublico, publico, type CepSaida, type CnpjSaida, type SeguradoraPublica } from "@/lib/publico";
 import { cn } from "@/lib/utils";
@@ -33,7 +34,8 @@ const dadosCorretora: Campo[] = [
   { name: "telefone", label: "Telefone", type: "tel", autoComplete: "tel", placeholder: "(27) 0000-0000" },
   { name: "whatsapp", label: "WhatsApp", type: "tel", placeholder: "(27) 90000-0000" },
 ];
-const enderecoManual: Campo[] = [
+type CampoEnderecoManual = { name: Exclude<CampoEndereco, "cep">; label: string; autoComplete?: string; maxLength?: number };
+const enderecoManual: CampoEnderecoManual[] = [
   { name: "logradouro", label: "Logradouro", autoComplete: "address-line1" },
   { name: "numero", label: "Número" },
   { name: "complemento", label: "Complemento", autoComplete: "address-line2" },
@@ -41,8 +43,27 @@ const enderecoManual: Campo[] = [
   { name: "cidade", label: "Cidade", autoComplete: "address-level2" },
   { name: "uf", label: "UF", autoComplete: "address-level1", maxLength: 2 },
 ];
+const campoCepConfig: Campo = {
+  name: "cep", label: "CEP", inputMode: "numeric", autoComplete: "postal-code", placeholder: "00000-000",
+};
 const CAMPOS_ENDERECO_BUSCA: readonly CampoExigivel[] = ["cep", "logradouro", "bairro", "cidade", "uf"];
-const CAMPOS_ENDERECO_MANUAL = new Set(["logradouro", "numero", "complemento", "bairro", "cidade", "uf"]);
+
+function linhaPrincipalEndereco(e: Pick<EnderecoNormalizado, "logradouro" | "numero" | "complemento">) {
+  const ruaNumero = e.logradouro
+    ? [e.logradouro, e.numero].filter(Boolean).join(", ")
+    : e.numero
+      ? `Nº ${e.numero}`
+      : "";
+  return [ruaNumero, e.complemento].filter(Boolean).join(" — ");
+}
+
+function linhaSecundariaEndereco(e: Pick<EnderecoNormalizado, "bairro" | "cidade" | "uf"> & { cep?: string }) {
+  return [
+    e.bairro,
+    [e.cidade, e.uf].filter(Boolean).join("/"),
+    e.cep ? `CEP ${formatarCep(e.cep)}` : "",
+  ].filter(Boolean).join(" · ");
+}
 
 // campos não-controlados que a consulta do CNPJ preenche diretamente no DOM
 const CAMPOS_AUTO = ["razao_social", "susep"];
@@ -162,6 +183,7 @@ export function CadastroForm() {
   const [cepErro, setCepErro] = useState("");
   const [enderecoCep, setEnderecoCep] = useState<CepSaida | null>(null);
   const [modoManualEndereco, setModoManualEndereco] = useState(false);
+  const [camposEnderecoLiberados, setCamposEnderecoLiberados] = useState<ReadonlySet<CampoEndereco>>(() => new Set());
   const geracaoCep = useRef(0);
   const ultimoCepConsultado = useRef("");
   const [errors, setErrors] = useState<Errors>({});
@@ -191,6 +213,7 @@ export function CadastroForm() {
   const cnpjOk = cnpjValido(cnpj);
   const autopreenchimentoFalhou = consulta === "erro" || (typeof consulta === "object" && consulta !== null && (consulta.receita === "falha" || consulta.susep === "falha"));
   const receitaAusente = typeof consulta === "object" && consulta?.receita === "ausente";
+  const receitaCompleta = enderecoReceitaCompleto(enderecoReceita);
   const cepObrigatorio = CAMPOS_ENDERECO_BUSCA.some(c => exigidos.has(c));
 
   // respostas e campos autopreenchidos valem só para o CNPJ digitado agora
@@ -214,7 +237,12 @@ export function CadastroForm() {
     if (soDigitos(valor) === soDigitos(cnpj)) return;
     if (consulta === "buscando") captchaCnpj.current?.reset();
     gravar(auto.current.digitou(valor, camposAtuais()));
+    if (enderecoReceita?.cep && soDigitos(cepDigitado) === soDigitos(enderecoReceita.cep)) {
+      setCepDigitado("");
+      ultimoCepConsultado.current = "";
+    }
     setEnderecoReceita(null);
+    setCamposEnderecoLiberados(new Set());
     setConsulta(null);
     setErroConsulta("");
   }
@@ -249,6 +277,7 @@ export function CadastroForm() {
       });
       setCepStatus("ok");
       setModoManualEndereco(false);
+      setCamposEnderecoLiberados(new Set());
     } catch (erro) {
       if (minhaGeracao !== geracaoCep.current) return;
       setEnderecoCep(null);
@@ -296,13 +325,18 @@ export function CadastroForm() {
       if (valores === null) return; // o CNPJ digitado já é outro: resposta antiga não preenche nada
       gravar(valores);
       const endReceita = r.receita === "ok" ? enderecoDaReceita(r.endereco) : null;
+      setCamposEnderecoLiberados(new Set());
       if (endReceita) {
         geracaoCep.current++;
+        ultimoCepConsultado.current = "";
         setEnderecoReceita(endReceita);
         setEnderecoCep(null);
         setModoManualEndereco(false);
         setCepErro("");
         setCepStatus("ocioso");
+        if (!enderecoReceitaCompleto(endReceita)) {
+          setCepDigitado(endReceita.cep ? formatarCep(endReceita.cep) : "");
+        }
       } else {
         setEnderecoReceita(null);
       }
@@ -310,6 +344,7 @@ export function CadastroForm() {
     } catch (erro) {
       if (!vigente()) return;
       setEnderecoReceita(null);
+      setCamposEnderecoLiberados(new Set());
       setConsulta("erro");
       setErroConsulta(erro instanceof ErroPublico && (erro.status === 403 || erro.status === 429) ? mensagemDoErro(erro) : "Não conseguimos buscar os dados agora. Preencha à mão: o cadastro segue normalmente.");
     } finally {
@@ -330,8 +365,8 @@ export function CadastroForm() {
       if (campo.name === "cnpj" || campo.closest("[data-required-choices]")) return;
       if (!found[campo.name] && !campo.checkValidity()) found[campo.name] = messageFor(campo);
     });
-    if (!enderecoReceita && !enderecoCep && !modoManualEndereco && cepObrigatorio && !found.cep) {
-      found.cep = "Informe o CEP para preencher o endereço.";
+    if (!receitaCompleta && !enderecoCep && !modoManualEndereco && cepObrigatorio && !found.cep) {
+      found.cep = cepDigitado.trim() ? "Busque o CEP para preencher o endereço." : "Informe o CEP para preencher o endereço.";
     }
     if (!tokenPedido) found.verificacao = "Faça a verificação de segurança antes de enviar.";
     return found;
@@ -355,8 +390,8 @@ export function CadastroForm() {
     } catch (erro) {
       if (erro instanceof ErroPublico && erro.status === 422 && erro.campo) {
         const nome = campoDoFormulario(erro.campo);
-        if (!enderecoReceita && !modoManualEndereco && CAMPOS_ENDERECO_MANUAL.has(nome)) {
-          setModoManualEndereco(true);
+        if (ehCampoEndereco(nome)) {
+          setCamposEnderecoLiberados(atual => (atual.has(nome) ? atual : new Set([...atual, nome])));
         }
         setErrors({ [nome]: "Confira este campo." });
         requestAnimationFrame(() => resumo.current?.focus());
@@ -457,39 +492,50 @@ export function CadastroForm() {
               </div>
               <fieldset className="min-w-0 space-y-4">
                 <legend className="text-[0.9375rem] font-semibold text-ink">Endereço</legend>
-                {enderecoReceita ? (
-                  <div key="endereco-receita" className="space-y-4">
-                    <div data-endereco-origem="receita" className="rounded-xs border border-line bg-mist px-4 py-3 text-[0.9375rem] leading-6 text-ink">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-muted">Endereço da Receita</p>
-                      <p className="mt-1 font-medium">
-                        {[
-                          [enderecoReceita.logradouro, enderecoReceita.numero].filter(Boolean).join(", "),
-                          enderecoReceita.complemento,
-                        ].filter(Boolean).join(" — ")}
-                      </p>
-                      <p className="text-ink-2">
-                        {[
-                          enderecoReceita.bairro,
-                          [enderecoReceita.cidade, enderecoReceita.uf].filter(Boolean).join("/"),
-                          enderecoReceita.cep ? `CEP ${formatarCep(enderecoReceita.cep)}` : "",
-                        ].filter(Boolean).join(" · ")}
-                      </p>
-                    </div>
-                    <input type="hidden" name="cep" value={enderecoReceita.cep} />
-                    <input type="hidden" name="logradouro" value={enderecoReceita.logradouro} />
-                    <input type="hidden" name="bairro" value={enderecoReceita.bairro} />
-                    <input type="hidden" name="cidade" value={enderecoReceita.cidade} />
-                    <input type="hidden" name="uf" value={enderecoReceita.uf} />
-                    {enderecoReceita.numero && <input type="hidden" name="numero" value={enderecoReceita.numero} />}
-                    {enderecoReceita.complemento && <input type="hidden" name="complemento" value={enderecoReceita.complemento} />}
-                    {(!enderecoReceita.numero || !enderecoReceita.complemento) && (
-                      <div className="grid gap-5 sm:grid-cols-2">
-                        {!enderecoReceita.numero && <TextField key="receita-numero" name="numero" label="Número" required={exigido("numero")} />}
-                        {!enderecoReceita.complemento && <TextField key="receita-complemento" name="complemento" label="Complemento" autoComplete="address-line2" required={exigido("complemento")} />}
+                {receitaCompleta && enderecoReceita ? (() => {
+                  const cepEditavel = camposEnderecoLiberados.has("cep");
+                  const camposOcultos = enderecoManual.filter(
+                    c => Boolean(enderecoReceita[c.name]) && !camposEnderecoLiberados.has(c.name),
+                  );
+                  const camposEditaveis = enderecoManual.filter(
+                    c => !enderecoReceita[c.name] || camposEnderecoLiberados.has(c.name),
+                  );
+                  const linhaPrincipal = linhaPrincipalEndereco(enderecoReceita);
+                  const linhaSecundaria = linhaSecundariaEndereco(enderecoReceita);
+                  return (
+                    <div key="endereco-receita" className="space-y-4">
+                      <div data-endereco-origem="receita" className="rounded-xs border border-line bg-mist px-4 py-3 text-[0.9375rem] leading-6 text-ink">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-muted">Endereço da Receita</p>
+                        {linhaPrincipal && <p className="mt-1 font-medium">{linhaPrincipal}</p>}
+                        {linhaSecundaria && <p className="text-ink-2">{linhaSecundaria}</p>}
                       </div>
-                    )}
-                  </div>
-                ) : (
+                      {!cepEditavel && <input type="hidden" name="cep" value={enderecoReceita.cep} />}
+                      {camposOcultos.map(c => (
+                        <input key={`receita-hidden-${c.name}`} type="hidden" name={c.name} value={enderecoReceita[c.name]} />
+                      ))}
+                      {(cepEditavel || camposEditaveis.length > 0) && (
+                        <div className="grid gap-5 sm:grid-cols-2">
+                          {cepEditavel && (
+                            <TextField
+                              key="receita-cep"
+                              {...campoCepConfig}
+                              defaultValue={formatarCep(enderecoReceita.cep)}
+                              required={exigido("cep")}
+                            />
+                          )}
+                          {camposEditaveis.map(c => (
+                            <TextField
+                              key={`receita-${c.name}`}
+                              {...c}
+                              defaultValue={enderecoReceita[c.name] || undefined}
+                              required={exigido(c.name)}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })() : (
                   <div key="endereco-cep" className="space-y-4">
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
                       <div className="min-w-0 max-w-xs flex-1 space-y-2">
@@ -509,32 +555,93 @@ export function CadastroForm() {
                       {cepStatus === "buscando" && <p role="status" className={hintClass}>Buscando endereço pelo CEP…</p>}
                       {cepErro && <Aviso tom="erro">{cepErro}</Aviso>}
                     </div>
-                    {enderecoCep && !modoManualEndereco && (
-                      <div key="endereco-cep-ok" className="space-y-4">
-                        <div data-endereco-origem="cep" className="rounded-xs border border-line bg-mist px-4 py-3 text-[0.9375rem] leading-6 text-ink">
-                          <p className="text-xs font-semibold uppercase tracking-wide text-muted">Endereço pelo CEP</p>
-                          {enderecoCep.logradouro && <p className="mt-1 font-medium">{enderecoCep.logradouro}</p>}
-                          <p className="text-ink-2">
-                            {[enderecoCep.bairro, [enderecoCep.cidade, enderecoCep.uf].filter(Boolean).join("/")].filter(Boolean).join(" · ")}
-                          </p>
+                    {enderecoCep && !modoManualEndereco ? (() => {
+                      const combinado: Omit<EnderecoNormalizado, "cep"> = {
+                        logradouro: enderecoCep.logradouro || enderecoReceita?.logradouro || "",
+                        numero: enderecoReceita?.numero || "",
+                        complemento: enderecoReceita?.complemento || "",
+                        bairro: enderecoCep.bairro || enderecoReceita?.bairro || "",
+                        cidade: enderecoCep.cidade || enderecoReceita?.cidade || "",
+                        uf: enderecoCep.uf || enderecoReceita?.uf || "",
+                      };
+                      const camposOcultos = enderecoManual.filter(
+                        c => Boolean(combinado[c.name]) && !camposEnderecoLiberados.has(c.name),
+                      );
+                      const camposEditaveis = enderecoManual.filter(
+                        c => !combinado[c.name] || camposEnderecoLiberados.has(c.name),
+                      );
+                      const linhaPrincipal = linhaPrincipalEndereco(combinado);
+                      const linhaSecundaria = linhaSecundariaEndereco(combinado);
+                      return (
+                        <div key="endereco-cep-ok" className="space-y-4">
+                          <div data-endereco-origem="cep" className="rounded-xs border border-line bg-mist px-4 py-3 text-[0.9375rem] leading-6 text-ink">
+                            <p className="text-xs font-semibold uppercase tracking-wide text-muted">Endereço pelo CEP</p>
+                            {linhaPrincipal && <p className="mt-1 font-medium">{linhaPrincipal}</p>}
+                            {linhaSecundaria && <p className="text-ink-2">{linhaSecundaria}</p>}
+                          </div>
+                          {camposOcultos.map(c => (
+                            <input key={`cep-hidden-${c.name}`} type="hidden" name={c.name} value={combinado[c.name]} />
+                          ))}
+                          {camposEditaveis.length > 0 && (
+                            <div className="grid gap-5 sm:grid-cols-2">
+                              {camposEditaveis.map(c => (
+                                <TextField
+                                  key={`cep-${c.name}`}
+                                  {...c}
+                                  defaultValue={combinado[c.name] || undefined}
+                                  required={exigido(c.name)}
+                                />
+                              ))}
+                            </div>
+                          )}
                         </div>
-                        {enderecoCep.logradouro && <input type="hidden" name="logradouro" value={enderecoCep.logradouro} />}
-                        {enderecoCep.bairro && <input type="hidden" name="bairro" value={enderecoCep.bairro} />}
-                        <input type="hidden" name="cidade" value={enderecoCep.cidade} />
-                        <input type="hidden" name="uf" value={enderecoCep.uf} />
-                        <div className="grid gap-5 sm:grid-cols-2">
-                          {!enderecoCep.logradouro && <TextField key="cep-logradouro" name="logradouro" label="Logradouro" autoComplete="address-line1" required={exigido("logradouro")} />}
-                          {!enderecoCep.bairro && <TextField key="cep-bairro" name="bairro" label="Bairro" required={exigido("bairro")} />}
-                          <TextField key="cep-numero" name="numero" label="Número" required={exigido("numero")} />
-                          <TextField key="cep-complemento" name="complemento" label="Complemento" autoComplete="address-line2" required={exigido("complemento")} />
-                        </div>
-                      </div>
-                    )}
-                    {modoManualEndereco && (
-                      <div key="endereco-manual" className="grid gap-5 sm:grid-cols-2">
-                        {enderecoManual.map(c => <TextField key={c.name} {...c} required={exigido(c.name as CampoExigivel)} />)}
-                      </div>
-                    )}
+                      );
+                    })() : (() => {
+                      const temParcialReceita = Boolean(
+                        enderecoReceita && enderecoManual.some(c => Boolean(enderecoReceita[c.name])),
+                      );
+                      const camposOcultos = enderecoReceita
+                        ? enderecoManual.filter(c => Boolean(enderecoReceita[c.name]) && !camposEnderecoLiberados.has(c.name))
+                        : [];
+                      const camposEditaveis = enderecoManual.filter(c => {
+                        if (camposEnderecoLiberados.has(c.name)) return true;
+                        if (!modoManualEndereco) return false;
+                        return !enderecoReceita?.[c.name];
+                      });
+                      const linhaPrincipal = enderecoReceita ? linhaPrincipalEndereco(enderecoReceita) : "";
+                      const linhaSecundaria = enderecoReceita
+                        ? linhaSecundariaEndereco({ bairro: enderecoReceita.bairro, cidade: enderecoReceita.cidade, uf: enderecoReceita.uf })
+                        : "";
+                      return (
+                        <>
+                          {temParcialReceita && (
+                            <div data-endereco-origem="receita-parcial" className="rounded-xs border border-line bg-mist px-4 py-3 text-[0.9375rem] leading-6 text-ink">
+                              <p className="text-xs font-semibold uppercase tracking-wide text-muted">Endereço parcial da Receita</p>
+                              {linhaPrincipal && <p className="mt-1 font-medium">{linhaPrincipal}</p>}
+                              {linhaSecundaria && <p className="text-ink-2">{linhaSecundaria}</p>}
+                              {!modoManualEndereco && (
+                                <p className="mt-1 text-sm text-muted">Informe o CEP acima para completar o endereço.</p>
+                              )}
+                            </div>
+                          )}
+                          {camposOcultos.map(c => (
+                            <input key={`parcial-hidden-${c.name}`} type="hidden" name={c.name} value={enderecoReceita![c.name]} />
+                          ))}
+                          {camposEditaveis.length > 0 && (
+                            <div key="endereco-manual" className="grid gap-5 sm:grid-cols-2">
+                              {camposEditaveis.map(c => (
+                                <TextField
+                                  key={`manual-${c.name}`}
+                                  {...c}
+                                  defaultValue={enderecoReceita?.[c.name] || undefined}
+                                  required={exigido(c.name)}
+                                />
+                              ))}
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
                   </div>
                 )}
               </fieldset>
