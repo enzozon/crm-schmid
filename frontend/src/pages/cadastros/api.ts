@@ -40,6 +40,32 @@ export async function obterPedido(id: string, signal?: AbortSignal): Promise<Ped
   return (await response.json()) as Pedido;
 }
 
+const EXTENSAO_DOCUMENTO: Record<string, string> = {
+  'application/pdf': '.pdf',
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+};
+
+export async function baixarDocumento(doc: Documento): Promise<void> {
+  const link = await apiFetch(`/cadastros/documentos/${encodeURIComponent(doc.id)}/link`, {
+    method: 'POST',
+  });
+  const { caminho } = (await link.json()) as Schemas['LinkDocumento'];
+  // A leitura autenticada permite exibir falhas do link antes de iniciar o download.
+  const response = await apiFetch(caminho);
+  const url = URL.createObjectURL(await response.blob());
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `${doc.tipo}${EXTENSAO_DOCUMENTO[doc.mime] ?? ''}`;
+  document.body.appendChild(anchor);
+  try {
+    anchor.click();
+  } finally {
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+}
+
 export async function lerBancarios(pedidoId: string): Promise<Bancarios> {
   const response = await apiFetch(`/cadastros/pedidos/${encodeURIComponent(pedidoId)}/bancarios`);
   return (await response.json()) as Bancarios;
