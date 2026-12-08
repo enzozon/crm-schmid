@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, follow">
+  <title>Cadastro de Corretora Parceira — Schmid (Tecnológico Digital)</title>
+  <link rel="icon" href="../assets/monograma-96.webp" type="image/webp">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Sora:wght@600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #EEF3F8;
+      --surface: #FFFFFF;
+      --surface-2: #E5ECF3;
+      --petrol: #0C1926;
+      --teal: #0E5A6D;
+      --teal-soft: #E6F3F6;
+      --ink: #0F1D2C;
+      --ink-2: #3A4D61;
+      --muted: #52657A;
+      --line: #D4DEE8;
+      --field: #6E8296;
+      --brand: #FCC400;
+      --brand-hover: #E5B200;
+      --danger: #B42318;
+      --ok: #0F6B3E;
+      --ok-bg: #ECFDF3;
+      --radius: 8px;
+      --radius-sm: 6px;
+      --font-display: "Sora", "Ubuntu Sans", system-ui, sans-serif;
+      --font-body: "DM Sans", "Ubuntu Sans", system-ui, sans-serif;
+      --font-mono: "JetBrains Mono", "Ubuntu Mono", ui-monospace, monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { color-scheme: light; }
+    body { margin: 0; font-family: var(--font-body); font-size: 1rem; line-height: 1.55; color: var(--ink); background: var(--bg); }
+    ::selection { background: var(--brand); color: var(--petrol); }
+    :focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; scroll-margin-top: 90px; }
+    input, select, textarea, button { font: inherit; accent-color: var(--teal); caret-color: var(--teal); }
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .skip-link { position: absolute; left: -9999px; top: 8px; z-index: 100; background: var(--petrol); color: #FFF; padding: 12px 18px; border-radius: var(--radius-sm); text-decoration: none; font-weight: 700; }
+    .skip-link:focus { left: 16px; }
+    .wrap { width: min(1220px, calc(100% - 32px)); margin-inline: auto; }
+
+    header.bar { background: var(--petrol); color: #EEF3F8; border-bottom: 1px solid #1E3247; }
+    .bar-in { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; min-height: 66px; padding-block: 10px; }
+    .brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: #FFF; font-family: var(--font-display); font-weight: 700; }
+    .brand img { width: 34px; height: 34px; padding: 4px; background: #08121C; border: 1px solid rgb(252 196 0 / 0.4); border-radius: var(--radius-sm); object-fit: contain; }
+    .bar-links { display: flex; gap: 16px; font-size: 0.9rem; }
+    .bar-links a { color: #C5D3E1; text-decoration: underline; text-underline-offset: 3px; }
+    .bar-links a:hover { color: var(--brand); }
+
+    /* Segmented top stepper */
+    .step-strip { background: var(--surface); border-bottom: 1px solid var(--line); padding: 14px 0; position: sticky; top: 0; z-index: 30; }
+    .pills { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+    .pill-btn {
+      width: 100%; min-height: 44px; padding: 8px 10px; border-radius: var(--radius-sm);
+      border: 1px solid var(--line); background: var(--bg); color: var(--muted);
+      cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px;
+      font-size: 0.85rem; font-weight: 600;
+    }
+    .pill-btn:hover { border-color: var(--teal); color: var(--ink); }
+    .pill-btn[aria-current="step"] { background: var(--petrol); border-color: var(--petrol); color: #FFFFFF; }
+    .pill-btn.done { background: var(--ok-bg); border-color: var(--ok); color: var(--ok); }
+    .pill-txt { display: none; }
+
+    .workspace { display: grid; gap: 24px; padding: 28px 0 64px; align-items: start; }
+    .panel-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 26px 20px; }
+    .step-panel[hidden] { display: none; }
+    h1 { font-family: var(--font-display); font-size: clamp(1.55rem, 2.8vw, 2.1rem); margin: 0 0 6px; color: var(--petrol); }
+    .step-panel h2 { font-family: var(--font-display); font-size: 1.45rem; margin: 0 0 6px; color: var(--petrol); }
+    .sub { margin: 0 0 22px; color: var(--ink-2); font-size: 0.95rem; }
+
+    .grid { display: grid; gap: 16px; }
+    .field { display: flex; flex-direction: column; gap: 6px; }
+    .field label, fieldset legend { font-weight: 700; font-size: 0.92rem; color: var(--ink); }
+    .hint { margin: 0; font-size: 0.84rem; color: var(--muted); }
+    .input, select.input, textarea.input {
+      width: 100%; min-height: 46px; padding: 10px 12px;
+      border: 1px solid var(--field); border-radius: var(--radius-sm); background: #FFF; color: var(--ink); font-size: 1rem;
+    }
+    textarea.input { min-height: 86px; }
+    fieldset { border: 0; margin: 0; padding: 0; }
+    .cnpj-flex { display: flex; flex-wrap: wrap; gap: 10px; }
+    .cnpj-flex .input { flex: 1 1 200px; }
+
+    .ins-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+    .ins-opt {
+      display: flex; align-items: center; gap: 8px; min-height: 50px; padding: 8px 10px;
+      border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg); cursor: pointer;
+    }
+    .ins-opt:has(input:checked) { border-color: var(--teal); background: var(--teal-soft); }
+    .ins-opt input { width: 18px; height: 18px; flex: 0 0 18px; }
+    .ins-opt img { max-height: 22px; max-width: 56px; object-fit: contain; }
+    .ins-opt span { font-size: 0.86rem; font-weight: 600; }
+
+    .opt-list { display: grid; gap: 8px; margin-top: 8px; }
+    .opt-row {
+      display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 10px 12px;
+      border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg); cursor: pointer; font-size: 0.93rem;
+    }
+    .opt-row:has(input:checked) { border-color: var(--teal); background: var(--teal-soft); font-weight: 600; }
+    .opt-row input { width: 18px; height: 18px; margin-top: 2px; flex: 0 0 18px; }
+
+    .pay-row { display: flex; gap: 8px; margin: 8px 0 14px; }
+    .pay-row button { flex: 1; min-height: 44px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg); font-weight: 700; color: var(--ink); cursor: pointer; }
+    .pay-row button[aria-pressed="true"] { background: var(--petrol); border-color: var(--petrol); color: #FFF; }
+
+    .doc-line { padding: 14px 0; border-bottom: 1px solid var(--line); display: grid; gap: 6px; }
+    .doc-done { font-size: 0.84rem; color: var(--ok); font-weight: 700; }
+
+    /* Right live inspector */
+    .inspector {
+      background: var(--petrol); color: #E5EDF5; border-radius: var(--radius);
+      padding: 22px; display: grid; gap: 16px;
+    }
+    .inspector h3 { font-family: var(--font-display); margin: 0; font-size: 1.08rem; color: #FFFFFF; }
+    .ins-block { background: #132537; border: 1px solid #243D56; border-radius: var(--radius-sm); padding: 12px 14px; font-size: 0.88rem; }
+    .ins-block dt { color: #A6B8CA; font-size: 0.78rem; margin-bottom: 2px; }
+    .ins-block dd { margin: 0; font-weight: 600; color: #FFFFFF; }
+    .ins-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .ins-tag { padding: 3px 8px; border-radius: 4px; background: rgb(252 196 0 / 0.16); color: var(--brand); font-size: 0.78rem; font-weight: 600; }
+
+    .err { color: var(--danger); font-weight: 700; font-size: 0.88rem; margin: 6px 0 0; }
+    .ok-card { background: var(--ok-bg); border: 1px solid var(--ok); border-radius: var(--radius-sm); padding: 20px; margin-bottom: 18px; }
+    .ok-card h3 { margin: 0 0 6px; font-family: var(--font-display); color: var(--ok); }
+
+    .foot-actions { margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 10px 20px;
+      border-radius: var(--radius-sm); border: 1px solid transparent; font-weight: 700; font-size: 0.94rem;
+      text-decoration: none; cursor: pointer;
+    }
+    .btn-primary { background: var(--brand); color: var(--petrol); }
+    .btn-primary:hover { background: var(--brand-hover); }
+    .btn-petrol { background: var(--petrol); color: #FFF; }
+    .btn-outline { background: #FFF; border-color: var(--field); color: var(--ink); }
+
+    @media (min-width: 640px) {
+      .pill-txt { display: inline; }
+      .panel-card { padding: 32px; }
+      .grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .span-2 { grid-column: 1 / -1; }
+      .ins-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .opt-list.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (min-width: 960px) {
+      .workspace { grid-template-columns: 1fr 330px; gap: 28px; }
+      .inspector { position: sticky; top: 86px; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#ws">Ir para o cadastro</a>
+  <header class="bar">
+    <div class="wrap bar-in">
+      <a class="brand" href="index.html">
+        <img src="../assets/schmid-monograma.png" alt="Monograma Schmid" width="34" height="34">
+        <span>Schmid · Cadastro unificado</span>
+      </a>
+      <nav class="bar-links" aria-label="Links auxiliares">
+        <a href="index.html">Voltar à landing</a>
+        <a href="../index.html">Galeria</a>
+      </nav>
+    </div>
+  </header>
+
+  <nav class="step-strip" aria-label="Progresso do cadastro">
+    <div class="wrap">
+      <ol class="pills">
+        <li><button type="button" class="pill-btn" data-go="0" aria-current="step"><span class="mono">01</span><span class="pill-txt">CNPJ</span></button></li>
+        <li><button type="button" class="pill-btn" data-go="1"><span class="mono">02</span><span class="pill-txt">Seguradoras</span></button></li>
+        <li><button type="button" class="pill-btn" data-go="2"><span class="mono">03</span><span class="pill-txt">Documentos</span></button></li>
+        <li><button type="button" class="pill-btn" data-go="3"><span class="mono">04</span><span class="pill-txt">LGPD</span></button></li>
+        <li><button type="button" class="pill-btn" data-go="4"><span class="mono">05</span><span class="pill-txt">Enviado</span></button></li>
+      </ol>
+    </div>
+  </nav>
+
+  <main id="ws" class="wrap workspace">
+    <form class="panel-card" id="t-form" novalidate>
+      <div style="margin-bottom:22px; padding-bottom:16px; border-bottom:1px solid var(--line);">
+        <h1>Cadastro de corretora parceira</h1>
+        <p class="hint">Protótipo navegável (Protótipo 03) — nenhum dado real é enviado ou salvo.</p>
+      </div>
+
+      <section class="step-panel" data-step="0">
+        <h2>Passo 1 — Consulta de CNPJ</h2>
+        <p class="sub">Informe o CNPJ para preencher razão social, SUSEP e endereço ou complete manualmente.</p>
+        <div class="grid two">
+          <div class="field span-2">
+            <label for="t-cnpj">CNPJ</label>
+            <div class="cnpj-flex">
+              <input class="input mono" id="t-cnpj" inputmode="numeric" placeholder="00.000.000/0000-00">
+              <button type="button" class="btn btn-petrol" id="t-demo">Consultar CNPJ (exemplo)</button>
+            </div>
+            <p class="hint" id="t-cnpj-msg" aria-live="polite">Simulação de consulta Receita + SUSEP.</p>
+          </div>
+          <div class="field span-2"><label for="t-razao">Razão social</label><input class="input" id="t-razao"></div>
+          <div class="field"><label for="t-susep">SUSEP</label><input class="input mono" id="t-susep" inputmode="numeric"></div>
+          <div class="field"><label for="t-tel">Telefone / WhatsApp</label><input class="input" id="t-tel" type="tel" placeholder="(27) 3000-0000"></div>
+          <div class="field span-2"><label for="t-email">E-mail</label><input class="input" id="t-email" type="email" placeholder="contato@corretora.com.br"></div>
+          <div class="field span-2"><label for="t-end">Endereço completo</label><textarea class="input" id="t-end"></textarea></div>
+        </div>
+        <div class="foot-actions">
+          <a class="btn btn-outline" href="index.html">Voltar</a>
+          <button type="button" class="btn btn-primary" data-next="1">Avançar para seguradoras</button>
+        </div>
+      </section>
+
+      <section class="step-panel" data-step="1" hidden>
+        <h2>Passo 2 — Seguradoras e perfil</h2>
+        <p class="sub">O painel ao lado recalcula automaticamente a união de requisitos conforme sua seleção.</p>
+        <div class="grid">
+          <fieldset>
+            <legend>Seguradoras desejadas</legend>
+            <div class="ins-grid" id="t-ins"></div>
+            <p class="err" id="t-err-seg" hidden></p>
+          </fieldset>
+          <fieldset><legend>Foco de atuação</legend><div class="opt-list two" id="t-focos"></div></fieldset>
+          <fieldset><legend>Multicálculo</legend><div class="opt-list two" id="t-multis"></div></fieldset>
+          <div class="grid two">
+            <div class="field"><label for="t-prod">Produção anual aproximada</label><input class="input" id="t-prod" placeholder="Ex.: R$ 100.000,00"></div>
+            <fieldset class="field">
+              <legend>Optante pelo Simples?</legend>
+              <div class="opt-list two"><label class="opt-row"><input type="radio" name="t-sim" value="Sim"> Sim</label><label class="opt-row"><input type="radio" name="t-sim" value="Não" checked> Não</label></div>
+            </fieldset>
+          </div>
+          <div class="field" id="t-iss-wrap" hidden>
+            <label for="t-iss">Alíquota de ISS (%)</label>
+            <input class="input mono" id="t-iss" type="number" min="0.01" max="5" step="0.01" placeholder="2.00">
+            <p class="hint">Deve ser informado se houver incidência de ISS. Valor entre 0,01 e 5.</p>
+          </div>
+        </div>
+        <div class="foot-actions">
+          <button type="button" class="btn btn-outline" data-prev="0">Voltar</button>
+          <button type="button" class="btn btn-primary" data-next="2">Avançar para documentos</button>
+        </div>
+      </section>
+
+      <section class="step-panel" data-step="2" hidden>
+        <h2>Passo 3 — Dados bancários e PDFs</h2>
+        <p class="sub">Preencha conta ou PIX e anexe os documentos exigidos pela união das seguradoras.</p>
+        <div class="grid">
+          <fieldset>
+            <legend>Recebimento de comissões</legend>
+            <div class="pay-row">
+              <button type="button" data-pay="conta" aria-pressed="true">Conta bancária</button>
+              <button type="button" data-pay="pix" aria-pressed="false">PIX</button>
+            </div>
+            <div id="t-pay-conta" class="grid two">
+              <div class="field"><label for="t-banco">Banco</label><input class="input" id="t-banco" placeholder="341 — Itaú Unibanco"></div>
+              <div class="field"><label for="t-ag">Agência</label><input class="input mono" id="t-ag" placeholder="0001"></div>
+              <div class="field"><label for="t-cc">Conta + dígito</label><input class="input mono" id="t-cc" placeholder="12345-6"></div>
+              <div class="field"><label for="t-im">Inscrição municipal</label><input class="input mono" id="t-im" placeholder="IM válida"></div>
+            </div>
+            <div id="t-pay-pix" class="grid two" hidden>
+              <div class="field"><label for="t-pix-t">Tipo PIX</label><select class="input" id="t-pix-t"><option>CNPJ</option><option>E-mail</option><option>Telefone</option><option>Chave aleatória</option></select></div>
+              <div class="field"><label for="t-pix-k">Chave PIX</label><input class="input" id="t-pix-k"></div>
+            </div>
+          </fieldset>
+          <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; border-top:1px solid var(--line); padding-top:16px;">
+            <strong>Arquivos obrigatórios (PDF)</strong>
+            <button type="button" class="btn btn-outline" id="t-sim-docs" style="min-height:40px; padding:8px 12px; font-size:0.86rem;">Simular 6 PDFs</button>
+          </div>
+          <div id="t-docs"></div>
+        </div>
+        <div class="foot-actions">
+          <button type="button" class="btn btn-outline" data-prev="1">Voltar</button>
+          <button type="button" class="btn btn-primary" data-next="3">Avançar para aceite LGPD</button>
+        </div>
+      </section>
+
+      <section class="step-panel" data-step="3" hidden>
+        <h2>Passo 4 — Aceite e ciência LGPD</h2>
+        <p class="sub">Consentimento versionado para uso exclusivo no credenciamento (Lei nº 13.709/2018).</p>
+        <div class="opt-list">
+          <label class="opt-row"><input type="checkbox" id="t-lgpd-1"><span>Autorizo o compartilhamento dos dados e documentos com as seguradoras selecionadas.</span></label>
+          <label class="opt-row"><input type="checkbox" id="t-lgpd-2"><span>Estou ciente da conferência documental com revisão humana e da exclusão dos arquivos em 12 meses.</span></label>
+          <label class="opt-row"><input type="checkbox" id="t-lgpd-3"><span id="t-termos-txt">Declaro ciência dos Termos e Condições das seguradoras escolhidas.</span></label>
+        </div>
+        <p class="err" id="t-err-lgpd" hidden></p>
+        <div class="foot-actions">
+          <button type="button" class="btn btn-outline" data-prev="2">Voltar</button>
+          <button type="submit" class="btn btn-primary">Registrar pedido</button>
+        </div>
+      </section>
+
+      <section class="step-panel" data-step="4" hidden>
+        <h2>Passo 5 — Pedido enviado</h2>
+        <p class="sub">Confirmação visual da submissão no protótipo.</p>
+        <div class="ok-card" role="status">
+          <h3>Pedido registrado com sucesso</h3>
+          <p style="margin:0 0 10px;">A equipe da Schmid confere os documentos e acompanha o credenciamento. Retorno estimado: [PREENCHER: prazo médio de retorno após o cadastro].</p>
+          <span class="mono" style="font-weight:700; color:var(--petrol);">PROTOCOLO: SCH-2026-0418</span>
+        </div>
+        <p class="hint">Em produção, o link único de complemento (válido por 30 dias) é exibido uma única vez nesta tela para adicionar novas seguradoras sem repetir o preenchimento.</p>
+        <div class="foot-actions">
+          <button type="button" class="btn btn-outline" data-prev="0">Reiniciar</button>
+          <a class="btn btn-petrol" href="index.html">Voltar à landing</a>
+        </div>
+      </section>
+    </form>
+
+    <aside class="inspector" aria-label="Resumo em tempo real do pedido">
+      <h3>Resumo da união de requisitos</h3>
+      <dl style="margin:0; display:grid; gap:10px;">
+        <div class="ins-block"><dt>Corretora</dt><dd id="live-corp">Aguardando CNPJ</dd></div>
+        <div class="ins-block"><dt>Seguradoras marcadas</dt><dd id="live-count" class="mono">3 selecionadas</dd><div class="ins-tags" id="live-tags"></div></div>
+        <div class="ins-block"><dt>Documentos em PDF</dt><dd id="live-docs" class="mono">0 de 6 anexados</dd></div>
+      </dl>
+      <p style="margin:0; font-size:0.84rem; color:#B4C4D4;">Dúvidas operacionais: <a href="mailto:cadastro@tschmid.com.br" style="color:var(--brand);">cadastro@tschmid.com.br</a></p>
+    </aside>
+  </main>
+
+  <script>
+    const INS = [["Bradesco","bradesco-seguros.webp"],["Darwin","darwin-logo.webp"],["Excelsior","excelsior.webp"],["Ezze","ezze.webp"],["Justos","justos.webp"],["Mapfre","mapfre.webp"],["Pottencial","pottencial.webp"],["Sompo","sompo.webp"],["Suhai","suhai.webp"],["Youse","youse.webp"],["Zurich","zurich.webp"],["MetLife","metlife.webp"],["AXA","axa.webp"]];
+    const FOC = ["Automóvel Individual","Residencial","Empresarial (< R$30MM)","Empresarial (> R$30MM)","RD Máquinas","Garantia","Automóvel Frota"];
+    const MUL = ["Não","Agger/Aggilizador","Quiver","TEX/Teleport","Segfy","Segurolink","Corretagem Fácil","Infocap"];
+    const DOC = [["end","Comprovante de endereço"],["cs","Contrato social"],["cnpj","Cartão CNPJ"],["banco","Comprovante de dados bancários"],["im","Inscrição municipal (< 180 dias)"],["resp","Documento do responsável técnico e sócios"],["extra","Documentos adicionais (opcional)"]];
+
+    const params = new URLSearchParams(location.search);
+    if (params.get("cnpj")) document.getElementById("t-cnpj").value = params.get("cnpj");
+
+    INS.forEach(([n, f], i) => {
+      const l = document.createElement("label"); l.className = "ins-opt";
+      l.innerHTML = `<input type="checkbox" name="t-seg" value="${n}" ${i < 3 ? "checked" : ""}><img src="../assets/partners/${f}" alt="" width="56" height="22"><span>${n}</span>`;
+      document.getElementById("t-ins").append(l);
+    });
+    FOC.forEach((f, i) => { const l = document.createElement("label"); l.className = "opt-row"; l.innerHTML = `<input type="checkbox" ${i === 0 ? "checked" : ""}><span>${f}</span>`; document.getElementById("t-focos").append(l); });
+    MUL.forEach((m, i) => { const l = document.createElement("label"); l.className = "opt-row"; l.innerHTML = `<input type="checkbox" ${i === 1 ? "checked" : ""}><span>${m}</span>`; document.getElementById("t-multis").append(l); });
+
+    const attached = new Set();
+    DOC.forEach(([id, label], idx) => {
+      const d = document.createElement("div"); d.className = "doc-line";
+      d.innerHTML = `<label for="td-${id}" style="font-weight:700;">${label}</label><input class="input" type="file" id="td-${id}" accept=".pdf,application/pdf" style="padding:8px;"><span class="doc-done" id="td-ok-${id}" hidden></span>`;
+      document.getElementById("t-docs").append(d);
+      d.querySelector("input").addEventListener("change", (e) => {
+        const s = document.getElementById(`td-ok-${id}`);
+        if (e.target.files?.length) { s.textContent = `Anexado: ${e.target.files[0].name}`; s.hidden = false; if (idx < 6) attached.add(id); }
+        else { s.hidden = true; attached.delete(id); }
+        syncLive();
+      });
+    });
+
+    const getSel = () => Array.from(document.querySelectorAll('input[name="t-seg"]:checked')).map(x => x.value);
+    function syncLive() {
+      const s = getSel();
+      const razao = document.getElementById("t-razao").value.trim();
+      const cnpj = document.getElementById("t-cnpj").value.trim();
+      document.getElementById("live-corp").textContent = razao || cnpj || "Aguardando CNPJ";
+      document.getElementById("live-count").textContent = `${s.length} selecionada${s.length === 1 ? "" : "s"}`;
+      const tags = document.getElementById("live-tags");
+      tags.innerHTML = s.map(x => `<span class="ins-tag">${x}</span>`).join("");
+      document.getElementById("live-docs").textContent = `${attached.size} de 6 obrigatórios anexados`;
+      document.getElementById("t-termos-txt").textContent = s.length ? `Declaro ciência dos Termos e Condições de: ${s.join(", ")}.` : "Declaro ciência dos Termos e Condições das seguradoras escolhidas.";
+    }
+    document.getElementById("t-ins").addEventListener("change", syncLive);
+    document.getElementById("t-razao").addEventListener("input", syncLive);
+    document.getElementById("t-cnpj").addEventListener("input", syncLive);
+    syncLive();
+
+    document.querySelectorAll('input[name="t-sim"]').forEach(r => r.addEventListener("change", () => {
+      document.getElementById("t-iss-wrap").hidden = document.querySelector('input[name="t-sim"]:checked')?.value !== "Sim";
+    }));
+    document.querySelectorAll(".pay-row button").forEach(b => b.addEventListener("click", () => {
+      document.querySelectorAll(".pay-row button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+      document.getElementById("t-pay-conta").hidden = b.dataset.pay !== "conta";
+      document.getElementById("t-pay-pix").hidden = b.dataset.pay !== "pix";
+    }));
+    document.getElementById("t-demo").addEventListener("click", () => {
+      document.getElementById("t-cnpj").value = "12.345.678/0001-90";
+      document.getElementById("t-razao").value = "Corretora Exemplo Capixaba Ltda";
+      document.getElementById("t-susep").value = "202012345";
+      document.getElementById("t-tel").value = "(27) 3000-0100";
+      document.getElementById("t-email").value = "contato@corretora-exemplo.com.br";
+      document.getElementById("t-end").value = "Av. Nossa Senhora da Penha, 500, Praia do Canto, Vitória — ES";
+      document.getElementById("t-cnpj-msg").textContent = "Dados fictícios preenchidos (simulação Receita + SUSEP).";
+      syncLive();
+    });
+    document.getElementById("t-sim-docs").addEventListener("click", () => {
+      DOC.slice(0, 6).forEach(([id]) => { attached.add(id); const s = document.getElementById(`td-ok-${id}`); s.textContent = `PDF demonstrativo: ${id}-exemplo.pdf`; s.hidden = false; });
+      syncLive();
+    });
+
+    let cur = 0;
+    const panels = document.querySelectorAll(".step-panel");
+    const pills = document.querySelectorAll(".pill-btn");
+    function go(n) {
+      cur = Math.max(0, Math.min(4, n));
+      panels.forEach((p, i) => { p.hidden = i !== cur; });
+      pills.forEach((b, i) => { b.removeAttribute("aria-current"); b.classList.toggle("done", i < cur); if (i === cur) b.setAttribute("aria-current", "step"); });
+      const h = panels[cur].querySelector("h2");
+      if (h) { h.setAttribute("tabindex", "-1"); h.focus(); }
+    }
+    pills.forEach(b => b.addEventListener("click", () => go(Number(b.dataset.go))));
+    document.querySelectorAll("[data-next]").forEach(b => b.addEventListener("click", () => {
+      if (cur === 1 && !getSel().length) { const e = document.getElementById("t-err-seg"); e.textContent = "Marque pelo menos uma seguradora."; e.hidden = false; return; }
+      document.getElementById("t-err-seg").hidden = true;
+      go(Number(b.dataset.next));
+    }));
+    document.querySelectorAll("[data-prev]").forEach(b => b.addEventListener("click", () => go(Number(b.dataset.prev))));
+    document.getElementById("t-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (!document.getElementById("t-lgpd-1").checked || !document.getElementById("t-lgpd-2").checked || !document.getElementById("t-lgpd-3").checked) {
+        const er = document.getElementById("t-err-lgpd"); er.textContent = "Marque os três aceites LGPD para finalizar."; er.hidden = false; return;
+      }
+      document.getElementById("t-err-lgpd").hidden = true;
+      go(4);
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,501 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Schmid Assessoria de Seguros — Acolhedor Regional</title>
+  <meta name="description" content="Assessoria de seguros em Vitória (ES) com atendimento próximo, equipe nomeada e acesso a 14 seguradoras parceiras.">
+  <link rel="icon" href="../assets/monograma-96.webp" type="image/webp">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;600;700&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --sand: #F2F5F3;
+      --linen: #E5ECE8;
+      --card: #FFFFFF;
+      --walnut: #2A1D15;
+      --walnut-soft: #3D2B20;
+      --pine: #1D4B43;
+      --pine-hover: #153933;
+      --pine-tint: #E7F0EE;
+      --ink: #1F2421;
+      --ink-2: #3F4A44;
+      --muted: #57635C;
+      --line: #CFDBD4;
+      --brand: #FCC400;
+      --brand-hover: #E7B200;
+      --radius: 14px;
+      --radius-sm: 10px;
+      --shadow: 0 12px 30px rgb(29 75 67 / 0.08);
+      --font-display: "Bricolage Grotesque", "Ubuntu Sans", system-ui, sans-serif;
+      --font-body: "Outfit", "Ubuntu Sans", system-ui, sans-serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; color-scheme: light; }
+    body {
+      margin: 0; font-family: var(--font-body); font-size: 1rem; line-height: 1.65;
+      color: var(--ink); background: var(--sand); -webkit-font-smoothing: antialiased;
+    }
+    ::selection { background: var(--brand); color: var(--walnut); }
+    :focus-visible { outline: 3px solid var(--pine); outline-offset: 2px; scroll-margin-top: 90px; }
+    .on-dark :focus-visible { outline-color: var(--brand); }
+    img { max-width: 100%; height: auto; display: block; }
+    a { color: inherit; }
+
+    .skip-link { position: absolute; left: -9999px; top: 8px; z-index: 100; background: var(--pine); color: #FFF; padding: 12px 18px; border-radius: var(--radius-sm); text-decoration: none; font-weight: 700; }
+    .skip-link:focus { left: 16px; }
+    .wrap { width: min(1200px, calc(100% - 32px)); margin-inline: auto; }
+
+    /* Header */
+    .warm-header {
+      position: sticky; top: 0; z-index: 50;
+      background: rgb(242 245 243 / 0.94); backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--line);
+    }
+    .h-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 76px; }
+    .brand { display: inline-flex; align-items: center; gap: 12px; text-decoration: none; color: var(--walnut); }
+    .brand-icon { width: 42px; height: 42px; padding: 6px; background: var(--walnut); border-radius: 11px; object-fit: contain; }
+    .brand-txt { font-family: var(--font-display); font-weight: 700; font-size: 1.15rem; line-height: 1.15; }
+    .brand-loc { display: block; font-size: 0.78rem; color: var(--muted); font-family: var(--font-body); font-weight: 500; }
+
+    .nav { display: none; align-items: center; gap: 24px; }
+    .nav a { font-weight: 600; font-size: 0.94rem; color: var(--ink-2); text-decoration: none; padding: 8px 2px; }
+    .nav a:hover { color: var(--pine); }
+
+    .btn.header-cta { display: none; }
+    .menu-btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      min-width: 44px; min-height: 44px; padding: 0 14px;
+      border: 1px solid var(--line); border-radius: var(--radius-sm);
+      background: var(--card); color: var(--walnut); font: inherit; font-weight: 700; cursor: pointer;
+    }
+    .mob-nav { display: none; border-top: 1px solid var(--line); padding: 14px 0 20px; background: var(--sand); }
+    .mob-nav.open { display: block; }
+    .mob-nav nav { display: grid; gap: 4px; }
+    .mob-nav a { padding: 11px 0; text-decoration: none; font-weight: 600; border-bottom: 1px solid var(--line); }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      min-height: 48px; padding: 12px 24px; border-radius: 999px;
+      border: 1.5px solid transparent; font-weight: 700; font-size: 0.96rem;
+      text-decoration: none; cursor: pointer;
+      transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
+    }
+    .btn:active { transform: translateY(1px); }
+    .btn-gold { background: var(--brand); color: var(--walnut); }
+    .btn-gold:hover { background: var(--brand-hover); }
+    .btn-pine { background: var(--pine); color: #FFFFFF; }
+    .btn-pine:hover { background: var(--pine-hover); }
+    .btn-soft { background: var(--card); color: var(--walnut); border-color: var(--line); }
+    .btn-soft:hover { border-color: var(--walnut); background: var(--linen); }
+    .btn-light-line { background: transparent; color: #FFFFFF; border-color: rgb(255 255 255 / 0.45); }
+    .btn-light-line:hover { background: rgb(255 255 255 / 0.1); border-color: #FFFFFF; }
+    .btn-sm { min-height: 44px; padding: 10px 18px; font-size: 0.9rem; }
+
+    /* Hero */
+    .hero { padding: 36px 0 56px; }
+    .hero-grid { display: grid; gap: 32px; align-items: center; }
+    h1, h2, h3 { font-family: var(--font-display); color: var(--walnut); margin: 0; font-weight: 700; letter-spacing: -0.02em; }
+    .hero h1 { font-size: clamp(2.2rem, 4.6vw, 3.6rem); line-height: 1.08; max-width: 16ch; text-wrap: balance; }
+    .hero-p { margin: 18px 0 0; font-size: 1.08rem; color: var(--ink-2); max-width: 52ch; }
+    .hero-btns { margin-top: 26px; display: flex; flex-wrap: wrap; gap: 12px; }
+    .hero-btns .btn { width: 100%; }
+    .local-strip {
+      margin-top: 26px; padding: 16px 18px;
+      background: var(--linen); border: 1px solid var(--line); border-radius: var(--radius);
+      display: grid; gap: 12px;
+    }
+    .local-strip strong { display: block; margin-bottom: 4px; color: var(--pine); font-size: 0.96rem; }
+    .local-strip span { display: block; font-size: 0.92rem; color: var(--ink-2); }
+
+    .hero-collage { display: grid; gap: 14px; }
+    .c-frame {
+      border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow);
+      background: var(--linen); border: 1px solid var(--line);
+    }
+    .c-frame.main { aspect-ratio: 4 / 3; }
+    .c-frame.sub { aspect-ratio: 16 / 10; }
+    .c-frame img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.35s ease; }
+    .c-frame:hover img { transform: scale(1.025); }
+
+    /* Sections */
+    .sec { padding: 64px 0; }
+    .sec.linen { background: var(--linen); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+    .sec.white { background: var(--card); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+    .sec-head { max-width: 60ch; margin-bottom: 34px; }
+    .sec-head h2 { font-size: clamp(1.8rem, 3.2vw, 2.55rem); line-height: 1.14; margin-bottom: 10px; }
+    .sec-head p { margin: 0; color: var(--ink-2); font-size: 1.04rem; }
+
+    /* Team showcase early (human-first) */
+    .founder-warm {
+      background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+      padding: 24px; display: grid; gap: 22px; align-items: center; margin-bottom: 24px;
+      box-shadow: var(--shadow);
+    }
+    .founder-img { width: 100%; max-width: 220px; aspect-ratio: 1 / 1; border-radius: var(--radius-sm); overflow: hidden; }
+    .founder-img img { width: 100%; height: 100%; object-fit: cover; object-position: center top; }
+    .people-grid { display: grid; gap: 22px; }
+    .person-card {
+      background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+      overflow: hidden; box-shadow: 0 6px 20px rgb(42 29 21 / 0.05);
+    }
+    .person-img { aspect-ratio: 3 / 4; overflow: hidden; background: var(--linen); }
+    .person-img img { width: 100%; height: 100%; object-fit: cover; object-position: center 16%; transition: transform 0.35s ease; }
+    .person-card:hover .person-img img { transform: scale(1.025); }
+    .person-body { padding: 20px 22px; }
+    .person-role { font-size: 0.88rem; font-weight: 700; color: var(--pine); margin: 4px 0 10px; }
+    .person-body p { margin: 0; font-size: 0.95rem; color: var(--ink-2); }
+
+    /* Partners warm tiles */
+    .partners-warm { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .pw-tile {
+      background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-sm);
+      padding: 18px 12px; min-height: 96px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+    }
+    .pw-tile img { max-height: 38px; max-width: 118px; object-fit: contain; }
+    .pw-tile span { font-size: 0.82rem; font-weight: 600; color: var(--muted); }
+
+    /* Steps + Benefits */
+    .steps-warm { display: grid; gap: 18px; }
+    .sw-card {
+      background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+      padding: 26px 24px;
+    }
+    .sw-num {
+      display: inline-grid; place-items: center; width: 38px; height: 38px; border-radius: 50%;
+      background: var(--brand); color: var(--walnut); font-family: var(--font-display); font-weight: 700;
+      margin-bottom: 14px;
+    }
+    .sw-card h3 { font-size: 1.28rem; margin-bottom: 8px; }
+    .sw-card p { margin: 0; color: var(--ink-2); font-size: 0.96rem; }
+
+    .ben-grid { display: grid; gap: 18px; }
+    .ben-box {
+      background: var(--sand); border: 1px solid var(--line); border-radius: var(--radius);
+      padding: 24px;
+    }
+    .ben-box h3 { font-size: 1.24rem; margin-bottom: 8px; color: var(--pine); }
+    .ben-box p { margin: 0; color: var(--ink-2); font-size: 0.96rem; }
+
+    /* FAQ */
+    .faq-warm { display: grid; gap: 28px; }
+    .faq-stack { display: grid; gap: 10px; }
+    .faq-stack details { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+    .faq-stack summary {
+      list-style: none; cursor: pointer; padding: 18px 20px; min-height: 56px;
+      font-weight: 700; color: var(--walnut); display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    }
+    .faq-stack summary::-webkit-details-marker { display: none; }
+    .faq-stack .ans { padding: 0 20px 20px; color: var(--ink-2); font-size: 0.96rem; }
+    .faq-stack .ans p { margin: 0; }
+
+    /* CTA Pine */
+    .cta-pine {
+      background: var(--pine); color: #F2F7F6;
+      border-radius: var(--radius); padding: 40px 28px;
+      display: grid; gap: 22px; align-items: center;
+    }
+    .cta-pine h2 { color: #FFFFFF; font-size: clamp(1.8rem, 3.2vw, 2.55rem); line-height: 1.14; }
+    .cta-pine p { margin: 10px 0 0; color: #D2E3DF; max-width: 54ch; }
+    .cta-pine-btns { display: flex; flex-wrap: wrap; gap: 12px; }
+
+    /* Footer */
+    footer.warm-foot { background: var(--walnut); color: #DFD4C6; padding: 48px 0 36px; font-size: 0.92rem; margin-top: 56px; }
+    footer.warm-foot a { color: #FAF5EE; text-decoration: none; }
+    footer.warm-foot a:hover { color: var(--brand); text-decoration: underline; text-underline-offset: 3px; }
+    .wf-grid { display: grid; gap: 28px; }
+    .wf-end { margin-top: 32px; padding-top: 18px; border-top: 1px solid rgb(255 255 255 / 0.14); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; font-size: 0.84rem; }
+
+    @media (min-width: 640px) {
+      .btn.header-cta { display: inline-flex; }
+      .hero-btns .btn { width: auto; }
+      .local-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .partners-warm { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .ben-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (min-width: 960px) {
+      .nav { display: flex; }
+      .menu-btn { display: none; }
+      .hero { min-height: calc(100svh - 76px); display: flex; align-items: center; padding: 64px 0; }
+      .hero-grid { grid-template-columns: 1.05fr 0.95fr; gap: 48px; }
+      .hero-collage { grid-template-columns: 1.2fr 0.8fr; align-items: stretch; }
+      .c-frame.main, .c-frame.sub { aspect-ratio: auto; height: 440px; }
+      .partners-warm { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+      .steps-warm { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .founder-warm { grid-template-columns: 220px 1fr; padding: 32px; gap: 32px; }
+      .people-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .faq-warm { grid-template-columns: 4fr 8fr; gap: 44px; }
+      .cta-pine { grid-template-columns: 7fr 5fr; padding: 52px 48px; }
+      .cta-pine-btns { justify-content: flex-end; }
+      .wf-grid { grid-template-columns: 2fr 1fr 1fr; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      .c-frame img, .person-img img, .btn { transition: none; }
+      .c-frame:hover img, .person-card:hover .person-img img { transform: none; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
+
+  <header class="warm-header">
+    <div class="wrap h-row">
+      <a class="brand" href="index.html">
+        <img class="brand-icon" src="../assets/schmid-monograma.png" alt="Monograma Schmid" width="42" height="42">
+        <span>
+          <span class="brand-txt">Schmid Assessoria</span>
+          <span class="brand-loc">Centro de Vitória · ES</span>
+        </span>
+      </a>
+      <nav class="nav" aria-label="Navegação principal">
+        <a href="#seguradoras">Seguradoras</a>
+        <a href="#como-funciona">Como funciona</a>
+        <a href="#equipe">Nossa equipe</a>
+        <a href="#perguntas">Perguntas</a>
+        <a href="../index.html" style="color:var(--muted); font-size:0.86rem;">Galeria (5)</a>
+      </nav>
+      <div style="display:flex; align-items:center; gap:10px;">
+        <a class="btn btn-gold btn-sm header-cta" href="cadastro.html">Quero ser parceira</a>
+        <button class="menu-btn" type="button" id="w-menu" aria-expanded="false" aria-controls="w-drawer">Menu</button>
+      </div>
+    </div>
+    <div class="mob-nav" id="w-drawer">
+      <div class="wrap">
+        <nav aria-label="Menu móvel">
+          <a href="#seguradoras">14 seguradoras parceiras</a>
+          <a href="#como-funciona">Como funciona</a>
+          <a href="#equipe">Nossa equipe</a>
+          <a href="#perguntas">Perguntas frequentes</a>
+          <a href="cadastro.html">Iniciar cadastro</a>
+          <a href="../index.html">Voltar à galeria</a>
+        </nav>
+      </div>
+    </div>
+  </header>
+
+  <main id="conteudo">
+    <section class="hero" aria-labelledby="w-h1">
+      <div class="wrap hero-grid">
+        <div>
+          <h1 id="w-h1">Assessoria próxima em Vitória para ampliar a sua corretora</h1>
+          <p class="hero-p">Cadastre sua corretora em 14 seguradoras parceiras e conte com gente de verdade no Centro de Vitória acompanhando cotações, negociações e riscos especiais pelo nome.</p>
+          <div class="hero-btns">
+            <a class="btn btn-gold" href="cadastro.html">Quero ser parceira</a>
+            <a class="btn btn-soft" href="mailto:cotacao@tschmid.com.br?subject=Solicita%C3%A7%C3%A3o%20de%20cota%C3%A7%C3%A3o%20-%20Schmid">Preciso de um seguro</a>
+          </div>
+          <div class="local-strip">
+            <div>
+              <strong>14 seguradoras parceiras</strong>
+              <span>Acesso unificado a Zurich, Mapfre, Bradesco Seguros, Sompo, AXA, MetLife e outras.</span>
+            </div>
+            <div>
+              <strong>Escritório no Centro de Vitória</strong>
+              <span>Av. Jerônimo Monteiro, 1000 — atendimento comercial nomeado desde 2022.</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-collage">
+          <div class="c-frame main">
+            <img src="../assets/about/equipe-escritorio.webp" alt="Equipe da Schmid reunida no escritório de madeira no Centro de Vitória" width="685" height="939" fetchpriority="high" style="object-position: center 42%;">
+          </div>
+          <div class="c-frame sub">
+            <img src="../assets/about/reuniao.webp" alt="Reunião da equipe Schmid com corretores na sala de reuniões" width="696" height="954" style="object-position: center 55%;">
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="seguradoras" class="sec white" aria-labelledby="w-seg">
+      <div class="wrap">
+        <div class="sec-head">
+          <h2 id="w-seg">14 seguradoras parceiras ao alcance da sua carteira</h2>
+          <p>Escolha as companhias que fazem sentido para os seus clientes e faça o credenciamento em um só cadastro.</p>
+        </div>
+        <div class="partners-warm" role="list">
+          <div class="pw-tile" role="listitem"><img src="../assets/partners/mapfre.webp" alt="Mapfre" width="400" height="250" loading="lazy"><span>Mapfre</span></div>
+          <div class="pw-tile" role="listitem"><img src="../assets/partners/metlife.webp" alt="MetLife" width="447" height="447" loading="lazy"><span>MetLife</span></div>
+          <div class="pw-tile" role="listitem"><img src="../assets/partners/bradesco-seguros.webp" alt="Bradesco Seguros" width="225" height="225" loading="lazy"><span>Bradesco Seguros</span></div>
+          <div class="pw-tile" role="listitem"><img src="../assets/partners/zurich.webp" alt="Zurich" width="564" height="354" loading="lazy"><span>Zurich</span></div>
+          <div class="pw-tile" role="listitem"><img src="../assets/partners/darwin-logo.webp" alt="Darwin" width="447" height="447" loading="lazy"><span>Darwin</span></div>
+          <div class="pw-tile" role="listitem"><img src="../assets/partners/suhai.webp" alt="Suhai Seguradora" width="738" height="387" loading="lazy"><span>Suhai</span></div>
+          <div class="pw-tile" role="listitem"><img src="../assets/partners/sompo.webp" alt="Sompo Seguros" width="200" height="200" loading="lazy"><span>Sompo</span></div>
+          <div class="pw-tile" role="listitem"><img src="../assets/partners/pottencial.webp" alt="Pottencial" width="240" height="120" loading="lazy"><span>Pottencial</span></div>
+          <div class="pw-tile" role="listitem"><img src="../assets/partners/excelsior.webp" alt="Excelsior Seguros" width="240" height="120" loading="lazy"><span>Excelsior</span></div>
+          <div class="pw-tile" role="listitem"><img src="../assets/partners/axa.webp" alt="AXA" width="285" height="253" loading="lazy"><span>AXA</span></div>
+          <div class="pw-tile" role="listitem"><img src="../assets/partners/ezze.webp" alt="Ezze Seguros" width="531" height="376" loading="lazy"><span>Ezze</span></div>
+          <div class="pw-tile" role="listitem"><img src="../assets/partners/swiss-re.webp" alt="Swiss Re" width="531" height="376" loading="lazy"><span>Swiss Re</span></div>
+          <div class="pw-tile" role="listitem"><img src="../assets/partners/justos.webp" alt="Justos" width="517" height="154" loading="lazy"><span>Justos</span></div>
+          <div class="pw-tile" role="listitem"><img src="../assets/partners/youse.webp" alt="Youse" width="514" height="166" loading="lazy"><span>Youse</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="equipe" class="sec linen" aria-labelledby="w-eq">
+      <div class="wrap">
+        <div class="sec-head">
+          <h2 id="w-eq">Você sabe exatamente com quem está falando</h2>
+          <p>Nossa equipe atende por carteira e por seguradora diretamente do escritório da Schmid em Vitória.</p>
+        </div>
+
+        <article class="founder-warm">
+          <div class="founder-img">
+            <img src="../assets/about/thiago-schmid.webp" alt="Thiago Schmid, fundador e diretor" width="578" height="607" loading="lazy">
+          </div>
+          <div>
+            <h3 style="font-size: 1.5rem;">Thiago Schmid</h3>
+            <p class="person-role">Fundador e diretor</p>
+            <p style="margin:0; color: var(--ink-2); max-width: 62ch;">Thiago iniciou sua carreira na área comercial e trabalhou por anos na Autoglass. Essa experiência inspirou a criação da Schmid Assessoria de Seguros, que ele dirige desde 2022. Hoje, coordena a operação e o relacionamento com uma rede de [PREENCHER: número de corretoras aliadas] e 14 seguradoras parceiras.</p>
+          </div>
+        </article>
+
+        <div class="people-grid">
+          <article class="person-card">
+            <div class="person-img"><img src="../assets/about/hevelyn-valerio.webp" alt="Hevelyn Valério no escritório da Schmid" width="720" height="960" loading="lazy"></div>
+            <div class="person-body">
+              <h3>Hevelyn Valério</h3>
+              <p class="person-role">Automóvel, Residencial e Vida Individual</p>
+              <p>Atende corretores em Mapfre, Zurich, Youse e Justos, tirando dúvidas de produto, apoiando cotações, negociações e descontos.</p>
+            </div>
+          </article>
+          <article class="person-card">
+            <div class="person-img"><img src="../assets/about/elder-cavassani.webp" alt="Elder Cavassani no escritório da Schmid" width="720" height="960" loading="lazy"></div>
+            <div class="person-body">
+              <h3>Elder Cavassani</h3>
+              <p class="person-role">Riscos especiais</p>
+              <p>Analisa as características de cada operação de risco especial, mapeia riscos e consulta as seguradoras parceiras pela cobertura certa.</p>
+            </div>
+          </article>
+          <article class="person-card">
+            <div class="person-img"><img src="../assets/about/lucas-lyrio.webp" alt="Lucas Lyrio no escritório da Schmid" width="720" height="960" loading="lazy"></div>
+            <div class="person-body">
+              <h3>Lucas Lyrio</h3>
+              <p class="person-role">Ezze, Suhai e Bradesco Seguros</p>
+              <p>Cuida do atendimento comercial de Ezze e Suhai e responde exclusivamente pela Bradesco na equipe da Schmid.</p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="como-funciona" class="sec" aria-labelledby="w-como">
+      <div class="wrap">
+        <div class="sec-head">
+          <h2 id="w-como">Como começar a parceria</h2>
+          <p>Três passos simples para credenciar sua corretora com acompanhamento da nossa equipe.</p>
+        </div>
+        <div class="steps-warm">
+          <article class="sw-card">
+            <span class="sw-num" aria-hidden="true">1</span>
+            <h3>Dados da corretora</h3>
+            <p>Informe CNPJ, razão social, registro SUSEP, telefone, e-mail e endereço.</p>
+          </article>
+          <article class="sw-card">
+            <span class="sw-num" aria-hidden="true">2</span>
+            <h3>Seguradoras e rotina</h3>
+            <p>Escolha as seguradoras de interesse, informe foco de atuação, multicálculo, produção aproximada e Simples/ISS.</p>
+          </article>
+          <article class="sw-card">
+            <span class="sw-num" aria-hidden="true">3</span>
+            <h3>PDFs e encaminhamento</h3>
+            <p>Anexe os 6 documentos obrigatórios em PDF e dê o aceite LGPD. Retorno em [PREENCHER: prazo médio de retorno após o cadastro].</p>
+          </article>
+        </div>
+        <div style="margin-top:26px;">
+          <a class="btn btn-pine" href="cadastro.html">Iniciar cadastro de parceria</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec white" aria-labelledby="w-ben">
+      <div class="wrap">
+        <div class="sec-head">
+          <h2 id="w-ben">Apoio concreto no dia a dia da corretora</h2>
+          <p>Menos burocracia no cadastro e mais respaldo comercial para fechar propostas.</p>
+        </div>
+        <div class="ben-grid">
+          <article class="ben-box">
+            <h3>14 seguradoras no mesmo cadastro</h3>
+            <p>Marque Zurich, Mapfre, Bradesco Seguros, Sompo, AXA, MetLife e outras parceiras de uma só vez.</p>
+          </article>
+          <article class="ben-box">
+            <h3>Ajuda para cotar e negociar</h3>
+            <p>Orientação de produto, negociação de condições comerciais e aplicação de descontos com quem conhece cada seguradora.</p>
+          </article>
+          <article class="ben-box">
+            <h3>Riscos especiais com especialista</h3>
+            <p>Análise dedicada da operação para identificar riscos e buscar alternativas de cobertura nas parceiras.</p>
+          </article>
+          <article class="ben-box">
+            <h3>Atendimento por carteira</h3>
+            <p>Pessoas nomeadas em Vitória acompanhando a rotina comercial da sua corretora.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="perguntas" class="sec" aria-labelledby="w-faq">
+      <div class="wrap faq-warm">
+        <div class="sec-head" style="margin-bottom:0;">
+          <h2 id="w-faq">Perguntas frequentes</h2>
+          <p>Dúvidas mais comuns antes de enviar os documentos.</p>
+        </div>
+        <div class="faq-stack">
+          <details open><summary>Quem pode se cadastrar?<span aria-hidden="true">+</span></summary><div class="ans"><p>Corretoras de seguros com CNPJ e registro na SUSEP. Os dois números são pedidos na primeira etapa.</p></div></details>
+          <details><summary>Quais documentos preciso ter em mãos?<span aria-hidden="true">+</span></summary><div class="ans"><p>Todos em PDF: comprovante de endereço, contrato social (última atualização), cartão CNPJ, comprovante de dados bancários, inscrição municipal e documento do responsável técnico e dos sócios. Documentos adicionais são opcionais.</p></div></details>
+          <details><summary>Em quais seguradoras posso pedir cadastro?<span aria-hidden="true">+</span></summary><div class="ans"><p>Bradesco, Darwin, Excelsior, Ezze, Justos, Mapfre, Pottencial, Sompo, Suhai, Youse, Zurich, MetLife e AXA.</p></div></details>
+          <details><summary>Preciso usar um sistema de multicálculo?<span aria-hidden="true">+</span></summary><div class="ans"><p>Não. O cadastro pergunta se a corretora usa e qual ferramenta adota, e “Não” é uma das opções.</p></div></details>
+          <details><summary>A parceria tem custo ou produção mínima?<span aria-hidden="true">+</span></summary><div class="ans"><p>[PREENCHER: custo da parceria e produção mínima exigida, se houver]</p></div></details>
+          <details><summary>Como os meus dados são usados?<span aria-hidden="true">+</span></summary><div class="ans"><p>Servem exclusivamente para o credenciamento junto às seguradoras parceiras, conforme a LGPD (Lei nº 13.709/2018), com consentimento revogável a qualquer momento.</p></div></details>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap" aria-labelledby="w-cta">
+      <div class="cta-pine on-dark">
+        <div>
+          <h2 id="w-cta">Vamos credenciar sua corretora juntos</h2>
+          <p>Preencha o cadastro em poucos passos e fale com nossa equipe no Centro de Vitória.</p>
+        </div>
+        <div class="cta-pine-btns">
+          <a class="btn btn-gold" href="cadastro.html">Quero ser parceira</a>
+          <a class="btn btn-light-line" href="mailto:cotacao@tschmid.com.br?subject=Solicita%C3%A7%C3%A3o%20de%20cota%C3%A7%C3%A3o%20-%20Schmid">Preciso de um seguro</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="warm-foot on-dark">
+    <div class="wrap">
+      <div class="wf-grid">
+        <div>
+          <strong style="color:#FFF;">Schmid Assessoria de Seguros</strong>
+          <p style="margin:8px 0 0; max-width:44ch;">Avenida Jerônimo Monteiro, 1000, Centro, Vitória — ES.</p>
+        </div>
+        <div>
+          <strong style="color:#FFF;">Atendimento</strong>
+          <p style="margin:8px 0 0;"><a href="mailto:cadastro@tschmid.com.br">cadastro@tschmid.com.br</a><br><a href="mailto:cotacao@tschmid.com.br">cotacao@tschmid.com.br</a></p>
+        </div>
+        <div>
+          <strong style="color:#FFF;">Atalhos</strong>
+          <p style="margin:8px 0 0;"><a href="cadastro.html">Cadastro de parceria</a><br><a href="../index.html">Galeria dos 5 protótipos</a></p>
+        </div>
+      </div>
+      <div class="wf-end">
+        <span>Schmid Assessoria de Seguros — Vitória, ES</span>
+        <span>Protótipo 04 (Acolhedor Regional)</span>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const b = document.getElementById("w-menu"), d = document.getElementById("w-drawer");
+    if (b && d) b.addEventListener("click", () => b.setAttribute("aria-expanded", String(d.classList.toggle("open"))));
+  </script>
+</body>
+</html>
