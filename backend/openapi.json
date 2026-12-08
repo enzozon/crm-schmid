@@ -4947,6 +4947,130 @@
         }
       }
     },
+    "/cadastros/pares/{id}/robo": {
+      "post": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Disparar Robo",
+        "description": "Spec 017i: \"Disparar (preparar)\" p\u00f5e o par na fila do worker; o comercial recebe 403.",
+        "operationId": "disparar_robo_cadastros_pares__id__robo_post",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoboDisparado"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoboRecusado"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cadastros/pares/{id}/previa": {
+      "get": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Previa Robo",
+        "description": "Leitura auditada; o administrativo v\u00ea dados banc\u00e1rios e contato mascarados.",
+        "operationId": "previa_robo_cadastros_pares__id__previa_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ExecucaoRobo"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Previa Robo Cadastros Pares  Id  Previa Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/cadastros/documentos/{id}/link": {
       "post": {
         "tags": [
@@ -5941,6 +6065,42 @@
           "trecho"
         ],
         "title": "CampoIA"
+      },
+      "CampoPrevia": {
+        "properties": {
+          "etapa": {
+            "type": "integer",
+            "title": "Etapa"
+          },
+          "campo": {
+            "type": "string",
+            "title": "Campo"
+          },
+          "valor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            ],
+            "title": "Valor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "etapa",
+          "campo",
+          "valor"
+        ],
+        "title": "CampoPrevia"
       },
       "Candidato": {
         "properties": {
@@ -9247,6 +9407,149 @@
           "serie"
         ],
         "title": "EvolucaoProducao"
+      },
+      "ExecucaoRobo": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "etapa": {
+            "type": "string",
+            "enum": [
+              "preparar",
+              "finalizar"
+            ],
+            "title": "Etapa"
+          },
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "pendente",
+              "rodando",
+              "previa_pronta",
+              "ja_cadastrado",
+              "revisao_manual",
+              "bloqueado",
+              "erro"
+            ],
+            "title": "Situacao"
+          },
+          "motivo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo"
+          },
+          "previa": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CampoPrevia"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previa"
+          },
+          "previa_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previa Sha256"
+          },
+          "config_versao": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Config Versao"
+          },
+          "expira_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expira Em"
+          },
+          "expirada": {
+            "type": "boolean",
+            "title": "Expirada"
+          },
+          "invalidada": {
+            "type": "boolean",
+            "title": "Invalidada"
+          },
+          "pedido_por_nome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pedido Por Nome"
+          },
+          "criado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Criado Em"
+          },
+          "concluido_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Concluido Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "etapa",
+          "situacao",
+          "motivo",
+          "previa",
+          "previa_sha256",
+          "config_versao",
+          "expira_em",
+          "expirada",
+          "invalidada",
+          "pedido_por_nome",
+          "criado_em",
+          "concluido_em"
+        ],
+        "title": "ExecucaoRobo",
+        "description": "Spec 017i: \u00faltima execu\u00e7\u00e3o do rob\u00f4 no par; a pr\u00e9via vem mascarada conforme o papel."
       },
       "ExtracaoIA": {
         "properties": {
@@ -13287,6 +13590,39 @@
           "situacao"
         ],
         "title": "ResumoFonteColeta"
+      },
+      "RoboDisparado": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "RoboDisparado"
+      },
+      "RoboRecusado": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "enum": [
+              "robo_indisponivel",
+              "status_invalido",
+              "sem_aceite",
+              "ja_na_fila"
+            ],
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "RoboRecusado"
       },
       "SalvarConfig": {
         "properties": {

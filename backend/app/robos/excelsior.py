@@ -1,0 +1,430 @@
+"""uv run python -m app.robos.excelsior [--uma-vez] [--intervalo S]  (spec 017i, F4a)
+
+Worker do robô Excelsior, em processo separado da API (abordagem C). Operador (crm_owner,
+MIGRATION_DATABASE_URL), como a extração. Para cada execução 'preparar' na fila:
+1. reivindica com lease (trava_dono/trava_ate; FOR UPDATE SKIP LOCKED); lease vencida volta
+   para a fila, até MAX_TENTATIVAS;
+2. lê o snapshot do banco (robo_snapshot) e o hash dele; par fora de pronto_para_envio ou sem
+   aceite com a Ciência da Excelsior fica 'bloqueado';
+3. abre Chromium headless próprio, sem sessão, em EXCELSIOR_URL (fora de APP_ENV=production só
+   a página falsa local; toda requisição para fora do loopback é abortada);
+4. confere o modo "cadastro novo" (existe-cnpj = não, sem "Atualize seus dados" nem "Sair");
+   CNPJ já existente para sem preencher (D2) e qualquer dúvida vai para revisão manual;
+5. preenche as 3 etapas e PARA antes de "Finalizar" (o clique é da F4b);
+6. grava a prévia (campos lidos de volta da página) e o hash imutável; expira em 24 h.
+
+O log leva só ids e situação: nunca dados do pedido.
+"""
+
+import argparse
+import json
+import logging
+import os
+import re
+import sys
+import time
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
+from decimal import Decimal
+from typing import Any
+
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import Page, Route, sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
+from sqlalchemy import Engine, create_engine, text
+from sqlalchemy.orm import Session
+
+from app.db import sqlalchemy_url
+from app.robos.previa import UrlRecusada, pode_requisitar, previa_sha256, validar_url
+from app.settings import get_settings
+
+log = logging.getLogger(__name__)
+
+LEASE_SEGUNDOS = 300
+MAX_TENTATIVAS = 3
+VALIDADE_PREVIA = "24 hours"
+TIMEOUT_MS = 15_000
+ESPERA_NOME_MS = 5_000
+PIX = {
+    "cpf": "CPF",
+    "cnpj": "CNPJ",
+    "email": "E-mail",
+    "telefone": "Telefone",
+    "aleatoria": "Chave Aleatória",
+}
+ESPECIALIDADE = re.compile(r"^esp_[a-z]+_\d+$")
+# (etapa, campo da prévia, seletor) dos campos de texto, na ordem do envio
+TEXTOS = (
+    (1, "cnpj", "#cnpj"),
+    (1, "razao_social", "#razaoSocial"),
+    (1, "susep", "#susep"),
+    (1, "cep", "#cep"),
+    (1, "logradouro", "#logradouro"),
+    (1, "numero", "#numero"),
+    (1, "complemento", "#complemento"),
+    (1, "bairro", "#bairro"),
+    (1, "cidade", "#cidade"),
+    (1, "uf", "#uf"),
+    (2, "inscricao_municipal", "#inscricaoMunicipal"),
+    (2, "contato_nome", '[name="contatos[0][nome]"]'),
+    (2, "email", '[name="contatos[0][email]"]'),
+    (2, "telefone", '[name="contatos[1][telefone]"]'),
+    (2, "assessoria_documento", "#assessoriaDocumento"),
+    (2, "assessoria_nome", "#assessoriaNome"),
+    (2, "aliquota_iss", "#aliquotaISS"),
+    (2, "banco", "#banco"),
+    (2, "banco_codigo", "#bancoCodigo"),
+    (2, "agencia", "#agencia"),
+    (2, "conta", "#conta"),
+    (2, "digito", "#digito"),
+    (2, "pix_tipo", "#pixTipo"),
+    (2, "pix_chave", "#pixChave"),
+)
+
+
+class Parada(Exception):
+    """Para a execução sem gravar prévia: situação final e motivo (código curto)."""
+
+    def __init__(self, situacao: str, motivo: str) -> None:
+        super().__init__(motivo)
+        self.situacao = situacao
+        self.motivo = motivo
+
+
+@dataclass(frozen=True)
+class Execucao:
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    par_id: uuid.UUID
+
+
+Preencher = Callable[[dict[str, Any]], list[dict[str, Any]]]
+
+# --- fila com lease ---
+
+_ESGOTADAS = """
+    UPDATE robo_execucoes
+       SET situacao = 'erro', motivo = 'tentativas', trava_dono = NULL, trava_ate = NULL,
+           concluido_em = now()
+     WHERE situacao = 'rodando' AND trava_ate < now() AND tentativas >= :max
+"""
+_REIVINDICAR = """
+    UPDATE robo_execucoes
+       SET situacao = 'rodando', trava_dono = :dono,
+           trava_ate = now() + make_interval(secs => :lease),
+           tentativas = tentativas + 1, iniciado_em = coalesce(iniciado_em, now())
+     WHERE id = (SELECT id FROM robo_execucoes
+                  WHERE etapa = 'preparar'
+                    AND (situacao = 'pendente' OR (situacao = 'rodando' AND trava_ate < now()))
+                  ORDER BY criado_em, id
+                  LIMIT 1
+                    FOR UPDATE SKIP LOCKED)
+    RETURNING id, tenant_id, par_id
+"""
+
+
+def reivindicar(engine: Engine, dono: uuid.UUID, lease: int = LEASE_SEGUNDOS) -> Execucao | None:
+    with Session(engine) as s, s.begin():
+        s.execute(text(_ESGOTADAS), {"max": MAX_TENTATIVAS})
+        linha = s.execute(text(_REIVINDICAR), {"dono": dono, "lease": lease}).one_or_none()
+    return Execucao(linha.id, linha.tenant_id, linha.par_id) if linha else None
+
+
+def concluir(
+    engine: Engine,
+    execucao: Execucao,
+    dono: uuid.UUID,
+    situacao: str,
+    motivo: str | None = None,
+    previa: list[dict[str, Any]] | None = None,
+    dados_sha256: bytes | None = None,
+    config_versao: int | None = None,
+) -> bool:
+    """Grava o fim só se a lease ainda é deste worker; False = lease perdida (descarta)."""
+    hash_previa = previa_sha256(dados_sha256, previa) if previa and dados_sha256 else None
+    with Session(engine) as s, s.begin():
+        linha = s.execute(
+            text(
+                "UPDATE robo_execucoes SET situacao = :s, motivo = :m, trava_dono = NULL,"
+                " trava_ate = NULL, concluido_em = now(), previa = CAST(:previa AS jsonb),"
+                " dados_sha256 = :dh, previa_sha256 = :ph, config_versao = :cv,"
+                " expira_em = CASE WHEN CAST(:ph AS bytea) IS NULL THEN NULL"
+                f"   ELSE now() + interval '{VALIDADE_PREVIA}' END"
+                " WHERE id = :id AND trava_dono = :dono AND situacao = 'rodando'"
+                " RETURNING 1"
+            ),
+            {
+                "id": execucao.id,
+                "dono": dono,
+                "s": situacao,
+                "m": motivo,
+                "previa": json.dumps(previa) if hash_previa else None,
+                "dh": dados_sha256 if hash_previa else None,
+                "ph": hash_previa,
+                "cv": config_versao if hash_previa else None,
+            },
+        ).first()
+    return linha is not None
+
+
+def snapshot(engine: Engine, execucao: Execucao) -> tuple[dict[str, Any], bytes, str]:
+    """(snapshot, sha256 dos dados, status atual do par)."""
+    with Session(engine) as s:
+        linha = s.execute(
+            text(
+                "SELECT robo_snapshot(:t, :p) AS snap, robo_dados_sha256(:t, :p) AS hash,"
+                " (SELECT status::text FROM pedido_seguradoras WHERE tenant_id = :t AND id = :p)"
+                " AS status"
+            ),
+            {"t": execucao.tenant_id, "p": execucao.par_id},
+        ).one()
+    return linha.snap, bytes(linha.hash), linha.status
+
+
+def conferir_antes(snap: dict[str, Any], status: str) -> None:
+    if snap["par"]["seguradora"] != "excelsior":
+        raise Parada("bloqueado", "seguradora_sem_robo")
+    if status != "pronto_para_envio":
+        raise Parada("bloqueado", "status_invalido")
+    if not (snap.get("aceite") or {}).get("ciencia"):
+        raise Parada("bloqueado", "sem_aceite")  # regra 14: importado sem aceite
+    fixos = (snap.get("config") or {}).get("valores_fixos") or {}
+    if not isinstance(fixos.get("assessoria_documento"), str):
+        raise Parada("revisao_manual", "config_incompleta")
+
+
+# --- página ---
+
+
+def _texto(valor: Any) -> str:
+    return "" if valor is None else str(valor)
+
+
+def _aliquota(valor: Any) -> str:
+    """2 -> "2"; 2.34 -> "2,34" (formato pedido no campo)."""
+    return f"{Decimal(str(valor)).normalize():f}".replace(".", ",")
+
+
+def conferir_cadastro_novo(page: Page) -> None:
+    """Regra 12.6: "Atualize seus dados" ou "Sair" visíveis = modo atualizar cadastro."""
+    if page.get_by_text("Atualize seus dados").first.is_visible() or (
+        page.get_by_role("button", name="Sair").first.is_visible()
+    ):
+        raise Parada("revisao_manual", "modo_atualizar")
+
+
+def preencher_pagina(page: Page, snap: dict[str, Any]) -> list[dict[str, Any]]:
+    p = snap["pedido"]
+    b = snap.get("bancario") or {}
+    fixos = snap["config"]["valores_fixos"]
+
+    # etapa 1: o CNPJ decide o modo (D2); nada mais é preenchido antes disso
+    with page.expect_response(lambda r: r.url.endswith("/api/existe-cnpj")) as resposta:
+        page.fill("#cnpj", p["cnpj"])
+        page.press("#cnpj", "Tab")
+    try:
+        existe = resposta.value.json().get("existe")
+    except (PlaywrightError, ValueError, AttributeError):
+        existe = None
+    if existe is True:
+        raise Parada("ja_cadastrado", "ja_cadastrado")
+    if existe is not False:
+        raise Parada("revisao_manual", "modo_incerto")
+    page.wait_for_load_state("networkidle")
+    conferir_cadastro_novo(page)
+    for campo, seletor in (
+        ("razao_social", "#razaoSocial"),
+        ("susep", "#susep"),
+        ("cep", "#cep"),
+        ("logradouro", "#logradouro"),
+        ("numero", "#numero"),
+        ("complemento", "#complemento"),
+        ("bairro", "#bairro"),
+        ("cidade", "#cidade"),
+        ("uf", "#uf"),
+    ):
+        page.fill(seletor, _texto(p.get(campo)))
+    page.click("#proximo1")
+
+    # etapa 2
+    page.fill("#inscricaoMunicipal", _texto(p.get("inscricao_municipal")))
+    page.fill('[name="contatos[0][nome]"]', _texto(p.get("contato_nome")))
+    page.fill('[name="contatos[0][email]"]', _texto(p.get("email")))
+    page.fill('[name="contatos[1][telefone]"]', _texto(p.get("telefone") or p.get("whatsapp")))
+    for rotulo in fixos.get("seguradoras_site") or []:
+        opcao = page.locator(".seguradora-option").filter(
+            has_text=re.compile(rf"^\s*{re.escape(str(rotulo))}\s*$")
+        )
+        if opcao.count() != 1:
+            raise Parada("revisao_manual", "seguradora_site")
+        opcao.click()
+    page.fill("#assessoriaDocumento", fixos["assessoria_documento"])
+    page.press("#assessoriaDocumento", "Tab")
+    try:  # o site preenche o nome sozinho; no teste de 07/12 ele ficou vazio
+        page.wait_for_function(
+            "s => document.querySelector(s).value.trim() !== ''",
+            arg="#assessoriaNome",
+            timeout=ESPERA_NOME_MS,
+        )
+    except PlaywrightTimeout:
+        raise Parada("revisao_manual", "assessoria_nome_vazio") from None
+    if p.get("simples") is True:
+        page.check("#simplesNacionalSim")
+        page.fill("#aliquotaISS", _aliquota(p["aliquota_iss"]) if p.get("aliquota_iss") else "")
+    elif p.get("simples") is False:
+        page.check("#simplesNacionalNao")
+    else:
+        raise Parada("revisao_manual", "simples_ausente")
+    if b.get("banco_codigo"):
+        codigo = str(b["banco_codigo"]).zfill(3)
+        page.fill("#banco", codigo)
+        item = page.locator(".autocomplete-item", has_text=re.compile(rf"^{codigo} "))
+        if item.count() != 1:
+            raise Parada("revisao_manual", "banco_nao_encontrado")
+        item.click()
+        if page.input_value("#bancoCodigo") != codigo:
+            raise Parada("revisao_manual", "banco_nao_encontrado")
+        page.fill("#agencia", _texto(b.get("agencia")))
+        page.fill("#conta", _texto(b.get("conta")))
+        page.fill("#digito", _texto(b.get("digito")))
+    if b.get("pix_tipo"):
+        page.select_option("#pixTipo", label=PIX[b["pix_tipo"]])
+        page.fill("#pixChave", _texto(b.get("pix_chave")))
+    especialidades = fixos.get("especialidades") or []
+    if especialidades:
+        for botao in page.locator("#especialidades .categoria").all():
+            botao.click()
+    for alvo in especialidades:
+        if not ESPECIALIDADE.match(str(alvo)):
+            raise Parada("revisao_manual", "config_incompleta")
+        page.check(f"#{alvo}")
+    page.click("#proximo2")
+
+    # etapa 3: a Ciência da Excelsior (aceite conferido antes) autoriza #termos
+    page.check("#termos")
+    # PARA AQUI: "Finalizar" só na F4b, depois do "Confirmar envio" do gestor.
+    conferir_cadastro_novo(page)
+    return ler_previa(page)
+
+
+def ler_previa(page: Page) -> list[dict[str, Any]]:
+    """Os campos exatamente como estão na página, isto é, como seriam enviados."""
+    campos: list[dict[str, Any]] = [
+        {"etapa": etapa, "campo": campo, "valor": page.input_value(seletor)}
+        for etapa, campo, seletor in TEXTOS
+    ]
+    simples = (
+        "sim"
+        if page.is_checked("#simplesNacionalSim")
+        else "nao"
+        if page.is_checked("#simplesNacionalNao")
+        else ""
+    )
+    marcadas = page.eval_on_selector_all(
+        ".seguradora-option input:checked", "els => els.map(e => e.parentElement.innerText.trim())"
+    )
+    especialidades = page.eval_on_selector_all(
+        "#especialidades input:checked", "els => els.map(e => e.id)"
+    )
+    campos += [
+        {"etapa": 2, "campo": "simples", "valor": simples},
+        {"etapa": 2, "campo": "seguradoras_site", "valor": marcadas},
+        {"etapa": 2, "campo": "especialidades", "valor": especialidades},
+        {"etapa": 3, "campo": "termos", "valor": page.is_checked("#termos")},
+    ]
+    return campos
+
+
+def preencher_no_navegador(url: str, app_env: str) -> Preencher:
+    validar_url(url, app_env)
+
+    def preencher(snap: dict[str, Any]) -> list[dict[str, Any]]:
+        with sync_playwright() as pw:
+            navegador = pw.chromium.launch(headless=True)
+            try:
+                contexto = navegador.new_context()  # sem storage_state: nenhuma sessão salva
+                contexto.set_default_timeout(TIMEOUT_MS)
+
+                def guarda(route: Route) -> None:
+                    if pode_requisitar(route.request.url, app_env):
+                        route.continue_()
+                    else:
+                        route.abort()
+
+                contexto.route("**/*", guarda)
+                page = contexto.new_page()
+                page.goto(url)
+                return preencher_pagina(page, snap)
+            finally:
+                navegador.close()
+
+    return preencher
+
+
+# --- ciclo ---
+
+
+def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = None) -> str | None:
+    """Situação final da execução, 'lease_perdida', ou None se a fila está vazia."""
+    dono = dono or uuid.uuid4()
+    execucao = reivindicar(engine, dono)
+    if execucao is None:
+        return None
+    snap, dados_sha256, status = snapshot(engine, execucao)
+    previa: list[dict[str, Any]] | None = None
+    try:
+        conferir_antes(snap, status)
+        previa = preencher(snap)
+        situacao, motivo = "previa_pronta", None
+    except Parada as parada:
+        situacao, motivo, previa = parada.situacao, parada.motivo, None
+    except PlaywrightError as erro:
+        # seletor sumiu, timeout, tela mudou: dúvida = revisão manual (regra 12.6)
+        log.warning("robô %s: falha na página (%s)", execucao.id, type(erro).__name__)
+        situacao, motivo, previa = "revisao_manual", "tela", None
+    ok = concluir(
+        engine,
+        execucao,
+        dono,
+        situacao,
+        motivo,
+        previa,
+        dados_sha256 if previa else None,
+        snap["config"]["versao"] if previa else None,
+    )
+    if not ok:
+        log.warning("robô %s: lease perdida, resultado descartado", execucao.id)
+        return "lease_perdida"
+    log.info("robô %s: %s", execucao.id, situacao if motivo is None else f"{situacao} ({motivo})")
+    return situacao
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    parser.add_argument("--uma-vez", action="store_true", help="esvazia a fila e sai")
+    parser.add_argument("--intervalo", type=float, default=30.0)
+    args = parser.parse_args(argv)
+    settings = get_settings()
+    if not settings.migration_database_url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    try:
+        preencher = preencher_no_navegador(os.environ.get("EXCELSIOR_URL", ""), settings.app_env)
+    except UrlRecusada as erro:
+        print(f"EXCELSIOR_URL recusada: {erro}", file=sys.stderr)
+        return 2
+    engine = create_engine(sqlalchemy_url(settings.migration_database_url), hide_parameters=True)
+    try:
+        while True:
+            while processar_um(engine, preencher) is not None:
+                pass
+            if args.uma_vez:
+                return 0
+            time.sleep(args.intervalo)
+    finally:
+        engine.dispose()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

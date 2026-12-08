@@ -46,3 +46,6 @@ strict = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = [
+    "navegador: usa Chromium (Playwright); sem navegador pula com aviso no CI (spec 017i)",
+]

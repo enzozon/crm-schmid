@@ -229,3 +229,43 @@ class ExtracaoIA(BaseModel):
     revisado_por_nome: str | None
     revisado_em: AwareDatetime | None
     criado_em: AwareDatetime
+
+
+class CampoPrevia(BaseModel):
+    etapa: int
+    campo: str
+    valor: str | bool | list[str]
+
+
+class ExecucaoRobo(BaseModel):
+    """Spec 017i: última execução do robô no par; a prévia vem mascarada conforme o papel."""
+
+    id: UUID
+    etapa: Literal["preparar", "finalizar"]
+    situacao: Literal[
+        "pendente",
+        "rodando",
+        "previa_pronta",
+        "ja_cadastrado",
+        "revisao_manual",
+        "bloqueado",
+        "erro",
+    ]
+    motivo: str | None
+    previa: list[CampoPrevia] | None
+    previa_sha256: str | None
+    config_versao: int | None
+    expira_em: AwareDatetime | None
+    expirada: bool
+    invalidada: bool
+    pedido_por_nome: str | None
+    criado_em: AwareDatetime
+    concluido_em: AwareDatetime | None
+
+
+class RoboDisparado(BaseModel):
+    id: UUID
+
+
+class RoboRecusado(BaseModel):
+    detail: Literal["robo_indisponivel", "status_invalido", "sem_aceite", "ja_na_fila"]

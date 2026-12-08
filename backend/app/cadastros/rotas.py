@@ -16,6 +16,7 @@ from app.cadastros import consultas as q
 from app.cadastros import schemas as s
 from app.cadastros.documentos import LINKS
 from app.publico.documentos import EXTENSAO_DO_MIME, caminho_da_chave
+from app.robos.previa import previa_para
 
 _interno = exige_papel("gestor", "administrativo", "comercial")
 InternoDep = Annotated[UsuarioAtual, Depends(_interno)]
@@ -177,6 +178,47 @@ def revisar_extracao(id: UUID, db: DbDep) -> s.ExtracaoIA:
             .one()
         )
     return s.ExtracaoIA.model_validate(linhas)
+
+
+RECUSAS_ROBO = {"robo_indisponivel", "status_invalido", "sem_aceite", "ja_na_fila"}
+
+
+@router.post(
+    "/pares/{id}/robo",
+    dependencies=[Depends(_edita_par)],
+    status_code=201,
+    response_model=s.RoboDisparado,
+    responses={404: {}, 409: {"model": s.RoboRecusado}},
+)
+def disparar_robo(id: UUID, db: DbDep) -> s.RoboDisparado | JSONResponse:
+    """Spec 017i: "Disparar (preparar)" põe o par na fila do worker; o comercial recebe 403."""
+    with erros_cadastro():
+        try:
+            execucao = db.execute(text("SELECT cadastro_disparar_robo(:id)"), {"id": id})
+        except DBAPIError as erro:
+            diag = getattr(erro.orig, "diag", None)
+            codigo = getattr(diag, "message_primary", None)
+            if getattr(erro.orig, "sqlstate", None) != "P0001" or codigo not in RECUSAS_ROBO:
+                raise
+            db.rollback()
+            return JSONResponse(status_code=409, content={"detail": codigo})
+    return s.RoboDisparado(id=execucao.scalar_one())
+
+
+@router.get("/pares/{id}/previa", dependencies=[Depends(_edita_par)], responses={404: {}})
+def previa_robo(id: UUID, db: DbDep, usuario: InternoDep) -> s.ExecucaoRobo | None:
+    """Leitura auditada; o administrativo vê dados bancários e contato mascarados."""
+    with erros_cadastro():
+        linha = (
+            db.execute(text("SELECT * FROM cadastro_ler_previa(:id)"), {"id": id})
+            .mappings()
+            .one_or_none()
+        )
+    if linha is None:
+        return None
+    return s.ExecucaoRobo.model_validate(
+        dict(linha) | {"previa": previa_para(usuario.papel, linha["previa"])}
+    )
 
 
 @router.post("/documentos/{id}/link", dependencies=[Depends(_edita_par)], responses={404: {}})
