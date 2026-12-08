@@ -232,3 +232,4 @@ def completar(
             text("SELECT publico_completar_pedido(:h, CAST(:d AS jsonb))"),
             {"h": hash_token(entrada.token), "d": json.dumps(dados)},
         )
+        db.commit()  # confirma a gravação antes de responder 204
