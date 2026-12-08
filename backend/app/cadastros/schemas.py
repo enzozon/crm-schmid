@@ -199,3 +199,34 @@ class LinkDocumento(BaseModel):
 
     caminho: str
     expira_em_segundos: int
+
+
+class CampoIA(BaseModel):
+    campo: str
+    valor: str
+    confianca: float
+    trecho: str
+    verificado: bool = False
+
+
+class DivergenciaIA(BaseModel):
+    """motivo: diferente (do digitado), antiga (IM > 180 dias), vencido ou ilegivel."""
+
+    campo: str
+    motivo: Literal["diferente", "antiga", "vencido", "ilegivel"]
+
+
+class ExtracaoIA(BaseModel):
+    """Spec 017h: conferência por IA; nunca preenche nada sem revisão humana."""
+
+    id: UUID
+    documento_id: UUID
+    tipo: str
+    situacao: Literal["processando", "concluida", "revisao_manual", "erro"]
+    motivo: Literal["teto", "esquema", "recusa", "api", "arquivo"] | None
+    modelo: str
+    campos: list[CampoIA]
+    divergencias: list[DivergenciaIA]
+    revisado_por_nome: str | None
+    revisado_em: AwareDatetime | None
+    criado_em: AwareDatetime

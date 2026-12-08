@@ -225,13 +225,12 @@ RLS (`FORCE ROW LEVEL SECURITY`) aplicado em `robo_execucoes` e `robo_canario_ex
 | `F4b-5` | claude (executor) + revisão UI (agy só leitura) | `frontend/src/pages/cadastros/`, `frontend/src/pages/cadastros/*.test.tsx` | Diálogo de confirmação do gestor, banner do canário, reconciliação de `envio_indeterminado`, envio manual, download de evidência e kill switch na configuração; `pnpm lint`, `typecheck` e `vitest` verdes. |
 | `F4b-6` | usuário + claude (executor) | Checklist operacional em produção (fora do código) | Canário verde ao vivo, 1º envio real supervisionado confirmado na Excelsior sem duplicidade e protocolo batendo com o CRM. |
 
-## Dúvidas para o usuário
+## Decisões do usuário (08/12/2026)
 
-1. **D-F4b-1 (papel na reconciliação de `envio_indeterminado`):** na tabela D4, mudar status é `gestor` e `administrativo`, enquanto "Confirmar envio" é só `gestor`. Na reconciliação humana de `envio_indeterminado` (para `enviado` ou `pronto_para_envio`), tanto `gestor` quanto `administrativo` podem reconciliar, ou apenas `gestor`?
-2. **D-F4b-2 (horário do canário em dias úteis):** qual horário prefere para o timer systemd 1×/dia em dias úteis (por exemplo, `08:30` antes do início do expediente ou `09:00` junto à coleta Bradesco)?
-3. **D-F4b-3 (escopo do canário em multi-tenant):** o resultado do canário deve ser armazenado por tenant (seguindo `tenant_id` em todas as tabelas) ou como estado global da seguradora que bloqueia todos os tenants ao mesmo tempo?
-4. **D-F4b-4 (protocolo na tela final da Excelsior):** após clicar em "Finalizar" na Excelsior, o site exibe um número de protocolo fixo ou apenas uma mensagem de confirmação? (Define se o critério de "protocolo lido" extrai um código específico ou um marcador textual + comprovante no 1º envio supervisionado.)
-5. **D-F4b-5 (tempo de lease / timeout pós-clique):** qual limite de espera considera adequado antes de o recuperador de lease vencida classificar uma execução travada pós-clique como `envio_indeterminado` (ex.: 3 min ou 5 min)?
+1. **D-F4b-1:** só o `gestor` reconcilia `envio_indeterminado` (para `enviado` ou `pronto_para_envio`). O `administrativo` vê o par mas não reconcilia.
+2. **D-F4b-2:** canário às **08:00 em dias úteis** (timer systemd, feriados pela tabela existente).
+3. **D-F4b-3 (decisão do orquestrador, revisável):** resultado do canário guardado **por tenant**, seguindo o padrão `tenant_id` de todas as tabelas.
+4. **D-F4b-5 (decisão do orquestrador, revisável):** lease pós-clique vencida após **5 min** vira `envio_indeterminado`.
 
 ## Fora do escopo
 
