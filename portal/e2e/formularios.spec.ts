@@ -942,22 +942,27 @@ test.describe("Com JS e API simulada — todos os formulários e envio de docume
     await page.goto("/");
 
     // Números e FAQ
-    await expect(page.getByText("Mais de 650")).toBeVisible();
+    await expect(page.getByText("Mais de 650").first()).toBeVisible();
     await expect(page.getByText("1 dia útil").first()).toBeVisible();
     await page.getByText("A parceria tem custo ou produção mínima?").click();
     await expect(page.getByText("Sem custo e sem produção mínima para a corretora.")).toBeVisible();
 
-    // Equipe ("Fale com seu especialista")
+    // Equipe ("Fale com seu especialista" — cards revelam WhatsApp com texto pré-escrito e e-mail ao abrir)
     await expect(page.getByRole("heading", { name: "Fale com seu especialista" })).toBeVisible();
-    await expect(page.locator('a[href="https://wa.me/5527995117780"]')).toBeVisible();
-    await expect(page.locator('a[href="mailto:lucas.lyrio@tschmid.com.br"]')).toBeVisible();
-    await expect(page.locator('a[href="https://wa.me/5527999492496"]')).toBeVisible();
-    await expect(page.locator('a[href="mailto:hevelyn@tschmid.com.br"]')).toBeVisible();
-    await expect(page.locator('a[href="https://wa.me/5527999942824"]')).toBeVisible();
-    await expect(page.locator('a[href="mailto:elder.cavassani@tschmid.com.br"]')).toBeVisible();
+    for (const especialista of [
+      { nome: "Lucas Lyrio", waPrefix: "https://wa.me/5527995117780?text=", email: "lucas.lyrio@tschmid.com.br" },
+      { nome: "Hevelyn Valério", waPrefix: "https://wa.me/5527999492496?text=", email: "hevelyn@tschmid.com.br" },
+      { nome: "Elder Cavassani", waPrefix: "https://wa.me/5527999942824?text=", email: "elder.cavassani@tschmid.com.br" },
+    ]) {
+      const card = page.locator(`[data-equipe-card="${especialista.nome}"]`);
+      await card.getByRole("button").click();
+      await expect(card.locator(`a[href^="${especialista.waPrefix}"]`)).toBeVisible();
+      await expect(card.locator(`a[href="mailto:${especialista.email}"]`)).toBeVisible();
+    }
 
     // Thiago Schmid não tem contato direto
-    const cardThiago = page.locator("section#equipe li, section[aria-labelledby='equipe'] > div > div > ul > li").filter({ hasText: "Thiago Schmid" });
+    const cardThiago = page.locator('[data-equipe-card="Thiago Schmid"]');
+    await cardThiago.getByRole("button").click();
     await expect(cardThiago.locator('a[href^="https://wa.me/"]')).toHaveCount(0);
     await expect(cardThiago.locator('a[href^="mailto:"]')).toHaveCount(0);
 
