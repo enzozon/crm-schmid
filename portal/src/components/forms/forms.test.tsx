@@ -5,15 +5,36 @@ import { ErroPublico, publico, type SeguradoraPublica } from "../../lib/publico"
 type HookState =
   | { kind: "state"; value: unknown }
   | { kind: "ref"; current: unknown }
+  | { kind: "memo"; value: unknown; deps: readonly unknown[] | undefined }
   | { kind: "callback"; fn: unknown; deps: readonly unknown[] | undefined }
-  | { kind: "effect"; deps: readonly unknown[] | undefined; cleanup?: () => void };
+  | { kind: "effect"; deps: readonly unknown[] | undefined; cleanup?: () => void }
+  | { kind: "sync"; subscribe: (cb: () => void) => () => void; cleanup?: () => void };
 
 type PendingEffect = { hook: Extract<HookState, { kind: "effect" }>; fn: () => void | (() => void) };
 
+type FakeHostDom = {
+  focus: ReturnType<typeof vi.fn>;
+  textContent: string;
+};
+
 type MountedNode =
   | { kind: "text"; text: string }
-  | { kind: "host"; type: string; key: string | null; props: Record<string, unknown>; children: MountedNode[]; domValue: string }
-  | { kind: "comp"; type: (props: Record<string, unknown>) => ReactNode; key: string | null; hooks: HookState[]; children: MountedNode[] }
+  | {
+      kind: "host";
+      type: string;
+      key: string | null;
+      props: Record<string, unknown>;
+      children: MountedNode[];
+      domValue: string;
+      dom: FakeHostDom;
+    }
+  | {
+      kind: "comp";
+      type: (props: Record<string, unknown>) => ReactNode;
+      key: string | null;
+      hooks: HookState[];
+      children: MountedNode[];
+    }
   | { kind: "group"; type: unknown; key: string | null; children: MountedNode[] };
 
 const runtime = {
@@ -56,6 +77,15 @@ vi.mock("react", async () => {
       if (!comp.hooks[idx]) comp.hooks[idx] = { kind: "ref", current: initial };
       return comp.hooks[idx] as { current: T };
     },
+    useMemo: <T,>(fn: () => T, deps: readonly unknown[]) => {
+      const comp = runtime.currentComp!;
+      const idx = runtime.hookIndex++;
+      const prev = comp.hooks[idx] as Extract<HookState, { kind: "memo" }> | undefined;
+      if (!prev || !depsIguais(prev.deps, deps)) {
+        comp.hooks[idx] = { kind: "memo", value: fn(), deps };
+      }
+      return (comp.hooks[idx] as Extract<HookState, { kind: "memo" }>).value as T;
+    },
     useCallback: <T,>(fn: T, deps: readonly unknown[]) => {
       const comp = runtime.currentComp!;
       const idx = runtime.hookIndex++;
@@ -78,6 +108,19 @@ vi.mock("react", async () => {
         runtime.pendingEffects.push({ hook: prev, fn });
       }
     },
+    useSyncExternalStore: <T,>(
+      subscribe: (cb: () => void) => () => void,
+      getSnapshot: () => T,
+    ) => {
+      const comp = runtime.currentComp!;
+      const idx = runtime.hookIndex++;
+      if (!comp.hooks[idx]) {
+        const hook: Extract<HookState, { kind: "sync" }> = { kind: "sync", subscribe };
+        hook.cleanup = subscribe(() => runtime.rerender());
+        comp.hooks[idx] = hook;
+      }
+      return getSnapshot();
+    },
     useContext: <T,>(ctx: Context<T>) => {
       const stack = runtime.contexts.get(ctx);
       if (stack && stack.length) return stack[stack.length - 1] as T;
@@ -85,6 +128,13 @@ vi.mock("react", async () => {
     },
   };
 });
+
+vi.mock("motion/react", () => ({
+  AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
+  motion: {
+    div: ({ children, ...props }: Record<string, unknown>) => <div {...props}>{children as ReactNode}</div>,
+  },
+}));
 
 vi.mock("@/components/ui/button", () => ({
   Button: ({ children, ...props }: Record<string, unknown>) => <button {...props}>{children as ReactNode}</button>,
@@ -95,6 +145,10 @@ vi.mock("@/components/ui/input", () => ({
 vi.mock("@/components/ui/label", () => ({
   Label: ({ children, ...props }: Record<string, unknown>) => <label {...props}>{children as ReactNode}</label>,
 }));
+vi.mock("@/components/fx/border-beam", async () => import("../fx/border-beam"));
+vi.mock("@/components/fx/usar-movimento", async () => import("../fx/usar-movimento"));
+vi.mock("@/data/partners", async () => import("../../data/partners"));
+vi.mock("@/data/seguradoras-ramos", async () => import("../../data/seguradoras-ramos"));
 vi.mock("@/components/forms/turnstile", async () => {
   const { useEffect, useRef } = await import("react");
   return {
@@ -120,9 +174,26 @@ vi.mock("next/link", () => ({
   default: ({ children, ...props }: Record<string, unknown>) => <a {...props}>{children as ReactNode}</a>,
 }));
 
-vi.mock("lucide-react", () => ({
-  Check: () => null,
-}));
+vi.mock("lucide-react", () => {
+  const Icon = () => null;
+  return {
+    ArrowLeft: Icon,
+    ArrowRight: Icon,
+    Building2: Icon,
+    Check: Icon,
+    Clock: Icon,
+    Copy: Icon,
+    FileCheck2: Icon,
+    FileText: Icon,
+    FileUp: Icon,
+    Loader2: Icon,
+    Mail: Icon,
+    MapPin: Icon,
+    Search: Icon,
+    Send: Icon,
+    ShieldCheck: Icon,
+  };
+});
 
 const { CompletarForm, ehTokenInvalido } = await import("./completar-form");
 const { CadastroForm, VOLTE_EM_INSTANTES } = await import("./cadastro-form");
@@ -135,12 +206,16 @@ function toArray(node: ReactNode): (ReactElement | string | number)[] {
   return [node as ReactElement];
 }
 
+function extrairTexto(nodes: MountedNode[]): string {
+  return nodes.map((n) => (n.kind === "text" ? n.text : extrairTexto(n.children))).join("");
+}
+
 function desmontar(node: MountedNode) {
   if (node.kind === "text") return;
   for (const child of node.children) desmontar(child);
   if (node.kind === "comp") {
     for (const h of node.hooks) {
-      if (h.kind === "effect" && h.cleanup) {
+      if ((h.kind === "effect" || h.kind === "sync") && h.cleanup) {
         h.cleanup();
         h.cleanup = undefined;
       }
@@ -170,7 +245,13 @@ function reconciliarLista(prevList: MountedNode[], nextRaw: ReactNode): MountedN
       }
     } else {
       const candidato = prevList[idx];
-      if (candidato && candidato.kind !== "text" && candidato.key === null && candidato.type === el.type && !usados.has(idx)) {
+      if (
+        candidato &&
+        candidato.kind !== "text" &&
+        candidato.key === null &&
+        candidato.type === el.type &&
+        !usados.has(idx)
+      ) {
         usados.add(idx);
         prev = candidato;
       }
@@ -198,16 +279,30 @@ function reconciliarElemento(prev: MountedNode | undefined, el: ReactElement): M
       props,
       children: [],
       domValue: typeof props.defaultValue === "string" ? props.defaultValue : "",
+      dom: { focus: vi.fn(), textContent: "" },
     };
     node.props = props;
     node.children = reconciliarLista(node.children, props.children as ReactNode);
+    node.dom.textContent = extrairTexto(node.children);
+    const refProp = props.ref;
+    if (refProp && typeof refProp === "object" && "current" in refProp) {
+      (refProp as { current: unknown }).current = node.dom;
+    } else if (typeof refProp === "function") {
+      (refProp as (v: unknown) => void)(node.dom);
+    }
     return node;
   }
 
   if (typeof type === "function") {
     const fn = type as (p: Record<string, unknown>) => ReactNode;
     const reuse = prev?.kind === "comp" && prev.type === fn && prev.key === key ? prev : undefined;
-    const node: Extract<MountedNode, { kind: "comp" }> = reuse ?? { kind: "comp", type: fn, key, hooks: [], children: [] };
+    const node: Extract<MountedNode, { kind: "comp" }> = reuse ?? {
+      kind: "comp",
+      type: fn,
+      key,
+      hooks: [],
+      children: [],
+    };
     const anterior = runtime.currentComp;
     const anteriorIdx = runtime.hookIndex;
     runtime.currentComp = node;
@@ -249,7 +344,10 @@ function montar(el: ReactElement) {
   let pendente = false;
 
   function render() {
-    if (renderizando) { pendente = true; return; }
+    if (renderizando) {
+      pendente = true;
+      return;
+    }
     renderizando = true;
     try {
       do {
@@ -269,10 +367,12 @@ function montar(el: ReactElement) {
   runtime.rerender = render;
   render();
 
-  const texto = (nodes: MountedNode[] = raiz): string =>
-    nodes.map(n => (n.kind === "text" ? n.text : texto(n.children))).join("");
+  const texto = (nodes: MountedNode[] = raiz): string => extrairTexto(nodes);
 
-  const buscarTodos = (pred: (n: Extract<MountedNode, { kind: "host" }>) => boolean, nodes: MountedNode[] = raiz): Extract<MountedNode, { kind: "host" }>[] => {
+  const buscarTodos = (
+    pred: (n: Extract<MountedNode, { kind: "host" }>) => boolean,
+    nodes: MountedNode[] = raiz,
+  ): Extract<MountedNode, { kind: "host" }>[] => {
     const acc: Extract<MountedNode, { kind: "host" }>[] = [];
     for (const n of nodes) {
       if (n.kind === "host" && pred(n)) acc.push(n);
@@ -284,15 +384,73 @@ function montar(el: ReactElement) {
   return {
     texto: () => texto(),
     buscarTodos,
-    desmontar: () => { for (const n of raiz) desmontar(n); },
+    desmontar: () => {
+      for (const n of raiz) desmontar(n);
+    },
   };
 }
 
-const flush = () => new Promise<void>(resolve => setTimeout(resolve, 0));
+const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+const CNPJ_FICTICIO = "11.222.333/0001-81";
 
 const catalogoFicticio: SeguradoraPublica[] = [
   { seguradora: "excelsior", nome: "Excelsior", versao: 1, requisitos: { campos: ["email"] } },
+  { seguradora: "bradesco", nome: "Bradesco", versao: 1, requisitos: { campos: ["telefone"] } },
 ];
+
+function stubWindow(opcoes: { reduzido?: boolean } = {}) {
+  vi.stubGlobal("window", {
+    location: { hash: "", pathname: "/cadastro", origin: "https://portal.exemplo" },
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    matchMedia: (query: string) => ({
+      matches: Boolean(opcoes.reduzido && query.includes("prefers-reduced-motion")),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }),
+  });
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+    cb(0);
+    return 0;
+  });
+}
+
+function clicarBotao(tela: ReturnType<typeof montar>, rotulo: RegExp | string) {
+  const botoes = tela.buscarTodos(
+    (n) =>
+      n.type === "button" &&
+      (typeof rotulo === "string" ? n.dom.textContent.trim() === rotulo : rotulo.test(n.dom.textContent)),
+  );
+  expect(botoes.length).toBeGreaterThan(0);
+  (botoes[0].props.onClick as () => void)();
+}
+
+function preencherInput(tela: ReturnType<typeof montar>, name: string, value: string) {
+  const campo = tela.buscarTodos((n) => n.type === "input" && n.props.name === name && n.props.type !== "hidden")[0];
+  expect(campo).toBeDefined();
+  (campo.props.onChange as (e: { target: { value: string } }) => void)({ target: { value } });
+}
+
+async function irAteEtapaDados(
+  tela: ReturnType<typeof montar>,
+  opcoes: { consultarCnpj?: boolean; cnpj?: string } = {},
+) {
+  preencherInput(tela, "cnpj", opcoes.cnpj ?? CNPJ_FICTICIO);
+  if (opcoes.consultarCnpj) {
+    clicarBotao(tela, /Buscar dados do CNPJ/i);
+    await flush();
+  }
+  clicarBotao(tela, /Continuar/i);
+  await flush();
+  const cardExcelsior = tela.buscarTodos(
+    (n) => n.type === "button" && n.props.role === "checkbox" && n.props["data-seguradora-card"] === "excelsior",
+  )[0];
+  expect(cardExcelsior).toBeDefined();
+  (cardExcelsior.props.onClick as () => void)();
+  clicarBotao(tela, /Continuar/i);
+  await flush();
+}
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -306,7 +464,12 @@ describe("CompletarForm — falha de rede/503 permite tentar de novo", () => {
       loc.hash = "";
       loc.pathname = url;
     });
-    vi.stubGlobal("window", { location: loc, addEventListener: vi.fn(), removeEventListener: vi.fn() });
+    vi.stubGlobal("window", {
+      location: loc,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      matchMedia: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }),
+    });
     vi.stubGlobal("history", { replaceState });
     return { loc, replaceState };
   }
@@ -321,10 +484,12 @@ describe("CompletarForm — falha de rede/503 permite tentar de novo", () => {
 
   it("em falha de rede (0) mostra volte em instantes e botão tentar de novo que repete as leituras", async () => {
     const { replaceState } = stubBrowser("#tok-ficticio-rede");
-    const lerCompletar = vi.spyOn(publico, "lerCompletar")
+    const lerCompletar = vi
+      .spyOn(publico, "lerCompletar")
       .mockRejectedValueOnce(new ErroPublico(0))
       .mockResolvedValueOnce({ expira_em: "2026-12-31", documentos: [] });
-    const requisitos = vi.spyOn(publico, "requisitos")
+    const requisitos = vi
+      .spyOn(publico, "requisitos")
       .mockResolvedValueOnce(catalogoFicticio)
       .mockResolvedValueOnce(catalogoFicticio);
 
@@ -333,7 +498,9 @@ describe("CompletarForm — falha de rede/503 permite tentar de novo", () => {
 
     expect(replaceState).toHaveBeenCalledWith(null, "", "/cadastro/completar");
     expect(tela.texto()).toContain(VOLTE_EM_INSTANTES);
-    const botoes = tela.buscarTodos(n => n.type === "button" && n.children.some(c => c.kind === "text" && /tentar de novo/i.test(c.text)));
+    const botoes = tela.buscarTodos(
+      (n) => n.type === "button" && n.children.some((c) => c.kind === "text" && /tentar de novo/i.test(c.text)),
+    );
     expect(botoes).toHaveLength(1);
 
     (botoes[0].props.onClick as () => void)();
@@ -349,10 +516,12 @@ describe("CompletarForm — falha de rede/503 permite tentar de novo", () => {
 
   it("em 503 mostra volte em instantes com tentar de novo e repete ambas as leituras", async () => {
     stubBrowser("#tok-ficticio-503");
-    const lerCompletar = vi.spyOn(publico, "lerCompletar")
+    const lerCompletar = vi
+      .spyOn(publico, "lerCompletar")
       .mockResolvedValueOnce({ expira_em: "2026-12-31", documentos: [] })
       .mockResolvedValueOnce({ expira_em: "2026-12-31", documentos: [] });
-    const requisitos = vi.spyOn(publico, "requisitos")
+    const requisitos = vi
+      .spyOn(publico, "requisitos")
       .mockRejectedValueOnce(new ErroPublico(503))
       .mockResolvedValueOnce(catalogoFicticio);
 
@@ -360,7 +529,7 @@ describe("CompletarForm — falha de rede/503 permite tentar de novo", () => {
     await flush();
 
     expect(tela.texto()).toContain(VOLTE_EM_INSTANTES);
-    const botao = tela.buscarTodos(n => n.type === "button")[0];
+    const botao = tela.buscarTodos((n) => n.type === "button")[0];
     expect(botao).toBeDefined();
     (botao.props.onClick as () => void)();
     await flush();
@@ -380,7 +549,7 @@ describe("CompletarForm — falha de rede/503 permite tentar de novo", () => {
     await flush();
 
     expect(tela.texto()).toContain("Este link não vale mais");
-    expect(tela.buscarTodos(n => n.type === "button")).toHaveLength(0);
+    expect(tela.buscarTodos((n) => n.type === "button")).toHaveLength(0);
     tela.desmontar();
   });
 
@@ -394,31 +563,123 @@ describe("CompletarForm — falha de rede/503 permite tentar de novo", () => {
 
     expect(tela.texto()).toContain(VOLTE_EM_INSTANTES);
     expect(tela.texto()).not.toContain("Este link não vale mais");
-    expect(tela.buscarTodos(n => n.type === "button")).toHaveLength(1);
+    expect(tela.buscarTodos((n) => n.type === "button")).toHaveLength(1);
     tela.desmontar();
   });
 });
 
-describe("CadastroForm — endereço por CEP, fallback manual e comprovante bancário obrigatório", () => {
-  function stubWindow() {
-    vi.stubGlobal("window", {
-      location: { hash: "", pathname: "/cadastro", origin: "https://portal.exemplo" },
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    });
-  }
-
-  it("começa sem campos manuais de endereço (só CEP) e sempre lista comprovante bancário com texto de ajuda", async () => {
+describe("CadastroForm — assistente de 5 etapas (navegação, foco, acessibilidade e rascunho)", () => {
+  it("exibe aviso de preparo e bloqueia Continuar na etapa 1 sem CNPJ válido", async () => {
     stubWindow();
     vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
 
     const tela = montar(<CadastroForm />);
     await flush();
 
-    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "cep")).toHaveLength(1);
+    expect(tela.texto()).toContain("Cerca de 3 minutos");
+    expect(tela.texto()).toContain("cartão CNPJ e o comprovante bancário");
+    expect(tela.buscarTodos((n) => n.type === "section" && n.props.id === "etapa-cnpj")).toHaveLength(1);
+    expect(tela.buscarTodos((n) => n.type === "section" && n.props.id === "etapa-seguradoras")).toHaveLength(0);
+
+    clicarBotao(tela, /Continuar/i);
+    await flush();
+
+    expect(tela.texto()).toContain("CNPJ inválido. Confira os 14 números.");
+    expect(tela.buscarTodos((n) => n.type === "section" && n.props.id === "etapa-cnpj")).toHaveLength(1);
+    expect(tela.buscarTodos((n) => n.type === "section" && n.props.id === "etapa-seguradoras")).toHaveLength(0);
+
+    tela.desmontar();
+  });
+
+  it("com CNPJ válido avança para Etapa 2 de 5, foca o título, anuncia via aria-live e Voltar preserva os valores", async () => {
+    stubWindow();
+    vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
+
+    const tela = montar(<CadastroForm />);
+    await flush();
+
+    preencherInput(tela, "cnpj", CNPJ_FICTICIO);
+    clicarBotao(tela, /Continuar/i);
+    await flush();
+
+    const tituloEtapa2 = tela.buscarTodos((n) => n.type === "h2" && n.props.id === "etapa-seguradoras-titulo")[0];
+    expect(tituloEtapa2).toBeDefined();
+    expect(tituloEtapa2.dom.textContent).toContain("Etapa 2 de 5");
+    expect(tituloEtapa2.dom.focus).toHaveBeenCalledTimes(1);
+
+    const live = tela.buscarTodos((n) => n.type === "p" && n.props["aria-live"] === "polite")[0];
+    expect(live).toBeDefined();
+    expect(live.dom.textContent).toContain("Etapa 2 de 5");
+
+    // Etapa 2: cards com role="checkbox", sem filtro de ramos (FILTRO_RAMOS_ATIVO = false) e sem "selecionar todas"
+    expect(tela.texto()).not.toContain("Selecionar todas");
+    expect(tela.texto()).not.toContain("Todos os ramos");
+    expect(tela.texto()).not.toContain("Selecionar as deste ramo");
+
+    const cardExcelsior = tela.buscarTodos(
+      (n) => n.type === "button" && n.props.role === "checkbox" && n.props["data-seguradora-card"] === "excelsior",
+    )[0];
+    expect(cardExcelsior.props["aria-checked"]).toBe(false);
+    (cardExcelsior.props.onClick as () => void)();
+    await flush();
+
+    const cardExcelsiorMarcado = tela.buscarTodos(
+      (n) => n.type === "button" && n.props.role === "checkbox" && n.props["data-seguradora-card"] === "excelsior",
+    )[0];
+    expect(cardExcelsiorMarcado.props["aria-checked"]).toBe(true);
+
+    // Voltar para Etapa 1 preserva o CNPJ e retornar à Etapa 2 preserva a seguradora escolhida
+    clicarBotao(tela, /Voltar/i);
+    await flush();
+    const campoCnpj = tela.buscarTodos((n) => n.type === "input" && n.props.name === "cnpj")[0];
+    expect(campoCnpj.props.value).toBe(CNPJ_FICTICIO);
+
+    clicarBotao(tela, /Continuar/i);
+    await flush();
+    const cardAindaMarcado = tela.buscarTodos(
+      (n) => n.type === "button" && n.props.role === "checkbox" && n.props["data-seguradora-card"] === "excelsior",
+    )[0];
+    expect(cardAindaMarcado.props["aria-checked"]).toBe(true);
+
+    tela.desmontar();
+  });
+
+  it("respeita prefers-reduced-motion sem animação de transição entre etapas", async () => {
+    stubWindow({ reduzido: true });
+    vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
+
+    const tela = montar(<CadastroForm />);
+    await flush();
+
+    expect(tela.buscarTodos((n) => n.props["data-etapa-transicao"] === "reduzido")).toHaveLength(1);
+    tela.desmontar();
+  });
+});
+
+describe("CadastroForm — endereço por CEP, preservação de número/complemento, fallback manual e comprovante bancário", () => {
+  it("começa sem campos manuais de endereço (só CEP) na etapa 3 e sempre lista comprovante bancário na etapa 4", async () => {
+    stubWindow();
+    vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
+
+    const tela = montar(<CadastroForm />);
+    await flush();
+    await irAteEtapaDados(tela);
+
+    expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "cep")).toHaveLength(1);
     for (const nome of ["logradouro", "numero", "complemento", "bairro", "cidade", "uf"]) {
-      expect(tela.buscarTodos(n => n.type === "input" && n.props.name === nome)).toHaveLength(0);
+      expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === nome)).toHaveLength(0);
     }
+
+    // Preenche mínimos da etapa 3 para avançar à etapa 4 (documentos)
+    preencherInput(tela, "razao_social", "Corretora Exemplo Ltda");
+    preencherInput(tela, "email", "contato@exemplo.com");
+    preencherInput(tela, "banco_codigo", "341");
+    preencherInput(tela, "agencia", "1234");
+    preencherInput(tela, "conta", "56789");
+    preencherInput(tela, "digito", "0");
+    clicarBotao(tela, /Continuar/i);
+    await flush();
+
     expect(tela.texto()).toContain("Comprovante de dados bancários");
     expect(tela.texto()).toContain("Envie uma foto ou PDF do cartão, extrato ou comprovante da conta informada.");
 
@@ -438,9 +699,9 @@ describe("CadastroForm — endereço por CEP, fallback manual e comprovante banc
 
     const tela = montar(<CadastroForm />);
     await flush();
+    await irAteEtapaDados(tela);
 
-    const campoCep = tela.buscarTodos(n => n.type === "input" && n.props.name === "cep")[0];
-    (campoCep.props.onChange as (e: { target: { value: string } }) => void)({ target: { value: "29050-000" } });
+    preencherInput(tela, "cep", "29050-000");
     await flush();
 
     expect(consultarCep).toHaveBeenCalledWith("29050000");
@@ -448,13 +709,67 @@ describe("CadastroForm — endereço por CEP, fallback manual e comprovante banc
     expect(tela.texto()).toContain("Centro");
     expect(tela.texto()).toContain("Vitoria/ES");
 
-    // Campos do CEP ficam como hidden (somente leitura) e número/complemento editáveis
-    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "logradouro" && n.props.type === "hidden")).toHaveLength(1);
-    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "bairro" && n.props.type === "hidden")).toHaveLength(1);
-    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "cidade" && n.props.type === "hidden")).toHaveLength(1);
-    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "uf" && n.props.type === "hidden")).toHaveLength(1);
-    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "numero" && n.props.type !== "hidden")).toHaveLength(1);
-    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "complemento" && n.props.type !== "hidden")).toHaveLength(1);
+    expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "logradouro" && n.props.type === "hidden")).toHaveLength(1);
+    expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "bairro" && n.props.type === "hidden")).toHaveLength(1);
+    expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "cidade" && n.props.type === "hidden")).toHaveLength(1);
+    expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "uf" && n.props.type === "hidden")).toHaveLength(1);
+    expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "numero" && n.props.type !== "hidden")).toHaveLength(1);
+    expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "complemento" && n.props.type !== "hidden")).toHaveLength(1);
+
+    tela.desmontar();
+  });
+
+  it("trocar o CEP NÃO apaga o número nem o complemento já digitados (nem em novo CEP nem em falha 404)", async () => {
+    stubWindow();
+    vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
+    const consultarCep = vi
+      .spyOn(publico, "cep")
+      .mockResolvedValueOnce({
+        cep: "29050000",
+        logradouro: "Rua Ficticia A",
+        bairro: "Centro",
+        cidade: "Vitoria",
+        uf: "ES",
+      })
+      .mockResolvedValueOnce({
+        cep: "29010935",
+        logradouro: "Avenida Ficticia B",
+        bairro: "Praia",
+        cidade: "Vitoria",
+        uf: "ES",
+      })
+      .mockRejectedValueOnce(new ErroPublico(404));
+
+    const tela = montar(<CadastroForm />);
+    await flush();
+    await irAteEtapaDados(tela);
+
+    // 1. Consulta primeiro CEP e digita número e complemento
+    preencherInput(tela, "cep", "29050-000");
+    await flush();
+    preencherInput(tela, "numero", "250");
+    preencherInput(tela, "complemento", "Sala 10");
+
+    // 2. Troca para um segundo CEP válido
+    preencherInput(tela, "cep", "29010-935");
+    await flush();
+
+    expect(consultarCep).toHaveBeenCalledTimes(2);
+    expect(tela.texto()).toContain("Avenida Ficticia B");
+    const inputNumero = tela.buscarTodos((n) => n.type === "input" && n.props.name === "numero" && n.props.type !== "hidden")[0];
+    const inputComplemento = tela.buscarTodos((n) => n.type === "input" && n.props.name === "complemento" && n.props.type !== "hidden")[0];
+    expect(inputNumero.props.value).toBe("250");
+    expect(inputComplemento.props.value).toBe("Sala 10");
+
+    // 3. Troca para CEP inexistente (404 -> modo manual): número e complemento seguem preservados
+    preencherInput(tela, "cep", "29099-999");
+    await flush();
+
+    expect(tela.texto()).toContain("CEP não encontrado");
+    const numeroManual = tela.buscarTodos((n) => n.type === "input" && n.props.name === "numero" && n.props.type !== "hidden")[0];
+    const complementoManual = tela.buscarTodos((n) => n.type === "input" && n.props.name === "complemento" && n.props.type !== "hidden")[0];
+    expect(numeroManual.props.value).toBe("250");
+    expect(complementoManual.props.value).toBe("Sala 10");
 
     tela.desmontar();
   });
@@ -466,14 +781,14 @@ describe("CadastroForm — endereço por CEP, fallback manual e comprovante banc
 
     const tela = montar(<CadastroForm />);
     await flush();
+    await irAteEtapaDados(tela);
 
-    const campoCep = tela.buscarTodos(n => n.type === "input" && n.props.name === "cep")[0];
-    (campoCep.props.onChange as (e: { target: { value: string } }) => void)({ target: { value: "29099999" } });
+    preencherInput(tela, "cep", "29099999");
     await flush();
 
     expect(tela.texto()).toContain("CEP não encontrado");
     for (const nome of ["cep", "logradouro", "numero", "complemento", "bairro", "cidade", "uf"]) {
-      expect(tela.buscarTodos(n => n.type === "input" && n.props.name === nome && n.props.type !== "hidden")).toHaveLength(1);
+      expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === nome && n.props.type !== "hidden")).toHaveLength(1);
     }
 
     tela.desmontar();
@@ -483,7 +798,7 @@ describe("CadastroForm — endereço por CEP, fallback manual e comprovante banc
 describe("EnvioDocumentos — sempre pede comprovante_bancario", () => {
   it("mesmo com lista vazia da seguradora, renderiza upload de comprovante_bancario com texto de ajuda", () => {
     const tela = montar(<EnvioDocumentos token="tok-ficticio" documentos={[]} />);
-    expect(tela.buscarTodos(n => n.type === "input" && n.props.id === "doc-comprovante_bancario")).toHaveLength(1);
+    expect(tela.buscarTodos((n) => n.type === "input" && n.props.id === "doc-comprovante_bancario")).toHaveLength(1);
     expect(tela.texto()).toContain("Comprovante de dados bancários");
     expect(tela.texto()).toContain("Envie uma foto ou PDF do cartão, extrato ou comprovante da conta informada.");
     tela.desmontar();
@@ -492,178 +807,53 @@ describe("EnvioDocumentos — sempre pede comprovante_bancario", () => {
 
 describe("CadastroForm — campos de PIX e conta têm keys distintas", () => {
   it("ao trocar de PIX para conta, nenhum valor digitado em PIX fica em campo de conta", async () => {
-    vi.stubGlobal("window", {
-      location: { hash: "", pathname: "/cadastro", origin: "https://portal.exemplo" },
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    });
+    stubWindow();
     vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
 
     const tela = montar(<CadastroForm />);
     await flush();
+    await irAteEtapaDados(tela);
 
     const radioPagamento = (valor: "conta" | "pix") =>
-      tela.buscarTodos(n => n.type === "input" && n.props.name === "pagamento" && n.props.value === valor)[0];
+      tela.buscarTodos((n) => n.type === "input" && n.props.name === "pagamento" && n.props.value === valor)[0];
 
     const chavesDoBloco = (chaveBloco: string) => {
-      const bloco = tela.buscarTodos(n => n.type === "div" && n.key === chaveBloco)[0];
+      const bloco = tela.buscarTodos((n) => n.type === "div" && n.key === chaveBloco)[0];
       expect(bloco).toBeDefined();
-      return bloco.children.map(c => (c.kind !== "text" ? c.key : null));
+      return bloco.children.map((c) => (c.kind !== "text" ? c.key : null));
     };
 
-    // Troca para PIX e digita uma chave no input não-controlado
     (radioPagamento("pix").props.onChange as () => void)();
     expect(chavesDoBloco("pagamento-pix")).toEqual(["pix_tipo", "pix_chave"]);
-    const inputPix = tela.buscarTodos(n => n.type === "input" && n.props.name === "pix_chave")[0];
-    expect(inputPix).toBeDefined();
-    inputPix.domValue = "pix@corretora.exemplo";
+    preencherInput(tela, "pix_chave", "pix@corretora.exemplo");
 
-    const selectPix = tela.buscarTodos(n => n.type === "select" && n.props.name === "pix_tipo")[0];
+    const selectPix = tela.buscarTodos((n) => n.type === "select" && n.props.name === "pix_tipo")[0];
     expect(selectPix).toBeDefined();
-    selectPix.domValue = "email";
+    (selectPix.props.onChange as (e: { target: { value: string } }) => void)({ target: { value: "email" } });
 
-    // Troca de PIX para conta bancária: nenhum input pode herdar a chave PIX
+    // Troca de PIX para conta bancária: nenhum input herda a chave PIX
     (radioPagamento("conta").props.onChange as () => void)();
     expect(chavesDoBloco("pagamento-conta")).toEqual(["banco_codigo", "agencia", "conta", "digito"]);
-    const camposConta = ["banco_codigo", "agencia", "conta", "digito"].map(nome =>
-      tela.buscarTodos(n => n.type === "input" && n.props.name === nome)[0],
+    const camposConta = ["banco_codigo", "agencia", "conta", "digito"].map((nome) =>
+      tela.buscarTodos((n) => n.type === "input" && n.props.name === nome)[0],
     );
     for (const campo of camposConta) {
       expect(campo).toBeDefined();
-      expect(campo).not.toBe(inputPix);
-      expect(campo.domValue).toBe("");
+      expect(campo.props.value).toBe("");
     }
 
-    // E ao voltar para PIX, nenhum valor digitado em conta vaza para chave PIX
-    camposConta[1].domValue = "1234";
+    // Ao preencher conta e voltar para PIX, os valores de PIX e conta ficam isolados
+    preencherInput(tela, "agencia", "1234");
     (radioPagamento("pix").props.onChange as () => void)();
-    const inputPixNovo = tela.buscarTodos(n => n.type === "input" && n.props.name === "pix_chave")[0];
-    expect(inputPixNovo).not.toBe(camposConta[1]);
-    expect(inputPixNovo.domValue).toBe("");
+    const inputPixNovo = tela.buscarTodos((n) => n.type === "input" && n.props.name === "pix_chave")[0];
+    expect(inputPixNovo.props.value).toBe("pix@corretora.exemplo");
 
-    tela.desmontar();
-  });
-});
-
-describe("CadastroForm — endereço por CEP, fallback manual e comprovante bancário obrigatório", () => {
-  function stubWindow() {
-    vi.stubGlobal("window", {
-      location: { hash: "", pathname: "/cadastro", origin: "https://portal.exemplo" },
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    });
-  }
-
-  it("começa sem campos manuais de endereço (só CEP) e sempre lista comprovante bancário com texto de ajuda", async () => {
-    stubWindow();
-    vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
-
-    const tela = montar(<CadastroForm />);
-    await flush();
-
-    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "cep")).toHaveLength(1);
-    for (const nome of ["logradouro", "numero", "complemento", "bairro", "cidade", "uf"]) {
-      expect(tela.buscarTodos(n => n.type === "input" && n.props.name === nome)).toHaveLength(0);
-    }
-    expect(tela.texto()).toContain("Comprovante de dados bancários");
-    expect(tela.texto()).toContain("Envie uma foto ou PDF do cartão, extrato ou comprovante da conta informada.");
-
-    tela.desmontar();
-  });
-
-  it("preenche rua, bairro, cidade e UF via GET /publico/cep/{cep} e libera número e complemento", async () => {
-    stubWindow();
-    vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
-    const consultarCep = vi.spyOn(publico, "cep").mockResolvedValueOnce({
-      cep: "29050000",
-      logradouro: "Rua Ficticia das Flores",
-      bairro: "Centro",
-      cidade: "Vitoria",
-      uf: "ES",
-    });
-
-    const tela = montar(<CadastroForm />);
-    await flush();
-
-    const campoCep = tela.buscarTodos(n => n.type === "input" && n.props.name === "cep")[0];
-    (campoCep.props.onChange as (e: { target: { value: string } }) => void)({ target: { value: "29050-000" } });
-    await flush();
-
-    expect(consultarCep).toHaveBeenCalledWith("29050000");
-    expect(tela.texto()).toContain("Rua Ficticia das Flores");
-    expect(tela.texto()).toContain("Centro");
-    expect(tela.texto()).toContain("Vitoria/ES");
-
-    // Campos do CEP ficam como hidden (somente leitura) e número/complemento editáveis
-    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "logradouro" && n.props.type === "hidden")).toHaveLength(1);
-    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "bairro" && n.props.type === "hidden")).toHaveLength(1);
-    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "cidade" && n.props.type === "hidden")).toHaveLength(1);
-    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "uf" && n.props.type === "hidden")).toHaveLength(1);
-    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "numero" && n.props.type !== "hidden")).toHaveLength(1);
-    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "complemento" && n.props.type !== "hidden")).toHaveLength(1);
-
-    tela.desmontar();
-  });
-
-  it("em falha de CEP (404/503/429) libera a digitação manual dos campos de endereço", async () => {
-    stubWindow();
-    vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
-    vi.spyOn(publico, "cep").mockRejectedValueOnce(new ErroPublico(404));
-
-    const tela = montar(<CadastroForm />);
-    await flush();
-
-    const campoCep = tela.buscarTodos(n => n.type === "input" && n.props.name === "cep")[0];
-    (campoCep.props.onChange as (e: { target: { value: string } }) => void)({ target: { value: "29099999" } });
-    await flush();
-
-    expect(tela.texto()).toContain("CEP não encontrado");
-    for (const nome of ["cep", "logradouro", "numero", "complemento", "bairro", "cidade", "uf"]) {
-      expect(tela.buscarTodos(n => n.type === "input" && n.props.name === nome && n.props.type !== "hidden")).toHaveLength(1);
-    }
-
-    tela.desmontar();
-  });
-});
-
-describe("EnvioDocumentos — sempre pede comprovante_bancario", () => {
-  it("mesmo com lista vazia da seguradora, renderiza upload de comprovante_bancario com texto de ajuda", () => {
-    const tela = montar(<EnvioDocumentos token="tok-ficticio" documentos={[]} />);
-    expect(tela.buscarTodos(n => n.type === "input" && n.props.id === "doc-comprovante_bancario")).toHaveLength(1);
-    expect(tela.texto()).toContain("Comprovante de dados bancários");
-    expect(tela.texto()).toContain("Envie uma foto ou PDF do cartão, extrato ou comprovante da conta informada.");
     tela.desmontar();
   });
 });
 
 describe("CadastroForm — endereço da Receita completo, parcial e 422 em campo de endereço", () => {
-  const CNPJ_FICTICIO = "11.222.333/0001-81";
-
-  function stubWindow() {
-    vi.stubGlobal("window", {
-      location: { hash: "", pathname: "/cadastro", origin: "https://portal.exemplo" },
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    });
-    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
-      cb(0);
-      return 0;
-    });
-    vi.stubGlobal("HTMLInputElement", class {});
-  }
-
-  async function consultarCnpj(tela: ReturnType<typeof montar>, cnpj = CNPJ_FICTICIO) {
-    const campoCnpj = tela.buscarTodos(n => n.type === "input" && n.props.name === "cnpj")[0];
-    (campoCnpj.props.onChange as (e: { target: { value: string } }) => void)({ target: { value: cnpj } });
-    const botaoBuscar = tela.buscarTodos(
-      n => n.type === "button" && n.children.some(c => c.kind === "text" && c.text === "Buscar dados do CNPJ"),
-    )[0];
-    expect(botaoBuscar).toBeDefined();
-    (botaoBuscar.props.onClick as () => void)();
-    await flush();
-  }
-
-  it("Receita completa (CEP, logradouro, bairro, cidade e UF): exibe só leitura e deixa só campos vazios editáveis", async () => {
+  it("Receita completa (CEP, logradouro, bairro, cidade e UF): exibe card na etapa 1 e só leitura na etapa 3", async () => {
     stubWindow();
     vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
     vi.spyOn(publico, "cnpj").mockResolvedValueOnce({
@@ -685,17 +875,33 @@ describe("CadastroForm — endereço da Receita completo, parcial e 422 em campo
 
     const tela = montar(<CadastroForm />);
     await flush();
-    await consultarCnpj(tela);
+
+    // Etapa 1: consulta CNPJ mostra card da corretora preenchido
+    preencherInput(tela, "cnpj", CNPJ_FICTICIO);
+    clicarBotao(tela, /Buscar dados do CNPJ/i);
+    await flush();
+    expect(tela.texto()).toContain("Corretora Ficticia Ltda");
+    expect(tela.texto()).toContain("Rua Exemplo, 100");
+
+    // Avança para Etapa 2 -> escolhe Excelsior -> Etapa 3
+    clicarBotao(tela, /Continuar/i);
+    await flush();
+    const cardExcelsior = tela.buscarTodos(
+      (n) => n.type === "button" && n.props.role === "checkbox" && n.props["data-seguradora-card"] === "excelsior",
+    )[0];
+    (cardExcelsior.props.onClick as () => void)();
+    clicarBotao(tela, /Continuar/i);
+    await flush();
 
     expect(tela.texto()).toContain("Endereço da Receita");
     expect(tela.texto()).toContain("Rua Exemplo, 100");
     expect(tela.texto()).toContain("Centro · Vitoria/ES · CEP 29050-000");
 
     for (const nome of ["cep", "logradouro", "numero", "bairro", "cidade", "uf"]) {
-      expect(tela.buscarTodos(n => n.type === "input" && n.props.name === nome && n.props.type === "hidden")).toHaveLength(1);
-      expect(tela.buscarTodos(n => n.type === "input" && n.props.name === nome && n.props.type !== "hidden")).toHaveLength(0);
+      expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === nome && n.props.type === "hidden")).toHaveLength(1);
+      expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === nome && n.props.type !== "hidden")).toHaveLength(0);
     }
-    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "complemento" && n.props.type !== "hidden")).toHaveLength(1);
+    expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "complemento" && n.props.type !== "hidden")).toHaveLength(1);
 
     tela.desmontar();
   });
@@ -729,33 +935,28 @@ describe("CadastroForm — endereço da Receita completo, parcial e 422 em campo
 
     const tela = montar(<CadastroForm />);
     await flush();
-    await consultarCnpj(tela);
+    await irAteEtapaDados(tela, { consultarCnpj: true });
 
-    // Mostra o fluxo de CEP com CEP e dados parciais da Receita pré-preenchidos
     expect(tela.texto()).toContain("Endereço parcial da Receita");
     expect(tela.texto()).toContain("Vitoria/ES");
-    const campoCep = tela.buscarTodos(n => n.type === "input" && n.props.name === "cep" && n.props.type !== "hidden")[0];
+    const campoCep = tela.buscarTodos((n) => n.type === "input" && n.props.name === "cep" && n.props.type !== "hidden")[0];
     expect(campoCep).toBeDefined();
     expect(campoCep.props.value).toBe("29050-000");
-    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "cidade" && n.props.type === "hidden")).toHaveLength(1);
-    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "uf" && n.props.type === "hidden")).toHaveLength(1);
-    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "numero" && n.props.type === "hidden")).toHaveLength(1);
+    expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "cidade" && n.props.type === "hidden")).toHaveLength(1);
+    expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "uf" && n.props.type === "hidden")).toHaveLength(1);
+    expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "numero" && n.props.type === "hidden")).toHaveLength(1);
 
-    // Buscar CEP completa logradouro e bairro e mantém número vindo da Receita
-    const botaoCep = tela.buscarTodos(
-      n => n.type === "button" && n.children.some(c => c.kind === "text" && c.text === "Buscar CEP"),
-    )[0];
-    (botaoCep.props.onClick as () => void)();
+    clicarBotao(tela, /Buscar CEP/i);
     await flush();
 
     expect(consultarCep).toHaveBeenCalledWith("29050000");
     expect(tela.texto()).toContain("Endereço pelo CEP");
     expect(tela.texto()).toContain("Avenida Exemplo Ficticia, 100");
     expect(tela.texto()).toContain("Praia Ficticia · Vitoria/ES");
-    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "logradouro" && n.props.type === "hidden")).toHaveLength(1);
-    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "bairro" && n.props.type === "hidden")).toHaveLength(1);
-    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "numero" && n.props.type === "hidden")).toHaveLength(1);
-    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "complemento" && n.props.type !== "hidden")).toHaveLength(1);
+    expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "logradouro" && n.props.type === "hidden")).toHaveLength(1);
+    expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "bairro" && n.props.type === "hidden")).toHaveLength(1);
+    expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "numero" && n.props.type === "hidden")).toHaveLength(1);
+    expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "complemento" && n.props.type !== "hidden")).toHaveLength(1);
 
     tela.desmontar();
   });
@@ -783,27 +984,24 @@ describe("CadastroForm — endereço da Receita completo, parcial e 422 em campo
 
     const tela = montar(<CadastroForm />);
     await flush();
-    await consultarCnpj(tela);
+    await irAteEtapaDados(tela, { consultarCnpj: true });
 
-    const campoCep = tela.buscarTodos(n => n.type === "input" && n.props.name === "cep")[0];
-    (campoCep.props.onChange as (e: { target: { value: string } }) => void)({ target: { value: "29099999" } });
+    preencherInput(tela, "cep", "29099999");
     await flush();
 
     expect(tela.texto()).toContain("CEP não encontrado");
-    // Campos trazidos pela Receita seguem só leitura (hidden)
-    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "cidade" && n.props.type === "hidden")).toHaveLength(1);
-    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "cidade" && n.props.type !== "hidden")).toHaveLength(0);
-    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "uf" && n.props.type === "hidden")).toHaveLength(1);
-    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "uf" && n.props.type !== "hidden")).toHaveLength(0);
-    // Campos vazios ficam editáveis
+    expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "cidade" && n.props.type === "hidden")).toHaveLength(1);
+    expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "cidade" && n.props.type !== "hidden")).toHaveLength(0);
+    expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "uf" && n.props.type === "hidden")).toHaveLength(1);
+    expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "uf" && n.props.type !== "hidden")).toHaveLength(0);
     for (const nome of ["logradouro", "numero", "complemento", "bairro"]) {
-      expect(tela.buscarTodos(n => n.type === "input" && n.props.name === nome && n.props.type !== "hidden")).toHaveLength(1);
+      expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === nome && n.props.type !== "hidden")).toHaveLength(1);
     }
 
     tela.desmontar();
   });
 
-  it("422 campo_invalido em logradouro libera a edição do campo mesmo com endereço da Receita", async () => {
+  it("422 campo_invalido em logradouro navega de volta à etapa 3 e libera a edição do campo mesmo com endereço da Receita", async () => {
     stubWindow();
     vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
     vi.spyOn(publico, "cnpj").mockResolvedValueOnce({
@@ -824,40 +1022,58 @@ describe("CadastroForm — endereço da Receita completo, parcial e 422 em campo
     });
     vi.spyOn(publico, "criarPedido").mockRejectedValueOnce(new ErroPublico(422, "logradouro"));
     const FormDataOriginal = FormData;
-    vi.stubGlobal("FormData", class extends FormDataOriginal {
-      constructor(root?: HTMLFormElement) {
-        super();
-        if (root) {
-          this.append("razao_social", "Corretora Ficticia Ltda");
-          this.append("email", "cadastro@exemplo.com");
-          this.append("cep", "29050000");
-          this.append("logradouro", "Rua Exemplo");
-          this.append("numero", "100");
-          this.append("bairro", "Centro");
-          this.append("cidade", "Vitoria");
-          this.append("uf", "ES");
-          this.append("pagamento", "conta");
-          this.append("banco_codigo", "341");
-          this.append("agencia", "1234");
-          this.append("conta", "56789");
-          this.append("digito", "0");
+    vi.stubGlobal(
+      "FormData",
+      class extends FormDataOriginal {
+        constructor(root?: HTMLFormElement) {
+          super();
+          if (root) {
+            this.append("razao_social", "Corretora Ficticia Ltda");
+            this.append("email", "cadastro@exemplo.com");
+            this.append("cep", "29050000");
+            this.append("logradouro", "Rua Exemplo");
+            this.append("numero", "100");
+            this.append("bairro", "Centro");
+            this.append("cidade", "Vitoria");
+            this.append("uf", "ES");
+            this.append("pagamento", "conta");
+            this.append("banco_codigo", "341");
+            this.append("agencia", "1234");
+            this.append("conta", "56789");
+            this.append("digito", "0");
+          }
         }
-      }
-    });
+      },
+    );
 
     const tela = montar(<CadastroForm />);
     await flush();
-    await consultarCnpj(tela);
+    await irAteEtapaDados(tela, { consultarCnpj: true });
 
     // Antes do 422, logradouro está oculto (só leitura)
-    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "logradouro" && n.props.type === "hidden")).toHaveLength(1);
-    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "logradouro" && n.props.type !== "hidden")).toHaveLength(0);
+    expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "logradouro" && n.props.type === "hidden")).toHaveLength(1);
+    expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "logradouro" && n.props.type !== "hidden")).toHaveLength(0);
 
-    // Marca a seguradora e envia o formulário
-    const checkboxSeguradora = tela.buscarTodos(n => n.type === "input" && n.props.type === "checkbox" && !n.props.name)[0];
-    (checkboxSeguradora.props.onChange as (e: { target: { checked: boolean } }) => void)({ target: { checked: true } });
+    // Preenche obrigatórios e avança até Etapa 5
+    preencherInput(tela, "email", "cadastro@exemplo.com");
+    preencherInput(tela, "banco_codigo", "341");
+    preencherInput(tela, "agencia", "1234");
+    preencherInput(tela, "conta", "56789");
+    preencherInput(tela, "digito", "0");
+    clicarBotao(tela, /Continuar/i);
+    await flush();
+    clicarBotao(tela, /Continuar/i);
+    await flush();
 
-    const formEl = tela.buscarTodos(n => n.type === "form")[0];
+    // Marca todos os checkboxes de consentimento na Etapa 5
+    const aceites = tela.buscarTodos((n) => n.type === "input" && n.props.type === "checkbox");
+    expect(aceites.length).toBeGreaterThanOrEqual(5);
+    for (const cb of aceites) {
+      (cb.props.onChange as (e: { target: { checked: boolean } }) => void)({ target: { checked: true } });
+    }
+    await flush();
+
+    const formEl = tela.buscarTodos((n) => n.type === "form")[0];
     const fakeForm = { querySelectorAll: () => [] } as unknown as HTMLFormElement;
     await (formEl.props.onSubmit as (e: { preventDefault: () => void; currentTarget: HTMLFormElement }) => Promise<void>)({
       preventDefault: vi.fn(),
@@ -865,11 +1081,12 @@ describe("CadastroForm — endereço da Receita completo, parcial e 422 em campo
     });
     await flush();
 
-    // Após o 422 em logradouro, o campo vira editável com o valor anterior e mensagem de erro
-    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "logradouro" && n.props.type === "hidden")).toHaveLength(0);
-    const inputLogradouro = tela.buscarTodos(n => n.type === "input" && n.props.name === "logradouro" && n.props.type !== "hidden");
+    // Após o 422 em logradouro, voltou à Etapa 3 com logradouro editável, valor anterior e mensagem de erro
+    expect(tela.buscarTodos((n) => n.type === "section" && n.props.id === "etapa-dados")).toHaveLength(1);
+    expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "logradouro" && n.props.type === "hidden")).toHaveLength(0);
+    const inputLogradouro = tela.buscarTodos((n) => n.type === "input" && n.props.name === "logradouro" && n.props.type !== "hidden");
     expect(inputLogradouro).toHaveLength(1);
-    expect(inputLogradouro[0].props.defaultValue).toBe("Rua Exemplo");
+    expect(inputLogradouro[0].props.value).toBe("Rua Exemplo");
     expect(inputLogradouro[0].props["aria-invalid"]).toBe(true);
     expect(tela.texto()).toContain("Confira este campo.");
 
