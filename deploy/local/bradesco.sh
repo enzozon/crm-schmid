@@ -77,6 +77,10 @@ diagnostico() { # tipo detalhe -> título, explicação e solução (uma por lin
           printf '%s\n' "coletor terminou sem resposta" \
             "O coletor Python quebrou antes de responder (dependência, Playwright ou mise)." \
             "Rode crm-bradesco-atualizar no terminal para ver o erro completo; confira mise e uv no PATH do serviço." ;;
+        *"formato inválido"*)
+          printf '%s\n' "coletor respondeu com formato inválido" \
+            "O coletor Python imprimiu um JSON fora do contrato esperado pelo bradesco.sh." \
+            "Rode crm-bradesco-atualizar no terminal para ver a saída; confira deploy/local/bradesco_coletar.py." ;;
         *)
           printf '%s\n' "erro no coletor" \
             "O coletor parou com um erro não classificado." \
@@ -85,14 +89,23 @@ diagnostico() { # tipo detalhe -> título, explicação e solução (uma por lin
   esac
 }
 
+sanitizar_detalhe() { # texto -> 1ª linha sem e-mails, números longos, vínculo nem empresa
+  local texto=${1:0:300}
+  texto=$(head -n 1 <<< "$texto" \
+    | sed -E 's/[[:alnum:]._%+-]+@[[:alnum:].-]+/<e-mail>/g; s/[0-9][0-9 ./()-]{4,}[0-9]/<número>/g') || return 1
+  if [[ -n "${CRM_BRADESCO_VINCULO:-}" ]]; then
+    texto=${texto//"$CRM_BRADESCO_VINCULO"/<vínculo>}
+  fi
+  if [[ -n "${CRM_BRADESCO_EMPRESA:-}" ]]; then
+    texto=${texto//"$CRM_BRADESCO_EMPRESA"/<empresa>}
+  fi
+  printf '%s' "$texto"
+}
+
 abrir_issue() { # tipo [detalhe]
   local tipo=$1 detalhe=${2:-} linhas titulo corpo numero
   if [[ "$tipo" == coletor ]]; then # texto do portal/Playwright: pode trazer números e nomes
-    # só a 1ª linha (sem o call log do Playwright), sem e-mails e sem números longos
-    detalhe=$(head -n 1 <<< "${detalhe:0:300}" \
-      | sed -E 's/[[:alnum:]._%+-]+@[[:alnum:].-]+/<e-mail>/g; s/[0-9][0-9 ./()-]{4,}[0-9]/<número>/g') || return 1
-    [[ -n "${CRM_BRADESCO_VINCULO:-}" ]] && detalhe=${detalhe//"$CRM_BRADESCO_VINCULO"/<vínculo>}
-    [[ -n "${CRM_BRADESCO_EMPRESA:-}" ]] && detalhe=${detalhe//"$CRM_BRADESCO_EMPRESA"/<empresa>}
+    detalhe=$(sanitizar_detalhe "$detalhe") || return 1
   fi
   mapfile -t linhas < <(diagnostico "$tipo" "$detalhe") || return 1
   [[ ${#linhas[@]} -eq 3 ]] || return 1
@@ -151,24 +164,66 @@ case $codigo in
   *) abrir_issue iniciar "código $codigo" || true; falha "coleta-iniciar falhou ($codigo)" ;;
 esac
 
+finalizada=0
+resumo=""
+# qualquer falha depois de coleta-iniciar ainda registra a coleta como erro (não fica "rodando")
+encerrar() {
+  local alvo=$resumo fallback=""
+  if ((! finalizada)); then
+    abrir_issue wrapper || true
+    if [[ -z "$alvo" ]] || ! jq -e 'type == "object"' "$alvo" > /dev/null 2>&1; then
+      fallback="$ESTADO/resumo-erro.$$.json"
+      if printf '{}\n' > "$fallback" 2> /dev/null; then
+        alvo=$fallback
+      else
+        alvo=""
+      fi
+    fi
+    if [[ -n "$alvo" ]]; then
+      cli coleta-finalizar --tenant "$tenant" --id "$coleta" --situacao erro \
+        --resumo "$alvo" || true
+    else
+      cli coleta-finalizar --tenant "$tenant" --id "$coleta" --situacao erro \
+        --resumo <(printf '{}\n') || true
+    fi
+  fi
+  if [[ -n "$resumo" ]]; then rm -f "$resumo" "$resumo.novo"; fi
+  if [[ -n "$fallback" ]]; then rm -f "$fallback"; fi
+}
+trap encerrar EXIT
+
+resumo=$(mktemp)
+echo '{}' > "$resumo"
+
 find "$DL" -maxdepth 1 -type f -mtime +30 -delete 2> /dev/null || true
 saida=$(cd /tmp && "${MISE:-mise}" -C "$SCRIPT_DIR" exec -- \
   uv run --quiet --no-project --with playwright==1.65.3 \
   python -I "$SCRIPT_DIR/bradesco_coletar.py" | tail -n 1) || true
-jq -e . > /dev/null 2>&1 <<< "$saida" || saida='{"situacao": "erro", "erro": "coletor sem saída"}'
-situacao=$(jq -r '.situacao // "erro"' <<< "$saida")
-
-resumo=$(mktemp)
-echo '{}' > "$resumo"
-finalizada=0
-# qualquer falha daqui em diante ainda registra a coleta como erro (não fica "rodando")
-encerrar() {
-  ((finalizada)) || abrir_issue wrapper || true
-  ((finalizada)) || cli coleta-finalizar --tenant "$tenant" --id "$coleta" --situacao erro \
-    --resumo "$resumo" || true
-  rm -f "$resumo" "$resumo.novo"
-}
-trap encerrar EXIT
+if [[ -z "$saida" ]]; then
+  saida='{"situacao": "erro", "arquivos": [], "erro": "coletor sem saída"}'
+elif ! jq -se '
+  length == 1 and (.[0] |
+    type == "object"
+    and (.situacao | IN("ok", "precisa_login", "erro"))
+    and (.erro == null or (.erro | type == "string"))
+    and (
+      if .situacao == "ok" then
+        (.arquivos | type == "array")
+        and all(.arquivos[];
+          type == "object"
+          and (.fonte | type == "string" and length > 0 and (test("[\t\r\n]") | not))
+          and (.caminho | type == "string" and length > 0 and (test("[\t\r\n]") | not))
+          and (.referencia | type == "string" and length > 0 and (test("[\t\r\n]") | not))
+        )
+      else
+        .arquivos == null or (.arquivos | type == "array")
+      end
+    )
+  )
+' > /dev/null 2>&1 <<< "$saida"; then
+  saida='{"situacao": "erro", "arquivos": [], "erro": "saída do coletor com formato inválido"}'
+fi
+situacao=$(jq -r '.situacao' <<< "$saida")
 final=$situacao
 if [[ "$situacao" == ok ]]; then
   rm -f "$marca_login" "$marca_login.desde" "$marca_login.issue"
@@ -203,8 +258,10 @@ elif [[ "$situacao" == precisa_login ]]; then
   avisar "Bradesco: entre no portal" "Faça login no Chrome do Bradesco; a coleta tenta de novo em 15 min"
 else
   rm -f "$marca_login" "$marca_login.desde" "$marca_login.issue" # erro não é login: volta para a agenda normal
-  info "coletor: $(jq -r '.erro // "falha no coletor"' <<< "$saida")" >&2
-  abrir_issue coletor "$(jq -r '.erro // "falha no coletor"' <<< "$saida")" || true
+  erro_coletor=$(jq -r 'if (.erro // "") == "" then "falha no coletor" else .erro end' <<< "$saida")
+  erro_coletor=$(sanitizar_detalhe "$erro_coletor")
+  info "coletor: $erro_coletor" >&2
+  abrir_issue coletor "$erro_coletor" || true
   avisar "Bradesco: coleta falhou" "Veja Produção → Importar no CRM"
 fi
 cli coleta-finalizar --tenant "$tenant" --id "$coleta" --situacao "$final" --resumo "$resumo"

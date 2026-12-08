@@ -364,7 +364,50 @@ def test_bi_vincula_ocorrencias_pelo_nome_do_pa(
         outra_previa = carregar(cliente, "bi.xlsx", arquivo)
         pendentes = outra_previa["nao_vinculados"]
         assert isinstance(pendentes, list)
+        assert len(pendentes) == 2
         assert {p["nome_origem"] for p in pendentes} == {nome_bi}
+
+
+def test_previa_bi_vincula_todos_os_produtos_do_bloco(
+    equipe: dict[str, Pessoa],
+    corretores: dict[str, UUID],
+    owner_engine: Engine,
+) -> None:
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["administrativo"])
+        previa = carregar(cliente, "bi.xlsx", xlsx(data=True))
+        pendentes = previa["nao_vinculados"]
+        assert isinstance(pendentes, list)
+        (pendente,) = pendentes
+        assert pendente["nome_origem"] == NOME
+        assert pendente["motivo"] == "sem_candidato"
+        assert (
+            confirmar(
+                cliente,
+                previa,
+                forcar_motivo="Divergência no arquivo de teste",
+                vinculos=[
+                    {"linha_origem": pendente["linha_origem"], "corretor_id": str(corretores["x"])}
+                ],
+            )
+            == 200
+        )
+        assert cliente.get(f"{BASE}/vinculos").json()[0]["corretor_id"] == str(corretores["x"])
+
+    with owner_engine.connect() as conn:
+        linhas = conn.execute(
+            text(
+                "SELECT produto, periodo, corretor_id FROM producao_corretor"
+                " WHERE importacao_id = :importacao"
+            ),
+            {"importacao": previa["id"]},
+        ).all()
+    assert {(p, t) for p, t, _ in linhas} == {
+        (produto, periodo)
+        for produto in ("total", "auto", "residencial", "demais_re")
+        for periodo in ("mes", "ano")
+    }
+    assert {corretor for _, _, corretor in linhas} == {corretores["x"]}
 
 
 def snapshot_bi(
@@ -785,15 +828,16 @@ def test_comparativo_sem_pct_usa_ultima_oficial_e_dias_uteis(
         assert auto["variacao_pct"] == pytest.approx(100 * (8_500_000 - base_auto) / base_auto)
 
 
-@pytest.mark.parametrize("fechamento_grupo", [10e6, 0.0])
+@pytest.mark.parametrize("fechamento_grupo", [10e6, 0.0, None])
 def test_pct_ano_cheio_usa_o_total_do_grupo(
-    equipe: dict[str, Pessoa], app_engine: Engine, fechamento_grupo: float
+    equipe: dict[str, Pessoa], app_engine: Engine, fechamento_grupo: float | None
 ) -> None:
     gestor = equipe["gestor"]
-    # corretoras somam diferente do grupo em 2025: cartão do grupo usa o fechamento do grupo
-    snapshot_bi(
-        app_engine, gestor, "2025-12-30", {"ano": (fechamento_grupo, None)}, [(ANTIGA, 9e6)]
+    # corretoras somam diferente do grupo em 2025: cartão do grupo usa só o fechamento do grupo
+    grupo_fechamento: dict[str, tuple[float, float | None]] = (
+        {"ano": (fechamento_grupo, None)} if fechamento_grupo is not None else {}
     )
+    snapshot_bi(app_engine, gestor, "2025-12-30", grupo_fechamento, [(ANTIGA, 9e6)])
     snapshot_bi(
         app_engine, gestor, "2026-11-24", {"ano": (11_719_951, 25.0)}, ATUAIS, pct_corretoras=25.0
     )
@@ -801,10 +845,16 @@ def test_pct_ano_cheio_usa_o_total_do_grupo(
         entrar(cliente, gestor)
         kpis = cliente.get(f"{BASE}/comparativo").json()["kpis"]
         assert kpis["realizado_atual_fonte"] == "grupo"
-        assert kpis["realizado_ano_anterior_cheio"] == pytest.approx(fechamento_grupo)
-        assert kpis["pct_atingido_ano_anterior"] == (
-            pytest.approx(117.19951) if fechamento_grupo else None
-        )
+        if fechamento_grupo is None:
+            assert kpis["realizado_ano_anterior_cheio"] is None
+            assert kpis["pct_atingido_ano_anterior"] is None
+        else:
+            assert kpis["realizado_ano_anterior_cheio"] == pytest.approx(fechamento_grupo)
+            assert kpis["pct_atingido_ano_anterior"] == (
+                pytest.approx(100 * kpis["realizado_atual"] / fechamento_grupo)
+                if fechamento_grupo
+                else None
+            )
         recorte = cliente.get(f"{BASE}/comparativo", params={"busca": "Antiga"}).json()["kpis"]
         assert recorte["realizado_atual_fonte"] == "corretoras"
         assert recorte["realizado_ano_anterior_cheio"] == pytest.approx(9e6)

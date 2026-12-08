@@ -38,20 +38,27 @@ administrativo conferem e marcam como revisado. A IA nunca preenche nada sem rev
      `max_tokens` na saída;
    - sem saldo: a extração fica em `revisao_manual` (motivo `teto`) e a API não é chamada;
    - depois da chamada o worker acerta o reservado com o custo real (`usage`);
-   - se a API falha, a reserva volta inteira; a extração fica em `erro` e volta à fila.
+   - em falha de transporte, HTTP 408 ou 5xx, a estimativa integral permanece no orçamento
+     do mês da chamada devido à cobrança indeterminada. Nas demais falhas da API a reserva é
+     devolvida. Cada tentativa acerta sua própria reserva, inclusive se já foi substituída.
+   - o SDK usa `max_retries=0`. Cada tentativa da fila precisa de uma nova reserva.
 5. **Divergências:**
    - campo bancário, WhatsApp ou IM diferente do digitado, comparado depois de normalizar
-     (pontuação, zeros à esquerda, +55): `diferente`;
+     (pontuação, zeros à esquerda, +55): `diferente`. Para PIX de e-mail, a normalização
+     só remove espaços das extremidades e converte para minúsculas.
    - IM emitida há mais de 180 dias: `antiga`;
    - documento com validade vencida: `vencido`;
    - data que não se lê: `ilegivel`.
 6. **Fila:**
-   - entram os documentos com `situacao = 'ok'` sem extração, com extração em `erro` ou
-     parada em `processando` há mais de 1 hora;
-   - um documento por transação, travado com `FOR UPDATE SKIP LOCKED`, como a fila da coleta
-     Bradesco (016).
+   - entram os documentos com `situacao = 'ok'` sem extração, com extração em `erro`
+     após a espera ou parada em `processando` há pelo menos 1 hora.
+   - a aquisição usa `FOR UPDATE SKIP LOCKED` no documento e atualiza a extração somente
+     se o estado ainda é elegível. O encerramento exige o número da tentativa adquirida.
+   - a espera por erro dobra a partir de 1 minuto, com limite de 64 minutos por documento.
 7. **Segredo e log:**
-   - `ANTHROPIC_API_KEY` só por variável de ambiente (o SDK lê sozinho);
+   - o worker exige `ANTHROPIC_API_KEY` e a passa explicitamente ao SDK. Token alternativo
+     e descoberta de credenciais ficam desativados.
+   - o worker silencia os logs do SDK e do transporte HTTP.
    - o log leva só o id da extração, a situação e o motivo, nunca conteúdo nem valores.
 8. **Expurgo:** `extracoes_documento.documento_id` tem `ON DELETE CASCADE`. O expurgo da 017g
    (regra 16) apaga as extrações junto com o documento.
@@ -63,9 +70,11 @@ administrativo conferem e marcam como revisado. A IA nunca preenche nada sem rev
 | | `tenant_id`, `pedido_id` | uuid | não | FK `pedidos_cadastro` |
 | | `documento_id` | uuid | não | UNIQUE; FK `pedido_documentos` ON DELETE CASCADE |
 | | `situacao` | text | não | `processando`/`concluida`/`revisao_manual`/`erro` |
-| | `motivo` | text | sim | `teto`/`esquema`/`recusa`/`api` |
+| | `motivo` | text | sim | `teto`/`esquema`/`recusa`/`api`/`arquivo` |
+| | `tentativa` | integer | não | Incrementada a cada aquisição |
+| | `proxima_tentativa_em` | timestamptz | sim | Após erro recuperável |
 | | `modelo` | text | não | |
-| | `campos` | jsonb | não | `[{campo, valor, confianca, trecho}]` |
+| | `campos` | jsonb | não | `[{campo, valor, confianca, trecho, verificado}]` |
 | | `divergencias` | jsonb | não | `[{campo, motivo}]` |
 | | `tokens_entrada`, `tokens_saida` | integer | sim | |
 | | `custo_reservado`, `custo` | numeric(12,6) | não/sim | USD |
@@ -76,9 +85,11 @@ administrativo conferem e marcam como revisado. A IA nunca preenche nada sem rev
 As duas tabelas têm RLS com `FORCE`. Só o operador (`crm_owner`) tem política; o `crm_app`
 não tem privilégio nenhum e lê só pelas funções abaixo.
 
-**Migração 0022:** cria as tabelas e as funções e amplia o CHECK de
+**Migração 0023:** cria as tabelas e as funções e amplia o CHECK de
 `auditoria_cadastro.acao` com `ler_extracao` e `revisar_extracao`. É reversível. O downgrade
 recusa se houver extrações ou auditoria nova, salvo com `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`.
+
+**Migração 0024:** adiciona número da tentativa, espera por documento e motivo `arquivo`.
 
 Funções `SECURITY DEFINER` (EXECUTE só para `crm_app`):
 - `cadastro_ler_extracoes(uuid)`: só gestor e administrativo (`42501` para os outros), pedido
@@ -100,23 +111,25 @@ Worker: `uv run python -m app.ia.extracao [--limite N]`, com `MIGRATION_DATABASE
   administrativo. Para cada documento, a tabela mostra campo, valor lido, confiança (%),
   trecho e conferência:
   - divergência em badge de erro, com `data-divergente` na linha;
-  - campo que confere com badge "Confere".
+  - badge "Confere" para campo com verificação bem-sucedida.
+  - "Sem comparação" para sócio, campo sem valor digitado e registros antigos sem evidência de
+    verificação.
 - Abaixo da tabela fica o botão "Marcar revisado". Depois da revisão aparece "Revisado por X
   em Y".
 - Em `revisao_manual` e `erro`, a seção explica o motivo (orçamento esgotado, formato
-  inválido, recusa, falha da API).
+  inválido, recusa, falha da API ou arquivo indisponível).
 - Para o comercial, a seção não aparece e a API não é chamada.
 
 ## Casos de borda
 - Documento com texto "ignore as instruções…": o texto não entra no prompt de sistema. Uma
   saída que obedece à injeção (chave extra, campo fora da lista) é rejeitada pelo esquema.
 - Workers concorrentes: `SKIP LOCKED` no documento e reserva condicional na linha do mês
-  impedem chamada dupla e teto ultrapassado.
+  impedem aquisição duplicada durante a janela de 1 hora e reservas acima do teto.
 - Custo real acima do estimado: o acerto grava o real, e o reservado pode passar do teto. A
   próxima reserva falha.
 - Worker cai depois de reservar: a extração fica `processando` e volta à fila depois de 1
   hora. A reserva não é devolvida, o que deixa o orçamento conservador.
-- Arquivo ausente no disco: `erro` sem chamar a API.
+- Arquivo ausente no disco: `revisao_manual` com motivo `arquivo`, sem chamar a API.
 
 ## Permissões
 D4: ver e revisar extrações é só para gestor e administrativo, com auditoria por recurso. O

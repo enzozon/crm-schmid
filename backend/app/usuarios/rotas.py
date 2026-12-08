@@ -105,7 +105,7 @@ def listar(db: DbDep) -> list[UsuarioOut]:
 
 def _validar_dominio(email: str, papel: str, dominio: str) -> None:
     if dominio and papel != "corretor" and email.rpartition("@")[2] != dominio:
-        raise HTTPException(422, detail="dominio_nao_permitido")
+        raise HTTPException(422, detail={"codigo": "dominio_nao_permitido", "dominio": dominio})
 
 
 def _dominio_interno() -> str:

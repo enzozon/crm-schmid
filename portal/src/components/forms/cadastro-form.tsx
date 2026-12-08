@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Turnstile, type TurnstileHandle } from "@/components/forms/turnstile";
 import { EnvioDocumentos } from "@/components/forms/envio-documentos";
-import { campoDoFormulario, cnpjValido, ITENS_ACEITE, montarAceite, montarPedido, nomeDocumento, soDigitos, textoCiencia, uniao, type CampoExigivel, type Documento } from "@/lib/cadastro";
+import { autopreenchimentoPorCnpj, campoDoFormulario, cnpjValido, ITENS_ACEITE, nomeDocumento, prepararPedido, soDigitos, textoCiencia, uniao, type CampoExigivel, type Documento } from "@/lib/cadastro";
 import { ErroPublico, publico, type CnpjSaida, type SeguradoraPublica } from "@/lib/publico";
 import { cn } from "@/lib/utils";
 
@@ -38,6 +38,9 @@ const endereco: Campo[] = [
   { name: "cidade", label: "Cidade", autoComplete: "address-level2" },
   { name: "uf", label: "UF", autoComplete: "address-level1", maxLength: 2 },
 ];
+
+// campos que a consulta do CNPJ preenche
+const CAMPOS_AUTO = ["razao_social", "cep", "logradouro", "numero", "complemento", "bairro", "cidade", "uf", "susep"];
 
 const steps = [
   { id: "etapa-cnpj", label: "CNPJ" },
@@ -175,12 +178,29 @@ export function CadastroForm() {
   const autopreenchimentoFalhou = consulta === "erro" || (typeof consulta === "object" && consulta !== null && (consulta.receita === "falha" || consulta.susep === "falha"));
   const receitaAusente = typeof consulta === "object" && consulta?.receita === "ausente";
 
-  function preencher(valores: Record<string, string | null | undefined>) {
+  // respostas e campos autopreenchidos valem só para o CNPJ digitado agora
+  const auto = useRef(autopreenchimentoPorCnpj());
+  function camposAtuais() {
     const elementos = form.current?.elements;
-    for (const [nome, valor] of Object.entries(valores)) {
+    return Object.fromEntries(CAMPOS_AUTO.map(nome => {
       const campo = elementos?.namedItem(nome);
-      if (valor && campo instanceof HTMLInputElement && !campo.value.trim()) campo.value = valor;
+      return [nome, campo instanceof HTMLInputElement ? campo.value : ""];
+    }));
+  }
+  function gravar(valores: Record<string, string> | null) {
+    const elementos = form.current?.elements;
+    for (const [nome, valor] of Object.entries(valores ?? {})) {
+      const campo = elementos?.namedItem(nome);
+      if (campo instanceof HTMLInputElement) campo.value = valor;
     }
+  }
+  function digitouCnpj(valor: string) {
+    setCnpj(valor);
+    if (soDigitos(valor) === soDigitos(cnpj)) return;
+    if (consulta === "buscando") captchaCnpj.current?.reset();
+    gravar(auto.current.digitou(valor, camposAtuais()));
+    setConsulta(null);
+    setErroConsulta("");
   }
 
   async function buscarCnpj() {
@@ -189,19 +209,25 @@ export function CadastroForm() {
     setErrors(atual => { const resto = { ...atual }; delete resto.cnpj; return resto; });
     setErroConsulta("");
     setConsulta("buscando");
+    const consultado = soDigitos(cnpj);
+    const vigente = auto.current.iniciouConsulta();
     try {
-      const r = await publico.cnpj(soDigitos(cnpj), tokenCnpj);
-      setConsulta(r);
-      preencher({
+      const r = await publico.cnpj(consultado, tokenCnpj);
+      if (!vigente()) return;
+      const valores = auto.current.respondeu(consultado, camposAtuais(), {
         razao_social: r.razao_social, cep: r.endereco?.cep, logradouro: r.endereco?.logradouro, numero: r.endereco?.numero,
         complemento: r.endereco?.complemento, bairro: r.endereco?.bairro, cidade: r.endereco?.municipio, uf: r.endereco?.uf,
         susep: r.susep_codigo,
       });
+      if (valores === null) return; // o CNPJ digitado já é outro: resposta antiga não preenche nada
+      gravar(valores);
+      setConsulta(r);
     } catch (erro) {
+      if (!vigente()) return;
       setConsulta("erro");
       setErroConsulta(erro instanceof ErroPublico && (erro.status === 403 || erro.status === 429) ? mensagemDoErro(erro) : "Não conseguimos buscar os dados agora. Preencha à mão: o cadastro segue normalmente.");
     } finally {
-      captchaCnpj.current?.reset();
+      if (vigente()) captchaCnpj.current?.reset();
     }
   }
 
@@ -231,8 +257,9 @@ export function CadastroForm() {
     if (Object.keys(found).length) { requestAnimationFrame(() => resumo.current?.focus()); return; }
     setEnviando(true);
     try {
-      const aceite = await montarAceite(escolhidasInfo);
-      const pedido = montarPedido(new FormData(root), { cnpj, seguradoras: escolhidas, autopreenchimentoFalhou, aceite });
+      const pedido = await prepararPedido(
+        root, { cnpj, seguradoras: escolhidas, autopreenchimentoFalhou }, escolhidasInfo,
+      );
       const r = await publico.criarPedido(pedido, tokenPedido!);
       // D8: o link "completar" aparece só aqui; o token vai no fragmento (não chega ao servidor nem ao log)
       setResultado({ protocolo: r.protocolo, link: `${window.location.origin}/cadastro/completar#${r.token}`, token: r.token, documentos });
@@ -271,7 +298,12 @@ export function CadastroForm() {
           </ol>
         </nav>
 
-        <form ref={form} noValidate onSubmit={enviar} onInput={() => { sujo.current = true; }} className="space-y-14 lg:col-span-8 lg:col-start-5">
+        <form ref={form} method="dialog" noValidate onSubmit={enviar} onInput={() => { sujo.current = true; }} className="space-y-14 lg:col-span-8 lg:col-start-5">
+          <noscript>
+            <p role="alert" className="rounded-xs border border-danger bg-danger/5 px-5 py-4 text-[0.9375rem] leading-6 text-ink">
+              Ative o JavaScript para enviar o cadastro.
+            </p>
+          </noscript>
           {nErros > 0 && (
             <div ref={resumo} tabIndex={-1} role="alert" className="rounded-xs border border-danger bg-danger/5 px-5 py-4">
               <p className="font-semibold text-danger">{nErros === 1 ? "Falta corrigir 1 campo." : `Faltam corrigir ${nErros} campos.`}</p>
@@ -285,7 +317,7 @@ export function CadastroForm() {
                 <Label htmlFor="cnpj">CNPJ</Label>
                 <p id="cnpj-hint" className={hintClass}>Buscamos a razão social, o endereço e a SUSEP para você conferir.</p>
                 <Input id="cnpj" name="cnpj" inputMode="numeric" autoComplete="off" spellCheck={false} placeholder="00.000.000/0000-00" required
-                  value={cnpj} onChange={e => { setCnpj(e.target.value); setConsulta(null); }}
+                  value={cnpj} onChange={e => digitouCnpj(e.target.value)}
                   aria-invalid={errors.cnpj ? true : undefined} aria-describedby={describedBy("cnpj-hint", errors.cnpj && "cnpj-erro")} />
                 <FieldError name="cnpj" />
               </div>
@@ -371,15 +403,15 @@ export function CadastroForm() {
                   ))}
                 </div>
                 {pagamento === "conta" ? (
-                  <div className="grid gap-5 sm:grid-cols-4">
-                    <TextField name="banco_codigo" label="Código do banco" inputMode="numeric" placeholder="341" required />
-                    <TextField name="agencia" label="Agência" inputMode="numeric" required />
-                    <TextField name="conta" label="Conta" inputMode="numeric" required />
-                    <TextField name="digito" label="Dígito" required maxLength={2} />
+                  <div key="pagamento-conta" className="grid gap-5 sm:grid-cols-4">
+                    <TextField key="banco_codigo" name="banco_codigo" label="Código do banco" inputMode="numeric" placeholder="341" required />
+                    <TextField key="agencia" name="agencia" label="Agência" inputMode="numeric" required />
+                    <TextField key="conta" name="conta" label="Conta" inputMode="numeric" required />
+                    <TextField key="digito" name="digito" label="Dígito" required maxLength={2} />
                   </div>
                 ) : (
-                  <div className="grid gap-5 sm:grid-cols-2">
-                    <div className="min-w-0 space-y-2">
+                  <div key="pagamento-pix" className="grid gap-5 sm:grid-cols-2">
+                    <div key="pix_tipo" className="min-w-0 space-y-2">
                       <Label htmlFor="pix_tipo">Tipo de chave</Label>
                       <select id="pix_tipo" name="pix_tipo" required className="h-12 w-full rounded-xs border border-field bg-white px-4 text-base text-ink focus-visible:border-ink focus-visible:shadow-[0_0_0_3px_rgba(252,196,0,.45)] focus-visible:outline-none aria-[invalid=true]:border-danger"
                         aria-invalid={errors.pix_tipo ? true : undefined} aria-describedby={errors.pix_tipo ? "pix_tipo-erro" : undefined} defaultValue="">
@@ -388,7 +420,7 @@ export function CadastroForm() {
                       </select>
                       <FieldError name="pix_tipo" />
                     </div>
-                    <TextField name="pix_chave" label="Chave PIX" required autoComplete="off" spellCheck={false} />
+                    <TextField key="pix_chave" name="pix_chave" label="Chave PIX" required autoComplete="off" spellCheck={false} />
                   </div>
                 )}
                 <FieldError name="pagamento" />
@@ -397,7 +429,7 @@ export function CadastroForm() {
           </Step>
 
           <Step index={3} title="Documentos">
-            <p className={hintClass}>Separe estes documentos em PDF, JPG ou PNG (até 10 MB cada). Você envia os arquivos logo depois de enviar o cadastro, na mesma página.</p>
+            <p className={hintClass}>Separe estes documentos em PDF. O envio dos arquivos será liberado em breve: a equipe pede os documentos pelo link de acompanhamento ou por contato direto.</p>
             {documentos.length ? (
               <ul className="mt-4 space-y-2 text-[0.9375rem] leading-6 text-ink-2">
                 {documentos.map(d => (

@@ -5534,6 +5534,59 @@
         }
       }
     },
+    "/publico/cep/{cep}": {
+      "get": {
+        "tags": [
+          "publico"
+        ],
+        "summary": "Consultar Cep",
+        "description": "Consulta CEP sem Turnstile, pois o dado \u00e9 p\u00fablico e a consulta \u00e9 barata.",
+        "operationId": "consultar_cep_publico_cep__cep__get",
+        "parameters": [
+          {
+            "name": "cep",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{8}$",
+              "title": "Cep"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CepSaida"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/publico/requisitos": {
       "get": {
         "tags": [
@@ -5689,7 +5742,7 @@
           "publico"
         ],
         "summary": "Ler Completar",
-        "description": "Token no corpo (nunca no caminho nem na query): s\u00f3 diz se o link vale e at\u00e9 quando.",
+        "description": "Token no corpo (nunca no caminho nem na query): devolve validade e requisitos documentais.",
         "operationId": "ler_completar_publico_completar_ler_post",
         "requestBody": {
           "content": {
@@ -5819,6 +5872,9 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "408": {
+            "description": "Request Timeout"
           },
           "413": {
             "description": "Request Entity Too Large"
@@ -6388,6 +6444,11 @@
           "trecho": {
             "type": "string",
             "title": "Trecho"
+          },
+          "verificado": {
+            "type": "boolean",
+            "title": "Verificado",
+            "default": false
           }
         },
         "type": "object",
@@ -6561,6 +6622,45 @@
           "nome"
         ],
         "title": "CandidatoVinculo"
+      },
+      "CepSaida": {
+        "properties": {
+          "cep": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "title": "Cep"
+          },
+          "logradouro": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Logradouro"
+          },
+          "bairro": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Bairro"
+          },
+          "cidade": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Cidade"
+          },
+          "uf": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$",
+            "title": "Uf"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cep",
+          "logradouro",
+          "bairro",
+          "cidade",
+          "uf"
+        ],
+        "title": "CepSaida"
       },
       "CnpjSaida": {
         "properties": {
@@ -7448,14 +7548,22 @@
           "expira_em": {
             "type": "string",
             "title": "Expira Em"
+          },
+          "documentos": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentoExigido"
+            },
+            "type": "array",
+            "title": "Documentos"
           }
         },
         "type": "object",
         "required": [
-          "expira_em"
+          "expira_em",
+          "documentos"
         ],
         "title": "CompletarValido",
-        "description": "S\u00f3 a validade do link: nunca os dados j\u00e1 enviados (regra 5)."
+        "description": "Validade do link e documentos exigidos pelo pedido (regra 5)."
       },
       "Config": {
         "properties": {
@@ -9560,6 +9668,24 @@
         ],
         "title": "DocumentoEnviado"
       },
+      "DocumentoExigido": {
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "title": "Tipo"
+          },
+          "max": {
+            "type": "integer",
+            "title": "Max"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tipo",
+          "max"
+        ],
+        "title": "DocumentoExigido"
+      },
       "DocumentoRequest": {
         "properties": {
           "documento": {
@@ -10046,7 +10172,8 @@
                   "teto",
                   "esquema",
                   "recusa",
-                  "api"
+                  "api",
+                  "arquivo"
                 ]
               },
               {

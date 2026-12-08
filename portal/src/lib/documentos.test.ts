@@ -23,7 +23,7 @@ describe("documentos (spec 017g)", () => {
   it("traduz os erros do servidor", () => {
     expect(mensagemDoEnvio(new ErroPublico(413))).toMatch(/10 MB/);
     expect(mensagemDoEnvio(new ErroPublico(422, "arquivo"))).toMatch(/não combina com a extensão/);
-    expect(mensagemDoEnvio(new ErroPublico(422, "cota"))).toMatch(/máximo/);
+    expect(mensagemDoEnvio(new ErroPublico(422, "cota"))).toMatch(/limite de arquivos ou de tamanho total/);
     expect(mensagemDoEnvio(new ErroPublico(422, "tipo"))).toMatch(/não é pedido/);
     expect(mensagemDoEnvio(new ErroPublico(503))).toMatch(/fora do ar/);
   });

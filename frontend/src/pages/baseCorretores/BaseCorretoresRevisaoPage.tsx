@@ -471,6 +471,7 @@ export function BaseCorretoresRevisaoPage() {
           setAbas(res.abas);
           setTotal(res.total);
           setDecisoesSessao({});
+          setSettledQueryKey(null);
           setPagina(maxPagina);
           return;
         }

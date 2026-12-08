@@ -259,6 +259,11 @@ Para restaurar, use sempre um banco **novo**, com a chave privada vinda do pendr
 O script imprime as contagens por tabela. Para o teste de restauração, confira e apague o banco
 (`dropdb -h ~/.local/run/postgresql crm_restaurado_teste`).
 
+O dump e o tar dos uploads são gerados em momentos diferentes. O tar exclui a quarentena
+e segue se um arquivo desaparecer durante a leitura. Depois da restauração, rode novamente
+o expurgo para remover arquivos órfãos. Documentos enviados ou removidos entre as duas
+capturas podem ficar ausentes no tar mesmo quando o dump contém seu registro.
+
 Os uploads voltam sempre num diretório **novo**:
 
 ```bash

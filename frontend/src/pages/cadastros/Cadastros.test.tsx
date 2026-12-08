@@ -1,11 +1,15 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
+import { SEGURADORAS_DISPONIVEIS } from './modelosSeguradoras';
 
 // Só dados fictícios.
 const PEDIDO_ID = 'aaaaaaaa-0000-4000-8000-000000000001';
 const PAR_ANALISE = 'bbbbbbbb-0000-4000-8000-000000000001';
 const PAR_INDET = 'bbbbbbbb-0000-4000-8000-000000000002';
+
+const DOCUMENTO_ID = 'dddddddd-0000-4000-8000-000000000001';
+const CAMINHO_DOWNLOAD = '/cadastros/documentos/baixar/token-ficticio';
 
 type Papel = 'gestor' | 'administrativo' | 'comercial';
 
@@ -92,7 +96,7 @@ function pedido(papel: Papel) {
     documentos: interno
       ? [
           {
-            id: 'dddddddd-0000-4000-8000-000000000001',
+            id: DOCUMENTO_ID,
             tipo: 'contrato_social',
             mime: 'application/pdf',
             tamanho: 204800,
@@ -123,7 +127,10 @@ interface Opcoes {
   status?: (body: unknown) => Response;
   aviso?: (body: unknown) => Response;
   bancarios?: () => Response;
-  salvarConfig?: () => Response;
+  config?: () => Response;
+  salvarConfig?: (url: string, body: unknown) => Response;
+  linkDocumento?: () => Response;
+  download?: () => Response;
   extracoes?: () => Response;
   revisar?: () => Response;
   previa?: () => Response;
@@ -140,7 +147,10 @@ function mockApi({
   status,
   aviso,
   bancarios,
+  config,
   salvarConfig,
+  linkDocumento,
+  download,
   extracoes,
   revisar,
   previa,
@@ -220,6 +230,12 @@ function mockApi({
     if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}`)) {
       return detalhe ? detalhe() : json(pedido(papel));
     }
+    if (url.endsWith(`/cadastros/documentos/${DOCUMENTO_ID}/link`) && method === 'POST') {
+      return linkDocumento ? linkDocumento() : json({ caminho: CAMINHO_DOWNLOAD, expira_em_segundos: 300 });
+    }
+    if (url.endsWith(CAMINHO_DOWNLOAD) && method === 'GET') {
+      return download ? download() : new Response('Arquivo fictício');
+    }
     if (url.includes('/aviso') && method === 'POST') {
       return aviso ? aviso(JSON.parse(String(init?.body))) : json({}, 500);
     }
@@ -227,11 +243,12 @@ function mockApi({
       return status ? status(JSON.parse(String(init?.body))) : json({}, 500);
     }
     if (url.endsWith('/cadastros/config') && method === 'GET') {
+      if (config) return config();
       const base = papel === 'gestor' ? CONFIG.map((c) => ({ ...c, valores_fixos: { origem: 'Google' } })) : CONFIG;
       return json(base);
     }
     if (url.includes('/cadastros/config/') && method === 'PUT') {
-      return salvarConfig ? salvarConfig() : json({ versao: 4 });
+      return salvarConfig ? salvarConfig(url, JSON.parse(String(init?.body))) : json({ versao: 4 });
     }
     return new Response(null, { status: 404 });
   });
@@ -279,12 +296,66 @@ describe('Cadastros — telas internas (spec 017d)', () => {
   });
 
   it('comercial não vê dados bancários, ações nem aceite', async () => {
-    await abrirPedido({ papel: 'comercial' });
+    await abrirPedido({ papel: 'comercial', detalhe: () => json(pedido('gestor')) });
+    expect(screen.queryByRole('region', { name: 'Documentos' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Baixar' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /dados bancários/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Mudar status' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Registrar aviso' })).not.toBeInTheDocument();
     expect(screen.getByText(/visíveis só para gestor e administrativo/)).toBeInTheDocument();
   });
+
+  it('lista tipo, tamanho e data dos documentos', async () => {
+    await abrirPedido({ papel: 'gestor' });
+    const documentos = within(screen.getByRole('region', { name: 'Documentos' }));
+    expect(documentos.getByText('contrato_social')).toBeInTheDocument();
+    expect(documentos.getByText(/200 KB · 01\/12\/2026/)).toBeInTheDocument();
+    expect(documentos.getByRole('button', { name: 'Baixar' })).toBeEnabled();
+  });
+
+  it('pede o link com CSRF, usa-o uma vez e inicia o download pelo navegador', async () => {
+    const criarUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:documento-teste');
+    const clique = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const spy = await abrirPedido({ papel: 'administrativo' });
+    fireEvent.click(screen.getByRole('button', { name: 'Baixar' }));
+
+    await waitFor(() => expect(clique).toHaveBeenCalledTimes(1));
+    const ancora = clique.mock.contexts[0] as HTMLAnchorElement;
+    expect(ancora.href).toBe('blob:documento-teste');
+    expect(ancora.download).toBe('contrato_social.pdf');
+    expect(criarUrl).toHaveBeenCalledTimes(1);
+
+    const link = spy.mock.calls.find(([url]) => String(url).endsWith(`/documentos/${DOCUMENTO_ID}/link`));
+    expect(link?.[1]).toMatchObject({
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'X-Requested-With': 'crm' },
+    });
+    const downloads = spy.mock.calls.filter(([url]) => String(url).endsWith(CAMINHO_DOWNLOAD));
+    expect(downloads).toHaveLength(1);
+    expect(downloads[0]?.[1]).toMatchObject({ method: 'GET', credentials: 'include' });
+    expect(String(downloads[0]?.[0]).split(CAMINHO_DOWNLOAD)[0]).toBe(
+      String(link?.[0]).split(`/cadastros/documentos/${DOCUMENTO_ID}/link`)[0],
+    );
+  });
+
+  it('mostra falta de permissão quando a emissão retorna 403', async () => {
+    const spy = await abrirPedido({ papel: 'gestor', linkDocumento: () => json({}, 403) });
+    fireEvent.click(screen.getByRole('button', { name: 'Baixar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/não tem permissão/);
+    expect(spy.mock.calls.some(([url]) => String(url).endsWith(CAMINHO_DOWNLOAD))).toBe(false);
+  });
+
+  for (const status of [404, 410]) {
+    it(`mostra a falha do download após receber ${status}`, async () => {
+      const clique = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+      await abrirPedido({ papel: 'gestor', download: () => json({}, status) });
+      fireEvent.click(screen.getByRole('button', { name: 'Baixar' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(/link (?:de download )?venceu/);
+      expect(screen.getByRole('button', { name: 'Baixar' })).toBeEnabled();
+      expect(clique).not.toHaveBeenCalled();
+    });
+  }
 
   it('oferece só as transições válidas para o par em análise', async () => {
     await abrirPedido({ papel: 'gestor' });
@@ -475,6 +546,101 @@ describe('Cadastros — telas internas (spec 017d)', () => {
     expect(within(dialogo).queryByText('12345')).not.toBeInTheDocument();
     expect(within(dialogo).getByText(/fica registrada na auditoria/)).toBeInTheDocument();
   });
+
+  it('habilitar seguradora: gestor vê o botão no estado vazio e no topo; administrativo não vê', async () => {
+    window.history.replaceState(null, '', '/cadastros/configuracao');
+    mockApi({ papel: 'administrativo', config: () => json([]) });
+    const { unmount: unmountAdminVazio } = render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Nenhuma seguradora configurada' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Habilitar seguradora' })).not.toBeInTheDocument();
+    unmountAdminVazio();
+    vi.restoreAllMocks();
+
+    window.history.replaceState(null, '', '/cadastros/configuracao');
+    mockApi({ papel: 'administrativo' });
+    const { unmount: unmountAdminLista } = render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Excelsior' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Habilitar seguradora' })).not.toBeInTheDocument();
+    unmountAdminLista();
+    vi.restoreAllMocks();
+
+    window.history.replaceState(null, '', '/cadastros/configuracao');
+    mockApi({ papel: 'gestor', config: () => json([]) });
+    const { unmount: unmountGestorVazio } = render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Nenhuma seguradora configurada' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Habilitar seguradora' })).toBeInTheDocument();
+    unmountGestorVazio();
+    vi.restoreAllMocks();
+
+    window.history.replaceState(null, '', '/cadastros/configuracao');
+    mockApi({ papel: 'gestor' });
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Excelsior' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Habilitar seguradora' })).toBeInTheDocument();
+  });
+
+  it('habilitar seguradora: modal envia PUT com o modelo da Excelsior e recarrega a lista', async () => {
+    const modeloExcelsior = SEGURADORAS_DISPONIVEIS.find((s) => s.codigo === 'excelsior')!;
+    let configuracoes: unknown[] = [];
+    const salvarConfig = vi.fn<(url: string, body: unknown) => Response>((_url, body) => {
+      const dados = body as { requisitos: Record<string, unknown>; valores_fixos: Record<string, unknown> };
+      configuracoes = [
+        {
+          seguradora: 'excelsior',
+          requisitos: dados.requisitos,
+          valores_fixos: dados.valores_fixos,
+          versao: 1,
+          disparo_automatico: false,
+          envio_real_ativo: false,
+        },
+      ];
+      return json({ versao: 1 });
+    });
+
+    window.history.replaceState(null, '', '/cadastros/configuracao');
+    mockApi({ papel: 'gestor', config: () => json(configuracoes), salvarConfig });
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Habilitar seguradora' }));
+    const dialogo = await screen.findByRole('dialog');
+    expect(within(dialogo).getByLabelText('Seguradora')).toHaveValue('excelsior');
+
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Salvar configuração' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(salvarConfig).toHaveBeenCalledTimes(1);
+    const [url, body] = salvarConfig.mock.calls[0]!;
+    expect(url).toMatch(/\/cadastros\/config\/excelsior$/);
+    expect(body).toEqual({
+      requisitos: modeloExcelsior.requisitos,
+      valores_fixos: modeloExcelsior.valores_fixos,
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Excelsior' })).toBeInTheDocument();
+    expect(screen.getByText('Versão 1')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Editar' })).toBeInTheDocument();
+  });
+
+  it('habilitar seguradora: erro 422 aparece na tela e marca o campo inválido', async () => {
+    window.history.replaceState(null, '', '/cadastros/configuracao');
+    mockApi({
+      papel: 'gestor',
+      config: () => json([]),
+      salvarConfig: () => json({ detail: { campo: 'requisitos' } }, 422),
+    });
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Habilitar seguradora' }));
+    const dialogo = await screen.findByRole('dialog');
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Salvar configuração' }));
+
+    expect(await within(dialogo).findByRole('alert')).toHaveTextContent(
+      'O campo “Requisitos (JSON)” está inválido',
+    );
+    const campo = within(dialogo).getByLabelText('Requisitos (JSON)');
+    expect(campo).toHaveAttribute('aria-invalid', 'true');
+    expect(campo).toHaveFocus();
+  });
 });
 
 const EXTRACAO = {
@@ -486,7 +652,9 @@ const EXTRACAO = {
   modelo: 'claude-sonnet-5-5',
   campos: [
     { campo: 'pix_chave', valor: 'outro@exemplo.com', confianca: 0.92, trecho: 'PIX: outro@exemplo.com' },
-    { campo: 'whatsapp', valor: '(27) 90000-0000', confianca: 0.8, trecho: 'WhatsApp (27) 90000-0000' },
+    { campo: 'whatsapp', valor: '(27) 90000-0000', confianca: 0.8, trecho: 'WhatsApp (27) 90000-0000', verificado: true },
+    { campo: 'socio', valor: 'Sócio Fictício', confianca: 0.9, trecho: 'Sócio Fictício' },
+    { campo: 'agencia', valor: '0123', confianca: 0.9, trecho: 'Agência 0123', verificado: false },
   ],
   divergencias: [{ campo: 'pix_chave', motivo: 'diferente' }],
   revisado_por_nome: null,
@@ -502,7 +670,17 @@ describe('Cadastros — conferência por IA (spec 017h)', () => {
   it('mostra campos, confiança e divergência destacada e marca revisado', async () => {
     const spy = await abrirPedido({
       papel: 'administrativo',
-      extracoes: () => json([EXTRACAO]),
+      extracoes: () => json([
+        EXTRACAO,
+        {
+          ...EXTRACAO,
+          id: 'cccccccc-0000-4000-8000-000000000002',
+          documento_id: 'dddddddd-0000-4000-8000-000000000002',
+          tipo: 'comprovante_bancario',
+          campos: [],
+          divergencias: [],
+        },
+      ]),
       revisar: () =>
         json({ ...EXTRACAO, revisado_por_nome: 'Pessoa Teste', revisado_em: '2026-12-08T11:00:00Z' }),
     });
@@ -511,15 +689,24 @@ describe('Cadastros — conferência por IA (spec 017h)', () => {
     )!;
     const linhaPix = (await within(secao).findByRole('rowheader', { name: 'Chave PIX' })).closest('tr')!;
     expect(linhaPix).toHaveAttribute('data-divergente', 'sim');
-    expect(within(linhaPix).getByText('Diferente do digitado')).toBeInTheDocument();
+    expect(within(linhaPix).getByText('Diverge · Diferente do digitado')).toBeInTheDocument();
     expect(within(linhaPix).getByText('92%')).toBeInTheDocument();
     const linhaZap = within(secao).getByRole('rowheader', { name: 'WhatsApp' }).closest('tr')!;
     expect(linhaZap).not.toHaveAttribute('data-divergente');
     expect(within(linhaZap).getByText('Confere')).toBeInTheDocument();
 
-    fireEvent.click(within(secao).getByRole('button', { name: 'Marcar revisado' }));
+    for (const nome of ['Sócio', 'Agência']) {
+      const linha = within(secao).getByRole('rowheader', { name: nome }).closest('tr')!;
+      expect(within(linha).getByText('Sem comparação')).toBeInTheDocument();
+    }
+
+    const primeiro = within(secao).getAllByRole('button', { name: 'Marcar revisado' })[0]!;
+    const segundo = within(secao).getAllByRole('button', { name: 'Marcar revisado' })[1]!;
+    fireEvent.click(primeiro);
+    expect(segundo).toBeDisabled();
     expect(await within(secao).findByText(/Revisado por Pessoa Teste/)).toBeInTheDocument();
-    expect(within(secao).queryByRole('button', { name: 'Marcar revisado' })).toBeNull();
+    expect(within(secao).getByRole('button', { name: 'Marcar revisado' })).toBe(segundo);
+    expect(segundo).toBeEnabled();
     expect(
       spy.mock.calls.some(
         ([url, init]) => String(url).endsWith(`/cadastros/extracoes/${EXTRACAO.id}/revisar`) && init?.method === 'POST',

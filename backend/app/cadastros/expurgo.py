@@ -42,7 +42,7 @@ def expurgar(engine: Engine, agora: float | None = None) -> tuple[int, int]:
     orfaos = 0
     raiz = raiz_uploads()
     for arquivo in raiz.glob("*/*") if raiz.is_dir() else []:
-        if arquivo.is_file() and f"{arquivo.parent.name}/{arquivo.name}" not in vivas:
+        if f"{arquivo.parent.name}/{arquivo.name}" not in vivas:
             orfaos += _remover_velho(arquivo, corte)
     for arquivo in raiz.glob(f"*/{QUARENTENA}/*") if raiz.is_dir() else []:
         orfaos += _remover_velho(arquivo, corte)
@@ -50,7 +50,11 @@ def expurgar(engine: Engine, agora: float | None = None) -> tuple[int, int]:
 
 
 def _remover_velho(arquivo: Path, corte: float) -> int:
-    if arquivo.is_file() and arquivo.stat().st_mtime < corte:
+    try:
+        velho = arquivo.is_file() and arquivo.stat().st_mtime < corte
+    except FileNotFoundError:
+        return 1
+    if velho:
         arquivo.unlink(missing_ok=True)
         return 1
     return 0

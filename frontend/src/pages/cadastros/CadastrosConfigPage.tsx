@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ApiError } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
 import { IconAlert, IconCheck } from '../../components/Icons';
+import { ModalDialog } from '../../components/ModalDialog';
 import { SeguradoraLogoBox } from '../../components/baseCorretores/SeguradoraHeader';
 import '../../components/cadastros/cadastros.css';
 import { campoInvalido, mensagemErro } from '../../components/cadastros/dialogos';
@@ -10,8 +11,8 @@ import { CadastrosSubnav } from '../../components/cadastros/status';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { useRouter } from '../../router';
 import { obterMarcaSeguradora } from '../../utils/seguradoras';
-import { ModalDialog } from '../../components/ModalDialog';
 import { alterarEnvioReal, listarConfig, salvarConfig, type ConfigSeguradora } from './api';
+import { SEGURADORAS_DISPONIVEIS } from './modelosSeguradoras';
 
 interface Requisitos {
   campos: string[];
@@ -54,6 +55,7 @@ export function CadastrosConfigPage() {
   const [lista, setLista] = useState<ConfigSeguradora[] | null>(null);
   const [erro, setErro] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const [habilitando, setHabilitando] = useState(false);
 
   const handleUnauthorized = useCallback(() => {
     clearSession();
@@ -89,6 +91,15 @@ export function CadastrosConfigPage() {
               : 'Campos e documentos que o portal pede. Só o gestor altera.'}
           </p>
         </div>
+        {isGestor && !erro && lista !== null && lista.length > 0 ? (
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => setHabilitando(true)}
+          >
+            Habilitar seguradora
+          </button>
+        ) : null}
       </div>
 
       <CadastrosSubnav />
@@ -117,6 +128,15 @@ export function CadastrosConfigPage() {
         <div className="empty-state">
           <h2 className="empty-title">Nenhuma seguradora configurada</h2>
           <p className="empty-desc">As seguradoras habilitadas para cadastro aparecem aqui.</p>
+          {isGestor ? (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => setHabilitando(true)}
+            >
+              Habilitar seguradora
+            </button>
+          ) : null}
         </div>
       ) : (
         <div className="cad-config-lista">
@@ -131,7 +151,200 @@ export function CadastrosConfigPage() {
           ))}
         </div>
       )}
+
+      {habilitando ? (
+        <HabilitarSeguradoraDialog
+          configuradas={lista?.map((c) => c.seguradora) ?? []}
+          onClose={() => setHabilitando(false)}
+          onSalvo={() => {
+            setHabilitando(false);
+            setReloadKey((k) => k + 1);
+          }}
+          onUnauthorized={handleUnauthorized}
+        />
+      ) : null}
     </AppShell>
+  );
+}
+
+function HabilitarSeguradoraDialog({
+  configuradas,
+  onClose,
+  onSalvo,
+  onUnauthorized,
+}: {
+  configuradas: string[];
+  onClose: () => void;
+  onSalvo: () => void;
+  onUnauthorized: () => void;
+}) {
+  const configuradasSet = useMemo(() => new Set(configuradas), [configuradas]);
+  const modeloInicial =
+    SEGURADORAS_DISPONIVEIS.find((item) => !configuradasSet.has(item.codigo)) ??
+    SEGURADORAS_DISPONIVEIS[0]!;
+
+  const [codigo, setCodigo] = useState(modeloInicial.codigo);
+  const [reqTexto, setReqTexto] = useState(() => json(modeloInicial.requisitos));
+  const [fixosTexto, setFixosTexto] = useState(() => json(modeloInicial.valores_fixos));
+  const [erroCampo, setErroCampo] = useState<'requisitos' | 'valores_fixos' | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [enviando, setEnviando] = useState(false);
+
+  const formId = useId();
+  const segId = useId();
+  const reqId = useId();
+  const fixosId = useId();
+  const erroId = useId();
+  const reqRef = useRef<HTMLTextAreaElement | null>(null);
+  const fixosRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const jaConfigurada = configuradasSet.has(codigo);
+
+  const selecionarSeguradora = (novoCodigo: string) => {
+    setCodigo(novoCodigo);
+    const modelo = SEGURADORAS_DISPONIVEIS.find((item) => item.codigo === novoCodigo);
+    if (modelo) {
+      setReqTexto(json(modelo.requisitos));
+      setFixosTexto(json(modelo.valores_fixos));
+    }
+    setErro(null);
+    setErroCampo(null);
+  };
+
+  const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const requisitos = lerObjeto(reqTexto);
+    const valoresFixos = lerObjeto(fixosTexto);
+    if (!requisitos || !valoresFixos) {
+      setErroCampo(!requisitos ? 'requisitos' : 'valores_fixos');
+      setErro('O conteúdo precisa ser um objeto JSON válido, entre chaves { }.');
+      (!requisitos ? reqRef : fixosRef).current?.focus();
+      return;
+    }
+    setEnviando(true);
+    setErro(null);
+    setErroCampo(null);
+    try {
+      await salvarConfig(codigo, { requisitos, valores_fixos: valoresFixos });
+      onSalvo();
+    } catch (error: unknown) {
+      if (error instanceof ApiError && error.status === 401) {
+        onUnauthorized();
+        return;
+      }
+      const campo = campoInvalido(error, ['requisitos', 'valores_fixos'] as const);
+      setErroCampo(campo);
+      setErro(
+        mensagemErro(error, 'habilitar a seguradora', {
+          requisitos: 'Requisitos (JSON)',
+          valores_fixos: 'Valores fixos (JSON)',
+        }),
+      );
+      if (campo) (campo === 'requisitos' ? reqRef : fixosRef).current?.focus();
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  return (
+    <ModalDialog
+      open
+      size="wide"
+      title="Habilitar seguradora"
+      description="Escolha a seguradora, revise o modelo de requisitos e valores fixos e salve."
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={enviando}>
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            form={formId}
+            className="btn btn-primary"
+            disabled={enviando}
+            aria-busy={enviando}
+          >
+            {enviando ? 'Salvando…' : 'Salvar configuração'}
+          </button>
+        </>
+      }
+    >
+      <form id={formId} className="form-stack" onSubmit={onSubmit} noValidate>
+        {erro ? (
+          <div className="alert alert-error" role="alert" id={erroId}>
+            {IconAlert}
+            <span>{erro}</span>
+          </div>
+        ) : null}
+
+        <div className="field">
+          <label htmlFor={segId} className="field-label">
+            Seguradora
+          </label>
+          <select
+            id={segId}
+            className="select"
+            value={codigo}
+            disabled={enviando}
+            onChange={(e) => selecionarSeguradora(e.target.value)}
+          >
+            {SEGURADORAS_DISPONIVEIS.map((item) => (
+              <option key={item.codigo} value={item.codigo}>
+                {item.nome}
+                {configuradasSet.has(item.codigo) ? ' (já configurada)' : ''}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {jaConfigurada ? (
+          <div className="alert alert-warn" role="note">
+            <span>
+              Esta seguradora já está configurada. Salvar por aqui cria uma nova versão com o
+              conteúdo abaixo.
+            </span>
+          </div>
+        ) : null}
+
+        <div className="cad-config-grid">
+          <div className="field">
+            <label htmlFor={reqId} className="field-label">
+              Requisitos (JSON)
+            </label>
+            <textarea
+              id={reqId}
+              ref={reqRef}
+              className="textarea cad-json"
+              spellCheck={false}
+              value={reqTexto}
+              aria-invalid={erroCampo === 'requisitos'}
+              aria-describedby={erroCampo === 'requisitos' ? erroId : undefined}
+              onChange={(e) => setReqTexto(e.target.value)}
+            />
+            <span className="field-hint">
+              {'{"campos": [...], "documentos": [{"tipo": "...", "max": 1}]}'}
+            </span>
+          </div>
+          <div className="field">
+            <label htmlFor={fixosId} className="field-label">
+              Valores fixos (JSON)
+            </label>
+            <textarea
+              id={fixosId}
+              ref={fixosRef}
+              className="textarea cad-json"
+              spellCheck={false}
+              value={fixosTexto}
+              aria-invalid={erroCampo === 'valores_fixos'}
+              aria-describedby={erroCampo === 'valores_fixos' ? erroId : undefined}
+              onChange={(e) => setFixosTexto(e.target.value)}
+            />
+            <span className="field-hint">Enviados iguais em todo cadastro desta seguradora.</span>
+          </div>
+        </div>
+      </form>
+    </ModalDialog>
   );
 }
 

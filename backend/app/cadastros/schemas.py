@@ -206,6 +206,7 @@ class CampoIA(BaseModel):
     valor: str
     confianca: float
     trecho: str
+    verificado: bool = False
 
 
 class DivergenciaIA(BaseModel):
@@ -222,7 +223,7 @@ class ExtracaoIA(BaseModel):
     documento_id: UUID
     tipo: str
     situacao: Literal["processando", "concluida", "revisao_manual", "erro"]
-    motivo: Literal["teto", "esquema", "recusa", "api"] | None
+    motivo: Literal["teto", "esquema", "recusa", "api", "arquivo"] | None
     modelo: str
     campos: list[CampoIA]
     divergencias: list[DivergenciaIA]

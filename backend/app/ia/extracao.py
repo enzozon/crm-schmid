@@ -2,14 +2,13 @@
 
 Operador (crm_owner, MIGRATION_DATABASE_URL), como o expurgo. Para cada documento aprovado na
 quarentena (situacao 'ok') ainda sem extração (ou com erro, ou parada há mais de 1 hora):
-1. trava o documento (FOR UPDATE SKIP LOCKED) e reserva o custo estimado no orçamento do mês
-   (UPDATE condicional); sem saldo, a extração fica em revisão manual sem chamar a API;
+1. trava o documento (FOR UPDATE SKIP LOCKED), adquire uma tentativa e reserva o custo
+   estimado no orçamento do mês; sem saldo, encaminha à revisão manual;
 2. chama a API da Anthropic sem ferramentas, com o documento como entrada não confiável e
    saída em JSON pelo esquema; valida de novo com pydantic;
 3. acerta o orçamento com o custo real e grava campos e divergências.
 
-ANTHROPIC_API_KEY só por variável de ambiente (o SDK lê sozinho). O log leva só ids e
-situação: nunca conteúdo do documento nem valores extraídos.
+ANTHROPIC_API_KEY só por variável de ambiente. O log leva apenas IDs e situações.
 """
 
 import argparse
@@ -19,6 +18,7 @@ import logging
 import os
 import re
 import sys
+import warnings
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -98,7 +98,9 @@ def estimar_entrada(mime: str, conteudo: bytes) -> int:
     if mime != "application/pdf":
         return 2000 + 1600
     try:
-        paginas = len(PdfReader(BytesIO(conteudo)).pages)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            paginas = len(PdfReader(BytesIO(conteudo)).pages)
     except Exception:  # PDF ilegível para o pypdf: conta como grande
         paginas = 100
     return 2000 + 3000 * max(paginas, 1)
@@ -184,6 +186,8 @@ COMPARADOS = (
 
 
 def _normalizar(campo: str, valor: str) -> str:
+    if campo == "pix_chave" and "@" in valor:
+        return valor.strip().lower()
     v = re.sub(r"[\s.\-/()+]", "", valor).casefold()
     if campo == "whatsapp" and v.isdigit() and len(v) > 11 and v.startswith("55"):
         v = v[2:]
@@ -212,7 +216,7 @@ def divergencias(
 
     for item in extracao.campos:
         typed = digitado.get(item.campo)
-        if item.campo in COMPARADOS and typed:
+        if item.campo in COMPARADOS and typed and typed.strip():
             if _normalizar(item.campo, item.valor) != _normalizar(item.campo, typed):
                 marcar(item.campo, "diferente")
         elif item.campo == "im_emitida_em":
@@ -250,106 +254,155 @@ def _digitado(conn: Session, tenant: UUID, pedido: UUID) -> dict[str, str | None
 
 # --- fila ---
 
+_ELEGIVEL = f"""
+    (e.situacao = 'erro' AND (e.proxima_tentativa_em IS NULL OR e.proxima_tentativa_em <= now()))
+    OR (e.situacao = 'processando' AND e.atualizado_em <= now() - interval '{PARADA}')
+"""
+
 _PROXIMO = f"""
-    SELECT d.id, d.tenant_id, d.pedido_id, d.storage_chave, d.mime
+    SELECT d.id, d.tenant_id, d.pedido_id, d.storage_chave, d.mime, e.tentativa
       FROM pedido_documentos d
       LEFT JOIN extracoes_documento e ON e.documento_id = d.id
-     WHERE d.situacao = 'ok'
-       AND (e.id IS NULL OR e.situacao = 'erro'
-            OR (e.situacao = 'processando' AND e.atualizado_em < now() - interval '{PARADA}'))
+     WHERE d.situacao = 'ok' AND (e.id IS NULL OR ({_ELEGIVEL}))
      ORDER BY d.criado_em, d.id
      LIMIT 1
        FOR UPDATE OF d SKIP LOCKED
 """
 
-_GRAVAR = """
-    INSERT INTO extracoes_documento (tenant_id, pedido_id, documento_id, situacao, motivo,
-        modelo, custo_reservado)
-    VALUES (:t, :p, :d, :s, :motivo, :modelo, :r)
+_ADQUIRIR = f"""
+    INSERT INTO extracoes_documento AS e (tenant_id, pedido_id, documento_id, modelo)
+    VALUES (:t, :p, :d, :modelo)
     ON CONFLICT (documento_id) DO UPDATE
-       SET situacao = excluded.situacao, motivo = excluded.motivo, modelo = excluded.modelo,
-           custo_reservado = excluded.custo_reservado, campos = '[]', divergencias = '[]',
+       SET situacao = 'processando', tentativa = e.tentativa + 1, motivo = NULL,
+           modelo = excluded.modelo, custo_reservado = 0, campos = '[]', divergencias = '[]',
            tokens_entrada = NULL, tokens_saida = NULL, custo = NULL, revisado_por = NULL,
-           revisado_em = NULL, atualizado_em = now()
-    RETURNING id
+           revisado_em = NULL, atualizado_em = now(), proxima_tentativa_em = NULL
+     WHERE e.tentativa = :anterior AND ({_ELEGIVEL})
+    RETURNING id, tentativa
+"""
+
+_TENTATIVA_ATUAL = "WHERE id = :id AND tentativa = :tentativa AND situacao = 'processando'"
+
+_ENCERRAR_SEM_RESULTADO = f"""
+    UPDATE extracoes_documento SET situacao = :situacao, motivo = :motivo,
+           custo_reservado = :retido, atualizado_em = now(),
+           proxima_tentativa_em = CASE WHEN :situacao = 'erro'
+               THEN now() + interval '1 minute' * power(2, least(tentativa - 1, 6))
+               ELSE NULL END
+    {_TENTATIVA_ATUAL}
+    RETURNING situacao
 """
 
 
 def processar_um(
     engine: Engine, cliente: Cliente, cfg: Config, hoje: date | None = None
 ) -> str | None:
-    """Situação final da extração processada, ou None se a fila está vazia."""
+    """Situação da tentativa processada, ou None se a fila está vazia."""
     with Session(engine) as s, s.begin():
         doc = s.execute(text(_PROXIMO)).mappings().one_or_none()
         if doc is None:
             return None
-        params = {"t": doc["tenant_id"], "p": doc["pedido_id"], "d": doc["id"]}
+        tentativa = (
+            s.execute(
+                text(_ADQUIRIR),
+                {
+                    "t": doc["tenant_id"],
+                    "p": doc["pedido_id"],
+                    "d": doc["id"],
+                    "modelo": cfg.modelo,
+                    "anterior": doc["tentativa"],
+                },
+            )
+            .mappings()
+            .one_or_none()
+        )
+        if tentativa is None:
+            return "substituida"
+        atual = dict(tentativa)
         try:
             conteudo = caminho_da_chave(doc["storage_chave"]).read_bytes()
-        except OSError:
-            id_ = s.execute(
-                text(_GRAVAR),
-                params | {"s": "erro", "motivo": None, "modelo": cfg.modelo, "r": 0},
-            ).scalar_one()
-            log.warning("extração %s: arquivo indisponível", str(id_))
-            return "erro"
+        except OSError as erro:
+            situacao = "revisao_manual" if isinstance(erro, FileNotFoundError) else "erro"
+            s.execute(
+                text(_ENCERRAR_SEM_RESULTADO),
+                atual | {"situacao": situacao, "motivo": "arquivo", "retido": 0},
+            )
+            log.warning("extração %s: arquivo indisponível", atual["id"])
+            return situacao
         estimado = custo(cfg, estimar_entrada(doc["mime"], conteudo), MAX_TOKENS)
         mes = reservar(s, doc["tenant_id"], estimado, cfg.teto)
         if mes is None:
-            id_ = s.execute(
-                text(_GRAVAR),
-                params | {"s": "revisao_manual", "motivo": "teto", "modelo": cfg.modelo, "r": 0},
-            ).scalar_one()
-            log.info("extração %s: teto mensal estourado, revisão manual", str(id_))
+            s.execute(
+                text(_ENCERRAR_SEM_RESULTADO),
+                atual | {"situacao": "revisao_manual", "motivo": "teto", "retido": 0},
+            )
+            log.info("extração %s: teto mensal estourado, revisão manual", atual["id"])
             return "revisao_manual"
-        id_ = s.execute(
-            text(_GRAVAR),
-            params | {"s": "processando", "motivo": None, "modelo": cfg.modelo, "r": estimado},
-        ).scalar_one()
+        s.execute(
+            text(f"UPDATE extracoes_documento SET custo_reservado = :r {_TENTATIVA_ATUAL}"),
+            atual | {"r": estimado},
+        )
         digitado = _digitado(s, doc["tenant_id"], doc["pedido_id"])
 
     try:
         resposta = chamar(cliente, cfg, doc["mime"], conteudo)
     except anthropic.APIError as erro:
+        incerto = isinstance(erro, anthropic.APIConnectionError) or (
+            isinstance(erro, anthropic.APIStatusError)
+            and (erro.status_code == 408 or erro.status_code >= 500)
+        )
+        # Sem uso confirmado, uma cobrança incerta consome a estimativa integral do mês.
+        retido = estimado if incerto else Decimal(0)
         with Session(engine) as s, s.begin():
-            acertar(s, doc["tenant_id"], mes, estimado, Decimal(0))
-            s.execute(
-                text(
-                    "UPDATE extracoes_documento SET situacao = 'erro', motivo = 'api',"
-                    " custo_reservado = 0, atualizado_em = now() WHERE id = :id"
-                ),
-                {"id": id_},
-            )
-        log.warning("extração %s: falha na API (%s)", str(id_), type(erro).__name__)
-        return "erro"
+            encerrada = s.execute(
+                text(_ENCERRAR_SEM_RESULTADO),
+                atual | {"situacao": "erro", "motivo": "api", "retido": retido},
+            ).scalar_one_or_none()
+            acertar(s, doc["tenant_id"], mes, estimado, retido)
+        log.warning("extração %s: falha na API (%s)", atual["id"], type(erro).__name__)
+        return "erro" if encerrada else "substituida"
 
     uso = resposta.usage
     real = custo(cfg, uso.input_tokens, uso.output_tokens)
     extracao, motivo = interpretar(resposta)
     situacao = "concluida" if extracao is not None else "revisao_manual"
-    campos = extracao.model_dump_json(include={"campos"}) if extracao else '{"campos": []}'
     achadas = divergencias(extracao, digitado, hoje or date.today()) if extracao else []
+    campos = []
+    if extracao:
+        divergentes = {d["campo"] for d in achadas}
+        for item in extracao.campos:
+            comparado = (
+                item.campo in COMPARADOS and bool((digitado.get(item.campo) or "").strip())
+            ) or item.campo in {"im_emitida_em", "validade_documento"}
+            campos.append(
+                item.model_dump() | {"verificado": comparado and item.campo not in divergentes}
+            )
     with Session(engine) as s, s.begin():
-        acertar(s, doc["tenant_id"], mes, estimado, real)
-        s.execute(
+        encerrada = s.execute(
             text(
                 "UPDATE extracoes_documento SET situacao = :s, motivo = :motivo,"
-                " campos = CAST(:campos AS jsonb) -> 'campos',"
-                " divergencias = CAST(:div AS jsonb), tokens_entrada = :te, tokens_saida = :ts,"
-                " custo = :c, atualizado_em = now() WHERE id = :id"
+                " campos = CAST(:campos AS jsonb), divergencias = CAST(:div AS jsonb),"
+                " tokens_entrada = :te, tokens_saida = :ts, custo = :c, atualizado_em = now() "
+                f"{_TENTATIVA_ATUAL} RETURNING situacao"
             ),
-            {
-                "id": id_,
+            atual
+            | {
                 "s": situacao,
                 "motivo": motivo,
-                "campos": campos,
+                "campos": json.dumps(campos),
                 "div": json.dumps(achadas),
                 "te": uso.input_tokens,
                 "ts": uso.output_tokens,
                 "c": real,
             },
-        )
-    log.info("extração %s: %s", str(id_), situacao if motivo is None else f"{situacao} ({motivo})")
+        ).scalar_one_or_none()
+        # Cada requisição acerta sua própria reserva, mesmo se a extração já avançou.
+        acertar(s, doc["tenant_id"], mes, estimado, real)
+    if encerrada is None:
+        return "substituida"
+    log.info(
+        "extração %s: %s", atual["id"], situacao if motivo is None else f"{situacao} ({motivo})"
+    )
     return situacao
 
 
@@ -363,10 +416,27 @@ def processar(engine: Engine, cliente: Cliente, cfg: Config, limite: int) -> dic
     return totais
 
 
+def silenciar_logs_sdk() -> None:
+    nomes = ("anthropic", "httpx", "httpx2", "httpcore", "pypdf")
+    for nome in nomes:
+        logger = logging.getLogger(nome)
+        logger.disabled = True
+        logger.setLevel(logging.CRITICAL if nome == "pypdf" else logging.CRITICAL + 1)
+        logger.propagate = False
+    for nome in list(logging.Logger.manager.loggerDict):
+        if nome.startswith(tuple(prefixo + "." for prefixo in nomes)):
+            logging.getLogger(nome).disabled = True
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--limite", type=int, default=10)
     args = parser.parse_args(argv)
+    chave = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+    if not chave:
+        print("Defina ANTHROPIC_API_KEY.", file=sys.stderr)
+        return 2
+    silenciar_logs_sdk()
     url = get_settings().migration_database_url
     if not url:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
@@ -378,7 +448,10 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
     try:
-        totais = processar(engine, anthropic.Anthropic(), cfg, args.limite)
+        with anthropic.Anthropic(
+            api_key=chave, auth_token=None, credentials=None, max_retries=0
+        ) as cliente:
+            totais = processar(engine, cliente, cfg, args.limite)
     finally:
         engine.dispose()
     print("Extrações: " + (", ".join(f"{k} {v}" for k, v in sorted(totais.items())) or "nada"))

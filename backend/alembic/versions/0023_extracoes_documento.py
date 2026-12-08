@@ -1,12 +1,12 @@
 """extração de documentos com IA (spec 017h, F3): extrações, orçamento mensal e revisão
 
-Revision ID: 0022
-Revises: 0021
+Revision ID: 0023
+Revises: 0022
 Create Date: 2026-12-08
 
 - extracoes_documento: uma por documento; campos [{campo, valor, confianca, trecho}],
   divergências, tokens e custo. Sai junto com o documento (ON DELETE CASCADE: o expurgo da
-  0021 alcança as extrações, regra 16).
+  0022 alcança as extrações, regra 16).
 - orcamento_ia: teto e reservado por tenant e mês. Só o operador (worker) toca.
 - cadastro_ler_extracoes(uuid): gestor/administrativo; audita 'ler_extracao' (D4).
 - cadastro_revisar_extracao(uuid): gestor/administrativo; audita 'revisar_extracao' e devolve o
@@ -20,8 +20,8 @@ from sqlalchemy import text
 
 from alembic import op
 
-revision: str = "0022"
-down_revision: str | None = "0021"
+revision: str = "0023"
+down_revision: str | None = "0022"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -165,7 +165,7 @@ def downgrade() -> None:
         .scalar_one()
     ):
         raise RuntimeError(
-            "Downgrade da 0022 recusado: apagaria extrações e auditoria "
+            "Downgrade da 0023 recusado: apagaria extrações e auditoria "
             "(CRM_PERMITIR_DOWNGRADE_COM_DADOS=1 para confirmar)"
         )
     for assinatura in (REVISAR, LER):
