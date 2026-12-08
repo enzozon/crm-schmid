@@ -4982,6 +4982,59 @@
         }
       }
     },
+    "/publico/cep/{cep}": {
+      "get": {
+        "tags": [
+          "publico"
+        ],
+        "summary": "Consultar Cep",
+        "description": "Consulta CEP sem Turnstile, pois o dado \u00e9 p\u00fablico e a consulta \u00e9 barata.",
+        "operationId": "consultar_cep_publico_cep__cep__get",
+        "parameters": [
+          {
+            "name": "cep",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{8}$",
+              "title": "Cep"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CepSaida"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/publico/requisitos": {
       "get": {
         "tags": [
@@ -5864,6 +5917,45 @@
           "nome"
         ],
         "title": "CandidatoVinculo"
+      },
+      "CepSaida": {
+        "properties": {
+          "cep": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "title": "Cep"
+          },
+          "logradouro": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Logradouro"
+          },
+          "bairro": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Bairro"
+          },
+          "cidade": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Cidade"
+          },
+          "uf": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$",
+            "title": "Uf"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cep",
+          "logradouro",
+          "bairro",
+          "cidade",
+          "uf"
+        ],
+        "title": "CepSaida"
       },
       "CnpjSaida": {
         "properties": {
