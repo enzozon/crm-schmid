@@ -107,6 +107,7 @@ WITH primeiro_envio AS (
     FROM pedido_historico h
     WHERE h.tenant_id = app_current_tenant()
       AND h.para = 'enviado'
+      AND h.origem <> 'importacao'  -- carga histórica da F6 não é envio medido
     GROUP BY h.tenant_id, h.par_id
 ),
 duracoes AS (
