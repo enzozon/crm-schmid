@@ -1277,6 +1277,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cadastros/pedidos/{id}/extracoes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Extracoes
+         * @description Spec 017h: gestor e administrativo; o comercial recebe 403 (D4). Leitura auditada.
+         */
+        get: operations["extracoes_cadastros_pedidos__id__extracoes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cadastros/extracoes/{id}/revisar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revisar Extracao */
+        post: operations["revisar_extracao_cadastros_extracoes__id__revisar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/cadastros/documentos/{id}/link": {
         parameters: {
             query?: never;
@@ -1620,6 +1657,22 @@ export interface components {
             uri_otpauth: string;
             /** Chave Manual */
             chave_manual: string;
+        };
+        /** CampoIA */
+        CampoIA: {
+            /** Campo */
+            campo: string;
+            /** Valor */
+            valor: string;
+            /** Confianca */
+            confianca: number;
+            /** Trecho */
+            trecho: string;
+            /**
+             * Verificado
+             * @default false
+             */
+            verificado: boolean;
         };
         /** Candidato */
         Candidato: {
@@ -2437,6 +2490,19 @@ export interface components {
             /** Decisao */
             decisao: string;
         };
+        /**
+         * DivergenciaIA
+         * @description motivo: diferente (do digitado), antiga (IM > 180 dias), vencido ou ilegivel.
+         */
+        DivergenciaIA: {
+            /** Campo */
+            campo: string;
+            /**
+             * Motivo
+             * @enum {string}
+             */
+            motivo: "diferente" | "antiga" | "vencido" | "ilegivel";
+        };
         /** Documento */
         Documento: {
             /**
@@ -2567,6 +2633,46 @@ export interface components {
         EvolucaoProducao: {
             /** Serie */
             serie: components["schemas"]["EvolucaoPonto"][];
+        };
+        /**
+         * ExtracaoIA
+         * @description Spec 017h: conferência por IA; nunca preenche nada sem revisão humana.
+         */
+        ExtracaoIA: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Documento Id
+             * Format: uuid
+             */
+            documento_id: string;
+            /** Tipo */
+            tipo: string;
+            /**
+             * Situacao
+             * @enum {string}
+             */
+            situacao: "processando" | "concluida" | "revisao_manual" | "erro";
+            /** Motivo */
+            motivo: ("teto" | "esquema" | "recusa" | "api" | "arquivo") | null;
+            /** Modelo */
+            modelo: string;
+            /** Campos */
+            campos: components["schemas"]["CampoIA"][];
+            /** Divergencias */
+            divergencias: components["schemas"]["DivergenciaIA"][];
+            /** Revisado Por Nome */
+            revisado_por_nome: string | null;
+            /** Revisado Em */
+            revisado_em: string | null;
+            /**
+             * Criado Em
+             * Format: date-time
+             */
+            criado_em: string;
         };
         /** Ficha */
         Ficha: {
@@ -8072,6 +8178,110 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    extracoes_cadastros_pedidos__id__extracoes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExtracaoIA"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revisar_extracao_cadastros_extracoes__id__revisar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExtracaoIA"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

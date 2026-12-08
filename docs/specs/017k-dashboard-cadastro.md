@@ -364,12 +364,14 @@ Tabelas internas do banco do CRM: `eventos_portal`, `pedidos_cadastro`, `pedido_
 | `F5-2` | claude (executor) | `backend/app/cadastros/dashboard.py`, `backend/app/cadastros/rotas.py`, `backend/app/cadastros/schemas.py`, `backend/openapi.json`, `frontend/src/api/schema.d.ts`, `backend/tests/test_cadastro_dashboard_api.py` | Rota `GET /api/cadastros/dashboard` com recorte por papel D4, validação de filtros (`422`), teste automatizado batendo cada número com a consulta SQL de referência, isolamento multi-tenant e `test_openapi` verde. |
 | `F5-3` | claude (executor) + revisão UI (agy só leitura) | `frontend/src/pages/cadastros/DashboardCadastroPage.tsx`, `frontend/src/pages/cadastros/DashboardCadastroPage.test.tsx`, rotas e subnavegação de `Cadastros` | Tela `/cadastros/dashboard` com filtros, cards KPI, gráficos ECharts, matriz clicável, respeito visual ao papel (`comercial` sem blocos restritos), estados carregando/vazio/erro; `pnpm lint`, `typecheck` e `vitest` verdes. |
 
-## Dúvidas para o usuário
+## Decisões do usuário (08/12/2026)
 
-1. **D-F5-1 (visibilidade do custo da IA para `administrativo`):** pela tabela D4, o `comercial` nunca vê extrações nem custo da IA. O bloco de **custo da IA / teto mensal** deve aparecer para `gestor` e `administrativo`, ou apenas para `gestor` (por ser informação financeira/orçamentária)?
-2. **D-F5-2 (lista fechada de motivos de recusa):** deseja estruturar um campo `motivo_recusa` ao marcar um par como `recusado`? Se sim, qual lista de códigos/rótulos prefere (ex.: `documentacao_invalida`, `susep_irregular`, `restricao_cadastral`, `ja_cadastrado_outra_assessoria`, `desistencia_corretora`, `outro`)?
-3. **D-F5-3 (padrão de "parados há mais de N dias"):** qual valor padrão prefere para `N` no card/filtro de parados (ex.: 3, 5 ou 7 dias)?
-4. **D-F5-4 (filtro padrão de origem no dashboard):** com o histórico importado da F6 no banco, o dashboard deve abrir filtrando por padrão apenas `origem = 'portal'` (com opção de alternar para `Importado` ou `Todos`)?
+1. **D-F5-1:** custo da IA / teto mensal **só para `gestor`**. `administrativo` e `comercial` recebem `custo_ia: null`.
+2. **D-F5-2:** `motivo_recusa` obrigatório ao marcar `recusado`, lista fechada: `documentacao_incompleta` (Documentação incompleta), `restricao_cadastral` (Restrição cadastral/financeira), `susep_irregular` (SUSEP irregular), `fora_do_perfil` (Fora do perfil da seguradora), `ja_cadastrada` (Corretora já cadastrada), `outro` (Outro, com texto livre curto).
+3. **D-F5-3:** "parado" = **30 dias**, em **dois cartões separados**:
+   - **Pedidos parados:** par de cadastro sem mudança de status há 30 dias (consulta 7 com `N = 30`).
+   - **Corretoras sem produção:** corretora cadastrada (na carteira) sem cotação nem venda registrada há 30 dias, a partir dos dados de produção já importados. Só conta quem já tem ao menos um cadastro concluído.
+4. **D-F5-4 (decisão do orquestrador, revisável):** o dashboard abre em **Todos** (portal + importado), com filtro para alternar.
 
 ## Fora do escopo
 
