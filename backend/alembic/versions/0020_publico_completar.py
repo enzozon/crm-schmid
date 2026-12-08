@@ -11,12 +11,17 @@ Create Date: 2026-12-08
   só para seguradora sem par ativo no CNPJ e sem par neste pedido (regras 3 e 4), sob a mesma
   trava por tenant e CNPJ da publico_criar_pedido. Resposta igual em qualquer caso.
 - Falhas: P0001 'pedido_invalido' com DETAIL = campo; token inválido = DETAIL 'token'.
+- publico_criar_pedido (0017) passa a exigir em p_dados.requisitos_versao a matriz que a API
+  validou: confere com seguradora_config travada (FOR SHARE) depois da trava do CNPJ e grava essa
+  mesma versão; divergência = SQLSTATE 40001 (503 repetir). CREATE OR REPLACE mantém os GRANTs.
+- publico_completar_pedido revalida o token depois da trava (clock_timestamp, FOR UPDATE).
 - crm_publico ganha só EXECUTE nas duas; o inventário da 0017 roda de novo com elas na lista.
 """
 
 import importlib.util
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 from alembic import op
 
@@ -131,6 +136,16 @@ BEGIN
     v_campo := 'seguradoras';
     PERFORM pg_advisory_xact_lock(
         hashtextextended(format('cadastro:%s:%s', v_tenant, v_cnpj), 0));
+    -- revalida depois da trava, com o relógio de agora; FOR UPDATE serializa com a revogação
+    -- (revogação em curso: espera e relê a linha; revogação depois: espera este commit)
+    v_campo := 'token';
+    PERFORM 1 FROM public.pedidos_cadastro c
+     WHERE c.tenant_id = v_tenant AND c.id = v_pedido
+       AND c.token_revogado_em IS NULL AND c.token_expira_em > clock_timestamp()
+       FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'token';
+    END IF;
     v_campo := 'aceite';
     INSERT INTO public.pedido_aceites (tenant_id, pedido_id, termo_versao, itens, texto_sha256,
         seguradoras_ciencia)
@@ -166,13 +181,60 @@ $$;
 """
 
 
-def _inventario() -> str:
-    """Inventário da 0019 com as duas funções novas na lista do que o crm_publico executa."""
-    caminho = Path(__file__).with_name("0019_publico_evento.py")
-    spec = importlib.util.spec_from_file_location("migracao_0019", caminho)
+def _migracao(arquivo: str) -> Any:
+    caminho = Path(__file__).with_name(arquivo)
+    spec = importlib.util.spec_from_file_location(f"migracao_{caminho.stem}", caminho)
     assert spec is not None and spec.loader is not None
     modulo = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(modulo)
+    return modulo
+
+
+def _trocar(sql: str, antigo: str, novo: str) -> str:
+    if sql.count(antigo) != 1:
+        raise RuntimeError("publico_criar_pedido da 0017 mudou: ajuste a 0020")
+    return sql.replace(antigo, novo)
+
+
+def _criar_pedido() -> tuple[str, str]:
+    """(original da 0017, versão da 0020). A 0020 confere, depois da trava, que a matriz validada
+    pela API (`requisitos_versao` em p_dados) é a vigente, trava essas linhas (FOR SHARE) e grava
+    exatamente essa versão: validação e gravação saem do mesmo snapshot (regra 6)."""
+    funcoes: str = _migracao("0017_cadastro_seguradoras.py").FUNCOES
+    inicio = funcoes.index("CREATE FUNCTION public.publico_criar_pedido(")
+    original = funcoes[inicio : funcoes.index("\n$$;\n", inicio) + len("\n$$;\n")]
+    original = _trocar(original, "CREATE FUNCTION", "CREATE OR REPLACE FUNCTION")
+    novo = _trocar(
+        original, "    v_seg text;\nBEGIN", "    v_seg text;\n    v_versoes jsonb;\nBEGIN"
+    )
+    novo = _trocar(
+        novo,
+        "    -- regra 4: CNPJ com par ativo",
+        """    v_campo := 'requisitos';
+    SELECT jsonb_object_agg(g.seguradora, g.versao) INTO v_versoes FROM (
+        SELECT c.seguradora, c.versao FROM public.seguradora_config c
+         WHERE c.tenant_id = v_tenant AND c.seguradora = ANY (v_segs) FOR SHARE) g;
+    IF v_versoes IS DISTINCT FROM p_dados -> 'requisitos_versao' THEN
+        -- a matriz mudou depois da validação: o cliente repete (503 Retry-After)
+        RAISE EXCEPTION 'matriz_mudou' USING ERRCODE = '40001';
+    END IF;
+    -- regra 4: CNPJ com par ativo""",
+    )
+    novo = _trocar(
+        novo,
+        """        (SELECT jsonb_object_agg(c.seguradora, c.versao) FROM public.seguradora_config c
+          WHERE c.tenant_id = v_tenant AND c.seguradora = ANY (v_segs)),""",
+        "        v_versoes,",
+    )
+    return original, novo
+
+
+CRIAR_PEDIDO_0017, CRIAR_PEDIDO = _criar_pedido()
+
+
+def _inventario() -> str:
+    """Inventário da 0019 com as duas funções novas na lista do que o crm_publico executa."""
+    modulo = _migracao("0019_publico_evento.py")
     antigo = "'public.publico_evento(text, text)'::regprocedure::text)"
     novas = "".join(f", 'public.{a}'::regprocedure::text" for a in ASSINATURAS)
     novo = f"'public.publico_evento(text, text)'::regprocedure::text{novas})"
@@ -186,6 +248,7 @@ INVENTARIO = _inventario()
 
 
 def upgrade() -> None:
+    op.execute(CRIAR_PEDIDO)
     op.execute(FUNCOES)
     for assinatura in ASSINATURAS:
         op.execute(f"REVOKE EXECUTE ON FUNCTION public.{assinatura} FROM PUBLIC")
@@ -196,3 +259,4 @@ def upgrade() -> None:
 def downgrade() -> None:
     for assinatura in ASSINATURAS:
         op.execute(f"DROP FUNCTION public.{assinatura}")
+    op.execute(CRIAR_PEDIDO_0017)

@@ -114,6 +114,10 @@ def dados(
         },
     }
     d.update(mudar)
+    # a matriz que a API validou (0020); a semente é a versão 1
+    d.setdefault(
+        "requisitos_versao", {s: 1 for s in d.get("seguradoras") or [] if isinstance(s, str)}
+    )
     return d
 
 
