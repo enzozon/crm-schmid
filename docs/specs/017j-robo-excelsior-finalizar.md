@@ -24,7 +24,7 @@ As regras seguem a numeração da spec 017 (regras 2, 12.4–12.8, 13, 14 e 16; 
      - aceite vigente do pedido com `excelsior` em `pedido_aceites.seguradoras_ciencia` (regra 14; pares importados na F6 sem aceite ficam bloqueados);
      - `seguradora_config.envio_real_ativo = true` para `excelsior` no tenant;
      - canário da `excelsior` em estado saudável (regra 13);
-     - ausência de outra execução ativa (`preparar` ou `finalizar`) ou de execução já com `intencao_clique_em` gravada para o mesmo par.
+     - ausência de outra execução ativa (`preparar` ou `finalizar`) e de execução com `intencao_clique_em` gravada **ainda não reconciliada** para o mesmo par. Depois da reconciliação humana "não houve envio" (regra 4), a execução antiga fica marcada como `reconciliada_em`/`reconciliada_por` (evidência preservada) e deixa de bloquear uma nova confirmação explícita.
 
 2. **Recheque do hash e do modo "cadastro novo" antes de finalizar (regras 12.5, 12.6, 12.8 e D2):**
    - Ao adquirir a tarefa `finalizar` da fila (com lease no worker systemd da F4a), o worker recalcula o `previa_hash` a partir do estado atual do banco antes de abrir o navegador e novamente imediatamente antes do clique.

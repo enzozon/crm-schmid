@@ -79,7 +79,10 @@ SELECT count(*)::bigint AS total,
 FROM pedidos_cadastro
 WHERE tenant_id = app_current_tenant()
   AND (criado_em AT TIME ZONE 'America/Sao_Paulo')::date BETWEEN :de AND :ate
-  AND (:origem IS NULL OR origem = :origem);
+  AND (:origem IS NULL OR origem = :origem)
+  AND (:seguradora IS NULL OR EXISTS (
+        SELECT 1 FROM pedido_seguradoras ps
+        WHERE ps.pedido_id = pedidos_cadastro.id AND ps.seguradora = :seguradora));
 ```
 
 ### 4. Pares por status × seguradora
