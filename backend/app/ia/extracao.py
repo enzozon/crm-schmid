@@ -18,6 +18,7 @@ import logging
 import os
 import re
 import sys
+import warnings
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -97,7 +98,9 @@ def estimar_entrada(mime: str, conteudo: bytes) -> int:
     if mime != "application/pdf":
         return 2000 + 1600
     try:
-        paginas = len(PdfReader(BytesIO(conteudo)).pages)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            paginas = len(PdfReader(BytesIO(conteudo)).pages)
     except Exception:  # PDF ilegível para o pypdf: conta como grande
         paginas = 100
     return 2000 + 3000 * max(paginas, 1)
@@ -414,11 +417,11 @@ def processar(engine: Engine, cliente: Cliente, cfg: Config, limite: int) -> dic
 
 
 def silenciar_logs_sdk() -> None:
-    nomes = ("anthropic", "httpx", "httpx2", "httpcore")
+    nomes = ("anthropic", "httpx", "httpx2", "httpcore", "pypdf")
     for nome in nomes:
         logger = logging.getLogger(nome)
         logger.disabled = True
-        logger.setLevel(logging.CRITICAL + 1)
+        logger.setLevel(logging.CRITICAL if nome == "pypdf" else logging.CRITICAL + 1)
         logger.propagate = False
     for nome in list(logging.Logger.manager.loggerDict):
         if nome.startswith(tuple(prefixo + "." for prefixo in nomes)):

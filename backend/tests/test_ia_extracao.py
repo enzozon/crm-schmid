@@ -293,6 +293,7 @@ def test_worker_sem_chave_nao_inicia(
 def test_worker_chave_explicita_sem_retries_nem_corpo_no_log(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setenv("ANTHROPIC_API_KEY", "chave-ficticia")
     monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "token-ficticio")
@@ -301,6 +302,13 @@ def test_worker_chave_explicita_sem_retries_nem_corpo_no_log(
     monkeypatch.setattr(ia, "get_settings", lambda: SimpleNamespace(migration_database_url="local"))
     monkeypatch.setattr(ia, "sqlalchemy_url", lambda _: "sqlite://")
     corpo = base64.b64encode(INJECAO).decode()
+    trecho_pdf = "ABCDE"
+    pdf_malformado = f"{trecho_pdf}\n%PDF-1.4\n%%EOF\n".encode()
+    caplog.set_level(logging.WARNING, logger="pypdf._reader")
+    assert ia.estimar_entrada("application/pdf", pdf_malformado) == 302_000
+    assert trecho_pdf in caplog.text
+    caplog.clear()
+    capsys.readouterr()
     chamadas = []
 
     def transporte(request: httpx2.Request) -> httpx2.Response:
@@ -322,6 +330,7 @@ def test_worker_chave_explicita_sem_retries_nem_corpo_no_log(
     ) -> dict[str, int]:
         assert cliente.auth_token is None and cliente.credentials is None
         assert cliente.max_retries == 0
+        assert ia.estimar_entrada("application/pdf", pdf_malformado) == 302_000
         with pytest.raises(anthropic.APIConnectionError):
             ia.chamar(cliente, cfg, "application/pdf", INJECAO)
         return {}
@@ -346,6 +355,8 @@ def test_worker_chave_explicita_sem_retries_nem_corpo_no_log(
     assert ia.main([]) == 0
     assert len(chamadas) == 1
     assert corpo not in caplog.text
+    assert trecho_pdf not in caplog.text
+    assert trecho_pdf not in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("pontuacao", ["+", "-", "."])
