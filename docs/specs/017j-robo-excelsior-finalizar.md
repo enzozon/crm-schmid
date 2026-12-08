@@ -89,7 +89,7 @@ Migração própria da F4b (aplicada sobre a migração da F4a; revisão a defin
 | | `evidencia_excluir_em` | `timestamptz` | sim | retenção de 12 meses após último par final (regra 16) |
 | | `motivo_bloqueio` | `text` | sim | `ja_cadastrado_conferir`, `hash_divergente`, `previa_expirada`, `modo_atualizacao_detectado`, `canario_falhou`, `envio_desligado`, `assessoria_nome_vazio`, `erro_pos_clique` |
 | `robo_canario_execucoes` *(nova)* | `id` | `bigint` | não | `GENERATED ALWAYS AS IDENTITY PRIMARY KEY` |
-| | `tenant_id` | `uuid` | não | FK `inquilinos (id)` (ver dúvida D-F4b-3) |
+| | `tenant_id` | `uuid` | não | FK `inquilinos (id)`; RLS de leitura por tenant (D-F4b-3) |
 | | `seguradora` | `text` | não | FK `seguradoras (codigo)` |
 | | `situacao` | `text` | não | `CHECK (situacao IN ('ok', 'falha'))` |
 | | `etapa1_ok` | `boolean` | não | resultado da checagem ao vivo |
@@ -238,7 +238,7 @@ Trocar qualquer item exige migração/teste novos.
 
 - **D-F4b-1:** só o `gestor` reconcilia `envio_indeterminado` (administrativo e comercial: 403).
 - **D-F4b-2:** canário em dias úteis às 08:00 (`crm-robo-canario.timer`, `Persistent=true`; feriados pela tabela existente), unit e timer **desabilitados** (não instalados pelo `instalar.sh`).
-- **D-F4b-3 (DIVERGE da decisão de 08/12, pendente):** implementado como canário **global** por seguradora (`robo_canario_execucoes` sem `tenant_id`; uma falha bloqueia todos os tenants). Canário que nunca rodou conta como não saudável para confirmar/finalizar; só uma falha explícita bloqueia o preparar.
+- **D-F4b-3 (resolvida):** canário **por tenant**, como decidido em 08/12. `robo_canario_execucoes.tenant_id` NOT NULL com FK e RLS (o `crm_app` só lê o próprio tenant); o agendamento (`rodar_todos`) roda uma vez por tenant com a seguradora habilitada (linha em `seguradora_config`) e pula feriados; a falha cancela a fila e bloqueia os disparos só do tenant afetado. Canário que nunca rodou conta como não saudável para confirmar/finalizar; só uma falha explícita bloqueia o preparar.
 - **D-F4b-4:** protocolo lido do texto da página por regex configurável em `valores_fixos.protocolo_regex` (grupo 1); padrão `[Pp]rotocolo:?\s*([A-Za-z0-9./-]{4,60})`. Sem casar em 30 s → `envio_indeterminado`.
 - **D-F4b-5:** lease de 300 s (a da F4a); vencida com intenção gravada → `envio_indeterminado`, sem intenção → `abortada` e o par fica em `pronto_para_envio`. Finalizar nunca é retentada sozinha.
 - **Implementação:**

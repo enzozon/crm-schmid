@@ -184,16 +184,17 @@ def snapshot(engine: Engine, execucao: Execucao) -> tuple[dict[str, Any], bytes,
     return linha.snap, bytes(linha.hash), linha.status
 
 
-def canario_falhou(engine: Engine, seguradora: str = "excelsior") -> bool:
-    """Regra 13 (F4b): canário em falha recusa até o preparar; nunca rodou não bloqueia."""
+def canario_falhou(engine: Engine, tenant: uuid.UUID, seguradora: str = "excelsior") -> bool:
+    """Regra 13 (F4b): canário do tenant em falha recusa o preparar; nunca rodou não bloqueia."""
     with Session(engine) as s:
         return bool(
             s.execute(
                 text(
                     "SELECT coalesce((SELECT situacao = 'falha' FROM robo_canario_execucoes"
-                    " WHERE seguradora = :s ORDER BY executado_em DESC, id DESC LIMIT 1), false)"
+                    " WHERE tenant_id = :t AND seguradora = :s"
+                    " ORDER BY executado_em DESC, id DESC LIMIT 1), false)"
                 ),
-                {"s": seguradora},
+                {"t": tenant, "s": seguradora},
             ).scalar_one()
         )
 
@@ -390,7 +391,7 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
     snap, dados_sha256, status = snapshot(engine, execucao)
     previa: list[dict[str, Any]] | None = None
     try:
-        if canario_falhou(engine):
+        if canario_falhou(engine, execucao.tenant_id):
             raise Parada("bloqueado", "canario_falhou")
         conferir_antes(snap, status)
         previa = preencher(snap)

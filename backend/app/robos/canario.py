@@ -6,20 +6,25 @@ qualquer requisição que não seja GET: nunca prepara de verdade e nunca finali
 Grava o resultado (robo_registrar_canario). Em falha, o banco cancela a fila sem intenção de
 clique e o servidor e o worker passam a recusar disparos até um canário verde.
 
-D-F4b-2/3 (provisórias): dias úteis às 08:00, um resultado global por seguradora.
+D-F4b-2: dias úteis às 08:00 (timer), pulando os feriados de dias_uteis.
+D-F4b-3: uma execução por tenant com a seguradora habilitada (linha em seguradora_config);
+a falha só cancela a fila e bloqueia os disparos do próprio tenant.
 Pendente: issue automática no GitHub (spec 016, regra 7b).
 """
 
 import logging
 import os
 import sys
+import uuid
 from collections.abc import Callable
+from datetime import date
 
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page, Route, sync_playwright
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session
 
+from app.base_corretores.dias_uteis import feriados
 from app.db import sqlalchemy_url
 from app.robos.excelsior import TEXTOS, TIMEOUT_MS
 from app.robos.previa import UrlRecusada, pode_requisitar, validar_url
@@ -74,7 +79,9 @@ def verificar_no_navegador(url: str, app_env: str) -> Verificar:
     return verificar
 
 
-def rodar(engine: Engine, verificar: Verificar, seguradora: str = "excelsior") -> str:
+def rodar(
+    engine: Engine, verificar: Verificar, tenant: uuid.UUID, seguradora: str = "excelsior"
+) -> str:
     """'ok' ou 'falha'; o resultado vai para o banco."""
     erro: str | None = None
     try:
@@ -86,8 +93,9 @@ def rodar(engine: Engine, verificar: Verificar, seguradora: str = "excelsior") -
     situacao = "ok" if etapa1_ok and fixtures_ok else "falha"
     with Session(engine) as s, s.begin():
         s.execute(
-            text("SELECT robo_registrar_canario(:seg, :sit, :e1, :fx, :falhos, :erro)"),
+            text("SELECT robo_registrar_canario(:t, :seg, :sit, :e1, :fx, :falhos, :erro)"),
             {
+                "t": tenant,
                 "seg": seguradora,
                 "sit": situacao,
                 "e1": etapa1_ok,
@@ -96,8 +104,37 @@ def rodar(engine: Engine, verificar: Verificar, seguradora: str = "excelsior") -
                 "erro": erro,
             },
         )
-    log.info("canário %s: %s (%d seletores faltando)", seguradora, situacao, len(faltando))
+    log.info(
+        "canário %s tenant %s: %s (%d seletores faltando)",
+        seguradora,
+        tenant,
+        situacao,
+        len(faltando),
+    )
     return situacao
+
+
+def tenants_habilitados(engine: Engine, seguradora: str = "excelsior") -> list[uuid.UUID]:
+    with Session(engine) as s:
+        return list(
+            s.execute(
+                text("SELECT tenant_id FROM seguradora_config WHERE seguradora = :s ORDER BY 1"),
+                {"s": seguradora},
+            ).scalars()
+        )
+
+
+def dia_util(dia: date) -> bool:
+    return dia.weekday() < 5 and dia not in feriados(dia.year)
+
+
+def rodar_todos(
+    engine: Engine, verificar: Verificar, seguradora: str = "excelsior"
+) -> dict[uuid.UUID, str]:
+    """Uma execução por tenant habilitado; a falha de um não impede os outros."""
+    return {
+        t: rodar(engine, verificar, t, seguradora) for t in tenants_habilitados(engine, seguradora)
+    }
 
 
 def main() -> int:
@@ -110,9 +147,12 @@ def main() -> int:
     except UrlRecusada as erro:
         print(f"EXCELSIOR_URL recusada: {erro}", file=sys.stderr)
         return 2
+    if not dia_util(date.today()):
+        log.info("canário: hoje não é dia útil")
+        return 0
     engine = create_engine(sqlalchemy_url(settings.migration_database_url), hide_parameters=True)
     try:
-        return 0 if rodar(engine, verificar) == "ok" else 1
+        return 0 if all(v == "ok" for v in rodar_todos(engine, verificar).values()) else 1
     finally:
         engine.dispose()
 

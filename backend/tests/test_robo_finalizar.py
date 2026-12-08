@@ -7,6 +7,7 @@ nunca dados reais. Sem navegador, o "finalizar" é uma função falsa que conta 
 import threading
 import uuid
 from collections.abc import Callable
+from datetime import date
 from typing import Any
 
 import pytest
@@ -16,6 +17,7 @@ from sqlalchemy.exc import DBAPIError, ProgrammingError
 from app.robos import canario, finalizar
 from app.robos import excelsior as robo
 from app.robos.previa import UrlRecusada
+from tests.conftest import criar_inquilino
 from tests.test_producao_db import Pessoa
 from tests.test_producao_db import equipe as equipe
 from tests.test_publico_documentos import interno
@@ -47,7 +49,8 @@ def ligar(owner_engine: Engine, canario_ok: bool = True) -> None:
     _owner(owner_engine, "UPDATE seguradora_config SET envio_real_ativo = true")
     _owner(
         owner_engine,
-        "SELECT robo_registrar_canario('excelsior', :s, :ok, true, '{}', NULL)",
+        "SELECT robo_registrar_canario(tenant_id, 'excelsior', :s, :ok, true, '{}', NULL)"
+        " FROM seguradora_config WHERE seguradora = 'excelsior'",
         s="ok" if canario_ok else "falha",
         ok=canario_ok,
     )
@@ -205,9 +208,11 @@ def test_cnpj_cadastrado_entre_preparar_e_finalizar(
 
 @pytest.mark.navegador
 @pytest.mark.usefixtures("chromium")
-def test_canario_na_pagina_falsa_nao_envia_nada(falsa: Falsa, owner_engine: Engine) -> None:
+def test_canario_na_pagina_falsa_nao_envia_nada(
+    falsa: Falsa, owner_engine: Engine, tenant: uuid.UUID
+) -> None:
     verificar = canario.verificar_no_navegador(url_da(falsa), "test")
-    assert canario.rodar(owner_engine, verificar) == "ok"
+    assert canario.rodar(owner_engine, verificar, tenant) == "ok"
     assert falsa.chamadas == []  # nenhum POST: não digita, não clica
 
 
@@ -504,7 +509,8 @@ def test_canario_falha_cancela_fila_e_bloqueia(
     assert (
         confirmar(equipe["gestor"], pronta, previa_de(equipe["gestor"], pronta)).status_code == 202
     )
-    assert canario.rodar(owner_engine, lambda: ["#finalizar"]) == "falha"
+    t1 = equipe["gestor"].tenant
+    assert canario.rodar(owner_engine, lambda: ["#finalizar"], t1) == "falha"
     linha = exec_final(owner_engine)
     assert (linha["situacao"], linha["motivo"]) == ("cancelada", "canario_falhou")
     historico = _owner(
@@ -524,8 +530,87 @@ def test_canario_falha_cancela_fila_e_bloqueia(
     assert gestor.post(f"/cadastros/pares/{pronta}/robo").status_code == 201
     assert robo.processar_um(owner_engine, lambda snap: []) == "bloqueado"
     # canário verde de novo libera, sem mexer no envio real
-    assert canario.rodar(owner_engine, lambda: []) == "ok"
+    assert canario.rodar(owner_engine, lambda: [], t1) == "ok"
     assert interno(equipe["gestor"]).get("/cadastros/robo/canario").json()["saudavel"] is True
+
+
+def _habilitar_excelsior(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    _owner(
+        owner_engine,
+        "INSERT INTO seguradora_config (tenant_id, seguradora) VALUES (:t, 'excelsior')",
+        t=tenant,
+    )
+
+
+def test_canario_falha_de_um_tenant_nao_bloqueia_outro(
+    pronta: str, owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    t1, t2 = equipe["gestor"].tenant, equipe["gestor_t2"].tenant
+    _habilitar_excelsior(owner_engine, t2)
+    ligar(owner_engine)
+    assert (
+        confirmar(equipe["gestor"], pronta, previa_de(equipe["gestor"], pronta)).status_code == 202
+    )
+    # B falha: a fila de A segue pendente e A continua saudável
+    assert canario.rodar(owner_engine, lambda: ["#finalizar"], t2) == "falha"
+    assert exec_final(owner_engine)["situacao"] == "pendente"
+    assert not robo.canario_falhou(owner_engine, t1)
+    assert robo.canario_falhou(owner_engine, t2)
+    assert interno(equipe["gestor"]).get("/cadastros/robo/canario").json()["saudavel"] is True
+    estado_b = interno(equipe["gestor_t2"]).get("/cadastros/robo/canario").json()
+    assert estado_b["saudavel"] is False
+    assert estado_b["ultima_execucao"]["seletores_falhos"] == ["#finalizar"]
+
+
+def test_agendamento_cria_uma_execucao_por_tenant(
+    owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    t1, t2 = equipe["gestor"].tenant, equipe["gestor_t2"].tenant
+    sem_robo = criar_inquilino(owner_engine, "Sem robo")
+    _habilitar_excelsior(owner_engine, t2)
+    chamadas: list[int] = []
+
+    def verificar() -> list[str]:
+        chamadas.append(1)
+        return []
+
+    assert canario.rodar_todos(owner_engine, verificar) == {t1: "ok", t2: "ok"}
+    assert len(chamadas) == 2
+    linhas = _owner(
+        owner_engine,
+        "SELECT tenant_id, count(*) AS n FROM robo_canario_execucoes GROUP BY 1",
+    ).all()
+    assert {(r.tenant_id, r.n) for r in linhas} == {(t1, 1), (t2, 1)}
+    assert sem_robo not in {r.tenant_id for r in linhas}
+
+
+def test_canario_so_em_dia_util() -> None:
+    assert canario.dia_util(date(2026, 12, 8))
+    assert not canario.dia_util(date(2026, 12, 12))  # sábado
+    assert not canario.dia_util(date(2026, 12, 25))  # Natal
+
+
+def test_rls_do_canario_isola_tenant(
+    owner_engine: Engine, app_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    t1, t2 = equipe["gestor"].tenant, equipe["gestor_t2"].tenant
+    for t, situacao in ((t1, "ok"), (t2, "falha")):
+        _owner(
+            owner_engine,
+            "SELECT robo_registrar_canario(:t, 'excelsior', :s, :ok, true, '{}', NULL)",
+            t=t,
+            s=situacao,
+            ok=situacao == "ok",
+        )
+    casos: list[tuple[uuid.UUID | None, list[str]]] = [(t1, ["ok"]), (t2, ["falha"]), (None, [])]
+    for quem, esperado in casos:
+        with app_engine.begin() as conn:
+            if quem is not None:
+                conn.execute(text("SELECT set_config('app.tenant', :t, true)"), {"t": str(quem)})
+            vistos = conn.execute(text("SELECT situacao FROM robo_canario_execucoes")).scalars()
+            assert list(vistos) == esperado
+    with app_engine.begin() as conn, pytest.raises(ProgrammingError):
+        conn.execute(text("DELETE FROM robo_canario_execucoes"))
 
 
 def test_canario_sem_execucao_nao_e_saudavel(equipe: dict[str, Pessoa]) -> None:
@@ -569,11 +654,11 @@ def test_rls_e_funcoes_do_worker(
     assert outro.post(f"/cadastros/pares/{confirmada}/reconciliar", json=reconc).status_code == 404
     zero = "'\\x" + "00" * 32 + "'"
     for sql in (
-        "SELECT 1 FROM robo_canario_execucoes",
         f"SELECT robo_registrar_intencao_clique(gen_random_uuid(), gen_random_uuid(), {zero})",
         "SELECT robo_concluir_finalizacao(gen_random_uuid(), gen_random_uuid(), 'x')",
         "SELECT robo_marcar_indeterminado(gen_random_uuid(), 'x')",
-        "SELECT robo_registrar_canario('excelsior', 'ok', true, true, '{}', NULL)",
+        "SELECT robo_registrar_canario(gen_random_uuid(), 'excelsior', 'ok', true, true, '{}',"
+        " NULL)",
         "SELECT robo_expurgar_execucoes(12)",
         f"SELECT robo_motivo_finalizar(gen_random_uuid(), gen_random_uuid(), {zero})",
     ):

@@ -7,7 +7,7 @@ Create Date: 2026-12-08
 - robo_execucoes ganha a aprovação do gestor (presa ao hash da prévia), a intenção de clique
   (gravada em COMMIT próprio antes de "Finalizar"), o protocolo e a reconciliação humana.
   A aprovação e a intenção são imutáveis depois de gravadas (evidência preservada).
-- robo_canario_execucoes: canário GLOBAL por seguradora (decisão provisória D-F4b-3).
+- robo_canario_execucoes: canário por tenant e seguradora (D-F4b-3, decisão de 08/12), com RLS.
 - robo_motivo_finalizar: as pré-condições comuns (status, envio real, canário, prazo, hash).
 - robo_confirmar_envio: só gestor; cria a execução 'finalizar'; audita 'confirmar_envio'.
 - robo_alterar_ativacao: só gestor; liga/desliga envio_real_ativo (versionado e auditado);
@@ -63,12 +63,12 @@ APP = (
     "cadastro_canario(text)",
 )
 OPERADOR = (
-    "robo_canario_ok(text)",
+    "robo_canario_ok(uuid, text)",
     "robo_motivo_finalizar(uuid, uuid, bytea)",
     "robo_registrar_intencao_clique(uuid, uuid, bytea)",
     "robo_concluir_finalizacao(uuid, uuid, text)",
     "robo_marcar_indeterminado(uuid, text)",
-    "robo_registrar_canario(text, text, boolean, boolean, text[], text)",
+    "robo_registrar_canario(uuid, text, text, boolean, boolean, text[], text)",
     "robo_expurgar_execucoes(integer)",
     "robo_finalizacao_imutavel()",
 )
@@ -121,9 +121,10 @@ $$;
 CREATE TRIGGER robo_finalizacao_imutavel BEFORE UPDATE ON robo_execucoes
     FOR EACH ROW EXECUTE FUNCTION public.robo_finalizacao_imutavel();
 
--- D-F4b-3 (provisória): o site é o mesmo para todos, então o canário é global
+-- D-F4b-3 (08/12): um resultado por tenant; a falha de um tenant não bloqueia os outros
 CREATE TABLE robo_canario_execucoes (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    tenant_id uuid NOT NULL REFERENCES inquilinos (id),
     seguradora text NOT NULL REFERENCES seguradoras (codigo),
     situacao text NOT NULL CHECK (situacao IN ('ok', 'falha')),
     etapa1_ok boolean NOT NULL,
@@ -134,16 +135,17 @@ CREATE TABLE robo_canario_execucoes (
     executado_em timestamptz NOT NULL DEFAULT now(),
     CHECK ((situacao = 'ok') = (etapa1_ok AND fixtures_ok))
 );
-CREATE INDEX robo_canario_ultima ON robo_canario_execucoes (seguradora, executado_em DESC, id);
+CREATE INDEX robo_canario_ultima
+    ON robo_canario_execucoes (tenant_id, seguradora, executado_em DESC, id);
 """
 
 FUNCOES = """
-CREATE FUNCTION public.robo_canario_ok(p_seguradora text)
+CREATE FUNCTION public.robo_canario_ok(p_tenant uuid, p_seguradora text)
 RETURNS boolean
 LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
     -- nunca rodou = não saudável (conservador)
     SELECT coalesce((SELECT c.situacao = 'ok' FROM public.robo_canario_execucoes c
-                      WHERE c.seguradora = p_seguradora
+                      WHERE c.tenant_id = p_tenant AND c.seguradora = p_seguradora
                       ORDER BY c.executado_em DESC, c.id DESC LIMIT 1), false)
 $$;
 
@@ -171,7 +173,7 @@ BEGIN
                       WHERE g.tenant_id = p_tenant AND g.seguradora = v_seguradora), false) THEN
         RETURN 'envio_real_desligado';
     END IF;
-    IF NOT public.robo_canario_ok(v_seguradora) THEN
+    IF NOT public.robo_canario_ok(p_tenant, v_seguradora) THEN
         RETURN 'canario_falhou';
     END IF;
     IF NOT coalesce((public.robo_snapshot(p_tenant, v_previa.par_id)
@@ -396,25 +398,26 @@ END;
 $$;
 
 CREATE FUNCTION public.robo_registrar_canario(
-    p_seguradora text, p_situacao text, p_etapa1_ok boolean, p_fixtures_ok boolean,
+    p_tenant uuid, p_seguradora text, p_situacao text, p_etapa1_ok boolean, p_fixtures_ok boolean,
     p_seletores text[], p_erro text)
 RETURNS bigint
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
     v_id bigint;
 BEGIN
-    INSERT INTO public.robo_canario_execucoes (seguradora, situacao, etapa1_ok, fixtures_ok,
-                                               seletores_falhos, erro_resumo)
-    VALUES (p_seguradora, p_situacao, p_etapa1_ok, p_fixtures_ok,
+    INSERT INTO public.robo_canario_execucoes (tenant_id, seguradora, situacao, etapa1_ok,
+                                               fixtures_ok, seletores_falhos, erro_resumo)
+    VALUES (p_tenant, p_seguradora, p_situacao, p_etapa1_ok, p_fixtures_ok,
             coalesce(p_seletores, '{}'), left(p_erro, 200))
     RETURNING id INTO v_id;
     IF p_situacao = 'falha' THEN
-        -- regra 13: a fila volta para o manual (as que já clicaram seguem o seu desfecho)
+        -- regra 13: a fila do tenant volta para o manual (as que já clicaram seguem o desfecho)
         WITH canceladas AS (
             UPDATE public.robo_execucoes e
                SET situacao = 'cancelada', motivo = 'canario_falhou', concluido_em = now()
               FROM public.pedido_seguradoras s
-             WHERE e.situacao = 'pendente' AND e.intencao_clique_em IS NULL
+             WHERE e.tenant_id = p_tenant
+               AND e.situacao = 'pendente' AND e.intencao_clique_em IS NULL
                AND s.tenant_id = e.tenant_id AND s.id = e.par_id
                AND s.seguradora = p_seguradora
             RETURNING e.tenant_id, e.par_id
@@ -554,17 +557,19 @@ RETURNS TABLE (saudavel boolean, situacao text, etapa1_ok boolean, fixtures_ok b
                seletores_falhos text[], executado_em timestamptz)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 #variable_conflict use_column
+DECLARE
+    v_tenant uuid := public.app_current_tenant();
 BEGIN
-    IF public.app_current_papel() IS NULL THEN
+    IF public.app_current_papel() IS NULL OR v_tenant IS NULL THEN
         RAISE EXCEPTION 'sem permissão' USING ERRCODE = '42501';
     END IF;
     RETURN QUERY
-        SELECT public.robo_canario_ok(p_seguradora), c.situacao, c.etapa1_ok, c.fixtures_ok,
-               c.seletores_falhos, c.executado_em
+        SELECT public.robo_canario_ok(v_tenant, p_seguradora), c.situacao, c.etapa1_ok,
+               c.fixtures_ok, c.seletores_falhos, c.executado_em
           FROM (SELECT 1) um
           LEFT JOIN LATERAL (
               SELECT * FROM public.robo_canario_execucoes x
-               WHERE x.seguradora = p_seguradora
+               WHERE x.tenant_id = v_tenant AND x.seguradora = p_seguradora
                ORDER BY x.executado_em DESC, x.id DESC LIMIT 1) c ON true;
 END;
 $$;
@@ -588,6 +593,12 @@ def upgrade() -> None:
     )
     op.execute("REVOKE ALL ON robo_canario_execucoes FROM crm_app")
     op.execute("REVOKE ALL ON SEQUENCE robo_canario_execucoes_id_seq FROM crm_app")
+    # leitura do app só do próprio tenant (a tela usa cadastro_canario)
+    op.execute(
+        "CREATE POLICY robo_canario_ver ON robo_canario_execucoes FOR SELECT TO crm_app"
+        " USING (tenant_id = (SELECT app_current_tenant()))"
+    )
+    op.execute("GRANT SELECT ON robo_canario_execucoes TO crm_app")
     op.execute(_check(ACOES))
     op.execute(FUNCOES)
     op.execute(LER_PREVIA)
