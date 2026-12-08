@@ -72,7 +72,7 @@ o down apaga as quatro funções.
 | Método | Rota | Permissão | Request | Response | Erros |
 |---|---|---|---|---|---|
 | POST | `/api/publico/documentos?tipo=&extensao=` | token + Turnstile | corpo bruto (o arquivo) | 201 `{id}` | 403, 413, 422 `{campo}`, 429, 503 |
-| POST | `/api/cadastros/documentos/{id}/link` | gestor, administrativo | — | `{url, expira_em}` | 403, 404 |
+| POST | `/api/cadastros/documentos/{id}/link` | gestor, administrativo | — | `{caminho, expira_em_segundos}` | 403, 404 |
 | GET | `/api/cadastros/documentos/baixar/{token}` | mesma sessão e usuário | — | o arquivo (anexo) | 403, 404 |
 
 `campo` do 422 público: `token`, `tipo`, `extensao`, `arquivo` ou `cota`. Nenhuma resposta ecoa
@@ -90,7 +90,7 @@ nome, conteúdo ou hash do arquivo.
 - Cota do tipo ou do pedido estourada → 422 `cota`, nada gravado.
 - Disco com menos de 1 GB livre → 503 `sem_espaco`.
 - Link interno usado duas vezes, depois de 5 min, por outro usuário ou outra sessão → 404.
-- Linha sem arquivo (disco perdido) → 404 no download, com a leitura auditada.
+- Linha sem arquivo (disco perdido) → 404 no download.
 
 ## Permissões
 - Público: só as duas `publico_*` pelo `crm_publico`; o tenant vem de `portal_inquilino`.
