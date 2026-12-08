@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from app.corretores.schemas import cnpj_valido
+from app.publico import cep as consulta_cep
 from app.publico import cnpj as consulta_cnpj
 from app.publico import documentos as docs
 from app.publico.aceite import TERMO_VERSAO, sha256_aceite
@@ -45,6 +46,8 @@ ROTAS_STREAMING = frozenset({"/publico/documentos"})
 MINUTO = 60.0
 
 LIMITES = {
+    "cep_ip": Limite(10, MINUTO),
+    "cep_global": Limite(60, MINUTO),
     "cnpj_ip": Limite(10, MINUTO),
     "cnpj_cnpj": Limite(5, MINUTO),
     "cnpj_global": Limite(60, MINUTO),
@@ -111,6 +114,22 @@ async def autopreencher(
     exigir(LIMITES["cnpj_cnpj"], cnpj)
     saida = await run_in_threadpool(consulta_cnpj.consultar, cnpj)
     if saida is None:
+        raise HTTPException(503, detail="ocupado", headers={"Retry-After": "5"})
+    return saida
+
+
+@router.get("/cep/{cep}", responses={404: {}})
+async def consultar_cep(
+    request: Request, cep: Annotated[str, Path(pattern=r"^[0-9]{8}$")]
+) -> consulta_cep.CepSaida:
+    """Consulta CEP sem Turnstile, pois o dado é público e a consulta é barata."""
+
+    exigir(LIMITES["cep_ip"], ip_publico(request))
+    exigir(LIMITES["cep_global"], "*")
+    saida = await consulta_cep.consultar(cep)
+    if saida == "ausente":
+        raise HTTPException(404, detail="cep_nao_encontrado")
+    if saida == "falha":
         raise HTTPException(503, detail="ocupado", headers={"Retry-After": "5"})
     return saida
 
