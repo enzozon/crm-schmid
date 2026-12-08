@@ -4985,6 +4985,140 @@
         }
       }
     },
+    "/publico/pedidos": {
+      "post": {
+        "tags": [
+          "publico"
+        ],
+        "summary": "Criar Pedido",
+        "description": "Regras 3\u20136 e 14 (spec 017f). Resposta igual com ou sem pedido anterior do CNPJ (regra\n4); o token \"completar\" sai s\u00f3 aqui, uma vez (D8), e o banco guarda s\u00f3 o hash.",
+        "operationId": "criar_pedido_publico_pedidos_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PedidoEntrada"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PedidoCriado"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/publico/completar/ler": {
+      "post": {
+        "tags": [
+          "publico"
+        ],
+        "summary": "Ler Completar",
+        "description": "Token no corpo (nunca no caminho nem na query): s\u00f3 diz se o link vale e at\u00e9 quando.",
+        "operationId": "ler_completar_publico_completar_ler_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompletarLer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompletarValido"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/publico/completar": {
+      "post": {
+        "tags": [
+          "publico"
+        ],
+        "summary": "Completar",
+        "description": "S\u00f3 adiciona seguradoras ao pedido do token, com aceite pr\u00f3prio (regras 5 e 14).\nA resposta n\u00e3o diz se algum par foi criado.",
+        "operationId": "completar_publico_completar_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompletarEntrada"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "429": {
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "summary": "Health",
@@ -5028,7 +5162,49 @@
         ],
         "title": "AceitarConviteIn"
       },
-      "Aceite": {
+      "Aceite-Input": {
+        "properties": {
+          "termo_versao": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Termo Versao"
+          },
+          "itens": {
+            "items": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "Itens"
+          },
+          "texto_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Texto Sha256"
+          },
+          "seguradoras_ciencia": {
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9_-]{1,40}$"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "title": "Seguradoras Ciencia"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "termo_versao",
+          "itens",
+          "texto_sha256",
+          "seguradoras_ciencia"
+        ],
+        "title": "Aceite"
+      },
+      "Aceite-Output": {
         "properties": {
           "id": {
             "type": "string",
@@ -5267,6 +5443,85 @@
           "ip_truncado"
         ],
         "title": "AuditoriaItem"
+      },
+      "Bancario": {
+        "properties": {
+          "banco_codigo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 10
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Banco Codigo"
+          },
+          "agencia": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agencia"
+          },
+          "conta": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 30
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conta"
+          },
+          "digito": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 5
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Digito"
+          },
+          "pix_tipo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pix Tipo"
+          },
+          "pix_chave": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pix Chave"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Bancario"
       },
       "Bancarios": {
         "properties": {
@@ -6284,6 +6539,65 @@
           "competencia"
         ],
         "title": "CompetenciaPortal"
+      },
+      "CompletarEntrada": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "title": "Token"
+          },
+          "seguradoras": {
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9_-]{1,40}$"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "minItems": 1,
+            "title": "Seguradoras"
+          },
+          "aceite": {
+            "$ref": "#/components/schemas/Aceite-Input"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "token",
+          "seguradoras",
+          "aceite"
+        ],
+        "title": "CompletarEntrada"
+      },
+      "CompletarLer": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "title": "Token"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "title": "CompletarLer"
+      },
+      "CompletarValido": {
+        "properties": {
+          "expira_em": {
+            "type": "string",
+            "title": "Expira Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "expira_em"
+        ],
+        "title": "CompletarValido",
+        "description": "S\u00f3 a validade do link: nunca os dados j\u00e1 enviados (regra 5)."
       },
       "Config": {
         "properties": {
@@ -11422,7 +11736,7 @@
           "aceite": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Aceite"
+                "$ref": "#/components/schemas/Aceite-Output"
               },
               {
                 "type": "null"
@@ -11482,6 +11796,283 @@
           "documentos"
         ],
         "title": "Pedido"
+      },
+      "PedidoCriado": {
+        "properties": {
+          "protocolo": {
+            "type": "string",
+            "title": "Protocolo"
+          },
+          "token": {
+            "type": "string",
+            "title": "Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "protocolo",
+          "token"
+        ],
+        "title": "PedidoCriado",
+        "description": "Sempre o mesmo formato, com ou sem duplicado (regra 4). O token s\u00f3 sai aqui (D8)."
+      },
+      "PedidoEntrada": {
+        "properties": {
+          "cnpj": {
+            "type": "string",
+            "pattern": "^\\d{14}$",
+            "title": "Cnpj"
+          },
+          "razao_social": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Razao Social"
+          },
+          "susep": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Susep"
+          },
+          "cep": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cep"
+          },
+          "logradouro": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logradouro"
+          },
+          "numero": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Numero"
+          },
+          "complemento": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Complemento"
+          },
+          "bairro": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bairro"
+          },
+          "cidade": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cidade"
+          },
+          "uf": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uf"
+          },
+          "contato_nome": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contato Nome"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "telefone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Telefone"
+          },
+          "whatsapp": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Whatsapp"
+          },
+          "inscricao_municipal": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inscricao Municipal"
+          },
+          "multicalculo": {
+            "items": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Multicalculo",
+            "default": []
+          },
+          "foco": {
+            "items": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Foco",
+            "default": []
+          },
+          "producao_ano": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Producao Ano"
+          },
+          "simples": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Simples"
+          },
+          "aliquota_iss": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 5.0,
+                "minimum": 0.01
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aliquota Iss"
+          },
+          "autopreenchimento_falhou": {
+            "type": "boolean",
+            "title": "Autopreenchimento Falhou",
+            "default": false
+          },
+          "seguradoras": {
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9_-]{1,40}$"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "minItems": 1,
+            "title": "Seguradoras"
+          },
+          "bancario": {
+            "$ref": "#/components/schemas/Bancario"
+          },
+          "aceite": {
+            "$ref": "#/components/schemas/Aceite-Input"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "cnpj",
+          "razao_social",
+          "seguradoras",
+          "bancario",
+          "aceite"
+        ],
+        "title": "PedidoEntrada"
       },
       "PreviaImportacao": {
         "properties": {
