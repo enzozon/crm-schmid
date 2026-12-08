@@ -4340,6 +4340,7 @@
                 {
                   "enum": [
                     "pendente",
+                    "solicitado",
                     "documentacao_incompleta",
                     "em_analise",
                     "pronto_para_envio",
@@ -5766,6 +5767,7 @@
             "type": "string",
             "enum": [
               "pendente",
+              "solicitado",
               "documentacao_incompleta",
               "em_analise",
               "pronto_para_envio",
@@ -10588,6 +10590,7 @@
                 "type": "string",
                 "enum": [
                   "pendente",
+                  "solicitado",
                   "documentacao_incompleta",
                   "em_analise",
                   "pronto_para_envio",
@@ -10608,6 +10611,7 @@
             "type": "string",
             "enum": [
               "pendente",
+              "solicitado",
               "documentacao_incompleta",
               "em_analise",
               "pronto_para_envio",
@@ -11028,6 +11032,7 @@
             "type": "string",
             "enum": [
               "pendente",
+              "solicitado",
               "documentacao_incompleta",
               "em_analise",
               "pronto_para_envio",
@@ -12181,6 +12186,7 @@
             "type": "string",
             "enum": [
               "pendente",
+              "solicitado",
               "documentacao_incompleta",
               "em_analise",
               "pronto_para_envio",
@@ -12289,6 +12295,7 @@
             "type": "string",
             "enum": [
               "pendente",
+              "solicitado",
               "documentacao_incompleta",
               "em_analise",
               "pronto_para_envio",
@@ -14609,6 +14616,7 @@
             "type": "string",
             "enum": [
               "pendente",
+              "solicitado",
               "documentacao_incompleta",
               "em_analise",
               "pronto_para_envio",

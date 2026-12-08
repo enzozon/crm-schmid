@@ -1634,7 +1634,7 @@ export interface components {
              * Para
              * @enum {string}
              */
-            para: "pendente" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
+            para: "pendente" | "solicitado" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
             /** Observacao */
             observacao?: string | null;
             /** Motivo Recusa */
@@ -3021,12 +3021,12 @@ export interface components {
              */
             par_id: string;
             /** De */
-            de: ("pendente" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado") | null;
+            de: ("pendente" | "solicitado" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado") | null;
             /**
              * Para
              * @enum {string}
              */
-            para: "pendente" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
+            para: "pendente" | "solicitado" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
             /** Usuario Id */
             usuario_id: string | null;
             /**
@@ -3158,7 +3158,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "pendente" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
+            status: "pendente" | "solicitado" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
             /**
              * Atualizado Em
              * Format: date-time
@@ -3519,7 +3519,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "pendente" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
+            status: "pendente" | "solicitado" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
             /** Responsavel Id */
             responsavel_id: string | null;
             /** Protocolo Seguradora */
@@ -3559,7 +3559,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "pendente" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
+            status: "pendente" | "solicitado" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
             /** Responsavel Id */
             responsavel_id: string | null;
             /** Protocolo Seguradora */
@@ -4244,7 +4244,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "pendente" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
+            status: "pendente" | "solicitado" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
             /** Total */
             total: number;
         };
@@ -8132,7 +8132,7 @@ export interface operations {
     listar_pares_cadastros_pares_get: {
         parameters: {
             query?: {
-                status?: ("pendente" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado") | null;
+                status?: ("pendente" | "solicitado" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado") | null;
                 seguradora?: string | null;
                 desde?: string | null;
                 ate?: string | null;
