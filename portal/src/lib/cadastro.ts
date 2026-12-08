@@ -151,11 +151,17 @@ export function autopreenchimentoPorCnpj() {
   };
 }
 
-/** "R$ 1.234,56" -> 1234.56; vazio ou inválido -> null. */
+const MILHAR_BR = /^-?[1-9]\d{0,2}(\.\d{3})+$/;
+
+/** Número brasileiro ("R$ 1.234,56" -> 1234.56; "R$ 100.000" -> 100000); aceita decimal com ponto de input number ("2.5"). */
 export function numero(valor: FormDataEntryValue | null) {
   const texto = typeof valor === "string" ? valor.replace(/[^\d,.-]/g, "") : "";
   if (!texto) return null;
-  const normal = texto.includes(",") ? texto.replace(/\./g, "").replace(",", ".") : texto;
+  const normal = texto.includes(",")
+    ? texto.replace(/\./g, "").replace(",", ".")
+    : MILHAR_BR.test(texto)
+      ? texto.replace(/\./g, "")
+      : texto;
   const n = Number(normal);
   return Number.isFinite(n) ? n : null;
 }

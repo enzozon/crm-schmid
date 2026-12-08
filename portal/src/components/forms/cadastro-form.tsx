@@ -397,15 +397,15 @@ export function CadastroForm() {
                   ))}
                 </div>
                 {pagamento === "conta" ? (
-                  <div className="grid gap-5 sm:grid-cols-4">
-                    <TextField name="banco_codigo" label="Código do banco" inputMode="numeric" placeholder="341" required />
-                    <TextField name="agencia" label="Agência" inputMode="numeric" required />
-                    <TextField name="conta" label="Conta" inputMode="numeric" required />
-                    <TextField name="digito" label="Dígito" required maxLength={2} />
+                  <div key="pagamento-conta" className="grid gap-5 sm:grid-cols-4">
+                    <TextField key="banco_codigo" name="banco_codigo" label="Código do banco" inputMode="numeric" placeholder="341" required />
+                    <TextField key="agencia" name="agencia" label="Agência" inputMode="numeric" required />
+                    <TextField key="conta" name="conta" label="Conta" inputMode="numeric" required />
+                    <TextField key="digito" name="digito" label="Dígito" required maxLength={2} />
                   </div>
                 ) : (
-                  <div className="grid gap-5 sm:grid-cols-2">
-                    <div className="min-w-0 space-y-2">
+                  <div key="pagamento-pix" className="grid gap-5 sm:grid-cols-2">
+                    <div key="pix_tipo" className="min-w-0 space-y-2">
                       <Label htmlFor="pix_tipo">Tipo de chave</Label>
                       <select id="pix_tipo" name="pix_tipo" required className="h-12 w-full rounded-xs border border-field bg-white px-4 text-base text-ink focus-visible:border-ink focus-visible:shadow-[0_0_0_3px_rgba(252,196,0,.45)] focus-visible:outline-none aria-[invalid=true]:border-danger"
                         aria-invalid={errors.pix_tipo ? true : undefined} aria-describedby={errors.pix_tipo ? "pix_tipo-erro" : undefined} defaultValue="">
@@ -414,7 +414,7 @@ export function CadastroForm() {
                       </select>
                       <FieldError name="pix_tipo" />
                     </div>
-                    <TextField name="pix_chave" label="Chave PIX" required autoComplete="off" spellCheck={false} />
+                    <TextField key="pix_chave" name="pix_chave" label="Chave PIX" required autoComplete="off" spellCheck={false} />
                   </div>
                 )}
                 <FieldError name="pagamento" />

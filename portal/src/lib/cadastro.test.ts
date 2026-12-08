@@ -114,10 +114,22 @@ it("captura os campos, o CNPJ e a seleção antes de o hash terminar", async () 
 });
 
 describe("utilitários", () => {
-  it("numero e campoDoFormulario", () => {
+  it("numero interpreta formato brasileiro (com e sem vírgula) e decimal de input number", () => {
     expect(numero("100000")).toBe(100000);
+    expect(numero("100.000")).toBe(100000);
+    expect(numero("R$ 100.000")).toBe(100000);
+    expect(numero("1.234.567")).toBe(1234567);
+    expect(numero("1.234.567,89")).toBe(1234567.89);
+    expect(numero("R$ 1.234,56")).toBe(1234.56);
+    expect(numero("100,5")).toBe(100.5);
+    expect(numero("2.5")).toBe(2.5);
+    expect(numero("0.01")).toBe(0.01);
+    expect(numero("1.234.5")).toBeNull();
     expect(numero("abc")).toBeNull();
     expect(numero(null)).toBeNull();
+  });
+
+  it("campoDoFormulario", () => {
     expect(campoDoFormulario("aceite.itens")).toBe("aceite");
     expect(campoDoFormulario("bancario")).toBe("pagamento");
     expect(campoDoFormulario("email")).toBe("email");

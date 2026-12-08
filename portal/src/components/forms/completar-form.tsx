@@ -11,11 +11,17 @@ const optionClass = "flex min-h-12 cursor-pointer items-start gap-3 rounded-xs b
 
 type Estado = "lendo" | "invalido" | "fora" | "pronto" | "enviado";
 
+/** Só 422 no campo `token` significa link inválido; rede, 503 e outros erros permitem tentar de novo. */
+export function ehTokenInvalido(erro: unknown) {
+  return erro instanceof ErroPublico && erro.status === 422 && erro.campo === "token";
+}
+
 /** Link "completar" (regra 5): token só do fragmento, enviado no corpo; só adiciona seguradoras. */
 export function CompletarForm() {
   const token = useRef<string | null>(null);
   const captcha = useRef<TurnstileHandle>(null);
   const [estado, setEstado] = useState<Estado>("lendo");
+  const [tentativa, setTentativa] = useState(0);
   const [expira, setExpira] = useState("");
   const [catalogo, setCatalogo] = useState<SeguradoraPublica[]>([]);
   const [escolhidas, setEscolhidas] = useState<string[]>([]);
@@ -23,18 +29,29 @@ export function CompletarForm() {
   const [aviso, setAviso] = useState("");
   const [enviando, setEnviando] = useState(false);
 
+  function tentarDeNovo() {
+    setEstado("lendo");
+    setTentativa(n => n + 1);
+  }
+
   useEffect(() => {
+    let vivo = true;
     const lido = window.location.hash.slice(1);
     // tira o token da barra de endereço e do histórico; ele fica só na memória desta página
     if (lido) history.replaceState(null, "", window.location.pathname);
     token.current = lido || token.current;
     if (!token.current) { setEstado("invalido"); return; }
     Promise.all([publico.lerCompletar(token.current), publico.requisitos()]).then(([r, lista]) => {
+      if (!vivo) return;
       setExpira(new Date(r.expira_em + "T12:00:00").toLocaleDateString("pt-BR"));
       setCatalogo(lista);
       setEstado("pronto");
-    }, erro => setEstado(erro instanceof ErroPublico && erro.status === 422 && erro.campo === "token" ? "invalido" : "fora"));
-  }, []);
+    }, erro => {
+      if (!vivo) return;
+      setEstado(ehTokenInvalido(erro) ? "invalido" : "fora");
+    });
+    return () => { vivo = false; };
+  }, [tentativa]);
 
   async function enviar(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -48,7 +65,7 @@ export function CompletarForm() {
       await publico.completar({ token: token.current, seguradoras: escolhidas, aceite }, verificacao);
       setEstado("enviado");
     } catch (erro) {
-      if (erro instanceof ErroPublico && erro.campo === "token") setEstado("invalido");
+      if (ehTokenInvalido(erro)) setEstado("invalido");
       else setAviso(erro instanceof ErroPublico && erro.foraDoAr ? VOLTE_EM_INSTANTES : "Não foi possível enviar agora. Tente de novo em instantes.");
     } finally {
       captcha.current?.reset();
@@ -57,7 +74,12 @@ export function CompletarForm() {
   }
 
   if (estado === "lendo") return <p role="status" className="text-muted">Conferindo o link…</p>;
-  if (estado === "fora") return <p role="alert" className="rounded-xs border border-danger bg-danger/5 px-5 py-4">{VOLTE_EM_INSTANTES}</p>;
+  if (estado === "fora") return (
+    <div className="max-w-2xl space-y-4">
+      <p role="alert" className="rounded-xs border border-danger bg-danger/5 px-5 py-4">{VOLTE_EM_INSTANTES}</p>
+      <Button type="button" variant="outline" onClick={tentarDeNovo}>Tentar de novo</Button>
+    </div>
+  );
   if (estado === "invalido") return <p role="alert" className="rounded-xs border border-danger bg-danger/5 px-5 py-4">Este link não vale mais (expirou, foi substituído ou está incompleto). Fale com a equipe da Schmid para receber um novo.</p>;
   if (estado === "enviado") return <p role="status" className="rounded-xs border border-ink bg-mist px-5 py-4">Recebemos sua solicitação para completar o cadastro.</p>;
 

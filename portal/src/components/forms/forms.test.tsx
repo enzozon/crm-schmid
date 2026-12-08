@@ -1,0 +1,441 @@
+import type { Context, ReactElement, ReactNode } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ErroPublico, publico, type SeguradoraPublica } from "../../lib/publico";
+
+type HookState =
+  | { kind: "state"; value: unknown }
+  | { kind: "ref"; current: unknown }
+  | { kind: "callback"; fn: unknown; deps: readonly unknown[] | undefined }
+  | { kind: "effect"; deps: readonly unknown[] | undefined; cleanup?: () => void };
+
+type PendingEffect = { hook: Extract<HookState, { kind: "effect" }>; fn: () => void | (() => void) };
+
+type MountedNode =
+  | { kind: "text"; text: string }
+  | { kind: "host"; type: string; key: string | null; props: Record<string, unknown>; children: MountedNode[]; domValue: string }
+  | { kind: "comp"; type: (props: Record<string, unknown>) => ReactNode; key: string | null; hooks: HookState[]; children: MountedNode[] }
+  | { kind: "group"; type: unknown; key: string | null; children: MountedNode[] };
+
+const runtime = {
+  currentComp: null as Extract<MountedNode, { kind: "comp" }> | null,
+  hookIndex: 0,
+  contexts: new Map<unknown, unknown[]>(),
+  pendingEffects: [] as PendingEffect[],
+  rerender: () => {},
+};
+
+function depsIguais(a: readonly unknown[] | undefined, b: readonly unknown[] | undefined) {
+  if (!a || !b || a.length !== b.length) return false;
+  return a.every((v, i) => Object.is(v, b[i]));
+}
+
+vi.mock("react", async () => {
+  const actual = await vi.importActual<typeof import("react")>("react");
+  return {
+    ...actual,
+    useState: <T,>(initial: T | (() => T)) => {
+      const comp = runtime.currentComp!;
+      const idx = runtime.hookIndex++;
+      if (!comp.hooks[idx]) {
+        const value = typeof initial === "function" ? (initial as () => T)() : initial;
+        comp.hooks[idx] = { kind: "state", value };
+      }
+      const slot = comp.hooks[idx] as Extract<HookState, { kind: "state" }>;
+      const setState = (next: T | ((prev: T) => T)) => {
+        const valor = typeof next === "function" ? (next as (prev: T) => T)(slot.value as T) : next;
+        if (!Object.is(slot.value, valor)) {
+          slot.value = valor;
+          runtime.rerender();
+        }
+      };
+      return [slot.value as T, setState] as const;
+    },
+    useRef: <T,>(initial: T) => {
+      const comp = runtime.currentComp!;
+      const idx = runtime.hookIndex++;
+      if (!comp.hooks[idx]) comp.hooks[idx] = { kind: "ref", current: initial };
+      return comp.hooks[idx] as { current: T };
+    },
+    useCallback: <T,>(fn: T, deps: readonly unknown[]) => {
+      const comp = runtime.currentComp!;
+      const idx = runtime.hookIndex++;
+      const prev = comp.hooks[idx] as Extract<HookState, { kind: "callback" }> | undefined;
+      if (!prev || !depsIguais(prev.deps, deps)) {
+        comp.hooks[idx] = { kind: "callback", fn, deps };
+      }
+      return (comp.hooks[idx] as Extract<HookState, { kind: "callback" }>).fn as T;
+    },
+    useEffect: (fn: () => void | (() => void), deps?: readonly unknown[]) => {
+      const comp = runtime.currentComp!;
+      const idx = runtime.hookIndex++;
+      const prev = comp.hooks[idx] as Extract<HookState, { kind: "effect" }> | undefined;
+      if (!prev) {
+        const hook: Extract<HookState, { kind: "effect" }> = { kind: "effect", deps };
+        comp.hooks[idx] = hook;
+        runtime.pendingEffects.push({ hook, fn });
+      } else if (!deps || !depsIguais(prev.deps, deps)) {
+        prev.deps = deps;
+        runtime.pendingEffects.push({ hook: prev, fn });
+      }
+    },
+    useContext: <T,>(ctx: Context<T>) => {
+      const stack = runtime.contexts.get(ctx);
+      if (stack && stack.length) return stack[stack.length - 1] as T;
+      return (ctx as unknown as { _currentValue: T })._currentValue;
+    },
+  };
+});
+
+vi.mock("@/components/ui/button", () => ({
+  Button: ({ children, ...props }: Record<string, unknown>) => <button {...props}>{children as ReactNode}</button>,
+}));
+vi.mock("@/components/ui/input", () => ({
+  Input: (props: Record<string, unknown>) => <input {...props} />,
+}));
+vi.mock("@/components/ui/label", () => ({
+  Label: ({ children, ...props }: Record<string, unknown>) => <label {...props}>{children as ReactNode}</label>,
+}));
+vi.mock("@/components/forms/turnstile", () => ({
+  Turnstile: () => null,
+}));
+vi.mock("@/components/forms/cadastro-form", async () => import("./cadastro-form"));
+vi.mock("@/lib/cadastro", async () => import("../../lib/cadastro"));
+vi.mock("@/lib/publico", async () => import("../../lib/publico"));
+vi.mock("@/lib/utils", async () => import("../../lib/utils"));
+
+vi.mock("next/link", () => ({
+  default: ({ children, ...props }: Record<string, unknown>) => <a {...props}>{children as ReactNode}</a>,
+}));
+
+vi.mock("lucide-react", () => ({
+  Check: () => null,
+}));
+
+const { CompletarForm, ehTokenInvalido } = await import("./completar-form");
+const { CadastroForm, VOLTE_EM_INSTANTES } = await import("./cadastro-form");
+
+function toArray(node: ReactNode): (ReactElement | string | number)[] {
+  if (node === null || node === undefined || typeof node === "boolean") return [];
+  if (Array.isArray(node)) return node.flatMap(toArray);
+  if (typeof node === "string" || typeof node === "number") return [node];
+  return [node as ReactElement];
+}
+
+function desmontar(node: MountedNode) {
+  if (node.kind === "text") return;
+  for (const child of node.children) desmontar(child);
+  if (node.kind === "comp") {
+    for (const h of node.hooks) {
+      if (h.kind === "effect" && h.cleanup) {
+        h.cleanup();
+        h.cleanup = undefined;
+      }
+    }
+  }
+}
+
+function reconciliarLista(prevList: MountedNode[], nextRaw: ReactNode): MountedNode[] {
+  const nextList = toArray(nextRaw);
+  const usados = new Set<number>();
+  const porChave = new Map<string, { idx: number; node: MountedNode }>();
+  prevList.forEach((n, idx) => {
+    if (n.kind !== "text" && n.key !== null) porChave.set(n.key, { idx, node: n });
+  });
+
+  const resultado = nextList.map((el, idx): MountedNode => {
+    if (typeof el === "string" || typeof el === "number") {
+      return { kind: "text", text: String(el) };
+    }
+    const key = el.key ?? null;
+    let prev: MountedNode | undefined;
+    if (key !== null) {
+      const achado = porChave.get(key);
+      if (achado && achado.node.kind !== "text" && achado.node.type === el.type) {
+        usados.add(achado.idx);
+        prev = achado.node;
+      }
+    } else {
+      const candidato = prevList[idx];
+      if (candidato && candidato.kind !== "text" && candidato.key === null && candidato.type === el.type && !usados.has(idx)) {
+        usados.add(idx);
+        prev = candidato;
+      }
+    }
+    return reconciliarElemento(prev, el);
+  });
+
+  prevList.forEach((n, idx) => {
+    if (!usados.has(idx)) desmontar(n);
+  });
+  return resultado;
+}
+
+function reconciliarElemento(prev: MountedNode | undefined, el: ReactElement): MountedNode {
+  const type = el.type;
+  const key = el.key ?? null;
+  const props = (el.props ?? {}) as Record<string, unknown>;
+
+  if (typeof type === "string") {
+    const reuse = prev?.kind === "host" && prev.type === type && prev.key === key ? prev : undefined;
+    const node: Extract<MountedNode, { kind: "host" }> = reuse ?? {
+      kind: "host",
+      type,
+      key,
+      props,
+      children: [],
+      domValue: typeof props.defaultValue === "string" ? props.defaultValue : "",
+    };
+    node.props = props;
+    node.children = reconciliarLista(node.children, props.children as ReactNode);
+    return node;
+  }
+
+  if (typeof type === "function") {
+    const fn = type as (p: Record<string, unknown>) => ReactNode;
+    const reuse = prev?.kind === "comp" && prev.type === fn && prev.key === key ? prev : undefined;
+    const node: Extract<MountedNode, { kind: "comp" }> = reuse ?? { kind: "comp", type: fn, key, hooks: [], children: [] };
+    const anterior = runtime.currentComp;
+    const anteriorIdx = runtime.hookIndex;
+    runtime.currentComp = node;
+    runtime.hookIndex = 0;
+    let rendered: ReactNode;
+    try {
+      rendered = fn(props);
+    } finally {
+      runtime.currentComp = anterior;
+      runtime.hookIndex = anteriorIdx;
+    }
+    node.children = reconciliarLista(node.children, rendered);
+    return node;
+  }
+
+  // Fragment ou Context.Provider
+  const maybeProvider = type as { _context?: unknown; Provider?: unknown };
+  const ctxKey = maybeProvider._context ?? (maybeProvider.Provider ? type : null);
+  const prevChildren = prev && prev.kind === "group" ? prev.children : [];
+  let children: MountedNode[];
+  if (ctxKey && "value" in props) {
+    const stack = runtime.contexts.get(ctxKey) ?? [];
+    stack.push(props.value);
+    runtime.contexts.set(ctxKey, stack);
+    try {
+      children = reconciliarLista(prevChildren, props.children as ReactNode);
+    } finally {
+      stack.pop();
+    }
+  } else {
+    children = reconciliarLista(prevChildren, props.children as ReactNode);
+  }
+  return { kind: "group", type, key, children };
+}
+
+function montar(el: ReactElement) {
+  let raiz: MountedNode[] = [];
+  let renderizando = false;
+  let pendente = false;
+
+  function render() {
+    if (renderizando) { pendente = true; return; }
+    renderizando = true;
+    try {
+      do {
+        pendente = false;
+        raiz = reconciliarLista(raiz, el);
+        const efeitos = runtime.pendingEffects.splice(0);
+        for (const ef of efeitos) {
+          ef.hook.cleanup?.();
+          ef.hook.cleanup = ef.fn() || undefined;
+        }
+      } while (pendente);
+    } finally {
+      renderizando = false;
+    }
+  }
+
+  runtime.rerender = render;
+  render();
+
+  const texto = (nodes: MountedNode[] = raiz): string =>
+    nodes.map(n => (n.kind === "text" ? n.text : texto(n.children))).join("");
+
+  const buscarTodos = (pred: (n: Extract<MountedNode, { kind: "host" }>) => boolean, nodes: MountedNode[] = raiz): Extract<MountedNode, { kind: "host" }>[] => {
+    const acc: Extract<MountedNode, { kind: "host" }>[] = [];
+    for (const n of nodes) {
+      if (n.kind === "host" && pred(n)) acc.push(n);
+      if (n.kind !== "text") acc.push(...buscarTodos(pred, n.children));
+    }
+    return acc;
+  };
+
+  return {
+    texto: () => texto(),
+    buscarTodos,
+    desmontar: () => { for (const n of raiz) desmontar(n); },
+  };
+}
+
+const flush = () => new Promise<void>(resolve => setTimeout(resolve, 0));
+
+const catalogoFicticio: SeguradoraPublica[] = [
+  { seguradora: "excelsior", nome: "Excelsior", versao: 1, requisitos: { campos: ["email"] } },
+];
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("CompletarForm — falha de rede/503 permite tentar de novo", () => {
+  function stubBrowser(hash: string) {
+    const loc = { hash, pathname: "/cadastro/completar", origin: "https://portal.exemplo" };
+    const replaceState = vi.fn((_s: unknown, _t: string, url: string) => {
+      loc.hash = "";
+      loc.pathname = url;
+    });
+    vi.stubGlobal("window", { location: loc, addEventListener: vi.fn(), removeEventListener: vi.fn() });
+    vi.stubGlobal("history", { replaceState });
+    return { loc, replaceState };
+  }
+
+  it("classifica só 422 no campo token como link inválido", () => {
+    expect(ehTokenInvalido(new ErroPublico(422, "token"))).toBe(true);
+    expect(ehTokenInvalido(new ErroPublico(422, "seguradoras"))).toBe(false);
+    expect(ehTokenInvalido(new ErroPublico(422, null))).toBe(false);
+    expect(ehTokenInvalido(new ErroPublico(503))).toBe(false);
+    expect(ehTokenInvalido(new ErroPublico(0))).toBe(false);
+  });
+
+  it("em falha de rede (0) mostra volte em instantes e botão tentar de novo que repete as leituras", async () => {
+    const { replaceState } = stubBrowser("#tok-ficticio-rede");
+    const lerCompletar = vi.spyOn(publico, "lerCompletar")
+      .mockRejectedValueOnce(new ErroPublico(0))
+      .mockResolvedValueOnce({ expira_em: "2026-12-31" });
+    const requisitos = vi.spyOn(publico, "requisitos")
+      .mockResolvedValueOnce(catalogoFicticio)
+      .mockResolvedValueOnce(catalogoFicticio);
+
+    const tela = montar(<CompletarForm />);
+    await flush();
+
+    expect(replaceState).toHaveBeenCalledWith(null, "", "/cadastro/completar");
+    expect(tela.texto()).toContain(VOLTE_EM_INSTANTES);
+    const botoes = tela.buscarTodos(n => n.type === "button" && n.children.some(c => c.kind === "text" && /tentar de novo/i.test(c.text)));
+    expect(botoes).toHaveLength(1);
+
+    (botoes[0].props.onClick as () => void)();
+    await flush();
+
+    expect(lerCompletar).toHaveBeenCalledTimes(2);
+    expect(lerCompletar).toHaveBeenNthCalledWith(2, "tok-ficticio-rede");
+    expect(requisitos).toHaveBeenCalledTimes(2);
+    expect(tela.texto()).toContain("Seguradoras a adicionar");
+    expect(tela.texto()).toContain("Excelsior");
+    tela.desmontar();
+  });
+
+  it("em 503 mostra volte em instantes com tentar de novo e repete ambas as leituras", async () => {
+    stubBrowser("#tok-ficticio-503");
+    const lerCompletar = vi.spyOn(publico, "lerCompletar")
+      .mockResolvedValueOnce({ expira_em: "2026-12-31" })
+      .mockResolvedValueOnce({ expira_em: "2026-12-31" });
+    const requisitos = vi.spyOn(publico, "requisitos")
+      .mockRejectedValueOnce(new ErroPublico(503))
+      .mockResolvedValueOnce(catalogoFicticio);
+
+    const tela = montar(<CompletarForm />);
+    await flush();
+
+    expect(tela.texto()).toContain(VOLTE_EM_INSTANTES);
+    const botao = tela.buscarTodos(n => n.type === "button")[0];
+    expect(botao).toBeDefined();
+    (botao.props.onClick as () => void)();
+    await flush();
+
+    expect(lerCompletar).toHaveBeenCalledTimes(2);
+    expect(requisitos).toHaveBeenCalledTimes(2);
+    expect(tela.texto()).toContain("Link válido até");
+    tela.desmontar();
+  });
+
+  it("só 422 no campo token marca link inválido (terminal, sem tentar de novo)", async () => {
+    stubBrowser("#tok-expirado");
+    vi.spyOn(publico, "lerCompletar").mockRejectedValueOnce(new ErroPublico(422, "token"));
+    vi.spyOn(publico, "requisitos").mockResolvedValueOnce(catalogoFicticio);
+
+    const tela = montar(<CompletarForm />);
+    await flush();
+
+    expect(tela.texto()).toContain("Este link não vale mais");
+    expect(tela.buscarTodos(n => n.type === "button")).toHaveLength(0);
+    tela.desmontar();
+  });
+
+  it("422 em outro campo não marca link como inválido e oferece tentar de novo", async () => {
+    stubBrowser("#tok-outro-422");
+    vi.spyOn(publico, "lerCompletar").mockRejectedValueOnce(new ErroPublico(422, "outro"));
+    vi.spyOn(publico, "requisitos").mockResolvedValueOnce(catalogoFicticio);
+
+    const tela = montar(<CompletarForm />);
+    await flush();
+
+    expect(tela.texto()).toContain(VOLTE_EM_INSTANTES);
+    expect(tela.texto()).not.toContain("Este link não vale mais");
+    expect(tela.buscarTodos(n => n.type === "button")).toHaveLength(1);
+    tela.desmontar();
+  });
+});
+
+describe("CadastroForm — campos de PIX e conta têm keys distintas", () => {
+  it("ao trocar de PIX para conta, nenhum valor digitado em PIX fica em campo de conta", async () => {
+    vi.stubGlobal("window", {
+      location: { hash: "", pathname: "/cadastro", origin: "https://portal.exemplo" },
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
+
+    const tela = montar(<CadastroForm />);
+    await flush();
+
+    const radioPagamento = (valor: "conta" | "pix") =>
+      tela.buscarTodos(n => n.type === "input" && n.props.name === "pagamento" && n.props.value === valor)[0];
+
+    const chavesDoBloco = (chaveBloco: string) => {
+      const bloco = tela.buscarTodos(n => n.type === "div" && n.key === chaveBloco)[0];
+      expect(bloco).toBeDefined();
+      return bloco.children.map(c => (c.kind !== "text" ? c.key : null));
+    };
+
+    // Troca para PIX e digita uma chave no input não-controlado
+    (radioPagamento("pix").props.onChange as () => void)();
+    expect(chavesDoBloco("pagamento-pix")).toEqual(["pix_tipo", "pix_chave"]);
+    const inputPix = tela.buscarTodos(n => n.type === "input" && n.props.name === "pix_chave")[0];
+    expect(inputPix).toBeDefined();
+    inputPix.domValue = "pix@corretora.exemplo";
+
+    const selectPix = tela.buscarTodos(n => n.type === "select" && n.props.name === "pix_tipo")[0];
+    expect(selectPix).toBeDefined();
+    selectPix.domValue = "email";
+
+    // Troca de PIX para conta bancária: nenhum input pode herdar a chave PIX
+    (radioPagamento("conta").props.onChange as () => void)();
+    expect(chavesDoBloco("pagamento-conta")).toEqual(["banco_codigo", "agencia", "conta", "digito"]);
+    const camposConta = ["banco_codigo", "agencia", "conta", "digito"].map(nome =>
+      tela.buscarTodos(n => n.type === "input" && n.props.name === nome)[0],
+    );
+    for (const campo of camposConta) {
+      expect(campo).toBeDefined();
+      expect(campo).not.toBe(inputPix);
+      expect(campo.domValue).toBe("");
+    }
+
+    // E ao voltar para PIX, nenhum valor digitado em conta vaza para chave PIX
+    camposConta[1].domValue = "1234";
+    (radioPagamento("pix").props.onChange as () => void)();
+    const inputPixNovo = tela.buscarTodos(n => n.type === "input" && n.props.name === "pix_chave")[0];
+    expect(inputPixNovo).not.toBe(camposConta[1]);
+    expect(inputPixNovo.domValue).toBe("");
+
+    tela.desmontar();
+  });
+});
