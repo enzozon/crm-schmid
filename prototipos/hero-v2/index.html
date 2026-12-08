@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Protótipos — hero.tschmid.com.br (5 direções)</title>
+  <link rel="icon" href="assets/monograma-96.webp" type="image/webp">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,600;6..72,700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #F3F4F6;
+      --card: #FFFFFF;
+      --ink: #121A24;
+      --ink-2: #3E4B5B;
+      --muted: #5A6778;
+      --line: #D6DCE4;
+      --navy: #0E1A2B;
+      --brand: #FCC400;
+      --brand-hover: #E5B200;
+      --radius: 8px;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html { color-scheme: light; }
+    body {
+      margin: 0; font-family: "IBM Plex Sans", "Ubuntu Sans", system-ui, sans-serif;
+      color: var(--ink); background: var(--bg); line-height: 1.55;
+    }
+    ::selection { background: var(--brand); color: var(--navy); }
+    :focus-visible { outline: 3px solid var(--navy); outline-offset: 2px; }
+    img { max-width: 100%; height: auto; display: block; }
+
+    .wrap { width: min(1240px, calc(100% - 32px)); margin-inline: auto; }
+    header {
+      background: var(--navy); color: #F2F5F9;
+      padding: 40px 0 36px; border-bottom: 3px solid var(--brand);
+    }
+    .brand-row { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+    .brand-row img { width: 42px; height: 42px; object-fit: contain; }
+    .brand-row span { font-size: 0.9rem; font-weight: 700; color: var(--brand); letter-spacing: 0.03em; }
+    header h1 {
+      font-family: "Newsreader", Georgia, serif;
+      font-size: clamp(2rem, 4.4vw, 3.2rem); line-height: 1.08; margin: 0 0 10px;
+    }
+    header p { margin: 0; max-width: 66ch; color: #C5D0DE; font-size: 1.04rem; }
+
+    main { padding: 36px 0 72px; }
+    .grid { display: grid; gap: 24px; grid-template-columns: 1fr; }
+    .card {
+      background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+      overflow: hidden; display: flex; flex-direction: column;
+      box-shadow: 0 8px 24px rgb(18 26 36 / 0.06);
+    }
+    .thumb {
+      position: relative; aspect-ratio: 16 / 10; overflow: hidden;
+      background: #E7ECF2; border-bottom: 1px solid var(--line);
+    }
+    .thumb img {
+      width: 100%; height: 100%; object-fit: cover; object-position: top center;
+      transition: transform 0.3s ease;
+    }
+    .card:hover .thumb img { transform: scale(1.02); }
+    .body { padding: 20px 22px 22px; display: flex; flex-direction: column; flex: 1; gap: 12px; }
+    .top-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .num {
+      display: inline-block; padding: 3px 9px; border-radius: 4px;
+      background: var(--brand); color: var(--navy); font-weight: 700; font-size: 0.84rem;
+    }
+    .swatches { display: flex; gap: 6px; }
+    .sw { width: 18px; height: 18px; border-radius: 50%; border: 1px solid rgb(0 0 0 / 0.22); }
+    .body h2 { font-family: "Newsreader", Georgia, serif; font-size: 1.45rem; margin: 0; line-height: 1.2; }
+    .body p { margin: 0; color: var(--ink-2); font-size: 0.95rem; }
+    .type-note { font-size: 0.84rem; color: var(--muted); }
+    .links { margin-top: auto; padding-top: 10px; display: flex; flex-wrap: wrap; gap: 10px; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      min-height: 44px; padding: 9px 16px; border-radius: 5px;
+      font-weight: 700; font-size: 0.9rem; text-decoration: none; border: 1px solid transparent;
+    }
+    .btn-primary { background: var(--navy); color: #FFFFFF; }
+    .btn-primary:hover { background: #1A2D47; }
+    .btn-outline { background: #FFFFFF; color: var(--navy); border-color: var(--navy); }
+    .btn-outline:hover { background: #EEF2F7; }
+
+    footer { text-align: center; color: var(--muted); padding: 0 16px 40px; font-size: 0.88rem; }
+
+    @media (min-width: 760px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (min-width: 1120px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    @media (prefers-reduced-motion: reduce) { .thumb img { transition: none; } .card:hover .thumb img { transform: none; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <div class="brand-row">
+        <img src="assets/schmid-monograma.png" alt="Monograma Schmid" width="42" height="42">
+        <span>Schmid Assessoria de Seguros · hero.tschmid.com.br</span>
+      </div>
+      <h1>5 direções visuais para a landing e /cadastro</h1>
+      <p>Conteúdo real do repositório (14 seguradoras parceiras, equipe nomeada em Vitória/ES, FAQ e fluxo /cadastro navegável em 5 passos), sem números inventados. Abra a landing e o cadastro de cada proposta para comparar.</p>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="grid">
+      <article class="card">
+        <a class="thumb" href="01-institucional-sobrio/index.html" aria-label="Abrir protótipo 01 Institucional Sóbrio">
+          <img src="01-institucional-sobrio/prints/landing-1440.png" alt="Miniatura do protótipo 01 Institucional Sóbrio" width="1440" height="900">
+        </a>
+        <div class="body">
+          <div class="top-meta">
+            <span class="num">01</span>
+            <div class="swatches" aria-hidden="true">
+              <span class="sw" style="background:#0E2238;"></span>
+              <span class="sw" style="background:#F6F7F9;"></span>
+              <span class="sw" style="background:#FCC400;"></span>
+            </div>
+          </div>
+          <h2>Institucional Sóbrio</h2>
+          <p>Autoridade corporativa em marinho profundo e porcelana, grade arquitetônica limpa e cadastro em dossiê lateral.</p>
+          <p class="type-note">Tipografia: Newsreader + IBM Plex Sans</p>
+          <div class="links">
+            <a class="btn btn-primary" href="01-institucional-sobrio/index.html">Abrir landing</a>
+            <a class="btn btn-outline" href="01-institucional-sobrio/cadastro.html">Testar /cadastro</a>
+          </div>
+        </div>
+      </article>
+
+      <article class="card">
+        <a class="thumb" href="02-editorial-revista/index.html" aria-label="Abrir protótipo 02 Editorial">
+          <img src="02-editorial-revista/prints/landing-1440.png" alt="Miniatura do protótipo 02 Editorial" width="1440" height="900">
+        </a>
+        <div class="body">
+          <div class="top-meta">
+            <span class="num">02</span>
+            <div class="swatches" aria-hidden="true">
+              <span class="sw" style="background:#FFFFFF;"></span>
+              <span class="sw" style="background:#141412;"></span>
+              <span class="sw" style="background:#FCC400;"></span>
+            </div>
+          </div>
+          <h2>Editorial</h2>
+          <p>Monografia de negócios em branco de galeria e pedra, serifada clássica em destaque, fotografia ampla e cadastro em capítulos serenos.</p>
+          <p class="type-note">Tipografia: Libre Baskerville + Source Sans 3</p>
+          <div class="links">
+            <a class="btn btn-primary" href="02-editorial-revista/index.html">Abrir landing</a>
+            <a class="btn btn-outline" href="02-editorial-revista/cadastro.html">Testar /cadastro</a>
+          </div>
+        </div>
+      </article>
+
+      <article class="card">
+        <a class="thumb" href="03-tecnologico-digital/index.html" aria-label="Abrir protótipo 03 Tecnológico Digital">
+          <img src="03-tecnologico-digital/prints/landing-1440.png" alt="Miniatura do protótipo 03 Tecnológico Digital" width="1440" height="900">
+        </a>
+        <div class="body">
+          <div class="top-meta">
+            <span class="num">03</span>
+            <div class="swatches" aria-hidden="true">
+              <span class="sw" style="background:#0C1926;"></span>
+              <span class="sw" style="background:#0E5A6D;"></span>
+              <span class="sw" style="background:#FCC400;"></span>
+            </div>
+          </div>
+          <h2>Tecnológico Digital</h2>
+          <p>Foco em conversão direta com entrada pelo CNPJ já no hero, simulador ao vivo da matriz de requisitos e inspetor lateral no cadastro.</p>
+          <p class="type-note">Tipografia: Sora + DM Sans + JetBrains Mono</p>
+          <div class="links">
+            <a class="btn btn-primary" href="03-tecnologico-digital/index.html">Abrir landing</a>
+            <a class="btn btn-outline" href="03-tecnologico-digital/cadastro.html">Testar /cadastro</a>
+          </div>
+        </div>
+      </article>
+
+      <article class="card">
+        <a class="thumb" href="04-acolhedor-regional/index.html" aria-label="Abrir protótipo 04 Acolhedor Regional">
+          <img src="04-acolhedor-regional/prints/landing-1440.png" alt="Miniatura do protótipo 04 Acolhedor Regional" width="1440" height="900">
+        </a>
+        <div class="body">
+          <div class="top-meta">
+            <span class="num">04</span>
+            <div class="swatches" aria-hidden="true">
+              <span class="sw" style="background:#F2F5F3;"></span>
+              <span class="sw" style="background:#1D4B43;"></span>
+              <span class="sw" style="background:#2A1D15;"></span>
+            </div>
+          </div>
+          <h2>Acolhedor Regional</h2>
+          <p>Inspirado no escritório de Vitória/ES: verde costeiro, madeira nogueira e foco na proximidade da equipe nomeada.</p>
+          <p class="type-note">Tipografia: Bricolage Grotesque + Outfit</p>
+          <div class="links">
+            <a class="btn btn-primary" href="04-acolhedor-regional/index.html">Abrir landing</a>
+            <a class="btn btn-outline" href="04-acolhedor-regional/cadastro.html">Testar /cadastro</a>
+          </div>
+        </div>
+      </article>
+
+      <article class="card">
+        <a class="thumb" href="05-premium-escuro/index.html" aria-label="Abrir protótipo 05 Premium Escuro">
+          <img src="05-premium-escuro/prints/landing-1440.png" alt="Miniatura do protótipo 05 Premium Escuro" width="1440" height="900">
+        </a>
+        <div class="body">
+          <div class="top-meta">
+            <span class="num">05</span>
+            <div class="swatches" aria-hidden="true">
+              <span class="sw" style="background:#0D1015;"></span>
+              <span class="sw" style="background:#1A202B;"></span>
+              <span class="sw" style="background:#FCC400;"></span>
+            </div>
+          </div>
+          <h2>Premium Escuro</h2>
+          <p>Estética executiva em obsidiana e ouro da marca, valorizando o monograma original e os retratos em madeira da equipe.</p>
+          <p class="type-note">Tipografia: Cormorant Garamond + Manrope</p>
+          <div class="links">
+            <a class="btn btn-primary" href="05-premium-escuro/index.html">Abrir landing</a>
+            <a class="btn btn-outline" href="05-premium-escuro/cadastro.html">Testar /cadastro</a>
+          </div>
+        </div>
+      </article>
+    </div>
+  </main>
+
+  <footer>Protótipos estáticos autocontidos em prototipos/hero-v2/ · Nenhum dado real é enviado</footer>
+</body>
+</html>

@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, follow">
+  <title>Cadastro de Corretora Parceira — Schmid (Premium Escuro)</title>
+  <link rel="icon" href="../assets/monograma-96.webp" type="image/webp">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0D1015;
+      --bg-2: #141922;
+      --surface: #1A202B;
+      --field-bg: #10141C;
+      --line: #2B3444;
+      --field-border: #6D7B91;
+      --ink: #F4F6F9;
+      --ink-2: #C2CAD6;
+      --muted: #98A4B5;
+      --brand: #FCC400;
+      --brand-hover: #E6B200;
+      --danger: #FF8A80;
+      --ok: #6EE7B7;
+      --ok-bg: #0F2922;
+      --radius: 4px;
+      --font-display: "Cormorant Garamond", Georgia, "Bitstream Charter", serif;
+      --font-body: "Manrope", "Ubuntu Sans", system-ui, sans-serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { color-scheme: dark; }
+    body { margin: 0; font-family: var(--font-body); font-size: 1rem; line-height: 1.6; color: var(--ink); background: var(--bg); }
+    ::selection { background: var(--brand); color: var(--bg); }
+    :focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; scroll-margin-top: 90px; }
+    input, select, textarea, button { font: inherit; accent-color: var(--brand); caret-color: var(--brand); }
+
+    .skip-link { position: absolute; left: -9999px; top: 8px; z-index: 100; background: var(--brand); color: var(--bg); padding: 12px 18px; border-radius: var(--radius); text-decoration: none; font-weight: 700; }
+    .skip-link:focus { left: 16px; }
+    .wrap { width: min(1140px, calc(100% - 32px)); margin-inline: auto; }
+
+    header.bar { background: var(--bg-2); border-bottom: 1px solid var(--line); }
+    .bar-in { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; min-height: 70px; padding-block: 10px; }
+    .brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: var(--ink); }
+    .brand img { width: 34px; height: 34px; object-fit: contain; }
+    .brand span { font-family: var(--font-display); font-size: 1.35rem; font-weight: 700; }
+    .links { display: flex; gap: 18px; font-size: 0.9rem; }
+    .links a { color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; }
+    .links a:hover { color: var(--brand); }
+
+    .layout { display: grid; gap: 28px; padding: 32px 0 72px; align-items: start; }
+
+    .rail { background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px 18px; }
+    .rail-title { font-family: var(--font-display); font-size: 1.35rem; margin: 0 0 14px; color: var(--ink); }
+    .rail ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+    .r-btn {
+      width: 100%; min-height: 44px; padding: 10px 12px; text-align: left;
+      display: flex; align-items: center; gap: 10px; cursor: pointer;
+      background: transparent; border: 1px solid transparent; border-radius: var(--radius);
+      color: var(--ink-2); font-size: 0.92rem; font-weight: 600;
+    }
+    .r-btn:hover { background: var(--surface); color: var(--ink); }
+    .r-btn[aria-current="step"] { background: var(--surface); border-color: var(--brand); color: var(--ink); }
+    .r-num {
+      width: 24px; height: 24px; flex: 0 0 24px; border-radius: var(--radius);
+      display: inline-grid; place-items: center; font-size: 0.8rem; font-weight: 700;
+      border: 1px solid var(--field-border); color: var(--ink-2);
+    }
+    .r-btn[aria-current="step"] .r-num { background: var(--brand); border-color: var(--brand); color: var(--bg); }
+    .r-btn.done .r-num { background: var(--ok-bg); border-color: var(--ok); color: var(--ok); }
+
+    .sheet { background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 28px 20px; }
+    h1 { font-family: var(--font-display); font-size: clamp(1.9rem, 3.4vw, 2.55rem); margin: 0 0 6px; line-height: 1.1; font-variant-numeric: lining-nums tabular-nums; }
+    .step-panel[hidden] { display: none; }
+    .step-panel h2 { font-family: var(--font-display); font-size: 1.75rem; margin: 0 0 6px; line-height: 1.15; font-variant-numeric: lining-nums tabular-nums; }
+    .sub { margin: 0 0 22px; color: var(--ink-2); font-size: 0.95rem; }
+
+    .grid { display: grid; gap: 16px; }
+    .field { display: flex; flex-direction: column; gap: 6px; }
+    .field label, fieldset legend { font-weight: 600; font-size: 0.92rem; color: var(--ink); }
+    .hint { margin: 0; font-size: 0.85rem; color: var(--muted); }
+    .input, select.input, textarea.input {
+      width: 100%; min-height: 46px; padding: 10px 14px;
+      border: 1px solid var(--field-border); border-radius: var(--radius);
+      background: var(--field-bg); color: var(--ink); font-size: 1rem;
+    }
+    textarea.input { min-height: 88px; }
+    fieldset { border: 0; margin: 0; padding: 0; }
+    .cnpj-row { display: flex; flex-wrap: wrap; gap: 10px; }
+    .cnpj-row .input { flex: 1 1 200px; }
+
+    .ins-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 8px; }
+    .ins-opt {
+      display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 8px 10px;
+      border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); cursor: pointer;
+    }
+    .ins-opt:has(input:checked) { border-color: var(--brand); background: #222938; }
+    .ins-opt input { width: 18px; height: 18px; flex: 0 0 18px; }
+    .logo-chip { background: #F8F9FB; border-radius: 3px; padding: 3px 6px; display: inline-flex; align-items: center; }
+    .logo-chip img { height: 18px; max-width: 52px; object-fit: contain; }
+    .ins-opt span.nm { font-size: 0.86rem; font-weight: 600; color: var(--ink); }
+
+    .choices { display: grid; gap: 8px; margin-top: 8px; }
+    .choice {
+      display: flex; align-items: flex-start; gap: 10px; min-height: 46px; padding: 10px 12px;
+      border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); cursor: pointer; font-size: 0.94rem;
+    }
+    .choice:has(input:checked) { border-color: var(--brand); background: #222938; }
+    .choice input { width: 18px; height: 18px; margin-top: 3px; flex: 0 0 18px; }
+
+    .pay-row { display: flex; gap: 10px; margin: 8px 0 14px; }
+    .pay-row button { flex: 1; min-height: 44px; border: 1px solid var(--field-border); border-radius: var(--radius); background: var(--surface); color: var(--ink); font-weight: 700; cursor: pointer; }
+    .pay-row button[aria-pressed="true"] { background: var(--brand); border-color: var(--brand); color: var(--bg); }
+
+    .doc-row { padding: 14px 0; border-bottom: 1px solid var(--line); display: grid; gap: 6px; }
+    .doc-ok { font-size: 0.86rem; color: var(--ok); font-weight: 600; }
+    .err { color: var(--danger); font-weight: 700; font-size: 0.9rem; margin: 8px 0 0; }
+
+    .done-box { background: var(--ok-bg); border: 1px solid var(--ok); border-radius: var(--radius); padding: 22px; margin-bottom: 18px; }
+    .done-box h3 { font-family: var(--font-display); font-size: 1.65rem; margin: 0 0 8px; color: var(--ok); }
+
+    .actions { margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 11px 22px;
+      border-radius: var(--radius); border: 1px solid transparent; font-weight: 700; font-size: 0.93rem;
+      text-decoration: none; cursor: pointer;
+    }
+    .btn-gold { background: var(--brand); color: var(--bg); }
+    .btn-gold:hover { background: var(--brand-hover); }
+    .btn-ghost { background: transparent; border-color: var(--field-border); color: var(--ink); }
+    .btn-ghost:hover { border-color: var(--brand); color: var(--brand); }
+
+    @media (min-width: 640px) {
+      .sheet { padding: 36px 40px; }
+      .grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .span-2 { grid-column: 1 / -1; }
+      .ins-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .choices.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (min-width: 960px) {
+      .layout { grid-template-columns: 280px 1fr; gap: 32px; }
+      .rail { position: sticky; top: 24px; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#dk-main">Ir para o formulário</a>
+  <header class="bar">
+    <div class="wrap bar-in">
+      <a class="brand" href="index.html">
+        <img src="../assets/schmid-monograma.png" alt="Monograma Schmid" width="34" height="34">
+        <span>Schmid · Cadastro</span>
+      </a>
+      <nav class="links" aria-label="Links">
+        <a href="index.html">Voltar à landing</a>
+        <a href="../index.html">Galeria</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="dk-main" class="wrap layout">
+    <aside class="rail" aria-label="Etapas do cadastro">
+      <p class="rail-title">Etapas do pedido</p>
+      <ol>
+        <li><button type="button" class="r-btn" data-go="0" aria-current="step"><span class="r-num">1</span>CNPJ e corretora</button></li>
+        <li><button type="button" class="r-btn" data-go="1"><span class="r-num">2</span>Seguradoras e perfil</button></li>
+        <li><button type="button" class="r-btn" data-go="2"><span class="r-num">3</span>Campos e PDFs</button></li>
+        <li><button type="button" class="r-btn" data-go="3"><span class="r-num">4</span>Aceite LGPD</button></li>
+        <li><button type="button" class="r-btn" data-go="4"><span class="r-num">5</span>Enviado</button></li>
+      </ol>
+      <p class="hint" style="margin-top:16px; border-top:1px solid var(--line); padding-top:14px;">Protótipo 05 — prévia visual navegável. Nenhum arquivo é enviado.</p>
+    </aside>
+
+    <form class="sheet" id="dk-form" novalidate>
+      <div style="border-bottom:1px solid var(--line); padding-bottom:16px; margin-bottom:24px;">
+        <h1>Cadastro de corretora parceira</h1>
+        <p class="hint">Credenciamento unificado nas seguradoras parceiras da Schmid Assessoria.</p>
+      </div>
+
+      <section class="step-panel" data-step="0">
+        <h2>1. CNPJ e identificação</h2>
+        <p class="sub">Informe o CNPJ para preencher razão social, SUSEP e endereço.</p>
+        <div class="grid two">
+          <div class="field span-2">
+            <label for="d-cnpj">CNPJ</label>
+            <div class="cnpj-row">
+              <input class="input" id="d-cnpj" inputmode="numeric" placeholder="00.000.000/0000-00">
+              <button type="button" class="btn btn-ghost" id="d-demo">Consultar CNPJ (exemplo fictício)</button>
+            </div>
+            <p class="hint" id="d-msg" aria-live="polite">Simulação de consulta Receita + SUSEP.</p>
+          </div>
+          <div class="field span-2"><label for="d-razao">Razão social</label><input class="input" id="d-razao"></div>
+          <div class="field"><label for="d-susep">SUSEP</label><input class="input" id="d-susep" inputmode="numeric"></div>
+          <div class="field"><label for="d-tel">Telefone / WhatsApp</label><input class="input" id="d-tel" type="tel" placeholder="(27) 3000-0000"></div>
+          <div class="field span-2"><label for="d-email">E-mail</label><input class="input" id="d-email" type="email" placeholder="contato@corretora.com.br"></div>
+          <div class="field span-2"><label for="d-end">Endereço completo</label><textarea class="input" id="d-end"></textarea></div>
+        </div>
+        <div class="actions">
+          <a class="btn btn-ghost" href="index.html">Voltar</a>
+          <button type="button" class="btn btn-gold" data-next="1">Avançar para seguradoras</button>
+        </div>
+      </section>
+
+      <section class="step-panel" data-step="1" hidden>
+        <h2>2. Seguradoras e perfil</h2>
+        <p class="sub">Selecione as seguradoras desejadas e o perfil operacional da corretora.</p>
+        <div class="grid">
+          <fieldset>
+            <legend>Seguradoras desejadas</legend>
+            <div class="ins-grid" id="d-ins"></div>
+            <p class="err" id="d-err-seg" hidden></p>
+          </fieldset>
+          <fieldset><legend>Foco de atuação</legend><div class="choices two" id="d-focos"></div></fieldset>
+          <fieldset><legend>Sistema de multicálculo</legend><div class="choices two" id="d-multis"></div></fieldset>
+          <div class="grid two">
+            <div class="field"><label for="d-prod">Produção anual aproximada</label><input class="input" id="d-prod" placeholder="Ex.: R$ 100.000,00"></div>
+            <fieldset class="field">
+              <legend>Optante pelo Simples Nacional?</legend>
+              <div class="choices two"><label class="choice"><input type="radio" name="d-sim" value="Sim"> Sim</label><label class="choice"><input type="radio" name="d-sim" value="Não" checked> Não</label></div>
+            </fieldset>
+          </div>
+          <div class="field" id="d-iss-box" hidden>
+            <label for="d-iss">Alíquota de ISS (%)</label>
+            <input class="input" id="d-iss" type="number" min="0.01" max="5" step="0.01" placeholder="2.00">
+            <p class="hint">Deve ser informado se houver incidência de ISS. Valor entre 0,01 e 5.</p>
+          </div>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn btn-ghost" data-prev="0">Voltar</button>
+          <button type="button" class="btn btn-gold" data-next="2">Avançar para documentos</button>
+        </div>
+      </section>
+
+      <section class="step-panel" data-step="2" hidden>
+        <h2>3. Dados bancários e PDFs</h2>
+        <p class="sub">Escolha conta bancária ou PIX e anexe os 6 documentos obrigatórios.</p>
+        <div class="grid">
+          <fieldset>
+            <legend>Recebimento de comissões</legend>
+            <div class="pay-row">
+              <button type="button" data-pay="conta" aria-pressed="true">Conta bancária</button>
+              <button type="button" data-pay="pix" aria-pressed="false">Chave PIX</button>
+            </div>
+            <div id="d-pay-conta" class="grid two">
+              <div class="field"><label for="d-banco">Banco</label><input class="input" id="d-banco" placeholder="341 — Itaú Unibanco"></div>
+              <div class="field"><label for="d-ag">Agência</label><input class="input" id="d-ag" placeholder="0001"></div>
+              <div class="field"><label for="d-cc">Conta + dígito</label><input class="input" id="d-cc" placeholder="12345-6"></div>
+              <div class="field"><label for="d-im">Inscrição municipal</label><input class="input" id="d-im" placeholder="IM válida"></div>
+            </div>
+            <div id="d-pay-pix" class="grid two" hidden>
+              <div class="field"><label for="d-pt">Tipo de chave PIX</label><select class="input" id="d-pt"><option>CNPJ</option><option>E-mail</option><option>Telefone</option><option>Chave aleatória</option></select></div>
+              <div class="field"><label for="d-pk">Chave PIX</label><input class="input" id="d-pk"></div>
+            </div>
+          </fieldset>
+          <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; border-top:1px solid var(--line); padding-top:14px;">
+            <strong>Documentos em PDF</strong>
+            <button type="button" class="btn btn-ghost" id="d-sim-pdfs" style="min-height:40px; padding:8px 14px; font-size:0.86rem;">Simular 6 PDFs</button>
+          </div>
+          <div id="d-docs"></div>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn btn-ghost" data-prev="1">Voltar</button>
+          <button type="button" class="btn btn-gold" data-next="3">Avançar para aceite LGPD</button>
+        </div>
+      </section>
+
+      <section class="step-panel" data-step="3" hidden>
+        <h2>4. Aceite e ciência LGPD</h2>
+        <p class="sub">Uso exclusivo para credenciamento nas seguradoras escolhidas, em conformidade com a Lei nº 13.709/2018.</p>
+        <div class="choices">
+          <label class="choice"><input type="checkbox" id="d-l1"><span>Autorizo o uso e compartilhamento dos dados e documentos com as seguradoras selecionadas.</span></label>
+          <label class="choice"><input type="checkbox" id="d-l2"><span>Estou ciente da conferência documental com revisão humana e da exclusão dos arquivos em 12 meses.</span></label>
+          <label class="choice"><input type="checkbox" id="d-l3"><span id="d-termos">Declaro ciência dos Termos e Condições das seguradoras marcadas.</span></label>
+        </div>
+        <p class="err" id="d-err-lgpd" hidden></p>
+        <div class="actions">
+          <button type="button" class="btn btn-ghost" data-prev="2">Voltar</button>
+          <button type="submit" class="btn btn-gold">Confirmar e enviar pedido</button>
+        </div>
+      </section>
+
+      <section class="step-panel" data-step="4" hidden>
+        <h2>5. Pedido registrado</h2>
+        <p class="sub">Confirmação visual da submissão.</p>
+        <div class="done-box" role="status">
+          <h3>Solicitação recebida pela Schmid</h3>
+          <p style="margin:0 0 8px; color:var(--ink);">Seguradoras incluídas: <strong id="d-final-seg"></strong>.</p>
+          <p style="margin:0; color:var(--ink-2);">Retorno estimado em [PREENCHER: prazo médio de retorno após o cadastro]. Protocolo demonstrativo: <strong style="color:var(--brand);">SCH-2026-0418</strong>.</p>
+        </div>
+        <p class="hint">Na versão conectada, o link único de complemento (30 dias) permite incluir novas seguradoras sem repetir o envio.</p>
+        <div class="actions">
+          <button type="button" class="btn btn-ghost" data-prev="0">Nova simulação</button>
+          <a class="btn btn-gold" href="index.html">Voltar à página inicial</a>
+        </div>
+      </section>
+    </form>
+  </main>
+
+  <script>
+    const INS = [["Bradesco","bradesco-seguros.webp"],["Darwin","darwin-logo.webp"],["Excelsior","excelsior.webp"],["Ezze","ezze.webp"],["Justos","justos.webp"],["Mapfre","mapfre.webp"],["Pottencial","pottencial.webp"],["Sompo","sompo.webp"],["Suhai","suhai.webp"],["Youse","youse.webp"],["Zurich","zurich.webp"],["MetLife","metlife.webp"],["AXA","axa.webp"]];
+    const FOC = ["Automóvel Individual","Residencial","Empresarial (< R$30MM)","Empresarial (> R$30MM)","RD Máquinas","Garantia","Automóvel Frota"];
+    const MUL = ["Não","Agger/Aggilizador","Quiver","TEX/Teleport","Segfy","Segurolink","Corretagem Fácil","Infocap"];
+    const DOC = [["end","Comprovante de endereço"],["cs","Contrato social (última atualização)"],["cnpj","Cartão CNPJ"],["banco","Comprovante de dados bancários"],["im","Inscrição municipal (< 180 dias)"],["resp","Documento do responsável técnico e sócios"],["extra","Documentos adicionais (opcional)"]];
+
+    INS.forEach(([n, f], i) => {
+      const l = document.createElement("label"); l.className = "ins-opt";
+      l.innerHTML = `<input type="checkbox" name="d-seg" value="${n}" ${i < 3 ? "checked" : ""}><span class="logo-chip"><img src="../assets/partners/${f}" alt=""></span><span class="nm">${n}</span>`;
+      document.getElementById("d-ins").append(l);
+    });
+    FOC.forEach((f, i) => { const l = document.createElement("label"); l.className = "choice"; l.innerHTML = `<input type="checkbox" ${i === 0 ? "checked" : ""}><span>${f}</span>`; document.getElementById("d-focos").append(l); });
+    MUL.forEach((m, i) => { const l = document.createElement("label"); l.className = "choice"; l.innerHTML = `<input type="checkbox" ${i === 1 ? "checked" : ""}><span>${m}</span>`; document.getElementById("d-multis").append(l); });
+    DOC.forEach(([id, label]) => {
+      const d = document.createElement("div"); d.className = "doc-row";
+      d.innerHTML = `<label for="dd-${id}" style="font-weight:600;">${label}</label><input class="input" type="file" id="dd-${id}" accept=".pdf,application/pdf" style="padding:8px;"><span class="doc-ok" id="dd-ok-${id}" hidden></span>`;
+      document.getElementById("d-docs").append(d);
+      d.querySelector("input").addEventListener("change", (e) => {
+        const s = document.getElementById(`dd-ok-${id}`);
+        if (e.target.files?.length) { s.textContent = `Anexado: ${e.target.files[0].name}`; s.hidden = false; } else s.hidden = true;
+      });
+    });
+
+    const getSel = () => Array.from(document.querySelectorAll('input[name="d-seg"]:checked')).map(x => x.value);
+    function sync() {
+      const s = getSel();
+      document.getElementById("d-termos").textContent = s.length ? `Declaro ciência dos Termos e Condições de: ${s.join(", ")}.` : "Declaro ciência dos Termos e Condições das seguradoras marcadas.";
+      document.getElementById("d-final-seg").textContent = s.join(", ") || "nenhuma marcada";
+    }
+    document.getElementById("d-ins").addEventListener("change", sync);
+    sync();
+
+    document.querySelectorAll('input[name="d-sim"]').forEach(r => r.addEventListener("change", () => {
+      document.getElementById("d-iss-box").hidden = document.querySelector('input[name="d-sim"]:checked')?.value !== "Sim";
+    }));
+    document.querySelectorAll(".pay-row button").forEach(b => b.addEventListener("click", () => {
+      document.querySelectorAll(".pay-row button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+      document.getElementById("d-pay-conta").hidden = b.dataset.pay !== "conta";
+      document.getElementById("d-pay-pix").hidden = b.dataset.pay !== "pix";
+    }));
+    document.getElementById("d-demo").addEventListener("click", () => {
+      document.getElementById("d-cnpj").value = "12.345.678/0001-90";
+      document.getElementById("d-razao").value = "Corretora Exemplo Capixaba Ltda";
+      document.getElementById("d-susep").value = "202012345";
+      document.getElementById("d-tel").value = "(27) 3000-0100";
+      document.getElementById("d-email").value = "contato@corretora-exemplo.com.br";
+      document.getElementById("d-end").value = "Av. Nossa Senhora da Penha, 500, Praia do Canto, Vitória — ES";
+      document.getElementById("d-msg").textContent = "Dados fictícios preenchidos (simulação Receita + SUSEP).";
+    });
+    document.getElementById("d-sim-pdfs").addEventListener("click", () => {
+      DOC.slice(0, 6).forEach(([id]) => { const s = document.getElementById(`dd-ok-${id}`); s.textContent = `PDF demonstrativo: ${id}-exemplo.pdf`; s.hidden = false; });
+    });
+
+    let cur = 0;
+    const panels = document.querySelectorAll(".step-panel");
+    const btns = document.querySelectorAll(".r-btn");
+    function go(n) {
+      cur = Math.max(0, Math.min(4, n));
+      panels.forEach((p, i) => { p.hidden = i !== cur; });
+      btns.forEach((b, i) => { b.removeAttribute("aria-current"); b.classList.toggle("done", i < cur); if (i === cur) b.setAttribute("aria-current", "step"); });
+      const h = panels[cur].querySelector("h2");
+      if (h) { h.setAttribute("tabindex", "-1"); h.focus(); }
+    }
+    btns.forEach(b => b.addEventListener("click", () => go(Number(b.dataset.go))));
+    document.querySelectorAll("[data-next]").forEach(b => b.addEventListener("click", () => {
+      if (cur === 1 && !getSel().length) { const e = document.getElementById("d-err-seg"); e.textContent = "Selecione ao menos uma seguradora."; e.hidden = false; return; }
+      document.getElementById("d-err-seg").hidden = true;
+      go(Number(b.dataset.next));
+    }));
+    document.querySelectorAll("[data-prev]").forEach(b => b.addEventListener("click", () => go(Number(b.dataset.prev))));
+    document.getElementById("dk-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (!document.getElementById("d-l1").checked || !document.getElementById("d-l2").checked || !document.getElementById("d-l3").checked) {
+        const er = document.getElementById("d-err-lgpd"); er.textContent = "Marque todos os itens de aceite LGPD."; er.hidden = false; return;
+      }
+      document.getElementById("d-err-lgpd").hidden = true;
+      sync();
+      go(4);
+    });
+  </script>
+</body>
+</html>
