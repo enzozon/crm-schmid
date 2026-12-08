@@ -4,6 +4,7 @@ import { IconList, IconTag } from '../Icons';
 
 export const STATUS_ORDEM: readonly StatusPar[] = [
   'pendente',
+  'solicitado',
   'documentacao_incompleta',
   'em_analise',
   'pronto_para_envio',
@@ -16,6 +17,7 @@ export const STATUS_ORDEM: readonly StatusPar[] = [
 
 export const STATUS_LABEL: Record<StatusPar, string> = {
   pendente: 'Pendente',
+  solicitado: 'Solicitado',
   documentacao_incompleta: 'Documentação incompleta',
   em_analise: 'Em análise',
   pronto_para_envio: 'Pronto para envio',
@@ -28,6 +30,7 @@ export const STATUS_LABEL: Record<StatusPar, string> = {
 
 const STATUS_BADGE: Record<StatusPar, string> = {
   pendente: 'badge badge-neutral',
+  solicitado: 'badge badge-neutral',
   documentacao_incompleta: 'badge badge-warn',
   em_analise: 'badge',
   pronto_para_envio: 'badge',
@@ -38,9 +41,10 @@ const STATUS_BADGE: Record<StatusPar, string> = {
   cancelado: 'badge badge-neutral',
 };
 
-// Espelha cadastro_mudar_status (migração 0017); enviado e envio_indeterminado são do robô.
+// Espelha cadastro_mudar_status (migrações 0017–0025); enviado e envio_indeterminado são do robô.
 export const TRANSICOES: Record<StatusPar, readonly StatusPar[]> = {
   pendente: ['documentacao_incompleta', 'em_analise', 'cancelado'],
+  solicitado: ['documentacao_incompleta', 'em_analise', 'cancelado', 'concluido'],
   documentacao_incompleta: ['em_analise', 'cancelado'],
   em_analise: ['documentacao_incompleta', 'pronto_para_envio', 'recusado', 'cancelado'],
   pronto_para_envio: ['em_analise', 'cancelado'],
