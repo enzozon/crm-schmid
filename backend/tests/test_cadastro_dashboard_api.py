@@ -106,6 +106,13 @@ def painel(cadastro: tuple[UUID, UUID], owner_engine: Engine, equipe: dict[str, 
             RETURNING id
         """,
         )
+        conn.execute(
+            text("""
+            INSERT INTO pedido_historico (tenant_id, par_id, de, para, origem, criado_em)
+            SELECT tenant_id, id, 'em_analise', 'recusado', 'interno', atualizado_em
+              FROM pedido_seguradoras WHERE status = 'recusado'
+            """)
+        )
         sql(
             conn,
             """
@@ -232,7 +239,9 @@ def test_dashboard_confere_sql(
         assert dados["tempo_por_etapa"] == jsonable_encoder(etapas)
         assert dados["tempo_por_etapa"][1]["media_horas"] == 1
         assert dados["pendencias_documento"] == referencia(8)
-        assert dados["motivos_recusa"] == referencia(9)
+        assert dados["motivos_recusa"] == [
+            {"motivo": "nao_informado", "seguradora": "excelsior", "total": 1}
+        ]
         esperado_ia = jsonable_encoder(referencia(10))
         assert dados["custo_ia"]["periodo"] == {
             "por_dia_modelo": esperado_ia,
@@ -345,3 +354,90 @@ def test_recusar_exige_motivo_e_texto_de_outro(
         """,
             p=par,
         ) == [{"motivo_recusa": "outro", "motivo_recusa_texto": "Teste fictício"}]
+
+
+def test_aviso_nao_muda_periodo_da_recusa(
+    cadastro: tuple[UUID, UUID], owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    par = cadastro[1]
+    url = f"/cadastros/pares/{par}"
+    agora = hoje()
+    dia_recusa = agora - timedelta(days=2)
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["administrativo"])
+        assert cliente.post(f"{url}/status", json={"para": "em_analise"}).status_code == 200
+        assert (
+            cliente.post(
+                f"{url}/status", json={"para": "recusado", "motivo_recusa": "fora_do_perfil"}
+            ).status_code
+            == 200
+        )
+        with owner_engine.begin() as conn:
+            conn.execute(
+                text("""
+                UPDATE pedido_historico
+                   SET criado_em = (CAST(:dia AS date) + time '12:00')
+                       AT TIME ZONE 'America/Sao_Paulo'
+                 WHERE par_id = :par AND para = 'recusado'
+                """),
+                {"par": par, "dia": dia_recusa},
+            )
+        periodo = {"de": dia_recusa.isoformat(), "ate": dia_recusa.isoformat()}
+        esperado = [{"motivo": "fora_do_perfil", "seguradora": "excelsior", "total": 1}]
+        assert cliente.get(URL, params=periodo).json()["motivos_recusa"] == esperado
+        aviso = cliente.post(f"{url}/aviso", json={"em": f"{agora.isoformat()}T12:00:00-03:00"})
+        assert aviso.status_code == 200, aviso.text
+        assert cliente.get(URL, params=periodo).json()["motivos_recusa"] == esperado
+        periodo_aviso = {"de": agora.isoformat(), "ate": agora.isoformat()}
+        assert cliente.get(URL, params=periodo_aviso).json()["motivos_recusa"] == []
+
+
+@pytest.mark.parametrize(
+    "campos",
+    [
+        {"motivo_recusa": "outro"},
+        {"motivo_recusa_texto": "Teste fictício"},
+        {"motivo_recusa": None},
+    ],
+)
+def test_motivo_recusa_so_em_recusado(
+    cadastro: tuple[UUID, UUID], equipe: dict[str, Pessoa], campos: dict[str, str | None]
+) -> None:
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["administrativo"])
+        resposta = cliente.post(
+            f"/cadastros/pares/{cadastro[1]}/status", json={"para": "em_analise", **campos}
+        )
+    assert resposta.status_code == 422
+    assert resposta.json() == {"detail": {"campo": "motivo_recusa"}}
+
+
+def test_motivo_recusa_rejeitado_pelo_banco(
+    cadastro: tuple[UUID, UUID], owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("""
+            CREATE FUNCTION teste_motivo_recusa() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                RAISE EXCEPTION 'motivo de recusa inválido' USING ERRCODE = '22023';
+            END;
+            $$;
+            CREATE TRIGGER teste_motivo_recusa BEFORE UPDATE OF status ON pedido_seguradoras
+            FOR EACH ROW WHEN (NEW.status = 'recusado') EXECUTE FUNCTION teste_motivo_recusa();
+        """)
+        )
+    try:
+        url = f"/cadastros/pares/{cadastro[1]}/status"
+        with novo_cliente() as cliente:
+            entrar(cliente, equipe["administrativo"])
+            assert cliente.post(url, json={"para": "em_analise"}).status_code == 200
+            resposta = cliente.post(
+                url, json={"para": "recusado", "motivo_recusa": "fora_do_perfil"}
+            )
+        assert resposta.status_code == 422
+        assert resposta.json() == {"detail": {"campo": "motivo_recusa"}}
+    finally:
+        with owner_engine.begin() as conn:
+            conn.execute(text("DROP TRIGGER teste_motivo_recusa ON pedido_seguradoras"))
+            conn.execute(text("DROP FUNCTION teste_motivo_recusa()"))

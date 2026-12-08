@@ -175,9 +175,16 @@ SELECT coalesce(s.motivo_recusa, 'nao_informado') AS motivo,
        count(*)::bigint AS total
 FROM pedido_seguradoras s
 JOIN pedidos_cadastro p ON (p.tenant_id, p.id) = (s.tenant_id, s.pedido_id)
+JOIN LATERAL (
+    SELECT max(h.criado_em) AS criado_em
+    FROM pedido_historico h
+    WHERE (h.tenant_id, h.par_id) = (s.tenant_id, s.id)
+      AND h.para = 'recusado'
+      AND h.de IS DISTINCT FROM h.para  -- avisos mantêm o status
+) recusa ON true
 WHERE s.tenant_id = app_current_tenant()
   AND s.status = 'recusado'
-  AND (s.atualizado_em AT TIME ZONE 'America/Sao_Paulo')::date BETWEEN :de AND :ate
+  AND (recusa.criado_em AT TIME ZONE 'America/Sao_Paulo')::date BETWEEN :de AND :ate
   AND (CAST(:seguradora AS text) IS NULL OR s.seguradora = :seguradora)
   AND (CAST(:origem AS text) IS NULL OR p.origem = :origem)
 GROUP BY coalesce(s.motivo_recusa, 'nao_informado'), s.seguradora
