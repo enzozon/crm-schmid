@@ -10,7 +10,8 @@ MIGRATION_DATABASE_URL), como a extração. Para cada execução 'preparar' na f
    a página falsa local; toda requisição para fora do loopback é abortada);
 4. confere o modo "cadastro novo" (existe-cnpj = não, sem "Atualize seus dados" nem "Sair");
    CNPJ já existente para sem preencher (D2) e qualquer dúvida vai para revisão manual;
-5. preenche as 3 etapas e PARA antes de "Finalizar" (o clique é da F4b);
+5. preenche as 3 etapas e PARA antes de "Finalizar" (o clique é de app.robos.finalizar, que
+   este mesmo processo roda para as execuções 'finalizar' confirmadas pelo gestor);
 6. grava a prévia (campos lidos de volta da página) e o hash imutável; expira em 24 h.
 
 O log leva só ids e situação: nunca dados do pedido.
@@ -107,7 +108,8 @@ _ESGOTADAS = """
     UPDATE robo_execucoes
        SET situacao = 'erro', motivo = 'tentativas', trava_dono = NULL, trava_ate = NULL,
            concluido_em = now()
-     WHERE situacao = 'rodando' AND trava_ate < now() AND tentativas >= :max
+     WHERE etapa = 'preparar' AND situacao = 'rodando' AND trava_ate < now()
+       AND tentativas >= :max
 """
 _REIVINDICAR = """
     UPDATE robo_execucoes
@@ -180,6 +182,20 @@ def snapshot(engine: Engine, execucao: Execucao) -> tuple[dict[str, Any], bytes,
             {"t": execucao.tenant_id, "p": execucao.par_id},
         ).one()
     return linha.snap, bytes(linha.hash), linha.status
+
+
+def canario_falhou(engine: Engine, seguradora: str = "excelsior") -> bool:
+    """Regra 13 (F4b): canário em falha recusa até o preparar; nunca rodou não bloqueia."""
+    with Session(engine) as s:
+        return bool(
+            s.execute(
+                text(
+                    "SELECT coalesce((SELECT situacao = 'falha' FROM robo_canario_execucoes"
+                    " WHERE seguradora = :s ORDER BY executado_em DESC, id DESC LIMIT 1), false)"
+                ),
+                {"s": seguradora},
+            ).scalar_one()
+        )
 
 
 def conferir_antes(snap: dict[str, Any], status: str) -> None:
@@ -303,7 +319,7 @@ def preencher_pagina(page: Page, snap: dict[str, Any]) -> list[dict[str, Any]]:
 
     # etapa 3: a Ciência da Excelsior (aceite conferido antes) autoriza #termos
     page.check("#termos")
-    # PARA AQUI: "Finalizar" só na F4b, depois do "Confirmar envio" do gestor.
+    # PARA AQUI: o clique em "Finalizar" é de app.robos.finalizar, depois da barreira.
     conferir_cadastro_novo(page)
     return ler_previa(page)
 
@@ -374,6 +390,8 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
     snap, dados_sha256, status = snapshot(engine, execucao)
     previa: list[dict[str, Any]] | None = None
     try:
+        if canario_falhou(engine):
+            raise Parada("bloqueado", "canario_falhou")
         conferir_antes(snap, status)
         previa = preencher(snap)
         situacao, motivo = "previa_pronta", None
@@ -409,15 +427,22 @@ def main(argv: list[str] | None = None) -> int:
     if not settings.migration_database_url:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
         return 2
+    from app.robos import finalizar
+
+    url = os.environ.get("EXCELSIOR_URL", "")
     try:
-        preencher = preencher_no_navegador(os.environ.get("EXCELSIOR_URL", ""), settings.app_env)
+        preencher = preencher_no_navegador(url, settings.app_env)
+        finalizador = finalizar.finalizar_no_navegador(url, settings.app_env)
     except UrlRecusada as erro:
         print(f"EXCELSIOR_URL recusada: {erro}", file=sys.stderr)
         return 2
     engine = create_engine(sqlalchemy_url(settings.migration_database_url), hide_parameters=True)
     try:
         while True:
-            while processar_um(engine, preencher) is not None:
+            while (
+                processar_um(engine, preencher) is not None
+                or finalizar.processar_um(engine, finalizador) is not None
+            ):
                 pass
             if args.uma_vez:
                 return 0

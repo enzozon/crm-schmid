@@ -3,7 +3,7 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 from json import dumps
-from typing import Annotated, Any
+from typing import Annotated, Any, get_args
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
@@ -219,6 +219,122 @@ def previa_robo(id: UUID, db: DbDep, usuario: InternoDep) -> s.ExecucaoRobo | No
     return s.ExecucaoRobo.model_validate(
         dict(linha) | {"previa": previa_para(usuario.papel, linha["previa"])}
     )
+
+
+def _recusa_envio(erro: DBAPIError) -> str | None:
+    diag = getattr(erro.orig, "diag", None)
+    codigo = getattr(diag, "message_primary", None)
+    if getattr(erro.orig, "sqlstate", None) == "P0001" and codigo in RECUSAS_ENVIO:
+        return str(codigo)
+    return None
+
+
+RECUSAS_ENVIO = set(get_args(s.CodigoRecusaEnvio))
+
+
+@router.post(
+    "/pares/{id}/robo/confirmar",
+    dependencies=[Depends(_gestor)],
+    status_code=202,
+    response_model=s.EnvioConfirmado,
+    responses={404: {}, 409: {"model": s.EnvioRecusado}},
+)
+def confirmar_envio(
+    id: UUID, dados: s.ConfirmarEnvio, db: DbDep
+) -> s.EnvioConfirmado | JSONResponse:
+    """Spec 017j: só o gestor; a aprovação fica presa ao hash da prévia que ele viu."""
+    with erros_cadastro():
+        try:
+            execucao = db.execute(
+                text("SELECT robo_confirmar_envio(:id, :previa, :hash)"),
+                {
+                    "id": id,
+                    "previa": dados.execucao_previa_id,
+                    "hash": bytes.fromhex(dados.previa_hash),
+                },
+            ).scalar_one()
+        except DBAPIError as erro:
+            codigo = _recusa_envio(erro)
+            if codigo is None:
+                raise
+            db.rollback()
+            return JSONResponse(status_code=409, content={"detail": codigo})
+    return s.EnvioConfirmado(execucao_id=execucao)
+
+
+@router.get("/pares/{id}/finalizacao", dependencies=[Depends(_edita_par)], responses={404: {}})
+def finalizacao(id: UUID, db: DbDep) -> s.Finalizacao | None:
+    with erros_cadastro():
+        linha = (
+            db.execute(text("SELECT * FROM cadastro_ler_finalizacao(:id)"), {"id": id})
+            .mappings()
+            .one_or_none()
+        )
+    return None if linha is None else s.Finalizacao.model_validate(linha)
+
+
+@router.post(
+    "/pares/{id}/reconciliar",
+    dependencies=[Depends(_gestor)],
+    response_model=s.StatusAlterado,
+    responses={404: {}, 409: {"model": s.TransicaoInvalida}},
+)
+def reconciliar(id: UUID, dados: s.Reconciliar, db: DbDep) -> s.StatusAlterado | JSONResponse:
+    """envio_indeterminado: o gestor conta o que viu na seguradora (D-F4b-1 provisória)."""
+    with erros_cadastro():
+        try:
+            db.execute(
+                text(
+                    "SELECT cadastro_reconciliar_envio("
+                    ":id, CAST(:para AS status_pedido_seguradora), :obs, :protocolo)"
+                ),
+                {
+                    "id": id,
+                    "para": dados.para,
+                    "obs": dados.observacao.strip(),
+                    "protocolo": dados.protocolo_seguradora,
+                },
+            )
+        except DBAPIError as erro:
+            if getattr(erro.orig, "sqlstate", None) != "22023":
+                raise
+            db.rollback()
+            return JSONResponse(status_code=409, content=s.TransicaoInvalida().model_dump())
+    return s.StatusAlterado(
+        par=s.Par.model_validate(q.par(db, id)), historico=q.ultimo_historico(db, id)
+    )
+
+
+@router.put("/config/{seguradora}/robo", dependencies=[Depends(_gestor)], responses={404: {}})
+def alterar_robo(
+    seguradora: Annotated[str, Path(max_length=100)], dados: s.AlterarRobo, db: DbDep
+) -> s.RoboAtivacao:
+    """Liga/desliga o envio real; desligar cancela na hora a fila sem intenção de clique."""
+    with erros_cadastro():
+        linha = db.execute(
+            text("SELECT * FROM robo_alterar_ativacao(:seguradora, :ativo)"),
+            {"seguradora": seguradora, "ativo": dados.envio_real_ativo},
+        ).one()
+    return s.RoboAtivacao(
+        seguradora=seguradora,
+        versao=linha.versao,
+        envio_real_ativo=dados.envio_real_ativo,
+        execucoes_canceladas=linha.canceladas,
+    )
+
+
+@router.get("/robo/canario")
+def canario(
+    db: DbDep, seguradora: Annotated[str, Query(max_length=100)] = "excelsior"
+) -> s.Canario:
+    with erros_cadastro():
+        linha = (
+            db.execute(text("SELECT * FROM cadastro_canario(:s)"), {"s": seguradora})
+            .mappings()
+            .one()
+        )
+    ultima = None if linha["situacao"] is None else s.CanarioExecucao.model_validate(linha)
+    return s.Canario(seguradora=seguradora, saudavel=linha["saudavel"], ultima_execucao=ultima)
 
 
 @router.post("/documentos/{id}/link", dependencies=[Depends(_edita_par)], responses={404: {}})

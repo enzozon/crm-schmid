@@ -250,6 +250,7 @@ class ExecucaoRobo(BaseModel):
         "revisao_manual",
         "bloqueado",
         "erro",
+        "cancelada",
     ]
     motivo: str | None
     previa: list[CampoPrevia] | None
@@ -269,3 +270,91 @@ class RoboDisparado(BaseModel):
 
 class RoboRecusado(BaseModel):
     detail: Literal["robo_indisponivel", "status_invalido", "sem_aceite", "ja_na_fila"]
+
+
+# --- spec 017j (F4b): confirmar, finalizar, reconciliar e canário ---
+
+CodigoRecusaEnvio = Literal[
+    "hash_divergente",
+    "previa_expirada",
+    "envio_real_desligado",
+    "canario_falhou",
+    "sem_aceite_seguradora",
+    "execucao_em_andamento",
+    "transicao_invalida",
+]
+
+
+class ConfirmarEnvio(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    execucao_previa_id: UUID
+    previa_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class EnvioConfirmado(BaseModel):
+    execucao_id: UUID
+
+
+class EnvioRecusado(BaseModel):
+    # mesmo formato do disparo (RoboRecusado): o cliente do frontend lê `detail`
+    detail: CodigoRecusaEnvio
+
+
+class Finalizacao(BaseModel):
+    """Última execução 'finalizar' do par (sem dados do pedido)."""
+
+    id: UUID
+    situacao: Literal[
+        "pendente",
+        "rodando",
+        "enviado",
+        "envio_indeterminado",
+        "abortada",
+        "cancelada",
+        "ja_cadastrado",
+        "revisao_manual",
+    ]
+    motivo: str | None
+    aprovada_em: AwareDatetime
+    aprovada_por_nome: str | None
+    intencao_clique_em: AwareDatetime | None
+    protocolo_seguradora: str | None
+    reconciliada_em: AwareDatetime | None
+    criado_em: AwareDatetime
+    concluido_em: AwareDatetime | None
+
+
+class Reconciliar(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    para: Literal["enviado", "pronto_para_envio"]
+    observacao: str = Field(min_length=5, max_length=2000, pattern=r"^[^\u0000]*\S[^\u0000]*$")
+    protocolo_seguradora: str | None = Field(default=None, max_length=100, pattern=r"^[^\u0000]*$")
+
+
+class AlterarRobo(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    envio_real_ativo: bool
+
+
+class RoboAtivacao(BaseModel):
+    seguradora: str
+    versao: int
+    envio_real_ativo: bool
+    execucoes_canceladas: int
+
+
+class CanarioExecucao(BaseModel):
+    situacao: Literal["ok", "falha"]
+    etapa1_ok: bool
+    fixtures_ok: bool
+    seletores_falhos: list[str]
+    executado_em: AwareDatetime
+
+
+class Canario(BaseModel):
+    seguradora: str
+    saudavel: bool
+    ultima_execucao: CanarioExecucao | None

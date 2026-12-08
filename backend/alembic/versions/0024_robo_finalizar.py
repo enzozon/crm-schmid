@@ -319,6 +319,10 @@ BEGIN
     IF p_hash IS DISTINCT FROM v_exec.aprovada_hash THEN
         RAISE EXCEPTION 'hash_divergente' USING ERRCODE = 'P0001';
     END IF;
+    -- mesma trava das transições de status (cadastro_mudar_status): cancelar ou devolver o
+    -- par para em_analise depois da confirmação faz o robô abortar sem clicar
+    PERFORM 1 FROM public.pedido_seguradoras
+     WHERE tenant_id = v_exec.tenant_id AND id = v_exec.par_id FOR UPDATE;
     -- espera um desligar em curso e lê o valor já gravado
     PERFORM 1 FROM public.seguradora_config g
       JOIN public.pedido_seguradoras s ON s.tenant_id = g.tenant_id AND s.seguradora = g.seguradora

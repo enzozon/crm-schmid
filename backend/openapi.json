@@ -5071,6 +5071,325 @@
         }
       }
     },
+    "/cadastros/pares/{id}/robo/confirmar": {
+      "post": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Confirmar Envio",
+        "description": "Spec 017j: s\u00f3 o gestor; a aprova\u00e7\u00e3o fica presa ao hash da pr\u00e9via que ele viu.",
+        "operationId": "confirmar_envio_cadastros_pares__id__robo_confirmar_post",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmarEnvio"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvioConfirmado"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvioRecusado"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cadastros/pares/{id}/finalizacao": {
+      "get": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Finalizacao",
+        "operationId": "finalizacao_cadastros_pares__id__finalizacao_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Finalizacao"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Finalizacao Cadastros Pares  Id  Finalizacao Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cadastros/pares/{id}/reconciliar": {
+      "post": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Reconciliar",
+        "description": "envio_indeterminado: o gestor conta o que viu na seguradora (D-F4b-1 provis\u00f3ria).",
+        "operationId": "reconciliar_cadastros_pares__id__reconciliar_post",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reconciliar"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusAlterado"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransicaoInvalida"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cadastros/config/{seguradora}/robo": {
+      "put": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Alterar Robo",
+        "description": "Liga/desliga o envio real; desligar cancela na hora a fila sem inten\u00e7\u00e3o de clique.",
+        "operationId": "alterar_robo_cadastros_config__seguradora__robo_put",
+        "parameters": [
+          {
+            "name": "seguradora",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "title": "Seguradora"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlterarRobo"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoboAtivacao"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cadastros/robo/canario": {
+      "get": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Canario",
+        "operationId": "canario_cadastros_robo_canario_get",
+        "parameters": [
+          {
+            "name": "seguradora",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "default": "excelsior",
+              "title": "Seguradora"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Canario"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/cadastros/documentos/{id}/link": {
       "post": {
         "tags": [
@@ -5716,6 +6035,20 @@
         ],
         "title": "AlertaProducao"
       },
+      "AlterarRobo": {
+        "properties": {
+          "envio_real_ativo": {
+            "type": "boolean",
+            "title": "Envio Real Ativo"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "envio_real_ativo"
+        ],
+        "title": "AlterarRobo"
+      },
       "AlterarStatus": {
         "properties": {
           "para": {
@@ -6101,6 +6434,76 @@
           "valor"
         ],
         "title": "CampoPrevia"
+      },
+      "Canario": {
+        "properties": {
+          "seguradora": {
+            "type": "string",
+            "title": "Seguradora"
+          },
+          "saudavel": {
+            "type": "boolean",
+            "title": "Saudavel"
+          },
+          "ultima_execucao": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CanarioExecucao"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "seguradora",
+          "saudavel",
+          "ultima_execucao"
+        ],
+        "title": "Canario"
+      },
+      "CanarioExecucao": {
+        "properties": {
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "falha"
+            ],
+            "title": "Situacao"
+          },
+          "etapa1_ok": {
+            "type": "boolean",
+            "title": "Etapa1 Ok"
+          },
+          "fixtures_ok": {
+            "type": "boolean",
+            "title": "Fixtures Ok"
+          },
+          "seletores_falhos": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Seletores Falhos"
+          },
+          "executado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Executado Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "situacao",
+          "etapa1_ok",
+          "fixtures_ok",
+          "seletores_falhos",
+          "executado_em"
+        ],
+        "title": "CanarioExecucao"
       },
       "Candidato": {
         "properties": {
@@ -7127,6 +7530,27 @@
           "valores_fixos"
         ],
         "title": "ConfigGestor"
+      },
+      "ConfirmarEnvio": {
+        "properties": {
+          "execucao_previa_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Execucao Previa Id"
+          },
+          "previa_hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Previa Hash"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "execucao_previa_id",
+          "previa_hash"
+        ],
+        "title": "ConfirmarEnvio"
       },
       "ConfirmarImportacaoRequest": {
         "properties": {
@@ -9243,6 +9667,42 @@
         ],
         "title": "Endereco"
       },
+      "EnvioConfirmado": {
+        "properties": {
+          "execucao_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Execucao Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "execucao_id"
+        ],
+        "title": "EnvioConfirmado"
+      },
+      "EnvioRecusado": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "enum": [
+              "hash_divergente",
+              "previa_expirada",
+              "envio_real_desligado",
+              "canario_falhou",
+              "sem_aceite_seguradora",
+              "execucao_em_andamento",
+              "transicao_invalida"
+            ],
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "EnvioRecusado"
+      },
       "ErroLote": {
         "properties": {
           "id": {
@@ -9432,7 +9892,8 @@
               "ja_cadastrado",
               "revisao_manual",
               "bloqueado",
-              "erro"
+              "erro",
+              "cancelada"
             ],
             "title": "Situacao"
           },
@@ -10080,6 +10541,123 @@
           "total"
         ],
         "title": "FilaRevisao"
+      },
+      "Finalizacao": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "pendente",
+              "rodando",
+              "enviado",
+              "envio_indeterminado",
+              "abortada",
+              "cancelada",
+              "ja_cadastrado",
+              "revisao_manual"
+            ],
+            "title": "Situacao"
+          },
+          "motivo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo"
+          },
+          "aprovada_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Aprovada Em"
+          },
+          "aprovada_por_nome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aprovada Por Nome"
+          },
+          "intencao_clique_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intencao Clique Em"
+          },
+          "protocolo_seguradora": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Protocolo Seguradora"
+          },
+          "reconciliada_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reconciliada Em"
+          },
+          "criado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Criado Em"
+          },
+          "concluido_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Concluido Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "situacao",
+          "motivo",
+          "aprovada_em",
+          "aprovada_por_nome",
+          "intencao_clique_em",
+          "protocolo_seguradora",
+          "reconciliada_em",
+          "criado_em",
+          "concluido_em"
+        ],
+        "title": "Finalizacao",
+        "description": "\u00daltima execu\u00e7\u00e3o 'finalizar' do par (sem dados do pedido)."
       },
       "HTTPValidationError": {
         "properties": {
@@ -13240,6 +13818,45 @@
         ],
         "title": "ReceitaSaida"
       },
+      "Reconciliar": {
+        "properties": {
+          "para": {
+            "type": "string",
+            "enum": [
+              "enviado",
+              "pronto_para_envio"
+            ],
+            "title": "Para"
+          },
+          "observacao": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 5,
+            "pattern": "^[^\\u0000]*\\S[^\\u0000]*$",
+            "title": "Observacao"
+          },
+          "protocolo_seguradora": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "pattern": "^[^\\u0000]*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Protocolo Seguradora"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "para",
+          "observacao"
+        ],
+        "title": "Reconciliar"
+      },
       "RefPortal": {
         "properties": {
           "referencia": {
@@ -13590,6 +14207,34 @@
           "situacao"
         ],
         "title": "ResumoFonteColeta"
+      },
+      "RoboAtivacao": {
+        "properties": {
+          "seguradora": {
+            "type": "string",
+            "title": "Seguradora"
+          },
+          "versao": {
+            "type": "integer",
+            "title": "Versao"
+          },
+          "envio_real_ativo": {
+            "type": "boolean",
+            "title": "Envio Real Ativo"
+          },
+          "execucoes_canceladas": {
+            "type": "integer",
+            "title": "Execucoes Canceladas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seguradora",
+          "versao",
+          "envio_real_ativo",
+          "execucoes_canceladas"
+        ],
+        "title": "RoboAtivacao"
       },
       "RoboDisparado": {
         "properties": {

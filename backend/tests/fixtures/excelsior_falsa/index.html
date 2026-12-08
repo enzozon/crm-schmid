@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <!--
-  Página FALSA do cadastro de corretoras da Excelsior (spec 017i, F4a). Só para testes locais.
+  Página FALSA do cadastro de corretoras da Excelsior (specs 017i e 017j). Só para testes locais.
+  Depois de "Finalizar" (F4b) mostra a tela de protocolo ou de erro, conforme o servidor de teste
+  (cenários: sucesso, timeout depois do clique e erro).
   Reproduz os seletores das notas da spec 017 (mapa de 07/12/2026); nada aqui veio do site
   real além desses nomes. Só dados fictícios. A API (api/*) é a do servidor de teste.
 -->
@@ -103,6 +105,14 @@
   </section>
 </form>
 
+<section id="concluido" class="oculto">
+  <h3>Cadastro enviado</h3>
+  <p>Protocolo: <strong id="protocolo"></strong></p>
+</section>
+<section id="falhou" class="oculto" role="alert">
+  <h3>Não foi possível concluir o cadastro. Tente novamente mais tarde.</h3>
+</section>
+
 <script>
 const BANCOS = [["001", "BANCO DO BRASIL S.A."], ["237", "BANCO BRADESCO S.A."],
                 ["341", "ITAÚ UNIBANCO S.A."]];
@@ -169,7 +179,18 @@ document.querySelectorAll(".categoria").forEach((b) =>
   b.addEventListener("click", () => $("#" + b.dataset.alvo).classList.remove("oculto")));
 
 $("#sair").addEventListener("click", () => location.reload());
-$("#finalizar").addEventListener("click", () => api("submit", {}));
+$("#finalizar").addEventListener("click", async () => {
+  $("#finalizar").disabled = true;
+  try {
+    const r = await api("submit", {});
+    if (!r.protocolo) throw new Error("sem protocolo");
+    $("#protocolo").textContent = r.protocolo;
+    $("#cadastro").classList.add("oculto");
+    $("#concluido").classList.remove("oculto");
+  } catch (e) {
+    $("#falhou").classList.remove("oculto");
+  }
+});
 </script>
 </body>
 </html>

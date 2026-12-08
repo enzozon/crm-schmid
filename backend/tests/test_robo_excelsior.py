@@ -8,6 +8,7 @@ Chromium, pulam com aviso no CI e falham fora dele (rode `uv run playwright inst
 import json
 import os
 import threading
+import time
 import uuid
 import warnings
 from collections.abc import Iterator
@@ -63,6 +64,8 @@ class Falsa(ThreadingHTTPServer):
     cadastrados: set[str]
     nome_assessoria: str
     chamadas: list[str]
+    # depois de "Finalizar" (017j): sucesso, timeout (responde tarde demais) ou erro
+    cenario: str
 
 
 class Manipulador(SimpleHTTPRequestHandler):
@@ -88,6 +91,12 @@ class Manipulador(SimpleHTTPRequestHandler):
             resposta = {"nome": nome}
         elif rota == "susep-cnpj":
             resposta = {"susep": "FICT-0001"}
+        elif rota == "submit":
+            if self.server.cenario == "timeout":
+                time.sleep(3)
+            resposta = {"erro": "falhou"} if self.server.cenario == "erro" else {}
+            if self.server.cenario != "erro":
+                resposta["protocolo"] = "EXC-FICT-000123"
         dados = json.dumps(resposta).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -100,6 +109,7 @@ class Manipulador(SimpleHTTPRequestHandler):
 def falsa() -> Iterator[Falsa]:
     servidor = Falsa(("127.0.0.1", 0), Manipulador)
     servidor.cadastrados, servidor.nome_assessoria, servidor.chamadas = set(), "Assessoria F", []
+    servidor.cenario = "sucesso"
     fio = threading.Thread(target=servidor.serve_forever, daemon=True)
     fio.start()
     yield servidor
