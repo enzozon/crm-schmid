@@ -37,10 +37,12 @@ jobs:
           elif [ -n "$(git diff --name-only "$BASE"...HEAD -- .github/workflows/ci.yml)" ]; then
             tudo=true
           fi
+          # pastas fora da parte que os testes dela leem (backend: Caddyfile/backup em deploy/, swaggers do 008)
+          caminhos() { case "$1" in backend) echo "backend/ deploy/ docs/specs/008-apis-bradesco/";; *) echo "$1/";; esac; }
           for parte in backend frontend portal; do
             arq=$([ "$parte" = backend ] && echo pyproject.toml || echo package.json)
             if [ ! -f "$parte/$arq" ]; then r=false
-            elif [ "$tudo" = true ] || [ -n "$(git diff --name-only "$BASE"...HEAD -- "$parte/")" ]; then r=true
+            elif [ "$tudo" = true ] || [ -n "$(git diff --name-only "$BASE"...HEAD -- $(caminhos "$parte"))" ]; then r=true
             else r=false; fi
             echo "$parte=$r" | tee -a "$GITHUB_OUTPUT"
           done
