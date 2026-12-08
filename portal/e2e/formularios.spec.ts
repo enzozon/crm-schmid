@@ -22,6 +22,12 @@ const test = base.extend<object, { portalOrigin: string }>({
 const DADOS_FICTICIOS = {
   cnpj: "11.222.333/0001-81",
   cnpjDigitos: "11222333000181",
+  cnpjSemEndereco: "11.444.777/0001-61",
+  cnpjSemEnderecoDigitos: "11444777000161",
+  cnpjEnderecoParcial: "22.333.444/0001-81",
+  cnpjEnderecoParcialDigitos: "22333444000181",
+  cepValido: "29050000",
+  cepInexistente: "29099999",
   razaoSocial: "Corretora Exemplo Ficticia Ltda",
   contatoNome: "Maria Exemplo Ficticia",
   email: "cadastro.ficticio@exemplo.com",
@@ -57,17 +63,26 @@ const CATALOGO_FICTICIO = [
 ];
 
 const TURNSTILE_STUB_JS = `
-window.turnstile = {
-  render: function (_el, opcoes) {
-    var id = "widget-" + String(opcoes.action || "padrao");
-    if (typeof opcoes.callback === "function") {
-      setTimeout(function () { opcoes.callback("tok-turnstile-ficticio-" + String(opcoes.action || "padrao")); }, 0);
-    }
-    return id;
-  },
-  reset: function () {},
-  remove: function () {},
-};
+(function () {
+  var widgets = {};
+  window.turnstile = {
+    render: function (_el, opcoes) {
+      var id = "widget-" + String(opcoes.action || "padrao");
+      widgets[id] = opcoes;
+      if (typeof opcoes.callback === "function") {
+        setTimeout(function () { opcoes.callback("tok-turnstile-ficticio-" + String(opcoes.action || "padrao")); }, 0);
+      }
+      return id;
+    },
+    reset: function (id) {
+      var opcoes = widgets[id];
+      if (opcoes && typeof opcoes.callback === "function") {
+        setTimeout(function () { opcoes.callback("tok-turnstile-ficticio-" + String(opcoes.action || "padrao")); }, 0);
+      }
+    },
+    remove: function (id) { delete widgets[id]; },
+  };
+})();
 `;
 
 type RequisicaoRegistrada = {
@@ -91,11 +106,16 @@ async function verificarSemArmazenamento(page: Page, context: BrowserContext) {
   expect(cookies).toEqual([]);
 }
 
-async function configurarRotasSimuladas(page: Page, portalOrigin: string) {
+async function configurarRotasSimuladas(
+  page: Page,
+  portalOrigin: string,
+  opcoes: { primeiroPedido422Campo?: string } = {},
+) {
   const chamadasApi: RequisicaoRegistrada[] = [];
   const chamadasTurnstile: string[] = [];
   const terceirosInesperados: RequisicaoRegistrada[] = [];
   let completouSeguradoras = false;
+  let falhouPrimeiroPedido = false;
 
   const corsHeaders = {
     "access-control-allow-origin": portalOrigin,
@@ -172,7 +192,85 @@ async function configurarRotasSimuladas(page: Page, portalOrigin: string) {
         return;
       }
 
+      if (url === `${API_BASE}/publico/cnpj/${DADOS_FICTICIOS.cnpjSemEnderecoDigitos}` && req.method() === "GET") {
+        await route.fulfill({
+          status: 200,
+          headers: corsHeaders,
+          contentType: "application/json; charset=utf-8",
+          body: JSON.stringify({
+            receita: "ok",
+            razao_social: DADOS_FICTICIOS.razaoSocial,
+            endereco: null,
+            susep: "ausente",
+            susep_codigo: null,
+            susep_situacao: null,
+          }),
+        });
+        return;
+      }
+
+      if (url === `${API_BASE}/publico/cnpj/${DADOS_FICTICIOS.cnpjEnderecoParcialDigitos}` && req.method() === "GET") {
+        await route.fulfill({
+          status: 200,
+          headers: corsHeaders,
+          contentType: "application/json; charset=utf-8",
+          body: JSON.stringify({
+            receita: "ok",
+            razao_social: DADOS_FICTICIOS.razaoSocial,
+            endereco: {
+              cep: null,
+              logradouro: null,
+              numero: null,
+              complemento: null,
+              bairro: null,
+              municipio: "Vitoria",
+              uf: "ES",
+            },
+            susep: "ausente",
+            susep_codigo: null,
+            susep_situacao: null,
+          }),
+        });
+        return;
+      }
+
+      if (url === `${API_BASE}/publico/cep/${DADOS_FICTICIOS.cepValido}` && req.method() === "GET") {
+        await route.fulfill({
+          status: 200,
+          headers: corsHeaders,
+          contentType: "application/json; charset=utf-8",
+          body: JSON.stringify({
+            cep: DADOS_FICTICIOS.cepValido,
+            logradouro: "Avenida Exemplo Ficticia",
+            bairro: "Praia Ficticia",
+            cidade: "Vitoria",
+            uf: "ES",
+          }),
+        });
+        return;
+      }
+
+      if (url === `${API_BASE}/publico/cep/${DADOS_FICTICIOS.cepInexistente}` && req.method() === "GET") {
+        await route.fulfill({
+          status: 404,
+          headers: corsHeaders,
+          contentType: "application/json; charset=utf-8",
+          body: JSON.stringify({ detail: "cep_nao_encontrado" }),
+        });
+        return;
+      }
+
       if (url === `${API_BASE}/publico/pedidos` && req.method() === "POST") {
+        if (opcoes.primeiroPedido422Campo && !falhouPrimeiroPedido) {
+          falhouPrimeiroPedido = true;
+          await route.fulfill({
+            status: 422,
+            headers: corsHeaders,
+            contentType: "application/json; charset=utf-8",
+            body: JSON.stringify({ detail: { campo: opcoes.primeiroPedido422Campo } }),
+          });
+          return;
+        }
         await route.fulfill({
           status: 201,
           headers: corsHeaders,
@@ -358,7 +456,22 @@ test.describe("Com JS e API simulada — todos os formulários e envio de docume
     await page.getByRole("button", { name: "Buscar dados do CNPJ" }).click();
     await expect(page.locator('input[name="razao_social"]')).toHaveValue(DADOS_FICTICIOS.razaoSocial);
 
+    // Endereço da Receita só leitura (número já veio "100"; complemento vazio fica editável)
+    await expect(page.getByText("Endereço da Receita")).toBeVisible();
+    await expect(page.locator('input[name="cep"][type="hidden"]')).toHaveValue("29050000");
+    await expect(page.locator('input[name="logradouro"][type="hidden"]')).toHaveValue("Rua Exemplo");
+    await expect(page.locator('input[name="bairro"][type="hidden"]')).toHaveValue("Centro");
+    await expect(page.locator('input[name="cidade"][type="hidden"]')).toHaveValue("Vitoria");
+    await expect(page.locator('input[name="uf"][type="hidden"]')).toHaveValue("ES");
+    await expect(page.locator('input[name="numero"][type="hidden"]')).toHaveValue("100");
+    await expect(page.locator('input[name="complemento"]:not([type="hidden"])')).toBeVisible();
+    await page.locator('input[name="complemento"]').fill("Sala 402");
+
     await page.getByLabel("Excelsior").check();
+    await expect(page.locator("#etapa-documentos")).toContainText("Comprovante de dados bancários");
+    await expect(page.locator("#etapa-documentos")).toContainText(
+      "Envie uma foto ou PDF do cartão, extrato ou comprovante da conta informada.",
+    );
     await page.locator('input[name="contato_nome"]').fill(DADOS_FICTICIOS.contatoNome);
     await page.locator('input[name="email"]').fill(DADOS_FICTICIOS.email);
     await page.locator('input[name="telefone"]').fill(DADOS_FICTICIOS.telefone);
@@ -381,7 +494,7 @@ test.describe("Com JS e API simulada — todos os formulários e envio de docume
     await expect(page.getByRole("heading", { name: "Recebemos o seu cadastro" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Enviar documentos" })).toBeVisible();
 
-    // Envia documento exigido pela Excelsior (contrato_social)
+    // Envia documento exigido pela Excelsior (contrato_social) e comprovante bancário obrigatório
     const campoDoc = page.locator("#doc-contrato_social");
     await expect(campoDoc).toBeVisible();
     await expect(campoDoc).toBeEnabled();
@@ -390,8 +503,19 @@ test.describe("Com JS e API simulada — todos os formulários e envio de docume
       mimeType: "application/pdf",
       buffer: PDF_FICTICIO,
     });
-    await expect(page.getByText("1 de 1 arquivo recebido.")).toBeVisible();
     await expect(campoDoc).toBeDisabled();
+
+    const campoComprovante = page.locator("#doc-comprovante_bancario");
+    await expect(campoComprovante).toBeVisible();
+    await expect(
+      page.getByText("Envie uma foto ou PDF do cartão, extrato ou comprovante da conta informada."),
+    ).toBeVisible();
+    await campoComprovante.setInputFiles({
+      name: "comprovante-ficticio.pdf",
+      mimeType: "application/pdf",
+      buffer: PDF_FICTICIO,
+    });
+    await expect(campoComprovante).toBeDisabled();
 
     expect(errosPagina).toEqual([]);
     expect(terceirosInesperados).toEqual([]);
@@ -413,6 +537,13 @@ test.describe("Com JS e API simulada — todos os formulários e envio de docume
     expect(corpo).toMatchObject({
       cnpj: DADOS_FICTICIOS.cnpjDigitos,
       razao_social: DADOS_FICTICIOS.razaoSocial,
+      cep: "29050000",
+      logradouro: "Rua Exemplo",
+      numero: "100",
+      complemento: "Sala 402",
+      bairro: "Centro",
+      cidade: "Vitoria",
+      uf: "ES",
       contato_nome: DADOS_FICTICIOS.contatoNome,
       email: DADOS_FICTICIOS.email,
       seguradoras: ["excelsior"],
@@ -425,7 +556,9 @@ test.describe("Com JS e API simulada — todos os formulários e envio de docume
     });
 
     const uploads = chamadasApi.filter((r) => r.url.startsWith(`${API_BASE}/publico/documentos?`));
-    expect(uploads).toHaveLength(1);
+    expect(uploads).toHaveLength(2);
+    const tiposEnviados = uploads.map((u) => new URL(u.url).searchParams.get("tipo"));
+    expect(tiposEnviados).toEqual(["contrato_social", "comprovante_bancario"]);
     const upload = uploads[0];
     expect(upload.method).toBe("POST");
     expect(new URL(upload.url).origin).toBe(API_ORIGIN);
@@ -581,5 +714,279 @@ test.describe("Com JS e API simulada — todos os formulários e envio de docume
     }
 
     await verificarSemArmazenamento(page, context);
+  });
+
+  test("/cadastro sem endereço da Receita consulta CEP e libera fallback manual quando CEP falha", async ({
+    page,
+    portalOrigin,
+  }) => {
+    const { chamadasApi } = await configurarRotasSimuladas(page, portalOrigin);
+
+    await page.goto("/cadastro");
+    await expect(page.getByLabel("Excelsior")).toBeVisible({ timeout: 15_000 });
+
+    // Sem campos manuais de endereço inicialmente
+    await expect(page.locator('input[name="cep"]')).toBeVisible();
+    await expect(page.locator('input[name="logradouro"]')).toHaveCount(0);
+
+    // CNPJ sem endereço mantém o campo CEP
+    await page.locator('input[name="cnpj"]').fill(DADOS_FICTICIOS.cnpjSemEndereco);
+    await page.getByRole("button", { name: "Buscar dados do CNPJ" }).click();
+    await expect(page.locator('input[name="razao_social"]')).toHaveValue(DADOS_FICTICIOS.razaoSocial);
+    await expect(page.locator('input[name="cep"]')).toBeVisible();
+
+    // CEP 404 libera digitação manual como último recurso
+    await page.locator('input[name="cep"]').fill(DADOS_FICTICIOS.cepInexistente);
+    await expect(page.getByText(/CEP não encontrado/)).toBeVisible();
+    await expect(page.locator('input[name="logradouro"]:not([type="hidden"])')).toBeVisible();
+    await expect(page.locator('input[name="cidade"]:not([type="hidden"])')).toBeVisible();
+
+    // CEP válido (200) preenche rua, bairro, cidade e UF e pede só número e complemento
+    await page.locator('input[name="cep"]').fill(DADOS_FICTICIOS.cepValido);
+    await expect(page.getByText("Avenida Exemplo Ficticia")).toBeVisible();
+    await expect(page.getByText("Praia Ficticia · Vitoria/ES")).toBeVisible();
+    await expect(page.locator('input[name="logradouro"][type="hidden"]')).toHaveValue("Avenida Exemplo Ficticia");
+    await page.locator('input[name="numero"]').fill("250");
+    await page.locator('input[name="complemento"]').fill("Andar 3");
+
+    await page.getByLabel("Excelsior").check();
+    await page.locator('input[name="contato_nome"]').fill(DADOS_FICTICIOS.contatoNome);
+    await page.locator('input[name="email"]').fill(DADOS_FICTICIOS.email);
+    await page.locator('input[name="banco_codigo"]').fill(DADOS_FICTICIOS.bancoCodigo);
+    await page.locator('input[name="agencia"]').fill(DADOS_FICTICIOS.agencia);
+    await page.locator('input[name="conta"]').fill(DADOS_FICTICIOS.conta);
+    await page.locator('input[name="digito"]').fill(DADOS_FICTICIOS.digito);
+
+    const aceites = page.locator('#etapa-consentimento input[type="checkbox"]');
+    for (let i = 0; i < (await aceites.count()); i++) {
+      await aceites.nth(i).check();
+    }
+
+    await page.getByRole("button", { name: "Enviar cadastro" }).click();
+    await expect(page.getByRole("heading", { name: "Recebemos o seu cadastro" })).toBeVisible();
+
+    const envio = chamadasApi.find((r) => r.url === `${API_BASE}/publico/pedidos`);
+    expect(envio).toBeDefined();
+    expect(JSON.parse(envio!.postData ?? "{}")).toMatchObject({
+      cep: "29050-000",
+      logradouro: "Avenida Exemplo Ficticia",
+      numero: "250",
+      complemento: "Andar 3",
+      bairro: "Praia Ficticia",
+      cidade: "Vitoria",
+      uf: "ES",
+    });
+  });
+
+  test("/cadastro com endereço parcial da Receita mostra fluxo de CEP, fallback só nos campos vazios e completa pelo CEP", async ({
+    page,
+    portalOrigin,
+  }) => {
+    const { chamadasApi } = await configurarRotasSimuladas(page, portalOrigin);
+
+    await page.goto("/cadastro");
+    await expect(page.getByLabel("Excelsior")).toBeVisible({ timeout: 15_000 });
+
+    await page.locator('input[name="cnpj"]').fill(DADOS_FICTICIOS.cnpjEnderecoParcial);
+    await page.getByRole("button", { name: "Buscar dados do CNPJ" }).click();
+    await expect(page.locator('input[name="razao_social"]')).toHaveValue(DADOS_FICTICIOS.razaoSocial);
+
+    // Receita trouxe só cidade e UF: mostra fluxo de CEP e preserva os campos vindos da Receita
+    await expect(page.getByText("Endereço parcial da Receita")).toBeVisible();
+    await expect(page.getByText("Vitoria/ES")).toBeVisible();
+    await expect(page.locator('input[name="cep"]:not([type="hidden"])')).toBeVisible();
+    await expect(page.locator('input[name="cidade"][type="hidden"]')).toHaveValue("Vitoria");
+    await expect(page.locator('input[name="uf"][type="hidden"]')).toHaveValue("ES");
+
+    // Se o CEP falhar, libera edição manual só dos campos vazios (cidade/UF continuam só leitura)
+    await page.locator('input[name="cep"]').fill(DADOS_FICTICIOS.cepInexistente);
+    await expect(page.getByText(/CEP não encontrado/)).toBeVisible();
+    await expect(page.locator('input[name="logradouro"]:not([type="hidden"])')).toBeVisible();
+    await expect(page.locator('input[name="bairro"]:not([type="hidden"])')).toBeVisible();
+    await expect(page.locator('input[name="numero"]:not([type="hidden"])')).toBeVisible();
+    await expect(page.locator('input[name="complemento"]:not([type="hidden"])')).toBeVisible();
+    await expect(page.locator('input[name="cidade"][type="hidden"]')).toHaveValue("Vitoria");
+    await expect(page.locator('input[name="cidade"]:not([type="hidden"])')).toHaveCount(0);
+    await expect(page.locator('input[name="uf"][type="hidden"]')).toHaveValue("ES");
+    await expect(page.locator('input[name="uf"]:not([type="hidden"])')).toHaveCount(0);
+
+    // CEP válido completa o endereço e permite enviar o cadastro completo
+    await page.locator('input[name="cep"]').fill(DADOS_FICTICIOS.cepValido);
+    await expect(page.getByText("Endereço pelo CEP")).toBeVisible();
+    await expect(page.getByText("Avenida Exemplo Ficticia")).toBeVisible();
+    await expect(page.locator('input[name="logradouro"][type="hidden"]')).toHaveValue("Avenida Exemplo Ficticia");
+    await expect(page.locator('input[name="bairro"][type="hidden"]')).toHaveValue("Praia Ficticia");
+    await page.locator('input[name="numero"]').fill("320");
+    await page.locator('input[name="complemento"]').fill("Sala 10");
+
+    await page.getByLabel("Excelsior").check();
+    await page.locator('input[name="contato_nome"]').fill(DADOS_FICTICIOS.contatoNome);
+    await page.locator('input[name="email"]').fill(DADOS_FICTICIOS.email);
+    await page.locator('input[name="banco_codigo"]').fill(DADOS_FICTICIOS.bancoCodigo);
+    await page.locator('input[name="agencia"]').fill(DADOS_FICTICIOS.agencia);
+    await page.locator('input[name="conta"]').fill(DADOS_FICTICIOS.conta);
+    await page.locator('input[name="digito"]').fill(DADOS_FICTICIOS.digito);
+
+    const aceites = page.locator('#etapa-consentimento input[type="checkbox"]');
+    for (let i = 0; i < (await aceites.count()); i++) {
+      await aceites.nth(i).check();
+    }
+
+    await page.getByRole("button", { name: "Enviar cadastro" }).click();
+    await expect(page.getByRole("heading", { name: "Recebemos o seu cadastro" })).toBeVisible();
+
+    const envio = chamadasApi.find((r) => r.url === `${API_BASE}/publico/pedidos`);
+    expect(envio).toBeDefined();
+    expect(JSON.parse(envio!.postData ?? "{}")).toMatchObject({
+      cep: "29050-000",
+      logradouro: "Avenida Exemplo Ficticia",
+      numero: "320",
+      complemento: "Sala 10",
+      bairro: "Praia Ficticia",
+      cidade: "Vitoria",
+      uf: "ES",
+    });
+  });
+
+  test("/cadastro em 422 campo_invalido no logradouro libera edição mesmo com endereço da Receita", async ({
+    page,
+    portalOrigin,
+  }) => {
+    const { chamadasApi } = await configurarRotasSimuladas(page, portalOrigin, {
+      primeiroPedido422Campo: "logradouro",
+    });
+
+    await page.goto("/cadastro");
+    await expect(page.getByLabel("Excelsior")).toBeVisible({ timeout: 15_000 });
+
+    await page.locator('input[name="cnpj"]').fill(DADOS_FICTICIOS.cnpj);
+    await page.getByRole("button", { name: "Buscar dados do CNPJ" }).click();
+    await expect(page.locator('input[name="razao_social"]')).toHaveValue(DADOS_FICTICIOS.razaoSocial);
+    await expect(page.locator('input[name="logradouro"][type="hidden"]')).toHaveValue("Rua Exemplo");
+
+    await page.getByLabel("Excelsior").check();
+    await page.locator('input[name="contato_nome"]').fill(DADOS_FICTICIOS.contatoNome);
+    await page.locator('input[name="email"]').fill(DADOS_FICTICIOS.email);
+    await page.locator('input[name="banco_codigo"]').fill(DADOS_FICTICIOS.bancoCodigo);
+    await page.locator('input[name="agencia"]').fill(DADOS_FICTICIOS.agencia);
+    await page.locator('input[name="conta"]').fill(DADOS_FICTICIOS.conta);
+    await page.locator('input[name="digito"]').fill(DADOS_FICTICIOS.digito);
+
+    const aceites = page.locator('#etapa-consentimento input[type="checkbox"]');
+    for (let i = 0; i < (await aceites.count()); i++) {
+      await aceites.nth(i).check();
+    }
+
+    await page.getByRole("button", { name: "Enviar cadastro" }).click();
+
+    // Após 422 em logradouro, o campo deixa de ser oculto e fica editável com erro
+    await expect(page.locator('input[name="logradouro"][type="hidden"]')).toHaveCount(0);
+    const campoLogradouro = page.locator('input[name="logradouro"]:not([type="hidden"])');
+    await expect(campoLogradouro).toBeVisible();
+    await expect(campoLogradouro).toHaveValue("Rua Exemplo");
+    await expect(campoLogradouro).toHaveAttribute("aria-invalid", "true");
+    await expect(page.locator("#logradouro-erro")).toContainText("Confira este campo.");
+
+    await campoLogradouro.fill("Rua Exemplo Corrigida");
+    await page.getByRole("button", { name: "Enviar cadastro" }).click();
+    await expect(page.getByRole("heading", { name: "Recebemos o seu cadastro" })).toBeVisible();
+
+    const envios = chamadasApi.filter((r) => r.url === `${API_BASE}/publico/pedidos`);
+    expect(envios).toHaveLength(2);
+    expect(JSON.parse(envios[1].postData ?? "{}")).toMatchObject({
+      logradouro: "Rua Exemplo Corrigida",
+      cep: "29050000",
+      numero: "100",
+      bairro: "Centro",
+      cidade: "Vitoria",
+      uf: "ES",
+    });
+  });
+
+  test("home exibe nova chamada principal, versão curta abaixo de 400px e SEO com todo Brasil", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/");
+
+    const tituloEsperado = "Assessoria de seguros para corretoras em Vitória (ES) e todo Brasil";
+    await expect(page).toHaveTitle(`${tituloEsperado} | Schmid`);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(tituloEsperado);
+
+    const metaDesc = await page.locator('meta[name="description"]').getAttribute("content");
+    expect(metaDesc).toContain(tituloEsperado);
+    const ogTitle = await page.locator('meta[property="og:title"]').getAttribute("content");
+    expect(ogTitle).toContain(tituloEsperado);
+    const ogDesc = await page.locator('meta[property="og:description"]').getAttribute("content");
+    expect(ogDesc).toContain(tituloEsperado);
+
+    const ldScripts = await page.locator('script[type="application/ld+json"]').allTextContents();
+    const agency = ldScripts.map((t) => JSON.parse(t)).find((d) => d["@type"] === "InsuranceAgency");
+    expect(agency?.areaServed).toEqual({ "@type": "Country", name: "Brasil" });
+
+    await expect(page.getByText("Quero ser parceira", { exact: false })).toHaveCount(0);
+    await expect(
+      page.getByRole("link", { name: "Cadastre sua corretora nas seguradoras parceiras" }).first(),
+    ).toBeVisible();
+
+    // Abaixo de 400px usa a versão curta "Cadastrar minha corretora"
+    await page.setViewportSize({ width: 375, height: 812 });
+    await expect(page.getByRole("link", { name: "Cadastrar minha corretora" }).first()).toBeVisible();
+  });
+
+  test("conteúdo real: equipe, números, rodapé, JSON-LD, privacidade e depoimentos ocultos", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/");
+
+    // Números e FAQ
+    await expect(page.getByText("Mais de 650")).toBeVisible();
+    await expect(page.getByText("1 dia útil").first()).toBeVisible();
+    await page.getByText("A parceria tem custo ou produção mínima?").click();
+    await expect(page.getByText("Sem custo e sem produção mínima para a corretora.")).toBeVisible();
+
+    // Equipe ("Fale com seu especialista")
+    await expect(page.getByRole("heading", { name: "Fale com seu especialista" })).toBeVisible();
+    await expect(page.locator('a[href="https://wa.me/5527995117780"]')).toBeVisible();
+    await expect(page.locator('a[href="mailto:lucas.lyrio@tschmid.com.br"]')).toBeVisible();
+    await expect(page.locator('a[href="https://wa.me/5527999492496"]')).toBeVisible();
+    await expect(page.locator('a[href="mailto:hevelyn@tschmid.com.br"]')).toBeVisible();
+    await expect(page.locator('a[href="https://wa.me/5527999942824"]')).toBeVisible();
+    await expect(page.locator('a[href="mailto:elder.cavassani@tschmid.com.br"]')).toBeVisible();
+
+    // Thiago Schmid não tem contato direto
+    const cardThiago = page.locator("section#equipe li, section[aria-labelledby='equipe'] > div > div > ul > li").filter({ hasText: "Thiago Schmid" });
+    await expect(cardThiago.locator('a[href^="https://wa.me/"]')).toHaveCount(0);
+    await expect(cardThiago.locator('a[href^="mailto:"]')).toHaveCount(0);
+
+    // Depoimentos ficam ocultos enquanto todos tiverem publicado: false
+    await expect(page.locator("#depoimentos")).toHaveCount(0);
+
+    // Rodapé: CNPJ, endereço completo e redes sociais
+    const footer = page.locator("footer");
+    await expect(footer).toContainText("44.922.658/0001-26");
+    await expect(footer).toContainText("Av. Jerônimo Monteiro, 1000 - Sl 1322 - Centro, Vitória - ES, 29010-935");
+    await expect(footer.locator('a[href="https://www.instagram.com/schmidassessoria/"]')).toBeVisible();
+    await expect(footer.locator('a[href="https://www.linkedin.com/company/schmid-assessoria/"]')).toBeVisible();
+
+    // JSON-LD: CNPJ, endereço com CEP e sameAs
+    const ldScripts = await page.locator('script[type="application/ld+json"]').allTextContents();
+    const agency = ldScripts.map((t) => JSON.parse(t)).find((d) => d["@type"] === "InsuranceAgency");
+    expect(agency?.taxID).toBe("44.922.658/0001-26");
+    expect(agency?.address?.postalCode).toBe("29010-935");
+    expect(agency?.sameAs).toEqual([
+      "https://www.instagram.com/schmidassessoria/",
+      "https://www.linkedin.com/company/schmid-assessoria/",
+    ]);
+
+    // /sobre exibe "mais de 650 corretoras"
+    await page.goto("/sobre");
+    await expect(page.getByText("mais de 650 corretoras")).toBeVisible();
+
+    // /privacidade exibe controladora, CNPJ, DPO e diretrizes LGPD (sem texto provisório)
+    await page.goto("/privacidade");
+    await expect(page.getByText("Conteúdo provisório")).toHaveCount(0);
+    await expect(page.getByText("44.922.658/0001-26").first()).toBeVisible();
+    await expect(page.locator('a[href="mailto:suporte@tschmid.com.br"]').first()).toBeVisible();
+    await expect(page.getByText("exclusivamente", { exact: false }).first()).toBeVisible();
   });
 });
