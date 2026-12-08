@@ -121,7 +121,9 @@ def test_carteira_ficha_parcelas_e_csv(
         assert MARCADOR not in ficha.text
         assert cliente.get(y).status_code == 404
         assert (
-            cliente.get(f"{BASE}/evolucao", params={"corretor_id": corretores["y"]}).status_code
+            cliente.get(
+                f"{BASE}/evolucao", params={"corretor_id": str(corretores["y"])}
+            ).status_code
             == 404
         )
         corpo = {"competencia": COMPETENCIA, "busca": MARCADOR, "pagina": 1}

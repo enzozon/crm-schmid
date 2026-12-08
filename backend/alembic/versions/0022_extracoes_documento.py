@@ -9,7 +9,8 @@ Create Date: 2026-12-08
   0021 alcança as extrações, regra 16).
 - orcamento_ia: teto e reservado por tenant e mês. Só o operador (worker) toca.
 - cadastro_ler_extracoes(uuid): gestor/administrativo; audita 'ler_extracao' (D4).
-- cadastro_revisar_extracao(uuid): gestor/administrativo; audita 'revisar_extracao'.
+- cadastro_revisar_extracao(uuid): gestor/administrativo; audita 'revisar_extracao' e devolve o
+  pedido.
 """
 
 import os
@@ -99,7 +100,7 @@ END;
 $$;
 
 CREATE FUNCTION public.cadastro_revisar_extracao(p_extracao uuid)
-RETURNS void
+RETURNS uuid
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
     v_tenant uuid := public.app_current_tenant();
@@ -119,6 +120,7 @@ BEGIN
     END IF;
     INSERT INTO public.auditoria_cadastro (tenant_id, usuario_id, acao, pedido_id)
     VALUES (v_tenant, v_usuario, 'revisar_extracao', v_pedido);
+    RETURN v_pedido;
 END;
 $$;
 """

@@ -152,6 +152,33 @@ def resumo(db: DbDep) -> list[s.TotalStatus]:
     return q.resumo(db)
 
 
+@router.get("/pedidos/{id}/extracoes", dependencies=[Depends(_edita_par)], responses={404: {}})
+def extracoes(id: UUID, db: DbDep) -> list[s.ExtracaoIA]:
+    """Spec 017h: gestor e administrativo; o comercial recebe 403 (D4). Leitura auditada."""
+    with erros_cadastro():
+        linhas = (
+            db.execute(text("SELECT * FROM cadastro_ler_extracoes(:id)"), {"id": id})
+            .mappings()
+            .all()
+        )
+    return [s.ExtracaoIA.model_validate(linha) for linha in linhas]
+
+
+@router.post("/extracoes/{id}/revisar", dependencies=[Depends(_edita_par)], responses={404: {}})
+def revisar_extracao(id: UUID, db: DbDep) -> s.ExtracaoIA:
+    with erros_cadastro():
+        pedido = db.execute(text("SELECT cadastro_revisar_extracao(:id)"), {"id": id}).scalar_one()
+        linhas = (
+            db.execute(
+                text("SELECT * FROM cadastro_ler_extracoes(:p) WHERE id = :id"),
+                {"p": pedido, "id": id},
+            )
+            .mappings()
+            .one()
+        )
+    return s.ExtracaoIA.model_validate(linhas)
+
+
 @router.post("/documentos/{id}/link", dependencies=[Depends(_edita_par)], responses={404: {}})
 def link_documento(id: UUID, request: Request, db: DbDep, usuario: InternoDep) -> s.LinkDocumento:
     """Regra 8 (017g): link de 5 min, uso único, preso a este usuário e sessão. O comercial
