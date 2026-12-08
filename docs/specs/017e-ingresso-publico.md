@@ -82,8 +82,7 @@ Sem tabela nova. Migração **0019** (pequena):
 - `EXECUTE` é revogado de `PUBLIC` e concedido só a `crm_publico`.
 - O inventário de ACL da 0017 roda de novo, com a função na lista permitida.
 - É reversível: o downgrade remove a função.
-- A 0019 revisa a 0017 porque a 0018 (PR #125) ainda não está na `main`. Ao mesclar depois
-  dela, troque `down_revision` para `"0018"`.
+- A 0019 revisa a 0018 (PR #125).
 
 ## Contrato da API
 Prefixo no backend: `/publico`. No host público, o caminho é `/api/publico/...`.
