@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CHAVE_TEMA, gravarTema, lerTema, temaInicial } from "./tema";
+import { CHAVE_TEMA, SCRIPT_TEMA_INICIAL, gravarTema, lerTema, temaInicial } from "./tema";
 
 describe("temaInicial", () => {
   it("usa o tema do aparelho quando não há valor salvo", () => {
@@ -68,5 +68,20 @@ describe("lerTema e gravarTema", () => {
 
     expect(lerTema()).toBeNull();
     expect(() => gravarTema("escuro")).not.toThrow();
+  });
+});
+
+describe("SCRIPT_TEMA_INICIAL", () => {
+  it("segue o aparelho quando o localStorage está bloqueado", () => {
+    const getItem = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("bloqueado");
+    });
+    const original = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ matches: q.includes("dark") })) as unknown as typeof window.matchMedia;
+    delete document.documentElement.dataset.tema;
+    new Function(SCRIPT_TEMA_INICIAL)();
+    expect(document.documentElement.dataset.tema).toBe("escuro");
+    window.matchMedia = original;
+    getItem.mockRestore();
   });
 });
