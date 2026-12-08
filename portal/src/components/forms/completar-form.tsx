@@ -4,7 +4,8 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Turnstile, type TurnstileHandle } from "@/components/forms/turnstile";
 import { VOLTE_EM_INSTANTES } from "@/components/forms/cadastro-form";
-import { ITENS_ACEITE, montarAceite, textoCiencia } from "@/lib/cadastro";
+import { EnvioDocumentos } from "@/components/forms/envio-documentos";
+import { ITENS_ACEITE, montarAceite, textoCiencia, uniao } from "@/lib/cadastro";
 import { ErroPublico, publico, type SeguradoraPublica } from "@/lib/publico";
 
 const optionClass = "flex min-h-12 cursor-pointer items-start gap-3 rounded-xs border border-line bg-white px-3 py-3 text-[0.9375rem] leading-6 transition-colors hover:border-field has-[:checked]:border-ink has-[:checked]:bg-mist";
@@ -22,6 +23,7 @@ export function CompletarForm() {
   const [verificacao, setVerificacao] = useState<string | null>(null);
   const [aviso, setAviso] = useState("");
   const [enviando, setEnviando] = useState(false);
+  const [tokenDocumentos, setTokenDocumentos] = useState<string | null>(null);
 
   useEffect(() => {
     const lido = window.location.hash.slice(1);
@@ -32,6 +34,7 @@ export function CompletarForm() {
     Promise.all([publico.lerCompletar(token.current), publico.requisitos()]).then(([r, lista]) => {
       setExpira(new Date(r.expira_em + "T12:00:00").toLocaleDateString("pt-BR"));
       setCatalogo(lista);
+      setTokenDocumentos(token.current);
       setEstado("pronto");
     }, erro => setEstado(erro instanceof ErroPublico && erro.foraDoAr ? "fora" : "invalido"));
   }, []);
@@ -59,10 +62,19 @@ export function CompletarForm() {
   if (estado === "lendo") return <p role="status" className="text-muted">Conferindo o link…</p>;
   if (estado === "fora") return <p role="alert" className="rounded-xs border border-danger bg-danger/5 px-5 py-4">{VOLTE_EM_INSTANTES}</p>;
   if (estado === "invalido") return <p role="alert" className="rounded-xs border border-danger bg-danger/5 px-5 py-4">Este link não vale mais (expirou, foi substituído ou está incompleto). Fale com a equipe da Schmid para receber um novo.</p>;
-  if (estado === "enviado") return <p role="status" className="rounded-xs border border-ink bg-mist px-5 py-4">Recebemos. As seguradoras escolhidas foram adicionadas ao seu cadastro e a equipe segue com elas.</p>;
+  // o link não revela as seguradoras do pedido: lista os documentos de todas; o servidor recusa o que não for pedido
+  const documentos = uniao(catalogo, catalogo.map(s => s.seguradora)).documentos;
+  const envio = tokenDocumentos ? <EnvioDocumentos token={tokenDocumentos} documentos={documentos} /> : null;
+  if (estado === "enviado") return (
+    <div className="max-w-2xl space-y-8">
+      <p role="status" className="rounded-xs border border-ink bg-mist px-5 py-4">Recebemos. As seguradoras escolhidas foram adicionadas ao seu cadastro e a equipe segue com elas.</p>
+      {envio}
+    </div>
+  );
 
   const marcadas = catalogo.filter(s => escolhidas.includes(s.seguradora));
   return (
+    <div className="max-w-2xl space-y-12">
     <form noValidate onSubmit={enviar} className="max-w-2xl space-y-8">
       <p className="text-ink-2">Link válido até {expira}. Por aqui você só adiciona seguradoras: os dados já enviados não aparecem nem mudam.</p>
       <fieldset className="space-y-3">
@@ -89,5 +101,7 @@ export function CompletarForm() {
       <Button type="submit" size="lg" disabled={enviando}>{enviando ? "Enviando…" : "Adicionar seguradoras"}</Button>
       <div aria-live="assertive">{aviso && <p role="alert" className="rounded-xs border border-danger bg-danger/5 px-5 py-4">{aviso}</p>}</div>
     </form>
+    {envio}
+    </div>
   );
 }

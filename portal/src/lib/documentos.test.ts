@@ -1,0 +1,30 @@
+import { describe, expect, it } from "vitest";
+import { conferirArquivo, extensaoDe, MAX_BYTES, mensagemDoEnvio } from "./documentos";
+import { ErroPublico } from "./publico";
+
+describe("documentos (spec 017g)", () => {
+  it("extensão em minúsculas, sem ponto = vazia", () => {
+    expect(extensaoDe("Contrato.Social.PDF")).toBe("pdf");
+    expect(extensaoDe("sem-extensao")).toBe("");
+  });
+
+  it("aceita PDF/JPG/PNG até 10 MB", () => {
+    expect(conferirArquivo({ name: "a.pdf", size: MAX_BYTES })).toBeNull();
+    expect(conferirArquivo({ name: "a.jpeg", size: 1 })).toBeNull();
+    expect(conferirArquivo({ name: "a.png", size: 1 })).toBeNull();
+  });
+
+  it("recusa tipo, vazio e tamanho com mensagem clara", () => {
+    expect(conferirArquivo({ name: "a.exe", size: 1 })).toMatch(/PDF, JPG ou PNG/);
+    expect(conferirArquivo({ name: "a.pdf", size: 0 })).toMatch(/vazio/);
+    expect(conferirArquivo({ name: "a.pdf", size: MAX_BYTES + 1 })).toMatch(/10 MB/);
+  });
+
+  it("traduz os erros do servidor", () => {
+    expect(mensagemDoEnvio(new ErroPublico(413))).toMatch(/10 MB/);
+    expect(mensagemDoEnvio(new ErroPublico(422, "arquivo"))).toMatch(/não combina com a extensão/);
+    expect(mensagemDoEnvio(new ErroPublico(422, "cota"))).toMatch(/máximo/);
+    expect(mensagemDoEnvio(new ErroPublico(422, "tipo"))).toMatch(/não é pedido/);
+    expect(mensagemDoEnvio(new ErroPublico(503))).toMatch(/fora do ar/);
+  });
+});
