@@ -298,7 +298,12 @@ export function CadastroForm() {
           </ol>
         </nav>
 
-        <form ref={form} noValidate onSubmit={enviar} onInput={() => { sujo.current = true; }} className="space-y-14 lg:col-span-8 lg:col-start-5">
+        <form ref={form} method="dialog" noValidate onSubmit={enviar} onInput={() => { sujo.current = true; }} className="space-y-14 lg:col-span-8 lg:col-start-5">
+          <noscript>
+            <p role="alert" className="rounded-xs border border-danger bg-danger/5 px-5 py-4 text-[0.9375rem] leading-6 text-ink">
+              Ative o JavaScript para enviar o cadastro.
+            </p>
+          </noscript>
           {nErros > 0 && (
             <div ref={resumo} tabIndex={-1} role="alert" className="rounded-xs border border-danger bg-danger/5 px-5 py-4">
               <p className="font-semibold text-danger">{nErros === 1 ? "Falta corrigir 1 campo." : `Faltam corrigir ${nErros} campos.`}</p>
