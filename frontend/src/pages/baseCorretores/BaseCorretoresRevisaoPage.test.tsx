@@ -126,7 +126,9 @@ describe('BaseCorretoresRevisaoPage (/base-corretores/revisao)', () => {
     expect(within(row101).queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument();
 
     const desfazer101 = within(toast101).getByRole('button', { name: 'Desfazer' });
-    expect(desfazer101).toHaveFocus();
+    await waitFor(() => {
+      expect(desfazer101).toHaveFocus();
+    });
     expect(desfazer101).toHaveAccessibleDescription(/até 90 dias/i);
 
     // Tecla Escape fecha o aviso pelo teclado
@@ -144,7 +146,9 @@ describe('BaseCorretoresRevisaoPage (/base-corretores/revisao)', () => {
     expect(within(row102).queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument();
 
     const desfazer102 = within(toast102).getByRole('button', { name: 'Desfazer' });
-    expect(desfazer102).toHaveFocus();
+    await waitFor(() => {
+      expect(desfazer102).toHaveFocus();
+    });
 
     fireEvent.click(document.activeElement!);
 
@@ -155,9 +159,17 @@ describe('BaseCorretoresRevisaoPage (/base-corretores/revisao)', () => {
       );
     });
 
-    const toastDesfeito = await screen.findByRole('status');
+    const toastDesfeito = await waitFor(() => {
+      const status = screen
+        .getAllByRole('status')
+        .find((el) => el.textContent?.includes('Decisão do item #102 desfeita.'));
+      expect(status).toBeDefined();
+      return status!;
+    });
     expect(toastDesfeito).toHaveTextContent('Decisão do item #102 desfeita.');
-    expect(toastDesfeito).toHaveFocus();
+    await waitFor(() => {
+      expect(toastDesfeito).toHaveFocus();
+    });
     expect(within(toastDesfeito).queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument();
 
     // Fila recarregada com botões de decisão restaurados no item #102
@@ -831,6 +843,8 @@ describe('BaseCorretoresRevisaoPage (/base-corretores/revisao)', () => {
 
     // Página 2 voltou vazia com total=40 -> ajustou automaticamente para página 1
     expect(await screen.findByText('#40')).toBeInTheDocument();
+    expect(screen.queryByText('#41')).not.toBeInTheDocument();
+    expect(screen.queryByText('Mostrando 1–50 de 52')).not.toBeInTheDocument();
     expect(screen.queryByText('Nenhum item pendente')).not.toBeInTheDocument();
     expect(paginasSolicitadas).toEqual([1, 2, 1]);
   });
