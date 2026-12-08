@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Turnstile, type TurnstileHandle } from "@/components/forms/turnstile";
-import { campoDoFormulario, cnpjValido, ITENS_ACEITE, montarAceite, montarPedido, nomeDocumento, soDigitos, textoCiencia, uniao, type CampoExigivel } from "@/lib/cadastro";
+import { autopreenchimentoPorCnpj, campoDoFormulario, cnpjValido, ITENS_ACEITE, montarAceite, montarPedido, nomeDocumento, soDigitos, textoCiencia, uniao, type CampoExigivel } from "@/lib/cadastro";
 import { ErroPublico, publico, type CnpjSaida, type SeguradoraPublica } from "@/lib/publico";
 import { cn } from "@/lib/utils";
 
@@ -37,6 +37,9 @@ const endereco: Campo[] = [
   { name: "cidade", label: "Cidade", autoComplete: "address-level2" },
   { name: "uf", label: "UF", autoComplete: "address-level1", maxLength: 2 },
 ];
+
+// campos que a consulta do CNPJ preenche
+const CAMPOS_AUTO = ["razao_social", "cep", "logradouro", "numero", "complemento", "bairro", "cidade", "uf", "susep"];
 
 const steps = [
   { id: "etapa-cnpj", label: "CNPJ" },
@@ -174,12 +177,27 @@ export function CadastroForm() {
   const autopreenchimentoFalhou = consulta === "erro" || (typeof consulta === "object" && consulta !== null && (consulta.receita === "falha" || consulta.susep === "falha"));
   const receitaAusente = typeof consulta === "object" && consulta?.receita === "ausente";
 
-  function preencher(valores: Record<string, string | null | undefined>) {
+  // respostas e campos autopreenchidos valem só para o CNPJ digitado agora
+  const auto = useRef(autopreenchimentoPorCnpj());
+  function camposAtuais() {
     const elementos = form.current?.elements;
-    for (const [nome, valor] of Object.entries(valores)) {
+    return Object.fromEntries(CAMPOS_AUTO.map(nome => {
       const campo = elementos?.namedItem(nome);
-      if (valor && campo instanceof HTMLInputElement && !campo.value.trim()) campo.value = valor;
+      return [nome, campo instanceof HTMLInputElement ? campo.value : ""];
+    }));
+  }
+  function gravar(valores: Record<string, string> | null) {
+    const elementos = form.current?.elements;
+    for (const [nome, valor] of Object.entries(valores ?? {})) {
+      const campo = elementos?.namedItem(nome);
+      if (campo instanceof HTMLInputElement) campo.value = valor;
     }
+  }
+  function digitouCnpj(valor: string) {
+    setCnpj(valor);
+    gravar(auto.current.digitou(valor, camposAtuais()));
+    setConsulta(null);
+    setErroConsulta("");
   }
 
   async function buscarCnpj() {
@@ -188,15 +206,19 @@ export function CadastroForm() {
     setErrors(atual => { const resto = { ...atual }; delete resto.cnpj; return resto; });
     setErroConsulta("");
     setConsulta("buscando");
+    const consultado = soDigitos(cnpj);
     try {
-      const r = await publico.cnpj(soDigitos(cnpj), tokenCnpj);
-      setConsulta(r);
-      preencher({
+      const r = await publico.cnpj(consultado, tokenCnpj);
+      const valores = auto.current.respondeu(consultado, camposAtuais(), {
         razao_social: r.razao_social, cep: r.endereco?.cep, logradouro: r.endereco?.logradouro, numero: r.endereco?.numero,
         complemento: r.endereco?.complemento, bairro: r.endereco?.bairro, cidade: r.endereco?.municipio, uf: r.endereco?.uf,
         susep: r.susep_codigo,
       });
+      if (valores === null) return; // o CNPJ digitado já é outro: resposta antiga não preenche nada
+      gravar(valores);
+      setConsulta(r);
     } catch (erro) {
+      if (!auto.current.vale(consultado)) return;
       setConsulta("erro");
       setErroConsulta(erro instanceof ErroPublico && (erro.status === 403 || erro.status === 429) ? mensagemDoErro(erro) : "Não conseguimos buscar os dados agora. Preencha à mão: o cadastro segue normalmente.");
     } finally {
@@ -284,7 +306,7 @@ export function CadastroForm() {
                 <Label htmlFor="cnpj">CNPJ</Label>
                 <p id="cnpj-hint" className={hintClass}>Buscamos a razão social, o endereço e a SUSEP para você conferir.</p>
                 <Input id="cnpj" name="cnpj" inputMode="numeric" autoComplete="off" spellCheck={false} placeholder="00.000.000/0000-00" required
-                  value={cnpj} onChange={e => { setCnpj(e.target.value); setConsulta(null); }}
+                  value={cnpj} onChange={e => digitouCnpj(e.target.value)}
                   aria-invalid={errors.cnpj ? true : undefined} aria-describedby={describedBy("cnpj-hint", errors.cnpj && "cnpj-erro")} />
                 <FieldError name="cnpj" />
               </div>

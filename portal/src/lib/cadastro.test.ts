@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { campoDoFormulario, cnpjValido, montarAceite, montarPedido, numero, sha256Hex, textoAceite, uniao } from "./cadastro";
+import { autopreenchimentoPorCnpj, campoDoFormulario, cnpjValido, montarAceite, montarPedido, numero, sha256Hex, textoAceite, uniao } from "./cadastro";
 import type { SeguradoraPublica } from "./publico";
 
 // Só dados fictícios.
@@ -86,5 +86,44 @@ describe("utilitários", () => {
     expect(campoDoFormulario("aceite.itens")).toBe("aceite");
     expect(campoDoFormulario("bancario")).toBe("pagamento");
     expect(campoDoFormulario("email")).toBe("email");
+  });
+});
+
+describe("aceite canônico (regra 14)", () => {
+  it("tem o mesmo hash que o servidor (backend/app/publico/aceite.py)", async () => {
+    expect(await sha256Hex(textoAceite(["Excelsior", "Bradesco"]))).toBe("77e74c43ea8e60b917823e9db91c16e3fbaa6269141fbe6ef6dc002abd16a7a9");
+  });
+});
+
+describe("autopreenchimento amarrado ao CNPJ", () => {
+  const CNPJ_B = "11.444.777/0001-61";
+  const vindos = { razao_social: "Corretora A Ltda", cidade: "Cidade A", susep: null };
+
+  it("descarta resposta de um CNPJ que não é mais o digitado", () => {
+    const auto = autopreenchimentoPorCnpj();
+    auto.digitou(CNPJ, {});
+    auto.digitou(CNPJ_B, {});
+    expect(auto.vale(CNPJ)).toBe(false);
+    expect(auto.respondeu(CNPJ, { razao_social: "" }, vindos)).toBeNull();
+    expect(auto.respondeu(CNPJ_B, { razao_social: "" }, vindos)).toEqual({ razao_social: "Corretora A Ltda", cidade: "Cidade A", susep: "" });
+  });
+
+  it("trocar o CNPJ limpa o autopreenchido e preserva a edição manual", () => {
+    const auto = autopreenchimentoPorCnpj();
+    auto.digitou(CNPJ, {});
+    auto.respondeu(CNPJ, { razao_social: "", cidade: "", susep: "123" }, vindos);
+    // a pessoa editou a cidade; a razão social ficou como veio
+    const campos = { razao_social: "Corretora A Ltda", cidade: "Cidade Editada", susep: "123" };
+    expect(auto.digitou(CNPJ, campos)).toEqual({}); // mesmo CNPJ (só a máscara mudou): nada muda
+    expect(auto.digitou(CNPJ_B, campos)).toEqual({ razao_social: "" });
+    const b = auto.respondeu(CNPJ_B, { razao_social: "", cidade: "Cidade Editada", susep: "123" }, { razao_social: "Corretora B Ltda", cidade: "Cidade B", susep: "999" });
+    expect(b).toEqual({ razao_social: "Corretora B Ltda" });
+  });
+
+  it("nova consulta do mesmo CNPJ troca o que ainda é autopreenchido", () => {
+    const auto = autopreenchimentoPorCnpj();
+    auto.digitou(CNPJ, {});
+    auto.respondeu(CNPJ, { cidade: "" }, { cidade: "Cidade A" });
+    expect(auto.respondeu(CNPJ, { cidade: "Cidade A" }, { cidade: "Cidade Nova" })).toEqual({ cidade: "Cidade Nova" });
   });
 });

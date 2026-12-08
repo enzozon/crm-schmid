@@ -96,6 +96,54 @@ export async function montarAceite(escolhidas: { seguradora: string; nome: strin
   };
 }
 
+export type Preenchidos = Record<string, string>;
+
+/**
+ * Autopreenchimento amarrado ao CNPJ consultado: troca só o campo vazio ou que ainda tem o valor
+ * autopreenchido antes (edição manual fica). `novos` vazio limpa o que veio do CNPJ anterior.
+ */
+export function trocarPreenchidos(atuais: Record<string, string>, anteriores: Preenchidos, novos: Record<string, string | null | undefined>) {
+  const valores: Record<string, string> = {};
+  const preenchidos: Preenchidos = {};
+  for (const nome of new Set([...Object.keys(anteriores), ...Object.keys(novos)])) {
+    const atual = atuais[nome] ?? "";
+    if (atual.trim() && atual !== anteriores[nome]) continue;
+    const novo = novos[nome] ?? "";
+    valores[nome] = novo;
+    if (novo) preenchidos[nome] = novo;
+  }
+  return { valores, preenchidos };
+}
+
+/**
+ * Estado do autopreenchimento do formulário: guarda o CNPJ digitado e o que veio da consulta.
+ * Resposta de um CNPJ que não é mais o digitado é descartada (null); trocar o CNPJ limpa o que
+ * veio do anterior, sem tocar no que a pessoa editou.
+ */
+export function autopreenchimentoPorCnpj() {
+  let atual = "";
+  let preenchidos: Preenchidos = {};
+  const aplicar = (campos: Record<string, string>, novos: Record<string, string | null | undefined>) => {
+    const r = trocarPreenchidos(campos, preenchidos, novos);
+    preenchidos = r.preenchidos;
+    return r.valores;
+  };
+  return {
+    /** CNPJ digitado mudou: valores a gravar nos campos (vazio se nada mudou). */
+    digitou(cnpj: string, campos: Record<string, string>) {
+      const novo = soDigitos(cnpj);
+      if (novo === atual) return {};
+      atual = novo;
+      return aplicar(campos, {});
+    },
+    /** Resposta da consulta de `consultado`: null se o CNPJ digitado já é outro. */
+    respondeu(consultado: string, campos: Record<string, string>, novos: Record<string, string | null | undefined>) {
+      return soDigitos(consultado) === atual ? aplicar(campos, novos) : null;
+    },
+    vale: (consultado: string) => soDigitos(consultado) === atual,
+  };
+}
+
 /** "R$ 1.234,56" -> 1234.56; vazio ou inválido -> null. */
 export function numero(valor: FormDataEntryValue | null) {
   const texto = typeof valor === "string" ? valor.replace(/[^\d,.-]/g, "") : "";
