@@ -184,6 +184,8 @@ export function CadastroForm() {
   const [enderecoCep, setEnderecoCep] = useState<CepSaida | null>(null);
   const [modoManualEndereco, setModoManualEndereco] = useState(false);
   const [camposEnderecoLiberados, setCamposEnderecoLiberados] = useState<ReadonlySet<CampoEndereco>>(() => new Set());
+  // o que a pessoa digitou no endereço sobrevive à troca de bloco (nova busca de CEP, falha, Receita)
+  const [enderecoDigitado, setEnderecoDigitado] = useState<Partial<Record<CampoEndereco, string>>>({});
   const geracaoCep = useRef(0);
   const ultimoCepConsultado = useRef("");
   const [errors, setErrors] = useState<Errors>({});
@@ -276,6 +278,8 @@ export function CadastroForm() {
         uf: (r.uf?.trim() || "").toUpperCase(),
       });
       setCepStatus("ok");
+      // campos que vêm do CEP passam a valer pela nova busca; número e complemento ficam
+      setEnderecoDigitado(({ numero, complemento }) => ({ numero, complemento }));
       setModoManualEndereco(false);
       setCamposEnderecoLiberados(new Set());
     } catch (erro) {
@@ -350,6 +354,16 @@ export function CadastroForm() {
     } finally {
       if (vigente()) captchaCnpj.current?.reset();
     }
+  }
+
+  function campoDigitavel(nome: Exclude<CampoEndereco, "cep">, base: string | null | undefined) {
+    return {
+      defaultValue: enderecoDigitado[nome] ?? (base || undefined),
+      onChange: (e: { target: { value: string } }) => {
+        const valor = e.target.value;
+        setEnderecoDigitado(atual => ({ ...atual, [nome]: valor }));
+      },
+    };
   }
 
   function validar(root: HTMLFormElement): Errors {
@@ -527,7 +541,7 @@ export function CadastroForm() {
                             <TextField
                               key={`receita-${c.name}`}
                               {...c}
-                              defaultValue={enderecoReceita[c.name] || undefined}
+                              {...campoDigitavel(c.name, enderecoReceita[c.name])}
                               required={exigido(c.name)}
                             />
                           ))}
@@ -588,7 +602,7 @@ export function CadastroForm() {
                                 <TextField
                                   key={`cep-${c.name}`}
                                   {...c}
-                                  defaultValue={combinado[c.name] || undefined}
+                                  {...campoDigitavel(c.name, combinado[c.name])}
                                   required={exigido(c.name)}
                                 />
                               ))}
@@ -633,7 +647,7 @@ export function CadastroForm() {
                                 <TextField
                                   key={`manual-${c.name}`}
                                   {...c}
-                                  defaultValue={enderecoReceita?.[c.name] || undefined}
+                                  {...campoDigitavel(c.name, enderecoReceita?.[c.name])}
                                   required={exigido(c.name)}
                                 />
                               ))}
