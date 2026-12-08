@@ -65,7 +65,7 @@ auditado. Pedidos abandonados perdem os documentos em 6 meses (D9).
 | | `mime` | text | não | `application/pdf`, `image/jpeg` ou `image/png` (pelos bytes) |
 | | `situacao` | text | não | `ok` ao registrar (a quarentena é o arquivo, antes da linha) |
 
-Migração 0021 (`down_revision` 0020): `publico_documento_preparar(bytea, text)`,
+Migração 0022 (`down_revision` 0021): `publico_documento_preparar(bytea, text)`,
 `publico_registrar_documento(bytea, text, text, text, bigint, bytea)`,
 `publico_completar_documentos(bytea)`, `cadastro_documento_tipos(uuid, uuid)`,
 `cadastro_ler_documento(uuid)` e `cadastro_expurgar_documentos(integer)`. `EXECUTE` revogado de

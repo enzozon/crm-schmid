@@ -1,0 +1,3 @@
+allowBuilds:
+  # binário vem do pacote opcional da plataforma; o postinstall não é necessário
+  esbuild: false

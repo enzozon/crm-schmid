@@ -1,7 +1,7 @@
 """portal público (spec 017g, F2b3): upload de documentos, leitura auditada e expurgo
 
-Revision ID: 0021
-Revises: 0020
+Revision ID: 0022
+Revises: 0021
 Create Date: 2026-12-08
 
 - cadastro_documento_tipos(uuid, uuid): união dos tipos documentais do pedido.
@@ -25,8 +25,8 @@ from pathlib import Path
 
 from alembic import op
 
-revision: str = "0021"
-down_revision: str | None = "0020"
+revision: str = "0022"
+down_revision: str | None = "0021"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -251,9 +251,9 @@ $$;
 
 
 def _inventario() -> str:
-    """Inventário da 0020 com as funções publico_* novas no que o crm_publico executa."""
-    caminho = Path(__file__).with_name("0020_publico_completar.py")
-    spec = importlib.util.spec_from_file_location("migracao_0020", caminho)
+    """Inventário da 0021 com as funções publico_* novas no que o crm_publico executa."""
+    caminho = Path(__file__).with_name("0021_publico_completar.py")
+    spec = importlib.util.spec_from_file_location("migracao_0021", caminho)
     assert spec is not None and spec.loader is not None
     modulo = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(modulo)
@@ -262,7 +262,7 @@ def _inventario() -> str:
     novo = f"'public.publico_completar_pedido(bytea, jsonb)'::regprocedure::text{novas})"
     sql: str = modulo.INVENTARIO
     if sql.count(antigo) != 1:
-        raise RuntimeError("inventário da 0020 mudou: ajuste a 0021")
+        raise RuntimeError("inventário da 0021 mudou: ajuste a 0022")
     return sql.replace(antigo, novo)
 
 

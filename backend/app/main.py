@@ -405,6 +405,32 @@ class CorsPorCaminho:
 # Por último = mais externo: o preflight e as respostas 403 do CSRF levam os cabeçalhos CORS.
 app.add_middleware(CorsPorCaminho)
 
+
+class PrivacidadeNoPublico:
+    """/publico/*: no-store e no-referrer em toda resposta (erros, 413, 500 e preflight
+    incluídos): o token "completar" não fica em cache nem vaza por Referer (regra 5)."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or not _publico(scope["path"]):
+            await self.app(scope, receive, send)
+            return
+
+        async def enviar(mensagem: Message) -> None:
+            if mensagem["type"] == "http.response.start":
+                cabecalhos = MutableHeaders(scope=mensagem)
+                cabecalhos["Cache-Control"] = "no-store"
+                cabecalhos["Referrer-Policy"] = "no-referrer"
+            await send(mensagem)
+
+        await self.app(scope, receive, enviar)
+
+
+# mais externo que o CORS: cobre também o preflight
+app.add_middleware(PrivacidadeNoPublico)
+
 app.include_router(auth_router)
 app.include_router(auth_2fa_router)
 app.include_router(router_responsaveis)

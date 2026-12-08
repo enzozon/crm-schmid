@@ -133,7 +133,9 @@ def test_dominio_interno_no_convite_e_reemissao(
     monkeypatch.setattr(get_settings(), "dominio_email_interno", " INTERNO.TEST ")
     recusada = cliente.post("/usuarios/convites", json={**corpo, "email": "fora@sub.interno.test"})
     assert recusada.status_code == 422
-    assert recusada.json() == {"detail": "dominio_nao_permitido"}
+    assert recusada.json() == {
+        "detail": {"codigo": "dominio_nao_permitido", "dominio": "interno.test"}
+    }
     reemissao = cliente.post(rota)
     assert reemissao.status_code == 422 and reemissao.json() == recusada.json()
     assert auditados(owner_engine, tenant, "convite_criado") == 1
