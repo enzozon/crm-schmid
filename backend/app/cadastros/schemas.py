@@ -192,3 +192,10 @@ class TotalStatus(BaseModel):
     seguradora: str
     status: StatusCadastro
     total: int
+
+
+class LinkDocumento(BaseModel):
+    """Caminho relativo à API (ex.: /api + caminho); vale `expira_em_segundos`, uso único."""
+
+    caminho: str
+    expira_em_segundos: int

@@ -1,0 +1,75 @@
+"""uv run python -m app.cadastros.expurgo  (spec 017g, regra 9; regra 16 da 017, D9)
+
+Operador (crm_owner, MIGRATION_DATABASE_URL). Idempotente:
+1. cadastro_expurgar_documentos(6): apaga as linhas com excluir_em vencido e as de pedido
+   abandonado há 6 meses; commit;
+2. apaga os arquivos dessas linhas;
+3. reconcilia o disco: arquivo sem linha e resto da quarentena com mais de 1 hora saem.
+Rodar de novo depois de restaurar um backup (a exclusão é refeita).
+"""
+
+import sys
+import time
+from pathlib import Path
+
+from sqlalchemy import Engine, create_engine, text
+from sqlalchemy.orm import Session
+
+from app.db import sqlalchemy_url
+from app.publico.documentos import QUARENTENA, caminho_da_chave, raiz_uploads
+from app.settings import get_settings
+
+MESES_ABANDONO = 6  # D9
+IDADE_ORFAO = 3600.0  # upload em curso: entre o rename e o commit
+
+
+def expurgar(engine: Engine, agora: float | None = None) -> tuple[int, int]:
+    """(linhas apagadas, arquivos órfãos removidos)."""
+    with Session(engine) as session, session.begin():
+        chaves = list(
+            session.execute(
+                text("SELECT cadastro_expurgar_documentos(:m)"), {"m": MESES_ABANDONO}
+            ).scalars()
+        )
+    for chave in chaves:
+        caminho_da_chave(chave).unlink(missing_ok=True)
+    with Session(engine) as session:
+        vivas = set(session.execute(text("SELECT storage_chave FROM pedido_documentos")).scalars())
+    corte = (time.time() if agora is None else agora) - IDADE_ORFAO
+    orfaos = 0
+    raiz = raiz_uploads()
+    for arquivo in raiz.glob("*/*") if raiz.is_dir() else []:
+        if f"{arquivo.parent.name}/{arquivo.name}" not in vivas:
+            orfaos += _remover_velho(arquivo, corte)
+    for arquivo in raiz.glob(f"*/{QUARENTENA}/*") if raiz.is_dir() else []:
+        orfaos += _remover_velho(arquivo, corte)
+    return len(chaves), orfaos
+
+
+def _remover_velho(arquivo: Path, corte: float) -> int:
+    try:
+        velho = arquivo.is_file() and arquivo.stat().st_mtime < corte
+    except FileNotFoundError:
+        return 1
+    if velho:
+        arquivo.unlink(missing_ok=True)
+        return 1
+    return 0
+
+
+def main() -> int:
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        linhas, orfaos = expurgar(engine)
+    finally:
+        engine.dispose()
+    print(f"Documentos expurgados: {linhas}; arquivos órfãos removidos: {orfaos}.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

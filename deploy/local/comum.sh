@@ -76,6 +76,25 @@ dump_cifrado() {
   mv -f "$destino.parcial" "$destino"
 }
 
+# uploads do cadastro (spec 017g) num tar cifrado próprio, separado do dump; .parcial até o fim
+uploads_cifrados() {
+  local destino=$1
+  [[ -r "$AGE_PUB" ]] || falha "sem a chave pública age em $AGE_PUB (veja README-local.md)"
+  mkdir -p "$RAIZ/uploads" "$(dirname "$destino")"
+  tar --ignore-failed-read --exclude=.quarentena -C "$RAIZ" -cf - uploads | age -R "$AGE_PUB" > "$destino.parcial"
+  mv -f "$destino.parcial" "$destino"
+}
+
+# restaura o tar cifrado dos uploads num diretório NOVO (nunca por cima)
+restaura_uploads() {
+  local arquivo=$1 chave=$2 destino=$3
+  [[ ! -e "$destino" ]] || falha "$destino já existe; escolha um diretório novo"
+  mkdir -m 700 -p "$destino"
+  if ! age -d -i "$chave" "$arquivo" | tar -C "$destino" -xf - --no-same-owner --no-same-permissions; then
+    falha "restauração dos uploads falhou; $destino ficou incompleto"
+  fi
+}
+
 # mantém os N mais recentes que casam com o padrão (nomes com data/hora ordenam certo)
 mantem_ultimos() {
   local n=$1 padrao=$2

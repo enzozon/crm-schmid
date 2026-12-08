@@ -82,10 +82,16 @@ class CompletarEntrada(Fechado):
     aceite: Aceite
 
 
+class DocumentoExigido(BaseModel):
+    tipo: str
+    max: int
+
+
 class CompletarValido(BaseModel):
-    """Só a validade do link: nunca os dados já enviados (regra 5)."""
+    """Validade do link e documentos exigidos pelo pedido (regra 5)."""
 
     expira_em: str
+    documentos: list[DocumentoExigido]
 
 
 # campos da matriz `requisitos.campos` que o formulário conhece; nome fora daqui é ignorado

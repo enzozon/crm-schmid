@@ -330,11 +330,11 @@ def _completar(
     }
 
 
-def test_completar_ler_so_validade(portal: TestClient, tenant: uuid.UUID) -> None:
+def test_completar_ler_validade_e_documentos(portal: TestClient, tenant: uuid.UUID) -> None:
     token = _criar(portal)
     r = portal.post("/publico/completar/ler", json={"token": token})
     assert r.status_code == 200
-    assert set(r.json()) == {"expira_em"}
+    assert set(r.json()) == {"expira_em", "documentos"}
     assert r.headers["cache-control"] == "no-store"
     assert r.headers["referrer-policy"] == "no-referrer"
     errado = portal.post("/publico/completar/ler", json={"token": "A" * 43})

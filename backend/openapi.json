@@ -4838,6 +4838,105 @@
         }
       }
     },
+    "/cadastros/documentos/{id}/link": {
+      "post": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Link Documento",
+        "description": "Regra 8 (017g): link de 5 min, uso \u00fanico, preso a este usu\u00e1rio e sess\u00e3o. O comercial\nrecebe 403 (D4); a leitura em si \u00e9 auditada no download.",
+        "operationId": "link_documento_cadastros_documentos__id__link_post",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkDocumento"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cadastros/documentos/baixar/{token}": {
+      "get": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Baixar Documento",
+        "description": "Anexo com nosniff; cada download \u00e9 gravado em auditoria_cadastro (ler_documento).",
+        "operationId": "baixar_documento_cadastros_documentos_baixar__token__get",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "title": "Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/publico/cnpj/{cnpj}": {
       "get": {
         "tags": [
@@ -5038,7 +5137,7 @@
           "publico"
         ],
         "summary": "Ler Completar",
-        "description": "Token no corpo (nunca no caminho nem na query): s\u00f3 diz se o link vale e at\u00e9 quando.",
+        "description": "Token no corpo (nunca no caminho nem na query): devolve validade e requisitos documentais.",
         "operationId": "ler_completar_publico_completar_ler_post",
         "requestBody": {
           "content": {
@@ -5109,6 +5208,68 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "413": {
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/publico/documentos": {
+      "post": {
+        "tags": [
+          "publico"
+        ],
+        "summary": "Enviar Documento",
+        "description": "Spec 017g: o arquivo \u00e9 o corpo (sem multipart nem nome original), escopo pelo token do\npedido. Recusa sem gravar nada: tamanho, tipo real, extens\u00e3o disfar\u00e7ada, cota, disco.",
+        "operationId": "enviar_documento_publico_documentos_post",
+        "parameters": [
+          {
+            "name": "tipo",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9_]{1,60}$",
+              "title": "Tipo"
+            }
+          },
+          {
+            "name": "extensao",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(pdf|jpg|jpeg|png)$",
+              "title": "Extensao"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentoEnviado"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "408": {
+            "description": "Request Timeout"
           },
           "413": {
             "description": "Request Entity Too Large"
@@ -6590,14 +6751,22 @@
           "expira_em": {
             "type": "string",
             "title": "Expira Em"
+          },
+          "documentos": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentoExigido"
+            },
+            "type": "array",
+            "title": "Documentos"
           }
         },
         "type": "object",
         "required": [
-          "expira_em"
+          "expira_em",
+          "documentos"
         ],
         "title": "CompletarValido",
-        "description": "S\u00f3 a validade do link: nunca os dados j\u00e1 enviados (regra 5)."
+        "description": "Validade do link e documentos exigidos pelo pedido (regra 5)."
       },
       "Config": {
         "properties": {
@@ -8643,6 +8812,37 @@
         ],
         "title": "Documento"
       },
+      "DocumentoEnviado": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "DocumentoEnviado"
+      },
+      "DocumentoExigido": {
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "title": "Tipo"
+          },
+          "max": {
+            "type": "integer",
+            "title": "Max"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tipo",
+          "max"
+        ],
+        "title": "DocumentoExigido"
+      },
       "DocumentoRequest": {
         "properties": {
           "documento": {
@@ -10385,6 +10585,25 @@
           "fontes"
         ],
         "title": "LinhaCorretora"
+      },
+      "LinkDocumento": {
+        "properties": {
+          "caminho": {
+            "type": "string",
+            "title": "Caminho"
+          },
+          "expira_em_segundos": {
+            "type": "integer",
+            "title": "Expira Em Segundos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "caminho",
+          "expira_em_segundos"
+        ],
+        "title": "LinkDocumento",
+        "description": "Caminho relativo \u00e0 API (ex.: /api + caminho); vale `expira_em_segundos`, uso \u00fanico."
       },
       "ListaCorretorasProducao": {
         "properties": {

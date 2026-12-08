@@ -5,6 +5,7 @@ After=crm-postgres.service
 Wants=crm-postgres.service
 
 [Service]
+Environment="CRM_RAIZ=@RAIZ@"
 Type=simple
 # o symlink é resolvido a cada restart: o atualizar.sh troca o current e reinicia
 WorkingDirectory=@RAIZ@/current/backend
