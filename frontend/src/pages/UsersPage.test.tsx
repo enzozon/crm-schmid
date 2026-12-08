@@ -430,7 +430,7 @@ describe('UsersPage (/usuarios)', () => {
   it('usa o domínio retornado no 422 dominio_nao_permitido ao convidar e ao reemitir', async () => {
     window.history.replaceState(null, '', '/usuarios');
 
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
       const method = (init?.method ?? 'GET').toUpperCase();
       if (url.endsWith('/auth/me')) {
@@ -471,6 +471,17 @@ describe('UsersPage (/usuarios)', () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'Só e-mails @corretora.exemplo.test podem ser convidados para a equipe interna.',
     );
+    expect(fetchSpy).toHaveBeenCalledWith(
+      'http://localhost:8000/usuarios/convites',
+      expect.objectContaining({
+        method: 'POST',
+        credentials: 'include',
+        headers: expect.objectContaining({
+          'X-Requested-With': 'crm',
+          'Content-Type': 'application/json',
+        }),
+      }),
+    );
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
 
@@ -482,6 +493,14 @@ describe('UsersPage (/usuarios)', () => {
     fireEvent.click(within(reissueDialog).getByRole('button', { name: 'Confirmar reemissão' }));
     expect(await within(reissueDialog).findByRole('alert')).toHaveTextContent(
       'Só e-mails @corretora.exemplo.test podem ser convidados para a equipe interna.',
+    );
+    expect(fetchSpy).toHaveBeenCalledWith(
+      'http://localhost:8000/usuarios/u-pendente/convite',
+      expect.objectContaining({
+        method: 'POST',
+        credentials: 'include',
+        headers: expect.objectContaining({ 'X-Requested-With': 'crm' }),
+      }),
     );
   });
 

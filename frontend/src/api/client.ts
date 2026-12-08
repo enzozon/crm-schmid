@@ -43,11 +43,13 @@ export class ApiError extends Error {
   readonly retryAfter: number | undefined;
   /** Nome do campo inválido num 422 (nunca o valor enviado). */
   readonly campo: string | undefined;
+  /** Domínio de e-mail permitido devolvido num erro de domínio. */
+  readonly dominio: string | undefined;
 
   constructor(
     status: number,
     message: string,
-    options?: { detail?: string; retryAfter?: number; campo?: string },
+    options?: { detail?: string; retryAfter?: number; campo?: string; dominio?: string },
   ) {
     super(message);
     this.name = 'ApiError';
@@ -55,6 +57,7 @@ export class ApiError extends Error {
     this.detail = options?.detail;
     this.retryAfter = options?.retryAfter;
     this.campo = options?.campo;
+    this.dominio = options?.dominio;
   }
 }
 
@@ -74,6 +77,19 @@ function campoDoErro(parsed: unknown): string | undefined {
       const nomes = loc.filter((parte): parte is string => typeof parte === 'string');
       return nomes.length > 1 ? nomes[nomes.length - 1] : undefined;
     }
+  }
+  return undefined;
+}
+
+/** Domínio retornado em `detail.dominio` quando `detail` é objeto. */
+function dominioDoErro(parsed: unknown): string | undefined {
+  if (typeof parsed !== 'object' || parsed === null || !('detail' in parsed)) {
+    return undefined;
+  }
+  const detail = (parsed as { detail: unknown }).detail;
+  if (typeof detail === 'object' && detail !== null && !Array.isArray(detail)) {
+    const dominio = (detail as { dominio?: unknown }).dominio;
+    return typeof dominio === 'string' ? dominio : undefined;
   }
   return undefined;
 }
@@ -108,7 +124,10 @@ function parseErrorDetail(parsed: unknown): string | undefined {
     if (typeof detail === 'string') {
       return detail;
     }
-    if (typeof detail === 'object' && detail !== null) {
+    if (typeof detail === 'object' && detail !== null && !Array.isArray(detail)) {
+      if ('codigo' in detail && typeof (detail as { codigo: unknown }).codigo === 'string') {
+        return (detail as { codigo: string }).codigo;
+      }
       if ('code' in detail && typeof (detail as { code: unknown }).code === 'string') {
         return (detail as { code: string }).code;
       }
@@ -168,6 +187,7 @@ export async function apiFetch(path: string, options: ApiRequestOptions = {}): P
       detail,
       retryAfter,
       campo: response.status === 422 ? campoDoErro(corpo) : undefined,
+      dominio: dominioDoErro(corpo),
     });
   }
 
