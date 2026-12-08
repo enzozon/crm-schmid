@@ -4,21 +4,32 @@ Só documentos fictícios gerados aqui; o storage vai para um CRM_RAIZ temporár
 siteverify é substituído (nada sai para a rede).
 """
 
+import asyncio
+import errno
 import hashlib
 import os
+import shutil
 import time
 import uuid
+from collections.abc import AsyncIterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
+from sqlalchemy.pool import QueuePool
 
+from app.auth.deps import nome_cookie
 from app.cadastros import documentos as links
-from app.cadastros.expurgo import expurgar
+from app.cadastros.expurgo import _remover_velho, expurgar
 from app.main import app
 from app.publico import documentos as docs
+from app.publico import rotas
+from app.publico.db import get_publico_engine
+from tests.conftest import criar_sessao
 from tests.test_producao_api import entrar
 from tests.test_producao_db import Pessoa
 from tests.test_producao_db import equipe as equipe
@@ -153,8 +164,6 @@ async def _corpo_mentiroso(n: int) -> Any:
 
 def test_corpo_maior_que_o_declarado_e_cortado_no_streaming(tenant: uuid.UUID, raiz: Path) -> None:
     """Content-Length não basta: a leitura conta o que chega."""
-    import asyncio
-
     with pytest.raises(docs.ArquivoGrande):
         asyncio.run(docs.receber(_corpo_mentiroso(docs.MAX_ARQUIVO), str(tenant)))
     assert arquivos(raiz) == []
@@ -164,6 +173,136 @@ def test_sem_disco_e_503(
     portal: TestClient, tenant: uuid.UUID, raiz: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(docs, "RESERVA_DISCO", 1 << 60)
+    resposta = enviar(portal, criar(portal), PDF)
+    assert (resposta.status_code, resposta.json()["detail"]) == (503, "sem_espaco")
+    assert arquivos(raiz) == []
+
+
+def test_streaming_libera_conexao_e_respeita_prazo(
+    portal: TestClient, tenant: uuid.UUID, raiz: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = criar(portal)
+    engine = get_publico_engine()
+    assert engine is not None
+    pool = engine.pool
+    assert isinstance(pool, QueuePool)
+    receber = docs.receber
+
+    async def lento(_corpo: AsyncIterator[bytes], destino: str) -> docs.Recebido:
+        async def pausado() -> AsyncIterator[bytes]:
+            assert pool.checkedout() == 0
+            yield PDF
+            await asyncio.sleep(10)
+
+        return await receber(pausado(), destino)
+
+    monkeypatch.setattr(docs, "receber", lento)
+    monkeypatch.setattr(rotas, "PRAZO_UPLOAD", 0.05)
+    resposta = enviar(portal, token, PDF)
+    assert resposta.status_code == 408
+    assert arquivos(raiz) == []
+
+
+def test_cota_com_dois_uploads_ja_preparados(
+    portal: TestClient,
+    tenant: uuid.UUID,
+    owner_engine: Engine,
+    raiz: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    token = criar(portal)
+    juntos = Barrier(2)
+    receber = docs.receber
+
+    async def sincronizado(corpo: AsyncIterator[bytes], destino: str) -> docs.Recebido:
+        await asyncio.to_thread(juntos.wait, 5)
+        return await receber(corpo, destino)
+
+    monkeypatch.setattr(docs, "receber", sincronizado)
+    with ThreadPoolExecutor(max_workers=2) as grupo:
+        pedidos = [grupo.submit(enviar, portal, token, PDF) for _ in range(2)]
+        aceito, recusado = sorted(
+            (r.result(timeout=10) for r in pedidos), key=lambda r: r.status_code
+        )
+    assert aceito.status_code == 201
+    assert (recusado.status_code, recusado.json()["detail"]) == (422, {"campo": "cota"})
+    assert len(linhas(owner_engine)) == len(arquivos(raiz)) == 1
+
+
+@pytest.mark.parametrize("revogar", [False, True])
+def test_revalida_token_depois_do_streaming(
+    portal: TestClient,
+    tenant: uuid.UUID,
+    owner_engine: Engine,
+    raiz: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    revogar: bool,
+) -> None:
+    token = criar(portal)
+    receber = docs.receber
+
+    async def durante_envio(corpo: AsyncIterator[bytes], destino: str) -> docs.Recebido:
+        async def interrompido() -> AsyncIterator[bytes]:
+            async for pedaco in corpo:
+                yield pedaco
+            with owner_engine.begin() as conn:
+                if revogar:
+                    conn.execute(text("UPDATE pedidos_cadastro SET token_revogado_em = now()"))
+                else:
+                    conn.execute(
+                        text(
+                            "UPDATE pedidos_cadastro"
+                            " SET token_expira_em = clock_timestamp() + interval '10 milliseconds'"
+                        )
+                    )
+            if not revogar:
+                await asyncio.sleep(0.05)
+
+        return await receber(interrompido(), destino)
+
+    monkeypatch.setattr(docs, "receber", durante_envio)
+    resposta = enviar(portal, token, PDF)
+    assert (resposta.status_code, resposta.json()["detail"]) == (422, {"campo": "token"})
+    assert linhas(owner_engine) == [] and arquivos(raiz) == []
+
+
+def test_reserva_de_disco_compartilhada(raiz: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        shutil,
+        "disk_usage",
+        lambda _: type(
+            "Disco",
+            (),
+            {
+                "free": docs.MAX_ARQUIVO,
+            },
+        )(),
+    )
+
+    async def primeiro() -> AsyncIterator[bytes]:
+        yield PDF
+        with pytest.raises(docs.SemEspaco):
+            await docs.receber(_corpo_mentiroso(0), "outro")
+
+    asyncio.run(docs.receber(primeiro(), "primeiro"))
+    asyncio.run(docs.receber(_corpo_mentiroso(0), "outro"))
+    assert len(arquivos(raiz)) == 2
+
+
+def test_enospc_remove_parcial_e_retorna_503(
+    portal: TestClient, tenant: uuid.UUID, raiz: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    receber = docs.receber
+
+    async def escrever(corpo: AsyncIterator[bytes], destino: str) -> docs.Recebido:
+        async def disco_cheio() -> AsyncIterator[bytes]:
+            async for pedaco in corpo:
+                yield pedaco
+            raise OSError(errno.ENOSPC, "disco cheio")
+
+        return await receber(disco_cheio(), destino)
+
+    monkeypatch.setattr(docs, "receber", escrever)
     resposta = enviar(portal, criar(portal), PDF)
     assert (resposta.status_code, resposta.json()["detail"]) == (503, "sem_espaco")
     assert arquivos(raiz) == []
@@ -232,6 +371,8 @@ def test_token_revogado_nao_envia(
 def test_acl_das_funcoes_novas(owner_engine: Engine) -> None:
     funcoes = {
         "publico_documento_preparar(bytea,text)": (True, False),
+        "publico_completar_documentos(bytea)": (True, False),
+        "cadastro_documento_tipos(uuid,uuid)": (False, False),
         "publico_registrar_documento(bytea,text,text,text,bigint,bytea)": (True, False),
         "cadastro_documento_vaga(bytea,text,bigint,boolean)": (False, False),
         "cadastro_ler_documento(uuid)": (False, True),
@@ -327,6 +468,19 @@ def test_link_expirado_ou_de_outro_usuario_e_404(
     assert _auditorias(owner_engine) == 0
 
 
+def test_link_do_mesmo_usuario_em_outra_sessao_e_404(
+    documento: str, equipe: dict[str, Pessoa], owner_engine: Engine
+) -> None:
+    pessoa = equipe["gestor"]
+    gestor = interno(pessoa)
+    outra_sessao = interno(pessoa)
+    nova_sessao = criar_sessao(owner_engine, pessoa.tenant, pessoa.id)
+    outra_sessao.cookies.set(nome_cookie(), nova_sessao)
+    caminho = gestor.post(f"/cadastros/documentos/{documento}/link").json()["caminho"]
+    assert outra_sessao.get(caminho).status_code == 404
+    assert _auditorias(owner_engine) == 0
+
+
 def test_link_de_outro_tenant_e_404(documento: str, equipe: dict[str, Pessoa]) -> None:
     outro = interno(equipe["gestor_t2"])
     assert outro.post(f"/cadastros/documentos/{documento}/link").status_code == 404
@@ -390,6 +544,25 @@ def test_expurgo_reconcilia_orfaos_velhos(
     assert expurgar(owner_engine) == (0, 2)
     assert not velho.exists() and not resto.exists() and novo.exists()
     assert len(linhas(owner_engine)) == 1  # o documento com linha fica
+
+
+def test_expurgo_conta_arquivo_que_some_antes_do_stat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    arquivo = tmp_path / "sumiu"
+    arquivo.write_bytes(PDF)
+    stat = Path.stat
+
+    def desaparece(self: Path, *, follow_symlinks: bool = True) -> os.stat_result:
+        if self == arquivo:
+            self.unlink()
+        return stat(self, follow_symlinks=follow_symlinks)
+
+    with monkeypatch.context() as contexto:
+        contexto.setattr(Path, "is_file", lambda self: self == arquivo)
+        contexto.setattr(Path, "stat", desaparece)
+        assert _remover_velho(arquivo, time.time()) == 1
+    assert not arquivo.exists()
 
 
 def test_preflight_libera_o_cabecalho_do_token() -> None:

@@ -5137,7 +5137,7 @@
           "publico"
         ],
         "summary": "Ler Completar",
-        "description": "Token no corpo (nunca no caminho nem na query): s\u00f3 diz se o link vale e at\u00e9 quando.",
+        "description": "Token no corpo (nunca no caminho nem na query): devolve validade e requisitos documentais.",
         "operationId": "ler_completar_publico_completar_ler_post",
         "requestBody": {
           "content": {
@@ -5267,6 +5267,9 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "408": {
+            "description": "Request Timeout"
           },
           "413": {
             "description": "Request Entity Too Large"
@@ -6748,14 +6751,22 @@
           "expira_em": {
             "type": "string",
             "title": "Expira Em"
+          },
+          "documentos": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentoExigido"
+            },
+            "type": "array",
+            "title": "Documentos"
           }
         },
         "type": "object",
         "required": [
-          "expira_em"
+          "expira_em",
+          "documentos"
         ],
         "title": "CompletarValido",
-        "description": "S\u00f3 a validade do link: nunca os dados j\u00e1 enviados (regra 5)."
+        "description": "Validade do link e documentos exigidos pelo pedido (regra 5)."
       },
       "Config": {
         "properties": {
@@ -8813,6 +8824,24 @@
           "id"
         ],
         "title": "DocumentoEnviado"
+      },
+      "DocumentoExigido": {
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "title": "Tipo"
+          },
+          "max": {
+            "type": "integer",
+            "title": "Max"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tipo",
+          "max"
+        ],
+        "title": "DocumentoExigido"
       },
       "DocumentoRequest": {
         "properties": {

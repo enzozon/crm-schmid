@@ -307,16 +307,42 @@ def _completar(
     }
 
 
-def test_completar_ler_so_validade(portal: TestClient, tenant: uuid.UUID) -> None:
+def test_completar_ler_validade_e_documentos(portal: TestClient, tenant: uuid.UUID) -> None:
     token = _criar(portal)
     r = portal.post("/publico/completar/ler", json={"token": token})
     assert r.status_code == 200
-    assert set(r.json()) == {"expira_em"}
+    assert set(r.json()) == {"expira_em", "documentos"}
+    assert r.json()["documentos"] == [{"tipo": "contrato_social", "max": 3}]
     assert r.headers["cache-control"] == "no-store"
     assert r.headers["referrer-policy"] == "no-referrer"
     errado = portal.post("/publico/completar/ler", json={"token": "A" * 43})
     assert errado.json() == {"detail": {"campo": "token"}}
     assert portal.post("/publico/completar/ler", json={"token": "curto"}).status_code == 422
+
+
+def test_completar_ler_atualiza_so_documentos_das_seguradoras_do_pedido(
+    portal: TestClient, tenant: uuid.UUID, owner_engine: Engine
+) -> None:
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("""
+            UPDATE seguradora_config
+               SET requisitos = jsonb_set(requisitos, '{documentos}',
+                   '[{"tipo":"contrato_social","max":3},"cartao_cnpj"]')
+             WHERE seguradora = 'bradesco'
+        """)
+        )
+    token = _criar(portal, seguradoras=("excelsior",))
+
+    def consultar() -> Any:
+        resposta = portal.post("/publico/completar/ler", json={"token": token})
+        assert resposta.status_code == 200
+        return resposta.json()["documentos"]
+
+    assert consultar() == [{"tipo": "contrato_social", "max": 1}]
+    resposta = portal.post("/publico/completar", json=_completar(token, ["bradesco"]))
+    assert resposta.status_code == 204
+    assert consultar() == [{"tipo": "cartao_cnpj", "max": 1}, {"tipo": "contrato_social", "max": 3}]
 
 
 def test_completar_token_revogado_ou_expirado(

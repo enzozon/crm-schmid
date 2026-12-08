@@ -1408,7 +1408,7 @@ export interface paths {
         put?: never;
         /**
          * Ler Completar
-         * @description Token no corpo (nunca no caminho nem na query): só diz se o link vale e até quando.
+         * @description Token no corpo (nunca no caminho nem na query): devolve validade e requisitos documentais.
          */
         post: operations["ler_completar_publico_completar_ler_post"];
         delete?: never;
@@ -1898,11 +1898,13 @@ export interface components {
         };
         /**
          * CompletarValido
-         * @description Só a validade do link: nunca os dados já enviados (regra 5).
+         * @description Validade do link e documentos exigidos pelo pedido (regra 5).
          */
         CompletarValido: {
             /** Expira Em */
             expira_em: string;
+            /** Documentos */
+            documentos: components["schemas"]["DocumentoExigido"][];
         };
         /** Config */
         Config: {
@@ -2467,6 +2469,13 @@ export interface components {
         DocumentoEnviado: {
             /** Id */
             id: string;
+        };
+        /** DocumentoExigido */
+        DocumentoExigido: {
+            /** Tipo */
+            tipo: string;
+            /** Max */
+            max: number;
         };
         /** DocumentoRequest */
         DocumentoRequest: {
@@ -8518,6 +8527,13 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request Timeout */
+            408: {
                 headers: {
                     [name: string]: unknown;
                 };

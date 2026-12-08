@@ -26,9 +26,11 @@ auditado. Pedidos abandonados perdem os documentos em 6 meses (D9).
 4. **Limites e cotas** (cada um recusa sem gravar nada):
    - por arquivo: até **10 MB** (`Content-Length` obrigatório; a leitura em streaming corta no
      primeiro byte acima → 413);
+   - prazo total de leitura: 120 segundos → 408;
    - por pedido e tipo: até o `max` da união; por pedido: até 20 arquivos e 60 MB;
    - por IP e global: janela por minuto, como as demais rotas públicas;
-   - disco: recusa (503 `sem_espaco`) se sobrarem menos de 1 GB depois do arquivo.
+   - disco: reserva por processo para envios concorrentes, com margem de 1 GB; falta de
+     espaço retorna 503 `sem_espaco`.
 5. **Tipo real pelos bytes:** só PDF (`%PDF-`), JPEG (`FF D8 FF`) e PNG (assinatura de 8 bytes).
    A extensão declarada (`pdf`, `jpg`, `jpeg`, `png`) precisa bater com o tipo real; um `.pdf`
    com conteúdo PNG, ou qualquer outro conteúdo, é **422** `{campo: "arquivo"}`.
@@ -36,12 +38,14 @@ auditado. Pedidos abandonados perdem os documentos em 6 meses (D9).
    SHA-256 calculado no caminho. Só depois de validado (tamanho, tipo, cota) ele é renomeado para
    `uploads/<tenant>/<uuid>` e registrado. Falha em qualquer etapa apaga o arquivo.
 7. **Banco e disco reconciliados:** o registro é feito por `publico_registrar_documento`
-   (`SECURITY DEFINER`), que refaz token, tipo e cotas sob trava por pedido. Se o banco recusar,
+   (`SECURITY DEFINER`) em uma transação após a leitura do corpo. A preparação devolve a
+   conexão ao pool antes do streaming. O registro revalida o token com `clock_timestamp()`,
+   o tipo e as cotas sob a mesma trava por identidade do complemento. Se o banco recusar,
    o arquivo é apagado. Um arquivo sem linha (queda entre o rename e o commit) é removido pelo
    expurgo.
 8. **Leitura interna (D4):** só gestor e administrativo. O comercial recebe 403. O link:
    - é gerado por `POST /api/cadastros/documentos/{id}/link`, vale **5 minutos**, é de **uso
-     único** e fica preso ao usuário e à sessão que o gerou;
+     único** e fica preso ao usuário e à sessão que o gerou. O Caddy mascara a URI no log;
    - ao ser usado, `cadastro_ler_documento` grava `ler_documento` em `auditoria_cadastro` antes de
      entregar o arquivo;
    - a resposta sai com `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`,
@@ -51,7 +55,7 @@ auditado. Pedidos abandonados perdem os documentos em 6 meses (D9).
    fora de `pendente`/`documentacao_incompleta`) sem mudança há 6 meses; depois apaga os arquivos.
    Também remove arquivos sem linha e restos da quarentena com mais de 1 hora.
 10. **Backup cifrado próprio:** `backup.sh` gera, além do dump, `AAAA-MM-DD.uploads.tar.age`
-    (tar de `uploads/` cifrado com a mesma chave pública age). `restaurar.sh --uploads` restaura
+    (tar de `uploads/`, sem quarentena, cifrado com a mesma chave pública age). `restaurar.sh --uploads` restaura
     num diretório novo. Depois de restaurar um backup, rodar o expurgo de novo (regra 16).
 
 ## Modelo de dados
@@ -63,15 +67,17 @@ auditado. Pedidos abandonados perdem os documentos em 6 meses (D9).
 
 Migração 0021 (`down_revision` 0020): `publico_documento_preparar(bytea, text)`,
 `publico_registrar_documento(bytea, text, text, text, bigint, bytea)`,
+`publico_completar_documentos(bytea)`, `cadastro_documento_tipos(uuid, uuid)`,
 `cadastro_ler_documento(uuid)` e `cadastro_expurgar_documentos(integer)`. `EXECUTE` revogado de
-`PUBLIC`; as duas `publico_*` só para `crm_publico` (inventário da 0019 refeito com elas);
+`PUBLIC`; as funções `publico_*` só para `crm_publico`;
 `cadastro_ler_documento` só para `crm_app`; o expurgo só para o dono (`crm_owner`). Reversível:
-o down apaga as quatro funções.
+o down apaga as funções adicionadas.
 
 ## Contrato da API
 | Método | Rota | Permissão | Request | Response | Erros |
 |---|---|---|---|---|---|
-| POST | `/api/publico/documentos?tipo=&extensao=` | token + Turnstile | corpo bruto (o arquivo) | 201 `{id}` | 403, 413, 422 `{campo}`, 429, 503 |
+| POST | `/api/publico/documentos?tipo=&extensao=` | token + Turnstile | corpo bruto (o arquivo) | 201 `{id}` | 403, 408, 413, 422 `{campo}`, 429, 503 |
+| POST | `/api/publico/completar/ler` | token | `{token}` | `{expira_em, documentos: [{tipo, max}]}` | 403, 413, 422, 429 |
 | POST | `/api/cadastros/documentos/{id}/link` | gestor, administrativo | — | `{caminho, expira_em_segundos}` | 403, 404 |
 | GET | `/api/cadastros/documentos/baixar/{token}` | mesma sessão e usuário | — | o arquivo (anexo) | 403, 404 |
 

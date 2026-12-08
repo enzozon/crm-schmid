@@ -1,13 +1,16 @@
 """Armazenamento dos documentos do cadastro (spec 017g): diretório privado, quarentena, MIME
 real pelos bytes. Nada daqui loga nome, conteúdo ou hash de arquivo."""
 
+import errno
 import hashlib
 import os
 import shutil
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from threading import Lock
 
 MAX_ARQUIVO = 10 * 1024 * 1024  # igual à 0021
 RESERVA_DISCO = 1024 * 1024 * 1024  # sobra mínima depois do arquivo
@@ -68,14 +71,45 @@ class Recebido:
     mime: str | None
 
 
+_trava_reserva = Lock()
+_reservado = 0
+
+
+@contextmanager
+def _reservar(pasta: Path) -> Iterator[None]:
+    global _reservado
+    with _trava_reserva:
+        if shutil.disk_usage(pasta).free < RESERVA_DISCO + _reservado + MAX_ARQUIVO:
+            raise SemEspaco
+        _reservado += MAX_ARQUIVO
+    try:
+        yield
+    finally:
+        with _trava_reserva:
+            _reservado -= MAX_ARQUIVO
+
+
+@contextmanager
+def _erros_de_espaco() -> Iterator[None]:
+    try:
+        yield
+    except OSError as erro:
+        if erro.errno in {errno.ENOSPC, errno.EDQUOT}:
+            raise SemEspaco from None
+        raise
+
+
 async def receber(corpo: AsyncIterator[bytes], tenant: str) -> Recebido:
-    """Grava o corpo em uploads/<tenant>/.quarentena/<uuid> (0600) enquanto chega, com SHA-256.
-    Acima de MAX_ARQUIVO ou sem disco: apaga e levanta. Quem chama apaga se recusar depois."""
-    pasta = _diretorio(raiz_uploads() / tenant / QUARENTENA)
-    os.chmod(pasta.parent, 0o700)
-    os.chmod(raiz_uploads(), 0o700)
-    if shutil.disk_usage(pasta).free < MAX_ARQUIVO + RESERVA_DISCO:
-        raise SemEspaco
+    """Grava e valida o corpo em quarentena, mantendo uma reserva até fechar o arquivo."""
+    with _erros_de_espaco():
+        pasta = _diretorio(raiz_uploads() / tenant / QUARENTENA)
+        os.chmod(pasta.parent, 0o700)
+        os.chmod(raiz_uploads(), 0o700)
+        with _reservar(pasta):
+            return await _gravar(corpo, pasta)
+
+
+async def _gravar(corpo: AsyncIterator[bytes], pasta: Path) -> Recebido:
     nome = str(uuid.uuid4())
     caminho = pasta / nome
     soma = hashlib.sha256()
@@ -101,5 +135,6 @@ async def receber(corpo: AsyncIterator[bytes], tenant: str) -> Recebido:
 def publicar(recebido: Recebido, tenant: str) -> Path:
     """Sai da quarentena (rename no mesmo disco) para uploads/<tenant>/<uuid>."""
     final = raiz_uploads() / tenant / recebido.nome
-    os.replace(recebido.quarentena, final)
+    with _erros_de_espaco():
+        os.replace(recebido.quarentena, final)
     return final

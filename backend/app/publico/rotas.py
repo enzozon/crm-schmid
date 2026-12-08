@@ -4,6 +4,7 @@ Chega pelo host hero-api (Caddy encaminha só /api/publico/*). CORS restrito à 
 sem credenciais (no main). Nenhuma resposta ecoa dado enviado.
 """
 
+import asyncio
 import json
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -210,14 +211,17 @@ def criar_pedido(
 def ler_completar(
     request: Request, response: Response, db: SessaoPublico, entrada: CompletarLer
 ) -> CompletarValido:
-    """Token no corpo (nunca no caminho nem na query): só diz se o link vale e até quando."""
+    """Token no corpo (nunca no caminho nem na query): devolve validade e requisitos documentais."""
     exigir(LIMITES["completar_ler_ip"], ip_publico(request))
     _sem_cache(response)
     with erros_publico():
-        expira = db.execute(
-            text("SELECT publico_completar_ler(:h)"), {"h": hash_token(entrada.token)}
-        ).scalar_one()
-    return CompletarValido(expira_em=expira.date().isoformat())
+        linha = db.execute(
+            text("SELECT * FROM publico_completar_documentos(:h)"),
+            {"h": hash_token(entrada.token)},
+        ).one()
+    return CompletarValido(
+        expira_em=linha.expira_em.date().isoformat(), documentos=linha.documentos
+    )
 
 
 @router.post("/completar", status_code=204, responses={403: {}, 413: {}, 422: {}})
@@ -239,6 +243,7 @@ def completar(
         )
 
 
+PRAZO_UPLOAD = 120.0
 CABECALHO_TOKEN = "x-completar-token"
 
 
@@ -251,6 +256,7 @@ def _preparar(db: Session, token_hash: bytes, tipo: str) -> str:
         tenant = db.execute(
             text("SELECT publico_documento_preparar(:h, :t)"), {"h": token_hash, "t": tipo}
         ).scalar_one()
+        db.rollback()  # devolve a conexão ao pool antes de receber o corpo
     return str(tenant)
 
 
@@ -273,7 +279,7 @@ def _registrar(
     return str(id_)
 
 
-@router.post("/documentos", status_code=201, responses={403: {}, 413: {}, 422: {}})
+@router.post("/documentos", status_code=201, responses={403: {}, 408: {}, 413: {}, 422: {}})
 async def enviar_documento(
     request: Request,
     response: Response,
@@ -297,7 +303,10 @@ async def enviar_documento(
     token_hash = hash_token(token)
     tenant = await run_in_threadpool(_preparar, db, token_hash, tipo)
     try:
-        recebido = await docs.receber(request.stream(), tenant)
+        async with asyncio.timeout(PRAZO_UPLOAD):
+            recebido = await docs.receber(request.stream(), tenant)
+    except TimeoutError:
+        raise HTTPException(408, detail="prazo_upload") from None
     except docs.ArquivoGrande:
         raise HTTPException(413, detail="corpo_grande") from None
     except docs.SemEspaco:
@@ -308,6 +317,9 @@ async def enviar_documento(
             raise HTTPException(422, detail={"campo": "arquivo"})
         final = docs.publicar(recebido, tenant)
         id_ = await run_in_threadpool(_registrar, db, token_hash, tipo, tenant, recebido)
+    except docs.SemEspaco:
+        final.unlink(missing_ok=True)
+        raise HTTPException(503, detail="sem_espaco") from None
     except BaseException:
         final.unlink(missing_ok=True)  # banco e disco reconciliados: recusado = nada gravado
         raise
