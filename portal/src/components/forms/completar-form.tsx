@@ -33,7 +33,7 @@ export function CompletarForm() {
       setExpira(new Date(r.expira_em + "T12:00:00").toLocaleDateString("pt-BR"));
       setCatalogo(lista);
       setEstado("pronto");
-    }, erro => setEstado(erro instanceof ErroPublico && erro.foraDoAr ? "fora" : "invalido"));
+    }, erro => setEstado(erro instanceof ErroPublico && erro.status === 422 && erro.campo === "token" ? "invalido" : "fora"));
   }, []);
 
   async function enviar(event: FormEvent<HTMLFormElement>) {
