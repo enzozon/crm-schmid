@@ -8,6 +8,9 @@ const PEDIDO_ID = 'aaaaaaaa-0000-4000-8000-000000000001';
 const PAR_ANALISE = 'bbbbbbbb-0000-4000-8000-000000000001';
 const PAR_INDET = 'bbbbbbbb-0000-4000-8000-000000000002';
 
+const DOCUMENTO_ID = 'dddddddd-0000-4000-8000-000000000001';
+const CAMINHO_DOWNLOAD = '/cadastros/documentos/baixar/token-ficticio';
+
 type Papel = 'gestor' | 'administrativo' | 'comercial';
 
 function json(body: unknown, status = 200): Response {
@@ -93,7 +96,7 @@ function pedido(papel: Papel) {
     documentos: interno
       ? [
           {
-            id: 'dddddddd-0000-4000-8000-000000000001',
+            id: DOCUMENTO_ID,
             tipo: 'contrato_social',
             mime: 'application/pdf',
             tamanho: 204800,
@@ -126,9 +129,21 @@ interface Opcoes {
   bancarios?: () => Response;
   config?: () => Response;
   salvarConfig?: (url: string, body: unknown) => Response;
+  linkDocumento?: () => Response;
+  download?: () => Response;
 }
 
-function mockApi({ papel, detalhe, status, aviso, bancarios, config, salvarConfig }: Opcoes) {
+function mockApi({
+  papel,
+  detalhe,
+  status,
+  aviso,
+  bancarios,
+  config,
+  salvarConfig,
+  linkDocumento,
+  download,
+}: Opcoes) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = typeof input === 'string' ? input : input.toString();
     const method = init?.method ?? 'GET';
@@ -159,6 +174,12 @@ function mockApi({ papel, detalhe, status, aviso, bancarios, config, salvarConfi
     }
     if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}`)) {
       return detalhe ? detalhe() : json(pedido(papel));
+    }
+    if (url.endsWith(`/cadastros/documentos/${DOCUMENTO_ID}/link`) && method === 'POST') {
+      return linkDocumento ? linkDocumento() : json({ caminho: CAMINHO_DOWNLOAD, expira_em_segundos: 300 });
+    }
+    if (url.endsWith(CAMINHO_DOWNLOAD) && method === 'GET') {
+      return download ? download() : new Response('Arquivo fictício');
     }
     if (url.includes('/aviso') && method === 'POST') {
       return aviso ? aviso(JSON.parse(String(init?.body))) : json({}, 500);
@@ -220,12 +241,66 @@ describe('Cadastros — telas internas (spec 017d)', () => {
   });
 
   it('comercial não vê dados bancários, ações nem aceite', async () => {
-    await abrirPedido({ papel: 'comercial' });
+    await abrirPedido({ papel: 'comercial', detalhe: () => json(pedido('gestor')) });
+    expect(screen.queryByRole('region', { name: 'Documentos' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Baixar' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /dados bancários/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Mudar status' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Registrar aviso' })).not.toBeInTheDocument();
     expect(screen.getByText(/visíveis só para gestor e administrativo/)).toBeInTheDocument();
   });
+
+  it('lista tipo, tamanho e data dos documentos', async () => {
+    await abrirPedido({ papel: 'gestor' });
+    const documentos = within(screen.getByRole('region', { name: 'Documentos' }));
+    expect(documentos.getByText('contrato_social')).toBeInTheDocument();
+    expect(documentos.getByText(/200 KB · 01\/12\/2026/)).toBeInTheDocument();
+    expect(documentos.getByRole('button', { name: 'Baixar' })).toBeEnabled();
+  });
+
+  it('pede o link com CSRF, usa-o uma vez e inicia o download pelo navegador', async () => {
+    const criarUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:documento-teste');
+    const clique = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const spy = await abrirPedido({ papel: 'administrativo' });
+    fireEvent.click(screen.getByRole('button', { name: 'Baixar' }));
+
+    await waitFor(() => expect(clique).toHaveBeenCalledTimes(1));
+    const ancora = clique.mock.contexts[0] as HTMLAnchorElement;
+    expect(ancora.href).toBe('blob:documento-teste');
+    expect(ancora.download).toBe('contrato_social.pdf');
+    expect(criarUrl).toHaveBeenCalledTimes(1);
+
+    const link = spy.mock.calls.find(([url]) => String(url).endsWith(`/documentos/${DOCUMENTO_ID}/link`));
+    expect(link?.[1]).toMatchObject({
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'X-Requested-With': 'crm' },
+    });
+    const downloads = spy.mock.calls.filter(([url]) => String(url).endsWith(CAMINHO_DOWNLOAD));
+    expect(downloads).toHaveLength(1);
+    expect(downloads[0]?.[1]).toMatchObject({ method: 'GET', credentials: 'include' });
+    expect(String(downloads[0]?.[0]).split(CAMINHO_DOWNLOAD)[0]).toBe(
+      String(link?.[0]).split(`/cadastros/documentos/${DOCUMENTO_ID}/link`)[0],
+    );
+  });
+
+  it('mostra falta de permissão quando a emissão retorna 403', async () => {
+    const spy = await abrirPedido({ papel: 'gestor', linkDocumento: () => json({}, 403) });
+    fireEvent.click(screen.getByRole('button', { name: 'Baixar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/não tem permissão/);
+    expect(spy.mock.calls.some(([url]) => String(url).endsWith(CAMINHO_DOWNLOAD))).toBe(false);
+  });
+
+  for (const status of [404, 410]) {
+    it(`mostra a falha do download após receber ${status}`, async () => {
+      const clique = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+      await abrirPedido({ papel: 'gestor', download: () => json({}, status) });
+      fireEvent.click(screen.getByRole('button', { name: 'Baixar' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(/link (?:de download )?venceu/);
+      expect(screen.getByRole('button', { name: 'Baixar' })).toBeEnabled();
+      expect(clique).not.toHaveBeenCalled();
+    });
+  }
 
   it('oferece só as transições válidas para o par em análise', async () => {
     await abrirPedido({ papel: 'gestor' });
