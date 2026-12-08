@@ -710,8 +710,15 @@ def test_crm_publico_executa_so_as_publico(owner_engine: Engine, cad: Cad) -> No
     with owner_engine.connect() as conn:
         publico = list(conn.execute(text(sql), {"r": "crm_publico"}).scalars())
         app = set(conn.execute(text(sql), {"r": "crm_app"}).scalars())
-    assert publico == ["publico_criar_pedido", "publico_evento", "publico_requisitos"]
-    assert not app & {"publico_criar_pedido", "publico_evento", "publico_requisitos"}
+    esperadas = [
+        "publico_completar_ler",  # 0020 (spec 017f)
+        "publico_completar_pedido",
+        "publico_criar_pedido",
+        "publico_evento",
+        "publico_requisitos",
+    ]
+    assert publico == esperadas
+    assert not app & set(esperadas)
 
 
 # --- isolamento por tenant e D4 ---
