@@ -36,7 +36,13 @@ http://hero-api.tschmid.com.br:8080 {
 		-Server
 	}
 
-	request_body {
+	# upload de documentos (spec 017g): 10 MB + folga; a API corta o próprio corpo em streaming
+	@documentos path /api/publico/documentos
+	request_body @documentos {
+		max_size 11MB
+	}
+	@pequeno not path /api/publico/documentos
+	request_body @pequeno {
 		max_size 16KB
 	}
 

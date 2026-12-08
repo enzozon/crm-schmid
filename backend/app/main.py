@@ -32,7 +32,7 @@ from app.painel.rotas import router as painel_router
 from app.portal.rotas import router as portal_router
 from app.producao.rotas import router as producao_router
 from app.publico.config import get_publico_settings
-from app.publico.rotas import CORPO_MAXIMO
+from app.publico.rotas import CORPO_MAXIMO, ROTAS_STREAMING
 from app.publico.rotas import router as publico_router
 from app.settings import get_settings
 from app.usuarios.rotas import router as usuarios_router
@@ -220,6 +220,7 @@ class CorpoPequenoNoPublico:
             scope["type"] != "http"
             or scope["method"] in METODOS_SEGUROS
             or not _publico(scope["path"])
+            or scope["path"] in ROTAS_STREAMING  # a rota corta o próprio corpo (017g)
         ):
             await self.app(scope, receive, send)
             return
