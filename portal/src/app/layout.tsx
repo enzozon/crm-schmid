@@ -32,14 +32,22 @@ const jsonLd = {
   "@context": "https://schema.org",
   "@type": "InsuranceAgency",
   name: site.name,
+  taxID: site.cnpj,
   url: site.url,
   logo: `${site.url}${site.logo.src}`,
   image: `${site.url}/og.jpg`,
   description: site.description,
   email: site.generalEmail,
-  address: { "@type": "PostalAddress", streetAddress: site.streetAddress, addressLocality: site.city, addressRegion: site.region, addressCountry: "BR" },
+  address: {
+    "@type": "PostalAddress",
+    streetAddress: site.streetAddress,
+    addressLocality: site.city,
+    addressRegion: site.region,
+    postalCode: site.postalCode,
+    addressCountry: "BR",
+  },
   areaServed: { "@type": "Country", name: "Brasil" },
-  ...(site.sameAs.length ? { sameAs: site.sameAs } : {}),
+  sameAs: site.sameAs,
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

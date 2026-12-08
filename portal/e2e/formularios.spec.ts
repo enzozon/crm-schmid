@@ -762,4 +762,60 @@ test.describe("Com JS e API simulada — todos os formulários e envio de docume
     await page.setViewportSize({ width: 375, height: 812 });
     await expect(page.getByRole("link", { name: "Cadastrar minha corretora" }).first()).toBeVisible();
   });
+
+  test("conteúdo real: equipe, números, rodapé, JSON-LD, privacidade e depoimentos ocultos", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/");
+
+    // Números e FAQ
+    await expect(page.getByText("Mais de 650")).toBeVisible();
+    await expect(page.getByText("1 dia útil").first()).toBeVisible();
+    await page.getByText("A parceria tem custo ou produção mínima?").click();
+    await expect(page.getByText("Sem custo e sem produção mínima para a corretora.")).toBeVisible();
+
+    // Equipe ("Fale com seu especialista")
+    await expect(page.getByRole("heading", { name: "Fale com seu especialista" })).toBeVisible();
+    await expect(page.locator('a[href="https://wa.me/5527995117780"]')).toBeVisible();
+    await expect(page.locator('a[href="mailto:lucas.lyrio@tschmid.com.br"]')).toBeVisible();
+    await expect(page.locator('a[href="https://wa.me/5527999492496"]')).toBeVisible();
+    await expect(page.locator('a[href="mailto:hevelyn@tschmid.com.br"]')).toBeVisible();
+    await expect(page.locator('a[href="https://wa.me/5527999942824"]')).toBeVisible();
+    await expect(page.locator('a[href="mailto:elder.cavassani@tschmid.com.br"]')).toBeVisible();
+
+    // Thiago Schmid não tem contato direto
+    const cardThiago = page.locator("section#equipe li, section[aria-labelledby='equipe'] > div > div > ul > li").filter({ hasText: "Thiago Schmid" });
+    await expect(cardThiago.locator('a[href^="https://wa.me/"]')).toHaveCount(0);
+    await expect(cardThiago.locator('a[href^="mailto:"]')).toHaveCount(0);
+
+    // Depoimentos ficam ocultos enquanto todos tiverem publicado: false
+    await expect(page.locator("#depoimentos")).toHaveCount(0);
+
+    // Rodapé: CNPJ, endereço completo e redes sociais
+    const footer = page.locator("footer");
+    await expect(footer).toContainText("44.922.658/0001-26");
+    await expect(footer).toContainText("Av. Jerônimo Monteiro, 1000 - Sl 1322 - Centro, Vitória - ES, 29010-935");
+    await expect(footer.locator('a[href="https://www.instagram.com/schmidassessoria/"]')).toBeVisible();
+    await expect(footer.locator('a[href="https://www.linkedin.com/company/schmid-assessoria/"]')).toBeVisible();
+
+    // JSON-LD: CNPJ, endereço com CEP e sameAs
+    const ldScripts = await page.locator('script[type="application/ld+json"]').allTextContents();
+    const agency = ldScripts.map((t) => JSON.parse(t)).find((d) => d["@type"] === "InsuranceAgency");
+    expect(agency?.taxID).toBe("44.922.658/0001-26");
+    expect(agency?.address?.postalCode).toBe("29010-935");
+    expect(agency?.sameAs).toEqual([
+      "https://www.instagram.com/schmidassessoria/",
+      "https://www.linkedin.com/company/schmid-assessoria/",
+    ]);
+
+    // /sobre exibe "mais de 650 corretoras"
+    await page.goto("/sobre");
+    await expect(page.getByText("mais de 650 corretoras")).toBeVisible();
+
+    // /privacidade exibe controladora, CNPJ, DPO e diretrizes LGPD (sem texto provisório)
+    await page.goto("/privacidade");
+    await expect(page.getByText("Conteúdo provisório")).toHaveCount(0);
+    await expect(page.getByText("44.922.658/0001-26").first()).toBeVisible();
+    await expect(page.locator('a[href="mailto:suporte@tschmid.com.br"]').first()).toBeVisible();
+    await expect(page.getByText("exclusivamente", { exact: false }).first()).toBeVisible();
+  });
 });

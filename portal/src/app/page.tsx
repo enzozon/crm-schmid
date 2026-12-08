@@ -9,6 +9,7 @@ import { CtaLabel } from "@/components/content/cta-label";
 import { PartnersWall } from "@/components/content/partners-wall";
 import { Steps } from "@/components/content/steps";
 import { TeamGrid } from "@/components/content/team-grid";
+import { TestimonialsSection } from "@/components/content/testimonials-section";
 import { Faq } from "@/components/content/faq";
 import { featuredPartners } from "@/data/partners";
 import { partnershipBenefits, partnershipFaq } from "@/data/partnership";
@@ -27,7 +28,7 @@ export const metadata: Metadata = {
 const faqJsonLd = {
   "@context": "https://schema.org",
   "@type": "FAQPage",
-  mainEntity: partnershipFaq.filter(item => !item.answer.includes("[PREENCHER")).map(item => ({
+  mainEntity: partnershipFaq.map(item => ({
     "@type": "Question", name: item.question, acceptedAnswer: { "@type": "Answer", text: item.answer },
   })),
 };
@@ -43,9 +44,10 @@ export default function Home() {
             <Button asChild size="lg" className="w-full sm:w-auto"><Link href={primaryCta.href}><CtaLabel label={primaryCta.label} shortLabel={primaryCta.shortLabel} /><ArrowRight aria-hidden="true" className="size-5" /></Link></Button>
             <Button asChild variant="outline" size="lg" className="w-full sm:w-auto"><Link href="/contato?perfil=cliente">Preciso de um seguro</Link></Button>
           </div>
-          <dl className="mt-10 grid max-w-lg grid-cols-2 gap-6 border-t border-line pt-6">
-            <div><dt className="text-sm text-muted">Seguradoras parceiras</dt><dd className="font-display mt-1 text-3xl font-bold [font-stretch:92%]">{featuredPartners.length}</dd></div>
-            <div><dt className="text-sm text-muted">Escritório</dt><dd className="mt-1 text-[0.9375rem] font-semibold leading-6">Centro de Vitória, Espírito Santo</dd></div>
+          <dl className="mt-10 grid max-w-xl grid-cols-2 gap-6 border-t border-line pt-6 sm:grid-cols-3">
+            <div><dt className="text-sm text-muted">Corretoras parceiras</dt><dd className="font-display mt-1 text-2xl font-bold [font-stretch:92%] sm:text-3xl">Mais de 650</dd></div>
+            <div><dt className="text-sm text-muted">Seguradoras parceiras</dt><dd className="font-display mt-1 text-2xl font-bold [font-stretch:92%] sm:text-3xl">{featuredPartners.length}</dd></div>
+            <div className="col-span-2 sm:col-span-1"><dt className="text-sm text-muted">Retorno do cadastro</dt><dd className="font-display mt-1 text-2xl font-bold [font-stretch:92%] sm:text-3xl">1 dia útil</dd></div>
           </dl>
           <p className="mt-6 text-[0.9375rem] text-ink-2">Já é parceira? <Link href="/contato?perfil=parceira" className="link">Fale com a equipe</Link></p>
         </div>
@@ -95,12 +97,14 @@ export default function Home() {
     <section aria-labelledby="equipe" className="section bg-mist">
       <div className="wrap">
         <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-          <SectionHeading id="equipe" title="A equipe que atende a sua corretora" description="Cada pessoa da equipe cuida de seguradoras específicas. Você sabe com quem fala." />
+          <SectionHeading id="equipe" title="Fale com seu especialista" description="Cada pessoa da equipe cuida de seguradoras específicas. Você sabe com quem fala." />
           <Link href="/sobre#equipe" className="link inline-flex min-h-11 shrink-0 items-center">Ver o que cada um faz</Link>
         </div>
         <div className="mt-12"><TeamGrid /></div>
       </div>
     </section>
+
+    <TestimonialsSection />
 
     <section aria-labelledby="perguntas" className="section">
       <div className="wrap grid gap-10 lg:grid-cols-12 lg:gap-8">

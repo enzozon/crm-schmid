@@ -1,19 +1,28 @@
 export const site = {
   name: "Schmid Assessoria de Seguros",
   shortName: "Schmid",
+  cnpj: "44.922.658/0001-26",
   url: "https://hero.tschmid.com.br",
   headline: "Assessoria de seguros para corretoras em Vitória (ES) e todo Brasil",
   description: "Assessoria de seguros para corretoras em Vitória (ES) e todo Brasil: acesso a 14 seguradoras, apoio comercial por carteira e suporte operacional.",
-  streetAddress: "Avenida Jerônimo Monteiro, 1000, Centro",
+  streetAddress: "Av. Jerônimo Monteiro, 1000 - Sl 1322 - Centro",
   city: "Vitória",
   region: "ES",
-  // [PREENCHER: perfis oficiais da Schmid (Instagram, LinkedIn) para o JSON-LD sameAs]
-  sameAs: [] as string[],
+  postalCode: "29010-935",
+  social: [
+    { label: "Instagram", href: "https://www.instagram.com/schmidassessoria/" },
+    { label: "LinkedIn", href: "https://www.linkedin.com/company/schmid-assessoria/" },
+  ],
+  sameAs: [
+    "https://www.instagram.com/schmidassessoria/",
+    "https://www.linkedin.com/company/schmid-assessoria/",
+  ],
   logo: { src: "/schmid-monograma.png", width: 384, height: 384 },
   location: "Vitória, Espírito Santo",
-  address: "Avenida Jerônimo Monteiro, 1000, Centro, Vitória — ES",
-  mapsUrl: "https://www.google.com/maps/search/?api=1&query=Avenida+Jer%C3%B4nimo+Monteiro%2C+1000%2C+Centro%2C+Vit%C3%B3ria%2C+ES",
+  address: "Av. Jerônimo Monteiro, 1000 - Sl 1322 - Centro, Vitória - ES, 29010-935",
+  mapsUrl: "https://www.google.com/maps/search/?api=1&query=Av.+Jer%C3%B4nimo+Monteiro%2C+1000+-+Sl+1322+-+Centro%2C+Vit%C3%B3ria+-+ES%2C+29010-935",
   generalEmail: "cotacao@tschmid.com.br",
+  dpoEmail: "suporte@tschmid.com.br",
 } as const;
 
 export const navigation = [

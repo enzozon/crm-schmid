@@ -44,7 +44,7 @@ export default function SobrePage() {
 
     <section id="equipe" aria-labelledby="equipe-titulo" className="section">
       <div className="wrap">
-        <SectionHeading id="equipe-titulo" title="Equipe comercial" description="Quem atende as corretoras parceiras, por carteira e por seguradora." />
+        <SectionHeading id="equipe-titulo" title="Fale com seu especialista" description="Equipe comercial que atende as corretoras parceiras, por carteira e por seguradora." />
         <div className="mt-12"><TeamGrid withBios includeFounder={false} /></div>
       </div>
     </section>
