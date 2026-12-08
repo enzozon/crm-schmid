@@ -32,6 +32,7 @@ from app.painel.rotas import router as painel_router
 from app.portal.rotas import router as portal_router
 from app.producao.rotas import router as producao_router
 from app.publico.config import get_publico_settings
+from app.publico.rotas import CORPO_MAXIMO
 from app.publico.rotas import router as publico_router
 from app.settings import get_settings
 from app.usuarios.rotas import router as usuarios_router
@@ -205,6 +206,53 @@ def _origem_da_requisicao(request: Request) -> str | None:
 
 def _recusada() -> Response:
     return JSONResponse({"detail": "Requisição recusada"}, status_code=403)
+
+
+class CorpoPequenoNoPublico:
+    """POST em /publico: corta acima de CORPO_MAXIMO pelo que chega, antes do parser do FastAPI
+    (JSON inválido grande é 413, não 422). Sem Content-Length também é 413."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if (
+            scope["type"] != "http"
+            or scope["method"] in METODOS_SEGUROS
+            or not _publico(scope["path"])
+        ):
+            await self.app(scope, receive, send)
+            return
+        grande = JSONResponse({"detail": "corpo_grande"}, status_code=413)
+        tamanho = dict(scope["headers"]).get(b"content-length", b"")
+        if not tamanho.isdigit() or int(tamanho) > CORPO_MAXIMO:
+            await grande(scope, receive, send)
+            return
+        corpo = b""
+        while True:
+            mensagem = await receive()
+            if mensagem["type"] == "http.disconnect":
+                return
+            corpo += mensagem.get("body", b"")
+            if len(corpo) > CORPO_MAXIMO:
+                await grande(scope, receive, send)
+                return
+            if not mensagem.get("more_body", False):
+                break
+        entregue = False
+
+        async def repetir() -> Message:
+            nonlocal entregue
+            if entregue:
+                return await receive()
+            entregue = True
+            return {"type": "http.request", "body": corpo, "more_body": False}
+
+        await self.app(scope, repetir, send)
+
+
+# antes dos middlewares abaixo = mais interno: o 413 leva os cabeçalhos de segurança
+app.add_middleware(CorpoPequenoNoPublico)
 
 
 @app.middleware("http")

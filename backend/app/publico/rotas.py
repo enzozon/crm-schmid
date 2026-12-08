@@ -21,7 +21,7 @@ from app.publico.config import get_publico_settings
 from app.publico.db import sessao_publico
 from app.publico.seguranca import Limite, exigir, ip_publico, validar_turnstile
 
-CORPO_MAXIMO = 2048
+CORPO_MAXIMO = 2048  # aplicado no main, antes do parser (CorpoPequenoNoPublico)
 MINUTO = 60.0
 
 LIMITES = {
@@ -34,14 +34,6 @@ LIMITES = {
 }
 
 
-def _corpo_pequeno(request: Request) -> None:
-    """O Caddy já corta em 16 KB; aqui o limite da rota (sem Content-Length, recusa)."""
-    if request.method == "POST":
-        tamanho = request.headers.get("content-length")
-        if tamanho is None or not tamanho.isdigit() or int(tamanho) > CORPO_MAXIMO:
-            raise HTTPException(413, detail="corpo_grande")
-
-
 def _origem_do_portal(request: Request) -> None:
     """POST só com Origin exata do portal (o CSRF do CRM não vale aqui)."""
     origem = get_publico_settings().origem
@@ -52,7 +44,7 @@ def _origem_do_portal(request: Request) -> None:
 router = APIRouter(
     prefix="/publico",
     tags=["publico"],
-    dependencies=[Depends(_origem_do_portal), Depends(_corpo_pequeno)],
+    dependencies=[Depends(_origem_do_portal)],
     responses={429: {}, 503: {}},
 )
 SessaoPublico = Annotated[Session, Depends(sessao_publico)]

@@ -175,6 +175,21 @@ def test_evento_corpo_grande_413(portal: TestClient, tenant_portal: uuid.UUID) -
     corpo = json.dumps({"tipo": "abriu_landing", "utm_source": "a" * 3000})
     r = portal.post("/publico/eventos", content=corpo, headers={"Content-Type": "application/json"})
     assert r.status_code == 413
+    # JSON inválido acima do limite: 413 antes do parser (não 422)
+    invalido = b"{" + b"x" * 3000
+    r = portal.post(
+        "/publico/eventos", content=invalido, headers={"Content-Type": "application/json"}
+    )
+    assert r.status_code == 413
+    assert r.headers["cache-control"] == "no-store"
+
+    def pedacos() -> Iterator[bytes]:  # sem Content-Length (chunked)
+        yield b'{"tipo": "abriu_landing"}'
+
+    r = portal.post(
+        "/publico/eventos", content=pedacos(), headers={"Content-Type": "application/json"}
+    )
+    assert r.status_code == 413
 
 
 def test_evento_limite_por_ip_ignora_cf_connecting_ip_de_fora(
