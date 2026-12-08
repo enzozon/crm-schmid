@@ -22,6 +22,7 @@ from fastapi.responses import StreamingResponse
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
+from starlette.requests import Request
 
 from app import main as app_main
 from app.auth.rotas import AceitarConviteIn, LoginIn
@@ -415,7 +416,8 @@ def test_422_aninhado_loc_e_msg_sem_eco() -> None:
             {"type": "string_pattern_mismatch", "loc": ("query", "busca"), "msg": f"x {CPF}"},
         ]
     )
-    resposta = asyncio.run(validacao_sem_eco(None, erro))  # type: ignore[arg-type]
+    interno = Request({"type": "http", "path": "/corretores", "query_string": b"", "headers": []})
+    resposta = asyncio.run(validacao_sem_eco(interno, erro))
     corpo = json.loads(bytes(resposta.body))["detail"]
     assert [e["loc"] for e in corpo] == [
         ["body", "itens", 0, "campo_desconhecido"],

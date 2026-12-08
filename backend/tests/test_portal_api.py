@@ -117,6 +117,8 @@ def test_allowlist_exata_do_corretor(corretor_a: TestClient) -> None:
         for caminho, metodos in app.openapi()["paths"].items()
         for metodo in metodos
         if (metodo.upper(), caminho) not in ROTAS_CORRETOR
+        # /publico é anônimo e não lê o cookie do CRM (spec 017e; test_publico_api)
+        and not caminho.startswith("/publico/")
     ]
     assert len(fora) > 20
     for metodo, caminho in fora:
