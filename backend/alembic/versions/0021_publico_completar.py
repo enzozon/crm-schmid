@@ -1,7 +1,7 @@
 """portal público (spec 017f, F2b2): link "completar" (ler e adicionar seguradoras)
 
-Revision ID: 0020
-Revises: 0019
+Revision ID: 0021
+Revises: 0020
 Create Date: 2026-12-08
 
 - publico_completar_ler(bytea): token válido (não expirado nem revogado) -> só a data de
@@ -15,6 +15,7 @@ Create Date: 2026-12-08
   validou: confere com seguradora_config travada (FOR SHARE) depois da trava do CNPJ e grava essa
   mesma versão; divergência = SQLSTATE 40001 (503 repetir). CREATE OR REPLACE mantém os GRANTs.
 - publico_completar_pedido revalida o token depois da trava (clock_timestamp, FOR UPDATE).
+- Grava as Ciências na sequência usada pela API para conferir o hash.
 - crm_publico ganha só EXECUTE nas duas; o inventário da 0017 roda de novo com elas na lista.
 """
 
@@ -25,14 +26,28 @@ from typing import Any
 
 from alembic import op
 
-revision: str = "0020"
-down_revision: str | None = "0019"
+revision: str = "0021"
+down_revision: str | None = "0020"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 FINAIS = "('concluido', 'recusado', 'cancelado')"
 ITENS_ACEITE = "'termo', 'ia_anthropic', 'envio_seguradoras', 'exclusao_12_meses'"
 ASSINATURAS = ("publico_completar_ler(bytea)", "publico_completar_pedido(bytea, jsonb)")
+
+CIENCIA_0017 = """    v_campo := 'aceite.seguradoras_ciencia';
+    v_ciencia := ARRAY(SELECT DISTINCT jsonb_array_elements_text(
+        v_aceite -> 'seguradoras_ciencia') ORDER BY 1);
+    IF v_ciencia IS DISTINCT FROM v_segs THEN
+        RAISE EXCEPTION 'valor';
+    END IF;"""
+VALIDAR_CIENCIA = """    v_campo := 'aceite.seguradoras_ciencia';
+    v_ciencia := ARRAY(SELECT e.codigo FROM jsonb_array_elements_text(
+        v_aceite -> 'seguradoras_ciencia') WITH ORDINALITY AS e(codigo, posicao)
+        ORDER BY e.posicao);
+    IF ARRAY(SELECT DISTINCT unnest(v_ciencia) ORDER BY 1) IS DISTINCT FROM v_segs THEN
+        RAISE EXCEPTION 'valor';
+    END IF;"""
 
 FUNCOES = f"""
 CREATE FUNCTION public.publico_completar_ler(p_token_hash bytea)
@@ -125,24 +140,19 @@ BEGIN
        OR NOT v_itens <@ ARRAY[{ITENS_ACEITE}] THEN
         RAISE EXCEPTION 'valor';
     END IF;
-    v_campo := 'aceite.seguradoras_ciencia';
-    v_ciencia := ARRAY(SELECT DISTINCT jsonb_array_elements_text(
-        v_aceite -> 'seguradoras_ciencia') ORDER BY 1);
-    IF v_ciencia IS DISTINCT FROM v_segs THEN
-        RAISE EXCEPTION 'valor';
-    END IF;
+{VALIDAR_CIENCIA}
 
     -- mesma trava da publico_criar_pedido e da cadastro_mudar_status (regras 3 e 4)
     v_campo := 'seguradoras';
     PERFORM pg_advisory_xact_lock(
         hashtextextended(format('cadastro:%s:%s', v_tenant, v_cnpj), 0));
-    -- revalida depois da trava, com o relógio de agora; FOR UPDATE serializa com a revogação
-    -- (revogação em curso: espera e relê a linha; revogação depois: espera este commit)
+    -- Trava pela identidade. Os predicados do token só são avaliados após a espera.
     v_campo := 'token';
     PERFORM 1 FROM public.pedidos_cadastro c
-     WHERE c.tenant_id = v_tenant AND c.id = v_pedido
-       AND c.token_revogado_em IS NULL AND c.token_expira_em > clock_timestamp()
-       FOR UPDATE;
+     WHERE c.tenant_id = v_tenant AND c.id = v_pedido FOR UPDATE;
+    PERFORM 1 FROM public.pedidos_cadastro c
+     WHERE c.tenant_id = v_tenant AND c.id = v_pedido AND c.token_hash = p_token_hash
+       AND c.token_revogado_em IS NULL AND c.token_expira_em > clock_timestamp();
     IF NOT FOUND THEN
         RAISE EXCEPTION 'token';
     END IF;
@@ -192,12 +202,12 @@ def _migracao(arquivo: str) -> Any:
 
 def _trocar(sql: str, antigo: str, novo: str) -> str:
     if sql.count(antigo) != 1:
-        raise RuntimeError("publico_criar_pedido da 0017 mudou: ajuste a 0020")
+        raise RuntimeError("publico_criar_pedido da 0017 mudou: ajuste a 0021")
     return sql.replace(antigo, novo)
 
 
 def _criar_pedido() -> tuple[str, str]:
-    """(original da 0017, versão da 0020). A 0020 confere, depois da trava, que a matriz validada
+    """(original da 0017, versão da 0021). A 0021 confere, depois da trava, que a matriz validada
     pela API (`requisitos_versao` em p_dados) é a vigente, trava essas linhas (FOR SHARE) e grava
     exatamente essa versão: validação e gravação saem do mesmo snapshot (regra 6)."""
     funcoes: str = _migracao("0017_cadastro_seguradoras.py").FUNCOES
@@ -226,6 +236,7 @@ def _criar_pedido() -> tuple[str, str]:
           WHERE c.tenant_id = v_tenant AND c.seguradora = ANY (v_segs)),""",
         "        v_versoes,",
     )
+    novo = _trocar(novo, CIENCIA_0017, VALIDAR_CIENCIA)
     return original, novo
 
 
@@ -240,7 +251,7 @@ def _inventario() -> str:
     novo = f"'public.publico_evento(text, text)'::regprocedure::text{novas})"
     sql: str = modulo.INVENTARIO
     if sql.count(antigo) != 1:
-        raise RuntimeError("inventário da 0019 mudou: ajuste a 0020")
+        raise RuntimeError("inventário da 0019 mudou: ajuste a 0021")
     return sql.replace(antigo, novo)
 
 

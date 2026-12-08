@@ -131,6 +131,18 @@ def _contar(owner_engine: Engine, tabela: str) -> int:
         return int(conn.execute(text(f"SELECT count(*) FROM {tabela}")).scalar_one())
 
 
+def _conferir_hashes_gravados(owner_engine: Engine, ciencias: list[list[str]]) -> None:
+    with owner_engine.connect() as conn:
+        aceites = conn.execute(
+            text("SELECT seguradoras_ciencia, texto_sha256 FROM pedido_aceites ORDER BY aceito_em")
+        ).all()
+    assert [r.seguradoras_ciencia for r in aceites] == ciencias
+    for r in aceites:
+        assert bytes(r.texto_sha256).hex() == sha256_aceite(
+            codigo.capitalize() for codigo in r.seguradoras_ciencia
+        )
+
+
 # --- regra 6: união dos requisitos (sem banco) ---
 
 
@@ -188,6 +200,7 @@ def test_pedido_cria_pares_token_so_hash_e_versao(
     assert linha.requisitos_versao == {"excelsior": 1, "bradesco": 1}  # regra 6
     assert linha.trinta
     assert sorted(historico) == [("portal", "pendente"), ("portal", "pendente")]
+    _conferir_hashes_gravados(owner_engine, [["excelsior", "bradesco"]])
 
 
 def test_reenvio_mesma_resposta_sem_par_novo_nada_antigo_muda(
@@ -352,21 +365,16 @@ def test_completar_adiciona_so_seguradora_nova_com_aceite(
     portal: TestClient, tenant: uuid.UUID, owner_engine: Engine
 ) -> None:
     token = _criar(portal, seguradoras=("excelsior",))
-    r = portal.post("/publico/completar", json=_completar(token, ["excelsior", "mapfre"]))
+    r = portal.post("/publico/completar", json=_completar(token, ["mapfre", "excelsior"]))
     assert r.status_code == 204
     assert r.headers["cache-control"] == "no-store"
     assert [s for _, s, _ in _pares(owner_engine)] == ["excelsior", "mapfre"]
     with owner_engine.connect() as conn:
-        aceites = (
-            conn.execute(text("SELECT seguradoras_ciencia FROM pedido_aceites ORDER BY aceito_em"))
-            .scalars()
-            .all()
-        )
         versoes = conn.execute(text("SELECT requisitos_versao FROM pedidos_cadastro")).scalar_one()
         obs = conn.execute(
             text("SELECT origem, observacao FROM pedido_historico ORDER BY id DESC LIMIT 1")
         ).one()
-    assert aceites == [["excelsior"], ["excelsior", "mapfre"]]
+    _conferir_hashes_gravados(owner_engine, [["excelsior"], ["mapfre", "excelsior"]])
     assert versoes == {"excelsior": 1, "mapfre": 1}
     assert tuple(obs) == ("portal", "completar")
     # repetir não cria par duplicado e responde igual
@@ -447,16 +455,25 @@ def test_matriz_mudou_entre_validar_e_gravar_503_nada_gravado(
     assert versoes == {"excelsior": 2, "bradesco": 2}
 
 
-def test_revogacao_concorrente_serializa_com_o_complemento(
-    portal: TestClient, tenant: uuid.UUID, owner_engine: Engine
+@pytest.mark.parametrize("expirar", [False, True], ids=["revogacao", "expiracao"])
+def test_complemento_revalida_token_apos_esperar_a_linha(
+    portal: TestClient, tenant: uuid.UUID, owner_engine: Engine, expirar: bool
 ) -> None:
-    """Revogação em curso: o complemento espera a linha, relê depois da trava e recusa."""
+    """O token pode ser revogado ou expirar enquanto o complemento aguarda a linha."""
     token = _criar(portal, seguradoras=("excelsior",))
+    if expirar:
+        with owner_engine.begin() as conn:
+            conn.execute(
+                text("UPDATE pedidos_cadastro SET token_expira_em = now() + interval '3 s'")
+            )
     respostas: list[Any] = []
     conn = owner_engine.connect()
     try:
         transacao = conn.begin()
-        conn.execute(text("UPDATE pedidos_cadastro SET token_revogado_em = now()"))
+        if expirar:
+            conn.execute(text("SELECT id FROM pedidos_cadastro FOR UPDATE"))
+        else:
+            conn.execute(text("UPDATE pedidos_cadastro SET token_revogado_em = now()"))
         outra = threading.Thread(
             target=lambda: respostas.append(
                 portal.post("/publico/completar", json=_completar(token, ["mapfre"]))
@@ -471,11 +488,21 @@ def test_revogacao_concorrente_serializa_com_o_complemento(
                     break
             time.sleep(0.05)
         else:
-            pytest.fail("o complemento não esperou pela revogação")
+            pytest.fail("o complemento não esperou pela linha do pedido")
+        if expirar:
+            segundos = conn.execute(
+                text(
+                    "SELECT extract(epoch FROM token_expira_em - clock_timestamp())"
+                    " FROM pedidos_cadastro"
+                )
+            ).scalar_one()
+            assert segundos > 0
+            conn.execute(text("SELECT pg_sleep(:tempo)"), {"tempo": float(segundos) + 0.05})
         transacao.commit()
     finally:
         conn.close()
     outra.join(10)
+    assert respostas[0].status_code == 422
     assert respostas[0].json() == {"detail": {"campo": "token"}}
     assert len(_pares(owner_engine)) == 1
     assert _contar(owner_engine, "pedido_aceites") == 1

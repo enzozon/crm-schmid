@@ -57,7 +57,7 @@ FUNCOES = (
     "publico_requisitos()",
     "publico_criar_pedido(jsonb, bytea)",
     "publico_evento(text, text)",  # 0019 (spec 017e)
-    "publico_completar_ler(bytea)",  # 0020 (spec 017f)
+    "publico_completar_ler(bytea)",  # 0021 (spec 017f)
     "publico_completar_pedido(bytea, jsonb)",
 )
 PROTOCOLO = re.compile(r"^[0-9A-F]{10}$")
@@ -114,7 +114,7 @@ def dados(
         },
     }
     d.update(mudar)
-    # a matriz que a API validou (0020); a semente é a versão 1
+    # a matriz que a API validou (0021); a semente é a versão 1
     d.setdefault(
         "requisitos_versao", {s: 1 for s in d.get("seguradoras") or [] if isinstance(s, str)}
     )
@@ -553,9 +553,9 @@ def test_par_vencedor_finalizado_durante_a_espera_nao_deixa_pedido_orfao(
 
 
 def _migracao_inventario() -> Any:
-    """A última migração que redefine o inventário do crm_publico (0020, spec 017f)."""
-    caminho = BACKEND / "alembic" / "versions" / "0020_publico_completar.py"
-    spec = importlib.util.spec_from_file_location("migracao_0020", caminho)
+    """A última migração que redefine o inventário do crm_publico (0021, spec 017f)."""
+    caminho = BACKEND / "alembic" / "versions" / "0021_publico_completar.py"
+    spec = importlib.util.spec_from_file_location("migracao_0021", caminho)
     assert spec is not None and spec.loader is not None
     modulo = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(modulo)
@@ -715,7 +715,7 @@ def test_crm_publico_executa_so_as_publico(owner_engine: Engine, cad: Cad) -> No
         publico = list(conn.execute(text(sql), {"r": "crm_publico"}).scalars())
         app = set(conn.execute(text(sql), {"r": "crm_app"}).scalars())
     esperadas = [
-        "publico_completar_ler",  # 0020 (spec 017f)
+        "publico_completar_ler",  # 0021 (spec 017f)
         "publico_completar_pedido",
         "publico_criar_pedido",
         "publico_evento",
