@@ -85,7 +85,20 @@ export function CompletarForm() {
     }
   }
 
-  if (estado === "lendo") return <p role="status" className="text-muted">Conferindo o link…</p>;
+  const avisoSemJs = (
+    <noscript>
+      <p role="alert" className="rounded-xs border border-danger bg-danger/5 px-5 py-4 text-[0.9375rem] leading-6 text-ink">
+        Ative o JavaScript para enviar o cadastro.
+      </p>
+    </noscript>
+  );
+
+  if (estado === "lendo") return (
+    <div className="max-w-2xl space-y-4">
+      {avisoSemJs}
+      <p role="status" className="text-muted">Conferindo o link…</p>
+    </div>
+  );
   if (estado === "fora") return (
     <div className="max-w-2xl space-y-4">
       <p role="alert" className="rounded-xs border border-danger bg-danger/5 px-5 py-4">{VOLTE_EM_INSTANTES}</p>
@@ -105,7 +118,8 @@ export function CompletarForm() {
   const marcadas = catalogo.filter(s => escolhidas.includes(s.seguradora));
   return (
     <div className="max-w-2xl space-y-12">
-      <form noValidate onSubmit={enviar} className="max-w-2xl space-y-8">
+      <form method="dialog" noValidate onSubmit={enviar} className="max-w-2xl space-y-8">
+        {avisoSemJs}
         <p className="text-ink-2">Link válido até {expira}. Por aqui você só adiciona seguradoras: os dados já enviados não aparecem nem mudam.</p>
         <fieldset className="space-y-3">
           <legend className="text-[0.9375rem] font-semibold text-ink">Seguradoras a adicionar</legend>

@@ -181,6 +181,8 @@ jobs:
       - run: pnpm test
       - run: pnpm build
       - run: test -f out/sitemap.xml && test -f out/robots.txt && test -f out/_redirects
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm e2e
 
   ci:
     # único check obrigatório: falha se qualquer parte falhar; partes puladas (pasta ausente) contam como ok.
