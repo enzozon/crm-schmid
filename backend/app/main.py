@@ -16,6 +16,7 @@ from pydantic import BaseModel
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import MutableHeaders
+from starlette.routing import Match
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.auth.deps import papel_da_sessao, token_do_cookie
@@ -60,6 +61,11 @@ app = FastAPI(
 
 
 METODOS_SEGUROS = {"GET", "HEAD", "OPTIONS"}
+
+
+def _publico(caminho: str) -> bool:
+    """Superfície pública do portal (spec 017e): sem sessão, sem CSRF do CRM, contrato próprio."""
+    return caminho == "/publico" or caminho.startswith("/publico/")
 
 
 MENSAGENS_422 = {
@@ -122,10 +128,20 @@ def _mensagem_422(erro: dict[str, Any]) -> str:
 
 
 @app.exception_handler(RequestValidationError)
-async def validacao_sem_eco(_request: Request, exc: RequestValidationError) -> JSONResponse:
+async def validacao_sem_eco(request: Request, exc: RequestValidationError) -> JSONResponse:
     """422 sem nada da entrada (senhas, tokens, CPF em chave): só `type`, `loc` com campos
     estáticos e índices, e `msg` gerada pelo código do erro."""
     campos = _campos_conhecidos()
+    if _publico(request.url.path):
+        # contrato público: só {campo}, o primeiro campo estático do erro (spec 017e, regra 7)
+        primeiro = exc.errors()[0] if exc.errors() else {}
+        nomes = [
+            p
+            for p in list(primeiro.get("loc", ()))[1:]
+            if isinstance(p, str) and p in campos and primeiro.get("type") != "extra_forbidden"
+        ]
+        campo = nomes[-1] if nomes else "corpo"
+        return JSONResponse(status_code=422, content={"detail": {"campo": campo}})
     erros = []
     for erro in exc.errors():
         loc = list(erro.get("loc", ()))
@@ -192,10 +208,26 @@ def _recusada() -> Response:
 
 
 @app.middleware("http")
+async def publico_sem_redirect(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """/publico: sem o redirect de barra final do roteador (ecoaria o caminho com o CNPJ e a
+    query no Location, sem o /api do Caddy). Caminho sem rota é 404; o CRM não muda."""
+    if _publico(request.url.path) and all(
+        r.matches(request.scope)[0] == Match.NONE for r in app.router.routes
+    ):
+        return JSONResponse({"detail": "Not Found"}, status_code=404)
+    return await call_next(request)
+
+
+@app.middleware("http")
 async def allowlist_do_corretor(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
-    """Corretor só alcança ROTAS_CORRETOR: 403 antes de qualquer validação de parâmetro."""
+    """Corretor só alcança ROTAS_CORRETOR: 403 antes de qualquer validação de parâmetro.
+    /publico não lê cookie nem abre sessão na engine do crm_app (spec 017e)."""
+    if _publico(request.url.path):
+        return await call_next(request)
     token = token_do_cookie(request)
     if token is not None and (request.method, request.url.path) not in ROTAS_CORRETOR:
         if await run_in_threadpool(papel_da_sessao, token) == "corretor":
@@ -210,7 +242,7 @@ async def csrf_e_cabecalhos(
     """CSRF em todo método não seguro (inclusive login/aceite): origem exata + X-Requested-With.
     Cabeçalhos de segurança e no-store em toda resposta, inclusive erros (spec 010, regra 19)."""
     # /publico/*: sem cookie nem sessão; origem exata do portal checada no próprio router
-    if request.method not in METODOS_SEGUROS and not request.url.path.startswith("/publico/"):
+    if request.method not in METODOS_SEGUROS and not _publico(request.url.path):
         origem = get_settings().frontend_origin
         if (
             not origem
@@ -317,7 +349,7 @@ class CorsPorCaminho:
         )
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        publico = scope["type"] == "http" and scope["path"].startswith("/publico/")
+        publico = scope["type"] == "http" and _publico(scope["path"])
         await (self.publico if publico else self.crm)(scope, receive, send)
 
 

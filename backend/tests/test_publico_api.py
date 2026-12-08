@@ -99,6 +99,35 @@ def test_503_sem_url_do_banco(portal: TestClient, monkeypatch: pytest.MonkeyPatc
     assert portal.get("/publico/requisitos").status_code == 503
 
 
+def test_publico_sem_redirect_de_barra_final(portal: TestClient) -> None:
+    """O redirect ecoaria o CNPJ e a query no Location; no CRM ele continua."""
+    for caminho in (f"/publico/cnpj/{CNPJ}/?utm=x", "/publico/requisitos/", "/publico"):
+        r = portal.get(caminho, follow_redirects=False)
+        assert r.status_code == 404
+        assert "location" not in r.headers
+        assert CNPJ not in r.text
+    crm = TestClient(app).get("/health/", follow_redirects=False)
+    assert crm.status_code == 307 and crm.headers["location"].endswith("/health")
+
+
+def _proibido(*_args: object, **_kw: object) -> Any:
+    raise AssertionError("/publico consultou a engine interna")
+
+
+def test_publico_com_cookie_nao_consulta_engine_interna(
+    portal: TestClient, tenant_portal: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.auth.deps import nome_cookie
+
+    monkeypatch.setattr("app.main.papel_da_sessao", _proibido)
+    monkeypatch.setattr("app.auth.deps.get_engine", _proibido)
+    monkeypatch.setattr("app.db.get_engine", _proibido)
+    portal.cookies.set(nome_cookie(), "sessao-ficticia")
+    assert portal.get("/publico/requisitos").status_code == 200
+    assert portal.post("/publico/eventos", json={"tipo": "abriu_landing"}).status_code == 204
+    assert portal.get("/publico/inexistente").status_code == 404
+
+
 # --- eventos ---
 
 
@@ -113,18 +142,19 @@ def test_evento_soma_no_dia_sem_ip(
 
 
 @pytest.mark.parametrize(
-    "corpo",
+    ("corpo", "campo"),
     [
-        {"tipo": "outro"},
-        {"tipo": "abriu_landing", "utm_source": "fulano@exemplo.com"},
-        {"tipo": "abriu_landing", "ip": "203.0.113.1"},
+        ({"tipo": "outro"}, "tipo"),
+        ({"tipo": "abriu_landing", "utm_source": "fulano@exemplo.com"}, "utm_source"),
+        ({"tipo": "abriu_landing", "ip": "203.0.113.1"}, "corpo"),
     ],
 )
 def test_evento_invalido_422_sem_eco(
-    portal: TestClient, tenant_portal: uuid.UUID, corpo: dict[str, Any]
+    portal: TestClient, tenant_portal: uuid.UUID, corpo: dict[str, Any], campo: str
 ) -> None:
     r = portal.post("/publico/eventos", json=corpo)
     assert r.status_code == 422
+    assert r.json() == {"detail": {"campo": campo}}  # contrato público, não o formato interno
     for valor in corpo.values():
         assert valor not in r.text
 
