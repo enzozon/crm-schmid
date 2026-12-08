@@ -143,11 +143,24 @@ class Bancarios(BaseModel):
     pix_chave: str | None
 
 
+MotivoRecusa = Literal[
+    "documentacao_incompleta",
+    "restricao_cadastral",
+    "susep_irregular",
+    "fora_do_perfil",
+    "ja_cadastrada",
+    "outro",
+]
+
+
 class AlterarStatus(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     para: StatusCadastro
     observacao: str | None = Field(default=None, max_length=2000, pattern=r"^[^\u0000]*$")
+
+    motivo_recusa: MotivoRecusa | None = None
+    motivo_recusa_texto: str | None = Field(default=None, max_length=200, pattern=r"^[^\u0000]*$")
 
 
 class StatusAlterado(BaseModel):
@@ -231,3 +244,145 @@ class ExtracaoIA(BaseModel):
     revisado_por_nome: str | None
     revisado_em: AwareDatetime | None
     criado_em: AwareDatetime
+
+
+class FiltrosDashboard(BaseModel):
+    de: date
+    ate: date
+    seguradora: str | None
+    origem: Literal["portal", "importado", "todos"]
+    dias_parado: Literal[30] = 30
+
+
+class TotaisFunil(BaseModel):
+    abriu_landing: int = 0
+    comecou_cadastro: int = 0
+    enviou_cadastro: int = 0
+
+
+class FunilDia(TotaisFunil):
+    dia: date
+
+
+class TotalUtm(BaseModel):
+    tipo: Literal["abriu_landing", "comecou_cadastro", "enviou_cadastro"]
+    utm_source: str
+    total: int
+
+
+class TaxasFunil(BaseModel):
+    inicio_sobre_landing: float | None
+    envio_sobre_inicio: float | None
+    envio_sobre_landing: float | None
+
+
+class FunilPortal(BaseModel):
+    totais: TotaisFunil
+    taxas: TaxasFunil
+    por_utm: list[TotalUtm]
+    por_dia: list[FunilDia]
+
+
+class TotalPedidos(BaseModel):
+    total: int
+    novos: int
+    duplicados: int
+
+
+class TotalStatusSeguradora(BaseModel):
+    seguradora: str
+    status: StatusCadastro
+    total: int
+
+
+class DuracaoEtapa(BaseModel):
+    amostra: int
+    media_horas: float | None
+    mediana_horas: float | None
+
+
+class DuracaoEnvio(DuracaoEtapa):
+    p90_horas: float | None
+
+
+class DuracaoEnvioSeguradora(DuracaoEnvio):
+    seguradora: str
+
+
+class TempoAteEnvio(BaseModel):
+    geral: DuracaoEnvio
+    por_seguradora: list[DuracaoEnvioSeguradora]
+
+
+class TempoEtapa(DuracaoEtapa):
+    etapa: StatusCadastro
+
+
+class Parado(TotalStatusSeguradora):
+    mais_antigo_em: datetime
+
+
+class Parados(BaseModel):
+    dias_limite: Literal[30] = 30
+    total: int
+    itens: list[Parado]
+
+
+class CorretorasSemProducao(BaseModel):
+    dias_limite: Literal[30] = 30
+    total: int
+
+
+class TotalMotivoRecusa(BaseModel):
+    seguradora: str
+    motivo: MotivoRecusa | Literal["nao_informado"]
+    total: int
+
+
+class PendenciaDocumento(BaseModel):
+    seguradora: str
+    pares_doc_incompleta: int
+    docs_recusados: int
+    docs_quarentena: int
+
+
+class CustoIaMes(BaseModel):
+    custo: float
+    teto_mensal: float
+    percentual: float | None
+    extracoes: int
+    pedidos_sem_ia_por_teto: int
+
+
+class ConsumoIa(BaseModel):
+    custo_total: float
+    tokens_total: int
+    extracoes: int
+
+
+class ConsumoIaDiaModelo(ConsumoIa):
+    dia: date
+    modelo: str
+
+
+class ConsumoIaPeriodo(ConsumoIa):
+    por_dia_modelo: list[ConsumoIaDiaModelo]
+
+
+class CustoIa(BaseModel):
+    mes_atual: CustoIaMes
+    periodo: ConsumoIaPeriodo
+
+
+class DashboardCadastro(BaseModel):
+    filtros: FiltrosDashboard
+    funil_portal: FunilPortal
+    pedidos: TotalPedidos
+    por_status_seguradora: list[TotalStatusSeguradora]
+    tempo_ate_envio: TempoAteEnvio
+    tempo_por_etapa: list[TempoEtapa]
+    parados: Parados
+    corretoras_sem_producao: CorretorasSemProducao
+    motivos_recusa: list[TotalMotivoRecusa]
+    pendencias_documento: list[PendenciaDocumento] | None
+    custo_ia: CustoIa | None

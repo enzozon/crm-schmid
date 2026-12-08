@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
-import { ApiError } from '../../api/client';
+import { ApiError, apiFetch } from '../../api/client';
+import type { components } from '../../api/schema';
 import {
   lerBancarios,
   mudarStatus,
@@ -51,6 +52,27 @@ interface ParDialogProps {
   onUnauthorized: () => void;
 }
 
+type AlterarStatus = components['schemas']['AlterarStatus'];
+type MotivoRecusa = NonNullable<AlterarStatus['motivo_recusa']>;
+
+const MOTIVOS_RECUSA = {
+  documentacao_incompleta: 'Documentação incompleta',
+  restricao_cadastral: 'Restrição cadastral/financeira',
+  susep_irregular: 'SUSEP irregular',
+  fora_do_perfil: 'Fora do perfil da seguradora',
+  ja_cadastrada: 'Corretora já cadastrada',
+  outro: 'Outro',
+} satisfies Record<MotivoRecusa, string>;
+
+const CAMPOS_STATUS = {
+  para: 'Novo status',
+  observacao: 'Observação',
+  motivo_recusa: 'Motivo da recusa',
+  motivo_recusa_texto: 'Detalhe do motivo',
+};
+type CampoStatus = keyof typeof CAMPOS_STATUS;
+const CAMPOS_STATUS_VALIDOS = Object.keys(CAMPOS_STATUS) as CampoStatus[];
+
 export function MudarStatusDialog({
   par,
   seguradoraNome,
@@ -60,26 +82,37 @@ export function MudarStatusDialog({
 }: ParDialogProps) {
   const opcoes = TRANSICOES[par.status];
   const [para, setPara] = useState<StatusPar | ''>('');
+  const [motivo, setMotivo] = useState<MotivoRecusa | ''>('');
+  const [motivoTexto, setMotivoTexto] = useState('');
   const [observacao, setObservacao] = useState('');
   const [erro, setErro] = useState<string | null>(null);
-  const [erroCampo, setErroCampo] = useState<'para' | 'observacao' | null>(null);
+  const [erroCampo, setErroCampo] = useState<CampoStatus | null>(null);
   const [enviando, setEnviando] = useState(false);
   const obsId = useId();
+  const motivoId = useId();
+  const motivoTextoId = useId();
   const erroId = useId();
   const obsObrigatoria = exigeObservacao(par.status);
   const formId = useId();
   const opcoesRef = useRef<HTMLFieldSetElement | null>(null);
   const obsRef = useRef<HTMLTextAreaElement | null>(null);
 
-  const marcarErro = (campo: 'para' | 'observacao' | null, mensagem: string) => {
+  const motivoRef = useRef<HTMLSelectElement | null>(null);
+  const motivoTextoRef = useRef<HTMLInputElement | null>(null);
+
+  const marcarErro = (campo: CampoStatus | null, mensagem: string) => {
     setErro(mensagem);
     setErroCampo(campo);
     if (campo === 'para') opcoesRef.current?.querySelector('input')?.focus();
     if (campo === 'observacao') obsRef.current?.focus();
+    if (campo === 'motivo_recusa') motivoRef.current?.focus();
+    if (campo === 'motivo_recusa_texto') motivoTextoRef.current?.focus();
   };
 
   // Depois de um 409 o pedido é recarregado e o status de origem pode mudar.
   const escolhido = para && opcoes.includes(para) ? para : '';
+
+  const recusado = escolhido === 'recusado';
 
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -91,11 +124,33 @@ export function MudarStatusDialog({
       marcarErro('observacao', 'Descreva o que foi visto na seguradora antes de confirmar.');
       return;
     }
+    if (recusado && !motivo) {
+      marcarErro('motivo_recusa', 'Escolha o motivo da recusa.');
+      return;
+    }
+    const detalhe = motivoTexto.trim();
+    if (recusado && motivo === 'outro' && !detalhe) {
+      marcarErro('motivo_recusa_texto', 'Descreva o motivo da recusa.');
+      return;
+    }
     setEnviando(true);
     setErro(null);
     setErroCampo(null);
     try {
-      await mudarStatus(par.id, escolhido, observacao.trim() || null);
+      if (recusado && motivo) {
+        const body: AlterarStatus = {
+          para: escolhido,
+          observacao: observacao.trim() || null,
+          motivo_recusa: motivo,
+          ...(motivo === 'outro' ? { motivo_recusa_texto: detalhe } : {}),
+        };
+        await apiFetch(`/cadastros/pares/${encodeURIComponent(par.id)}/status`, {
+          method: 'POST',
+          body,
+        });
+      } else {
+        await mudarStatus(par.id, escolhido, observacao.trim() || null);
+      }
       onRecarregar();
       onClose();
     } catch (error: unknown) {
@@ -104,8 +159,8 @@ export function MudarStatusDialog({
         return;
       }
       marcarErro(
-        campoInvalido(error, ['para', 'observacao'] as const),
-        mensagemErro(error, 'mudar o status', { para: 'Novo status', observacao: 'Observação' }),
+        campoInvalido(error, CAMPOS_STATUS_VALIDOS),
+        mensagemErro(error, 'mudar o status', CAMPOS_STATUS),
       );
       if (error instanceof ApiError && error.status === 409) onRecarregar();
     } finally {
@@ -169,6 +224,51 @@ export function MudarStatusDialog({
               </label>
             ))}
           </fieldset>
+        )}
+
+        {recusado && (
+          <div className="field">
+            <label htmlFor={motivoId} className="field-label">
+              {CAMPOS_STATUS.motivo_recusa}
+            </label>
+            <select
+              id={motivoId}
+              ref={motivoRef}
+              className="select"
+              required
+              value={motivo}
+              aria-invalid={erroCampo === 'motivo_recusa'}
+              aria-describedby={erroCampo === 'motivo_recusa' ? erroId : undefined}
+              onChange={(e) => setMotivo(e.target.value as MotivoRecusa | '')}
+            >
+              <option value="">Selecione um motivo</option>
+              {Object.entries(MOTIVOS_RECUSA).map(([codigo, rotulo]) => (
+                <option key={codigo} value={codigo}>
+                  {rotulo}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {recusado && motivo === 'outro' && (
+          <div className="field">
+            <label htmlFor={motivoTextoId} className="field-label">
+              {CAMPOS_STATUS.motivo_recusa_texto}
+            </label>
+            <input
+              id={motivoTextoId}
+              ref={motivoTextoRef}
+              className="input"
+              type="text"
+              required
+              maxLength={200}
+              value={motivoTexto}
+              aria-invalid={erroCampo === 'motivo_recusa_texto'}
+              aria-describedby={erroCampo === 'motivo_recusa_texto' ? erroId : undefined}
+              onChange={(e) => setMotivoTexto(e.target.value)}
+            />
+          </div>
         )}
 
         <div className="field">
