@@ -32,7 +32,10 @@ const DADOS_FICTICIOS = {
   conta: "56789",
   digito: "0",
   tokenCompletar: "tok-ficticio-completar",
+  mensagemContato: "Mensagem ficticia de teste para verificar o formulario de contato.",
 };
+
+const PDF_FICTICIO = Buffer.from("%PDF-1.4\n%ficticio\n%%EOF\n", "utf-8");
 
 const API_BASE = (process.env.NEXT_PUBLIC_PUBLICO_API || "https://hero-api.tschmid.com.br/api").replace(/\/$/, "");
 const API_ORIGIN = new URL(API_BASE).origin;
@@ -92,6 +95,13 @@ async function configurarRotasSimuladas(page: Page, portalOrigin: string) {
   const chamadasApi: RequisicaoRegistrada[] = [];
   const chamadasTurnstile: string[] = [];
   const terceirosInesperados: RequisicaoRegistrada[] = [];
+  let completouSeguradoras = false;
+
+  const corsHeaders = {
+    "access-control-allow-origin": portalOrigin,
+    "access-control-allow-methods": "GET, POST, OPTIONS",
+    "access-control-allow-headers": "content-type, x-turnstile-token, x-completar-token",
+  };
 
   await page.route("**/*", async (route) => {
     const req = route.request();
@@ -114,6 +124,11 @@ async function configurarRotasSimuladas(page: Page, portalOrigin: string) {
     }
 
     if (parsed.origin === API_ORIGIN) {
+      if (req.method() === "OPTIONS") {
+        await route.fulfill({ status: 204, headers: corsHeaders });
+        return;
+      }
+
       const registro: RequisicaoRegistrada = {
         method: req.method(),
         url,
@@ -125,6 +140,7 @@ async function configurarRotasSimuladas(page: Page, portalOrigin: string) {
       if (url === `${API_BASE}/publico/requisitos` && req.method() === "GET") {
         await route.fulfill({
           status: 200,
+          headers: corsHeaders,
           contentType: "application/json; charset=utf-8",
           body: JSON.stringify(CATALOGO_FICTICIO),
         });
@@ -134,6 +150,7 @@ async function configurarRotasSimuladas(page: Page, portalOrigin: string) {
       if (url === `${API_BASE}/publico/cnpj/${DADOS_FICTICIOS.cnpjDigitos}` && req.method() === "GET") {
         await route.fulfill({
           status: 200,
+          headers: corsHeaders,
           contentType: "application/json; charset=utf-8",
           body: JSON.stringify({
             receita: "ok",
@@ -158,6 +175,7 @@ async function configurarRotasSimuladas(page: Page, portalOrigin: string) {
       if (url === `${API_BASE}/publico/pedidos` && req.method() === "POST") {
         await route.fulfill({
           status: 201,
+          headers: corsHeaders,
           contentType: "application/json; charset=utf-8",
           body: JSON.stringify({
             protocolo: "PROTO-FICTICIO-001",
@@ -168,20 +186,33 @@ async function configurarRotasSimuladas(page: Page, portalOrigin: string) {
       }
 
       if (url === `${API_BASE}/publico/completar/ler` && req.method() === "POST") {
+        const documentos = completouSeguradoras
+          ? [
+              { tipo: "contrato_social", max: 1 },
+              { tipo: "cartao_cnpj", max: 1 },
+            ]
+          : [{ tipo: "contrato_social", max: 1 }];
         await route.fulfill({
           status: 200,
+          headers: corsHeaders,
           contentType: "application/json; charset=utf-8",
-          body: JSON.stringify({ expira_em: "2027-01-07" }),
+          body: JSON.stringify({ expira_em: "2027-01-07", documentos }),
         });
         return;
       }
 
       if (url === `${API_BASE}/publico/completar` && req.method() === "POST") {
-        await route.fulfill({ status: 204 });
+        completouSeguradoras = true;
+        await route.fulfill({ status: 204, headers: corsHeaders });
         return;
       }
 
-      await route.fulfill({ status: 404, body: "Not mocked" });
+      if (url.startsWith(`${API_BASE}/publico/documentos?`) && req.method() === "POST") {
+        await route.fulfill({ status: 201, headers: corsHeaders });
+        return;
+      }
+
+      await route.fulfill({ status: 404, headers: corsHeaders, body: "Not mocked" });
       return;
     }
 
@@ -197,11 +228,15 @@ async function configurarRotasSimuladas(page: Page, portalOrigin: string) {
   return { chamadasApi, chamadasTurnstile, terceirosInesperados };
 }
 
-test.describe("Sem JS — submit nativo não vaza dados", () => {
+test.describe("Sem JS — submit nativo não vaza dados e exibe aviso noscript", () => {
   test.use({ javaScriptEnabled: false });
 
-  test("/cadastro não envia campos nem coloca dados pessoais na URL ao submeter sem JS", async ({ page, context }) => {
+  test("/cadastro exibe aviso noscript e não envia dados nem altera URL ao submeter sem JS", async ({ page, context }) => {
     await page.goto("/cadastro");
+
+    const avisoSemJs = page.locator("noscript p");
+    await expect(avisoSemJs).toBeVisible();
+    await expect(avisoSemJs).toContainText("Ative o JavaScript para enviar o cadastro");
 
     const form = page.locator("form").first();
     await expect(form).toBeVisible();
@@ -211,6 +246,7 @@ test.describe("Sem JS — submit nativo não vaza dados", () => {
       method: el.getAttribute("method"),
     }));
     expect(attrs.action).toBeNull();
+    expect((attrs.method ?? "get").toLowerCase()).toBe("dialog");
 
     await page.locator('input[name="cnpj"]').fill(DADOS_FICTICIOS.cnpj);
     await page.locator('input[name="razao_social"]').fill(DADOS_FICTICIOS.razaoSocial);
@@ -241,16 +277,22 @@ test.describe("Sem JS — submit nativo não vaza dados", () => {
     }
 
     expect(requisicoesAposSubmit).toEqual([]);
-    expect((attrs.method ?? "get").toLowerCase()).not.toBe("get");
     await verificarSemArmazenamento(page, context);
   });
 
-  test("/cadastro/completar sem JS não expõe form GET nem dispara requisições com o token", async ({ page, context }) => {
+  test("/cadastro/completar sem JS exibe aviso noscript, não expõe form GET nem dispara requisições com o token", async ({
+    page,
+    context,
+  }) => {
     const requisicoes: Request[] = [];
     page.on("request", (req) => requisicoes.push(req));
 
     await page.goto(`/cadastro/completar#${DADOS_FICTICIOS.tokenCompletar}`);
     await page.waitForTimeout(200);
+
+    const avisoSemJs = page.locator("noscript p");
+    await expect(avisoSemJs).toBeVisible();
+    await expect(avisoSemJs).toContainText("Ative o JavaScript para enviar o cadastro");
 
     const forms = await page.locator("form").count();
     for (let i = 0; i < forms; i++) {
@@ -271,18 +313,46 @@ test.describe("Sem JS — submit nativo não vaza dados", () => {
 
     await verificarSemArmazenamento(page, context);
   });
+
+  test("/contato sem JS não expõe form GET nem vaza dados", async ({ page, context }) => {
+    await page.goto("/contato");
+    await page.waitForTimeout(200);
+
+    const forms = await page.locator("form").count();
+    for (let i = 0; i < forms; i++) {
+      const attrs = await page.locator("form").nth(i).evaluate((el) => ({
+        action: el.getAttribute("action"),
+        method: el.getAttribute("method"),
+      }));
+      expect(attrs.action).toBeNull();
+      expect((attrs.method ?? "get").toLowerCase()).not.toBe("get");
+    }
+
+    expect(new URL(page.url()).search).toBe("");
+    await verificarSemArmazenamento(page, context);
+  });
 });
 
-test.describe("Com JS e API simulada — envio só para a API configurada e sem armazenamento", () => {
-  test("/cadastro envia POST JSON apenas para a origem da API configurada (além do Turnstile) e nada fica em storage/cookies", async ({
+test.describe("Com JS e API simulada — todos os formulários e envio de documentos sem vazamento", () => {
+  test("/cadastro envia POST JSON, permite envio de documentos só para a API configurada e nada fica em storage/cookies", async ({
     page,
     context,
     portalOrigin,
   }) => {
+    const errosPagina: Error[] = [];
+    page.on("pageerror", (err) => errosPagina.push(err));
+
     const { chamadasApi, chamadasTurnstile, terceirosInesperados } = await configurarRotasSimuladas(page, portalOrigin);
 
     await page.goto("/cadastro");
-    await expect(page.getByLabel("Excelsior")).toBeVisible();
+    await expect(page.getByLabel("Excelsior")).toBeVisible({ timeout: 15_000 });
+
+    const formAttrs = await page.locator("form").first().evaluate((el) => ({
+      action: el.getAttribute("action"),
+      method: el.getAttribute("method"),
+    }));
+    expect(formAttrs.action).toBeNull();
+    expect((formAttrs.method ?? "get").toLowerCase()).toBe("dialog");
 
     await page.locator('input[name="cnpj"]').fill(DADOS_FICTICIOS.cnpj);
     await page.getByRole("button", { name: "Buscar dados do CNPJ" }).click();
@@ -298,10 +368,8 @@ test.describe("Com JS e API simulada — envio só para a API configurada e sem 
     await page.locator('input[name="conta"]').fill(DADOS_FICTICIOS.conta);
     await page.locator('input[name="digito"]').fill(DADOS_FICTICIOS.digito);
 
-    // Verifica que preencher o formulário não grava nada em localStorage, sessionStorage ou cookies
     await verificarSemArmazenamento(page, context);
 
-    // Marca todos os checkboxes obrigatórios de consentimento (LGPD + Ciência)
     const aceites = page.locator('#etapa-consentimento input[type="checkbox"]');
     const totalAceites = await aceites.count();
     expect(totalAceites).toBeGreaterThanOrEqual(5);
@@ -311,7 +379,21 @@ test.describe("Com JS e API simulada — envio só para a API configurada e sem 
 
     await page.getByRole("button", { name: "Enviar cadastro" }).click();
     await expect(page.getByRole("heading", { name: "Recebemos o seu cadastro" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Enviar documentos" })).toBeVisible();
 
+    // Envia documento exigido pela Excelsior (contrato_social)
+    const campoDoc = page.locator("#doc-contrato_social");
+    await expect(campoDoc).toBeVisible();
+    await expect(campoDoc).toBeEnabled();
+    await campoDoc.setInputFiles({
+      name: "contrato-ficticio.pdf",
+      mimeType: "application/pdf",
+      buffer: PDF_FICTICIO,
+    });
+    await expect(page.getByText("1 de 1 arquivo recebido.")).toBeVisible();
+    await expect(campoDoc).toBeDisabled();
+
+    expect(errosPagina).toEqual([]);
     expect(terceirosInesperados).toEqual([]);
     expect(chamadasTurnstile.length).toBeGreaterThanOrEqual(1);
 
@@ -342,22 +424,45 @@ test.describe("Com JS e API simulada — envio só para a API configurada e sem 
       },
     });
 
+    const uploads = chamadasApi.filter((r) => r.url.startsWith(`${API_BASE}/publico/documentos?`));
+    expect(uploads).toHaveLength(1);
+    const upload = uploads[0];
+    expect(upload.method).toBe("POST");
+    expect(new URL(upload.url).origin).toBe(API_ORIGIN);
+    expect(new URL(upload.url).searchParams.get("tipo")).toBe("contrato_social");
+    expect(new URL(upload.url).searchParams.get("extensao")).toBe("pdf");
+    expect(upload.url).not.toContain(DADOS_FICTICIOS.tokenCompletar);
+    expect(upload.headers["content-type"]).toContain("application/octet-stream");
+    expect(upload.headers["x-completar-token"]).toBe(DADOS_FICTICIOS.tokenCompletar);
+    expect(upload.headers["x-turnstile-token"]).toBe("tok-turnstile-ficticio-documento");
+
     for (const chamada of chamadasApi) {
       expect(new URL(chamada.url).origin).toBe(API_ORIGIN);
+      expect(chamada.url).not.toContain(DADOS_FICTICIOS.tokenCompletar);
     }
 
     await verificarSemArmazenamento(page, context);
   });
 
-  test("/cadastro/completar envia token e seguradoras só por POST JSON para a API configurada, sem vazar na URL nem em storage", async ({
+  test("/cadastro/completar envia token, seguradoras e documentos só para a API configurada, sem vazar na URL nem em storage", async ({
     page,
     context,
     portalOrigin,
   }) => {
+    const errosPagina: Error[] = [];
+    page.on("pageerror", (err) => errosPagina.push(err));
+
     const { chamadasApi, chamadasTurnstile, terceirosInesperados } = await configurarRotasSimuladas(page, portalOrigin);
 
     await page.goto(`/cadastro/completar#${DADOS_FICTICIOS.tokenCompletar}`);
-    await expect(page.getByLabel("Bradesco")).toBeVisible();
+    await expect(page.getByLabel("Bradesco")).toBeVisible({ timeout: 15_000 });
+
+    const formAttrs = await page.locator("form").first().evaluate((el) => ({
+      action: el.getAttribute("action"),
+      method: el.getAttribute("method"),
+    }));
+    expect(formAttrs.action).toBeNull();
+    expect((formAttrs.method ?? "get").toLowerCase()).toBe("dialog");
 
     // O token foi removido da barra de endereço
     expect(new URL(page.url()).hash).toBe("");
@@ -376,14 +481,28 @@ test.describe("Com JS e API simulada — envio só para a API configurada e sem 
     await page.getByRole("button", { name: "Adicionar seguradoras" }).click();
     await expect(page.getByText("Recebemos sua solicitação para completar o cadastro.")).toBeVisible();
 
+    // Envia documento adicional retornado após completar (cartao_cnpj)
+    const campoCartao = page.locator("#doc-cartao_cnpj");
+    await expect(campoCartao).toBeVisible();
+    await campoCartao.setInputFiles({
+      name: "cartao-cnpj-ficticio.pdf",
+      mimeType: "application/pdf",
+      buffer: PDF_FICTICIO,
+    });
+    await expect(page.getByText("1 de 1 arquivo recebido.")).toBeVisible();
+    await expect(campoCartao).toBeDisabled();
+
+    expect(errosPagina).toEqual([]);
     expect(terceirosInesperados).toEqual([]);
     expect(chamadasTurnstile.length).toBeGreaterThanOrEqual(1);
 
     const leitura = chamadasApi.filter((r) => r.url === `${API_BASE}/publico/completar/ler`);
-    expect(leitura).toHaveLength(1);
-    expect(leitura[0].method).toBe("POST");
-    expect(leitura[0].headers["content-type"]).toContain("application/json");
-    expect(JSON.parse(leitura[0].postData ?? "{}")).toEqual({ token: DADOS_FICTICIOS.tokenCompletar });
+    expect(leitura).toHaveLength(2);
+    for (const reqLeitura of leitura) {
+      expect(reqLeitura.method).toBe("POST");
+      expect(reqLeitura.headers["content-type"]).toContain("application/json");
+      expect(JSON.parse(reqLeitura.postData ?? "{}")).toEqual({ token: DADOS_FICTICIOS.tokenCompletar });
+    }
 
     const envios = chamadasApi.filter((r) => r.url === `${API_BASE}/publico/completar`);
     expect(envios).toHaveLength(1);
@@ -397,10 +516,68 @@ test.describe("Com JS e API simulada — envio só para a API configurada e sem 
       seguradoras: ["bradesco"],
     });
 
+    const uploads = chamadasApi.filter((r) => r.url.startsWith(`${API_BASE}/publico/documentos?`));
+    expect(uploads).toHaveLength(1);
+    expect(uploads[0].method).toBe("POST");
+    expect(new URL(uploads[0].url).searchParams.get("tipo")).toBe("cartao_cnpj");
+    expect(new URL(uploads[0].url).searchParams.get("extensao")).toBe("pdf");
+    expect(uploads[0].headers["content-type"]).toContain("application/octet-stream");
+    expect(uploads[0].headers["x-completar-token"]).toBe(DADOS_FICTICIOS.tokenCompletar);
+    expect(uploads[0].headers["x-turnstile-token"]).toBe("tok-turnstile-ficticio-documento");
+
     // O token nunca vai na URL de nenhuma requisição
     for (const chamada of chamadasApi) {
       expect(new URL(chamada.url).origin).toBe(API_ORIGIN);
       expect(chamada.url).not.toContain(DADOS_FICTICIOS.tokenCompletar);
+    }
+
+    await verificarSemArmazenamento(page, context);
+  });
+
+  test("/contato usa form dialog, prepara e-mail localmente sem enviar requisições nem armazenar dados", async ({
+    page,
+    context,
+    portalOrigin,
+  }) => {
+    const errosPagina: Error[] = [];
+    page.on("pageerror", (err) => errosPagina.push(err));
+
+    const { chamadasApi, terceirosInesperados } = await configurarRotasSimuladas(page, portalOrigin);
+
+    await page.goto("/contato");
+    const form = page.locator("form").first();
+    await expect(form).toBeVisible({ timeout: 15_000 });
+
+    const attrs = await form.evaluate((el) => ({
+      action: el.getAttribute("action"),
+      method: el.getAttribute("method"),
+    }));
+    expect(attrs.action).toBeNull();
+    expect((attrs.method ?? "get").toLowerCase()).toBe("dialog");
+
+    await page.locator('input[name="nome"]').fill(DADOS_FICTICIOS.contatoNome);
+    await page.locator('input[name="email"]').fill(DADOS_FICTICIOS.email);
+    await page.locator('input[name="telefone"]').fill(DADOS_FICTICIOS.telefone);
+    await page.locator('select[name="assunto"]').selectOption("Automóvel e frotas");
+    await page.locator('textarea[name="mensagem"]').fill(DADOS_FICTICIOS.mensagemContato);
+    await page.locator("#contact-consent").click();
+
+    const requisicoesAposSubmit: Request[] = [];
+    page.on("request", (req) => requisicoesAposSubmit.push(req));
+
+    await page.getByRole("button", { name: "Preparar e-mail" }).click();
+    await expect(page.getByText("Mensagem preparada.")).toBeVisible();
+    await page.waitForTimeout(200);
+
+    expect(errosPagina).toEqual([]);
+    expect(chamadasApi).toEqual([]);
+    expect(terceirosInesperados).toEqual([]);
+    const requisicoesHttpAposSubmit = requisicoesAposSubmit.filter((r) => !r.url().startsWith("mailto:"));
+    expect(requisicoesHttpAposSubmit).toEqual([]);
+    expect(requisicoesAposSubmit.some((r) => r.url().startsWith("mailto:cotacao@tschmid.com.br"))).toBe(true);
+    expect(new URL(page.url()).search).toBe("");
+    for (const sensivel of [DADOS_FICTICIOS.contatoNome, DADOS_FICTICIOS.email, DADOS_FICTICIOS.mensagemContato]) {
+      expect(decodeURIComponent(page.url())).not.toContain(sensivel);
     }
 
     await verificarSemArmazenamento(page, context);
