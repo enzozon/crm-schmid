@@ -15,6 +15,14 @@ export type CnpjSaida = {
   susep_situacao: string | null;
 };
 
+export type CepSaida = {
+  cep: string;
+  logradouro: string;
+  bairro: string;
+  cidade: string;
+  uf: string;
+};
+
 export type Requisitos = { campos?: string[]; documentos?: (string | { tipo?: string; max?: number })[] };
 export type SeguradoraPublica = { seguradora: string; nome: string; requisitos: Requisitos; versao: number };
 
@@ -54,6 +62,7 @@ export const publico = {
   requisitos: () => chamar<SeguradoraPublica[]>("/publico/requisitos"),
   cnpj: (cnpj: string, turnstile: string) =>
     chamar<CnpjSaida>(`/publico/cnpj/${cnpj}`, { headers: { "X-Turnstile-Token": turnstile } }),
+  cep: (cep: string) => chamar<CepSaida>(`/publico/cep/${cep}`),
   criarPedido: (dados: unknown, turnstile: string) =>
     postar<{ protocolo: string; token: string }>("/publico/pedidos", dados, turnstile),
   // token do link "completar" só no corpo (nunca no caminho nem na query)

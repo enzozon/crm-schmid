@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { autopreenchimentoPorCnpj, campoDoFormulario, cnpjValido, montarAceite, montarPedido, numero, prepararPedido, sha256Hex, textoAceite, uniao } from "./cadastro";
-import type { SeguradoraPublica } from "./publico";
+import {
+  AJUDA_COMPROVANTE_BANCARIO, ajudaDocumento, autopreenchimentoPorCnpj, campoDoFormulario, cnpjValido,
+  ehCampoEndereco, enderecoDaReceita, enderecoReceitaCompleto, formatarCep, garantirComprovanteBancario,
+  mensagemErroCep, montarAceite, montarPedido, numero, prepararPedido, sha256Hex, textoAceite, uniao,
+} from "./cadastro";
+import { ErroPublico, type SeguradoraPublica } from "./publico";
 
 // Só dados fictícios.
 const CNPJ = "11.222.333/0001-81";
@@ -185,5 +189,90 @@ describe("autopreenchimento amarrado ao CNPJ", () => {
     auto.digitou(CNPJ, {});
     auto.respondeu(CNPJ, { cidade: "" }, { cidade: "Cidade A" });
     expect(auto.respondeu(CNPJ, { cidade: "Cidade A" }, { cidade: "Cidade Nova" })).toEqual({ cidade: "Cidade Nova" });
+  });
+});
+
+describe("comprovante bancário sempre pedido", () => {
+  it("adiciona comprovante_bancario mesmo quando nenhuma seguradora exige", () => {
+    expect(garantirComprovanteBancario([])).toEqual([{ tipo: "comprovante_bancario", max: 1 }]);
+    expect(garantirComprovanteBancario([{ tipo: "contrato_social", max: 2 }])).toEqual([
+      { tipo: "comprovante_bancario", max: 1 },
+      { tipo: "contrato_social", max: 2 },
+    ]);
+  });
+
+  it("não duplica e preserva o maior max se a seguradora já exigir comprovante_bancario", () => {
+    expect(garantirComprovanteBancario([{ tipo: "comprovante_bancario", max: 3 }])).toEqual([
+      { tipo: "comprovante_bancario", max: 3 },
+    ]);
+  });
+
+  it("traz o texto de ajuda do comprovante bancário", () => {
+    expect(ajudaDocumento("comprovante_bancario")).toBe(AJUDA_COMPROVANTE_BANCARIO);
+    expect(ajudaDocumento("comprovante_bancario")).toBe(
+      "Envie uma foto ou PDF do cartão, extrato ou comprovante da conta informada.",
+    );
+    expect(ajudaDocumento("contrato_social")).toBeNull();
+  });
+});
+
+describe("endereço da Receita e consulta de CEP", () => {
+  it("normaliza endereço da Receita e descarta objeto vazio", () => {
+    expect(enderecoDaReceita(null)).toBeNull();
+    expect(enderecoDaReceita({
+      cep: null, logradouro: " ", numero: null, complemento: null, bairro: null, municipio: null, uf: null,
+    })).toBeNull();
+    expect(enderecoDaReceita({
+      cep: "29050000", logradouro: " Rua Exemplo ", numero: "100", complemento: null,
+      bairro: "Centro", municipio: "Vitoria", uf: "es",
+    })).toEqual({
+      cep: "29050000", logradouro: "Rua Exemplo", numero: "100", complemento: "",
+      bairro: "Centro", cidade: "Vitoria", uf: "ES",
+    });
+    expect(enderecoDaReceita({
+      cep: "29050000", logradouro: null, numero: null, complemento: null,
+      bairro: null, municipio: null, uf: null,
+    })).toEqual({
+      cep: "29050000", logradouro: "", numero: "", complemento: "",
+      bairro: "", cidade: "", uf: "",
+    });
+  });
+
+  it("considera endereço da Receita completo só quando tem CEP (8 dígitos), logradouro, bairro, cidade e UF", () => {
+    const completo = enderecoDaReceita({
+      cep: "29050000", logradouro: "Rua Exemplo", numero: null, complemento: null,
+      bairro: "Centro", municipio: "Vitoria", uf: "ES",
+    });
+    expect(enderecoReceitaCompleto(completo)).toBe(true);
+    expect(enderecoReceitaCompleto(null)).toBe(false);
+
+    // Falta cada um dos 5 campos essenciais -> incompleto (parcial)
+    expect(enderecoReceitaCompleto({ ...completo!, cep: "" })).toBe(false);
+    expect(enderecoReceitaCompleto({ ...completo!, cep: "29050" })).toBe(false);
+    expect(enderecoReceitaCompleto({ ...completo!, logradouro: "" })).toBe(false);
+    expect(enderecoReceitaCompleto({ ...completo!, bairro: "" })).toBe(false);
+    expect(enderecoReceitaCompleto({ ...completo!, cidade: "" })).toBe(false);
+    expect(enderecoReceitaCompleto({ ...completo!, uf: "" })).toBe(false);
+  });
+
+  it("identifica todos os campos de endereço", () => {
+    for (const campo of ["cep", "logradouro", "numero", "complemento", "bairro", "cidade", "uf"]) {
+      expect(ehCampoEndereco(campo)).toBe(true);
+    }
+    expect(ehCampoEndereco("email")).toBe(false);
+    expect(ehCampoEndereco("razao_social")).toBe(false);
+  });
+
+  it("formata CEP com 8 dígitos", () => {
+    expect(formatarCep("29050000")).toBe("29050-000");
+    expect(formatarCep("29050-000")).toBe("29050-000");
+    expect(formatarCep("123")).toBe("123");
+  });
+
+  it("traduz erros de 404, 429 e 503 na consulta de CEP", () => {
+    expect(mensagemErroCep(new ErroPublico(404))).toMatch(/CEP não encontrado/);
+    expect(mensagemErroCep(new ErroPublico(429))).toMatch(/Muitas consultas de CEP/);
+    expect(mensagemErroCep(new ErroPublico(503))).toMatch(/fora do ar/);
+    expect(mensagemErroCep(new ErroPublico(0))).toMatch(/fora do ar/);
   });
 });

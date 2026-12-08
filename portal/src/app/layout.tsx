@@ -10,7 +10,7 @@ const publicSans = Public_Sans({ subsets: ["latin"], display: "swap", variable: 
 
 export const metadata: Metadata = {
   metadataBase: new URL(site.url),
-  title: { default: "Assessoria de seguros em Vitória (ES) para corretoras | Schmid", template: "%s | Schmid" },
+  title: { default: `${site.headline} | Schmid`, template: "%s | Schmid" },
   description: site.description,
   applicationName: site.name,
   icons: { icon: { url: site.logo.src, type: "image/png" } },
@@ -19,6 +19,8 @@ export const metadata: Metadata = {
     type: "website",
     locale: "pt_BR",
     siteName: site.name,
+    title: `${site.headline} | Schmid`,
+    description: site.description,
     images: [{ url: "/og.jpg", width: 1200, height: 630, alt: "Equipe da Schmid Assessoria de Seguros no escritório em Vitória" }],
   },
   twitter: { card: "summary_large_image" },
@@ -30,14 +32,22 @@ const jsonLd = {
   "@context": "https://schema.org",
   "@type": "InsuranceAgency",
   name: site.name,
+  taxID: site.cnpj,
   url: site.url,
   logo: `${site.url}${site.logo.src}`,
   image: `${site.url}/og.jpg`,
   description: site.description,
   email: site.generalEmail,
-  address: { "@type": "PostalAddress", streetAddress: site.streetAddress, addressLocality: site.city, addressRegion: site.region, addressCountry: "BR" },
-  areaServed: [{ "@type": "City", name: "Vitória" }, { "@type": "State", name: "Espírito Santo" }],
-  ...(site.sameAs.length ? { sameAs: site.sameAs } : {}),
+  address: {
+    "@type": "PostalAddress",
+    streetAddress: site.streetAddress,
+    addressLocality: site.city,
+    addressRegion: site.region,
+    postalCode: site.postalCode,
+    addressCountry: "BR",
+  },
+  areaServed: { "@type": "Country", name: "Brasil" },
+  sameAs: site.sameAs,
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

@@ -308,6 +308,42 @@ def test_enospc_remove_parcial_e_retorna_503(
     assert arquivos(raiz) == []
 
 
+@pytest.mark.parametrize("maximo_configurado", [None, 3])
+def test_comprovante_bancario_aceito_e_limitado(
+    portal: TestClient,
+    tenant: uuid.UUID,
+    owner_engine: Engine,
+    raiz: Path,
+    maximo_configurado: int | None,
+) -> None:
+    if maximo_configurado is not None:
+        with owner_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "UPDATE seguradora_config SET requisitos = "
+                    "jsonb_set(requisitos, '{documentos}',"
+                    " (requisitos -> 'documentos') || jsonb_build_array("
+                    " jsonb_build_object('tipo', 'comprovante_bancario', 'max', "
+                    "CAST(:max AS int))))"
+                    " WHERE tenant_id = :t AND seguradora = 'excelsior'"
+                ),
+                {"t": tenant, "max": maximo_configurado},
+            )
+    token = criar(portal)
+    maximo = maximo_configurado or 1
+    resposta = portal.post("/publico/completar/ler", json={"token": token})
+    assert resposta.status_code == 200
+    assert resposta.json()["documentos"] == [
+        {"tipo": "comprovante_bancario", "max": maximo},
+        {"tipo": "contrato_social", "max": 1},
+    ]
+    for _ in range(maximo):
+        assert enviar(portal, token, PDF, tipo="comprovante_bancario").status_code == 201
+    recusado = enviar(portal, token, PDF, tipo="comprovante_bancario")
+    assert (recusado.status_code, recusado.json()["detail"]) == (422, {"campo": "cota"})
+    assert len(linhas(owner_engine)) == len(arquivos(raiz)) == maximo
+
+
 def test_cota_do_tipo_e_tipo_fora_da_uniao(
     portal: TestClient, tenant: uuid.UUID, owner_engine: Engine, raiz: Path
 ) -> None:
