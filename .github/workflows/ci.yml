@@ -4,10 +4,9 @@
 # Portal (portal/package.json): pnpm lint, tsc --noEmit, test (vitest), build (export estático).
 # Cada parte só roda se a pasta existir e tiver mudado; o job "ci" agrega tudo e é o único check exigido na proteção da main.
 name: ci
+# Sem push na main: o código já passou no CI do PR (a main só recebe merge de PR). Economia de minutos.
 on:
   pull_request:
-  push:
-    branches: [main]
 permissions:
   contents: read
 concurrency:

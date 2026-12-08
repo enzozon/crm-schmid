@@ -1,8 +1,7 @@
 name: deploy
+# Só manual: o CI não roda mais no push da main, e a produção atual é publicada pelo atualizar.sh local.
+# Quando o staging existir, dispare com: gh workflow run deploy -f sha=<sha da main>
 on:
-  workflow_run:
-    workflows: [ci]
-    types: [completed]
   workflow_dispatch:
     inputs:
       sha:
@@ -18,11 +17,6 @@ permissions: {}
 
 jobs:
   build:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.event == 'push' &&
-       github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -32,7 +26,7 @@ jobs:
       - name: Validar SHA
         id: revision
         env:
-          SHA: ${{ inputs.sha || github.event.workflow_run.head_sha }}
+          SHA: ${{ inputs.sha }}
         run: |
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
