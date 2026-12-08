@@ -115,6 +115,7 @@ vi.mock("lucide-react", () => ({
 
 const { CompletarForm, ehTokenInvalido } = await import("./completar-form");
 const { CadastroForm, VOLTE_EM_INSTANTES } = await import("./cadastro-form");
+const { EnvioDocumentos } = await import("./envio-documentos");
 
 function toArray(node: ReactNode): (ReactElement | string | number)[] {
   if (node === null || node === undefined || typeof node === "boolean") return [];
@@ -387,6 +388,97 @@ describe("CompletarForm — falha de rede/503 permite tentar de novo", () => {
   });
 });
 
+describe("CadastroForm — endereço por CEP, fallback manual e comprovante bancário obrigatório", () => {
+  function stubWindow() {
+    vi.stubGlobal("window", {
+      location: { hash: "", pathname: "/cadastro", origin: "https://portal.exemplo" },
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+  }
+
+  it("começa sem campos manuais de endereço (só CEP) e sempre lista comprovante bancário com texto de ajuda", async () => {
+    stubWindow();
+    vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
+
+    const tela = montar(<CadastroForm />);
+    await flush();
+
+    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "cep")).toHaveLength(1);
+    for (const nome of ["logradouro", "numero", "complemento", "bairro", "cidade", "uf"]) {
+      expect(tela.buscarTodos(n => n.type === "input" && n.props.name === nome)).toHaveLength(0);
+    }
+    expect(tela.texto()).toContain("Comprovante de dados bancários");
+    expect(tela.texto()).toContain("Envie uma foto ou PDF do cartão, extrato ou comprovante da conta informada.");
+
+    tela.desmontar();
+  });
+
+  it("preenche rua, bairro, cidade e UF via GET /publico/cep/{cep} e libera número e complemento", async () => {
+    stubWindow();
+    vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
+    const consultarCep = vi.spyOn(publico, "cep").mockResolvedValueOnce({
+      cep: "29050000",
+      logradouro: "Rua Ficticia das Flores",
+      bairro: "Centro",
+      cidade: "Vitoria",
+      uf: "ES",
+    });
+
+    const tela = montar(<CadastroForm />);
+    await flush();
+
+    const campoCep = tela.buscarTodos(n => n.type === "input" && n.props.name === "cep")[0];
+    (campoCep.props.onChange as (e: { target: { value: string } }) => void)({ target: { value: "29050-000" } });
+    await flush();
+
+    expect(consultarCep).toHaveBeenCalledWith("29050000");
+    expect(tela.texto()).toContain("Rua Ficticia das Flores");
+    expect(tela.texto()).toContain("Centro");
+    expect(tela.texto()).toContain("Vitoria/ES");
+
+    // Campos do CEP ficam como hidden (somente leitura) e número/complemento editáveis
+    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "logradouro" && n.props.type === "hidden")).toHaveLength(1);
+    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "bairro" && n.props.type === "hidden")).toHaveLength(1);
+    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "cidade" && n.props.type === "hidden")).toHaveLength(1);
+    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "uf" && n.props.type === "hidden")).toHaveLength(1);
+    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "numero" && n.props.type !== "hidden")).toHaveLength(1);
+    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "complemento" && n.props.type !== "hidden")).toHaveLength(1);
+
+    tela.desmontar();
+  });
+
+  it("em falha de CEP (404/503/429) libera a digitação manual dos campos de endereço", async () => {
+    stubWindow();
+    vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
+    vi.spyOn(publico, "cep").mockRejectedValueOnce(new ErroPublico(404));
+
+    const tela = montar(<CadastroForm />);
+    await flush();
+
+    const campoCep = tela.buscarTodos(n => n.type === "input" && n.props.name === "cep")[0];
+    (campoCep.props.onChange as (e: { target: { value: string } }) => void)({ target: { value: "29099999" } });
+    await flush();
+
+    expect(tela.texto()).toContain("CEP não encontrado");
+    for (const nome of ["cep", "logradouro", "numero", "complemento", "bairro", "cidade", "uf"]) {
+      expect(tela.buscarTodos(n => n.type === "input" && n.props.name === nome && n.props.type !== "hidden")).toHaveLength(1);
+    }
+
+    tela.desmontar();
+  });
+});
+
+describe("EnvioDocumentos — sempre pede comprovante_bancario", () => {
+  it("mesmo com lista vazia da seguradora, renderiza upload de comprovante_bancario com texto de ajuda", () => {
+    const tela = montar(<EnvioDocumentos token="tok-ficticio" documentos={[]} />);
+    expect(tela.buscarTodos(n => n.type === "input" && n.props.id === "doc-comprovante_bancario")).toHaveLength(1);
+    expect(tela.texto()).toContain("Comprovante de dados bancários");
+    expect(tela.texto()).toContain("Envie uma foto ou PDF do cartão, extrato ou comprovante da conta informada.");
+    tela.desmontar();
+  });
+});
+
 describe("CadastroForm — campos de PIX e conta têm keys distintas", () => {
   it("ao trocar de PIX para conta, nenhum valor digitado em PIX fica em campo de conta", async () => {
     vi.stubGlobal("window", {
@@ -438,6 +530,97 @@ describe("CadastroForm — campos de PIX e conta têm keys distintas", () => {
     expect(inputPixNovo).not.toBe(camposConta[1]);
     expect(inputPixNovo.domValue).toBe("");
 
+    tela.desmontar();
+  });
+});
+
+describe("CadastroForm — endereço por CEP, fallback manual e comprovante bancário obrigatório", () => {
+  function stubWindow() {
+    vi.stubGlobal("window", {
+      location: { hash: "", pathname: "/cadastro", origin: "https://portal.exemplo" },
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+  }
+
+  it("começa sem campos manuais de endereço (só CEP) e sempre lista comprovante bancário com texto de ajuda", async () => {
+    stubWindow();
+    vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
+
+    const tela = montar(<CadastroForm />);
+    await flush();
+
+    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "cep")).toHaveLength(1);
+    for (const nome of ["logradouro", "numero", "complemento", "bairro", "cidade", "uf"]) {
+      expect(tela.buscarTodos(n => n.type === "input" && n.props.name === nome)).toHaveLength(0);
+    }
+    expect(tela.texto()).toContain("Comprovante de dados bancários");
+    expect(tela.texto()).toContain("Envie uma foto ou PDF do cartão, extrato ou comprovante da conta informada.");
+
+    tela.desmontar();
+  });
+
+  it("preenche rua, bairro, cidade e UF via GET /publico/cep/{cep} e libera número e complemento", async () => {
+    stubWindow();
+    vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
+    const consultarCep = vi.spyOn(publico, "cep").mockResolvedValueOnce({
+      cep: "29050000",
+      logradouro: "Rua Ficticia das Flores",
+      bairro: "Centro",
+      cidade: "Vitoria",
+      uf: "ES",
+    });
+
+    const tela = montar(<CadastroForm />);
+    await flush();
+
+    const campoCep = tela.buscarTodos(n => n.type === "input" && n.props.name === "cep")[0];
+    (campoCep.props.onChange as (e: { target: { value: string } }) => void)({ target: { value: "29050-000" } });
+    await flush();
+
+    expect(consultarCep).toHaveBeenCalledWith("29050000");
+    expect(tela.texto()).toContain("Rua Ficticia das Flores");
+    expect(tela.texto()).toContain("Centro");
+    expect(tela.texto()).toContain("Vitoria/ES");
+
+    // Campos do CEP ficam como hidden (somente leitura) e número/complemento editáveis
+    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "logradouro" && n.props.type === "hidden")).toHaveLength(1);
+    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "bairro" && n.props.type === "hidden")).toHaveLength(1);
+    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "cidade" && n.props.type === "hidden")).toHaveLength(1);
+    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "uf" && n.props.type === "hidden")).toHaveLength(1);
+    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "numero" && n.props.type !== "hidden")).toHaveLength(1);
+    expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "complemento" && n.props.type !== "hidden")).toHaveLength(1);
+
+    tela.desmontar();
+  });
+
+  it("em falha de CEP (404/503/429) libera a digitação manual dos campos de endereço", async () => {
+    stubWindow();
+    vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
+    vi.spyOn(publico, "cep").mockRejectedValueOnce(new ErroPublico(404));
+
+    const tela = montar(<CadastroForm />);
+    await flush();
+
+    const campoCep = tela.buscarTodos(n => n.type === "input" && n.props.name === "cep")[0];
+    (campoCep.props.onChange as (e: { target: { value: string } }) => void)({ target: { value: "29099999" } });
+    await flush();
+
+    expect(tela.texto()).toContain("CEP não encontrado");
+    for (const nome of ["cep", "logradouro", "numero", "complemento", "bairro", "cidade", "uf"]) {
+      expect(tela.buscarTodos(n => n.type === "input" && n.props.name === nome && n.props.type !== "hidden")).toHaveLength(1);
+    }
+
+    tela.desmontar();
+  });
+});
+
+describe("EnvioDocumentos — sempre pede comprovante_bancario", () => {
+  it("mesmo com lista vazia da seguradora, renderiza upload de comprovante_bancario com texto de ajuda", () => {
+    const tela = montar(<EnvioDocumentos token="tok-ficticio" documentos={[]} />);
+    expect(tela.buscarTodos(n => n.type === "input" && n.props.id === "doc-comprovante_bancario")).toHaveLength(1);
+    expect(tela.texto()).toContain("Comprovante de dados bancários");
+    expect(tela.texto()).toContain("Envie uma foto ou PDF do cartão, extrato ou comprovante da conta informada.");
     tela.desmontar();
   });
 });

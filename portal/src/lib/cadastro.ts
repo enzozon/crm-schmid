@@ -1,5 +1,5 @@
 // Regras do cadastro público (spec 017f) sem React: união dos requisitos, aceite e montagem do pedido.
-import type { SeguradoraPublica } from "./publico";
+import { ErroPublico, type CnpjSaida, type SeguradoraPublica } from "./publico";
 
 export const soDigitos = (valor: string) => valor.replace(/\D/g, "");
 
@@ -49,6 +49,60 @@ export function uniao(seguradoras: SeguradoraPublica[], escolhidas: readonly str
     campos,
     documentos: [...documentos].sort(([a], [b]) => a.localeCompare(b)).map(([tipo, max]): Documento => ({ tipo, max })),
   };
+}
+
+export const DOCUMENTO_BANCARIO: Documento = { tipo: "comprovante_bancario", max: 1 };
+export const AJUDA_COMPROVANTE_BANCARIO =
+  "Envie uma foto ou PDF do cartão, extrato ou comprovante da conta informada.";
+
+/** Garante `comprovante_bancario` sempre presente, mesmo que a seguradora não o exija. */
+export function garantirComprovanteBancario(documentos: readonly Documento[]): Documento[] {
+  if (documentos.some(d => d.tipo === DOCUMENTO_BANCARIO.tipo)) return [...documentos];
+  return [...documentos, DOCUMENTO_BANCARIO].sort((a, b) => a.tipo.localeCompare(b.tipo));
+}
+
+export function ajudaDocumento(tipo: string): string | null {
+  return tipo === DOCUMENTO_BANCARIO.tipo ? AJUDA_COMPROVANTE_BANCARIO : null;
+}
+
+export type EnderecoNormalizado = {
+  cep: string;
+  logradouro: string;
+  numero: string;
+  complemento: string;
+  bairro: string;
+  cidade: string;
+  uf: string;
+};
+
+/** Normaliza o endereço vindo da consulta do CNPJ; null quando a Receita não trouxe endereço. */
+export function enderecoDaReceita(e: CnpjSaida["endereco"] | null | undefined): EnderecoNormalizado | null {
+  if (!e) return null;
+  const normalizado: EnderecoNormalizado = {
+    cep: e.cep?.trim() || "",
+    logradouro: e.logradouro?.trim() || "",
+    numero: e.numero?.trim() || "",
+    complemento: e.complemento?.trim() || "",
+    bairro: e.bairro?.trim() || "",
+    cidade: e.municipio?.trim() || "",
+    uf: e.uf?.trim().toUpperCase() || "",
+  };
+  if (!normalizado.logradouro && !normalizado.cidade && !normalizado.uf) return null;
+  return normalizado;
+}
+
+export function formatarCep(valor: string): string {
+  const d = soDigitos(valor);
+  return d.length === 8 ? `${d.slice(0, 5)}-${d.slice(5)}` : valor.trim();
+}
+
+export function mensagemErroCep(erro: unknown): string {
+  if (erro instanceof ErroPublico) {
+    if (erro.status === 404) return "CEP não encontrado. Confira o número ou preencha o endereço manualmente abaixo.";
+    if (erro.status === 429) return "Muitas consultas de CEP seguidas. Aguarde um minuto ou preencha o endereço manualmente abaixo.";
+    if (erro.foraDoAr) return "A consulta de CEP está fora do ar agora. Preencha o endereço manualmente abaixo.";
+  }
+  return "Não conseguimos consultar este CEP. Preencha o endereço manualmente abaixo.";
 }
 
 const NOMES_DOCUMENTO: Record<string, string> = {

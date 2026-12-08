@@ -56,6 +56,6 @@ export default function SobrePage() {
       </div>
     </section>
 
-    <CtaBand title="Trabalhe com a equipe da Schmid" description="Cadastre a sua corretora e escolha as seguradoras de interesse." href={primaryCta.href} label={primaryCta.label} secondary={{ href: "/contato", label: "Falar com a Schmid" }} />
+    <CtaBand title="Trabalhe com a equipe da Schmid" description="Cadastre a sua corretora e escolha as seguradoras de interesse." href={primaryCta.href} label={primaryCta.label} shortLabel={primaryCta.shortLabel} secondary={{ href: "/contato", label: "Falar com a Schmid" }} />
   </>;
 }
