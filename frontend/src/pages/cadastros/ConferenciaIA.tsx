@@ -164,7 +164,7 @@ export function ConferenciaIA({
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
-                disabled={salvando === ext.id}
+                disabled={salvando !== null}
                 onClick={() => void marcarRevisado(ext.id)}
               >
                 {salvando === ext.id ? 'Salvando…' : 'Marcar revisado'}

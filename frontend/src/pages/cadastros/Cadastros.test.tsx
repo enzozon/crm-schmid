@@ -457,7 +457,17 @@ describe('Cadastros — conferência por IA (spec 017h)', () => {
   it('mostra campos, confiança e divergência destacada e marca revisado', async () => {
     const spy = await abrirPedido({
       papel: 'administrativo',
-      extracoes: () => json([EXTRACAO]),
+      extracoes: () => json([
+        EXTRACAO,
+        {
+          ...EXTRACAO,
+          id: 'cccccccc-0000-4000-8000-000000000002',
+          documento_id: 'dddddddd-0000-4000-8000-000000000002',
+          tipo: 'comprovante_bancario',
+          campos: [],
+          divergencias: [],
+        },
+      ]),
       revisar: () =>
         json({ ...EXTRACAO, revisado_por_nome: 'Pessoa Teste', revisado_em: '2026-12-08T11:00:00Z' }),
     });
@@ -472,9 +482,13 @@ describe('Cadastros — conferência por IA (spec 017h)', () => {
     expect(linhaZap).not.toHaveAttribute('data-divergente');
     expect(within(linhaZap).getByText('Confere')).toBeInTheDocument();
 
-    fireEvent.click(within(secao).getByRole('button', { name: 'Marcar revisado' }));
+    const primeiro = within(secao).getAllByRole('button', { name: 'Marcar revisado' })[0]!;
+    const segundo = within(secao).getAllByRole('button', { name: 'Marcar revisado' })[1]!;
+    fireEvent.click(primeiro);
+    expect(segundo).toBeDisabled();
     expect(await within(secao).findByText(/Revisado por Pessoa Teste/)).toBeInTheDocument();
-    expect(within(secao).queryByRole('button', { name: 'Marcar revisado' })).toBeNull();
+    expect(within(secao).getByRole('button', { name: 'Marcar revisado' })).toBe(segundo);
+    expect(segundo).toBeEnabled();
     expect(
       spy.mock.calls.some(
         ([url, init]) => String(url).endsWith(`/cadastros/extracoes/${EXTRACAO.id}/revisar`) && init?.method === 'POST',
