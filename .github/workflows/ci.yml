@@ -2,12 +2,11 @@
 # Backend (backend/pyproject.toml): ruff, mypy, pytest com Postgres 16 + pgvector de serviço.
 # Frontend (frontend/package.json): pnpm lint, typecheck, test.
 # Portal (portal/package.json): pnpm lint, tsc --noEmit, test (vitest), build (export estático).
-# Cada parte só roda se a pasta existir; o job "ci" agrega tudo e é o único check exigido na proteção da main.
+# Cada parte só roda se a pasta existir e tiver mudado; o job "ci" agrega tudo e é o único check exigido na proteção da main.
 name: ci
+# Sem push na main: o código já passou no CI do PR (a main só recebe merge de PR). Economia de minutos.
 on:
   pull_request:
-  push:
-    branches: [main]
 permissions:
   contents: read
 concurrency:
@@ -16,6 +15,9 @@ concurrency:
 
 jobs:
   detectar:
+    # Também roda o gitleaks: um job a menos (cada job cobra no mínimo 1 minuto).
+    # Cada parte só roda se a pasta existir E mudou (no PR, contra o merge-base; no push, contra o commit anterior).
+    # Mudança no ci.yml roda tudo.
     runs-on: ubuntu-24.04
     outputs:
       backend: ${{ steps.d.outputs.backend }}
@@ -23,18 +25,27 @@ jobs:
       portal: ${{ steps.d.outputs.portal }}
     steps:
       - uses: actions/checkout@v4
-      - id: d
-        run: |
-          echo "backend=$([ -f backend/pyproject.toml ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-          echo "frontend=$([ -f frontend/package.json ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-          echo "portal=$([ -f portal/package.json ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-
-  gitleaks:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - id: d
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          tudo=false
+          if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            tudo=true
+          elif [ -n "$(git diff --name-only "$BASE"...HEAD -- .github/workflows/ci.yml)" ]; then
+            tudo=true
+          fi
+          # pastas fora da parte que os testes dela leem (backend: Caddyfile/backup em deploy/, swaggers do 008)
+          caminhos() { case "$1" in backend) echo "backend/ deploy/ docs/specs/008-apis-bradesco/";; *) echo "$1/";; esac; }
+          for parte in backend frontend portal; do
+            arq=$([ "$parte" = backend ] && echo pyproject.toml || echo package.json)
+            if [ ! -f "$parte/$arq" ]; then r=false
+            elif [ "$tudo" = true ] || [ -n "$(git diff --name-only "$BASE"...HEAD -- $(caminhos "$parte"))" ]; then r=true
+            else r=false; fi
+            echo "$parte=$r" | tee -a "$GITHUB_OUTPUT"
+          done
       - name: gitleaks (histórico completo)
         env:
           GITLEAKS_VERSION: 8.30.1
@@ -188,7 +199,7 @@ jobs:
     # único check obrigatório: falha se qualquer parte falhar; partes puladas (pasta ausente) contam como ok.
     # !cancelled() em vez de always(): execução cancelada por um push mais novo não vira um "ci" vermelho falso.
     if: ${{ !cancelled() }}
-    needs: [detectar, gitleaks, backend, frontend, portal]
+    needs: [detectar, backend, frontend, portal]
     runs-on: ubuntu-24.04
     steps:
       - run: |
