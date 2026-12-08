@@ -73,15 +73,18 @@ describe("lerTema e gravarTema", () => {
 
 describe("SCRIPT_TEMA_INICIAL", () => {
   it("segue o aparelho quando o localStorage está bloqueado", () => {
-    const getItem = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-      throw new Error("bloqueado");
+    const html = { dataset: {} as Record<string, string>, style: {} as Record<string, string> };
+    vi.stubGlobal("document", { documentElement: html });
+    vi.stubGlobal("localStorage", {
+      getItem: () => {
+        throw new Error("bloqueado");
+      },
     });
-    const original = window.matchMedia;
-    window.matchMedia = ((q: string) => ({ matches: q.includes("dark") })) as unknown as typeof window.matchMedia;
-    delete document.documentElement.dataset.tema;
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("dark") }));
+    vi.stubGlobal("location", { search: "" });
     new Function(SCRIPT_TEMA_INICIAL)();
-    expect(document.documentElement.dataset.tema).toBe("escuro");
-    window.matchMedia = original;
-    getItem.mockRestore();
+    expect(html.dataset.tema).toBe("escuro");
+    expect(html.style.colorScheme).toBe("dark");
+    vi.unstubAllGlobals();
   });
 });
