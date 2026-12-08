@@ -20,6 +20,10 @@ TRANSICAO = (
     "        WHEN 'solicitado' THEN p_para IN ('documentacao_incompleta', "
     "'em_analise', 'cancelado', 'concluido')\n"
 )
+EXPURGO = "public.cadastro_expurgar_documentos(integer)"
+# Regra D9: o pedido importado nasce em solicitado e, sem avanço, também é abandono.
+ABANDONO_ANTIGO = "s.status NOT IN ('pendente', 'documentacao_incompleta')"
+ABANDONO_NOVO = "s.status NOT IN ('solicitado', 'pendente', 'documentacao_incompleta')"
 TABELAS = ("cadastro_importacoes", "cadastro_importacao_itens", "pedido_documentos_legados")
 
 DDL = """
@@ -92,10 +96,23 @@ def _auditoria(acoes: str) -> None:
     )
 
 
-def _funcao_status() -> str:
+def _definicao(assinatura: str) -> str:
     return str(
-        op.get_bind().scalar(text("SELECT pg_get_functiondef(to_regprocedure(:f))"), {"f": STATUS})
+        op.get_bind().scalar(
+            text("SELECT pg_get_functiondef(to_regprocedure(:f))"), {"f": assinatura}
+        )
     )
+
+
+def _funcao_status() -> str:
+    return _definicao(STATUS)
+
+
+def _trocar_abandono(antigo: str, novo: str) -> None:
+    funcao = _definicao(EXPURGO)
+    if funcao.count(antigo) != 1:
+        raise RuntimeError("Revisar a regra de abandono em cadastro_expurgar_documentos")
+    op.execute(funcao.replace(antigo, novo))
 
 
 def upgrade() -> None:
@@ -105,6 +122,7 @@ def upgrade() -> None:
     if ancora not in funcao:
         raise RuntimeError("Revisar a transição de solicitado em cadastro_mudar_status")
     op.execute(funcao.replace(ancora, TRANSICAO + ancora, 1))
+    _trocar_abandono(ABANDONO_ANTIGO, ABANDONO_NOVO)
     op.execute(DDL)
     _auditoria(ACOES + ", 'importar_historico'")
     for tabela in TABELAS:
@@ -129,6 +147,7 @@ def downgrade() -> None:
         text("SELECT EXISTS (SELECT 1 FROM cadastro_importacoes)")
     ):
         raise RuntimeError("Downgrade descartaria a procedência das importações")
+    _trocar_abandono(ABANDONO_NOVO, ABANDONO_ANTIGO)
     for tabela in reversed(TABELAS):
         op.execute(f"DROP TABLE {tabela}")
     op.execute("""
