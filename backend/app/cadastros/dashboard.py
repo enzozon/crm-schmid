@@ -197,7 +197,6 @@ SELECT count(*) AS total
  WHERE c.tenant_id = app_current_tenant()
    AND c.anonimizado_em IS NULL
    AND c.fim_parceria_em IS NULL
-   AND (app_current_papel() <> 'comercial' OR c.responsavel_id = app_current_usuario())
    AND EXISTS (
        SELECT 1 FROM pedidos_cadastro p
        JOIN pedido_seguradoras s ON (s.tenant_id, s.pedido_id) = (p.tenant_id, p.id)

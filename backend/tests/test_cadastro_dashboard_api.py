@@ -73,6 +73,10 @@ def painel(cadastro: tuple[UUID, UUID], owner_engine: Engine, equipe: dict[str, 
         corretor = inserir_corretor(
             conn, t, equipe["comercial"].id, "100000001", etapa="ativo", susep="SUSEP-FICT"
         )
+        comercial_t2 = Pessoa(owner_engine, t2, "comercial2@exemplo.test", "comercial")
+        corretor_t2 = inserir_corretor(
+            conn, t2, comercial_t2.id, "200000002", etapa="ativo", susep="SUSEP-FICT-2"
+        )
         sql(
             conn,
             """
@@ -80,7 +84,7 @@ def painel(cadastro: tuple[UUID, UUID], owner_engine: Engine, equipe: dict[str, 
                 tenant_id, protocolo, cnpj, razao_social, origem, duplicado_de, corretor_id
             ) VALUES
               (:t, 'ABCDEF0001', :cnpj, 'Duplicada fictícia', 'portal', :p, :c),
-              (:t2, 'ABCDEF0002', :cnpj, 'Outro tenant fictício', 'portal', NULL, NULL)
+              (:t2, 'ABCDEF0002', :cnpj, 'Outro tenant fictício', 'portal', NULL, :c2)
             RETURNING id
         """,
             t=t,
@@ -88,6 +92,7 @@ def painel(cadastro: tuple[UUID, UUID], owner_engine: Engine, equipe: dict[str, 
             cnpj=CNPJ_A,
             p=pedido,
             c=corretor,
+            c2=corretor_t2,
         )
         sql(
             conn,
@@ -101,7 +106,7 @@ def painel(cadastro: tuple[UUID, UUID], owner_engine: Engine, equipe: dict[str, 
                  ('ABCDEF0001', 'axa', 'concluido', 0),
                  ('ABCDEF0001', 'excelsior', 'recusado', 0),
                  ('ABCDEF0001', 'pottencial', 'pendente', 31),
-                 ('ABCDEF0002', 'axa', 'recusado', 0)
+                 ('ABCDEF0002', 'axa', 'concluido', 0)
               ) v(protocolo, seg, status, idade) USING (protocolo)
             RETURNING id
         """,
@@ -288,12 +293,14 @@ def test_dashboard_recortes(painel: UUID, app_engine: Engine, equipe: dict[str, 
             assert dados["pedidos"]["total"] == 2
             assert dados["custo_ia"] is None
             assert (dados["pendencias_documento"] is None) == (papel != "administrativo")
-            assert dados["corretoras_sem_producao"]["total"] == int(papel != "comercial_b")
+            # Inclui a corretora de comercial para comercial_b, mas exclui a do outro tenant.
+            assert dados["corretoras_sem_producao"]["total"] == 1
         entrar(cliente, equipe["gestor_t2"])
         outro = cliente.get(URL).json()
         assert outro["funil_portal"]["totais"]["abriu_landing"] == 999
         assert outro["funil_portal"]["taxas"]["envio_sobre_inicio"] is None
         assert outro["pedidos"] == {"total": 1, "novos": 1, "duplicados": 0}
+        assert outro["corretoras_sem_producao"]["total"] == 1
         assert outro["tempo_ate_envio"]["geral"]["media_horas"] is None
         assert outro["custo_ia"]["periodo"]["por_dia_modelo"] == []
     with app_engine.begin() as conn:
