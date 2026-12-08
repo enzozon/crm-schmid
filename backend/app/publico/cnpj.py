@@ -4,11 +4,12 @@ Projeção mínima: razão social e endereço da Receita; da SUSEP, só código 
 documento devolvidos pela SUSEP não saem). O CNPJ nunca vai a log.
 """
 
+import hashlib
+import json
 import logging
 import time
 from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor
-from concurrent.futures import TimeoutError as FuturoEsgotado
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from threading import BoundedSemaphore, Lock
 from typing import Any, Literal
@@ -58,7 +59,7 @@ def _ocultar_susep(registro: logging.LogRecord) -> bool:
 logging.getLogger("httpx").addFilter(_ocultar_susep)
 
 _pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="publico-cnpj")
-_vagas = BoundedSemaphore(2)  # consultas simultâneas; cheio -> 503
+_vagas = BoundedSemaphore(2)  # consultas em andamento (até o fim real); cheio -> 503
 _lock = Lock()
 _cache: OrderedDict[str, tuple[float, CnpjSaida]] = OrderedDict()
 
@@ -124,7 +125,44 @@ class _Estourou(Exception):
     pass
 
 
-def _susep(cnpj: str, limite: float) -> susep.RegistroSusep | None | Literal["falha"]:
+SusepMinimo = tuple[str, str] | None  # (código, situação) ou ausente
+
+
+def _arquivo_cache(cnpj: str) -> Path:
+    # nome sem o CNPJ em claro
+    return CACHE_SUSEP / (hashlib.sha256(cnpj.encode()).hexdigest() + ".json")
+
+
+def _ler_cache(cnpj: str) -> SusepMinimo | Literal["falha"]:
+    """Só a projeção mínima; arquivo ausente, ilegível ou fora do formato = "falha" (consulta)."""
+    try:
+        d = json.loads(_arquivo_cache(cnpj).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "falha"
+    if d == {"ausente": True}:
+        return None
+    if isinstance(d, dict) and set(d) == {"codigo", "situacao"}:
+        if isinstance(d["codigo"], str) and isinstance(d["situacao"], str):
+            return d["codigo"], d["situacao"]
+    return "falha"
+
+
+def _gravar_cache(cnpj: str, valor: SusepMinimo) -> None:
+    """Falha de disco não derruba a consulta e não vai a log (o caminho deriva do CNPJ)."""
+    dados = {"ausente": True} if valor is None else {"codigo": valor[0], "situacao": valor[1]}
+    try:
+        CACHE_SUSEP.mkdir(parents=True, exist_ok=True)
+        _arquivo_cache(cnpj).write_text(json.dumps(dados), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _susep(cnpj: str, limite: float) -> SusepMinimo | Literal["falha"]:
+    """Cache próprio só com código e situação (nome e documento da SUSEP nunca são gravados)."""
+    em_cache = _ler_cache(cnpj)
+    if em_cache != "falha":
+        return em_cache
+
     def dormir(segundos: float) -> None:
         if time.monotonic() + segundos > limite:
             raise _Estourou
@@ -132,9 +170,40 @@ def _susep(cnpj: str, limite: float) -> susep.RegistroSusep | None | Literal["fa
 
     with httpx.Client(timeout=TIMEOUT_HTTP, headers={"User-Agent": receita.USER_AGENT}) as c:
         try:
-            return susep.consultar_susep(cnpj, CACHE_SUSEP, c, dormir)
+            dados = susep._buscar(cnpj, c, dormir)
         except _Estourou:
             return "falha"
+    reg = susep._interpretar(dados, cnpj) if dados is not None else "falha"
+    if reg == "falha":
+        return "falha"
+    valor = None if reg is None else (reg.corretor_id, reg.situacao)
+    _gravar_cache(cnpj, valor)
+    return valor
+
+
+def _devolver_vaga_ao_fim(*futuros: Future[Any]) -> None:
+    """A vaga só volta quando o trabalho termina de fato, não no fim do orçamento: o trabalho
+    pendente fica limitado às vagas, mesmo com a resposta já enviada."""
+    restantes = [len(futuros)]
+    trava = Lock()
+
+    def terminou(_f: Future[Any]) -> None:
+        with trava:
+            restantes[0] -= 1
+            fim = restantes[0] == 0
+        if fim:
+            _vagas.release()
+
+    for f in futuros:
+        f.add_done_callback(terminou)
+
+
+def _resultado(futuro: Future[Any], limite: float) -> Any:
+    """Estouro do orçamento ou erro inesperado = "falha" daquela fonte; a outra segue."""
+    try:
+        return futuro.result(timeout=max(0.0, limite - time.monotonic()))
+    except Exception:  # inclui o TimeoutError do futuro; sem log: a exceção pode trazer o CNPJ
+        return "falha"
 
 
 def consultar(cnpj: str) -> CnpjSaida | None:
@@ -146,27 +215,30 @@ def consultar(cnpj: str) -> CnpjSaida | None:
             return entrada[1]
     if not _vagas.acquire(blocking=False):
         return None
+    limite = time.monotonic() + ORCAMENTO
     try:
-        limite = time.monotonic() + ORCAMENTO
         f_receita = _pool.submit(_receita, cnpj)
-        f_susep = _pool.submit(_susep, cnpj, limite)
-        try:
-            sit_receita, dados = f_receita.result(timeout=max(0.0, limite - time.monotonic()))
-        except FuturoEsgotado:
-            sit_receita, dados = "falha", None
-        try:
-            reg = f_susep.result(timeout=max(0.0, limite - time.monotonic()))
-        except FuturoEsgotado:
-            reg = "falha"
-    finally:
+    except BaseException:
         _vagas.release()
+        raise
+    try:
+        f_susep = _pool.submit(_susep, cnpj, limite)
+    except BaseException:
+        _devolver_vaga_ao_fim(f_receita)
+        raise
+    _devolver_vaga_ao_fim(f_receita, f_susep)
+    r_receita = _resultado(f_receita, limite)
+    sit_receita: Situacao
+    dados: dict[str, Any] | None
+    sit_receita, dados = ("falha", None) if r_receita == "falha" else r_receita
+    reg = _resultado(f_susep, limite)
     saida = CnpjSaida(receita=sit_receita, susep="falha")
     if dados is not None:
         saida.razao_social, saida.endereco = _projetar(dados)
     if reg is None:
         saida.susep = "ausente"
     elif reg != "falha":
-        saida.susep, saida.susep_codigo, saida.susep_situacao = "ok", reg.corretor_id, reg.situacao
+        saida.susep, saida.susep_codigo, saida.susep_situacao = "ok", reg[0], reg[1]
     if saida.receita != "falha" and saida.susep != "falha":  # falha não entra no cache
         with _lock:
             _cache[cnpj] = (time.monotonic() + TTL, saida)

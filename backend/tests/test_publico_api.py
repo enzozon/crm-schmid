@@ -5,9 +5,13 @@ CNPJ são substituídos.
 """
 
 import json
+import logging
 import os
+import threading
+import time
 import uuid
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -16,7 +20,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 from starlette.requests import Request
 
-from app.base_corretores.susep import RegistroSusep
+from app.base_corretores import susep
 from app.main import app
 from app.publico import cnpj as consulta_cnpj
 from app.publico import rotas, seguranca
@@ -409,13 +413,93 @@ def test_consulta_distingue_susep_ausente_de_falha(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(consulta_cnpj, "_susep", lambda _c, _l: "falha")
     saida = consulta_cnpj.consultar(CNPJ)
     assert saida is not None and saida.susep == "falha"
-    reg = RegistroSusep("123456", CNPJ, "NOME", "ATIVO", True, "")
     monkeypatch.setattr(consulta_cnpj, "_receita", lambda _c: ("ok", {"razao_social": "F"}))
-    monkeypatch.setattr(consulta_cnpj, "_susep", lambda _c, _l: reg)
+    monkeypatch.setattr(consulta_cnpj, "_susep", lambda _c, _l: ("123456", "ATIVO"))
     saida = consulta_cnpj.consultar(CNPJ)
     assert saida is not None
     assert (saida.susep, saida.susep_codigo, saida.susep_situacao) == ("ok", "123456", "ATIVO")
-    assert "NOME" not in saida.model_dump_json()
+
+
+SUSEP_RESPOSTA = {
+    "retorno": {
+        "totalRegistros": 1,
+        "registros": [
+            {"corretorId": "123456", "cpfCnpj": CNPJ, "nome": "NOME FICTICIO",
+             "situacao": "ATIVO", "recadastrado": True, "produtos": "X"}
+        ],
+    }
+}  # fmt: skip
+
+
+def test_susep_cache_so_projecao_minima(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(consulta_cnpj, "CACHE_SUSEP", tmp_path)
+    monkeypatch.setattr(susep, "_buscar", lambda *_a: SUSEP_RESPOSTA)
+    assert consulta_cnpj._susep(CNPJ, time.monotonic() + 5) == ("123456", "ATIVO")
+    [arquivo] = list(tmp_path.iterdir())
+    assert CNPJ not in arquivo.name
+    assert json.loads(arquivo.read_text()) == {"codigo": "123456", "situacao": "ATIVO"}
+    monkeypatch.setattr(susep, "_buscar", _proibido)  # segunda vez, só o cache
+    assert consulta_cnpj._susep(CNPJ, time.monotonic() + 5) == ("123456", "ATIVO")
+    arquivo.write_text(json.dumps(SUSEP_RESPOSTA))  # formato antigo/cheio: ignorado
+    assert consulta_cnpj._ler_cache(CNPJ) == "falha"
+
+
+def test_falha_de_cache_nao_derruba_nem_loga_cnpj(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    bloqueio = tmp_path / "arquivo"
+    bloqueio.write_text("")
+    monkeypatch.setattr(consulta_cnpj, "CACHE_SUSEP", bloqueio / "cache")  # mkdir falha
+    monkeypatch.setattr(susep, "_buscar", lambda *_a: SUSEP_RESPOSTA)
+    monkeypatch.setattr(consulta_cnpj, "_receita", lambda _c: ("ok", {"razao_social": "F"}))
+    with caplog.at_level(logging.DEBUG):
+        saida = consulta_cnpj.consultar(CNPJ)
+    assert saida is not None and (saida.receita, saida.susep) == ("ok", "ok")
+    assert CNPJ not in caplog.text
+
+
+def test_erro_inesperado_na_susep_mantem_a_receita(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def explode(cnpj: str, _l: float) -> None:
+        raise RuntimeError(cnpj)
+
+    monkeypatch.setattr(consulta_cnpj, "_susep", explode)
+    monkeypatch.setattr(consulta_cnpj, "_receita", lambda _c: ("ok", {"razao_social": "F"}))
+    with caplog.at_level(logging.DEBUG):
+        saida = consulta_cnpj.consultar(CNPJ)
+    assert saida is not None and (saida.receita, saida.razao_social) == ("ok", "F")
+    assert saida.susep == "falha" and CNPJ not in caplog.text
+
+
+def test_timeout_segura_a_vaga_ate_o_fim(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Estourado o orçamento a resposta sai, mas a vaga só volta quando o trabalho acaba."""
+    solta = threading.Event()
+
+    def lenta(_c: str) -> tuple[str, None]:
+        solta.wait(5)
+        return "falha", None
+
+    monkeypatch.setattr(consulta_cnpj, "ORCAMENTO", 0.1)
+    monkeypatch.setattr(consulta_cnpj, "_receita", lenta)
+    monkeypatch.setattr(consulta_cnpj, "_susep", lambda _c, _l: None)
+    try:
+        inicio = time.monotonic()
+        for _ in range(2):
+            saida = consulta_cnpj.consultar(CNPJ)
+            assert saida is not None and saida.receita == "falha"
+        assert time.monotonic() - inicio < 1
+        assert consulta_cnpj.consultar(CNPJ) is None  # 2 consultas ainda em andamento: 503
+    finally:
+        solta.set()
+    for _ in range(100):
+        if consulta_cnpj._vagas.acquire(blocking=False):
+            consulta_cnpj._vagas.release()
+            break
+        time.sleep(0.02)
+    monkeypatch.setattr(consulta_cnpj, "_receita", lambda _c: ("ok", {"razao_social": "F"}))
+    saida = consulta_cnpj.consultar(CNPJ)
+    assert saida is not None and saida.receita == "ok"
 
 
 # --- papel da conexão ---
