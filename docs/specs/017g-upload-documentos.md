@@ -116,7 +116,8 @@ nome, conteúdo ou hash do arquivo.
 ## Desvios e pendências
 - O `main.py` (corte de 8 KB no `/publico`) e o `Caddyfile` (16 KB) precisam liberar só
   `/publico/documentos` para o streaming de 10 MB; ficam fora da lista da tarefa e vão num commit
-  separado.
+  separado. O CORS do portal (`main.py`) também passa a liberar o cabeçalho `X-Completar-Token`.
+- A cópia para o Google Drive leva só o dump; os uploads ficam no backup local e no HD externo.
 - Os links internos ficam em memória (1 processo uvicorn), como os limites da 017e.
 - A tela interna com o botão de download e o cálculo de `excluir_em` (12 meses após o último par
   final) ficam para a fase que mexer no detalhe do pedido.
