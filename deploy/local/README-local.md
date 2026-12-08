@@ -301,3 +301,17 @@ Para trocar a produção por um backup, siga esta ordem:
   - `crm-bradesco-pedidos.timer`: a cada 2 min atende o botão "Atualizar do Bradesco agora" e, se a sessão caiu, tenta de novo a cada 15 min até 18h.
 - Manual: `crm-bradesco-atualizar`. Log: `journalctl --user -u crm-bradesco -u crm-bradesco-pedidos`.
 - Os downloads ficam em `C:\Users\user\Downloads\crm-bradesco` e são apagados depois de 30 dias.
+
+## 11. Robô Excelsior (spec 017i, F4a) — desabilitado por padrão
+
+- O robô roda num processo próprio (`app.robos.excelsior`), com Chromium headless e sem sessão salva. Ele preenche as 3 etapas do cadastro e **para antes de "Finalizar"**; o clique só chega na F4b, depois do "Confirmar envio" do gestor.
+- O `instalar.sh` **não** instala nem habilita `crm-robo-excelsior.service`. Não ligue antes da F4b e do canário.
+- Navegador (uma vez, sem sudo): `cd ~/.local/state/crm/current/backend && uv run playwright install chromium`.
+- Segredos em `~/.config/secrets/crm-robo.env` (`chmod 600`): `MIGRATION_DATABASE_URL` (papel `crm_owner`) e `EXCELSIOR_URL`. Fora de `APP_ENV=production` a URL só pode ser loopback (página falsa); qualquer requisição para fora do loopback é abortada. Para o site real, `APP_ENV=production` precisa estar no mesmo arquivo, e a URL precisa ser https.
+- Quando for a hora (com ok do gestor):
+  ```bash
+  sed -e "s|@RAIZ@|${CRM_RAIZ:-$HOME/.local/state/crm}|g" deploy/local/crm-robo-excelsior.service > ~/.config/systemd/user/crm-robo-excelsior.service
+  systemctl --user daemon-reload && systemctl --user start crm-robo-excelsior.service
+  ```
+  Desligar é imediato: `systemctl --user stop crm-robo-excelsior.service`. Log (só ids e situação): `journalctl --user -u crm-robo-excelsior`.
+- Rodada única, para testar: `uv run python -m app.robos.excelsior --uma-vez`.

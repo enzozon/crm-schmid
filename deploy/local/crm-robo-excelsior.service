@@ -1,0 +1,23 @@
+# Worker do robô Excelsior (spec 017i, F4a): fila no banco com lease; prepara e PARA antes de
+# "Finalizar". DESABILITADA POR PADRÃO: o instalar.sh não instala nem habilita esta unit.
+# Sem APP_ENV=production no crm-robo.env, o robô só aceita a página falsa local (loopback).
+[Unit]
+Description=CRM Schmid robô Excelsior (preparar)
+After=crm-postgres.service
+Wants=crm-postgres.service
+
+[Service]
+Type=simple
+WorkingDirectory=@RAIZ@/current/backend
+Environment=PYTHONDONTWRITEBYTECODE=1
+# MIGRATION_DATABASE_URL (crm_owner) e EXCELSIOR_URL; nunca no repositório
+EnvironmentFile=%h/.config/secrets/crm-robo.env
+ExecStartPre=/usr/lib/postgresql/16/bin/pg_isready -q -t 30 -h %h/.local/run/postgresql
+ExecStart=@RAIZ@/current/backend/.venv/bin/python -m app.robos.excelsior --intervalo 30
+Restart=on-failure
+RestartSec=30
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target
