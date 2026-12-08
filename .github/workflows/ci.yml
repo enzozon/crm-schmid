@@ -1,7 +1,7 @@
 # ci.yml — check obrigatório para merge ("ci"). Copie para .github/workflows/ci.yml.
 # Backend (backend/pyproject.toml): ruff, mypy, pytest com Postgres 16 + pgvector de serviço.
 # Frontend (frontend/package.json): pnpm lint, typecheck, test.
-# Portal (portal/package.json): pnpm lint, tsc --noEmit, build (export estático).
+# Portal (portal/package.json): pnpm lint, tsc --noEmit, test (vitest), build (export estático).
 # Cada parte só roda se a pasta existir; o job "ci" agrega tudo e é o único check exigido na proteção da main.
 name: ci
 on:
@@ -178,6 +178,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm exec tsc --noEmit
+      - run: pnpm test
       - run: pnpm build
       - run: test -f out/sitemap.xml && test -f out/robots.txt && test -f out/_redirects
 

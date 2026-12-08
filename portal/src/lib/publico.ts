@@ -1,0 +1,62 @@
+// Cliente da API pública do cadastro (spec 017e/017f). Nada é guardado no navegador.
+export const API_PUBLICA = (process.env.NEXT_PUBLIC_PUBLICO_API || "https://hero-api.tschmid.com.br/api").replace(/\/$/, "");
+
+export type Situacao = "ok" | "ausente" | "falha";
+
+export type CnpjSaida = {
+  receita: Situacao;
+  razao_social: string | null;
+  endereco: {
+    cep: string | null; logradouro: string | null; numero: string | null; complemento: string | null;
+    bairro: string | null; municipio: string | null; uf: string | null;
+  } | null;
+  susep: Situacao;
+  susep_codigo: string | null;
+  susep_situacao: string | null;
+};
+
+export type Requisitos = { campos?: string[]; documentos?: (string | { tipo?: string; max?: number })[] };
+export type SeguradoraPublica = { seguradora: string; nome: string; requisitos: Requisitos; versao: number };
+
+/** Erro da API: `foraDoAr` = rede ou 503 ("volte em instantes"); `campo` = 422 do contrato. */
+export class ErroPublico extends Error {
+  constructor(readonly status: number, readonly campo: string | null = null) {
+    super(`publico ${status}`);
+  }
+  get foraDoAr() { return this.status === 0 || this.status >= 500; }
+}
+
+async function chamar<T>(caminho: string, init: RequestInit = {}): Promise<T> {
+  let resposta: Response;
+  try {
+    resposta = await fetch(API_PUBLICA + caminho, { ...init, credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer" });
+  } catch {
+    throw new ErroPublico(0);
+  }
+  if (!resposta.ok) {
+    let campo: string | null = null;
+    if (resposta.status === 422) {
+      const corpo = await resposta.json().catch(() => null) as { detail?: { campo?: unknown } } | null;
+      campo = typeof corpo?.detail?.campo === "string" ? corpo.detail.campo : null;
+    }
+    throw new ErroPublico(resposta.status, campo);
+  }
+  return (resposta.status === 204 ? undefined : await resposta.json()) as T;
+}
+
+function postar<T>(caminho: string, corpo: unknown, turnstile?: string) {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (turnstile) headers["X-Turnstile-Token"] = turnstile;
+  return chamar<T>(caminho, { method: "POST", headers, body: JSON.stringify(corpo) });
+}
+
+export const publico = {
+  requisitos: () => chamar<SeguradoraPublica[]>("/publico/requisitos"),
+  cnpj: (cnpj: string, turnstile: string) =>
+    chamar<CnpjSaida>(`/publico/cnpj/${cnpj}`, { headers: { "X-Turnstile-Token": turnstile } }),
+  criarPedido: (dados: unknown, turnstile: string) =>
+    postar<{ protocolo: string; token: string }>("/publico/pedidos", dados, turnstile),
+  // token do link "completar" só no corpo (nunca no caminho nem na query)
+  lerCompletar: (token: string) => postar<{ expira_em: string }>("/publico/completar/ler", { token }),
+  completar: (dados: unknown, turnstile: string) => postar<void>("/publico/completar", dados, turnstile),
+};
