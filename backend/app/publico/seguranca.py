@@ -72,8 +72,10 @@ def _siteverify(dados: dict[str, str]) -> dict[str, Any]:
     with httpx.Client(timeout=5.0) as cliente:
         resposta = cliente.post(SITEVERIFY, data=dados)
         resposta.raise_for_status()
-        corpo: dict[str, Any] = resposta.json()
-        return corpo
+        corpo = resposta.json()
+    if not isinstance(corpo, dict):
+        raise ValueError("siteverify fora do formato")  # vira 503 (fechado), não 500
+    return corpo
 
 
 def validar_turnstile(request: Request, acao: str, ip: str) -> None:

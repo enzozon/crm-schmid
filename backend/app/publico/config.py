@@ -13,7 +13,8 @@ class PublicoSettings(BaseSettings):
     app_env: str = "development"
     # papel crm_publico: só EXECUTE nas publico_* (spec 017a)
     publico_database_url: str | None = None
-    # origem exata do portal (CORS sem credenciais); em produção, ORIGEM_PRODUCAO
+    # origem exata do portal (CORS sem credenciais), só em dev/teste; em produção é sempre
+    # ORIGEM_PRODUCAO (a variável é ignorada: não abre CORS nem o hostname do Turnstile)
     portal_origin: str | None = None
     turnstile_secret_key: str | None = None
 
@@ -23,7 +24,7 @@ class PublicoSettings(BaseSettings):
 
     @property
     def origem(self) -> str | None:
-        return self.portal_origin or (ORIGEM_PRODUCAO if self.producao else None)
+        return ORIGEM_PRODUCAO if self.producao else self.portal_origin
 
     @property
     def segredo_turnstile(self) -> str | None:

@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, field_validator
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
@@ -109,10 +109,21 @@ def requisitos(
     return [Requisito(**r) for r in linhas if not filtro or r["seguradora"] in filtro]
 
 
+UTM_CONHECIDOS = frozenset(
+    {"instagram", "google", "facebook", "whatsapp", "linkedin", "email", "direto"}
+)
+
+
 class Evento(BaseModel):
     model_config = ConfigDict(extra="forbid")
     tipo: Literal["abriu_landing", "comecou_cadastro", "enviou_cadastro"]
-    utm_source: str | None = Field(default=None, max_length=40, pattern=r"^[a-z0-9_.-]+$")
+    # fora da lista vira "outro" (como no SQL): nada parecido com telefone ou CPF é gravado
+    utm_source: str | None = None
+
+    @field_validator("utm_source")
+    @classmethod
+    def _utm(cls, valor: str | None) -> str | None:
+        return valor if valor is None or valor in UTM_CONHECIDOS else "outro"
 
 
 @router.post("/eventos", status_code=204, responses={403: {}, 413: {}, 422: {}})

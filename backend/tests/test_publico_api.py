@@ -14,7 +14,9 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
@@ -77,7 +79,7 @@ def _contagem(owner_engine: Engine) -> list[tuple[str, str | None, int]]:
         return [
             (r.tipo, r.utm_source, r.total)
             for r in conn.execute(
-                text("SELECT tipo, utm_source, total FROM eventos_portal ORDER BY tipo")
+                text("SELECT tipo, utm_source, total FROM eventos_portal ORDER BY tipo, utm_source")
             )
         ]
 
@@ -139,17 +141,32 @@ def test_evento_soma_no_dia_sem_ip(
     portal: TestClient, owner_engine: Engine, tenant_portal: uuid.UUID
 ) -> None:
     for _ in range(2):
-        r = portal.post("/publico/eventos", json={"tipo": "abriu_landing", "utm_source": "ig"})
+        r = portal.post(
+            "/publico/eventos", json={"tipo": "abriu_landing", "utm_source": "instagram"}
+        )
         assert r.status_code == 204
     portal.post("/publico/eventos", json={"tipo": "comecou_cadastro"})
-    assert _contagem(owner_engine) == [("abriu_landing", "ig", 2), ("comecou_cadastro", None, 1)]
+    assert _contagem(owner_engine) == [
+        ("abriu_landing", "instagram", 2),
+        ("comecou_cadastro", None, 1),
+    ]
+
+
+def test_evento_utm_fora_da_lista_vira_outro(
+    portal: TestClient, owner_engine: Engine, tenant_portal: uuid.UUID
+) -> None:
+    """Telefone, CPF ou e-mail colados na URL nunca são gravados (valores fictícios)."""
+    for utm in ("11987654321", "12345678909", "fulano@exemplo.com", "ig", "Instagram"):
+        r = portal.post("/publico/eventos", json={"tipo": "abriu_landing", "utm_source": utm})
+        assert r.status_code == 204
+    assert _contagem(owner_engine) == [("abriu_landing", "outro", 5)]
 
 
 @pytest.mark.parametrize(
     ("corpo", "campo"),
     [
         ({"tipo": "outro"}, "tipo"),
-        ({"tipo": "abriu_landing", "utm_source": "fulano@exemplo.com"}, "utm_source"),
+        ({"tipo": "abriu_landing", "utm_source": ["x"]}, "utm_source"),
         ({"tipo": "abriu_landing", "ip": "203.0.113.1"}, "corpo"),
     ],
 )
@@ -160,7 +177,7 @@ def test_evento_invalido_422_sem_eco(
     assert r.status_code == 422
     assert r.json() == {"detail": {"campo": campo}}  # contrato público, não o formato interno
     for valor in corpo.values():
-        assert valor not in r.text
+        assert json.dumps(valor) not in r.text and str(valor) not in r.text
 
 
 def test_evento_503_sem_tenant(portal: TestClient, com_banco: None) -> None:
@@ -212,14 +229,43 @@ def test_evento_limite_por_ip_ignora_cf_connecting_ip_de_fora(
     assert status[30] == 429
 
 
-def test_publico_evento_no_banco_recusa_utm_com_campo(
-    publico_engine: Engine, tenant_portal: uuid.UUID
+def test_publico_evento_no_banco_mapeia_utm_e_recusa_tipo(
+    publico_engine: Engine, owner_engine: Engine, tenant_portal: uuid.UUID
 ) -> None:
+    with publico_engine.begin() as conn:
+        conn.execute(text("SELECT publico_evento('abriu_landing', '119 8765-4321')"))
+        conn.execute(text("SELECT publico_evento('abriu_landing', 'google')"))
+    assert _contagem(owner_engine) == [
+        ("abriu_landing", "google", 1),
+        ("abriu_landing", "outro", 1),
+    ]
     with pytest.raises(DBAPIError) as erro, publico_engine.begin() as conn:
-        conn.execute(text("SELECT publico_evento('abriu_landing', 'A B')"))
+        conn.execute(text("SELECT publico_evento('outro', NULL)"))
     orig: Any = erro.value.orig
     assert orig.sqlstate == "P0001"
-    assert orig.diag.message_detail == "utm_source"
+    assert orig.diag.message_detail == "tipo"
+
+
+def test_publico_evento_propaga_erro_transitorio(
+    publico_engine: Engine, tenant_portal: uuid.UUID
+) -> None:
+    """Conflito de serialização sai como 40001 (não P0001 pedido_invalido): o app devolve 503."""
+    evento = text("SELECT publico_evento('abriu_landing', 'direto')")
+    with publico_engine.begin() as conn:
+        conn.execute(evento)
+    with pytest.raises(DBAPIError) as erro, publico_engine.connect() as a:
+        a.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
+        a.execute(text("SELECT 1"))  # fixa o snapshot
+        with publico_engine.begin() as b:
+            b.execute(evento)
+        a.execute(evento)
+    orig: Any = erro.value.orig
+    assert orig.sqlstate == "40001"
+    with pytest.raises(HTTPException) as http:
+        with rotas.erros_publico():
+            raise erro.value
+    assert http.value.status_code == 503
+    assert http.value.headers == {"Retry-After": "1"}
 
 
 # --- CORS ---
@@ -361,7 +407,9 @@ def test_turnstile_producao_confere_hostname_e_action(
     monkeypatch.setenv("APP_ENV", "production")
     monkeypatch.setenv("TURNSTILE_SECRET_KEY", "segredo-ficticio")
     get_publico_settings.cache_clear()
-    host = PORTAL.split("://")[1]
+    host = "hero.tschmid.com.br"  # fixo em produção, mesmo com PORTAL_ORIGIN de dev definida
+    siteverify.update(hostname=PORTAL.split("://")[1], action="cnpj")
+    assert portal.get(f"/publico/cnpj/{CNPJ}", headers=TOKEN).status_code == 403
     siteverify.update(hostname="outro.exemplo.test", action="cnpj")
     assert portal.get(f"/publico/cnpj/{CNPJ}", headers=TOKEN).status_code == 403
     siteverify.update(hostname=host, action="login")
@@ -369,6 +417,29 @@ def test_turnstile_producao_confere_hostname_e_action(
     siteverify.update(hostname=host, action="cnpj")
     assert portal.get(f"/publico/cnpj/{CNPJ}", headers=TOKEN).status_code == 200
     assert consulta == [CNPJ]
+
+
+def test_producao_ignora_portal_origin(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("PORTAL_ORIGIN", "https://atacante.exemplo.test")
+    get_publico_settings.cache_clear()
+    assert get_publico_settings().origem == "https://hero.tschmid.com.br"
+    monkeypatch.setenv("APP_ENV", "development")
+    get_publico_settings.cache_clear()
+    assert get_publico_settings().origem == "https://atacante.exemplo.test"  # só vale em dev
+
+
+@pytest.mark.parametrize("corpo", [b"[]", b'"ok"', b"null", b"nao-json"])
+def test_siteverify_fora_do_formato_503(
+    portal: TestClient, consulta: list[str], monkeypatch: pytest.MonkeyPatch, corpo: bytes
+) -> None:
+    def post(_self: httpx.Client, url: str, **_kw: object) -> httpx.Response:
+        return httpx.Response(200, content=corpo, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx.Client, "post", post)  # o TestClient só faz GET aqui
+    r = portal.get(f"/publico/cnpj/{CNPJ}", headers=TOKEN)
+    assert (r.status_code, r.json()) == (503, {"detail": "verificacao_indisponivel"})
+    assert consulta == []
 
 
 def test_turnstile_envia_segredo_token_e_ip(monkeypatch: pytest.MonkeyPatch) -> None:

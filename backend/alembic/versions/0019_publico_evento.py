@@ -6,8 +6,10 @@ Create Date: 2026-12-07
 
 - crm_publico ganha só EXECUTE em publico_evento(text, text): soma 1 no total do dia
   (America/Sao_Paulo) por tipo e utm_source, no tenant de portal_inquilino. Sem IP nem dado
-  pessoal; utm_source só aceita [a-z0-9_.-]{1,40} (nada de e-mail ou telefone colado na URL).
-- Falha sai como P0001 'pedido_invalido' com DETAIL = campo, como em publico_criar_pedido.
+  pessoal; utm_source só de uma lista conhecida (instagram, google, facebook, whatsapp, linkedin,
+  email, direto); o resto vira 'outro' (nada de e-mail, telefone ou CPF colado na URL).
+- Falha sai como P0001 'pedido_invalido' com DETAIL = campo, como em publico_criar_pedido;
+  erro transitório (SQLSTATE 40*: serialização, deadlock) sai como veio, para o app repetir.
 - O inventário da 0017 roda de novo com a função nova na lista permitida.
 - Revises 0017: a 0018 (PR #125) ainda não está na main; ao mesclar, encadear depois dela.
 """
@@ -42,16 +44,20 @@ BEGIN
     THEN
         RAISE EXCEPTION 'tipo';
     END IF;
-    v_campo := 'utm_source';
-    IF p_utm IS NOT NULL AND p_utm !~ '^[a-z0-9_.-]{1,40}$' THEN
-        RAISE EXCEPTION 'utm';
-    END IF;
     v_campo := 'portal';
     INSERT INTO public.eventos_portal (tenant_id, tipo, utm_source, dia, total)
-    VALUES (v_tenant, p_tipo, p_utm, (now() AT TIME ZONE 'America/Sao_Paulo')::date, 1)
+    VALUES (v_tenant, p_tipo,
+            CASE WHEN p_utm IS NULL THEN NULL
+                 WHEN p_utm IN ('instagram', 'google', 'facebook', 'whatsapp', 'linkedin',
+                                'email', 'direto') THEN p_utm
+                 ELSE 'outro' END,
+            (now() AT TIME ZONE 'America/Sao_Paulo')::date, 1)
     ON CONFLICT (tenant_id, tipo, utm_source, dia)
     DO UPDATE SET total = public.eventos_portal.total + 1;
 EXCEPTION WHEN OTHERS THEN
+    IF SQLSTATE LIKE '40%' THEN
+        RAISE;
+    END IF;
     RAISE EXCEPTION 'pedido_invalido' USING ERRCODE = 'P0001', DETAIL = v_campo;
 END;
 $$;
