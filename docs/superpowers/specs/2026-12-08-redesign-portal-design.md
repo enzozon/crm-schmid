@@ -61,6 +61,15 @@ O que conta como sucesso: aumentar a **taxa de cadastros concluídos** e o núme
      - Cada card tem badges de ramo, e há filtro por ramo com o botão "selecionar as deste ramo".
      - **Não existe "selecionar todas":** cada seguradora vira trabalho para a equipe.
    - **Etapas 3–5:** dados, documentos e consentimento, com as transições do Motion entre as etapas.
+   - **Uma etapa por tela** (decisão Q20), no formato de assistente com "Continuar" e "Voltar":
+     - cada etapa valida os próprios campos antes de avançar;
+     - voltar não perde nada do que foi preenchido;
+     - ao trocar de etapa, o foco vai para o título da etapa e o leitor de tela anuncia "Etapa N de 5" (`aria-live`);
+     - sem JavaScript continua só o aviso em `<noscript>`, porque o envio não funciona sem JS; os e2e com e sem JS continuam valendo.
+   - **Filtro por ramo na etapa 2** (decisão Q21): só entra depois que a equipe validar a tabela seguradora → ramo.
+     - Até lá, a etapa 2 mostra os cards sem filtro e sem "selecionar as deste ramo".
+     - O construtor deixa o filtro pronto, desligado por um sinalizador em `portal/src/data`.
+     - O rascunho da tabela vai para Hevelyn, Elder e Lucas numa planilha simples de conferir.
    - Continuar depois só pelo link "completar" (servidor). Texto: "Você pode enviar os documentos depois pelo link que mandamos por e-mail."
 9. **Celular primeiro.**
    - Efeitos pesados (spotlight de cursor, tilt 3D, rede animada completa) só no desktop com ponteiro fino.
