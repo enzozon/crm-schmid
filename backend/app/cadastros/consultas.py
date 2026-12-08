@@ -142,7 +142,8 @@ def detalhe(db: Session, id: UUID, *, pode_ver_aceite: bool) -> s.Pedido | None:
                 text("""
                 SELECT id, termo_versao, itens, encode(texto_sha256, 'hex') AS texto_sha256,
                        seguradoras_ciencia, aceito_em
-                FROM pedido_aceites WHERE pedido_id = :id ORDER BY aceito_em DESC, id DESC LIMIT 1
+                FROM pedido_aceites WHERE pedido_id = :id AND termo_versao <> 'forms-legado'
+                ORDER BY aceito_em DESC, id DESC LIMIT 1
             """),
                 {"id": id},
             )

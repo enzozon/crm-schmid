@@ -262,8 +262,16 @@ _ELEGIVEL = f"""
 _PROXIMO = f"""
     SELECT d.id, d.tenant_id, d.pedido_id, d.storage_chave, d.mime, e.tentativa
       FROM pedido_documentos d
+      JOIN pedidos_cadastro p ON (p.tenant_id, p.id) = (d.tenant_id, d.pedido_id)
       LEFT JOIN extracoes_documento e ON e.documento_id = d.id
      WHERE d.situacao = 'ok' AND (e.id IS NULL OR ({_ELEGIVEL}))
+       AND (p.origem <> 'importado' OR EXISTS (
+           SELECT 1 FROM pedido_aceites a
+             JOIN pedido_seguradoras s ON (s.tenant_id, s.pedido_id) = (a.tenant_id, a.pedido_id)
+                                      AND s.seguradora = ANY(a.seguradoras_ciencia)
+            WHERE (a.tenant_id, a.pedido_id) = (p.tenant_id, p.id)
+              AND a.termo_versao <> 'forms-legado'
+       ))
      ORDER BY d.criado_em, d.id
      LIMIT 1
        FOR UPDATE OF d SKIP LOCKED

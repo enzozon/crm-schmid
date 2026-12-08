@@ -9,6 +9,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 StatusCadastro = Literal[
     "pendente",
+    "solicitado",
     "documentacao_incompleta",
     "em_analise",
     "pronto_para_envio",
