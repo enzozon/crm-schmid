@@ -4,11 +4,12 @@ Chega pelo host hero-api (Caddy encaminha só /api/publico/*). CORS restrito à 
 sem credenciais (no main). Nenhuma resposta ecoa dado enviado.
 """
 
+import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, field_validator
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
@@ -19,9 +20,22 @@ from app.corretores.schemas import cnpj_valido
 from app.publico import cnpj as consulta_cnpj
 from app.publico.config import get_publico_settings
 from app.publico.db import sessao_publico
+from app.publico.pedido import (
+    CompletarEntrada,
+    CompletarLer,
+    CompletarValido,
+    PedidoCriado,
+    PedidoEntrada,
+    campo_invalido,
+    hash_token,
+    novo_token,
+    uniao,
+)
 from app.publico.seguranca import Limite, exigir, ip_publico, validar_turnstile
 
-CORPO_MAXIMO = 2048  # aplicado no main, antes do parser (CorpoPequenoNoPublico)
+# aplicado no main, antes do parser (CorpoPequenoNoPublico); o pedido completo com as 13
+# seguradoras e a Ciência de cada uma passa de 2 KB (spec 017f); o Caddy corta em 16 KB
+CORPO_MAXIMO = 8192
 MINUTO = 60.0
 
 LIMITES = {
@@ -31,6 +45,12 @@ LIMITES = {
     "requisitos_ip": Limite(60, MINUTO),
     "eventos_ip": Limite(30, MINUTO),
     "eventos_global": Limite(600, MINUTO),
+    "pedido_ip": Limite(5, MINUTO),
+    "pedido_cnpj": Limite(3, MINUTO),
+    "pedido_global": Limite(30, MINUTO),
+    "completar_ler_ip": Limite(20, MINUTO),
+    "completar_ip": Limite(5, MINUTO),
+    "completar_global": Limite(30, MINUTO),
 }
 
 
@@ -136,4 +156,79 @@ def registrar_evento(request: Request, db: SessaoPublico, evento: Evento) -> Non
     with erros_publico():
         db.execute(
             text("SELECT publico_evento(:t, :u)"), {"t": evento.tipo, "u": evento.utm_source}
+        )
+
+
+def _sem_cache(response: Response) -> None:
+    """Regra 5: o token "completar" não fica em cache nem vaza por Referer."""
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+
+
+def _requisitos(db: Session) -> list[dict[str, object]]:
+    with erros_publico():
+        linhas = db.execute(text("SELECT * FROM publico_requisitos()")).mappings().all()
+    if not linhas:
+        raise HTTPException(503, detail="portal_indisponivel")
+    return [dict(r) for r in linhas]
+
+
+@router.post("/pedidos", status_code=201, responses={403: {}, 413: {}, 422: {}})
+def criar_pedido(
+    request: Request, response: Response, db: SessaoPublico, pedido: PedidoEntrada
+) -> PedidoCriado:
+    """Regras 3–6 e 14 (spec 017f). Resposta igual com ou sem pedido anterior do CNPJ (regra
+    4); o token "completar" sai só aqui, uma vez (D8), e o banco guarda só o hash."""
+    ip = ip_publico(request)
+    exigir(LIMITES["pedido_ip"], ip)
+    validar_turnstile(request, "pedido", ip)
+    exigir(LIMITES["pedido_global"], "*")
+    exigir(LIMITES["pedido_cnpj"], pedido.cnpj)
+    linhas = _requisitos(db)
+    if not set(pedido.seguradoras) <= {str(r["seguradora"]) for r in linhas}:
+        raise HTTPException(422, detail={"campo": "seguradoras"})
+    campos, _documentos = uniao(linhas, pedido.seguradoras)
+    if campo := campo_invalido(pedido, campos):
+        raise HTTPException(422, detail={"campo": campo})
+    token, token_hash = novo_token()
+    with erros_publico():
+        protocolo = db.execute(
+            text("SELECT publico_criar_pedido(CAST(:d AS jsonb), :h)"),
+            {"d": json.dumps(pedido.model_dump()), "h": token_hash},
+        ).scalar_one()
+        db.commit()  # antes de devolver o token: link de pedido não gravado não sai
+    _sem_cache(response)
+    return PedidoCriado(protocolo=protocolo, token=token)
+
+
+@router.post("/completar/ler", responses={403: {}, 413: {}, 422: {}})
+def ler_completar(
+    request: Request, response: Response, db: SessaoPublico, entrada: CompletarLer
+) -> CompletarValido:
+    """Token no corpo (nunca no caminho nem na query): só diz se o link vale e até quando."""
+    exigir(LIMITES["completar_ler_ip"], ip_publico(request))
+    _sem_cache(response)
+    with erros_publico():
+        expira = db.execute(
+            text("SELECT publico_completar_ler(:h)"), {"h": hash_token(entrada.token)}
+        ).scalar_one()
+    return CompletarValido(expira_em=expira.date().isoformat())
+
+
+@router.post("/completar", status_code=204, responses={403: {}, 413: {}, 422: {}})
+def completar(
+    request: Request, response: Response, db: SessaoPublico, entrada: CompletarEntrada
+) -> None:
+    """Só adiciona seguradoras ao pedido do token, com aceite próprio (regras 5 e 14).
+    A resposta não diz se algum par foi criado."""
+    ip = ip_publico(request)
+    exigir(LIMITES["completar_ip"], ip)
+    validar_turnstile(request, "completar", ip)
+    exigir(LIMITES["completar_global"], "*")
+    _sem_cache(response)
+    dados = entrada.model_dump(exclude={"token"})
+    with erros_publico():
+        db.execute(
+            text("SELECT publico_completar_pedido(:h, CAST(:d AS jsonb))"),
+            {"h": hash_token(entrada.token), "d": json.dumps(dados)},
         )

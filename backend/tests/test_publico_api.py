@@ -193,11 +193,11 @@ def test_evento_exige_origem_do_portal(tenant_portal: uuid.UUID) -> None:
 
 
 def test_evento_corpo_grande_413(portal: TestClient, tenant_portal: uuid.UUID) -> None:
-    corpo = json.dumps({"tipo": "abriu_landing", "utm_source": "a" * 3000})
+    corpo = json.dumps({"tipo": "abriu_landing", "utm_source": "a" * (rotas.CORPO_MAXIMO + 1)})
     r = portal.post("/publico/eventos", content=corpo, headers={"Content-Type": "application/json"})
     assert r.status_code == 413
     # JSON inválido acima do limite: 413 antes do parser (não 422)
-    invalido = b"{" + b"x" * 3000
+    invalido = b"{" + b"x" * (rotas.CORPO_MAXIMO + 1)
     r = portal.post(
         "/publico/eventos", content=invalido, headers={"Content-Type": "application/json"}
     )
