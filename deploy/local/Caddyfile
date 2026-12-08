@@ -10,6 +10,52 @@
 	}
 }
 
+# API pública do portal (spec 017e): host próprio, fora do Cloudflare Access. Só /api/publico/*
+# chega ao backend; o resto (/api/* interno, SPA, /openapi.json) é 404.
+http://hero-api.tschmid.com.br:8080 {
+	bind 127.0.0.1
+
+	log {
+		output stderr
+		format filter {
+			request>headers delete
+			resp_headers delete
+			request>remote_ip delete
+			request>remote_port delete
+			# o caminho traz o CNPJ (/api/publico/cnpj/{cnpj}): nada da URI bruta no log
+			request>uri delete
+			request>client_ip ip_mask 24 48
+		}
+	}
+
+	header {
+		X-Robots-Tag "noindex, nofollow, noarchive"
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+
+	request_body {
+		max_size 16KB
+	}
+
+	handle /api/publico/* {
+		uri strip_prefix /api
+		reverse_proxy 127.0.0.1:8000 {
+			# o backend lê só o Cf-Connecting-IP vindo de loopback: reescrito aqui com o IP
+			# que o trusted_proxies validou (o do cloudflared); XFF do cliente não passa
+			header_up Cf-Connecting-IP {client_ip}
+			header_up -X-Forwarded-For
+		}
+	}
+
+	handle {
+		respond 404
+	}
+}
+
+# CRM (Cloudflare Access): qualquer outro host.
 http://:8080 {
 	bind 127.0.0.1
 	encode zstd gzip
@@ -23,7 +69,8 @@ http://:8080 {
 			resp_headers delete
 			request>remote_ip delete
 			request>remote_port delete
-			request>uri regexp \?.* ?_
+			# sem query; caminho recusado de /api/publico/* (pode trazer CNPJ) vira só "?_"
+			request>uri regexp (?i)^/api/publico(/.*)?$|\?.* ?_
 			request>client_ip ip_mask 24 48
 		}
 	}
@@ -35,6 +82,11 @@ http://:8080 {
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
 		-Server
+	}
+
+	# a API pública só pelo host hero-api
+	handle /api/publico/* {
+		respond 404
 	}
 
 	handle_path /api/* {

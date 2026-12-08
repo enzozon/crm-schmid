@@ -16,6 +16,7 @@ from pydantic import BaseModel
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import MutableHeaders
+from starlette.routing import Match
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.auth.deps import papel_da_sessao, token_do_cookie
@@ -30,6 +31,9 @@ from app.logs import configurar_logs, mascarar, request_id_var
 from app.painel.rotas import router as painel_router
 from app.portal.rotas import router as portal_router
 from app.producao.rotas import router as producao_router
+from app.publico.config import get_publico_settings
+from app.publico.rotas import CORPO_MAXIMO
+from app.publico.rotas import router as publico_router
 from app.settings import get_settings
 from app.usuarios.rotas import router as usuarios_router
 from app.usuarios.rotas import router_responsaveis
@@ -58,6 +62,11 @@ app = FastAPI(
 
 
 METODOS_SEGUROS = {"GET", "HEAD", "OPTIONS"}
+
+
+def _publico(caminho: str) -> bool:
+    """Superfície pública do portal (spec 017e): sem sessão, sem CSRF do CRM, contrato próprio."""
+    return caminho == "/publico" or caminho.startswith("/publico/")
 
 
 MENSAGENS_422 = {
@@ -120,10 +129,20 @@ def _mensagem_422(erro: dict[str, Any]) -> str:
 
 
 @app.exception_handler(RequestValidationError)
-async def validacao_sem_eco(_request: Request, exc: RequestValidationError) -> JSONResponse:
+async def validacao_sem_eco(request: Request, exc: RequestValidationError) -> JSONResponse:
     """422 sem nada da entrada (senhas, tokens, CPF em chave): só `type`, `loc` com campos
     estáticos e índices, e `msg` gerada pelo código do erro."""
     campos = _campos_conhecidos()
+    if _publico(request.url.path):
+        # contrato público: só {campo}, o primeiro campo estático do erro (spec 017e, regra 7)
+        primeiro = exc.errors()[0] if exc.errors() else {}
+        nomes = [
+            p
+            for p in list(primeiro.get("loc", ()))[1:]
+            if isinstance(p, str) and p in campos and primeiro.get("type") != "extra_forbidden"
+        ]
+        campo = nomes[-1] if nomes else "corpo"
+        return JSONResponse(status_code=422, content={"detail": {"campo": campo}})
     erros = []
     for erro in exc.errors():
         loc = list(erro.get("loc", ()))
@@ -189,11 +208,74 @@ def _recusada() -> Response:
     return JSONResponse({"detail": "Requisição recusada"}, status_code=403)
 
 
+class CorpoPequenoNoPublico:
+    """POST em /publico: corta acima de CORPO_MAXIMO pelo que chega, antes do parser do FastAPI
+    (JSON inválido grande é 413, não 422). Sem Content-Length também é 413."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if (
+            scope["type"] != "http"
+            or scope["method"] in METODOS_SEGUROS
+            or not _publico(scope["path"])
+        ):
+            await self.app(scope, receive, send)
+            return
+        grande = JSONResponse({"detail": "corpo_grande"}, status_code=413)
+        tamanho = dict(scope["headers"]).get(b"content-length", b"")
+        if not tamanho.isdigit() or int(tamanho) > CORPO_MAXIMO:
+            await grande(scope, receive, send)
+            return
+        corpo = b""
+        while True:
+            mensagem = await receive()
+            if mensagem["type"] == "http.disconnect":
+                return
+            corpo += mensagem.get("body", b"")
+            if len(corpo) > CORPO_MAXIMO:
+                await grande(scope, receive, send)
+                return
+            if not mensagem.get("more_body", False):
+                break
+        entregue = False
+
+        async def repetir() -> Message:
+            nonlocal entregue
+            if entregue:
+                return await receive()
+            entregue = True
+            return {"type": "http.request", "body": corpo, "more_body": False}
+
+        await self.app(scope, repetir, send)
+
+
+# antes dos middlewares abaixo = mais interno: o 413 leva os cabeçalhos de segurança
+app.add_middleware(CorpoPequenoNoPublico)
+
+
+@app.middleware("http")
+async def publico_sem_redirect(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """/publico: sem o redirect de barra final do roteador (ecoaria o caminho com o CNPJ e a
+    query no Location, sem o /api do Caddy). Caminho sem rota é 404; o CRM não muda."""
+    if _publico(request.url.path) and all(
+        r.matches(request.scope)[0] == Match.NONE for r in app.router.routes
+    ):
+        return JSONResponse({"detail": "Not Found"}, status_code=404)
+    return await call_next(request)
+
+
 @app.middleware("http")
 async def allowlist_do_corretor(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
-    """Corretor só alcança ROTAS_CORRETOR: 403 antes de qualquer validação de parâmetro."""
+    """Corretor só alcança ROTAS_CORRETOR: 403 antes de qualquer validação de parâmetro.
+    /publico não lê cookie nem abre sessão na engine do crm_app (spec 017e)."""
+    if _publico(request.url.path):
+        return await call_next(request)
     token = token_do_cookie(request)
     if token is not None and (request.method, request.url.path) not in ROTAS_CORRETOR:
         if await run_in_threadpool(papel_da_sessao, token) == "corretor":
@@ -207,7 +289,8 @@ async def csrf_e_cabecalhos(
 ) -> Response:
     """CSRF em todo método não seguro (inclusive login/aceite): origem exata + X-Requested-With.
     Cabeçalhos de segurança e no-store em toda resposta, inclusive erros (spec 010, regra 19)."""
-    if request.method not in METODOS_SEGUROS:
+    # /publico/*: sem cookie nem sessão; origem exata do portal checada no próprio router
+    if request.method not in METODOS_SEGUROS and not _publico(request.url.path):
         origem = get_settings().frontend_origin
         if (
             not origem
@@ -288,16 +371,38 @@ class Observabilidade:
 
 app.add_middleware(Observabilidade)
 
+
+class CorsPorCaminho:
+    """/publico/*: só a origem do portal, sem credenciais (spec 017e); o resto: CORS do CRM."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        origem = get_settings().frontend_origin
+        self.crm = CORSMiddleware(
+            app,
+            allow_origins=[origem] if origem else [],
+            allow_credentials=True,
+            allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
+            allow_headers=["Content-Type", "X-Requested-With"],
+            expose_headers=["Retry-After", "Content-Disposition", "X-Request-ID"],
+        )
+        portal = get_publico_settings().origem
+        self.publico = CORSMiddleware(
+            app,
+            allow_origins=[portal] if portal else [],
+            allow_credentials=False,
+            allow_methods=["GET", "POST"],
+            allow_headers=["Content-Type", "X-Turnstile-Token"],
+            expose_headers=["Retry-After", "X-Request-ID"],
+            max_age=600,
+        )
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        publico = scope["type"] == "http" and _publico(scope["path"])
+        await (self.publico if publico else self.crm)(scope, receive, send)
+
+
 # Por último = mais externo: o preflight e as respostas 403 do CSRF levam os cabeçalhos CORS.
-_origem = get_settings().frontend_origin
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[_origem] if _origem else [],
-    allow_credentials=True,
-    allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
-    allow_headers=["Content-Type", "X-Requested-With"],
-    expose_headers=["Retry-After", "Content-Disposition", "X-Request-ID"],
-)
+app.add_middleware(CorsPorCaminho)
 
 app.include_router(auth_router)
 app.include_router(auth_2fa_router)
@@ -309,6 +414,7 @@ app.include_router(producao_router)
 app.include_router(portal_router)
 app.include_router(painel_router)
 app.include_router(cadastros_router)
+app.include_router(publico_router)
 
 
 class HealthOut(BaseModel):
