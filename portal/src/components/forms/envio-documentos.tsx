@@ -61,7 +61,7 @@ export function EnvioDocumentos({ token, documentos }: { token: string; document
               <input id={id} type="file" accept={ACEITA} disabled={enviando || completo}
                 aria-describedby={`documentos-regras ${id}-erro`} aria-invalid={s?.erro ? true : undefined}
                 onChange={e => escolher(d.tipo, e)}
-                className="block w-full text-sm file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-xs file:border file:border-ink file:bg-white file:px-4 file:font-medium disabled:opacity-60" />
+                className="block w-full text-sm file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-xs file:border file:border-ink file:bg-fundo file:px-4 file:font-medium file:text-ink disabled:opacity-60" />
               {s?.progresso != null && <progress max={100} value={s.progresso} aria-label={`Envio de ${nomeDocumento(d.tipo)}`} className="h-2 w-full" />}
               {(s?.enviados ?? 0) > 0 && <p className="text-sm text-ink-2">{s!.enviados} de {d.max} {d.max > 1 ? "arquivos recebidos" : "arquivo recebido"}.</p>}
               <p id={`${id}-erro`} role={s?.erro ? "alert" : undefined} className="text-sm font-medium text-danger">{s?.erro}</p>

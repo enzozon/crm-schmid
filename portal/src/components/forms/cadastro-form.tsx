@@ -52,7 +52,7 @@ const steps = [
 
 const hintClass = "text-sm leading-6 text-muted";
 const choiceClass = "mt-0.5 size-5 shrink-0";
-const optionClass = "flex min-h-12 cursor-pointer items-start gap-3 rounded-xs border border-line bg-white px-3 py-3 text-[0.9375rem] leading-6 transition-colors hover:border-field has-[:checked]:border-ink has-[:checked]:bg-mist";
+const optionClass = "flex min-h-12 cursor-pointer items-start gap-3 rounded-xs border border-line bg-fundo px-3 py-3 text-[0.9375rem] leading-6 transition-colors hover:border-field has-[:checked]:border-ink has-[:checked]:bg-mist";
 
 type Errors = Record<string, string>;
 const ErrorsContext = createContext<Errors>({});
@@ -377,7 +377,7 @@ export function CadastroForm() {
                 <legend className="text-[0.9375rem] font-semibold text-ink">A corretora é optante pelo Simples?{!(exigido("simples") || exigido("aliquota_iss")) && <span className="font-normal text-muted"> (opcional)</span>}</legend>
                 <div className="flex flex-wrap gap-2">
                   {([["sim", "Sim"], ["nao", "Não"]] as const).map(([valor, texto]) => (
-                    <label key={valor} className="flex min-h-12 min-w-28 cursor-pointer items-center gap-3 rounded-xs border border-line bg-white px-4 text-[0.9375rem] hover:border-field has-[:checked]:border-ink has-[:checked]:bg-mist">
+                    <label key={valor} className="flex min-h-12 min-w-28 cursor-pointer items-center gap-3 rounded-xs border border-line bg-fundo px-4 text-[0.9375rem] hover:border-field has-[:checked]:border-ink has-[:checked]:bg-mist">
                       <input className="size-5" type="radio" name="simples" value={valor} required={exigido("simples") || exigido("aliquota_iss")} onChange={() => setSimples(valor)} />
                       {texto}
                     </label>
@@ -396,7 +396,7 @@ export function CadastroForm() {
                 <p id="pagamento-hint" className={hintClass}>Conta bancária da corretora ou chave PIX.</p>
                 <div className="flex flex-wrap gap-2">
                   {([["conta", "Conta bancária"], ["pix", "PIX"]] as const).map(([valor, texto]) => (
-                    <label key={valor} className="flex min-h-12 cursor-pointer items-center gap-3 rounded-xs border border-line bg-white px-4 text-[0.9375rem] hover:border-field has-[:checked]:border-ink has-[:checked]:bg-mist">
+                    <label key={valor} className="flex min-h-12 cursor-pointer items-center gap-3 rounded-xs border border-line bg-fundo px-4 text-[0.9375rem] hover:border-field has-[:checked]:border-ink has-[:checked]:bg-mist">
                       <input className="size-5" type="radio" name="pagamento" value={valor} checked={pagamento === valor} onChange={() => setPagamento(valor)} />
                       {texto}
                     </label>
@@ -413,7 +413,7 @@ export function CadastroForm() {
                   <div key="pagamento-pix" className="grid gap-5 sm:grid-cols-2">
                     <div key="pix_tipo" className="min-w-0 space-y-2">
                       <Label htmlFor="pix_tipo">Tipo de chave</Label>
-                      <select id="pix_tipo" name="pix_tipo" required className="h-12 w-full rounded-xs border border-field bg-white px-4 text-base text-ink focus-visible:border-ink focus-visible:shadow-[0_0_0_3px_rgba(252,196,0,.45)] focus-visible:outline-none aria-[invalid=true]:border-danger"
+                      <select id="pix_tipo" name="pix_tipo" required className="h-12 w-full rounded-xs border border-field bg-fundo px-4 text-base text-ink focus-visible:border-ink focus-visible:shadow-[0_0_0_3px_rgba(252,196,0,.45)] focus-visible:outline-none aria-[invalid=true]:border-danger"
                         aria-invalid={errors.pix_tipo ? true : undefined} aria-describedby={errors.pix_tipo ? "pix_tipo-erro" : undefined} defaultValue="">
                         <option value="" disabled>Escolha</option>
                         {pixTipos.map(([valor, texto]) => <option key={valor} value={valor}>{texto}</option>)}
@@ -500,7 +500,7 @@ function CadastroEnviado({ protocolo, link, token, documentos, titulo }: { proto
     <div className="mx-auto max-w-2xl space-y-6">
       <h2 ref={titulo} tabIndex={-1} className="t-h2">Recebemos o seu cadastro</h2>
       <p className="t-lead">Protocolo <strong className="font-mono">{protocolo}</strong>. A equipe da Schmid confere os dados e entra em contato.</p>
-      <div className="space-y-3 rounded-xs border border-brand bg-white px-5 py-4">
+      <div className="space-y-3 rounded-xs border border-brand bg-fundo px-5 py-4">
         <p className="font-semibold text-ink">Guarde este link: ele aparece só agora.</p>
         <p className={hintClass}>Com ele você adiciona outras seguradoras ao mesmo cadastro nos próximos 30 dias. Não compartilhe.</p>
         <Label htmlFor="link-completar">Link para completar o cadastro</Label>

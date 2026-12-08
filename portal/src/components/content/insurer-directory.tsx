@@ -90,13 +90,13 @@ export function InsurerDirectory() {
         {coverageFilters.map(option => <button key={option.value} type="button" aria-pressed={filter === option.value}
           onClick={() => setFilter(option.value)}
           className={cn("min-h-10 cursor-pointer rounded-xs border px-3 py-2 text-sm font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-ink focus-visible:ring-offset-2",
-            filter === option.value ? "border-ink bg-ink text-white" : "border-line bg-white text-ink-2 hover:border-brand-ink hover:bg-mist")}>
+            filter === option.value ? "border-tinta bg-tinta text-fundo" : "border-line bg-fundo text-ink-2 hover:border-brand-ink hover:bg-mist")}>
           {option.label}
         </button>)}
       </div>
       <p className="text-sm text-muted" role="status">{visible.length} {visible.length === 1 ? "empresa encontrada" : "empresas encontradas"}</p>
     </div>
-    {!visible.length && <div className="border border-line bg-white p-6">
+    {!visible.length && <div className="border border-line bg-fundo p-6">
       <p className="font-semibold">Nenhuma empresa corresponde à busca.</p>
       <Button className="mt-3" variant="outline" size="sm" onClick={() => { setQuery(""); setFilter("all"); }}>Limpar filtros</Button>
     </div>}
@@ -107,9 +107,11 @@ export function InsurerDirectory() {
           aria-haspopup="dialog"
           aria-controls={id}
           onClick={event => openProfile(event, item)}
-          className="group flex h-full min-h-40 w-full cursor-pointer flex-col items-center justify-between gap-3 border border-line bg-white p-3 text-center outline-none transition-colors hover:border-brand hover:bg-mist focus-visible:ring-2 focus-visible:ring-brand-ink focus-visible:ring-offset-2 sm:p-4"
+          className="group flex h-full min-h-40 w-full cursor-pointer flex-col items-center justify-between gap-3 border border-line bg-fundo p-3 text-center outline-none transition-colors hover:border-brand hover:bg-mist focus-visible:ring-2 focus-visible:ring-brand-ink focus-visible:ring-offset-2 sm:p-4"
         >
-          <Image src={partnerLogos[item.brand]} alt="" width={156} height={56} sizes="132px" className="h-14 w-full max-w-[132px] object-contain" />
+          <span className="flex h-16 w-full items-center justify-center rounded-xs bg-white px-2">
+            <Image src={partnerLogos[item.brand]} alt="" width={156} height={56} sizes="132px" className="h-12 w-full max-w-[132px] object-contain" />
+          </span>
           <span className="text-sm font-bold text-ink sm:text-base">{item.name}</span>
           <span className="inline-flex items-center gap-1 text-xs font-semibold text-brand-ink">
             Ver ramos <ChevronRight className="size-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
@@ -125,7 +127,7 @@ export function InsurerDirectory() {
       aria-describedby={profile ? id + "-description" : undefined}
       onClick={event => { if (event.target === event.currentTarget) dialog.current?.close(); }}
       onClose={() => { setProfile(null); trigger.current?.focus(); }}
-      className="m-auto max-h-[calc(100dvh_-_2rem)] w-[calc(100%_-_2rem)] max-w-2xl overflow-y-auto border border-line bg-white p-0 text-ink shadow-2xl backdrop:bg-ink/65 sm:max-h-[calc(100dvh_-_4rem)]"
+      className="m-auto max-h-[calc(100dvh_-_2rem)] w-[calc(100%_-_2rem)] max-w-2xl overflow-y-auto border border-line bg-fundo p-0 text-ink shadow-2xl backdrop:bg-black/65 sm:max-h-[calc(100dvh_-_4rem)]"
     >
       {profile && <div className="border-t-4 border-brand p-5 sm:p-8">
         <div className="flex items-start justify-between gap-4">
@@ -199,7 +201,7 @@ export function InsurerDirectory() {
       aria-labelledby={id + "-external-title"}
       aria-describedby={id + "-external-description"}
       onClose={() => setDestination(null)}
-      className="m-auto w-[calc(100%_-_2rem)] max-w-md border border-line bg-white p-0 text-ink shadow-2xl backdrop:bg-ink/65"
+      className="m-auto w-[calc(100%_-_2rem)] max-w-md border border-line bg-fundo p-0 text-ink shadow-2xl backdrop:bg-black/65"
     >
       {destination && profile && <div className="border-t-4 border-brand p-5 sm:p-7">
         <h2 id={id + "-external-title"} className="text-xl font-bold">Abrir site externo?</h2>

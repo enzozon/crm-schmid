@@ -8,7 +8,7 @@ import { EnvioDocumentos } from "@/components/forms/envio-documentos";
 import { ITENS_ACEITE, montarAceite, textoCiencia, type Documento } from "@/lib/cadastro";
 import { ErroPublico, publico, type SeguradoraPublica } from "@/lib/publico";
 
-const optionClass = "flex min-h-12 cursor-pointer items-start gap-3 rounded-xs border border-line bg-white px-3 py-3 text-[0.9375rem] leading-6 transition-colors hover:border-field has-[:checked]:border-ink has-[:checked]:bg-mist";
+const optionClass = "flex min-h-12 cursor-pointer items-start gap-3 rounded-xs border border-line bg-fundo px-3 py-3 text-[0.9375rem] leading-6 transition-colors hover:border-field has-[:checked]:border-ink has-[:checked]:bg-mist";
 
 type Estado = "lendo" | "invalido" | "fora" | "pronto" | "enviado";
 
