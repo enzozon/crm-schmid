@@ -12,6 +12,7 @@ from sqlalchemy import RowMapping, text
 from sqlalchemy.exc import DBAPIError
 
 from app.auth.deps import DbDep, UsuarioAtual, erros_de_negocio, exige_papel
+from app.base_corretores.importador import _hash
 from app.corretores import schemas as s
 
 PAPEIS_INTERNOS = ("gestor", "administrativo", "comercial")
@@ -142,6 +143,11 @@ def criar(dados: s.CorretorCriar, usuario: InternoDep, db: DbDep) -> s.Corretor:
         novo = db.execute(
             text(f"INSERT INTO corretores ({colunas}) VALUES ({valores}) RETURNING id"), campos
         ).scalar_one()
+        for campo in ("documento", "nome"):
+            db.execute(
+                text("SELECT public.corretor_registrar_procedencia(:id, :campo, :hash, 'manual')"),
+                {"id": novo, "campo": campo, "hash": _hash(campos[campo])},
+            )
     return _buscar(db, novo)
 
 
