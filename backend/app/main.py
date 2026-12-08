@@ -392,7 +392,7 @@ class CorsPorCaminho:
             allow_origins=[portal] if portal else [],
             allow_credentials=False,
             allow_methods=["GET", "POST"],
-            allow_headers=["Content-Type", "X-Turnstile-Token"],
+            allow_headers=["Content-Type", "X-Turnstile-Token", "X-Completar-Token"],
             expose_headers=["Retry-After", "X-Request-ID"],
             max_age=600,
         )

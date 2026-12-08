@@ -390,3 +390,19 @@ def test_expurgo_reconcilia_orfaos_velhos(
     assert expurgar(owner_engine) == (0, 2)
     assert not velho.exists() and not resto.exists() and novo.exists()
     assert len(linhas(owner_engine)) == 1  # o documento com linha fica
+
+
+def test_preflight_libera_o_cabecalho_do_token() -> None:
+    from tests.test_publico_pedido import PORTAL
+
+    resposta = TestClient(app).options(
+        "/publico/documentos",
+        headers={
+            "Origin": PORTAL,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type,x-completar-token,x-turnstile-token",
+        },
+    )
+    assert resposta.status_code == 200
+    assert "x-completar-token" in resposta.headers["access-control-allow-headers"].lower()
+    assert "access-control-allow-credentials" not in resposta.headers
