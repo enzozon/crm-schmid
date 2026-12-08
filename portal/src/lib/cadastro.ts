@@ -88,19 +88,80 @@ export async function sha256Hex(texto: string) {
 }
 
 export async function montarAceite(escolhidas: { seguradora: string; nome: string }[]) {
+  const seguradorasCiencia = escolhidas.map(s => s.seguradora);
   return {
     termo_versao: TERMO_VERSAO,
     itens: ITENS_ACEITE.map(i => i.codigo),
     texto_sha256: await sha256Hex(textoAceite(escolhidas.map(s => s.nome))),
-    seguradoras_ciencia: escolhidas.map(s => s.seguradora),
+    seguradoras_ciencia: seguradorasCiencia,
   };
 }
 
-/** "R$ 1.234,56" -> 1234.56; vazio ou inválido -> null. */
+export type Preenchidos = Record<string, string>;
+
+/**
+ * Autopreenchimento amarrado ao CNPJ consultado: troca só o campo vazio ou que ainda tem o valor
+ * autopreenchido antes (edição manual fica). `novos` vazio limpa o que veio do CNPJ anterior.
+ */
+export function trocarPreenchidos(atuais: Record<string, string>, anteriores: Preenchidos, novos: Record<string, string | null | undefined>) {
+  const valores: Record<string, string> = {};
+  const preenchidos: Preenchidos = {};
+  for (const nome of new Set([...Object.keys(anteriores), ...Object.keys(novos)])) {
+    const atual = atuais[nome] ?? "";
+    if (atual.trim() && atual !== anteriores[nome]) continue;
+    const novo = novos[nome] ?? "";
+    valores[nome] = novo;
+    if (novo) preenchidos[nome] = novo;
+  }
+  return { valores, preenchidos };
+}
+
+/**
+ * Estado do autopreenchimento do formulário: guarda o CNPJ digitado e o que veio da consulta.
+ * Resposta de um CNPJ que não é mais o digitado é descartada (null); trocar o CNPJ limpa o que
+ * veio do anterior, sem tocar no que a pessoa editou.
+ */
+export function autopreenchimentoPorCnpj() {
+  let atual = "";
+  let geracao = 0;
+  let preenchidos: Preenchidos = {};
+  const aplicar = (campos: Record<string, string>, novos: Record<string, string | null | undefined>) => {
+    const r = trocarPreenchidos(campos, preenchidos, novos);
+    preenchidos = r.preenchidos;
+    return r.valores;
+  };
+  return {
+    /** Só a consulta mais recente pode aplicar resultado, erro ou resetar o CAPTCHA. */
+    iniciouConsulta() {
+      const consulta = ++geracao;
+      return () => consulta === geracao;
+    },
+    /** CNPJ digitado mudou: valores a gravar nos campos (vazio se nada mudou). */
+    digitou(cnpj: string, campos: Record<string, string>) {
+      const novo = soDigitos(cnpj);
+      if (novo === atual) return {};
+      atual = novo;
+      geracao++;
+      return aplicar(campos, {});
+    },
+    /** Resposta da consulta de `consultado`: null se o CNPJ digitado já é outro. */
+    respondeu(consultado: string, campos: Record<string, string>, novos: Record<string, string | null | undefined>) {
+      return soDigitos(consultado) === atual ? aplicar(campos, novos) : null;
+    },
+  };
+}
+
+const MILHAR_BR = /^-?[1-9]\d{0,2}(\.\d{3})+$/;
+
+/** Número brasileiro ("R$ 1.234,56" -> 1234.56; "R$ 100.000" -> 100000); aceita decimal com ponto de input number ("2.5"). */
 export function numero(valor: FormDataEntryValue | null) {
   const texto = typeof valor === "string" ? valor.replace(/[^\d,.-]/g, "") : "";
   if (!texto) return null;
-  const normal = texto.includes(",") ? texto.replace(/\./g, "").replace(",", ".") : texto;
+  const normal = texto.includes(",")
+    ? texto.replace(/\./g, "").replace(",", ".")
+    : MILHAR_BR.test(texto)
+      ? texto.replace(/\./g, "")
+      : texto;
   const n = Number(normal);
   return Number.isFinite(n) ? n : null;
 }
@@ -142,6 +203,18 @@ export function montarPedido(form: FormData, extras: {
       : { banco_codigo: texto(form, "banco_codigo"), agencia: texto(form, "agencia"), conta: texto(form, "conta"), digito: texto(form, "digito") },
     aceite: extras.aceite,
   };
+}
+
+/** Captura os dados do envio antes de aguardar o cálculo do hash. */
+export async function prepararPedido(
+  root: HTMLFormElement,
+  extras: Omit<Parameters<typeof montarPedido>[1], "aceite">,
+  escolhidas: Parameters<typeof montarAceite>[0],
+) {
+  const form = new FormData(root);
+  const snapshot = { ...extras, seguradoras: [...extras.seguradoras] };
+  const aceite = await montarAceite(escolhidas);
+  return montarPedido(form, { ...snapshot, aceite });
 }
 
 /** Campo do 422 do servidor -> nome do campo no formulário. */

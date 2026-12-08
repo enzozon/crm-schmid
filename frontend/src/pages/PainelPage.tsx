@@ -53,7 +53,7 @@ export function PainelPage() {
   const [ultimoAcesso, setUltimoAcesso] = useState<PainelUltimoAcessoItem[]>([]);
 
   const [settledPeriodoKey, setSettledPeriodoKey] = useState<string | null>(null);
-  const [ultimoLoaded, setUltimoLoaded] = useState(false);
+  const [settledUltimoKey, setSettledUltimoKey] = useState<number | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
 
   const isForbidden = !isGestor || forbidden;
@@ -142,7 +142,7 @@ export function PainelPage() {
       })
       .finally(() => {
         if (!active) return;
-        setUltimoLoaded(true);
+        setSettledUltimoKey(reloadKey);
       });
 
     return () => {
@@ -152,7 +152,8 @@ export function PainelPage() {
   }, [isGestor, reloadKey, handleUnauthorized]);
 
   const loadingPeriodo = settledPeriodoKey !== periodoKey;
-  const loadingInicial = (loadingPeriodo && resumo === null) || (!ultimoLoaded && resumo === null);
+  const loadingUltimo = settledUltimoKey !== reloadKey;
+  const loadingInicial = (loadingPeriodo && resumo === null) || (loadingUltimo && resumo === null);
 
   const acessosOption = useMemo<EChartsCoreOption>(() => {
     void theme;
@@ -353,7 +354,11 @@ export function PainelPage() {
               </div>
             </div>
 
-            {ultimoAcesso.length === 0 ? (
+            {loadingUltimo && ultimoAcesso.length === 0 ? (
+              <div className="empty-state" role="status" aria-live="polite">
+                <p className="empty-desc">Carregando último acesso…</p>
+              </div>
+            ) : ultimoAcesso.length === 0 ? (
               <div className="empty-state">
                 <p className="empty-desc">Nenhum usuário encontrado.</p>
               </div>

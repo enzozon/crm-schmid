@@ -75,8 +75,8 @@ http://:8080 {
 			resp_headers delete
 			request>remote_ip delete
 			request>remote_port delete
-			# sem query; caminho recusado de /api/publico/* (pode trazer CNPJ) vira só "?_"
-			request>uri regexp (?i)^/api/publico(/.*)?$|\?.* ?_
+			# Mascara downloads, caminhos codificados, pedidos públicos e queries.
+			request>uri regexp (?i)^/api/publico(/.*)?$|^/api/cadastros/documentos/baixar/.*$|^[^?]*%.*$|\?.* ?_
 			request>client_ip ip_mask 24 48
 		}
 	}

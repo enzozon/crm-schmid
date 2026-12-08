@@ -1,8 +1,8 @@
 import { erroSegundoFator } from '../auth/SegundoFator';
-import { apiFetch } from '../api/client';
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
   ApiError,
+  apiFetch,
   atualizarUsuario,
   criarConvite,
   criarConviteCorretor,
@@ -59,17 +59,30 @@ function formatExpiration(isoString: string): string {
   return DATE_TIME_BR.format(date);
 }
 
-const DOMINIO_EMAIL_INTERNO_PADRAO = 'tschmid.com.br';
-
-function extrairDominioNaoPermitido(detail: string | undefined): string | null {
-  if (!detail || !/dominio_nao_permitido/i.test(detail)) {
+function normalizarDominio(valor: string | undefined): string | null {
+  if (!valor) {
     return null;
   }
-  const resto = detail.replace(/dominio_nao_permitido/i, '');
+  const limpo = valor.trim().replace(/^@+/, '');
+  return limpo.length > 0 ? limpo : null;
+}
+
+function mensagemDominioNaoPermitido(erro: ApiError): string | null {
+  if (!erro.detail || !/dominio_nao_permitido/i.test(erro.detail)) {
+    return null;
+  }
+  const dominioDoCampo = normalizarDominio(erro.dominio);
+  if (dominioDoCampo) {
+    return `Só e-mails @${dominioDoCampo} podem ser convidados para a equipe interna.`;
+  }
+  const resto = erro.detail.replace(/dominio_nao_permitido/i, '');
   const match = /@?([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+)/i.exec(
     resto,
   );
-  return match?.[1] ?? DOMINIO_EMAIL_INTERNO_PADRAO;
+  if (match?.[1]) {
+    return `Só e-mails @${match[1]} podem ser convidados para a equipe interna.`;
+  }
+  return 'Só e-mails do domínio interno permitido podem ser convidados para a equipe interna.';
 }
 
 const ESTADO_BADGE_CLASS: Record<EstadoUsuario, string> = {
@@ -365,14 +378,10 @@ export function UsersPage() {
         if (error.status === 409) {
           setInviteError('Já existe um usuário cadastrado com este e-mail.');
         } else if (error.status === 422) {
-          const dominioPermitido = extrairDominioNaoPermitido(error.detail);
-          if (dominioPermitido) {
-            setInviteError(
-              `Só e-mails @${dominioPermitido} podem ser convidados para a equipe interna.`,
-            );
-          } else {
-            setInviteError('Verifique os dados informados (nome, e-mail ou papel inválido).');
-          }
+          setInviteError(
+            mensagemDominioNaoPermitido(error) ??
+              'Verifique os dados informados (nome, e-mail ou papel inválido).',
+          );
         } else {
           setInviteError('Não foi possível criar o convite agora. Tente novamente.');
         }
@@ -611,6 +620,11 @@ export function UsersPage() {
               error.detail ?? 'Não é possível desativar o último gestor ativo.',
             );
           }
+        } else if (error.status === 422 && confirmAction.kind === 'reemitir') {
+          setConfirmError(
+            mensagemDominioNaoPermitido(error) ??
+              'Não foi possível concluir a operação. Tente novamente.',
+          );
         } else {
           setConfirmError('Não foi possível concluir a operação. Tente novamente.');
         }

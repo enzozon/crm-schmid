@@ -206,3 +206,10 @@ def test_access_log_sem_uri_bruta(caddy: str) -> None:
     assert texto.count('"logger":"http.log.access') >= 4
     assert CNPJ_FICTICIO not in texto
     assert '"uri":"/api/health?_"' in texto  # o CRM continua registrando o caminho sem query
+
+
+def test_access_log_mascara_token_de_download(caddy: str) -> None:
+    token = "token-ficticio-t133b"
+    for caminho in ("/api/cadastros/documentos/baixar", "/api/c%61dastros/documentos/baixar"):
+        assert _get(caddy, CRM, f"{caminho}/{token}").status_code == 200
+    assert token not in _LOG[-1].read_text()

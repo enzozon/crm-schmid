@@ -1,9 +1,11 @@
 """portal público (spec 017g, F2b3): upload de documentos, leitura auditada e expurgo
 
-Revision ID: 0021
-Revises: 0020
+Revision ID: 0022
+Revises: 0021
 Create Date: 2026-12-08
 
+- cadastro_documento_tipos(uuid, uuid): união dos tipos documentais do pedido.
+- publico_completar_documentos(bytea): validade e tipos exigidos, com seus limites.
 - cadastro_documento_vaga(bytea, text, bigint, boolean): token válido, tipo na união dos
   requisitos do pedido e cotas (max do tipo, 20 arquivos, 60 MB). Interna: ninguém executa
   direto; as publico_* abaixo chamam como dono.
@@ -23,8 +25,8 @@ from pathlib import Path
 
 from alembic import op
 
-revision: str = "0021"
-down_revision: str | None = "0020"
+revision: str = "0022"
+down_revision: str | None = "0021"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -34,46 +36,87 @@ MAX_PEDIDO_ARQUIVOS = 20
 UUID4 = "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
 PUBLICAS = (
     "publico_documento_preparar(bytea, text)",
+    "publico_completar_documentos(bytea)",
     "publico_registrar_documento(bytea, text, text, text, bigint, bytea)",
 )
 VAGA = "cadastro_documento_vaga(bytea, text, bigint, boolean)"
+TIPOS = "cadastro_documento_tipos(uuid, uuid)"
 LER = "cadastro_ler_documento(uuid)"
 EXPURGAR = "cadastro_expurgar_documentos(integer)"
 
 FUNCOES = f"""
+CREATE FUNCTION public.cadastro_documento_tipos(p_tenant uuid, p_pedido uuid)
+RETURNS TABLE (tipo text, maximo integer)
+LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+    SELECT d.tipo,
+           max(CASE WHEN jsonb_typeof(e) = 'object' AND jsonb_typeof(e -> 'max') = 'number'
+                         AND (e ->> 'max') ~ '^[1-9][0-9]{{0,2}}$' THEN (e ->> 'max')::integer
+                    ELSE 1 END)
+      FROM public.pedido_seguradoras s
+      JOIN public.seguradora_config g ON g.tenant_id = s.tenant_id AND g.seguradora = s.seguradora
+     CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(g.requisitos -> 'documentos')
+                    = 'array' THEN g.requisitos -> 'documentos' ELSE '[]'::jsonb END) e
+     CROSS JOIN LATERAL (SELECT CASE jsonb_typeof(e) WHEN 'string' THEN e #>> '{{}}'
+                                WHEN 'object' THEN e ->> 'tipo' END AS tipo) d
+     WHERE s.tenant_id = p_tenant AND s.pedido_id = p_pedido AND d.tipo ~ '^[a-z0-9_]{{1,60}}$'
+     GROUP BY d.tipo;
+$$;
+
+CREATE FUNCTION public.publico_completar_documentos(p_token_hash bytea)
+RETURNS TABLE (expira_em timestamptz, documentos jsonb)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+    RETURN QUERY
+    SELECT c.token_expira_em,
+           coalesce((SELECT jsonb_agg(jsonb_build_object('tipo', d.tipo, 'max', d.maximo)
+                                      ORDER BY d.tipo)
+                       FROM public.cadastro_documento_tipos(c.tenant_id, c.id) d), '[]'::jsonb)
+      FROM public.portal_inquilino p
+      JOIN public.pedidos_cadastro c ON c.tenant_id = p.tenant_id
+     WHERE c.token_hash = p_token_hash
+       AND c.token_revogado_em IS NULL AND c.token_expira_em > now();
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'pedido_invalido' USING ERRCODE = 'P0001', DETAIL = 'token';
+    END IF;
+END;
+$$;
+
 CREATE FUNCTION public.cadastro_documento_vaga(
     p_token_hash bytea, p_tipo text, p_tamanho bigint, p_travar boolean,
     OUT tenant uuid, OUT pedido uuid)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
+    v_cnpj text;
     v_max integer;
     v_tipo integer;
     v_total integer;
     v_bytes bigint;
 BEGIN
-    SELECT c.tenant_id, c.id INTO tenant, pedido
+    SELECT c.tenant_id, c.id, c.cnpj INTO tenant, pedido, v_cnpj
       FROM public.portal_inquilino p
       JOIN public.pedidos_cadastro c ON c.tenant_id = p.tenant_id
-     WHERE c.token_hash = p_token_hash
-       AND c.token_revogado_em IS NULL AND c.token_expira_em > now();
-    IF pedido IS NULL THEN
+     WHERE c.token_hash = p_token_hash;
+    IF NOT FOUND THEN
         RAISE EXCEPTION 'pedido_invalido' USING ERRCODE = 'P0001', DETAIL = 'token';
     END IF;
     IF p_travar THEN
-        PERFORM pg_advisory_xact_lock(hashtextextended(format('documento:%s', pedido), 0));
+        -- Mesma identidade que publico_completar_pedido. Trava a linha antes de medir a validade.
+        PERFORM pg_advisory_xact_lock(
+            hashtextextended(format('cadastro:%s:%s', tenant, v_cnpj), 0));
+        PERFORM 1 FROM public.pedidos_cadastro c
+         WHERE c.tenant_id = tenant AND c.id = pedido AND c.cnpj = v_cnpj FOR UPDATE;
     END IF;
-    -- regra 6 (017f): união das seguradoras do pedido; vale o maior max (texto = 1)
-    SELECT max(CASE WHEN jsonb_typeof(e) = 'object' AND jsonb_typeof(e -> 'max') = 'number'
-                         AND (e ->> 'max') ~ '^[1-9][0-9]{{0,2}}$' THEN (e ->> 'max')::integer
-                    ELSE 1 END)
-      INTO v_max
-      FROM public.pedido_seguradoras s
-      JOIN public.seguradora_config g ON g.tenant_id = s.tenant_id AND g.seguradora = s.seguradora
-     CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(g.requisitos -> 'documentos')
-                    = 'array' THEN g.requisitos -> 'documentos' ELSE '[]'::jsonb END) e
-     WHERE s.tenant_id = tenant AND s.pedido_id = pedido
-       AND CASE jsonb_typeof(e) WHEN 'string' THEN e #>> '{{}}'
-                                WHEN 'object' THEN e ->> 'tipo' END = p_tipo;
+    IF NOT EXISTS (
+        SELECT 1 FROM public.pedidos_cadastro c
+          JOIN public.portal_inquilino p ON p.tenant_id = c.tenant_id
+         WHERE c.tenant_id = tenant AND c.id = pedido AND c.cnpj = v_cnpj
+           AND c.token_hash = p_token_hash AND c.token_revogado_em IS NULL
+           AND c.token_expira_em > clock_timestamp()
+    ) THEN
+        RAISE EXCEPTION 'pedido_invalido' USING ERRCODE = 'P0001', DETAIL = 'token';
+    END IF;
+    SELECT d.maximo INTO v_max FROM public.cadastro_documento_tipos(tenant, pedido) d
+     WHERE d.tipo = p_tipo;
     IF v_max IS NULL THEN
         RAISE EXCEPTION 'pedido_invalido' USING ERRCODE = 'P0001', DETAIL = 'tipo';
     END IF;
@@ -208,9 +251,9 @@ $$;
 
 
 def _inventario() -> str:
-    """Inventário da 0020 com as duas publico_* novas no que o crm_publico executa."""
-    caminho = Path(__file__).with_name("0020_publico_completar.py")
-    spec = importlib.util.spec_from_file_location("migracao_0020", caminho)
+    """Inventário da 0021 com as funções publico_* novas no que o crm_publico executa."""
+    caminho = Path(__file__).with_name("0021_publico_completar.py")
+    spec = importlib.util.spec_from_file_location("migracao_0021", caminho)
     assert spec is not None and spec.loader is not None
     modulo = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(modulo)
@@ -219,7 +262,7 @@ def _inventario() -> str:
     novo = f"'public.publico_completar_pedido(bytea, jsonb)'::regprocedure::text{novas})"
     sql: str = modulo.INVENTARIO
     if sql.count(antigo) != 1:
-        raise RuntimeError("inventário da 0020 mudou: ajuste a 0021")
+        raise RuntimeError("inventário da 0021 mudou: ajuste a 0022")
     return sql.replace(antigo, novo)
 
 
@@ -228,7 +271,7 @@ INVENTARIO = _inventario()
 
 def upgrade() -> None:
     op.execute(FUNCOES)
-    for assinatura in (*PUBLICAS, VAGA, LER, EXPURGAR):
+    for assinatura in (*PUBLICAS, TIPOS, VAGA, LER, EXPURGAR):
         op.execute(f"REVOKE EXECUTE ON FUNCTION public.{assinatura} FROM PUBLIC")
     for assinatura in PUBLICAS:
         op.execute(f"GRANT EXECUTE ON FUNCTION public.{assinatura} TO crm_publico")
@@ -237,5 +280,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    for assinatura in (*PUBLICAS, LER, EXPURGAR, VAGA):
-        op.execute(f"DROP FUNCTION public.{assinatura}")
+    for assinatura in (*PUBLICAS, LER, EXPURGAR, VAGA, TIPOS):
+        op.execute(f"DROP FUNCTION IF EXISTS public.{assinatura}")

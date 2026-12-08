@@ -85,11 +85,11 @@ administrativo conferem e marcam como revisado. A IA nunca preenche nada sem rev
 As duas tabelas têm RLS com `FORCE`. Só o operador (`crm_owner`) tem política; o `crm_app`
 não tem privilégio nenhum e lê só pelas funções abaixo.
 
-**Migração 0022:** cria as tabelas e as funções e amplia o CHECK de
+**Migração 0023:** cria as tabelas e as funções e amplia o CHECK de
 `auditoria_cadastro.acao` com `ler_extracao` e `revisar_extracao`. É reversível. O downgrade
 recusa se houver extrações ou auditoria nova, salvo com `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`.
 
-**Migração 0023:** adiciona número da tentativa, espera por documento e motivo `arquivo`.
+**Migração 0024:** adiciona número da tentativa, espera por documento e motivo `arquivo`.
 
 Funções `SECURITY DEFINER` (EXECUTE só para `crm_app`):
 - `cadastro_ler_extracoes(uuid)`: só gestor e administrativo (`42501` para os outros), pedido

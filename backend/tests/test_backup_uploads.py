@@ -41,6 +41,9 @@ def test_backup_dos_uploads_cifrado_e_restaurado_igual(tmp_path: Path) -> None:
     for tenant in (uuid.uuid4(), uuid.uuid4()):
         pasta = raiz / "uploads" / str(tenant)
         pasta.mkdir(parents=True, mode=0o700)
+        quarentena = pasta / ".quarentena"
+        quarentena.mkdir()
+        (quarentena / "parcial").write_bytes(b"upload ficticio em andamento")
         for i in range(2):
             nome = f"{tenant}/{uuid.uuid4()}"
             originais[nome] = b"%PDF-1.4\n% documento ficticio " + os.urandom(64) + bytes([i])

@@ -81,7 +81,7 @@ uploads_cifrados() {
   local destino=$1
   [[ -r "$AGE_PUB" ]] || falha "sem a chave pública age em $AGE_PUB (veja README-local.md)"
   mkdir -p "$RAIZ/uploads" "$(dirname "$destino")"
-  tar -C "$RAIZ" -cf - uploads | age -R "$AGE_PUB" > "$destino.parcial"
+  tar --ignore-failed-read --exclude=.quarentena -C "$RAIZ" -cf - uploads | age -R "$AGE_PUB" > "$destino.parcial"
   mv -f "$destino.parcial" "$destino"
 }
 

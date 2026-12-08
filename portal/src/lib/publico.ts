@@ -57,6 +57,6 @@ export const publico = {
   criarPedido: (dados: unknown, turnstile: string) =>
     postar<{ protocolo: string; token: string }>("/publico/pedidos", dados, turnstile),
   // token do link "completar" só no corpo (nunca no caminho nem na query)
-  lerCompletar: (token: string) => postar<{ expira_em: string }>("/publico/completar/ler", { token }),
+  lerCompletar: (token: string) => postar<{ expira_em: string; documentos: { tipo: string; max: number }[] }>("/publico/completar/ler", { token }),
   completar: (dados: unknown, turnstile: string) => postar<void>("/publico/completar", dados, turnstile),
 };
