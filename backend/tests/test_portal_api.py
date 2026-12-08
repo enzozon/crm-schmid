@@ -4,6 +4,7 @@ cota 429 e convite de corretor. Usa o cenário de test_portal_db. Só dados fict
 
 import logging
 import re
+import time
 import uuid
 from typing import Any
 from unittest.mock import patch
@@ -152,6 +153,11 @@ def test_cota_429_somando_sessoes(
     auth_engine: Engine,
 ) -> None:
     token = criar_sessao(owner_engine, mundo.tenant, mundo.usuarios["a"])
+    # a cota conta por minuto do relógio do banco: as 31 chamadas não podem cruzar a virada
+    with owner_engine.connect() as conn:
+        segundo = conn.execute(text("SELECT extract(second FROM clock_timestamp())")).scalar_one()
+    if segundo > 40:
+        time.sleep(60.5 - float(segundo))
     with novo_cliente() as segunda:
         segunda.cookies.set(nome_cookie(), token)
         codigos = [
