@@ -128,6 +128,10 @@ interface Opcoes {
   revisar?: () => Response;
   previa?: () => Response;
   robo?: () => Response;
+  finalizacao?: () => Response;
+  canario?: unknown;
+  confirmar?: () => Response;
+  reconciliar?: () => Response;
 }
 
 function mockApi({
@@ -141,6 +145,10 @@ function mockApi({
   revisar,
   previa,
   robo,
+  finalizacao,
+  canario,
+  confirmar,
+  reconciliar,
 }: Opcoes) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = typeof input === 'string' ? input : input.toString();
@@ -169,6 +177,33 @@ function mockApi({
     }
     if (url.endsWith('/previa') && method === 'GET') {
       return previa ? previa() : json(null);
+    }
+    if (url.endsWith('/finalizacao') && method === 'GET') {
+      return finalizacao ? finalizacao() : json(null);
+    }
+    if (url.includes('/cadastros/robo/canario')) {
+      return json(
+        canario ?? {
+          seguradora: 'excelsior',
+          saudavel: true,
+          ultima_execucao: {
+            situacao: 'ok',
+            etapa1_ok: true,
+            fixtures_ok: true,
+            seletores_falhos: [],
+            executado_em: '2026-12-08T11:00:00Z',
+          },
+        },
+      );
+    }
+    if (url.endsWith('/robo/confirmar') && method === 'POST') {
+      return confirmar ? confirmar() : json({}, 500);
+    }
+    if (url.endsWith('/reconciliar') && method === 'POST') {
+      return reconciliar ? reconciliar() : json({}, 500);
+    }
+    if (url.endsWith('/robo') && method === 'PUT') {
+      return json({ seguradora: 'excelsior', versao: 3, envio_real_ativo: false, execucoes_canceladas: 2 });
     }
     if (url.endsWith('/robo') && method === 'POST') {
       return robo ? robo() : json({}, 500);
@@ -595,5 +630,123 @@ describe('Cadastros — robô Excelsior (spec 017i)', () => {
     const spy = await abrirPedido({ papel: 'comercial', detalhe: pronto('comercial'), previa: () => json(EXECUCAO) });
     expect(screen.queryByText('Robô Excelsior')).toBeNull();
     expect(spy.mock.calls.some(([url]) => String(url).includes('/previa'))).toBe(false);
+  });
+});
+
+const FINALIZACAO = {
+  id: 'eeeeeeee-0000-4000-8000-000000000002',
+  situacao: 'envio_indeterminado',
+  motivo: 'sem_protocolo',
+  aprovada_em: '2026-12-08T10:05:00Z',
+  aprovada_por_nome: 'Pessoa Teste',
+  intencao_clique_em: '2026-12-08T10:06:00Z',
+  protocolo_seguradora: null,
+  reconciliada_em: null,
+  criado_em: '2026-12-08T10:05:00Z',
+  concluido_em: '2026-12-08T10:07:00Z',
+};
+
+describe('Cadastros — confirmar envio e reconciliar (spec 017j)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('gestor confirma o envio preso ao hash da prévia', async () => {
+    const spy = await abrirPedido({
+      papel: 'gestor',
+      detalhe: pronto('gestor'),
+      previa: () => json(EXECUCAO),
+      confirmar: () => json({ execucao_id: FINALIZACAO.id }, 202),
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirmar envio' }));
+    const dialogo = await screen.findByRole('dialog');
+    expect(within(dialogo).getByText('abababab')).toBeInTheDocument();
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Confirmar envio' }));
+    await waitFor(() =>
+      expect(
+        spy.mock.calls.some(
+          ([url, init]) =>
+            String(url).endsWith(`/pares/${PAR_ANALISE}/robo/confirmar`) &&
+            init?.method === 'POST' &&
+            String(init.body).includes(EXECUCAO.previa_sha256),
+        ),
+      ).toBe(true),
+    );
+  });
+
+  it('409 da confirmação explica o motivo', async () => {
+    await abrirPedido({
+      papel: 'gestor',
+      detalhe: pronto('gestor'),
+      previa: () => json(EXECUCAO),
+      confirmar: () => json({ detail: 'envio_real_desligado' }, 409),
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirmar envio' }));
+    const dialogo = await screen.findByRole('dialog');
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Confirmar envio' }));
+    expect(await within(dialogo).findByText(/envio real da Excelsior está desligado/)).toBeInTheDocument();
+  });
+
+  it('administrativo não vê "Confirmar envio"', async () => {
+    await abrirPedido({ papel: 'administrativo', detalhe: pronto('administrativo'), previa: () => json(EXECUCAO) });
+    expect(await screen.findByText('Prévia pronta')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Confirmar envio' })).toBeNull();
+  });
+
+  it('canário falhando bloqueia a confirmação e avisa', async () => {
+    await abrirPedido({
+      papel: 'gestor',
+      detalhe: pronto('gestor'),
+      previa: () => json(EXECUCAO),
+      canario: { seguradora: 'excelsior', saudavel: false, ultima_execucao: null },
+    });
+    expect(await screen.findByText(/o canário ainda não rodou/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Confirmar envio' })).toBeNull();
+  });
+
+  it('gestor reconcilia o envio indeterminado com relato obrigatório', async () => {
+    let enviado = '';
+    await abrirPedido({
+      papel: 'gestor',
+      detalhe: () =>
+        json({ ...pedido('gestor'), pares: [par(PAR_ANALISE, 'excelsior', 'envio_indeterminado')] }),
+      finalizacao: () => json(FINALIZACAO),
+      reconciliar: () => json({}, 200),
+    });
+    expect(await screen.findByText('Envio indeterminado')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Reconciliar' }));
+    const dialogo = await screen.findByRole('dialog');
+    fireEvent.click(within(dialogo).getByLabelText(/Não foi enviado/));
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Reconciliar' }));
+    expect(await within(dialogo).findByText(/Descreva o que foi conferido/)).toBeInTheDocument();
+    const spy = vi.mocked(globalThis.fetch);
+    fireEvent.change(within(dialogo).getByLabelText('O que foi conferido na Excelsior'), {
+      target: { value: 'Conferi no site: não chegou.' },
+    });
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Reconciliar' }));
+    await waitFor(() => {
+      const chamada = spy.mock.calls.find(([url]) => String(url).endsWith('/reconciliar'));
+      enviado = String(chamada?.[1]?.body ?? '');
+      expect(enviado).toContain('pronto_para_envio');
+    });
+    expect(enviado).toContain('não chegou');
+  });
+
+  it('configuração: gestor desliga o envio real e vê as canceladas', async () => {
+    window.history.replaceState(null, '', '/cadastros/configuracao');
+    mockApi({ papel: 'gestor' });
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Ligar envio real' }));
+    const dialogo = await screen.findByRole('dialog');
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Ligar' }));
+    expect(await screen.findByText(/Envios cancelados na fila: 2/)).toBeInTheDocument();
+  });
+
+  it('configuração: comercial não vê o liga/desliga', async () => {
+    window.history.replaceState(null, '', '/cadastros/configuracao');
+    mockApi({ papel: 'comercial' });
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Excelsior' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /envio real/ })).toBeNull();
   });
 });

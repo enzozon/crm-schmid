@@ -243,6 +243,7 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
               onUnauthorized={handleUnauthorized}
               onStatus={() => setDialogo({ tipo: 'status', parId: par.id })}
               onAviso={() => setDialogo({ tipo: 'aviso', parId: par.id })}
+              onRecarregar={recarregar}
             />
           ))}
           <section className="surface-card" aria-labelledby="sec-aceite">
@@ -379,12 +380,14 @@ function ParCard({
   onUnauthorized,
   onStatus,
   onAviso,
+  onRecarregar,
 }: {
   par: ParDetalhado;
   podeEditar: boolean;
   onUnauthorized: () => void;
   onStatus: () => void;
   onAviso: () => void;
+  onRecarregar: () => void;
 }) {
   const marca = obterMarcaSeguradora(par.seguradora);
   const tituloId = `par-${par.id}`;
@@ -430,7 +433,12 @@ function ParCard({
       </dl>
 
       {podeEditar && par.seguradora === 'excelsior' ? (
-        <RoboExcelsior parId={par.id} status={par.status} onUnauthorized={onUnauthorized} />
+        <RoboExcelsior
+          parId={par.id}
+          status={par.status}
+          onUnauthorized={onUnauthorized}
+          onRecarregar={onRecarregar}
+        />
       ) : null}
 
       <ol className="cad-historico" aria-label={`Histórico — ${marca.nome}`}>

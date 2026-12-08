@@ -10,7 +10,8 @@ import { CadastrosSubnav } from '../../components/cadastros/status';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { useRouter } from '../../router';
 import { obterMarcaSeguradora } from '../../utils/seguradoras';
-import { listarConfig, salvarConfig, type ConfigSeguradora } from './api';
+import { ModalDialog } from '../../components/ModalDialog';
+import { alterarEnvioReal, listarConfig, salvarConfig, type ConfigSeguradora } from './api';
 
 interface Requisitos {
   campos: string[];
@@ -239,6 +240,10 @@ function ConfigCard({
         </div>
       ) : null}
 
+      {editavel && cfg.seguradora === 'excelsior' ? (
+        <EnvioReal cfg={cfg} onSalvo={onSalvo} onUnauthorized={onUnauthorized} />
+      ) : null}
+
       {editando ? (
         <form className="form-stack" onSubmit={onSubmit} noValidate>
           {erro ? (
@@ -335,5 +340,107 @@ function ConfigCard({
         </div>
       )}
     </section>
+  );
+}
+
+// Spec 017j: só o gestor liga o envio real; desligar vale na hora e cancela a fila do robô.
+function EnvioReal({
+  cfg,
+  onSalvo,
+  onUnauthorized,
+}: {
+  cfg: ConfigSeguradora;
+  onSalvo: () => void;
+  onUnauthorized: () => void;
+}) {
+  const [aberto, setAberto] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const [feito, setFeito] = useState<string | null>(null);
+  const ligar = !cfg.envio_real_ativo;
+
+  async function aplicar() {
+    setEnviando(true);
+    setErro(null);
+    try {
+      const r = await alterarEnvioReal(cfg.seguradora, ligar);
+      setFeito(
+        r.envio_real_ativo
+          ? 'Envio real ligado. Prepare de novo as prévias antes de confirmar.'
+          : `Envio real desligado. Envios cancelados na fila: ${r.execucoes_canceladas}.`,
+      );
+      setAberto(false);
+      onSalvo();
+    } catch (error: unknown) {
+      if (error instanceof ApiError && error.status === 401) {
+        onUnauthorized();
+        return;
+      }
+      setErro(mensagemErro(error, ligar ? 'ligar o envio real' : 'desligar o envio real'));
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  return (
+    <div className="cad-acoes-form">
+      {feito ? (
+        <div className="alert alert-success" role="status">
+          {IconCheck}
+          <span>{feito}</span>
+        </div>
+      ) : null}
+      <button
+        type="button"
+        className={ligar ? 'btn btn-secondary btn-sm' : 'btn btn-danger btn-sm'}
+        onClick={() => {
+          setErro(null);
+          setAberto(true);
+        }}
+      >
+        {ligar ? 'Ligar envio real' : 'Desligar envio real'}
+      </button>
+      {aberto ? (
+        <ModalDialog
+          open
+          title={ligar ? 'Ligar envio real do robô' : 'Desligar envio real do robô'}
+          description={
+            ligar
+              ? 'O robô passa a poder clicar em Finalizar no site da seguradora depois do "Confirmar envio".'
+              : 'Vale na hora: os envios na fila que ainda não clicaram são cancelados.'
+          }
+          onClose={() => setAberto(false)}
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setAberto(false)}
+                disabled={enviando}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={enviando}
+                aria-busy={enviando}
+                onClick={() => void aplicar()}
+              >
+                {ligar ? 'Ligar' : 'Desligar'}
+              </button>
+            </>
+          }
+        >
+          {erro ? (
+            <div className="alert alert-error" role="alert">
+              {IconAlert}
+              <span>{erro}</span>
+            </div>
+          ) : null}
+          <p>A mudança gera uma versão nova da configuração e fica na auditoria.</p>
+        </ModalDialog>
+      ) : null}
+    </div>
   );
 }
