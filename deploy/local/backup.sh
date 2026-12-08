@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Backup diário da produção local (spec 014, Fase 1). Chamado pelo crm-backup.timer:
 #   pg_dump -Fc crm_producao | age -R <chave pública> > ~/.local/state/crm/backup/AAAA-MM-DD.dump.age
+# Uploads do cadastro (spec 017g) vão num segundo arquivo: AAAA-MM-DD.uploads.tar.age.
 # Mantém as 7 cópias diárias mais recentes. A chave privada fica só com o Enzo, fora do notebook.
 # shellcheck source=comum.sh source-path=SCRIPTDIR
 . "$(dirname "$0")/comum.sh"
@@ -17,6 +18,12 @@ arquivo="$BACKUPS/$(date +%F).dump.age"
 dump_cifrado "$BANCO" "$arquivo"
 info "backup cifrado: $arquivo ($(stat -c %s "$arquivo") bytes)"
 mantem_ultimos 7 '????-??-??.dump.age'
+
+# documentos do cadastro (spec 017g): backup cifrado próprio, separado do dump
+uploads="$BACKUPS/$(date +%F).uploads.tar.age"
+uploads_cifrados "$uploads"
+info "uploads cifrados: $uploads ($(stat -c %s "$uploads") bytes)"
+mantem_ultimos 7 '????-??-??.uploads.tar.age'
 
 # Cópia fora do notebook (opcional): pasta do Google Drive para computador, caminho Windows numa
 # linha em ~/.config/crm/backup-destino-windows (ex.: G:\Meu Drive\backups_schmid). Vai cifrada.

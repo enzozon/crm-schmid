@@ -238,6 +238,9 @@ está numa revisão que esse release não conhece. Se mudar algo em `deploy/loca
 - O `crm-backup.timer` roda o `backup.sh` todo dia às 12:30. Se o notebook estiver desligado
   nesse horário, ele roda no próximo boot. O backup vai para
   `~/.local/state/crm/backup/AAAA-MM-DD.dump.age` (guarda 7 cópias).
+- Os documentos do cadastro (`~/.local/state/crm/uploads`, spec 017g) vão num backup cifrado
+  próprio, com a mesma chave: `backup/AAAA-MM-DD.uploads.tar.age` (guarda 7). A cópia para o
+  Google Drive leva só o dump; os uploads vão para o HD externo junto com a pasta `backup/`.
 - Rodar na hora: `systemctl --user start crm-backup.service`.
 - Ver a última execução: `journalctl --user -u crm-backup -n 5`.
 - Cópia fora do notebook: com o Google Drive para computador aberto, crie a pasta de destino e grave o caminho
@@ -255,6 +258,18 @@ Para restaurar, use sempre um banco **novo**, com a chave privada vinda do pendr
 
 O script imprime as contagens por tabela. Para o teste de restauração, confira e apague o banco
 (`dropdb -h ~/.local/run/postgresql crm_restaurado_teste`).
+
+Os uploads voltam sempre num diretório **novo**:
+
+```bash
+~/.local/state/crm/deploy/restaurar.sh --uploads ~/.local/state/crm/backup/AAAA-MM-DD.uploads.tar.age \
+  /caminho/no/pendrive/crm-backup.key /tmp/uploads-restaurados
+```
+
+Para usar na produção, pare a `crm-api`, troque `~/.local/state/crm/uploads` pelo
+`uploads/` restaurado e rode `uv run python -m app.cadastros.expurgo` (a exclusão por retenção é
+refeita depois de restaurar, regra 16 da spec 017). O teste automático está em
+`backend/tests/test_backup_uploads.py`.
 
 Para trocar a produção por um backup, siga esta ordem:
 
