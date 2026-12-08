@@ -135,7 +135,7 @@ function Step({ index, title, children }: { index: number; title: string; childr
   return (
     <section id={id} aria-labelledby={id + "-titulo"} className="scroll-mt-40 border-t-2 border-ink pt-6 lg:scroll-mt-28">
       <h2 id={id + "-titulo"} className="t-h3 flex items-center gap-3">
-        <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-xs bg-brand text-sm font-bold text-ink">{index + 1}</span>
+        <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-xs bg-acao text-sm font-bold text-acao-tinta">{index + 1}</span>
         {title}
       </h2>
       <div className="mt-6">{children}</div>

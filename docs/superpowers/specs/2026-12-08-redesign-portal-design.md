@@ -37,7 +37,8 @@ O que conta como sucesso: aumentar a **taxa de cadastros concluídos** e o núme
    - Ação: `#FCC400`, do logo. O hover vem do token atual.
    - Um dourado mais fechado aparece só em brilhos, bordas iluminadas e detalhes. O construtor define o tom, com contraste AA.
    - O fundo escuro é quase preto com um toque azul, mais profundo que o `#1E2430` atual.
-5. **Tipografia.**
+5. **Tipografia.** Fonte escolhida: **Bricolage Grotesque** (opção A). O usuário delegou a escolha ao orquestrador em 08/12, que optou por ela porque combina tecnologia e calor humano, enquanto a Fraunces puxa para o institucional clássico. A Fraunces e o seletor `?fonte=` saem na Tarefa 6.
+   
    - O texto continua em Public Sans.
    - O título troca por uma fonte display com mais personalidade, gratuita e via `next/font`. Duas opções vão lado a lado na prévia, e o usuário escolhe.
 6. **Tom de voz.** Próximo e direto, como um colega de mercado. Frases curtas e nada de jargão. Exemplo: "A gente cadastra sua corretora em 14 seguradoras. Sem custo."

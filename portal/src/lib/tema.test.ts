@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CHAVE_TEMA, gravarTema, lerTema, temaInicial } from "./tema";
+import { CHAVE_TEMA, SCRIPT_TEMA_INICIAL, gravarTema, lerTema, temaInicial } from "./tema";
 
 describe("temaInicial", () => {
   it("usa o tema do aparelho quando não há valor salvo", () => {
@@ -68,5 +68,23 @@ describe("lerTema e gravarTema", () => {
 
     expect(lerTema()).toBeNull();
     expect(() => gravarTema("escuro")).not.toThrow();
+  });
+});
+
+describe("SCRIPT_TEMA_INICIAL", () => {
+  it("segue o aparelho quando o localStorage está bloqueado", () => {
+    const html = { dataset: {} as Record<string, string>, style: {} as Record<string, string> };
+    vi.stubGlobal("document", { documentElement: html });
+    vi.stubGlobal("localStorage", {
+      getItem: () => {
+        throw new Error("bloqueado");
+      },
+    });
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("dark") }));
+    vi.stubGlobal("location", { search: "" });
+    new Function(SCRIPT_TEMA_INICIAL)();
+    expect(html.dataset.tema).toBe("escuro");
+    expect(html.style.colorScheme).toBe("dark");
+    vi.unstubAllGlobals();
   });
 });
