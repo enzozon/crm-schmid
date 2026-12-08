@@ -60,6 +60,8 @@ FUNCOES = (
     "publico_completar_ler(bytea)",  # 0020 (spec 017f)
     "publico_completar_pedido(bytea, jsonb)",
     "cadastro_documento_vaga(bytea, text, bigint, boolean)",  # 0021 (spec 017g)
+    "cadastro_documento_tipos(uuid, uuid)",
+    "publico_completar_documentos(bytea)",
     "publico_documento_preparar(bytea, text)",
     "publico_registrar_documento(bytea, text, text, text, bigint, bytea)",
     "cadastro_ler_documento(uuid)",
@@ -716,6 +718,7 @@ def test_crm_publico_executa_so_as_publico(owner_engine: Engine, cad: Cad) -> No
         publico = list(conn.execute(text(sql), {"r": "crm_publico"}).scalars())
         app = set(conn.execute(text(sql), {"r": "crm_app"}).scalars())
     esperadas = [
+        "publico_completar_documentos",  # 0021 (spec 017g)
         "publico_completar_ler",  # 0020 (spec 017f)
         "publico_completar_pedido",
         "publico_criar_pedido",

@@ -325,12 +325,12 @@ def test_completar_ler_atualiza_so_documentos_das_seguradoras_do_pedido(
 ) -> None:
     with owner_engine.begin() as conn:
         conn.execute(
-            text("""
-            UPDATE seguradora_config
-               SET requisitos = jsonb_set(requisitos, '{documentos}',
-                   '[{"tipo":"contrato_social","max":3},"cartao_cnpj"]')
-             WHERE seguradora = 'bradesco'
-        """)
+            text(
+                "UPDATE seguradora_config"
+                " SET requisitos = jsonb_set(requisitos, '{documentos}', CAST(:d AS jsonb))"
+                " WHERE seguradora = 'bradesco'"
+            ),
+            {"d": json.dumps([{"tipo": "contrato_social", "max": 3}, "cartao_cnpj"])},
         )
     token = _criar(portal, seguradoras=("excelsior",))
 
