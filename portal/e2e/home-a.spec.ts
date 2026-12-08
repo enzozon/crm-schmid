@@ -166,8 +166,22 @@ test.describe("Home parte A — abertura, demonstração e seguradoras", () => {
     expect(fundos.hero).toBe("rgb(10, 14, 23)");
     expect(fundos.faixa).toBe("rgb(10, 14, 23)");
 
-    // Rede viva em versão estática com movimento reduzido
-    await expect(page.locator("[data-rede-viva]")).toHaveAttribute("data-rede-viva", "estatica");
+    // Rede viva em versão estática com movimento reduzido e chips clicáveis
+    const rede = page.locator("[data-rede-viva]");
+    await expect(rede).toHaveAttribute("data-rede-viva", "estatica");
+    await expect(rede.locator("canvas")).toHaveCount(0);
+    await expect(rede.locator("button[data-seguradora-chip]")).toHaveCount(14);
+
+    // Clicar em um chip no modo estático abre o mesmo painel Radix da faixa
+    const chipSwiss = rede.locator('button[data-seguradora-chip="swissRe"]');
+    await chipSwiss.click();
+    const dialogoEstatico = page.getByRole("dialog");
+    await expect(dialogoEstatico).toBeVisible();
+    await expect(dialogoEstatico.getByRole("heading", { name: "Swiss Re" })).toBeVisible();
+    await expect(dialogoEstatico.getByText("Elder Cavassani")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialogoEstatico).toBeHidden();
+    await expect(chipSwiss).toBeFocused();
 
     // Demonstração do cadastro: CNPJ fictício completo e selo Ilustrativo
     const demo = page.locator("[data-demo-cadastro]");
@@ -208,5 +222,59 @@ test.describe("Home parte A — abertura, demonstração e seguradoras", () => {
     expect(largura390.scrollWidth).toBeLessThanOrEqual(largura390.clientWidth);
 
     await ctxMobile.close();
+  });
+
+  test("constelação animada da abertura: teclado nas logos mostra especialista, abre painel Radix e devolve foco", async ({
+    browser,
+    portalOrigin,
+  }) => {
+    const context = await browser.newContext({
+      colorScheme: "dark",
+      viewport: { width: 1440, height: 900 },
+    });
+    const page = await context.newPage();
+
+    await page.goto(portalOrigin, { waitUntil: "networkidle" });
+
+    const rede = page.locator("[data-rede-viva]");
+    await expect(rede).toHaveAttribute("data-rede-viva", "animada");
+    await expect(rede.locator("canvas")).toHaveCount(1);
+    await expect(rede.locator("button[data-seguradora-chip]")).toHaveCount(14);
+
+    // Foco por teclado na Bradesco destaca nome + especialista (Lucas Lyrio)
+    const chipBradesco = rede.locator('button[data-seguradora-chip="bradesco"]');
+    await chipBradesco.focus();
+    await expect(chipBradesco).toBeFocused();
+
+    const status = rede.locator("[data-constelacao-status]");
+    await expect(status).toContainText("Bradesco Seguros");
+    await expect(status).toContainText("Lucas Lyrio");
+
+    // Enter abre o painel Radix, Tab mantém foco preso e Escape fecha devolvendo o foco
+    await page.keyboard.press("Enter");
+    const dialogo = page.getByRole("dialog");
+    await expect(dialogo).toBeVisible();
+    await expect(dialogo.getByRole("heading", { name: "Bradesco Seguros" })).toBeVisible();
+    await expect(dialogo.getByText("Lucas Lyrio")).toBeVisible();
+
+    await page.keyboard.press("Tab");
+    const focoDentro = await page.evaluate(() => {
+      const d = document.querySelector('[role="dialog"]');
+      return Boolean(d && d.contains(document.activeElement));
+    });
+    expect(focoDentro).toBe(true);
+
+    await page.keyboard.press("Escape");
+    await expect(dialogo).toBeHidden();
+    await expect(chipBradesco).toBeFocused();
+
+    // Foco na Zurich mostra os dois especialistas (Hevelyn e Elder)
+    const chipZurich = rede.locator('button[data-seguradora-chip="zurich"]');
+    await chipZurich.focus();
+    await expect(status).toContainText("Zurich");
+    await expect(status).toContainText("Hevelyn Valério");
+    await expect(status).toContainText("Elder Cavassani");
+
+    await context.close();
   });
 });

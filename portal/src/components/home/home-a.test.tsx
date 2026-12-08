@@ -33,6 +33,7 @@ vi.mock("@/components/fx/border-beam", async () => import("../fx/border-beam"));
 const { AberturaRede } = await import("./abertura-rede");
 const { DEMO_CORRETORA, DemoCadastro } = await import("./demo-cadastro");
 const { PainelSeguradora } = await import("./painel-seguradora");
+const { NOS_SEGURADORAS, PONTOS_CORRETORAS } = await import("./constelacao-dados");
 
 describe("Home Parte A (renderização estática e contratos)", () => {
   it("usa CNPJ fictício válido diferente do CNPJ real da Schmid e exibe o selo Ilustrativo", () => {
@@ -45,13 +46,26 @@ describe("Home Parte A (renderização estática e contratos)", () => {
     expect(html).toContain('href="/cadastro"');
   });
 
-  it("renderiza abertura com h1 real, CTA do PR #150 e versão estática no SSR", () => {
+  it("renderiza abertura com h1 real, CTA do PR #150, 14 logos clicáveis e versão estática no SSR", () => {
+    expect(PONTOS_CORRETORAS.length).toBe(650);
+    expect(NOS_SEGURADORAS.length).toBe(14);
+
     const html = renderToStaticMarkup(<AberturaRede />);
     expect(html).toContain("<h1");
     expect(html).toContain(site.headline);
     expect(html).toContain("Cadastre sua corretora nas seguradoras parceiras");
     expect(html).toContain('data-rede-viva="estatica"');
     expect(html).toContain("secao-escura");
+    expect(html).toContain("/monograma-96.webp");
+    expect(html).toContain("Corretora");
+
+    for (const seg of seguradorasHome) {
+      expect(html).toContain(`data-seguradora-chip="${seg.id}"`);
+      expect(html).toContain(seg.logo);
+    }
+    expect(html).toContain("Lucas Lyrio");
+    expect(html).toContain("Hevelyn Valério");
+    expect(html).toContain("Elder Cavassani");
   });
 
   it("PainelSeguradora oculta ramos quando validado: false e exibe quando validado: true", () => {
