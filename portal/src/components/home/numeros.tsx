@@ -60,7 +60,7 @@ export function Numeros() {
             >
               <div data-numero-card={metrica.id} className="flex h-full flex-col justify-between gap-4">
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.08em] text-dourado">
+                  <p className="text-sm font-semibold text-dourado">
                     {metrica.rotulo}
                   </p>
                   <p className="mt-3 font-display text-[clamp(2.5rem,1.9rem+2.2vw,3.5rem)] font-bold leading-[1.04] tracking-[-0.03em] text-tinta">

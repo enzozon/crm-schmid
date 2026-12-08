@@ -1,8 +1,7 @@
 "use client";
 
 import type { CSSProperties, HTMLAttributes, PointerEvent, ReactNode } from "react";
-import { useState } from "react";
-import { motion, useMotionValue, useSpring } from "motion/react";
+import { useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { usarMovimento } from "./usar-movimento";
 
@@ -12,8 +11,6 @@ export interface SpotlightCardProps extends HTMLAttributes<HTMLDivElement> {
   /** Raio do foco de luz em pixels (padrão: 280). */
   raio?: number;
 }
-
-const MOLA_SPOTLIGHT = { stiffness: 260, damping: 28, mass: 0.4 };
 
 function SpotlightCardInterativo({
   children,
@@ -26,15 +23,14 @@ function SpotlightCardInterativo({
   ...props
 }: SpotlightCardProps & { corBrilho: string; raio: number; children?: ReactNode }) {
   const [visivel, setVisivel] = useState(false);
-  const mouseX = useMotionValue(-raio);
-  const mouseY = useMotionValue(-raio);
-  const x = useSpring(mouseX, MOLA_SPOTLIGHT);
-  const y = useSpring(mouseY, MOLA_SPOTLIGHT);
+  const haloRef = useRef<HTMLDivElement>(null);
 
+  // Move o halo direto no DOM (sem re-render); a transição CSS suaviza como uma mola leve.
   function atualizarPosicao(evento: PointerEvent<HTMLDivElement>) {
     const rect = evento.currentTarget.getBoundingClientRect();
-    mouseX.set(evento.clientX - rect.left);
-    mouseY.set(evento.clientY - rect.top);
+    if (haloRef.current) {
+      haloRef.current.style.transform = `translate(${evento.clientX - rect.left}px, ${evento.clientY - rect.top}px)`;
+    }
   }
 
   function aoEntrar(evento: PointerEvent<HTMLDivElement>) {
@@ -78,12 +74,13 @@ function SpotlightCardInterativo({
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-dourado/35 to-transparent"
       />
-      <motion.div
+      <div
+        ref={haloRef}
         aria-hidden="true"
         data-spotlight-halo="true"
-        style={{ x, y, ...estiloHalo }}
+        style={{ transform: `translate(${-raio}px, ${-raio}px)`, ...estiloHalo }}
         className={cn(
-          "pointer-events-none absolute left-0 top-0 rounded-full transition-opacity duration-200 ease-out",
+          "pointer-events-none absolute left-0 top-0 rounded-full transition-[opacity,transform] duration-200 ease-out",
           visivel ? "opacity-100" : "opacity-0",
         )}
       />

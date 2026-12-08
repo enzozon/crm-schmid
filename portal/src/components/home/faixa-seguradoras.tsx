@@ -2,12 +2,20 @@
 
 import { useCallback, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { Marquee, type MarqueeItem } from "@/components/fx/marquee";
 import { seguradorasHome, type SeguradoraResumo } from "@/data/seguradoras-ramos";
-import { PainelSeguradora } from "./painel-seguradora";
+
+// O painel (Radix Dialog) só baixa no primeiro clique: tira o JS do diálogo do carregamento da home.
+const PainelSeguradora = dynamic(() => import("./painel-seguradora").then((m) => m.PainelSeguradora), {
+  ssr: false,
+});
 
 export function FaixaSeguradoras() {
   const [selecionadaId, setSelecionadaId] = useState<string | null>(null);
+  // Mantém o painel montado depois do primeiro uso para a animação de saída do Radix.
+  const [painelCarregado, setPainelCarregado] = useState(false);
+  if (selecionadaId !== null && !painelCarregado) setPainelCarregado(true);
   const gatilhoRef = useRef<HTMLElement | null>(null);
 
   const itens: readonly MarqueeItem[] = useMemo(
@@ -92,11 +100,13 @@ export function FaixaSeguradoras() {
         </p>
       </div>
 
-      <PainelSeguradora
-        seguradora={seguradoraAtiva}
-        aoFechar={fecharPainel}
-        gatilhoRef={gatilhoRef}
-      />
+      {selecionadaId !== null || painelCarregado ? (
+        <PainelSeguradora
+          seguradora={seguradoraAtiva}
+          aoFechar={fecharPainel}
+          gatilhoRef={gatilhoRef}
+        />
+      ) : null}
     </section>
   );
 }

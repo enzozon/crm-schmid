@@ -152,13 +152,17 @@ vi.mock("motion/react", () => {
       },
     };
   };
+  const tags = {
+    div: criarTag("div"),
+    section: criarTag("section"),
+    article: criarTag("article"),
+    li: criarTag("li"),
+  };
   return {
-    motion: {
-      div: criarTag("div"),
-      section: criarTag("section"),
-      article: criarTag("article"),
-      li: criarTag("li"),
-    },
+    motion: tags,
+    m: tags,
+    LazyMotion: ({ children }: { children: ReactNode }) => <>{children}</>,
+    domAnimation: {},
     useMotionValue: (inicial: number) => criarMotionValue(inicial),
     useSpring: (fonte: unknown) => fonte,
   };
@@ -428,7 +432,7 @@ describe("Revelar", () => {
     tela.desmontar();
   });
 
-  it("sem movimento reduzido configura whileInView visível", () => {
+  it("sem movimento reduzido começa oculto e revela com transição CSS", () => {
     stubMatchMedia({ [CONSULTA_MOVIMENTO_REDUZIDO]: false });
 
     const tela = montar(
@@ -439,8 +443,8 @@ describe("Revelar", () => {
 
     const caixa = tela.buscarTodos((n) => n.props["data-revelar"] !== undefined)[0];
     expect(caixa.props["data-revelar"]).toBe("animado");
-    expect(caixa.props.initial).toEqual({ opacity: 0, y: 16 });
-    expect(caixa.props.whileInView).toEqual({ opacity: 1, y: 0 });
+    expect(String((caixa.props.style as { transition: string }).transition)).toContain("0.06s");
+    expect(tela.texto()).toBe("Bloco animado");
 
     tela.desmontar();
   });

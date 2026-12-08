@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, LazyMotion, domAnimation, m } from "motion/react";
 import { Check, Clock, Copy } from "lucide-react";
 import { usarMovimento } from "@/components/fx/usar-movimento";
 import { Button } from "@/components/ui/button";
@@ -909,8 +909,9 @@ export function CadastroForm() {
               {conteudoEtapa}
             </div>
           ) : (
+            <LazyMotion features={domAnimation}>
             <AnimatePresence mode="wait" initial={false}>
-              <motion.div
+              <m.div
                 key={etapa}
                 data-etapa-transicao="animado"
                 initial={{ opacity: 0, x: direcao * 14 }}
@@ -919,8 +920,9 @@ export function CadastroForm() {
                 transition={{ duration: 0.2, ease: CURVA_SAIDA }}
               >
                 {conteudoEtapa}
-              </motion.div>
+              </m.div>
             </AnimatePresence>
+            </LazyMotion>
           )}
         </form>
       </div>

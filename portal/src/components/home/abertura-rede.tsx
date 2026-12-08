@@ -515,7 +515,7 @@ export function AberturaRede() {
               {/* Núcleo central Schmid em HTML real para nitidez absoluta */}
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute left-1/2 top-1/2 flex size-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-acao/80 bg-fundo shadow-[0_0_28px_rgba(252,196,0,0.22)] sm:size-[72px]"
+                className="pointer-events-none absolute left-1/2 top-1/2 flex size-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-acao/80 bg-fundo sm:size-[72px]"
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img

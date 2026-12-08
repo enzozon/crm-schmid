@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { motion } from "motion/react";
+import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { usarMovimento } from "./usar-movimento";
 
@@ -19,15 +19,9 @@ export interface RevelarProps {
   as?: TagRevelar;
 }
 
-const CURVA_SAIDA: [number, number, number, number] = [0.23, 1, 0.32, 1];
+const CURVA_SAIDA = "cubic-bezier(0.23, 1, 0.32, 1)";
 
-const ELEMENTOS_MOTION = {
-  div: motion.div,
-  section: motion.section,
-  article: motion.article,
-  li: motion.li,
-} as const;
-
+// CSS + IntersectionObserver em vez do Motion: tira ~33 KB gzip do JS da home.
 export function Revelar({
   children,
   atraso = 0,
@@ -37,9 +31,29 @@ export function Revelar({
   as = "div",
 }: RevelarProps) {
   const { reduzido } = usarMovimento();
+  const ref = useRef<HTMLDivElement>(null);
+  const [visivel, setVisivel] = useState(false);
+
+  useEffect(() => {
+    if (reduzido) return;
+    const alvo = ref.current;
+    if (!alvo || typeof IntersectionObserver !== "function") {
+      setVisivel(true);
+      return;
+    }
+    const observador = new IntersectionObserver((entradas) => {
+      if (entradas.some((e) => e.isIntersecting)) {
+        setVisivel(true);
+        observador.disconnect();
+      }
+    });
+    observador.observe(alvo);
+    return () => observador.disconnect();
+  }, [reduzido]);
+
+  const Tag = as as "div";
 
   if (reduzido) {
-    const Tag = as;
     return (
       <Tag data-revelar="reduzido" className={cn(className)}>
         {children}
@@ -47,17 +61,18 @@ export function Revelar({
     );
   }
 
-  const MotionTag = ELEMENTOS_MOTION[as];
   return (
-    <MotionTag
+    <Tag
+      ref={ref}
       data-revelar="animado"
-      initial={{ opacity: 0, y: deslocamento }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: "some" }}
-      transition={{ duration: duracao, delay: atraso, ease: CURVA_SAIDA }}
+      style={{
+        opacity: visivel ? 1 : 0,
+        transform: visivel ? "none" : `translateY(${deslocamento}px)`,
+        transition: `opacity ${duracao}s ${CURVA_SAIDA} ${atraso}s, transform ${duracao}s ${CURVA_SAIDA} ${atraso}s`,
+      }}
       className={cn(className)}
     >
       {children}
-    </MotionTag>
+    </Tag>
   );
 }

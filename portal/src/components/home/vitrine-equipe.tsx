@@ -184,7 +184,7 @@ function CardPessoa({ pessoa, indice }: { pessoa: TeamMember; indice: number }) 
               <div className="space-y-4 border-t border-white/15 pt-4">
                 {pessoa.insurers && pessoa.insurers.length > 0 ? (
                   <div>
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#B8C3D6]">
+                    <p className="text-xs font-semibold text-[#B8C3D6]">
                       Seguradoras atendidas
                     </p>
                     <ul

@@ -2,15 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import {
-  ArrowRight,
-  BadgeCheck,
-  Building2,
-  Check,
-  Clock,
-  Handshake,
-  ShieldCheck,
-} from "lucide-react";
+import { ArrowRight, Check } from "lucide-react";
 import { Bento } from "@/components/fx/bento";
 import { Revelar } from "@/components/fx/revelar";
 import { seguradorasHome } from "@/data/seguradoras-ramos";
@@ -76,7 +68,6 @@ export function BentoBeneficios() {
           <Bento.Item
             colunas={4}
             destaque
-            icone={<Building2 aria-hidden="true" className="size-5" />}
             titulo={`Acesso às ${seguradorasHome.length} seguradoras`}
             descricao="Você preenche um único cadastro e escolhe em quais seguradoras quer se credenciar, sem repetir ficha nem envio."
             data-beneficio="seguradoras"
@@ -140,7 +131,6 @@ export function BentoBeneficios() {
           {/* Bloco 2: Ajuda para cotar e negociar (2 colunas) */}
           <Bento.Item
             colunas={2}
-            icone={<Handshake aria-hidden="true" className="size-5" />}
             titulo="Ajuda para cotar e negociar"
             descricao="A equipe esclarece regras de produto, apoia a negociação comercial e orienta a aplicação de descontos."
             data-beneficio="negociacao"
@@ -170,7 +160,6 @@ export function BentoBeneficios() {
           {/* Bloco 3: Riscos especiais com análise dedicada (2 colunas) */}
           <Bento.Item
             colunas={2}
-            icone={<ShieldCheck aria-hidden="true" className="size-5" />}
             titulo="Riscos especiais com análise dedicada"
             descricao="Operações de grandes riscos e corporate recebem leitura técnica antes da consulta às seguradoras."
             data-beneficio="riscos-especiais"
@@ -203,7 +192,6 @@ export function BentoBeneficios() {
           {/* Bloco 4: Sem custo e sem produção mínima (2 colunas) */}
           <Bento.Item
             colunas={2}
-            icone={<BadgeCheck aria-hidden="true" className="size-5" />}
             titulo="Sem custo e sem produção mínima"
             descricao="A parceria não cobra mensalidade, taxa de adesão nem exige volume mínimo para manter o credenciamento."
             data-beneficio="sem-custo"
@@ -232,7 +220,6 @@ export function BentoBeneficios() {
           {/* Bloco 5: Retorno em 1 dia útil (2 colunas) */}
           <Bento.Item
             colunas={2}
-            icone={<Clock aria-hidden="true" className="size-5" />}
             titulo="Retorno em 1 dia útil"
             descricao="A equipe confere seus PDFs, valida os requisitos de cada seguradora e responde em até 1 dia útil."
             data-beneficio="retorno"
@@ -245,14 +232,12 @@ export function BentoBeneficios() {
               <ol className="mt-3 space-y-2.5 text-xs">
                 <li className="flex items-center justify-between gap-2">
                   <span className="flex items-center gap-2 text-tinta-2">
-                    <span aria-hidden="true" className="size-1.5 rounded-full bg-dourado" />
                     Cadastro enviado
                   </span>
                   <span className="tabular-nums text-tinta-suave">Dia 0</span>
                 </li>
                 <li className="flex items-center justify-between gap-2">
                   <span className="flex items-center gap-2 text-tinta-2">
-                    <span aria-hidden="true" className="size-1.5 rounded-full bg-dourado" />
                     Conferência de PDFs
                   </span>
                   <span className="text-tinta-suave">Equipe Schmid</span>

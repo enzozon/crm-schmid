@@ -129,12 +129,18 @@ vi.mock("react", async () => {
   };
 });
 
-vi.mock("motion/react", () => ({
-  AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
-  motion: {
+vi.mock("motion/react", () => {
+  const tags = {
     div: ({ children, ...props }: Record<string, unknown>) => <div {...props}>{children as ReactNode}</div>,
-  },
-}));
+  };
+  return {
+    AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
+    LazyMotion: ({ children }: { children?: ReactNode }) => <>{children}</>,
+    domAnimation: {},
+    motion: tags,
+    m: tags,
+  };
+});
 
 vi.mock("@/components/ui/button", () => ({
   Button: ({ children, ...props }: Record<string, unknown>) => <button {...props}>{children as ReactNode}</button>,
