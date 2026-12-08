@@ -46,6 +46,13 @@ def test_cli_preenche_so_campos_ausentes_do_tenant(
         )
         conn.execute(
             text(
+                "INSERT INTO corretores (tenant_id, responsavel_id, tipo, nome, origem,"
+                " anonimizado_em) VALUES (:t, :r, 'pf', 'Corretor anonimizado', 'sistema', now())"
+            ),
+            {"t": tenant, "r": responsavel},
+        )
+        conn.execute(
+            text(
                 "INSERT INTO procedencia_campos (tenant_id, corretor_id, campo, valor_hash, fonte)"
                 " VALUES (:t, :c, 'nome', :h, 'receita')"
             ),

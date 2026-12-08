@@ -18,16 +18,27 @@ def upgrade() -> None:
     LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
     DECLARE
         v_tenant uuid := public.app_current_tenant();
+        v_usuario uuid := public.app_current_usuario();
+        v_papel text := public.app_current_papel();
     BEGIN
+        IF v_usuario IS NULL OR v_papel IS NULL
+           OR v_papel NOT IN ('gestor', 'administrativo', 'comercial') THEN
+            RAISE EXCEPTION 'sem permissão' USING ERRCODE = '42501';
+        END IF;
         IF p_campo IS NULL OR p_campo NOT IN ('documento', 'nome') THEN
             RAISE EXCEPTION 'campo de procedência inválido' USING ERRCODE = '23514';
         END IF;
-        IF p_fonte IS NULL OR p_fonte NOT IN ('manual', 'receita', 'portal') THEN
+        IF p_fonte IS DISTINCT FROM 'manual' THEN
             RAISE EXCEPTION 'fonte de procedência inválida' USING ERRCODE = '23514';
         END IF;
 
-        PERFORM 1 FROM public.corretores
-         WHERE tenant_id = v_tenant AND id = p_corretor AND anonimizado_em IS NULL
+        IF p_valor_hash IS NULL OR p_valor_hash COLLATE "C" !~ '^[0-9a-f]{64}$' THEN
+            RAISE EXCEPTION 'hash de procedência inválido' USING ERRCODE = '23514';
+        END IF;
+
+        PERFORM 1 FROM public.corretores c
+         WHERE c.tenant_id = v_tenant AND c.id = p_corretor AND c.anonimizado_em IS NULL
+           AND (v_papel <> 'comercial' OR c.responsavel_id = v_usuario)
          FOR SHARE;
         IF NOT FOUND THEN
             RAISE EXCEPTION 'corretor indisponível para registro de procedência'

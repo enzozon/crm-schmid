@@ -5,8 +5,10 @@ busca. Só dados fictícios."""
 import hashlib
 import json
 import logging
+import subprocess
 import uuid
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -17,7 +19,7 @@ from sqlalchemy.exc import DBAPIError
 
 from app.corretores.rotas import erros_corretor
 from app.logs import JsonMascarado
-from tests.conftest import criar_inquilino, criar_usuario, logar, novo_cliente
+from tests.conftest import criar_inquilino, criar_sessao, criar_usuario, logar, novo_cliente
 from tests.test_carteira_db import contexto, gerar_cnpj, gerar_cpf
 
 CPF = gerar_cpf("123456789")
@@ -109,10 +111,10 @@ def test_cadastro_grava_procedencia_manual(
 ) -> None:
     corretor = criar(equipe["ana"], documento=formatar_cpf(CPF))
     with app_engine.begin() as conn:
-        contexto(conn, tenant, None)
+        contexto(conn, tenant, criar_sessao(owner_engine, tenant, equipe.ids["ana"]))
         conn.execute(
             _REGISTRAR_PROCEDENCIA,
-            {"id": corretor["id"], "campo": "nome", "hash": "0" * 64, "fonte": "portal"},
+            {"id": corretor["id"], "campo": "nome", "hash": "0" * 64, "fonte": "manual"},
         )
 
     with owner_engine.connect() as conn:
@@ -130,15 +132,25 @@ def test_cadastro_grava_procedencia_manual(
 
 
 @pytest.mark.parametrize(
-    ("caso", "campo", "fonte", "sqlstate"),
+    ("caso", "campo", "fonte", "hash_valor", "sqlstate"),
     [
-        ("outro tenant", "nome", "manual", "42501"),
-        ("sem tenant", "nome", "manual", "42501"),
-        ("anonimizado", "nome", "manual", "42501"),
-        ("campo inválido", "telefone", "manual", "23514"),
-        ("campo nulo", None, "manual", "23514"),
-        ("fonte inválida", "nome", "planilha", "23514"),
-        ("fonte nula", "nome", None, "23514"),
+        ("outro tenant", "nome", "manual", "0" * 64, "42501"),
+        ("sem tenant", "nome", "manual", "0" * 64, "42501"),
+        ("sem sessão", "nome", "manual", "0" * 64, "42501"),
+        ("corretor", "nome", "manual", "0" * 64, "42501"),
+        ("outra carteira", "nome", "manual", "0" * 64, "42501"),
+        ("anonimizado", "nome", "manual", "0" * 64, "42501"),
+        ("campo inválido", "telefone", "manual", "0" * 64, "23514"),
+        ("campo nulo", None, "manual", "0" * 64, "23514"),
+        ("fonte inválida", "nome", "planilha", "0" * 64, "23514"),
+        ("receita", "nome", "receita", "0" * 64, "23514"),
+        ("portal", "nome", "portal", "0" * 64, "23514"),
+        ("fonte nula", "nome", None, "0" * 64, "23514"),
+        ("hash nulo", "nome", "manual", None, "23514"),
+        ("hash curto", "nome", "manual", "0" * 63, "23514"),
+        ("hash longo", "nome", "manual", "0" * 65, "23514"),
+        ("hash maiúsculo", "nome", "manual", "A" * 64, "23514"),
+        ("hash não hexadecimal", "nome", "manual", "g" * 64, "23514"),
     ],
 )
 def test_procedencia_recusa_argumentos_invalidos(
@@ -149,46 +161,91 @@ def test_procedencia_recusa_argumentos_invalidos(
     caso: str,
     campo: str | None,
     fonte: str | None,
+    hash_valor: str | None,
     sqlstate: str,
 ) -> None:
     corretor_id = criar(equipe["ana"])["id"]
+    usuario = equipe.ids["ana"]
     if caso == "outro tenant":
         tenant = criar_inquilino(owner_engine, "Outro tenant fictício")
+        usuario = criar_usuario(owner_engine, tenant, "outro-gestor@exemplo.test", "gestor")
+    if caso == "corretor":
+        usuario = criar_usuario(
+            owner_engine,
+            tenant,
+            "corretor@exemplo.test",
+            "corretor",
+            corretor_id=uuid.UUID(corretor_id),
+        )
+    if caso == "outra carteira":
+        usuario = equipe.ids["bruno"]
     if caso == "anonimizado":
         with owner_engine.begin() as conn:
             conn.execute(
                 text("UPDATE corretores SET anonimizado_em = now() WHERE id = :id"),
                 {"id": corretor_id},
             )
+    token = None if caso == "sem sessão" else criar_sessao(owner_engine, tenant, usuario)
     with pytest.raises(DBAPIError) as erro, app_engine.begin() as conn:
-        if caso != "sem tenant":
-            contexto(conn, tenant, None)
+        contexto(conn, tenant, token)
+        if caso == "sem tenant":
+            conn.execute(text("SELECT set_config('app.tenant', '', true)"))
         conn.execute(
             _REGISTRAR_PROCEDENCIA,
-            {"id": corretor_id, "campo": campo, "hash": "0" * 64, "fonte": fonte},
+            {"id": corretor_id, "campo": campo, "hash": hash_valor, "fonte": fonte},
         )
     assert getattr(erro.value.orig, "sqlstate", None) == sqlstate
 
 
-def test_acl_da_procedencia(owner_engine: Engine) -> None:
+_ASSINATURA_PROCEDENCIA = "public.corretor_registrar_procedencia(uuid, text, text, text)"
+
+
+def test_migracao_procedencia_desce_e_sobe(owner_engine: Engine) -> None:
+    backend = Path(__file__).resolve().parents[1]
+    try:
+        subprocess.run(
+            ["alembic", "downgrade", "0019"], cwd=backend, check=True, capture_output=True
+        )
+        with owner_engine.connect() as conn:
+            assert conn.scalar(
+                text("SELECT to_regprocedure(:funcao) IS NULL"),
+                {"funcao": _ASSINATURA_PROCEDENCIA},
+            )
+    finally:
+        subprocess.run(["alembic", "upgrade", "head"], cwd=backend, check=True, capture_output=True)
+    _verificar_acl_da_procedencia(owner_engine)
+
+
+def _verificar_acl_da_procedencia(owner_engine: Engine) -> None:
     with owner_engine.connect() as conn:
         acl = conn.execute(
             text("""
                 SELECT
+                    p.prosecdef, p.proconfig, p.proowner::regrole::text,
                     has_function_privilege('crm_app', :funcao, 'EXECUTE'),
                     has_function_privilege('crm_auth', :funcao, 'EXECUTE'),
                     has_function_privilege('crm_publico', :funcao, 'EXECUTE'),
                     has_table_privilege('crm_app', 'public.procedencia_campos', 'INSERT'),
-                    EXISTS (
-                        SELECT 1 FROM pg_proc p
-                        CROSS JOIN LATERAL aclexplode(p.proacl) a
-                        WHERE p.oid = to_regprocedure(:funcao)
-                          AND a.grantee = 0 AND a.privilege_type = 'EXECUTE'
+                    ARRAY(
+                        SELECT a.grantee::regrole::text
+                        FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                        WHERE a.privilege_type = 'EXECUTE'
+                        ORDER BY 1
                     )
+                FROM pg_proc p WHERE p.oid = to_regprocedure(:funcao)
             """),
-            {"funcao": "public.corretor_registrar_procedencia(uuid, text, text, text)"},
+            {"funcao": _ASSINATURA_PROCEDENCIA},
         ).one()
-    assert acl == (True, False, False, False, False)
+    assert acl == (
+        True,
+        ["search_path=pg_catalog, public, pg_temp"],
+        "crm_owner",
+        True,
+        False,
+        False,
+        False,
+        ["crm_app", "crm_owner"],
+    )
 
 
 def test_adm_cria_para_comercial_e_gestor_nao_e_responsavel(equipe: Equipe) -> None:
