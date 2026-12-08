@@ -20,6 +20,7 @@ import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { Link, useRouter } from '../../router';
 import { formatarCep, formatarCnpj, formatarData, formatarDataHora } from '../../utils/documentos';
 import { obterMarcaSeguradora } from '../../utils/seguradoras';
+import { ConferenciaIA } from './ConferenciaIA';
 import { obterPedido, type Documento, type ParDetalhado, type Pedido } from './api';
 
 const ORIGEM_HIST: Record<string, string> = {
@@ -289,6 +290,9 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
               </p>
             )}
           </section>
+          {podeEditar ? (
+            <ConferenciaIA pedidoId={pedido.id} onUnauthorized={handleUnauthorized} />
+          ) : null}
         </div>
 
         <div className="cad-coluna">

@@ -84,3 +84,19 @@ export async function salvarConfig(
   });
   return (await response.json()) as { versao: number };
 }
+
+export type ExtracaoIA = Schemas['ExtracaoIA'];
+
+export async function listarExtracoes(pedidoId: string, signal?: AbortSignal): Promise<ExtracaoIA[]> {
+  const response = await apiFetch(`/cadastros/pedidos/${encodeURIComponent(pedidoId)}/extracoes`, {
+    signal,
+  });
+  return (await response.json()) as ExtracaoIA[];
+}
+
+export async function revisarExtracao(id: string): Promise<ExtracaoIA> {
+  const response = await apiFetch(`/cadastros/extracoes/${encodeURIComponent(id)}/revisar`, {
+    method: 'POST',
+  });
+  return (await response.json()) as ExtracaoIA;
+}
