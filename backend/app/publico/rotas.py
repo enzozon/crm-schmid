@@ -76,8 +76,10 @@ async def autopreencher(
     exigir(LIMITES["cnpj_ip"], ip)
     if not cnpj_valido(cnpj):
         raise HTTPException(422, detail={"campo": "cnpj"})
-    exigir(LIMITES["cnpj_global"], "*")
     await run_in_threadpool(validar_turnstile, request, "cnpj", ip)
+    exigir(
+        LIMITES["cnpj_global"], "*"
+    )  # depois do captcha: pedido sem token não gasta a cota de todos
     exigir(LIMITES["cnpj_cnpj"], cnpj)
     saida = await run_in_threadpool(consulta_cnpj.consultar, cnpj)
     if saida is None:

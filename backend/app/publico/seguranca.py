@@ -43,13 +43,19 @@ class Limite:
         self.janela = janela
         self._lock = Lock()
         self._marcas: dict[str, deque[float]] = {}
+        self._ultima_limpeza = 0.0
 
     def permitir(self, chave: str) -> bool:
         agora = time.monotonic()
         corte = agora - self.janela
         with self._lock:
-            if len(self._marcas) > self.MAX_CHAVES:
-                self._marcas = {k: v for k, v in self._marcas.items() if v and v[-1] > corte}
+            if chave not in self._marcas and len(self._marcas) >= self.MAX_CHAVES:
+                # limpa no máximo 1x/s; se continuar cheio, recusa chave nova (falha fechada)
+                if agora - self._ultima_limpeza >= 1.0:
+                    self._ultima_limpeza = agora
+                    self._marcas = {k: v for k, v in self._marcas.items() if v and v[-1] > corte}
+                if len(self._marcas) >= self.MAX_CHAVES:
+                    return False
             marcas = self._marcas.setdefault(chave, deque())
             while marcas and marcas[0] <= corte:
                 marcas.popleft()

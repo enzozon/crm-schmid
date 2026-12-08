@@ -592,3 +592,20 @@ def test_engine_publico_aceita_crm_publico(com_banco: None) -> None:
             assert conn.execute(text("SELECT current_user")).scalar_one() == "crm_publico"
     finally:
         engine.dispose()
+
+
+def test_limite_cheio_recusa_chave_nova_sem_crescer(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(seguranca.Limite, "MAX_CHAVES", 3)
+    limite = seguranca.Limite(maximo=5, janela=60)
+    assert all(limite.permitir(f"ip{i}") for i in range(3))
+    assert limite.permitir("ip3") is False  # cheio e nada expirado: falha fechada
+    assert limite.permitir("ip0") is True  # chave já conhecida segue
+    assert len(limite._marcas) == 3
+
+
+def test_pedido_sem_captcha_nao_gasta_cota_global(
+    portal: TestClient, consulta: list[str], siteverify: dict[str, Any]
+) -> None:
+    for _ in range(3):
+        assert portal.get(f"/publico/cnpj/{CNPJ}").status_code == 403
+    assert rotas.LIMITES["cnpj_global"]._marcas.get("*") is None

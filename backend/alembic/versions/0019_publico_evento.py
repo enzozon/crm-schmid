@@ -11,7 +11,7 @@ Create Date: 2026-12-07
 - Falha sai como P0001 'pedido_invalido' com DETAIL = campo, como em publico_criar_pedido;
   erro transitório (SQLSTATE 40*: serialização, deadlock) sai como veio, para o app repetir.
 - O inventário da 0017 roda de novo com a função nova na lista permitida.
-- Revises 0017: a 0018 (PR #125) ainda não está na main; ao mesclar, encadear depois dela.
+- Revises 0018: a 0018 (PR #125) ainda não está na main; ao mesclar, encadear depois dela.
 """
 
 import importlib.util
