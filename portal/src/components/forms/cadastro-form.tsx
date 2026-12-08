@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Turnstile, type TurnstileHandle } from "@/components/forms/turnstile";
-import { autopreenchimentoPorCnpj, campoDoFormulario, cnpjValido, ITENS_ACEITE, montarAceite, montarPedido, nomeDocumento, soDigitos, textoCiencia, uniao, type CampoExigivel } from "@/lib/cadastro";
+import { autopreenchimentoPorCnpj, campoDoFormulario, cnpjValido, ITENS_ACEITE, nomeDocumento, prepararPedido, soDigitos, textoCiencia, uniao, type CampoExigivel } from "@/lib/cadastro";
 import { ErroPublico, publico, type CnpjSaida, type SeguradoraPublica } from "@/lib/publico";
 import { cn } from "@/lib/utils";
 
@@ -195,6 +195,8 @@ export function CadastroForm() {
   }
   function digitouCnpj(valor: string) {
     setCnpj(valor);
+    if (soDigitos(valor) === soDigitos(cnpj)) return;
+    if (consulta === "buscando") captchaCnpj.current?.reset();
     gravar(auto.current.digitou(valor, camposAtuais()));
     setConsulta(null);
     setErroConsulta("");
@@ -207,8 +209,10 @@ export function CadastroForm() {
     setErroConsulta("");
     setConsulta("buscando");
     const consultado = soDigitos(cnpj);
+    const vigente = auto.current.iniciouConsulta();
     try {
       const r = await publico.cnpj(consultado, tokenCnpj);
+      if (!vigente()) return;
       const valores = auto.current.respondeu(consultado, camposAtuais(), {
         razao_social: r.razao_social, cep: r.endereco?.cep, logradouro: r.endereco?.logradouro, numero: r.endereco?.numero,
         complemento: r.endereco?.complemento, bairro: r.endereco?.bairro, cidade: r.endereco?.municipio, uf: r.endereco?.uf,
@@ -218,11 +222,11 @@ export function CadastroForm() {
       gravar(valores);
       setConsulta(r);
     } catch (erro) {
-      if (!auto.current.vale(consultado)) return;
+      if (!vigente()) return;
       setConsulta("erro");
       setErroConsulta(erro instanceof ErroPublico && (erro.status === 403 || erro.status === 429) ? mensagemDoErro(erro) : "Não conseguimos buscar os dados agora. Preencha à mão: o cadastro segue normalmente.");
     } finally {
-      captchaCnpj.current?.reset();
+      if (vigente()) captchaCnpj.current?.reset();
     }
   }
 
@@ -252,8 +256,9 @@ export function CadastroForm() {
     if (Object.keys(found).length) { requestAnimationFrame(() => resumo.current?.focus()); return; }
     setEnviando(true);
     try {
-      const aceite = await montarAceite(escolhidasInfo);
-      const pedido = montarPedido(new FormData(root), { cnpj, seguradoras: escolhidas, autopreenchimentoFalhou, aceite });
+      const pedido = await prepararPedido(
+        root, { cnpj, seguradoras: escolhidas, autopreenchimentoFalhou }, escolhidasInfo,
+      );
       const r = await publico.criarPedido(pedido, tokenPedido!);
       // D8: o link "completar" aparece só aqui; o token vai no fragmento (não chega ao servidor nem ao log)
       setResultado({ protocolo: r.protocolo, link: `${window.location.origin}/cadastro/completar#${r.token}` });

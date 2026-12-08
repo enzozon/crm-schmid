@@ -88,11 +88,12 @@ export async function sha256Hex(texto: string) {
 }
 
 export async function montarAceite(escolhidas: { seguradora: string; nome: string }[]) {
+  const seguradorasCiencia = escolhidas.map(s => s.seguradora);
   return {
     termo_versao: TERMO_VERSAO,
     itens: ITENS_ACEITE.map(i => i.codigo),
     texto_sha256: await sha256Hex(textoAceite(escolhidas.map(s => s.nome))),
-    seguradoras_ciencia: escolhidas.map(s => s.seguradora),
+    seguradoras_ciencia: seguradorasCiencia,
   };
 }
 
@@ -122,6 +123,7 @@ export function trocarPreenchidos(atuais: Record<string, string>, anteriores: Pr
  */
 export function autopreenchimentoPorCnpj() {
   let atual = "";
+  let geracao = 0;
   let preenchidos: Preenchidos = {};
   const aplicar = (campos: Record<string, string>, novos: Record<string, string | null | undefined>) => {
     const r = trocarPreenchidos(campos, preenchidos, novos);
@@ -129,18 +131,23 @@ export function autopreenchimentoPorCnpj() {
     return r.valores;
   };
   return {
+    /** Só a consulta mais recente pode aplicar resultado, erro ou resetar o CAPTCHA. */
+    iniciouConsulta() {
+      const consulta = ++geracao;
+      return () => consulta === geracao;
+    },
     /** CNPJ digitado mudou: valores a gravar nos campos (vazio se nada mudou). */
     digitou(cnpj: string, campos: Record<string, string>) {
       const novo = soDigitos(cnpj);
       if (novo === atual) return {};
       atual = novo;
+      geracao++;
       return aplicar(campos, {});
     },
     /** Resposta da consulta de `consultado`: null se o CNPJ digitado já é outro. */
     respondeu(consultado: string, campos: Record<string, string>, novos: Record<string, string | null | undefined>) {
       return soDigitos(consultado) === atual ? aplicar(campos, novos) : null;
     },
-    vale: (consultado: string) => soDigitos(consultado) === atual,
   };
 }
 
@@ -190,6 +197,18 @@ export function montarPedido(form: FormData, extras: {
       : { banco_codigo: texto(form, "banco_codigo"), agencia: texto(form, "agencia"), conta: texto(form, "conta"), digito: texto(form, "digito") },
     aceite: extras.aceite,
   };
+}
+
+/** Captura os dados do envio antes de aguardar o cálculo do hash. */
+export async function prepararPedido(
+  root: HTMLFormElement,
+  extras: Omit<Parameters<typeof montarPedido>[1], "aceite">,
+  escolhidas: Parameters<typeof montarAceite>[0],
+) {
+  const form = new FormData(root);
+  const snapshot = { ...extras, seguradoras: [...extras.seguradoras] };
+  const aceite = await montarAceite(escolhidas);
+  return montarPedido(form, { ...snapshot, aceite });
 }
 
 /** Campo do 422 do servidor -> nome do campo no formulário. */

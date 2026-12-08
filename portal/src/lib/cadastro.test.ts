@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { autopreenchimentoPorCnpj, campoDoFormulario, cnpjValido, montarAceite, montarPedido, numero, sha256Hex, textoAceite, uniao } from "./cadastro";
+import { describe, expect, it, vi } from "vitest";
+import { autopreenchimentoPorCnpj, campoDoFormulario, cnpjValido, montarAceite, montarPedido, numero, prepararPedido, sha256Hex, textoAceite, uniao } from "./cadastro";
 import type { SeguradoraPublica } from "./publico";
 
 // Só dados fictícios.
@@ -78,6 +78,41 @@ describe("montarPedido", () => {
   });
 });
 
+it("captura os campos, o CNPJ e a seleção antes de o hash terminar", async () => {
+  let concluirHash!: (valor: ArrayBuffer) => void;
+  const hash = new Promise<ArrayBuffer>(resolve => { concluirHash = resolve; });
+  const digest = vi.spyOn(crypto.subtle, "digest").mockReturnValue(hash);
+  const campos: [string, string][] = [["razao_social", "Corretora A"]];
+  const lerFormulario = vi.fn(() => campos);
+  const FormDataOriginal = FormData;
+  vi.stubGlobal("FormData", class extends FormDataOriginal {
+    constructor(root?: HTMLFormElement) {
+      super();
+      if (root) for (const [nome, valor] of lerFormulario()) this.append(nome, valor);
+    }
+  });
+  const root = {} as HTMLFormElement;
+  const extras = { cnpj: CNPJ, seguradoras: ["excelsior"], autopreenchimentoFalhou: false };
+  const escolhidas = [seguradoras[0]];
+  try {
+    const pendente = prepararPedido(root, extras, escolhidas);
+    expect(digest).toHaveBeenCalledOnce();
+    expect(lerFormulario).toHaveBeenCalledOnce();
+    campos[0][1] = "Corretora B";
+    extras.cnpj = "11.444.777/0001-61";
+    extras.seguradoras[0] = "bradesco";
+    escolhidas[0] = seguradoras[1];
+    concluirHash(new ArrayBuffer(32));
+    expect(await pendente).toMatchObject({
+      cnpj: "11222333000181", razao_social: "Corretora A", seguradoras: ["excelsior"],
+      aceite: { seguradoras_ciencia: ["excelsior"] },
+    });
+  } finally {
+    digest.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
 describe("utilitários", () => {
   it("numero e campoDoFormulario", () => {
     expect(numero("100000")).toBe(100000);
@@ -103,9 +138,22 @@ describe("autopreenchimento amarrado ao CNPJ", () => {
     const auto = autopreenchimentoPorCnpj();
     auto.digitou(CNPJ, {});
     auto.digitou(CNPJ_B, {});
-    expect(auto.vale(CNPJ)).toBe(false);
     expect(auto.respondeu(CNPJ, { razao_social: "" }, vindos)).toBeNull();
     expect(auto.respondeu(CNPJ_B, { razao_social: "" }, vindos)).toEqual({ razao_social: "Corretora A Ltda", cidade: "Cidade A", susep: "" });
+  });
+
+  it("só mantém vigente a última consulta na sequência A → B → A", () => {
+    const auto = autopreenchimentoPorCnpj();
+    auto.digitou(CNPJ, {});
+    const primeiroA = auto.iniciouConsulta();
+    auto.digitou(CNPJ_B, {});
+    expect(primeiroA()).toBe(false);
+    const b = auto.iniciouConsulta();
+    auto.digitou(CNPJ, {});
+    const segundoA = auto.iniciouConsulta();
+    expect(segundoA()).toBe(true);
+    expect(b()).toBe(false);
+    expect(primeiroA()).toBe(false);
   });
 
   it("trocar o CNPJ limpa o autopreenchido e preserva a edição manual", () => {
