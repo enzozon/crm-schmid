@@ -310,3 +310,34 @@ def test_delta_em_ordem_cronologica_e_falha_de_banco_atomica(
     assert resumo["pedidos_criados"] == resumo["pedidos_duplicados"] == 1
     assert resumo["pares_criados"] == 0
     assert resumo["pares_ignorados_par_ativo"] == 1
+
+
+@pytest.mark.parametrize("para", ["em_analise", "documentacao_incompleta"])
+def test_importado_sai_de_solicitado_apos_0028(
+    fixture_cad: Cad,
+    owner_engine: Engine,
+    app_engine: Engine,
+    tmp_path: Path,
+    para: str,
+) -> None:
+    assert main(_args(fixture_cad.tenant, tmp_path / "conferencia.json")) == 0
+    with owner_engine.begin() as conn:
+        par = conn.scalar(
+            text("""
+            SELECT s.id FROM pedido_seguradoras s
+            JOIN pedidos_cadastro p ON p.id = s.pedido_id
+            WHERE p.origem = 'importado' AND s.status = 'solicitado'
+        """)
+        )
+    chamar(
+        app_engine,
+        fixture_cad.gestor,
+        "SELECT cadastro_mudar_status(:par, CAST(:para AS status_pedido_seguradora), 'Fictício')",
+        par=par,
+        para=para,
+    )
+    with owner_engine.begin() as conn:
+        assert (
+            conn.scalar(text("SELECT status FROM pedido_seguradoras WHERE id = :p"), {"p": par})
+            == para
+        )

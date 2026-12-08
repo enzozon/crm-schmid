@@ -10,9 +10,13 @@ down_revision = "0027"
 branch_labels = None
 depends_on = None
 
-_ANTERIOR: str = util.load_python_file(
-    str(Path(__file__).parent), "0018_cadastro_carteira.py"
-).MUDAR_STATUS
+_PASTA = str(Path(__file__).parent)
+_0027 = util.load_python_file(_PASTA, "0027_importador_historico.py")
+_ANCORA = "        WHEN 'pendente'"
+_0018: str = util.load_python_file(_PASTA, "0018_cadastro_carteira.py").MUDAR_STATUS
+assert _0018.count(_ANCORA) == 1
+# Definição vigente após a 0027: a da 0018 mais as transições de solicitado.
+_ANTERIOR: str = _0018.replace(_ANCORA, _0027.TRANSICAO + _ANCORA, 1)
 _ORIGINAL = "public.cadastro_mudar_status(uuid, public.status_pedido_seguradora, text)"
 _NOVA = "public.cadastro_mudar_status(uuid, public.status_pedido_seguradora, text, text, text)"
 _IA = "public.cadastro_dashboard_ia(date, date, numeric)"
@@ -40,6 +44,7 @@ _MUDAR_STATUS = _ANTERIOR.replace(
         motivo_recusa_texto = CASE WHEN p_para = 'recusado'
             THEN btrim(p_motivo_recusa_texto) END""",
 )
+assert _0027.TRANSICAO in _MUDAR_STATUS and "motivo_recusa =" in _MUDAR_STATUS
 
 # As tabelas da IA continuam privadas. A função só devolve agregados de um tenant.
 _CUSTO_IA = """
