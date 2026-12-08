@@ -59,7 +59,7 @@ export function CompletarForm() {
   if (estado === "lendo") return <p role="status" className="text-muted">Conferindo o link…</p>;
   if (estado === "fora") return <p role="alert" className="rounded-xs border border-danger bg-danger/5 px-5 py-4">{VOLTE_EM_INSTANTES}</p>;
   if (estado === "invalido") return <p role="alert" className="rounded-xs border border-danger bg-danger/5 px-5 py-4">Este link não vale mais (expirou, foi substituído ou está incompleto). Fale com a equipe da Schmid para receber um novo.</p>;
-  if (estado === "enviado") return <p role="status" className="rounded-xs border border-ink bg-mist px-5 py-4">Recebemos. As seguradoras escolhidas foram adicionadas ao seu cadastro e a equipe segue com elas.</p>;
+  if (estado === "enviado") return <p role="status" className="rounded-xs border border-ink bg-mist px-5 py-4">Recebemos sua solicitação para completar o cadastro.</p>;
 
   const marcadas = catalogo.filter(s => escolhidas.includes(s.seguradora));
   return (
