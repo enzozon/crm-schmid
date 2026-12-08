@@ -18,7 +18,7 @@ const test = base.extend<object, { portalOrigin: string }>({
   },
 });
 
-test.describe("Tema claro/escuro, sem flash e seletor de fontes", () => {
+test.describe("Tema claro/escuro, sem flash e tipografia final", () => {
   test("com colorScheme dark, html[data-tema=escuro] é aplicado antes da pintura sem gravar storage", async ({
     browser,
     portalOrigin,
@@ -110,38 +110,40 @@ test.describe("Tema claro/escuro, sem flash e seletor de fontes", () => {
     await context.close();
   });
 
-  test(".secao-escura permanece escura no modo claro e ?fonte=a|b alterna a fonte display mantendo Public Sans no corpo", async ({
+  test(".secao-escura permanece escura no modo claro e usa Bricolage Grotesque com Public Sans no corpo (ignorando ?fonte=)", async ({
     browser,
     portalOrigin,
   }) => {
     const context = await browser.newContext({ colorScheme: "light" });
     const page = await context.newPage();
 
-    await page.goto(`${portalOrigin}/?fonte=a`);
+    await page.goto(`${portalOrigin}/`);
     await expect(page.locator("html")).toHaveAttribute("data-tema", "claro");
-    await expect(page.locator("html")).toHaveAttribute("data-fonte", "a");
+    await expect(page.locator("html")).not.toHaveAttribute("data-fonte", /.+/);
 
-    const estilosA = await page.evaluate(() => ({
+    const estilos = await page.evaluate(() => ({
       bodyBg: getComputedStyle(document.body).backgroundColor,
       footerBg: getComputedStyle(document.querySelector("footer.secao-escura")!).backgroundColor,
       h1Font: getComputedStyle(document.querySelector("h1")!).fontFamily,
       bodyFont: getComputedStyle(document.body).fontFamily,
     }));
-    expect(estilosA.bodyBg).toBe("rgb(250, 251, 253)");
-    expect(estilosA.footerBg).toBe("rgb(10, 14, 23)");
-    expect(estilosA.bodyFont.toLowerCase()).toContain("public sans");
+    expect(estilos.bodyBg).toBe("rgb(250, 251, 253)");
+    expect(estilos.footerBg).toBe("rgb(10, 14, 23)");
+    expect(estilos.h1Font.toLowerCase()).toContain("bricolage grotesque");
+    expect(estilos.bodyFont.toLowerCase()).toContain("public sans");
 
     await page.goto(`${portalOrigin}/?fonte=b`);
-    await expect(page.locator("html")).toHaveAttribute("data-fonte", "b");
+    await expect(page.locator("html")).not.toHaveAttribute("data-fonte", /.+/);
 
-    const estilosB = await page.evaluate(() => ({
+    const estilosComQuery = await page.evaluate(() => ({
       h1Font: getComputedStyle(document.querySelector("h1")!).fontFamily,
       bodyFont: getComputedStyle(document.body).fontFamily,
       local: Object.entries(window.localStorage),
     }));
-    expect(estilosB.h1Font).not.toBe(estilosA.h1Font);
-    expect(estilosB.bodyFont.toLowerCase()).toContain("public sans");
-    expect(estilosB.local).toEqual([]);
+    expect(estilosComQuery.h1Font).toBe(estilos.h1Font);
+    expect(estilosComQuery.h1Font.toLowerCase()).not.toContain("fraunces");
+    expect(estilosComQuery.bodyFont.toLowerCase()).toContain("public sans");
+    expect(estilosComQuery.local).toEqual([]);
 
     await context.close();
   });

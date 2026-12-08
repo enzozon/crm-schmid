@@ -8,7 +8,7 @@ export function Brand({ light = false, className }: { light?: boolean; className
       <Image src="/monograma-96.webp" width={96} height={96} alt="" className="size-7 sm:size-8" priority />
     </span>
     <span className={cn("flex flex-col leading-none", light ? "text-white" : "text-tinta")}>
-      <span className="font-display text-base font-bold tracking-[0.06em] sm:text-lg">SCHMID</span>
+      <span className="font-display text-base font-bold tracking-[0.06em] sm:text-lg">SCHMID</span>{" "}
       <span className={cn("mt-1 text-[0.625rem] font-semibold tracking-[0.03em] sm:text-[0.6875rem] sm:tracking-[0.04em]", light ? "text-on-dark" : "text-tinta-suave")}>Assessoria de Seguros</span>
     </span>
   </Link>;

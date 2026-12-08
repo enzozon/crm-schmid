@@ -1,5 +1,4 @@
 export type Tema = "claro" | "escuro";
-export type FonteDisplay = "a" | "b";
 
 export const CHAVE_TEMA = "tema";
 export const EVENTO_TEMA = "schmid:tema";
@@ -46,6 +45,6 @@ export function lerTemaNoDocumento(): Tema {
 }
 
 // Script inline executado no <head> antes da primeira pintura para evitar flash de tema (FOUC)
-// e aplicar a fonte display de prévia (?fonte=a|b) sem gravar nada em storage.
+// sem gravar nada em storage.
 export const SCRIPT_TEMA_INICIAL =
-  '(function(){var d=document.documentElement;var s=null;try{s=localStorage.getItem("tema");}catch(e){}var t=s==="claro"||s==="escuro"?s:null;if(!t){try{t=matchMedia("(prefers-color-scheme: dark)").matches?"escuro":"claro";}catch(e){t="claro";}}d.dataset.tema=t;d.style.colorScheme=t==="escuro"?"dark":"light";try{var f=new URLSearchParams(location.search).get("fonte");if(f==="a"||f==="b")d.dataset.fonte=f;}catch(e){}})();';
+  '(function(){var d=document.documentElement;var s=null;try{s=localStorage.getItem("tema");}catch(e){}var t=s==="claro"||s==="escuro"?s:null;if(!t){try{t=matchMedia("(prefers-color-scheme: dark)").matches?"escuro":"claro";}catch(e){t="claro";}}d.dataset.tema=t;d.style.colorScheme=t==="escuro"?"dark":"light";})();';

@@ -2,7 +2,7 @@
 
 /*
  * Sistema visual Schmid — Redesign (Fase 1)
- * Modo claro: porcelana fria (#FAFBFD) + tinta azul-grafite (#121926) + dourado fechado (#825E00, 5,71:1 AA)
+ * Modo claro: porcelana fria (#FAFBFD) + tinta azul-grafite (#121926) + dourado fechado (#705000, 7,05:1 AAA / 5,48:1 sobre tint)
  * Modo escuro e .secao-escura: obsidiana azulada (#0A0E17) + tinta alabastro (#F3F5F9) + dourado champanhe (#D4A72C, 8,61:1 AA)
  * Ação principal (ambos os modos): #FCC400 com texto #0A0E17 (11,98:1 AAA)
  */
@@ -21,11 +21,11 @@
   --acao: #FCC400;
   --acao-hover: #FFD43D;
   --acao-tinta: #0A0E17;
-  --dourado: #825E00;
-  --dourado-borda: rgb(130 94 0 / 0.34);
+  --dourado: #705000;
+  --dourado-borda: rgb(112 80 0 / 0.34);
   --dourado-brilho: rgb(212 167 44 / 0.16);
   --perigo: #B42318;
-  --fonte-display: var(--font-display-a), var(--font-public-sans), ui-sans-serif, system-ui, sans-serif;
+  --fonte-display: var(--font-bricolage), var(--font-public-sans), ui-sans-serif, system-ui, sans-serif;
   --display-tracking: -0.025em;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
@@ -70,17 +70,6 @@
   --dourado-borda: rgb(212 167 44 / 0.38);
   --dourado-brilho: rgb(212 167 44 / 0.14);
   --perigo: #F97066;
-}
-
-/* Seletor de prévia das 2 fontes display (?fonte=a | ?fonte=b) */
-html[data-fonte="a"] {
-  --fonte-display: var(--font-display-a), var(--font-public-sans), ui-sans-serif, system-ui, sans-serif;
-  --display-tracking: -0.025em;
-}
-
-html[data-fonte="b"] {
-  --fonte-display: var(--font-display-b), Georgia, ui-serif, serif;
-  --display-tracking: -0.02em;
 }
 
 @theme inline {
@@ -128,9 +117,6 @@ body { margin: 0; background: var(--fundo); color: var(--tinta); font-family: va
 .on-dark:focus-visible { outline-color: var(--acao); }
 input, select, textarea, button { caret-color: var(--tinta); accent-color: var(--acao); }
 h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; letter-spacing: var(--display-tracking); }
-html[data-fonte="b"] h1,
-html[data-fonte="b"] h2,
-html[data-fonte="b"] h3 { font-variation-settings: "opsz" 72, "SOFT" 35; }
 p, li { text-wrap: pretty; }
 
 .secao-escura { background-color: var(--fundo); color: var(--tinta); }

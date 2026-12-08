@@ -200,7 +200,7 @@ export function DemoCadastro() {
                       type="button"
                       onClick={() => setPausado((p) => !p)}
                       aria-label={pausado ? "Retomar demonstração" : "Pausar demonstração"}
-                      className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-xs border border-linha bg-fundo px-2.5 text-xs font-medium text-tinta-2 transition-colors hover:border-dourado hover:text-tinta"
+                      className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-xs border border-linha bg-fundo px-2.5 text-xs font-medium text-tinta-2 transition-[border-color,color,transform] duration-150 ease-out hover:border-dourado hover:text-tinta active:scale-[0.97]"
                     >
                       {pausado ? (
                         <>
@@ -218,7 +218,7 @@ export function DemoCadastro() {
                     <button
                       type="button"
                       onClick={reiniciar}
-                      className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-xs border border-linha bg-fundo px-2.5 text-xs font-medium text-tinta-2 transition-colors hover:border-dourado hover:text-tinta"
+                      className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-xs border border-linha bg-fundo px-2.5 text-xs font-medium text-tinta-2 transition-[border-color,color,transform] duration-150 ease-out hover:border-dourado hover:text-tinta active:scale-[0.97]"
                     >
                       <RotateCcw aria-hidden="true" className="size-3.5" />
                       Rever

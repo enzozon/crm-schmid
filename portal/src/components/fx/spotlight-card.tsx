@@ -1,6 +1,6 @@
 "use client";
 
-import type { CSSProperties, HTMLAttributes, PointerEvent } from "react";
+import type { CSSProperties, HTMLAttributes, PointerEvent, ReactNode } from "react";
 import { useState } from "react";
 import { motion, useMotionValue, useSpring } from "motion/react";
 import { cn } from "@/lib/utils";
@@ -15,20 +15,17 @@ export interface SpotlightCardProps extends HTMLAttributes<HTMLDivElement> {
 
 const MOLA_SPOTLIGHT = { stiffness: 260, damping: 28, mass: 0.4 };
 
-export function SpotlightCard({
+function SpotlightCardInterativo({
   children,
   className,
-  corBrilho = "var(--dourado-brilho)",
-  raio = 280,
+  corBrilho,
+  raio,
   onPointerMove,
   onPointerEnter,
   onPointerLeave,
   ...props
-}: SpotlightCardProps) {
-  const { reduzido, ponteiroFino } = usarMovimento();
-  const ativo = ponteiroFino && !reduzido;
+}: SpotlightCardProps & { corBrilho: string; raio: number; children?: ReactNode }) {
   const [visivel, setVisivel] = useState(false);
-
   const mouseX = useMotionValue(-raio);
   const mouseY = useMotionValue(-raio);
   const x = useSpring(mouseX, MOLA_SPOTLIGHT);
@@ -41,18 +38,14 @@ export function SpotlightCard({
   }
 
   function aoEntrar(evento: PointerEvent<HTMLDivElement>) {
-    if (ativo) {
-      atualizarPosicao(evento);
-      setVisivel(true);
-    }
+    atualizarPosicao(evento);
+    setVisivel(true);
     onPointerEnter?.(evento);
   }
 
   function aoMover(evento: PointerEvent<HTMLDivElement>) {
-    if (ativo) {
-      atualizarPosicao(evento);
-      if (!visivel) setVisivel(true);
-    }
+    atualizarPosicao(evento);
+    if (!visivel) setVisivel(true);
     onPointerMove?.(evento);
   }
 
@@ -71,10 +64,10 @@ export function SpotlightCard({
 
   return (
     <div
-      data-spotlight={ativo ? "ativo" : "inativo"}
-      onPointerEnter={ativo ? aoEntrar : onPointerEnter}
-      onPointerMove={ativo ? aoMover : onPointerMove}
-      onPointerLeave={ativo ? aoSair : onPointerLeave}
+      data-spotlight="ativo"
+      onPointerEnter={aoEntrar}
+      onPointerMove={aoMover}
+      onPointerLeave={aoSair}
       className={cn(
         "fx-spotlight-card relative overflow-hidden rounded-xs border border-linha bg-superficie",
         className,
@@ -85,17 +78,56 @@ export function SpotlightCard({
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-dourado/35 to-transparent"
       />
-      {ativo ? (
-        <motion.div
-          aria-hidden="true"
-          data-spotlight-halo="true"
-          style={{ x, y, ...estiloHalo }}
-          className={cn(
-            "pointer-events-none absolute left-0 top-0 rounded-full transition-opacity duration-200 ease-out",
-            visivel ? "opacity-100" : "opacity-0",
-          )}
-        />
-      ) : null}
+      <motion.div
+        aria-hidden="true"
+        data-spotlight-halo="true"
+        style={{ x, y, ...estiloHalo }}
+        className={cn(
+          "pointer-events-none absolute left-0 top-0 rounded-full transition-opacity duration-200 ease-out",
+          visivel ? "opacity-100" : "opacity-0",
+        )}
+      />
+      <div className="relative z-10 h-full">{children}</div>
+    </div>
+  );
+}
+
+export function SpotlightCard({
+  children,
+  className,
+  corBrilho = "var(--dourado-brilho)",
+  raio = 280,
+  ...props
+}: SpotlightCardProps) {
+  const { reduzido, ponteiroFino } = usarMovimento();
+  const ativo = ponteiroFino && !reduzido;
+
+  if (ativo) {
+    return (
+      <SpotlightCardInterativo
+        className={className}
+        corBrilho={corBrilho}
+        raio={raio}
+        {...props}
+      >
+        {children}
+      </SpotlightCardInterativo>
+    );
+  }
+
+  return (
+    <div
+      data-spotlight="inativo"
+      className={cn(
+        "fx-spotlight-card relative overflow-hidden rounded-xs border border-linha bg-superficie",
+        className,
+      )}
+      {...props}
+    >
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-dourado/35 to-transparent"
+      />
       <div className="relative z-10 h-full">{children}</div>
     </div>
   );

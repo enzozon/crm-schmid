@@ -4,12 +4,12 @@ import { useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
+  BadgeCheck,
   Building2,
   Check,
   Clock,
   Handshake,
   ShieldCheck,
-  Sparkles,
 } from "lucide-react";
 import { Bento } from "@/components/fx/bento";
 import { Revelar } from "@/components/fx/revelar";
@@ -203,7 +203,7 @@ export function BentoBeneficios() {
           {/* Bloco 4: Sem custo e sem produção mínima (2 colunas) */}
           <Bento.Item
             colunas={2}
-            icone={<Sparkles aria-hidden="true" className="size-5" />}
+            icone={<BadgeCheck aria-hidden="true" className="size-5" />}
             titulo="Sem custo e sem produção mínima"
             descricao="A parceria não cobra mensalidade, taxa de adesão nem exige volume mínimo para manter o credenciamento."
             data-beneficio="sem-custo"

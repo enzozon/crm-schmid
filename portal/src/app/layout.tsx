@@ -1,24 +1,15 @@
 import type { Metadata, Viewport } from "next";
-import { Bricolage_Grotesque, Fraunces, Public_Sans } from "next/font/google";
+import { Bricolage_Grotesque, Public_Sans } from "next/font/google";
 import { Header } from "@/components/layout/header";
 import { Footer } from "@/components/layout/footer";
 import { site } from "@/data/site";
 import { SCRIPT_TEMA_INICIAL } from "@/lib/tema";
 import "./globals.css";
 
-// Duas candidatas display para comparação na prévia (?fonte=a | ?fonte=b).
-// A: Bricolage Grotesque (padrão) — neo-grotesca autoral, tecnológica e humana.
-// B: Fraunces — serifa ótica institucional de autoridade editorial.
-const displayA = Bricolage_Grotesque({
+const bricolageGrotesque = Bricolage_Grotesque({
   subsets: ["latin"],
   display: "swap",
-  variable: "--font-display-a",
-});
-const displayB = Fraunces({
-  subsets: ["latin"],
-  display: "swap",
-  preload: false,
-  variable: "--font-display-b",
+  variable: "--font-bricolage",
 });
 const publicSans = Public_Sans({
   subsets: ["latin"],
@@ -74,7 +65,7 @@ const jsonLd = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="pt-BR" className={`${displayA.variable} ${displayB.variable} ${publicSans.variable}`} suppressHydrationWarning>
+  return <html lang="pt-BR" className={`${bricolageGrotesque.variable} ${publicSans.variable}`} suppressHydrationWarning>
     <head>
       <script dangerouslySetInnerHTML={{ __html: SCRIPT_TEMA_INICIAL }} />
     </head>

@@ -519,10 +519,11 @@ export function AberturaRede() {
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src={site.logo.src}
+                  src="/monograma-96.webp"
                   alt=""
                   width={38}
                   height={38}
+                  decoding="async"
                   className="size-9 object-contain sm:size-10"
                 />
               </div>

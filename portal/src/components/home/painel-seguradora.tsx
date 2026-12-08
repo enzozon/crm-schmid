@@ -91,7 +91,7 @@ export function PainelSeguradora({
                   <button
                     type="button"
                     aria-label="Fechar painel"
-                    className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xs border border-linha bg-superficie text-tinta-2 transition-colors hover:border-dourado hover:text-tinta"
+                    className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xs border border-linha bg-superficie text-tinta-2 transition-[border-color,color,transform] duration-150 ease-out hover:border-dourado hover:text-tinta active:scale-[0.96]"
                   >
                     <X aria-hidden="true" className="size-5" />
                   </button>

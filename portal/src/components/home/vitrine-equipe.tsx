@@ -92,7 +92,7 @@ function CardPessoa({ pessoa, indice }: { pessoa: TeamMember; indice: number }) 
           className={cn(
             "object-cover",
             ehFundador ? "object-top" : "object-[center_22%]",
-            !reduzido && "transition-transform duration-500 ease-out",
+            !reduzido && "transition-transform duration-300 ease-out",
             !reduzido && ponteiroFino && aberto && "scale-[1.03]",
           )}
         />
@@ -164,8 +164,8 @@ function CardPessoa({ pessoa, indice }: { pessoa: TeamMember; indice: number }) 
           {!aberto ? (
             <p className="mt-3 text-xs font-medium text-[#B8C3D6]">
               {whatsappHref
-                ? `${pessoa.insurers?.length ?? 0} seguradoras · toque ou passe o cursor`
-                : "Direção · toque ou passe o cursor"}
+                ? `${pessoa.insurers?.length ?? 0} seguradoras na carteira`
+                : "Direção e operação desde 2022"}
             </p>
           ) : null}
 

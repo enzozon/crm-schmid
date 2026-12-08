@@ -17,7 +17,7 @@ export function Header() {
     const current = pathname === item.href;
     return <Link key={item.href} href={item.href} aria-current={current ? "page" : undefined}
       className={cn(compact ? "px-1.5 text-sm" : "px-3 text-[0.9375rem]", "relative inline-flex min-h-11 shrink-0 items-center font-medium text-tinta-2 transition-colors hover:text-tinta",
-        compact ? "after:inset-x-1.5" : "after:inset-x-3", "after:absolute after:bottom-1.5 after:h-0.5 after:origin-left after:scale-x-0 after:bg-acao after:transition-transform after:duration-300 hover:after:scale-x-100",
+        compact ? "after:inset-x-1.5" : "after:inset-x-3", "after:absolute after:bottom-1.5 after:h-0.5 after:origin-left after:scale-x-0 after:bg-acao after:transition-transform after:duration-200 after:ease-out hover:after:scale-x-100",
         current && "text-tinta after:scale-x-100 after:bg-tinta")}>{compact ? item.short : item.label}</Link>;
   };
 

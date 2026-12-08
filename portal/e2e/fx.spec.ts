@@ -18,58 +18,30 @@ const test = base.extend<object, { portalOrigin: string }>({
   },
 });
 
-test.describe("Componentes de efeito (/lab)", () => {
-  test("/lab tem noindex, fica fora do sitemap e não gera rolagem horizontal em 1440 e 390", async ({
-    browser,
-    portalOrigin,
-  }) => {
-    const context = await browser.newContext({ colorScheme: "dark", viewport: { width: 1440, height: 900 } });
-    const page = await context.newPage();
-
+test.describe("Componentes de efeito em produção e exclusão de /lab", () => {
+  test("/lab não existe no build estático nem no sitemap.xml", async ({ page, portalOrigin }) => {
     const sitemapResp = await page.request.get(`${portalOrigin}/sitemap.xml`);
     expect(sitemapResp.ok()).toBe(true);
     const sitemapXml = await sitemapResp.text();
     expect(sitemapXml).not.toContain("/lab");
 
-    await page.goto(`${portalOrigin}/lab`, { waitUntil: "networkidle" });
-    await expect(page.locator("html")).toHaveAttribute("data-tema", "escuro");
-    await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/i);
-
-    const largura1440 = await page.evaluate(() => ({
-      scrollWidth: document.documentElement.scrollWidth,
-      clientWidth: document.documentElement.clientWidth,
-    }));
-    expect(largura1440.scrollWidth).toBeLessThanOrEqual(largura1440.clientWidth);
-
-    await page.setViewportSize({ width: 390, height: 844 });
-    const largura390 = await page.evaluate(() => ({
-      scrollWidth: document.documentElement.scrollWidth,
-      clientWidth: document.documentElement.clientWidth,
-    }));
-    expect(largura390.scrollWidth).toBeLessThanOrEqual(largura390.clientWidth);
-
-    const storage = await page.evaluate(() => ({
-      local: Object.entries(window.localStorage),
-      session: Object.entries(window.sessionStorage),
-      cookie: document.cookie,
-    }));
-    expect(storage.local).toEqual([]);
-    expect(storage.session).toEqual([]);
-    expect(storage.cookie).toBe("");
-
-    await context.close();
+    const labResp = await page.request.get(`${portalOrigin}/lab`);
+    expect(labResp.status()).toBe(404);
   });
 
-  test("marquee pausa no foco, itens são botões acessíveis e BorderBeam alterna estado", async ({
+  test("marquee pausa no foco e com movimento reduzido os efeitos ficam estáticos sem opacidade 0", async ({
     browser,
     portalOrigin,
   }) => {
-    const context = await browser.newContext({ colorScheme: "dark", viewport: { width: 1440, height: 900 } });
-    const page = await context.newPage();
+    const ctxAnimado = await browser.newContext({
+      colorScheme: "dark",
+      viewport: { width: 1440, height: 900 },
+    });
+    const pageAnimada = await ctxAnimado.newPage();
 
-    await page.goto(`${portalOrigin}/lab`, { waitUntil: "networkidle" });
+    await pageAnimada.goto(portalOrigin, { waitUntil: "networkidle" });
 
-    const marquee = page.getByRole("region", { name: "Seguradoras parceiras em demonstração" });
+    const marquee = pageAnimada.getByRole("region", { name: "Seguradoras parceiras da Schmid" });
     await expect(marquee).toHaveAttribute("data-marquee", "animado");
     await expect(marquee).toHaveAttribute("data-pausado", "false");
 
@@ -77,36 +49,21 @@ test.describe("Componentes de efeito (/lab)", () => {
     await botaoBradesco.focus();
     await expect(marquee).toHaveAttribute("data-pausado", "true");
 
-    await botaoBradesco.press("Enter");
-    await expect(page.getByText("Selecionada: Bradesco Seguros")).toBeVisible();
+    await ctxAnimado.close();
 
-    const botaoBeam = page.getByRole("button", { name: /BorderBeam/i });
-    await expect(botaoBeam).toHaveAttribute("aria-pressed", "true");
-    await botaoBeam.click();
-    await expect(botaoBeam).toHaveAttribute("aria-pressed", "false");
-
-    await context.close();
-  });
-
-  test("com prefers-reduced-motion, Contador mostra 650+ direto e nenhum Revelar fica com opacidade 0", async ({
-    browser,
-    portalOrigin,
-  }) => {
-    const context = await browser.newContext({
+    const ctxReduzido = await browser.newContext({
       colorScheme: "dark",
       reducedMotion: "reduce",
       viewport: { width: 1440, height: 900 },
     });
-    const page = await context.newPage();
+    const pageReduzida = await ctxReduzido.newPage();
 
-    await page.goto(`${portalOrigin}/lab`, { waitUntil: "networkidle" });
+    await pageReduzida.goto(portalOrigin, { waitUntil: "networkidle" });
 
-    await expect(page.locator("[data-estado-reduzido]")).toHaveAttribute("data-estado-reduzido", "sim");
-    await expect(page.locator('[data-contador="estatico"]').first()).toHaveText("650+");
-    await expect(page.locator('[data-marquee="estatico"]')).toHaveAttribute("data-pausado", "true");
-    await expect(page.locator('[data-beam="estatico"]').first()).toBeVisible();
+    await expect(pageReduzida.locator('[data-marquee="estatico"]')).toHaveAttribute("data-pausado", "true");
+    await expect(pageReduzida.locator('[data-contador="estatico"]').first()).toHaveText("650+");
 
-    const opacidadesRevelar = await page.evaluate(() =>
+    const opacidadesRevelar = await pageReduzida.evaluate(() =>
       Array.from(document.querySelectorAll("[data-revelar]")).map((el) =>
         Number(getComputedStyle(el).opacity),
       ),
@@ -116,6 +73,6 @@ test.describe("Componentes de efeito (/lab)", () => {
       expect(opacidade).toBe(1);
     }
 
-    await context.close();
+    await ctxReduzido.close();
   });
 });

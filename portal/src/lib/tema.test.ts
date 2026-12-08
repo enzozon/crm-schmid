@@ -81,9 +81,10 @@ describe("SCRIPT_TEMA_INICIAL", () => {
       },
     });
     vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("dark") }));
-    vi.stubGlobal("location", { search: "" });
+    vi.stubGlobal("location", { search: "?fonte=b" });
     new Function(SCRIPT_TEMA_INICIAL)();
     expect(html.dataset.tema).toBe("escuro");
+    expect(html.dataset.fonte).toBeUndefined();
     expect(html.style.colorScheme).toBe("dark");
     vi.unstubAllGlobals();
   });
