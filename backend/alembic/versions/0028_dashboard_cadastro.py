@@ -5,8 +5,8 @@ from pathlib import Path
 
 from alembic import op, util
 
-revision = "0025"
-down_revision = "0024"
+revision = "0028"
+down_revision = "0027"
 branch_labels = None
 depends_on = None
 
