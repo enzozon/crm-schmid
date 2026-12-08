@@ -1,7 +1,7 @@
 """portal público (spec 017e, F2b1): publico_evento, escrita agregada em eventos_portal
 
 Revision ID: 0019
-Revises: 0017
+Revises: 0018
 Create Date: 2026-12-07
 
 - crm_publico ganha só EXECUTE em publico_evento(text, text): soma 1 no total do dia
@@ -19,7 +19,7 @@ from pathlib import Path
 from alembic import op
 
 revision: str = "0019"
-down_revision: str | None = "0017"
+down_revision: str | None = "0018"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
