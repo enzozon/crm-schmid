@@ -42,6 +42,10 @@ def _caddy() -> str:
     pytest.skip("caddy não instalado")
 
 
+_LOG: list[Path] = []
+CNPJ_FICTICIO = "11222333000181"
+
+
 def _porta_livre() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -88,10 +92,12 @@ def caddy(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
         texto = texto.replace(antigo, novo)
     config = raiz / "Caddyfile"
     config.write_text(texto)
+    log = raiz / "caddy.log"
+    _LOG.append(log)
     processo = subprocess.Popen(
         [binario, "run", "--config", str(config), "--adapter", "caddyfile"],
         stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        stderr=log.open("wb"),
     )
     base = f"http://127.0.0.1:{porta}"
     try:
@@ -184,3 +190,19 @@ def test_host_publico_corta_corpo_grande(caddy: str) -> None:
         content=b"{" + b" " * 20_000 + b"}",
     )
     assert r.status_code == 413
+
+
+def test_access_log_sem_uri_bruta(caddy: str) -> None:
+    """O CNPJ vai no caminho: nem o host público nem o recusado no CRM o gravam no log."""
+    _get(caddy, PUBLICO, f"/api/publico/cnpj/{CNPJ_FICTICIO}?x={CNPJ_FICTICIO}")
+    _get(caddy, CRM, f"/api/publico/cnpj/{CNPJ_FICTICIO}")
+    _get(caddy, CRM, f"/API/Publico/cnpj/{CNPJ_FICTICIO}")
+    _get(caddy, CRM, "/api/health?marcador=1")
+    for _ in range(50):
+        texto = _LOG[-1].read_text()
+        if texto.count('"logger":"http.log.access') >= 4:
+            break
+        time.sleep(0.05)
+    assert texto.count('"logger":"http.log.access') >= 4
+    assert CNPJ_FICTICIO not in texto
+    assert '"uri":"/api/health?_"' in texto  # o CRM continua registrando o caminho sem query
