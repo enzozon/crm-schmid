@@ -20,6 +20,7 @@ export function conferirArquivo(arquivo: { name: string; size: number }): string
 
 export function mensagemDoEnvio(erro: unknown): string {
   if (erro instanceof ErroPublico) {
+    if (erro.status === 408) return "O envio demorou demais. Tente novamente.";
     if (erro.status === 413) return "O arquivo passa de 10 MB. Envie uma versão menor.";
     if (erro.campo === "arquivo" || erro.campo === "extensao") return "O conteúdo não é um PDF, JPG ou PNG válido, ou não combina com a extensão do nome. Exporte de novo e tente outra vez.";
     if (erro.campo === "cota") return "O limite de arquivos ou de tamanho total foi atingido. Se precisar enviar outro documento, fale com a equipe da Schmid.";

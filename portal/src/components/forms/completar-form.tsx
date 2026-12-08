@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Turnstile, type TurnstileHandle } from "@/components/forms/turnstile";
 import { VOLTE_EM_INSTANTES } from "@/components/forms/cadastro-form";
 import { EnvioDocumentos } from "@/components/forms/envio-documentos";
-import { ITENS_ACEITE, montarAceite, textoCiencia, uniao } from "@/lib/cadastro";
+import { ITENS_ACEITE, montarAceite, textoCiencia, type Documento } from "@/lib/cadastro";
 import { ErroPublico, publico, type SeguradoraPublica } from "@/lib/publico";
 
 const optionClass = "flex min-h-12 cursor-pointer items-start gap-3 rounded-xs border border-line bg-white px-3 py-3 text-[0.9375rem] leading-6 transition-colors hover:border-field has-[:checked]:border-ink has-[:checked]:bg-mist";
@@ -23,6 +23,7 @@ export function CompletarForm() {
   const [verificacao, setVerificacao] = useState<string | null>(null);
   const [aviso, setAviso] = useState("");
   const [enviando, setEnviando] = useState(false);
+  const [documentos, setDocumentos] = useState<Documento[]>([]);
   const [tokenDocumentos, setTokenDocumentos] = useState<string | null>(null);
 
   useEffect(() => {
@@ -34,6 +35,7 @@ export function CompletarForm() {
     Promise.all([publico.lerCompletar(token.current), publico.requisitos()]).then(([r, lista]) => {
       setExpira(new Date(r.expira_em + "T12:00:00").toLocaleDateString("pt-BR"));
       setCatalogo(lista);
+      setDocumentos(r.documentos);
       setTokenDocumentos(token.current);
       setEstado("pronto");
     }, erro => setEstado(erro instanceof ErroPublico && erro.foraDoAr ? "fora" : "invalido"));
@@ -46,10 +48,16 @@ export function CompletarForm() {
     if (!event.currentTarget.checkValidity()) return setAviso("Marque todos os itens do consentimento.");
     if (!verificacao) return setAviso("Faça a verificação de segurança antes de enviar.");
     setEnviando(true);
+    const tokenAtual = token.current;
+    if (!tokenAtual) return setEstado("invalido");
     try {
       const aceite = await montarAceite(catalogo.filter(s => escolhidas.includes(s.seguradora)));
-      await publico.completar({ token: token.current, seguradoras: escolhidas, aceite }, verificacao);
+      await publico.completar({ token: tokenAtual, seguradoras: escolhidas, aceite }, verificacao);
       setEstado("enviado");
+      void publico.lerCompletar(tokenAtual).then(
+        r => setDocumentos(r.documentos),
+        () => setAviso("Não foi possível atualizar a lista de documentos. Reabra o link para consultar a lista atual."),
+      );
     } catch (erro) {
       if (erro instanceof ErroPublico && erro.campo === "token") setEstado("invalido");
       else setAviso(erro instanceof ErroPublico && erro.foraDoAr ? VOLTE_EM_INSTANTES : "Não foi possível enviar agora. Tente de novo em instantes.");
@@ -62,12 +70,11 @@ export function CompletarForm() {
   if (estado === "lendo") return <p role="status" className="text-muted">Conferindo o link…</p>;
   if (estado === "fora") return <p role="alert" className="rounded-xs border border-danger bg-danger/5 px-5 py-4">{VOLTE_EM_INSTANTES}</p>;
   if (estado === "invalido") return <p role="alert" className="rounded-xs border border-danger bg-danger/5 px-5 py-4">Este link não vale mais (expirou, foi substituído ou está incompleto). Fale com a equipe da Schmid para receber um novo.</p>;
-  // o link não revela as seguradoras do pedido: lista os documentos de todas; o servidor recusa o que não for pedido
-  const documentos = uniao(catalogo, catalogo.map(s => s.seguradora)).documentos;
   const envio = tokenDocumentos ? <EnvioDocumentos token={tokenDocumentos} documentos={documentos} /> : null;
   if (estado === "enviado") return (
     <div className="max-w-2xl space-y-8">
       <p role="status" className="rounded-xs border border-ink bg-mist px-5 py-4">Recebemos. As seguradoras escolhidas foram adicionadas ao seu cadastro e a equipe segue com elas.</p>
+      {aviso && <p role="alert">{aviso}</p>}
       {envio}
     </div>
   );
