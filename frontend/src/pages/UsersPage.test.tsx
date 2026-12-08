@@ -427,7 +427,65 @@ describe('UsersPage (/usuarios)', () => {
     );
   });
 
-  it('mostra mensagem clara quando o convite interno falha com 422 dominio_nao_permitido', async () => {
+  it('usa o domínio retornado no 422 dominio_nao_permitido ao convidar e ao reemitir', async () => {
+    window.history.replaceState(null, '', '/usuarios');
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse(GESTOR_ME);
+      }
+      if (url.endsWith('/usuarios') && method === 'GET') {
+        return jsonResponse(INITIAL_USERS);
+      }
+      if (url.endsWith('/usuarios/convites') && method === 'POST') {
+        return jsonResponse(
+          { detail: { codigo: 'dominio_nao_permitido', dominio: 'corretora.exemplo.test' } },
+          422,
+        );
+      }
+      if (url.endsWith('/usuarios/u-pendente/convite') && method === 'POST') {
+        return jsonResponse(
+          { detail: { codigo: 'dominio_nao_permitido', dominio: 'corretora.exemplo.test' } },
+          422,
+        );
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Usuários' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Convidar usuário' }));
+
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Nome completo'), {
+      target: { value: 'Fulano Externo' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('E-mail'), {
+      target: { value: 'fulano@externo.test' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Gerar convite' }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Só e-mails @corretora.exemplo.test podem ser convidados para a equipe interna.',
+    );
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+
+    const diegoRow = screen.getByText('Diego Pendente').closest('tr');
+    expect(diegoRow).not.toBeNull();
+    fireEvent.click(within(diegoRow!).getByRole('button', { name: 'Reemitir convite' }));
+
+    const reissueDialog = screen.getByRole('dialog');
+    fireEvent.click(within(reissueDialog).getByRole('button', { name: 'Confirmar reemissão' }));
+    expect(await within(reissueDialog).findByRole('alert')).toHaveTextContent(
+      'Só e-mails @corretora.exemplo.test podem ser convidados para a equipe interna.',
+    );
+  });
+
+  it('aceita o formato antigo em string no 422 dominio_nao_permitido sem domínio fixo', async () => {
     window.history.replaceState(null, '', '/usuarios');
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -459,8 +517,10 @@ describe('UsersPage (/usuarios)', () => {
     });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Gerar convite' }));
 
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      'Só e-mails @tschmid.com.br podem ser convidados para a equipe interna.',
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert).toHaveTextContent(
+      'Só e-mails do domínio interno permitido podem ser convidados para a equipe interna.',
     );
+    expect(alert.textContent).not.toContain('tschmid.com.br');
   });
 });

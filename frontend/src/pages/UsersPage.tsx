@@ -4,12 +4,11 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import {
   ApiError,
   atualizarUsuario,
-  criarConvite,
   criarConviteCorretor,
+  getApiBaseUrl,
   listCorretores,
   listUsuarios,
   redefinirAcesso,
-  reemitirConvite,
 } from '../api/client';
 import { PORTAL_LIMITE_PILOTO_CORRETORES } from '../api/portal';
 import {
@@ -21,6 +20,7 @@ import {
   PAPEIS_INTERNOS,
   PAPEL_LABEL,
   type CorretorResumo,
+  type CriarConviteResponse,
   type EstadoUsuario,
   type LinkConviteResponse,
   type PapelInterno,
@@ -59,17 +59,60 @@ function formatExpiration(isoString: string): string {
   return DATE_TIME_BR.format(date);
 }
 
-const DOMINIO_EMAIL_INTERNO_PADRAO = 'tschmid.com.br';
+interface ErroDominioNaoPermitido {
+  dominio: string | null;
+}
 
-function extrairDominioNaoPermitido(detail: string | undefined): string | null {
-  if (!detail || !/dominio_nao_permitido/i.test(detail)) {
+function normalizarDominio(valor: unknown): string | null {
+  if (typeof valor !== 'string') {
     return null;
   }
-  const resto = detail.replace(/dominio_nao_permitido/i, '');
-  const match = /@?([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+)/i.exec(
-    resto,
-  );
-  return match?.[1] ?? DOMINIO_EMAIL_INTERNO_PADRAO;
+  const limpo = valor.trim().replace(/^@+/, '');
+  return limpo.length > 0 ? limpo : null;
+}
+
+function extrairDominioNaoPermitido(detail: unknown): ErroDominioNaoPermitido | null {
+  if (typeof detail === 'string') {
+    if (!/dominio_nao_permitido/i.test(detail)) {
+      return null;
+    }
+    const resto = detail.replace(/dominio_nao_permitido/i, '');
+    const match = /@?([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+)/i.exec(
+      resto,
+    );
+    return { dominio: match?.[1] ?? null };
+  }
+  if (typeof detail === 'object' && detail !== null && !Array.isArray(detail)) {
+    const obj = detail as { codigo?: unknown; code?: unknown; dominio?: unknown };
+    const codigo = typeof obj.codigo === 'string' ? obj.codigo : obj.code;
+    if (typeof codigo === 'string' && /^dominio_nao_permitido$/i.test(codigo.trim())) {
+      return { dominio: normalizarDominio(obj.dominio) };
+    }
+  }
+  return null;
+}
+
+function mensagemDominioNaoPermitido(erro: ErroDominioNaoPermitido): string {
+  if (erro.dominio) {
+    return `Só e-mails @${erro.dominio} podem ser convidados para a equipe interna.`;
+  }
+  return 'Só e-mails do domínio interno permitido podem ser convidados para a equipe interna.';
+}
+
+async function lerDetalheResposta(response: Response): Promise<unknown> {
+  try {
+    const texto = await response.text();
+    if (!texto) {
+      return undefined;
+    }
+    const parsed: unknown = JSON.parse(texto);
+    if (typeof parsed === 'object' && parsed !== null && 'detail' in parsed) {
+      return (parsed as { detail: unknown }).detail;
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 const ESTADO_BADGE_CLASS: Record<EstadoUsuario, string> = {
@@ -343,11 +386,40 @@ export function UsersPage() {
 
     setInviteSubmitting(true);
     try {
-      const response = await criarConvite({
-        nome: trimmedNome,
-        email: trimmedEmail,
-        papel: invitePapel,
+      const httpResponse = await fetch(`${getApiBaseUrl()}/usuarios/convites`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'X-Requested-With': 'crm',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          nome: trimmedNome,
+          email: trimmedEmail,
+          papel: invitePapel,
+        }),
       });
+      if (!httpResponse.ok) {
+        if (httpResponse.status === 401) {
+          handleUnauthorized();
+          return;
+        }
+        if (httpResponse.status === 409) {
+          setInviteError('Já existe um usuário cadastrado com este e-mail.');
+        } else if (httpResponse.status === 422) {
+          const detail = await lerDetalheResposta(httpResponse);
+          const erroDominio = extrairDominioNaoPermitido(detail);
+          if (erroDominio) {
+            setInviteError(mensagemDominioNaoPermitido(erroDominio));
+          } else {
+            setInviteError('Verifique os dados informados (nome, e-mail ou papel inválido).');
+          }
+        } else {
+          setInviteError('Não foi possível criar o convite agora. Tente novamente.');
+        }
+        return;
+      }
+      const response = (await httpResponse.json()) as CriarConviteResponse;
       setCreatedLink({
         recipientName: trimmedNome,
         title: 'Convite criado',
@@ -356,29 +428,8 @@ export function UsersPage() {
       });
       setStatusMessage(`Convite criado para ${trimmedNome}.`);
       await reloadUsers();
-    } catch (error) {
-      if (error instanceof ApiError) {
-        if (error.status === 401) {
-          handleUnauthorized();
-          return;
-        }
-        if (error.status === 409) {
-          setInviteError('Já existe um usuário cadastrado com este e-mail.');
-        } else if (error.status === 422) {
-          const dominioPermitido = extrairDominioNaoPermitido(error.detail);
-          if (dominioPermitido) {
-            setInviteError(
-              `Só e-mails @${dominioPermitido} podem ser convidados para a equipe interna.`,
-            );
-          } else {
-            setInviteError('Verifique os dados informados (nome, e-mail ou papel inválido).');
-          }
-        } else {
-          setInviteError('Não foi possível criar o convite agora. Tente novamente.');
-        }
-      } else {
-        setInviteError('Não foi possível conectar ao servidor. Tente novamente.');
-      }
+    } catch {
+      setInviteError('Não foi possível conectar ao servidor. Tente novamente.');
     } finally {
       setInviteSubmitting(false);
     }
@@ -547,7 +598,39 @@ export function UsersPage() {
 
     try {
       if (confirmAction.kind === 'reemitir') {
-        const res: LinkConviteResponse = await reemitirConvite(confirmAction.user.id);
+        const httpResponse = await fetch(
+          `${getApiBaseUrl()}/usuarios/${encodeURIComponent(confirmAction.user.id)}/convite`,
+          {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'X-Requested-With': 'crm' },
+          },
+        );
+        if (!httpResponse.ok) {
+          if (httpResponse.status === 401) {
+            handleUnauthorized();
+            return;
+          }
+          const detail = await lerDetalheResposta(httpResponse);
+          if (httpResponse.status === 409) {
+            setConfirmError(
+              typeof detail === 'string'
+                ? detail
+                : 'Só é possível reemitir convite para usuários pendentes.',
+            );
+          } else if (httpResponse.status === 422) {
+            const erroDominio = extrairDominioNaoPermitido(detail);
+            if (erroDominio) {
+              setConfirmError(mensagemDominioNaoPermitido(erroDominio));
+            } else {
+              setConfirmError('Não foi possível concluir a operação. Tente novamente.');
+            }
+          } else {
+            setConfirmError('Não foi possível concluir a operação. Tente novamente.');
+          }
+          return;
+        }
+        const res = (await httpResponse.json()) as LinkConviteResponse;
         setCreatedLink({
           recipientName: confirmAction.user.nome,
           title: 'Novo link de convite',
