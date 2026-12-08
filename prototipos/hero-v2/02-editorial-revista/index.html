@@ -1,0 +1,585 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Schmid Assessoria de Seguros — Editorial</title>
+  <meta name="description" content="Assessoria de seguros em Vitória (ES) para corretoras: 14 seguradoras parceiras, atendimento comercial nomeado e suporte operacional.">
+  <link rel="icon" href="../assets/monograma-96.webp" type="image/webp">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Libre+Baskerville:wght@400;700&family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --paper: #FFFFFF;
+      --paper-2: #F2F3F0;
+      --card: #FFFFFF;
+      --ink: #141412;
+      --ink-2: #3F3D38;
+      --muted: #5C5952;
+      --rule: #D6D6D0;
+      --rule-strong: #141412;
+      --brand: #FCC400;
+      --brand-hover: #E6B200;
+      --bronze: #6A4E00;
+      --radius: 2px;
+      --font-display: "Libre Baskerville", Georgia, "Bitstream Charter", serif;
+      --font-body: "Source Sans 3", "Ubuntu Sans", system-ui, -apple-system, sans-serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; color-scheme: light; }
+    body {
+      margin: 0;
+      font-family: var(--font-body);
+      font-size: 1.04rem;
+      line-height: 1.65;
+      color: var(--ink);
+      background: var(--paper);
+      -webkit-font-smoothing: antialiased;
+    }
+    ::selection { background: var(--brand); color: var(--ink); }
+    :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; scroll-margin-top: 90px; }
+    img { max-width: 100%; height: auto; display: block; }
+    a { color: inherit; }
+
+    .skip-link {
+      position: absolute; left: -9999px; top: 8px; z-index: 100;
+      background: var(--ink); color: #FFFFFF; font-weight: 700;
+      padding: 12px 18px; text-decoration: none;
+    }
+    .skip-link:focus { left: 16px; }
+    .wrap { width: min(1200px, calc(100% - 32px)); margin-inline: auto; }
+
+    /* Editorial masthead */
+    .masthead {
+      background: var(--paper);
+      border-bottom: 1px solid var(--rule-strong);
+      position: sticky; top: 0; z-index: 50;
+    }
+    .masthead-bar {
+      border-bottom: 1px solid var(--rule);
+      padding: 10px 0;
+      font-size: 0.84rem; color: var(--muted);
+    }
+    .masthead-bar .wrap {
+      display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px;
+    }
+    .masthead-bar a { color: var(--ink); font-weight: 600; text-underline-offset: 3px; }
+    .masthead-main {
+      display: flex; align-items: center; justify-content: space-between; gap: 20px;
+      min-height: 72px;
+    }
+    .brand { display: inline-flex; align-items: center; gap: 12px; text-decoration: none; }
+    .brand-mark {
+      width: 38px; height: 38px; padding: 5px;
+      background: var(--ink); border-radius: var(--radius); object-fit: contain;
+    }
+    .brand-word {
+      font-family: var(--font-display); font-size: 1.25rem; font-weight: 700; letter-spacing: -0.01em;
+    }
+    .nav-links { display: none; align-items: center; gap: 26px; }
+    .nav-links a {
+      text-decoration: none; font-size: 0.96rem; font-weight: 600; color: var(--ink-2);
+      padding: 8px 0; border-bottom: 2px solid transparent;
+      transition: color 0.16s ease, border-color 0.16s ease;
+    }
+    .nav-links a:hover { color: var(--ink); border-bottom-color: var(--brand); }
+
+    .btn.header-cta { display: none; }
+    .menu-btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      min-width: 44px; min-height: 44px; padding: 0 12px;
+      background: transparent; border: 1px solid var(--ink); border-radius: var(--radius);
+      font: inherit; font-weight: 600; cursor: pointer;
+    }
+    .drawer { display: none; border-top: 1px solid var(--rule); padding: 14px 0 20px; background: var(--paper); }
+    .drawer.open { display: block; }
+    .drawer nav { display: grid; gap: 4px; }
+    .drawer a { padding: 11px 0; text-decoration: none; font-weight: 600; border-bottom: 1px solid var(--rule); }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      min-height: 46px; padding: 12px 24px; border-radius: var(--radius);
+      font-family: var(--font-body); font-size: 0.98rem; font-weight: 700;
+      text-decoration: none; border: 1.5px solid transparent; cursor: pointer;
+      transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
+    }
+    .btn:active { transform: translateY(1px); }
+    .btn-ink { background: var(--ink); color: #FFFFFF; border-color: var(--ink); }
+    .btn-ink:hover { background: #2D2C28; border-color: #2D2C28; }
+    .btn-gold { background: var(--brand); color: var(--ink); border-color: var(--brand); }
+    .btn-gold:hover { background: var(--brand-hover); border-color: var(--brand-hover); }
+    .btn-line { background: transparent; color: var(--ink); border-color: var(--ink); }
+    .btn-line:hover { background: var(--paper-2); }
+    .btn-sm { min-height: 44px; padding: 9px 16px; font-size: 0.92rem; }
+
+    /* Editorial Hero */
+    .hero { padding: 32px 0 48px; border-bottom: 1px solid var(--rule-strong); }
+    h1, h2, h3 { font-family: var(--font-display); color: var(--ink); margin: 0; font-weight: 700; }
+    .hero-title {
+      font-size: clamp(2.1rem, 4.2vw, 3.45rem);
+      line-height: 1.1; letter-spacing: -0.02em;
+      max-width: 24ch; text-wrap: balance;
+    }
+    .hero-columns {
+      margin-top: 22px;
+      padding-top: 20px;
+      border-top: 1px solid var(--rule);
+      display: grid; gap: 24px; align-items: start;
+    }
+    .hero-copy p {
+      margin: 0; font-size: 1.15rem; line-height: 1.62; color: var(--ink-2); max-width: 52ch;
+    }
+    .hero-actions { margin-top: 24px; display: flex; flex-wrap: wrap; gap: 12px; }
+    .hero-actions .btn { width: 100%; }
+    .hero-meta {
+      border-top: 2px solid var(--ink);
+      padding-top: 16px;
+      display: grid; gap: 14px;
+    }
+    .hero-meta-row {
+      display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
+      padding: 12px 0; border-bottom: 1px solid var(--rule);
+    }
+    .hero-meta-row:first-child { padding-top: 4px; }
+    .hero-meta-row:last-child { border-bottom: 0; padding-bottom: 4px; }
+    .hero-meta-row dt { font-size: 0.9rem; color: var(--muted); }
+    .hero-meta-row dd { margin: 0; font-weight: 700; color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; }
+    .hero-photo-strip {
+      margin-top: 32px;
+      display: grid; gap: 16px;
+    }
+    .photo-plate {
+      overflow: hidden; border: 1px solid var(--rule); background: var(--paper-2);
+    }
+    .photo-plate.wide { aspect-ratio: 16 / 10; }
+    .photo-plate.tall { aspect-ratio: 4 / 3; }
+    .photo-plate img {
+      width: 100%; height: 100%; object-fit: cover;
+      transition: transform 0.35s ease;
+    }
+    .photo-plate:hover img { transform: scale(1.025); }
+
+    /* Sections */
+    .ed-section { padding: 68px 0; border-bottom: 1px solid var(--rule); }
+    .ed-section.alt { background: var(--paper-2); }
+    .ed-head {
+      display: grid; gap: 16px; margin-bottom: 40px; align-items: end;
+    }
+    .ed-head h2 {
+      font-size: clamp(1.9rem, 3.4vw, 2.85rem); line-height: 1.1; letter-spacing: -0.02em; max-width: 22ch;
+    }
+    .ed-head p { margin: 0; color: var(--ink-2); max-width: 52ch; font-size: 1.05rem; }
+
+    /* Partners editorial wall */
+    .partners-wall {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;
+    }
+    .partner-tile {
+      background: var(--card); border: 1px solid var(--rule);
+      padding: 18px 14px; min-height: 92px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+    }
+    .partner-tile img { max-height: 40px; max-width: 122px; object-fit: contain; }
+    .partner-tile span { font-size: 0.82rem; color: var(--muted); font-weight: 600; }
+
+    /* Three steps as editorial folio */
+    .folio-steps {
+      list-style: none; margin: 0; padding: 0;
+      border-top: 2px solid var(--ink);
+    }
+    .folio-steps li {
+      display: grid; gap: 12px;
+      padding: 28px 0; border-bottom: 1px solid var(--rule);
+    }
+    .folio-num {
+      font-family: var(--font-display); font-size: 2.3rem; line-height: 1; font-weight: 700;
+      color: var(--bronze); font-variant-numeric: tabular-nums;
+    }
+    .folio-steps h3 { font-size: 1.45rem; line-height: 1.22; }
+    .folio-steps p { margin: 0; color: var(--ink-2); max-width: 60ch; }
+
+    /* Benefits 2-column reading spread */
+    .spread-grid { display: grid; gap: 28px; }
+    .spread-item {
+      border-top: 1px solid var(--ink); padding-top: 20px;
+    }
+    .spread-item h3 { font-size: 1.4rem; margin-bottom: 10px; line-height: 1.22; }
+    .spread-item p { margin: 0; color: var(--ink-2); }
+
+    /* Founder feature + team */
+    .founder-spread {
+      display: grid; gap: 28px; padding: 30px;
+      background: var(--card); border: 1px solid var(--rule); margin-bottom: 32px;
+      align-items: center;
+    }
+    .founder-portrait { aspect-ratio: 1 / 1; max-width: 260px; overflow: hidden; border: 1px solid var(--rule); }
+    .founder-portrait img { width: 100%; height: 100%; object-fit: cover; object-position: center top; }
+    .member-role { font-size: 0.92rem; font-weight: 700; color: var(--bronze); margin: 4px 0 12px; }
+    .editorial-team { display: grid; gap: 28px; }
+    .ed-member { display: flex; flex-direction: column; gap: 14px; }
+    .ed-member-img { aspect-ratio: 3 / 4; overflow: hidden; border: 1px solid var(--rule); background: var(--paper-2); }
+    .ed-member-img img { width: 100%; height: 100%; object-fit: cover; object-position: center 18%; transition: transform 0.35s ease; }
+    .ed-member:hover .ed-member-img img { transform: scale(1.025); }
+    .ed-member h3 { font-size: 1.42rem; }
+    .ed-member p { margin: 0; color: var(--ink-2); font-size: 0.98rem; }
+
+    /* FAQ */
+    .faq-grid { display: grid; gap: 32px; }
+    .faq-items details { border-bottom: 1px solid var(--rule); }
+    .faq-items details:first-child { border-top: 2px solid var(--ink); }
+    .faq-items summary {
+      list-style: none; cursor: pointer; padding: 20px 4px;
+      font-family: var(--font-display); font-size: 1.2rem; font-weight: 600;
+      display: flex; justify-content: space-between; align-items: center; gap: 16px;
+      min-height: 58px;
+    }
+    .faq-items summary::-webkit-details-marker { display: none; }
+    .faq-plus { font-family: var(--font-body); font-size: 1.4rem; font-weight: 400; color: var(--bronze); transition: transform 0.2s ease; }
+    .faq-items details[open] .faq-plus { transform: rotate(45deg); }
+    .faq-body { padding: 0 4px 22px; color: var(--ink-2); max-width: 66ch; }
+    .faq-body p { margin: 0; }
+
+    /* Gold editorial CTA band */
+    .cta-gold {
+      background: var(--brand); color: var(--ink);
+      padding: 64px 0; border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink);
+    }
+    .cta-gold-inner { display: grid; gap: 24px; align-items: center; }
+    .cta-gold h2 { font-size: clamp(2rem, 3.6vw, 3rem); line-height: 1.1; }
+    .cta-gold p { margin: 12px 0 0; max-width: 54ch; font-size: 1.08rem; color: #242118; }
+    .cta-gold-btns { display: flex; flex-wrap: wrap; gap: 12px; }
+
+    /* Footer */
+    footer.ed-footer { background: var(--ink); color: #D4CFC5; padding: 48px 0 36px; font-size: 0.94rem; }
+    footer.ed-footer a { color: #F5F1E8; text-decoration: none; }
+    footer.ed-footer a:hover { color: var(--brand); text-decoration: underline; text-underline-offset: 3px; }
+    .footer-cols { display: grid; gap: 28px; }
+    .footer-cols h3 { color: #FFFFFF; font-size: 1.15rem; margin-bottom: 10px; }
+    .footer-cols ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+    .footer-end {
+      margin-top: 36px; padding-top: 18px; border-top: 1px solid rgb(255 255 255 / 0.16);
+      display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; font-size: 0.85rem;
+    }
+
+    @media (min-width: 640px) {
+      .btn.header-cta { display: inline-flex; }
+      .hero-actions .btn { width: auto; }
+      .partners-wall { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .spread-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 36px; }
+    }
+    @media (min-width: 960px) {
+      .nav-links { display: flex; }
+      .menu-btn { display: none; }
+      .hero { padding: 38px 0 54px; }
+      .hero-columns { grid-template-columns: 7fr 5fr; gap: 48px; }
+      .hero-photo-strip { grid-template-columns: 7fr 5fr; gap: 20px; margin-top: 24px; }
+      .photo-plate.wide, .photo-plate.tall { aspect-ratio: auto; height: 340px; }
+      .ed-head { grid-template-columns: 6fr 5fr; gap: 40px; }
+      .partners-wall { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+      .folio-steps li { grid-template-columns: 90px 4fr 6fr; align-items: baseline; gap: 28px; }
+      .founder-spread { grid-template-columns: 240px 1fr; padding: 40px; gap: 40px; }
+      .editorial-team { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; }
+      .faq-grid { grid-template-columns: 4fr 8fr; gap: 48px; }
+      .cta-gold-inner { grid-template-columns: 7fr 5fr; }
+      .cta-gold-btns { justify-content: flex-end; }
+      .footer-cols { grid-template-columns: 2fr 1fr 1fr; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      .photo-plate img, .ed-member-img img, .btn, .faq-plus { transition: none; }
+      .photo-plate:hover img, .ed-member:hover .ed-member-img img { transform: none; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
+
+  <header class="masthead">
+    <div class="masthead-bar">
+      <div class="wrap">
+        <span>Schmid Assessoria de Seguros — Centro, Vitória (ES)</span>
+        <a href="../index.html">Ver todos os 5 protótipos</a>
+      </div>
+    </div>
+    <div class="wrap masthead-main">
+      <a class="brand" href="index.html">
+        <img class="brand-mark" src="../assets/schmid-monograma.png" alt="Monograma Schmid" width="38" height="38">
+        <span class="brand-word">Schmid</span>
+      </a>
+      <nav class="nav-links" aria-label="Navegação principal">
+        <a href="#seguradoras">Seguradoras</a>
+        <a href="#como-funciona">Como funciona</a>
+        <a href="#equipe">Equipe</a>
+        <a href="#perguntas">Perguntas</a>
+      </nav>
+      <div style="display:flex; align-items:center; gap:10px;">
+        <a class="btn btn-ink btn-sm header-cta" href="cadastro.html">Quero ser parceira</a>
+        <button class="menu-btn" type="button" id="ed-menu" aria-expanded="false" aria-controls="ed-drawer">Menu</button>
+      </div>
+    </div>
+    <div class="drawer" id="ed-drawer">
+      <div class="wrap">
+        <nav aria-label="Menu móvel">
+          <a href="#seguradoras">14 seguradoras parceiras</a>
+          <a href="#como-funciona">Como funciona</a>
+          <a href="#equipe">Quem atende</a>
+          <a href="#perguntas">Perguntas frequentes</a>
+          <a href="cadastro.html">Cadastrar minha corretora</a>
+        </nav>
+      </div>
+    </div>
+  </header>
+
+  <main id="conteudo">
+    <section class="hero" aria-labelledby="ed-hero-title">
+      <div class="wrap">
+        <h1 class="hero-title" id="ed-hero-title">A assessoria de seguros feita para corretoras em Vitória (ES)</h1>
+        <div class="hero-columns">
+          <div class="hero-copy">
+            <p>Um único cadastro conecta a sua corretora a 14 seguradoras parceiras, com atendimento comercial dividido por carteira e análise dedicada para riscos especiais.</p>
+            <div class="hero-actions">
+              <a class="btn btn-gold" href="cadastro.html">Cadastrar minha corretora</a>
+              <a class="btn btn-line" href="mailto:cotacao@tschmid.com.br?subject=Solicita%C3%A7%C3%A3o%20de%20cota%C3%A7%C3%A3o%20-%20Schmid">Preciso de um seguro</a>
+            </div>
+          </div>
+          <dl class="hero-meta">
+            <div class="hero-meta-row">
+              <dt>Seguradoras no portfólio</dt>
+              <dd>14 companhias</dd>
+            </div>
+            <div class="hero-meta-row">
+              <dt>Escritório físico</dt>
+              <dd>Av. Jerônimo Monteiro, 1000 — Vitória</dd>
+            </div>
+            <div class="hero-meta-row">
+              <dt>Direção e operação</dt>
+              <dd>Ativa desde 2022</dd>
+            </div>
+          </dl>
+        </div>
+        <div class="hero-photo-strip">
+          <div class="photo-plate wide">
+            <img src="../assets/about/encontro-setor.webp" alt="Encontro profissional promovido com corretores e parceiros do mercado de seguros" width="958" height="702" fetchpriority="high" style="object-position: center 40%;">
+          </div>
+          <div class="photo-plate tall">
+            <img src="../assets/about/equipe-escritorio.webp" alt="Equipe da Schmid reunida no escritório em Vitória diante do painel de madeira" width="685" height="939" style="object-position: center 42%;">
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="seguradoras" class="ed-section" aria-labelledby="ed-sec-seg">
+      <div class="wrap">
+        <div class="ed-head">
+          <h2 id="ed-sec-seg">Quatorze seguradoras parceiras na mesma mesa</h2>
+          <p>Zurich, Mapfre, Bradesco Seguros, Sompo, AXA, MetLife e outras oito companhias disponíveis para credenciamento e suporte comercial contínuo.</p>
+        </div>
+        <div class="partners-wall" role="list">
+          <div class="partner-tile" role="listitem"><img src="../assets/partners/mapfre.webp" alt="Mapfre" width="400" height="250" loading="lazy"><span>Mapfre</span></div>
+          <div class="partner-tile" role="listitem"><img src="../assets/partners/metlife.webp" alt="MetLife" width="447" height="447" loading="lazy"><span>MetLife</span></div>
+          <div class="partner-tile" role="listitem"><img src="../assets/partners/bradesco-seguros.webp" alt="Bradesco Seguros" width="225" height="225" loading="lazy"><span>Bradesco Seguros</span></div>
+          <div class="partner-tile" role="listitem"><img src="../assets/partners/zurich.webp" alt="Zurich" width="564" height="354" loading="lazy"><span>Zurich</span></div>
+          <div class="partner-tile" role="listitem"><img src="../assets/partners/darwin-logo.webp" alt="Darwin" width="447" height="447" loading="lazy"><span>Darwin</span></div>
+          <div class="partner-tile" role="listitem"><img src="../assets/partners/suhai.webp" alt="Suhai Seguradora" width="738" height="387" loading="lazy"><span>Suhai</span></div>
+          <div class="partner-tile" role="listitem"><img src="../assets/partners/sompo.webp" alt="Sompo Seguros" width="200" height="200" loading="lazy"><span>Sompo</span></div>
+          <div class="partner-tile" role="listitem"><img src="../assets/partners/pottencial.webp" alt="Pottencial" width="240" height="120" loading="lazy"><span>Pottencial</span></div>
+          <div class="partner-tile" role="listitem"><img src="../assets/partners/excelsior.webp" alt="Excelsior Seguros" width="240" height="120" loading="lazy"><span>Excelsior</span></div>
+          <div class="partner-tile" role="listitem"><img src="../assets/partners/axa.webp" alt="AXA" width="285" height="253" loading="lazy"><span>AXA</span></div>
+          <div class="partner-tile" role="listitem"><img src="../assets/partners/ezze.webp" alt="Ezze Seguros" width="531" height="376" loading="lazy"><span>Ezze</span></div>
+          <div class="partner-tile" role="listitem"><img src="../assets/partners/swiss-re.webp" alt="Swiss Re" width="531" height="376" loading="lazy"><span>Swiss Re</span></div>
+          <div class="partner-tile" role="listitem"><img src="../assets/partners/justos.webp" alt="Justos" width="517" height="154" loading="lazy"><span>Justos</span></div>
+          <div class="partner-tile" role="listitem"><img src="../assets/partners/youse.webp" alt="Youse" width="514" height="166" loading="lazy"><span>Youse</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="como-funciona" class="ed-section alt" aria-labelledby="ed-sec-como">
+      <div class="wrap">
+        <div class="ed-head">
+          <h2 id="ed-sec-como">Três etapas até o credenciamento</h2>
+          <p>O cadastro concentra identificação, escolha das seguradoras e documentos em PDF para que a Schmid conduza o processo sem retrabalho.</p>
+        </div>
+        <ol class="folio-steps">
+          <li>
+            <span class="folio-num" aria-hidden="true">01</span>
+            <h3>Dados da corretora</h3>
+            <p>Informe CNPJ, razão social, registro na SUSEP, telefone, e-mail e endereço completo da corretora.</p>
+          </li>
+          <li>
+            <span class="folio-num" aria-hidden="true">02</span>
+            <h3>Perfil e seguradoras</h3>
+            <p>Marque as seguradoras desejadas, indique foco de atuação, uso de multicálculo, produção aproximada do último ano e opção pelo Simples/ISS.</p>
+          </li>
+          <li>
+            <span class="folio-num" aria-hidden="true">03</span>
+            <h3>Documentos em PDF e aceite LGPD</h3>
+            <p>Anexe os comprovantes solicitados em PDF e confirme o consentimento. A Schmid encaminha às seguradoras escolhidas com retorno em [PREENCHER: prazo médio de retorno após o cadastro].</p>
+          </li>
+        </ol>
+        <div style="margin-top: 32px;">
+          <a class="btn btn-ink" href="cadastro.html">Iniciar cadastro agora</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="ed-section" aria-labelledby="ed-sec-ganhos">
+      <div class="wrap">
+        <div class="ed-head">
+          <h2 id="ed-sec-ganhos">O que muda na rotina da corretora</h2>
+          <p>Estrutura comercial próxima para reduzir o tempo entre a consulta do cliente e a emissão da apólice.</p>
+        </div>
+        <div class="spread-grid">
+          <article class="spread-item">
+            <h3>Grade ampliada sem cadastros repetidos</h3>
+            <p>Um único envio cobre Zurich, Mapfre, Bradesco Seguros, Sompo, AXA, MetLife e outras oito companhias. Você seleciona onde quer operar.</p>
+          </article>
+          <article class="spread-item">
+            <h3>Suporte real na cotação e negociação</h3>
+            <p>Dúvidas de produto, comparação de condições e orientação na aplicação de descontos tratadas diretamente com quem conhece cada seguradora.</p>
+          </article>
+          <article class="spread-item">
+            <h3>Análise dedicada em riscos especiais</h3>
+            <p>Operações fora do padrão recebem estudo específico dos riscos e consulta direcionada às seguradoras parceiras por cobertura compatível.</p>
+          </article>
+          <article class="spread-item">
+            <h3>Interlocutores nomeados por carteira</h3>
+            <p>Sem fila anônima: cada pessoa da equipe da Schmid responde por carteiras e companhias definidas.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="equipe" class="ed-section alt" aria-labelledby="ed-sec-equipe">
+      <div class="wrap">
+        <div class="ed-head">
+          <h2 id="ed-sec-equipe">Quem responde pelo atendimento</h2>
+          <p>Direção e especialistas comerciais sediados no Centro de Vitória, com atuação direta ao lado das corretoras parceiras.</p>
+        </div>
+
+        <article class="founder-spread">
+          <div class="founder-portrait">
+            <img src="../assets/about/thiago-schmid.webp" alt="Thiago Schmid, fundador e diretor da Schmid Assessoria de Seguros" width="578" height="607" loading="lazy">
+          </div>
+          <div>
+            <h3 style="font-size: 1.75rem;">Thiago Schmid</h3>
+            <p class="member-role">Fundador e diretor</p>
+            <p style="margin: 0; color: var(--ink-2); max-width: 62ch;">Thiago iniciou sua carreira na área comercial e trabalhou por anos na Autoglass. Essa experiência inspirou a criação da Schmid Assessoria de Seguros, que ele dirige desde 2022. Hoje, coordena a operação e o relacionamento com uma rede de [PREENCHER: número de corretoras aliadas] e 14 seguradoras parceiras.</p>
+          </div>
+        </article>
+
+        <div class="editorial-team">
+          <article class="ed-member">
+            <div class="ed-member-img"><img src="../assets/about/hevelyn-valerio.webp" alt="Hevelyn Valério no escritório da Schmid" width="720" height="960" loading="lazy"></div>
+            <h3>Hevelyn Valério</h3>
+            <p class="member-role">Automóvel, Residencial e Vida Individual</p>
+            <p>Atende corretores nas carteiras de Automóvel Individual, Residencial e Vida Individual de Mapfre, Zurich, Youse e Justos, apoiando cotações, negociações e descontos.</p>
+          </article>
+          <article class="ed-member">
+            <div class="ed-member-img"><img src="../assets/about/elder-cavassani.webp" alt="Elder Cavassani no escritório da Schmid" width="720" height="960" loading="lazy"></div>
+            <h3>Elder Cavassani</h3>
+            <p class="member-role">Riscos especiais</p>
+            <p>Analisa as características de cada operação de risco especial, identifica os riscos envolvidos e consulta as seguradoras parceiras por alternativas de cobertura.</p>
+          </article>
+          <article class="ed-member">
+            <div class="ed-member-img"><img src="../assets/about/lucas-lyrio.webp" alt="Lucas Lyrio no escritório da Schmid" width="720" height="960" loading="lazy"></div>
+            <h3>Lucas Lyrio</h3>
+            <p class="member-role">Ezze, Suhai e Bradesco Seguros</p>
+            <p>Cuida do atendimento comercial de Ezze e Suhai e responde exclusivamente pela Bradesco na equipe da Schmid, desenvolvendo novas oportunidades junto aos corretores.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="perguntas" class="ed-section" aria-labelledby="ed-sec-faq">
+      <div class="wrap faq-grid">
+        <div>
+          <h2 id="ed-sec-faq" style="font-size: clamp(1.85rem, 3vw, 2.55rem); line-height: 1.12;">Perguntas frequentes</h2>
+          <p style="margin: 14px 0 0; color: var(--ink-2);">Respostas diretas antes de separar os documentos em PDF.</p>
+        </div>
+        <div class="faq-items">
+          <details open>
+            <summary>Quem pode se cadastrar?<span class="faq-plus" aria-hidden="true">+</span></summary>
+            <div class="faq-body"><p>Corretoras de seguros com CNPJ e registro na SUSEP. Os dois números são pedidos na primeira etapa do cadastro.</p></div>
+          </details>
+          <details>
+            <summary>Quais documentos preciso ter em mãos?<span class="faq-plus" aria-hidden="true">+</span></summary>
+            <div class="faq-body"><p>Todos em PDF: comprovante de endereço, contrato social (última atualização), cartão CNPJ, comprovante de dados bancários, inscrição municipal e documento do responsável técnico e dos sócios. Documentos adicionais são opcionais.</p></div>
+          </details>
+          <details>
+            <summary>Em quais seguradoras posso pedir cadastro?<span class="faq-plus" aria-hidden="true">+</span></summary>
+            <div class="faq-body"><p>Bradesco, Darwin, Excelsior, Ezze, Justos, Mapfre, Pottencial, Sompo, Suhai, Youse, Zurich, MetLife e AXA. Marque quantas quiser no mesmo formulário.</p></div>
+          </details>
+          <details>
+            <summary>Preciso usar um sistema de multicálculo?<span class="faq-plus" aria-hidden="true">+</span></summary>
+            <div class="faq-body"><p>Não. O cadastro pergunta se a corretora usa e qual ferramenta adota, e “Não” é uma das respostas aceitas.</p></div>
+          </details>
+          <details>
+            <summary>A parceria tem custo ou produção mínima?<span class="faq-plus" aria-hidden="true">+</span></summary>
+            <div class="faq-body"><p>[PREENCHER: custo da parceria e produção mínima exigida, se houver]</p></div>
+          </details>
+          <details>
+            <summary>Como os meus dados são usados?<span class="faq-plus" aria-hidden="true">+</span></summary>
+            <div class="faq-body"><p>Os dados e documentos do cadastro servem só para o credenciamento junto às seguradoras parceiras, conforme a LGPD (Lei nº 13.709/2018). O consentimento pode ser revogado a qualquer momento.</p></div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <section class="cta-gold" aria-labelledby="ed-cta-title">
+      <div class="wrap cta-gold-inner">
+        <div>
+          <h2 id="ed-cta-title">Pronta para cadastrar sua corretora?</h2>
+          <p>Preencha o CNPJ, escolha as seguradoras e anexe os documentos em PDF. A equipe da Schmid acompanha o credenciamento do início ao fim.</p>
+        </div>
+        <div class="cta-gold-btns">
+          <a class="btn btn-ink" href="cadastro.html">Quero ser parceira</a>
+          <a class="btn btn-line" href="mailto:cotacao@tschmid.com.br?subject=Solicita%C3%A7%C3%A3o%20de%20cota%C3%A7%C3%A3o%20-%20Schmid">Preciso de um seguro</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="ed-footer">
+    <div class="wrap">
+      <div class="footer-cols">
+        <div>
+          <h3>Schmid Assessoria de Seguros</h3>
+          <p style="margin:0; max-width: 44ch;">Avenida Jerônimo Monteiro, 1000, Centro, Vitória — ES.</p>
+        </div>
+        <div>
+          <h3>Contato</h3>
+          <ul>
+            <li><a href="mailto:cadastro@tschmid.com.br">cadastro@tschmid.com.br</a></li>
+            <li><a href="mailto:cotacao@tschmid.com.br">cotacao@tschmid.com.br</a></li>
+          </ul>
+        </div>
+        <div>
+          <h3>Links</h3>
+          <ul>
+            <li><a href="cadastro.html">Formulário de cadastro</a></li>
+            <li><a href="../index.html">Galeria dos 5 protótipos</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-end">
+        <span>Schmid Assessoria de Seguros — Vitória, ES</span>
+        <span>Protótipo 02 (Editorial)</span>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const mBtn = document.getElementById("ed-menu");
+    const mDrw = document.getElementById("ed-drawer");
+    if (mBtn && mDrw) {
+      mBtn.addEventListener("click", () => {
+        const open = mDrw.classList.toggle("open");
+        mBtn.setAttribute("aria-expanded", String(open));
+      });
+    }
+  </script>
+</body>
+</html>
