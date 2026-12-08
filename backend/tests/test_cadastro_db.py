@@ -64,6 +64,8 @@ FUNCOES = (
     "publico_registrar_documento(bytea, text, text, text, bigint, bytea)",
     "cadastro_ler_documento(uuid)",
     "cadastro_expurgar_documentos(integer)",
+    "cadastro_ler_extracoes(uuid)",  # 0022 (spec 017h)
+    "cadastro_revisar_extracao(uuid)",
 )
 PROTOCOLO = re.compile(r"^[0-9A-F]{10}$")
 # regra 14: códigos dos itens obrigatórios do aceite (spec 017a)
