@@ -587,6 +587,7 @@ def upgrade() -> None:
         " USING (true) WITH CHECK (true)"
     )
     op.execute("REVOKE ALL ON robo_canario_execucoes FROM crm_app")
+    op.execute("REVOKE ALL ON SEQUENCE robo_canario_execucoes_id_seq FROM crm_app")
     op.execute(_check(ACOES))
     op.execute(FUNCOES)
     op.execute(LER_PREVIA)
