@@ -4838,6 +4838,115 @@
         }
       }
     },
+    "/cadastros/pedidos/{id}/extracoes": {
+      "get": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Extracoes",
+        "description": "Spec 017h: gestor e administrativo; o comercial recebe 403 (D4). Leitura auditada.",
+        "operationId": "extracoes_cadastros_pedidos__id__extracoes_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ExtracaoIA"
+                  },
+                  "title": "Response Extracoes Cadastros Pedidos  Id  Extracoes Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cadastros/extracoes/{id}/revisar": {
+      "post": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Revisar Extracao",
+        "operationId": "revisar_extracao_cadastros_extracoes__id__revisar_post",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExtracaoIA"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/cadastros/documentos/{id}/link": {
       "post": {
         "tags": [
@@ -5860,6 +5969,39 @@
           "chave_manual"
         ],
         "title": "CadastroOut"
+      },
+      "CampoIA": {
+        "properties": {
+          "campo": {
+            "type": "string",
+            "title": "Campo"
+          },
+          "valor": {
+            "type": "string",
+            "title": "Valor"
+          },
+          "confianca": {
+            "type": "number",
+            "title": "Confianca"
+          },
+          "trecho": {
+            "type": "string",
+            "title": "Trecho"
+          },
+          "verificado": {
+            "type": "boolean",
+            "title": "Verificado",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "campo",
+          "valor",
+          "confianca",
+          "trecho"
+        ],
+        "title": "CampoIA"
       },
       "Candidato": {
         "properties": {
@@ -8841,6 +8983,31 @@
         ],
         "title": "DecisaoSaida"
       },
+      "DivergenciaIA": {
+        "properties": {
+          "campo": {
+            "type": "string",
+            "title": "Campo"
+          },
+          "motivo": {
+            "type": "string",
+            "enum": [
+              "diferente",
+              "antiga",
+              "vencido",
+              "ilegivel"
+            ],
+            "title": "Motivo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "campo",
+          "motivo"
+        ],
+        "title": "DivergenciaIA",
+        "description": "motivo: diferente (do digitado), antiga (IM > 180 dias), vencido ou ilegivel."
+      },
       "Documento": {
         "properties": {
           "id": {
@@ -9206,6 +9373,114 @@
           "serie"
         ],
         "title": "EvolucaoProducao"
+      },
+      "ExtracaoIA": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "documento_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Documento Id"
+          },
+          "tipo": {
+            "type": "string",
+            "title": "Tipo"
+          },
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "processando",
+              "concluida",
+              "revisao_manual",
+              "erro"
+            ],
+            "title": "Situacao"
+          },
+          "motivo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "teto",
+                  "esquema",
+                  "recusa",
+                  "api",
+                  "arquivo"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo"
+          },
+          "modelo": {
+            "type": "string",
+            "title": "Modelo"
+          },
+          "campos": {
+            "items": {
+              "$ref": "#/components/schemas/CampoIA"
+            },
+            "type": "array",
+            "title": "Campos"
+          },
+          "divergencias": {
+            "items": {
+              "$ref": "#/components/schemas/DivergenciaIA"
+            },
+            "type": "array",
+            "title": "Divergencias"
+          },
+          "revisado_por_nome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revisado Por Nome"
+          },
+          "revisado_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revisado Em"
+          },
+          "criado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Criado Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "documento_id",
+          "tipo",
+          "situacao",
+          "motivo",
+          "modelo",
+          "campos",
+          "divergencias",
+          "revisado_por_nome",
+          "revisado_em",
+          "criado_em"
+        ],
+        "title": "ExtracaoIA",
+        "description": "Spec 017h: confer\u00eancia por IA; nunca preenche nada sem revis\u00e3o humana."
       },
       "Ficha": {
         "properties": {
