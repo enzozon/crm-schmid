@@ -131,6 +131,8 @@ interface Opcoes {
   salvarConfig?: (url: string, body: unknown) => Response;
   linkDocumento?: () => Response;
   download?: () => Response;
+  extracoes?: () => Response;
+  revisar?: () => Response;
 }
 
 function mockApi({
@@ -143,6 +145,8 @@ function mockApi({
   salvarConfig,
   linkDocumento,
   download,
+  extracoes,
+  revisar,
 }: Opcoes) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = typeof input === 'string' ? input : input.toString();
@@ -168,6 +172,12 @@ function mockApi({
         ],
         total: 1,
       });
+    }
+    if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/extracoes`)) {
+      return extracoes ? extracoes() : json([]);
+    }
+    if (url.includes('/cadastros/extracoes/') && method === 'POST') {
+      return revisar ? revisar() : json({}, 500);
     }
     if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/bancarios`)) {
       return bancarios ? bancarios() : json({}, 500);
@@ -585,5 +595,92 @@ describe('Cadastros — telas internas (spec 017d)', () => {
     const campo = within(dialogo).getByLabelText('Requisitos (JSON)');
     expect(campo).toHaveAttribute('aria-invalid', 'true');
     expect(campo).toHaveFocus();
+  });
+});
+
+const EXTRACAO = {
+  id: 'cccccccc-0000-4000-8000-000000000001',
+  documento_id: 'dddddddd-0000-4000-8000-000000000001',
+  tipo: 'contrato_social',
+  situacao: 'concluida',
+  motivo: null,
+  modelo: 'claude-sonnet-5-5',
+  campos: [
+    { campo: 'pix_chave', valor: 'outro@exemplo.com', confianca: 0.92, trecho: 'PIX: outro@exemplo.com' },
+    { campo: 'whatsapp', valor: '(27) 90000-0000', confianca: 0.8, trecho: 'WhatsApp (27) 90000-0000', verificado: true },
+    { campo: 'socio', valor: 'Sócio Fictício', confianca: 0.9, trecho: 'Sócio Fictício' },
+    { campo: 'agencia', valor: '0123', confianca: 0.9, trecho: 'Agência 0123', verificado: false },
+  ],
+  divergencias: [{ campo: 'pix_chave', motivo: 'diferente' }],
+  revisado_por_nome: null,
+  revisado_em: null,
+  criado_em: '2026-12-08T10:00:00Z',
+};
+
+describe('Cadastros — conferência por IA (spec 017h)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('mostra campos, confiança e divergência destacada e marca revisado', async () => {
+    const spy = await abrirPedido({
+      papel: 'administrativo',
+      extracoes: () => json([
+        EXTRACAO,
+        {
+          ...EXTRACAO,
+          id: 'cccccccc-0000-4000-8000-000000000002',
+          documento_id: 'dddddddd-0000-4000-8000-000000000002',
+          tipo: 'comprovante_bancario',
+          campos: [],
+          divergencias: [],
+        },
+      ]),
+      revisar: () =>
+        json({ ...EXTRACAO, revisado_por_nome: 'Pessoa Teste', revisado_em: '2026-12-08T11:00:00Z' }),
+    });
+    const secao = (await screen.findByRole('heading', { name: 'Conferência por IA' })).closest(
+      'section',
+    )!;
+    const linhaPix = (await within(secao).findByRole('rowheader', { name: 'Chave PIX' })).closest('tr')!;
+    expect(linhaPix).toHaveAttribute('data-divergente', 'sim');
+    expect(within(linhaPix).getByText('Diverge · Diferente do digitado')).toBeInTheDocument();
+    expect(within(linhaPix).getByText('92%')).toBeInTheDocument();
+    const linhaZap = within(secao).getByRole('rowheader', { name: 'WhatsApp' }).closest('tr')!;
+    expect(linhaZap).not.toHaveAttribute('data-divergente');
+    expect(within(linhaZap).getByText('Confere')).toBeInTheDocument();
+
+    for (const nome of ['Sócio', 'Agência']) {
+      const linha = within(secao).getByRole('rowheader', { name: nome }).closest('tr')!;
+      expect(within(linha).getByText('Sem comparação')).toBeInTheDocument();
+    }
+
+    const primeiro = within(secao).getAllByRole('button', { name: 'Marcar revisado' })[0]!;
+    const segundo = within(secao).getAllByRole('button', { name: 'Marcar revisado' })[1]!;
+    fireEvent.click(primeiro);
+    expect(segundo).toBeDisabled();
+    expect(await within(secao).findByText(/Revisado por Pessoa Teste/)).toBeInTheDocument();
+    expect(within(secao).getByRole('button', { name: 'Marcar revisado' })).toBe(segundo);
+    expect(segundo).toBeEnabled();
+    expect(
+      spy.mock.calls.some(
+        ([url, init]) => String(url).endsWith(`/cadastros/extracoes/${EXTRACAO.id}/revisar`) && init?.method === 'POST',
+      ),
+    ).toBe(true);
+  });
+
+  it('explica a revisão manual por teto do orçamento', async () => {
+    await abrirPedido({
+      papel: 'gestor',
+      extracoes: () => json([{ ...EXTRACAO, situacao: 'revisao_manual', motivo: 'teto', campos: [], divergencias: [] }]),
+    });
+    expect(await screen.findByText(/orçamento mensal da IA esgotado/)).toBeInTheDocument();
+    expect(screen.getByText('Revisão manual')).toBeInTheDocument();
+  });
+
+  it('comercial não vê a seção nem chama a API de extrações', async () => {
+    const spy = await abrirPedido({ papel: 'comercial', extracoes: () => json([EXTRACAO]) });
+    expect(screen.queryByRole('heading', { name: 'Conferência por IA' })).toBeNull();
+    expect(spy.mock.calls.some(([url]) => String(url).includes('/extracoes'))).toBe(false);
   });
 });
