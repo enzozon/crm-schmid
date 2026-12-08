@@ -9,7 +9,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from pydantic import BaseModel, ConfigDict, field_validator
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
@@ -18,9 +18,11 @@ from starlette.concurrency import run_in_threadpool
 
 from app.corretores.schemas import cnpj_valido
 from app.publico import cnpj as consulta_cnpj
+from app.publico.aceite import TERMO_VERSAO, sha256_aceite
 from app.publico.config import get_publico_settings
 from app.publico.db import sessao_publico
 from app.publico.pedido import (
+    Aceite,
     CompletarEntrada,
     CompletarLer,
     CompletarValido,
@@ -159,12 +161,6 @@ def registrar_evento(request: Request, db: SessaoPublico, evento: Evento) -> Non
         )
 
 
-def _sem_cache(response: Response) -> None:
-    """Regra 5: o token "completar" não fica em cache nem vaza por Referer."""
-    response.headers["Cache-Control"] = "no-store"
-    response.headers["Referrer-Policy"] = "no-referrer"
-
-
 def _requisitos(db: Session) -> list[dict[str, object]]:
     with erros_publico():
         linhas = db.execute(text("SELECT * FROM publico_requisitos()")).mappings().all()
@@ -173,10 +169,19 @@ def _requisitos(db: Session) -> list[dict[str, object]]:
     return [dict(r) for r in linhas]
 
 
+def _conferir_aceite(aceite: Aceite, linhas: list[dict[str, object]]) -> None:
+    """Regra 14: versão e hash têm de ser os do texto canônico do servidor (app.publico.aceite),
+    com a Ciência das seguradoras na ordem em que o cliente as exibiu."""
+    nomes = {str(r["seguradora"]): str(r["nome"]) for r in linhas}
+    if not set(aceite.seguradoras_ciencia) <= set(nomes):
+        raise HTTPException(422, detail={"campo": "aceite.seguradoras_ciencia"})
+    esperado = sha256_aceite(nomes[s] for s in aceite.seguradoras_ciencia)
+    if aceite.termo_versao != TERMO_VERSAO or aceite.texto_sha256 != esperado:
+        raise HTTPException(422, detail={"campo": "aceite"})
+
+
 @router.post("/pedidos", status_code=201, responses={403: {}, 413: {}, 422: {}})
-def criar_pedido(
-    request: Request, response: Response, db: SessaoPublico, pedido: PedidoEntrada
-) -> PedidoCriado:
+def criar_pedido(request: Request, db: SessaoPublico, pedido: PedidoEntrada) -> PedidoCriado:
     """Regras 3–6 e 14 (spec 017f). Resposta igual com ou sem pedido anterior do CNPJ (regra
     4); o token "completar" sai só aqui, uma vez (D8), e o banco guarda só o hash."""
     ip = ip_publico(request)
@@ -190,24 +195,25 @@ def criar_pedido(
     campos, _documentos = uniao(linhas, pedido.seguradoras)
     if campo := campo_invalido(pedido, campos):
         raise HTTPException(422, detail={"campo": campo})
+    _conferir_aceite(pedido.aceite, linhas)
+    # a função grava esta versão só se ainda for a vigente (mesmo snapshot da validação)
+    escolhidas = set(pedido.seguradoras)
+    versoes = {str(r["seguradora"]): r["versao"] for r in linhas if r["seguradora"] in escolhidas}
+    dados = pedido.model_dump() | {"requisitos_versao": versoes}
     token, token_hash = novo_token()
     with erros_publico():
         protocolo = db.execute(
             text("SELECT publico_criar_pedido(CAST(:d AS jsonb), :h)"),
-            {"d": json.dumps(pedido.model_dump()), "h": token_hash},
+            {"d": json.dumps(dados), "h": token_hash},
         ).scalar_one()
         db.commit()  # antes de devolver o token: link de pedido não gravado não sai
-    _sem_cache(response)
     return PedidoCriado(protocolo=protocolo, token=token)
 
 
 @router.post("/completar/ler", responses={403: {}, 413: {}, 422: {}})
-def ler_completar(
-    request: Request, response: Response, db: SessaoPublico, entrada: CompletarLer
-) -> CompletarValido:
+def ler_completar(request: Request, db: SessaoPublico, entrada: CompletarLer) -> CompletarValido:
     """Token no corpo (nunca no caminho nem na query): só diz se o link vale e até quando."""
     exigir(LIMITES["completar_ler_ip"], ip_publico(request))
-    _sem_cache(response)
     with erros_publico():
         expira = db.execute(
             text("SELECT publico_completar_ler(:h)"), {"h": hash_token(entrada.token)}
@@ -216,16 +222,14 @@ def ler_completar(
 
 
 @router.post("/completar", status_code=204, responses={403: {}, 413: {}, 422: {}})
-def completar(
-    request: Request, response: Response, db: SessaoPublico, entrada: CompletarEntrada
-) -> None:
+def completar(request: Request, db: SessaoPublico, entrada: CompletarEntrada) -> None:
     """Só adiciona seguradoras ao pedido do token, com aceite próprio (regras 5 e 14).
     A resposta não diz se algum par foi criado."""
     ip = ip_publico(request)
     exigir(LIMITES["completar_ip"], ip)
     validar_turnstile(request, "completar", ip)
     exigir(LIMITES["completar_global"], "*")
-    _sem_cache(response)
+    _conferir_aceite(entrada.aceite, _requisitos(db))
     dados = entrada.model_dump(exclude={"token"})
     with erros_publico():
         db.execute(

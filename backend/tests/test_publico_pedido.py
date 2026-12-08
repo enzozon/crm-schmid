@@ -7,15 +7,20 @@ para a rede.
 import hashlib
 import json
 import os
+import threading
+import time
 import uuid
 from typing import Any
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
 from app.main import app
 from app.publico import rotas, seguranca
+from app.publico.aceite import TERMO_VERSAO, sha256_aceite
+from app.publico.config import get_publico_settings
 from app.publico.pedido import PedidoEntrada, campo_invalido, uniao
 from tests.conftest import criar_inquilino
 
@@ -73,6 +78,17 @@ def tenant(owner_engine: Engine, publico_engine: Engine, limpa_auth: None) -> uu
     return tenant
 
 
+def aceite(ciencia: list[str] | tuple[str, ...], **mudar: Any) -> dict[str, Any]:
+    """Aceite com versão e hash do texto canônico (o nome exibido é o da tabela seguradoras)."""
+    return {
+        "termo_versao": TERMO_VERSAO,
+        "itens": ITENS,
+        "texto_sha256": sha256_aceite(s.capitalize() for s in ciencia),
+        "seguradoras_ciencia": list(ciencia),
+        **mudar,
+    }
+
+
 def pedido(
     cnpj: str = CNPJ, seguradoras: tuple[str, ...] = ("excelsior", "bradesco"), **mudar: Any
 ) -> dict[str, Any]:
@@ -89,12 +105,7 @@ def pedido(
         "aliquota_iss": 2,
         "seguradoras": list(seguradoras),
         "bancario": {"pix_tipo": "email", "pix_chave": "pix@exemplo.com"},
-        "aceite": {
-            "termo_versao": "2026-12-08",
-            "itens": ITENS,
-            "texto_sha256": "ab" * 32,
-            "seguradoras_ciencia": list(seguradoras),
-        },
+        "aceite": aceite(seguradoras),
     }
     d.update(mudar)
     return d
@@ -224,10 +235,14 @@ def test_reenvio_mesma_resposta_sem_par_novo_nada_antigo_muda(
         ({"cnpj": "11222333000182"}, "cnpj"),
         ({"bancario": {"pix_tipo": "cpf"}}, "bancario"),
         ({"email": "sem-arroba"}, "email"),
-        ({"aceite": {"termo_versao": "v", "itens": ITENS[:3], "texto_sha256": "ab" * 32,
-                     "seguradoras_ciencia": ["bradesco", "excelsior"]}}, "aceite.itens"),
-        ({"aceite": {"termo_versao": "v", "itens": ITENS, "texto_sha256": "ab" * 32,
-                     "seguradoras_ciencia": ["bradesco"]}}, "aceite.seguradoras_ciencia"),
+        ({"aceite": aceite(["bradesco", "excelsior"], itens=ITENS[:3])}, "aceite.itens"),
+        ({"aceite": aceite(["bradesco"])}, "aceite.seguradoras_ciencia"),
+        # regra 14: versão e hash têm de ser os do texto do servidor
+        ({"aceite": aceite(["excelsior", "bradesco"], termo_versao="2026-01-01")}, "aceite"),
+        ({"aceite": aceite(["excelsior", "bradesco"], texto_sha256="ab" * 32)}, "aceite"),
+        ({"aceite": aceite(["bradesco", "excelsior"], texto_sha256=sha256_aceite(
+            ["Excelsior", "Bradesco"]))}, "aceite"),  # Ciência fora da ordem exibida
+        ({"aceite": aceite(["excelsior", "zurich"])}, "aceite.seguradoras_ciencia"),
         ({"cpf_socio": "12345678909"}, "corpo"),
     ],
 )  # fmt: skip
@@ -298,12 +313,7 @@ def _completar(
     return {
         "token": token,
         "seguradoras": seguradoras,
-        "aceite": {
-            "termo_versao": "2026-12-08",
-            "itens": ITENS,
-            "texto_sha256": "cd" * 32,
-            "seguradoras_ciencia": seguradoras if ciencia is None else ciencia,
-        },
+        "aceite": aceite(seguradoras if ciencia is None else ciencia),
     }
 
 
@@ -386,3 +396,148 @@ def test_completar_exige_ciencia_e_turnstile(
     )
     assert len(_pares(owner_engine)) == 1
     assert _contar(owner_engine, "pedido_aceites") == 1
+
+
+# --- revisão do PR #132 ---
+
+
+def test_aceite_hash_fixo_igual_ao_do_portal() -> None:
+    """O mesmo hash está em portal/src/lib/cadastro.test.ts: os dois textos são idênticos."""
+    assert sha256_aceite(["Excelsior", "Bradesco"]) == HASH_PORTAL
+
+
+HASH_PORTAL = "77e74c43ea8e60b917823e9db91c16e3fbaa6269141fbe6ef6dc002abd16a7a9"
+
+
+def test_completar_recusa_aceite_fora_do_texto_do_servidor(
+    portal: TestClient, tenant: uuid.UUID, owner_engine: Engine
+) -> None:
+    token = _criar(portal, seguradoras=("excelsior",))
+    corpo = _completar(token, ["mapfre"])
+    for mudar in ({"texto_sha256": "cd" * 32}, {"termo_versao": "2026-01-01"}):
+        errado = {**corpo, "aceite": {**corpo["aceite"], **mudar}}
+        r = portal.post("/publico/completar", json=errado)
+        assert r.json() == {"detail": {"campo": "aceite"}}
+    assert len(_pares(owner_engine)) == 1
+
+
+def test_matriz_mudou_entre_validar_e_gravar_503_nada_gravado(
+    portal: TestClient,
+    tenant: uuid.UUID,
+    owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Regra 6: a versão gravada é a validada; se a matriz mudou no meio, nada é gravado."""
+    original = rotas._requisitos
+
+    def e_muda(db: Any) -> list[dict[str, object]]:
+        linhas = original(db)
+        with owner_engine.begin() as conn:  # outra transação confirma uma matriz nova
+            conn.execute(text("UPDATE seguradora_config SET versao = versao + 1"))
+        return linhas
+
+    monkeypatch.setattr(rotas, "_requisitos", e_muda)
+    r = portal.post("/publico/pedidos", json=pedido())
+    assert r.status_code == 503 and r.headers["retry-after"] == "1"
+    assert _contar(owner_engine, "pedidos_cadastro") == 0
+    monkeypatch.setattr(rotas, "_requisitos", original)
+    assert portal.post("/publico/pedidos", json=pedido()).status_code == 201
+    with owner_engine.connect() as conn:
+        versoes = conn.execute(text("SELECT requisitos_versao FROM pedidos_cadastro")).scalar_one()
+    assert versoes == {"excelsior": 2, "bradesco": 2}
+
+
+def test_revogacao_concorrente_serializa_com_o_complemento(
+    portal: TestClient, tenant: uuid.UUID, owner_engine: Engine
+) -> None:
+    """Revogação em curso: o complemento espera a linha, relê depois da trava e recusa."""
+    token = _criar(portal, seguradoras=("excelsior",))
+    respostas: list[Any] = []
+    conn = owner_engine.connect()
+    try:
+        transacao = conn.begin()
+        conn.execute(text("UPDATE pedidos_cadastro SET token_revogado_em = now()"))
+        outra = threading.Thread(
+            target=lambda: respostas.append(
+                portal.post("/publico/completar", json=_completar(token, ["mapfre"]))
+            )
+        )
+        outra.start()
+        for _ in range(100):  # até o complemento esperar pela linha travada
+            with owner_engine.connect() as olhar:
+                # pg_locks é visível a qualquer papel (o texto da query de outro papel, não)
+                espera = text("SELECT count(*) FROM pg_locks WHERE NOT granted")
+                if olhar.execute(espera).scalar_one():
+                    break
+            time.sleep(0.05)
+        else:
+            pytest.fail("o complemento não esperou pela revogação")
+        transacao.commit()
+    finally:
+        conn.close()
+    outra.join(10)
+    assert respostas[0].json() == {"detail": {"campo": "token"}}
+    assert len(_pares(owner_engine)) == 1
+    assert _contar(owner_engine, "pedido_aceites") == 1
+
+
+def test_privacidade_em_toda_resposta_do_publico(
+    portal: TestClient, tenant: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """no-store e no-referrer também em 422, 403, 429, 503, 413, 404 e no preflight."""
+    respostas = [
+        portal.post("/publico/completar/ler", json={"token": "curto"}),  # 422 do parser
+        portal.post("/publico/completar/ler", json={"token": "A" * 43}),  # 422 do banco
+        TestClient(app).post("/publico/completar/ler", json={"token": "A" * 43}),  # 403
+        portal.post("/publico/pedidos", content=b"x" * 9000),  # 413
+        portal.get("/publico/nada"),  # 404
+        portal.options(
+            "/publico/pedidos",
+            headers={"Access-Control-Request-Method": "POST"},
+        ),  # preflight
+    ]
+    for _ in range(20):
+        portal.post("/publico/completar/ler", json={"token": "A" * 43})
+    respostas.append(portal.post("/publico/completar/ler", json={"token": "A" * 43}))  # 429
+    monkeypatch.setattr(rotas, "_requisitos", _indisponivel)
+    respostas.append(portal.post("/publico/pedidos", json=pedido()))  # 503
+    assert [r.status_code for r in respostas] == [422, 422, 403, 413, 404, 200, 429, 503]
+    for r in respostas:
+        assert r.headers["cache-control"] == "no-store"
+        assert r.headers["referrer-policy"] == "no-referrer"
+
+
+def _indisponivel(_db: Any) -> list[dict[str, object]]:
+    raise HTTPException(503, detail="portal_indisponivel")
+
+
+def test_completar_turnstile_producao_exige_action_e_hostname(
+    tenant: uuid.UUID,
+    owner_engine: Engine,
+    portal: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    token = _criar(portal, seguradoras=("excelsior",))
+    resposta: dict[str, Any] = {}
+    monkeypatch.setattr(seguranca, "_siteverify", lambda _d: {"success": True, **resposta})
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("TURNSTILE_SECRET_KEY", "segredo-ficticio")
+    get_publico_settings.cache_clear()
+    try:
+        cliente = TestClient(app, headers={"Origin": "https://hero.tschmid.com.br", **TURNSTILE})
+        for hostname, action in (
+            ("hero.tschmid.com.br", "pedido"),
+            ("hero.tschmid.com.br", None),
+            ("outro.exemplo.test", "completar"),
+        ):
+            resposta.update(hostname=hostname, action=action)
+            r = cliente.post("/publico/completar", json=_completar(token, ["mapfre"]))
+            assert r.status_code == 403
+        assert len(_pares(owner_engine)) == 1
+        resposta.update(hostname="hero.tschmid.com.br", action="completar")
+        r = cliente.post("/publico/completar", json=_completar(token, ["mapfre"]))
+        assert r.status_code == 204
+    finally:
+        monkeypatch.undo()
+        get_publico_settings.cache_clear()
+    assert len(_pares(owner_engine)) == 2
