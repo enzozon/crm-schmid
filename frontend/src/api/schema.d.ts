@@ -1277,6 +1277,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cadastros/documentos/{id}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Link Documento
+         * @description Regra 8 (017g): link de 5 min, uso único, preso a este usuário e sessão. O comercial
+         *     recebe 403 (D4); a leitura em si é auditada no download.
+         */
+        post: operations["link_documento_cadastros_documentos__id__link_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cadastros/documentos/baixar/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Baixar Documento
+         * @description Anexo com nosniff; cada download é gravado em auditoria_cadastro (ler_documento).
+         */
+        get: operations["baixar_documento_cadastros_documentos_baixar__token__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/publico/cnpj/{cnpj}": {
         parameters: {
             query?: never;
@@ -1335,6 +1376,89 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/publico/pedidos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Criar Pedido
+         * @description Regras 3–6 e 14 (spec 017f). Resposta igual com ou sem pedido anterior do CNPJ (regra
+         *     4); o token "completar" sai só aqui, uma vez (D8), e o banco guarda só o hash.
+         */
+        post: operations["criar_pedido_publico_pedidos_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/publico/completar/ler": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ler Completar
+         * @description Token no corpo (nunca no caminho nem na query): só diz se o link vale e até quando.
+         */
+        post: operations["ler_completar_publico_completar_ler_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/publico/completar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Completar
+         * @description Só adiciona seguradoras ao pedido do token, com aceite próprio (regras 5 e 14).
+         *     A resposta não diz se algum par foi criado.
+         */
+        post: operations["completar_publico_completar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/publico/documentos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enviar Documento
+         * @description Spec 017g: o arquivo é o corpo (sem multipart nem nome original), escopo pelo token do
+         *     pedido. Recusa sem gravar nada: tamanho, tipo real, extensão disfarçada, cota, disco.
+         */
+        post: operations["enviar_documento_publico_documentos_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -1364,7 +1488,18 @@ export interface components {
             senha: string;
         };
         /** Aceite */
-        Aceite: {
+        "Aceite-Input": {
+            /** Termo Versao */
+            termo_versao: string;
+            /** Itens */
+            itens: string[];
+            /** Texto Sha256 */
+            texto_sha256: string;
+            /** Seguradoras Ciencia */
+            seguradoras_ciencia: string[];
+        };
+        /** Aceite */
+        "Aceite-Output": {
             /**
              * Id
              * Format: uuid
@@ -1441,6 +1576,21 @@ export interface components {
             email_mascarado: string | null;
             /** Ip Truncado */
             ip_truncado: string | null;
+        };
+        /** Bancario */
+        Bancario: {
+            /** Banco Codigo */
+            banco_codigo?: string | null;
+            /** Agencia */
+            agencia?: string | null;
+            /** Conta */
+            conta?: string | null;
+            /** Digito */
+            digito?: string | null;
+            /** Pix Tipo */
+            pix_tipo?: string | null;
+            /** Pix Chave */
+            pix_chave?: string | null;
         };
         /** Bancarios */
         Bancarios: {
@@ -1732,6 +1882,27 @@ export interface components {
              * Format: date
              */
             competencia: string;
+        };
+        /** CompletarEntrada */
+        CompletarEntrada: {
+            /** Token */
+            token: string;
+            /** Seguradoras */
+            seguradoras: string[];
+            aceite: components["schemas"]["Aceite-Input"];
+        };
+        /** CompletarLer */
+        CompletarLer: {
+            /** Token */
+            token: string;
+        };
+        /**
+         * CompletarValido
+         * @description Só a validade do link: nunca os dados já enviados (regra 5).
+         */
+        CompletarValido: {
+            /** Expira Em */
+            expira_em: string;
         };
         /** Config */
         Config: {
@@ -2292,6 +2463,11 @@ export interface components {
              */
             criado_em: string;
         };
+        /** DocumentoEnviado */
+        DocumentoEnviado: {
+            /** Id */
+            id: string;
+        };
         /** DocumentoRequest */
         DocumentoRequest: {
             /** Documento */
@@ -2763,6 +2939,16 @@ export interface components {
                 [key: string]: "mapa_pdf" | "bi_xlsx" | "premio_aceito_xls" | "api_bradesco";
             };
         };
+        /**
+         * LinkDocumento
+         * @description Caminho relativo à API (ex.: /api + caminho); vale `expira_em_segundos`, uso único.
+         */
+        LinkDocumento: {
+            /** Caminho */
+            caminho: string;
+            /** Expira Em Segundos */
+            expira_em_segundos: number;
+        };
         /** ListaCorretorasProducao */
         ListaCorretorasProducao: {
             /** Itens */
@@ -3194,9 +3380,77 @@ export interface components {
             criado_em: string;
             /** Pares */
             pares: components["schemas"]["ParDetalhado"][];
-            aceite: components["schemas"]["Aceite"] | null;
+            aceite: components["schemas"]["Aceite-Output"] | null;
             /** Documentos */
             documentos: components["schemas"]["Documento"][] | null;
+        };
+        /**
+         * PedidoCriado
+         * @description Sempre o mesmo formato, com ou sem duplicado (regra 4). O token só sai aqui (D8).
+         */
+        PedidoCriado: {
+            /** Protocolo */
+            protocolo: string;
+            /** Token */
+            token: string;
+        };
+        /** PedidoEntrada */
+        PedidoEntrada: {
+            /** Cnpj */
+            cnpj: string;
+            /** Razao Social */
+            razao_social: string;
+            /** Susep */
+            susep?: string | null;
+            /** Cep */
+            cep?: string | null;
+            /** Logradouro */
+            logradouro?: string | null;
+            /** Numero */
+            numero?: string | null;
+            /** Complemento */
+            complemento?: string | null;
+            /** Bairro */
+            bairro?: string | null;
+            /** Cidade */
+            cidade?: string | null;
+            /** Uf */
+            uf?: string | null;
+            /** Contato Nome */
+            contato_nome?: string | null;
+            /** Email */
+            email?: string | null;
+            /** Telefone */
+            telefone?: string | null;
+            /** Whatsapp */
+            whatsapp?: string | null;
+            /** Inscricao Municipal */
+            inscricao_municipal?: string | null;
+            /**
+             * Multicalculo
+             * @default []
+             */
+            multicalculo: string[];
+            /**
+             * Foco
+             * @default []
+             */
+            foco: string[];
+            /** Producao Ano */
+            producao_ano?: number | null;
+            /** Simples */
+            simples?: boolean | null;
+            /** Aliquota Iss */
+            aliquota_iss?: number | null;
+            /**
+             * Autopreenchimento Falhou
+             * @default false
+             */
+            autopreenchimento_falhou: boolean;
+            /** Seguradoras */
+            seguradoras: string[];
+            bancario: components["schemas"]["Bancario"];
+            aceite: components["schemas"]["Aceite-Input"];
         };
         /** PreviaImportacao */
         PreviaImportacao: {
@@ -7812,6 +8066,108 @@ export interface operations {
             };
         };
     };
+    link_documento_cadastros_documentos__id__link_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkDocumento"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    baixar_documento_cadastros_documentos_baixar__token__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     autopreencher_publico_cnpj__cnpj__get: {
         parameters: {
             query?: never;
@@ -7926,6 +8282,239 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    criar_pedido_publico_pedidos_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PedidoEntrada"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PedidoCriado"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ler_completar_publico_completar_ler_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompletarLer"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompletarValido"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    completar_publico_completar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompletarEntrada"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    enviar_documento_publico_documentos_post: {
+        parameters: {
+            query: {
+                tipo: string;
+                extensao: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentoEnviado"];
+                };
             };
             /** @description Forbidden */
             403: {
