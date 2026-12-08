@@ -4838,6 +4838,153 @@
         }
       }
     },
+    "/publico/cnpj/{cnpj}": {
+      "get": {
+        "tags": [
+          "publico"
+        ],
+        "summary": "Autopreencher",
+        "operationId": "autopreencher_publico_cnpj__cnpj__get",
+        "parameters": [
+          {
+            "name": "cnpj",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{14}$",
+              "title": "Cnpj"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CnpjSaida"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/publico/requisitos": {
+      "get": {
+        "tags": [
+          "publico"
+        ],
+        "summary": "Requisitos",
+        "description": "Seguradoras habilitadas no tenant do portal e seus requisitos (sem valores fixos).\nLista vazia = portal sem tenant ou sem seguradora configurada: 503.",
+        "operationId": "requisitos_publico_requisitos_get",
+        "parameters": [
+          {
+            "name": "seguradoras",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 400,
+                  "pattern": "^[a-z0-9_,-]*$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Seguradoras"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Requisito"
+                  },
+                  "title": "Response Requisitos Publico Requisitos Get"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/publico/eventos": {
+      "post": {
+        "tags": [
+          "publico"
+        ],
+        "summary": "Registrar Evento",
+        "description": "Contagem agregada por dia; sem IP nem dado pessoal. S\u00f3 limite, sem Turnstile.",
+        "operationId": "registrar_evento_publico_eventos_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Evento"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "429": {
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "summary": "Health",
@@ -5301,6 +5448,77 @@
           "nome"
         ],
         "title": "CandidatoVinculo"
+      },
+      "CnpjSaida": {
+        "properties": {
+          "receita": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "ausente",
+              "falha"
+            ],
+            "title": "Receita"
+          },
+          "razao_social": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Razao Social"
+          },
+          "endereco": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Endereco"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "susep": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "ausente",
+              "falha"
+            ],
+            "title": "Susep"
+          },
+          "susep_codigo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Susep Codigo"
+          },
+          "susep_situacao": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Susep Situacao"
+          }
+        },
+        "type": "object",
+        "required": [
+          "receita",
+          "susep"
+        ],
+        "title": "CnpjSaida"
       },
       "CodigosOut": {
         "properties": {
@@ -8126,6 +8344,98 @@
         ],
         "title": "DocumentoRequest"
       },
+      "Endereco": {
+        "properties": {
+          "cep": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cep"
+          },
+          "logradouro": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logradouro"
+          },
+          "numero": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Numero"
+          },
+          "complemento": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Complemento"
+          },
+          "bairro": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bairro"
+          },
+          "municipio": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Municipio"
+          },
+          "uf": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uf"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cep",
+          "logradouro",
+          "numero",
+          "complemento",
+          "bairro",
+          "municipio",
+          "uf"
+        ],
+        "title": "Endereco"
+      },
       "ErroLote": {
         "properties": {
           "id": {
@@ -8180,6 +8490,36 @@
         ],
         "title": "EtapaOut",
         "description": "Primeiro passo aceito (spec 013): segue para o segundo fator ou para o cadastro."
+      },
+      "Evento": {
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "abriu_landing",
+              "comecou_cadastro",
+              "enviou_cadastro"
+            ],
+            "title": "Tipo"
+          },
+          "utm_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Utm Source"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "tipo"
+        ],
+        "title": "Evento"
       },
       "EvolucaoPonto": {
         "properties": {
@@ -11691,6 +12031,35 @@
           "linhas_alteradas"
         ],
         "title": "ReprocessarResponse"
+      },
+      "Requisito": {
+        "properties": {
+          "seguradora": {
+            "type": "string",
+            "title": "Seguradora"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "requisitos": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Requisitos"
+          },
+          "versao": {
+            "type": "integer",
+            "title": "Versao"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seguradora",
+          "nome",
+          "requisitos",
+          "versao"
+        ],
+        "title": "Requisito"
       },
       "Reset2faIn": {
         "properties": {
