@@ -479,12 +479,15 @@ def test_complemento_revalida_token_apos_esperar_a_linha(
                 portal.post("/publico/completar", json=_completar(token, ["mapfre"]))
             )
         )
+        bloqueador = conn.execute(text("SELECT pg_backend_pid()")).scalar_one()
+        espera = text(
+            "SELECT EXISTS (SELECT 1 FROM pg_locks"
+            " WHERE NOT granted AND :bloqueador = ANY(pg_blocking_pids(pid)))"
+        )
         outra.start()
         for _ in range(100):  # até o complemento esperar pela linha travada
             with owner_engine.connect() as olhar:
-                # pg_locks é visível a qualquer papel (o texto da query de outro papel, não)
-                espera = text("SELECT count(*) FROM pg_locks WHERE NOT granted")
-                if olhar.execute(espera).scalar_one():
+                if olhar.execute(espera, {"bloqueador": bloqueador}).scalar_one():
                     break
             time.sleep(0.05)
         else:
