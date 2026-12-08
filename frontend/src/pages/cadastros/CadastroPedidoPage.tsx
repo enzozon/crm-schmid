@@ -20,7 +20,7 @@ import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { Link, useRouter } from '../../router';
 import { formatarCep, formatarCnpj, formatarData, formatarDataHora } from '../../utils/documentos';
 import { obterMarcaSeguradora } from '../../utils/seguradoras';
-import { obterPedido, type Documento, type ParDetalhado, type Pedido } from './api';
+import { baixarDocumento, obterPedido, type Documento, type ParDetalhado, type Pedido } from './api';
 
 const ORIGEM_HIST: Record<string, string> = {
   interno: 'equipe',
@@ -242,12 +242,10 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
               onAviso={() => setDialogo({ tipo: 'aviso', parId: par.id })}
             />
           ))}
-          <section className="surface-card" aria-labelledby="sec-aceite">
-            <h2 id="sec-aceite" className="surface-card-title">
-              Aceite e documentos
-            </h2>
-            {podeEditar ? (
-              <>
+          {podeEditar ? (
+            <>
+              <section className="surface-card" aria-labelledby="sec-aceite">
+                <h2 id="sec-aceite" className="surface-card-title">Aceite</h2>
                 {pedido.aceite ? (
                   <dl className="detail-grid">
                     <Campo rotulo="Aceito em">{formatarDataHora(pedido.aceite.aceito_em)}</Campo>
@@ -261,34 +259,19 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
                 ) : (
                   <p className="surface-card-desc">Sem aceite registrado.</p>
                 )}
-                {pedido.documentos && pedido.documentos.length > 0 ? (
-                  <ul className="cad-docs" aria-label="Documentos enviados">
-                    {pedido.documentos.map((doc) => (
-                      <li key={doc.id}>
-                        <span>
-                          {doc.tipo}
-                          <span className="cad-sub">
-                            {' '}
-                            · {tamanho(doc.tamanho)} · {formatarData(doc.criado_em)}
-                          </span>
-                        </span>
-                        <span className={SITUACAO_DOC[doc.situacao].cls}>
-                          {SITUACAO_DOC[doc.situacao].label}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="surface-card-desc">Nenhum documento enviado.</p>
-                )}
-              </>
-            ) : (
-              <p className="surface-card-desc">
-                Aceite, documentos e dados bancários ficam visíveis só para gestor e
-                administrativo.
-              </p>
-            )}
-          </section>
+              </section>
+              <DocumentosPedido
+                key={pedido.id}
+                documentos={pedido.documentos ?? []}
+                onUnauthorized={handleUnauthorized}
+              />
+            </>
+          ) : (
+            <p className="surface-card-desc">
+              Aceite, documentos e dados bancários ficam visíveis só para gestor e
+              administrativo.
+            </p>
+          )}
         </div>
 
         <div className="cad-coluna">
@@ -364,6 +347,80 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
         />
       ) : null}
     </AppShell>
+  );
+}
+
+function DocumentosPedido({
+  documentos,
+  onUnauthorized,
+}: {
+  documentos: Documento[];
+  onUnauthorized: () => void;
+}) {
+  const [baixandoId, setBaixandoId] = useState<string | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+
+  async function baixar(doc: Documento) {
+    setBaixandoId(doc.id);
+    setErro(null);
+    try {
+      await baixarDocumento(doc);
+    } catch (error) {
+      const status = error instanceof ApiError ? error.status : undefined;
+      switch (status) {
+        case 401:
+          onUnauthorized();
+          break;
+        case 403:
+          setErro('Você não tem permissão para baixar este documento.');
+          break;
+        case 410:
+          setErro('O link de download venceu. Clique em Baixar para gerar outro.');
+          break;
+        case 404:
+          setErro('O documento está indisponível ou o link venceu. Tente baixar novamente.');
+          break;
+        default:
+          setErro('Não foi possível baixar o documento. Tente novamente.');
+      }
+    } finally {
+      setBaixandoId(null);
+    }
+  }
+
+  return (
+    <section className="surface-card" aria-labelledby="sec-documentos">
+      <h2 id="sec-documentos" className="surface-card-title">Documentos</h2>
+      {erro ? <p className="alert alert-error" role="alert">{erro}</p> : null}
+      {documentos.length > 0 ? (
+        <ul className="cad-docs" aria-label="Documentos enviados">
+          {documentos.map((doc) => (
+            <li key={doc.id}>
+              <span>
+                {doc.tipo}
+                <span className="cad-sub">
+                  {' '}
+                  · {tamanho(doc.tamanho)} · {formatarData(doc.criado_em)}
+                </span>
+              </span>
+              <span className={SITUACAO_DOC[doc.situacao].cls}>
+                {SITUACAO_DOC[doc.situacao].label}
+              </span>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={doc.situacao !== 'ok' || baixandoId !== null}
+                onClick={() => void baixar(doc)}
+              >
+                {baixandoId === doc.id ? 'Baixando…' : 'Baixar'}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="surface-card-desc">Nenhum documento enviado.</p>
+      )}
+    </section>
   );
 }
 
