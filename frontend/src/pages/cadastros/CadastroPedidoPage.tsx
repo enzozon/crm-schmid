@@ -21,6 +21,7 @@ import { Link, useRouter } from '../../router';
 import { formatarCep, formatarCnpj, formatarData, formatarDataHora } from '../../utils/documentos';
 import { obterMarcaSeguradora } from '../../utils/seguradoras';
 import { ConferenciaIA } from './ConferenciaIA';
+import { RoboExcelsior } from './RoboExcelsior';
 import { obterPedido, type Documento, type ParDetalhado, type Pedido } from './api';
 
 const ORIGEM_HIST: Record<string, string> = {
@@ -239,6 +240,7 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
               key={par.id}
               par={par}
               podeEditar={podeEditar}
+              onUnauthorized={handleUnauthorized}
               onStatus={() => setDialogo({ tipo: 'status', parId: par.id })}
               onAviso={() => setDialogo({ tipo: 'aviso', parId: par.id })}
             />
@@ -374,11 +376,13 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
 function ParCard({
   par,
   podeEditar,
+  onUnauthorized,
   onStatus,
   onAviso,
 }: {
   par: ParDetalhado;
   podeEditar: boolean;
+  onUnauthorized: () => void;
   onStatus: () => void;
   onAviso: () => void;
 }) {
@@ -424,6 +428,10 @@ function ParCard({
           <Campo rotulo="Observação do aviso">{par.corretor_avisado_obs}</Campo>
         ) : null}
       </dl>
+
+      {podeEditar && par.seguradora === 'excelsior' ? (
+        <RoboExcelsior parId={par.id} status={par.status} onUnauthorized={onUnauthorized} />
+      ) : null}
 
       <ol className="cad-historico" aria-label={`Histórico — ${marca.nome}`}>
         {historico.map((h) => (

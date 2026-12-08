@@ -100,3 +100,20 @@ export async function revisarExtracao(id: string): Promise<ExtracaoIA> {
   });
   return (await response.json()) as ExtracaoIA;
 }
+
+// Spec 017i: robô Excelsior até a prévia (o "Finalizar" é da F4b).
+export type ExecucaoRobo = Schemas['ExecucaoRobo'];
+export type CampoPrevia = Schemas['CampoPrevia'];
+export type RecusaRobo = Schemas['RoboRecusado']['detail'];
+
+export async function dispararRobo(parId: string): Promise<{ id: string }> {
+  const response = await apiFetch(`/cadastros/pares/${encodeURIComponent(parId)}/robo`, {
+    method: 'POST',
+  });
+  return (await response.json()) as { id: string };
+}
+
+export async function lerPrevia(parId: string, signal?: AbortSignal): Promise<ExecucaoRobo | null> {
+  const response = await apiFetch(`/cadastros/pares/${encodeURIComponent(parId)}/previa`, { signal });
+  return (await response.json()) as ExecucaoRobo | null;
+}

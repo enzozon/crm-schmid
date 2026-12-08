@@ -1314,6 +1314,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cadastros/pares/{id}/robo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Disparar Robo
+         * @description Spec 017i: "Disparar (preparar)" põe o par na fila do worker; o comercial recebe 403.
+         */
+        post: operations["disparar_robo_cadastros_pares__id__robo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cadastros/pares/{id}/previa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Previa Robo
+         * @description Leitura auditada; o administrativo vê dados bancários e contato mascarados.
+         */
+        get: operations["previa_robo_cadastros_pares__id__previa_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/cadastros/documentos/{id}/link": {
         parameters: {
             query?: never;
@@ -1668,6 +1708,15 @@ export interface components {
             confianca: number;
             /** Trecho */
             trecho: string;
+        };
+        /** CampoPrevia */
+        CampoPrevia: {
+            /** Etapa */
+            etapa: number;
+            /** Campo */
+            campo: string;
+            /** Valor */
+            valor: string | boolean | string[];
         };
         /** Candidato */
         Candidato: {
@@ -2619,6 +2668,50 @@ export interface components {
         EvolucaoProducao: {
             /** Serie */
             serie: components["schemas"]["EvolucaoPonto"][];
+        };
+        /**
+         * ExecucaoRobo
+         * @description Spec 017i: última execução do robô no par; a prévia vem mascarada conforme o papel.
+         */
+        ExecucaoRobo: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Etapa
+             * @enum {string}
+             */
+            etapa: "preparar" | "finalizar";
+            /**
+             * Situacao
+             * @enum {string}
+             */
+            situacao: "pendente" | "rodando" | "previa_pronta" | "ja_cadastrado" | "revisao_manual" | "bloqueado" | "erro";
+            /** Motivo */
+            motivo: string | null;
+            /** Previa */
+            previa: components["schemas"]["CampoPrevia"][] | null;
+            /** Previa Sha256 */
+            previa_sha256: string | null;
+            /** Config Versao */
+            config_versao: number | null;
+            /** Expira Em */
+            expira_em: string | null;
+            /** Expirada */
+            expirada: boolean;
+            /** Invalidada */
+            invalidada: boolean;
+            /** Pedido Por Nome */
+            pedido_por_nome: string | null;
+            /**
+             * Criado Em
+             * Format: date-time
+             */
+            criado_em: string;
+            /** Concluido Em */
+            concluido_em: string | null;
         };
         /**
          * ExtracaoIA
@@ -3790,6 +3883,22 @@ export interface components {
             parcelas?: number | null;
             /** Pendencias */
             pendencias?: number | null;
+        };
+        /** RoboDisparado */
+        RoboDisparado: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+        };
+        /** RoboRecusado */
+        RoboRecusado: {
+            /**
+             * Detail
+             * @enum {string}
+             */
+            detail: "robo_indisponivel" | "status_invalido" | "sem_aceite" | "ja_na_fila";
         };
         /** SalvarConfig */
         SalvarConfig: {
@@ -8237,6 +8346,119 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExtracaoIA"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    disparar_robo_cadastros_pares__id__robo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoboDisparado"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoboRecusado"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    previa_robo_cadastros_pares__id__previa_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExecucaoRobo"] | null;
                 };
             };
             /** @description Unauthorized */

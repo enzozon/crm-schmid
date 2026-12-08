@@ -126,6 +126,8 @@ interface Opcoes {
   salvarConfig?: () => Response;
   extracoes?: () => Response;
   revisar?: () => Response;
+  previa?: () => Response;
+  robo?: () => Response;
 }
 
 function mockApi({
@@ -137,6 +139,8 @@ function mockApi({
   salvarConfig,
   extracoes,
   revisar,
+  previa,
+  robo,
 }: Opcoes) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = typeof input === 'string' ? input : input.toString();
@@ -162,6 +166,12 @@ function mockApi({
         ],
         total: 1,
       });
+    }
+    if (url.endsWith('/previa') && method === 'GET') {
+      return previa ? previa() : json(null);
+    }
+    if (url.endsWith('/robo') && method === 'POST') {
+      return robo ? robo() : json({}, 500);
     }
     if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/extracoes`)) {
       return extracoes ? extracoes() : json([]);
@@ -495,5 +505,95 @@ describe('Cadastros — conferência por IA (spec 017h)', () => {
     const spy = await abrirPedido({ papel: 'comercial', extracoes: () => json([EXTRACAO]) });
     expect(screen.queryByRole('heading', { name: 'Conferência por IA' })).toBeNull();
     expect(spy.mock.calls.some(([url]) => String(url).includes('/extracoes'))).toBe(false);
+  });
+});
+
+const EXECUCAO = {
+  id: 'eeeeeeee-0000-4000-8000-000000000001',
+  etapa: 'preparar',
+  situacao: 'previa_pronta',
+  motivo: null,
+  previa: [
+    { etapa: 1, campo: 'cnpj', valor: '11444777000161' },
+    { etapa: 2, campo: 'pix_chave', valor: 'p•••@exemplo.com' },
+    { etapa: 2, campo: 'seguradoras_site', valor: ['Porto'] },
+    { etapa: 3, campo: 'termos', valor: true },
+  ],
+  previa_sha256: 'ab'.repeat(32),
+  config_versao: 3,
+  expira_em: '2026-12-09T10:00:00Z',
+  expirada: false,
+  invalidada: false,
+  pedido_por_nome: 'Pessoa Teste',
+  criado_em: '2026-12-08T10:00:00Z',
+  concluido_em: '2026-12-08T10:01:00Z',
+};
+
+function pronto(papel: Papel) {
+  return () => json({ ...pedido(papel), pares: [par(PAR_ANALISE, 'excelsior', 'pronto_para_envio')] });
+}
+
+describe('Cadastros — robô Excelsior (spec 017i)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('dispara o preparo e mostra o par na fila', async () => {
+    let disparado = false;
+    const spy = await abrirPedido({
+      papel: 'administrativo',
+      detalhe: pronto('administrativo'),
+      robo: () => {
+        disparado = true;
+        return json({ id: EXECUCAO.id }, 201);
+      },
+      previa: () =>
+        json(disparado ? { ...EXECUCAO, situacao: 'pendente', previa: null, previa_sha256: null } : null),
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Disparar (preparar)' }));
+    expect(await screen.findByText('Na fila')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Disparar (preparar)' })).toBeNull();
+    expect(
+      spy.mock.calls.some(([url, init]) => String(url).endsWith(`/pares/${PAR_ANALISE}/robo`) && init?.method === 'POST'),
+    ).toBe(true);
+  });
+
+  it('mostra a prévia como será enviada, sem botão de finalizar', async () => {
+    await abrirPedido({ papel: 'gestor', detalhe: pronto('gestor'), previa: () => json(EXECUCAO) });
+    expect(await screen.findByText('Prévia pronta')).toBeInTheDocument();
+    const linha = screen.getByRole('rowheader', { name: 'pix_chave' }).closest('tr')!;
+    expect(within(linha).getByText('p•••@exemplo.com')).toBeInTheDocument();
+    expect(screen.getByText('Porto')).toBeInTheDocument();
+    expect(screen.getByText(/parou antes de "Finalizar"/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /finalizar/i })).toBeNull();
+  });
+
+  it('avisa quando a prévia foi invalidada por mudança nos dados', async () => {
+    await abrirPedido({ papel: 'gestor', previa: () => json({ ...EXECUCAO, invalidada: true }) });
+    expect(await screen.findByText(/Os dados mudaram depois da prévia/)).toBeInTheDocument();
+  });
+
+  it('CNPJ já cadastrado aparece para conferir', async () => {
+    await abrirPedido({
+      papel: 'gestor',
+      previa: () => json({ ...EXECUCAO, situacao: 'ja_cadastrado', motivo: 'ja_cadastrado', previa: null }),
+    });
+    expect(await screen.findByText('Já cadastrado — conferir')).toBeInTheDocument();
+  });
+
+  it('409 sem aceite explica o bloqueio', async () => {
+    await abrirPedido({
+      papel: 'gestor',
+      detalhe: pronto('gestor'),
+      robo: () => json({ detail: 'sem_aceite' }, 409),
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Disparar (preparar)' }));
+    expect(await screen.findByText(/não tem aceite com a Ciência da Excelsior/)).toBeInTheDocument();
+  });
+
+  it('comercial não vê o robô nem chama a prévia', async () => {
+    const spy = await abrirPedido({ papel: 'comercial', detalhe: pronto('comercial'), previa: () => json(EXECUCAO) });
+    expect(screen.queryByText('Robô Excelsior')).toBeNull();
+    expect(spy.mock.calls.some(([url]) => String(url).includes('/previa'))).toBe(false);
   });
 });
