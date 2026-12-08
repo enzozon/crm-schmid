@@ -3589,7 +3589,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "pendente" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
+            status: "pendente" | "solicitado" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
             /** Total */
             total: number;
             /**
@@ -4173,7 +4173,7 @@ export interface components {
              * Etapa
              * @enum {string}
              */
-            etapa: "pendente" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
+            etapa: "pendente" | "solicitado" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
         };
         /** TermoOut */
         TermoOut: {
@@ -4256,7 +4256,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "pendente" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
+            status: "pendente" | "solicitado" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
             /** Total */
             total: number;
         };
