@@ -214,13 +214,25 @@ python -m app.cli cadastros importar-historico \
 | `F6-3` | codex (ou claude) | `backend/app/cadastros/rotas.py`, `frontend/src/pages/cadastros/`, `backend/openapi.json`, `frontend/src/api/schema.d.ts` | Selo `Importado` + banner de bloqueio sem aceite no detalhe do pedido (com atalho para emitir link "completar") e rota opcional `GET /api/cadastros/importacoes`; testes e `test_openapi` verdes. |
 | `F6-4` | usuário | Execução local fora do git (`dados-reais/`) | Usuário escreve seu `mapa.json`, roda `--dry-run`, confere o relatório local, executa a carga real em produção e valida as contagens no CRM. |
 
-## Dúvidas para o usuário
+## Decisões do usuário (08/12/2026)
 
-1. **D-F6-1 (formato da planilha de acompanhamento):** a planilha de acompanhamento tem 1 linha por par (`CNPJ` + `Seguradora` + `Status`) ou 1 linha por corretora com uma coluna por seguradora (formato matriz, como na spec `011`)? Precisamos suportar os dois formatos ou apenas um?
-2. **D-F6-2 (linhas que existem só na planilha de acompanhamento, sem linha no Forms):** quando um CNPJ consta na planilha de acompanhamento mas não aparece na exportação do Forms, o importador deve criar um pedido mínimo (`origem = 'importado'` com CNPJ, razão social e os pares) ou enviar para o relatório de rejeitados/pendentes?
-3. **D-F6-3 (pares importados já com status `concluido`):** pares históricos que já vêm como `concluido` na planilha devem apenas registrar o histórico de cadastro (e vincular `corretor_id` se o CNPJ já existir na carteira) **sem** rodar a promoção da regra 17 (`carteira_promover_pedido`), ou devem criar corretor/vínculo na carteira se ainda não existirem?
-4. **D-F6-4 (dados bancários históricos):** a exportação do Forms histórico deve importar dados bancários antigos em `pedido_dados_bancarios` (quando completos) ou prefere descartar dados bancários antigos na importação e coletá-los novamente pelo link "completar cadastro"?
-5. **D-F6-5 (dicionário de status legado):** no momento da execução real, o usuário fornecerá o mapeamento dos status da planilha de acompanhamento para `status_pedido_seguradora` via `--mapa` — existe algum status legado especial que exija tratamento diferente (ex.: cancelar ou ignorar linhas antigas arquivadas)?
+**Fonte única.** A "planilha de acompanhamento" é a própria planilha de respostas do Forms (Google Sheets), com **1 linha por corretora**. As respostas originais do Forms são apagadas aos poucos conforme os cadastros são feitos, então a planilha é a fonte de verdade. Não há fonte B separada: a Fonte B desta spec fica sem uso.
+
+Cabeçalhos reais (só nomes de coluna; os dados nunca entram no repositório):
+`Carimbo de data/hora`, `Razão Social`, `CNPJ`, `SUSEP da Corretora`, `Endereço Completo`, `A corretora utiliza multicálculo? Se sim, qual?`, `Telefone da Corretora`, `E-mail da Corretora`, `Qual o foco da corretora?`, `Produção da corretora no último ano`, `Quais seguradoras deseja cadastrar?`, `Optante pelo Simples? Se sim, informar a alíquota.`, `Comprovante de Endereço`, `Contrato Social`, `Cartão CNPJ`, `Comprovante de Dados Bancários`, `Inscrição Municipal`, `Documento do Responsável Técnico e Sócios`, `Informativo sobre a LGPD e Termo de Consentimento` (texto longo), `Documentos e declarações adicionais`, `RETORNO HEVELYN`.
+O mapeamento de cabeçalho é por nome normalizado (sem acento, espaços e pontuação extra), tolerante a variações como o "IInformativo" duplicado.
+
+1. **D-F6-1:** 1 linha por corretora. Os pares saem de `Quais seguradoras deseja cadastrar?` (lista separada por vírgula, mapeada pelo dicionário de seguradoras).
+2. **D-F6-2:** toda linha da planilha vira pedido `origem = 'importado'`, mesmo sem outra fonte.
+3. **D-F6-3 e status:** `RETORNO HEVELYN` é **texto livre** (ex.: "Cadastrada na Zurich, Youse e Justos", "enviado 22/10", pendências). Não há coluna de status por seguradora. O importador:
+   - cria todos os pares em `solicitado` e guarda o texto como **nota interna** do pedido (histórico `origem = 'importacao'`);
+   - gera um **relatório de conferência** listando, por pedido, o texto e as seguradoras citadas nele, para a equipe ajustar o status na tela de acompanhamento;
+   - quando a equipe marca um par como `concluido`, vale a regra 17 (promoção para a carteira) normalmente — decisão do usuário: concluído entra na carteira.
+   Sugestão automática de status a partir do texto (IA da F3, com confirmação humana) fica para depois.
+4. **D-F6-4:** **manter** os dados bancários para usar em outros cadastros. Na planilha eles vêm como **arquivo** (`Comprovante de Dados Bancários`), não por escrito: o importador guarda o link do arquivo como documento do pedido (tipo `comprovante_bancario`, situação "a conferir"), visível só a `gestor`/`administrativo`. Os dados por escrito são pedidos depois pelo link "completar".
+   Os demais documentos (endereço, contrato social, cartão CNPJ, inscrição municipal, sócios) seguem o mesmo tratamento: link guardado, sem baixar o arquivo do Drive na importação.
+5. **D-F6-5:** não há status legado estruturado; o `--mapa` de status fica opcional.
+6. O termo LGPD da planilha (consentimento para compartilhar com seguradoras parceiras para credenciamento) é registrado como aceite histórico com `termo_versao = 'forms-legado'` e a data do carimbo.
 
 ## Fora do escopo
 
