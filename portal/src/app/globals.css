@@ -162,12 +162,78 @@ p, li { text-wrap: pretty; }
 @keyframes hero-reveal { from { clip-path: inset(100% 0 0 0); } to { clip-path: inset(0 0 0 0); } }
 .hero-photo { animation: hero-reveal 1.1s var(--ease-out) .15s both; }
 
+/* Componentes de efeito (src/components/fx): apenas transform/opacity no compositor. */
+@keyframes fx-marquee-deslizar {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(-50%, 0, 0); }
+}
+
+.fx-marquee-mascara {
+  mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent);
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent);
+}
+
+.fx-marquee-trilha {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation: fx-marquee-deslizar var(--fx-marquee-duracao, 30s) linear infinite;
+}
+
+.fx-marquee[data-pausado="true"] .fx-marquee-trilha,
+.fx-marquee:focus-within .fx-marquee-trilha {
+  animation-play-state: paused;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .fx-marquee[data-pausar-hover="true"]:hover .fx-marquee-trilha {
+    animation-play-state: paused;
+  }
+}
+
+@keyframes fx-beam-girar {
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to { transform: translate(-50%, -50%) rotate(360deg); }
+}
+
+.fx-border-beam {
+  padding: var(--fx-beam-espessura, 1.5px);
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+
+.fx-border-beam-feixe {
+  will-change: transform;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg 255deg,
+    var(--dourado) 305deg,
+    var(--acao) 342deg,
+    transparent 360deg
+  );
+  animation: fx-beam-girar var(--fx-beam-duracao, 6s) linear var(--fx-beam-atraso, 0s) infinite;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .fx-spotlight-card {
+    transition: border-color 220ms var(--ease-out), background-color 220ms var(--ease-out);
+  }
+  .fx-spotlight-card:hover {
+    border-color: var(--dourado-borda);
+  }
+}
+
 details > summary { list-style: none; }
 details > summary::-webkit-details-marker { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; transition-duration: .01ms !important; }
+  .fx-marquee-trilha,
+  .fx-border-beam-feixe { animation: none !important; }
+  [data-revelar] { opacity: 1 !important; transform: none !important; }
 }
 html:has(#etapa-dados) { scroll-padding-top: 11rem; }
 @media (min-width: 1024px) { html:has(#etapa-dados) { scroll-padding-top: 8rem; } }

@@ -44,7 +44,7 @@ export default function SobrePage() {
 
     <section id="equipe" aria-labelledby="equipe-titulo" className="section">
       <div className="wrap">
-        <SectionHeading id="equipe-titulo" title="Equipe comercial" description="Quem atende as corretoras parceiras, por carteira e por seguradora." />
+        <SectionHeading id="equipe-titulo" title="Fale com seu especialista" description="Equipe comercial que atende as corretoras parceiras, por carteira e por seguradora." />
         <div className="mt-12"><TeamGrid withBios includeFounder={false} /></div>
       </div>
     </section>
@@ -56,6 +56,6 @@ export default function SobrePage() {
       </div>
     </section>
 
-    <CtaBand title="Trabalhe com a equipe da Schmid" description="Cadastre a sua corretora e escolha as seguradoras de interesse." href={primaryCta.href} label={primaryCta.label} secondary={{ href: "/contato", label: "Falar com a Schmid" }} />
+    <CtaBand title="Trabalhe com a equipe da Schmid" description="Cadastre a sua corretora e escolha as seguradoras de interesse." href={primaryCta.href} label={primaryCta.label} shortLabel={primaryCta.shortLabel} secondary={{ href: "/contato", label: "Falar com a Schmid" }} />
   </>;
 }
