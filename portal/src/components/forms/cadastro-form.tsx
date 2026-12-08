@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Turnstile, type TurnstileHandle } from "@/components/forms/turnstile";
-import { autopreenchimentoPorCnpj, campoDoFormulario, cnpjValido, ITENS_ACEITE, nomeDocumento, prepararPedido, soDigitos, textoCiencia, uniao, type CampoExigivel } from "@/lib/cadastro";
+import { EnvioDocumentos } from "@/components/forms/envio-documentos";
+import { autopreenchimentoPorCnpj, campoDoFormulario, cnpjValido, ITENS_ACEITE, nomeDocumento, prepararPedido, soDigitos, textoCiencia, uniao, type CampoExigivel, type Documento } from "@/lib/cadastro";
 import { ErroPublico, publico, type CnpjSaida, type SeguradoraPublica } from "@/lib/publico";
 import { cn } from "@/lib/utils";
 
@@ -153,7 +154,7 @@ export function CadastroForm() {
   const [errors, setErrors] = useState<Errors>({});
   const [aviso, setAviso] = useState("");
   const [enviando, setEnviando] = useState(false);
-  const [resultado, setResultado] = useState<{ protocolo: string; link: string } | null>(null);
+  const [resultado, setResultado] = useState<{ protocolo: string; link: string; token: string; documentos: Documento[] } | null>(null);
 
   const buscarCatalogo = () => publico.requisitos().then(setCatalogo, () => setErroCatalogo(true));
   function carregarCatalogo() {
@@ -261,7 +262,7 @@ export function CadastroForm() {
       );
       const r = await publico.criarPedido(pedido, tokenPedido!);
       // D8: o link "completar" aparece só aqui; o token vai no fragmento (não chega ao servidor nem ao log)
-      setResultado({ protocolo: r.protocolo, link: `${window.location.origin}/cadastro/completar#${r.token}` });
+      setResultado({ protocolo: r.protocolo, link: `${window.location.origin}/cadastro/completar#${r.token}`, token: r.token, documentos });
     } catch (erro) {
       if (erro instanceof ErroPublico && erro.status === 422 && erro.campo) {
         const nome = campoDoFormulario(erro.campo);
@@ -488,7 +489,7 @@ function SituacaoCnpj({ consulta }: { consulta: CnpjSaida }) {
   );
 }
 
-function CadastroEnviado({ protocolo, link, titulo }: { protocolo: string; link: string; titulo: React.RefObject<HTMLHeadingElement | null> }) {
+function CadastroEnviado({ protocolo, link, token, documentos, titulo }: { protocolo: string; link: string; token: string; documentos: Documento[]; titulo: React.RefObject<HTMLHeadingElement | null> }) {
   const [copiado, setCopiado] = useState(false);
   return (
     <div className="mx-auto max-w-2xl space-y-6">
@@ -502,6 +503,8 @@ function CadastroEnviado({ protocolo, link, titulo }: { protocolo: string; link:
         <Button type="button" variant="dark" size="sm" onClick={() => navigator.clipboard.writeText(link).then(() => setCopiado(true), () => setCopiado(false))}>Copiar link</Button>
         <p role="status" className="text-sm text-ink-2">{copiado ? "Link copiado." : ""}</p>
       </div>
+      <EnvioDocumentos token={token} documentos={documentos} />
+      <p className={hintClass}>Se faltar algum arquivo, envie depois pelo mesmo link.</p>
     </div>
   );
 }

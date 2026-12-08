@@ -4,6 +4,7 @@ Description=CRM Schmid backup cifrado de crm_producao
 After=crm-postgres.service
 
 [Service]
+Environment="CRM_RAIZ=@RAIZ@"
 Type=oneshot
 Environment=MISE=@MISE@
 ExecStart=@RAIZ@/deploy/backup.sh

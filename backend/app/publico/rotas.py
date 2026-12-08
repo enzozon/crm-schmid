@@ -4,6 +4,7 @@ Chega pelo host hero-api (Caddy encaminha só /api/publico/*). CORS restrito à 
 sem credenciais (no main). Nenhuma resposta ecoa dado enviado.
 """
 
+import asyncio
 import json
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -18,6 +19,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.corretores.schemas import cnpj_valido
 from app.publico import cnpj as consulta_cnpj
+from app.publico import documentos as docs
 from app.publico.aceite import TERMO_VERSAO, sha256_aceite
 from app.publico.config import get_publico_settings
 from app.publico.db import sessao_publico
@@ -38,6 +40,8 @@ from app.publico.seguranca import Limite, exigir, ip_publico, validar_turnstile
 # aplicado no main, antes do parser (CorpoPequenoNoPublico); o pedido completo com as 13
 # seguradoras e a Ciência de cada uma passa de 2 KB (spec 017f); o Caddy corta em 16 KB
 CORPO_MAXIMO = 8192
+# fora do corte de CORPO_MAXIMO no main: lê o corpo em streaming com o próprio limite (017g)
+ROTAS_STREAMING = frozenset({"/publico/documentos"})
 MINUTO = 60.0
 
 LIMITES = {
@@ -53,6 +57,8 @@ LIMITES = {
     "completar_ler_ip": Limite(20, MINUTO),
     "completar_ip": Limite(5, MINUTO),
     "completar_global": Limite(30, MINUTO),
+    "documento_ip": Limite(20, MINUTO),
+    "documento_global": Limite(120, MINUTO),
 }
 
 
@@ -212,13 +218,16 @@ def criar_pedido(request: Request, db: SessaoPublico, pedido: PedidoEntrada) -> 
 
 @router.post("/completar/ler", responses={403: {}, 413: {}, 422: {}})
 def ler_completar(request: Request, db: SessaoPublico, entrada: CompletarLer) -> CompletarValido:
-    """Token no corpo (nunca no caminho nem na query): só diz se o link vale e até quando."""
+    """Token no corpo (nunca no caminho nem na query): devolve validade e requisitos documentais."""
     exigir(LIMITES["completar_ler_ip"], ip_publico(request))
     with erros_publico():
-        expira = db.execute(
-            text("SELECT publico_completar_ler(:h)"), {"h": hash_token(entrada.token)}
-        ).scalar_one()
-    return CompletarValido(expira_em=expira.date().isoformat())
+        linha = db.execute(
+            text("SELECT * FROM publico_completar_documentos(:h)"),
+            {"h": hash_token(entrada.token)},
+        ).one()
+    return CompletarValido(
+        expira_em=linha.expira_em.date().isoformat(), documentos=linha.documentos
+    )
 
 
 @router.post("/completar", status_code=204, responses={403: {}, 413: {}, 422: {}})
@@ -237,3 +246,84 @@ def completar(request: Request, db: SessaoPublico, entrada: CompletarEntrada) ->
             {"h": hash_token(entrada.token), "d": json.dumps(dados)},
         )
         db.commit()  # confirma a gravação antes de responder 204
+
+
+PRAZO_UPLOAD = 120.0
+CABECALHO_TOKEN = "x-completar-token"
+
+
+class DocumentoEnviado(BaseModel):
+    id: str
+
+
+def _preparar(db: Session, token_hash: bytes, tipo: str) -> str:
+    with erros_publico():
+        tenant = db.execute(
+            text("SELECT publico_documento_preparar(:h, :t)"), {"h": token_hash, "t": tipo}
+        ).scalar_one()
+        db.rollback()  # devolve a conexão ao pool antes de receber o corpo
+    return str(tenant)
+
+
+def _registrar(
+    db: Session, token_hash: bytes, tipo: str, tenant: str, recebido: docs.Recebido
+) -> str:
+    with erros_publico():
+        id_ = db.execute(
+            text("SELECT publico_registrar_documento(:h, :t, :c, :m, :n, :s)"),
+            {
+                "h": token_hash,
+                "t": tipo,
+                "c": f"{tenant}/{recebido.nome}",
+                "m": recebido.mime,
+                "n": recebido.tamanho,
+                "s": recebido.sha256,
+            },
+        ).scalar_one()
+        db.commit()
+    return str(id_)
+
+
+@router.post("/documentos", status_code=201, responses={403: {}, 408: {}, 413: {}, 422: {}})
+async def enviar_documento(
+    request: Request,
+    db: SessaoPublico,
+    tipo: Annotated[str, Query(pattern=r"^[a-z0-9_]{1,60}$")],
+    extensao: Annotated[str, Query(pattern=r"^(pdf|jpg|jpeg|png)$")],
+) -> DocumentoEnviado:
+    """Spec 017g: o arquivo é o corpo (sem multipart nem nome original), escopo pelo token do
+    pedido. Recusa sem gravar nada: tamanho, tipo real, extensão disfarçada, cota, disco."""
+    ip = ip_publico(request)
+    exigir(LIMITES["documento_ip"], ip)
+    tamanho = request.headers.get("content-length", "")
+    if not tamanho.isdigit() or int(tamanho) > docs.MAX_ARQUIVO:
+        raise HTTPException(413, detail="corpo_grande")
+    token = request.headers.get(CABECALHO_TOKEN, "")
+    if not 20 <= len(token) <= 100:
+        raise HTTPException(422, detail={"campo": "token"})
+    await run_in_threadpool(validar_turnstile, request, "documento", ip)
+    exigir(LIMITES["documento_global"], "*")
+    token_hash = hash_token(token)
+    tenant = await run_in_threadpool(_preparar, db, token_hash, tipo)
+    try:
+        async with asyncio.timeout(PRAZO_UPLOAD):
+            recebido = await docs.receber(request.stream(), tenant)
+    except TimeoutError:
+        raise HTTPException(408, detail="prazo_upload") from None
+    except docs.ArquivoGrande:
+        raise HTTPException(413, detail="corpo_grande") from None
+    except docs.SemEspaco:
+        raise HTTPException(503, detail="sem_espaco") from None
+    final = recebido.quarentena
+    try:
+        if recebido.tamanho == 0 or recebido.mime != docs.MIME_DA_EXTENSAO[extensao]:
+            raise HTTPException(422, detail={"campo": "arquivo"})
+        final = docs.publicar(recebido, tenant)
+        id_ = await run_in_threadpool(_registrar, db, token_hash, tipo, tenant, recebido)
+    except docs.SemEspaco:
+        final.unlink(missing_ok=True)
+        raise HTTPException(503, detail="sem_espaco") from None
+    except BaseException:
+        final.unlink(missing_ok=True)  # banco e disco reconciliados: recusado = nada gravado
+        raise
+    return DocumentoEnviado(id=id_)

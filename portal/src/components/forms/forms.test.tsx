@@ -99,7 +99,9 @@ vi.mock("@/components/forms/turnstile", () => ({
   Turnstile: () => null,
 }));
 vi.mock("@/components/forms/cadastro-form", async () => import("./cadastro-form"));
+vi.mock("@/components/forms/envio-documentos", async () => import("./envio-documentos"));
 vi.mock("@/lib/cadastro", async () => import("../../lib/cadastro"));
+vi.mock("@/lib/documentos", async () => import("../../lib/documentos"));
 vi.mock("@/lib/publico", async () => import("../../lib/publico"));
 vi.mock("@/lib/utils", async () => import("../../lib/utils"));
 
@@ -309,7 +311,7 @@ describe("CompletarForm — falha de rede/503 permite tentar de novo", () => {
     const { replaceState } = stubBrowser("#tok-ficticio-rede");
     const lerCompletar = vi.spyOn(publico, "lerCompletar")
       .mockRejectedValueOnce(new ErroPublico(0))
-      .mockResolvedValueOnce({ expira_em: "2026-12-31" });
+      .mockResolvedValueOnce({ expira_em: "2026-12-31", documentos: [] });
     const requisitos = vi.spyOn(publico, "requisitos")
       .mockResolvedValueOnce(catalogoFicticio)
       .mockResolvedValueOnce(catalogoFicticio);
@@ -336,8 +338,8 @@ describe("CompletarForm — falha de rede/503 permite tentar de novo", () => {
   it("em 503 mostra volte em instantes com tentar de novo e repete ambas as leituras", async () => {
     stubBrowser("#tok-ficticio-503");
     const lerCompletar = vi.spyOn(publico, "lerCompletar")
-      .mockResolvedValueOnce({ expira_em: "2026-12-31" })
-      .mockResolvedValueOnce({ expira_em: "2026-12-31" });
+      .mockResolvedValueOnce({ expira_em: "2026-12-31", documentos: [] })
+      .mockResolvedValueOnce({ expira_em: "2026-12-31", documentos: [] });
     const requisitos = vi.spyOn(publico, "requisitos")
       .mockRejectedValueOnce(new ErroPublico(503))
       .mockResolvedValueOnce(catalogoFicticio);

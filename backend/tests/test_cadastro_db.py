@@ -59,6 +59,13 @@ FUNCOES = (
     "publico_evento(text, text)",  # 0019 (spec 017e)
     "publico_completar_ler(bytea)",  # 0021 (spec 017f)
     "publico_completar_pedido(bytea, jsonb)",
+    "cadastro_documento_vaga(bytea, text, bigint, boolean)",  # 0022 (spec 017g)
+    "cadastro_documento_tipos(uuid, uuid)",
+    "publico_completar_documentos(bytea)",
+    "publico_documento_preparar(bytea, text)",
+    "publico_registrar_documento(bytea, text, text, text, bigint, bytea)",
+    "cadastro_ler_documento(uuid)",
+    "cadastro_expurgar_documentos(integer)",
 )
 PROTOCOLO = re.compile(r"^[0-9A-F]{10}$")
 # regra 14: códigos dos itens obrigatórios do aceite (spec 017a)
@@ -553,9 +560,9 @@ def test_par_vencedor_finalizado_durante_a_espera_nao_deixa_pedido_orfao(
 
 
 def _migracao_inventario() -> Any:
-    """A última migração que redefine o inventário do crm_publico (0021, spec 017f)."""
-    caminho = BACKEND / "alembic" / "versions" / "0021_publico_completar.py"
-    spec = importlib.util.spec_from_file_location("migracao_0021", caminho)
+    """A última migração que redefine o inventário do crm_publico (0022, spec 017g)."""
+    caminho = BACKEND / "alembic" / "versions" / "0022_publico_documentos.py"
+    spec = importlib.util.spec_from_file_location("migracao_0022", caminho)
     assert spec is not None and spec.loader is not None
     modulo = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(modulo)
@@ -715,10 +722,13 @@ def test_crm_publico_executa_so_as_publico(owner_engine: Engine, cad: Cad) -> No
         publico = list(conn.execute(text(sql), {"r": "crm_publico"}).scalars())
         app = set(conn.execute(text(sql), {"r": "crm_app"}).scalars())
     esperadas = [
+        "publico_completar_documentos",  # 0022 (spec 017g)
         "publico_completar_ler",  # 0021 (spec 017f)
         "publico_completar_pedido",
         "publico_criar_pedido",
+        "publico_documento_preparar",  # 0022 (spec 017g)
         "publico_evento",
+        "publico_registrar_documento",
         "publico_requisitos",
     ]
     assert publico == esperadas

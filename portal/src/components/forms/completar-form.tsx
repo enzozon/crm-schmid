@@ -4,7 +4,8 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Turnstile, type TurnstileHandle } from "@/components/forms/turnstile";
 import { VOLTE_EM_INSTANTES } from "@/components/forms/cadastro-form";
-import { ITENS_ACEITE, montarAceite, textoCiencia } from "@/lib/cadastro";
+import { EnvioDocumentos } from "@/components/forms/envio-documentos";
+import { ITENS_ACEITE, montarAceite, textoCiencia, type Documento } from "@/lib/cadastro";
 import { ErroPublico, publico, type SeguradoraPublica } from "@/lib/publico";
 
 const optionClass = "flex min-h-12 cursor-pointer items-start gap-3 rounded-xs border border-line bg-white px-3 py-3 text-[0.9375rem] leading-6 transition-colors hover:border-field has-[:checked]:border-ink has-[:checked]:bg-mist";
@@ -29,6 +30,9 @@ export function CompletarForm() {
   const [aviso, setAviso] = useState("");
   const [enviando, setEnviando] = useState(false);
 
+  const [documentos, setDocumentos] = useState<Documento[]>([]);
+  const [tokenDocumentos, setTokenDocumentos] = useState<string | null>(null);
+
   function tentarDeNovo() {
     setEstado("lendo");
     setTentativa(n => n + 1);
@@ -45,6 +49,8 @@ export function CompletarForm() {
       if (!vivo) return;
       setExpira(new Date(r.expira_em + "T12:00:00").toLocaleDateString("pt-BR"));
       setCatalogo(lista);
+      setDocumentos(r.documentos);
+      setTokenDocumentos(token.current);
       setEstado("pronto");
     }, erro => {
       if (!vivo) return;
@@ -59,11 +65,17 @@ export function CompletarForm() {
     if (!escolhidas.length) return setAviso("Escolha pelo menos uma seguradora.");
     if (!event.currentTarget.checkValidity()) return setAviso("Marque todos os itens do consentimento.");
     if (!verificacao) return setAviso("Faça a verificação de segurança antes de enviar.");
+    const tokenAtual = token.current;
+    if (!tokenAtual) return setEstado("invalido");
     setEnviando(true);
     try {
       const aceite = await montarAceite(catalogo.filter(s => escolhidas.includes(s.seguradora)));
-      await publico.completar({ token: token.current, seguradoras: escolhidas, aceite }, verificacao);
+      await publico.completar({ token: tokenAtual, seguradoras: escolhidas, aceite }, verificacao);
       setEstado("enviado");
+      void publico.lerCompletar(tokenAtual).then(
+        r => setDocumentos(r.documentos),
+        () => setAviso("Não foi possível atualizar a lista de documentos. Reabra o link para consultar a lista atual."),
+      );
     } catch (erro) {
       if (ehTokenInvalido(erro)) setEstado("invalido");
       else setAviso(erro instanceof ErroPublico && erro.foraDoAr ? VOLTE_EM_INSTANTES : "Não foi possível enviar agora. Tente de novo em instantes.");
@@ -81,35 +93,45 @@ export function CompletarForm() {
     </div>
   );
   if (estado === "invalido") return <p role="alert" className="rounded-xs border border-danger bg-danger/5 px-5 py-4">Este link não vale mais (expirou, foi substituído ou está incompleto). Fale com a equipe da Schmid para receber um novo.</p>;
-  if (estado === "enviado") return <p role="status" className="rounded-xs border border-ink bg-mist px-5 py-4">Recebemos sua solicitação para completar o cadastro.</p>;
+  const envio = tokenDocumentos ? <EnvioDocumentos token={tokenDocumentos} documentos={documentos} /> : null;
+  if (estado === "enviado") return (
+    <div className="max-w-2xl space-y-8">
+      <p role="status" className="rounded-xs border border-ink bg-mist px-5 py-4">Recebemos sua solicitação para completar o cadastro.</p>
+      {aviso && <p role="alert">{aviso}</p>}
+      {envio}
+    </div>
+  );
 
   const marcadas = catalogo.filter(s => escolhidas.includes(s.seguradora));
   return (
-    <form noValidate onSubmit={enviar} className="max-w-2xl space-y-8">
-      <p className="text-ink-2">Link válido até {expira}. Por aqui você só adiciona seguradoras: os dados já enviados não aparecem nem mudam.</p>
-      <fieldset className="space-y-3">
-        <legend className="text-[0.9375rem] font-semibold text-ink">Seguradoras a adicionar</legend>
-        <div className="grid gap-2 sm:grid-cols-2">
-          {catalogo.map(s => (
-            <label key={s.seguradora} className={optionClass}>
-              <input type="checkbox" className="mt-0.5 size-5 shrink-0" checked={escolhidas.includes(s.seguradora)}
-                onChange={e => setEscolhidas(a => e.target.checked ? [...a, s.seguradora] : a.filter(x => x !== s.seguradora))} />
-              {s.nome}
+    <div className="max-w-2xl space-y-12">
+      <form noValidate onSubmit={enviar} className="max-w-2xl space-y-8">
+        <p className="text-ink-2">Link válido até {expira}. Por aqui você só adiciona seguradoras: os dados já enviados não aparecem nem mudam.</p>
+        <fieldset className="space-y-3">
+          <legend className="text-[0.9375rem] font-semibold text-ink">Seguradoras a adicionar</legend>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {catalogo.map(s => (
+              <label key={s.seguradora} className={optionClass}>
+                <input type="checkbox" className="mt-0.5 size-5 shrink-0" checked={escolhidas.includes(s.seguradora)}
+                  onChange={e => setEscolhidas(a => e.target.checked ? [...a, s.seguradora] : a.filter(x => x !== s.seguradora))} />
+                {s.nome}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <fieldset className="space-y-3">
+          <legend className="text-[0.9375rem] font-semibold text-ink">Consentimento (LGPD)</legend>
+          {[...ITENS_ACEITE.map(i => [i.codigo, i.texto] as const), ...marcadas.map(s => [s.seguradora, textoCiencia(s.nome)] as const)].map(([chave, texto]) => (
+            <label key={chave} className="flex cursor-pointer items-start gap-3 rounded-xs border border-line p-4 text-[0.9375rem] font-medium leading-6 has-[:checked]:border-ink has-[:checked]:bg-mist">
+              <input type="checkbox" required className="mt-0.5 size-5 shrink-0" />{texto}
             </label>
           ))}
-        </div>
-      </fieldset>
-      <fieldset className="space-y-3">
-        <legend className="text-[0.9375rem] font-semibold text-ink">Consentimento (LGPD)</legend>
-        {[...ITENS_ACEITE.map(i => [i.codigo, i.texto] as const), ...marcadas.map(s => [s.seguradora, textoCiencia(s.nome)] as const)].map(([chave, texto]) => (
-          <label key={chave} className="flex cursor-pointer items-start gap-3 rounded-xs border border-line p-4 text-[0.9375rem] font-medium leading-6 has-[:checked]:border-ink has-[:checked]:bg-mist">
-            <input type="checkbox" required className="mt-0.5 size-5 shrink-0" />{texto}
-          </label>
-        ))}
-      </fieldset>
-      <Turnstile ref={captcha} action="completar" onToken={setVerificacao} />
-      <Button type="submit" size="lg" disabled={enviando}>{enviando ? "Enviando…" : "Adicionar seguradoras"}</Button>
-      <div aria-live="assertive">{aviso && <p role="alert" className="rounded-xs border border-danger bg-danger/5 px-5 py-4">{aviso}</p>}</div>
-    </form>
+        </fieldset>
+        <Turnstile ref={captcha} action="completar" onToken={setVerificacao} />
+        <Button type="submit" size="lg" disabled={enviando}>{enviando ? "Enviando…" : "Adicionar seguradoras"}</Button>
+        <div aria-live="assertive">{aviso && <p role="alert" className="rounded-xs border border-danger bg-danger/5 px-5 py-4">{aviso}</p>}</div>
+      </form>
+      {envio}
+    </div>
   );
 }
