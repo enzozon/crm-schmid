@@ -315,3 +315,9 @@ Para trocar a produção por um backup, siga esta ordem:
   ```
   Desligar é imediato: `systemctl --user stop crm-robo-excelsior.service`. Log (só ids e situação): `journalctl --user -u crm-robo-excelsior`.
 - Rodada única, para testar: `uv run python -m app.robos.excelsior --uma-vez`.
+
+### 11.1 Finalizar e canário (spec 017j, F4b) — também desabilitados
+
+- O mesmo worker processa as execuções `finalizar` criadas pelo "Confirmar envio" do gestor. Antes de abrir o navegador e de novo antes do clique ele recheca hash, status do par, envio real e canário; grava a intenção de clique e só então clica. Sem protocolo claro, o par vai para `envio_indeterminado` e só o gestor reconcilia. O robô nunca reenvia sozinho.
+- `envio_real_ativo` começa desligado e só o gestor liga, em Cadastros → Configuração (versionado e auditado). Desligar vale na hora e cancela a fila que ainda não clicou.
+- Canário: `crm-robo-canario.service` + `crm-robo-canario.timer` (dias úteis 08:00). Confere os seletores sem digitar nem clicar. Em falha, cancela a fila e bloqueia preparar e finalizar até um canário verde. Rodada manual: `uv run python -m app.robos.canario`. Para instalar (com ok do gestor), o mesmo `sed` acima com os dois arquivos e `systemctl --user enable --now crm-robo-canario.timer`.

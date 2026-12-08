@@ -1,0 +1,10 @@
+# Canário em dias úteis às 08:00 (D-F4b-2, provisória). DESABILITADO POR PADRÃO.
+[Unit]
+Description=CRM Schmid canário do robô Excelsior (dias úteis)
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 08:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
