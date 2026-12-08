@@ -1260,6 +1260,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cadastros/dashboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dashboard Cadastro
+         * @description Consulta o funil e os gargalos do cadastro.
+         *
+         *     Corretoras sem produção considera somente vendas do Prêmio Aceito, pois as fontes
+         *     importadas não registram cotações. A competência é mensal: contam vendas em qualquer
+         *     competência que se sobreponha aos últimos 30 dias.
+         */
+        get: operations["dashboard_cadastro_cadastros_dashboard_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/cadastros/resumo": {
         parameters: {
             query?: never;
@@ -1506,6 +1530,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/publico/cep/{cep}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consultar Cep
+         * @description Consulta CEP sem Turnstile, pois o dado é público e a consulta é barata.
+         */
+        get: operations["consultar_cep_publico_cep__cep__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/publico/requisitos": {
         parameters: {
             query?: never;
@@ -1729,9 +1773,13 @@ export interface components {
              * Para
              * @enum {string}
              */
-            para: "pendente" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
+            para: "pendente" | "solicitado" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
             /** Observacao */
             observacao?: string | null;
+            /** Motivo Recusa */
+            motivo_recusa?: ("documentacao_incompleta" | "restricao_cadastral" | "susep_irregular" | "fora_do_perfil" | "ja_cadastrada" | "outro") | null;
+            /** Motivo Recusa Texto */
+            motivo_recusa_texto?: string | null;
         };
         /** AuditoriaItem */
         AuditoriaItem: {
@@ -1870,6 +1918,19 @@ export interface components {
             corretor_id: string;
             /** Nome */
             nome: string;
+        };
+        /** CepSaida */
+        CepSaida: {
+            /** Cep */
+            cep: string;
+            /** Logradouro */
+            logradouro: string;
+            /** Bairro */
+            bairro: string;
+            /** Cidade */
+            cidade: string;
+            /** Uf */
+            uf: string;
         };
         /** CnpjSaida */
         CnpjSaida: {
@@ -2258,6 +2319,33 @@ export interface components {
             /** Premio Total */
             premio_total: number;
         };
+        /** ConsumoIaDiaModelo */
+        ConsumoIaDiaModelo: {
+            /** Custo Total */
+            custo_total: number;
+            /** Tokens Total */
+            tokens_total: number;
+            /** Extracoes */
+            extracoes: number;
+            /**
+             * Dia
+             * Format: date
+             */
+            dia: string;
+            /** Modelo */
+            modelo: string;
+        };
+        /** ConsumoIaPeriodo */
+        ConsumoIaPeriodo: {
+            /** Custo Total */
+            custo_total: number;
+            /** Tokens Total */
+            tokens_total: number;
+            /** Extracoes */
+            extracoes: number;
+            /** Por Dia Modelo */
+            por_dia_modelo: components["schemas"]["ConsumoIaDiaModelo"][];
+        };
         /** Contato */
         Contato: {
             /**
@@ -2603,6 +2691,35 @@ export interface components {
                 [key: string]: components["schemas"]["Vinculo"];
             };
         };
+        /** CorretorasSemProducao */
+        CorretorasSemProducao: {
+            /**
+             * Dias Limite
+             * @default 30
+             * @constant
+             */
+            dias_limite: 30;
+            /** Total */
+            total: number;
+        };
+        /** CustoIa */
+        CustoIa: {
+            mes_atual: components["schemas"]["CustoIaMes"];
+            periodo: components["schemas"]["ConsumoIaPeriodo"];
+        };
+        /** CustoIaMes */
+        CustoIaMes: {
+            /** Custo */
+            custo: number;
+            /** Teto Mensal */
+            teto_mensal: number;
+            /** Percentual */
+            percentual: number | null;
+            /** Extracoes */
+            extracoes: number;
+            /** Pedidos Sem Ia Por Teto */
+            pedidos_sem_ia_por_teto: number;
+        };
         /** DadosBancarios */
         DadosBancarios: {
             /** Banco */
@@ -2652,6 +2769,24 @@ export interface components {
             titular_razao_social?: string | null;
             /** Titular Cnpj */
             titular_cnpj?: string | null;
+        };
+        /** DashboardCadastro */
+        DashboardCadastro: {
+            filtros: components["schemas"]["FiltrosDashboard"];
+            funil_portal: components["schemas"]["FunilPortal"];
+            pedidos: components["schemas"]["TotalPedidos"];
+            /** Por Status Seguradora */
+            por_status_seguradora: components["schemas"]["TotalStatusSeguradora"][];
+            tempo_ate_envio: components["schemas"]["TempoAteEnvio"];
+            /** Tempo Por Etapa */
+            tempo_por_etapa: components["schemas"]["TempoEtapa"][];
+            parados: components["schemas"]["Parados"];
+            corretoras_sem_producao: components["schemas"]["CorretorasSemProducao"];
+            /** Motivos Recusa */
+            motivos_recusa: components["schemas"]["TotalMotivoRecusa"][];
+            /** Pendencias Documento */
+            pendencias_documento: components["schemas"]["PendenciaDocumento"][] | null;
+            custo_ia: components["schemas"]["CustoIa"] | null;
         };
         /**
          * DecisaoEntrada
@@ -2732,6 +2867,30 @@ export interface components {
         DocumentoRequest: {
             /** Documento */
             documento: string;
+        };
+        /** DuracaoEnvio */
+        DuracaoEnvio: {
+            /** Amostra */
+            amostra: number;
+            /** Media Horas */
+            media_horas: number | null;
+            /** Mediana Horas */
+            mediana_horas: number | null;
+            /** P90 Horas */
+            p90_horas: number | null;
+        };
+        /** DuracaoEnvioSeguradora */
+        DuracaoEnvioSeguradora: {
+            /** Amostra */
+            amostra: number;
+            /** Media Horas */
+            media_horas: number | null;
+            /** Mediana Horas */
+            mediana_horas: number | null;
+            /** P90 Horas */
+            p90_horas: number | null;
+            /** Seguradora */
+            seguradora: string;
         };
         /** Endereco */
         Endereco: {
@@ -3016,6 +3175,32 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** FiltrosDashboard */
+        FiltrosDashboard: {
+            /**
+             * De
+             * Format: date
+             */
+            de: string;
+            /**
+             * Ate
+             * Format: date
+             */
+            ate: string;
+            /** Seguradora */
+            seguradora: string | null;
+            /**
+             * Origem
+             * @enum {string}
+             */
+            origem: "portal" | "importado" | "todos";
+            /**
+             * Dias Parado
+             * @default 30
+             * @constant
+             */
+            dias_parado: 30;
+        };
         /**
          * Finalizacao
          * @description Última execução 'finalizar' do par (sem dados do pedido).
@@ -3054,6 +3239,38 @@ export interface components {
             /** Concluido Em */
             concluido_em: string | null;
         };
+        /** FunilDia */
+        FunilDia: {
+            /**
+             * Abriu Landing
+             * @default 0
+             */
+            abriu_landing: number;
+            /**
+             * Comecou Cadastro
+             * @default 0
+             */
+            comecou_cadastro: number;
+            /**
+             * Enviou Cadastro
+             * @default 0
+             */
+            enviou_cadastro: number;
+            /**
+             * Dia
+             * Format: date
+             */
+            dia: string;
+        };
+        /** FunilPortal */
+        FunilPortal: {
+            totais: components["schemas"]["TotaisFunil"];
+            taxas: components["schemas"]["TaxasFunil"];
+            /** Por Utm */
+            por_utm: components["schemas"]["TotalUtm"][];
+            /** Por Dia */
+            por_dia: components["schemas"]["FunilDia"][];
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -3087,12 +3304,12 @@ export interface components {
              */
             par_id: string;
             /** De */
-            de: ("pendente" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado") | null;
+            de: ("pendente" | "solicitado" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado") | null;
             /**
              * Para
              * @enum {string}
              */
-            para: "pendente" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
+            para: "pendente" | "solicitado" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
             /** Usuario Id */
             usuario_id: string | null;
             /**
@@ -3224,7 +3441,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "pendente" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
+            status: "pendente" | "solicitado" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
             /**
              * Atualizado Em
              * Format: date-time
@@ -3585,7 +3802,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "pendente" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
+            status: "pendente" | "solicitado" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
             /** Responsavel Id */
             responsavel_id: string | null;
             /** Protocolo Seguradora */
@@ -3625,7 +3842,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "pendente" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
+            status: "pendente" | "solicitado" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
             /** Responsavel Id */
             responsavel_id: string | null;
             /** Protocolo Seguradora */
@@ -3646,6 +3863,36 @@ export interface components {
             atualizado_em: string;
             /** Historico */
             historico: components["schemas"]["Historico"][];
+        };
+        /** Parado */
+        Parado: {
+            /** Seguradora */
+            seguradora: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pendente" | "solicitado" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
+            /** Total */
+            total: number;
+            /**
+             * Mais Antigo Em
+             * Format: date-time
+             */
+            mais_antigo_em: string;
+        };
+        /** Parados */
+        Parados: {
+            /**
+             * Dias Limite
+             * @default 30
+             * @constant
+             */
+            dias_limite: 30;
+            /** Total */
+            total: number;
+            /** Itens */
+            itens: components["schemas"]["Parado"][];
         };
         /** ParcelaAceita */
         ParcelaAceita: {
@@ -3849,6 +4096,17 @@ export interface components {
             seguradoras: string[];
             bancario: components["schemas"]["Bancario"];
             aceite: components["schemas"]["Aceite-Input"];
+        };
+        /** PendenciaDocumento */
+        PendenciaDocumento: {
+            /** Seguradora */
+            seguradora: string;
+            /** Pares Doc Incompleta */
+            pares_doc_incompleta: number;
+            /** Docs Recusados */
+            docs_recusados: number;
+            /** Docs Quarentena */
+            docs_quarentena: number;
         };
         /** PreviaImportacao */
         PreviaImportacao: {
@@ -4210,6 +4468,35 @@ export interface components {
             par: components["schemas"]["Par"];
             historico: components["schemas"]["Historico"];
         };
+        /** TaxasFunil */
+        TaxasFunil: {
+            /** Inicio Sobre Landing */
+            inicio_sobre_landing: number | null;
+            /** Envio Sobre Inicio */
+            envio_sobre_inicio: number | null;
+            /** Envio Sobre Landing */
+            envio_sobre_landing: number | null;
+        };
+        /** TempoAteEnvio */
+        TempoAteEnvio: {
+            geral: components["schemas"]["DuracaoEnvio"];
+            /** Por Seguradora */
+            por_seguradora: components["schemas"]["DuracaoEnvioSeguradora"][];
+        };
+        /** TempoEtapa */
+        TempoEtapa: {
+            /** Amostra */
+            amostra: number;
+            /** Media Horas */
+            media_horas: number | null;
+            /** Mediana Horas */
+            mediana_horas: number | null;
+            /**
+             * Etapa
+             * @enum {string}
+             */
+            etapa: "pendente" | "solicitado" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
+        };
         /** TermoOut */
         TermoOut: {
             /** Versao */
@@ -4218,6 +4505,24 @@ export interface components {
             texto: string;
             /** Aceito */
             aceito: boolean;
+        };
+        /** TotaisFunil */
+        TotaisFunil: {
+            /**
+             * Abriu Landing
+             * @default 0
+             */
+            abriu_landing: number;
+            /**
+             * Comecou Cadastro
+             * @default 0
+             */
+            comecou_cadastro: number;
+            /**
+             * Enviou Cadastro
+             * @default 0
+             */
+            enviou_cadastro: number;
         };
         /** TotalConfereItem */
         TotalConfereItem: {
@@ -4235,6 +4540,24 @@ export interface components {
             /** Confere */
             confere: boolean;
         };
+        /** TotalMotivoRecusa */
+        TotalMotivoRecusa: {
+            /** Seguradora */
+            seguradora: string;
+            /** Motivo */
+            motivo: ("documentacao_incompleta" | "restricao_cadastral" | "susep_irregular" | "fora_do_perfil" | "ja_cadastrada" | "outro") | "nao_informado";
+            /** Total */
+            total: number;
+        };
+        /** TotalPedidos */
+        TotalPedidos: {
+            /** Total */
+            total: number;
+            /** Novos */
+            novos: number;
+            /** Duplicados */
+            duplicados: number;
+        };
         /** TotalStatus */
         TotalStatus: {
             /** Seguradora */
@@ -4243,7 +4566,31 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "pendente" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
+            status: "pendente" | "solicitado" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
+            /** Total */
+            total: number;
+        };
+        /** TotalStatusSeguradora */
+        TotalStatusSeguradora: {
+            /** Seguradora */
+            seguradora: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pendente" | "solicitado" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
+            /** Total */
+            total: number;
+        };
+        /** TotalUtm */
+        TotalUtm: {
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "abriu_landing" | "comecou_cadastro" | "enviou_cadastro";
+            /** Utm Source */
+            utm_source: string;
             /** Total */
             total: number;
         };
@@ -8107,7 +8454,7 @@ export interface operations {
     listar_pares_cadastros_pares_get: {
         parameters: {
             query?: {
-                status?: ("pendente" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado") | null;
+                status?: ("pendente" | "solicitado" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado") | null;
                 seguradora?: string | null;
                 desde?: string | null;
                 ate?: string | null;
@@ -8453,6 +8800,57 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dashboard_cadastro_cadastros_dashboard_get: {
+        parameters: {
+            query?: {
+                /** @description Data inicial YYYY-MM-DD */
+                de?: string | null;
+                /** @description Data final YYYY-MM-DD */
+                ate?: string | null;
+                seguradora?: string | null;
+                origem?: string;
+                dias_parado?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardCadastro"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9138,6 +9536,58 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    consultar_cep_publico_cep__cep__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cep: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CepSaida"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
             /** @description Too Many Requests */
             429: {

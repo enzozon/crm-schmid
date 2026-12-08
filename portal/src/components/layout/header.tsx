@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { navigation, primaryCta } from "@/data/site";
 import { Brand } from "@/components/layout/brand";
+import { CtaLabel } from "@/components/content/cta-label";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -23,7 +24,7 @@ export function Header() {
     <div className="wrap flex min-h-16 items-center gap-4 lg:min-h-20">
       <Brand />
       <nav aria-label="Navegação principal" className="ml-auto hidden lg:flex">{links.map(item => navLink(item))}</nav>
-      <Button asChild size="sm" className="ml-auto lg:ml-2"><Link href={primaryCta.href}>{primaryCta.label}</Link></Button>
+      <Button asChild size="sm" className="ml-auto py-2 text-center leading-tight lg:ml-2"><Link href={primaryCta.href}><CtaLabel label={primaryCta.label} shortLabel={primaryCta.shortLabel} /></Link></Button>
     </div>
     <nav aria-label="Navegação principal no celular" className="border-t border-line lg:hidden">
       <div className="wrap flex justify-between overflow-x-auto [scrollbar-width:none]">{links.map(item => navLink(item, true))}</div>

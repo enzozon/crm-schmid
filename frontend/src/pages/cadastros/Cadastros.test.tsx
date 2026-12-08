@@ -402,11 +402,63 @@ describe('Cadastros — telas internas (spec 017d)', () => {
     );
   });
 
+  it.each([
+    ['', /Escolha o motivo da recusa/],
+    ['outro', /Descreva o motivo da recusa/],
+  ])('bloqueia a recusa com motivo "%s" sem detalhe', async (motivo, mensagem) => {
+    const status = vi.fn(() => json({}));
+    await abrirPedido({ papel: 'gestor', status });
+    fireEvent.click(within(cardDe('Excelsior')).getByRole('button', { name: 'Mudar status' }));
+    const dialogo = within(await screen.findByRole('dialog'));
+    fireEvent.click(dialogo.getByRole('radio', { name: 'Recusado' }));
+    fireEvent.change(dialogo.getByLabelText('Motivo da recusa'), { target: { value: motivo } });
+    if (motivo === 'outro') {
+      fireEvent.change(dialogo.getByLabelText('Detalhe do motivo'), { target: { value: '   ' } });
+    }
+    fireEvent.click(dialogo.getByRole('button', { name: 'Confirmar' }));
+
+    expect(dialogo.getByRole('alert')).toHaveTextContent(mensagem);
+    expect(status).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['susep_irregular', {}],
+    ['outro', { motivo_recusa_texto: 'Motivo fictício' }],
+  ])('envia o motivo "%s" ao recusar e exibe a resposta 422', async (motivo, detalhe) => {
+    const campo = motivo === 'outro' ? 'motivo_recusa_texto' : 'motivo_recusa';
+    const status = vi.fn(() => json({ detail: { campo } }, 422));
+    await abrirPedido({ papel: 'gestor', status });
+    fireEvent.click(within(cardDe('Excelsior')).getByRole('button', { name: 'Mudar status' }));
+    const dialogo = within(await screen.findByRole('dialog'));
+    fireEvent.click(dialogo.getByRole('radio', { name: 'Recusado' }));
+    const seletor = dialogo.getByLabelText('Motivo da recusa');
+    fireEvent.change(seletor, { target: { value: motivo } });
+    const campoTexto = dialogo.queryByLabelText('Detalhe do motivo');
+    if (campoTexto) {
+      fireEvent.change(campoTexto, { target: { value: '  Motivo fictício  ' } });
+    }
+    fireEvent.click(dialogo.getByRole('button', { name: 'Confirmar' }));
+
+    expect(await dialogo.findByRole('alert')).toHaveTextContent(
+      motivo === 'outro' ? /Detalhe do motivo.*inválido/ : /Motivo da recusa.*inválido/,
+    );
+    expect(campoTexto ?? seletor).toHaveAttribute('aria-invalid', 'true');
+    expect(status).toHaveBeenCalledExactlyOnceWith({
+      para: 'recusado',
+      observacao: null,
+      motivo_recusa: motivo,
+      ...detalhe,
+    });
+  });
+
   it('403 ao mudar status mostra sem permissão', async () => {
     await abrirPedido({ papel: 'administrativo', status: () => json({ detail: 'Sem permissão' }, 403) });
     fireEvent.click(within(cardDe('Excelsior')).getByRole('button', { name: 'Mudar status' }));
     const dialogo = await screen.findByRole('dialog');
     fireEvent.click(within(dialogo).getByRole('radio', { name: 'Recusado' }));
+    fireEvent.change(within(dialogo).getByLabelText('Motivo da recusa'), {
+      target: { value: 'fora_do_perfil' },
+    });
     fireEvent.click(within(dialogo).getByRole('button', { name: 'Confirmar' }));
     expect(await within(dialogo).findByRole('alert')).toHaveTextContent(/não tem permissão/);
   });

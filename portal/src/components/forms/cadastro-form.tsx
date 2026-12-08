@@ -8,8 +8,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Turnstile, type TurnstileHandle } from "@/components/forms/turnstile";
 import { EnvioDocumentos } from "@/components/forms/envio-documentos";
-import { autopreenchimentoPorCnpj, campoDoFormulario, cnpjValido, ITENS_ACEITE, nomeDocumento, prepararPedido, soDigitos, textoCiencia, uniao, type CampoExigivel, type Documento } from "@/lib/cadastro";
-import { ErroPublico, publico, type CnpjSaida, type SeguradoraPublica } from "@/lib/publico";
+import {
+  ajudaDocumento, autopreenchimentoPorCnpj, campoDoFormulario, cnpjValido, ehCampoEndereco, enderecoDaReceita,
+  enderecoReceitaCompleto, formatarCep, garantirComprovanteBancario, ITENS_ACEITE, mensagemErroCep, nomeDocumento,
+  prepararPedido, soDigitos, textoCiencia, uniao, type CampoEndereco, type CampoExigivel, type Documento,
+  type EnderecoNormalizado,
+} from "@/lib/cadastro";
+import { ErroPublico, publico, type CepSaida, type CnpjSaida, type SeguradoraPublica } from "@/lib/publico";
 import { cn } from "@/lib/utils";
 
 const multiQuotes = ["Não", "Agger/Aggilizador", "Quiver", "TEX/Teleport", "Segfy", "Segurolink", "Corretagem Fácil", "Infocap"];
@@ -29,8 +34,8 @@ const dadosCorretora: Campo[] = [
   { name: "telefone", label: "Telefone", type: "tel", autoComplete: "tel", placeholder: "(27) 0000-0000" },
   { name: "whatsapp", label: "WhatsApp", type: "tel", placeholder: "(27) 90000-0000" },
 ];
-const endereco: Campo[] = [
-  { name: "cep", label: "CEP", inputMode: "numeric", autoComplete: "postal-code", placeholder: "00000-000" },
+type CampoEnderecoManual = { name: Exclude<CampoEndereco, "cep">; label: string; autoComplete?: string; maxLength?: number };
+const enderecoManual: CampoEnderecoManual[] = [
   { name: "logradouro", label: "Logradouro", autoComplete: "address-line1" },
   { name: "numero", label: "Número" },
   { name: "complemento", label: "Complemento", autoComplete: "address-line2" },
@@ -38,9 +43,30 @@ const endereco: Campo[] = [
   { name: "cidade", label: "Cidade", autoComplete: "address-level2" },
   { name: "uf", label: "UF", autoComplete: "address-level1", maxLength: 2 },
 ];
+const campoCepConfig: Campo = {
+  name: "cep", label: "CEP", inputMode: "numeric", autoComplete: "postal-code", placeholder: "00000-000",
+};
+const CAMPOS_ENDERECO_BUSCA: readonly CampoExigivel[] = ["cep", "logradouro", "bairro", "cidade", "uf"];
 
-// campos que a consulta do CNPJ preenche
-const CAMPOS_AUTO = ["razao_social", "cep", "logradouro", "numero", "complemento", "bairro", "cidade", "uf", "susep"];
+function linhaPrincipalEndereco(e: Pick<EnderecoNormalizado, "logradouro" | "numero" | "complemento">) {
+  const ruaNumero = e.logradouro
+    ? [e.logradouro, e.numero].filter(Boolean).join(", ")
+    : e.numero
+      ? `Nº ${e.numero}`
+      : "";
+  return [ruaNumero, e.complemento].filter(Boolean).join(" — ");
+}
+
+function linhaSecundariaEndereco(e: Pick<EnderecoNormalizado, "bairro" | "cidade" | "uf"> & { cep?: string }) {
+  return [
+    e.bairro,
+    [e.cidade, e.uf].filter(Boolean).join("/"),
+    e.cep ? `CEP ${formatarCep(e.cep)}` : "",
+  ].filter(Boolean).join(" · ");
+}
+
+// campos não-controlados que a consulta do CNPJ preenche diretamente no DOM
+const CAMPOS_AUTO = ["razao_social", "susep"];
 
 const steps = [
   { id: "etapa-cnpj", label: "CNPJ" },
@@ -151,6 +177,17 @@ export function CadastroForm() {
   const [simples, setSimples] = useState<"sim" | "nao" | null>(null);
   const [iss, setIss] = useState("");
   const [pagamento, setPagamento] = useState<"conta" | "pix">("conta");
+  const [enderecoReceita, setEnderecoReceita] = useState<EnderecoNormalizado | null>(null);
+  const [cepDigitado, setCepDigitado] = useState("");
+  const [cepStatus, setCepStatus] = useState<"ocioso" | "buscando" | "ok" | "erro">("ocioso");
+  const [cepErro, setCepErro] = useState("");
+  const [enderecoCep, setEnderecoCep] = useState<CepSaida | null>(null);
+  const [modoManualEndereco, setModoManualEndereco] = useState(false);
+  const [camposEnderecoLiberados, setCamposEnderecoLiberados] = useState<ReadonlySet<CampoEndereco>>(() => new Set());
+  // o que a pessoa digitou no endereço sobrevive à troca de bloco (nova busca de CEP, falha, Receita)
+  const [enderecoDigitado, setEnderecoDigitado] = useState<Partial<Record<CampoEndereco, string>>>({});
+  const geracaoCep = useRef(0);
+  const ultimoCepConsultado = useRef("");
   const [errors, setErrors] = useState<Errors>({});
   const [aviso, setAviso] = useState("");
   const [enviando, setEnviando] = useState(false);
@@ -174,9 +211,12 @@ export function CadastroForm() {
 
   const escolhidasInfo = (catalogo ?? []).filter(s => escolhidas.includes(s.seguradora));
   const { campos: exigidos, documentos } = uniao(catalogo ?? [], escolhidas);
+  const documentosObrigatorios = garantirComprovanteBancario(documentos);
   const cnpjOk = cnpjValido(cnpj);
   const autopreenchimentoFalhou = consulta === "erro" || (typeof consulta === "object" && consulta !== null && (consulta.receita === "falha" || consulta.susep === "falha"));
   const receitaAusente = typeof consulta === "object" && consulta?.receita === "ausente";
+  const receitaCompleta = enderecoReceitaCompleto(enderecoReceita);
+  const cepObrigatorio = CAMPOS_ENDERECO_BUSCA.some(c => exigidos.has(c));
 
   // respostas e campos autopreenchidos valem só para o CNPJ digitado agora
   const auto = useRef(autopreenchimentoPorCnpj());
@@ -199,8 +239,77 @@ export function CadastroForm() {
     if (soDigitos(valor) === soDigitos(cnpj)) return;
     if (consulta === "buscando") captchaCnpj.current?.reset();
     gravar(auto.current.digitou(valor, camposAtuais()));
+    if (enderecoReceita?.cep && soDigitos(cepDigitado) === soDigitos(enderecoReceita.cep)) {
+      setCepDigitado("");
+      ultimoCepConsultado.current = "";
+    }
+    setEnderecoReceita(null);
+    setEnderecoDigitado({}); // endereço digitado era da corretora anterior
+    setCamposEnderecoLiberados(new Set());
     setConsulta(null);
     setErroConsulta("");
+  }
+
+  async function buscarCep(valor: string) {
+    const digitos = soDigitos(valor);
+    if (digitos.length !== 8) {
+      setErrors(e => ({ ...e, cep: "CEP inválido. Informe os 8 números." }));
+      return;
+    }
+    setErrors(atual => {
+      if (!atual.cep) return atual;
+      const resto = { ...atual };
+      delete resto.cep;
+      return resto;
+    });
+    ultimoCepConsultado.current = digitos;
+    const minhaGeracao = ++geracaoCep.current;
+    setCepStatus("buscando");
+    setCepErro("");
+    try {
+      const r = await publico.cep(digitos);
+      if (minhaGeracao !== geracaoCep.current) return;
+      const cepLimpo = r.cep || digitos;
+      setCepDigitado(formatarCep(cepLimpo));
+      setEnderecoCep({
+        cep: cepLimpo,
+        logradouro: r.logradouro?.trim() || "",
+        bairro: r.bairro?.trim() || "",
+        cidade: r.cidade?.trim() || "",
+        uf: (r.uf?.trim() || "").toUpperCase(),
+      });
+      setCepStatus("ok");
+      // campos que vêm do CEP passam a valer pela nova busca; número e complemento ficam
+      setEnderecoDigitado(({ numero, complemento }) => ({ numero, complemento }));
+      setModoManualEndereco(false);
+      setCamposEnderecoLiberados(new Set());
+    } catch (erro) {
+      if (minhaGeracao !== geracaoCep.current) return;
+      setEnderecoCep(null);
+      setCepStatus("erro");
+      setModoManualEndereco(true);
+      setCepErro(mensagemErroCep(erro));
+    }
+  }
+
+  function digitouCep(valor: string) {
+    setCepDigitado(valor);
+    setErrors(atual => {
+      if (!atual.cep) return atual;
+      const resto = { ...atual };
+      delete resto.cep;
+      return resto;
+    });
+    const digitos = soDigitos(valor);
+    if (digitos !== ultimoCepConsultado.current) {
+      geracaoCep.current++;
+      if (enderecoCep || cepStatus !== "ocioso") {
+        setEnderecoCep(null);
+        setCepStatus("ocioso");
+        setCepErro("");
+      }
+      if (digitos.length === 8) void buscarCep(digitos);
+    }
   }
 
   async function buscarCnpj() {
@@ -215,20 +324,48 @@ export function CadastroForm() {
       const r = await publico.cnpj(consultado, tokenCnpj);
       if (!vigente()) return;
       const valores = auto.current.respondeu(consultado, camposAtuais(), {
-        razao_social: r.razao_social, cep: r.endereco?.cep, logradouro: r.endereco?.logradouro, numero: r.endereco?.numero,
-        complemento: r.endereco?.complemento, bairro: r.endereco?.bairro, cidade: r.endereco?.municipio, uf: r.endereco?.uf,
+        razao_social: r.razao_social,
         susep: r.susep_codigo,
       });
       if (valores === null) return; // o CNPJ digitado já é outro: resposta antiga não preenche nada
       gravar(valores);
+      const endReceita = r.receita === "ok" ? enderecoDaReceita(r.endereco) : null;
+      setCamposEnderecoLiberados(new Set());
+      if (endReceita) {
+        geracaoCep.current++;
+        ultimoCepConsultado.current = "";
+        setEnderecoReceita(endReceita);
+        setEnderecoDigitado({});
+        setEnderecoCep(null);
+        setModoManualEndereco(false);
+        setCepErro("");
+        setCepStatus("ocioso");
+        if (!enderecoReceitaCompleto(endReceita)) {
+          setCepDigitado(endReceita.cep ? formatarCep(endReceita.cep) : "");
+        }
+      } else {
+        setEnderecoReceita(null);
+      }
       setConsulta(r);
     } catch (erro) {
       if (!vigente()) return;
+      setEnderecoReceita(null);
+      setCamposEnderecoLiberados(new Set());
       setConsulta("erro");
       setErroConsulta(erro instanceof ErroPublico && (erro.status === 403 || erro.status === 429) ? mensagemDoErro(erro) : "Não conseguimos buscar os dados agora. Preencha à mão: o cadastro segue normalmente.");
     } finally {
       if (vigente()) captchaCnpj.current?.reset();
     }
+  }
+
+  function campoDigitavel(nome: Exclude<CampoEndereco, "cep">, base: string | null | undefined) {
+    return {
+      defaultValue: enderecoDigitado[nome] ?? (base || undefined),
+      onChange: (e: { target: { value: string } }) => {
+        const valor = e.target.value;
+        setEnderecoDigitado(atual => ({ ...atual, [nome]: valor }));
+      },
+    };
   }
 
   function validar(root: HTMLFormElement): Errors {
@@ -244,6 +381,9 @@ export function CadastroForm() {
       if (campo.name === "cnpj" || campo.closest("[data-required-choices]")) return;
       if (!found[campo.name] && !campo.checkValidity()) found[campo.name] = messageFor(campo);
     });
+    if (!receitaCompleta && !enderecoCep && !modoManualEndereco && cepObrigatorio && !found.cep) {
+      found.cep = cepDigitado.trim() ? "Busque o CEP para preencher o endereço." : "Informe o CEP para preencher o endereço.";
+    }
     if (!tokenPedido) found.verificacao = "Faça a verificação de segurança antes de enviar.";
     return found;
   }
@@ -262,10 +402,13 @@ export function CadastroForm() {
       );
       const r = await publico.criarPedido(pedido, tokenPedido!);
       // D8: o link "completar" aparece só aqui; o token vai no fragmento (não chega ao servidor nem ao log)
-      setResultado({ protocolo: r.protocolo, link: `${window.location.origin}/cadastro/completar#${r.token}`, token: r.token, documentos });
+      setResultado({ protocolo: r.protocolo, link: `${window.location.origin}/cadastro/completar#${r.token}`, token: r.token, documentos: documentosObrigatorios });
     } catch (erro) {
       if (erro instanceof ErroPublico && erro.status === 422 && erro.campo) {
         const nome = campoDoFormulario(erro.campo);
+        if (ehCampoEndereco(nome)) {
+          setCamposEnderecoLiberados(atual => (atual.has(nome) ? atual : new Set([...atual, nome])));
+        }
         setErrors({ [nome]: "Confira este campo." });
         requestAnimationFrame(() => resumo.current?.focus());
       } else {
@@ -365,9 +508,158 @@ export function CadastroForm() {
               </div>
               <fieldset className="min-w-0 space-y-4">
                 <legend className="text-[0.9375rem] font-semibold text-ink">Endereço</legend>
-                <div className="grid gap-5 sm:grid-cols-2">
-                  {endereco.map(c => <TextField key={c.name} {...c} required={exigido(c.name as CampoExigivel)} />)}
-                </div>
+                {receitaCompleta && enderecoReceita ? (() => {
+                  const cepEditavel = camposEnderecoLiberados.has("cep");
+                  const camposOcultos = enderecoManual.filter(
+                    c => Boolean(enderecoReceita[c.name]) && !camposEnderecoLiberados.has(c.name),
+                  );
+                  const camposEditaveis = enderecoManual.filter(
+                    c => !enderecoReceita[c.name] || camposEnderecoLiberados.has(c.name),
+                  );
+                  const linhaPrincipal = linhaPrincipalEndereco(enderecoReceita);
+                  const linhaSecundaria = linhaSecundariaEndereco(enderecoReceita);
+                  return (
+                    <div key="endereco-receita" className="space-y-4">
+                      <div data-endereco-origem="receita" className="rounded-xs border border-line bg-mist px-4 py-3 text-[0.9375rem] leading-6 text-ink">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-muted">Endereço da Receita</p>
+                        {linhaPrincipal && <p className="mt-1 font-medium">{linhaPrincipal}</p>}
+                        {linhaSecundaria && <p className="text-ink-2">{linhaSecundaria}</p>}
+                      </div>
+                      {!cepEditavel && <input type="hidden" name="cep" value={enderecoReceita.cep} />}
+                      {camposOcultos.map(c => (
+                        <input key={`receita-hidden-${c.name}`} type="hidden" name={c.name} value={enderecoReceita[c.name]} />
+                      ))}
+                      {(cepEditavel || camposEditaveis.length > 0) && (
+                        <div className="grid gap-5 sm:grid-cols-2">
+                          {cepEditavel && (
+                            <TextField
+                              key="receita-cep"
+                              {...campoCepConfig}
+                              defaultValue={formatarCep(enderecoReceita.cep)}
+                              required={exigido("cep")}
+                            />
+                          )}
+                          {camposEditaveis.map(c => (
+                            <TextField
+                              key={`receita-${c.name}`}
+                              {...c}
+                              {...campoDigitavel(c.name, enderecoReceita[c.name])}
+                              required={exigido(c.name)}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })() : (
+                  <div key="endereco-cep" className="space-y-4">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                      <div className="min-w-0 max-w-xs flex-1 space-y-2">
+                        <Label htmlFor="cep">CEP{!cepObrigatorio && <span className="font-normal text-muted"> (opcional)</span>}</Label>
+                        <p id="cep-hint" className={hintClass}>Digite o CEP para preencher rua, bairro, cidade e UF automaticamente.</p>
+                        <Input id="cep" name="cep" inputMode="numeric" autoComplete="postal-code" placeholder="00000-000"
+                          required={cepObrigatorio} value={cepDigitado} onChange={e => digitouCep(e.target.value)}
+                          aria-invalid={errors.cep ? true : undefined}
+                          aria-describedby={describedBy("cep-hint", errors.cep && "cep-erro")} />
+                        <FieldError name="cep" />
+                      </div>
+                      <Button type="button" variant="outline" onClick={() => buscarCep(cepDigitado)} disabled={cepStatus === "buscando"}>
+                        {cepStatus === "buscando" ? "Buscando CEP…" : "Buscar CEP"}
+                      </Button>
+                    </div>
+                    <div aria-live="polite" className="space-y-3">
+                      {cepStatus === "buscando" && <p role="status" className={hintClass}>Buscando endereço pelo CEP…</p>}
+                      {cepErro && <Aviso tom="erro">{cepErro}</Aviso>}
+                    </div>
+                    {enderecoCep && !modoManualEndereco ? (() => {
+                      const combinado: Omit<EnderecoNormalizado, "cep"> = {
+                        logradouro: enderecoCep.logradouro || enderecoReceita?.logradouro || "",
+                        numero: enderecoReceita?.numero || "",
+                        complemento: enderecoReceita?.complemento || "",
+                        bairro: enderecoCep.bairro || enderecoReceita?.bairro || "",
+                        cidade: enderecoCep.cidade || enderecoReceita?.cidade || "",
+                        uf: enderecoCep.uf || enderecoReceita?.uf || "",
+                      };
+                      const camposOcultos = enderecoManual.filter(
+                        c => Boolean(combinado[c.name]) && !camposEnderecoLiberados.has(c.name),
+                      );
+                      const camposEditaveis = enderecoManual.filter(
+                        c => !combinado[c.name] || camposEnderecoLiberados.has(c.name),
+                      );
+                      const linhaPrincipal = linhaPrincipalEndereco(combinado);
+                      const linhaSecundaria = linhaSecundariaEndereco(combinado);
+                      return (
+                        <div key="endereco-cep-ok" className="space-y-4">
+                          <div data-endereco-origem="cep" className="rounded-xs border border-line bg-mist px-4 py-3 text-[0.9375rem] leading-6 text-ink">
+                            <p className="text-xs font-semibold uppercase tracking-wide text-muted">Endereço pelo CEP</p>
+                            {linhaPrincipal && <p className="mt-1 font-medium">{linhaPrincipal}</p>}
+                            {linhaSecundaria && <p className="text-ink-2">{linhaSecundaria}</p>}
+                          </div>
+                          {camposOcultos.map(c => (
+                            <input key={`cep-hidden-${c.name}`} type="hidden" name={c.name} value={combinado[c.name]} />
+                          ))}
+                          {camposEditaveis.length > 0 && (
+                            <div className="grid gap-5 sm:grid-cols-2">
+                              {camposEditaveis.map(c => (
+                                <TextField
+                                  key={`cep-${c.name}`}
+                                  {...c}
+                                  {...campoDigitavel(c.name, combinado[c.name])}
+                                  required={exigido(c.name)}
+                                />
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })() : (() => {
+                      const temParcialReceita = Boolean(
+                        enderecoReceita && enderecoManual.some(c => Boolean(enderecoReceita[c.name])),
+                      );
+                      const camposOcultos = enderecoReceita
+                        ? enderecoManual.filter(c => Boolean(enderecoReceita[c.name]) && !camposEnderecoLiberados.has(c.name))
+                        : [];
+                      const camposEditaveis = enderecoManual.filter(c => {
+                        if (camposEnderecoLiberados.has(c.name)) return true;
+                        if (!modoManualEndereco) return false;
+                        return !enderecoReceita?.[c.name];
+                      });
+                      const linhaPrincipal = enderecoReceita ? linhaPrincipalEndereco(enderecoReceita) : "";
+                      const linhaSecundaria = enderecoReceita
+                        ? linhaSecundariaEndereco({ bairro: enderecoReceita.bairro, cidade: enderecoReceita.cidade, uf: enderecoReceita.uf })
+                        : "";
+                      return (
+                        <>
+                          {temParcialReceita && (
+                            <div data-endereco-origem="receita-parcial" className="rounded-xs border border-line bg-mist px-4 py-3 text-[0.9375rem] leading-6 text-ink">
+                              <p className="text-xs font-semibold uppercase tracking-wide text-muted">Endereço parcial da Receita</p>
+                              {linhaPrincipal && <p className="mt-1 font-medium">{linhaPrincipal}</p>}
+                              {linhaSecundaria && <p className="text-ink-2">{linhaSecundaria}</p>}
+                              {!modoManualEndereco && (
+                                <p className="mt-1 text-sm text-muted">Informe o CEP acima para completar o endereço.</p>
+                              )}
+                            </div>
+                          )}
+                          {camposOcultos.map(c => (
+                            <input key={`parcial-hidden-${c.name}`} type="hidden" name={c.name} value={enderecoReceita![c.name]} />
+                          ))}
+                          {camposEditaveis.length > 0 && (
+                            <div key="endereco-manual" className="grid gap-5 sm:grid-cols-2">
+                              {camposEditaveis.map(c => (
+                                <TextField
+                                  key={`manual-${c.name}`}
+                                  {...c}
+                                  {...campoDigitavel(c.name, enderecoReceita?.[c.name])}
+                                  required={exigido(c.name)}
+                                />
+                              ))}
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
+                  </div>
+                )}
               </fieldset>
               <ChoiceGroup name="foco" label="Qual o foco da corretora?" options={segments.map(s => [s, s] as const)} required={exigido("foco")} />
               <ChoiceGroup name="multicalculo" label="A corretora usa multicálculo? Se sim, qual?" options={multiQuotes.map(s => [s, s] as const)} required={exigido("multicalculo")} />
@@ -392,8 +684,8 @@ export function CadastroForm() {
                 </>}
               </fieldset>
               <fieldset className="min-w-0 space-y-4" aria-describedby={describedBy("pagamento-hint", errors.pagamento && "pagamento-erro")}>
-                <legend className="text-[0.9375rem] font-semibold text-ink">Dados para pagamento</legend>
-                <p id="pagamento-hint" className={hintClass}>Conta bancária da corretora ou chave PIX.</p>
+                <legend className="text-[0.9375rem] font-semibold text-ink">Dados bancários</legend>
+                <p id="pagamento-hint" className={hintClass}>Informe a conta bancária (código do banco, agência, conta e dígito) ou a chave PIX (tipo e chave). O comprovante bancário é pedido na etapa de documentos.</p>
                 <div className="flex flex-wrap gap-2">
                   {([["conta", "Conta bancária"], ["pix", "PIX"]] as const).map(([valor, texto]) => (
                     <label key={valor} className="flex min-h-12 cursor-pointer items-center gap-3 rounded-xs border border-line bg-white px-4 text-[0.9375rem] hover:border-field has-[:checked]:border-ink has-[:checked]:bg-mist">
@@ -412,7 +704,7 @@ export function CadastroForm() {
                 ) : (
                   <div key="pagamento-pix" className="grid gap-5 sm:grid-cols-2">
                     <div key="pix_tipo" className="min-w-0 space-y-2">
-                      <Label htmlFor="pix_tipo">Tipo de chave</Label>
+                      <Label htmlFor="pix_tipo">Tipo de chave PIX</Label>
                       <select id="pix_tipo" name="pix_tipo" required className="h-12 w-full rounded-xs border border-field bg-white px-4 text-base text-ink focus-visible:border-ink focus-visible:shadow-[0_0_0_3px_rgba(252,196,0,.45)] focus-visible:outline-none aria-[invalid=true]:border-danger"
                         aria-invalid={errors.pix_tipo ? true : undefined} aria-describedby={errors.pix_tipo ? "pix_tipo-erro" : undefined} defaultValue="">
                         <option value="" disabled>Escolha</option>
@@ -429,16 +721,21 @@ export function CadastroForm() {
           </Step>
 
           <Step index={3} title="Documentos">
-            <p className={hintClass}>Separe estes documentos em PDF. O envio dos arquivos será liberado em breve: a equipe pede os documentos pelo link de acompanhamento ou por contato direto.</p>
-            {documentos.length ? (
-              <ul className="mt-4 space-y-2 text-[0.9375rem] leading-6 text-ink-2">
-                {documentos.map(d => (
-                  <li key={d.tipo} className="flex gap-2"><span aria-hidden="true" className="mt-2.5 size-1.5 shrink-0 bg-brand-ink" />
-                    {nomeDocumento(d.tipo)}{d.max > 1 && <span className="text-muted"> (até {d.max} arquivos)</span>}
+            <p className={hintClass}>Separe estes documentos em PDF, JPG ou PNG para anexar logo após enviar o cadastro. O comprovante bancário é sempre pedido.</p>
+            <ul className="mt-4 space-y-3 text-[0.9375rem] leading-6 text-ink-2">
+              {documentosObrigatorios.map(d => {
+                const ajuda = ajudaDocumento(d.tipo);
+                return (
+                  <li key={d.tipo} className="flex gap-2">
+                    <span aria-hidden="true" className="mt-2.5 size-1.5 shrink-0 bg-brand-ink" />
+                    <div>
+                      <span>{nomeDocumento(d.tipo)}{d.max > 1 && <span className="text-muted"> (até {d.max} arquivos)</span>}</span>
+                      {ajuda && <p className="text-sm text-muted">{ajuda}</p>}
+                    </div>
                   </li>
-                ))}
-              </ul>
-            ) : <p className="mt-4 text-[0.9375rem] text-ink-2">{escolhidas.length ? "Nenhum documento exigido pelas seguradoras escolhidas." : "Escolha as seguradoras para ver a lista."}</p>}
+                );
+              })}
+            </ul>
           </Step>
 
           <Step index={4} title="Consentimento (LGPD)">

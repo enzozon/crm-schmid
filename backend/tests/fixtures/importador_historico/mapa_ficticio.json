@@ -1,0 +1,7 @@
+{
+  "mapa_seguradoras": {
+    "Excelsior": "excelsior",
+    "Bradesco": "bradesco",
+    "Nome sem catálogo": "codigo_inexistente"
+  }
+}

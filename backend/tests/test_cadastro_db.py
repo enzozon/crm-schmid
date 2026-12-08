@@ -50,7 +50,8 @@ LEITURA_TODOS = (
 LEITURA_GESTAO = ("pedido_aceites", "pedido_documentos")
 SEM_LEITURA = ("pedido_dados_bancarios", "auditoria_cadastro", "portal_inquilino")
 FUNCOES = (
-    "cadastro_mudar_status(uuid, status_pedido_seguradora, text)",
+    "cadastro_mudar_status(uuid, status_pedido_seguradora, text, text, text)",
+    "cadastro_dashboard_ia(date, date, numeric)",
     "cadastro_registrar_aviso(uuid, timestamp with time zone, text)",
     "cadastro_salvar_config(text, jsonb, jsonb)",
     "cadastro_ler_bancarios(uuid)",
@@ -68,9 +69,9 @@ FUNCOES = (
     "cadastro_expurgar_documentos(integer)",
     "cadastro_ler_extracoes(uuid)",  # 0023 (spec 017h)
     "cadastro_revisar_extracao(uuid)",
-    "cadastro_disparar_robo(uuid)",  # 0026 (spec 017i)
+    "cadastro_disparar_robo(uuid)",  # 0029 (spec 017i)
     "cadastro_ler_previa(uuid)",
-    "cadastro_reconciliar_envio(uuid, status_pedido_seguradora, text, text)",  # 0027 (017j)
+    "cadastro_reconciliar_envio(uuid, status_pedido_seguradora, text, text)",  # 0030 (017j)
     "cadastro_ler_finalizacao(uuid)",
     "cadastro_canario(text)",
 )

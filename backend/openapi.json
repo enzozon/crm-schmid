@@ -4340,6 +4340,7 @@
                 {
                   "enum": [
                     "pendente",
+                    "solicitado",
                     "documentacao_incompleta",
                     "em_analise",
                     "pronto_para_envio",
@@ -4793,6 +4794,118 @@
           },
           "404": {
             "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cadastros/dashboard": {
+      "get": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Dashboard Cadastro",
+        "description": "Consulta o funil e os gargalos do cadastro.\n\nCorretoras sem produ\u00e7\u00e3o considera somente vendas do Pr\u00eamio Aceito, pois as fontes\nimportadas n\u00e3o registram cota\u00e7\u00f5es. A compet\u00eancia \u00e9 mensal: contam vendas em qualquer\ncompet\u00eancia que se sobreponha aos \u00faltimos 30 dias.",
+        "operationId": "dashboard_cadastro_cadastros_dashboard_get",
+        "parameters": [
+          {
+            "name": "de",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Data inicial YYYY-MM-DD",
+              "title": "De"
+            },
+            "description": "Data inicial YYYY-MM-DD"
+          },
+          {
+            "name": "ate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Data final YYYY-MM-DD",
+              "title": "Ate"
+            },
+            "description": "Data final YYYY-MM-DD"
+          },
+          {
+            "name": "seguradora",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Seguradora"
+            }
+          },
+          {
+            "name": "origem",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "todos",
+              "title": "Origem"
+            }
+          },
+          {
+            "name": "dias_parado",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "30",
+              "title": "Dias Parado"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardCadastro"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
           },
           "422": {
             "description": "Validation Error",
@@ -6111,6 +6224,7 @@
             "type": "string",
             "enum": [
               "pendente",
+              "solicitado",
               "documentacao_incompleta",
               "em_analise",
               "pronto_para_envio",
@@ -6134,6 +6248,38 @@
               }
             ],
             "title": "Observacao"
+          },
+          "motivo_recusa": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "documentacao_incompleta",
+                  "restricao_cadastral",
+                  "susep_irregular",
+                  "fora_do_perfil",
+                  "ja_cadastrada",
+                  "outro"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo Recusa"
+          },
+          "motivo_recusa_texto": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "pattern": "^[^\\u0000]*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo Recusa Texto"
           }
         },
         "additionalProperties": false,
@@ -7893,6 +8039,71 @@
         ],
         "title": "ConsultaParcelasResponseResumo"
       },
+      "ConsumoIaDiaModelo": {
+        "properties": {
+          "custo_total": {
+            "type": "number",
+            "title": "Custo Total"
+          },
+          "tokens_total": {
+            "type": "integer",
+            "title": "Tokens Total"
+          },
+          "extracoes": {
+            "type": "integer",
+            "title": "Extracoes"
+          },
+          "dia": {
+            "type": "string",
+            "format": "date",
+            "title": "Dia"
+          },
+          "modelo": {
+            "type": "string",
+            "title": "Modelo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "custo_total",
+          "tokens_total",
+          "extracoes",
+          "dia",
+          "modelo"
+        ],
+        "title": "ConsumoIaDiaModelo"
+      },
+      "ConsumoIaPeriodo": {
+        "properties": {
+          "custo_total": {
+            "type": "number",
+            "title": "Custo Total"
+          },
+          "tokens_total": {
+            "type": "integer",
+            "title": "Tokens Total"
+          },
+          "extracoes": {
+            "type": "integer",
+            "title": "Extracoes"
+          },
+          "por_dia_modelo": {
+            "items": {
+              "$ref": "#/components/schemas/ConsumoIaDiaModelo"
+            },
+            "type": "array",
+            "title": "Por Dia Modelo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "custo_total",
+          "tokens_total",
+          "extracoes",
+          "por_dia_modelo"
+        ],
+        "title": "ConsumoIaPeriodo"
+      },
       "Contato": {
         "properties": {
           "id": {
@@ -9278,6 +9489,81 @@
         ],
         "title": "CorretoraBase"
       },
+      "CorretorasSemProducao": {
+        "properties": {
+          "dias_limite": {
+            "type": "integer",
+            "const": 30,
+            "title": "Dias Limite",
+            "default": 30
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total"
+        ],
+        "title": "CorretorasSemProducao"
+      },
+      "CustoIa": {
+        "properties": {
+          "mes_atual": {
+            "$ref": "#/components/schemas/CustoIaMes"
+          },
+          "periodo": {
+            "$ref": "#/components/schemas/ConsumoIaPeriodo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mes_atual",
+          "periodo"
+        ],
+        "title": "CustoIa"
+      },
+      "CustoIaMes": {
+        "properties": {
+          "custo": {
+            "type": "number",
+            "title": "Custo"
+          },
+          "teto_mensal": {
+            "type": "number",
+            "title": "Teto Mensal"
+          },
+          "percentual": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Percentual"
+          },
+          "extracoes": {
+            "type": "integer",
+            "title": "Extracoes"
+          },
+          "pedidos_sem_ia_por_teto": {
+            "type": "integer",
+            "title": "Pedidos Sem Ia Por Teto"
+          }
+        },
+        "type": "object",
+        "required": [
+          "custo",
+          "teto_mensal",
+          "percentual",
+          "extracoes",
+          "pedidos_sem_ia_por_teto"
+        ],
+        "title": "CustoIaMes"
+      },
       "DadosBancarios": {
         "properties": {
           "banco": {
@@ -9504,6 +9790,88 @@
         ],
         "title": "DadosBancariosIn"
       },
+      "DashboardCadastro": {
+        "properties": {
+          "filtros": {
+            "$ref": "#/components/schemas/FiltrosDashboard"
+          },
+          "funil_portal": {
+            "$ref": "#/components/schemas/FunilPortal"
+          },
+          "pedidos": {
+            "$ref": "#/components/schemas/TotalPedidos"
+          },
+          "por_status_seguradora": {
+            "items": {
+              "$ref": "#/components/schemas/TotalStatusSeguradora"
+            },
+            "type": "array",
+            "title": "Por Status Seguradora"
+          },
+          "tempo_ate_envio": {
+            "$ref": "#/components/schemas/TempoAteEnvio"
+          },
+          "tempo_por_etapa": {
+            "items": {
+              "$ref": "#/components/schemas/TempoEtapa"
+            },
+            "type": "array",
+            "title": "Tempo Por Etapa"
+          },
+          "parados": {
+            "$ref": "#/components/schemas/Parados"
+          },
+          "corretoras_sem_producao": {
+            "$ref": "#/components/schemas/CorretorasSemProducao"
+          },
+          "motivos_recusa": {
+            "items": {
+              "$ref": "#/components/schemas/TotalMotivoRecusa"
+            },
+            "type": "array",
+            "title": "Motivos Recusa"
+          },
+          "pendencias_documento": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PendenciaDocumento"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pendencias Documento"
+          },
+          "custo_ia": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CustoIa"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "filtros",
+          "funil_portal",
+          "pedidos",
+          "por_status_seguradora",
+          "tempo_ate_envio",
+          "tempo_por_etapa",
+          "parados",
+          "corretoras_sem_producao",
+          "motivos_recusa",
+          "pendencias_documento",
+          "custo_ia"
+        ],
+        "title": "DashboardCadastro"
+      },
       "DecisaoEntrada": {
         "properties": {
           "acao": {
@@ -9700,6 +10068,109 @@
           "documento"
         ],
         "title": "DocumentoRequest"
+      },
+      "DuracaoEnvio": {
+        "properties": {
+          "amostra": {
+            "type": "integer",
+            "title": "Amostra"
+          },
+          "media_horas": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Media Horas"
+          },
+          "mediana_horas": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mediana Horas"
+          },
+          "p90_horas": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P90 Horas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "amostra",
+          "media_horas",
+          "mediana_horas",
+          "p90_horas"
+        ],
+        "title": "DuracaoEnvio"
+      },
+      "DuracaoEnvioSeguradora": {
+        "properties": {
+          "amostra": {
+            "type": "integer",
+            "title": "Amostra"
+          },
+          "media_horas": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Media Horas"
+          },
+          "mediana_horas": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mediana Horas"
+          },
+          "p90_horas": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P90 Horas"
+          },
+          "seguradora": {
+            "type": "string",
+            "title": "Seguradora"
+          }
+        },
+        "type": "object",
+        "required": [
+          "amostra",
+          "media_horas",
+          "mediana_horas",
+          "p90_horas",
+          "seguradora"
+        ],
+        "title": "DuracaoEnvioSeguradora"
       },
       "Endereco": {
         "properties": {
@@ -10669,6 +11140,54 @@
         ],
         "title": "FilaRevisao"
       },
+      "FiltrosDashboard": {
+        "properties": {
+          "de": {
+            "type": "string",
+            "format": "date",
+            "title": "De"
+          },
+          "ate": {
+            "type": "string",
+            "format": "date",
+            "title": "Ate"
+          },
+          "seguradora": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seguradora"
+          },
+          "origem": {
+            "type": "string",
+            "enum": [
+              "portal",
+              "importado",
+              "todos"
+            ],
+            "title": "Origem"
+          },
+          "dias_parado": {
+            "type": "integer",
+            "const": 30,
+            "title": "Dias Parado",
+            "default": 30
+          }
+        },
+        "type": "object",
+        "required": [
+          "de",
+          "ate",
+          "seguradora",
+          "origem"
+        ],
+        "title": "FiltrosDashboard"
+      },
       "Finalizacao": {
         "properties": {
           "id": {
@@ -10786,6 +11305,67 @@
         "title": "Finalizacao",
         "description": "\u00daltima execu\u00e7\u00e3o 'finalizar' do par (sem dados do pedido)."
       },
+      "FunilDia": {
+        "properties": {
+          "abriu_landing": {
+            "type": "integer",
+            "title": "Abriu Landing",
+            "default": 0
+          },
+          "comecou_cadastro": {
+            "type": "integer",
+            "title": "Comecou Cadastro",
+            "default": 0
+          },
+          "enviou_cadastro": {
+            "type": "integer",
+            "title": "Enviou Cadastro",
+            "default": 0
+          },
+          "dia": {
+            "type": "string",
+            "format": "date",
+            "title": "Dia"
+          }
+        },
+        "type": "object",
+        "required": [
+          "dia"
+        ],
+        "title": "FunilDia"
+      },
+      "FunilPortal": {
+        "properties": {
+          "totais": {
+            "$ref": "#/components/schemas/TotaisFunil"
+          },
+          "taxas": {
+            "$ref": "#/components/schemas/TaxasFunil"
+          },
+          "por_utm": {
+            "items": {
+              "$ref": "#/components/schemas/TotalUtm"
+            },
+            "type": "array",
+            "title": "Por Utm"
+          },
+          "por_dia": {
+            "items": {
+              "$ref": "#/components/schemas/FunilDia"
+            },
+            "type": "array",
+            "title": "Por Dia"
+          }
+        },
+        "type": "object",
+        "required": [
+          "totais",
+          "taxas",
+          "por_utm",
+          "por_dia"
+        ],
+        "title": "FunilPortal"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -10891,6 +11471,7 @@
                 "type": "string",
                 "enum": [
                   "pendente",
+                  "solicitado",
                   "documentacao_incompleta",
                   "em_analise",
                   "pronto_para_envio",
@@ -10911,6 +11492,7 @@
             "type": "string",
             "enum": [
               "pendente",
+              "solicitado",
               "documentacao_incompleta",
               "em_analise",
               "pronto_para_envio",
@@ -11331,6 +11913,7 @@
             "type": "string",
             "enum": [
               "pendente",
+              "solicitado",
               "documentacao_incompleta",
               "em_analise",
               "pronto_para_envio",
@@ -12484,6 +13067,7 @@
             "type": "string",
             "enum": [
               "pendente",
+              "solicitado",
               "documentacao_incompleta",
               "em_analise",
               "pronto_para_envio",
@@ -12592,6 +13176,7 @@
             "type": "string",
             "enum": [
               "pendente",
+              "solicitado",
               "documentacao_incompleta",
               "em_analise",
               "pronto_para_envio",
@@ -12683,6 +13268,74 @@
           "historico"
         ],
         "title": "ParDetalhado"
+      },
+      "Parado": {
+        "properties": {
+          "seguradora": {
+            "type": "string",
+            "title": "Seguradora"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pendente",
+              "solicitado",
+              "documentacao_incompleta",
+              "em_analise",
+              "pronto_para_envio",
+              "enviado",
+              "envio_indeterminado",
+              "concluido",
+              "recusado",
+              "cancelado"
+            ],
+            "title": "Status"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "mais_antigo_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Mais Antigo Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seguradora",
+          "status",
+          "total",
+          "mais_antigo_em"
+        ],
+        "title": "Parado"
+      },
+      "Parados": {
+        "properties": {
+          "dias_limite": {
+            "type": "integer",
+            "const": 30,
+            "title": "Dias Limite",
+            "default": 30
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "itens": {
+            "items": {
+              "$ref": "#/components/schemas/Parado"
+            },
+            "type": "array",
+            "title": "Itens"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "itens"
+        ],
+        "title": "Parados"
       },
       "ParcelaAceita": {
         "properties": {
@@ -13540,6 +14193,34 @@
           "aceite"
         ],
         "title": "PedidoEntrada"
+      },
+      "PendenciaDocumento": {
+        "properties": {
+          "seguradora": {
+            "type": "string",
+            "title": "Seguradora"
+          },
+          "pares_doc_incompleta": {
+            "type": "integer",
+            "title": "Pares Doc Incompleta"
+          },
+          "docs_recusados": {
+            "type": "integer",
+            "title": "Docs Recusados"
+          },
+          "docs_quarentena": {
+            "type": "integer",
+            "title": "Docs Quarentena"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seguradora",
+          "pares_doc_incompleta",
+          "docs_recusados",
+          "docs_quarentena"
+        ],
+        "title": "PendenciaDocumento"
       },
       "PreviaImportacao": {
         "properties": {
@@ -14634,6 +15315,124 @@
         ],
         "title": "StatusAlterado"
       },
+      "TaxasFunil": {
+        "properties": {
+          "inicio_sobre_landing": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inicio Sobre Landing"
+          },
+          "envio_sobre_inicio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Envio Sobre Inicio"
+          },
+          "envio_sobre_landing": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Envio Sobre Landing"
+          }
+        },
+        "type": "object",
+        "required": [
+          "inicio_sobre_landing",
+          "envio_sobre_inicio",
+          "envio_sobre_landing"
+        ],
+        "title": "TaxasFunil"
+      },
+      "TempoAteEnvio": {
+        "properties": {
+          "geral": {
+            "$ref": "#/components/schemas/DuracaoEnvio"
+          },
+          "por_seguradora": {
+            "items": {
+              "$ref": "#/components/schemas/DuracaoEnvioSeguradora"
+            },
+            "type": "array",
+            "title": "Por Seguradora"
+          }
+        },
+        "type": "object",
+        "required": [
+          "geral",
+          "por_seguradora"
+        ],
+        "title": "TempoAteEnvio"
+      },
+      "TempoEtapa": {
+        "properties": {
+          "amostra": {
+            "type": "integer",
+            "title": "Amostra"
+          },
+          "media_horas": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Media Horas"
+          },
+          "mediana_horas": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mediana Horas"
+          },
+          "etapa": {
+            "type": "string",
+            "enum": [
+              "pendente",
+              "solicitado",
+              "documentacao_incompleta",
+              "em_analise",
+              "pronto_para_envio",
+              "enviado",
+              "envio_indeterminado",
+              "concluido",
+              "recusado",
+              "cancelado"
+            ],
+            "title": "Etapa"
+          }
+        },
+        "type": "object",
+        "required": [
+          "amostra",
+          "media_horas",
+          "mediana_horas",
+          "etapa"
+        ],
+        "title": "TempoEtapa"
+      },
       "TermoOut": {
         "properties": {
           "versao": {
@@ -14656,6 +15455,27 @@
           "aceito"
         ],
         "title": "TermoOut"
+      },
+      "TotaisFunil": {
+        "properties": {
+          "abriu_landing": {
+            "type": "integer",
+            "title": "Abriu Landing",
+            "default": 0
+          },
+          "comecou_cadastro": {
+            "type": "integer",
+            "title": "Comecou Cadastro",
+            "default": 0
+          },
+          "enviou_cadastro": {
+            "type": "integer",
+            "title": "Enviou Cadastro",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "TotaisFunil"
       },
       "TotalConfereItem": {
         "properties": {
@@ -14707,6 +15527,68 @@
         ],
         "title": "TotalConfereItem"
       },
+      "TotalMotivoRecusa": {
+        "properties": {
+          "seguradora": {
+            "type": "string",
+            "title": "Seguradora"
+          },
+          "motivo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "documentacao_incompleta",
+                  "restricao_cadastral",
+                  "susep_irregular",
+                  "fora_do_perfil",
+                  "ja_cadastrada",
+                  "outro"
+                ]
+              },
+              {
+                "type": "string",
+                "const": "nao_informado"
+              }
+            ],
+            "title": "Motivo"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seguradora",
+          "motivo",
+          "total"
+        ],
+        "title": "TotalMotivoRecusa"
+      },
+      "TotalPedidos": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "novos": {
+            "type": "integer",
+            "title": "Novos"
+          },
+          "duplicados": {
+            "type": "integer",
+            "title": "Duplicados"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "novos",
+          "duplicados"
+        ],
+        "title": "TotalPedidos"
+      },
       "TotalStatus": {
         "properties": {
           "seguradora": {
@@ -14717,6 +15599,7 @@
             "type": "string",
             "enum": [
               "pendente",
+              "solicitado",
               "documentacao_incompleta",
               "em_analise",
               "pronto_para_envio",
@@ -14740,6 +15623,69 @@
           "total"
         ],
         "title": "TotalStatus"
+      },
+      "TotalStatusSeguradora": {
+        "properties": {
+          "seguradora": {
+            "type": "string",
+            "title": "Seguradora"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pendente",
+              "solicitado",
+              "documentacao_incompleta",
+              "em_analise",
+              "pronto_para_envio",
+              "enviado",
+              "envio_indeterminado",
+              "concluido",
+              "recusado",
+              "cancelado"
+            ],
+            "title": "Status"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seguradora",
+          "status",
+          "total"
+        ],
+        "title": "TotalStatusSeguradora"
+      },
+      "TotalUtm": {
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "abriu_landing",
+              "comecou_cadastro",
+              "enviou_cadastro"
+            ],
+            "title": "Tipo"
+          },
+          "utm_source": {
+            "type": "string",
+            "title": "Utm Source"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tipo",
+          "utm_source",
+          "total"
+        ],
+        "title": "TotalUtm"
       },
       "TransicaoInvalida": {
         "properties": {

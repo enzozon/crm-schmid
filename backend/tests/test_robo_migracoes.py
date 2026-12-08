@@ -1,0 +1,53 @@
+"""Migrações do robô (0029/0030) sobre a 0028: preservam o que 0026-0028 definiram.
+
+Descer até 0028 devolve exatamente as funções e a auditoria vigentes antes do robô.
+"""
+
+import pytest
+from sqlalchemy import Engine, text
+
+from tests.test_cadastro_db import _alembic
+
+# funções que 0026-0028 alteraram (comprovante, importador, dashboard)
+FUNCOES = (
+    "cadastro_mudar_status(uuid, status_pedido_seguradora, text, text, text)",
+    "cadastro_expurgar_documentos(integer)",
+    "cadastro_documento_tipos(uuid, uuid)",
+    "cadastro_dashboard_ia(date, date, numeric)",
+)
+ACAO = (
+    "SELECT pg_get_constraintdef(oid) FROM pg_constraint"
+    " WHERE conname = 'auditoria_cadastro_acao_check'"
+)
+
+
+def _estado(owner_engine: Engine) -> tuple[dict[str, str], str]:
+    with owner_engine.connect() as conn:
+        funcoes = {
+            f: conn.execute(
+                text("SELECT pg_get_functiondef(to_regprocedure(:f))"), {"f": f}
+            ).scalar_one()
+            for f in FUNCOES
+        }
+        return funcoes, conn.execute(text(ACAO)).scalar_one()
+
+
+def test_downgrade_ate_0028_devolve_funcoes_e_auditoria(
+    owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    funcoes_head, acao_head = _estado(owner_engine)
+    assert all(funcoes_head.values())
+    assert "importar_historico" in acao_head
+    assert "disparar_robo" in acao_head and "confirmar_envio" in acao_head
+    monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")
+    try:
+        desce = _alembic("downgrade", "0028")
+        assert desce.returncode == 0, desce.stderr
+        funcoes_0028, acao_0028 = _estado(owner_engine)
+        assert funcoes_0028 == funcoes_head
+        assert "importar_historico" in acao_0028
+        assert "disparar_robo" not in acao_0028 and "confirmar_envio" not in acao_0028
+    finally:
+        sobe = _alembic("upgrade", "head")
+        assert sobe.returncode == 0, sobe.stderr
+    assert _estado(owner_engine) == (funcoes_head, acao_head)

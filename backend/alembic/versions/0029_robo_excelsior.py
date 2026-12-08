@@ -1,7 +1,7 @@
 """robô Excelsior até a prévia (spec 017i, F4a): fila com lease, prévia estruturada com hash
 
-Revision ID: 0026
-Revises: 0025
+Revision ID: 0029
+Revises: 0028
 Create Date: 2026-12-08
 
 - robo_execucoes: fila do worker (lease por trava_dono/trava_ate) e prévia estruturada.
@@ -23,16 +23,17 @@ from sqlalchemy import text
 
 from alembic import op
 
-revision: str = "0026"
-down_revision: str | None = "0025"
+revision: str = "0029"
+down_revision: str | None = "0028"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-ACOES_0025 = (
+# vigente após a 0028 (a 0027 acrescentou 'importar_historico')
+ACOES_0028 = (
     "'ler_bancarios', 'ler_documento', 'mudar_status', 'salvar_config', 'promover_carteira',"
-    " 'ler_extracao', 'revisar_extracao'"
+    " 'ler_extracao', 'revisar_extracao', 'importar_historico'"
 )
-ACOES = ACOES_0025 + ", 'disparar_robo', 'ler_previa'"
+ACOES = ACOES_0028 + ", 'disparar_robo', 'ler_previa'"
 SNAPSHOT = "robo_snapshot(uuid, uuid)"
 HASH = "robo_dados_sha256(uuid, uuid)"
 DISPARAR = "cadastro_disparar_robo(uuid)"
@@ -266,6 +267,6 @@ def downgrade() -> None:
     for assinatura in (LER, DISPARAR, HASH, SNAPSHOT):
         op.execute(f"DROP FUNCTION public.{assinatura}")
     op.execute("DELETE FROM auditoria_cadastro WHERE acao IN ('disparar_robo', 'ler_previa')")
-    op.execute(_check(ACOES_0025))
+    op.execute(_check(ACOES_0028))
     op.execute("DROP TABLE robo_execucoes")
     op.execute("DROP FUNCTION public.robo_previa_imutavel()")

@@ -5,6 +5,7 @@ import { SectionHeading } from "@/components/content/section-heading";
 import { InsurerDirectory } from "@/components/content/insurer-directory";
 import { CtaBand } from "@/components/content/cta-band";
 import { Button } from "@/components/ui/button";
+import { primaryCta } from "@/data/site";
 
 export const metadata: Metadata = {
   title: "Seguradoras parceiras e ramos de seguro",
@@ -44,6 +45,6 @@ export default function SeguradorasPage() {
       </div>
     </section>
 
-    <CtaBand title="Peça orientação sobre o seu seguro" description="Envie a sua mensagem e a equipe da Schmid retorna pelo canal certo." href="/contato?perfil=cliente" label="Pedir orientação" secondary={{ href: "/cadastro", label: "Sou corretora e quero ser parceira" }} />
+    <CtaBand title="Peça orientação sobre o seu seguro" description="Envie a sua mensagem e a equipe da Schmid retorna pelo canal certo." href="/contato?perfil=cliente" label="Pedir orientação" secondary={{ href: primaryCta.href, label: primaryCta.label, shortLabel: primaryCta.shortLabel }} />
   </>;
 }
