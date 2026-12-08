@@ -441,7 +441,9 @@ const EXTRACAO = {
   modelo: 'claude-sonnet-5-5',
   campos: [
     { campo: 'pix_chave', valor: 'outro@exemplo.com', confianca: 0.92, trecho: 'PIX: outro@exemplo.com' },
-    { campo: 'whatsapp', valor: '(27) 90000-0000', confianca: 0.8, trecho: 'WhatsApp (27) 90000-0000' },
+    { campo: 'whatsapp', valor: '(27) 90000-0000', confianca: 0.8, trecho: 'WhatsApp (27) 90000-0000', verificado: true },
+    { campo: 'socio', valor: 'Sócio Fictício', confianca: 0.9, trecho: 'Sócio Fictício' },
+    { campo: 'agencia', valor: '0123', confianca: 0.9, trecho: 'Agência 0123', verificado: false },
   ],
   divergencias: [{ campo: 'pix_chave', motivo: 'diferente' }],
   revisado_por_nome: null,
@@ -476,11 +478,16 @@ describe('Cadastros — conferência por IA (spec 017h)', () => {
     )!;
     const linhaPix = (await within(secao).findByRole('rowheader', { name: 'Chave PIX' })).closest('tr')!;
     expect(linhaPix).toHaveAttribute('data-divergente', 'sim');
-    expect(within(linhaPix).getByText('Diferente do digitado')).toBeInTheDocument();
+    expect(within(linhaPix).getByText('Diverge · Diferente do digitado')).toBeInTheDocument();
     expect(within(linhaPix).getByText('92%')).toBeInTheDocument();
     const linhaZap = within(secao).getByRole('rowheader', { name: 'WhatsApp' }).closest('tr')!;
     expect(linhaZap).not.toHaveAttribute('data-divergente');
     expect(within(linhaZap).getByText('Confere')).toBeInTheDocument();
+
+    for (const nome of ['Sócio', 'Agência']) {
+      const linha = within(secao).getByRole('rowheader', { name: nome }).closest('tr')!;
+      expect(within(linha).getByText('Sem comparação')).toBeInTheDocument();
+    }
 
     const primeiro = within(secao).getAllByRole('button', { name: 'Marcar revisado' })[0]!;
     const segundo = within(secao).getAllByRole('button', { name: 'Marcar revisado' })[1]!;

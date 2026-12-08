@@ -1668,6 +1668,11 @@ export interface components {
             confianca: number;
             /** Trecho */
             trecho: string;
+            /**
+             * Verificado
+             * @default false
+             */
+            verificado: boolean;
         };
         /** Candidato */
         Candidato: {
@@ -2643,7 +2648,7 @@ export interface components {
              */
             situacao: "processando" | "concluida" | "revisao_manual" | "erro";
             /** Motivo */
-            motivo: ("teto" | "esquema" | "recusa" | "api") | null;
+            motivo: ("teto" | "esquema" | "recusa" | "api" | "arquivo") | null;
             /** Modelo */
             modelo: string;
             /** Campos */

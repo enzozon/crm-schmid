@@ -33,6 +33,7 @@ const SITUACAO: Record<ExtracaoIA['situacao'], { label: string; cls: string }> =
 };
 
 const MOTIVO_MANUAL: Record<NonNullable<ExtracaoIA['motivo']>, string> = {
+  arquivo: 'Arquivo indisponível',
   teto: 'orçamento mensal da IA esgotado',
   esquema: 'resposta fora do formato esperado',
   recusa: 'o modelo recusou o documento',
@@ -143,10 +144,12 @@ export function ConferenciaIA({
                           <td>
                             {motivo ? (
                               <span className="badge badge-error">
-                                {MOTIVO_DIVERGENCIA[motivo]}
+                                Diverge · {MOTIVO_DIVERGENCIA[motivo]}
                               </span>
-                            ) : (
+                            ) : c.verificado ? (
                               <span className="badge badge-success">Confere</span>
+                            ) : (
+                              <span>Sem comparação</span>
                             )}
                           </td>
                         </tr>

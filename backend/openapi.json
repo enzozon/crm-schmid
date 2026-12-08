@@ -5931,6 +5931,11 @@
           "trecho": {
             "type": "string",
             "title": "Trecho"
+          },
+          "verificado": {
+            "type": "boolean",
+            "title": "Verificado",
+            "default": false
           }
         },
         "type": "object",
@@ -9282,7 +9287,8 @@
                   "teto",
                   "esquema",
                   "recusa",
-                  "api"
+                  "api",
+                  "arquivo"
                 ]
               },
               {

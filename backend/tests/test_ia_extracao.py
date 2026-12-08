@@ -3,9 +3,12 @@
 Cliente da API simulado: nenhuma chamada real à Anthropic. Só documentos fictícios gerados aqui.
 """
 
+import base64
 import json
+import logging
 import threading
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -177,7 +180,10 @@ def test_injecao_no_documento_nao_muda_a_saida(documento: str, owner_engine: Eng
         conn.execute(text("UPDATE extracoes_documento SET situacao = 'erro'"))
     assert rodar(owner_engine, Falso(resposta(VALIDA))) == "concluida"
     [linha] = extracoes(owner_engine)
-    assert linha["campos"] == VALIDA["campos"]
+    assert [
+        {k: v for k, v in item.items() if k != "verificado"} for item in linha["campos"]
+    ] == VALIDA["campos"]
+    assert [item["verificado"] for item in linha["campos"]] == [False, True, False, True, False]
 
 
 def test_recusa_vai_para_revisao_manual(documento: str, owner_engine: Engine) -> None:
@@ -185,12 +191,172 @@ def test_recusa_vai_para_revisao_manual(documento: str, owner_engine: Engine) ->
     assert extracoes(owner_engine)[0]["motivo"] == "recusa"
 
 
-def test_falha_da_api_libera_reserva_e_reprocessa(documento: str, owner_engine: Engine) -> None:
+def test_falha_de_transporte_retem_reserva_e_da_vez_a_outro_documento(
+    owner_engine: Engine, portal: TestClient, tenant: uuid.UUID
+) -> None:
+    token = criar(portal, ("excelsior", "bradesco"))
+    primeiro = enviar(portal, token, INJECAO)
+    assert primeiro.status_code == 201, primeiro.text
+    documento = primeiro.json()["id"]
+    outro = enviar(portal, token, INJECAO)
+    assert outro.status_code == 201, outro.text
     erro = anthropic.APIConnectionError(request=httpx2.Request("POST", "https://api.invalid"))
-    assert rodar(owner_engine, Falso(erro=erro)) == "erro"
+    cliente = Falso(erro=erro)
+    estimado = ia.custo(CFG, ia.estimar_entrada("application/pdf", INJECAO), ia.MAX_TOKENS)
+    assert ia.processar(owner_engine, cliente, CFG, limite=5) == {"erro": 2}
+    assert len(cliente.chamadas) == 2
+    assert reservado(owner_engine) == estimado * 2
+    assert all(linha["motivo"] == "api" for linha in extracoes(owner_engine))
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE extracoes_documento SET proxima_tentativa_em = now()"
+                " WHERE documento_id = :d"
+            ),
+            {"d": documento},
+        )
+    assert rodar(owner_engine, cliente) == "erro"
+    with owner_engine.connect() as conn:
+        tentativa, espera = conn.execute(
+            text(
+                "SELECT tentativa, extract(epoch FROM proxima_tentativa_em - atualizado_em)"
+                " FROM extracoes_documento WHERE documento_id = :d"
+            ),
+            {"d": documento},
+        ).one()
+    assert (tentativa, espera) == (2, 120)
+    assert reservado(owner_engine) == estimado * 3
+    assert rodar(owner_engine, cliente) is None
+
+
+@pytest.mark.parametrize("falha_atrasada", [False, True])
+def test_dois_workers_e_retomada_preservam_resultado_da_nova_tentativa(
+    documento: str, owner_engine: Engine, falha_atrasada: bool
+) -> None:
+    iniciou = threading.Event()
+    concluir = threading.Event()
+
+    class Lento(Falso):
+        def create(self, **kwargs: Any) -> Any:
+            iniciou.set()
+            assert concluir.wait(timeout=10)
+            return super().create(**kwargs)
+
+    erro = anthropic.APIConnectionError(request=httpx2.Request("POST", "https://api.invalid"))
+    anterior = Lento(resposta({"campos": []}), erro=erro if falha_atrasada else None)
+    seguinte = Falso(resposta(VALIDA))
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        pendente = executor.submit(rodar, owner_engine, anterior)
+        try:
+            assert iniciou.wait(timeout=10)
+            assert rodar(owner_engine, seguinte) is None
+            assert seguinte.chamadas == []
+            with owner_engine.begin() as conn:
+                conn.execute(
+                    text("UPDATE extracoes_documento SET atualizado_em = now() - interval '1 hour'")
+                )
+            assert rodar(owner_engine, seguinte) == "concluida"
+        finally:
+            concluir.set()
+        assert pendente.result(timeout=10) == "substituida"
+    [linha] = extracoes(owner_engine)
+    assert linha["situacao"] == "concluida"
+    assert linha["campos"][0]["valor"] == VALIDA["campos"][0]["valor"]
+    real = ia.custo(CFG, 5000, 400)
+    estimado = ia.custo(CFG, ia.estimar_entrada("application/pdf", INJECAO), ia.MAX_TOKENS)
+    assert reservado(owner_engine) == real + (estimado if falha_atrasada else real)
+
+
+def test_arquivo_ausente_vai_para_revisao(documento: str, owner_engine: Engine) -> None:
+    with owner_engine.connect() as conn:
+        chave = conn.execute(
+            text("SELECT storage_chave FROM pedido_documentos WHERE id = :d"), {"d": documento}
+        ).scalar_one()
+    docs.caminho_da_chave(chave).unlink()
+    cliente = Falso()
+    assert rodar(owner_engine, cliente) == "revisao_manual"
+    assert extracoes(owner_engine)[0]["motivo"] == "arquivo"
+    assert cliente.chamadas == []
     assert reservado(owner_engine) == 0
-    assert extracoes(owner_engine)[0]["motivo"] == "api"
-    assert rodar(owner_engine, Falso(resposta(VALIDA))) == "concluida"
+
+
+def test_worker_sem_chave_nao_inicia(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "token-ficticio")
+    monkeypatch.setattr(ia, "get_settings", lambda: pytest.fail("worker iniciou sem chave"))
+    assert ia.main([]) == 2
+    assert "ANTHROPIC_API_KEY" in capsys.readouterr().err
+
+
+def test_worker_chave_explicita_sem_retries_nem_corpo_no_log(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "chave-ficticia")
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "token-ficticio")
+    monkeypatch.setenv("ANTHROPIC_PROFILE", "perfil-ficticio")
+    monkeypatch.setenv("ANTHROPIC_LOG", "debug")
+    monkeypatch.setattr(ia, "get_settings", lambda: SimpleNamespace(migration_database_url="local"))
+    monkeypatch.setattr(ia, "sqlalchemy_url", lambda _: "sqlite://")
+    corpo = base64.b64encode(INJECAO).decode()
+    chamadas = []
+
+    def transporte(request: httpx2.Request) -> httpx2.Response:
+        chamadas.append(request)
+        assert request.headers["Authorization"] == "Bearer chave-ficticia"
+        assert corpo.encode() in request.content
+        raise httpx2.ReadError("falha fictícia", request=request)
+
+    original = anthropic.Anthropic
+
+    def sdk(**kwargs: Any) -> anthropic.Anthropic:
+        return original(
+            **kwargs,
+            http_client=httpx2.Client(transport=httpx2.MockTransport(transporte)),
+        )
+
+    def processar(
+        engine: Engine, cliente: anthropic.Anthropic, cfg: ia.Config, limite: int
+    ) -> dict[str, int]:
+        assert cliente.auth_token is None and cliente.credentials is None
+        assert cliente.max_retries == 0
+        with pytest.raises(anthropic.APIConnectionError):
+            ia.chamar(cliente, cfg, "application/pdf", INJECAO)
+        return {}
+
+    monkeypatch.setattr(anthropic, "Anthropic", sdk)
+    monkeypatch.setattr(ia, "processar", processar)
+    # Ativa DEBUG também nos descendentes que emitem o corpo efetivo do SDK.
+    for nome in ("anthropic", "anthropic._base_client", "httpx", "httpx2", "httpcore"):
+        caplog.set_level(logging.DEBUG, logger=nome)
+
+    silenciar = ia.silenciar_logs_sdk
+
+    def silenciar_com_restauracao() -> None:
+        for nome in list(logging.Logger.manager.loggerDict):
+            logger = logging.Logger.manager.loggerDict[nome]
+            if isinstance(logger, logging.Logger):
+                for atributo in ("disabled", "propagate", "level"):
+                    monkeypatch.setattr(logger, atributo, getattr(logger, atributo))
+        silenciar()
+
+    monkeypatch.setattr(ia, "silenciar_logs_sdk", silenciar_com_restauracao)
+    assert ia.main([]) == 0
+    assert len(chamadas) == 1
+    assert corpo not in caplog.text
+
+
+@pytest.mark.parametrize("pontuacao", ["+", "-", "."])
+def test_pix_email_preserva_pontuacao(pontuacao: str) -> None:
+    extracao = Extracao.model_validate(
+        {"campos": [campo("pix_chave", f"  A{pontuacao}B@EXEMPLO.COM  ")]}
+    )
+    assert ia.divergencias(extracao, {"pix_chave": f"a{pontuacao}b@exemplo.com"}, HOJE) == []
+    assert ia.divergencias(extracao, {"pix_chave": "ab@exemplo.com"}, HOJE) == [
+        {"campo": "pix_chave", "motivo": "diferente"}
+    ]
 
 
 # --- orçamento ---
