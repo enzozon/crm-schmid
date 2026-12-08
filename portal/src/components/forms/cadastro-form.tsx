@@ -244,6 +244,7 @@ export function CadastroForm() {
       ultimoCepConsultado.current = "";
     }
     setEnderecoReceita(null);
+    setEnderecoDigitado({}); // endereço digitado era da corretora anterior
     setCamposEnderecoLiberados(new Set());
     setConsulta(null);
     setErroConsulta("");
@@ -334,6 +335,7 @@ export function CadastroForm() {
         geracaoCep.current++;
         ultimoCepConsultado.current = "";
         setEnderecoReceita(endReceita);
+        setEnderecoDigitado({});
         setEnderecoCep(null);
         setModoManualEndereco(false);
         setCepErro("");

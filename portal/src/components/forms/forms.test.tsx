@@ -799,6 +799,49 @@ describe("CadastroForm — endereço da Receita completo, parcial e 422 em campo
     tela.desmontar();
   });
 
+  it("trocar o CNPJ descarta número e complemento digitados para a corretora anterior", async () => {
+    stubWindow();
+    vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
+    const semNumero = {
+      receita: "ok" as const,
+      razao_social: "Corretora Parcial Ltda",
+      endereco: { cep: "29050000", logradouro: null, numero: null, complemento: null, bairro: null, municipio: "Vitoria", uf: "ES" },
+      susep: "ausente" as const,
+      susep_codigo: null,
+      susep_situacao: null,
+    };
+    vi.spyOn(publico, "cnpj").mockResolvedValueOnce(semNumero).mockResolvedValueOnce(semNumero);
+    vi.spyOn(publico, "cep").mockResolvedValue({ cep: "29050000", logradouro: "Rua Ficticia A", bairro: "Centro", cidade: "Vitoria", uf: "ES" });
+    const buscarCep = async () => {
+      const botao = tela.buscarTodos(n => n.type === "button" && n.children.some(c => c.kind === "text" && c.text === "Buscar CEP"))[0];
+      expect(botao).toBeDefined();
+      (botao.props.onClick as () => void)();
+      await flush();
+    };
+
+    const tela = montar(<CadastroForm />);
+    await flush();
+    await consultarCnpj(tela);
+    await buscarCep();
+    const campo = (nome: string) => tela.buscarTodos(n => n.type === "input" && n.props.name === nome && n.props.type !== "hidden");
+    for (const [nome, valor] of [["numero", "77"], ["complemento", "Sala 9"]]) {
+      const c = campo(nome)[0];
+      expect(c).toBeDefined();
+      c.domValue = valor;
+      (c.props.onChange as (e: { target: { value: string } }) => void)({ target: { value: valor } });
+    }
+
+    await consultarCnpj(tela, "11.444.777/0001-61");
+    await buscarCep();
+
+    for (const nome of ["numero", "complemento"]) {
+      expect(campo(nome)).toHaveLength(1);
+      expect(campo(nome)[0].domValue ?? "").toBe("");
+    }
+
+    tela.desmontar();
+  });
+
   it("Receita parcial + falha de CEP: libera edição manual só dos campos vazios", async () => {
     stubWindow();
     vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
