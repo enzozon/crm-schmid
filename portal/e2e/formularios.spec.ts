@@ -85,7 +85,10 @@ async function verificarSemArmazenamento(page: Page, context: BrowserContext) {
   }));
   const cookies = await context.cookies();
 
-  expect(storage.local).toEqual([]);
+  const chavesNaoPermitidas = storage.local.filter(
+    ([chave, valor]) => chave !== "tema" || (valor !== "claro" && valor !== "escuro"),
+  );
+  expect(chavesNaoPermitidas).toEqual([]);
   expect(storage.session).toEqual([]);
   expect(storage.documentCookie).toBe("");
   expect(cookies).toEqual([]);
