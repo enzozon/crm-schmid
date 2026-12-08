@@ -364,7 +364,50 @@ def test_bi_vincula_ocorrencias_pelo_nome_do_pa(
         outra_previa = carregar(cliente, "bi.xlsx", arquivo)
         pendentes = outra_previa["nao_vinculados"]
         assert isinstance(pendentes, list)
+        assert len(pendentes) == 2
         assert {p["nome_origem"] for p in pendentes} == {nome_bi}
+
+
+def test_previa_bi_vincula_todos_os_produtos_do_bloco(
+    equipe: dict[str, Pessoa],
+    corretores: dict[str, UUID],
+    owner_engine: Engine,
+) -> None:
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["administrativo"])
+        previa = carregar(cliente, "bi.xlsx", xlsx(data=True))
+        pendentes = previa["nao_vinculados"]
+        assert isinstance(pendentes, list)
+        (pendente,) = pendentes
+        assert pendente["nome_origem"] == NOME
+        assert pendente["motivo"] == "sem_candidato"
+        assert (
+            confirmar(
+                cliente,
+                previa,
+                forcar_motivo="Divergência no arquivo de teste",
+                vinculos=[
+                    {"linha_origem": pendente["linha_origem"], "corretor_id": str(corretores["x"])}
+                ],
+            )
+            == 200
+        )
+        assert cliente.get(f"{BASE}/vinculos").json()[0]["corretor_id"] == str(corretores["x"])
+
+    with owner_engine.connect() as conn:
+        linhas = conn.execute(
+            text(
+                "SELECT produto, periodo, corretor_id FROM producao_corretor"
+                " WHERE importacao_id = :importacao"
+            ),
+            {"importacao": previa["id"]},
+        ).all()
+    assert {(p, t) for p, t, _ in linhas} == {
+        (produto, periodo)
+        for produto in ("total", "auto", "residencial", "demais_re")
+        for periodo in ("mes", "ano")
+    }
+    assert {corretor for _, _, corretor in linhas} == {corretores["x"]}
 
 
 def snapshot_bi(

@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { navigation, primaryCta } from "@/data/site";
 import { Brand } from "@/components/layout/brand";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
+import { CtaLabel } from "@/components/content/cta-label";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -26,7 +27,7 @@ export function Header() {
       <nav aria-label="Navegação principal" className="ml-auto hidden lg:flex">{links.map(item => navLink(item))}</nav>
       <div className="ml-auto flex shrink-0 items-center gap-2 lg:ml-2">
         <ThemeToggle />
-        <Button asChild size="sm" className="px-3 text-[0.8125rem] sm:px-4 sm:text-sm"><Link href={primaryCta.href}>{primaryCta.label}</Link></Button>
+        <Button asChild size="sm" className="px-3 py-2 text-center text-[0.8125rem] leading-tight sm:px-4 sm:text-sm"><Link href={primaryCta.href}><CtaLabel label={primaryCta.label} shortLabel={primaryCta.shortLabel} /></Link></Button>
       </div>
     </div>
     <nav aria-label="Navegação principal no celular" className="border-t border-linha lg:hidden">

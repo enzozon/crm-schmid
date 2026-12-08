@@ -5,6 +5,7 @@ import { ArrowRight } from "lucide-react";
 import { PageHero } from "@/components/content/page-hero";
 import { SectionHeading } from "@/components/content/section-heading";
 import { CtaBand } from "@/components/content/cta-band";
+import { CtaLabel } from "@/components/content/cta-label";
 import { Steps } from "@/components/content/steps";
 import { Button } from "@/components/ui/button";
 import { contactChannels, mailto, primaryCta } from "@/data/site";
@@ -12,7 +13,7 @@ import { brokerKnowledge } from "@/data/broker-knowledge";
 import { partnershipBenefits } from "@/data/partnership";
 
 export const metadata: Metadata = {
-  title: "Parceria para corretoras de seguros em Vitória (ES)",
+  title: "Parceria para corretoras de seguros em Vitória (ES) e todo Brasil",
   description: "Cadastre sua corretora nas seguradoras parceiras da Schmid e conte com apoio em cotação, negociação e riscos especiais. Guias para começar.",
   alternates: { canonical: "/corretores" },
 };
@@ -21,7 +22,7 @@ export default function CorretoresPage() {
   return <>
     <PageHero title="Parceria para corretoras de seguros" description="A Schmid abre o acesso a 14 seguradoras e apoia a corretora na cotação, na negociação e nos riscos especiais."
       aside={<div className="photo-frame relative aspect-[958/702]"><Image src="/about/encontro-setor.webp" alt="Participantes reunidos em um encontro profissional" fill priority sizes="(min-width: 1024px) 400px, calc(100vw - 2.5rem)" className="object-cover" /></div>}>
-      <Button asChild size="lg"><Link href={primaryCta.href}>{primaryCta.label}<ArrowRight aria-hidden="true" className="size-5" /></Link></Button>
+      <Button asChild size="lg"><Link href={primaryCta.href}><CtaLabel label={primaryCta.label} shortLabel={primaryCta.shortLabel} /><ArrowRight aria-hidden="true" className="size-5" /></Link></Button>
       <Button asChild size="lg" variant="outline"><Link href="#guias">Ler os guias</Link></Button>
     </PageHero>
 
@@ -70,6 +71,6 @@ export default function CorretoresPage() {
       </div>
     </section>
 
-    <CtaBand title="Cadastre a sua corretora" description="Tenha à mão o CNPJ, a SUSEP e os documentos em PDF. Já é parceira e tem uma demanda? Fale com a equipe." href={primaryCta.href} label={primaryCta.label} secondary={{ href: "/contato?perfil=parceira", label: "Falar com a equipe" }} />
+    <CtaBand title="Cadastre a sua corretora" description="Tenha à mão o CNPJ, a SUSEP e os documentos em PDF. Já é parceira e tem uma demanda? Fale com a equipe." href={primaryCta.href} label={primaryCta.label} shortLabel={primaryCta.shortLabel} secondary={{ href: "/contato?perfil=parceira", label: "Falar com a equipe" }} />
   </>;
 }

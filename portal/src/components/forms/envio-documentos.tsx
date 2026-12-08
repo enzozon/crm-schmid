@@ -2,7 +2,7 @@
 
 import { useRef, useState, type ChangeEvent } from "react";
 import { Turnstile, type TurnstileHandle } from "@/components/forms/turnstile";
-import { nomeDocumento, type Documento } from "@/lib/cadastro";
+import { ajudaDocumento, garantirComprovanteBancario, nomeDocumento, type Documento } from "@/lib/cadastro";
 import { ACEITA, conferirArquivo, enviarDocumento, mensagemDoEnvio } from "@/lib/documentos";
 
 type Situacao = { enviados: number; progresso: number | null; erro: string };
@@ -42,24 +42,27 @@ export function EnvioDocumentos({ token, documentos }: { token: string; document
     }
   }
 
-  if (!documentos.length) return <p className="text-[0.9375rem] text-ink-2">Nenhum documento exigido pelas seguradoras escolhidas.</p>;
+  const lista = garantirComprovanteBancario(documentos);
 
   return (
     <section aria-labelledby="documentos-titulo" className="space-y-5">
       <h3 id="documentos-titulo" className="text-lg font-semibold text-ink">Enviar documentos</h3>
       <p id="documentos-regras" className="text-sm leading-6 text-ink-2">PDF, JPG ou PNG, até 10 MB por arquivo. Envie um arquivo por vez; cada envio pede uma nova verificação de segurança.</p>
       <ul className="space-y-4">
-        {documentos.map(d => {
+        {lista.map(d => {
           const s = situacao[d.tipo];
           const id = `doc-${d.tipo}`;
+          const ajuda = ajudaDocumento(d.tipo);
           const completo = (s?.enviados ?? 0) >= d.max;
+          const describedBy = ["documentos-regras", ajuda && `${id}-hint`, `${id}-erro`].filter(Boolean).join(" ");
           return (
             <li key={d.tipo} className="space-y-2 rounded-xs border border-line p-4">
               <label htmlFor={id} className="block text-[0.9375rem] font-medium text-ink">
                 {nomeDocumento(d.tipo)}{d.max > 1 && <span className="text-muted"> (até {d.max} arquivos)</span>}
               </label>
+              {ajuda && <p id={`${id}-hint`} className="text-sm leading-6 text-muted">{ajuda}</p>}
               <input id={id} type="file" accept={ACEITA} disabled={enviando || completo}
-                aria-describedby={`documentos-regras ${id}-erro`} aria-invalid={s?.erro ? true : undefined}
+                aria-describedby={describedBy} aria-invalid={s?.erro ? true : undefined}
                 onChange={e => escolher(d.tipo, e)}
                 className="block w-full text-sm file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-xs file:border file:border-ink file:bg-fundo file:px-4 file:font-medium file:text-ink disabled:opacity-60" />
               {s?.progresso != null && <progress max={100} value={s.progresso} aria-label={`Envio de ${nomeDocumento(d.tipo)}`} className="h-2 w-full" />}
