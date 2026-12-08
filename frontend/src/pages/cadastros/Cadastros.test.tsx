@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
+import { SEGURADORAS_DISPONIVEIS } from './modelosSeguradoras';
 
 // Só dados fictícios.
 const PEDIDO_ID = 'aaaaaaaa-0000-4000-8000-000000000001';
@@ -126,9 +127,10 @@ interface Opcoes {
   status?: (body: unknown) => Response;
   aviso?: (body: unknown) => Response;
   bancarios?: () => Response;
+  config?: () => Response;
+  salvarConfig?: (url: string, body: unknown) => Response;
   linkDocumento?: () => Response;
   download?: () => Response;
-  salvarConfig?: () => Response;
   extracoes?: () => Response;
   revisar?: () => Response;
 }
@@ -139,9 +141,10 @@ function mockApi({
   status,
   aviso,
   bancarios,
+  config,
+  salvarConfig,
   linkDocumento,
   download,
-  salvarConfig,
   extracoes,
   revisar,
 }: Opcoes) {
@@ -195,11 +198,12 @@ function mockApi({
       return status ? status(JSON.parse(String(init?.body))) : json({}, 500);
     }
     if (url.endsWith('/cadastros/config') && method === 'GET') {
+      if (config) return config();
       const base = papel === 'gestor' ? CONFIG.map((c) => ({ ...c, valores_fixos: { origem: 'Google' } })) : CONFIG;
       return json(base);
     }
     if (url.includes('/cadastros/config/') && method === 'PUT') {
-      return salvarConfig ? salvarConfig() : json({ versao: 4 });
+      return salvarConfig ? salvarConfig(url, JSON.parse(String(init?.body))) : json({ versao: 4 });
     }
     return new Response(null, { status: 404 });
   });
@@ -496,6 +500,101 @@ describe('Cadastros — telas internas (spec 017d)', () => {
     dialogo = await screen.findByRole('dialog');
     expect(within(dialogo).queryByText('12345')).not.toBeInTheDocument();
     expect(within(dialogo).getByText(/fica registrada na auditoria/)).toBeInTheDocument();
+  });
+
+  it('habilitar seguradora: gestor vê o botão no estado vazio e no topo; administrativo não vê', async () => {
+    window.history.replaceState(null, '', '/cadastros/configuracao');
+    mockApi({ papel: 'administrativo', config: () => json([]) });
+    const { unmount: unmountAdminVazio } = render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Nenhuma seguradora configurada' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Habilitar seguradora' })).not.toBeInTheDocument();
+    unmountAdminVazio();
+    vi.restoreAllMocks();
+
+    window.history.replaceState(null, '', '/cadastros/configuracao');
+    mockApi({ papel: 'administrativo' });
+    const { unmount: unmountAdminLista } = render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Excelsior' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Habilitar seguradora' })).not.toBeInTheDocument();
+    unmountAdminLista();
+    vi.restoreAllMocks();
+
+    window.history.replaceState(null, '', '/cadastros/configuracao');
+    mockApi({ papel: 'gestor', config: () => json([]) });
+    const { unmount: unmountGestorVazio } = render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Nenhuma seguradora configurada' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Habilitar seguradora' })).toBeInTheDocument();
+    unmountGestorVazio();
+    vi.restoreAllMocks();
+
+    window.history.replaceState(null, '', '/cadastros/configuracao');
+    mockApi({ papel: 'gestor' });
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Excelsior' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Habilitar seguradora' })).toBeInTheDocument();
+  });
+
+  it('habilitar seguradora: modal envia PUT com o modelo da Excelsior e recarrega a lista', async () => {
+    const modeloExcelsior = SEGURADORAS_DISPONIVEIS.find((s) => s.codigo === 'excelsior')!;
+    let configuracoes: unknown[] = [];
+    const salvarConfig = vi.fn<(url: string, body: unknown) => Response>((_url, body) => {
+      const dados = body as { requisitos: Record<string, unknown>; valores_fixos: Record<string, unknown> };
+      configuracoes = [
+        {
+          seguradora: 'excelsior',
+          requisitos: dados.requisitos,
+          valores_fixos: dados.valores_fixos,
+          versao: 1,
+          disparo_automatico: false,
+          envio_real_ativo: false,
+        },
+      ];
+      return json({ versao: 1 });
+    });
+
+    window.history.replaceState(null, '', '/cadastros/configuracao');
+    mockApi({ papel: 'gestor', config: () => json(configuracoes), salvarConfig });
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Habilitar seguradora' }));
+    const dialogo = await screen.findByRole('dialog');
+    expect(within(dialogo).getByLabelText('Seguradora')).toHaveValue('excelsior');
+
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Salvar configuração' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(salvarConfig).toHaveBeenCalledTimes(1);
+    const [url, body] = salvarConfig.mock.calls[0]!;
+    expect(url).toMatch(/\/cadastros\/config\/excelsior$/);
+    expect(body).toEqual({
+      requisitos: modeloExcelsior.requisitos,
+      valores_fixos: modeloExcelsior.valores_fixos,
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Excelsior' })).toBeInTheDocument();
+    expect(screen.getByText('Versão 1')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Editar' })).toBeInTheDocument();
+  });
+
+  it('habilitar seguradora: erro 422 aparece na tela e marca o campo inválido', async () => {
+    window.history.replaceState(null, '', '/cadastros/configuracao');
+    mockApi({
+      papel: 'gestor',
+      config: () => json([]),
+      salvarConfig: () => json({ detail: { campo: 'requisitos' } }, 422),
+    });
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Habilitar seguradora' }));
+    const dialogo = await screen.findByRole('dialog');
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Salvar configuração' }));
+
+    expect(await within(dialogo).findByRole('alert')).toHaveTextContent(
+      'O campo “Requisitos (JSON)” está inválido',
+    );
+    const campo = within(dialogo).getByLabelText('Requisitos (JSON)');
+    expect(campo).toHaveAttribute('aria-invalid', 'true');
+    expect(campo).toHaveFocus();
   });
 });
 
