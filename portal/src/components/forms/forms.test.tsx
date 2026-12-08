@@ -605,6 +605,45 @@ describe("CadastroForm — endereço por CEP, fallback manual e comprovante banc
     tela.desmontar();
   });
 
+  it("refazer a busca do CEP mantém número e complemento digitados e atualiza rua, bairro, cidade e UF", async () => {
+    stubWindow();
+    vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
+    vi.spyOn(publico, "cep")
+      .mockResolvedValueOnce({ cep: "29050000", logradouro: "Rua Ficticia A", bairro: "Centro", cidade: "Vitoria", uf: "ES" })
+      .mockResolvedValueOnce({ cep: "29100000", logradouro: "Rua Ficticia B", bairro: "Praia", cidade: "Vila Velha", uf: "ES" });
+
+    const tela = montar(<CadastroForm />);
+    await flush();
+    const digitar = (nome: string, valor: string) => {
+      const campo = tela.buscarTodos(n => n.type === "input" && n.props.name === nome && n.props.type !== "hidden")[0];
+      campo.domValue = valor;
+      (campo.props.onChange as (e: { target: { value: string } }) => void)({ target: { value: valor } });
+    };
+
+    digitar("cep", "29050-000");
+    await flush();
+    digitar("numero", "123");
+    digitar("complemento", "Sala 4");
+    digitar("cep", "29100-00");
+    await flush();
+    digitar("cep", "29100-000");
+    await flush();
+
+    expect(tela.texto()).toContain("Rua Ficticia B");
+    expect(tela.texto()).toContain("Vila Velha/ES");
+    const hidden = (nome: string) => tela.buscarTodos(n => n.type === "input" && n.props.name === nome && n.props.type === "hidden")[0]?.props.value;
+    expect(hidden("logradouro")).toBe("Rua Ficticia B");
+    expect(hidden("bairro")).toBe("Praia");
+    // os inputs foram remontados: o valor enviado é o que voltou como defaultValue
+    for (const [nome, valor] of [["numero", "123"], ["complemento", "Sala 4"]]) {
+      const campo = tela.buscarTodos(n => n.type === "input" && n.props.name === nome && n.props.type !== "hidden");
+      expect(campo).toHaveLength(1);
+      expect(campo[0].domValue).toBe(valor);
+    }
+
+    tela.desmontar();
+  });
+
   it("em falha de CEP (404/503/429) libera a digitação manual dos campos de endereço", async () => {
     stubWindow();
     vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
@@ -756,6 +795,49 @@ describe("CadastroForm — endereço da Receita completo, parcial e 422 em campo
     expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "bairro" && n.props.type === "hidden")).toHaveLength(1);
     expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "numero" && n.props.type === "hidden")).toHaveLength(1);
     expect(tela.buscarTodos(n => n.type === "input" && n.props.name === "complemento" && n.props.type !== "hidden")).toHaveLength(1);
+
+    tela.desmontar();
+  });
+
+  it("trocar o CNPJ descarta número e complemento digitados para a corretora anterior", async () => {
+    stubWindow();
+    vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
+    const semNumero = {
+      receita: "ok" as const,
+      razao_social: "Corretora Parcial Ltda",
+      endereco: { cep: "29050000", logradouro: null, numero: null, complemento: null, bairro: null, municipio: "Vitoria", uf: "ES" },
+      susep: "ausente" as const,
+      susep_codigo: null,
+      susep_situacao: null,
+    };
+    vi.spyOn(publico, "cnpj").mockResolvedValueOnce(semNumero).mockResolvedValueOnce(semNumero);
+    vi.spyOn(publico, "cep").mockResolvedValue({ cep: "29050000", logradouro: "Rua Ficticia A", bairro: "Centro", cidade: "Vitoria", uf: "ES" });
+    const buscarCep = async () => {
+      const botao = tela.buscarTodos(n => n.type === "button" && n.children.some(c => c.kind === "text" && c.text === "Buscar CEP"))[0];
+      expect(botao).toBeDefined();
+      (botao.props.onClick as () => void)();
+      await flush();
+    };
+
+    const tela = montar(<CadastroForm />);
+    await flush();
+    await consultarCnpj(tela);
+    await buscarCep();
+    const campo = (nome: string) => tela.buscarTodos(n => n.type === "input" && n.props.name === nome && n.props.type !== "hidden");
+    for (const [nome, valor] of [["numero", "77"], ["complemento", "Sala 9"]]) {
+      const c = campo(nome)[0];
+      expect(c).toBeDefined();
+      c.domValue = valor;
+      (c.props.onChange as (e: { target: { value: string } }) => void)({ target: { value: valor } });
+    }
+
+    await consultarCnpj(tela, "11.444.777/0001-61");
+    await buscarCep();
+
+    for (const nome of ["numero", "complemento"]) {
+      expect(campo(nome)).toHaveLength(1);
+      expect(campo(nome)[0].domValue ?? "").toBe("");
+    }
 
     tela.desmontar();
   });
