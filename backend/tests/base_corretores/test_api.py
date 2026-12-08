@@ -477,3 +477,74 @@ def test_csrf_mutacoes_da_base(
         r = g.request(metodo, rota, json=dados)
         assert r.status_code == 403 and r.json() == {"detail": "Requisição recusada"}, rota
         assert snapshot() == antes, rota
+
+
+def test_fila_mostra_diferencas_do_cadastro_com_mascara(
+    clientes: dict[str, TestClient], owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    campos = {
+        "email": ("teste@exemplo.test", "outro@exemplo.test", "t***@e***.test", "o***@e***.test"),
+        "telefone": ("11900001234", "11900004321", "(**) *****-1234", "(**) *****-4321"),
+        "whatsapp": ("21900005555", "21900006666", "(**) *****-5555", "(**) *****-6666"),
+        "cep": ("01001000", "01002000", "[omitido]", "[omitido]"),
+        "logradouro": ("Rua Fictícia", "Rua Exemplo", "[omitido]", "[omitido]"),
+        "numero": ("234", "567", "[omitido]", "[omitido]"),
+        "complemento": ("Sala A", "Sala B", "[omitido]", "[omitido]"),
+        "uf": ("SP", "ES", "SP", "ES"),
+        "multicalculo": ("Agger", "Quiver", "Agger", "Quiver"),
+    }
+    ids = {
+        campo: item(
+            owner_engine,
+            tenant,
+            "divergencia_planilha",
+            ALFA,
+            campo=campo,
+            planilha=novo,
+            sistema=atual,
+            origem="cadastro",
+            protocolo="A123456789",
+        )
+        for campo, (novo, atual, _, _) in campos.items()
+    }
+    resposta = clientes["ana"].get(
+        "/base-corretores/revisao", params={"tipo": "divergencia_planilha"}
+    )
+    assert resposta.status_code == 200
+    resumos = {i["id"]: i["resumo"] for i in resposta.json()["itens"]}
+    for campo, (novo, atual, exibido_novo, exibido_atual) in campos.items():
+        resumo = resumos[ids[campo]]
+        assert f"planilha: {exibido_novo}; sistema: {exibido_atual}" in resumo
+        assert "origem: cadastro" in resumo and "protocolo: A123456789" in resumo
+        if novo != exibido_novo:
+            assert f"planilha: {novo}" not in resumo and f"sistema: {atual}" not in resumo
+
+
+def test_aprovar_cadastro_concluido_so_fecha_a_divergencia(
+    clientes: dict[str, TestClient], owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    fila_id = item(
+        owner_engine,
+        tenant,
+        "divergencia_status",
+        ALFA,
+        seguradora="Mapfre",
+        motivo="cadastro_concluido",
+        status_anterior="outra_assessoria",
+        status_verificado="cadastrado",
+        origem="cadastro",
+        protocolo="A123456789",
+    )
+    sql = "SELECT * FROM vinculos_seguradora WHERE corretor_id = :c AND seguradora = 'mapfre'"
+    corretor_id = corretor(owner_engine, ALFA).id
+    [antes] = consultar(owner_engine, sql, c=corretor_id)
+    assert antes.fonte == "csv"
+    gestor = clientes["gestor"]
+    lista = gestor.get("/base-corretores/revisao", params={"tipo": "divergencia_status"})
+    resumo = next(i["resumo"] for i in lista.json()["itens"] if i["id"] == fila_id)
+    assert "status_anterior: outra_assessoria" in resumo and "protocolo: A123456789" in resumo
+    resposta = gestor.post(f"/base-corretores/revisao/{fila_id}/decisao", json={"acao": "aprovar"})
+    assert resposta.status_code == 200, resposta.text
+    assert consultar(owner_engine, sql, c=corretor_id) == [antes]
+    [decisao] = consultar(owner_engine, "SELECT decisao FROM fila_revisao WHERE id = :i", i=fila_id)
+    assert decisao.decisao == "aprovar"

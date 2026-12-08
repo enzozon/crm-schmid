@@ -22,6 +22,7 @@ from app.base_corretores.revisao import (
     _ler_decisao,
 )
 from app.corretores.schemas import so_digitos
+from app.logs import OMITIDO, mascarar_valor
 
 # trocar:<corretor_id> só faz sentido onde a decisão escolhe corretor
 TROCA_POR_CORRETOR = {"match_nome", "contato_sem_corretor"}
@@ -193,12 +194,17 @@ def _nomes(db: Session, ids: set[str]) -> dict[str, str]:
 
 
 _CAMPOS_LINHA = ("nome", "grupo", "cidade", "bairro", "susep")
+_CAMPOS_CADASTRO = (
+    "email", "telefone", "whatsapp", "cep", "logradouro", "numero", "complemento", "uf",
+    "multicalculo",
+)  # fmt: skip
+_ENDERECO_PESSOAL = {"cep", "logradouro", "numero", "complemento"}
 _CAMPOS_RESUMO = {
     "sem_cnpj": ("motivo", *_CAMPOS_LINHA),
     "cnpj_invalido": ("motivo", *_CAMPOS_LINHA),
     "match_nome": ("seguradora", "codigo", "nome_na_seguradora", "motivo"),
     "contato_sem_corretor": ("corretora", "contato", "telefone", "email"),
-    "divergencia_planilha": ("motivo", "campo", *_CAMPOS_LINHA),
+    "divergencia_planilha": ("motivo", "campo", *_CAMPOS_LINHA, "origem", "protocolo"),
     "divergencia_susep": ("motivo", "situacao", "oficial", "planilha"),
     "inativar_receita": ("situacao",),
     "divergencia_status": (
@@ -209,6 +215,9 @@ _CAMPOS_RESUMO = {
         "status_planilha",
         "status_manual",
         "status_verificado",
+        "status_anterior",
+        "origem",
+        "protocolo",
     ),
     "atribuir_responsavel": ("seguradora", "motivo"),
 }
@@ -237,10 +246,24 @@ def _resumo_fila(item: Item, nome: str | None) -> str:
                 depois = _texto_fila(campo, outra.get(campo))
                 if antes != depois:
                     partes.append(f"{campo}: {antes} | outra: {depois}")
-    if item.tipo == "divergencia_planilha" and p.get("campo") in _CAMPOS_LINHA:
+    campo_divergente = p.get("campo")
+    campo_cadastro = (
+        campo_divergente
+        if p.get("origem") == "cadastro" and isinstance(campo_divergente, str)
+        else None
+    )
+    if item.tipo == "divergencia_planilha" and (
+        campo_divergente in _CAMPOS_LINHA or campo_cadastro in _CAMPOS_CADASTRO
+    ):
         for chave in ("planilha", "sistema", "valor"):
-            if valor := _texto_fila(chave, p.get(chave)):
-                partes.append(f"{chave}: {valor}")
+            valor = _texto_fila(chave, p.get(chave))
+            if valor and campo_cadastro in _ENDERECO_PESSOAL:
+                valor = OMITIDO
+            elif valor and campo_cadastro in ("email", "telefone", "whatsapp"):
+                mascarado = str(mascarar_valor(valor, campo_cadastro))
+                valor = mascarado if mascarado != valor else OMITIDO
+            if valor or (campo_cadastro is not None and chave in p):
+                partes.append(f"{chave}: {valor or '—'}")
     if item.tipo == "divergencia_receita" and isinstance(campos := p.get("campos"), dict):
         for campo in ("nome", "cidade", "bairro"):
             if isinstance(par := campos.get(campo), dict):
