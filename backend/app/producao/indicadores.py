@@ -709,17 +709,23 @@ def comparativo(
         if cartao_base is not None
         else sum(linha.valor_atual for linha in linhas)
     )
-    cheio_valores = [
-        linha.valor_anterior_cheio for linha in linhas if linha.valor_anterior_cheio is not None
-    ]
-    valor_cheio = sum(cheio_valores) if cheio_valores else None
-    atual_cheio = sum(
-        linha.valor_atual for linha in linhas if linha.valor_anterior_cheio is not None
-    )
-    # "% do ano cheio" no mesmo conjunto do cartão: com o total do grupo, o fechamento do grupo
-    g_cheio = q.grupo(db, cheio, "ano", produto) if cartao_grupo and cheio is not None else None
-    if g_cheio and g_cheio.get("realizado") is not None:
-        valor_cheio, atual_cheio = float(g_cheio["realizado"]), cartao_atual
+    # "% do ano cheio" no mesmo conjunto do cartão: com o total do grupo, só o fechamento do grupo
+    if cartao_grupo:
+        g_cheio = q.grupo(db, cheio, "ano", produto) if cheio is not None else None
+        valor_cheio = (
+            float(g_cheio["realizado"])
+            if g_cheio and g_cheio.get("realizado") is not None
+            else None
+        )
+        atual_cheio = cartao_atual
+    else:
+        cheio_valores = [
+            linha.valor_anterior_cheio for linha in linhas if linha.valor_anterior_cheio is not None
+        ]
+        valor_cheio = sum(cheio_valores) if cheio_valores else None
+        atual_cheio = sum(
+            linha.valor_atual for linha in linhas if linha.valor_anterior_cheio is not None
+        )
     mes_atual = {chave: q.principais(rows, produto) for chave, rows in q.agrupar(mensal).items()}
     total_mes = q.soma([r for rows in mes_atual.values() for r in rows], "realizado")
     mes_pares: list[tuple[float, float]] = []
