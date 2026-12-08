@@ -8505,9 +8505,7 @@
           "utm_source": {
             "anyOf": [
               {
-                "type": "string",
-                "maxLength": 40,
-                "pattern": "^[a-z0-9_.-]+$"
+                "type": "string"
               },
               {
                 "type": "null"
