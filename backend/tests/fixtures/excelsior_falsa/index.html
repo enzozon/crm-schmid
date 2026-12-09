@@ -188,6 +188,8 @@ $("#documento").addEventListener("change", async () => {
     $("#btnSair").classList.remove("oculto");
     return;
   }
+  // como o site real: documento validado abre sessão e mostra "Sair" também no cadastro novo
+  $("#btnSair").classList.remove("oculto");
   const cartao = await api("cartao-cnpj", {cnpj});
   const susep = await api("susep-cnpj", {cnpj});
   $("#camposDinamicos").innerHTML =

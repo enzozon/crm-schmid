@@ -34,8 +34,8 @@ seriam enviados) com um hash imutável. Confirmar e finalizar ficam para a F4b.
    - `existe = true`: para sem preencher mais nada e marca `ja_cadastrado` ("já cadastrado —
      conferir").
    - Resposta ilegível: `revisao_manual` (`modo_incerto`).
-   - "Atualize seus dados" ou o botão "Sair" visíveis (conferido depois do CNPJ e de novo no
-     fim): `revisao_manual` (`modo_atualizar`).
+   - Título "Atualize seus dados" visível (conferido depois do CNPJ e de novo no fim):
+     `revisao_manual` (`modo_atualizar`). O botão "Sair" não conta (ver adendo de 09/12).
 5. **Preenchimento:**
    - **Etapa 1:** dados do pedido (CNPJ, razão social, SUSEP, endereço).
    - **Etapa 2:**
@@ -197,7 +197,9 @@ existe"; o robô não: cai em `revisao_manual/modo_incerto`.
 
 **Barreiras ajustadas:**
 - Modo atualizar: o parágrafo fixo "Atualize seus dados." agora aparece também no cadastro
-  novo; só conta o título (heading) com esse texto ou o "Sair" (`#btnSair`, link ou botão).
+  novo; só conta o título (heading) com esse texto. O "Sair" (`#btnSair`) deixou de contar:
+  o site abre sessão (`api/login`) e mostra "Sair" para todo documento validado na SUSEP, novo
+  ou existente (primeiro teste real, 09/12, deu falso `modo_atualizar` com `exists = false`).
 - PIS/INSS ou dependentes visíveis na etapa 3 = o site tratou o documento como CPF:
   `revisao_manual/modo_cpf`.
 
