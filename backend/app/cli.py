@@ -17,6 +17,7 @@ uv run python -m app.cli base-corretores aplicar-revisao <xlsx> --tenant <id> --
 uv run python -m app.cli base-corretores adotar-receita --tenant <id>  (Q26, em lote)
 uv run python -m app.cli base-corretores aplicar-regras --tenant <id>  (Q14, Q27, Q31)
 uv run python -m app.cli base-corretores fechar-ausentes --seguradoras a,b --tenant <id>  (Q38)
+uv run python -m app.cli cadastros conciliar-base --tenant <slug|id> [--dry-run]  (017l)
 
 Atômico e único: auth_criar_primeiro_gestor usa pg_advisory_xact_lock e recusa se já existir
 qualquer gestor; cria o inquilino Schmid se faltar. Só o operador roda: conecta como crm_owner
@@ -55,6 +56,7 @@ from app.base_corretores.regras import aplicar_regras, fechar_ausentes
 from app.base_corretores.resolver_nome import buscar_susep_nome, resolver_registros
 from app.base_corretores.revisao import aplicar_revisao_xlsx, gerar_revisao_xlsx
 from app.base_corretores.susep import cruzar_susep
+from app.cadastros.conciliar_base import conciliar_base
 from app.cadastros.importador import importar_historico
 from app.db import make_app_engine, sqlalchemy_url
 from app.logs import configurar_logs
@@ -987,7 +989,14 @@ def main(argv: list[str] | None = None) -> int:
     historico.add_argument("--mapa", required=True, type=Path)
     historico.add_argument("--relatorio", required=True, type=Path)
     historico.add_argument("--dry-run", action="store_true")
+    conciliar = acoes_cadastro.add_parser(
+        "conciliar-base", help="status dos pares importados a partir da base de corretores"
+    )
+    conciliar.add_argument("--tenant", required=True)
+    conciliar.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
+    if args.comando == "cadastros" and args.acao == "conciliar-base":
+        return conciliar_base(get_settings().migration_database_url, args.tenant, args.dry_run)
     if args.comando == "cadastros":
         return importar_historico(
             get_settings().migration_database_url,
