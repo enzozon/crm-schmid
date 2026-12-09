@@ -3630,8 +3630,8 @@ export interface components {
             pedido_id: string;
             /** Razao Social */
             razao_social: string;
-            /** Cnpj Mascarado */
-            cnpj_mascarado: string;
+            /** Cnpj */
+            cnpj: string;
             /** Comercial */
             comercial: string | null;
             /** Sem Producao */

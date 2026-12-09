@@ -29,7 +29,7 @@ def test_matriz_agrupa_pares_filtra_e_isola(
         assert len(dados["seguradoras"]) == 13
         assert "bradesco" in dados["seguradoras"]
         assert dados["total"] == 2
-        assert all(linha["cnpj_mascarado"] != CNPJ_A for linha in dados["itens"])
+        assert CNPJ_A in {linha["cnpj"] for linha in dados["itens"]}  # completo (pedido do usuário)
         linha = next(x for x in dados["itens"] if x["pedido_id"] == str(cadastro[0]))
         assert linha["sem_producao"] is False
         assert linha["pares"]["excelsior"] == {

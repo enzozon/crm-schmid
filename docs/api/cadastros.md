@@ -54,7 +54,7 @@ seguradora e estado e as opções de filtro por comercial.
 
 **Resposta.** `200` com `itens`, `total`, `seguradoras`,
 `totais_por_seguradora` e `comerciais`. Cada item tem `pedido_id`,
-`razao_social`, `cnpj_mascarado`, `comercial`, `pares` e `sem_producao`.
+`razao_social`, `cnpj` (completo, só dígitos), `comercial`, `pares` e `sem_producao`.
 O booleano `sem_producao` segue o critério do cartão “Sem produção”.
 A corretora vinculada deve ter parceria vigente, cadastro concluído
 e nenhuma apólice em importações ativas cuja competência intersecte os

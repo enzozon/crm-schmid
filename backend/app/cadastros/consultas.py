@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session
 
 from app.cadastros import schemas as s
 from app.cadastros.dashboard import SEM_PRODUCAO, hoje
-from app.corretores.schemas import mascarar_documento
 
 COLUNAS_PAR = """
     id, pedido_id, seguradora, cnpj, status, responsavel_id, protocolo_seguradora,
@@ -179,11 +178,7 @@ def acompanhamento(db: Session, filtros: s.FiltrosAcompanhamento) -> s.Acompanha
         .mappings()
         .one()
     )
-    itens = [
-        {**linha, "cnpj_mascarado": mascarar_documento(linha["cnpj"])}
-        for linha in resultado["itens"]
-    ]
-    return s.Acompanhamento.model_validate({**resultado, "itens": itens})
+    return s.Acompanhamento.model_validate(resultado)
 
 
 def detalhe(db: Session, id: UUID, *, pode_ver_aceite: bool) -> s.Pedido | None:

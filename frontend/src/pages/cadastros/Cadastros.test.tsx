@@ -173,7 +173,7 @@ function mockApi({
         itens: combina ? [{
           pedido_id: PEDIDO_ID,
           razao_social: 'Corretora Fictícia',
-          cnpj_mascarado: '11.***.***/0001-**',
+          cnpj: '11444777000161',
           comercial: 'Comercial Teste',
           sem_producao: true,
           pares: {
@@ -1098,7 +1098,7 @@ describe('Cadastros — acompanhamento', () => {
     expect(within(tabela).queryByRole('columnheader', { name: /Swiss Re/i })).not.toBeInTheDocument();
     expect(within(tabela).getByRole('img', { name: 'Bradesco' })).toHaveAttribute('src', '/seguradoras/bradesco.svg');
     expect(within(tabela).getByText('Bradesco', { selector: '.acomp-th-seguradora-nome' })).toBeInTheDocument();
-    expect(within(tabela).getByText('11.***.***/0001-**')).toBeInTheDocument();
+    expect(within(tabela).getByText('11.444.777/0001-61')).toBeInTheDocument();
     expect(within(tabela).getByText('0/13', { selector: '.acomp-progresso-fracao' })).toBeInTheDocument();
     expect(within(tabela).getByText('31d')).toBeInTheDocument();
     expect(within(tabela).getByText('0 prod.')).toHaveAttribute('title', 'Sem produção há 30 dias');

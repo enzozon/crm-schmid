@@ -4,6 +4,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
 import { ModalDialog } from '../../components/ModalDialog';
 import { IconSearch } from '../../components/Icons';
+import { formatarCnpj } from '../../utils/documentos';
 import { SeguradoraLogoBox } from '../../components/baseCorretores/SeguradoraHeader';
 import { MOTIVOS_RECUSA, MudarStatusDialog } from '../../components/cadastros/dialogos';
 import {
@@ -418,7 +419,7 @@ function Matriz({ visao }: { visao: Visao }) {
                   <th scope="row" className="acomp-fixa acomp-corretora">
                     <span className="acomp-corretora-nome" title={linha.razao_social}>{linha.razao_social}</span>
                     <span className="acomp-corretora-meta">
-                      <span className="acomp-mono">{linha.cnpj_mascarado}</span>
+                      <span className="acomp-mono">{formatarCnpj(linha.cnpj)}</span>
                       {linha.comercial && <span>· {linha.comercial}</span>}
                       {linha.sem_producao && (
                         <span className="acomp-selo-sem-producao" title="Sem produção há 30 dias">0 prod.</span>
@@ -480,7 +481,7 @@ function ListaMovel({ visao }: { visao: Visao }) {
             <div>
               <h2 className="acomp-m-nome">{linha.razao_social}</h2>
               <div className="acomp-corretora-meta">
-                <span className="acomp-mono">{linha.cnpj_mascarado}</span>
+                <span className="acomp-mono">{formatarCnpj(linha.cnpj)}</span>
                 {linha.comercial && <span>· {linha.comercial}</span>}
                 {linha.sem_producao && (
                   <span className="acomp-selo-sem-producao" title="Sem produção há 30 dias">0 prod.</span>
