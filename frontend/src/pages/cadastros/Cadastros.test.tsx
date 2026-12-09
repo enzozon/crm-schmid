@@ -832,6 +832,43 @@ describe('Cadastros — robô Excelsior (spec 017i)', () => {
     ).toBe(true);
   });
 
+  it('acompanha a fila até a prévia ficar pronta e para de consultar', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let disparado = false;
+      let leituras = 0;
+      const spy = await abrirPedido({
+        papel: 'administrativo',
+        detalhe: pronto('administrativo'),
+        robo: () => {
+          disparado = true;
+          return json({ id: EXECUCAO.id }, 201);
+        },
+        previa: () => {
+          if (!disparado) return json(null);
+          leituras += 1;
+          return json(
+            leituras < 3 ? { ...EXECUCAO, situacao: 'pendente', previa: null, previa_sha256: null } : EXECUCAO,
+          );
+        },
+      });
+      fireEvent.click(await screen.findByRole('button', { name: 'Disparar (preparar)' }));
+      expect(await screen.findByText('Na fila')).toBeInTheDocument();
+      const pedidos = () => spy.mock.calls.filter(([url]) => String(url).endsWith(`/pedidos/${PEDIDO_ID}`)).length;
+      const pedidosAntes = pedidos();
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(screen.getByText('Na fila')).toBeInTheDocument();
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(await screen.findByText('Prévia pronta')).toBeInTheDocument();
+      await waitFor(() => expect(pedidos()).toBeGreaterThan(pedidosAntes));
+      const total = leituras;
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(leituras).toBe(total);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('mostra a prévia como será enviada, sem botão de finalizar', async () => {
     await abrirPedido({ papel: 'gestor', detalhe: pronto('gestor'), previa: () => json(EXECUCAO) });
     expect(await screen.findByText('Prévia pronta')).toBeInTheDocument();
@@ -952,8 +989,9 @@ describe('Cadastros — confirmar envio e reconciliar (spec 017j)', () => {
       finalizacao: () => json(FINALIZACAO),
       reconciliar: () => json({}, 200),
     });
-    expect(await screen.findByText('Envio indeterminado')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Reconciliar' }));
+    const robo = await screen.findByLabelText('Robô Excelsior');
+    expect(await within(robo).findByText('Envio indeterminado')).toBeInTheDocument();
+    fireEvent.click(within(robo).getByRole('button', { name: 'Reconciliar' }));
     const dialogo = await screen.findByRole('dialog');
     fireEvent.click(within(dialogo).getByLabelText(/Não foi enviado/));
     fireEvent.click(within(dialogo).getByRole('button', { name: 'Reconciliar' }));
@@ -969,6 +1007,22 @@ describe('Cadastros — confirmar envio e reconciliar (spec 017j)', () => {
       expect(enviado).toContain('pronto_para_envio');
     });
     expect(enviado).toContain('não chegou');
+  });
+
+  it('mostra "Reconciliar" se a execução segue indeterminada, mesmo com o par já pronto para envio', async () => {
+    await abrirPedido({ papel: 'gestor', detalhe: pronto('gestor'), finalizacao: () => json(FINALIZACAO) });
+    const robo = await screen.findByLabelText('Robô Excelsior');
+    expect(await within(robo).findByRole('button', { name: 'Reconciliar' })).toBeInTheDocument();
+  });
+
+  it('esconde "Reconciliar" depois que a execução foi reconciliada', async () => {
+    await abrirPedido({
+      papel: 'gestor',
+      detalhe: pronto('gestor'),
+      finalizacao: () => json({ ...FINALIZACAO, reconciliada_em: '2026-12-08T11:00:00Z' }),
+    });
+    expect(await screen.findByText(/reconciliado em/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reconciliar' })).toBeNull();
   });
 
   it('configuração: gestor desliga o envio real e vê as canceladas', async () => {

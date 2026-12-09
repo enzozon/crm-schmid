@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ApiError } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
 import { mensagemErro } from '../../components/cadastros/dialogos';
@@ -83,6 +83,9 @@ const RECUSA_ENVIO: Record<RecusaEnvio, string> = {
   transicao_invalida: 'O par precisa estar em "Pronto para envio".',
 };
 
+const POLL_INICIAL_MS = 3000;
+const POLL_MAXIMO_MS = 30000;
+
 function valorTexto({ valor: v }: CampoPrevia) {
   if (typeof v === 'boolean') return v ? 'Sim' : 'Não';
   if (Array.isArray(v)) return v.length > 0 ? v.join(', ') : '—';
@@ -154,6 +157,42 @@ export function RoboExcelsior({
 
   const ativo = execucao?.situacao === 'pendente' || execucao?.situacao === 'rodando';
   const enviando = envio?.situacao === 'pendente' || envio?.situacao === 'rodando';
+  const emAndamento = ativo || enviando;
+
+  // Enquanto o robô trabalha, relê a execução com backoff; para ao sair da tela ou num estado final.
+  useEffect(() => {
+    if (!emAndamento) return;
+    const controller = new AbortController();
+    let atraso = POLL_INICIAL_MS;
+    let timer: ReturnType<typeof setTimeout>;
+    const agendar = () => {
+      timer = setTimeout(() => {
+        void carregar(controller.signal).then(() => {
+          if (controller.signal.aborted) return;
+          atraso = Math.min(atraso * 2, POLL_MAXIMO_MS);
+          agendar();
+        });
+      }, atraso);
+    };
+    agendar();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [emAndamento, carregar]);
+
+  // Ao terminar, o robô pode ter mudado o status do par: recarrega o pedido.
+  const estavaEmAndamento = useRef(false);
+  useEffect(() => {
+    if (estavaEmAndamento.current && !emAndamento) onRecarregar?.();
+    estavaEmAndamento.current = emAndamento;
+  }, [emAndamento, onRecarregar]);
+
+  // A reconciliação depende da execução, não do status do par (que pode ter sido mudado à mão).
+  const podeReconciliar =
+    gestor &&
+    (status === 'envio_indeterminado' ||
+      (envio?.situacao === 'envio_indeterminado' && !envio.reconciliada_em));
   const previaValida =
     execucao?.situacao === 'previa_pronta' && !execucao.invalidada && !execucao.expirada;
   const podeConfirmar =
@@ -215,7 +254,7 @@ export function RoboExcelsior({
             Confirmar envio
           </button>
         ) : null}
-        {gestor && status === 'envio_indeterminado' ? (
+        {podeReconciliar ? (
           <button type="button" className="btn btn-primary btn-sm" onClick={() => setDialogo('reconciliar')}>
             Reconciliar
           </button>
