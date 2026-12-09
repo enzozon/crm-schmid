@@ -2,8 +2,10 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { getIniciais, isPapelInterno, PAPEL_LABEL, podeGerirCarteira } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { useTheme } from '../hooks/useTheme';
+import { useResumoAlertas } from './alertas/alertas';
 import { Link, useRouter } from '../router';
 import {
+  IconAlert,
   IconBarChart,
   IconBriefcase,
   IconCheck,
@@ -103,6 +105,8 @@ export function AppShell({ sectionTitle, wide = false, children }: AppShellProps
     };
   }, [userMenuOpen]);
 
+  const resumoAlertas = useResumoAlertas(isPapelInterno(user?.papel));
+
   if (!user) {
     return null;
   }
@@ -133,6 +137,8 @@ export function AppShell({ sectionTitle, wide = false, children }: AppShellProps
     location.pathname === '/auditoria' || location.pathname === '/auditoria/';
   const isApisRoute =
     location.pathname === '/apis' || location.pathname.startsWith('/apis/');
+  const isAlertasRoute =
+    location.pathname === '/alertas' || location.pathname.startsWith('/alertas/');
   const initials = getIniciais(user.nome);
   const papelLabel = PAPEL_LABEL[user.papel];
 
@@ -265,6 +271,29 @@ export function AppShell({ sectionTitle, wide = false, children }: AppShellProps
                       >
                         {IconDocument}
                         <span className="nav-label">Cadastros</span>
+                      </Link>
+                    </li>
+                    <li>
+                      <Link
+                        to="/alertas"
+                        className="nav-item"
+                        aria-current={isAlertasRoute ? 'page' : undefined}
+                        onClick={() => setMobileMenuOpen(false)}
+                      >
+                        {IconAlert}
+                        <span className="nav-label">Alertas</span>
+                        {resumoAlertas && resumoAlertas.abertos > 0 ? (
+                          <span
+                            className={
+                              resumoAlertas.urgentes > 0 ? 'nav-contador nav-contador-urgente' : 'nav-contador'
+                            }
+                            aria-label={`${resumoAlertas.abertos} abertos${
+                              resumoAlertas.urgentes > 0 ? `, ${resumoAlertas.urgentes} urgentes` : ''
+                            }`}
+                          >
+                            {resumoAlertas.abertos}
+                          </span>
+                        ) : null}
                       </Link>
                     </li>
                   </>
