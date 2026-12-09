@@ -1158,6 +1158,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cadastros/acompanhamento": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Listar Acompanhamento */
+        get: operations["listar_acompanhamento_cadastros_acompanhamento_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/cadastros/pedidos/{id}": {
         parameters: {
             query?: never;
@@ -1739,6 +1756,19 @@ export interface components {
             /** Versao */
             versao: string;
         };
+        /** Acompanhamento */
+        Acompanhamento: {
+            /** Itens */
+            itens: components["schemas"]["LinhaAcompanhamento"][];
+            /** Total */
+            total: number;
+            /** Seguradoras */
+            seguradoras: string[];
+            /** Totais Por Seguradora */
+            totais_por_seguradora: components["schemas"]["TotalStatus"][];
+            /** Comerciais */
+            comerciais: components["schemas"]["ComercialAcompanhamento"][];
+        };
         /** AlertaProducao */
         AlertaProducao: {
             /** Corretor Id */
@@ -1919,6 +1949,21 @@ export interface components {
             /** Nome */
             nome: string;
         };
+        /** CelulaAcompanhamento */
+        CelulaAcompanhamento: {
+            /**
+             * Par Id
+             * Format: uuid
+             */
+            par_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pendente" | "solicitado" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
+            /** Dias No Status */
+            dias_no_status: number;
+        };
         /** CepSaida */
         CepSaida: {
             /** Cep */
@@ -1981,6 +2026,16 @@ export interface components {
             resumo: {
                 [key: string]: components["schemas"]["ResumoFonteColeta"] | components["schemas"]["ResumoFonteColeta"][];
             } | null;
+        };
+        /** ComercialAcompanhamento */
+        ComercialAcompanhamento: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Nome */
+            nome: string;
         };
         /** ComparativoKpis */
         ComparativoKpis: {
@@ -3481,6 +3536,24 @@ export interface components {
             /** Itens */
             itens: number | null;
         };
+        /** LinhaAcompanhamento */
+        LinhaAcompanhamento: {
+            /**
+             * Pedido Id
+             * Format: uuid
+             */
+            pedido_id: string;
+            /** Razao Social */
+            razao_social: string;
+            /** Cnpj Mascarado */
+            cnpj_mascarado: string;
+            /** Comercial */
+            comercial: string | null;
+            /** Pares */
+            pares: {
+                [key: string]: components["schemas"]["CelulaAcompanhamento"];
+            };
+        };
         /** LinhaComparativo */
         LinhaComparativo: {
             /** Corretor Id */
@@ -3861,6 +3934,10 @@ export interface components {
              * Format: date-time
              */
             atualizado_em: string;
+            /** Motivo Recusa */
+            motivo_recusa?: ("documentacao_incompleta" | "restricao_cadastral" | "susep_irregular" | "fora_do_perfil" | "ja_cadastrada" | "outro") | null;
+            /** Motivo Recusa Texto */
+            motivo_recusa_texto?: string | null;
             /** Historico */
             historico: components["schemas"]["Historico"][];
         };
@@ -8459,6 +8536,7 @@ export interface operations {
                 desde?: string | null;
                 ate?: string | null;
                 q?: string | null;
+                dias_parado?: number | null;
                 pagina?: number;
             };
             header?: never;
@@ -8474,6 +8552,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ListaPares"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    listar_acompanhamento_cadastros_acompanhamento_get: {
+        parameters: {
+            query?: {
+                status?: ("pendente" | "solicitado" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado") | null;
+                seguradora?: string | null;
+                desde?: string | null;
+                ate?: string | null;
+                q?: string | null;
+                dias_parado?: number | null;
+                pagina?: number;
+                comercial?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Acompanhamento"];
                 };
             };
             /** @description Unauthorized */

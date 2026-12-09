@@ -19,20 +19,46 @@ export interface FiltrosPares {
   desde?: string;
   ate?: string;
   q?: string;
+  dias_parado?: number;
   pagina: number;
 }
 
 export const POR_PAGINA = 50;
 
-export async function listarPares(filtros: FiltrosPares, signal?: AbortSignal): Promise<ListaPares> {
+function parametros(filtros: Record<string, unknown>): URLSearchParams {
   const params = new URLSearchParams();
   for (const [chave, valor] of Object.entries(filtros)) {
-    if (valor !== undefined && valor !== '') {
-      params.set(chave, String(valor));
-    }
+    if (valor !== undefined && valor !== '') params.set(chave, String(valor));
   }
-  const response = await apiFetch(`/cadastros/pares?${params.toString()}`, { signal });
+  return params;
+}
+
+export async function listarPares(filtros: FiltrosPares, signal?: AbortSignal): Promise<ListaPares> {
+  const response = await apiFetch(`/cadastros/pares?${parametros({ ...filtros })}`, { signal });
   return (await response.json()) as ListaPares;
+}
+
+export type Acompanhamento = Schemas['Acompanhamento'];
+export type CelulaAcompanhamento = Schemas['CelulaAcompanhamento'];
+export type LinhaAcompanhamento = Schemas['LinhaAcompanhamento'];
+export type DashboardCadastro = Schemas['DashboardCadastro'];
+export type FiltrosAcompanhamento = FiltrosPares & { comercial?: string };
+
+export async function listarAcompanhamento(
+  filtros: FiltrosAcompanhamento,
+  signal?: AbortSignal,
+): Promise<Acompanhamento> {
+  const response = await apiFetch(`/cadastros/acompanhamento?${parametros({ ...filtros })}`, { signal });
+  return (await response.json()) as Acompanhamento;
+}
+
+export async function lerDashboardCadastro(
+  filtros: Pick<FiltrosPares, 'desde' | 'ate' | 'seguradora'>,
+  signal?: AbortSignal,
+): Promise<DashboardCadastro> {
+  const { desde, ate, seguradora } = filtros;
+  const response = await apiFetch(`/cadastros/dashboard?${parametros({ de: desde, ate, seguradora })}`, { signal });
+  return (await response.json()) as DashboardCadastro;
 }
 
 export async function obterPedido(id: string, signal?: AbortSignal): Promise<Pedido> {

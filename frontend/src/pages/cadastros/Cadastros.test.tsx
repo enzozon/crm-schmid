@@ -166,6 +166,42 @@ function mockApi({
     if (url.endsWith('/auth/me')) {
       return json({ id: 'u-1', nome: 'Pessoa Teste', email: 'pessoa@exemplo.test', papel });
     }
+    if (url.includes('/cadastros/acompanhamento?')) {
+      const query = new URL(url, 'http://localhost').searchParams;
+      const combina = !query.has('q') || query.get('q') === 'fictícia';
+      return json({
+        itens: combina ? [{
+          pedido_id: PEDIDO_ID,
+          razao_social: 'Corretora Fictícia',
+          cnpj_mascarado: '11.***.***/0001-**',
+          comercial: 'Comercial Teste',
+          pares: {
+            excelsior: { par_id: PAR_ANALISE, status: 'em_analise', dias_no_status: 31 },
+            axa: { par_id: PAR_INDET, status: 'recusado', dias_no_status: 1 },
+          },
+        }] : [],
+        total: combina ? 1 : 0,
+        seguradoras: [
+          'bradesco', 'suhai', 'ezze', 'excelsior', 'justos', 'mapfre', 'pottencial',
+          'darwin', 'sompo', 'youse', 'zurich', 'axa', 'metlife',
+        ],
+        totais_por_seguradora: combina ? [{ seguradora: 'excelsior', status: 'em_analise', total: 1 }] : [],
+        comerciais: [{ id: 'u-2', nome: 'Comercial Teste' }],
+      });
+    }
+    if (url.includes('/cadastros/dashboard?')) {
+      return json({
+        funil_portal: {
+          taxas: { envio_sobre_landing: 0.25 },
+          totais: { abriu_landing: 12, comecou_cadastro: 6, enviou_cadastro: 3 },
+        },
+        pedidos: { novos: 3, duplicados: 0 },
+        tempo_ate_envio: { geral: { mediana_horas: 5, p90_horas: 8 } },
+        parados: { total: 1 },
+        corretoras_sem_producao: { total: 0 },
+        motivos_recusa: [{ motivo: 'fora_do_perfil', total: 1 }],
+      });
+    }
     if (url.includes('/cadastros/pares?')) {
       return json({
         itens: [
@@ -277,7 +313,7 @@ describe('Cadastros — telas internas (spec 017d)', () => {
   });
 
   it('lista pares com filtros, selo de duplicado e link no menu', async () => {
-    window.history.replaceState(null, '', '/cadastros');
+    window.history.replaceState(null, '', '/cadastros/pedidos');
     const spy = mockApi({ papel: 'comercial' });
     render(<App />);
 
@@ -513,7 +549,7 @@ describe('Cadastros — telas internas (spec 017d)', () => {
   it('404 no detalhe mostra não encontrado com link para a lista', async () => {
     renderPedido({ papel: 'gestor', detalhe: () => json({ detail: 'Não encontrado' }, 404) });
     expect(await screen.findByRole('heading', { name: 'Pedido não encontrado' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Pedidos recebidos' })).toHaveAttribute('href', '/cadastros');
+    expect(screen.getByRole('link', { name: 'Pedidos recebidos' })).toHaveAttribute('href', '/cadastros/pedidos');
   });
 
   it('401 no detalhe leva para /entrar', async () => {
@@ -1041,5 +1077,63 @@ describe('Cadastros — confirmar envio e reconciliar (spec 017j)', () => {
     render(<App />);
     expect(await screen.findByRole('heading', { name: 'Excelsior' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /envio real/ })).toBeNull();
+  });
+});
+
+
+describe('Cadastros — acompanhamento', () => {
+  it('renderiza as 13 seguradoras, os indicadores, o progresso e o rodapé', async () => {
+    mockApi({ papel: 'gestor' });
+    window.history.replaceState(null, '', '/cadastros');
+    render(<App />);
+
+    const tabela = await screen.findByRole('table', { name: 'Matriz por corretora e seguradora' });
+    expect(within(tabela).getAllByRole('columnheader')).toHaveLength(15);
+    expect(within(tabela).queryByRole('columnheader', { name: /Swiss Re/i })).not.toBeInTheDocument();
+    expect(within(tabela).getByText('11.***.***/0001-** · Comercial Teste')).toBeInTheDocument();
+    expect(within(tabela).getByText('0/13')).toBeInTheDocument();
+    expect(within(tabela).getByText('31d')).toBeInTheDocument();
+    expect(within(tabela).getByText('Totais por seguradora')).toBeInTheDocument();
+    expect(await screen.findByText('25%')).toBeInTheDocument();
+  });
+
+  it('aplica filtros e pesquisa a partir da primeira página', async () => {
+    const fetch = mockApi({ papel: 'gestor' });
+    window.history.replaceState(null, '', '/cadastros');
+    render(<App />);
+    await screen.findByRole('table');
+    fireEvent.change(screen.getByLabelText('Seguradora'), { target: { value: 'excelsior' } });
+    fireEvent.change(screen.getByLabelText('Dias parado'), { target: { value: '30' } });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Corretora ou CNPJ' }), {
+      target: { value: 'outra' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Buscar' }));
+    expect(await screen.findByText('Nenhum cadastro encontrado.')).toBeInTheDocument();
+    expect(fetch.mock.calls.some(([url]) => {
+      const query = new URL(String(url), 'http://localhost').searchParams;
+      return query.get('seguradora') === 'excelsior' && query.get('dias_parado') === '30'
+        && query.get('q') === 'outra' && query.get('pagina') === '1';
+    })).toBe(true);
+  });
+
+  it('abre o painel da célula com histórico, recusa e link para o pedido', async () => {
+    mockApi({
+      papel: 'gestor',
+      detalhe: () => json({
+        ...pedido('gestor'),
+        pares: [{ ...par(PAR_INDET, 'axa', 'recusado'), motivo_recusa: 'fora_do_perfil' }],
+      }),
+    });
+    window.history.replaceState(null, '', '/cadastros');
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Corretora Fictícia · AXA · Recusado' }));
+
+    const painel = screen.getByRole('dialog', { name: 'AXA' });
+    expect(await within(painel).findByText('Fora do perfil da seguradora')).toBeInTheDocument();
+    expect(within(painel).getByRole('list', { name: 'Histórico do par' })).toBeInTheDocument();
+    expect(within(painel).getByRole('link', { name: 'Abrir pedido' }))
+      .toHaveAttribute('href', `/cadastros/pedidos/${PEDIDO_ID}`);
+    fireEvent.click(within(painel).getByRole('button', { name: 'Fechar diálogo' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });

@@ -238,3 +238,353 @@
   justify-content: flex-end;
   gap: 8px;
 }
+
+.acomp-pagina {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.acomp-indicadores {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 10px;
+}
+
+.acomp-indicadores .surface-card {
+  padding: 14px;
+  gap: 6px;
+  align-items: flex-start;
+}
+
+.acomp-indicadores h2,
+.acomp-indicadores small {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.acomp-indicadores strong {
+  font-size: 24px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.acomp-filtros,
+.acomp-legenda,
+.acomp-periodos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: end;
+}
+
+.acomp-filtros label,
+.acomp-busca {
+  display: grid;
+  gap: 4px;
+}
+
+.acomp-busca > div,
+.acomp-par-status,
+.acomp-paginacao {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.acomp-busca .input {
+  min-width: 0;
+  width: 176px;
+}
+
+.acomp-filtros .select {
+  max-width: 174px;
+}
+
+.acomp-filtros input[type='date'] {
+  width: 135px;
+}
+
+.acomp-filtros input[type='number'] {
+  width: 100px;
+}
+
+.acomp-legenda {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 10px;
+}
+
+.acomp-legenda button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 5px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.acomp-legenda button[aria-pressed='true'] {
+  border-color: currentColor;
+  color: var(--text-primary);
+}
+
+.surface-card.acomp-matriz {
+  display: block;
+  padding: 0;
+  overflow-x: auto;
+}
+
+.acomp-matriz table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+  font-size: 12px;
+}
+
+.acomp-matriz :is(th, td) {
+  padding: 6px 3px;
+  text-align: center;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.acomp-matriz thead th {
+  border-top: 3px solid transparent;
+  background: var(--bg-surface-subtle);
+  white-space: nowrap;
+}
+
+.acomp-matriz tr > th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 170px;
+  max-width: 240px;
+  padding: 8px 10px;
+  background: var(--bg-surface);
+  text-align: left;
+  box-shadow: 1px 0 var(--border-subtle);
+}
+
+.acomp-matriz small {
+  display: block;
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+.acomp-matriz .acomp-progresso {
+  min-width: 76px;
+  padding-inline: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.acomp-progresso progress {
+  display: block;
+  width: 100%;
+  height: 7px;
+}
+
+.acomp-par {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  width: 100%;
+  padding: 2px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-subtle);
+  color: inherit;
+  cursor: pointer;
+}
+
+.acomp-par:hover,
+.acomp-par:focus-visible {
+  border-color: currentColor;
+}
+
+.acomp-par-secundario:not(:hover, :focus-visible) .badge {
+  opacity: 0.65;
+}
+
+.acomp-par .badge {
+  font-size: 10px;
+  padding-inline: 3px;
+  white-space: nowrap;
+}
+
+.acomp-parado {
+  position: absolute;
+  top: -5px;
+  right: 2px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  padding-inline: 4px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.acomp-sem-par {
+  color: var(--text-tertiary);
+}
+
+.acomp-chip-nome {
+  display: none;
+}
+
+.acomp-matriz tfoot {
+  background: var(--bg-surface-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.acomp-matriz tfoot :is(td, th) {
+  border-bottom: 0;
+}
+
+.acomp-paginacao {
+  justify-content: flex-end;
+}
+
+dialog.crm-dialog.crm-dialog-drawer {
+  inset: 0 0 0 auto;
+  margin: 0;
+  width: min(460px, 100vw);
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  border-radius: 0;
+}
+
+.crm-dialog-drawer .crm-dialog-body {
+  flex: 1;
+}
+
+@media (max-width: 640px) {
+  .acomp-pagina .producao-subnav-links {
+    flex-wrap: wrap;
+  }
+
+  .acomp-indicadores {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .surface-card.acomp-controles {
+    padding: 12px;
+  }
+
+  .acomp-filtros {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .acomp-busca {
+    grid-column: 1 / -1;
+  }
+
+  .acomp-filtros :is(.select, .input, input[type]) {
+    min-width: 0;
+    max-width: none;
+    width: 100%;
+  }
+
+  .acomp-periodos {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .acomp-periodos .btn {
+    padding-inline: 4px;
+  }
+
+  .surface-card.acomp-matriz {
+    border: 0;
+    background: transparent;
+  }
+
+  .acomp-matriz :is(table, tbody, tfoot) {
+    display: block;
+  }
+
+  .acomp-matriz thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+
+  .acomp-matriz tbody tr,
+  .acomp-matriz tfoot tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 10px;
+    margin-bottom: 8px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg);
+    background: var(--bg-surface);
+  }
+
+  .acomp-matriz :is(th, td) {
+    padding: 0;
+    border: 0;
+  }
+
+  .acomp-matriz tr > th:first-child {
+    position: static;
+    flex: 1;
+    min-width: 0;
+    max-width: none;
+    padding: 0;
+    box-shadow: none;
+  }
+
+  .acomp-matriz .acomp-progresso {
+    min-width: 52px;
+    padding: 0;
+  }
+
+  .acomp-matriz tbody tr::before {
+    content: '';
+    flex-basis: 100%;
+    order: 1;
+  }
+
+  .acomp-matriz .acomp-celula {
+    order: 2;
+  }
+
+  .acomp-matriz .acomp-sem-par,
+  .acomp-matriz tfoot td:empty {
+    display: none;
+  }
+
+  .acomp-matriz tfoot tr > th:first-child {
+    flex-basis: 100%;
+  }
+
+  .acomp-matriz tfoot td {
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    padding: 3px 5px;
+  }
+
+  .acomp-chip-nome {
+    display: inline;
+  }
+
+  .acomp-par {
+    min-height: 32px;
+    gap: 4px;
+    padding-inline: 5px;
+  }
+}
