@@ -1,6 +1,6 @@
 # Spec 019 — Saúde dos robôs
 
-- **Status:** rascunho
+- **Status:** aprovada (09/12/2026, usuário aceitou todas as propostas)
 - **Issue:** #185
 - **Tamanho (/maestro):** crítica — migração de banco, permissões/RLS e fila que dispara robôs de integração externa.
 - **Autor / data:** orquestrador (executor Claude) — 2026-12-09
@@ -128,10 +128,10 @@ Uma tela única para o gestor e o administrativo verem se cada robô está no ar
 - Botão de finalizar, de preparar em lote ou de envio em massa.
 - Histórico de batimentos (só o último fica guardado).
 
-## Decisões em aberto
-- **D-19-1:** quem consome o pedido manual do canário? Proposta: o worker Excelsior, no laço de 30 s, sem nova unit. Alternativa: um timer novo `crm-robo-canario-pedidos` de 2 min.
-- **D-19-2:** o pedido do Bradesco continua em `coletas_bradesco`? Proposta: sim. Alternativa: migrar para `robo_pedidos` e unificar a fila.
-- **D-19-3:** o texto técnico bruto do erro (canário e Bradesco) aparece na tela só para o gestor, ou fica só no log e na issue? Proposta: fica fora da tela (LGPD).
-- **D-19-4:** o backup aparece só para o gestor ou também para o administrativo? Proposta: para os dois, só estado e horários.
-- **D-19-5:** limites de "parado" da regra 2 (5 min / 10 min / 26 h). Confirmar ou ajustar.
-- **D-19-6:** ligar agora o timer `crm-robo-canario` (hoje desabilitado), para o cartão do canário não ficar `sem_dados`?
+## Decisões (aprovadas em 09/12/2026)
+- **D-19-1:** o worker Excelsior consome o pedido manual do canário no laço de 30 s, sem unit nova.
+- **D-19-2:** o pedido do Bradesco continua em `coletas_bradesco` (reusa `POST /coletas`).
+- **D-19-3:** o texto técnico bruto fica fora da tela e da API (LGPD); a tela mostra o código e o texto do catálogo, e o técnico fica no `journalctl`/issue.
+- **D-19-4:** backup visível para gestor e administrativo, só estado e horários.
+- **D-19-5:** "parado" com 5 min (worker Excelsior), 10 min de atraso (canário) e 26 h (Bradesco e backup).
+- **D-19-6:** ligar o timer `crm-robo-canario` na entrega (passo do deploy, feito pelo orquestrador).
