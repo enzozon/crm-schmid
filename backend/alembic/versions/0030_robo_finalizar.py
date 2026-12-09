@@ -13,7 +13,8 @@ Create Date: 2026-12-08
 - robo_alterar_ativacao: só gestor; liga/desliga envio_real_ativo (versionado e auditado);
   desligar cancela na hora as 'finalizar' pendentes sem intenção.
 - cadastro_reconciliar_envio: só gestor (D-F4b-1); envio_indeterminado -> enviado|pronto, com
-  observação; marca as execuções como reconciliadas, sem apagar nada.
+  observação; marca as execuções como reconciliadas, sem apagar nada. Par cancelado durante a
+  finalização também reconcilia: continua cancelado e o histórico registra o desfecho externo.
 - cadastro_ler_finalizacao / cadastro_canario: leituras para a tela.
 - cadastro_ler_previa passa a olhar só a etapa 'preparar'.
 - Do worker (só crm_owner): robo_registrar_intencao_clique, robo_concluir_finalizacao,
@@ -471,6 +472,8 @@ DECLARE
     v_papel public.papel_usuario := public.app_current_papel();
     v_par public.pedido_seguradoras;
     v_pendentes integer;
+    v_para public.status_pedido_seguradora;
+    v_obs text := 'reconciliação: ' || p_obs;
 BEGIN
     IF v_papel IS DISTINCT FROM 'gestor' THEN
         RAISE EXCEPTION 'só o gestor reconcilia' USING ERRCODE = '42501';
@@ -495,7 +498,10 @@ BEGIN
     END IF;
     WITH marcadas AS (
         UPDATE public.robo_execucoes
-           SET reconciliada_em = now(), reconciliada_por = v_usuario
+           SET reconciliada_em = now(), reconciliada_por = v_usuario,
+               protocolo_seguradora = CASE WHEN p_para = 'enviado'
+                   THEN coalesce(nullif(btrim(p_protocolo), ''), protocolo_seguradora)
+                   ELSE protocolo_seguradora END
          WHERE tenant_id = v_tenant AND par_id = p_par AND intencao_clique_em IS NOT NULL
            AND reconciliada_em IS NULL AND situacao <> 'enviado'
         RETURNING 1
@@ -504,19 +510,27 @@ BEGIN
     -- par já devolvido por cadastro_mudar_status (0017): só registra a reconciliação
     IF NOT (v_par.status = 'envio_indeterminado'
             OR (v_par.status = 'pronto_para_envio' AND p_para = 'pronto_para_envio'
-                AND v_pendentes > 0)) THEN
+                AND v_pendentes > 0)
+            OR (v_par.status = 'cancelado' AND v_pendentes > 0)) THEN
         RAISE EXCEPTION 'transição inválida' USING ERRCODE = '22023';
     END IF;
+    v_para := p_para;
+    -- par cancelado durante a finalização: continua cancelado; o histórico conta o desfecho
+    IF v_par.status = 'cancelado' THEN
+        v_para := 'cancelado';
+        v_obs := 'reconciliação (par cancelado; envio externo '
+                 || CASE WHEN p_para = 'enviado' THEN 'ocorreu' ELSE 'não ocorreu' END
+                 || '): ' || p_obs;
+    END IF;
     UPDATE public.pedido_seguradoras
-       SET status = p_para, atualizado_em = now(),
+       SET status = v_para, atualizado_em = now(),
            protocolo_seguradora = CASE WHEN p_para = 'enviado'
                THEN coalesce(nullif(btrim(p_protocolo), ''), protocolo_seguradora)
                ELSE protocolo_seguradora END
      WHERE tenant_id = v_tenant AND id = p_par;
     INSERT INTO public.pedido_historico
         (tenant_id, par_id, de, para, usuario_id, origem, observacao)
-    VALUES (v_tenant, p_par, v_par.status, p_para, v_usuario, 'interno',
-            'reconciliação: ' || p_obs);
+    VALUES (v_tenant, p_par, v_par.status, v_para, v_usuario, 'interno', v_obs);
     INSERT INTO public.auditoria_cadastro (tenant_id, usuario_id, acao, pedido_id, par_id,
                                            seguradora)
     VALUES (v_tenant, v_usuario, 'reconciliar_envio', v_par.pedido_id, p_par, v_par.seguradora);

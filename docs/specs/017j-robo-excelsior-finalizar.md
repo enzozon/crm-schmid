@@ -246,6 +246,7 @@ Trocar qualquer item exige migração/teste novos.
   - Ligar/desligar o envio real gera versão nova da config e, portanto, invalida prévias abertas (preparar de novo depois de ligar).
   - A checagem do canário confere a presença dos seletores das 3 etapas na mesma página (fora de produção, a página falsa), sem digitar, sem clicar e abortando qualquer requisição que não seja GET.
   - Reconciliar também aceita um par já devolvido a `pronto_para_envio` pela `cadastro_mudar_status` (0017) com execução não reconciliada: só registra a reconciliação e libera nova confirmação.
+  - Reconciliar também aceita um par `cancelado` entre a intenção de clique e a conclusão (o robô preserva o `cancelado` e deixa a execução `envio_indeterminado`). O par **continua `cancelado`** nos dois desfechos: a execução fica reconciliada (com `protocolo_seguradora` quando "enviado"), o histórico registra `cancelado → cancelado` com "envio externo ocorreu/não ocorreu" + observação, e a auditoria registra `reconciliar_envio`. Se o cadastro existe na seguradora, o gestor decide fora deste fluxo o que fazer com o par.
 - **Fora desta entrega (pendente):** evidência final (print) no storage e rota de download, "Marcar envio manual", "Testar agora" do canário pela tela e issue automática no GitHub.
 
 ## Fora do escopo

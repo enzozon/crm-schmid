@@ -482,6 +482,44 @@ def test_reconciliar_depois_de_mudar_status_pela_0017(
     assert exec_final(owner_engine)["reconciliada_em"] is not None
 
 
+@pytest.mark.parametrize("para", ["enviado", "pronto_para_envio"])
+def test_reconciliar_par_cancelado_durante_a_finalizacao(
+    confirmada: str, owner_engine: Engine, equipe: dict[str, Pessoa], para: str
+) -> None:
+    """Revisão #166: cancelado entre a intenção e a conclusão ainda reconcilia."""
+    gestor = interno(equipe["gestor"])
+
+    def cancela_e_some() -> str:
+        r = gestor.post(
+            f"/cadastros/pares/{confirmada}/status",
+            json={"para": "cancelado", "observacao": "cliente desistiu"},
+        )
+        assert r.status_code == 200, r.text
+        raise finalizar.Indeterminado("sem_protocolo")
+
+    site = Site(owner_engine, cancela_e_some)
+    assert finalizar.processar_um(owner_engine, site) == "envio_indeterminado"
+    assert status_par(owner_engine, confirmada) == ("cancelado", None)
+    url = f"/cadastros/pares/{confirmada}/reconciliar"
+    r = gestor.post(
+        url,
+        json={"para": para, "observacao": "Conferi na Excelsior.", "protocolo_seguradora": "EXC-9"},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["par"]["status"] == "cancelado"
+    historico = r.json()["historico"]
+    assert (historico["de"], historico["para"]) == ("cancelado", "cancelado")
+    desfecho = "envio externo ocorreu" if para == "enviado" else "envio externo não ocorreu"
+    assert desfecho in historico["observacao"] and "Conferi" in historico["observacao"]
+    linha = exec_final(owner_engine)
+    assert linha["situacao"] == "envio_indeterminado" and linha["reconciliada_em"] is not None
+    protocolo = "EXC-9" if para == "enviado" else None
+    assert linha["protocolo_seguradora"] == protocolo
+    assert status_par(owner_engine, confirmada) == ("cancelado", protocolo)
+    assert _auditoria(owner_engine, "reconciliar_envio") == 1
+    assert gestor.post(url, json={"para": para, "observacao": "de novo"}).status_code == 409
+
+
 def test_finalizacao_e_imutabilidade(
     indeterminado: str, owner_engine: Engine, equipe: dict[str, Pessoa]
 ) -> None:
