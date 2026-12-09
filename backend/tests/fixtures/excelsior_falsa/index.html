@@ -194,8 +194,8 @@ $("#documento").addEventListener("change", async () => {
   // como o site real: documento validado abre sessão e mostra "Sair" também no cadastro novo
   $("#btnSair").classList.remove("oculto");
   $("#camposDinamicos").innerHTML =
-    '<label>Razão Social * <input id="razaoSocial" name="razaoSocial"></label>' +
-    '<label>SUSEP * <input id="susep" name="susep"></label>' +
+    '<label>Razão Social * <input id="razaoSocial" name="razaoSocial" readonly></label>' +
+    '<label>SUSEP * <input id="susep" name="susep" readonly></label>' +
     '<label>Inscrição Municipal <input id="inscricaoMunicipal" name="inscricaoMunicipal"></label>';
   $("#razaoSocial").value = cartao.nome || "";
   $("#susep").value = susep.susep || "";
@@ -248,7 +248,13 @@ $("#banco").addEventListener("input", () => {
     lista.appendChild(item);
   }
 });
-$("#pixTipo").addEventListener("change", () => { $("#pixChave").readOnly = !$("#pixTipo").value; });
+$("#pixTipo").addEventListener("change", () => {
+  // como o site real: CPF/CNPJ preenche a chave com o documento e trava; os outros tipos liberam
+  const t = $("#pixTipo").value;
+  const doc = (t === "cpf" || t === "cnpj") ? $("#documento").value : "";
+  $("#pixChave").value = doc;
+  $("#pixChave").readOnly = !t || Boolean(doc);
+});
 
 $$(".accordion-button").forEach((b) =>
   b.addEventListener("click", () => $(b.dataset.bsTarget).classList.toggle("show")));

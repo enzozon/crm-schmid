@@ -49,7 +49,7 @@ LEASE_SEGUNDOS = 300
 MAX_TENTATIVAS = 3
 VALIDADE_PREVIA = "24 hours"
 TIMEOUT_MS = 15_000
-ESPERA_NOME_MS = 5_000
+ESPERA_NOME_MS = 15_000
 ESPECIALIDADE = re.compile(r"^esp_[a-z]+_\d+$")
 CONTATO = '[name="contatos[1][{}]"]'
 # Site novo (09/12): etapa 1 só o documento; a 2 tem empresa, endereço, contatos, assessoria e
@@ -339,7 +339,8 @@ def preencher_pagina(page: Page, snap: dict[str, Any]) -> list[dict[str, Any]]:
     except PlaywrightTimeout:
         raise Parada("revisao_manual", "segunda_etapa_nao_abriu") from None
 
-    # etapa 2: os campos da empresa aparecem depois da consulta do documento
+    # etapa 2: os campos da empresa aparecem depois da consulta do documento. O site preenche
+    # razão social, SUSEP e endereço (Receita/SUSEP) como somente leitura: vale o valor dele
     for campo, seletor in (
         ("razao_social", "#razaoSocial"),
         ("susep", "#susep"),
@@ -351,14 +352,23 @@ def preencher_pagina(page: Page, snap: dict[str, Any]) -> list[dict[str, Any]]:
         ("bairro", "#bairro"),
         ("cidade", "#cidade"),
     ):
-        page.fill(seletor, _texto(p.get(campo)))
-    page.select_option("#estado", value=_texto(p.get("uf")))
+        if page.is_editable(seletor):
+            page.fill(seletor, _texto(p.get(campo)))
+    if page.is_enabled("#estado"):
+        page.select_option("#estado", value=_texto(p.get("uf")))
     page.fill(CONTATO.format("nome"), _texto(p.get("contato_nome")))
-    page.select_option(CONTATO.format("tipo"), value=fixos["contato_tipo"])
+    # com CNPJ o site trava o 1º contato como "fiscal" (select desativado + hidden)
+    if page.is_enabled(CONTATO.format("tipo")):
+        page.select_option(CONTATO.format("tipo"), value=fixos["contato_tipo"])
     page.fill(CONTATO.format("email"), _texto(p.get("email")))
     page.fill(CONTATO.format("telefone"), _texto(p.get("telefone")))
     page.fill(CONTATO.format("whatsapp"), _texto(p.get("whatsapp")))
-    page.fill("#assessoriaDocumento", fixos["assessoria_documento"])
+    # digitado tecla a tecla: o campo tem máscara jQuery e só consulta o nome (cartao-cnpj)
+    # no evento "input" ao completar 14 dígitos; fill() direto passava pela máscara sem consultar
+    page.fill("#assessoriaDocumento", "")
+    page.locator("#assessoriaDocumento").press_sequentially(
+        "".join(c for c in fixos["assessoria_documento"] if c.isdigit()), delay=30
+    )
     page.press("#assessoriaDocumento", "Tab")
     try:  # o site preenche o nome sozinho; no teste de 07/12 ele ficou vazio
         page.wait_for_function(
@@ -402,7 +412,9 @@ def preencher_pagina(page: Page, snap: dict[str, Any]) -> list[dict[str, Any]]:
         page.fill("#digito", _texto(b.get("digito")))
     if b.get("pix_tipo"):
         page.select_option("#pixTipo", value=str(b["pix_tipo"]))
-        page.fill("#pixChave", _texto(b.get("pix_chave")))
+        # PIX tipo CPF/CNPJ: o site preenche a chave com o próprio documento e trava o campo
+        if page.is_editable("#pixChave"):
+            page.fill("#pixChave", _texto(b.get("pix_chave")))
     for alvo in fixos["especialidades"]:
         _marcar_especialidade(page, str(alvo))
     # a Ciência da Excelsior (aceite conferido antes) autoriza #termos
