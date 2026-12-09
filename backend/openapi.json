@@ -3656,6 +3656,406 @@
         }
       }
     },
+    "/alertas": {
+      "get": {
+        "tags": [
+          "alertas"
+        ],
+        "summary": "Listar",
+        "operationId": "listar_alertas_get",
+        "parameters": [
+          {
+            "name": "situacao",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "aberto",
+                    "visto",
+                    "tratado",
+                    "descartado",
+                    "resolvido"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Situacao"
+            }
+          },
+          {
+            "name": "tipo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "parada",
+                    "queda_mes_ano_anterior",
+                    "queda_acumulado_ano",
+                    "renovacao_baixa_auto",
+                    "renovacao_baixa_re",
+                    "renovacao_valor_alto",
+                    "sinistralidade_alta"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tipo"
+            }
+          },
+          {
+            "name": "urgencia",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "normal",
+                    "alta"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Urgencia"
+            }
+          },
+          {
+            "name": "competencia",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Competencia"
+            }
+          },
+          {
+            "name": "responsavel_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Responsavel Id"
+            }
+          },
+          {
+            "name": "limite",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limite"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaAlertas"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/alertas/resumo": {
+      "get": {
+        "tags": [
+          "alertas"
+        ],
+        "summary": "Resumo",
+        "operationId": "resumo_alertas_resumo_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResumoAlertas"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/alertas/limiares": {
+      "get": {
+        "tags": [
+          "alertas"
+        ],
+        "summary": "Limiares",
+        "operationId": "limiares_alertas_limiares_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Limiar"
+                  },
+                  "type": "array",
+                  "title": "Response Limiares Alertas Limiares Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/alertas/limiares/{tipo}": {
+      "put": {
+        "tags": [
+          "alertas"
+        ],
+        "summary": "Atualizar Limiar",
+        "operationId": "atualizar_limiar_alertas_limiares__tipo__put",
+        "parameters": [
+          {
+            "name": "tipo",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "parada",
+                "queda_mes_ano_anterior",
+                "queda_acumulado_ano",
+                "renovacao_baixa_auto",
+                "renovacao_baixa_re",
+                "renovacao_valor_alto",
+                "sinistralidade_alta"
+              ],
+              "type": "string",
+              "title": "Tipo"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlterarLimiar"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Limiar"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/alertas/recalcular": {
+      "post": {
+        "tags": [
+          "alertas"
+        ],
+        "summary": "Recalcular",
+        "operationId": "recalcular_alertas_recalcular_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Recalcular"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Dados"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultadoCalculo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/alertas/{id}": {
+      "patch": {
+        "tags": [
+          "alertas"
+        ],
+        "summary": "Atualizar",
+        "operationId": "atualizar_alertas__id__patch",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlterarSituacao"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertaComercial"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/portal/termo": {
       "get": {
         "tags": [
@@ -6621,6 +7021,184 @@
         ],
         "title": "Acompanhamento"
       },
+      "AlertaComercial": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "corretor": {
+            "$ref": "#/components/schemas/Identificacao"
+          },
+          "responsavel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Identificacao"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "parada",
+              "queda_mes_ano_anterior",
+              "queda_acumulado_ano",
+              "renovacao_baixa_auto",
+              "renovacao_baixa_re",
+              "renovacao_valor_alto",
+              "sinistralidade_alta"
+            ],
+            "title": "Tipo"
+          },
+          "urgencia": {
+            "type": "string",
+            "enum": [
+              "normal",
+              "alta"
+            ],
+            "title": "Urgencia"
+          },
+          "competencia": {
+            "type": "string",
+            "format": "date",
+            "title": "Competencia"
+          },
+          "vencimento": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vencimento"
+          },
+          "marco_dias": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Marco Dias"
+          },
+          "valor_atual": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valor Atual"
+          },
+          "valor_referencia": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valor Referencia"
+          },
+          "variacao": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variacao"
+          },
+          "limiar_aplicado": {
+            "$ref": "#/components/schemas/ConfiguracaoAplicada"
+          },
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "aberto",
+              "visto",
+              "tratado",
+              "descartado",
+              "resolvido"
+            ],
+            "title": "Situacao"
+          },
+          "motivo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "sazonal",
+                  "ja_em_tratativa",
+                  "corretora_encerrada",
+                  "dado_errado",
+                  "outro"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo"
+          },
+          "acao": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "ligou",
+                  "visitou",
+                  "enviou_proposta",
+                  "outro"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acao"
+          },
+          "gerado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Gerado Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "corretor",
+          "responsavel",
+          "tipo",
+          "urgencia",
+          "competencia",
+          "vencimento",
+          "marco_dias",
+          "valor_atual",
+          "valor_referencia",
+          "variacao",
+          "limiar_aplicado",
+          "situacao",
+          "motivo",
+          "acao",
+          "gerado_em"
+        ],
+        "title": "AlertaComercial"
+      },
       "AlertaProducao": {
         "properties": {
           "corretor_id": {
@@ -6680,6 +7258,81 @@
         ],
         "title": "AlertaProducao"
       },
+      "AlterarLimiar": {
+        "properties": {
+          "ativo": {
+            "type": "boolean",
+            "title": "Ativo"
+          },
+          "limiar": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limiar"
+          },
+          "base_minima": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Minima"
+          },
+          "janela_meses": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 24.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Janela Meses"
+          },
+          "marcos_dias": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer",
+                  "maximum": 365.0,
+                  "minimum": 1.0
+                },
+                "type": "array",
+                "maxItems": 365,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Marcos Dias"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "ativo"
+        ],
+        "title": "AlterarLimiar"
+      },
       "AlterarRobo": {
         "properties": {
           "envio_real_ativo": {
@@ -6693,6 +7346,60 @@
           "envio_real_ativo"
         ],
         "title": "AlterarRobo"
+      },
+      "AlterarSituacao": {
+        "properties": {
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "visto",
+              "tratado",
+              "descartado"
+            ],
+            "title": "Situacao"
+          },
+          "acao": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "ligou",
+                  "visitou",
+                  "enviou_proposta",
+                  "outro"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acao"
+          },
+          "motivo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "sazonal",
+                  "ja_em_tratativa",
+                  "corretora_encerrada",
+                  "dado_errado",
+                  "outro"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "situacao"
+        ],
+        "title": "AlterarSituacao"
       },
       "AlterarStatus": {
         "properties": {
@@ -8315,6 +9022,70 @@
           "valores_fixos"
         ],
         "title": "ConfigGestor"
+      },
+      "ConfiguracaoAplicada": {
+        "properties": {
+          "ativo": {
+            "type": "boolean",
+            "title": "Ativo"
+          },
+          "limiar": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limiar"
+          },
+          "base_minima": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Minima"
+          },
+          "janela_meses": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Janela Meses"
+          },
+          "marcos_dias": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Marcos Dias"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ativo",
+          "limiar",
+          "base_minima",
+          "janela_meses",
+          "marcos_dias"
+        ],
+        "title": "ConfiguracaoAplicada"
       },
       "ConfirmarEnvio": {
         "properties": {
@@ -12275,6 +13046,25 @@
         ],
         "title": "Historico"
       },
+      "Identificacao": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "nome"
+        ],
+        "title": "Identificacao"
+      },
       "ImportacaoItem": {
         "properties": {
           "id": {
@@ -12806,6 +13596,103 @@
         ],
         "title": "KpiProdutoPortal"
       },
+      "Limiar": {
+        "properties": {
+          "ativo": {
+            "type": "boolean",
+            "title": "Ativo"
+          },
+          "limiar": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limiar"
+          },
+          "base_minima": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Minima"
+          },
+          "janela_meses": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Janela Meses"
+          },
+          "marcos_dias": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Marcos Dias"
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "parada",
+              "queda_mes_ano_anterior",
+              "queda_acumulado_ano",
+              "renovacao_baixa_auto",
+              "renovacao_baixa_re",
+              "renovacao_valor_alto",
+              "sinistralidade_alta"
+            ],
+            "title": "Tipo"
+          },
+          "atualizado_por": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Atualizado Por"
+          },
+          "atualizado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Atualizado Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ativo",
+          "limiar",
+          "base_minima",
+          "janela_meses",
+          "marcos_dias",
+          "tipo",
+          "atualizado_por",
+          "atualizado_em"
+        ],
+        "title": "Limiar"
+      },
       "LinhaAcompanhamento": {
         "properties": {
           "pedido_id": {
@@ -13198,6 +14085,27 @@
         ],
         "title": "LinkDocumento",
         "description": "Caminho relativo \u00e0 API (ex.: /api + caminho); vale `expira_em_segundos`, uso \u00fanico."
+      },
+      "ListaAlertas": {
+        "properties": {
+          "itens": {
+            "items": {
+              "$ref": "#/components/schemas/AlertaComercial"
+            },
+            "type": "array",
+            "title": "Itens"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "itens",
+          "total"
+        ],
+        "title": "ListaAlertas"
       },
       "ListaCorretorasProducao": {
         "properties": {
@@ -15342,6 +16250,25 @@
         ],
         "title": "RankingCorretoraItem"
       },
+      "Recalcular": {
+        "properties": {
+          "competencia": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Competencia"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Recalcular"
+      },
       "ReceitaEntrada": {
         "properties": {
           "cnpj": {
@@ -15728,6 +16655,61 @@
           "nome"
         ],
         "title": "ResponsavelOut"
+      },
+      "ResultadoCalculo": {
+        "properties": {
+          "gerados": {
+            "type": "integer",
+            "title": "Gerados"
+          },
+          "atualizados": {
+            "type": "integer",
+            "title": "Atualizados"
+          },
+          "resolvidos": {
+            "type": "integer",
+            "title": "Resolvidos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "gerados",
+          "atualizados",
+          "resolvidos"
+        ],
+        "title": "ResultadoCalculo"
+      },
+      "ResumoAlertas": {
+        "properties": {
+          "por_tipo": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "parada",
+                "queda_mes_ano_anterior",
+                "queda_acumulado_ano",
+                "renovacao_baixa_auto",
+                "renovacao_baixa_re",
+                "renovacao_valor_alto",
+                "sinistralidade_alta"
+              ]
+            },
+            "type": "object",
+            "title": "Por Tipo"
+          },
+          "urgencia_alta": {
+            "type": "integer",
+            "title": "Urgencia Alta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "por_tipo",
+          "urgencia_alta"
+        ],
+        "title": "ResumoAlertas"
       },
       "ResumoFonteColeta": {
         "properties": {

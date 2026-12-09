@@ -403,6 +403,38 @@ def _publicavel_automaticamente(db: Session, tenant: UUID, previa: PreviaImporta
     return bool(confere and (ultima is None or previa.referencia >= ultima))
 
 
+def alertas_gerar(tenant: UUID, competencia: date | None) -> int:
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        with Session(engine) as session, session.begin():
+            session.execute(
+                text("SELECT set_config('app.tenant', :tenant, true)"), {"tenant": str(tenant)}
+            )
+            resultado = (
+                session.execute(
+                    text("SELECT * FROM alertas_gerar(:competencia)"), {"competencia": competencia}
+                )
+                .mappings()
+                .one()
+            )
+    except DBAPIError as erro:
+        codigo = getattr(erro.orig, "sqlstate", None)
+        mensagem = {
+            "AL409": "Cálculo já em andamento.",
+            "AL422": "Competência deve ser um mês fechado.",
+        }.get(codigo or "", "Falha de banco no cálculo de alertas.")
+        print(mensagem, file=sys.stderr)
+        return 1
+    finally:
+        engine.dispose()
+    print(json.dumps(dict(resultado)))
+    return 0
+
+
 def importar_producao(
     arquivo: Path,
     tenant: UUID,
@@ -925,6 +957,9 @@ def main(argv: list[str] | None = None) -> int:
     modo = importar.add_mutually_exclusive_group()
     modo.add_argument("--forcar-motivo")
     modo.add_argument("--automatico", action="store_true")
+    alertas = comandos.add_parser("alertas-gerar", help="recalcula alertas comerciais")
+    alertas.add_argument("--tenant", required=True, type=UUID)
+    alertas.add_argument("--competencia", metavar="AAAA-MM")
     iniciar = comandos.add_parser("coleta-iniciar", help="assume um pedido de coleta Bradesco")
     iniciar.add_argument("--tenant", required=True, type=UUID)
     iniciar.add_argument("--agenda", action="store_true")
@@ -1043,6 +1078,12 @@ def main(argv: list[str] | None = None) -> int:
         return importar_producao(
             args.arquivo, args.tenant, args.referencia, args.forcar_motivo, args.automatico
         )
+    if args.comando == "alertas-gerar":
+        try:
+            competencia = date.fromisoformat(f"{args.competencia}-01") if args.competencia else None
+        except ValueError:
+            alertas.error("--competencia deve ter o formato AAAA-MM")
+        return alertas_gerar(args.tenant, competencia)
     if args.comando == "coleta-iniciar":
         return coleta_cli(args.tenant, args.agenda)
     if args.comando == "coleta-finalizar":

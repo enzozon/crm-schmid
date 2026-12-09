@@ -192,3 +192,8 @@ Avisar o comercial quando uma corretora da sua carteira dá sinal de perda (qued
 | D-18-14 | Prêmio ≤ 0 | conta como "parada" | resolvida |
 | D-18-15 | Retenção | 24 meses | resolvida |
 | D-18-16 | Limiar de "valor alto" | prêmio ≥ R$ 20.000 ou top 5% da carteira, configurável por tenant | resolvida |
+
+## Notas da implementação do backend (t180)
+
+- As mutações passam por funções auditadas com validação de papel, carteira e transição. O papel `crm_app` recebe leitura com RLS e execução das funções públicas. A escrita direta fica restrita ao dono para que um grant por coluna não contorne o ciclo de vida.
+- A publicação manual e a automática disparam o cálculo por trigger dentro da transação, sem alterar scripts de coleta. Os critérios de geração dos alertas de renovação e sinistralidade ficam para a fase dos respectivos relatórios. O MVP valida a ordenação de alta urgência com alertas sintéticos.
