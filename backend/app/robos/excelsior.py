@@ -293,6 +293,15 @@ def _consultar_documento(page: Page, cnpj: str) -> None:
     conferir_cadastro_novo(page)
 
 
+def _avancar(page: Page, motivo: str) -> None:
+    """O site só libera "Próximo" com a etapa válida; desativado = faltou algum obrigatório."""
+    try:
+        page.wait_for_selector("#btnProximo:enabled", state="visible", timeout=5_000)
+    except PlaywrightTimeout:
+        raise Parada("revisao_manual", motivo) from None
+    page.click("#btnProximo")
+
+
 def _marcar_seguradoras(page: Page, rotulos: list[Any]) -> None:
     if not page.is_visible("#seguradorasDropdown"):
         page.click("#seguradorasDisplay")
@@ -322,9 +331,13 @@ def preencher_pagina(page: Page, snap: dict[str, Any]) -> list[dict[str, Any]]:
     b = snap.get("bancario") or {}
     fixos = snap["config"]["valores_fixos"]
 
-    # etapa 1
+    # etapa 1: com o documento validado na SUSEP o site abre sessão e vai sozinho para a etapa 2
+    # (goToStep(2) no cadastro.js); não há "Próximo" a clicar aqui
     _consultar_documento(page, p["cnpj"])
-    page.click("#btnProximo")
+    try:
+        page.wait_for_selector("#razaoSocial", state="visible")
+    except PlaywrightTimeout:
+        raise Parada("revisao_manual", "segunda_etapa_nao_abriu") from None
 
     # etapa 2: os campos da empresa aparecem depois da consulta do documento
     for campo, seletor in (
@@ -362,7 +375,7 @@ def preencher_pagina(page: Page, snap: dict[str, Any]) -> list[dict[str, Any]]:
     if detalhe := CONHECEU[fixos["conheceu"]]:
         page.fill(detalhe, fixos["conheceu_detalhe"])
     page.check("#semRedeSocial")
-    page.click("#btnProximo")
+    _avancar(page, "segunda_etapa_incompleta")
 
     # etapa 3: PIS/INSS e dependentes são só de CPF; visíveis = o site tratou como CPF
     page.wait_for_selector("#simplesNacionalSim", state="visible")

@@ -77,6 +77,8 @@ const MOTIVO: Record<string, string> = {
   outras_seguradoras_ausente: 'falta o texto de "Outras seguradoras" na configuração da Excelsior',
   especialidades_ausente: 'falta a lista de especialidades na configuração da Excelsior',
   seguradora_sem_robo: 'esta seguradora ainda não tem robô',
+  segunda_etapa_nao_abriu: 'o site não passou para a etapa 2 depois do CNPJ (a SUSEP pode ter recusado o documento)',
+  segunda_etapa_incompleta: 'o site não liberou "Próximo" na etapa 2: algum campo obrigatório ficou vazio ou inválido',
 };
 
 // mostra o código cru junto do texto, para facilitar o suporte
