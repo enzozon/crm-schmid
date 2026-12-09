@@ -954,6 +954,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/alertas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Listar */
+        get: operations["listar_alertas_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/alertas/resumo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Resumo */
+        get: operations["resumo_alertas_resumo_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/alertas/limiares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Limiares */
+        get: operations["limiares_alertas_limiares_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/alertas/limiares/{tipo}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Atualizar Limiar */
+        put: operations["atualizar_limiar_alertas_limiares__tipo__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/alertas/recalcular": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Recalcular */
+        post: operations["recalcular_alertas_recalcular_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/alertas/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Atualizar */
+        patch: operations["atualizar_alertas__id__patch"];
+        trace?: never;
+    };
     "/portal/termo": {
         parameters: {
             query?: never;
@@ -1787,6 +1889,56 @@ export interface components {
             /** Versao */
             versao: string;
         };
+        /** AlertaComercial */
+        AlertaComercial: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            corretor: components["schemas"]["Identificacao"];
+            responsavel: components["schemas"]["Identificacao"] | null;
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "parada" | "queda_mes_ano_anterior" | "queda_acumulado_ano" | "renovacao_baixa_auto" | "renovacao_baixa_re" | "renovacao_valor_alto" | "sinistralidade_alta";
+            /**
+             * Urgencia
+             * @enum {string}
+             */
+            urgencia: "normal" | "alta";
+            /**
+             * Competencia
+             * Format: date
+             */
+            competencia: string;
+            /** Vencimento */
+            vencimento: string | null;
+            /** Marco Dias */
+            marco_dias: number | null;
+            /** Valor Atual */
+            valor_atual: number | null;
+            /** Valor Referencia */
+            valor_referencia: number | null;
+            /** Variacao */
+            variacao: number | null;
+            limiar_aplicado: components["schemas"]["ConfiguracaoAplicada"];
+            /**
+             * Situacao
+             * @enum {string}
+             */
+            situacao: "aberto" | "visto" | "tratado" | "descartado" | "resolvido";
+            /** Motivo */
+            motivo: ("sazonal" | "ja_em_tratativa" | "corretora_encerrada" | "dado_errado" | "outro") | null;
+            /** Acao */
+            acao: ("ligou" | "visitou" | "enviou_proposta" | "outro") | null;
+            /**
+             * Gerado Em
+             * Format: date-time
+             */
+            gerado_em: string;
+        };
         /** AlertaProducao */
         AlertaProducao: {
             /** Corretor Id */
@@ -1810,10 +1962,35 @@ export interface components {
              */
             severidade: "bad" | "warn";
         };
+        /** AlterarLimiar */
+        AlterarLimiar: {
+            /** Ativo */
+            ativo: boolean;
+            /** Limiar */
+            limiar?: number | string | null;
+            /** Base Minima */
+            base_minima?: number | string | null;
+            /** Janela Meses */
+            janela_meses?: number | null;
+            /** Marcos Dias */
+            marcos_dias?: number[] | null;
+        };
         /** AlterarRobo */
         AlterarRobo: {
             /** Envio Real Ativo */
             envio_real_ativo: boolean;
+        };
+        /** AlterarSituacao */
+        AlterarSituacao: {
+            /**
+             * Situacao
+             * @enum {string}
+             */
+            situacao: "visto" | "tratado" | "descartado";
+            /** Acao */
+            acao?: ("ligou" | "visitou" | "enviou_proposta" | "outro") | null;
+            /** Motivo */
+            motivo?: ("sazonal" | "ja_em_tratativa" | "corretora_encerrada" | "dado_errado" | "outro") | null;
         };
         /** AlterarStatus */
         AlterarStatus: {
@@ -2276,6 +2453,19 @@ export interface components {
             valores_fixos: {
                 [key: string]: unknown;
             };
+        };
+        /** ConfiguracaoAplicada */
+        ConfiguracaoAplicada: {
+            /** Ativo */
+            ativo: boolean;
+            /** Limiar */
+            limiar: number | null;
+            /** Base Minima */
+            base_minima: number | null;
+            /** Janela Meses */
+            janela_meses: number | null;
+            /** Marcos Dias */
+            marcos_dias: number[] | null;
         };
         /** ConfirmarEnvio */
         ConfirmarEnvio: {
@@ -3410,6 +3600,16 @@ export interface components {
              */
             criado_em: string;
         };
+        /** Identificacao */
+        Identificacao: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Nome */
+            nome: string;
+        };
         /** ImportacaoItem */
         ImportacaoItem: {
             /**
@@ -3566,6 +3766,31 @@ export interface components {
             /** Itens */
             itens: number | null;
         };
+        /** Limiar */
+        Limiar: {
+            /** Ativo */
+            ativo: boolean;
+            /** Limiar */
+            limiar: number | null;
+            /** Base Minima */
+            base_minima: number | null;
+            /** Janela Meses */
+            janela_meses: number | null;
+            /** Marcos Dias */
+            marcos_dias: number[] | null;
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "parada" | "queda_mes_ano_anterior" | "queda_acumulado_ano" | "renovacao_baixa_auto" | "renovacao_baixa_re" | "renovacao_valor_alto" | "sinistralidade_alta";
+            /** Atualizado Por */
+            atualizado_por: string | null;
+            /**
+             * Atualizado Em
+             * Format: date-time
+             */
+            atualizado_em: string;
+        };
         /** LinhaComparativo */
         LinhaComparativo: {
             /** Corretor Id */
@@ -3648,6 +3873,13 @@ export interface components {
             caminho: string;
             /** Expira Em Segundos */
             expira_em_segundos: number;
+        };
+        /** ListaAlertas */
+        ListaAlertas: {
+            /** Itens */
+            itens: components["schemas"]["AlertaComercial"][];
+            /** Total */
+            total: number;
         };
         /** ListaCorretorasProducao */
         ListaCorretorasProducao: {
@@ -4293,6 +4525,11 @@ export interface components {
             /** Fonte */
             fonte: ("mapa_pdf" | "bi_xlsx" | "premio_aceito_xls" | "api_bradesco") | null;
         };
+        /** Recalcular */
+        Recalcular: {
+            /** Competencia */
+            competencia?: string | null;
+        };
         /** ReceitaEntrada */
         ReceitaEntrada: {
             /** Cnpj */
@@ -4430,6 +4667,24 @@ export interface components {
             id: string;
             /** Nome */
             nome: string;
+        };
+        /** ResultadoCalculo */
+        ResultadoCalculo: {
+            /** Gerados */
+            gerados: number;
+            /** Atualizados */
+            atualizados: number;
+            /** Resolvidos */
+            resolvidos: number;
+        };
+        /** ResumoAlertas */
+        ResumoAlertas: {
+            /** Por Tipo */
+            por_tipo: {
+                [key: string]: number;
+            };
+            /** Urgencia Alta */
+            urgencia_alta: number;
         };
         /** ResumoFonteColeta */
         ResumoFonteColeta: {
@@ -8007,6 +8262,294 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    listar_alertas_get: {
+        parameters: {
+            query?: {
+                situacao?: ("aberto" | "visto" | "tratado" | "descartado" | "resolvido") | null;
+                tipo?: ("parada" | "queda_mes_ano_anterior" | "queda_acumulado_ano" | "renovacao_baixa_auto" | "renovacao_baixa_re" | "renovacao_valor_alto" | "sinistralidade_alta") | null;
+                urgencia?: ("normal" | "alta") | null;
+                competencia?: string | null;
+                responsavel_id?: string | null;
+                limite?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListaAlertas"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resumo_alertas_resumo_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResumoAlertas"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    limiares_alertas_limiares_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Limiar"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    atualizar_limiar_alertas_limiares__tipo__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tipo: "parada" | "queda_mes_ano_anterior" | "queda_acumulado_ano" | "renovacao_baixa_auto" | "renovacao_baixa_re" | "renovacao_valor_alto" | "sinistralidade_alta";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlterarLimiar"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Limiar"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    recalcular_alertas_recalcular_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["Recalcular"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultadoCalculo"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    atualizar_alertas__id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlterarSituacao"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertaComercial"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

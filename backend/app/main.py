@@ -19,6 +19,7 @@ from starlette.datastructures import MutableHeaders
 from starlette.routing import Match
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.alertas.rotas import router as alertas_router
 from app.auth.deps import papel_da_sessao, token_do_cookie
 from app.auth.mfa import validar_config as validar_chaveiro_totp
 from app.auth.rotas import router as auth_router
@@ -438,6 +439,7 @@ app.include_router(usuarios_router)
 app.include_router(corretores_router)
 app.include_router(base_corretores_router)
 app.include_router(producao_router)
+app.include_router(alertas_router)
 app.include_router(portal_router)
 app.include_router(painel_router)
 app.include_router(cadastros_router)
