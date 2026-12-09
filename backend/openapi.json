@@ -13704,9 +13704,9 @@
             "type": "string",
             "title": "Razao Social"
           },
-          "cnpj_mascarado": {
+          "cnpj": {
             "type": "string",
-            "title": "Cnpj Mascarado"
+            "title": "Cnpj"
           },
           "comercial": {
             "anyOf": [
@@ -13718,6 +13718,10 @@
               }
             ],
             "title": "Comercial"
+          },
+          "sem_producao": {
+            "type": "boolean",
+            "title": "Sem Producao"
           },
           "pares": {
             "additionalProperties": {
@@ -13731,8 +13735,9 @@
         "required": [
           "pedido_id",
           "razao_social",
-          "cnpj_mascarado",
+          "cnpj",
           "comercial",
+          "sem_producao",
           "pares"
         ],
         "title": "LinhaAcompanhamento"

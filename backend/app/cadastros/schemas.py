@@ -224,8 +224,9 @@ class CelulaAcompanhamento(BaseModel):
 class LinhaAcompanhamento(BaseModel):
     pedido_id: UUID
     razao_social: str
-    cnpj_mascarado: str
+    cnpj: str
     comercial: str | None
+    sem_producao: bool
     pares: dict[str, CelulaAcompanhamento]
 
 
