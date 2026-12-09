@@ -90,7 +90,7 @@ class Manipulador(SimpleHTTPRequestHandler):
         cnpj = corpo.get("cnpj", "")
         resposta: dict[str, Any] = {"ok": True}
         if rota == "existe-cnpj":
-            resposta = {"existe": cnpj in self.server.cadastrados}
+            resposta = {"exists": cnpj in self.server.cadastrados}
         elif rota == "cartao-cnpj":
             nome = self.server.nome_assessoria if cnpj == ASSESSORIA else "Nome Ficticio Ltda"
             resposta = {"nome": nome}

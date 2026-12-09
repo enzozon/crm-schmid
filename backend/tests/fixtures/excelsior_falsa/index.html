@@ -3,9 +3,9 @@
   Página FALSA do cadastro de corretoras da Excelsior (specs 017i e 017j). Só para testes locais.
   Espelha os ids/names do formulário capturado em 09/12/2026 (3 etapas, #documento, select#estado,
   contatos[1][...], "Onde conheceu", redes sociais, PIS/INSS e dependentes só de CPF,
-  especialidades em acordeão, #btnProximo/#btnFinalizar). O JS do site real (cadastro.js) não veio
-  na captura: a consulta do documento (api/existe-cnpj) e os campos criados em #camposDinamicos
-  (#razaoSocial, #susep, #inscricaoMunicipal) são presumidos. Nada aqui veio do site real além
+  especialidades em acordeão, #btnProximo/#btnFinalizar). A consulta do documento (api/existe-cnpj,
+  resposta {"exists": bool}) e os campos criados em #camposDinamicos (#razaoSocial, #susep,
+  #inscricaoMunicipal) foram conferidos no cadastro.js do site real em 09/12. Nada aqui veio do site real além
   desses nomes. Só dados fictícios. A API (api/*) é a do servidor de teste.
   Depois de "Finalizar" (F4b) mostra a tela de protocolo ou de erro, conforme o servidor de teste.
 -->
@@ -181,7 +181,7 @@ function etapaValida(n) {  // validação mínima do site: obrigatórios novos d
 $("#documento").addEventListener("change", async () => {
   const cnpj = $("#documento").value.replace(/\D/g, "");
   const r = await api("existe-cnpj", {cnpj});
-  if (r.existe) {
+  if (r.exists) {
     // modo "atualizar cadastro": finalizar sobrescreveria o cadastro existente
     await api("login", {cnpj});
     $("#modoAtualizar").classList.remove("oculto");

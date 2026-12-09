@@ -190,10 +190,10 @@ O robô, a página falsa e o canário seguem agora a captura de 09/12 (página v
    (`#pixTipo` por valor: cpf/cnpj/email/telefone/aleatoria), especialidades em acordeão e
    `#termos`. O robô para antes de `#btnFinalizar`.
 
-**Limite da captura:** o JS de validação está em `assets/js/cadastro.js`, que não veio. O
-endpoint da consulta e os ids de `#camposDinamicos` são presumidos (os de 07/12). Se o site
-divergir, o robô cai em `revisao_manual` (`tela` ou `modo_incerto`), nunca preenche às cegas.
-Capturar o `cadastro.js` confirma ou corrige.
+**Conferido no `cadastro.js` (09/12):** a consulta é `POST /cadastrocorretorupd/api/existe-cnpj`
+e responde `{"exists": bool}` (não `existe`); `#razaoSocial`, `#susep` e `#inscricaoMunicipal`
+são criados em `#camposDinamicos`. Se o site responder erro HTTP, o próprio site trata como "não
+existe"; o robô não: cai em `revisao_manual/modo_incerto`.
 
 **Barreiras ajustadas:**
 - Modo atualizar: o parágrafo fixo "Atualize seus dados." agora aparece também no cadastro

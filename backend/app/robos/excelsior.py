@@ -85,7 +85,7 @@ TEXTOS = (
     (3, "pix_chave", "#pixChave"),
 )
 # criados pelo JS do site depois da consulta do documento (#camposDinamicos): o canário não os
-# procura no carregamento. Ids presumidos (o cadastro.js não veio na captura de 09/12).
+# procura no carregamento. Ids conferidos no cadastro.js do site (09/12).
 DINAMICOS = frozenset({"#razaoSocial", "#susep", "#inscricaoMunicipal"})
 CONTATO_TIPOS = ("comercial", "residencial")
 # valor do checkbox "Onde conheceu a Excelsior?" -> campo de detalhe que ele abre
@@ -281,7 +281,8 @@ def _consultar_documento(page: Page, cnpj: str) -> None:
         ) as resposta:
             page.fill("#documento", cnpj)
             page.press("#documento", "Tab")
-        existe = resposta.value.json().get("existe")
+        # o site responde {"exists": bool} (assets/js/cadastro.js, capturado em 09/12)
+        existe = resposta.value.json().get("exists")
     except PlaywrightTimeout:
         raise Parada("revisao_manual", "modo_incerto") from None
     except (PlaywrightError, ValueError, AttributeError):
