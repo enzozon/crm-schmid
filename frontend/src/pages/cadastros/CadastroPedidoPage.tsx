@@ -10,6 +10,7 @@ import {
   BancariosDialog,
   MudarStatusDialog,
 } from '../../components/cadastros/dialogos';
+import { EditarPedidoDialog } from '../../components/cadastros/EditarPedidoDialog';
 import {
   DuplicadoBadge,
   STATUS_LABEL,
@@ -69,7 +70,7 @@ function texto(valor: string | null | undefined): string {
 
 type Dialogo =
   | { tipo: 'status' | 'aviso'; parId: string }
-  | { tipo: 'bancarios' }
+  | { tipo: 'bancarios' | 'editar' }
   | null;
 
 export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
@@ -159,7 +160,7 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
   }
 
   const parAberto =
-    dialogo && dialogo.tipo !== 'bancarios'
+    dialogo && (dialogo.tipo === 'status' || dialogo.tipo === 'aviso')
       ? pedido.pares.find((p) => p.id === dialogo.parId) ?? null
       : null;
   // Um 409 pode levar o par a status final: aí o diálogo de status some.
@@ -203,6 +204,13 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
           </div>
           {podeEditar ? (
             <div className="detail-header-actions">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setDialogo({ tipo: 'editar' })}
+              >
+                Editar dados
+              </button>
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
@@ -341,6 +349,14 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
         <AvisoDialog
           par={parAberto}
           seguradoraNome={obterMarcaSeguradora(parAberto.seguradora).nome}
+          onClose={() => setDialogo(null)}
+          onRecarregar={recarregar}
+          onUnauthorized={handleUnauthorized}
+        />
+      ) : null}
+      {dialogo?.tipo === 'editar' ? (
+        <EditarPedidoDialog
+          pedido={pedido}
           onClose={() => setDialogo(null)}
           onRecarregar={recarregar}
           onUnauthorized={handleUnauthorized}

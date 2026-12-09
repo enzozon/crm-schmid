@@ -1,0 +1,352 @@
+"""Spec 017m: editar dados do pedido de cadastro no CRM (dados fictícios)."""
+
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from sqlalchemy import Engine, text
+
+from app.publico import cep as consulta_cep
+from tests.conftest import novo_cliente
+from tests.test_cadastro_api import CONTA, EMAIL, PIX
+from tests.test_cadastro_api import cadastro as cadastro
+from tests.test_cadastro_db import CNPJ_A
+from tests.test_carteira_db import inserir_corretor
+from tests.test_logs import Captura
+from tests.test_logs import logs as logs
+from tests.test_producao_api import entrar
+from tests.test_producao_db import Pessoa
+from tests.test_producao_db import equipe as equipe
+
+BASE = "/cadastros/pedidos"
+NOVO_EMAIL = "novo-ficticio@exemplo.test"
+NOVA_CONTA = "98765"
+PIX_UUID = "123e4567-e89b-12d3-a456-426614174000"
+ENDERECO = {
+    "cep": "01001-000",
+    "logradouro": "Praça Fictícia",
+    "numero": "100",
+    "bairro": "Centro",
+    "cidade": "São Paulo",
+    "uf": "sp",
+}
+BANCO = {"banco_codigo": "001", "agencia": "1234", "conta": NOVA_CONTA, "digito": "7"}
+
+
+def pedido_db(owner_engine: Engine, pedido: UUID) -> dict[str, Any]:
+    with owner_engine.connect() as conn:
+        return dict(
+            conn.execute(text("SELECT * FROM pedidos_cadastro WHERE id = :p"), {"p": pedido})
+            .mappings()
+            .one()
+        )
+
+
+def auditoria(owner_engine: Engine, pedido: UUID) -> list[tuple[str, list[str], UUID]]:
+    with owner_engine.connect() as conn:
+        return [
+            (linha.acao, linha.campos, linha.usuario_id)
+            for linha in conn.execute(
+                text(
+                    "SELECT acao, campos, usuario_id FROM auditoria_cadastro"
+                    " WHERE pedido_id = :p AND acao LIKE 'editar_%' ORDER BY id"
+                ),
+                {"p": pedido},
+            )
+        ]
+
+
+def test_edita_endereco_contato_e_audita_so_nomes(
+    cadastro: tuple[UUID, UUID], owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    pedido = cadastro[0]
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["administrativo"])
+        resposta = cliente.patch(
+            f"{BASE}/{pedido}",
+            json=ENDERECO | {"email": NOVO_EMAIL, "telefone": "(11) 3000-0000", "complemento": ""},
+        )
+        assert resposta.status_code == 200, resposta.text
+        assert resposta.json() == {
+            "campos_alterados": sorted([*ENDERECO, "email", "telefone"]),
+        }
+        # mesma edição de novo: nada muda e nada é auditado
+        igual = cliente.patch(f"{BASE}/{pedido}", json={"email": NOVO_EMAIL})
+        assert igual.json() == {"campos_alterados": []}
+        detalhe = cliente.get(f"{BASE}/{pedido}").json()
+    assert detalhe["cep"] == "01001000"
+    assert detalhe["uf"] == "SP"
+    assert detalhe["email"] == NOVO_EMAIL
+    assert detalhe["complemento"] is None
+    assert detalhe["cnpj"] == CNPJ_A
+    registros = auditoria(owner_engine, pedido)
+    assert len(registros) == 1
+    acao, campos, usuario = registros[0]
+    assert (acao, usuario) == ("editar_pedido", equipe["administrativo"].id)
+    assert campos == sorted([*ENDERECO, "email", "telefone"])
+    assert all(valor not in str(registros) for valor in (NOVO_EMAIL, "01001", "Centro"))
+
+
+def test_simples_e_iss(cadastro: tuple[UUID, UUID], equipe: dict[str, Pessoa]) -> None:
+    rota = f"{BASE}/{cadastro[0]}"
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["gestor"])
+        sem_simples = cliente.patch(rota, json={"aliquota_iss": 2})
+        assert sem_simples.status_code == 422
+        assert sem_simples.json() == {"detail": {"campo": "aliquota_iss"}}
+        ok = cliente.patch(rota, json={"simples": True, "aliquota_iss": 2.5})
+        assert ok.json() == {"campos_alterados": ["aliquota_iss", "simples"]}
+        # tirar o Simples com ISS gravado viola o D7
+        assert cliente.patch(rota, json={"simples": False}).status_code == 422
+        limpo = cliente.patch(rota, json={"simples": False, "aliquota_iss": None})
+        assert limpo.json() == {"campos_alterados": ["aliquota_iss", "simples"]}
+
+
+@pytest.mark.parametrize(
+    ("campo", "valor"),
+    [
+        ("cep", "1234"),
+        ("cep", "01001-00a"),
+        ("uf", "S"),
+        ("email", "sem-arroba.test"),
+        ("telefone", "123"),
+        ("whatsapp", "(11) 9abc"),
+        ("numero", "x" * 201),
+    ],
+)
+def test_validacao_igual_ao_portal(
+    cadastro: tuple[UUID, UUID],
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    campo: str,
+    valor: str,
+) -> None:
+    antes = pedido_db(owner_engine, cadastro[0])
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["gestor"])
+        resposta = cliente.patch(f"{BASE}/{cadastro[0]}", json={"cep": "01001000", campo: valor})
+    assert resposta.status_code == 422
+    assert valor not in resposta.text
+    if campo != "numero":  # o limite de tamanho é do pydantic
+        assert resposta.json() == {"detail": {"campo": campo}}
+    assert pedido_db(owner_engine, cadastro[0]) == antes
+    assert auditoria(owner_engine, cadastro[0]) == []
+
+
+@pytest.mark.parametrize("travado", ["cnpj", "razao_social", "origem"])
+def test_cnpj_e_razao_social_travados(
+    cadastro: tuple[UUID, UUID], owner_engine: Engine, equipe: dict[str, Pessoa], travado: str
+) -> None:
+    antes = pedido_db(owner_engine, cadastro[0])
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["gestor"])
+        resposta = cliente.patch(
+            f"{BASE}/{cadastro[0]}", json={"numero": "1", travado: "Outra Fictícia"}
+        )
+    assert resposta.status_code == 422
+    assert pedido_db(owner_engine, cadastro[0]) == antes
+
+
+def test_permissoes_por_papel_e_tenant(
+    cadastro: tuple[UUID, UUID], owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    pedido = cadastro[0]
+    comercial = equipe["comercial"]
+    with owner_engine.begin() as conn:
+        corretor_id = inserir_corretor(conn, comercial.tenant, comercial.id, "100000001")
+    corretor = Pessoa(
+        owner_engine, comercial.tenant, "corretor@exemplo.test", "corretor", corretor_id
+    )
+    antes = pedido_db(owner_engine, pedido)
+    with novo_cliente() as cliente:
+        for pessoa in (comercial, corretor):
+            entrar(cliente, pessoa)
+            assert cliente.patch(f"{BASE}/{pedido}", json={"numero": "1"}).status_code == 403
+            assert cliente.put(f"{BASE}/{pedido}/bancarios", json=BANCO).status_code == 403
+            assert cliente.get(f"{BASE}/{pedido}/bancarios/mascarados").status_code == 403
+            assert cliente.get("/cadastros/cep/01001000").status_code == 403
+        entrar(cliente, equipe["gestor_t2"])
+        for alvo in (pedido, uuid4()):
+            assert cliente.patch(f"{BASE}/{alvo}", json={"numero": "1"}).status_code == 404
+            assert cliente.put(f"{BASE}/{alvo}/bancarios", json=BANCO).status_code == 404
+            assert cliente.get(f"{BASE}/{alvo}/bancarios/mascarados").status_code == 404
+    assert pedido_db(owner_engine, pedido) == antes
+    assert auditoria(owner_engine, pedido) == []
+
+
+def test_bancarios_mascarados_troca_e_auditoria(
+    cadastro: tuple[UUID, UUID], owner_engine: Engine, equipe: dict[str, Pessoa], logs: Captura
+) -> None:
+    pedido = cadastro[0]
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["administrativo"])
+        mascarado = cliente.get(f"{BASE}/{pedido}/bancarios/mascarados")
+        assert mascarado.status_code == 200
+        assert mascarado.json() == {
+            "banco_codigo": "000",
+            "agencia": "•••00",
+            "conta": "•••23",
+            "digito": "•••",
+            "pix_tipo": "aleatoria",
+            "pix_chave": "•••23",
+        }
+        assert CONTA not in mascarado.text and PIX not in mascarado.text
+        incompleto = cliente.put(
+            f"{BASE}/{pedido}/bancarios", json={"banco_codigo": "001", "agencia": "1"}
+        )
+        assert incompleto.status_code == 422
+        assert incompleto.json() == {"detail": {"campo": "bancario"}}
+        pix_ruim = cliente.put(
+            f"{BASE}/{pedido}/bancarios", json={"pix_tipo": "email", "pix_chave": "x"}
+        )
+        assert pix_ruim.json() == {"detail": {"campo": "pix_chave"}}
+        troca = cliente.put(f"{BASE}/{pedido}/bancarios", json=BANCO)
+        assert troca.status_code == 200, troca.text
+        assert troca.json()["campos_alterados"] == [
+            "agencia",
+            "banco_codigo",
+            "conta",
+            "digito",
+            "pix_chave",
+            "pix_tipo",
+        ]
+        pix = cliente.put(
+            f"{BASE}/{pedido}/bancarios", json={"pix_tipo": "aleatoria", "pix_chave": PIX_UUID}
+        )
+        assert pix.status_code == 200
+    with owner_engine.connect() as conn:
+        banco = conn.execute(
+            text("SELECT * FROM pedido_dados_bancarios WHERE pedido_id = :p"), {"p": pedido}
+        ).one()
+    assert (banco.banco_codigo, banco.conta, banco.pix_chave) == (None, None, PIX_UUID)
+    registros = auditoria(owner_engine, pedido)
+    assert [r[0] for r in registros] == ["editar_bancarios", "editar_bancarios"]
+    assert all(v not in str(registros) for v in (NOVA_CONTA, PIX_UUID, "1234"))
+    assert all(v not in logs.texto for v in (NOVA_CONTA, PIX_UUID, CONTA, PIX, EMAIL))
+
+
+def test_pedido_sem_bancarios(
+    cadastro: tuple[UUID, UUID], owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    pedido = cadastro[0]
+    with owner_engine.begin() as conn:
+        conn.execute(text("DELETE FROM pedido_dados_bancarios WHERE pedido_id = :p"), {"p": pedido})
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["gestor"])
+        assert cliente.get(f"{BASE}/{pedido}/bancarios/mascarados").json() is None
+        criado = cliente.put(f"{BASE}/{pedido}/bancarios", json=BANCO)
+        assert criado.json() == {"campos_alterados": ["agencia", "banco_codigo", "conta", "digito"]}
+
+
+@pytest.mark.parametrize("situacao", ["pendente", "rodando"])
+def test_robo_em_execucao_bloqueia(
+    cadastro: tuple[UUID, UUID], owner_engine: Engine, equipe: dict[str, Pessoa], situacao: str
+) -> None:
+    pedido, par = cadastro
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("""
+                INSERT INTO robo_execucoes (tenant_id, par_id, situacao, trava_dono, trava_ate)
+                VALUES (:t, :par, :s,
+                        CASE WHEN :s = 'rodando' THEN gen_random_uuid() END,
+                        CASE WHEN :s = 'rodando' THEN now() + interval '5 minutes' END)
+            """),
+            {"t": equipe["gestor"].tenant, "par": par, "s": situacao},
+        )
+    antes = pedido_db(owner_engine, pedido)
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["gestor"])
+        for resposta in (
+            cliente.patch(f"{BASE}/{pedido}", json={"numero": "1"}),
+            cliente.put(f"{BASE}/{pedido}/bancarios", json=BANCO),
+        ):
+            assert resposta.status_code == 409
+            assert resposta.json() == {"detail": "robo_em_execucao"}
+    assert pedido_db(owner_engine, pedido) == antes
+
+
+@pytest.mark.parametrize(
+    ("rota", "metodo", "corpo"),
+    [("", "patch", {"numero": "200"}), ("/bancarios", "put", BANCO)],
+)
+def test_edicao_invalida_previa_pronta(
+    cadastro: tuple[UUID, UUID],
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    rota: str,
+    metodo: str,
+    corpo: dict[str, str],
+) -> None:
+    pedido, par = cadastro
+    tenant = equipe["gestor"].tenant
+    hash_previa = b"\x11" * 32
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE pedido_seguradoras SET status = 'pronto_para_envio' WHERE id = :p"),
+            {"p": par},
+        )
+        conn.execute(text("UPDATE seguradora_config SET envio_real_ativo = true"))
+        conn.execute(
+            text(
+                "INSERT INTO robo_canario_execucoes"
+                " (tenant_id, seguradora, situacao, etapa1_ok, fixtures_ok)"
+                " VALUES (:t, 'excelsior', 'ok', true, true)"
+            ),
+            {"t": tenant},
+        )
+        previa = conn.execute(
+            text("""
+                INSERT INTO robo_execucoes (tenant_id, par_id, situacao, previa, dados_sha256,
+                    previa_sha256, config_versao, expira_em)
+                VALUES (:t, :par, 'previa_pronta', '[]', robo_dados_sha256(:t, :par), :h, 1,
+                        now() + interval '1 hour')
+                RETURNING id
+            """),
+            {"t": tenant, "par": par, "h": hash_previa},
+        ).scalar_one()
+
+    def motivo() -> str | None:
+        with owner_engine.connect() as conn:
+            resultado: str | None = conn.execute(
+                text("SELECT robo_motivo_finalizar(:t, :e, :h)"),
+                {"t": tenant, "e": previa, "h": hash_previa},
+            ).scalar_one()
+            return resultado
+
+    assert motivo() is None
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["gestor"])
+        editar = getattr(cliente, metodo)(f"{BASE}/{pedido}{rota}", json=corpo)
+        assert editar.status_code == 200, editar.text
+        confirmar = cliente.post(
+            f"/cadastros/pares/{par}/robo/confirmar",
+            json={"execucao_previa_id": str(previa), "previa_hash": hash_previa.hex()},
+        )
+    assert motivo() == "hash_divergente"
+    assert confirmar.status_code == 409
+    assert confirmar.json() == {"detail": "hash_divergente"}
+
+
+def test_cep_reaproveita_consulta_do_portal(
+    equipe: dict[str, Pessoa], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    respostas: dict[str, consulta_cep.Resultado] = {
+        "01001000": consulta_cep.CepSaida(
+            cep="01001000", logradouro="Praça Fictícia", bairro="Sé", cidade="São Paulo", uf="SP"
+        ),
+        "99999999": "ausente",
+        "88888888": "falha",
+    }
+
+    async def falsa(cep: str) -> consulta_cep.Resultado:
+        return respostas[cep]
+
+    monkeypatch.setattr(consulta_cep, "consultar", falsa)
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["administrativo"])
+        ok = cliente.get("/cadastros/cep/01001000")
+        assert ok.status_code == 200
+        assert ok.json()["cidade"] == "São Paulo"
+        assert cliente.get("/cadastros/cep/99999999").status_code == 404
+        assert cliente.get("/cadastros/cep/88888888").status_code == 503
+        assert cliente.get("/cadastros/cep/123").status_code == 422

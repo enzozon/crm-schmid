@@ -116,6 +116,169 @@ Content-Type: application/json
 {"banco_codigo": null, "agencia": null, "conta": null, "digito": null, "pix_tipo": null, "pix_chave": null}
 ```
 
+### PATCH /cadastros/pedidos/{id}
+
+Completa ou corrige endereço, contato e dados fiscais do pedido (importado ou do portal). CNPJ e razão social ficam travados.
+
+**Acesso.** `gestor` e `administrativo`.
+
+**Parâmetros e corpo.**
+- `id` no caminho · texto (uuid) · obrigatório.
+- Corpo `application/json` · [`EditarPedido`](#editarpedido). Campo ausente não muda; `null` ou texto vazio apaga.
+
+**Resposta.**
+- `200` · `application/json` de [`PedidoEditado`](#pedidoeditado).
+
+**Erros.**
+- `401` · Sessão ausente, expirada ou prova de identidade recusada.
+- `403` · O papel, o escopo ou a verificação exigida não permite a operação.
+- `404` · Registro, convite ou recurso inexistente ou indisponível para esta conta.
+- `409` · `robo_em_execucao`: há execução do robô pendente ou rodando num par do pedido.
+- `422` · Campo fora das regras do portal (`{"campo": "<nome>"}`, nunca o valor) ou campo travado.
+
+**Efeitos.** Atualiza o pedido e grava `editar_pedido` em `auditoria_cadastro` só com os nomes dos campos alterados. Invalida a prévia pronta do robô (o hash dos dados muda).
+
+**Exemplo fictício de requisição.**
+
+```http
+PATCH /api/cadastros/pedidos/11111111-1111-4111-8111-111111111111 HTTP/1.1
+Host: crm.tschmid.com.br
+Origin: https://crm.tschmid.com.br
+X-Requested-With: crm
+Cookie: __Host-crm_sessao=<sessão fictícia>
+Content-Type: application/json
+
+{"cep": "01001000", "numero": "100", "uf": "SP"}
+```
+
+**Exemplo fictício de resposta.**
+
+```http
+HTTP/1.1 200
+Content-Type: application/json
+
+{"campos_alterados": ["cep", "numero", "uf"]}
+```
+
+### PUT /cadastros/pedidos/{id}/bancarios
+
+Substitui os dados bancários do pedido: conta completa (banco, agência, conta e dígito) ou PIX completo (tipo e chave), como no portal.
+
+**Acesso.** `gestor` e `administrativo`.
+
+**Parâmetros e corpo.**
+- `id` no caminho · texto (uuid) · obrigatório.
+- Corpo `application/json` · [`Bancario`](#bancario). Campo omitido grava vazio.
+
+**Resposta.**
+- `200` · `application/json` de [`PedidoEditado`](#pedidoeditado).
+
+**Erros.**
+- `401` · Sessão ausente, expirada ou prova de identidade recusada.
+- `403` · O papel, o escopo ou a verificação exigida não permite a operação.
+- `404` · Registro, convite ou recurso inexistente ou indisponível para esta conta.
+- `409` · `robo_em_execucao`: há execução do robô pendente ou rodando num par do pedido.
+- `422` · `{"campo": "bancario" | "pix_tipo" | "pix_chave" | ...}`, nunca o valor.
+
+**Efeitos.** Grava os bancários e `editar_bancarios` em `auditoria_cadastro` só com os nomes dos campos alterados. Invalida a prévia pronta do robô.
+
+**Exemplo fictício de requisição.**
+
+```http
+PUT /api/cadastros/pedidos/11111111-1111-4111-8111-111111111111/bancarios HTTP/1.1
+Host: crm.tschmid.com.br
+Origin: https://crm.tschmid.com.br
+X-Requested-With: crm
+Cookie: __Host-crm_sessao=<sessão fictícia>
+Content-Type: application/json
+
+{"banco_codigo": "000", "agencia": "0000", "conta": "00000", "digito": "0"}
+```
+
+**Exemplo fictício de resposta.**
+
+```http
+HTTP/1.1 200
+Content-Type: application/json
+
+{"campos_alterados": ["agencia", "banco_codigo", "conta", "digito"]}
+```
+
+### GET /cadastros/pedidos/{id}/bancarios/mascarados
+
+Mostra os bancários atuais mascarados (banco e tipo de PIX em claro; o resto só com os 2 últimos caracteres) para o modal de edição.
+
+**Acesso.** `gestor` e `administrativo`.
+
+**Parâmetros e corpo.**
+- `id` no caminho · texto (uuid) · obrigatório.
+
+**Resposta.**
+- `200` · `application/json` de [`Bancarios`](#bancarios) mascarado, ou `null` sem dados bancários.
+
+**Erros.**
+- `401` · Sessão ausente, expirada ou prova de identidade recusada.
+- `403` · O papel, o escopo ou a verificação exigida não permite a operação.
+- `404` · Registro, convite ou recurso inexistente ou indisponível para esta conta.
+- `422` · Campo ou combinação de valores fora das regras.
+
+**Efeitos.** Operação de consulta; não é auditada porque não expõe o dado.
+
+**Exemplo fictício de requisição.**
+
+```http
+GET /api/cadastros/pedidos/11111111-1111-4111-8111-111111111111/bancarios/mascarados HTTP/1.1
+Host: crm.tschmid.com.br
+Cookie: __Host-crm_sessao=<sessão fictícia>
+```
+
+**Exemplo fictício de resposta.**
+
+```http
+HTTP/1.1 200
+Content-Type: application/json
+
+{"banco_codigo": "000", "agencia": "•••00", "conta": "•••00", "digito": "•••", "pix_tipo": null, "pix_chave": null}
+```
+
+### GET /cadastros/cep/{cep}
+
+Consulta o endereço do CEP para autopreencher o modal de edição; reaproveita a consulta do portal.
+
+**Acesso.** `gestor` e `administrativo`.
+
+**Parâmetros e corpo.**
+- `cep` no caminho · texto · 8 dígitos · obrigatório.
+
+**Resposta.**
+- `200` · `application/json` de [`CepSaida`](#cepsaida).
+
+**Erros.**
+- `401` · Sessão ausente, expirada ou prova de identidade recusada.
+- `403` · O papel, o escopo ou a verificação exigida não permite a operação.
+- `404` · `cep_nao_encontrado`.
+- `422` · Campo ou combinação de valores fora das regras.
+- `503` · Serviço de CEP fora do ar; tente de novo.
+
+**Efeitos.** Operação de consulta.
+
+**Exemplo fictício de requisição.**
+
+```http
+GET /api/cadastros/cep/01001000 HTTP/1.1
+Host: crm.tschmid.com.br
+Cookie: __Host-crm_sessao=<sessão fictícia>
+```
+
+**Exemplo fictício de resposta.**
+
+```http
+HTTP/1.1 200
+Content-Type: application/json
+
+{"cep": "01001000", "logradouro": "Praça Fictícia", "bairro": "Centro", "cidade": "São Paulo", "uf": "SP"}
+```
+
 ### POST /cadastros/pares/{id}/status
 
 Move um par para a etapa solicitada quando a transição é permitida.
@@ -816,6 +979,14 @@ Em respostas, “obrigatório” indica um campo definido como sempre presente n
 - `pix_tipo` (texto ou nulo; obrigatório).
 - `pix_chave` (texto ou nulo; obrigatório).
 
+#### Bancario
+
+- `banco_codigo`, `agencia`, `conta`, `digito`, `pix_tipo`, `pix_chave` (texto ou nulo; opcionais; máx. 10, 20, 30, 5, 20 e 100 caracteres).
+
+#### CepSaida
+
+- `cep`, `logradouro`, `bairro`, `cidade`, `uf` (texto).
+
 #### Canario
 
 - `seguradora` (texto; obrigatório).
@@ -898,6 +1069,12 @@ Em respostas, “obrigatório” indica um campo definido como sempre presente n
 - `percentual` (número ou nulo; obrigatório).
 - `extracoes` (inteiro; obrigatório).
 - `pedidos_sem_ia_por_teto` (inteiro; obrigatório).
+
+#### EditarPedido
+
+- `cep`, `logradouro`, `numero`, `complemento`, `bairro`, `cidade`, `uf`, `contato_nome`, `email`, `telefone`, `whatsapp`, `susep`, `inscricao_municipal` (texto · máx. 200 caracteres ou nulo; opcionais).
+- `simples` (booleano ou nulo; opcional).
+- `aliquota_iss` (número entre `0.01` e `5` ou nulo; opcional; só com `simples` = sim).
 
 #### EnvioConfirmado
 
@@ -1128,6 +1305,10 @@ Em respostas, “obrigatório” indica um campo definido como sempre presente n
 - `observacao` (texto ou nulo; obrigatório).
 - `criado_em` (texto (date-time); obrigatório).
 
+#### PedidoEditado
+
+- `campos_alterados` (lista de texto; obrigatório). Só os nomes, nunca os valores.
+
 #### PendenciaDocumento
 
 - `seguradora` (texto; obrigatório).
@@ -1257,3 +1438,4 @@ Specs do módulo.
 - [017i · Robo excelsior preparar](../specs/017i-robo-excelsior-preparar.md)
 - [017j · Robo excelsior finalizar](../specs/017j-robo-excelsior-finalizar.md)
 - [017k · Dashboard cadastro](../specs/017k-dashboard-cadastro.md)
+- [017m · Editar pedido](../specs/017m-editar-pedido.md)

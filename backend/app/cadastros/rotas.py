@@ -17,7 +17,9 @@ from app.cadastros import consultas as q
 from app.cadastros import dashboard
 from app.cadastros import schemas as s
 from app.cadastros.documentos import LINKS
+from app.publico import cep as consulta_cep
 from app.publico.documentos import EXTENSAO_DO_MIME, caminho_da_chave
+from app.publico.pedido import Bancario
 from app.robos.previa import previa_para
 
 _interno = exige_papel("gestor", "administrativo", "comercial")
@@ -78,6 +80,81 @@ def bancarios(id: UUID, db: DbDep) -> s.Bancarios:
     if linha is None:
         raise indisponivel()
     return s.Bancarios.model_validate(linha)
+
+
+@contextmanager
+def erros_edicao() -> Iterator[None]:
+    """Spec 017m: 422 só com o nome do campo (DETAIL do banco), 409 com o robô rodando."""
+    with erros_cadastro():
+        try:
+            yield
+        except DBAPIError as erro:
+            diag = getattr(erro.orig, "diag", None)
+            codigo = getattr(diag, "message_primary", None)
+            if getattr(erro.orig, "sqlstate", None) != "P0001":
+                raise
+            if codigo == "robo_em_execucao":
+                raise HTTPException(409, detail="robo_em_execucao") from None
+            if codigo == "pedido_invalido":
+                campo = getattr(diag, "message_detail", None) or "dados"
+                raise HTTPException(422, detail={"campo": campo}) from None
+            raise
+
+
+def _editar(db: DbDep, funcao: str, id: UUID, dados: dict[str, Any]) -> s.PedidoEditado:
+    with erros_edicao():
+        campos = db.execute(
+            text(f"SELECT {funcao}(:id, CAST(:dados AS jsonb))"),
+            {"id": id, "dados": dumps(dados)},
+        ).scalar_one()
+    return s.PedidoEditado(campos_alterados=campos)
+
+
+@router.patch(
+    "/pedidos/{id}",
+    dependencies=[Depends(_edita_par)],
+    responses={404: {}, 409: {}, 422: {}},
+)
+def editar_pedido(id: UUID, dados: s.EditarPedido, db: DbDep) -> s.PedidoEditado:
+    """Spec 017m: completa endereço, contato e dados fiscais; CNPJ e razão social travados."""
+    return _editar(db, "cadastro_editar_pedido", id, dados.model_dump(exclude_unset=True))
+
+
+@router.put(
+    "/pedidos/{id}/bancarios",
+    dependencies=[Depends(_edita_par)],
+    responses={404: {}, 409: {}, 422: {}},
+)
+def editar_bancarios(id: UUID, dados: Bancario, db: DbDep) -> s.PedidoEditado:
+    """Spec 017m: substitui os bancários inteiros (conta completa ou PIX completo)."""
+    return _editar(db, "cadastro_editar_bancarios", id, dados.model_dump())
+
+
+@router.get(
+    "/pedidos/{id}/bancarios/mascarados", dependencies=[Depends(_edita_par)], responses={404: {}}
+)
+def bancarios_mascarados(id: UUID, db: DbDep) -> s.Bancarios | None:
+    """Bancários atuais mascarados para o modal de edição; sem auditoria (não expõe o dado)."""
+    with erros_cadastro():
+        linha = (
+            db.execute(text("SELECT * FROM cadastro_bancarios_mascarados(:id)"), {"id": id})
+            .mappings()
+            .one_or_none()
+        )
+    return None if linha is None else s.Bancarios.model_validate(linha)
+
+
+@router.get("/cep/{cep}", dependencies=[Depends(_edita_par)], responses={404: {}, 503: {}})
+async def consultar_cep(
+    cep: Annotated[str, Path(pattern=r"^[0-9]{8}$")],
+) -> consulta_cep.CepSaida:
+    """Autopreenchimento do endereço no modal de edição: a mesma consulta do portal."""
+    saida = await consulta_cep.consultar(cep)
+    if saida == "ausente":
+        raise HTTPException(404, detail="cep_nao_encontrado")
+    if saida == "falha":
+        raise HTTPException(503, detail="ocupado", headers={"Retry-After": "5"})
+    return saida
 
 
 @router.post(

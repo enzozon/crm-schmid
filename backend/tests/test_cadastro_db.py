@@ -74,6 +74,11 @@ FUNCOES = (
     "cadastro_reconciliar_envio(uuid, status_pedido_seguradora, text, text)",  # 0030 (017j)
     "cadastro_ler_finalizacao(uuid)",
     "cadastro_canario(text)",
+    "cadastro_editar_pedido(uuid, jsonb)",  # 0033 (spec 017m)
+    "cadastro_editar_bancarios(uuid, jsonb)",
+    "cadastro_bancarios_mascarados(uuid)",
+    "cadastro_travar_pedido(uuid, uuid)",
+    "cadastro_mascarar(text)",
 )
 PROTOCOLO = re.compile(r"^[0-9A-F]{10}$")
 # regra 14: códigos dos itens obrigatórios do aceite (spec 017a)

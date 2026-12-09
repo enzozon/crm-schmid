@@ -1172,7 +1172,11 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Editar Pedido
+         * @description Spec 017m: completa endereço, contato e dados fiscais; CNPJ e razão social travados.
+         */
+        patch: operations["editar_pedido_cadastros_pedidos__id__patch"];
         trace?: never;
     };
     "/cadastros/pedidos/{id}/bancarios": {
@@ -1184,6 +1188,50 @@ export interface paths {
         };
         /** Bancarios */
         get: operations["bancarios_cadastros_pedidos__id__bancarios_get"];
+        /**
+         * Editar Bancarios
+         * @description Spec 017m: substitui os bancários inteiros (conta completa ou PIX completo).
+         */
+        put: operations["editar_bancarios_cadastros_pedidos__id__bancarios_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cadastros/pedidos/{id}/bancarios/mascarados": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Bancarios Mascarados
+         * @description Bancários atuais mascarados para o modal de edição; sem auditoria (não expõe o dado).
+         */
+        get: operations["bancarios_mascarados_cadastros_pedidos__id__bancarios_mascarados_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cadastros/cep/{cep}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consultar Cep
+         * @description Autopreenchimento do endereço no modal de edição: a mesma consulta do portal.
+         */
+        get: operations["consultar_cep_cadastros_cep__cep__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2892,6 +2940,43 @@ export interface components {
             /** Seguradora */
             seguradora: string;
         };
+        /**
+         * EditarPedido
+         * @description Spec 017m: campos parciais; ausente não muda, null/vazio apaga. CNPJ e razão social
+         *     ficam travados (extra proibido). O banco valida tudo de novo, como no portal.
+         */
+        EditarPedido: {
+            /** Cep */
+            cep?: string | null;
+            /** Logradouro */
+            logradouro?: string | null;
+            /** Numero */
+            numero?: string | null;
+            /** Complemento */
+            complemento?: string | null;
+            /** Bairro */
+            bairro?: string | null;
+            /** Cidade */
+            cidade?: string | null;
+            /** Uf */
+            uf?: string | null;
+            /** Contato Nome */
+            contato_nome?: string | null;
+            /** Email */
+            email?: string | null;
+            /** Telefone */
+            telefone?: string | null;
+            /** Whatsapp */
+            whatsapp?: string | null;
+            /** Susep */
+            susep?: string | null;
+            /** Inscricao Municipal */
+            inscricao_municipal?: string | null;
+            /** Simples */
+            simples?: boolean | null;
+            /** Aliquota Iss */
+            aliquota_iss?: number | null;
+        };
         /** Endereco */
         Endereco: {
             /** Cep */
@@ -4038,6 +4123,14 @@ export interface components {
             protocolo: string;
             /** Token */
             token: string;
+        };
+        /**
+         * PedidoEditado
+         * @description Só os nomes dos campos que mudaram (os mesmos gravados na auditoria).
+         */
+        PedidoEditado: {
+            /** Campos Alterados */
+            campos_alterados: string[];
         };
         /** PedidoEntrada */
         PedidoEntrada: {
@@ -8553,6 +8646,67 @@ export interface operations {
             };
         };
     };
+    editar_pedido_cadastros_pedidos__id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditarPedido"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PedidoEditado"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     bancarios_cadastros_pedidos__id__bancarios_get: {
         parameters: {
             query?: never;
@@ -8602,6 +8756,178 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    editar_bancarios_cadastros_pedidos__id__bancarios_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Bancario"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PedidoEditado"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    bancarios_mascarados_cadastros_pedidos__id__bancarios_mascarados_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bancarios"] | null;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    consultar_cep_cadastros_cep__cep__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cep: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CepSaida"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
