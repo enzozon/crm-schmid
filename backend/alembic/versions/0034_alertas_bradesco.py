@@ -339,6 +339,8 @@ BEGIN
         SET situacao = 'resolvido', atualizado_em = now(), atualizado_por = NULL
         WHERE a.tenant_id = p_tenant AND a.competencia <= mes AND a.situacao IN ('aberto', 'visto')
           AND a.tipo IN ('parada', 'queda_mes_ano_anterior', 'queda_acumulado_ano')
+          -- Recálculo explícito de um mês sem Prêmio Aceito ainda pode avaliar o BI.
+          AND (importacao_pa IS NOT NULL OR a.tipo = 'queda_acumulado_ano')
           AND NOT EXISTS (
               SELECT 1 FROM candidatos c WHERE c.corretor_id = a.corretor_id AND c.tipo = a.tipo
           )

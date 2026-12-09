@@ -159,6 +159,7 @@ def test_virada_resolucao_e_descarte(
         lote(conn, gestor, date(2026, 8, 1), [(a, 12000), (b, 14000)])
         lote(conn, gestor, OUT, [])
         assert calcular(conn, gestor, OUT) == (2, 0, 0)
+        assert calcular(conn, gestor, NOV) == (0, 0, 0)
     with novo_cliente() as cliente:
         [alerta_a] = lista(cliente, comercial)
         [alerta_b] = lista(cliente, equipe["comercial_b"])
