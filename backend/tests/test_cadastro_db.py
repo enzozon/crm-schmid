@@ -50,7 +50,8 @@ LEITURA_TODOS = (
 LEITURA_GESTAO = ("pedido_aceites", "pedido_documentos")
 SEM_LEITURA = ("pedido_dados_bancarios", "auditoria_cadastro", "portal_inquilino")
 FUNCOES = (
-    "cadastro_mudar_status(uuid, status_pedido_seguradora, text)",
+    "cadastro_mudar_status(uuid, status_pedido_seguradora, text, text, text)",
+    "cadastro_dashboard_ia(date, date, numeric)",
     "cadastro_registrar_aviso(uuid, timestamp with time zone, text)",
     "cadastro_salvar_config(text, jsonb, jsonb)",
     "cadastro_ler_bancarios(uuid)",

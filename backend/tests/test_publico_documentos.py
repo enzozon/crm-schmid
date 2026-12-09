@@ -555,6 +555,16 @@ def test_expurgo_abandonado_6_meses_idempotente(
     assert expurgar(owner_engine) == (0, 0)
 
 
+def test_expurgo_pedido_importado_em_solicitado_conta_como_abandono(
+    documento: str, owner_engine: Engine, raiz: Path
+) -> None:
+    _envelhecer(owner_engine, 5, status="solicitado")
+    assert expurgar(owner_engine) == (0, 0)
+    _envelhecer(owner_engine, 7)
+    assert expurgar(owner_engine) == (1, 0)
+    assert linhas(owner_engine) == [] and arquivos(raiz) == []
+
+
 def test_expurgo_poupa_pedido_em_andamento_e_aplica_excluir_em(
     documento: str, owner_engine: Engine, raiz: Path
 ) -> None:

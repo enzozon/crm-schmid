@@ -756,12 +756,18 @@ describe("CadastroForm — endereço por CEP, preservação de número/complemen
     preencherInput(tela, "numero", "250");
     preencherInput(tela, "complemento", "Sala 10");
 
-    // 2. Troca para um segundo CEP válido
+    // 2. Troca para um segundo CEP válido (passando por estado intermediário de 7 dígitos)
+    preencherInput(tela, "cep", "29010-93");
+    await flush();
     preencherInput(tela, "cep", "29010-935");
     await flush();
 
     expect(consultarCep).toHaveBeenCalledTimes(2);
     expect(tela.texto()).toContain("Avenida Ficticia B");
+    const hidden = (nome: string) =>
+      tela.buscarTodos((n) => n.type === "input" && n.props.name === nome && n.props.type === "hidden")[0]?.props.value;
+    expect(hidden("logradouro")).toBe("Avenida Ficticia B");
+    expect(hidden("bairro")).toBe("Praia");
     const inputNumero = tela.buscarTodos((n) => n.type === "input" && n.props.name === "numero" && n.props.type !== "hidden")[0];
     const inputComplemento = tela.buscarTodos((n) => n.type === "input" && n.props.name === "complemento" && n.props.type !== "hidden")[0];
     expect(inputNumero.props.value).toBe("250");
@@ -963,6 +969,123 @@ describe("CadastroForm — endereço da Receita completo, parcial e 422 em campo
     expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "bairro" && n.props.type === "hidden")).toHaveLength(1);
     expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "numero" && n.props.type === "hidden")).toHaveLength(1);
     expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "complemento" && n.props.type !== "hidden")).toHaveLength(1);
+
+    tela.desmontar();
+  });
+
+  it("trocar o CNPJ descarta número e complemento digitados para a corretora anterior (CEP após Receita parcial)", async () => {
+    stubWindow();
+    vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
+    const semNumero = {
+      receita: "ok" as const,
+      razao_social: "Corretora Parcial Ltda",
+      endereco: { cep: "29050000", logradouro: null, numero: null, complemento: null, bairro: null, municipio: "Vitoria", uf: "ES" },
+      susep: "ausente" as const,
+      susep_codigo: null,
+      susep_situacao: null,
+    };
+    vi.spyOn(publico, "cnpj").mockResolvedValueOnce(semNumero).mockResolvedValueOnce(semNumero);
+    vi.spyOn(publico, "cep").mockResolvedValue({
+      cep: "29050000",
+      logradouro: "Rua Ficticia A",
+      bairro: "Centro",
+      cidade: "Vitoria",
+      uf: "ES",
+    });
+
+    const tela = montar(<CadastroForm />);
+    await flush();
+    await irAteEtapaDados(tela, { consultarCnpj: true });
+
+    clicarBotao(tela, /Buscar CEP/i);
+    await flush();
+    preencherInput(tela, "numero", "77");
+    preencherInput(tela, "complemento", "Sala 9");
+
+    // Volta à etapa 1, troca o CNPJ e busca novamente
+    clicarBotao(tela, /Voltar/i);
+    await flush();
+    clicarBotao(tela, /Voltar/i);
+    await flush();
+    preencherInput(tela, "cnpj", "11.444.777/0001-61");
+    clicarBotao(tela, /Buscar dados do CNPJ/i);
+    await flush();
+
+    // Avança de volta à etapa 3 (seguradora já escolhida) e busca CEP
+    clicarBotao(tela, /Continuar/i);
+    await flush();
+    clicarBotao(tela, /Continuar/i);
+    await flush();
+    clicarBotao(tela, /Buscar CEP/i);
+    await flush();
+
+    for (const nome of ["numero", "complemento"]) {
+      const campos = tela.buscarTodos((n) => n.type === "input" && n.props.name === nome && n.props.type !== "hidden");
+      expect(campos).toHaveLength(1);
+      expect(campos[0].props.value).toBe("");
+    }
+
+    tela.desmontar();
+  });
+
+  it("digitar o número, trocar o CNPJ e receber endereço da Receita sem número deixa o campo vazio", async () => {
+    stubWindow();
+    vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
+    vi.spyOn(publico, "cep").mockResolvedValueOnce({
+      cep: "29050000",
+      logradouro: "Rua Ficticia Anterior",
+      bairro: "Centro",
+      cidade: "Vitoria",
+      uf: "ES",
+    });
+    vi.spyOn(publico, "cnpj").mockResolvedValueOnce({
+      receita: "ok",
+      razao_social: "Corretora Nova Sem Numero Ltda",
+      endereco: {
+        cep: "29010935",
+        logradouro: "Avenida Nova Ficticia",
+        numero: null,
+        complemento: null,
+        bairro: "Praia",
+        municipio: "Vitoria",
+        uf: "ES",
+      },
+      susep: "ausente",
+      susep_codigo: null,
+      susep_situacao: null,
+    });
+
+    const tela = montar(<CadastroForm />);
+    await flush();
+    await irAteEtapaDados(tela);
+
+    preencherInput(tela, "cep", "29050-000");
+    await flush();
+    preencherInput(tela, "numero", "77");
+    preencherInput(tela, "complemento", "Sala 9");
+
+    // Volta à etapa 1, troca o CNPJ e recebe endereço completo da Receita sem número
+    clicarBotao(tela, /Voltar/i);
+    await flush();
+    clicarBotao(tela, /Voltar/i);
+    await flush();
+    preencherInput(tela, "cnpj", "11.444.777/0001-61");
+    clicarBotao(tela, /Buscar dados do CNPJ/i);
+    await flush();
+
+    // Retorna à etapa 3 e verifica que número e complemento vêm vazios
+    clicarBotao(tela, /Continuar/i);
+    await flush();
+    clicarBotao(tela, /Continuar/i);
+    await flush();
+
+    expect(tela.texto()).toContain("Endereço da Receita");
+    expect(tela.texto()).toContain("Avenida Nova Ficticia");
+    for (const nome of ["numero", "complemento"]) {
+      const campos = tela.buscarTodos((n) => n.type === "input" && n.props.name === nome && n.props.type !== "hidden");
+      expect(campos).toHaveLength(1);
+      expect(campos[0].props.value).toBe("");
+    }
 
     tela.desmontar();
   });

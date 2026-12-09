@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import date, timedelta
 from json import dumps
 from typing import Annotated, Any
 from uuid import UUID
@@ -13,6 +14,7 @@ from sqlalchemy.exc import DBAPIError
 
 from app.auth.deps import DbDep, UsuarioAtual, exige_papel, token_do_cookie
 from app.cadastros import consultas as q
+from app.cadastros import dashboard
 from app.cadastros import schemas as s
 from app.cadastros.documentos import LINKS
 from app.publico.documentos import EXTENSAO_DO_MIME, caminho_da_chave
@@ -84,6 +86,14 @@ def bancarios(id: UUID, db: DbDep) -> s.Bancarios:
     responses={404: {}, 409: {"model": s.TransicaoInvalida}},
 )
 def mudar_status(id: UUID, dados: s.AlterarStatus, db: DbDep) -> s.StatusAlterado | JSONResponse:
+    if dados.para == "recusado":
+        if dados.motivo_recusa is None:
+            raise HTTPException(422, detail={"campo": "motivo_recusa"})
+        if dados.motivo_recusa == "outro":
+            if not (dados.motivo_recusa_texto or "").strip():
+                raise HTTPException(422, detail={"campo": "motivo_recusa_texto"})
+        elif dados.motivo_recusa_texto is not None:
+            raise HTTPException(422, detail={"campo": "motivo_recusa_texto"})
     # A função rejeita estados exclusivos do robô antes de resolver o par.
     if dados.para in {"enviado", "envio_indeterminado"} and q.par(db, id) is None:
         raise indisponivel()
@@ -92,9 +102,15 @@ def mudar_status(id: UUID, dados: s.AlterarStatus, db: DbDep) -> s.StatusAlterad
             db.execute(
                 text(
                     "SELECT cadastro_mudar_status("
-                    ":id, CAST(:para AS status_pedido_seguradora), :obs)"
+                    ":id, CAST(:para AS status_pedido_seguradora), :obs, :motivo, :texto)"
                 ),
-                {"id": id, "para": dados.para, "obs": dados.observacao},
+                {
+                    "id": id,
+                    "para": dados.para,
+                    "obs": dados.observacao,
+                    "motivo": dados.motivo_recusa,
+                    "texto": dados.motivo_recusa_texto,
+                },
             )
         except DBAPIError as erro:
             if getattr(erro.orig, "sqlstate", None) not in {"22023", "23505"}:
@@ -145,6 +161,52 @@ def salvar_config(
             },
         ).scalar_one()
     return s.NovaVersao(versao=versao)
+
+
+@router.get("/dashboard")
+def dashboard_cadastro(
+    db: DbDep,
+    usuario: InternoDep,
+    de: Annotated[str | None, Query(description="Data inicial YYYY-MM-DD")] = None,
+    ate: Annotated[str | None, Query(description="Data final YYYY-MM-DD")] = None,
+    seguradora: str | None = None,
+    origem: str = "todos",
+    dias_parado: str = "30",
+) -> s.DashboardCadastro:
+    """Consulta o funil e os gargalos do cadastro.
+
+    Corretoras sem produção considera somente vendas do Prêmio Aceito, pois as fontes
+    importadas não registram cotações. A competência é mensal: contam vendas em qualquer
+    competência que se sobreponha aos últimos 30 dias.
+    """
+    try:
+        fim = date.fromisoformat(ate) if ate is not None else dashboard.hoje()
+        inicio = date.fromisoformat(de) if de is not None else fim - timedelta(days=29)
+    except (ValueError, OverflowError):
+        raise HTTPException(422, detail={"campo": "periodo"}) from None
+    if not 0 <= (fim - inicio).days < 366:
+        raise HTTPException(422, detail={"campo": "periodo"})
+    if origem not in ("portal", "importado", "todos"):
+        raise HTTPException(422, detail={"campo": "origem"})
+    if dias_parado != "30":
+        raise HTTPException(422, detail={"campo": "dias_parado"})
+    if seguradora is not None and (
+        "\x00" in seguradora
+        or not db.execute(
+            text("SELECT 1 FROM seguradoras WHERE codigo = :seguradora"),
+            {"seguradora": seguradora},
+        ).scalar_one_or_none()
+    ):
+        raise HTTPException(422, detail={"campo": "seguradora"})
+    filtros = s.FiltrosDashboard.model_validate(
+        {
+            "de": inicio,
+            "ate": fim,
+            "seguradora": seguradora,
+            "origem": origem,
+        }
+    )
+    return dashboard.consultar(db, filtros, usuario.papel)
 
 
 @router.get("/resumo")

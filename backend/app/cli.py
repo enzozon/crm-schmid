@@ -55,6 +55,7 @@ from app.base_corretores.regras import aplicar_regras, fechar_ausentes
 from app.base_corretores.resolver_nome import buscar_susep_nome, resolver_registros
 from app.base_corretores.revisao import aplicar_revisao_xlsx, gerar_revisao_xlsx
 from app.base_corretores.susep import cruzar_susep
+from app.cadastros.importador import importar_historico
 from app.db import make_app_engine, sqlalchemy_url
 from app.logs import configurar_logs
 from app.producao.coletas import travar_fila
@@ -978,7 +979,24 @@ def main(argv: list[str] | None = None) -> int:
     )
     fec.add_argument("--tenant", required=True, type=UUID)
     fec.add_argument("--seguradoras", required=True, help="códigos separados por vírgula")
+    cadastros = comandos.add_parser("cadastros")
+    acoes_cadastro = cadastros.add_subparsers(dest="acao", required=True)
+    historico = acoes_cadastro.add_parser("importar-historico")
+    historico.add_argument("--tenant", required=True)
+    historico.add_argument("--forms", required=True, type=Path)
+    historico.add_argument("--mapa", required=True, type=Path)
+    historico.add_argument("--relatorio", required=True, type=Path)
+    historico.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
+    if args.comando == "cadastros":
+        return importar_historico(
+            get_settings().migration_database_url,
+            args.tenant,
+            args.forms,
+            args.mapa,
+            args.relatorio,
+            args.dry_run,
+        )
     if args.comando == "base-corretores" and args.acao == "aplicar-regras":
         return aplicar_regras_cli(args.tenant)
     if args.comando == "base-corretores" and args.acao == "fechar-ausentes":

@@ -262,6 +262,7 @@ export function CadastroForm() {
       ultimoCepConsultado.current = "";
     }
     setEnderecoReceita(null);
+    setEnderecoManualValores(ENDERECO_MANUAL_INICIAL); // endereço digitado era da corretora anterior
     setCamposEnderecoLiberados(new Set());
     setConsulta(null);
     setErroConsulta("");
@@ -296,6 +297,12 @@ export function CadastroForm() {
         uf: (r.uf?.trim() || "").toUpperCase(),
       });
       setCepStatus("ok");
+      // campos que vêm do CEP passam a valer pela nova busca; número e complemento ficam
+      setEnderecoManualValores(({ numero, complemento }) => ({
+        ...ENDERECO_MANUAL_INICIAL,
+        numero,
+        complemento,
+      }));
       setModoManualEndereco(false);
       setCamposEnderecoLiberados(new Set());
     } catch (erro) {
@@ -361,6 +368,7 @@ export function CadastroForm() {
         geracaoCep.current++;
         ultimoCepConsultado.current = "";
         setEnderecoReceita(endReceita);
+        setEnderecoManualValores(ENDERECO_MANUAL_INICIAL);
         setEnderecoCep(null);
         setModoManualEndereco(false);
         setCepErro("");
