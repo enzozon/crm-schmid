@@ -1,6 +1,7 @@
 import { ContaPage } from './pages/ContaPage';
 import { useEffect } from 'react';
 import { AuthProvider, useAuth } from './auth/AuthContext';
+import { ApisPage } from './pages/ApisPage';
 import { AuditoriaPage } from './pages/AuditoriaPage';
 import { BaseCorretorCadastroPage } from './pages/baseCorretores/BaseCorretorCadastroPage';
 import { BaseCorretoresPage } from './pages/baseCorretores/BaseCorretoresPage';
@@ -92,6 +93,10 @@ function AppRoutes() {
 
   if (location.pathname === '/auditoria' || location.pathname === '/auditoria/') {
     return <AuditoriaPage />;
+  }
+
+  if (location.pathname === '/apis' || location.pathname.startsWith('/apis/')) {
+    return <ApisPage />;
   }
 
   if (location.pathname === '/usuarios') {

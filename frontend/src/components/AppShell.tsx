@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { getIniciais, isPapelInterno, PAPEL_LABEL } from '../api/types';
+import { getIniciais, isPapelInterno, PAPEL_LABEL, podeGerirCarteira } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { useTheme } from '../hooks/useTheme';
 import { Link, useRouter } from '../router';
@@ -22,6 +22,23 @@ import {
 } from './Icons';
 
 const CORRETOR_DETALHE_RE = /^\/corretores\/[^/]+\/?$/;
+
+const IconApis = (
+  <svg
+    width="16"
+    height="16"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <polyline points="16 18 22 12 16 6" />
+    <polyline points="8 6 2 12 8 18" />
+  </svg>
+);
 
 function referrerVeioDaBase(): boolean {
   if (typeof document === 'undefined' || !document.referrer) {
@@ -91,6 +108,7 @@ export function AppShell({ sectionTitle, wide = false, children }: AppShellProps
   }
 
   const isGestor = user.papel === 'gestor';
+  const canViewApis = podeGerirCarteira(user.papel);
   const hasCarteira = isPapelInterno(user.papel);
   const isCorretorDetalheRoute = CORRETOR_DETALHE_RE.test(location.pathname);
   const isCorretorVindoDaBase =
@@ -113,6 +131,8 @@ export function AppShell({ sectionTitle, wide = false, children }: AppShellProps
   const isPainelRoute = location.pathname === '/painel' || location.pathname === '/painel/';
   const isAuditoriaRoute =
     location.pathname === '/auditoria' || location.pathname === '/auditoria/';
+  const isApisRoute =
+    location.pathname === '/apis' || location.pathname.startsWith('/apis/');
   const initials = getIniciais(user.nome);
   const papelLabel = PAPEL_LABEL[user.papel];
 
@@ -252,43 +272,60 @@ export function AppShell({ sectionTitle, wide = false, children }: AppShellProps
               </ul>
             </div>
 
-            {isGestor ? (
+            {isGestor || canViewApis ? (
               <div>
                 <div className="nav-group-label">Administração</div>
                 <ul className="nav-list">
-                  <li>
-                    <Link
-                      to="/painel"
-                      className="nav-item"
-                      aria-current={isPainelRoute ? 'page' : undefined}
-                      onClick={() => setMobileMenuOpen(false)}
-                    >
-                      {IconDashboard}
-                      <span className="nav-label">Painel</span>
-                    </Link>
-                  </li>
-                  <li>
-                    <Link
-                      to="/auditoria"
-                      className="nav-item"
-                      aria-current={isAuditoriaRoute ? 'page' : undefined}
-                      onClick={() => setMobileMenuOpen(false)}
-                    >
-                      {IconShield}
-                      <span className="nav-label">Auditoria</span>
-                    </Link>
-                  </li>
-                  <li>
-                    <Link
-                      to="/usuarios"
-                      className="nav-item"
-                      aria-current={location.pathname === '/usuarios' ? 'page' : undefined}
-                      onClick={() => setMobileMenuOpen(false)}
-                    >
-                      {IconUsers}
-                      <span className="nav-label">Usuários</span>
-                    </Link>
-                  </li>
+                  {isGestor ? (
+                    <>
+                      <li>
+                        <Link
+                          to="/painel"
+                          className="nav-item"
+                          aria-current={isPainelRoute ? 'page' : undefined}
+                          onClick={() => setMobileMenuOpen(false)}
+                        >
+                          {IconDashboard}
+                          <span className="nav-label">Painel</span>
+                        </Link>
+                      </li>
+                      <li>
+                        <Link
+                          to="/auditoria"
+                          className="nav-item"
+                          aria-current={isAuditoriaRoute ? 'page' : undefined}
+                          onClick={() => setMobileMenuOpen(false)}
+                        >
+                          {IconShield}
+                          <span className="nav-label">Auditoria</span>
+                        </Link>
+                      </li>
+                      <li>
+                        <Link
+                          to="/usuarios"
+                          className="nav-item"
+                          aria-current={location.pathname === '/usuarios' ? 'page' : undefined}
+                          onClick={() => setMobileMenuOpen(false)}
+                        >
+                          {IconUsers}
+                          <span className="nav-label">Usuários</span>
+                        </Link>
+                      </li>
+                    </>
+                  ) : null}
+                  {canViewApis ? (
+                    <li>
+                      <Link
+                        to="/apis"
+                        className="nav-item"
+                        aria-current={isApisRoute ? 'page' : undefined}
+                        onClick={() => setMobileMenuOpen(false)}
+                      >
+                        {IconApis}
+                        <span className="nav-label">APIs</span>
+                      </Link>
+                    </li>
+                  ) : null}
                 </ul>
               </div>
             ) : null}
