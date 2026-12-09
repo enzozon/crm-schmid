@@ -1,12 +1,12 @@
 # Spec 018 — Relatórios do portal Bradesco e alertas comerciais
 
-- **Status:** rascunho
+- **Status:** aprovada
 - **Issue:** #84
 - **Tamanho (/maestro):** crítica — mostra produção de corretoras por comercial (permissões/RLS por carteira), cria tabelas novas com dados de corretoras (migração) e, nas fases seguintes, lê o portal Bradesco (integração externa). A própria issue já pede spec crítica.
 - **Autor / data:** orquestrador (executor Claude) — 2026-12-09
 - **Depende de:** 007 (produção Bradesco: `importacoes_producao`, `premio_aceito_corretor`, `producao_corretor`), 006 (carteira: `corretores.responsavel_id`), 016 (coleta automática `coletas_bradesco`).
 
-> Convenção: **D-18-n** marca regra decidida pelo usuário em 09/12/2026 (não estava na issue #84). Só **D-18-16** segue pendente. Tabela no fim.
+> Convenção: **D-18-n** marca regra decidida pelo usuário em 09/12/2026 (não estava na issue #84). Todas decididas. Tabela no fim.
 
 ## Objetivo
 Avisar o comercial quando uma corretora da sua carteira dá sinal de perda (queda, parada, renovação baixa, sinistralidade alta), a partir dos relatórios do Portal de Negócios Bradesco, para que ele aja antes de perder a carteira. O gestor vê todos os alertas e ajusta os limiares.
@@ -33,7 +33,7 @@ Avisar o comercial quando uma corretora da sua carteira dá sinal de perda (qued
    - Limite de dado: o Prêmio Aceito só tem detalhe a partir de 2026 (issue #84). Pela regra 5 com Prêmio Aceito, o primeiro mês comparável é **jan/2027**. Antes disso, a regra 6 e, quando existir, o Resultado Comercial (ordem 2) cobrem a queda.
 6. **Queda do acumulado do ano (MVP, Mapa de Produção):** compara o realizado acumulado do ano (`producao_corretor`, `periodo = 'ano'`, produto `total`) da última importação ativa com o acumulado do ano anterior **até o mesmo mês**. **D-18-6:** a regra 6 fica. O histórico de 2025 por mês só existe no BI de 2025-12 (ano cheio, issue #84), então a regra só gera alerta quando houver o BI do mesmo mês do ano anterior. Os **insights do acumulado do ano serão gerados por IA** em fase futura, com spec própria; o MVP só guarda os dados (`producao_corretor` por importação) para essa fase.
 7. **Renovação baixa (fonte: ordem 3):** índice de renovação (IR) da corretora no mês < **60%** (limiar fixo, **D-18-7**), contado sempre **por valor** (financeiro: prêmio renovado ÷ prêmio a renovar), tanto no Auto quanto no RE. Gera alerta **sempre**, sem mínimo de itens a renovar (**D-18-8**).
-7a. **Renovação de valor alto (fonte: ordem 3, tipo `renovacao_valor_alto`, D-18-8):** cada renovação (apólice a renovar da corretora) com prêmio ≥ limiar de "valor alto" gera alerta de **urgência alta** em três marcos: **90, 60 e 30 dias** antes do vencimento. Cada marco é um alerta próprio (o marco entra na chave única); o marco seguinte não reabre um alerta descartado do marco anterior, gera outro. Renovação efetivada antes do marco → o alerta aberto vira `resolvido` e os marcos seguintes não são gerados. O limiar de "valor alto" **não foi definido** (**D-18-16**, pendente); proposta: prêmio ≥ **R$ 20.000,00** ou **top 5%** da carteira do tenant, configurável por tenant. Até a decisão, o tipo fica desligado.
+7a. **Renovação de valor alto (fonte: ordem 3, tipo `renovacao_valor_alto`, D-18-8):** cada renovação (apólice a renovar da corretora) com prêmio ≥ limiar de "valor alto" gera alerta de **urgência alta** em três marcos: **90, 60 e 30 dias** antes do vencimento. Cada marco é um alerta próprio (o marco entra na chave única); o marco seguinte não reabre um alerta descartado do marco anterior, gera outro. Renovação efetivada antes do marco → o alerta aberto vira `resolvido` e os marcos seguintes não são gerados. Limiar de "valor alto" (**D-18-16**, decidida em 09/12): prêmio ≥ **R$ 20.000,00** ou entre os **5% maiores** da carteira do tenant, configurável por tenant.
 8. **Sinistralidade alta (fonte: ordem 2):** S/P da corretora (sinistro/prêmio ganho, como o painel mostra) ≥ limiar no período do painel. **D-18-9:** limiar **70%**; prêmio ganho mínimo **R$ 20.000,00** no período; janela conforme o painel entregar (mês de referência ou 12 meses móveis).
 9. **Limiares por tenant:** cada tipo de alerta tem uma linha em `alertas_limiares` com `ativo`, `limiar`, `base_minima`, `janela_meses` (os que se aplicam). O tenant novo recebe os padrões abaixo. Só gestor altera; toda alteração vai para a auditoria (spec 012) com valor antes e depois. Alteração não reescreve alertas já gerados (cada alerta guarda o limiar aplicado); vale a partir do próximo cálculo.
    - **Limiares padrão:**
@@ -45,7 +45,7 @@ Avisar o comercial quando uma corretora da sua carteira dá sinal de perda (qued
      | `queda_acumulado_ano` | sim (só gera com BI do ano anterior) | 0,20 | 1.000,00 | — | — |
      | `renovacao_baixa_auto` | não (sem fonte) | 0,60 (IR por valor) | — | 1 | — |
      | `renovacao_baixa_re` | não (sem fonte) | 0,60 (IR por valor) | — | 1 | — |
-     | `renovacao_valor_alto` | não (sem fonte; D-18-16) | — (pendente D-18-16) | — | — | {90,60,30} |
+     | `renovacao_valor_alto` | não (sem fonte até a ordem 3) | prêmio ≥ R$ 20.000 ou top 5% (D-18-16) | — | — | {90,60,30} |
      | `sinistralidade_alta` | não (sem fonte) | 0,70 | 20.000,00 | conforme painel | — |
 10. **Ciclo de vida do alerta:** `aberto` → `visto` (comercial abriu) → `tratado` (comercial registrou ação) ou `descartado` (com motivo de lista fechada). Se no recálculo a condição deixar de valer, o alerta vai para `resolvido` automaticamente. **D-18-10:** catálogo de motivos de descarte: `sazonal`, `ja_em_tratativa`, `corretora_encerrada`, `dado_errado`, `outro`; o próprio comercial pode descartar (não exige gestor).
 11. **Repetição:** uma corretora tem no máximo um alerta aberto por tipo (em `renovacao_valor_alto`, por renovação e marco). Alerta `descartado` não reabre para a mesma competência; competência seguinte com a condição ainda valendo gera alerta novo. **D-18-11:** não há silêncio depois de um descarte.
@@ -190,4 +190,4 @@ Avisar o comercial quando uma corretora da sua carteira dá sinal de perda (qued
 | D-18-13 | Administrativo | vê os alertas, só leitura | resolvida |
 | D-18-14 | Prêmio ≤ 0 | conta como "parada" | resolvida |
 | D-18-15 | Retenção | 24 meses | resolvida |
-| D-18-16 | Limiar de "valor alto" | proposta: prêmio ≥ R$ 20.000 ou top 5% da carteira, configurável por tenant | **pendente** |
+| D-18-16 | Limiar de "valor alto" | prêmio ≥ R$ 20.000 ou top 5% da carteira, configurável por tenant | resolvida |
