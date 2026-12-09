@@ -67,7 +67,7 @@ Uma tela única para o gestor e o administrativo verem se cada robô está no ar
 - `robo_batimentos` é infraestrutura, sem dado de tenant e sem RLS por tenant. O `crm_app` não tem grant na tabela; lê só por `robos_saude()` (SECURITY DEFINER, exige papel gestor ou administrativo). Só o `crm_owner` grava (`robo_bater`).
 - `robo_pedidos`: RLS por tenant como em `coletas_bradesco`. O `crm_app` insere por `robo_pedir(robo)` (exige gestor; audita). O worker (`crm_owner`) reivindica com `FOR UPDATE SKIP LOCKED`.
 - As taxas e os erros saem de funções de leitura (`robos_taxas(dias)`, `robos_erros(...)`) sobre as tabelas existentes, filtradas pelo tenant da sessão. Não há tabela de erros nova.
-- Migração `0034_saude_robos`: só cria; o downgrade apaga as duas tabelas e as funções. Sem backfill (`sem_dados` até a primeira batida).
+- Migração `0035_saude_robos`: só cria; o downgrade apaga as duas tabelas e as funções. Sem backfill (`sem_dados` até a primeira batida).
 
 ## Contrato da API
 | Método | Rota | Permissão | Request | Response | Erros |
