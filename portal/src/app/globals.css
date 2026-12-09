@@ -211,6 +211,19 @@ p, li { text-wrap: pretty; }
   }
 }
 
+.fx-revelar[data-revelar-estado="aguardando"] {
+  opacity: 0;
+  transform: translateY(var(--fx-revelar-deslocamento, 16px));
+}
+
+.fx-revelar[data-revelar-estado="revelado"] {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity var(--fx-revelar-duracao, 0.45s) var(--ease-out) var(--fx-revelar-atraso, 0s),
+    transform var(--fx-revelar-duracao, 0.45s) var(--ease-out) var(--fx-revelar-atraso, 0s);
+}
+
 /* Constelação premium da abertura: chips de vidro claro no escuro, limpos no claro, apenas transform/opacity. */
 .constelacao-chip {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(242, 246, 252, 0.9) 100%);

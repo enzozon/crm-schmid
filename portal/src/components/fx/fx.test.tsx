@@ -20,6 +20,8 @@ type FakeDomElement = {
   dispatchEvent: (evento: { type: string; relatedTarget?: unknown }) => void;
   contains: (alvo: unknown) => boolean;
   textContent: string;
+  dataset: Record<string, string>;
+  getBoundingClientRect?: () => { top: number; bottom: number };
 };
 
 type MountedNode =
@@ -53,11 +55,15 @@ function depsIguais(a: readonly unknown[] | undefined, b: readonly unknown[] | u
   return a.every((v, i) => Object.is(v, b[i]));
 }
 
+let proximoRectFake: (() => { top: number; bottom: number }) | undefined;
+
 function criarFakeDom(): FakeDomElement {
   const listeners = new Map<string, Set<(evento: unknown) => void>>();
   const dom: FakeDomElement = {
     listeners,
     textContent: "",
+    dataset: {},
+    getBoundingClientRect: proximoRectFake,
     addEventListener(tipo, fn) {
       const conjunto = listeners.get(tipo) ?? new Set();
       conjunto.add(fn);
@@ -346,6 +352,7 @@ function stubMatchMedia(mapa: Partial<Record<string, boolean>>) {
   const cancelAnimationFrame = vi.fn();
 
   vi.stubGlobal("window", {
+    innerHeight: 900,
     matchMedia,
     requestAnimationFrame,
     cancelAnimationFrame,
@@ -364,6 +371,7 @@ function stubMatchMedia(mapa: Partial<Record<string, boolean>>) {
 }
 
 afterEach(() => {
+  proximoRectFake = undefined;
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -432,19 +440,75 @@ describe("Revelar", () => {
     tela.desmontar();
   });
 
-  it("sem movimento reduzido começa oculto e revela com transição CSS", () => {
+  it("não emite opacity: 0 no render inicial e só oculta no cliente itens abaixo da dobra até intersectar", () => {
     stubMatchMedia({ [CONSULTA_MOVIMENTO_REDUZIDO]: false });
 
+    const callbacks: Array<
+      (entradas: { isIntersecting: boolean; boundingClientRect: { top: number } }[]) => void
+    > = [];
+    const disconnect = vi.fn();
+    class FakeIntersectionObserver {
+      constructor(
+        cb: (entradas: { isIntersecting: boolean; boundingClientRect: { top: number } }[]) => void,
+      ) {
+        callbacks.push(cb);
+      }
+      observe() {}
+      disconnect() {
+        disconnect();
+      }
+    }
+    vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
+    proximoRectFake = () => ({ top: 1400, bottom: 1600 });
+
     const tela = montar(
-      <Revelar atraso={0.06}>
+      <Revelar atraso={0.06} duracao={0.4} deslocamento={20}>
         <p>Bloco animado</p>
       </Revelar>,
     );
 
     const caixa = tela.buscarTodos((n) => n.props["data-revelar"] !== undefined)[0];
     expect(caixa.props["data-revelar"]).toBe("animado");
-    expect(String((caixa.props.style as { transition: string }).transition)).toContain("0.06s");
+    const estilo = caixa.props.style as Record<string, string>;
+    expect(estilo.opacity).toBeUndefined();
+    expect(estilo["--fx-revelar-atraso"]).toBe("0.06s");
+    expect(estilo["--fx-revelar-duracao"]).toBe("0.4s");
+    expect(estilo["--fx-revelar-deslocamento"]).toBe("20px");
+    expect(caixa.dom.dataset.revelarEstado).toBe("aguardando");
     expect(tela.texto()).toBe("Bloco animado");
+
+    expect(callbacks).toHaveLength(1);
+    callbacks[0]([{ isIntersecting: true, boundingClientRect: { top: 400 } }]);
+    expect(caixa.dom.dataset.revelarEstado).toBe("revelado");
+    expect(disconnect).toHaveBeenCalledTimes(1);
+
+    tela.desmontar();
+  });
+
+  it("mantém visível sem flash quando o elemento já está acima da dobra inicial", () => {
+    stubMatchMedia({ [CONSULTA_MOVIMENTO_REDUZIDO]: false });
+
+    const observe = vi.fn();
+    class FakeIntersectionObserver {
+      observe() {
+        observe();
+      }
+      disconnect() {}
+    }
+    vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
+
+    // Elemento já acima/dentro da dobra inicial (top = 120 < innerHeight = 900)
+    proximoRectFake = () => ({ top: 120, bottom: 260 });
+    const tela = montar(
+      <Revelar>
+        <p>Acima da dobra</p>
+      </Revelar>,
+    );
+    const caixa = tela.buscarTodos((n) => n.props["data-revelar"] !== undefined)[0];
+    expect(caixa.props["data-revelar"]).toBe("animado");
+    expect((caixa.props.style as Record<string, string>).opacity).toBeUndefined();
+    expect(caixa.dom.dataset.revelarEstado).toBeUndefined();
+    expect(observe).not.toHaveBeenCalled();
 
     tela.desmontar();
   });

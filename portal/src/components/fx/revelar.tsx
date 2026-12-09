@@ -1,7 +1,7 @@
 "use client";
 
-import type { ReactNode } from "react";
-import { useEffect, useRef, useState } from "react";
+import type { CSSProperties, ReactNode } from "react";
+import { useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 import { usarMovimento } from "./usar-movimento";
 
@@ -19,9 +19,9 @@ export interface RevelarProps {
   as?: TagRevelar;
 }
 
-const CURVA_SAIDA = "cubic-bezier(0.23, 1, 0.32, 1)";
-
 // CSS + IntersectionObserver em vez do Motion: tira ~33 KB gzip do JS da home.
+// O conteúdo sai visível no HTML estático; só ocultamos no cliente elementos abaixo
+// da dobra após o mount para não sumir sem JS nem quando o bundle falha.
 export function Revelar({
   children,
   atraso = 0,
@@ -32,21 +32,53 @@ export function Revelar({
 }: RevelarProps) {
   const { reduzido } = usarMovimento();
   const ref = useRef<HTMLDivElement>(null);
-  const [visivel, setVisivel] = useState(false);
 
   useEffect(() => {
-    if (reduzido) return;
     const alvo = ref.current;
-    if (!alvo || typeof IntersectionObserver !== "function") {
-      setVisivel(true);
+    if (!alvo) return;
+
+    if (reduzido) {
+      if (alvo.dataset) delete alvo.dataset.revelarEstado;
       return;
     }
+
+    if (typeof IntersectionObserver !== "function") return;
+    if (alvo.dataset?.revelarEstado === "revelado") return;
+
+    const alturaViewport = typeof window !== "undefined" ? window.innerHeight : 0;
+    const rect =
+      typeof alvo.getBoundingClientRect === "function" ? alvo.getBoundingClientRect() : null;
+
+    // Elementos já acima ou dentro da dobra inicial ficam visíveis sem flash.
+    if (
+      alvo.dataset?.revelarEstado !== "aguardando" &&
+      rect &&
+      (alturaViewport <= 0 || rect.top < alturaViewport)
+    ) {
+      return;
+    }
+
+    if (alvo.dataset) {
+      alvo.dataset.revelarEstado = "aguardando";
+    }
+
     const observador = new IntersectionObserver((entradas) => {
-      if (entradas.some((e) => e.isIntersecting)) {
-        setVisivel(true);
+      const entrouOuPassou = entradas.some(
+        (entrada) =>
+          entrada.isIntersecting ||
+          (Boolean(entrada.boundingClientRect) &&
+            typeof window !== "undefined" &&
+            window.innerHeight > 0 &&
+            entrada.boundingClientRect.top < window.innerHeight),
+      );
+      if (entrouOuPassou) {
+        if (alvo.dataset) {
+          alvo.dataset.revelarEstado = "revelado";
+        }
         observador.disconnect();
       }
     });
+
     observador.observe(alvo);
     return () => observador.disconnect();
   }, [reduzido]);
@@ -55,22 +87,24 @@ export function Revelar({
 
   if (reduzido) {
     return (
-      <Tag data-revelar="reduzido" className={cn(className)}>
+      <Tag ref={ref} data-revelar="reduzido" className={cn(className)}>
         {children}
       </Tag>
     );
   }
 
+  const estilo = {
+    "--fx-revelar-deslocamento": `${deslocamento}px`,
+    "--fx-revelar-duracao": `${duracao}s`,
+    "--fx-revelar-atraso": `${atraso}s`,
+  } as CSSProperties;
+
   return (
     <Tag
       ref={ref}
       data-revelar="animado"
-      style={{
-        opacity: visivel ? 1 : 0,
-        transform: visivel ? "none" : `translateY(${deslocamento}px)`,
-        transition: `opacity ${duracao}s ${CURVA_SAIDA} ${atraso}s, transform ${duracao}s ${CURVA_SAIDA} ${atraso}s`,
-      }}
-      className={cn(className)}
+      style={estilo}
+      className={cn("fx-revelar", className)}
     >
       {children}
     </Tag>

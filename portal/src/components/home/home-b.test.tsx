@@ -112,6 +112,17 @@ describe("Home Parte B (bento, vitrine da equipe, números e depoimentos)", () =
     expect(html).toContain("data-contador=");
   });
 
+  it("não emite opacity:0 no HTML estático de bento, equipe nem números (conteúdo visível sem JS)", () => {
+    for (const html of [
+      renderToStaticMarkup(<BentoBeneficios />),
+      renderToStaticMarkup(<VitrineEquipe />),
+      renderToStaticMarkup(<Numeros />),
+    ]) {
+      expect(html).not.toContain("opacity:0");
+      expect(html).not.toContain('data-revelar-estado="aguardando"');
+    }
+  });
+
   it("mantém a seção de depoimentos oculta como placeholder enquanto não houver publicados", () => {
     const html = renderToStaticMarkup(<TestimonialsSection />);
     expect(html).toBe("");
