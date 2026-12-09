@@ -10,6 +10,7 @@ from sqlalchemy import RowMapping, text
 from sqlalchemy.orm import Session
 
 from app.cadastros import schemas as s
+from app.cadastros.dashboard import SEM_PRODUCAO, hoje
 from app.corretores.schemas import mascarar_documento
 
 COLUNAS_PAR = """
@@ -114,13 +115,15 @@ def listar(db: Session, filtros: s.FiltrosPares) -> s.ListaPares:
 
 def acompanhamento(db: Session, filtros: s.FiltrosAcompanhamento) -> s.Acompanhamento:
     onde, params = filtros_pares(filtros)
-    params["comercial"] = filtros.comercial
+    params.update(
+        comercial=filtros.comercial, hoje=hoje(), origem=None, seguradora=filtros.seguradora
+    )
     # A RLS isola tenants. Para o comercial, a matriz restringe também a carteira.
     resultado = (
         db.execute(
             text(f"""
         WITH visiveis AS (
-            SELECT p.id, p.tenant_id, p.cnpj, p.razao_social, p.protocolo,
+            SELECT p.id, p.tenant_id, p.cnpj, p.razao_social, p.protocolo, p.corretor_id,
                    u.id AS comercial_id, u.nome AS comercial
             FROM pedidos_cadastro p
             LEFT JOIN corretores c ON (c.tenant_id, c.id) = (p.tenant_id, p.corretor_id)
@@ -135,6 +138,8 @@ def acompanhamento(db: Session, filtros: s.FiltrosAcompanhamento) -> s.Acompanha
             GROUP BY p.id, p.tenant_id
         ), pagina AS (
             SELECT * FROM filtrados ORDER BY atualizado_em DESC, id LIMIT 50 OFFSET :offset
+        ), sem_producao AS (
+            {SEM_PRODUCAO}
         ), totais AS (
             SELECT s.seguradora, s.status, count(*) AS total
             FROM filtrados f
@@ -153,10 +158,12 @@ def acompanhamento(db: Session, filtros: s.FiltrosAcompanhamento) -> s.Acompanha
             (SELECT coalesce(jsonb_agg(c ORDER BY nome, id), '[]') FROM comerciais c) AS comerciais,
             (SELECT coalesce(jsonb_agg(jsonb_build_object(
                 'pedido_id', p.id, 'razao_social', p.razao_social, 'cnpj', p.cnpj,
-                'comercial', p.comercial, 'pares', celulas.pares
+                'comercial', p.comercial, 'pares', celulas.pares,
+                'sem_producao', sp.id IS NOT NULL
             ) ORDER BY pg.atualizado_em DESC, pg.id), '[]')
              FROM pagina pg
              JOIN visiveis p ON (p.tenant_id, p.id) = (pg.tenant_id, pg.id)
+             LEFT JOIN sem_producao sp ON (sp.tenant_id, sp.id) = (p.tenant_id, p.corretor_id)
              CROSS JOIN LATERAL (
                 SELECT jsonb_object_agg(s.seguradora, jsonb_build_object(
                     'par_id', s.id, 'status', s.status,

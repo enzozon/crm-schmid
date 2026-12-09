@@ -226,6 +226,7 @@ class LinhaAcompanhamento(BaseModel):
     razao_social: str
     cnpj_mascarado: str
     comercial: str | None
+    sem_producao: bool
     pares: dict[str, CelulaAcompanhamento]
 
 

@@ -12832,6 +12832,10 @@
             ],
             "title": "Comercial"
           },
+          "sem_producao": {
+            "type": "boolean",
+            "title": "Sem Producao"
+          },
           "pares": {
             "additionalProperties": {
               "$ref": "#/components/schemas/CelulaAcompanhamento"
@@ -12846,6 +12850,7 @@
           "razao_social",
           "cnpj_mascarado",
           "comercial",
+          "sem_producao",
           "pares"
         ],
         "title": "LinhaAcompanhamento"

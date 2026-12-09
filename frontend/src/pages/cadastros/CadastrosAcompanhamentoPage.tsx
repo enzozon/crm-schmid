@@ -420,6 +420,9 @@ function Matriz({ visao }: { visao: Visao }) {
                     <span className="acomp-corretora-meta">
                       <span className="acomp-mono">{linha.cnpj_mascarado}</span>
                       {linha.comercial && <span>· {linha.comercial}</span>}
+                      {linha.sem_producao && (
+                        <span className="acomp-selo-sem-producao" title="Sem produção há 30 dias">0 prod.</span>
+                      )}
                     </span>
                   </th>
                   <td className="acomp-progresso">
@@ -479,6 +482,9 @@ function ListaMovel({ visao }: { visao: Visao }) {
               <div className="acomp-corretora-meta">
                 <span className="acomp-mono">{linha.cnpj_mascarado}</span>
                 {linha.comercial && <span>· {linha.comercial}</span>}
+                {linha.sem_producao && (
+                  <span className="acomp-selo-sem-producao" title="Sem produção há 30 dias">0 prod.</span>
+                )}
               </div>
             </div>
             <div className="acomp-m-progresso">

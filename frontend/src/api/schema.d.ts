@@ -3634,6 +3634,8 @@ export interface components {
             cnpj_mascarado: string;
             /** Comercial */
             comercial: string | null;
+            /** Sem Producao */
+            sem_producao: boolean;
             /** Pares */
             pares: {
                 [key: string]: components["schemas"]["CelulaAcompanhamento"];
