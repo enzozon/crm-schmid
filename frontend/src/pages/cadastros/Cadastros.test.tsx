@@ -192,14 +192,19 @@ function mockApi({
     if (url.includes('/cadastros/dashboard?')) {
       return json({
         funil_portal: {
-          taxas: { envio_sobre_landing: 0.25 },
+          taxas: { envio_sobre_landing: 0.25, inicio_sobre_landing: 0.5, envio_sobre_inicio: 0.5 },
           totais: { abriu_landing: 12, comecou_cadastro: 6, enviou_cadastro: 3 },
         },
-        pedidos: { novos: 3, duplicados: 0 },
-        tempo_ate_envio: { geral: { mediana_horas: 5, p90_horas: 8 } },
-        parados: { total: 1 },
-        corretoras_sem_producao: { total: 0 },
-        motivos_recusa: [{ motivo: 'fora_do_perfil', total: 1 }],
+        pedidos: { total: 3, novos: 3, duplicados: 0 },
+        por_status_seguradora: [{ seguradora: 'excelsior', status: 'em_analise', total: 2 }],
+        tempo_ate_envio: { geral: { amostra: 4, media_horas: 6, mediana_horas: 5, p90_horas: 8 } },
+        parados: {
+          dias_limite: 30,
+          total: 1,
+          itens: [{ seguradora: 'excelsior', status: 'em_analise', total: 1, mais_antigo_em: new Date(Date.now() - 31 * 86_400_000).toISOString() }],
+        },
+        corretoras_sem_producao: { dias_limite: 30, total: 0 },
+        motivos_recusa: [{ seguradora: 'axa', motivo: 'fora_do_perfil', total: 1 }],
       });
     }
     if (url.includes('/cadastros/pares?')) {
@@ -1082,7 +1087,7 @@ describe('Cadastros — confirmar envio e reconciliar (spec 017j)', () => {
 
 
 describe('Cadastros — acompanhamento', () => {
-  it('renderiza as 13 seguradoras, os indicadores, o progresso e o rodapé', async () => {
+  it('renderiza logos das 13 seguradoras, os cartões, a legenda, o progresso e o rodapé', async () => {
     mockApi({ papel: 'gestor' });
     window.history.replaceState(null, '', '/cadastros');
     render(<App />);
@@ -1090,11 +1095,21 @@ describe('Cadastros — acompanhamento', () => {
     const tabela = await screen.findByRole('table', { name: 'Matriz por corretora e seguradora' });
     expect(within(tabela).getAllByRole('columnheader')).toHaveLength(15);
     expect(within(tabela).queryByRole('columnheader', { name: /Swiss Re/i })).not.toBeInTheDocument();
-    expect(within(tabela).getByText('11.***.***/0001-** · Comercial Teste')).toBeInTheDocument();
-    expect(within(tabela).getByText('0/13')).toBeInTheDocument();
+    expect(within(tabela).getByRole('img', { name: 'Bradesco' })).toHaveAttribute('src', '/seguradoras/bradesco.svg');
+    expect(within(tabela).getByText('Bradesco', { selector: '.acomp-th-seguradora-nome' })).toBeInTheDocument();
+    expect(within(tabela).getByText('11.***.***/0001-**')).toBeInTheDocument();
+    expect(within(tabela).getByText('0/13', { selector: '.acomp-progresso-fracao' })).toBeInTheDocument();
     expect(within(tabela).getByText('31d')).toBeInTheDocument();
-    expect(within(tabela).getByText('Totais por seguradora')).toBeInTheDocument();
-    expect(await screen.findByText('25%')).toBeInTheDocument();
+    expect(within(tabela).getByRole('button', { name: /Excelsior · Em análise · parado há 31 dias/ }))
+      .toHaveTextContent('ANÁ');
+    expect(within(tabela).getByText('Total por seguradora')).toBeInTheDocument();
+    const legenda = screen.getByRole('group', { name: /Legenda de status/ });
+    expect(within(legenda).getByRole('button', { name: /Em análise\s*\(1\)/ })).toBeInTheDocument();
+    expect(within(legenda).getByText('(12)')).toBeInTheDocument();
+    const cartoes = await screen.findByRole('region', { name: 'Indicadores do dashboard de cadastro' });
+    expect(within(cartoes).getByText('25%')).toBeInTheDocument();
+    expect(within(cartoes).getByText('n=4')).toBeInTheDocument();
+    expect(within(cartoes).getByRole('button', { name: /Parados/ })).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('aplica filtros e pesquisa a partir da primeira página', async () => {
@@ -1102,17 +1117,18 @@ describe('Cadastros — acompanhamento', () => {
     window.history.replaceState(null, '', '/cadastros');
     render(<App />);
     await screen.findByRole('table');
+    expect(screen.getByRole('button', { name: '90d' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.change(screen.getByLabelText('Seguradora'), { target: { value: 'excelsior' } });
-    fireEvent.change(screen.getByLabelText('Dias parado'), { target: { value: '30' } });
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Corretora ou CNPJ' }), {
-      target: { value: 'outra' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Buscar' }));
-    expect(await screen.findByText('Nenhum cadastro encontrado.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Só parados >' }));
+    fireEvent.click(screen.getByRole('button', { name: '30d' }));
+    const busca = screen.getByRole('searchbox', { name: 'Corretora ou CNPJ' });
+    fireEvent.change(busca, { target: { value: 'outra' } });
+    fireEvent.submit(busca);
+    expect(await screen.findByText('Nenhuma corretora encontrada para a combinação atual de filtros.')).toBeInTheDocument();
     expect(fetch.mock.calls.some(([url]) => {
       const query = new URL(String(url), 'http://localhost').searchParams;
       return query.get('seguradora') === 'excelsior' && query.get('dias_parado') === '30'
-        && query.get('q') === 'outra' && query.get('pagina') === '1';
+        && query.get('q') === 'outra' && query.get('pagina') === '1' && query.has('desde');
     })).toBe(true);
   });
 
@@ -1126,7 +1142,8 @@ describe('Cadastros — acompanhamento', () => {
     });
     window.history.replaceState(null, '', '/cadastros');
     render(<App />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Corretora Fictícia · AXA · Recusado' }));
+    const tabela = await screen.findByRole('table', { name: 'Matriz por corretora e seguradora' });
+    fireEvent.click(within(tabela).getByRole('button', { name: 'Corretora Fictícia · AXA · Recusado' }));
 
     const painel = screen.getByRole('dialog', { name: 'AXA' });
     expect(await within(painel).findByText('Fora do perfil da seguradora')).toBeInTheDocument();
