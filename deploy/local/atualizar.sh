@@ -20,7 +20,10 @@ prepara_release() {
   # a .venv grava caminhos absolutos: monta direto no destino final e marca com .pronto
   rm -rf "$dir"
   mkdir -p "$dir"
-  git --git-dir="$REPO" archive "$sha" backend frontend docs/api | tar -x -C "$dir"
+  local extras=()
+  # commits antigos (rollback) não têm docs/api
+  git --git-dir="$REPO" cat-file -e "$sha:docs/api" 2>/dev/null && extras+=(docs/api)
+  git --git-dir="$REPO" archive "$sha" backend frontend "${extras[@]}" | tar -x -C "$dir"
   (cd "$dir/backend" && uv sync --locked --no-dev --quiet)
   (cd "$dir/frontend" && pnpm install --frozen-lockfile --silent && VITE_API_URL=/api pnpm build)
   mv "$dir/frontend/dist" "$dir/www"

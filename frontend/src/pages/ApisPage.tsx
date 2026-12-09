@@ -68,7 +68,9 @@ export function ApisPage({ docsOverride, openApiOverride }: ApisPageProps = {}) 
     };
   }, []);
 
-  const effectiveHash = location.hash || browserHash;
+  // window.location.hash é sempre o atual (navigate e barra de endereço); browserHash só força o re-render
+  const effectiveHash =
+    (typeof window !== 'undefined' ? window.location.hash : '') || browserHash || location.hash;
 
   const modules = useMemo(
     () => parseApiDocsMap(docsOverride ?? RAW_API_DOCS),
