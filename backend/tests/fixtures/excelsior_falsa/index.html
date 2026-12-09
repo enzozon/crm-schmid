@@ -248,7 +248,13 @@ $("#banco").addEventListener("input", () => {
     lista.appendChild(item);
   }
 });
-$("#pixTipo").addEventListener("change", () => { $("#pixChave").readOnly = !$("#pixTipo").value; });
+$("#pixTipo").addEventListener("change", () => {
+  // como o site real: CPF/CNPJ preenche a chave com o documento e trava; os outros tipos liberam
+  const t = $("#pixTipo").value;
+  const doc = (t === "cpf" || t === "cnpj") ? $("#documento").value : "";
+  $("#pixChave").value = doc;
+  $("#pixChave").readOnly = !t || Boolean(doc);
+});
 
 $$(".accordion-button").forEach((b) =>
   b.addEventListener("click", () => $(b.dataset.bsTarget).classList.toggle("show")));

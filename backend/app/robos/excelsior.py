@@ -412,7 +412,9 @@ def preencher_pagina(page: Page, snap: dict[str, Any]) -> list[dict[str, Any]]:
         page.fill("#digito", _texto(b.get("digito")))
     if b.get("pix_tipo"):
         page.select_option("#pixTipo", value=str(b["pix_tipo"]))
-        page.fill("#pixChave", _texto(b.get("pix_chave")))
+        # PIX tipo CPF/CNPJ: o site preenche a chave com o próprio documento e trava o campo
+        if page.is_editable("#pixChave"):
+            page.fill("#pixChave", _texto(b.get("pix_chave")))
     for alvo in fixos["especialidades"]:
         _marcar_especialidade(page, str(alvo))
     # a Ciência da Excelsior (aceite conferido antes) autoriza #termos
