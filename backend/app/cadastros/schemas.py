@@ -2,10 +2,10 @@
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
 StatusCadastro = Literal[
     "pendente",
@@ -515,3 +515,35 @@ class DashboardCadastro(BaseModel):
     motivos_recusa: list[TotalMotivoRecusa]
     pendencias_documento: list[PendenciaDocumento] | None
     custo_ia: CustoIa | None
+
+
+TextoEditavel = Annotated[str, StringConstraints(max_length=200)] | None
+
+
+class EditarPedido(BaseModel):
+    """Spec 017m: campos parciais; ausente não muda, null/vazio apaga. CNPJ e razão social
+    ficam travados (extra proibido). O banco valida tudo de novo, como no portal."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    cep: TextoEditavel = None
+    logradouro: TextoEditavel = None
+    numero: TextoEditavel = None
+    complemento: TextoEditavel = None
+    bairro: TextoEditavel = None
+    cidade: TextoEditavel = None
+    uf: TextoEditavel = None
+    contato_nome: TextoEditavel = None
+    email: TextoEditavel = None
+    telefone: TextoEditavel = None
+    whatsapp: TextoEditavel = None
+    susep: TextoEditavel = None
+    inscricao_municipal: TextoEditavel = None
+    simples: bool | None = None
+    aliquota_iss: Annotated[float, Field(ge=0.01, le=5, allow_inf_nan=False)] | None = None
+
+
+class PedidoEditado(BaseModel):
+    """Só os nomes dos campos que mudaram (os mesmos gravados na auditoria)."""
+
+    campos_alterados: list[str]
