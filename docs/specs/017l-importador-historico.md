@@ -240,3 +240,23 @@ O mapeamento de cabeçalho é por nome normalizado (sem acento, espaços e pontu
 - Importar anexos/documentos históricos do Google Drive (documentos faltantes são coletados via link "completar cadastro", fase F2b2/F2b3).
 - Conectar diretamente à API do Google Sheets ou Google Forms.
 - Liberar o robô ou a IA para pares importados sem novo aceite do corretor.
+
+## Adendo (09/12/2026): conciliar com a base de corretores
+
+`python -m app.cli cadastros conciliar-base --tenant <nome|uuid> [--dry-run]` (operador, `crm_owner`, uma transação) ajusta os pares que o importador deixou em `solicitado`:
+
+- só pares em `solicitado` de pedidos com `origem = 'importado'`; o corretor é o de `corretores.documento = pedidos_cadastro.cnpj` no mesmo tenant, e a situação é `coalesce(status_verificado, status_planilha)` do vínculo da mesma seguradora;
+- `cadastrado` → `concluido`; `em_processo` → `em_analise`; outra situação ou sem vínculo → nada muda;
+- cada mudança grava `pedido_historico` (`origem = 'importacao'`, sem usuário, observação `conciliar_base:<situacao>`) e `auditoria_cadastro` com a ação `conciliar_base` (migração 0031);
+- idempotente; `--dry-run` não grava; a saída é só o JSON de contagens (`concluidos`, `em_analise`, `sem_mudanca` por situação), sem dados de corretora.
+
+## Adendo (09/12/2026): aceite do Forms legado vale para o cadastro (regra 14, migração 0032)
+
+Decisão do usuário (registrada no #139): o termo LGPD do Forms autoriza "uso e compartilhamento ... com seguradoras parceiras, exclusivamente para fins de cadastro e credenciamento", e a corretora sabe que a Schmid vai cadastrá-la nas seguradoras escolhidas. Isso substitui o bloqueio da regra 1 só neste caso:
+
+- o importador grava em `pedido_aceites` o aceite do Forms com `termo_versao = 'forms-legado'`, `itens = {termo}` e `seguradoras_ciencia` vazio;
+- no pedido de `origem = 'importado'` cujo último aceite é `forms-legado` com o item `termo`, a Ciência vale para as seguradoras **do próprio pedido** (os pares dele). O robô pode preparar e finalizar, e a IA (F3) pode extrair e conferir os documentos;
+- o `robo_snapshot` registra `aceite.ciencia_origem = 'forms-legado'` para auditoria;
+- importado sem aceite, ou com `forms-legado` sem `termo`, segue bloqueado (`sem_aceite`) para robô e IA até o link "completar cadastro";
+- pedido do portal segue exigindo a Ciência por seguradora; `forms-legado` não vale para ele.
+

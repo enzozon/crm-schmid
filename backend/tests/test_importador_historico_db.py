@@ -210,7 +210,7 @@ def test_rls_do_lote_e_documento(
         conn.execute(text("DELETE FROM cadastro_importacoes"))
 
 
-def test_ia_bloqueia_importado_ate_ciencia_em_completar(
+def test_ia_bloqueia_importado_sem_aceite_ate_ciencia_em_completar(
     fixture_cad: Cad,
     owner_engine: Engine,
     publico_engine: Engine,
@@ -235,6 +235,9 @@ def test_ia_bloqueia_importado_ate_ciencia_em_completar(
         """),
             {"t": fixture_cad.tenant, "p": pedido, "token": token},
         )
+        # o aceite do Forms legado já libera a IA (0032); sem ele, só a Ciência do completar
+        assert conn.execute(text(_PROXIMO)).mappings().one()["pedido_id"] == pedido
+        conn.execute(text("DELETE FROM pedido_aceites WHERE pedido_id = :p"), {"p": pedido})
         assert conn.execute(text(_PROXIMO)).first() is None
     d = dados(seguradoras=("bradesco",))
     with publico_engine.begin() as conn:

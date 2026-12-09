@@ -26,7 +26,9 @@ seriam enviados) com um hash imutável. Confirmar e finalizar ficam para a F4b.
    auditado (`disparar_robo`).
 3. **Pares importados sem aceite** ficam bloqueados no servidor (`sem_aceite`) e no worker
    (`bloqueado`). Um par que saiu de `pronto_para_envio` depois do disparo também fica
-   `bloqueado` (`status_invalido`).
+   `bloqueado` (`status_invalido`). Exceção (09/12, migração 0032, ver adendo da `017l`):
+   importado com aceite `forms-legado` e item `termo` tem a Ciência das seguradoras do próprio
+   pedido (`ciencia_origem` no snapshot).
 4. **Modo cadastro novo (regra 12.6, D2):** o robô digita só o CNPJ e lê a resposta de
    `api/existe-cnpj`.
    - `existe = true`: para sem preencher mais nada e marca `ja_cadastrado` ("já cadastrado —

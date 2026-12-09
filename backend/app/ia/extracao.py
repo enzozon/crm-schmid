@@ -267,10 +267,15 @@ _PROXIMO = f"""
      WHERE d.situacao = 'ok' AND (e.id IS NULL OR ({_ELEGIVEL}))
        AND (p.origem <> 'importado' OR EXISTS (
            SELECT 1 FROM pedido_aceites a
-             JOIN pedido_seguradoras s ON (s.tenant_id, s.pedido_id) = (a.tenant_id, a.pedido_id)
-                                      AND s.seguradora = ANY(a.seguradoras_ciencia)
             WHERE (a.tenant_id, a.pedido_id) = (p.tenant_id, p.id)
-              AND a.termo_versao <> 'forms-legado'
+              AND CASE WHEN a.termo_versao = 'forms-legado'
+                       -- decisão de 09/12: o termo do Forms autoriza o uso para o cadastro
+                       THEN 'termo' = ANY(a.itens)
+                       ELSE EXISTS (
+                           SELECT 1 FROM pedido_seguradoras s
+                            WHERE (s.tenant_id, s.pedido_id) = (a.tenant_id, a.pedido_id)
+                              AND s.seguradora = ANY(a.seguradoras_ciencia))
+                  END
        ))
      ORDER BY d.criado_em, d.id
      LIMIT 1
