@@ -177,6 +177,9 @@ def test_dashboard_confere_sql(
 
         # A fonte só possui competência mensal. Venda publicada retira a corretora do cartão.
         assert dados["corretoras_sem_producao"] == {"total": 1, "dias_limite": 30}
+        matriz = "/cadastros/acompanhamento"
+        params = {"q": "duplicada"}
+        assert cliente.get(matriz, params=params).json()["itens"][0]["sem_producao"] is True
         with owner_engine.begin() as conn:
             ativo = sql(
                 conn,
@@ -203,6 +206,7 @@ def test_dashboard_confere_sql(
                 mes=ate.replace(day=1),
             )
         assert cliente.get(URL).json()["corretoras_sem_producao"]["total"] == 0
+        assert cliente.get(matriz, params=params).json()["itens"][0]["sem_producao"] is False
 
     spec = Path(__file__).resolve().parents[2] / "docs/specs/017k-dashboard-cadastro.md"
     consultas = re.findall(r"```sql\n(.*?)\n```", spec.read_text(), re.S)
