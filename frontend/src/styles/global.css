@@ -4394,3 +4394,19 @@ dialog.crm-dialog:not([open]) {
     scroll-behavior: auto !important;
   }
 }
+
+/* Contador de alertas no menu (spec 018). */
+.nav-contador {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--bg-hover, rgba(128, 128, 128, 0.18));
+  color: var(--text-secondary);
+}
+
+.nav-contador-urgente {
+  background: var(--error-solid-bg);
+  color: #fff;
+}
