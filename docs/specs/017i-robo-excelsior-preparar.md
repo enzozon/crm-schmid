@@ -172,3 +172,49 @@ Migração: `0023`. É reversível: o downgrade recusa apagar execuções ou aud
   `envio_indeterminado`, ativação por seguradora e canário: F4b.
 - Prints e evidências do robô e expurgo das prévias: F4b.
 - Renovação da lease durante a execução: o preparo leva bem menos que 300 s.
+
+## Adendo 09/12/2026 — formulário novo da Excelsior (t177)
+O primeiro teste real (09/12) parou em `revisao_manual/tela`: o site mudou desde o mapa de 07/12.
+O robô, a página falsa e o canário seguem agora a captura de 09/12 (página vazia, sem dados).
+
+**Fluxo novo (3 etapas, botões `#btnProximo` / `#btnAnterior` / `#btnFinalizar`):**
+1. Identificação: só `#documento` ("CPF ou CNPJ"). O robô espera `api/existe-cnpj` como antes;
+   sem resposta ou resposta ambígua, `revisao_manual/modo_incerto`.
+2. Dados pessoais e contato: `#camposDinamicos` (criado pelo JS depois da consulta; o robô
+   espera `#razaoSocial`, `#susep`, `#inscricaoMunicipal`), endereço com `select#estado` (valor
+   = UF), `contatos[1][nome|tipo|email|telefone|whatsapp]`, assessoria, seguradoras (lista
+   aberta por `#seguradorasDisplay`; "Outros" pede `#outrasSeguradorasTexto`), "Onde conheceu a
+   Excelsior?" (`conheceu[]` + texto de detalhe) e redes sociais (`redesSociais[]` ou
+   `#semRedeSocial`).
+3. Complementares: PIS/INSS e dependentes (só CPF), dados fiscais (só CNPJ), banco, PIX
+   (`#pixTipo` por valor: cpf/cnpj/email/telefone/aleatoria), especialidades em acordeão e
+   `#termos`. O robô para antes de `#btnFinalizar`.
+
+**Limite da captura:** o JS de validação está em `assets/js/cadastro.js`, que não veio. O
+endpoint da consulta e os ids de `#camposDinamicos` são presumidos (os de 07/12). Se o site
+divergir, o robô cai em `revisao_manual` (`tela` ou `modo_incerto`), nunca preenche às cegas.
+Capturar o `cadastro.js` confirma ou corrige.
+
+**Barreiras ajustadas:**
+- Modo atualizar: o parágrafo fixo "Atualize seus dados." agora aparece também no cadastro
+  novo; só conta o título (heading) com esse texto ou o "Sair" (`#btnSair`, link ou botão).
+- PIS/INSS ou dependentes visíveis na etapa 3 = o site tratou o documento como CPF:
+  `revisao_manual/modo_cpf`.
+
+**Campos novos sem dado no CRM (nunca inventados):** vêm de `seguradora_config.valores_fixos`,
+sem padrão no código. Sem o valor, o worker para antes de abrir o navegador com
+`revisao_manual/<código>`:
+
+| Chave em `valores_fixos` | Campo do site | Código sem o valor |
+|---|---|---|
+| `contato_tipo` (`comercial` ou `residencial`) | `contatos[1][tipo]` | `contato_tipo_ausente` |
+| `conheceu` (LinkedIn, Instagram, Google, Time Comercial, Evento, Indicação, Outros) | `conheceu[]` | `conheceu_ausente` |
+| `conheceu_detalhe` (se `conheceu` for Time Comercial, Evento, Indicação ou Outros) | texto ligado | `conheceu_detalhe_ausente` |
+| `sem_rede_social` (`true`) | `#semRedeSocial` | `rede_social_ausente` |
+| `outras_seguradoras` (se `seguradoras_site` tiver "Outros") | `#outrasSeguradorasTexto` | `outras_seguradoras_ausente` |
+
+Também passaram a ser exigidos (o site marca como obrigatórios): `seguradoras_site` não vazio
+(`seguradoras_site_ausente`), `especialidades` não vazio (`especialidades_ausente`) e telefone
+ou WhatsApp no pedido (`telefone_ausente`). PIS/INSS e dependentes são só de CPF e o robô não
+os preenche. A prévia ganha `contato_tipo`, `whatsapp`, `outras_seguradoras`, `conheceu`,
+`redes_sociais` e `sem_rede_social`; `pix_tipo` passa a ser o valor do select (ex.: `email`).

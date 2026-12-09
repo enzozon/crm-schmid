@@ -548,7 +548,7 @@ def test_canario_falha_cancela_fila_e_bloqueia(
         confirmar(equipe["gestor"], pronta, previa_de(equipe["gestor"], pronta)).status_code == 202
     )
     t1 = equipe["gestor"].tenant
-    assert canario.rodar(owner_engine, lambda: ["#finalizar"], t1) == "falha"
+    assert canario.rodar(owner_engine, lambda: ["#btnFinalizar"], t1) == "falha"
     linha = exec_final(owner_engine)
     assert (linha["situacao"], linha["motivo"]) == ("cancelada", "canario_falhou")
     historico = _owner(
@@ -562,7 +562,7 @@ def test_canario_falha_cancela_fila_e_bloqueia(
     assert r.json() == {"detail": "canario_falhou"}
     estado = interno(equipe["comercial"]).get("/cadastros/robo/canario").json()
     assert estado["saudavel"] is False
-    assert estado["ultima_execucao"]["seletores_falhos"] == ["#finalizar"]
+    assert estado["ultima_execucao"]["seletores_falhos"] == ["#btnFinalizar"]
     assert estado["ultima_execucao"]["etapa1_ok"] and not estado["ultima_execucao"]["fixtures_ok"]
     # o preparar também é recusado pelo worker
     assert gestor.post(f"/cadastros/pares/{pronta}/robo").status_code == 201
@@ -590,14 +590,14 @@ def test_canario_falha_de_um_tenant_nao_bloqueia_outro(
         confirmar(equipe["gestor"], pronta, previa_de(equipe["gestor"], pronta)).status_code == 202
     )
     # B falha: a fila de A segue pendente e A continua saudável
-    assert canario.rodar(owner_engine, lambda: ["#finalizar"], t2) == "falha"
+    assert canario.rodar(owner_engine, lambda: ["#btnFinalizar"], t2) == "falha"
     assert exec_final(owner_engine)["situacao"] == "pendente"
     assert not robo.canario_falhou(owner_engine, t1)
     assert robo.canario_falhou(owner_engine, t2)
     assert interno(equipe["gestor"]).get("/cadastros/robo/canario").json()["saudavel"] is True
     estado_b = interno(equipe["gestor_t2"]).get("/cadastros/robo/canario").json()
     assert estado_b["saudavel"] is False
-    assert estado_b["ultima_execucao"]["seletores_falhos"] == ["#finalizar"]
+    assert estado_b["ultima_execucao"]["seletores_falhos"] == ["#btnFinalizar"]
 
 
 def test_agendamento_cria_uma_execucao_por_tenant(
