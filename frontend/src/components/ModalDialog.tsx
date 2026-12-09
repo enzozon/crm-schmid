@@ -5,7 +5,7 @@ interface ModalDialogProps {
   open: boolean;
   title: string;
   description?: string;
-  size?: 'default' | 'wide';
+  size?: 'default' | 'wide' | 'drawer';
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
@@ -42,7 +42,8 @@ export function ModalDialog({
     }
     return () => {
       if (dialog.open) {
-        dialog.close();
+        if (typeof dialog.close === 'function') dialog.close();
+        else dialog.removeAttribute('open');
       }
       const previous = previousFocusRef.current;
       if (previous && previous.isConnected) {
@@ -78,7 +79,7 @@ export function ModalDialog({
   return (
     <dialog
       ref={dialogRef}
-      className={size === 'wide' ? 'crm-dialog crm-dialog-wide' : 'crm-dialog'}
+      className={size === 'default' ? 'crm-dialog' : `crm-dialog crm-dialog-${size}`}
       aria-labelledby={titleId}
       aria-describedby={description ? descId : undefined}
       onClick={handleBackdropClick}

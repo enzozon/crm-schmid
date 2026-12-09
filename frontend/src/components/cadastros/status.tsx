@@ -1,6 +1,6 @@
 import type { StatusPar } from '../../pages/cadastros/api';
 import { Link, useRouter } from '../../router';
-import { IconList, IconTag } from '../Icons';
+import { IconDashboard, IconList, IconTag } from '../Icons';
 
 export const STATUS_ORDEM: readonly StatusPar[] = [
   'pendente',
@@ -60,11 +60,11 @@ export function exigeObservacao(de: StatusPar): boolean {
   return de === 'envio_indeterminado';
 }
 
-export function StatusBadge({ status }: { status: StatusPar }) {
+export function StatusBadge({ status, label = STATUS_LABEL[status] }: { status: StatusPar; label?: string }) {
   return (
     <span className={STATUS_BADGE[status]}>
       <span className="badge-dot" aria-hidden="true" />
-      <span>{STATUS_LABEL[status]}</span>
+      <span>{label}</span>
     </span>
   );
 }
@@ -88,7 +88,15 @@ export function CadastrosSubnav() {
         <Link
           to="/cadastros"
           className="producao-subnav-link"
-          aria-current={path === '/cadastros' ? 'page' : undefined}
+          aria-current={path === '/cadastros' || path === '/cadastros/acompanhamento' ? 'page' : undefined}
+        >
+          {IconDashboard}
+          <span>Acompanhamento</span>
+        </Link>
+        <Link
+          to="/cadastros/pedidos"
+          className="producao-subnav-link"
+          aria-current={path === '/cadastros/pedidos' ? 'page' : undefined}
         >
           {IconList}
           <span>Pedidos recebidos</span>

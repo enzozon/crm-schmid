@@ -55,7 +55,7 @@ interface ParDialogProps {
 type AlterarStatus = components['schemas']['AlterarStatus'];
 type MotivoRecusa = NonNullable<AlterarStatus['motivo_recusa']>;
 
-const MOTIVOS_RECUSA = {
+export const MOTIVOS_RECUSA = {
   documentacao_incompleta: 'Documentação incompleta',
   restricao_cadastral: 'Restrição cadastral/financeira',
   susep_irregular: 'SUSEP irregular',

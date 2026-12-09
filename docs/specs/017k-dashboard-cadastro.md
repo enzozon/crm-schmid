@@ -379,3 +379,9 @@ Tabelas internas do banco do CRM: `eventos_portal`, `pedidos_cadastro`, `pedido_
 - Rastreamento individual de visitantes, Google Analytics ou Meta Pixel (decisão D5).
 - Ranking por comercial ou metas de comissão.
 - Leitura de observações livres ou conteúdo de documentos no dashboard.
+
+### Acompanhamento por pedido
+
+A aba Acompanhamento abre Cadastros com os indicadores do dashboard para gestor e administrativo e a matriz das 13 seguradoras cadastradas, com Swiss Re representada pela Bradesco. A célula abre o histórico, a recusa quando houver, o robô Excelsior para quem pode operá-lo e o link do pedido. Em telas pequenas, os pares aparecem como chips.
+
+`GET /cadastros/acompanhamento` pagina 50 pedidos. Aceita `q`, `seguradora`, `status`, `desde`, `ate`, `dias_parado`, `comercial` e `pagina`. Os filtros de par selecionam pedidos com alguma célula correspondente. Cada linha preserva as demais células para mostrar o progresso, e os totais por seguradora e status cobrem todos os pedidos do recorte. A idade usa a última mudança de status e ignora avisos no mesmo status. A sessão aplica RLS por tenant e a matriz do comercial se limita aos pedidos sob sua responsabilidade ou vinculados à sua carteira.
