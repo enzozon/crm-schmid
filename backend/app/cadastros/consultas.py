@@ -10,6 +10,7 @@ from sqlalchemy import RowMapping, text
 from sqlalchemy.orm import Session
 
 from app.cadastros import schemas as s
+from app.corretores.schemas import mascarar_documento
 
 COLUNAS_PAR = """
     id, pedido_id, seguradora, cnpj, status, responsavel_id, protocolo_seguradora,
@@ -41,7 +42,14 @@ def ultimo_historico(db: Session, id: UUID) -> s.Historico:
     return s.Historico.model_validate(linha)
 
 
-def listar(db: Session, filtros: s.FiltrosPares) -> s.ListaPares:
+INICIO_STATUS = """coalesce((
+    SELECT max(h.criado_em)
+    FROM pedido_historico h
+    WHERE (h.tenant_id, h.par_id) = (s.tenant_id, s.id) AND h.de IS DISTINCT FROM h.para
+), s.criado_em)"""
+
+
+def filtros_pares(filtros: s.FiltrosPares) -> tuple[str, dict[str, Any]]:
     condicoes = []
     params: dict[str, Any] = {"offset": (filtros.pagina - 1) * 50}
     if filtros.status is not None:
@@ -66,7 +74,15 @@ def listar(db: Session, filtros: s.FiltrosPares) -> s.ListaPares:
             alternativas.append("strpos(s.cnpj, :digitos) > 0")
             params["digitos"] = digitos
         condicoes.append("(" + " OR ".join(alternativas) + ")")
-    onde = " AND ".join(condicoes) if condicoes else "true"
+    if filtros.dias_parado is not None:
+        condicoes.append("s.status NOT IN ('concluido', 'recusado', 'cancelado')")
+        condicoes.append(f"{INICIO_STATUS} <= now() - make_interval(days => :dias_parado)")
+        params["dias_parado"] = filtros.dias_parado
+    return " AND ".join(condicoes) if condicoes else "true", params
+
+
+def listar(db: Session, filtros: s.FiltrosPares) -> s.ListaPares:
+    onde, params = filtros_pares(filtros)
     linhas = (
         db.execute(
             text(f"""
@@ -94,6 +110,73 @@ def listar(db: Session, filtros: s.FiltrosPares) -> s.ListaPares:
         itens=[s.ItemPar.model_validate(linha) for linha in linhas if linha["par_id"] is not None],
         total=linhas[0]["total"],
     )
+
+
+def acompanhamento(db: Session, filtros: s.FiltrosAcompanhamento) -> s.Acompanhamento:
+    onde, params = filtros_pares(filtros)
+    params["comercial"] = filtros.comercial
+    # A RLS isola tenants. Para o comercial, a matriz restringe também a carteira.
+    resultado = (
+        db.execute(
+            text(f"""
+        WITH visiveis AS (
+            SELECT p.id, p.tenant_id, p.cnpj, p.razao_social, p.protocolo,
+                   u.id AS comercial_id, u.nome AS comercial
+            FROM pedidos_cadastro p
+            LEFT JOIN corretores c ON (c.tenant_id, c.id) = (p.tenant_id, p.corretor_id)
+            LEFT JOIN usuarios u ON (u.tenant_id, u.id) =
+                (p.tenant_id, coalesce(p.responsavel_id, c.responsavel_id))
+            WHERE app_current_papel() <> 'comercial' OR u.id = app_current_usuario()
+        ), filtrados AS (
+            SELECT p.id, p.tenant_id, max(s.atualizado_em) AS atualizado_em
+            FROM visiveis p
+            JOIN pedido_seguradoras s ON (p.tenant_id, p.id) = (s.tenant_id, s.pedido_id)
+            WHERE ({onde}) AND (CAST(:comercial AS uuid) IS NULL OR p.comercial_id = :comercial)
+            GROUP BY p.id, p.tenant_id
+        ), pagina AS (
+            SELECT * FROM filtrados ORDER BY atualizado_em DESC, id LIMIT 50 OFFSET :offset
+        ), totais AS (
+            SELECT s.seguradora, s.status, count(*) AS total
+            FROM filtrados f
+            JOIN pedido_seguradoras s ON (f.tenant_id, f.id) = (s.tenant_id, s.pedido_id)
+            GROUP BY s.seguradora, s.status
+        ), comerciais AS (
+            SELECT DISTINCT comercial_id AS id, comercial AS nome
+            FROM visiveis WHERE comercial_id IS NOT NULL
+        )
+        SELECT
+            (SELECT count(*) FROM filtrados) AS total,
+            (SELECT array_agg(codigo ORDER BY ordem) FROM seguradoras
+             WHERE ordem IS NOT NULL) AS seguradoras,
+            (SELECT coalesce(jsonb_agg(t ORDER BY seguradora, status), '[]') FROM totais t)
+                AS totais_por_seguradora,
+            (SELECT coalesce(jsonb_agg(c ORDER BY nome, id), '[]') FROM comerciais c) AS comerciais,
+            (SELECT coalesce(jsonb_agg(jsonb_build_object(
+                'pedido_id', p.id, 'razao_social', p.razao_social, 'cnpj', p.cnpj,
+                'comercial', p.comercial, 'pares', celulas.pares
+            ) ORDER BY pg.atualizado_em DESC, pg.id), '[]')
+             FROM pagina pg
+             JOIN visiveis p ON (p.tenant_id, p.id) = (pg.tenant_id, pg.id)
+             CROSS JOIN LATERAL (
+                SELECT jsonb_object_agg(s.seguradora, jsonb_build_object(
+                    'par_id', s.id, 'status', s.status,
+                    'dias_no_status', greatest(0, floor(
+                        extract(epoch FROM (now() - {INICIO_STATUS})) / 86400
+                    )::int)
+                )) AS pares
+                FROM pedido_seguradoras s WHERE (s.tenant_id, s.pedido_id) = (pg.tenant_id, pg.id)
+             ) celulas) AS itens
+        """),
+            params,
+        )
+        .mappings()
+        .one()
+    )
+    itens = [
+        {**linha, "cnpj_mascarado": mascarar_documento(linha["cnpj"])}
+        for linha in resultado["itens"]
+    ]
+    return s.Acompanhamento.model_validate({**resultado, "itens": itens})
 
 
 def detalhe(db: Session, id: UUID, *, pode_ver_aceite: bool) -> s.Pedido | None:
@@ -129,7 +212,7 @@ def detalhe(db: Session, id: UUID, *, pode_ver_aceite: bool) -> s.Pedido | None:
         s.ParDetalhado.model_validate({**linha, "historico": historicos[linha["id"]]})
         for linha in db.execute(
             text(f"""
-                SELECT {COLUNAS_PAR} FROM pedido_seguradoras
+                SELECT {COLUNAS_PAR}, motivo_recusa, motivo_recusa_texto FROM pedido_seguradoras
                 WHERE pedido_id = :id ORDER BY seguradora
             """),
             {"id": id},

@@ -21,13 +21,28 @@ StatusCadastro = Literal[
 ]
 
 
+MotivoRecusa = Literal[
+    "documentacao_incompleta",
+    "restricao_cadastral",
+    "susep_irregular",
+    "fora_do_perfil",
+    "ja_cadastrada",
+    "outro",
+]
+
+
 class FiltrosPares(BaseModel):
     status: StatusCadastro | None = None
     seguradora: str | None = Field(default=None, max_length=100)
     desde: date | None = None
     ate: date | None = None
     q: str | None = Field(default=None, max_length=200)
+    dias_parado: int | None = Field(default=None, ge=1, le=3650)
     pagina: int = Field(default=1, ge=1, le=2**31 - 1)
+
+
+class FiltrosAcompanhamento(FiltrosPares):
+    comercial: UUID | None = None
 
 
 class ItemPar(BaseModel):
@@ -74,6 +89,8 @@ class Par(BaseModel):
 
 
 class ParDetalhado(Par):
+    motivo_recusa: MotivoRecusa | None = None
+    motivo_recusa_texto: str | None = None
     historico: list[Historico]
 
 
@@ -143,16 +160,6 @@ class Bancarios(BaseModel):
     pix_chave: str | None
 
 
-MotivoRecusa = Literal[
-    "documentacao_incompleta",
-    "restricao_cadastral",
-    "susep_irregular",
-    "fora_do_perfil",
-    "ja_cadastrada",
-    "outro",
-]
-
-
 class AlterarStatus(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -206,6 +213,33 @@ class TotalStatus(BaseModel):
     seguradora: str
     status: StatusCadastro
     total: int
+
+
+class CelulaAcompanhamento(BaseModel):
+    par_id: UUID
+    status: StatusCadastro
+    dias_no_status: int
+
+
+class LinhaAcompanhamento(BaseModel):
+    pedido_id: UUID
+    razao_social: str
+    cnpj_mascarado: str
+    comercial: str | None
+    pares: dict[str, CelulaAcompanhamento]
+
+
+class ComercialAcompanhamento(BaseModel):
+    id: UUID
+    nome: str
+
+
+class Acompanhamento(BaseModel):
+    itens: list[LinhaAcompanhamento]
+    total: int
+    seguradoras: list[str]
+    totais_por_seguradora: list[TotalStatus]
+    comerciais: list[ComercialAcompanhamento]
 
 
 class LinkDocumento(BaseModel):

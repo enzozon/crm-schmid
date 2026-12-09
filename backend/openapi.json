@@ -4828,6 +4828,24 @@
             }
           },
           {
+            "name": "dias_parado",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 3650,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dias Parado"
+            }
+          },
+          {
             "name": "pagina",
             "in": "query",
             "required": false,
@@ -4847,6 +4865,188 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ListaPares"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cadastros/acompanhamento": {
+      "get": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Listar Acompanhamento",
+        "operationId": "listar_acompanhamento_cadastros_acompanhamento_get",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pendente",
+                    "solicitado",
+                    "documentacao_incompleta",
+                    "em_analise",
+                    "pronto_para_envio",
+                    "enviado",
+                    "envio_indeterminado",
+                    "concluido",
+                    "recusado",
+                    "cancelado"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "seguradora",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Seguradora"
+            }
+          },
+          {
+            "name": "desde",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Desde"
+            }
+          },
+          {
+            "name": "ate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ate"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "dias_parado",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 3650,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dias Parado"
+            }
+          },
+          {
+            "name": "pagina",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "default": 1,
+              "title": "Pagina"
+            }
+          },
+          {
+            "name": "comercial",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Comercial"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Acompanhamento"
                 }
               }
             }
@@ -6776,6 +6976,51 @@
         ],
         "title": "AceiteTermoIn"
       },
+      "Acompanhamento": {
+        "properties": {
+          "itens": {
+            "items": {
+              "$ref": "#/components/schemas/LinhaAcompanhamento"
+            },
+            "type": "array",
+            "title": "Itens"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "seguradoras": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Seguradoras"
+          },
+          "totais_por_seguradora": {
+            "items": {
+              "$ref": "#/components/schemas/TotalStatus"
+            },
+            "type": "array",
+            "title": "Totais Por Seguradora"
+          },
+          "comerciais": {
+            "items": {
+              "$ref": "#/components/schemas/ComercialAcompanhamento"
+            },
+            "type": "array",
+            "title": "Comerciais"
+          }
+        },
+        "type": "object",
+        "required": [
+          "itens",
+          "total",
+          "seguradoras",
+          "totais_por_seguradora",
+          "comerciais"
+        ],
+        "title": "Acompanhamento"
+      },
       "AlertaComercial": {
         "properties": {
           "id": {
@@ -7707,6 +7952,42 @@
         ],
         "title": "CandidatoVinculo"
       },
+      "CelulaAcompanhamento": {
+        "properties": {
+          "par_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Par Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pendente",
+              "solicitado",
+              "documentacao_incompleta",
+              "em_analise",
+              "pronto_para_envio",
+              "enviado",
+              "envio_indeterminado",
+              "concluido",
+              "recusado",
+              "cancelado"
+            ],
+            "title": "Status"
+          },
+          "dias_no_status": {
+            "type": "integer",
+            "title": "Dias No Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "par_id",
+          "status",
+          "dias_no_status"
+        ],
+        "title": "CelulaAcompanhamento"
+      },
       "CepSaida": {
         "properties": {
           "cep": {
@@ -7942,6 +8223,25 @@
           "resumo"
         ],
         "title": "ColetaBradesco"
+      },
+      "ComercialAcompanhamento": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "nome"
+        ],
+        "title": "ComercialAcompanhamento"
       },
       "ComparativoKpis": {
         "properties": {
@@ -13393,6 +13693,50 @@
         ],
         "title": "Limiar"
       },
+      "LinhaAcompanhamento": {
+        "properties": {
+          "pedido_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Pedido Id"
+          },
+          "razao_social": {
+            "type": "string",
+            "title": "Razao Social"
+          },
+          "cnpj_mascarado": {
+            "type": "string",
+            "title": "Cnpj Mascarado"
+          },
+          "comercial": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comercial"
+          },
+          "pares": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/CelulaAcompanhamento"
+            },
+            "type": "object",
+            "title": "Pares"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pedido_id",
+          "razao_social",
+          "cnpj_mascarado",
+          "comercial",
+          "pares"
+        ],
+        "title": "LinhaAcompanhamento"
+      },
       "LinhaComparativo": {
         "properties": {
           "corretor_id": {
@@ -14570,6 +14914,36 @@
             "type": "string",
             "format": "date-time",
             "title": "Atualizado Em"
+          },
+          "motivo_recusa": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "documentacao_incompleta",
+                  "restricao_cadastral",
+                  "susep_irregular",
+                  "fora_do_perfil",
+                  "ja_cadastrada",
+                  "outro"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo Recusa"
+          },
+          "motivo_recusa_texto": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo Recusa Texto"
           },
           "historico": {
             "items": {

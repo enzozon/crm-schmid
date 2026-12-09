@@ -131,7 +131,7 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
   }, [pedidoId, reloadKey, handleUnauthorized]);
 
   const voltar = (
-    <Link to="/cadastros" className="back-link">
+    <Link to="/cadastros/pedidos" className="back-link">
       {IconArrowLeft}
       <span>Pedidos recebidos</span>
     </Link>

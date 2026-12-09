@@ -61,6 +61,13 @@ def listar_pares(db: DbDep, filtros: Annotated[s.FiltrosPares, Query()]) -> s.Li
     return q.listar(db, filtros)
 
 
+@router.get("/acompanhamento")
+def listar_acompanhamento(
+    db: DbDep, filtros: Annotated[s.FiltrosAcompanhamento, Query()]
+) -> s.Acompanhamento:
+    return q.acompanhamento(db, filtros)
+
+
 @router.get("/pedidos/{id}", responses={404: {}})
 def detalhe_pedido(id: UUID, db: DbDep, usuario: InternoDep) -> s.Pedido:
     pedido = q.detalhe(db, id, pode_ver_aceite=usuario.papel != "comercial")

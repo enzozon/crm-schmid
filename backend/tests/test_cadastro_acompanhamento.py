@@ -1,0 +1,122 @@
+"""Contrato e recortes da matriz de acompanhamento."""
+
+from datetime import UTC, datetime
+from uuid import UUID
+
+from sqlalchemy import Engine, text
+
+from tests.conftest import novo_cliente
+from tests.test_cadastro_api import cadastro as cadastro
+from tests.test_cadastro_dashboard_api import painel as painel
+from tests.test_cadastro_db import CNPJ_A, cnpj_ficticio
+from tests.test_producao_api import entrar
+from tests.test_producao_db import Pessoa
+from tests.test_producao_db import equipe as equipe
+
+URL = "/cadastros/acompanhamento"
+
+
+def test_matriz_agrupa_pares_filtra_e_isola(
+    painel: UUID, cadastro: tuple[UUID, UUID], equipe: dict[str, Pessoa]
+) -> None:
+    data = datetime.now(UTC).date().isoformat()
+    with novo_cliente() as cliente:
+        assert cliente.get(URL).status_code == 401
+        entrar(cliente, equipe["gestor"])
+        resposta = cliente.get(URL)
+        assert resposta.status_code == 200, resposta.text
+        dados = resposta.json()
+        assert len(dados["seguradoras"]) == 13
+        assert "bradesco" in dados["seguradoras"]
+        assert dados["total"] == 2
+        assert all(linha["cnpj_mascarado"] != CNPJ_A for linha in dados["itens"])
+        linha = next(x for x in dados["itens"] if x["pedido_id"] == str(cadastro[0]))
+        assert linha["pares"]["excelsior"] == {
+            "par_id": str(cadastro[1]),
+            "status": "documentacao_incompleta",
+            "dias_no_status": 0,
+        }
+        assert {"seguradora": "axa", "status": "concluido", "total": 1} in dados[
+            "totais_por_seguradora"
+        ]
+
+        for filtro in (
+            {"q": "duplicada"},
+            {"status": "concluido", "seguradora": "axa"},
+            {"dias_parado": 30},
+            {"comercial": str(equipe["comercial"].id)},
+        ):
+            itens = cliente.get(URL, params=filtro).json()["itens"]
+            assert len(itens) == 1
+            assert set(itens[0]["pares"]) == {"axa", "excelsior", "pottencial"}
+            assert itens[0]["pares"]["pottencial"]["dias_no_status"] == 31
+            assert itens[0]["comercial"]
+
+        assert cliente.get(URL, params={"q": CNPJ_A}).json()["total"] == 2
+        assert cliente.get(URL, params={"desde": data, "ate": data}).json()["total"] == 2
+        assert cliente.get(URL, params={"ate": "2000-01-01"}).json()["total"] == 0
+        assert cliente.get(URL, params={"dias_parado": 32}).json()["total"] == 0
+        assert cliente.get(URL, params={"dias_parado": 0}).status_code == 422
+
+        entrar(cliente, equipe["administrativo"])
+        assert cliente.get(URL).json()["total"] == 2
+
+        entrar(cliente, equipe["comercial"])
+        comercial = cliente.get(URL).json()
+        assert comercial["total"] == 1
+        assert comercial["itens"][0]["razao_social"] == "Duplicada fictícia"
+        assert {x["id"] for x in comercial["comerciais"]} == {str(equipe["comercial"].id)}
+
+        entrar(cliente, equipe["comercial_b"])
+        assert cliente.get(URL).json()["itens"] == []
+
+        entrar(cliente, equipe["gestor_t2"])
+        outro = cliente.get(URL).json()
+        assert [x["razao_social"] for x in outro["itens"]] == ["Outro tenant fictício"]
+        assert outro["totais_por_seguradora"] == [
+            {"seguradora": "axa", "status": "concluido", "total": 1}
+        ]
+
+
+def test_paginacao_conta_pedidos_e_preserva_totais(
+    cadastro: tuple[UUID, UUID], owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("""
+            WITH novos AS (
+                INSERT INTO pedidos_cadastro (tenant_id, protocolo, cnpj, razao_social, origem)
+                VALUES (:tenant, :protocolo, :cnpj, 'Corretora fictícia', 'importado')
+                RETURNING tenant_id, id, cnpj
+            )
+            INSERT INTO pedido_seguradoras (tenant_id, pedido_id, seguradora, cnpj)
+            SELECT tenant_id, id, seg, cnpj FROM novos
+                CROSS JOIN (VALUES ('axa'), ('excelsior')) s(seg)
+            """),
+            [
+                {
+                    "tenant": equipe["gestor"].tenant,
+                    "protocolo": f"{i:010X}",
+                    "cnpj": cnpj_ficticio(f"111111{i:06d}"),
+                }
+                for i in range(50)
+            ],
+        )
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["gestor"])
+        primeira, segunda, vazia = [
+            cliente.get(URL, params={"pagina": i}).json() for i in (1, 2, 3)
+        ]
+    assert primeira["total"] == segunda["total"] == vazia["total"] == 51
+    assert [len(pg["itens"]) for pg in (primeira, segunda, vazia)] == [50, 1, 0]
+    assert {x["pedido_id"] for x in primeira["itens"]}.isdisjoint(
+        x["pedido_id"] for x in segunda["itens"]
+    )
+    assert (
+        primeira["totais_por_seguradora"]
+        == vazia["totais_por_seguradora"]
+        == [
+            {"seguradora": "axa", "status": "pendente", "total": 50},
+            {"seguradora": "excelsior", "status": "pendente", "total": 51},
+        ]
+    )
