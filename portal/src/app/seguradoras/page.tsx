@@ -38,7 +38,7 @@ export default function SeguradorasPage() {
         <div className="lg:col-span-5"><SectionHeading id="atendimento" title="Atendimento para quem procura seguro" description="Você não precisa começar sabendo tudo sobre seguros. Conte o que precisa proteger e a equipe orienta os próximos passos." /></div>
         <ol className="border-t border-line lg:col-span-6 lg:col-start-7">
           {clientSteps.map((step, index) => <li key={step.title} className="flex gap-5 border-b border-line py-7">
-            <span aria-hidden="true" className="font-display grid size-10 shrink-0 place-items-center rounded-xs bg-white text-lg font-bold">{index + 1}</span>
+            <span aria-hidden="true" className="font-display grid size-10 shrink-0 place-items-center rounded-xs bg-fundo text-lg font-bold text-tinta">{index + 1}</span>
             <div><h3 className="t-h3">{step.title}</h3><p className="t-body mt-1">{step.description}</p></div>
           </li>)}
         </ol>

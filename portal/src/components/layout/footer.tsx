@@ -4,7 +4,7 @@ import { CtaLabel } from "@/components/content/cta-label";
 import { contactChannels, navigation, primaryCta, site } from "@/data/site";
 
 export function Footer() {
-  return <footer className="on-dark bg-ink text-white">
+  return <footer className="secao-escura on-dark border-t border-linha bg-fundo text-tinta">
     <div className="wrap grid gap-12 py-16 md:grid-cols-2 lg:grid-cols-12 lg:gap-8 lg:py-20">
       <div className="lg:col-span-4">
         <Brand light />

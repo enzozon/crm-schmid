@@ -16,7 +16,7 @@ export function TeamGrid({ withBios = false, includeFounder = true }: { withBios
       {person.insurers && person.insurers.length > 0 && <div className="mt-4">
         <p className="text-xs font-semibold uppercase tracking-wide text-muted">Seguradoras</p>
         <ul aria-label={`Seguradoras atendidas por ${person.name}`} className="mt-2 flex flex-wrap gap-1.5">
-          {person.insurers.map(insurer => <li key={insurer} className="rounded-xs border border-line bg-white px-2 py-0.5 text-xs font-medium text-ink-2">{insurer}</li>)}
+          {person.insurers.map(insurer => <li key={insurer} className="rounded-xs border border-linha bg-fundo px-2 py-0.5 text-xs font-medium text-tinta-2">{insurer}</li>)}
         </ul>
       </div>}
       {(person.whatsappUrl || person.email) && <div className="mt-4 space-y-1 border-t border-line pt-3">

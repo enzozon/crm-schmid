@@ -1,12 +1,21 @@
 import type { Metadata, Viewport } from "next";
-import { Archivo, Public_Sans } from "next/font/google";
+import { Bricolage_Grotesque, Public_Sans } from "next/font/google";
 import { Header } from "@/components/layout/header";
 import { Footer } from "@/components/layout/footer";
 import { site } from "@/data/site";
+import { SCRIPT_TEMA_INICIAL } from "@/lib/tema";
 import "./globals.css";
 
-const archivo = Archivo({ subsets: ["latin"], display: "swap", axes: ["wdth"], variable: "--font-archivo" });
-const publicSans = Public_Sans({ subsets: ["latin"], display: "swap", variable: "--font-public-sans" });
+const bricolageGrotesque = Bricolage_Grotesque({
+  subsets: ["latin"],
+  display: "swap",
+  variable: "--font-bricolage",
+});
+const publicSans = Public_Sans({
+  subsets: ["latin"],
+  display: "swap",
+  variable: "--font-public-sans",
+});
 
 export const metadata: Metadata = {
   metadataBase: new URL(site.url),
@@ -26,7 +35,12 @@ export const metadata: Metadata = {
   twitter: { card: "summary_large_image" },
 };
 
-export const viewport: Viewport = { themeColor: "#1E2430" };
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#FAFBFD" },
+    { media: "(prefers-color-scheme: dark)", color: "#0A0E17" },
+  ],
+};
 
 const jsonLd = {
   "@context": "https://schema.org",
@@ -51,10 +65,13 @@ const jsonLd = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="pt-BR" className={`${archivo.variable} ${publicSans.variable}`}>
+  return <html lang="pt-BR" className={`${bricolageGrotesque.variable} ${publicSans.variable}`} suppressHydrationWarning>
+    <head>
+      <script dangerouslySetInnerHTML={{ __html: SCRIPT_TEMA_INICIAL }} />
+    </head>
     <body>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
-      <a href="#conteudo" className="sr-only fixed left-4 top-4 z-[100] rounded-xs bg-brand px-4 py-3 font-semibold text-ink focus:not-sr-only">Pular para o conteúdo</a>
+      <a href="#conteudo" className="sr-only fixed left-4 top-4 z-[100] rounded-xs bg-acao px-4 py-3 font-semibold text-acao-tinta focus:not-sr-only">Pular para o conteúdo</a>
       <Header />
       <main id="conteudo">{children}</main>
       <Footer />
