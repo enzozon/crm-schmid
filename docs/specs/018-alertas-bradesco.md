@@ -48,7 +48,7 @@ Avisar o comercial quando uma corretora da sua carteira dá sinal de perda (qued
      | `renovacao_valor_alto` | não (sem fonte até a ordem 3) | prêmio ≥ R$ 20.000 ou top 5% (D-18-16) | — | — | {90,60,30} |
      | `sinistralidade_alta` | não (sem fonte) | 0,70 | 20.000,00 | conforme painel | — |
 10. **Ciclo de vida do alerta:** `aberto` → `visto` (comercial abriu) → `tratado` (comercial registrou ação) ou `descartado` (com motivo de lista fechada). Se no recálculo a condição deixar de valer, o alerta vai para `resolvido` automaticamente. **D-18-10:** catálogo de motivos de descarte: `sazonal`, `ja_em_tratativa`, `corretora_encerrada`, `dado_errado`, `outro`; o próprio comercial pode descartar (não exige gestor).
-11. **Repetição:** uma corretora tem no máximo um alerta aberto por tipo (em `renovacao_valor_alto`, por renovação e marco). Alerta `descartado` não reabre para a mesma competência; competência seguinte com a condição ainda valendo gera alerta novo. **D-18-11:** não há silêncio depois de um descarte.
+11. **Repetição:** uma corretora tem no máximo um alerta aberto por tipo (em `renovacao_valor_alto`, por renovação e marco). Alerta `descartado` não reabre para a mesma competência; competência seguinte com a condição ainda valendo gera alerta novo. **D-18-11:** não há silêncio depois de um descarte. **Virada de competência:** se no recálculo a condição continua valendo e a corretora já tem alerta `aberto` ou `visto` do mesmo tipo, esse alerta é **levado adiante** (atualiza `competencia`, `valor_atual`, `valor_referencia`, `limiar_aplicado` e `atualizado_em`; mantém `situacao`), sem criar outro. Só nasce alerta novo quando não há alerta `aberto`/`visto` do tipo (o anterior foi tratado, descartado ou resolvido).
 12. **Aviso ao comercial:** no MVP, só na tela (contador no menu). **D-18-12:** aviso por e-mail/WhatsApp (resumo diário) **será implementado** na fase 2 planejada, com spec própria.
 12a. **Urgência:** todo alerta tem `urgencia` (`normal` ou `alta`). `renovacao_valor_alto` é sempre `alta`; os demais tipos são `normal`. A lista ordena por urgência e depois pela data (vencimento mais próximo primeiro).
 13. **Corretora sem responsável** ("A distribuir", spec 017c) → alerta existe e só gestão vê.
@@ -79,7 +79,8 @@ Avisar o comercial quando uma corretora da sua carteira dá sinal de perda (qued
 | | limiar_aplicado | jsonb | não | cópia da linha de `alertas_limiares` usada |
 | | fonte_importacao_id | uuid | sim | FK importacoes_producao (rastreio) |
 | | situacao | situacao_alerta (enum) | não | `aberto`, `visto`, `tratado`, `descartado`, `resolvido` |
-| | motivo | text | sim | código do catálogo D-18-10; CHECK na lista |
+| | motivo | text | sim | só em `descartado`: código do catálogo de descarte D-18-10 (`sazonal`, `ja_em_tratativa`, `corretora_encerrada`, `dado_errado`, `outro`); CHECK na lista; CHECK `motivo IS NOT NULL` ⇔ `situacao = 'descartado'` |
+| | acao | text | sim | só em `tratado`: código da ação (`ligou`, `visitou`, `enviou_proposta`, `outro`); CHECK na lista; CHECK `acao IS NOT NULL` ⇔ `situacao = 'tratado'` |
 | | gerado_em / atualizado_em | timestamptz | não | |
 | | atualizado_por | uuid | sim | FK usuarios; nulo = rotina |
 | | | | | UNIQUE NULLS NOT DISTINCT (tenant_id, corretor_id, tipo, competencia, referencia_renovacao, marco_dias); índice (tenant_id, situacao, urgencia, competencia) |
@@ -89,14 +90,14 @@ Avisar o comercial quando uma corretora da sua carteira dá sinal de perda (qued
   - `alertas_comerciais`: gestor e administrativo leem tudo do tenant; comercial lê e atualiza só linhas cujo corretor tem `responsavel_id = app_current_usuario()` (reusa a política de corretores, como `DA_CARTEIRA` na 0008). Corretor externo (portal, spec 010): sem acesso. INSERT/DELETE só por `alertas_gerar` (SECURITY DEFINER, política extra TO crm_owner). UPDATE do crm_app só nas colunas `situacao`, `motivo`, `atualizado_por`, `atualizado_em` (grant por coluna), via função `alerta_atualizar` que valida a transição.
   - `alertas_limiares`: SELECT para gestor, administrativo, comercial; UPDATE só gestor (via função auditada).
 - **D-18-13:** o administrativo vê os alertas, só leitura.
-- Migração **0031**: cria enums, as duas tabelas, políticas, funções e semeia os limiares padrão por tenant existente; reversível (drop de funções, tabelas e enums; enums `tipo_alerta`, `situacao_alerta`, `urgencia_alerta`). Teste de isolamento obrigatório (outro tenant e outro comercial não veem).
+- Migração **(próximo número livre na main; 0031–0033 já usados)**: cria enums, as duas tabelas, políticas, funções e semeia os limiares padrão por tenant existente; reversível (drop de funções, tabelas e enums; enums `tipo_alerta`, `situacao_alerta`, `urgencia_alerta`). Teste de isolamento obrigatório (outro tenant e outro comercial não veem).
 
 ## Contrato da API
 | Método | Rota | Permissão | Request | Response | Erros |
 |---|---|---|---|---|---|
 | GET | /api/alertas | gestor, administrativo, comercial (RLS) | query: `situacao`, `tipo`, `urgencia`, `competencia`, `responsavel_id` (só gestão), paginação | `{itens: AlertaComercial[], total}` | 422 filtro inválido |
 | GET | /api/alertas/resumo | idem | — | contagem de abertos por tipo e de urgência alta (para o menu) | — |
-| PATCH | /api/alertas/{id} | comercial dono da carteira, gestor | `{situacao: visto\|tratado\|descartado, motivo?}` | AlertaComercial | 404 fora da carteira (RLS, não 403); 409 transição inválida; 422 motivo fora do catálogo |
+| PATCH | /api/alertas/{id} | comercial dono da carteira, gestor | `{situacao: visto\|tratado\|descartado, acao?, motivo?}`: `acao` obrigatória só com `tratado`, `motivo` obrigatório só com `descartado` | AlertaComercial | 404 fora da carteira (RLS, não 403); 409 transição inválida; 422 `acao`/`motivo` ausente, fora do catálogo ou enviado com a situação errada |
 | GET | /api/alertas/limiares | gestor, administrativo, comercial | — | `AlertaLimiar[]` | — |
 | PUT | /api/alertas/limiares/{tipo} | gestor | `{ativo, limiar?, base_minima?, janela_meses?, marcos_dias?}` | AlertaLimiar | 422 fora da faixa; 409 ativar tipo sem fonte |
 | POST | /api/alertas/recalcular | gestor | `{competencia?}` | `{gerados, atualizados, resolvidos}` | 409 cálculo já rodando |
