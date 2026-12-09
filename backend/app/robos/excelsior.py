@@ -8,8 +8,8 @@ MIGRATION_DATABASE_URL), como a extração. Para cada execução 'preparar' na f
    aceite com a Ciência da Excelsior fica 'bloqueado';
 3. abre Chromium headless próprio, sem sessão, em EXCELSIOR_URL (fora de APP_ENV=production só
    a página falsa local; toda requisição para fora do loopback é abortada);
-4. confere o modo "cadastro novo" (existe-cnpj = não, sem o título "Atualize seus dados" nem
-   "Sair");
+4. confere o modo "cadastro novo" (existe-cnpj = não, sem o título "Atualize seus dados";
+   o botão "Sair" aparece em todo documento validado e não indica o modo);
    CNPJ já existente para sem preencher (D2) e qualquer dúvida vai para revisão manual;
 5. preenche as 3 etapas do site novo (09/12) e PARA antes de "Finalizar" (o clique é de
    app.robos.finalizar, que este mesmo processo roda para as execuções 'finalizar'
@@ -260,16 +260,14 @@ def _aliquota(valor: Any) -> str:
 
 
 def conferir_cadastro_novo(page: Page) -> None:
-    """Regra 12.6: título "Atualize seus dados" ou "Sair" visíveis = modo atualizar cadastro.
+    """Regra 12.6: título "Atualize seus dados" visível = modo atualizar cadastro.
 
     Desde 09/12 a seção de contatos traz o parágrafo fixo "Atualize seus dados." também no
-    cadastro novo: só o título (heading) conta.
+    cadastro novo: só o título (heading) conta. O botão "Sair" também não conta: o site abre
+    sessão e mostra "Sair" para todo documento validado na SUSEP, novo ou existente
+    (updateHeaderLayout e api/login no cadastro.js); o modo vem do existe-cnpj.
     """
-    sair = page.get_by_role("link", name="Sair").or_(page.get_by_role("button", name="Sair"))
-    if (
-        page.get_by_role("heading", name="Atualize seus dados").first.is_visible()
-        or sair.first.is_visible()
-    ):
+    if page.get_by_role("heading", name="Atualize seus dados").first.is_visible():
         raise Parada("revisao_manual", "modo_atualizar")
 
 
