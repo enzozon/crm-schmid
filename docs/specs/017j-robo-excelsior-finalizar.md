@@ -89,7 +89,7 @@ Migração própria da F4b (aplicada sobre a migração da F4a; revisão a defin
 | | `evidencia_excluir_em` | `timestamptz` | sim | retenção de 12 meses após último par final (regra 16) |
 | | `motivo_bloqueio` | `text` | sim | `ja_cadastrado_conferir`, `hash_divergente`, `previa_expirada`, `modo_atualizacao_detectado`, `canario_falhou`, `envio_desligado`, `assessoria_nome_vazio`, `erro_pos_clique` |
 | `robo_canario_execucoes` *(nova)* | `id` | `bigint` | não | `GENERATED ALWAYS AS IDENTITY PRIMARY KEY` |
-| | `tenant_id` | `uuid` | não | FK `inquilinos (id)` (ver dúvida D-F4b-3) |
+| | `tenant_id` | `uuid` | não | FK `inquilinos (id)`; RLS de leitura por tenant (D-F4b-3) |
 | | `seguradora` | `text` | não | FK `seguradoras (codigo)` |
 | | `situacao` | `text` | não | `CHECK (situacao IN ('ok', 'falha'))` |
 | | `etapa1_ok` | `boolean` | não | resultado da checagem ao vivo |
@@ -231,6 +231,23 @@ RLS (`FORCE ROW LEVEL SECURITY`) aplicado em `robo_execucoes` e `robo_canario_ex
 2. **D-F4b-2:** canário às **08:00 em dias úteis** (timer systemd, feriados pela tabela existente).
 3. **D-F4b-3 (decisão do orquestrador, revisável):** resultado do canário guardado **por tenant**, seguindo o padrão `tenant_id` de todas as tabelas.
 4. **D-F4b-5 (decisão do orquestrador, revisável):** lease pós-clique vencida após **5 min** vira `envio_indeterminado`.
+
+## Como a implementação aplicou as decisões
+
+Trocar qualquer item exige migração/teste novos.
+
+- **D-F4b-1:** só o `gestor` reconcilia `envio_indeterminado` (administrativo e comercial: 403).
+- **D-F4b-2:** canário em dias úteis às 08:00 (`crm-robo-canario.timer`, `Persistent=true`; feriados pela tabela existente), unit e timer **desabilitados** (não instalados pelo `instalar.sh`).
+- **D-F4b-3 (resolvida):** canário **por tenant**, como decidido em 08/12. `robo_canario_execucoes.tenant_id` NOT NULL com FK e RLS (o `crm_app` só lê o próprio tenant); o agendamento (`rodar_todos`) roda uma vez por tenant com a seguradora habilitada (linha em `seguradora_config`) e pula feriados; a falha cancela a fila e bloqueia os disparos só do tenant afetado. Canário que nunca rodou conta como não saudável para confirmar/finalizar; só uma falha explícita bloqueia o preparar.
+- **D-F4b-4:** protocolo lido do texto da página por regex configurável em `valores_fixos.protocolo_regex` (grupo 1); padrão `[Pp]rotocolo:?\s*([A-Za-z0-9./-]{4,60})`. Sem casar em 30 s → `envio_indeterminado`.
+- **D-F4b-5:** lease de 300 s (a da F4a); vencida com intenção gravada → `envio_indeterminado`, sem intenção → `abortada` e o par fica em `pronto_para_envio`. Finalizar nunca é retentada sozinha.
+- **Implementação:**
+  - 409 da confirmação no formato `{"detail": código}` (igual ao disparo da F4a; o cliente do frontend lê `detail`).
+  - Ligar/desligar o envio real gera versão nova da config e, portanto, invalida prévias abertas (preparar de novo depois de ligar).
+  - A checagem do canário confere a presença dos seletores das 3 etapas na mesma página (fora de produção, a página falsa), sem digitar, sem clicar e abortando qualquer requisição que não seja GET.
+  - Reconciliar também aceita um par já devolvido a `pronto_para_envio` pela `cadastro_mudar_status` (0017) com execução não reconciliada: só registra a reconciliação e libera nova confirmação.
+  - Reconciliar também aceita um par `cancelado` entre a intenção de clique e a conclusão (o robô preserva o `cancelado` e deixa a execução `envio_indeterminado`). O par **continua `cancelado`** nos dois desfechos: a execução fica reconciliada (com `protocolo_seguradora` quando "enviado"), o histórico registra `cancelado → cancelado` com "envio externo ocorreu/não ocorreu" + observação, e a auditoria registra `reconciliar_envio`. Se o cadastro existe na seguradora, o gestor decide fora deste fluxo o que fazer com o par.
+- **Fora desta entrega (pendente):** evidência final (print) no storage e rota de download, "Marcar envio manual", "Testar agora" do canário pela tela e issue automática no GitHub.
 
 ## Fora do escopo
 

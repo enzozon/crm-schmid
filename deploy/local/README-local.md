@@ -306,3 +306,23 @@ Para trocar a produção por um backup, siga esta ordem:
   - `crm-bradesco-pedidos.timer`: a cada 2 min atende o botão "Atualizar do Bradesco agora" e, se a sessão caiu, tenta de novo a cada 15 min até 18h.
 - Manual: `crm-bradesco-atualizar`. Log: `journalctl --user -u crm-bradesco -u crm-bradesco-pedidos`.
 - Os downloads ficam em `C:\Users\user\Downloads\crm-bradesco` e são apagados depois de 30 dias.
+
+## 11. Robô Excelsior (spec 017i, F4a) — desabilitado por padrão
+
+- O robô roda num processo próprio (`app.robos.excelsior`), com Chromium headless e sem sessão salva. Ele preenche as 3 etapas do cadastro e **para antes de "Finalizar"**; o clique só chega na F4b, depois do "Confirmar envio" do gestor.
+- O `instalar.sh` **não** instala nem habilita `crm-robo-excelsior.service`. Não ligue antes da F4b e do canário.
+- Navegador (uma vez, sem sudo): `cd ~/.local/state/crm/current/backend && uv run playwright install chromium`.
+- Segredos em `~/.config/secrets/crm-robo.env` (`chmod 600`): `MIGRATION_DATABASE_URL` (papel `crm_owner`) e `EXCELSIOR_URL`. Fora de `APP_ENV=production` a URL só pode ser loopback (página falsa); qualquer requisição para fora do loopback é abortada. Para o site real, `APP_ENV=production` precisa estar no mesmo arquivo, e a URL precisa ser https.
+- Quando for a hora (com ok do gestor):
+  ```bash
+  sed -e "s|@RAIZ@|${CRM_RAIZ:-$HOME/.local/state/crm}|g" deploy/local/crm-robo-excelsior.service > ~/.config/systemd/user/crm-robo-excelsior.service
+  systemctl --user daemon-reload && systemctl --user start crm-robo-excelsior.service
+  ```
+  Desligar é imediato: `systemctl --user stop crm-robo-excelsior.service`. Log (só ids e situação): `journalctl --user -u crm-robo-excelsior`.
+- Rodada única, para testar: `uv run python -m app.robos.excelsior --uma-vez`.
+
+### 11.1 Finalizar e canário (spec 017j, F4b) — também desabilitados
+
+- O mesmo worker processa as execuções `finalizar` criadas pelo "Confirmar envio" do gestor. Antes de abrir o navegador e de novo antes do clique ele recheca hash, status do par, envio real e canário; grava a intenção de clique e só então clica. Sem protocolo claro, o par vai para `envio_indeterminado` e só o gestor reconcilia. O robô nunca reenvia sozinho.
+- `envio_real_ativo` começa desligado e só o gestor liga, em Cadastros → Configuração (versionado e auditado). Desligar vale na hora e cancela a fila que ainda não clicou.
+- Canário: `crm-robo-canario.service` + `crm-robo-canario.timer` (dias úteis 08:00). Confere os seletores sem digitar nem clicar. Em falha, cancela a fila e bloqueia preparar e finalizar até um canário verde. Rodada manual: `uv run python -m app.robos.canario`. Para instalar (com ok do gestor), o mesmo `sed` acima com os dois arquivos e `systemctl --user enable --now crm-robo-canario.timer`.

@@ -133,6 +133,12 @@ interface Opcoes {
   download?: () => Response;
   extracoes?: () => Response;
   revisar?: () => Response;
+  previa?: () => Response;
+  robo?: () => Response;
+  finalizacao?: () => Response;
+  canario?: unknown;
+  confirmar?: () => Response;
+  reconciliar?: () => Response;
 }
 
 function mockApi({
@@ -147,6 +153,12 @@ function mockApi({
   download,
   extracoes,
   revisar,
+  previa,
+  robo,
+  finalizacao,
+  canario,
+  confirmar,
+  reconciliar,
 }: Opcoes) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = typeof input === 'string' ? input : input.toString();
@@ -172,6 +184,39 @@ function mockApi({
         ],
         total: 1,
       });
+    }
+    if (url.endsWith('/previa') && method === 'GET') {
+      return previa ? previa() : json(null);
+    }
+    if (url.endsWith('/finalizacao') && method === 'GET') {
+      return finalizacao ? finalizacao() : json(null);
+    }
+    if (url.includes('/cadastros/robo/canario')) {
+      return json(
+        canario ?? {
+          seguradora: 'excelsior',
+          saudavel: true,
+          ultima_execucao: {
+            situacao: 'ok',
+            etapa1_ok: true,
+            fixtures_ok: true,
+            seletores_falhos: [],
+            executado_em: '2026-12-08T11:00:00Z',
+          },
+        },
+      );
+    }
+    if (url.endsWith('/robo/confirmar') && method === 'POST') {
+      return confirmar ? confirmar() : json({}, 500);
+    }
+    if (url.endsWith('/reconciliar') && method === 'POST') {
+      return reconciliar ? reconciliar() : json({}, 500);
+    }
+    if (url.endsWith('/robo') && method === 'PUT') {
+      return json({ seguradora: 'excelsior', versao: 3, envio_real_ativo: false, execucoes_canceladas: 2 });
+    }
+    if (url.endsWith('/robo') && method === 'POST') {
+      return robo ? robo() : json({}, 500);
     }
     if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/extracoes`)) {
       return extracoes ? extracoes() : json([]);
@@ -734,5 +779,267 @@ describe('Cadastros — conferência por IA (spec 017h)', () => {
     const spy = await abrirPedido({ papel: 'comercial', extracoes: () => json([EXTRACAO]) });
     expect(screen.queryByRole('heading', { name: 'Conferência por IA' })).toBeNull();
     expect(spy.mock.calls.some(([url]) => String(url).includes('/extracoes'))).toBe(false);
+  });
+});
+
+const EXECUCAO = {
+  id: 'eeeeeeee-0000-4000-8000-000000000001',
+  etapa: 'preparar',
+  situacao: 'previa_pronta',
+  motivo: null,
+  previa: [
+    { etapa: 1, campo: 'cnpj', valor: '11444777000161' },
+    { etapa: 2, campo: 'pix_chave', valor: 'p•••@exemplo.com' },
+    { etapa: 2, campo: 'seguradoras_site', valor: ['Porto'] },
+    { etapa: 3, campo: 'termos', valor: true },
+  ],
+  previa_sha256: 'ab'.repeat(32),
+  config_versao: 3,
+  expira_em: '2026-12-09T10:00:00Z',
+  expirada: false,
+  invalidada: false,
+  pedido_por_nome: 'Pessoa Teste',
+  criado_em: '2026-12-08T10:00:00Z',
+  concluido_em: '2026-12-08T10:01:00Z',
+};
+
+function pronto(papel: Papel) {
+  return () => json({ ...pedido(papel), pares: [par(PAR_ANALISE, 'excelsior', 'pronto_para_envio')] });
+}
+
+describe('Cadastros — robô Excelsior (spec 017i)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('dispara o preparo e mostra o par na fila', async () => {
+    let disparado = false;
+    const spy = await abrirPedido({
+      papel: 'administrativo',
+      detalhe: pronto('administrativo'),
+      robo: () => {
+        disparado = true;
+        return json({ id: EXECUCAO.id }, 201);
+      },
+      previa: () =>
+        json(disparado ? { ...EXECUCAO, situacao: 'pendente', previa: null, previa_sha256: null } : null),
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Disparar (preparar)' }));
+    expect(await screen.findByText('Na fila')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Disparar (preparar)' })).toBeNull();
+    expect(
+      spy.mock.calls.some(([url, init]) => String(url).endsWith(`/pares/${PAR_ANALISE}/robo`) && init?.method === 'POST'),
+    ).toBe(true);
+  });
+
+  it('acompanha a fila até a prévia ficar pronta e para de consultar', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let disparado = false;
+      let leituras = 0;
+      const spy = await abrirPedido({
+        papel: 'administrativo',
+        detalhe: pronto('administrativo'),
+        robo: () => {
+          disparado = true;
+          return json({ id: EXECUCAO.id }, 201);
+        },
+        previa: () => {
+          if (!disparado) return json(null);
+          leituras += 1;
+          return json(
+            leituras < 3 ? { ...EXECUCAO, situacao: 'pendente', previa: null, previa_sha256: null } : EXECUCAO,
+          );
+        },
+      });
+      fireEvent.click(await screen.findByRole('button', { name: 'Disparar (preparar)' }));
+      expect(await screen.findByText('Na fila')).toBeInTheDocument();
+      const pedidos = () => spy.mock.calls.filter(([url]) => String(url).endsWith(`/pedidos/${PEDIDO_ID}`)).length;
+      const pedidosAntes = pedidos();
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(screen.getByText('Na fila')).toBeInTheDocument();
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(await screen.findByText('Prévia pronta')).toBeInTheDocument();
+      await waitFor(() => expect(pedidos()).toBeGreaterThan(pedidosAntes));
+      const total = leituras;
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(leituras).toBe(total);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('mostra a prévia como será enviada, sem botão de finalizar', async () => {
+    await abrirPedido({ papel: 'gestor', detalhe: pronto('gestor'), previa: () => json(EXECUCAO) });
+    expect(await screen.findByText('Prévia pronta')).toBeInTheDocument();
+    const linha = screen.getByRole('rowheader', { name: 'pix_chave' }).closest('tr')!;
+    expect(within(linha).getByText('p•••@exemplo.com')).toBeInTheDocument();
+    expect(screen.getByText('Porto')).toBeInTheDocument();
+    expect(screen.getByText(/parou antes de "Finalizar"/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /finalizar/i })).toBeNull();
+  });
+
+  it('avisa quando a prévia foi invalidada por mudança nos dados', async () => {
+    await abrirPedido({ papel: 'gestor', previa: () => json({ ...EXECUCAO, invalidada: true }) });
+    expect(await screen.findByText(/Os dados mudaram depois da prévia/)).toBeInTheDocument();
+  });
+
+  it('CNPJ já cadastrado aparece para conferir', async () => {
+    await abrirPedido({
+      papel: 'gestor',
+      previa: () => json({ ...EXECUCAO, situacao: 'ja_cadastrado', motivo: 'ja_cadastrado', previa: null }),
+    });
+    expect(await screen.findByText('Já cadastrado — conferir')).toBeInTheDocument();
+  });
+
+  it('409 sem aceite explica o bloqueio', async () => {
+    await abrirPedido({
+      papel: 'gestor',
+      detalhe: pronto('gestor'),
+      robo: () => json({ detail: 'sem_aceite' }, 409),
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Disparar (preparar)' }));
+    expect(await screen.findByText(/não tem aceite com a Ciência da Excelsior/)).toBeInTheDocument();
+  });
+
+  it('comercial não vê o robô nem chama a prévia', async () => {
+    const spy = await abrirPedido({ papel: 'comercial', detalhe: pronto('comercial'), previa: () => json(EXECUCAO) });
+    expect(screen.queryByText('Robô Excelsior')).toBeNull();
+    expect(spy.mock.calls.some(([url]) => String(url).includes('/previa'))).toBe(false);
+  });
+});
+
+const FINALIZACAO = {
+  id: 'eeeeeeee-0000-4000-8000-000000000002',
+  situacao: 'envio_indeterminado',
+  motivo: 'sem_protocolo',
+  aprovada_em: '2026-12-08T10:05:00Z',
+  aprovada_por_nome: 'Pessoa Teste',
+  intencao_clique_em: '2026-12-08T10:06:00Z',
+  protocolo_seguradora: null,
+  reconciliada_em: null,
+  criado_em: '2026-12-08T10:05:00Z',
+  concluido_em: '2026-12-08T10:07:00Z',
+};
+
+describe('Cadastros — confirmar envio e reconciliar (spec 017j)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('gestor confirma o envio preso ao hash da prévia', async () => {
+    const spy = await abrirPedido({
+      papel: 'gestor',
+      detalhe: pronto('gestor'),
+      previa: () => json(EXECUCAO),
+      confirmar: () => json({ execucao_id: FINALIZACAO.id }, 202),
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirmar envio' }));
+    const dialogo = await screen.findByRole('dialog');
+    expect(within(dialogo).getByText('abababab')).toBeInTheDocument();
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Confirmar envio' }));
+    await waitFor(() =>
+      expect(
+        spy.mock.calls.some(
+          ([url, init]) =>
+            String(url).endsWith(`/pares/${PAR_ANALISE}/robo/confirmar`) &&
+            init?.method === 'POST' &&
+            String(init.body).includes(EXECUCAO.previa_sha256),
+        ),
+      ).toBe(true),
+    );
+  });
+
+  it('409 da confirmação explica o motivo', async () => {
+    await abrirPedido({
+      papel: 'gestor',
+      detalhe: pronto('gestor'),
+      previa: () => json(EXECUCAO),
+      confirmar: () => json({ detail: 'envio_real_desligado' }, 409),
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirmar envio' }));
+    const dialogo = await screen.findByRole('dialog');
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Confirmar envio' }));
+    expect(await within(dialogo).findByText(/envio real da Excelsior está desligado/)).toBeInTheDocument();
+  });
+
+  it('administrativo não vê "Confirmar envio"', async () => {
+    await abrirPedido({ papel: 'administrativo', detalhe: pronto('administrativo'), previa: () => json(EXECUCAO) });
+    expect(await screen.findByText('Prévia pronta')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Confirmar envio' })).toBeNull();
+  });
+
+  it('canário falhando bloqueia a confirmação e avisa', async () => {
+    await abrirPedido({
+      papel: 'gestor',
+      detalhe: pronto('gestor'),
+      previa: () => json(EXECUCAO),
+      canario: { seguradora: 'excelsior', saudavel: false, ultima_execucao: null },
+    });
+    expect(await screen.findByText(/o canário ainda não rodou/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Confirmar envio' })).toBeNull();
+  });
+
+  it('gestor reconcilia o envio indeterminado com relato obrigatório', async () => {
+    let enviado = '';
+    await abrirPedido({
+      papel: 'gestor',
+      detalhe: () =>
+        json({ ...pedido('gestor'), pares: [par(PAR_ANALISE, 'excelsior', 'envio_indeterminado')] }),
+      finalizacao: () => json(FINALIZACAO),
+      reconciliar: () => json({}, 200),
+    });
+    const robo = await screen.findByLabelText('Robô Excelsior');
+    expect(await within(robo).findByText('Envio indeterminado')).toBeInTheDocument();
+    fireEvent.click(within(robo).getByRole('button', { name: 'Reconciliar' }));
+    const dialogo = await screen.findByRole('dialog');
+    fireEvent.click(within(dialogo).getByLabelText(/Não foi enviado/));
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Reconciliar' }));
+    expect(await within(dialogo).findByText(/Descreva o que foi conferido/)).toBeInTheDocument();
+    const spy = vi.mocked(globalThis.fetch);
+    fireEvent.change(within(dialogo).getByLabelText('O que foi conferido na Excelsior'), {
+      target: { value: 'Conferi no site: não chegou.' },
+    });
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Reconciliar' }));
+    await waitFor(() => {
+      const chamada = spy.mock.calls.find(([url]) => String(url).endsWith('/reconciliar'));
+      enviado = String(chamada?.[1]?.body ?? '');
+      expect(enviado).toContain('pronto_para_envio');
+    });
+    expect(enviado).toContain('não chegou');
+  });
+
+  it('mostra "Reconciliar" se a execução segue indeterminada, mesmo com o par já pronto para envio', async () => {
+    await abrirPedido({ papel: 'gestor', detalhe: pronto('gestor'), finalizacao: () => json(FINALIZACAO) });
+    const robo = await screen.findByLabelText('Robô Excelsior');
+    expect(await within(robo).findByRole('button', { name: 'Reconciliar' })).toBeInTheDocument();
+  });
+
+  it('esconde "Reconciliar" depois que a execução foi reconciliada', async () => {
+    await abrirPedido({
+      papel: 'gestor',
+      detalhe: pronto('gestor'),
+      finalizacao: () => json({ ...FINALIZACAO, reconciliada_em: '2026-12-08T11:00:00Z' }),
+    });
+    expect(await screen.findByText(/reconciliado em/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reconciliar' })).toBeNull();
+  });
+
+  it('configuração: gestor desliga o envio real e vê as canceladas', async () => {
+    window.history.replaceState(null, '', '/cadastros/configuracao');
+    mockApi({ papel: 'gestor' });
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Ligar envio real' }));
+    const dialogo = await screen.findByRole('dialog');
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Ligar' }));
+    expect(await screen.findByText(/Envios cancelados na fila: 2/)).toBeInTheDocument();
+  });
+
+  it('configuração: comercial não vê o liga/desliga', async () => {
+    window.history.replaceState(null, '', '/cadastros/configuracao');
+    mockApi({ papel: 'comercial' });
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Excelsior' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /envio real/ })).toBeNull();
   });
 });

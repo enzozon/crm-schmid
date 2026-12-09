@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<!--
+  Página FALSA do cadastro de corretoras da Excelsior (specs 017i e 017j). Só para testes locais.
+  Depois de "Finalizar" (F4b) mostra a tela de protocolo ou de erro, conforme o servidor de teste
+  (cenários: sucesso, timeout depois do clique e erro).
+  Reproduz os seletores das notas da spec 017 (mapa de 07/12/2026); nada aqui veio do site
+  real além desses nomes. Só dados fictícios. A API (api/*) é a do servidor de teste.
+-->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Cadastro de Corretoras (FALSO)</title>
+<style>
+  .etapa { display: none; }
+  .etapa.ativa { display: block; }
+  .oculto { display: none; }
+  .seguradora-option input { display: none; }
+</style>
+</head>
+<body>
+<h1>Cadastro de Corretoras</h1>
+<h2 id="modoAtualizar" class="oculto">Atualize seus dados</h2>
+<button type="button" id="sair" class="oculto">Sair</button>
+
+<form id="cadastro" onsubmit="return false">
+  <section class="etapa ativa" id="etapa1">
+    <h3>Etapa 1 — Dados da corretora</h3>
+    <label>CNPJ <input id="cnpj" name="cnpj"></label>
+    <label>Razão social <input id="razaoSocial" name="razaoSocial"></label>
+    <label>SUSEP <input id="susep" name="susep"></label>
+    <label>CEP <input id="cep" name="cep"></label>
+    <label>Logradouro <input id="logradouro" name="logradouro"></label>
+    <label>Número <input id="numero" name="numero"></label>
+    <label>Complemento <input id="complemento" name="complemento"></label>
+    <label>Bairro <input id="bairro" name="bairro"></label>
+    <label>Cidade <input id="cidade" name="cidade"></label>
+    <label>UF <input id="uf" name="uf"></label>
+    <button type="button" id="proximo1">Próximo</button>
+  </section>
+
+  <section class="etapa" id="etapa2">
+    <h3>Etapa 2 — Contato, assessoria e pagamento</h3>
+    <div id="inscricoes" class="oculto">
+      <label>Inscrição municipal <input id="inscricaoMunicipal" name="inscricaoMunicipal"></label>
+      <label>Inscrição estadual <input id="inscricaoEstadual" name="inscricaoEstadual"></label>
+    </div>
+    <input id="pis_inss" name="pis_inss" class="oculto" disabled>
+    <input id="dependente1" name="dependente1" class="oculto" disabled>
+
+    <label>Contato <input name="contatos[0][nome]"></label>
+    <label>E-mail <input name="contatos[0][email]"></label>
+    <label>Telefone <input name="contatos[1][telefone]"></label>
+    <input type="hidden" name="contatos[1][tipo]" value="Comercial">
+    <select name="contatos[1][tipo]" disabled>
+      <option selected>Comercial</option><option>Residencial</option>
+    </select>
+
+    <fieldset id="seguradoras">
+      <legend>Seguradoras com que trabalha</legend>
+      <label class="seguradora-option"><input type="checkbox" name="seguradoras[]" value="porto">Porto</label>
+      <label class="seguradora-option"><input type="checkbox" name="seguradoras[]" value="tokio">Tokio Marine</label>
+      <label class="seguradora-option"><input type="checkbox" name="seguradoras[]" value="allianz">Allianz</label>
+      <label class="seguradora-option"><input type="checkbox" name="seguradoras[]" value="hdi">HDI</label>
+      <label class="seguradora-option"><input type="checkbox" name="seguradoras[]" value="bradesco">Bradesco</label>
+      <label class="seguradora-option"><input type="checkbox" name="seguradoras[]" value="sulamerica">SulAmérica</label>
+      <label class="seguradora-option"><input type="checkbox" name="seguradoras[]" value="mapfre">Mapfre</label>
+      <label class="seguradora-option"><input type="checkbox" name="seguradoras[]" value="liberty">Liberty</label>
+      <label class="seguradora-option"><input type="checkbox" name="seguradoras[]" value="outros">Outros</label>
+    </fieldset>
+
+    <label>CNPJ da assessoria <input id="assessoriaDocumento" name="assessoriaDocumento"></label>
+    <label>Nome da assessoria <input id="assessoriaNome" name="assessoriaNome" readonly></label>
+
+    <label><input type="radio" id="simplesNacionalSim" name="simplesNacional" value="sim">Simples: sim</label>
+    <label><input type="radio" id="simplesNacionalNao" name="simplesNacional" value="nao">Simples: não</label>
+    <label id="issBloco" class="oculto">Alíquota ISS
+      <input id="aliquotaISS" name="aliquotaISS" placeholder="Ex: 2 ou 2,34 (máx: 5)"></label>
+
+    <label>Banco <input id="banco" name="banco" autocomplete="off"></label>
+    <div id="bancoLista"></div>
+    <input type="hidden" id="bancoCodigo" name="bancoCodigo">
+    <label>Agência <input id="agencia" name="agencia"></label>
+    <label>Conta <input id="conta" name="conta"></label>
+    <label>Dígito <input id="digito" name="digito"></label>
+    <label>Tipo PIX <select id="pixTipo" name="pixTipo">
+      <option value=""></option><option>CPF</option><option>CNPJ</option><option>E-mail</option>
+      <option>Telefone</option><option>Chave Aleatória</option></select></label>
+    <label>Chave PIX <input id="pixChave" name="pixChave"></label>
+
+    <div id="especialidades">
+      <button type="button" class="categoria" data-alvo="cat_res">Responsabilidades</button>
+      <div id="cat_res" class="oculto">
+        <label><input type="checkbox" id="esp_res_51" name="especialidades[]" value="51">RC Profissional</label>
+      </div>
+    </div>
+    <button type="button" id="voltar2">Voltar</button>
+    <button type="button" id="proximo2">Próximo</button>
+  </section>
+
+  <section class="etapa" id="etapa3">
+    <h3>Etapa 3 — Termos</h3>
+    <label><input type="checkbox" id="termos" name="termos">Li e aceito os Termos e Condições</label>
+    <button type="button" id="voltar3">Voltar</button>
+    <button type="button" id="finalizar">Finalizar</button>
+  </section>
+</form>
+
+<section id="concluido" class="oculto">
+  <h3>Cadastro enviado</h3>
+  <p>Protocolo: <strong id="protocolo"></strong></p>
+</section>
+<section id="falhou" class="oculto" role="alert">
+  <h3>Não foi possível concluir o cadastro. Tente novamente mais tarde.</h3>
+</section>
+
+<script>
+const BANCOS = [["001", "BANCO DO BRASIL S.A."], ["237", "BANCO BRADESCO S.A."],
+                ["341", "ITAÚ UNIBANCO S.A."]];
+const $ = (s) => document.querySelector(s);
+const api = (rota, corpo) => fetch("api/" + rota, {
+  method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(corpo || {}),
+}).then((r) => r.json());
+function etapa(n) {
+  document.querySelectorAll(".etapa").forEach((e) => e.classList.remove("ativa"));
+  $("#etapa" + n).classList.add("ativa");
+}
+
+$("#cnpj").addEventListener("change", async () => {
+  const cnpj = $("#cnpj").value.replace(/\D/g, "");
+  const r = await api("existe-cnpj", {cnpj});
+  if (r.existe) {
+    // modo "atualizar cadastro": finalizar sobrescreveria o cadastro existente
+    await api("login", {cnpj});
+    $("#modoAtualizar").classList.remove("oculto");
+    $("#sair").classList.remove("oculto");
+    return;
+  }
+  $("#inscricoes").classList.remove("oculto");
+  const cartao = await api("cartao-cnpj", {cnpj});
+  if (!$("#razaoSocial").value) $("#razaoSocial").value = cartao.nome || "";
+  const susep = await api("susep-cnpj", {cnpj});
+  if (!$("#susep").value) $("#susep").value = susep.susep || "";
+});
+$("#proximo1").addEventListener("click", () => etapa(2));
+$("#voltar2").addEventListener("click", () => etapa(1));
+$("#proximo2").addEventListener("click", () => etapa(3));
+$("#voltar3").addEventListener("click", () => etapa(2));
+
+$("#assessoriaDocumento").addEventListener("change", async () => {
+  const r = await api("cartao-cnpj", {cnpj: $("#assessoriaDocumento").value.replace(/\D/g, "")});
+  $("#assessoriaNome").value = r.nome || "";
+});
+
+document.querySelectorAll("input[name=simplesNacional]").forEach((el) =>
+  el.addEventListener("change", () =>
+    $("#issBloco").classList.toggle("oculto", !$("#simplesNacionalSim").checked)));
+
+$("#banco").addEventListener("input", () => {
+  const termo = $("#banco").value.toUpperCase();
+  const lista = $("#bancoLista");
+  lista.innerHTML = "";
+  if (!termo) return;
+  for (const [codigo, nome] of BANCOS) {
+    const rotulo = `${codigo} — ${nome}`;
+    if (!rotulo.toUpperCase().includes(termo)) continue;
+    const item = document.createElement("div");
+    item.className = "autocomplete-item";
+    item.textContent = rotulo;
+    item.addEventListener("click", () => {
+      $("#banco").value = rotulo;
+      $("#bancoCodigo").value = codigo;
+      lista.innerHTML = "";
+    });
+    lista.appendChild(item);
+  }
+});
+
+document.querySelectorAll(".categoria").forEach((b) =>
+  b.addEventListener("click", () => $("#" + b.dataset.alvo).classList.remove("oculto")));
+
+$("#sair").addEventListener("click", () => location.reload());
+$("#finalizar").addEventListener("click", async () => {
+  $("#finalizar").disabled = true;
+  try {
+    const r = await api("submit", {});
+    if (!r.protocolo) throw new Error("sem protocolo");
+    $("#protocolo").textContent = r.protocolo;
+    $("#cadastro").classList.add("oculto");
+    $("#concluido").classList.remove("oculto");
+  } catch (e) {
+    $("#falhou").classList.remove("oculto");
+  }
+});
+</script>
+</body>
+</html>

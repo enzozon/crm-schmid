@@ -109,7 +109,8 @@ def publico_engine() -> Iterator[Engine]:
 
 SENHA = "senha-ficticia-123"
 TABELAS_AUTH = (
-    "cadastro_importacao_itens, cadastro_importacoes, pedido_documentos_legados, "
+    "robo_canario_execucoes, robo_execucoes,"
+    " cadastro_importacao_itens, cadastro_importacoes, pedido_documentos_legados, "
     "orcamento_ia, extracoes_documento, auditoria_cadastro, eventos_portal, pedido_documentos,"
     " pedido_historico,"
     " pedido_seguradoras, pedido_dados_bancarios, pedido_aceites, pedidos_cadastro,"

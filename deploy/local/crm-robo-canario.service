@@ -1,0 +1,17 @@
+# Canário do robô Excelsior (spec 017j, regra 13): confere os seletores sem digitar nem clicar.
+# DESABILITADA POR PADRÃO, como o timer: o instalar.sh não instala nem habilita.
+[Unit]
+Description=CRM Schmid canário do robô Excelsior
+After=crm-postgres.service
+Wants=crm-postgres.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=@RAIZ@/current/backend
+Environment=PYTHONDONTWRITEBYTECODE=1
+# MIGRATION_DATABASE_URL (crm_owner) e EXCELSIOR_URL; nunca no repositório
+EnvironmentFile=%h/.config/secrets/crm-robo.env
+ExecStartPre=/usr/lib/postgresql/16/bin/pg_isready -q -t 30 -h %h/.local/run/postgresql
+ExecStart=@RAIZ@/current/backend/.venv/bin/python -m app.robos.canario
+NoNewPrivileges=yes
+UMask=0077

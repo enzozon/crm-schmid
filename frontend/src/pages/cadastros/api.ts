@@ -126,3 +126,68 @@ export async function revisarExtracao(id: string): Promise<ExtracaoIA> {
   });
   return (await response.json()) as ExtracaoIA;
 }
+
+// Spec 017i: robô Excelsior até a prévia (o "Finalizar" é da F4b).
+export type ExecucaoRobo = Schemas['ExecucaoRobo'];
+export type CampoPrevia = Schemas['CampoPrevia'];
+export type RecusaRobo = Schemas['RoboRecusado']['detail'];
+
+export async function dispararRobo(parId: string): Promise<{ id: string }> {
+  const response = await apiFetch(`/cadastros/pares/${encodeURIComponent(parId)}/robo`, {
+    method: 'POST',
+  });
+  return (await response.json()) as { id: string };
+}
+
+export async function lerPrevia(parId: string, signal?: AbortSignal): Promise<ExecucaoRobo | null> {
+  const response = await apiFetch(`/cadastros/pares/${encodeURIComponent(parId)}/previa`, { signal });
+  return (await response.json()) as ExecucaoRobo | null;
+}
+
+// Spec 017j (F4b): confirmar envio, finalização, reconciliação, canário e envio real.
+export type Finalizacao = Schemas['Finalizacao'];
+export type Canario = Schemas['Canario'];
+export type RecusaEnvio = Schemas['EnvioRecusado']['detail'];
+export type Reconciliar = Schemas['Reconciliar'];
+
+export async function confirmarEnvio(
+  parId: string,
+  execucaoPreviaId: string,
+  previaHash: string,
+): Promise<{ execucao_id: string }> {
+  const response = await apiFetch(`/cadastros/pares/${encodeURIComponent(parId)}/robo/confirmar`, {
+    method: 'POST',
+    body: { execucao_previa_id: execucaoPreviaId, previa_hash: previaHash },
+  });
+  return (await response.json()) as { execucao_id: string };
+}
+
+export async function lerFinalizacao(parId: string, signal?: AbortSignal): Promise<Finalizacao | null> {
+  const response = await apiFetch(`/cadastros/pares/${encodeURIComponent(parId)}/finalizacao`, {
+    signal,
+  });
+  return (await response.json()) as Finalizacao | null;
+}
+
+export async function reconciliarEnvio(parId: string, dados: Reconciliar): Promise<void> {
+  await apiFetch(`/cadastros/pares/${encodeURIComponent(parId)}/reconciliar`, {
+    method: 'POST',
+    body: dados,
+  });
+}
+
+export async function lerCanario(signal?: AbortSignal): Promise<Canario> {
+  const response = await apiFetch('/cadastros/robo/canario?seguradora=excelsior', { signal });
+  return (await response.json()) as Canario;
+}
+
+export async function alterarEnvioReal(
+  seguradora: string,
+  ativo: boolean,
+): Promise<Schemas['RoboAtivacao']> {
+  const response = await apiFetch(`/cadastros/config/${encodeURIComponent(seguradora)}/robo`, {
+    method: 'PUT',
+    body: { envio_real_ativo: ativo },
+  });
+  return (await response.json()) as Schemas['RoboAtivacao'];
+}

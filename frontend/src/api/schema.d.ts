@@ -1338,6 +1338,140 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cadastros/pares/{id}/robo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Disparar Robo
+         * @description Spec 017i: "Disparar (preparar)" põe o par na fila do worker; o comercial recebe 403.
+         */
+        post: operations["disparar_robo_cadastros_pares__id__robo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cadastros/pares/{id}/previa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Previa Robo
+         * @description Leitura auditada; o administrativo vê dados bancários e contato mascarados.
+         */
+        get: operations["previa_robo_cadastros_pares__id__previa_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cadastros/pares/{id}/robo/confirmar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirmar Envio
+         * @description Spec 017j: só o gestor; a aprovação fica presa ao hash da prévia que ele viu.
+         */
+        post: operations["confirmar_envio_cadastros_pares__id__robo_confirmar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cadastros/pares/{id}/finalizacao": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Finalizacao */
+        get: operations["finalizacao_cadastros_pares__id__finalizacao_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cadastros/pares/{id}/reconciliar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reconciliar
+         * @description envio_indeterminado: o gestor conta o que viu na seguradora (D-F4b-1 provisória).
+         */
+        post: operations["reconciliar_cadastros_pares__id__reconciliar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cadastros/config/{seguradora}/robo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Alterar Robo
+         * @description Liga/desliga o envio real; desligar cancela na hora a fila sem intenção de clique.
+         */
+        put: operations["alterar_robo_cadastros_config__seguradora__robo_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cadastros/robo/canario": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Canario */
+        get: operations["canario_cadastros_robo_canario_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/cadastros/documentos/{id}/link": {
         parameters: {
             query?: never;
@@ -1628,6 +1762,11 @@ export interface components {
              */
             severidade: "bad" | "warn";
         };
+        /** AlterarRobo */
+        AlterarRobo: {
+            /** Envio Real Ativo */
+            envio_real_ativo: boolean;
+        };
         /** AlterarStatus */
         AlterarStatus: {
             /**
@@ -1721,6 +1860,42 @@ export interface components {
              * @default false
              */
             verificado: boolean;
+        };
+        /** CampoPrevia */
+        CampoPrevia: {
+            /** Etapa */
+            etapa: number;
+            /** Campo */
+            campo: string;
+            /** Valor */
+            valor: string | boolean | string[];
+        };
+        /** Canario */
+        Canario: {
+            /** Seguradora */
+            seguradora: string;
+            /** Saudavel */
+            saudavel: boolean;
+            ultima_execucao: components["schemas"]["CanarioExecucao"] | null;
+        };
+        /** CanarioExecucao */
+        CanarioExecucao: {
+            /**
+             * Situacao
+             * @enum {string}
+             */
+            situacao: "ok" | "falha";
+            /** Etapa1 Ok */
+            etapa1_ok: boolean;
+            /** Fixtures Ok */
+            fixtures_ok: boolean;
+            /** Seletores Falhos */
+            seletores_falhos: string[];
+            /**
+             * Executado Em
+             * Format: date-time
+             */
+            executado_em: string;
         };
         /** Candidato */
         Candidato: {
@@ -2053,6 +2228,16 @@ export interface components {
             valores_fixos: {
                 [key: string]: unknown;
             };
+        };
+        /** ConfirmarEnvio */
+        ConfirmarEnvio: {
+            /**
+             * Execucao Previa Id
+             * Format: uuid
+             */
+            execucao_previa_id: string;
+            /** Previa Hash */
+            previa_hash: string;
         };
         /** ConfirmarImportacaoRequest */
         ConfirmarImportacaoRequest: {
@@ -2724,6 +2909,22 @@ export interface components {
             /** Uf */
             uf: string | null;
         };
+        /** EnvioConfirmado */
+        EnvioConfirmado: {
+            /**
+             * Execucao Id
+             * Format: uuid
+             */
+            execucao_id: string;
+        };
+        /** EnvioRecusado */
+        EnvioRecusado: {
+            /**
+             * Detail
+             * @enum {string}
+             */
+            detail: "hash_divergente" | "previa_expirada" | "envio_real_desligado" | "canario_falhou" | "sem_aceite_seguradora" | "execucao_em_andamento" | "transicao_invalida";
+        };
         /** ErroLote */
         ErroLote: {
             /** Id */
@@ -2792,6 +2993,50 @@ export interface components {
         EvolucaoProducao: {
             /** Serie */
             serie: components["schemas"]["EvolucaoPonto"][];
+        };
+        /**
+         * ExecucaoRobo
+         * @description Spec 017i: última execução do robô no par; a prévia vem mascarada conforme o papel.
+         */
+        ExecucaoRobo: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Etapa
+             * @enum {string}
+             */
+            etapa: "preparar" | "finalizar";
+            /**
+             * Situacao
+             * @enum {string}
+             */
+            situacao: "pendente" | "rodando" | "previa_pronta" | "ja_cadastrado" | "revisao_manual" | "bloqueado" | "erro" | "cancelada";
+            /** Motivo */
+            motivo: string | null;
+            /** Previa */
+            previa: components["schemas"]["CampoPrevia"][] | null;
+            /** Previa Sha256 */
+            previa_sha256: string | null;
+            /** Config Versao */
+            config_versao: number | null;
+            /** Expira Em */
+            expira_em: string | null;
+            /** Expirada */
+            expirada: boolean;
+            /** Invalidada */
+            invalidada: boolean;
+            /** Pedido Por Nome */
+            pedido_por_nome: string | null;
+            /**
+             * Criado Em
+             * Format: date-time
+             */
+            criado_em: string;
+            /** Concluido Em */
+            concluido_em: string | null;
         };
         /**
          * ExtracaoIA
@@ -2955,6 +3200,44 @@ export interface components {
              * @constant
              */
             dias_parado: 30;
+        };
+        /**
+         * Finalizacao
+         * @description Última execução 'finalizar' do par (sem dados do pedido).
+         */
+        Finalizacao: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Situacao
+             * @enum {string}
+             */
+            situacao: "pendente" | "rodando" | "enviado" | "envio_indeterminado" | "abortada" | "cancelada" | "ja_cadastrado" | "revisao_manual";
+            /** Motivo */
+            motivo: string | null;
+            /**
+             * Aprovada Em
+             * Format: date-time
+             */
+            aprovada_em: string;
+            /** Aprovada Por Nome */
+            aprovada_por_nome: string | null;
+            /** Intencao Clique Em */
+            intencao_clique_em: string | null;
+            /** Protocolo Seguradora */
+            protocolo_seguradora: string | null;
+            /** Reconciliada Em */
+            reconciliada_em: string | null;
+            /**
+             * Criado Em
+             * Format: date-time
+             */
+            criado_em: string;
+            /** Concluido Em */
+            concluido_em: string | null;
         };
         /** FunilDia */
         FunilDia: {
@@ -3937,6 +4220,18 @@ export interface components {
             /** Situacao */
             situacao: string | null;
         };
+        /** Reconciliar */
+        Reconciliar: {
+            /**
+             * Para
+             * @enum {string}
+             */
+            para: "enviado" | "pronto_para_envio";
+            /** Observacao */
+            observacao: string;
+            /** Protocolo Seguradora */
+            protocolo_seguradora?: string | null;
+        };
         /** RefPortal */
         RefPortal: {
             /**
@@ -4062,6 +4357,33 @@ export interface components {
             parcelas?: number | null;
             /** Pendencias */
             pendencias?: number | null;
+        };
+        /** RoboAtivacao */
+        RoboAtivacao: {
+            /** Seguradora */
+            seguradora: string;
+            /** Versao */
+            versao: number;
+            /** Envio Real Ativo */
+            envio_real_ativo: boolean;
+            /** Execucoes Canceladas */
+            execucoes_canceladas: number;
+        };
+        /** RoboDisparado */
+        RoboDisparado: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+        };
+        /** RoboRecusado */
+        RoboRecusado: {
+            /**
+             * Detail
+             * @enum {string}
+             */
+            detail: "robo_indisponivel" | "status_invalido" | "sem_aceite" | "ja_na_fila";
         };
         /** SalvarConfig */
         SalvarConfig: {
@@ -8667,6 +8989,402 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    disparar_robo_cadastros_pares__id__robo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoboDisparado"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoboRecusado"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    previa_robo_cadastros_pares__id__previa_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExecucaoRobo"] | null;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirmar_envio_cadastros_pares__id__robo_confirmar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmarEnvio"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvioConfirmado"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvioRecusado"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    finalizacao_cadastros_pares__id__finalizacao_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Finalizacao"] | null;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reconciliar_cadastros_pares__id__reconciliar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Reconciliar"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusAlterado"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransicaoInvalida"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    alterar_robo_cadastros_config__seguradora__robo_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                seguradora: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlterarRobo"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoboAtivacao"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    canario_cadastros_robo_canario_get: {
+        parameters: {
+            query?: {
+                seguradora?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Canario"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

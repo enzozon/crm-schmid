@@ -2,7 +2,8 @@
 
 Operador (crm_owner, MIGRATION_DATABASE_URL). Idempotente:
 1. cadastro_expurgar_documentos(6): apaga as linhas com excluir_em vencido e as de pedido
-   abandonado há 6 meses; commit;
+   abandonado há 6 meses; robo_expurgar_execucoes(12): prévias e finalizações do robô de pedido
+   cujo último par ficou final há 12 meses (spec 017j); commit;
 2. apaga os arquivos dessas linhas;
 3. reconcilia o disco: arquivo sem linha e resto da quarentena com mais de 1 hora saem.
 Rodar de novo depois de restaurar um backup (a exclusão é refeita).
@@ -20,6 +21,7 @@ from app.publico.documentos import QUARENTENA, caminho_da_chave, raiz_uploads
 from app.settings import get_settings
 
 MESES_ABANDONO = 6  # D9
+MESES_RETENCAO = 12  # regra 16
 IDADE_ORFAO = 3600.0  # upload em curso: entre o rename e o commit
 
 
@@ -31,6 +33,7 @@ def expurgar(engine: Engine, agora: float | None = None) -> tuple[int, int]:
                 text("SELECT cadastro_expurgar_documentos(:m)"), {"m": MESES_ABANDONO}
             ).scalars()
         )
+        session.execute(text("SELECT robo_expurgar_execucoes(:m)"), {"m": MESES_RETENCAO})
     for chave in chaves:
         caminho_da_chave(chave).unlink(missing_ok=True)
     with Session(engine) as session:
