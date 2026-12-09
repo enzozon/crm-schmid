@@ -8,10 +8,12 @@ MIGRATION_DATABASE_URL), como a extração. Para cada execução 'preparar' na f
    aceite com a Ciência da Excelsior fica 'bloqueado';
 3. abre Chromium headless próprio, sem sessão, em EXCELSIOR_URL (fora de APP_ENV=production só
    a página falsa local; toda requisição para fora do loopback é abortada);
-4. confere o modo "cadastro novo" (existe-cnpj = não, sem "Atualize seus dados" nem "Sair");
+4. confere o modo "cadastro novo" (existe-cnpj = não, sem o título "Atualize seus dados" nem
+   "Sair");
    CNPJ já existente para sem preencher (D2) e qualquer dúvida vai para revisão manual;
-5. preenche as 3 etapas e PARA antes de "Finalizar" (o clique é de app.robos.finalizar, que
-   este mesmo processo roda para as execuções 'finalizar' confirmadas pelo gestor);
+5. preenche as 3 etapas do site novo (09/12) e PARA antes de "Finalizar" (o clique é de
+   app.robos.finalizar, que este mesmo processo roda para as execuções 'finalizar'
+   confirmadas pelo gestor);
 6. grava a prévia (campos lidos de volta da página) e o hash imutável; expira em 24 h.
 
 O log leva só ids e situação: nunca dados do pedido.
@@ -29,6 +31,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
+from urllib.parse import urlparse
 
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page, Route, sync_playwright
@@ -47,41 +50,54 @@ MAX_TENTATIVAS = 3
 VALIDADE_PREVIA = "24 hours"
 TIMEOUT_MS = 15_000
 ESPERA_NOME_MS = 5_000
-PIX = {
-    "cpf": "CPF",
-    "cnpj": "CNPJ",
-    "email": "E-mail",
-    "telefone": "Telefone",
-    "aleatoria": "Chave Aleatória",
-}
 ESPECIALIDADE = re.compile(r"^esp_[a-z]+_\d+$")
-# (etapa, campo da prévia, seletor) dos campos de texto, na ordem do envio
+CONTATO = '[name="contatos[1][{}]"]'
+# Site novo (09/12): etapa 1 só o documento; a 2 tem empresa, endereço, contatos, assessoria e
+# "informações comerciais"; a 3, dados fiscais, bancários, especialidades e a Ciência.
+# (etapa, campo da prévia, seletor) dos campos de texto e selects, na ordem do envio
 TEXTOS = (
-    (1, "cnpj", "#cnpj"),
-    (1, "razao_social", "#razaoSocial"),
-    (1, "susep", "#susep"),
-    (1, "cep", "#cep"),
-    (1, "logradouro", "#logradouro"),
-    (1, "numero", "#numero"),
-    (1, "complemento", "#complemento"),
-    (1, "bairro", "#bairro"),
-    (1, "cidade", "#cidade"),
-    (1, "uf", "#uf"),
+    (1, "cnpj", "#documento"),
+    (2, "razao_social", "#razaoSocial"),
+    (2, "susep", "#susep"),
     (2, "inscricao_municipal", "#inscricaoMunicipal"),
-    (2, "contato_nome", '[name="contatos[0][nome]"]'),
-    (2, "email", '[name="contatos[0][email]"]'),
-    (2, "telefone", '[name="contatos[1][telefone]"]'),
+    (2, "cep", "#cep"),
+    (2, "logradouro", "#logradouro"),
+    (2, "numero", "#numero"),
+    (2, "complemento", "#complemento"),
+    (2, "bairro", "#bairro"),
+    (2, "cidade", "#cidade"),
+    (2, "uf", "#estado"),
+    (2, "contato_nome", CONTATO.format("nome")),
+    (2, "contato_tipo", CONTATO.format("tipo")),
+    (2, "email", CONTATO.format("email")),
+    (2, "telefone", CONTATO.format("telefone")),
+    (2, "whatsapp", CONTATO.format("whatsapp")),
     (2, "assessoria_documento", "#assessoriaDocumento"),
     (2, "assessoria_nome", "#assessoriaNome"),
-    (2, "aliquota_iss", "#aliquotaISS"),
-    (2, "banco", "#banco"),
-    (2, "banco_codigo", "#bancoCodigo"),
-    (2, "agencia", "#agencia"),
-    (2, "conta", "#conta"),
-    (2, "digito", "#digito"),
-    (2, "pix_tipo", "#pixTipo"),
-    (2, "pix_chave", "#pixChave"),
+    (2, "outras_seguradoras", "#outrasSeguradorasTexto"),
+    (3, "aliquota_iss", "#aliquotaISS"),
+    (3, "banco", "#banco"),
+    (3, "banco_codigo", "#bancoCodigo"),
+    (3, "agencia", "#agencia"),
+    (3, "conta", "#conta"),
+    (3, "digito", "#digito"),
+    (3, "pix_tipo", "#pixTipo"),
+    (3, "pix_chave", "#pixChave"),
 )
+# criados pelo JS do site depois da consulta do documento (#camposDinamicos): o canário não os
+# procura no carregamento. Ids conferidos no cadastro.js do site (09/12).
+DINAMICOS = frozenset({"#razaoSocial", "#susep", "#inscricaoMunicipal"})
+CONTATO_TIPOS = ("comercial", "residencial")
+# valor do checkbox "Onde conheceu a Excelsior?" -> campo de detalhe que ele abre
+CONHECEU = {
+    "LinkedIn": None,
+    "Instagram": None,
+    "Google": None,
+    "Time Comercial": "#membroTimeComercial",
+    "Evento": "#qualEvento",
+    "Indicação": "#quemIndicou",
+    "Outros": "#comoConheceuOutros",
+}
 
 
 class Parada(Exception):
@@ -209,6 +225,26 @@ def conferir_antes(snap: dict[str, Any], status: str) -> None:
     fixos = (snap.get("config") or {}).get("valores_fixos") or {}
     if not isinstance(fixos.get("assessoria_documento"), str):
         raise Parada("revisao_manual", "config_incompleta")
+    # campos do site novo (09/12) que o CRM não tem: só de valores_fixos, nunca inventados
+    if fixos.get("contato_tipo") not in CONTATO_TIPOS:
+        raise Parada("revisao_manual", "contato_tipo_ausente")
+    if fixos.get("conheceu") not in CONHECEU:
+        raise Parada("revisao_manual", "conheceu_ausente")
+    if CONHECEU[fixos["conheceu"]] and not isinstance(fixos.get("conheceu_detalhe"), str):
+        raise Parada("revisao_manual", "conheceu_detalhe_ausente")
+    if fixos.get("sem_rede_social") is not True:
+        raise Parada("revisao_manual", "rede_social_ausente")
+    if not fixos.get("seguradoras_site"):
+        raise Parada("revisao_manual", "seguradoras_site_ausente")
+    if "Outros" in fixos["seguradoras_site"] and not isinstance(
+        fixos.get("outras_seguradoras"), str
+    ):
+        raise Parada("revisao_manual", "outras_seguradoras_ausente")
+    if not fixos.get("especialidades"):
+        raise Parada("revisao_manual", "especialidades_ausente")
+    p = snap["pedido"]
+    if not (p.get("telefone") or p.get("whatsapp")):
+        raise Parada("revisao_manual", "telefone_ausente")
 
 
 # --- página ---
@@ -224,24 +260,31 @@ def _aliquota(valor: Any) -> str:
 
 
 def conferir_cadastro_novo(page: Page) -> None:
-    """Regra 12.6: "Atualize seus dados" ou "Sair" visíveis = modo atualizar cadastro."""
-    if page.get_by_text("Atualize seus dados").first.is_visible() or (
-        page.get_by_role("button", name="Sair").first.is_visible()
+    """Regra 12.6: título "Atualize seus dados" ou "Sair" visíveis = modo atualizar cadastro.
+
+    Desde 09/12 a seção de contatos traz o parágrafo fixo "Atualize seus dados." também no
+    cadastro novo: só o título (heading) conta.
+    """
+    sair = page.get_by_role("link", name="Sair").or_(page.get_by_role("button", name="Sair"))
+    if (
+        page.get_by_role("heading", name="Atualize seus dados").first.is_visible()
+        or sair.first.is_visible()
     ):
         raise Parada("revisao_manual", "modo_atualizar")
 
 
-def preencher_pagina(page: Page, snap: dict[str, Any]) -> list[dict[str, Any]]:
-    p = snap["pedido"]
-    b = snap.get("bancario") or {}
-    fixos = snap["config"]["valores_fixos"]
-
-    # etapa 1: o CNPJ decide o modo (D2); nada mais é preenchido antes disso
-    with page.expect_response(lambda r: r.url.endswith("/api/existe-cnpj")) as resposta:
-        page.fill("#cnpj", p["cnpj"])
-        page.press("#cnpj", "Tab")
+def _consultar_documento(page: Page, cnpj: str) -> None:
+    """Etapa 1: o documento decide o modo (D2); nada mais é preenchido antes disso."""
     try:
-        existe = resposta.value.json().get("existe")
+        with page.expect_response(
+            lambda r: urlparse(r.url).path.endswith("/api/existe-cnpj")
+        ) as resposta:
+            page.fill("#documento", cnpj)
+            page.press("#documento", "Tab")
+        # o site responde {"exists": bool} (assets/js/cadastro.js, capturado em 09/12)
+        existe = resposta.value.json().get("exists")
+    except PlaywrightTimeout:
+        raise Parada("revisao_manual", "modo_incerto") from None
     except (PlaywrightError, ValueError, AttributeError):
         existe = None
     if existe is True:
@@ -250,32 +293,60 @@ def preencher_pagina(page: Page, snap: dict[str, Any]) -> list[dict[str, Any]]:
         raise Parada("revisao_manual", "modo_incerto")
     page.wait_for_load_state("networkidle")
     conferir_cadastro_novo(page)
-    for campo, seletor in (
-        ("razao_social", "#razaoSocial"),
-        ("susep", "#susep"),
-        ("cep", "#cep"),
-        ("logradouro", "#logradouro"),
-        ("numero", "#numero"),
-        ("complemento", "#complemento"),
-        ("bairro", "#bairro"),
-        ("cidade", "#cidade"),
-        ("uf", "#uf"),
-    ):
-        page.fill(seletor, _texto(p.get(campo)))
-    page.click("#proximo1")
 
-    # etapa 2
-    page.fill("#inscricaoMunicipal", _texto(p.get("inscricao_municipal")))
-    page.fill('[name="contatos[0][nome]"]', _texto(p.get("contato_nome")))
-    page.fill('[name="contatos[0][email]"]', _texto(p.get("email")))
-    page.fill('[name="contatos[1][telefone]"]', _texto(p.get("telefone") or p.get("whatsapp")))
-    for rotulo in fixos.get("seguradoras_site") or []:
+
+def _marcar_seguradoras(page: Page, rotulos: list[Any]) -> None:
+    if not page.is_visible("#seguradorasDropdown"):
+        page.click("#seguradorasDisplay")
+    for rotulo in rotulos:
         opcao = page.locator(".seguradora-option").filter(
             has_text=re.compile(rf"^\s*{re.escape(str(rotulo))}\s*$")
         )
         if opcao.count() != 1:
             raise Parada("revisao_manual", "seguradora_site")
         opcao.click()
+    if page.is_visible("#seguradorasDropdown"):
+        page.click("#seguradorasDisplay")
+
+
+def _marcar_especialidade(page: Page, alvo: str) -> None:
+    if not ESPECIALIDADE.match(alvo):
+        raise Parada("revisao_manual", "config_incompleta")
+    if not page.is_visible(f"#{alvo}"):  # abre o acordeão da categoria
+        painel = page.eval_on_selector(f"#{alvo}", "e => e.closest('.accordion-collapse')?.id")
+        if painel:
+            page.click(f'[data-bs-target="#{painel}"]')
+    page.check(f"#{alvo}")
+
+
+def preencher_pagina(page: Page, snap: dict[str, Any]) -> list[dict[str, Any]]:
+    p = snap["pedido"]
+    b = snap.get("bancario") or {}
+    fixos = snap["config"]["valores_fixos"]
+
+    # etapa 1
+    _consultar_documento(page, p["cnpj"])
+    page.click("#btnProximo")
+
+    # etapa 2: os campos da empresa aparecem depois da consulta do documento
+    for campo, seletor in (
+        ("razao_social", "#razaoSocial"),
+        ("susep", "#susep"),
+        ("inscricao_municipal", "#inscricaoMunicipal"),
+        ("cep", "#cep"),
+        ("logradouro", "#logradouro"),
+        ("numero", "#numero"),
+        ("complemento", "#complemento"),
+        ("bairro", "#bairro"),
+        ("cidade", "#cidade"),
+    ):
+        page.fill(seletor, _texto(p.get(campo)))
+    page.select_option("#estado", value=_texto(p.get("uf")))
+    page.fill(CONTATO.format("nome"), _texto(p.get("contato_nome")))
+    page.select_option(CONTATO.format("tipo"), value=fixos["contato_tipo"])
+    page.fill(CONTATO.format("email"), _texto(p.get("email")))
+    page.fill(CONTATO.format("telefone"), _texto(p.get("telefone")))
+    page.fill(CONTATO.format("whatsapp"), _texto(p.get("whatsapp")))
     page.fill("#assessoriaDocumento", fixos["assessoria_documento"])
     page.press("#assessoriaDocumento", "Tab")
     try:  # o site preenche o nome sozinho; no teste de 07/12 ele ficou vazio
@@ -286,6 +357,19 @@ def preencher_pagina(page: Page, snap: dict[str, Any]) -> list[dict[str, Any]]:
         )
     except PlaywrightTimeout:
         raise Parada("revisao_manual", "assessoria_nome_vazio") from None
+    _marcar_seguradoras(page, fixos["seguradoras_site"])
+    if "Outros" in fixos["seguradoras_site"]:
+        page.fill("#outrasSeguradorasTexto", fixos["outras_seguradoras"])
+    page.check(f'input[name="conheceu[]"][value="{fixos["conheceu"]}"]')
+    if detalhe := CONHECEU[fixos["conheceu"]]:
+        page.fill(detalhe, fixos["conheceu_detalhe"])
+    page.check("#semRedeSocial")
+    page.click("#btnProximo")
+
+    # etapa 3: PIS/INSS e dependentes são só de CPF; visíveis = o site tratou como CPF
+    page.wait_for_selector("#simplesNacionalSim", state="visible")
+    if page.is_visible("#pis_inss") or page.is_visible("#dependenteNao"):
+        raise Parada("revisao_manual", "modo_cpf")
     if p.get("simples") is True:
         page.check("#simplesNacionalSim")
         page.fill("#aliquotaISS", _aliquota(p["aliquota_iss"]) if p.get("aliquota_iss") else "")
@@ -306,21 +390,13 @@ def preencher_pagina(page: Page, snap: dict[str, Any]) -> list[dict[str, Any]]:
         page.fill("#conta", _texto(b.get("conta")))
         page.fill("#digito", _texto(b.get("digito")))
     if b.get("pix_tipo"):
-        page.select_option("#pixTipo", label=PIX[b["pix_tipo"]])
+        page.select_option("#pixTipo", value=str(b["pix_tipo"]))
         page.fill("#pixChave", _texto(b.get("pix_chave")))
-    especialidades = fixos.get("especialidades") or []
-    if especialidades:
-        for botao in page.locator("#especialidades .categoria").all():
-            botao.click()
-    for alvo in especialidades:
-        if not ESPECIALIDADE.match(str(alvo)):
-            raise Parada("revisao_manual", "config_incompleta")
-        page.check(f"#{alvo}")
-    page.click("#proximo2")
-
-    # etapa 3: a Ciência da Excelsior (aceite conferido antes) autoriza #termos
+    for alvo in fixos["especialidades"]:
+        _marcar_especialidade(page, str(alvo))
+    # a Ciência da Excelsior (aceite conferido antes) autoriza #termos
     page.check("#termos")
-    # PARA AQUI: o clique em "Finalizar" é de app.robos.finalizar, depois da barreira.
+    # PARA AQUI: o clique em "Finalizar" (#btnFinalizar) é de app.robos.finalizar.
     conferir_cadastro_novo(page)
     return ler_previa(page)
 
@@ -338,16 +414,32 @@ def ler_previa(page: Page) -> list[dict[str, Any]]:
         if page.is_checked("#simplesNacionalNao")
         else ""
     )
-    marcadas = page.eval_on_selector_all(
-        ".seguradora-option input:checked", "els => els.map(e => e.parentElement.innerText.trim())"
-    )
-    especialidades = page.eval_on_selector_all(
-        "#especialidades input:checked", "els => els.map(e => e.id)"
-    )
+
+    def marcados(seletor: str, expr: str = "els => els.map(e => e.value)") -> Any:
+        return page.eval_on_selector_all(seletor, expr)
+
     campos += [
-        {"etapa": 2, "campo": "simples", "valor": simples},
-        {"etapa": 2, "campo": "seguradoras_site", "valor": marcadas},
-        {"etapa": 2, "campo": "especialidades", "valor": especialidades},
+        {
+            "etapa": 2,
+            "campo": "seguradoras_site",
+            "valor": marcados(
+                ".seguradora-option input:checked",
+                "els => els.map(e => e.parentElement.innerText.trim())",
+            ),
+        },
+        {"etapa": 2, "campo": "conheceu", "valor": marcados('input[name="conheceu[]"]:checked')},
+        {
+            "etapa": 2,
+            "campo": "redes_sociais",
+            "valor": marcados('input[name="redesSociais[]"]:checked'),
+        },
+        {"etapa": 2, "campo": "sem_rede_social", "valor": page.is_checked("#semRedeSocial")},
+        {"etapa": 3, "campo": "simples", "valor": simples},
+        {
+            "etapa": 3,
+            "campo": "especialidades",
+            "valor": marcados("input.especialidade-check:checked", "els => els.map(e => e.id)"),
+        },
         {"etapa": 3, "campo": "termos", "valor": page.is_checked("#termos")},
     ]
     return campos

@@ -64,7 +64,23 @@ const MOTIVO: Record<string, string> = {
   sem_protocolo: 'o site não mostrou o protocolo depois de "Finalizar"',
   erro_pos_clique: 'o robô falhou depois de clicar em "Finalizar"',
   status_mudou: 'o status do par mudou durante o envio',
+  banco_nao_encontrado: 'o banco do pedido não existe na lista do site',
+  seguradora_site: 'uma seguradora do pedido não existe na lista do site',
+  simples_ausente: 'o pedido não diz se a corretora é do Simples Nacional',
+  telefone_ausente: 'o pedido está sem telefone de contato',
+  modo_cpf: 'o site pediu campos de pessoa física (PIS/INSS ou dependentes)',
+  contato_tipo_ausente: 'falta o valor fixo "tipo do contato" na configuração da Excelsior',
+  conheceu_ausente: 'falta o valor fixo "como conheceu" na configuração da Excelsior',
+  conheceu_detalhe_ausente: 'falta o detalhe de "como conheceu" na configuração da Excelsior',
+  rede_social_ausente: 'falta o valor fixo "sem rede social" na configuração da Excelsior',
+  seguradoras_site_ausente: 'falta a lista de seguradoras do site na configuração da Excelsior',
+  outras_seguradoras_ausente: 'falta o texto de "Outras seguradoras" na configuração da Excelsior',
+  especialidades_ausente: 'falta a lista de especialidades na configuração da Excelsior',
+  seguradora_sem_robo: 'esta seguradora ainda não tem robô',
 };
+
+// mostra o código cru junto do texto, para facilitar o suporte
+const motivoTexto = (codigo: string) => (MOTIVO[codigo] ? `${MOTIVO[codigo]} (${codigo})` : codigo);
 
 const RECUSA: Record<RecusaRobo, string> = {
   robo_indisponivel: 'Não há robô para esta seguradora.',
@@ -205,7 +221,7 @@ export function RoboExcelsior({
           <span className={SITUACAO[execucao.situacao].cls}>{SITUACAO[execucao.situacao].label}</span>
         ) : null}
         {execucao?.motivo ? (
-          <span className="cad-sub"> · {MOTIVO[execucao.motivo] ?? execucao.motivo}</span>
+          <span className="cad-sub"> · {motivoTexto(execucao.motivo)}</span>
         ) : null}
       </p>
       {canario && !canario.saudavel ? (
@@ -219,7 +235,7 @@ export function RoboExcelsior({
       {envio ? (
         <p>
           <span className={SITUACAO_ENVIO[envio.situacao].cls}>{SITUACAO_ENVIO[envio.situacao].label}</span>
-          {envio.motivo ? <span className="cad-sub"> · {MOTIVO[envio.motivo] ?? envio.motivo}</span> : null}
+          {envio.motivo ? <span className="cad-sub"> · {motivoTexto(envio.motivo)}</span> : null}
           <span className="cad-sub">
             {' '}
             · confirmado por {envio.aprovada_por_nome ?? '—'} em {formatarDataHora(envio.aprovada_em)}

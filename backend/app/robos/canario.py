@@ -26,23 +26,26 @@ from sqlalchemy.orm import Session
 
 from app.base_corretores.dias_uteis import feriados
 from app.db import sqlalchemy_url
-from app.robos.excelsior import TEXTOS, TIMEOUT_MS
+from app.robos.excelsior import DINAMICOS, TEXTOS, TIMEOUT_MS
 from app.robos.previa import UrlRecusada, pode_requisitar, validar_url
 from app.settings import get_settings
 
 log = logging.getLogger(__name__)
 
-ETAPA1 = (*(s for etapa, _, s in TEXTOS if etapa == 1), "#proximo1")
+# só o que existe no carregamento (os DINAMICOS aparecem depois da consulta do documento)
+ETAPA1 = ("#documento", "#btnProximo")
 ETAPAS_2_3 = (
-    *(s for etapa, _, s in TEXTOS if etapa == 2),
+    *(s for etapa, _, s in TEXTOS if etapa > 1 and s not in DINAMICOS),
+    "#seguradorasDisplay",
     ".seguradora-option",
+    'input[name="conheceu[]"]',
+    "#semRedeSocial",
     "#simplesNacionalSim",
     "#simplesNacionalNao",
-    "#especialidades",
-    "#proximo2",
+    "#especialidadeAccordion",
     "#termos",
-    "#finalizar",
-    "#modoAtualizar",
+    "#btnFinalizar",
+    "#btnSair",
 )
 
 Verificar = Callable[[], list[str]]

@@ -206,7 +206,7 @@ def ler_protocolo(page: Page, padrao: str, timeout_ms: int | None = None) -> str
 def finalizar_pagina(page: Page, snap: dict[str, Any], barreira: Barreira) -> str:
     previa = base.preencher_pagina(page, snap)  # confere o modo "cadastro novo" no fim
     barreira(previa)
-    page.click("#finalizar")
+    page.click("#btnFinalizar")
     padrao = (snap["config"]["valores_fixos"] or {}).get("protocolo_regex") or PROTOCOLO_PADRAO
     return ler_protocolo(page, str(padrao))
 

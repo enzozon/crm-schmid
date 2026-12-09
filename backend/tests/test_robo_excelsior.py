@@ -46,6 +46,11 @@ FIXOS = {
     "assessoria_documento": ASSESSORIA,
     "seguradoras_site": ["Porto", "Tokio Marine"],
     "especialidades": ["esp_res_51"],
+    # campos do site novo (09/12) sem dado no CRM: decididos pelo usuário na config
+    "contato_tipo": "comercial",
+    "conheceu": "Indicação",
+    "conheceu_detalhe": "Indicador Ficticio",
+    "sem_rede_social": True,
 }
 BANCARIO = {
     "banco_codigo": "341",
@@ -85,7 +90,7 @@ class Manipulador(SimpleHTTPRequestHandler):
         cnpj = corpo.get("cnpj", "")
         resposta: dict[str, Any] = {"ok": True}
         if rota == "existe-cnpj":
-            resposta = {"existe": cnpj in self.server.cadastrados}
+            resposta = {"exists": cnpj in self.server.cadastrados}
         elif rota == "cartao-cnpj":
             nome = self.server.nome_assessoria if cnpj == ASSESSORIA else "Nome Ficticio Ltda"
             resposta = {"nome": nome}
@@ -204,6 +209,7 @@ def _auditoria(owner_engine: Engine, acao: str) -> int:
 def test_fluxo_feliz_para_antes_de_finalizar(
     disparado: str, falsa: Falsa, owner_engine: Engine, equipe: dict[str, Pessoa]
 ) -> None:
+    # a página falsa traz o parágrafo fixo "Atualize seus dados." do site novo: não é modo atualizar
     assert rodar_navegador(owner_engine, falsa) == "previa_pronta"
     assert "submit" not in falsa.chamadas  # nunca clica em "Finalizar"
     linha = execucao(owner_engine)
@@ -211,10 +217,14 @@ def test_fluxo_feliz_para_antes_de_finalizar(
     assert campos["cnpj"] == pedido()["cnpj"]
     assert campos["assessoria_nome"] == "Assessoria F"
     assert campos["banco_codigo"] == "341" and campos["banco"].startswith("341 — ")
-    assert campos["pix_tipo"] == "E-mail" and campos["pix_chave"] == "pix@exemplo.com"
+    assert campos["pix_tipo"] == "email" and campos["pix_chave"] == "pix@exemplo.com"
     assert campos["aliquota_iss"] == "2" and campos["simples"] == "sim"
     assert campos["seguradoras_site"] == ["Porto", "Tokio Marine"]
     assert campos["especialidades"] == ["esp_res_51"] and campos["termos"] is True
+    assert campos["uf"] == "ES" and campos["contato_tipo"] == "comercial"
+    assert campos["razao_social"] and campos["whatsapp"] == pedido()["whatsapp"]
+    assert campos["conheceu"] == ["Indicação"] and campos["sem_rede_social"] is True
+    assert campos["redes_sociais"] == [] and campos["outras_seguradoras"] == ""
     dados = _owner(
         owner_engine,
         "SELECT robo_dados_sha256(:t, :p)",
@@ -276,6 +286,57 @@ def test_tela_diferente_vai_para_revisao(
     )
     assert rodar_navegador(owner_engine, falsa) == "revisao_manual"
     assert execucao(owner_engine)["motivo"] == "tela"
+
+
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
+def test_outras_seguradoras_preenche_o_texto(
+    disparado: str, falsa: Falsa, owner_engine: Engine
+) -> None:
+    _owner(
+        owner_engine,
+        "UPDATE seguradora_config SET valores_fixos = CAST(:f AS jsonb)",
+        f=json.dumps(FIXOS | {"seguradoras_site": ["Outros"], "outras_seguradoras": "Fict"}),
+    )
+    assert rodar_navegador(owner_engine, falsa) == "previa_pronta"
+    campos = {c["campo"]: c["valor"] for c in execucao(owner_engine)["previa"]}
+    assert campos["seguradoras_site"] == ["Outros"] and campos["outras_seguradoras"] == "Fict"
+
+
+# --- campos novos do site sem dado no CRM: nunca inventados ---
+
+
+@pytest.mark.parametrize(
+    ("mudanca", "codigo"),
+    [
+        ({"contato_tipo": None}, "contato_tipo_ausente"),
+        ({"contato_tipo": "outro"}, "contato_tipo_ausente"),
+        ({"conheceu": None}, "conheceu_ausente"),
+        ({"conheceu": "Indicação", "conheceu_detalhe": None}, "conheceu_detalhe_ausente"),
+        ({"sem_rede_social": None}, "rede_social_ausente"),
+        ({"seguradoras_site": []}, "seguradoras_site_ausente"),
+        ({"seguradoras_site": ["Outros"]}, "outras_seguradoras_ausente"),
+        ({"especialidades": []}, "especialidades_ausente"),
+    ],
+)
+def test_campo_novo_sem_valor_fixo_vai_para_revisao(
+    disparado: str, owner_engine: Engine, mudanca: dict[str, Any], codigo: str
+) -> None:
+    fixos = {k: v for k, v in (FIXOS | mudanca).items() if v is not None}
+    _owner(
+        owner_engine,
+        "UPDATE seguradora_config SET valores_fixos = CAST(:f AS jsonb)",
+        f=json.dumps(fixos),
+    )
+    assert robo.processar_um(owner_engine, falso) == "revisao_manual"
+    linha = execucao(owner_engine)
+    assert linha["motivo"] == codigo and linha["previa"] is None
+
+
+def test_sem_telefone_nem_whatsapp_vai_para_revisao(disparado: str, owner_engine: Engine) -> None:
+    _owner(owner_engine, "UPDATE pedidos_cadastro SET telefone = NULL, whatsapp = NULL")
+    assert robo.processar_um(owner_engine, falso) == "revisao_manual"
+    assert execucao(owner_engine)["motivo"] == "telefone_ausente"
 
 
 # --- fila, lease e guarda de URL (sem navegador) ---
