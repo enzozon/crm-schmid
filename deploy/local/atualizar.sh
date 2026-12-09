@@ -20,7 +20,7 @@ prepara_release() {
   # a .venv grava caminhos absolutos: monta direto no destino final e marca com .pronto
   rm -rf "$dir"
   mkdir -p "$dir"
-  git --git-dir="$REPO" archive "$sha" backend frontend | tar -x -C "$dir"
+  git --git-dir="$REPO" archive "$sha" backend frontend docs/api | tar -x -C "$dir"
   (cd "$dir/backend" && uv sync --locked --no-dev --quiet)
   (cd "$dir/frontend" && pnpm install --frozen-lockfile --silent && VITE_API_URL=/api pnpm build)
   mv "$dir/frontend/dist" "$dir/www"
