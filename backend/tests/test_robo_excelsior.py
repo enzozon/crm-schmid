@@ -226,6 +226,8 @@ def test_fluxo_feliz_para_antes_de_finalizar(
     assert campos["especialidades"] == ["esp_res_51"] and campos["termos"] is True
     assert campos["uf"] == "ES" and campos["contato_tipo"] == "comercial"
     assert campos["razao_social"] and campos["whatsapp"] == pedido()["whatsapp"]
+    # razão social e SUSEP vêm do site (somente leitura): o robô não sobrescreve
+    assert campos["razao_social"] == "Nome Ficticio Ltda" and campos["susep"] == "FICT-0001"
     assert campos["conheceu"] == ["Indicação"] and campos["sem_rede_social"] is True
     assert campos["redes_sociais"] == [] and campos["outras_seguradoras"] == ""
     dados = _owner(
