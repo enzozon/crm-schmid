@@ -370,7 +370,7 @@ Tabelas internas do banco do CRM: `eventos_portal`, `pedidos_cadastro`, `pedido_
 2. **D-F5-2:** `motivo_recusa` obrigatório ao marcar `recusado`, lista fechada: `documentacao_incompleta` (Documentação incompleta), `restricao_cadastral` (Restrição cadastral/financeira), `susep_irregular` (SUSEP irregular), `fora_do_perfil` (Fora do perfil da seguradora), `ja_cadastrada` (Corretora já cadastrada), `outro` (Outro, com texto livre curto).
 3. **D-F5-3:** "parado" = **30 dias**, em **dois cartões separados**:
    - **Pedidos parados:** par de cadastro sem mudança de status há 30 dias (consulta 7 com `N = 30`).
-   - **Corretoras sem produção:** corretora cadastrada (na carteira) sem cotação nem venda registrada há 30 dias, a partir dos dados de produção já importados. Só conta quem já tem ao menos um cadastro concluído.
+   - **Corretoras sem produção:** corretora cadastrada no tenant sem cotação nem venda registrada há 30 dias, a partir dos dados de produção já importados. Só conta quem já tem ao menos um cadastro concluído.
 4. **D-F5-4 (decisão do orquestrador, revisável):** o dashboard abre em **Todos** (portal + importado), com filtro para alternar.
 
 ## Fora do escopo

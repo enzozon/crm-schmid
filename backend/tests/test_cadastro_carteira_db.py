@@ -15,7 +15,7 @@ from sqlalchemy import Engine, text
 
 from app.base_corretores.normalizacao import normalizar_documento
 from app.base_corretores.planilha import ler_planilha
-from app.db import make_app_engine
+from app.db import get_engine, make_app_engine
 from tests.base_corretores.test_importador_db import FIXTURE, carregar
 from tests.conftest import criar_usuario, db_url
 from tests.test_cadastro_db import (  # noqa: F401  (cad é fixture)
@@ -324,6 +324,9 @@ def test_migracao_0018_desce_e_sobe(
         assert "promover" not in src["prosrc"]
     finally:
         sobe = _alembic("upgrade", "head")
+        # O downgrade da 0027 recria o enum de status e invalida os planos PL/pgSQL.
+        app_engine.dispose()
+        get_engine().dispose()
         assert sobe.returncode == 0, sobe.stderr
     assert existe()
 

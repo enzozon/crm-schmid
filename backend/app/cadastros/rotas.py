@@ -94,6 +94,8 @@ def mudar_status(id: UUID, dados: s.AlterarStatus, db: DbDep) -> s.StatusAlterad
                 raise HTTPException(422, detail={"campo": "motivo_recusa_texto"})
         elif dados.motivo_recusa_texto is not None:
             raise HTTPException(422, detail={"campo": "motivo_recusa_texto"})
+    elif {"motivo_recusa", "motivo_recusa_texto"} & dados.model_fields_set:
+        raise HTTPException(422, detail={"campo": "motivo_recusa"})
     # A função rejeita estados exclusivos do robô antes de resolver o par.
     if dados.para in {"enviado", "envio_indeterminado"} and q.par(db, id) is None:
         raise indisponivel()
@@ -113,7 +115,13 @@ def mudar_status(id: UUID, dados: s.AlterarStatus, db: DbDep) -> s.StatusAlterad
                 },
             )
         except DBAPIError as erro:
-            if getattr(erro.orig, "sqlstate", None) not in {"22023", "23505"}:
+            estado = getattr(erro.orig, "sqlstate", None)
+            if estado == "22023" and (
+                getattr(getattr(erro.orig, "diag", None), "message_primary", None)
+                == "motivo de recusa inválido"
+            ):
+                raise HTTPException(422, detail={"campo": "motivo_recusa"}) from None
+            if estado not in {"22023", "23505"}:
                 raise
             db.rollback()
             return JSONResponse(status_code=409, content=s.TransicaoInvalida().model_dump())
