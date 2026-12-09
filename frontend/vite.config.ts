@@ -1,9 +1,14 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 
+const repoRoot = decodeURIComponent(new URL('..', import.meta.url).pathname);
+
 export default defineConfig({
   plugins: [react()],
   server: {
+    fs: {
+      allow: [repoRoot],
+    },
     proxy: {
       '/api': {
         target: 'http://localhost:8000',
