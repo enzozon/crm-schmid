@@ -1,0 +1,194 @@
+"""Diagnóstico por IA da falha final de um robô (spec 022, regras 4–6).
+
+Só o retrato saneado (app.robos.saneador), o passo, o código do erro e o seletor esperado vão
+para a API da Anthropic. A IA só explica e sugere: nunca clica nem decide nada; o seletor
+sugerido aparece para o gestor e nunca é aplicado.
+
+Custo: 1 chamada por execução que falhou (diagnostico IS NULL) e no máximo TETO_DIA por dia
+(fuso de São Paulo), contadas no banco. Sem ANTHROPIC_API_KEY, ou com erro da API, devolve None
+e o robô segue igual. O prompt e a resposta nunca vão para o log.
+
+TODO(t208): a coleta do Bradesco ainda não tem coletas_bradesco.diagnostico; quando a t208
+estiver na main, o bradesco_coletar.py monta Falha(passo, codigo, retrato(html, None)) e chama
+diagnosticar() (sem banco) e grava o resultado na coleta, respeitando reservar()/TETO_DIA.
+"""
+
+import json
+import logging
+import os
+import re
+import uuid
+from dataclasses import dataclass
+from typing import Annotated, Literal
+
+import httpx
+from pydantic import BaseModel, BeforeValidator, Field, ValidationError
+from sqlalchemy import Engine, text
+from sqlalchemy.orm import Session
+
+log = logging.getLogger(__name__)
+logging.getLogger("httpx").setLevel(logging.WARNING)  # o log do httpx não leva URL nem corpo
+
+URL = "https://api.anthropic.com/v1/messages"
+MODELO = "claude-haiku-5-5"
+MAX_TOKENS = 1024
+TETO_DIA = 30
+TIMEOUT_S = 30.0
+CONFIANCA_SELETOR = 0.7
+
+Causa = Literal[
+    "layout_mudou", "lentidao", "login", "captcha", "site_fora", "dado_invalido", "outro"
+]  # fmt: skip
+
+
+def _cortar(limite: int) -> BeforeValidator:
+    return BeforeValidator(lambda v: _mascarar(str(v))[:limite] if v is not None else None)
+
+
+def _mascarar(texto: str) -> str:
+    """A IA não viu dado pessoal; ainda assim nada com cara de documento ou e-mail é gravado."""
+    texto = re.sub(r"\S*@\S*", "[…]", texto)
+    return re.sub(r"\d[\d.\-/ ]{2,}\d", "[…]", texto)
+
+
+class Diagnostico(BaseModel):
+    causa: Causa
+    explicacao_pt: Annotated[str, _cortar(300)]
+    seletor_sugerido: Annotated[str | None, _cortar(200)] = None
+    confianca: float = Field(ge=0, le=1)
+
+    @property
+    def seletor_proposto(self) -> str | None:
+        """Seletor que vira item "Seletor proposto" para o gestor (nunca aplicado)."""
+        if self.seletor_sugerido and self.confianca >= CONFIANCA_SELETOR:
+            return self.seletor_sugerido
+        return None
+
+
+@dataclass(frozen=True)
+class Falha:
+    passo: str
+    codigo: str
+    retrato: str
+    seletor_esperado: str | None = None
+
+
+SISTEMA = (
+    "Você diagnostica falhas de um robô que preenche um formulário web. Recebe o passo em que "
+    "ele parou, o código do erro, o seletor esperado e um retrato da página (só estrutura, sem "
+    "valores). Responda SOMENTE um objeto JSON com as chaves: causa (uma de layout_mudou, "
+    "lentidao, login, captcha, site_fora, dado_invalido, outro), explicacao_pt (português, até "
+    "300 caracteres, para um gestor não técnico), seletor_sugerido (seletor CSS que substitui o "
+    "esperado, ou null) e confianca (0 a 1)."
+)
+
+
+def seletor_do_erro(erro: BaseException) -> str | None:
+    """Seletor citado na mensagem do Playwright (só o seletor; a mensagem não sai daqui)."""
+    achado = re.search(r"""locator\((["'])(.{1,200}?)\1\)|selector "(.{1,200}?)\"""", str(erro))
+    if not achado:
+        return None
+    seletor = achado.group(2) or achado.group(3)
+    return None if "@" in seletor or re.search(r"\d{3}", seletor) else seletor
+
+
+def _interpretar(corpo: dict[str, object]) -> Diagnostico | None:
+    blocos = corpo.get("content")
+    if not isinstance(blocos, list):
+        return None
+    texto = "".join(
+        str(b.get("text", "")) for b in blocos if isinstance(b, dict) and b.get("type") == "text"
+    )
+    inicio, fim = texto.find("{"), texto.rfind("}")
+    if inicio < 0 or fim < inicio:
+        return None
+    try:
+        return Diagnostico.model_validate(json.loads(texto[inicio : fim + 1]))
+    except (ValueError, ValidationError):
+        return None
+
+
+def diagnosticar(falha: Falha, cliente: httpx.Client | None = None) -> Diagnostico | None:
+    """Uma chamada à API; None sem chave, com erro da API ou com resposta fora do formato."""
+    chave = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+    if not chave:
+        return None
+    pedido = (
+        f"Passo: {falha.passo}\nErro: {falha.codigo}\n"
+        f"Seletor esperado: {falha.seletor_esperado or '(desconhecido)'}\n"
+        f"Retrato da página:\n{falha.retrato}"
+    )
+    proprio = cliente is None
+    http = cliente or httpx.Client(timeout=TIMEOUT_S)
+    try:
+        resposta = http.post(
+            URL,
+            headers={"x-api-key": chave, "anthropic-version": "2023-06-01"},
+            json={
+                "model": MODELO,
+                "max_tokens": MAX_TOKENS,
+                "system": SISTEMA,
+                "messages": [{"role": "user", "content": pedido}],
+            },
+        )
+        resposta.raise_for_status()
+        diagnostico = _interpretar(resposta.json())
+    except (httpx.HTTPError, ValueError) as erro:
+        log.warning("diagnóstico IA: falha na API (%s)", type(erro).__name__)
+        return None
+    finally:
+        if proprio:
+            http.close()
+    if diagnostico is None:
+        log.warning("diagnóstico IA: resposta fora do formato")
+    return diagnostico
+
+
+RESERVAR = text("""
+    UPDATE robo_execucoes SET diagnostico = jsonb_build_object('estado', 'chamando', 'em', now())
+     WHERE id = :id AND diagnostico IS NULL
+       AND (SELECT count(*) FROM robo_execucoes
+             WHERE diagnostico IS NOT NULL
+               AND (diagnostico->>'em')::timestamptz
+                   >= date_trunc('day', now() AT TIME ZONE 'America/Sao_Paulo')
+                      AT TIME ZONE 'America/Sao_Paulo') < :teto
+    RETURNING id
+""")
+
+
+def reservar(engine: Engine, execucao_id: uuid.UUID, passo: str) -> bool:
+    """Grava o passo e reserva a chamada (1 por execução, TETO_DIA por dia, em COMMIT próprio)."""
+    with Session(engine) as db, db.begin():
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtext('robo_diagnostico'))"))
+        db.execute(
+            text("UPDATE robo_execucoes SET passo = :passo WHERE id = :id"),
+            {"id": execucao_id, "passo": passo},
+        )
+        if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
+            return False
+        return db.execute(RESERVAR, {"id": execucao_id, "teto": TETO_DIA}).first() is not None
+
+
+def diagnosticar_execucao(
+    engine: Engine, execucao_id: uuid.UUID, falha: Falha, cliente: httpx.Client | None = None
+) -> Diagnostico | None:
+    """Falha final de uma execução do Excelsior: grava passo e diagnóstico; nunca levanta."""
+    try:
+        if not reservar(engine, execucao_id, falha.passo):
+            return None
+        diagnostico = diagnosticar(falha, cliente)
+        dados = {**diagnostico.model_dump(), "estado": "ok"} if diagnostico else {"estado": "erro"}
+        with Session(engine) as db, db.begin():
+            db.execute(
+                text(
+                    "UPDATE robo_execucoes SET diagnostico = CAST(:d AS jsonb)"
+                    " || jsonb_build_object('em', diagnostico->'em') WHERE id = :id"
+                ),
+                {"id": execucao_id, "d": json.dumps(dados)},
+            )
+    except Exception as erro:  # noqa: BLE001 — o diagnóstico nunca derruba o robô
+        log.warning("diagnóstico IA %s: não gravado (%s)", execucao_id, type(erro).__name__)
+        return None
+    if diagnostico and diagnostico.seletor_proposto:
+        log.info("diagnóstico IA %s: seletor proposto para o gestor", execucao_id)
+    return diagnostico

@@ -1040,6 +1040,7 @@ def main(argv: list[str] | None = None) -> int:
     finalizar.add_argument(
         "--codigo", choices=[c for c, v in CATALOGO.items() if v.robo == "bradesco"]
     )
+    comandos.add_parser("telegram-teste", help="manda uma mensagem de teste no Telegram")
     catalogo = comandos.add_parser("catalogo", help="consulta a orientação para um código")
     catalogo.add_argument("codigo", choices=CATALOGO)
     batimento = comandos.add_parser("robo-bater", help="registra o fim de um ciclo do timer")
@@ -1108,6 +1109,10 @@ def main(argv: list[str] | None = None) -> int:
     conciliar.add_argument("--tenant", required=True)
     conciliar.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
+    if args.comando == "telegram-teste":
+        from app.robos.avisos import testar
+
+        return testar()
     if args.comando == "catalogo":
         item = CATALOGO[args.codigo]
         print(item.titulo, item.o_que_aconteceu, item.como_corrigir, sep="\n")

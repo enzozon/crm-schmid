@@ -12,6 +12,7 @@ from app.auth.deps import DbDep, UsuarioAtual, exige_papel
 from app.producao.coletas import GestorDep, pedir_coleta
 from app.robos.canario import ETAPA1, ETAPAS_2_3
 from app.robos.catalogo import CATALOGO, Orientacao, Robo, Tipo
+from app.robos.diagnostico import CONFIANCA_SELETOR, Diagnostico
 
 router = APIRouter(prefix="/robos", tags=["robos"], responses={401: {}, 403: {}})
 Leitor = Annotated[UsuarioAtual, Depends(exige_papel("gestor", "administrativo"))]
@@ -57,6 +58,19 @@ class DetalheErro(ErroRobo):
     como_corrigir: str
     tentativas: int | None
     seletores_falhos: list[str] | None
+    passo: str | None = None
+    diagnostico: Diagnostico | None = None
+
+
+class SeletorProposto(BaseModel):
+    """Sugestão da IA para o gestor conferir; nunca aplicada pelo robô (spec 022, regra 5)."""
+
+    execucao_id: str
+    em: datetime
+    passo: str | None
+    seletor_sugerido: str
+    confianca: float
+    explicacao_pt: str
 
 
 class Erros(BaseModel):
@@ -240,6 +254,11 @@ def detalhe(origem: Origem, id: str, db: DbDep, _usuario: Leitor) -> DetalheErro
         raise HTTPException(404, "Erro não encontrado")
     guia = orientacao(row["codigo"], row["robo"])
     seletores = row["seletores_falhos"]
+    ia = None
+    if origem == "execucao":
+        ia = db.execute(
+            text("SELECT passo, diagnostico FROM robos_diagnosticos() WHERE id=:id"), {"id": id}
+        ).one_or_none()
     return DetalheErro.model_validate(
         {
             **row,
@@ -247,8 +266,35 @@ def detalhe(origem: Origem, id: str, db: DbDep, _usuario: Leitor) -> DetalheErro
             "seletores_falhos": [s for s in seletores if s in ETAPA1 + ETAPAS_2_3]
             if seletores is not None
             else None,
+            "passo": ia.passo if ia else None,
+            "diagnostico": ia.diagnostico if ia else None,
         }
     )
+
+
+@router.get("/seletores-propostos", dependencies=[Depends(exige_papel("gestor"))])
+def seletores_propostos(db: DbDep) -> list[SeletorProposto]:
+    rows = db.execute(
+        text("""
+        SELECT id, em, passo, diagnostico FROM robos_diagnosticos()
+        WHERE diagnostico->>'seletor_sugerido' IS NOT NULL
+          AND (diagnostico->>'confianca')::numeric >= :minimo
+          AND em >= now() - interval '30 days'
+        ORDER BY em DESC LIMIT 20
+    """),
+        {"minimo": CONFIANCA_SELETOR},
+    )
+    return [
+        SeletorProposto(
+            execucao_id=r.id,
+            em=r.em,
+            passo=r.passo,
+            seletor_sugerido=r.diagnostico["seletor_sugerido"],
+            confianca=r.diagnostico["confianca"],
+            explicacao_pt=r.diagnostico["explicacao_pt"],
+        )
+        for r in rows
+    ]
 
 
 @router.post("/{robo}/pedidos", status_code=202, responses={404: {}, 409: {}, 423: {}})

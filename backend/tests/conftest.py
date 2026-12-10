@@ -116,7 +116,7 @@ TABELAS_AUTH = (
     "auditoria_metas, metas_vigencias, metas_programa_datas, metas_seguradora_aliases, "
     "metas_usuarios, "
     "auditoria_alertas, alertas_comerciais, alertas_limiares, "
-    "robo_batimentos, robo_pedidos, robo_canario_execucoes, robo_execucoes,"
+    "robo_batimentos, robo_avisos, robo_pedidos, robo_canario_execucoes, robo_execucoes,"
     " cadastro_importacao_itens, cadastro_importacoes, pedido_documentos_legados, "
     "cadastro_lead_historico, cadastro_leads, funil_etapas_dia, "
     "orcamento_ia, extracoes_documento, auditoria_cadastro, eventos_portal, pedido_documentos,"

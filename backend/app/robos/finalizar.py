@@ -28,6 +28,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.robos import excelsior as base
+from app.robos.diagnostico import Falha
 from app.robos.previa import pode_requisitar, previa_sha256, validar_url
 
 log = logging.getLogger(__name__)
@@ -203,10 +204,16 @@ def ler_protocolo(page: Page, padrao: str, timeout_ms: int | None = None) -> str
     return achado.group(1)
 
 
-def finalizar_pagina(page: Page, snap: dict[str, Any], barreira: Barreira) -> str:
-    previa = base.preencher_pagina(page, snap)  # confere o modo "cadastro novo" no fim
+def finalizar_pagina(
+    page: Page, snap: dict[str, Any], barreira: Barreira, passos: list[str] | None = None
+) -> str:
+    passos = passos if passos is not None else []
+    previa = base.preencher_pagina(page, snap, passos)  # confere o modo "cadastro novo" no fim
+    passos.append("barreira")
     barreira(previa)
+    passos.append("finalizar")
     page.click("#btnFinalizar")
+    passos.append("protocolo")
     padrao = (snap["config"]["valores_fixos"] or {}).get("protocolo_regex") or PROTOCOLO_PADRAO
     return ler_protocolo(page, str(padrao))
 
@@ -229,8 +236,16 @@ def finalizar_no_navegador(url: str, app_env: str) -> Finalizar:
 
                 contexto.route("**/*", guarda)
                 page = contexto.new_page()
-                page.goto(url)
-                return finalizar_pagina(page, snap, barreira)
+                passos = ["abrir"]
+                try:
+                    page.goto(url)
+                    return finalizar_pagina(page, snap, barreira, passos)
+                except (base.Parada, Indeterminado, PlaywrightError) as erro:
+                    motivo = getattr(erro, "motivo", None) or (
+                        base._motivo_pagina(erro) if isinstance(erro, PlaywrightError) else None
+                    )
+                    base.guardar_retrato(page, snap, passos[-1], motivo, erro)
+                    raise
             finally:
                 navegador.close()
 
@@ -246,6 +261,18 @@ def processar_um(engine: Engine, finalizar: Finalizar, dono: uuid.UUID | None = 
     execucao = reivindicar(engine, dono)
     if execucao is None:
         return None
+    falhas: list[Falha] = []
+    marca = base._FALHAS.set(falhas)
+    try:
+        situacao = _processar(engine, finalizar, dono, execucao)
+    finally:
+        base._FALHAS.reset(marca)
+    if situacao not in ("enviado", "lease_perdida"):
+        base.diagnosticar_falhas(engine, execucao.id, falhas)
+    return situacao
+
+
+def _processar(engine: Engine, finalizar: Finalizar, dono: uuid.UUID, execucao: Finalizacao) -> str:
     motivo = motivo_recusa(engine, execucao)  # antes de abrir o navegador
     if motivo is not None:
         return _fim_antes(engine, execucao, dono, "abortada", motivo)

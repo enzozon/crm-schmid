@@ -13,12 +13,14 @@ import {
   lerDetalheErro,
   listarErros,
   listarRobos,
+  listarSeletoresPropostos,
   useCatalogo,
   type Cartao,
   type Catalogo,
   type DetalheErro,
   type ErroRobo,
   type NomeRobo,
+  type SeletorProposto,
   type TipoErro,
 } from './api';
 import './robos.css';
@@ -192,6 +194,50 @@ function CartaoRobo({
   );
 }
 
+const CAUSA: Record<string, string> = {
+  layout_mudou: 'O site mudou de layout',
+  lentidao: 'Site lento',
+  login: 'Problema de login',
+  captcha: 'Captcha',
+  site_fora: 'Site fora do ar',
+  dado_invalido: 'Dado inválido',
+  outro: 'Outra causa',
+};
+
+function percentual(valor: number) {
+  return `${Math.round(valor * 100)}%`;
+}
+
+function SeletoresPropostos() {
+  const [itens, setItens] = useState<SeletorProposto[]>([]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    listarSeletoresPropostos(controller.signal)
+      .then(setItens)
+      .catch(() => undefined); // lista opcional: sem ela a tela segue igual
+    return () => controller.abort();
+  }, []);
+
+  if (!itens.length) return null;
+  return (
+    <section className="surface-card robo-detalhe-bloco" aria-label="Seletores propostos">
+      <h2 className="robo-secao-titulo">Seletores propostos</h2>
+      <p className="cad-sub">Sugestões da IA para conferir. O robô nunca aplica sozinho: a correção entra por PR.</p>
+      <ul>
+        {itens.map((item) => (
+          <li key={item.execucao_id}>
+            <span className="mono">{item.seletor_sugerido}</span> · {percentual(item.confianca)} de confiança
+            {item.passo ? ` · passo ${item.passo}` : ''} · {formatarDataHora(item.em)}
+            <br />
+            <span className="cad-sub">{item.explicacao_pt}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function DetalheDialog({ erro, onClose }: { erro: ErroRobo; onClose: () => void }) {
   const [detalhe, setDetalhe] = useState<DetalheErro | null>(null);
   const [falhou, setFalhou] = useState(false);
@@ -242,6 +288,22 @@ function DetalheDialog({ erro, onClose }: { erro: ErroRobo; onClose: () => void 
             <p className="cad-sub">
               Seletores: <span className="mono">{detalhe.seletores_falhos.join(', ')}</span>
             </p>
+          ) : null}
+          {detalhe.diagnostico ? (
+            <section className="robo-detalhe-bloco">
+              <h3>O que a IA viu</h3>
+              <p>
+                <strong>{CAUSA[detalhe.diagnostico.causa] ?? detalhe.diagnostico.causa}</strong>
+                {detalhe.passo ? ` · parou no passo ${detalhe.passo}` : ''} ·{' '}
+                {percentual(detalhe.diagnostico.confianca)} de confiança
+              </p>
+              <p>{detalhe.diagnostico.explicacao_pt}</p>
+              {detalhe.diagnostico.seletor_sugerido ? (
+                <p className="cad-sub">
+                  Seletor sugerido (não aplicado): <span className="mono">{detalhe.diagnostico.seletor_sugerido}</span>
+                </p>
+              ) : null}
+            </section>
           ) : null}
         </>
       ) : null}
@@ -362,6 +424,8 @@ function RobosConteudo() {
           ))}
         </section>
       )}
+
+      {gestor ? <SeletoresPropostos /> : null}
 
       <h2 className="robo-secao-titulo">Erros recentes</h2>
       <section className="cad-filtros" aria-label="Filtros de erros">

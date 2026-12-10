@@ -43,6 +43,7 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session
 
 from app.db import sqlalchemy_url
+from app.robos.diagnostico import Falha, diagnosticar_execucao, seletor_do_erro
 from app.robos.previa import (
     UrlRecusada,
     pode_requisitar,
@@ -50,6 +51,7 @@ from app.robos.previa import (
     rastreador,
     validar_url,
 )
+from app.robos.saneador import retrato
 from app.settings import get_settings
 
 log = logging.getLogger(__name__)
@@ -567,6 +569,27 @@ def pasta_da_falha(base: Path, execucao_id: str) -> Path:
 
 # execução em curso, para nomear a pasta de artefatos (o Preencher só recebe o snapshot)
 _EXECUCAO: ContextVar[uuid.UUID | None] = ContextVar("robo_execucao", default=None)
+# retrato saneado da falha final, para o diagnóstico por IA depois de fechar o navegador
+_FALHAS: ContextVar[list[Falha] | None] = ContextVar("robo_falhas", default=None)
+
+
+def guardar_retrato(
+    page: Page, snap: dict[str, Any], passo: str, motivo: str | None, erro: BaseException
+) -> None:
+    """Retrato saneado da página (sem valores, sem dados do par) para diagnosticar depois."""
+    falhas = _FALHAS.get()
+    if falhas is None:
+        return
+    try:
+        html = page.content()
+    except PlaywrightError:
+        html = ""
+    falhas.append(Falha(passo, motivo or "tela", retrato(html, snap), seletor_do_erro(erro)))
+
+
+def diagnosticar_falhas(engine: Engine, execucao_id: uuid.UUID, falhas: list[Falha]) -> None:
+    if falhas:
+        diagnosticar_execucao(engine, execucao_id, falhas[-1])
 
 
 CONSULTAS_DE_LEITURA = ("/api/existe-cnpj", "/api/cartao-cnpj", "/api/susep-cnpj")
@@ -657,6 +680,7 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
                     if situacao == "revisao_manual" and (
                         ultima or motivo not in MOTIVOS_TRANSITORIOS
                     ):
+                        guardar_retrato(page, snap, passos[-1], motivo, erro)
                         _guardar_falha(page, contexto, passos[-1], motivo)
                     raise
             finally:
@@ -694,6 +718,8 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
     snap, dados_sha256, status = snapshot(engine, execucao)
     previa: list[dict[str, Any]] | None = None
     marca = _EXECUCAO.set(execucao.id)
+    falhas: list[Falha] = []
+    marca_falhas = _FALHAS.set(falhas)
     try:
         if canario_falhou(engine, execucao.tenant_id):
             raise Parada("bloqueado", "canario_falhou")
@@ -707,6 +733,7 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
         situacao, motivo, previa = "revisao_manual", _motivo_pagina(erro), None
     finally:
         _EXECUCAO.reset(marca)
+        _FALHAS.reset(marca_falhas)
     ok = concluir(
         engine,
         execucao,
@@ -720,6 +747,8 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
     if not ok:
         log.warning("robô %s: lease perdida, resultado descartado", execucao.id)
         return "lease_perdida"
+    if previa is None:
+        diagnosticar_falhas(engine, execucao.id, falhas)
     log.info("robô %s: %s", execucao.id, situacao if motivo is None else f"{situacao} ({motivo})")
     return situacao
 
@@ -733,7 +762,7 @@ def main(argv: list[str] | None = None) -> int:
     if not settings.migration_database_url:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
         return 2
-    from app.robos import canario, finalizar
+    from app.robos import avisos, canario, finalizar
     from app.robos.batimento import bater
 
     url = os.environ.get("EXCELSIOR_URL", "")
@@ -751,6 +780,7 @@ def main(argv: list[str] | None = None) -> int:
         while True:
             if time.monotonic() - ultima_batida >= 60:
                 bater(engine, "excelsior", "ok")
+                avisos.verificar(engine)
                 ultima_batida = time.monotonic()
             canario_processado = canario.consumir_pedido(engine, verificar)
             preparado = processar_um(engine, preencher)

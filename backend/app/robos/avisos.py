@@ -1,0 +1,165 @@
+"""Aviso no celular pelo Telegram (spec 022, regra 7).
+
+Motivos: falha final de robô, canário falhando, precisa_login há mais de 15 min e envio
+indeterminado. No máximo 1 aviso por (tenant, robô, motivo) a cada 60 min (robo_avisos).
+O texto leva só o robô, o motivo, o título do catálogo e o link do CRM: nunca dados pessoais.
+Sem TELEGRAM_BOT_TOKEN ou TELEGRAM_CHAT_ID no ambiente, não faz nada.
+
+verificar() roda no laço do worker do Excelsior (a cada batimento) e olha as falhas recentes
+de todos os robôs, inclusive as coletas do Bradesco.
+"""
+
+import logging
+import os
+import uuid
+
+import httpx
+from sqlalchemy import Engine, text
+from sqlalchemy.orm import Session
+
+from app.robos.catalogo import CATALOGO
+
+log = logging.getLogger(__name__)
+logging.getLogger("httpx").setLevel(logging.WARNING)  # a URL do Telegram leva o token
+
+LINK = "https://crm.tschmid.com.br/robos"
+NOMES = {"excelsior": "Excelsior", "canario": "Canário", "bradesco": "Bradesco", "backup": "Backup"}
+MOTIVOS = {
+    "falha_final": "falhou",
+    "canario_falhando": "canário falhando",
+    "precisa_login": "precisa de login há mais de 15 min",
+    "envio_indeterminado": "envio indeterminado",
+}
+
+RECENTES = text("""
+    SELECT tenant_id, 'excelsior' AS robo,
+           CASE WHEN situacao = 'envio_indeterminado' THEN 'envio_indeterminado'
+                ELSE 'falha_final' END AS motivo,
+           coalesce(motivo, 'tela') AS codigo
+      FROM robo_execucoes
+     WHERE situacao IN ('revisao_manual', 'erro', 'abortada', 'envio_indeterminado')
+       AND concluido_em > now() - interval '30 minutes'
+    UNION ALL
+    SELECT tenant_id, 'canario', 'canario_falhando',
+           CASE WHEN NOT etapa1_ok THEN 'canario_etapa1' ELSE 'canario_fixtures' END
+      FROM robo_canario_execucoes
+     WHERE situacao = 'falha' AND executado_em > now() - interval '30 minutes'
+    UNION ALL
+    SELECT tenant_id, 'bradesco', 'falha_final', coalesce(resumo->>'codigo', 'coletor')
+      FROM coletas_bradesco
+     WHERE situacao = 'erro' AND concluido_em > now() - interval '30 minutes'
+    UNION ALL
+    SELECT b.tenant_id, 'bradesco', 'precisa_login', 'login'
+      FROM coletas_bradesco b
+     WHERE b.situacao = 'precisa_login'
+       AND b.concluido_em < now() - interval '15 minutes'
+       AND b.concluido_em > now() - interval '24 hours'
+       AND NOT EXISTS (SELECT 1 FROM coletas_bradesco n
+                        WHERE n.tenant_id = b.tenant_id AND n.criado_em > b.criado_em
+                          AND n.situacao = 'concluida')
+""")
+
+REGISTRAR = text("""
+    INSERT INTO robo_avisos (tenant_id, robo, motivo)
+    SELECT :tenant, :robo, :motivo
+     WHERE NOT EXISTS (SELECT 1 FROM robo_avisos
+                        WHERE tenant_id = :tenant AND robo = :robo AND motivo = :motivo
+                          AND enviado_em > now() - interval '60 minutes')
+    RETURNING id
+""")
+
+
+def configuracao() -> tuple[str, str] | None:
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    chat = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+    return (token, chat) if token and chat else None
+
+
+def titulo(robo: str, codigo: str) -> str | None:
+    guia = CATALOGO.get(f"{robo}.{codigo}") or CATALOGO.get(codigo)
+    return guia.titulo if guia else None
+
+
+def montar(robo: str, motivo: str, codigo: str) -> str:
+    """Texto do aviso: só robô, motivo, título do catálogo e link (nunca dados do pedido)."""
+    linhas = [f"Robô {NOMES.get(robo, robo)}: {MOTIVOS[motivo]}."]
+    explicacao = titulo(robo, codigo)
+    if explicacao:
+        linhas.append(explicacao)
+    linhas.append(LINK)
+    return "\n".join(linhas)
+
+
+def enviar(texto: str, cliente: httpx.Client | None = None) -> bool:
+    cfg = configuracao()
+    if cfg is None:
+        return False
+    token, chat = cfg
+    proprio = cliente is None
+    http = cliente or httpx.Client(timeout=10.0)
+    try:
+        resposta = http.post(
+            f"https://api.telegram.org/bot{token}/sendMessage",
+            json={"chat_id": chat, "text": texto, "disable_web_page_preview": True},
+        )
+        resposta.raise_for_status()
+        return True
+    except httpx.HTTPError as erro:  # a mensagem do httpx leva a URL (com token): só o tipo
+        log.warning("aviso Telegram: falha no envio (%s)", type(erro).__name__)
+        return False
+    finally:
+        if proprio:
+            http.close()
+
+
+def avisar(
+    engine: Engine,
+    tenant: uuid.UUID,
+    robo: str,
+    motivo: str,
+    codigo: str,
+    cliente: httpx.Client | None = None,
+) -> bool:
+    """Registra e envia; False se não configurado ou se já houve aviso igual na última hora."""
+    if configuracao() is None:
+        return False
+    with Session(engine) as db, db.begin():
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtext('robo_avisos'))"))
+        novo = db.execute(REGISTRAR, {"tenant": tenant, "robo": robo, "motivo": motivo}).first()
+    if novo is None:
+        return False
+    return enviar(montar(robo, motivo, codigo), cliente)
+
+
+def verificar(engine: Engine, cliente: httpx.Client | None = None) -> int:
+    """Avisa as falhas recentes de todos os robôs; devolve quantos avisos saíram. Nunca levanta."""
+    if configuracao() is None:
+        return 0
+    try:
+        with Session(engine) as db:
+            linhas = db.execute(RECENTES).all()
+        vistos: set[tuple[uuid.UUID, str, str]] = set()
+        enviados = 0
+        for tenant, robo, motivo, codigo in linhas:
+            if (tenant, robo, motivo) in vistos:
+                continue
+            if motivo == "falha_final":
+                guia = CATALOGO.get(f"{robo}.{codigo}") or CATALOGO.get(codigo)
+                if guia is not None and guia.tipo != "tecnico":
+                    continue  # dado ou bloqueio: aparece na tela, não acorda ninguém
+            vistos.add((tenant, robo, motivo))
+            enviados += avisar(engine, tenant, robo, motivo, codigo, cliente)
+        return enviados
+    except Exception as erro:  # noqa: BLE001 — o aviso nunca derruba o robô
+        log.warning("aviso Telegram: verificação falhou (%s)", type(erro).__name__)
+        return 0
+
+
+def testar() -> int:
+    """CLI telegram-teste: 0 enviado, 2 sem configuração, 1 falha."""
+    if configuracao() is None:
+        print("Defina TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID.")
+        return 2
+    ok = enviar(f"Teste do aviso dos robôs do CRM.\n{LINK}")
+    print("Mensagem de teste enviada." if ok else "Falha no envio (veja o log).")
+    return 0 if ok else 1

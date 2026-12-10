@@ -8,6 +8,7 @@ export type Cartao = Schemas['Cartao'];
 export type ErroRobo = Schemas['ErroRobo'];
 export type DetalheErro = Schemas['DetalheErro'];
 export type Orientacao = Schemas['Orientacao'];
+export type SeletorProposto = Schemas['SeletorProposto'];
 export type NomeRobo = Cartao['robo'];
 export type TipoErro = ErroRobo['tipo'];
 export type Catalogo = Record<string, Orientacao>;
@@ -39,6 +40,12 @@ export async function lerDetalheErro(erro: Pick<ErroRobo, 'origem' | 'id'>, sign
     { signal },
   );
   return (await response.json()) as DetalheErro;
+}
+
+/** Seletores sugeridos pela IA (confiança ≥ 0,7), só para o gestor; nunca aplicados sozinhos. */
+export async function listarSeletoresPropostos(signal?: AbortSignal): Promise<SeletorProposto[]> {
+  const response = await apiFetch('/robos/seletores-propostos', { signal });
+  return (await response.json()) as SeletorProposto[];
 }
 
 export async function lerCatalogo(signal?: AbortSignal): Promise<Catalogo> {
