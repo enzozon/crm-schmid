@@ -42,6 +42,22 @@ const IconApis = (
   </svg>
 );
 
+const IconRobos = (
+  <svg
+    width="16"
+    height="16"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+  </svg>
+);
+
 function referrerVeioDaBase(): boolean {
   if (typeof document === 'undefined' || !document.referrer) {
     return false;
@@ -341,6 +357,19 @@ export function AppShell({ sectionTitle, wide = false, children }: AppShellProps
                         </Link>
                       </li>
                     </>
+                  ) : null}
+                  {canViewApis ? (
+                    <li>
+                      <Link
+                        to="/robos"
+                        className="nav-item"
+                        aria-current={location.pathname.replace(/\/+$/, '') === '/robos' ? 'page' : undefined}
+                        onClick={() => setMobileMenuOpen(false)}
+                      >
+                        {IconRobos}
+                        <span className="nav-label">Saúde dos robôs</span>
+                      </Link>
+                    </li>
                   ) : null}
                   {canViewApis ? (
                     <li>

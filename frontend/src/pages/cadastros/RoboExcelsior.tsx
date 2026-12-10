@@ -4,6 +4,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { mensagemErro } from '../../components/cadastros/dialogos';
 import { ModalDialog } from '../../components/ModalDialog';
 import { formatarDataHora } from '../../utils/documentos';
+import { useCatalogo, type Catalogo } from '../robos/api';
 import {
   confirmarEnvio,
   dispararRobo,
@@ -44,45 +45,9 @@ const SITUACAO_ENVIO: Record<Finalizacao['situacao'], { label: string; cls: stri
   revisao_manual: { label: 'Revisão manual', cls: 'badge badge-warn' },
 };
 
-const MOTIVO: Record<string, string> = {
-  ja_cadastrado: 'a Excelsior diz que o CNPJ já tem cadastro; o robô parou sem alterar nada',
-  modo_atualizar: 'o site abriu em "Atualize seus dados"',
-  modo_incerto: 'não deu para confirmar que é um cadastro novo',
-  assessoria_nome_vazio: 'o nome da assessoria não apareceu no site',
-  sem_aceite: 'o pedido não tem aceite com a Ciência da Excelsior',
-  status_invalido: 'o par saiu de "Pronto para envio"',
-  config_incompleta: 'configuração da Excelsior incompleta',
-  tela: 'a tela do site não era a esperada',
-  tentativas: 'o robô parou três vezes no meio',
-  hash_divergente: 'os dados mudaram depois da prévia aprovada',
-  previa_expirada: 'a prévia passou de 24 h',
-  envio_real_desligado: 'o envio real foi desligado',
-  envio_desligado: 'o envio real foi desligado',
-  canario_falhou: 'o canário viu o site mudar',
-  transicao_invalida: 'o par saiu de "Pronto para envio"',
-  lease_vencida: 'o robô parou no meio',
-  sem_protocolo: 'o site não mostrou o protocolo depois de "Finalizar"',
-  erro_pos_clique: 'o robô falhou depois de clicar em "Finalizar"',
-  status_mudou: 'o status do par mudou durante o envio',
-  banco_nao_encontrado: 'o banco do pedido não existe na lista do site',
-  seguradora_site: 'uma seguradora do pedido não existe na lista do site',
-  simples_ausente: 'o pedido não diz se a corretora é do Simples Nacional',
-  telefone_ausente: 'o pedido está sem telefone de contato',
-  modo_cpf: 'o site pediu campos de pessoa física (PIS/INSS ou dependentes)',
-  contato_tipo_ausente: 'falta o valor fixo "tipo do contato" na configuração da Excelsior',
-  conheceu_ausente: 'falta o valor fixo "como conheceu" na configuração da Excelsior',
-  conheceu_detalhe_ausente: 'falta o detalhe de "como conheceu" na configuração da Excelsior',
-  rede_social_ausente: 'falta o valor fixo "sem rede social" na configuração da Excelsior',
-  seguradoras_site_ausente: 'falta a lista de seguradoras do site na configuração da Excelsior',
-  outras_seguradoras_ausente: 'falta o texto de "Outras seguradoras" na configuração da Excelsior',
-  especialidades_ausente: 'falta a lista de especialidades na configuração da Excelsior',
-  seguradora_sem_robo: 'esta seguradora ainda não tem robô',
-  segunda_etapa_nao_abriu: 'o site não passou para a etapa 2 depois do CNPJ (a SUSEP pode ter recusado o documento)',
-  segunda_etapa_incompleta: 'o site não liberou "Próximo" na etapa 2: algum campo obrigatório ficou vazio ou inválido',
-};
-
-// mostra o código cru junto do texto, para facilitar o suporte
-const motivoTexto = (codigo: string) => (MOTIVO[codigo] ? `${MOTIVO[codigo]} (${codigo})` : codigo);
+// texto do catálogo da API + código cru, para facilitar o suporte
+const motivoTexto = (catalogo: Catalogo, codigo: string) =>
+  catalogo[codigo] ? `${catalogo[codigo].titulo} (${codigo})` : codigo;
 
 const RECUSA: Record<RecusaRobo, string> = {
   robo_indisponivel: 'Não há robô para esta seguradora.',
@@ -122,6 +87,7 @@ export function RoboExcelsior({
   onRecarregar?: () => void;
 }) {
   const { user } = useAuth();
+  const catalogo = useCatalogo();
   const gestor = user?.papel === 'gestor';
   const [execucao, setExecucao] = useState<ExecucaoRobo | null | undefined>(undefined);
   const [envio, setEnvio] = useState<Finalizacao | null>(null);
@@ -223,7 +189,7 @@ export function RoboExcelsior({
           <span className={SITUACAO[execucao.situacao].cls}>{SITUACAO[execucao.situacao].label}</span>
         ) : null}
         {execucao?.motivo ? (
-          <span className="cad-sub"> · {motivoTexto(execucao.motivo)}</span>
+          <span className="cad-sub"> · {motivoTexto(catalogo, execucao.motivo)}</span>
         ) : null}
       </p>
       {canario && !canario.saudavel ? (
@@ -237,7 +203,7 @@ export function RoboExcelsior({
       {envio ? (
         <p>
           <span className={SITUACAO_ENVIO[envio.situacao].cls}>{SITUACAO_ENVIO[envio.situacao].label}</span>
-          {envio.motivo ? <span className="cad-sub"> · {motivoTexto(envio.motivo)}</span> : null}
+          {envio.motivo ? <span className="cad-sub"> · {motivoTexto(catalogo, envio.motivo)}</span> : null}
           <span className="cad-sub">
             {' '}
             · confirmado por {envio.aprovada_por_nome ?? '—'} em {formatarDataHora(envio.aprovada_em)}

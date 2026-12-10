@@ -28,6 +28,7 @@ import { ProducaoNaoVinculadosPage } from './pages/producao/ProducaoNaoVinculado
 import { ProducaoRamosInternosPage } from './pages/producao/ProducaoRamosInternosPage';
 import { ProducaoVisaoGeralPage } from './pages/producao/ProducaoVisaoGeralPage';
 import { UsersPage } from './pages/UsersPage';
+import { RobosPage } from './pages/robos/RobosPage';
 import { RouterProvider, useRouter } from './router';
 
 const CORRETOR_DETALHE_RE = /^\/corretores\/([^/]+)\/?$/;
@@ -101,6 +102,8 @@ function AppRoutes() {
   const alertasPath = location.pathname.replace(/\/+$/, '');
   if (alertasPath === '/alertas') return <AlertasPage />;
   if (alertasPath === '/alertas/limiares') return <AlertasLimiaresPage />;
+
+  if (alertasPath === '/robos') return <RobosPage />;
 
   if (location.pathname === '/apis' || location.pathname.startsWith('/apis/')) {
     return <ApisPage />;
