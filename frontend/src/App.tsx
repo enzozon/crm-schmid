@@ -19,6 +19,8 @@ import { HomePage } from './pages/HomePage';
 import { InvitePage } from './pages/InvitePage';
 import { LoginPage } from './pages/LoginPage';
 import { PainelPage } from './pages/PainelPage';
+import { MetasConfigPage } from './pages/metas/MetasConfigPage';
+import { PontoPage } from './pages/ponto/PontoPage';
 import { PortalApp } from './pages/portal/PortalApp';
 import { ProducaoComparativoPage } from './pages/producao/ProducaoComparativoPage';
 import { ProducaoCorretorasPage } from './pages/producao/ProducaoCorretorasPage';
@@ -105,6 +107,8 @@ function AppRoutes() {
   if (alertasPath === '/alertas/limiares') return <AlertasLimiaresPage />;
 
   if (alertasPath === '/robos') return <RobosPage />;
+  if (alertasPath === '/ponto') return <PontoPage />;
+  if (alertasPath === '/metas/configuracao') return <MetasConfigPage />;
 
   if (location.pathname === '/apis' || location.pathname.startsWith('/apis/')) {
     return <ApisPage />;
