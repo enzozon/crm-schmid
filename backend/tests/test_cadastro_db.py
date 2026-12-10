@@ -56,7 +56,7 @@ FUNCOES = (
     "cadastro_salvar_config(text, jsonb, jsonb)",
     "cadastro_ler_bancarios(uuid)",
     "publico_requisitos()",
-    "publico_criar_pedido(jsonb, bytea)",
+    "publico_criar_pedido(jsonb, bytea, bytea)",  # 0036 (spec 020): + rascunho
     "publico_evento(text, text)",  # 0019 (spec 017e)
     "publico_completar_ler(bytea)",  # 0021 (spec 017f)
     "publico_completar_pedido(bytea, jsonb)",
@@ -79,6 +79,12 @@ FUNCOES = (
     "cadastro_bancarios_mascarados(uuid)",
     "cadastro_travar_pedido(uuid, uuid)",
     "cadastro_mascarar(text)",
+    "cadastro_criar_pedido_portal(jsonb, bytea)",  # 0036 (spec 020): antigo publico_criar_pedido
+    "publico_rascunho_criar(bytea, jsonb, text, bytea)",
+    "publico_rascunho_salvar(bytea, integer, jsonb)",
+    "publico_rascunho_ler(bytea)",
+    "publico_rascunho_descartar(bytea)",
+    "publico_funil_evento(integer, text, text, integer)",
 )
 PROTOCOLO = re.compile(r"^[0-9A-F]{10}$")
 # regra 14: códigos dos itens obrigatórios do aceite (spec 017a)
@@ -573,9 +579,9 @@ def test_par_vencedor_finalizado_durante_a_espera_nao_deixa_pedido_orfao(
 
 
 def _migracao_inventario() -> Any:
-    """A última migração que redefine o inventário do crm_publico (0022, spec 017g)."""
-    caminho = BACKEND / "alembic" / "versions" / "0022_publico_documentos.py"
-    spec = importlib.util.spec_from_file_location("migracao_0022", caminho)
+    """A última migração que redefine o inventário do crm_publico (0036, spec 020)."""
+    caminho = BACKEND / "alembic" / "versions" / "0036_funil_cadastro.py"
+    spec = importlib.util.spec_from_file_location("migracao_0036", caminho)
     assert spec is not None and spec.loader is not None
     modulo = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(modulo)
@@ -741,6 +747,11 @@ def test_crm_publico_executa_so_as_publico(owner_engine: Engine, cad: Cad) -> No
         "publico_criar_pedido",
         "publico_documento_preparar",  # 0022 (spec 017g)
         "publico_evento",
+        "publico_funil_evento",  # 0036 (spec 020)
+        "publico_rascunho_criar",
+        "publico_rascunho_descartar",
+        "publico_rascunho_ler",
+        "publico_rascunho_salvar",
         "publico_registrar_documento",
         "publico_requisitos",
     ]
