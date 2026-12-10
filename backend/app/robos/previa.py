@@ -38,6 +38,33 @@ def pode_requisitar(url: str, app_env: str) -> bool:
     return app_env == "production" or partes.hostname in LOCAIS
 
 
+# rastreadores de outro host: abortados no guarda sem contar como falha do site
+RASTREADORES = (
+    "google-analytics.com",
+    "googletagmanager.com",
+    "doubleclick.net",
+    "clarity.ms",
+    "bing.com",
+)
+GOOGLE_ANUNCIOS = ("/rmkt", "/pagead")
+
+
+def _do_dominio(host: str, dominio: str) -> bool:
+    return host == dominio or host.endswith("." + dominio)
+
+
+def rastreador(url: str, host_do_site: str | None) -> bool:
+    """Requisição de rastreador conhecido de outro host (o próprio host nunca é bloqueado)."""
+    partes = urlsplit(url)
+    host = (partes.hostname or "").lower()
+    if not host or host == (host_do_site or "").lower():
+        return False
+    if any(_do_dominio(host, d) for d in RASTREADORES):
+        return True
+    google = host == "google.com" or host.startswith("www.google.")
+    return google and partes.path.startswith(GOOGLE_ANUNCIOS)
+
+
 def canonico(valor: Any) -> bytes:
     return json.dumps(valor, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
 
