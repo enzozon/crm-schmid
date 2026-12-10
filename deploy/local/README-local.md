@@ -304,7 +304,7 @@ Para trocar a produção por um backup, siga esta ordem:
 - O `instalar.sh` instala `bradesco.sh`, o coletor, o atalho `~/.local/bin/crm-bradesco-atualizar` e os timers:
   - `crm-bradesco.timer`: dias úteis às 09:00 e 14:00.
   - `crm-bradesco-pedidos.timer`: a cada 2 min atende o botão "Atualizar do Bradesco agora" e, se a sessão caiu, tenta de novo a cada 15 min até 18h.
-  - `crm-bradesco-sessao.timer` (spec 022): a cada 10 min, das 06:00 às 23:00, roda `bradesco.sh manter`. Ele abre a home da área logada no mesmo Chrome, não baixa nada e bate o batimento do robô `bradesco`.
+  - `crm-bradesco-sessao.timer` (spec 022): a cada 10 min (minuto 5), 24h por dia, roda `bradesco.sh manter`. Ele abre a home da área logada no mesmo Chrome, não baixa nada e bate o batimento do robô `bradesco`.
 - Robustez (spec 022):
   - erro de rede ou do portal (`net::ERR_*`, timeout, aba fechada, HTTP 5xx, elemento nulo) refaz a fonte até 3×, com esperas de 30 s e 120 s; o journal mostra `tentativas do coletor: mapa=N pa=N`;
   - sessão caída: relogin pelo autofill do Chrome, até 2 tentativas com 2 min entre elas. Token, captcha ou troca de senha param na hora e o aviso traz o motivo (`token`/`captcha`/`senha`/`desconhecido`);

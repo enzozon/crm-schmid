@@ -1,10 +1,10 @@
-# A cada 10 min, das 06:00 às 23:00, mantém viva a sessão do portal Bradesco (spec 022).
+# A cada 10 min, 24h por dia, mantém viva a sessão do portal Bradesco (spec 022; #217).
+# Minuto 5 para não disputar a trava com a agenda das 09:00 e 14:00 (crm-bradesco.timer).
 [Unit]
-Description=CRM Schmid sessão do Bradesco (10 min, 06–23h)
+Description=CRM Schmid sessão do Bradesco (10 min, 24h)
 
 [Timer]
-OnCalendar=*-*-* 06..22:00/10
-OnCalendar=*-*-* 23:00
+OnCalendar=*-*-* *:05/10
 
 [Install]
 WantedBy=timers.target
