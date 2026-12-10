@@ -5,7 +5,7 @@
 #   bradesco.sh pedidos  — crm-bradesco-pedidos.timer (2 min): botão do CRM e nova tentativa de
 #                          login a cada 15 min até 18h
 #   bradesco.sh agora    — comando manual (atalho crm-bradesco-atualizar)
-#   bradesco.sh manter   — crm-bradesco-sessao.timer (10 min, 06–23h): keep-alive da sessão do
+#   bradesco.sh manter   — crm-bradesco-sessao.timer (10 min, 24h): keep-alive da sessão do
 #                          portal, sem baixar nada; sessão caída dispara o relogin (spec 022)
 # Todos os modos dividem a trava: o segundo espera até 15 min e, sem ela, sai como "adiada".
 set -euo pipefail

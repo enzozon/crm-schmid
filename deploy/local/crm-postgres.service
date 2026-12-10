@@ -6,7 +6,9 @@ Description=Postgres local do CRM (produção no notebook)
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/bin/sh -c '/usr/lib/postgresql/16/bin/pg_ctl -D @PGDATA@ status >/dev/null || /usr/lib/postgresql/16/bin/pg_ctl -D @PGDATA@ -l %h/.local/state/postgresql/postgres.log -w start'
+ExecStart=/bin/sh -c '/usr/lib/postgresql/16/bin/pg_ctl -D @PGDATA@ status >/dev/null || /usr/lib/postgresql/16/bin/pg_ctl -D @PGDATA@ -l %h/.local/state/postgresql/postgres.log -w -t 600 start'
+# desligamento cortado (reboot do WSL) obriga a recuperar o WAL no boot: 60 s não bastam (#217)
+TimeoutStartSec=660
 ExecStop=/usr/lib/postgresql/16/bin/pg_ctl -D @PGDATA@ -m fast -w stop
 
 [Install]
