@@ -215,7 +215,13 @@ class TotalStatus(BaseModel):
     total: int
 
 
+class PontoRobo(BaseModel):
+    situacao: Literal["pendente", "rodando", "previa_pronta", "revisao_manual", "erro", "enviado"]
+    motivo: str | None
+
+
 class CelulaAcompanhamento(BaseModel):
+    robo: PontoRobo | None
     par_id: UUID
     status: StatusCadastro
     dias_no_status: int

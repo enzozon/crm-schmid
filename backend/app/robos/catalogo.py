@@ -86,6 +86,27 @@ CATALOGO = {
         "Configuração da Excelsior incompleta.",
         "Complete os valores fixos na configuração da Excelsior e repita o preparo.",
     ),
+    "excelsior.seletor": _item(
+        "excelsior",
+        "tecnico",
+        "Campo ou botão ausente",
+        "O site mudou um campo ou botão.",
+        "Rode o canário. Se ele também falhar, abra uma issue com o passo do log.",
+    ),
+    "excelsior.timeout": _item(
+        "excelsior",
+        "tecnico",
+        "Tempo esgotado",
+        "O site demorou ou um botão não liberou.",
+        "Tente de novo em alguns minutos. Se repetir, veja o motivo do passo anterior.",
+    ),
+    "site_fora": _item(
+        "excelsior",
+        "tecnico",
+        "Site indisponível",
+        "O site da Excelsior não respondeu.",
+        "Espere e tente de novo. O canário confirma quando voltar.",
+    ),
     "tela": _item(
         "excelsior",
         "tecnico",

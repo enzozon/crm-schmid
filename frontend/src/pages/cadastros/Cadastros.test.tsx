@@ -177,8 +177,8 @@ function mockApi({
           comercial: 'Comercial Teste',
           sem_producao: true,
           pares: {
-            excelsior: { par_id: PAR_ANALISE, status: 'em_analise', dias_no_status: 31 },
-            axa: { par_id: PAR_INDET, status: 'recusado', dias_no_status: 1 },
+            excelsior: { par_id: PAR_ANALISE, status: 'em_analise', dias_no_status: 31, robo: { situacao: 'revisao_manual', motivo: 'timeout' } },
+            axa: { par_id: PAR_INDET, status: 'recusado', dias_no_status: 1, robo: null },
           },
         }] : [],
         total: combina ? 1 : 0,
@@ -1103,6 +1103,9 @@ describe('Cadastros — acompanhamento', () => {
     expect(within(tabela).getByText('31d')).toBeInTheDocument();
     expect(within(tabela).getByText('0 prod.')).toHaveAttribute('title', 'Sem produção há 30 dias');
     const lista = screen.getByLabelText('Lista de corretoras e status por seguradora');
+    for (const visao of [lista, tabela]) {
+      expect(within(visao).getByTitle('Robô · Revisão manual · timeout')).toBeInTheDocument();
+    }
     expect(within(lista).getByText('0 prod.')).toBeInTheDocument();
     expect(within(tabela).getByRole('button', { name: /Excelsior · Em análise · parado há 31 dias/ }))
       .toHaveTextContent('ANÁ');

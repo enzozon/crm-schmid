@@ -55,6 +55,11 @@ seguradora e estado e as opções de filtro por comercial.
 **Resposta.** `200` com `itens`, `total`, `seguradoras`,
 `totais_por_seguradora` e `comerciais`. Cada item tem `pedido_id`,
 `razao_social`, `cnpj` (completo, só dígitos), `comercial`, `pares` e `sem_producao`.
+Em cada par, `robo` é `null` quando ainda não houve execução. Caso contrário, contém
+`situacao` (pendente, rodando, previa_pronta, revisao_manual, erro ou enviado) e `motivo`
+(código curto ou `null`). Bloqueio, cadastro já existente, envio indeterminado, cancelamento
+e aborto aparecem como `revisao_manual`.
+
 O booleano `sem_producao` segue o critério do cartão “Sem produção”.
 A corretora vinculada deve ter parceria vigente, cadastro concluído
 e nenhuma apólice em importações ativas cuja competência intersecte os

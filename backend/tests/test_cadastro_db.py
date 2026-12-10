@@ -71,6 +71,7 @@ FUNCOES = (
     "cadastro_revisar_extracao(uuid)",
     "cadastro_disparar_robo(uuid)",  # 0029 (spec 017i)
     "cadastro_ler_previa(uuid)",
+    "cadastro_ponto_robo(uuid)",
     "cadastro_reconciliar_envio(uuid, status_pedido_seguradora, text, text)",  # 0030 (017j)
     "cadastro_ler_finalizacao(uuid)",
     "cadastro_canario(text)",

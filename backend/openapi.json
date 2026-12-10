@@ -9080,6 +9080,16 @@
       },
       "CelulaAcompanhamento": {
         "properties": {
+          "robo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PontoRobo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "par_id": {
             "type": "string",
             "format": "uuid",
@@ -9108,6 +9118,7 @@
         },
         "type": "object",
         "required": [
+          "robo",
           "par_id",
           "status",
           "dias_no_status"
@@ -17948,6 +17959,39 @@
           "docs_quarentena"
         ],
         "title": "PendenciaDocumento"
+      },
+      "PontoRobo": {
+        "properties": {
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "pendente",
+              "rodando",
+              "previa_pronta",
+              "revisao_manual",
+              "erro",
+              "enviado"
+            ],
+            "title": "Situacao"
+          },
+          "motivo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "situacao",
+          "motivo"
+        ],
+        "title": "PontoRobo"
       },
       "PreviaImportacao": {
         "properties": {

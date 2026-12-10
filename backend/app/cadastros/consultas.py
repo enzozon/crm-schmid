@@ -165,7 +165,7 @@ def acompanhamento(db: Session, filtros: s.FiltrosAcompanhamento) -> s.Acompanha
              LEFT JOIN sem_producao sp ON (sp.tenant_id, sp.id) = (p.tenant_id, p.corretor_id)
              CROSS JOIN LATERAL (
                 SELECT jsonb_object_agg(s.seguradora, jsonb_build_object(
-                    'par_id', s.id, 'status', s.status,
+                    'par_id', s.id, 'status', s.status, 'robo', cadastro_ponto_robo(s.id),
                     'dias_no_status', greatest(0, floor(
                         extract(epoch FROM (now() - {INICIO_STATUS})) / 86400
                     )::int)

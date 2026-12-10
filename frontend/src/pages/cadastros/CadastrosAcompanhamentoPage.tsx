@@ -306,9 +306,29 @@ type Visao = {
   selecionar: (selecao: Selecao) => void;
 };
 
+type Robo = NonNullable<CelulaAcompanhamento['robo']>;
+const PONTO: Record<Robo['situacao'], [string, string]> = {
+  pendente: ['Na fila', 'cancelado'],
+  rodando: ['Em execução', 'analise'],
+  previa_pronta: ['Prévia pronta', 'concluido'],
+  revisao_manual: ['Revisão manual', 'pendente'],
+  erro: ['Erro', 'recusado'],
+  enviado: ['Enviado', 'enviado'],
+};
+
+function rotuloRobo(robo: Robo) {
+  return `Robô · ${PONTO[robo.situacao][0]}${robo.motivo ? ` · ${robo.motivo}` : ''}`;
+}
+
+function PontoRobo({ robo }: { robo: Robo }) {
+  return <span className="acomp-ponto-robo" aria-hidden="true" title={rotuloRobo(robo)}
+    style={{ backgroundColor: `var(--st-${PONTO[robo.situacao][1]}-fg)` }} />;
+}
+
 function rotuloCelula(linha: LinhaAcompanhamento, seguradora: string, celula: CelulaAcompanhamento, parado: boolean) {
   return `${linha.razao_social} · ${obterMarcaSeguradora(seguradora).nome} · ${STATUS_LABEL[celula.status]}`
-    + (parado ? ` · parado há ${celula.dias_no_status} dias` : '');
+    + (parado ? ` · parado há ${celula.dias_no_status} dias` : '')
+    + (celula.robo ? ` · ${rotuloRobo(celula.robo)}` : '');
 }
 
 function Celula({ linha, seguradora, visao }: { linha: LinhaAcompanhamento; seguradora: string; visao: Visao }) {
@@ -338,6 +358,7 @@ function Celula({ linha, seguradora, visao }: { linha: LinhaAcompanhamento; segu
     <td className={`acomp-status-td${destacada}`}>
       <button type="button" className={classes} aria-label={rotulo} title={rotulo}
         onClick={() => selecionar({ linha, seguradora, celula })}>
+        {celula.robo && <PontoRobo robo={celula.robo} />}
         {parado && <span className="acomp-selo-parado" aria-hidden="true">{celula.dias_no_status}d</span>}
         {GRUPO_META[grupo].icone}
         <span className="acomp-celula-codigo" aria-hidden="true">{GRUPO_META[grupo].curto}</span>
@@ -510,6 +531,7 @@ function ListaMovel({ visao }: { visao: Visao }) {
                       <span className="acomp-m-chip-nome">{marca.nome}</span>
                     </span>
                     <span className="acomp-m-chip-dir">
+                      {celula?.robo && <PontoRobo robo={celula.robo} />}
                       {parado && celula && <span>{celula.dias_no_status}d</span>}
                       {GRUPO_META[grupo].icone}
                     </span>

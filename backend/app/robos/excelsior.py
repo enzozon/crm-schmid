@@ -34,7 +34,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from playwright.sync_api import Error as PlaywrightError
-from playwright.sync_api import Page, Route, sync_playwright
+from playwright.sync_api import Page, Request, Route, sync_playwright
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session
@@ -273,17 +273,15 @@ def conferir_cadastro_novo(page: Page) -> None:
 
 def _consultar_documento(page: Page, cnpj: str) -> None:
     """Etapa 1: o documento decide o modo (D2); nada mais é preenchido antes disso."""
+    with page.expect_response(
+        lambda r: urlparse(r.url).path.endswith("/api/existe-cnpj")
+    ) as resposta:
+        page.fill("#documento", cnpj)
+        page.press("#documento", "Tab")
+    # Uma resposta bem formada precisa dizer explicitamente se o cadastro existe.
     try:
-        with page.expect_response(
-            lambda r: urlparse(r.url).path.endswith("/api/existe-cnpj")
-        ) as resposta:
-            page.fill("#documento", cnpj)
-            page.press("#documento", "Tab")
-        # o site responde {"exists": bool} (assets/js/cadastro.js, capturado em 09/12)
         existe = resposta.value.json().get("exists")
-    except PlaywrightTimeout:
-        raise Parada("revisao_manual", "modo_incerto") from None
-    except (PlaywrightError, ValueError, AttributeError):
+    except (ValueError, AttributeError):
         existe = None
     if existe is True:
         raise Parada("ja_cadastrado", "ja_cadastrado")
@@ -468,6 +466,19 @@ def ler_previa(page: Page) -> list[dict[str, Any]]:
     return campos
 
 
+def _motivo_pagina(erro: PlaywrightError) -> str:
+    mensagem = str(erro).lower()
+    if "net::err_" in mensagem:
+        return "site_fora"
+    if "failed to find element matching selector" in mensagem:
+        return "seletor"
+    if isinstance(erro, PlaywrightTimeout):
+        if "waiting for locator(" in mensagem and "locator resolved to" not in mensagem:
+            return "seletor"
+        return "timeout"
+    return "tela"
+
+
 def preencher_no_navegador(url: str, app_env: str) -> Preencher:
     validar_url(url, app_env)
 
@@ -486,8 +497,31 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
 
                 contexto.route("**/*", guarda)
                 page = contexto.new_page()
-                page.goto(url)
-                return preencher_pagina(page, snap)
+                falha_de_rede = False
+
+                def registrar_falha(request: Request) -> None:
+                    nonlocal falha_de_rede
+                    if request.resource_type in {"document", "xhr", "fetch"} and (
+                        urlparse(request.url).netloc == urlparse(url).netloc
+                    ):
+                        falha_de_rede = True
+
+                page.on("requestfailed", registrar_falha)
+                page.on(
+                    "response", lambda r: registrar_falha(r.request) if r.status >= 500 else None
+                )
+                resposta = page.goto(url)
+                if resposta and resposta.status >= 500:
+                    raise Parada("revisao_manual", "site_fora")
+                try:
+                    previa = preencher_pagina(page, snap)
+                except (Parada, PlaywrightError):
+                    if falha_de_rede:
+                        raise Parada("revisao_manual", "site_fora") from None
+                    raise
+                if falha_de_rede:
+                    raise Parada("revisao_manual", "site_fora")
+                return previa
             finally:
                 navegador.close()
 
@@ -514,9 +548,8 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
     except Parada as parada:
         situacao, motivo, previa = parada.situacao, parada.motivo, None
     except PlaywrightError as erro:
-        # seletor sumiu, timeout, tela mudou: dúvida = revisão manual (regra 12.6)
         log.warning("robô %s: falha na página (%s)", execucao.id, type(erro).__name__)
-        situacao, motivo, previa = "revisao_manual", "tela", None
+        situacao, motivo, previa = "revisao_manual", _motivo_pagina(erro), None
     ok = concluir(
         engine,
         execucao,
