@@ -309,7 +309,7 @@ def test_producao_aceita_as_tres_origens_do_portal(
             post = TestClient(app, headers={"Origin": origem}).post(
                 "/publico/eventos", json={"tipo": "abriu_landing"}
             )
-            assert post.status_code != 403
+            assert post.status_code == 204
         for origem in (PORTAL, "https://tschmid.com.br.exemplo.test", "http://tschmid.com.br"):
             r = cors.options("/publico/eventos", headers={"Origin": origem, **pre})
             assert "access-control-allow-origin" not in r.headers

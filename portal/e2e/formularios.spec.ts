@@ -1075,6 +1075,7 @@ test.describe("Com JS e API simulada — todos os formulários e envio de docume
     ]);
     expect(agency?.url).toBe("https://tschmid.com.br");
     expect(agency?.address?.addressLocality).toBe("Vitória");
+    expect(agency?.contactPoint?.length).toBeGreaterThan(0);
     expect(agency?.contactPoint?.every((c: { telephone?: string }) => c.telephone?.startsWith("+55 27"))).toBe(true);
 
     await expect(page.getByText("Quero ser parceira", { exact: false })).toHaveCount(0);
