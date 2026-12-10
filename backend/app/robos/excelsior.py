@@ -24,12 +24,15 @@ import json
 import logging
 import os
 import re
+import shutil
 import sys
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from contextvars import ContextVar
 from dataclasses import dataclass
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
@@ -40,16 +43,33 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session
 
 from app.db import sqlalchemy_url
-from app.robos.previa import UrlRecusada, pode_requisitar, previa_sha256, validar_url
+from app.robos.previa import (
+    UrlRecusada,
+    pode_requisitar,
+    previa_sha256,
+    rastreador,
+    validar_url,
+)
 from app.settings import get_settings
 
 log = logging.getLogger(__name__)
 
 LEASE_SEGUNDOS = 300
+# 3 tentativas (até ~4 min cada no pior caso) + esperas de 10 s e 30 s; preparo duplicado não envia
+LEASE_PREPARAR_SEGUNDOS = 900
 MAX_TENTATIVAS = 3
 VALIDADE_PREVIA = "24 hours"
 TIMEOUT_MS = 15_000
 ESPERA_NOME_MS = 15_000
+# existe-cnpj leva de 1 a 8 s; depois cartao-cnpj, outro existe-cnpj e susep-cnpj, e só então
+# o site vai sozinho para a etapa 2. Espera por condição concreta, nunca por "networkidle"
+# (Clarity e GA mandam /collect sem parar e a rede nunca fica ociosa).
+ESPERA_ETAPA2_MS = 60_000
+# preparar não envia nada: falha transitória refaz a preparação inteira (nunca o finalizar)
+ESPERAS_RETENTATIVA = (10.0, 30.0)
+MOTIVOS_TRANSITORIOS = frozenset({"timeout", "site_fora", "segunda_etapa_nao_abriu"})
+PASTA_FALHAS = Path.home() / ".local/state/crm/robo-falhas"
+RETENCAO_FALHAS_SEGUNDOS = 7 * 24 * 3600
 ESPECIALIDADE = re.compile(r"^esp_[a-z]+_\d+$")
 CONTATO = '[name="contatos[1][{}]"]'
 # Site novo (09/12): etapa 1 só o documento; a 2 tem empresa, endereço, contatos, assessoria e
@@ -142,7 +162,9 @@ _REIVINDICAR = """
 """
 
 
-def reivindicar(engine: Engine, dono: uuid.UUID, lease: int = LEASE_SEGUNDOS) -> Execucao | None:
+def reivindicar(
+    engine: Engine, dono: uuid.UUID, lease: int = LEASE_PREPARAR_SEGUNDOS
+) -> Execucao | None:
     with Session(engine) as s, s.begin():
         s.execute(text(_ESGOTADAS), {"max": MAX_TENTATIVAS})
         linha = s.execute(text(_REIVINDICAR), {"dono": dono, "lease": lease}).one_or_none()
@@ -274,7 +296,7 @@ def conferir_cadastro_novo(page: Page) -> None:
 def _consultar_documento(page: Page, cnpj: str) -> None:
     """Etapa 1: o documento decide o modo (D2); nada mais é preenchido antes disso."""
     with page.expect_response(
-        lambda r: urlparse(r.url).path.endswith("/api/existe-cnpj")
+        lambda r: urlparse(r.url).path.endswith("/api/existe-cnpj"), timeout=ESPERA_ETAPA2_MS
     ) as resposta:
         page.fill("#documento", cnpj)
         page.press("#documento", "Tab")
@@ -287,7 +309,12 @@ def _consultar_documento(page: Page, cnpj: str) -> None:
         raise Parada("ja_cadastrado", "ja_cadastrado")
     if existe is not False:
         raise Parada("revisao_manual", "modo_incerto")
-    page.wait_for_load_state("networkidle")
+    # etapa 2 aberta ou título do modo atualizar: o que aparecer primeiro
+    alvo = page.locator("#razaoSocial").or_(page.get_by_role("heading", name="Atualize seus dados"))
+    try:
+        alvo.first.wait_for(state="visible", timeout=ESPERA_ETAPA2_MS)
+    except PlaywrightTimeout:
+        raise Parada("revisao_manual", "segunda_etapa_nao_abriu") from None
     conferir_cadastro_novo(page)
 
 
@@ -324,10 +351,16 @@ def _marcar_especialidade(page: Page, alvo: str) -> None:
     page.check(f"#{alvo}")
 
 
-def preencher_pagina(page: Page, snap: dict[str, Any]) -> list[dict[str, Any]]:
+def preencher_pagina(
+    page: Page, snap: dict[str, Any], passos: list[str] | None = None
+) -> list[dict[str, Any]]:
+    """passos recebe o nome de cada etapa ao começar (o último é onde parou; só para o log)."""
     p = snap["pedido"]
     b = snap.get("bancario") or {}
     fixos = snap["config"]["valores_fixos"]
+    passo = (passos if passos is not None else []).append
+
+    passo("documento")
 
     # etapa 1: com o documento validado na SUSEP o site abre sessão e vai sozinho para a etapa 2
     # (goToStep(2) no cadastro.js); não há "Próximo" a clicar aqui
@@ -337,6 +370,7 @@ def preencher_pagina(page: Page, snap: dict[str, Any]) -> list[dict[str, Any]]:
     except PlaywrightTimeout:
         raise Parada("revisao_manual", "segunda_etapa_nao_abriu") from None
 
+    passo("empresa")
     # etapa 2: os campos da empresa aparecem depois da consulta do documento. O site preenche
     # razão social, SUSEP e endereço (Receita/SUSEP) como somente leitura: vale o valor dele
     for campo, seletor in (
@@ -361,6 +395,7 @@ def preencher_pagina(page: Page, snap: dict[str, Any]) -> list[dict[str, Any]]:
     page.fill(CONTATO.format("email"), _texto(p.get("email")))
     page.fill(CONTATO.format("telefone"), _texto(p.get("telefone")))
     page.fill(CONTATO.format("whatsapp"), _texto(p.get("whatsapp")))
+    passo("assessoria")
     # digitado tecla a tecla: o campo tem máscara jQuery e só consulta o nome (cartao-cnpj)
     # no evento "input" ao completar 14 dígitos; fill() direto passava pela máscara sem consultar
     page.fill("#assessoriaDocumento", "")
@@ -376,6 +411,7 @@ def preencher_pagina(page: Page, snap: dict[str, Any]) -> list[dict[str, Any]]:
         )
     except PlaywrightTimeout:
         raise Parada("revisao_manual", "assessoria_nome_vazio") from None
+    passo("seguradoras")
     _marcar_seguradoras(page, fixos["seguradoras_site"])
     if "Outros" in fixos["seguradoras_site"]:
         page.fill("#outrasSeguradorasTexto", fixos["outras_seguradoras"])
@@ -383,8 +419,10 @@ def preencher_pagina(page: Page, snap: dict[str, Any]) -> list[dict[str, Any]]:
     if detalhe := CONHECEU[fixos["conheceu"]]:
         page.fill(detalhe, fixos["conheceu_detalhe"])
     page.check("#semRedeSocial")
+    passo("avancar_etapa3")
     _avancar(page, "segunda_etapa_incompleta")
 
+    passo("fiscal_bancario")
     # etapa 3: PIS/INSS e dependentes são só de CPF; visíveis = o site tratou como CPF
     page.wait_for_selector("#simplesNacionalSim", state="visible")
     if page.is_visible("#pis_inss") or page.is_visible("#dependenteNao"):
@@ -413,11 +451,13 @@ def preencher_pagina(page: Page, snap: dict[str, Any]) -> list[dict[str, Any]]:
         # PIX tipo CPF/CNPJ: o site preenche a chave com o próprio documento e trava o campo
         if page.is_editable("#pixChave"):
             page.fill("#pixChave", _texto(b.get("pix_chave")))
+    passo("especialidades")
     for alvo in fixos["especialidades"]:
         _marcar_especialidade(page, str(alvo))
     # a Ciência da Excelsior (aceite conferido antes) autoriza #termos
     page.check("#termos")
     # PARA AQUI: o clique em "Finalizar" (#btnFinalizar) é de app.robos.finalizar.
+    passo("previa")
     conferir_cadastro_novo(page)
     return ler_previa(page)
 
@@ -479,18 +519,72 @@ def _motivo_pagina(erro: PlaywrightError) -> str:
     return "tela"
 
 
+def _motivo(erro: Exception) -> str | None:
+    if isinstance(erro, Parada):
+        return erro.motivo
+    if isinstance(erro, PlaywrightError):
+        return _motivo_pagina(erro)
+    return None
+
+
+def com_retentativas(
+    tentar: Callable[[int], list[dict[str, Any]]],
+    esperas: Iterable[float] = ESPERAS_RETENTATIVA,
+    dormir: Callable[[float], None] = time.sleep,
+) -> list[dict[str, Any]]:
+    """tentar(n), n = 1..len(esperas)+1; refaz só falha transitória (MOTIVOS_TRANSITORIOS)."""
+    esperas = tuple(esperas)
+    for n in range(1, len(esperas) + 2):
+        try:
+            return tentar(n)
+        except (Parada, PlaywrightError) as erro:
+            if n > len(esperas) or _motivo(erro) not in MOTIVOS_TRANSITORIOS:
+                raise
+            log.info("robô: %s na tentativa %d, refazendo", _motivo(erro), n)
+            dormir(esperas[n - 1])
+    raise AssertionError("inalcançável")
+
+
+def limpar_falhas(base: Path, agora: float | None = None) -> None:
+    """Apaga artefatos de falha com mais de RETENCAO_FALHAS_SEGUNDOS."""
+    limite = (agora if agora is not None else time.time()) - RETENCAO_FALHAS_SEGUNDOS
+    if not base.is_dir():
+        return
+    for pasta in base.iterdir():
+        if pasta.is_dir() and pasta.stat().st_mtime < limite:
+            shutil.rmtree(pasta, ignore_errors=True)
+
+
+def pasta_da_falha(base: Path, execucao_id: str) -> Path:
+    """<base>/<execucao_id>/ com permissão 700 (o trace pode ter dados do pedido)."""
+    limpar_falhas(base)
+    pasta = base / execucao_id
+    pasta.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for nivel in (base, pasta):
+        nivel.chmod(0o700)
+    return pasta
+
+
+# execução em curso, para nomear a pasta de artefatos (o Preencher só recebe o snapshot)
+_EXECUCAO: ContextVar[uuid.UUID | None] = ContextVar("robo_execucao", default=None)
+
+
 def preencher_no_navegador(url: str, app_env: str) -> Preencher:
     validar_url(url, app_env)
+    host = urlparse(url).hostname
 
-    def preencher(snap: dict[str, Any]) -> list[dict[str, Any]]:
+    def tentar(snap: dict[str, Any], ultima: bool) -> list[dict[str, Any]]:
         with sync_playwright() as pw:
             navegador = pw.chromium.launch(headless=True)
             try:
                 contexto = navegador.new_context()  # sem storage_state: nenhuma sessão salva
                 contexto.set_default_timeout(TIMEOUT_MS)
+                contexto.tracing.start(screenshots=True, snapshots=True)
 
                 def guarda(route: Route) -> None:
-                    if pode_requisitar(route.request.url, app_env):
+                    destino = route.request.url
+                    # rastreador de outro host é abortado sem marcar falha; o próprio host passa
+                    if pode_requisitar(destino, app_env) and not rastreador(destino, host):
                         route.continue_()
                     else:
                         route.abort()
@@ -498,6 +592,7 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
                 contexto.route("**/*", guarda)
                 page = contexto.new_page()
                 falha_de_rede = False
+                passos: list[str] = []
 
                 def registrar_falha(request: Request) -> None:
                     nonlocal falha_de_rede
@@ -510,22 +605,50 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
                 page.on(
                     "response", lambda r: registrar_falha(r.request) if r.status >= 500 else None
                 )
-                resposta = page.goto(url)
-                if resposta and resposta.status >= 500:
-                    raise Parada("revisao_manual", "site_fora")
                 try:
-                    previa = preencher_pagina(page, snap)
-                except (Parada, PlaywrightError):
+                    passos.append("abrir")
+                    resposta = page.goto(url)
+                    if resposta and resposta.status >= 500:
+                        raise Parada("revisao_manual", "site_fora")
+                    try:
+                        previa = preencher_pagina(page, snap, passos)
+                    except (Parada, PlaywrightError):
+                        if falha_de_rede:
+                            raise Parada("revisao_manual", "site_fora") from None
+                        raise
                     if falha_de_rede:
-                        raise Parada("revisao_manual", "site_fora") from None
+                        raise Parada("revisao_manual", "site_fora")
+                    return previa
+                except (Parada, PlaywrightError) as erro:
+                    motivo = _motivo(erro)
+                    situacao = erro.situacao if isinstance(erro, Parada) else "revisao_manual"
+                    # falha final: esgotou as tentativas ou não é transitória (ja_cadastrado não)
+                    if situacao == "revisao_manual" and (
+                        ultima or motivo not in MOTIVOS_TRANSITORIOS
+                    ):
+                        _guardar_falha(page, contexto, passos[-1], motivo)
                     raise
-                if falha_de_rede:
-                    raise Parada("revisao_manual", "site_fora")
-                return previa
             finally:
                 navegador.close()
 
+    def preencher(snap: dict[str, Any]) -> list[dict[str, Any]]:
+        total = len(ESPERAS_RETENTATIVA) + 1
+        return com_retentativas(lambda n: tentar(snap, ultima=n == total), ESPERAS_RETENTATIVA)
+
     return preencher
+
+
+def _guardar_falha(page: Page, contexto: Any, passo: str, motivo: str | None) -> None:
+    """Trace + screenshot da falha final; o log leva só o caminho, o passo e o motivo."""
+    execucao = _EXECUCAO.get()
+    try:
+        pasta = pasta_da_falha(PASTA_FALHAS, str(execucao or uuid.uuid4()))
+        page.screenshot(path=str(pasta / "tela.png"), full_page=True)
+        contexto.tracing.stop(path=str(pasta / "trace.zip"))
+    except (OSError, PlaywrightError) as erro:
+        log.warning("robô %s: artefatos não salvos (%s)", execucao, type(erro).__name__)
+        return
+    log.warning("robô %s: parou no passo %s (%s); artefatos em %s", execucao, passo, motivo, pasta)
 
 
 # --- ciclo ---
@@ -539,6 +662,7 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
         return None
     snap, dados_sha256, status = snapshot(engine, execucao)
     previa: list[dict[str, Any]] | None = None
+    marca = _EXECUCAO.set(execucao.id)
     try:
         if canario_falhou(engine, execucao.tenant_id):
             raise Parada("bloqueado", "canario_falhou")
@@ -550,6 +674,8 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
     except PlaywrightError as erro:
         log.warning("robô %s: falha na página (%s)", execucao.id, type(erro).__name__)
         situacao, motivo, previa = "revisao_manual", _motivo_pagina(erro), None
+    finally:
+        _EXECUCAO.reset(marca)
     ok = concluir(
         engine,
         execucao,
@@ -587,6 +713,7 @@ def main(argv: list[str] | None = None) -> int:
     except UrlRecusada as erro:
         print(f"EXCELSIOR_URL recusada: {erro}", file=sys.stderr)
         return 2
+    limpar_falhas(PASTA_FALHAS)  # retenção de 7 dias vale mesmo sem falha nova
     engine = create_engine(sqlalchemy_url(settings.migration_database_url), hide_parameters=True)
     try:
         ultima_batida = float("-inf")
