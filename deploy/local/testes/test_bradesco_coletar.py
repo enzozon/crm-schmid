@@ -31,9 +31,13 @@ class PaginaFalsa:
     async def evaluate(self, _js: str) -> str:
         return self.texto
 
-    async def screenshot(self, path: str) -> None:
+    async def screenshot(self, path: str, mask: list[object] | None = None) -> None:
+        assert mask, "o print da tela de login mascara os campos (CPF/CNPJ do autofill)"
         Path(path).write_bytes(b"png")
         self.prints.append(path)
+
+    def locator(self, seletor: str) -> str:
+        return seletor
 
 
 @pytest.fixture(autouse=True)

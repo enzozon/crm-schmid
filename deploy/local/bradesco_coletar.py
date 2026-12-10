@@ -106,20 +106,25 @@ async def guardar_print(pg: Page) -> None:
         limpar_prints()
         pasta = FALHAS / f"bradesco-{date.today().isoformat()}"
         pasta.mkdir(mode=0o700, exist_ok=True)
-        await pg.screenshot(path=str(pasta / f"login-{time.strftime('%H%M%S')}.png"))
+        await pg.screenshot(  # CPF/CNPJ preenchido pelo Chrome não vai para o disco
+            path=str(pasta / f"login-{time.strftime('%H%M%S')}.png"), mask=[pg.locator("input")]
+        )
     except Exception:  # o print só ajuda a entender; nunca derruba a coleta
         pass
 
 
+SO_CONFERIR = False  # --so-conferir: só confere a sessão, nunca submete o login
+
+
 async def garantir_login(pg: Page) -> None:
     """entrar() com relogin: 2 tentativas, 2 min entre elas; token/captcha/senha param já."""
-    for tentativa in range(2):
+    for tentativa in range(1 if SO_CONFERIR else 2):
         try:
             await entrar(pg)
             return
         except PrecisaLogin:
             motivo = motivo_login(await _texto(pg))
-            if tentativa or motivo != "desconhecido":
+            if tentativa or SO_CONFERIR or motivo != "desconhecido":
                 await guardar_print(pg)
                 raise PrecisaLogin(motivo) from None
         await asyncio.sleep(ESPERA_RELOGIN)
@@ -189,6 +194,8 @@ async def entrar(pg: Page) -> None:
     await pg.wait_for_timeout(4000)
     if await logado(pg):
         return
+    if SO_CONFERIR:  # após uma queda: login a cada 10 min pode bloquear a conta
+        raise PrecisaLogin("desconhecido")
     if await pg.locator("input[type=password]").count() == 0:
         entrar_link = pg.get_by_text("Entrar", exact=True)
         if await entrar_link.count():
@@ -514,10 +521,13 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--fontes", default="mapa,pa")
     parser.add_argument("--manter", action="store_true", help="keep-alive da sessão")
+    parser.add_argument("--so-conferir", action="store_true", help="não tenta login")
     args = parser.parse_args()
     tentativas: dict[str, int] = {}
     resultado: dict[str, object]
     try:
+        global SO_CONFERIR
+        SO_CONFERIR = args.so_conferir
         if args.manter:
             resultado = asyncio.run(manter())
         else:

@@ -124,10 +124,13 @@ motivo_login() { # saída do coletor -> token|captcha|senha|desconhecido
 }
 
 if [[ "$modo" == manter ]]; then
-  saida=$(coletor --manter)
+  marca_sessao=$ESTADO/sessao_caiu
+  # depois de uma queda, só confere: login a cada 10 min pode bloquear a conta (o relogin fica com agenda/pedidos)
+  so_conferir=()
+  [[ -e "$marca_sessao" ]] && so_conferir=(--so-conferir)
+  saida=$(coletor --manter "${so_conferir[@]}")
   situacao=$(jq -r 'if type == "object" then .situacao // "erro" else "erro" end' \
     <<< "$saida" 2> /dev/null) || situacao=erro
-  marca_sessao=$ESTADO/sessao_caiu
   case $situacao in
     ok) rm -f "$marca_sessao" ;;
     precisa_login)
