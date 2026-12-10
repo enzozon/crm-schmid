@@ -77,9 +77,9 @@ LIMITES = {
 
 
 def _origem_do_portal(request: Request) -> None:
-    """POST só com Origin exata do portal (o CSRF do CRM não vale aqui)."""
-    origem = get_publico_settings().origem
-    if request.method == "POST" and (not origem or request.headers.get("origin") != origem):
+    """POST só com Origin exata de uma origem do portal (o CSRF do CRM não vale aqui)."""
+    origens = get_publico_settings().origens
+    if request.method == "POST" and request.headers.get("origin") not in origens:
         raise HTTPException(403, detail="Requisição recusada")
 
 

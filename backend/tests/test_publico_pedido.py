@@ -554,10 +554,10 @@ def test_completar_turnstile_producao_exige_action_e_hostname(
     monkeypatch.setenv("TURNSTILE_SECRET_KEY", "segredo-ficticio")
     get_publico_settings.cache_clear()
     try:
-        cliente = TestClient(app, headers={"Origin": "https://hero.tschmid.com.br", **TURNSTILE})
+        cliente = TestClient(app, headers={"Origin": "https://tschmid.com.br", **TURNSTILE})
         for hostname, action in (
-            ("hero.tschmid.com.br", "pedido"),
-            ("hero.tschmid.com.br", None),
+            ("tschmid.com.br", "pedido"),
+            ("tschmid.com.br", None),
             ("outro.exemplo.test", "completar"),
         ):
             resposta.update(hostname=hostname, action=action)

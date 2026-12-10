@@ -379,7 +379,7 @@ app.add_middleware(Observabilidade)
 
 
 class CorsPorCaminho:
-    """/publico/*: só a origem do portal, sem credenciais (spec 017e); o resto: CORS do CRM."""
+    """/publico/*: só as origens do portal, sem credenciais (spec 017e); o resto: CORS do CRM."""
 
     def __init__(self, app: ASGIApp) -> None:
         origem = get_settings().frontend_origin
@@ -391,10 +391,9 @@ class CorsPorCaminho:
             allow_headers=["Content-Type", "X-Requested-With"],
             expose_headers=["Retry-After", "Content-Disposition", "X-Request-ID"],
         )
-        portal = get_publico_settings().origem
         self.publico = CORSMiddleware(
             app,
-            allow_origins=[portal] if portal else [],
+            allow_origins=list(get_publico_settings().origens),
             allow_credentials=False,
             allow_methods=["GET", "POST"],
             allow_headers=["Content-Type", "X-Turnstile-Token", "X-Completar-Token"],

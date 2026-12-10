@@ -19,7 +19,7 @@ const test = base.extend<object, { portalOrigin: string }>({
   },
 });
 
-const ROTAS_AXE = ["/", "/cadastro", "/sobre", "/contato", "/seguradoras"] as const;
+const ROTAS_AXE = ["/", "/cadastro", "/sobre", "/contato", "/seguradoras", "/assessoria-de-seguros-vitoria-es"] as const;
 
 test.describe("Polimento (Tarefa 6) — 390px, movimento reduzido, axe e conteúdo", () => {
   test("viewport 390px: home e cadastro não têm rolagem horizontal nos modos claro e escuro", async ({

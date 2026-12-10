@@ -105,7 +105,7 @@ decide se grava, não muda o que o formulário pede.
      - `pedido`: envio final na etapa 5 (017f, já existe).
      A página `/cadastro/continuar` não tem widget: o `ler` vale pelo token do link.
 5. **Link "continuar cadastro".** A equipe gera o link na ficha do lead:
-   `https://hero.tschmid.com.br/cadastro/continuar#<token>`.
+   `https://tschmid.com.br/cadastro/continuar#<token>` (antes de 10/12/2026: `hero.`).
    - Gerar troca o token do lead: o anterior (da sessão ou de outro link) deixa de valer.
    - Validade de 7 dias. Aparece uma única vez na resposta, para a equipe copiar e mandar pelo
      WhatsApp ou e-mail. O histórico registra quem gerou e quando, sem o token.

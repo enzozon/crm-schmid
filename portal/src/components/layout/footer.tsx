@@ -18,7 +18,7 @@ export function Footer() {
       </div>
       <div className="lg:col-span-2">
         <h2 className="text-sm font-semibold text-white">Páginas</h2>
-        <ul className="mt-4">{navigation.map(item => <li key={item.href}><Link href={item.href} className="inline-flex min-h-10 items-center text-[0.9375rem] text-on-dark transition-colors hover:text-white">{item.label}</Link></li>)}</ul>
+        <ul className="mt-4">{[...navigation, { label: "Assessoria em Vitória (ES)", href: "/assessoria-de-seguros-vitoria-es" }].map(item => <li key={item.href}><Link href={item.href} className="inline-flex min-h-10 items-center text-[0.9375rem] text-on-dark transition-colors hover:text-white">{item.label}</Link></li>)}</ul>
       </div>
       <div className="lg:col-span-3">
         <h2 className="text-sm font-semibold text-white">E-mails</h2>

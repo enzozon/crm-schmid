@@ -1068,7 +1068,15 @@ test.describe("Com JS e API simulada — todos os formulários e envio de docume
 
     const ldScripts = await page.locator('script[type="application/ld+json"]').allTextContents();
     const agency = ldScripts.map((t) => JSON.parse(t)).find((d) => d["@type"] === "InsuranceAgency");
-    expect(agency?.areaServed).toEqual({ "@type": "Country", name: "Brasil" });
+    expect(agency?.areaServed).toEqual([
+      { "@type": "City", name: "Vitória" },
+      { "@type": "State", name: "Espírito Santo" },
+      { "@type": "Country", name: "Brasil" },
+    ]);
+    expect(agency?.url).toBe("https://tschmid.com.br");
+    expect(agency?.address?.addressLocality).toBe("Vitória");
+    expect(agency?.contactPoint?.length).toBeGreaterThan(0);
+    expect(agency?.contactPoint?.every((c: { telephone?: string }) => c.telephone?.startsWith("+55 27"))).toBe(true);
 
     await expect(page.getByText("Quero ser parceira", { exact: false })).toHaveCount(0);
     await expect(
