@@ -29,6 +29,7 @@ import getpass
 import hashlib
 import json
 import logging
+import os
 import re
 import secrets
 import sys
@@ -893,15 +894,19 @@ def aplicar_revisao_cli(arquivo: Path, tenant: UUID, email: str) -> int:
     return 1 if erros else 0  # linha recusada: o commit por linha ficou, mas o script precisa saber
 
 
-RELATORIOS = Path(__file__).resolve().parents[2] / "dados-reais" / "relatorios"
+# dado real fica fora do repositório e dos worktrees; CRM_DADOS_REAIS troca a pasta
+DADOS_REAIS = Path(
+    os.environ.get("CRM_DADOS_REAIS") or Path.home() / "dados" / "ops-base-dados" / "dados-reais"
+)
+RELATORIOS = DADOS_REAIS / "relatorios"
 RELATORIOS_TIPOS: dict[str, tuple[Callable[[Connection, UUID, Path], None], str]] = {
     "carga": (relatorios.gerar_carga_xlsx, "relatorio_carga"),
     "conferencia": (relatorios.gerar_conferencia_xlsx, "conferencia_base"),
     "base-digital": (relatorios.gerar_base_digital_xlsx, "base_digital"),
     "regras": (relatorios.gerar_regras_xlsx, "conferencia_regras"),
 }
-CACHE_CNPJ = Path(__file__).resolve().parents[2] / "dados-reais" / "cache_cnpj"
-CACHE_SUSEP = Path(__file__).resolve().parents[2] / "dados-reais" / "cache_susep"
+CACHE_CNPJ = DADOS_REAIS / "cache_cnpj"
+CACHE_SUSEP = DADOS_REAIS / "cache_susep"
 
 ROTINAS = {
     "expurgar-2fa": (
