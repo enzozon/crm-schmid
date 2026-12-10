@@ -147,15 +147,21 @@ async def com_tentativas[T](
 
 
 # Banner de consentimento de cookies: cobre a página e bloqueia os cliques do login. Só clica num
-# botão visível de aceite cujo bloco (até 5 níveis acima) fala de cookies.
+# botão visível de aceite dentro de um bloco curto (até 5 níveis, < 1500 caracteres) que fala de
+# cookies: um "Aceito" de termos ou de uma tela grande do portal não bate.
 ACEITAR_COOKIES = """() => {
-  const perto = e => { for (let p = e.parentElement, i = 0; p && i < 5; p = p.parentElement, i++)
-    if (/cookie/i.test(p.innerText || '')) return true; return false; };
+  const perto = e => { for (let p = e.parentElement, i = 0; p && i < 5; p = p.parentElement, i++) {
+    const t = p.innerText || '';
+    if (t.length >= 1500) return false;
+    if (/cookie/i.test(t)) return true;
+  } return false; };
+  const visivel = e => !!(e && (e.offsetWidth || e.offsetHeight));
   const rotulo = new RegExp('^(aceitar|aceito|concordo|entendi|ok, entendi|aceitar cookies|' +
     'aceitar e (fechar|continuar)|(aceitar|permitir) (todos|tudo)( os cookies)?)$', 'i');
-  const b = document.querySelector('#onetrust-accept-btn-handler') ||
+  const ot = document.querySelector('#onetrust-accept-btn-handler');
+  const b = (visivel(ot) && ot) ||
     [...document.querySelectorAll('button,a,[role=button]')].find(e =>
-      (e.offsetWidth || e.offsetHeight) && rotulo.test((e.innerText || '').trim()) && perto(e));
+      visivel(e) && rotulo.test((e.innerText || '').trim()) && perto(e));
   if (!b) return false;
   b.click();
   return true;

@@ -236,6 +236,39 @@ def test_aceite_de_cookies_nunca_derruba_a_navegacao() -> None:
     assert pg.esperas == []
 
 
-def test_script_de_aceite_so_clica_em_banner_de_cookies() -> None:
-    assert "#onetrust-accept-btn-handler" in bc.ACEITAR_COOKIES
-    assert "/cookie/i" in bc.ACEITAR_COOKIES
+_CLICA = 'onclick="window.clicou=(window.clicou||0)+1"'
+_DOMS = {
+    "banner": (f"<div><p>Usamos cookies.</p><div><button {_CLICA}>Aceitar</button></div></div>", 1),
+    "termos": (f"<div><p>Termos de uso do portal</p><button {_CLICA}>Aceito</button></div>", 0),
+    "onetrust": (f"<div><button id=onetrust-accept-btn-handler {_CLICA}>Accept</button></div>", 1),
+    "onetrust_oculto": (
+        f"<div hidden><button id=onetrust-accept-btn-handler {_CLICA}>Accept</button></div>",
+        0,
+    ),
+    "tela_grande": (
+        f"<div><p>{'texto do portal ' * 120} cookies</p><button {_CLICA}>Concordo</button></div>",
+        0,
+    ),
+}
+
+
+@pytest.mark.parametrize("caso", list(_DOMS))
+def test_script_de_aceite_num_dom_real(caso: str) -> None:
+    from playwright.async_api import async_playwright
+
+    html, cliques = _DOMS[caso]
+
+    async def rodar_js() -> int:
+        async with async_playwright() as p:
+            try:
+                navegador = await p.chromium.launch()
+            except Exception as erro:  # CI sem Chromium instalado
+                pytest.skip(f"Chromium indisponível: {erro}")
+            pg = await navegador.new_page()
+            await pg.set_content(html)
+            await pg.evaluate(bc.ACEITAR_COOKIES)
+            total = int(await pg.evaluate("window.clicou || 0"))
+            await navegador.close()
+            return total
+
+    assert rodar(rodar_js()) == cliques
