@@ -33,6 +33,7 @@ EOF
   cat > "$cenario/migracao.env" <<'EOF'
 MIGRATION_DATABASE_URL=postgresql://localhost/crm_teste
 EOF
+  printf 'ANTHROPIC_API_KEY=chave-falsa\nOUTRA_DO_ROBO=nao-deve-vazar\n' > "$cenario/robo.env"
 
   printf '%s' "$saida_coletor" > "$cenario/saida_coletor.txt"
 
@@ -77,6 +78,7 @@ shift 2
 cmd=$1
 shift
 printf '%s %s\n' "$cmd" "$*" >> "$CENARIO/cli.log"
+printf '%s ia=%s outra=%s\n' "$cmd" "${ANTHROPIC_API_KEY:-}" "${OUTRA_DO_ROBO:-}" >> "$CENARIO/env.log"
 case "$cmd" in
   coleta-iniciar)
     printf '%s\n' "$COLETA_ID_TESTE"
@@ -124,6 +126,7 @@ executar_cenario() {
     CRM_RAIZ="$cenario/raiz" \
     CRM_BANCO="crm_teste" \
     CRM_ENV_MIGRACAO="$cenario/migracao.env" \
+    CRM_ENV_ROBO="$cenario/robo.env" \
     CRM_TENANT="$TENANT" \
     CRM_BRADESCO_DL="$cenario/dl" \
     CRM_ROBO_FALHAS="$cenario/falhas" \
@@ -277,6 +280,8 @@ preparar_cenario "manter_ok" '{"situacao": "ok", "arquivos": [], "erro": null, "
 executar_cenario "manter_ok" manter
 [[ "$rc" -eq 0 ]] || falhar "manter_ok: esperava rc=0, obteve $rc (stderr: $(cat "$TMP_BASE/manter_ok/stderr.log"))"
 grep -q -- "--manter" "$TMP_BASE/manter_ok/mise.log" || falhar "manter_ok: coletor sem --manter"
+grep -qx "robo-bater ia=chave-falsa outra=" "$TMP_BASE/manter_ok/env.log" \
+  || falhar "manter_ok: cli sem a chave da IA ou com variável extra: $(cat "$TMP_BASE/manter_ok/env.log")"
 grep -qx "robo-bater bradesco ok" "$TMP_BASE/manter_ok/cli.log" \
   || falhar "manter_ok: batimento inesperado: $(cat "$TMP_BASE/manter_ok/cli.log")"
 ! grep -q "coleta-" "$TMP_BASE/manter_ok/cli.log" || falhar "manter_ok: abriu coleta"

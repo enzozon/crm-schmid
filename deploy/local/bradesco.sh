@@ -87,8 +87,17 @@ abrir_issue() { # tipo [detalhe]
   fi
 }
 
+# IA e Telegram (spec 022) ficam no env do robô; daqui só estas três variáveis (#225)
+readonly ENV_ROBO=${CRM_ENV_ROBO:-$HOME/.config/secrets/crm-robo.env}
+
 cli() (
   carrega_env_migracao
+  if [[ -r "$ENV_ROBO" ]]; then
+    set -a
+    # shellcheck source=/dev/null
+    . <(grep -E '^(ANTHROPIC_API_KEY|TELEGRAM_BOT_TOKEN|TELEGRAM_CHAT_ID)=' "$ENV_ROBO" || true)
+    set +a
+  fi
   export APP_ENV=production
   cd "$BACKEND"
   .venv/bin/python -m app.cli "$@"
