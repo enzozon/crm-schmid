@@ -135,3 +135,31 @@ Uma tela única para o gestor e o administrativo verem se cada robô está no ar
 - **D-19-4:** backup visível para gestor e administrativo, só estado e horários.
 - **D-19-5:** "parado" com 5 min (worker Excelsior), 10 min de atraso (canário) e 26 h (Bradesco e backup).
 - **D-19-6:** ligar o timer `crm-robo-canario` na entrega (passo do deploy, feito pelo orquestrador).
+
+## Delta 1–3 (pacote funil · robôs · metas, 09/12/2026, vai ao PORTÃO 1)
+Implementado numa tarefa própria, encadeada depois do backend e da tela da 019 (t188 e seguintes). O resto da 019 não muda.
+
+- **Delta 1: erros da Excelsior por tipo.**
+  - Hoje `excelsior.py` (`except PlaywrightError` no `executar`) transforma todo erro de página em `revisao_manual/tela`.
+  - Ele passa a separar em três códigos novos do catálogo, todos com `tipo = tecnico`:
+
+    | Código | Quando acontece | O que aconteceu | Como corrigir |
+    |---|---|---|---|
+    | `seletor` | o elemento esperado não existe na página | "o site mudou um campo ou botão" | "rodar o canário; se ele também falhar, abrir issue com o passo do log" |
+    | `timeout` | o elemento existe mas não ficou pronto a tempo | "o site demorou ou um botão não liberou" | "tentar de novo em alguns minutos; se repetir, ver o motivo do passo anterior" |
+    | `site_fora` | erro de rede, HTTP 5xx ou `net::ERR_*` | "o site da Excelsior não respondeu" | "esperar e tentar de novo; o canário confirma quando voltar" |
+
+  - A classificação usa a mensagem do Playwright só dentro do processo: o texto bruto não sai da API (D-19-3).
+  - O código `tela` fica para o caso que não se encaixa em nenhum dos três.
+  - A migração amplia o `CHECK` de `robo_execucoes.motivo` se for preciso (hoje é `^[a-z_]{1,40}$`, e os três códigos novos já passam).
+  - Testes: no site falso, um cenário por código.
+- **Delta 2:** "Como corrigir" é o texto fixo do catálogo. Sugestão por IA fica para uma fase futura.
+- **Delta 3: spike de IA, fora do produto.**
+  - Um script em `backend/scripts/spike_ia_robos.py`, que não entra no app nem em timer.
+  - Ele manda ao Haiku atual (modelo conferido pela skill `claude-api`) o código e o texto do catálogo de 3 erros reais, sem log bruto e sem dado de cliente, e pede a sugestão de correção em saída estruturada.
+  - O custo fica abaixo de US$ 0,10 no total: `max_tokens` pequeno e uma chamada por erro.
+  - A chave `ANTHROPIC_API_KEY` vem do ambiente (`mise.local.toml`) e nunca aparece em código, prompt ou log.
+  - O script só roda depois do ok do PORTÃO 1. O resultado vai para a seção "Fase futura: IA" abaixo.
+
+## Fase futura: IA
+(preenchida pelo spike do Delta 3)
