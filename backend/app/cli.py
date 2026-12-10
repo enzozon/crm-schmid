@@ -1155,6 +1155,8 @@ def main(argv: list[str] | None = None) -> int:
         print(item.titulo, item.o_que_aconteceu, item.como_corrigir, sep="\n")
         return 0
     if args.comando == "robo-bater":
+        if args.etapa and args.robo != "bradesco":
+            batimento.error("--etapa sessao só vale para o bradesco")
         url = get_settings().migration_database_url
         if not url:
             return 2

@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import IntegrityError
 
+from app.cli import main as cli
 from app.robos import canario, excelsior
 from app.robos.batimento import bater
 from app.robos.catalogo import CATALOGO
@@ -24,6 +25,13 @@ from tests.test_publico_pedido import zera_limites as zera_limites
 from tests.test_robo_excelsior import par as par
 
 RAIZ = Path(__file__).resolve().parents[2]
+
+
+def test_robo_bater_etapa_so_bradesco(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as saida:
+        cli(["robo-bater", "backup", "ok", "--etapa", "sessao"])
+    assert saida.value.code == 2
+    assert "só vale para o bradesco" in capsys.readouterr().err
 
 
 def test_catalogo_cobre_paradas_e_categorias() -> None:
