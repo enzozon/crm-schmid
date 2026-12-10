@@ -20,10 +20,11 @@ Site institucional da Schmid Assessoria de Seguros, em Vitória (ES), construíd
 | `/cadastro` | Cadastro de corretora parceira em etapas, com validação no navegador. Não indexado. |
 | `/seguradoras` | Diretório interativo de seguradoras, ramos e orientações de cotação. |
 | `/sobre` | Como a Schmid atua, fundador, equipe comercial e galeria. |
+| `/assessoria-de-seguros-vitoria-es` | Página local: o que a assessoria faz, seguradoras, cadastro, região atendida e FAQ. Linkada pela home e pelo rodapé. |
 | `/contato` | Formulário para clientes e corretores e canais de atendimento. |
 | `/privacidade` | Texto provisório sobre dados, cookies e rastreamento. Não indexado. |
 
-SEO: `metadataBase` em `https://hero.tschmid.com.br`, título e descrição por página, Open Graph (`public/og.jpg`), JSON-LD `InsuranceAgency` no layout e `FAQPage` na home, `sitemap.xml` e `robots.txt` gerados no build.
+SEO: domínio canônico `https://tschmid.com.br` (`site.url`, usado em `metadataBase`, canonical, Open Graph, `sitemap.xml` e `robots.txt`); `www.tschmid.com.br` e `hero.tschmid.com.br` redirecionam com 301 para ele (regra no painel da Cloudflare, fora do código). Título e descrição por página, um H1 por página, Open Graph (`public/og.jpg`), JSON-LD `InsuranceAgency` no layout (endereço, `areaServed` Vitória/Espírito Santo/Brasil e telefones da equipe comercial em `contactPoint`) e `FAQPage` na home e na página de Vitória.
 
 ## Como funciona o diretório de seguradoras
 

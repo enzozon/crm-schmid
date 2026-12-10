@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { AberturaRede } from "@/components/home/abertura-rede";
 import { BentoBeneficios } from "@/components/home/bento-beneficios";
 import { DemoCadastro } from "@/components/home/demo-cadastro";
@@ -50,6 +51,7 @@ export default function Home() {
       <div className="wrap grid gap-10 lg:grid-cols-12 lg:gap-8">
         <div className="lg:col-span-4">
           <SectionHeading id="perguntas" title="Perguntas frequentes" description="O que as corretoras perguntam antes de começar o cadastro." />
+          <Link href="/assessoria-de-seguros-vitoria-es" className="link mt-6 inline-flex min-h-11 items-center">Como funciona a assessoria de seguros em Vitória (ES)</Link>
         </div>
         <div className="lg:col-span-8"><Faq items={partnershipFaq} /></div>
       </div>

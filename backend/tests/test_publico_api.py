@@ -23,7 +23,7 @@ from sqlalchemy.exc import DBAPIError
 from starlette.requests import Request
 
 from app.base_corretores import susep
-from app.main import app
+from app.main import CorsPorCaminho, app
 from app.publico import cnpj as consulta_cnpj
 from app.publico import rotas, seguranca
 from app.publico.config import get_publico_settings
@@ -288,6 +288,40 @@ def test_cors_publico_so_para_o_portal_sem_credenciais() -> None:
     assert "access-control-allow-origin" not in crm.headers
 
 
+ORIGENS = (
+    "https://tschmid.com.br",
+    "https://www.tschmid.com.br",
+    "https://hero.tschmid.com.br",
+)
+
+
+def test_producao_aceita_as_tres_origens_do_portal(
+    tenant_portal: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("APP_ENV", "production")
+    get_publico_settings.cache_clear()
+    try:
+        cors = TestClient(CorsPorCaminho(app))  # o middleware lê as origens ao ser montado
+        pre = {"Access-Control-Request-Method": "POST"}
+        for origem in ORIGENS:
+            r = cors.options("/publico/eventos", headers={"Origin": origem, **pre})
+            assert r.headers["access-control-allow-origin"] == origem
+            post = TestClient(app, headers={"Origin": origem}).post(
+                "/publico/eventos", json={"tipo": "abriu_landing"}
+            )
+            assert post.status_code != 403
+        for origem in (PORTAL, "https://tschmid.com.br.exemplo.test", "http://tschmid.com.br"):
+            r = cors.options("/publico/eventos", headers={"Origin": origem, **pre})
+            assert "access-control-allow-origin" not in r.headers
+            post = TestClient(app, headers={"Origin": origem}).post(
+                "/publico/eventos", json={"tipo": "abriu_landing"}
+            )
+            assert post.status_code == 403
+    finally:
+        monkeypatch.undo()
+        get_publico_settings.cache_clear()
+
+
 def test_cors_publico_recusa_origem_do_crm() -> None:
     crm = os.environ.get("FRONTEND_ORIGIN")
     if not crm or crm == PORTAL:
@@ -407,23 +441,25 @@ def test_turnstile_producao_confere_hostname_e_action(
     monkeypatch.setenv("APP_ENV", "production")
     monkeypatch.setenv("TURNSTILE_SECRET_KEY", "segredo-ficticio")
     get_publico_settings.cache_clear()
-    host = "hero.tschmid.com.br"  # fixo em produção, mesmo com PORTAL_ORIGIN de dev definida
+    host = "tschmid.com.br"  # fixo em produção, mesmo com PORTAL_ORIGIN de dev definida
     siteverify.update(hostname=PORTAL.split("://")[1], action="cnpj")
     assert portal.get(f"/publico/cnpj/{CNPJ}", headers=TOKEN).status_code == 403
     siteverify.update(hostname="outro.exemplo.test", action="cnpj")
     assert portal.get(f"/publico/cnpj/{CNPJ}", headers=TOKEN).status_code == 403
     siteverify.update(hostname=host, action="login")
     assert portal.get(f"/publico/cnpj/{CNPJ}", headers=TOKEN).status_code == 403
-    siteverify.update(hostname=host, action="cnpj")
-    assert portal.get(f"/publico/cnpj/{CNPJ}", headers=TOKEN).status_code == 200
-    assert consulta == [CNPJ]
+    for host in ("tschmid.com.br", "www.tschmid.com.br", "hero.tschmid.com.br"):
+        siteverify.update(hostname=host, action="cnpj")
+        assert portal.get(f"/publico/cnpj/{CNPJ}", headers=TOKEN).status_code == 200
+    assert consulta == [CNPJ] * 3
 
 
 def test_producao_ignora_portal_origin(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("APP_ENV", "production")
     monkeypatch.setenv("PORTAL_ORIGIN", "https://atacante.exemplo.test")
     get_publico_settings.cache_clear()
-    assert get_publico_settings().origem == "https://hero.tschmid.com.br"
+    assert get_publico_settings().origem == "https://tschmid.com.br"
+    assert get_publico_settings().origens == ORIGENS
     monkeypatch.setenv("APP_ENV", "development")
     get_publico_settings.cache_clear()
     assert get_publico_settings().origem == "https://atacante.exemplo.test"  # só vale em dev

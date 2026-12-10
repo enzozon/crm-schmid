@@ -100,7 +100,7 @@ def validar_turnstile(request: Request, acao: str, ip: str) -> None:
         raise HTTPException(503, detail="verificacao_indisponivel") from None
     ok = r.get("success") is True
     if ok and config.producao:
-        host = urlsplit(config.origem or "").hostname
-        ok = r.get("hostname") == host and r.get("action") == acao
+        hosts = {urlsplit(o).hostname for o in config.origens}
+        ok = r.get("hostname") in hosts and r.get("action") == acao
     if not ok:
         raise HTTPException(403, detail="verificacao_falhou")

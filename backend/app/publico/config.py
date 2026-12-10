@@ -4,7 +4,13 @@ from functools import lru_cache
 
 from pydantic_settings import BaseSettings
 
-ORIGEM_PRODUCAO = "https://hero.tschmid.com.br"
+# a primeira é a canônica (links enviados às corretoras); www e hero redirecionam (301) para ela,
+# mas continuam aceitas na transição (abas abertas, cache do navegador)
+ORIGENS_PRODUCAO = (
+    "https://tschmid.com.br",
+    "https://www.tschmid.com.br",
+    "https://hero.tschmid.com.br",
+)
 # chave de teste oficial da Cloudflare: sempre valida (só fora de produção)
 TURNSTILE_TESTE = "1x0000000000000000000000000000000AA"
 
@@ -14,7 +20,7 @@ class PublicoSettings(BaseSettings):
     # papel crm_publico: só EXECUTE nas publico_* (spec 017a)
     publico_database_url: str | None = None
     # origem exata do portal (CORS sem credenciais), só em dev/teste; em produção é sempre
-    # ORIGEM_PRODUCAO (a variável é ignorada: não abre CORS nem o hostname do Turnstile)
+    # ORIGENS_PRODUCAO (a variável é ignorada: não abre CORS nem o hostname do Turnstile)
     portal_origin: str | None = None
     turnstile_secret_key: str | None = None
 
@@ -23,8 +29,15 @@ class PublicoSettings(BaseSettings):
         return self.app_env == "production"
 
     @property
+    def origens(self) -> tuple[str, ...]:
+        if self.producao:
+            return ORIGENS_PRODUCAO
+        return (self.portal_origin,) if self.portal_origin else ()
+
+    @property
     def origem(self) -> str | None:
-        return ORIGEM_PRODUCAO if self.producao else self.portal_origin
+        """Origem canônica do portal (links); para aceitar requisições, use `origens`."""
+        return next(iter(self.origens), None)
 
     @property
     def segredo_turnstile(self) -> str | None:

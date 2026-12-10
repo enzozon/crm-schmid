@@ -4,7 +4,7 @@
 ## Endereços e acesso
 
 - `https://crm.tschmid.com.br/api/*` atende o CRM e o portal do corretor, atrás do Cloudflare Access. O aplicativo também verifica a própria sessão nas rotas protegidas.
-- `https://hero-api.tschmid.com.br/api/publico/*` atende o formulário público. Essas rotas aplicam limites de frequência. Os POSTs exigem o cabeçalho `Origin: https://hero.tschmid.com.br`.
+- `https://hero-api.tschmid.com.br/api/publico/*` atende o formulário público. Essas rotas aplicam limites de frequência. Os POSTs exigem o cabeçalho `Origin` com uma das origens do portal: `https://tschmid.com.br` (canônica, usada nos links enviados às corretoras), `https://www.tschmid.com.br` ou `https://hero.tschmid.com.br` (transição). Qualquer outra recebe 403 e fica sem CORS; o hostname do Turnstile precisa ser um desses três.
 - Os títulos de cada rota usam o caminho do OpenAPI. Ao chamar o host correspondente, inclua o prefixo `/api`, como em `GET /api/auth/me`.
 
 As mutações internas, inclusive login e aceite de convite, exigem a origem do frontend configurado e o cabeçalho `X-Requested-With: crm`. O servidor consulta `Referer` quando `Origin` está ausente.

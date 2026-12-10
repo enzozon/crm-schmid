@@ -2,7 +2,7 @@ export const site = {
   name: "Schmid Assessoria de Seguros",
   shortName: "Schmid",
   cnpj: "44.922.658/0001-26",
-  url: "https://hero.tschmid.com.br",
+  url: "https://tschmid.com.br",
   headline: "Assessoria de seguros para corretoras em Vitória (ES) e todo Brasil",
   description: "Assessoria de seguros para corretoras em Vitória (ES) e todo Brasil: acesso a 14 seguradoras, apoio comercial por carteira e suporte operacional.",
   streetAddress: "Av. Jerônimo Monteiro, 1000 - Sl 1322 - Centro",

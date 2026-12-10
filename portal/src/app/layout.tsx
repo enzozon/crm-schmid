@@ -3,6 +3,7 @@ import { Bricolage_Grotesque, Public_Sans } from "next/font/google";
 import { Header } from "@/components/layout/header";
 import { Footer } from "@/components/layout/footer";
 import { site } from "@/data/site";
+import { commercialTeam } from "@/data/team";
 import { SCRIPT_TEMA_INICIAL } from "@/lib/tema";
 import "./globals.css";
 
@@ -45,6 +46,7 @@ export const viewport: Viewport = {
 const jsonLd = {
   "@context": "https://schema.org",
   "@type": "InsuranceAgency",
+  "@id": `${site.url}/#organizacao`,
   name: site.name,
   taxID: site.cnpj,
   url: site.url,
@@ -60,7 +62,21 @@ const jsonLd = {
     postalCode: site.postalCode,
     addressCountry: "BR",
   },
-  areaServed: { "@type": "Country", name: "Brasil" },
+  areaServed: [
+    { "@type": "City", name: "Vitória" },
+    { "@type": "State", name: "Espírito Santo" },
+    { "@type": "Country", name: "Brasil" },
+  ],
+  hasMap: site.mapsUrl,
+  // a Schmid não publica um telefone geral: os números são os da equipe comercial, por carteira
+  contactPoint: commercialTeam.filter(m => m.phone).map(m => ({
+    "@type": "ContactPoint",
+    contactType: "sales",
+    name: `${m.name} (${m.role})`,
+    telephone: m.phone,
+    areaServed: "BR",
+    availableLanguage: "pt-BR",
+  })),
   sameAs: site.sameAs,
 };
 
