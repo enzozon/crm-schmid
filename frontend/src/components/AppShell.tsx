@@ -146,6 +146,13 @@ export function AppShell({ sectionTitle, wide = false, children }: AppShellProps
     return null;
   }
 
+  const itensMetas = [
+    { to: '/metas', label: 'Minhas metas', ver: acessoMetas.comercial },
+    { to: '/metas/equipe', label: 'Equipe', ver: acessoMetas.metas },
+    { to: '/metas/historico', label: 'Histórico', ver: acessoMetas.metas },
+    { to: '/metas/relatorio', label: 'Relatório mensal', ver: acessoMetas.metas },
+    { to: '/metas/importar', label: 'Importar vendas', ver: acessoMetas.comercial },
+  ].filter((item) => item.ver);
   const isGestor = user.papel === 'gestor';
   const canViewApis = podeGerirCarteira(user.papel);
   const hasCarteira = isPapelInterno(user.papel);
@@ -337,10 +344,23 @@ export function AppShell({ sectionTitle, wide = false, children }: AppShellProps
               </ul>
             </div>
 
-            {acessoMetas.ponto || acessoMetas.editor ? (
+            {acessoMetas.ponto || acessoMetas.metas ? (
               <div>
                 <div className="nav-group-label">Metas e ponto</div>
                 <ul className="nav-list">
+                  {itensMetas.map((item) => (
+                    <li key={item.to}>
+                      <Link
+                        to={item.to}
+                        className="nav-item"
+                        aria-current={rotaLimpa === item.to ? 'page' : undefined}
+                        onClick={() => setMobileMenuOpen(false)}
+                      >
+                        {IconCheck}
+                        <span className="nav-label">{item.label}</span>
+                      </Link>
+                    </li>
+                  ))}
                   {acessoMetas.ponto ? (
                     <li>
                       <Link

@@ -20,7 +20,9 @@ import { HomePage } from './pages/HomePage';
 import { InvitePage } from './pages/InvitePage';
 import { LoginPage } from './pages/LoginPage';
 import { PainelPage } from './pages/PainelPage';
+import { ImportarVendasPage } from './pages/metas/ImportarVendasPage';
 import { MetasConfigPage } from './pages/metas/MetasConfigPage';
+import { MetasPage } from './pages/metas/MetasPage';
 import { PontoPage } from './pages/ponto/PontoPage';
 import { PortalApp } from './pages/portal/PortalApp';
 import { ProducaoComparativoPage } from './pages/producao/ProducaoComparativoPage';
@@ -110,6 +112,11 @@ function AppRoutes() {
   if (alertasPath === '/robos') return <RobosPage />;
   if (alertasPath === '/ponto') return <PontoPage />;
   if (alertasPath === '/metas/configuracao') return <MetasConfigPage />;
+  if (alertasPath === '/metas') return <MetasPage key="minhas" visao="minhas" />;
+  if (alertasPath === '/metas/equipe') return <MetasPage key="equipe" visao="equipe" />;
+  if (alertasPath === '/metas/historico') return <MetasPage key="historico" visao="historico" />;
+  if (alertasPath === '/metas/relatorio') return <MetasPage key="relatorio" visao="relatorio" />;
+  if (alertasPath === '/metas/importar') return <ImportarVendasPage />;
 
   if (location.pathname === '/apis' || location.pathname.startsWith('/apis/')) {
     return <ApisPage />;
