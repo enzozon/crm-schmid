@@ -188,21 +188,29 @@ $("#documento").addEventListener("change", async () => {
     $("#btnSair").classList.remove("oculto");
     return;
   }
-  // como o site real: documento validado abre sessão e mostra "Sair" também no cadastro novo
-  $("#btnSair").classList.remove("oculto");
   const cartao = await api("cartao-cnpj", {cnpj});
   const susep = await api("susep-cnpj", {cnpj});
+  if (susep.invalido) return;  // SUSEP recusou: fica na etapa 1, sem sessão
+  // como o site real: documento validado abre sessão e mostra "Sair" também no cadastro novo
+  $("#btnSair").classList.remove("oculto");
   $("#camposDinamicos").innerHTML =
-    '<label>Razão Social * <input id="razaoSocial" name="razaoSocial"></label>' +
-    '<label>SUSEP * <input id="susep" name="susep"></label>' +
+    '<label>Razão Social * <input id="razaoSocial" name="razaoSocial" readonly></label>' +
+    '<label>SUSEP * <input id="susep" name="susep" readonly></label>' +
     '<label>Inscrição Municipal <input id="inscricaoMunicipal" name="inscricaoMunicipal"></label>';
   $("#razaoSocial").value = cartao.nome || "";
   $("#susep").value = susep.susep || "";
   $$("[data-visibility]").forEach((c) =>
     c.style.display = c.dataset.visibility === (cnpj.length === 14 ? "cnpj" : "cpf") ? "" : "none");
-  $("#btnProximo").disabled = false;
+  // como o site real: documento validado vai sozinho para a etapa 2, com "Próximo" só liberado
+  // quando a etapa estiver válida (updateNavigationButtons)
+  mostrar(2);
+  $("#btnProximo").disabled = !etapaValida(2);
 });
-$("#btnProximo").addEventListener("click", () => { if (etapaValida(passo)) mostrar(passo + 1); });
+document.addEventListener("change", () => { if (passo === 2) $("#btnProximo").disabled = !etapaValida(2); });
+document.addEventListener("input", () => { if (passo === 2) $("#btnProximo").disabled = !etapaValida(2); });
+$("#btnProximo").addEventListener("click", () => {
+  if (etapaValida(passo)) { mostrar(passo + 1); $("#btnProximo").disabled = false; }
+});
 $("#btnAnterior").addEventListener("click", () => mostrar(passo - 1));
 
 $("#assessoriaDocumento").addEventListener("change", async () => {
@@ -240,7 +248,13 @@ $("#banco").addEventListener("input", () => {
     lista.appendChild(item);
   }
 });
-$("#pixTipo").addEventListener("change", () => { $("#pixChave").readOnly = !$("#pixTipo").value; });
+$("#pixTipo").addEventListener("change", () => {
+  // como o site real: CPF/CNPJ preenche a chave com o documento e trava; os outros tipos liberam
+  const t = $("#pixTipo").value;
+  const doc = (t === "cpf" || t === "cnpj") ? $("#documento").value : "";
+  $("#pixChave").value = doc;
+  $("#pixChave").readOnly = !t || Boolean(doc);
+});
 
 $$(".accordion-button").forEach((b) =>
   b.addEventListener("click", () => $(b.dataset.bsTarget).classList.toggle("show")));

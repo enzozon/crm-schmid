@@ -2,6 +2,8 @@ import { CadastrosAcompanhamentoPage } from './pages/cadastros/CadastrosAcompanh
 import { ContaPage } from './pages/ContaPage';
 import { useEffect } from 'react';
 import { AuthProvider, useAuth } from './auth/AuthContext';
+import { AlertasLimiaresPage } from './pages/alertas/AlertasLimiaresPage';
+import { AlertasPage } from './pages/alertas/AlertasPage';
 import { ApisPage } from './pages/ApisPage';
 import { AuditoriaPage } from './pages/AuditoriaPage';
 import { BaseCorretorCadastroPage } from './pages/baseCorretores/BaseCorretorCadastroPage';
@@ -95,6 +97,10 @@ function AppRoutes() {
   if (location.pathname === '/auditoria' || location.pathname === '/auditoria/') {
     return <AuditoriaPage />;
   }
+
+  const alertasPath = location.pathname.replace(/\/+$/, '');
+  if (alertasPath === '/alertas') return <AlertasPage />;
+  if (alertasPath === '/alertas/limiares') return <AlertasLimiaresPage />;
 
   if (location.pathname === '/apis' || location.pathname.startsWith('/apis/')) {
     return <ApisPage />;

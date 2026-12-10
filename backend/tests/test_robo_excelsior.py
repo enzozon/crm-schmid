@@ -71,6 +71,8 @@ class Falsa(ThreadingHTTPServer):
     chamadas: list[str]
     # depois de "Finalizar" (017j): sucesso, timeout (responde tarde demais) ou erro
     cenario: str
+    # SUSEP recusa o documento: o site não abre sessão nem vai para a etapa 2
+    susep_invalida: bool
 
 
 class Manipulador(SimpleHTTPRequestHandler):
@@ -95,7 +97,7 @@ class Manipulador(SimpleHTTPRequestHandler):
             nome = self.server.nome_assessoria if cnpj == ASSESSORIA else "Nome Ficticio Ltda"
             resposta = {"nome": nome}
         elif rota == "susep-cnpj":
-            resposta = {"susep": "FICT-0001"}
+            resposta = {"susep": "FICT-0001", "invalido": self.server.susep_invalida}
         elif rota == "submit":
             if self.server.cenario == "timeout":
                 time.sleep(3)
@@ -115,6 +117,7 @@ def falsa() -> Iterator[Falsa]:
     servidor = Falsa(("127.0.0.1", 0), Manipulador)
     servidor.cadastrados, servidor.nome_assessoria, servidor.chamadas = set(), "Assessoria F", []
     servidor.cenario = "sucesso"
+    servidor.susep_invalida = False
     fio = threading.Thread(target=servidor.serve_forever, daemon=True)
     fio.start()
     yield servidor
@@ -223,6 +226,8 @@ def test_fluxo_feliz_para_antes_de_finalizar(
     assert campos["especialidades"] == ["esp_res_51"] and campos["termos"] is True
     assert campos["uf"] == "ES" and campos["contato_tipo"] == "comercial"
     assert campos["razao_social"] and campos["whatsapp"] == pedido()["whatsapp"]
+    # razão social e SUSEP vêm do site (somente leitura): o robô não sobrescreve
+    assert campos["razao_social"] == "Nome Ficticio Ltda" and campos["susep"] == "FICT-0001"
     assert campos["conheceu"] == ["Indicação"] and campos["sem_rede_social"] is True
     assert campos["redes_sociais"] == [] and campos["outras_seguradoras"] == ""
     dados = _owner(
@@ -271,6 +276,17 @@ def test_nome_da_assessoria_vazio_vai_para_revisao(
     assert rodar_navegador(owner_engine, falsa) == "revisao_manual"
     linha = execucao(owner_engine)
     assert linha["motivo"] == "assessoria_nome_vazio" and linha["previa"] is None
+
+
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
+def test_sem_etapa2_automatica_vai_para_revisao(
+    disparado: str, falsa: Falsa, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(robo, "TIMEOUT_MS", 1500)
+    falsa.susep_invalida = True
+    assert rodar_navegador(owner_engine, falsa) == "revisao_manual"
+    assert execucao(owner_engine)["motivo"] == "segunda_etapa_nao_abriu"
 
 
 @pytest.mark.navegador

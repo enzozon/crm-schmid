@@ -192,7 +192,7 @@ ORDER BY total DESC, motivo, s.seguradora
 """
 
 SEM_PRODUCAO = """
-SELECT count(*) AS total
+SELECT c.tenant_id, c.id
   FROM corretores c
  WHERE c.tenant_id = app_current_tenant()
    AND c.anonimizado_em IS NULL
@@ -271,7 +271,9 @@ def consultar(db: Session, filtros: s.FiltrosDashboard, papel: str) -> s.Dashboa
             "tempo_ate_envio": {"geral": geral, "por_seguradora": por_seguradora},
             "tempo_por_etapa": linhas(db, ETAPAS, **params),
             "parados": {"total": sum(linha["total"] for linha in parados), "itens": parados},
-            "corretoras_sem_producao": linhas(db, SEM_PRODUCAO, hoje=hoje(), **params)[0],
+            "corretoras_sem_producao": linhas(
+                db, f"SELECT count(*) AS total FROM ({SEM_PRODUCAO}) c", hoje=hoje(), **params
+            )[0],
             "motivos_recusa": linhas(db, RECUSAS, **params),
             "pendencias_documento": linhas(db, DOCUMENTOS, **params)
             if papel != "comercial"

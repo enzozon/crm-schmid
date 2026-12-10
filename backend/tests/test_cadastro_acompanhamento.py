@@ -29,8 +29,9 @@ def test_matriz_agrupa_pares_filtra_e_isola(
         assert len(dados["seguradoras"]) == 13
         assert "bradesco" in dados["seguradoras"]
         assert dados["total"] == 2
-        assert all(linha["cnpj_mascarado"] != CNPJ_A for linha in dados["itens"])
+        assert CNPJ_A in {linha["cnpj"] for linha in dados["itens"]}  # completo (pedido do usuário)
         linha = next(x for x in dados["itens"] if x["pedido_id"] == str(cadastro[0]))
+        assert linha["sem_producao"] is False
         assert linha["pares"]["excelsior"] == {
             "par_id": str(cadastro[1]),
             "status": "documentacao_incompleta",
@@ -65,6 +66,7 @@ def test_matriz_agrupa_pares_filtra_e_isola(
         comercial = cliente.get(URL).json()
         assert comercial["total"] == 1
         assert comercial["itens"][0]["razao_social"] == "Duplicada fictícia"
+        assert comercial["itens"][0]["sem_producao"] is True
         assert {x["id"] for x in comercial["comerciais"]} == {str(equipe["comercial"].id)}
 
         entrar(cliente, equipe["comercial_b"])
@@ -73,6 +75,7 @@ def test_matriz_agrupa_pares_filtra_e_isola(
         entrar(cliente, equipe["gestor_t2"])
         outro = cliente.get(URL).json()
         assert [x["razao_social"] for x in outro["itens"]] == ["Outro tenant fictício"]
+        assert outro["itens"][0]["sem_producao"] is True
         assert outro["totais_por_seguradora"] == [
             {"seguradora": "axa", "status": "concluido", "total": 1}
         ]

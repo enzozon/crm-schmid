@@ -42,6 +42,26 @@ Content-Type: application/json
 {"itens": [], "total": 1}
 ```
 
+### GET /cadastros/acompanhamento
+
+Lista as linhas da matriz com os pares por seguradora, os totais por
+seguradora e estado e as opções de filtro por comercial.
+
+**Acesso.** `gestor`, `administrativo` e `comercial`. O comercial vê a própria carteira.
+
+**Filtros.** Aceita os filtros de `/cadastros/pares`, além de `dias_parado`
+(inteiro de 1 a 3650) e `comercial` (UUID). A página contém até 50 linhas.
+
+**Resposta.** `200` com `itens`, `total`, `seguradoras`,
+`totais_por_seguradora` e `comerciais`. Cada item tem `pedido_id`,
+`razao_social`, `cnpj` (completo, só dígitos), `comercial`, `pares` e `sem_producao`.
+O booleano `sem_producao` segue o critério do cartão “Sem produção”.
+A corretora vinculada deve ter parceria vigente, cadastro concluído
+e nenhuma apólice em importações ativas cuja competência intersecte os
+últimos 30 dias. O filtro de seguradora também restringe os cadastros concluídos elegíveis.
+
+**Erros.** `401`, `403` ou `422`.
+
 ### GET /cadastros/pedidos/{id}
 
 Mostra os detalhes do pedido dentro do escopo da conta.

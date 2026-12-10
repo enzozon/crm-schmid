@@ -565,6 +565,15 @@ button.acomp-legenda-chip:hover {
   flex-wrap: wrap;
 }
 
+.acomp-selo-sem-producao {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--st-pendente-bg);
+  color: var(--st-pendente-fg);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
 .acomp-progresso {
   padding: 8px 9px;
   border-right: 1px solid var(--border-subtle);
