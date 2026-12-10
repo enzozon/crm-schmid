@@ -70,7 +70,8 @@ class PedidoRobo(BaseModel):
 
 
 def orientacao(codigo: str, robo: Robo) -> Orientacao:
-    return CATALOGO.get(codigo) or Orientacao(
+    guia = CATALOGO.get(f"{robo}.{codigo}") or CATALOGO.get(codigo)
+    return guia or Orientacao(
         robo=robo,
         tipo="tecnico",
         titulo=codigo,

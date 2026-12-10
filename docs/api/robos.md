@@ -14,7 +14,7 @@ Gestor e administrativo consultam a orientação para um erro de execução, can
 
 ### GET /robos/catalogo
 
-Usuários internos autenticados consultam o dicionário de códigos com robô, tipo, título, descrição e orientação de correção.
+Usuários internos autenticados consultam o dicionário de códigos com robô, tipo, título, descrição e orientação de correção. As chaves `excelsior.seletor` e `excelsior.timeout` distinguem as orientações da Excelsior das entradas históricas do Bradesco. Os eventos continuam usando os códigos `seletor` e `timeout`. O código `site_fora` indica falha de rede ou resposta HTTP 5xx da Excelsior.
 
 ### POST /robos/{robo}/pedidos
 

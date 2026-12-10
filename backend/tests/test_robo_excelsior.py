@@ -84,6 +84,12 @@ class Manipulador(SimpleHTTPRequestHandler):
     def log_message(self, *args: Any) -> None:
         pass
 
+    def do_GET(self) -> None:
+        if self.server.cenario == "site_fora":
+            self.send_error(503)
+        else:
+            super().do_GET()
+
     def do_POST(self) -> None:
         tamanho = int(self.headers.get("Content-Length") or 0)
         corpo = json.loads(self.rfile.read(tamanho) or b"{}")
@@ -291,7 +297,7 @@ def test_sem_etapa2_automatica_vai_para_revisao(
 
 @pytest.mark.navegador
 @pytest.mark.usefixtures("chromium")
-def test_tela_diferente_vai_para_revisao(
+def test_especialidade_ausente_classifica_seletor(
     disparado: str, falsa: Falsa, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(robo, "TIMEOUT_MS", 1500)
@@ -301,7 +307,27 @@ def test_tela_diferente_vai_para_revisao(
         f=json.dumps(FIXOS | {"especialidades": ["esp_res_99"]}),
     )
     assert rodar_navegador(owner_engine, falsa) == "revisao_manual"
-    assert execucao(owner_engine)["motivo"] == "tela"
+    assert execucao(owner_engine)["motivo"] == "seletor"
+
+
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
+@pytest.mark.parametrize("cenario", ["timeout", "site_fora"])
+def test_falhas_tecnicas_no_preparo(
+    disparado: str,
+    falsa: Falsa,
+    owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    cenario: str,
+) -> None:
+    falsa.cenario = cenario
+    monkeypatch.setattr(robo, "TIMEOUT_MS", 1500)
+    url = url_da(falsa) + "?cenario=" + cenario
+    assert (
+        robo.processar_um(owner_engine, robo.preencher_no_navegador(url, "test"))
+        == "revisao_manual"
+    )
+    assert execucao(owner_engine)["motivo"] == cenario
 
 
 @pytest.mark.navegador

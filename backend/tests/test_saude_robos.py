@@ -12,6 +12,7 @@ from sqlalchemy import Engine, text
 from app.robos import canario, excelsior
 from app.robos.batimento import bater
 from app.robos.catalogo import CATALOGO
+from app.robos.rotas import orientacao
 from tests.test_producao_db import Pessoa, entrar
 from tests.test_producao_db import equipe as equipe
 from tests.test_publico_documentos import interno
@@ -42,6 +43,15 @@ def test_catalogo_cobre_paradas_e_categorias() -> None:
     codigos.update(re.findall(r"(?:\) echo |motivo=|abrir_issue )([a-z_]+)", shell))
     codigos.discard("ok")
     assert codigos - set(CATALOGO) == set()
+
+
+def test_orientacoes_tecnicas_distinguem_robos() -> None:
+    for codigo in ("seletor", "timeout", "site_fora"):
+        guia = orientacao(codigo, "excelsior")
+        assert (guia.robo, guia.tipo) == ("excelsior", "tecnico")
+        assert guia.como_corrigir != "Sem orientação cadastrada."
+    for codigo in ("seletor", "timeout"):
+        assert orientacao(codigo, "bradesco").robo == "bradesco"
 
 
 def test_estado_e_limites(

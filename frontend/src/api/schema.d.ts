@@ -2484,6 +2484,7 @@ export interface components {
         };
         /** CelulaAcompanhamento */
         CelulaAcompanhamento: {
+            robo: components["schemas"]["PontoRobo"] | null;
             /**
              * Par Id
              * Format: uuid
@@ -5124,6 +5125,16 @@ export interface components {
             docs_recusados: number;
             /** Docs Quarentena */
             docs_quarentena: number;
+        };
+        /** PontoRobo */
+        PontoRobo: {
+            /**
+             * Situacao
+             * @enum {string}
+             */
+            situacao: "pendente" | "rodando" | "previa_pronta" | "revisao_manual" | "erro" | "enviado";
+            /** Motivo */
+            motivo: string | null;
         };
         /** PreviaImportacao */
         PreviaImportacao: {

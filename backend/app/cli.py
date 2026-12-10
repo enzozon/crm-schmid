@@ -985,7 +985,9 @@ def main(argv: list[str] | None = None) -> int:
     catalogo.add_argument("codigo", choices=CATALOGO)
     batimento = comandos.add_parser("robo-bater", help="registra o fim de um ciclo do timer")
     batimento.add_argument("robo", choices=["bradesco", "backup"])
-    batimento.add_argument("resultado", choices=["ok", "erro", *CATALOGO])
+    batimento.add_argument(
+        "resultado", choices=["ok", "erro", *(c for c in CATALOGO if "." not in c)]
+    )
     finalizar.add_argument("--resumo", required=True, type=Path)
     for nome, (_, _, ajuda) in ROTINAS.items():
         comandos.add_parser(nome, help=ajuda)

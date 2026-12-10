@@ -274,5 +274,10 @@ $("#btnFinalizar").addEventListener("click", async () => {
   }
 });
 </script>
+<script>
+if (new URLSearchParams(location.search).get('cenario') === 'timeout') {
+  document.querySelector('[name="contatos[1][nome]"]').disabled = true;
+}
+</script>
 </body>
 </html>

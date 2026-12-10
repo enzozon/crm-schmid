@@ -9,6 +9,7 @@ from tests.conftest import novo_cliente
 from tests.test_cadastro_api import cadastro as cadastro
 from tests.test_cadastro_dashboard_api import painel as painel
 from tests.test_cadastro_db import CNPJ_A, cnpj_ficticio
+from tests.test_carteira_db import contexto
 from tests.test_producao_api import entrar
 from tests.test_producao_db import Pessoa
 from tests.test_producao_db import equipe as equipe
@@ -36,6 +37,7 @@ def test_matriz_agrupa_pares_filtra_e_isola(
             "par_id": str(cadastro[1]),
             "status": "documentacao_incompleta",
             "dias_no_status": 0,
+            "robo": None,
         }
         assert {"seguradora": "axa", "status": "concluido", "total": 1} in dados[
             "totais_por_seguradora"
@@ -123,3 +125,30 @@ def test_paginacao_conta_pedidos_e_preserva_totais(
             {"seguradora": "excelsior", "status": "pendente", "total": 51},
         ]
     )
+
+
+def test_ponto_robo_respeita_carteira_e_tenant(
+    cadastro: tuple[UUID, UUID], app_engine: Engine, owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    pedido, par = cadastro
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE pedidos_cadastro SET responsavel_id = :dono WHERE id = :pedido"),
+            {"dono": equipe["comercial"].id, "pedido": pedido},
+        )
+        conn.execute(
+            text("""INSERT INTO robo_execucoes (tenant_id, par_id, situacao, motivo, criado_em)
+                VALUES (:t, :par, 'erro', 'tela', now() - interval '1 day'),
+                       (:t, :par, 'revisao_manual', 'timeout', now())"""),
+            {"t": equipe["comercial"].tenant, "par": par},
+        )
+    esperado = {"situacao": "revisao_manual", "motivo": "timeout"}
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["comercial"])
+        assert cliente.get(URL).json()["itens"][0]["pares"]["excelsior"]["robo"] == esperado
+    for papel in ("gestor", "administrativo", "comercial", "comercial_b", "gestor_t2"):
+        with app_engine.begin() as conn:
+            pessoa = equipe[papel]
+            contexto(conn, pessoa.tenant, pessoa.token)
+            ponto = conn.scalar(text("SELECT cadastro_ponto_robo(:par)"), {"par": par})
+            assert ponto == (None if papel in ("comercial_b", "gestor_t2") else esperado)
