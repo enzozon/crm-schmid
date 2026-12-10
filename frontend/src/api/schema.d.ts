@@ -1859,6 +1859,172 @@ export interface paths {
         patch: operations["alterar_configuracao_metas_configuracao_patch"];
         trace?: never;
     };
+    "/ponto/marcacoes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Marcar */
+        post: operations["marcar_ponto_marcacoes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ponto/correcoes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Corrigir */
+        post: operations["corrigir_ponto_correcoes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ponto/presenca": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Presenca */
+        get: operations["presenca_ponto_presenca_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ponto/banco": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Banco */
+        get: operations["banco_ponto_banco_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ponto/participantes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Participantes
+         * @description Editor: ativos e ex-participantes dos últimos 5 anos; demais: só a própria pessoa.
+         */
+        get: operations["participantes_ponto_participantes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ponto/eventos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Eventos */
+        get: operations["eventos_ponto_eventos_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ponto/exportacao": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Exportacao
+         * @description Em memória (no-store). Sem membro_id: o editor exporta toda a equipe visível.
+         */
+        get: operations["exportacao_ponto_exportacao_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ponto/fechamentos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Listar Fechamentos */
+        get: operations["listar_fechamentos_ponto_fechamentos_get"];
+        put?: never;
+        /**
+         * Enviar Fechamento
+         * @description Emite (ou reaproveita, se a projeção não mudou) a revisão do espelho de M.
+         */
+        post: operations["enviar_fechamento_ponto_fechamentos_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ponto/fechamentos/{fechamento_id}/aceite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Aceitar Fechamento
+         * @description Titular (inclusive ex-participante) aceita a revisão vigente pela sessão do CRM.
+         */
+        post: operations["aceitar_fechamento_ponto_fechamentos__fechamento_id__aceite_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/publico/cnpj/{cnpj}": {
         parameters: {
             query?: never;
@@ -2398,6 +2564,18 @@ export interface components {
             pix_tipo: string | null;
             /** Pix Chave */
             pix_chave: string | null;
+        };
+        /** Banco */
+        Banco: {
+            /**
+             * Membro Id
+             * Format: uuid
+             */
+            membro_id: string;
+            /** Saldo Atual */
+            saldo_atual: number;
+            /** Semanas */
+            semanas: components["schemas"]["Semana"][];
         };
         /** Body_carregar_producao_importacoes_post */
         Body_carregar_producao_importacoes_post: {
@@ -3162,6 +3340,39 @@ export interface components {
             /** Token */
             token: string;
         };
+        /**
+         * Correcao
+         * @description Lançamento manual (sem jornada_id) ou correção de uma jornada, só pelo editor.
+         */
+        Correcao: {
+            /** Request Id */
+            request_id: string;
+            /**
+             * Membro Id
+             * Format: uuid
+             */
+            membro_id: string;
+            /** Jornada Id */
+            jornada_id?: string | null;
+            /** Versao Esperada */
+            versao_esperada?: number | null;
+            /**
+             * Entrada Em
+             * Format: date-time
+             */
+            entrada_em: string;
+            /** Almoco Saida Em */
+            almoco_saida_em?: string | null;
+            /** Almoco Volta Em */
+            almoco_volta_em?: string | null;
+            /**
+             * Saida Em
+             * Format: date-time
+             */
+            saida_em: string;
+            /** Justificativa */
+            justificativa: string;
+        };
         /** Corretor */
         Corretor: {
             /**
@@ -3579,6 +3790,20 @@ export interface components {
             /** Seletores Falhos */
             seletores_falhos: string[] | null;
         };
+        /** Dia */
+        Dia: {
+            /**
+             * Data
+             * Format: date
+             */
+            data: string;
+            /** Util */
+            util: boolean;
+            /** Vigente */
+            vigente: boolean;
+            /** Segundos */
+            segundos: number;
+        };
         /**
          * DivergenciaIA
          * @description motivo: diferente (do digitado), antiga (IM > 180 dias), vencido ou ilegivel.
@@ -3832,7 +4057,7 @@ export interface components {
             carencia_ate?: string | null;
         };
         /** Evento */
-        Evento: {
+        "Evento-Input": {
             /**
              * Tipo
              * @enum {string}
@@ -3840,6 +4065,44 @@ export interface components {
             tipo: "abriu_landing" | "comecou_cadastro" | "enviou_cadastro";
             /** Utm Source */
             utm_source?: string | null;
+        };
+        /** Evento */
+        "Evento-Output": {
+            /** Id */
+            id: number;
+            /**
+             * Jornada Id
+             * Format: uuid
+             */
+            jornada_id: string;
+            /**
+             * Data Trabalho
+             * Format: date
+             */
+            data_trabalho: string;
+            /** Acao */
+            acao: string;
+            /** Versao */
+            versao: number;
+            /** Origem */
+            origem: string;
+            /** Ator Id */
+            ator_id: string | null;
+            /** Motivo */
+            motivo: string | null;
+            /** Antes */
+            antes: {
+                [key: string]: unknown;
+            } | null;
+            /** Depois */
+            depois: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Em
+             * Format: date-time
+             */
+            em: string;
         };
         /** EvolucaoPonto */
         EvolucaoPonto: {
@@ -3958,6 +4221,43 @@ export interface components {
              * Format: date-time
              */
             criado_em: string;
+        };
+        /** Fechamento */
+        Fechamento: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Membro Id */
+            membro_id: string | null;
+            /** Competencia */
+            competencia: string;
+            /** Revisao */
+            revisao: number;
+            /** Origem */
+            origem: string;
+            /** Documento */
+            documento: {
+                [key: string]: unknown;
+            };
+            /** Segundos Trabalhados */
+            segundos_trabalhados: number;
+            /** Saldo Semanal Segundos */
+            saldo_semanal_segundos: number;
+            /**
+             * Solicitado Em
+             * Format: date-time
+             */
+            solicitado_em: string;
+            /** Assinado Por */
+            assinado_por: string | null;
+            /** Assinado Em */
+            assinado_em: string | null;
+            /** Reaberto Em */
+            reaberto_em: string | null;
+            /** Vigente */
+            vigente: boolean;
         };
         /** Ficha */
         Ficha: {
@@ -4426,6 +4726,47 @@ export interface components {
             /** Pre Aprovado */
             pre_aprovado: boolean;
         };
+        /** Jornada */
+        Jornada: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Membro Id
+             * Format: uuid
+             */
+            membro_id: string;
+            /**
+             * Data Trabalho
+             * Format: date
+             */
+            data_trabalho: string;
+            /**
+             * Entrada Em
+             * Format: date-time
+             */
+            entrada_em: string;
+            /** Almoco Saida Em */
+            almoco_saida_em: string | null;
+            /** Almoco Volta Em */
+            almoco_volta_em: string | null;
+            /** Saida Em */
+            saida_em: string | null;
+            /** Versao */
+            versao: number;
+            /** Origem */
+            origem: string;
+            /** Justificativa */
+            justificativa: string | null;
+            /** Aberta */
+            aberta: boolean;
+            /** Estourada */
+            estourada: boolean;
+            /** Segundos */
+            segundos: number | null;
+        };
         /** KpiProdutoPortal */
         KpiProdutoPortal: {
             /** Produto */
@@ -4707,6 +5048,18 @@ export interface components {
             aplicados: number;
             /** Erros */
             erros: components["schemas"]["ErroLote"][];
+        };
+        /** Marcacao */
+        Marcacao: {
+            /**
+             * Acao
+             * @enum {string}
+             */
+            acao: "entrada" | "saida_almoco" | "volta_almoco" | "saida";
+            /** Request Id */
+            request_id: string;
+            /** Versao Esperada */
+            versao_esperada?: number | null;
         };
         /** MeOut */
         MeOut: {
@@ -5056,6 +5409,24 @@ export interface components {
             /** Acumulado Pct */
             acumulado_pct: number;
         };
+        /** Participante */
+        Participante: {
+            /**
+             * Membro Id
+             * Format: uuid
+             */
+            membro_id: string;
+            /** Nome */
+            nome: string;
+            /** Active From */
+            active_from: string | null;
+            /** Active Until */
+            active_until: string | null;
+            /** Ativo */
+            ativo: boolean;
+            /** Pendentes */
+            pendentes: number;
+        };
         /** Pedido */
         Pedido: {
             /**
@@ -5215,6 +5586,16 @@ export interface components {
             /** Rascunho Token */
             rascunho_token?: string | null;
         };
+        /** PedidoFechamento */
+        PedidoFechamento: {
+            /**
+             * Membro Id
+             * Format: uuid
+             */
+            membro_id: string;
+            /** Competencia */
+            competencia: string;
+        };
         /** PedidoRobo */
         PedidoRobo: {
             /**
@@ -5264,6 +5645,20 @@ export interface components {
             situacao: "pendente" | "rodando" | "previa_pronta" | "revisao_manual" | "erro" | "enviado";
             /** Motivo */
             motivo: string | null;
+        };
+        /** Presenca */
+        Presenca: {
+            /**
+             * Membro Id
+             * Format: uuid
+             */
+            membro_id: string;
+            /** Jornadas */
+            jornadas: components["schemas"]["Jornada"][];
+            /** Referencias */
+            referencias: components["schemas"]["Referencia"][];
+            /** Pendentes */
+            pendentes: number;
         };
         /** PreviaImportacao */
         PreviaImportacao: {
@@ -5456,6 +5851,22 @@ export interface components {
              * Format: date
              */
             referencia: string;
+        };
+        /** Referencia */
+        Referencia: {
+            /**
+             * Data
+             * Format: date
+             */
+            data: string;
+            /** Entrada */
+            entrada: string;
+            /** Almoco Saida */
+            almoco_saida: string | null;
+            /** Almoco Volta */
+            almoco_volta: string | null;
+            /** Saida */
+            saida: string;
         };
         /** ReferenciaItem */
         ReferenciaItem: {
@@ -5685,6 +6096,31 @@ export interface components {
             mapa: components["schemas"]["RefPortal"][];
             /** Premio */
             premio: components["schemas"]["CompetenciaPortal"][];
+        };
+        /** Semana */
+        Semana: {
+            /**
+             * Semana
+             * Format: date
+             */
+            semana: string;
+            /**
+             * Fim
+             * Format: date
+             */
+            fim: string;
+            /** Trabalhado */
+            trabalhado: number;
+            /** Esperado */
+            esperado: number;
+            /** Delta */
+            delta: number;
+            /** Saldo Abertura */
+            saldo_abertura: number;
+            /** Saldo Final */
+            saldo_final: number;
+            /** Dias */
+            dias: components["schemas"]["Dia"][];
         };
         /** SituacaoFicha */
         SituacaoFicha: {
@@ -12005,6 +12441,529 @@ export interface operations {
             };
         };
     };
+    marcar_ponto_marcacoes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Marcacao"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Jornada"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    corrigir_ponto_correcoes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Correcao"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Jornada"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    presenca_ponto_presenca_get: {
+        parameters: {
+            query?: {
+                membro_id?: string | null;
+                de?: string | null;
+                ate?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Presenca"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    banco_ponto_banco_get: {
+        parameters: {
+            query?: {
+                membro_id?: string | null;
+                de?: string | null;
+                ate?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Banco"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    participantes_ponto_participantes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Participante"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    eventos_ponto_eventos_get: {
+        parameters: {
+            query?: {
+                membro_id?: string | null;
+                jornada_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Evento-Output"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    exportacao_ponto_exportacao_get: {
+        parameters: {
+            query: {
+                ano: number;
+                mes: number;
+                membro_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": unknown;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listar_fechamentos_ponto_fechamentos_get: {
+        parameters: {
+            query?: {
+                membro_id?: string | null;
+                competencia?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fechamento"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    enviar_fechamento_ponto_fechamentos_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PedidoFechamento"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fechamento"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    aceitar_fechamento_ponto_fechamentos__fechamento_id__aceite_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fechamento_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fechamento"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     autopreencher_publico_cnpj__cnpj__get: {
         parameters: {
             query?: never;
@@ -12161,7 +13120,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Evento"];
+                "application/json": components["schemas"]["Evento-Input"];
             };
         };
         responses: {
