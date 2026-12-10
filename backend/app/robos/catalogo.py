@@ -30,6 +30,20 @@ CATALOGO = {
         "A Excelsior diz que o CNPJ já tem cadastro; o robô parou sem alterar nada.",
         "Confira o cadastro existente com a seguradora.",
     ),
+    "segunda_etapa_nao_abriu": _item(
+        "excelsior",
+        "dado",
+        "Etapa 2 não abriu",
+        "Depois do CNPJ o site não foi sozinho para a etapa 2 (a SUSEP pode ter recusado).",
+        "Confira o CNPJ e a SUSEP da corretora e gere uma nova prévia; se repetir, rode o canário.",
+    ),
+    "segunda_etapa_incompleta": _item(
+        "excelsior",
+        "dado",
+        "Etapa 2 incompleta",
+        'O site não liberou "Próximo" na etapa 2: algum campo obrigatório ficou vazio ou inválido.',
+        "Confira telefone, e-mail, seguradoras e valores fixos do robô e gere uma nova prévia.",
+    ),
     "modo_atualizar": _item(
         "excelsior",
         "bloqueio",

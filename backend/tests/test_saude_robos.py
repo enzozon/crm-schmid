@@ -30,8 +30,12 @@ def test_catalogo_cobre_paradas_e_categorias() -> None:
         arvore = ast.parse((RAIZ / f"backend/app/robos/{nome}.py").read_text())
         for no in ast.walk(arvore):
             if isinstance(no, ast.Call) and isinstance(no.func, ast.Name):
-                if no.func.id in ("Parada", "Indeterminado"):
+                if no.func.id == "_avancar":  # repassa o motivo para Parada
+                    codigos.add(no.args[-1].value)  # type: ignore[attr-defined]
+                elif no.func.id in ("Parada", "Indeterminado"):
                     codigo = no.args[-1]
+                    if isinstance(codigo, ast.Name) and codigo.id == "motivo":
+                        continue  # só dentro de _avancar, coberto acima
                     assert isinstance(codigo, ast.Constant)
                     codigos.add(codigo.value)
     shell = (RAIZ / "deploy/local/bradesco.sh").read_text()
