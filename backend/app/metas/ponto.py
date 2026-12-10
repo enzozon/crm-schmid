@@ -1,7 +1,7 @@
 """/ponto (spec 021c): batidas com teto de 16 h, correção pelo editor, banco de horas encadeado,
 exportação XLSX sanitizada e espelho mensal com aceite do titular.
 
-Identidade só pelo banco (app_current_usuario / app_current_editor_metas). A RLS (0040) já
+Identidade só pelo banco (app_current_usuario / app_current_editor_metas). A RLS (0039) já
 limita tudo a titular ou editor; aqui ficam os 403 de perfil e os 404 por ID. Escritas de um
 membro são serializadas por ponto_lock e deduplicadas por (ator, request_id)."""
 
@@ -53,7 +53,7 @@ _COLUNA = {
     "saida": "saida_em",
 }
 
-# Segundos trabalhados de uma jornada fechada (igual a ponto_semanas, 0040).
+# Segundos trabalhados de uma jornada fechada (igual a ponto_semanas, 0039).
 _SEGUNDOS = (
     "CASE WHEN j.saida_em IS NULL THEN NULL ELSE greatest(0,"
     " extract(epoch FROM j.saida_em - j.entrada_em)::bigint"

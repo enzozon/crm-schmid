@@ -1,6 +1,6 @@
 """Metas C3: ponto, banco de horas, espelho mensal e anonimização (spec 021c, #193)
 
-Revision ID: 0040
+Revision ID: 0039
 Revises: 0038
 Create Date: 2026-12-10
 
@@ -22,7 +22,7 @@ Create Date: 2026-12-10
 
 from alembic import op
 
-revision = "0040"
+revision = "0039"
 down_revision = "0038"
 branch_labels = None
 depends_on = None
