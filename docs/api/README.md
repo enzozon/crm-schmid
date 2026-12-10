@@ -45,6 +45,11 @@ Os limites abaixo são por minuto. O limite global conta as chamadas atendidas p
 | Ler complementação | 20 | — | — | — |
 | Gravar complementação | 5 | — | 30 | `completar` |
 | Enviar documento | 20 | — | 120 | `documento` |
+| Criar rascunho | 5 | — | 60 | `rascunho` |
+| Salvar rascunho | 30 | — | 600 | — |
+| Ler rascunho | 20 | — | 300 | — |
+| Descartar rascunho | 10 | — | 120 | — |
+| Funil | 60 | — | 1200 | — |
 
 Os POSTs públicos de JSON aceitam até 8 KiB. O envio de documentos trabalha com os bytes do arquivo e tem limite de 10 MiB.
 

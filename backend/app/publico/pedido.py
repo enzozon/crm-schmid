@@ -63,6 +63,8 @@ class PedidoEntrada(Fechado):
     seguradoras: Annotated[list[Codigo], Field(min_length=1, max_length=30)]
     bancario: Bancario
     aceite: Aceite
+    # spec 020, regra 7: string livre; token corrompido não pode falhar o pedido
+    rascunho_token: str | None = None
 
 
 class PedidoCriado(BaseModel):

@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
@@ -21,6 +21,7 @@ from app.corretores.schemas import cnpj_valido
 from app.publico import cep as consulta_cep
 from app.publico import cnpj as consulta_cnpj
 from app.publico import documentos as docs
+from app.publico import rascunho
 from app.publico.aceite import TERMO_VERSAO, sha256_aceite
 from app.publico.config import get_publico_settings
 from app.publico.db import sessao_publico
@@ -62,6 +63,16 @@ LIMITES = {
     "completar_global": Limite(30, MINUTO),
     "documento_ip": Limite(20, MINUTO),
     "documento_global": Limite(120, MINUTO),
+    "rascunho_ip": Limite(5, MINUTO),
+    "rascunho_global": Limite(60, MINUTO),
+    "salvar_ip": Limite(30, MINUTO),
+    "salvar_global": Limite(600, MINUTO),
+    "ler_ip": Limite(20, MINUTO),
+    "ler_global": Limite(300, MINUTO),
+    "descartar_ip": Limite(10, MINUTO),
+    "descartar_global": Limite(120, MINUTO),
+    "funil_ip": Limite(60, MINUTO),
+    "funil_global": Limite(1200, MINUTO),
 }
 
 
@@ -224,12 +235,14 @@ def criar_pedido(request: Request, db: SessaoPublico, pedido: PedidoEntrada) -> 
     # a função grava esta versão só se ainda for a vigente (mesmo snapshot da validação)
     escolhidas = set(pedido.seguradoras)
     versoes = {str(r["seguradora"]): r["versao"] for r in linhas if r["seguradora"] in escolhidas}
-    dados = pedido.model_dump() | {"requisitos_versao": versoes}
+    # spec 020, regra 7: o token do rascunho só vincula; nunca entra no jsonb do pedido
+    dados = pedido.model_dump(exclude={"rascunho_token"}) | {"requisitos_versao": versoes}
+    rascunho_hash = hash_token(pedido.rascunho_token) if pedido.rascunho_token else None
     token, token_hash = novo_token()
     with erros_publico():
         protocolo = db.execute(
-            text("SELECT publico_criar_pedido(CAST(:d AS jsonb), :h)"),
-            {"d": json.dumps(dados), "h": token_hash},
+            text("SELECT publico_criar_pedido(CAST(:d AS jsonb), :h, :r)"),
+            {"d": json.dumps(dados), "h": token_hash, "r": rascunho_hash},
         ).scalar_one()
         db.commit()  # antes de devolver o token: link de pedido não gravado não sai
     return PedidoCriado(protocolo=protocolo, token=token)
@@ -346,3 +359,116 @@ async def enviar_documento(
         final.unlink(missing_ok=True)  # banco e disco reconciliados: recusado = nada gravado
         raise
     return DocumentoEnviado(id=id_)
+
+
+# --- spec 020: rascunho do cadastro (token de sessão) e funil por etapa ---
+
+
+@router.post("/rascunhos", status_code=201, responses={403: {}, 413: {}, 422: {}})
+def criar_rascunho(
+    request: Request, db: SessaoPublico, entrada: rascunho.RascunhoCriar
+) -> rascunho.RascunhoCriado:
+    """Regra 1: só depois do aviso aceito, com versão e hash do texto canônico do servidor."""
+    ip = ip_publico(request)
+    exigir(LIMITES["rascunho_ip"], ip)
+    dados = rascunho.validar_dados(entrada.dados, criar=True)
+    if (
+        entrada.aviso_versao != rascunho.AVISO_RASCUNHO_VERSAO
+        or entrada.aviso_hash != rascunho.sha256_aviso()
+    ):
+        raise HTTPException(422, detail={"campo": "aviso"})
+    validar_turnstile(request, "rascunho", ip)
+    exigir(LIMITES["rascunho_global"], "*")
+    token, token_hash = novo_token()
+    with erros_publico():
+        db.execute(
+            text("SELECT publico_rascunho_criar(:h, CAST(:d AS jsonb), :v, :a)"),
+            {
+                "h": token_hash,
+                "d": json.dumps(dados),
+                "v": entrada.aviso_versao,
+                "a": bytes.fromhex(entrada.aviso_hash),
+            },
+        )
+        db.commit()  # antes de devolver o token
+    return rascunho.RascunhoCriado(token=token)
+
+
+@router.post("/rascunhos/salvar", status_code=204, responses={403: {}, 413: {}, 422: {}})
+def salvar_rascunho(request: Request, db: SessaoPublico, entrada: rascunho.RascunhoSalvar) -> None:
+    """Regras 2 e 3: grava a etapa concluída; sem Turnstile (o token autentica a sessão)."""
+    exigir(LIMITES["salvar_ip"], ip_publico(request))
+    exigir(LIMITES["salvar_global"], "*")
+    dados = rascunho.validar_dados(entrada.dados)
+    with erros_publico():
+        db.execute(
+            text("SELECT publico_rascunho_salvar(:h, :e, CAST(:d AS jsonb))"),
+            {"h": hash_token(entrada.token), "e": entrada.etapa, "d": json.dumps(dados)},
+        )
+        db.commit()
+
+
+@router.post("/rascunhos/ler", responses={403: {}, 413: {}, 422: {}})
+def ler_rascunho(
+    request: Request, db: SessaoPublico, entrada: rascunho.RascunhoToken
+) -> rascunho.RascunhoLido:
+    """Única resposta com dado: só para quem tem o token."""
+    exigir(LIMITES["ler_ip"], ip_publico(request))
+    exigir(LIMITES["ler_global"], "*")
+    with erros_publico():
+        lido = db.execute(
+            text("SELECT publico_rascunho_ler(:h)"), {"h": hash_token(entrada.token)}
+        ).scalar_one()
+    return rascunho.RascunhoLido.model_validate(lido)
+
+
+@router.post("/rascunhos/descartar", status_code=204, responses={403: {}, 413: {}})
+def descartar_rascunho(
+    request: Request, db: SessaoPublico, entrada: rascunho.RascunhoDescartar
+) -> None:
+    """Regra 13 (D-20-10): apaga o rascunho e o histórico; igual se o token não existe."""
+    exigir(LIMITES["descartar_ip"], ip_publico(request))
+    exigir(LIMITES["descartar_global"], "*")
+    with erros_publico():
+        db.execute(text("SELECT publico_rascunho_descartar(:h)"), {"h": hash_token(entrada.token)})
+        db.commit()
+
+
+def _registrar_funil(db: Session, evento: rascunho.FunilEvento) -> None:
+    with erros_publico():
+        db.execute(
+            text("SELECT publico_funil_evento(:e, :a, :c, :s)"),
+            {"e": evento.etapa, "a": evento.acao, "c": evento.campo, "s": evento.segundos},
+        )
+        db.commit()
+
+
+@router.post(
+    "/funil",
+    status_code=204,
+    responses={403: {}, 413: {}, 422: {}},
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                tipo: {"schema": rascunho.FunilEvento.model_json_schema()}
+                for tipo in ("application/json", "text/plain")
+            },
+        }
+    },
+)
+async def registrar_funil(request: Request, db: SessaoPublico) -> None:
+    """Regra 12: contagem anônima. Aceita text/plain (sendBeacon sem preflight); por isso lê o
+    corpo e valida à mão (o CORPO_MAXIMO do main já cortou acima de 8 KB)."""
+    exigir(LIMITES["funil_ip"], ip_publico(request))
+    exigir(LIMITES["funil_global"], "*")
+    tipo = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if tipo not in ("application/json", "text/plain"):
+        raise HTTPException(422, detail={"campo": "corpo"})
+    try:
+        evento = rascunho.FunilEvento.model_validate_json(await request.body())
+    except ValidationError as erro:
+        loc = erro.errors()[0].get("loc", ()) if erro.errors() else ()
+        nome = loc[0] if loc and loc[0] in rascunho.FunilEvento.model_fields else "corpo"
+        raise HTTPException(422, detail={"campo": nome}) from None
+    await run_in_threadpool(_registrar_funil, db, evento)
