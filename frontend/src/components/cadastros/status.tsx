@@ -1,7 +1,7 @@
 import type { StatusPar } from '../../pages/cadastros/api';
 import { useAuth } from '../../auth/AuthContext';
 import { Link, useRouter } from '../../router';
-import { IconBarChart, IconDashboard, IconList, IconTag } from '../Icons';
+import { IconBarChart, IconDashboard, IconList, IconShield, IconTag } from '../Icons';
 
 export const STATUS_ORDEM: readonly StatusPar[] = [
   'pendente',
@@ -82,7 +82,7 @@ export function CadastrosSubnav() {
   const { location } = useRouter();
   const path = location.pathname.replace(/\/+$/, '');
   const isConfig = path === '/cadastros/configuracao';
-  // spec 020: a aba Funil é só de gestor e administrativo (comercial recebe 403 na URL direta)
+  // spec 020 e #109: as abas Funil e Robô são só de gestor e administrativo (comercial recebe 403 na URL direta)
   const { user } = useAuth();
   const verFunil = user?.papel === 'gestor' || user?.papel === 'administrativo';
 
@@ -105,6 +105,16 @@ export function CadastrosSubnav() {
           >
             {IconBarChart}
             <span>Funil</span>
+          </Link>
+        )}
+        {verFunil && (
+          <Link
+            to="/cadastros/robo"
+            className="producao-subnav-link"
+            aria-current={path === '/cadastros/robo' ? 'page' : undefined}
+          >
+            {IconShield}
+            <span>Robô</span>
           </Link>
         )}
         <Link

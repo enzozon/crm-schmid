@@ -75,6 +75,7 @@ FUNCOES = (
     "cadastro_reconciliar_envio(uuid, status_pedido_seguradora, text, text)",  # 0030 (017j)
     "cadastro_ler_finalizacao(uuid)",
     "cadastro_canario(text)",
+    "cadastro_envios_robo()",  # 0041 (#109)
     "cadastro_editar_pedido(uuid, jsonb)",  # 0033 (spec 017m)
     "cadastro_editar_bancarios(uuid, jsonb)",
     "cadastro_bancarios_mascarados(uuid)",

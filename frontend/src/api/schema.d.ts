@@ -1725,6 +1725,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cadastros/robo/envios": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Envios Robo
+         * @description #109: cadastros enviados pelo robô; o comercial recebe 403.
+         */
+        get: operations["envios_robo_cadastros_robo_envios_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/cadastros/documentos/{id}/link": {
         parameters: {
             query?: never;
@@ -3495,6 +3515,19 @@ export interface components {
             /** Por Dia Modelo */
             por_dia_modelo: components["schemas"]["ConsumoIaDiaModelo"][];
         };
+        /** ContadoresEnvios */
+        ContadoresEnvios: {
+            /** Na Fila */
+            na_fila: number;
+            /** Enviando */
+            enviando: number;
+            /** Concluidos */
+            concluidos: number;
+            /** Indeterminados */
+            indeterminados: number;
+            /** Em Revisao */
+            em_revisao: number;
+        };
         /** Contagens */
         Contagens: {
             /**
@@ -4308,6 +4341,68 @@ export interface components {
              * @enum {string}
              */
             detail: "hash_divergente" | "previa_expirada" | "envio_real_desligado" | "canario_falhou" | "sem_aceite_seguradora" | "execucao_em_andamento" | "transicao_invalida";
+        };
+        /**
+         * EnvioRobo
+         * @description Uma execução 'finalizar' na lista da aba "Robô" (#109).
+         */
+        EnvioRobo: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Situacao
+             * @enum {string}
+             */
+            situacao: "pendente" | "rodando" | "enviado" | "envio_indeterminado" | "abortada" | "cancelada" | "ja_cadastrado" | "revisao_manual";
+            /** Motivo */
+            motivo: string | null;
+            /**
+             * Aprovada Em
+             * Format: date-time
+             */
+            aprovada_em: string;
+            /** Aprovada Por Nome */
+            aprovada_por_nome: string | null;
+            /** Intencao Clique Em */
+            intencao_clique_em: string | null;
+            /** Protocolo Seguradora */
+            protocolo_seguradora: string | null;
+            /** Reconciliada Em */
+            reconciliada_em: string | null;
+            /**
+             * Criado Em
+             * Format: date-time
+             */
+            criado_em: string;
+            /** Concluido Em */
+            concluido_em: string | null;
+            /**
+             * Par Id
+             * Format: uuid
+             */
+            par_id: string;
+            /**
+             * Pedido Id
+             * Format: uuid
+             */
+            pedido_id: string;
+            /** Razao Social */
+            razao_social: string;
+            /** Cnpj */
+            cnpj: string;
+            /** Seguradora */
+            seguradora: string;
+        };
+        /** EnviosRobo */
+        EnviosRobo: {
+            /** Itens */
+            itens: components["schemas"]["EnvioRobo"][];
+            /** Proximo */
+            proximo: string | null;
+            contadores: components["schemas"]["ContadoresEnvios"];
         };
         /** ErroLote */
         ErroLote: {
@@ -12505,6 +12600,52 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    envios_robo_cadastros_robo_envios_get: {
+        parameters: {
+            query?: {
+                situacao?: ("pendente" | "rodando" | "enviado" | "envio_indeterminado" | "abortada" | "cancelada" | "ja_cadastrado" | "revisao_manual") | null;
+                de?: string | null;
+                ate?: string | null;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnviosRobo"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

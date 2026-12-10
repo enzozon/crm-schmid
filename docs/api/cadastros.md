@@ -865,6 +865,45 @@ Content-Type: application/json
 {"seguradora": "excelsior", "versao": 1, "envio_real_ativo": true, "execucoes_canceladas": 1}
 ```
 
+### GET /cadastros/robo/envios
+
+Lista os cadastros feitos pelo robô (execuções de envio confirmadas pelo gestor), mais recentes primeiro, em páginas de 50, com os contadores do período.
+
+**Acesso.** `gestor` e `administrativo`, dentro do escopo da conta; o `comercial` recebe `403`.
+
+**Parâmetros e corpo.**
+- `situacao` no consulta · texto (`pendente` ou `rodando` ou `enviado` ou `envio_indeterminado` ou `abortada` ou `cancelada` ou `ja_cadastrado` ou `revisao_manual`) · opcional.
+- `de` no consulta · texto (date) · opcional; dia de criação no fuso de São Paulo.
+- `ate` no consulta · texto (date) · opcional.
+- `cursor` no consulta · texto · máx. caracteres `100` · opcional; o `proximo` da página anterior.
+
+**Resposta.**
+- `200` · `application/json` de [`EnviosRobo`](#enviosrobo). Os contadores respeitam o período, mas não a situação nem o cursor.
+
+**Erros.**
+- `401` · Sessão ausente, expirada ou prova de identidade recusada.
+- `403` · O papel, o escopo ou a verificação exigida não permite a operação.
+- `422` · Campo ou combinação de valores fora das regras, ou cursor inválido.
+
+**Efeitos.** Operação de consulta. Não devolve prévia, hash nem dados bancários.
+
+**Exemplo fictício de requisição.**
+
+```http
+GET /api/cadastros/robo/envios?situacao=envio_indeterminado HTTP/1.1
+Host: crm.tschmid.com.br
+Cookie: __Host-crm_sessao=<sessão fictícia>
+```
+
+**Exemplo fictício de resposta.**
+
+```http
+HTTP/1.1 200
+Content-Type: application/json
+
+{"itens": [{"id": "00000000-0000-4000-8000-000000000001", "par_id": "00000000-0000-4000-8000-000000000002", "pedido_id": "00000000-0000-4000-8000-000000000003", "razao_social": "Corretora Ficticia Ltda", "cnpj": "12345678000195", "seguradora": "excelsior", "situacao": "envio_indeterminado", "motivo": "sem_protocolo", "aprovada_em": "2026-12-10T12:00:00Z", "aprovada_por_nome": "Gestor Fictício", "intencao_clique_em": "2026-12-10T12:01:00Z", "protocolo_seguradora": null, "reconciliada_em": null, "criado_em": "2026-12-10T12:00:00Z", "concluido_em": "2026-12-10T12:02:00Z"}], "proximo": null, "contadores": {"na_fila": 0, "enviando": 0, "concluidos": 0, "indeterminados": 1, "em_revisao": 0}}
+```
+
 ### GET /cadastros/robo/canario
 
 Consulta a saúde do teste de funcionamento do robô e sua execução mais recente.
@@ -1108,6 +1147,29 @@ Em respostas, “obrigatório” indica um campo definido como sempre presente n
 #### EnvioRecusado
 
 - `detail` (texto (`hash_divergente` ou `previa_expirada` ou `envio_real_desligado` ou `canario_falhou` ou `sem_aceite_seguradora` ou `execucao_em_andamento` ou `transicao_invalida`); obrigatório).
+
+#### ContadoresEnvios
+
+- `na_fila` (inteiro; obrigatório). Situação `pendente`.
+- `enviando` (inteiro; obrigatório). Situação `rodando`.
+- `concluidos` (inteiro; obrigatório). `enviado` com protocolo.
+- `indeterminados` (inteiro; obrigatório). `envio_indeterminado` ainda sem reconciliar.
+- `em_revisao` (inteiro; obrigatório). `ja_cadastrado`, `revisao_manual` ou `abortada`.
+
+#### EnvioRobo
+
+- Os campos de [`Finalizacao`](#finalizacao), mais:
+- `par_id` (texto (uuid); obrigatório).
+- `pedido_id` (texto (uuid); obrigatório).
+- `razao_social` (texto; obrigatório).
+- `cnpj` (texto; obrigatório).
+- `seguradora` (texto; obrigatório).
+
+#### EnviosRobo
+
+- `itens` (lista de [`EnvioRobo`](#enviorobo); obrigatório).
+- `proximo` (texto ou nulo; obrigatório).
+- `contadores` ([`ContadoresEnvios`](#contadoresenvios); obrigatório).
 
 #### ExecucaoRobo
 

@@ -6630,6 +6630,116 @@
         }
       }
     },
+    "/cadastros/robo/envios": {
+      "get": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Envios Robo",
+        "description": "#109: cadastros enviados pelo rob\u00f4; o comercial recebe 403.",
+        "operationId": "envios_robo_cadastros_robo_envios_get",
+        "parameters": [
+          {
+            "name": "situacao",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pendente",
+                    "rodando",
+                    "enviado",
+                    "envio_indeterminado",
+                    "abortada",
+                    "cancelada",
+                    "ja_cadastrado",
+                    "revisao_manual"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Situacao"
+            }
+          },
+          {
+            "name": "de",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "De"
+            }
+          },
+          {
+            "name": "ate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ate"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnviosRobo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
     "/cadastros/documentos/{id}/link": {
       "post": {
         "tags": [
@@ -12556,6 +12666,39 @@
         ],
         "title": "ConsumoIaPeriodo"
       },
+      "ContadoresEnvios": {
+        "properties": {
+          "na_fila": {
+            "type": "integer",
+            "title": "Na Fila"
+          },
+          "enviando": {
+            "type": "integer",
+            "title": "Enviando"
+          },
+          "concluidos": {
+            "type": "integer",
+            "title": "Concluidos"
+          },
+          "indeterminados": {
+            "type": "integer",
+            "title": "Indeterminados"
+          },
+          "em_revisao": {
+            "type": "integer",
+            "title": "Em Revisao"
+          }
+        },
+        "type": "object",
+        "required": [
+          "na_fila",
+          "enviando",
+          "concluidos",
+          "indeterminados",
+          "em_revisao"
+        ],
+        "title": "ContadoresEnvios"
+      },
       "Contagens": {
         "properties": {
           "novos": {
@@ -15436,6 +15579,182 @@
           "detail"
         ],
         "title": "EnvioRecusado"
+      },
+      "EnvioRobo": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "pendente",
+              "rodando",
+              "enviado",
+              "envio_indeterminado",
+              "abortada",
+              "cancelada",
+              "ja_cadastrado",
+              "revisao_manual"
+            ],
+            "title": "Situacao"
+          },
+          "motivo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo"
+          },
+          "aprovada_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Aprovada Em"
+          },
+          "aprovada_por_nome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aprovada Por Nome"
+          },
+          "intencao_clique_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intencao Clique Em"
+          },
+          "protocolo_seguradora": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Protocolo Seguradora"
+          },
+          "reconciliada_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reconciliada Em"
+          },
+          "criado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Criado Em"
+          },
+          "concluido_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Concluido Em"
+          },
+          "par_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Par Id"
+          },
+          "pedido_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Pedido Id"
+          },
+          "razao_social": {
+            "type": "string",
+            "title": "Razao Social"
+          },
+          "cnpj": {
+            "type": "string",
+            "title": "Cnpj"
+          },
+          "seguradora": {
+            "type": "string",
+            "title": "Seguradora"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "situacao",
+          "motivo",
+          "aprovada_em",
+          "aprovada_por_nome",
+          "intencao_clique_em",
+          "protocolo_seguradora",
+          "reconciliada_em",
+          "criado_em",
+          "concluido_em",
+          "par_id",
+          "pedido_id",
+          "razao_social",
+          "cnpj",
+          "seguradora"
+        ],
+        "title": "EnvioRobo",
+        "description": "Uma execu\u00e7\u00e3o 'finalizar' na lista da aba \"Rob\u00f4\" (#109)."
+      },
+      "EnviosRobo": {
+        "properties": {
+          "itens": {
+            "items": {
+              "$ref": "#/components/schemas/EnvioRobo"
+            },
+            "type": "array",
+            "title": "Itens"
+          },
+          "proximo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proximo"
+          },
+          "contadores": {
+            "$ref": "#/components/schemas/ContadoresEnvios"
+          }
+        },
+        "type": "object",
+        "required": [
+          "itens",
+          "proximo",
+          "contadores"
+        ],
+        "title": "EnviosRobo"
       },
       "ErroLote": {
         "properties": {
