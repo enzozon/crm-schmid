@@ -23,6 +23,9 @@ if [[ -r "$HOME/.config/crm/bradesco.env" ]]; then
   set +a
 fi
 readonly DL=${CRM_BRADESCO_DL:-/mnt/c/Users/user/Downloads/crm-bradesco}
+# mesma pasta do bradesco_coletar.py: só HTML gravado ali vai ao diagnóstico e é apagado
+FALHAS=$(realpath -m "${CRM_ROBO_FALHAS:-$HOME/.local/state/crm/robo-falhas}")
+readonly FALHAS
 
 modo=${1:-agora}
 [[ "$modo" =~ ^(agenda|pedidos|agora|manter)$ ]] || falha "uso: bradesco.sh agenda|pedidos|agora|manter"
@@ -182,6 +185,7 @@ esac
 
 finalizada=0
 resumo=""
+pagina="" # HTML da aba que falhou (dados pessoais): o trap apaga mesmo se coleta-finalizar falhar
 # qualquer falha depois de coleta-iniciar ainda registra a coleta como erro (não fica "rodando")
 encerrar() {
   local alvo=$resumo fallback=""
@@ -206,6 +210,7 @@ encerrar() {
   fi
   if [[ -n "$resumo" ]]; then rm -f "$resumo" "$resumo.novo"; fi
   if [[ -n "$fallback" ]]; then rm -f "$fallback"; fi
+  if [[ -n "$pagina" ]]; then rm -f "$pagina"; fi
 }
 # shellcheck disable=SC2154 # rc é atribuído dentro do próprio trap
 trap 'rc=$?; encerrar; batimento_bradesco "$rc"' EXIT
@@ -292,16 +297,16 @@ fi
 codigo_args=()
 [[ "$motivo" == ok ]] || codigo_args=(--codigo "$motivo")
 # spec 022: a aba que falhou vai saneada para o diagnóstico por IA; o HTML bruto é apagado depois
-pagina=""
 if [[ "$final" == erro ]]; then
   pagina=$(jq -r '.pagina // ""' <<< "$saida" 2> /dev/null) || pagina=""
   passo=$(jq -r '.passo // ""' <<< "$saida" 2> /dev/null) || passo=""
-  [[ "$pagina" == */bradesco-*/pagina-*.html ]] || pagina="" # só o arquivo que o coletor gravou
+  # só o arquivo que o coletor gravou: caminho resolvido (sem ..) dentro de $FALHAS/bradesco-*/
+  [[ -n "$pagina" ]] && pagina=$(realpath -m -- "$pagina")
+  [[ "${pagina#"$FALHAS"/}" =~ ^bradesco-[^/]+/pagina-[^/]+\.html$ ]] || pagina=""
   if [[ -f "$pagina" && "$passo" =~ ^[a-z0-9_]{1,40}$ ]]; then
     codigo_args+=(--passo "$passo" --pagina "$pagina")
   fi
 fi
 cli coleta-finalizar --tenant "$tenant" --id "$coleta" --situacao "$final" --resumo "$resumo" "${codigo_args[@]}"
 finalizada=1
-if [[ -n "$pagina" ]]; then rm -f "$pagina"; fi
 info "coleta $coleta: $final"

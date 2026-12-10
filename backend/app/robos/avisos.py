@@ -104,7 +104,7 @@ def enviar(texto: str, cliente: httpx.Client | None = None) -> bool:
         )
         resposta.raise_for_status()
         return True
-    except httpx.HTTPError as erro:  # a mensagem do httpx leva a URL (com token): só o tipo
+    except Exception as erro:  # noqa: BLE001 — a mensagem pode levar a URL (com token): só o tipo
         log.warning("aviso Telegram: falha no envio (%s)", type(erro).__name__)
         return False
     finally:
@@ -120,15 +120,18 @@ def avisar(
     codigo: str,
     cliente: httpx.Client | None = None,
 ) -> bool:
-    """Registra e envia; False se não configurado ou se já houve aviso igual na última hora."""
+    """Envia e registra; False se não configurado, se já houve aviso igual na última hora ou se
+    o envio falhou (aí nada fica registrado e o próximo batimento tenta de novo)."""
     if configuracao() is None:
         return False
-    with Session(engine) as db, db.begin():
+    with Session(engine) as db:
+        # a trava vale até o COMMIT: outro processo espera e então vê o aviso já registrado
         db.execute(text("SELECT pg_advisory_xact_lock(hashtext('robo_avisos'))"))
         novo = db.execute(REGISTRAR, {"tenant": tenant, "robo": robo, "motivo": motivo}).first()
-    if novo is None:
-        return False
-    return enviar(montar(robo, motivo, codigo), cliente)
+        enviado = novo is not None and enviar(montar(robo, motivo, codigo), cliente)
+        if enviado:
+            db.commit()  # sem commit, o Session fecha com ROLLBACK e o aviso não suprime nada
+    return enviado
 
 
 def verificar(engine: Engine, cliente: httpx.Client | None = None) -> int:

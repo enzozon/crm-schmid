@@ -584,7 +584,7 @@ def guardar_retrato(
         html = page.content()
     except PlaywrightError:
         html = ""
-    falhas.append(Falha(passo, motivo or "tela", retrato(html, snap), seletor_do_erro(erro)))
+    falhas.append(Falha(passo, motivo or "tela", retrato(html, snap), seletor_do_erro(erro, snap)))
 
 
 def diagnosticar_falhas(engine: Engine, execucao_id: uuid.UUID, falhas: list[Falha]) -> None:
