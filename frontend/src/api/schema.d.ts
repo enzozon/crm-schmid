@@ -1056,6 +1056,91 @@ export interface paths {
         patch: operations["atualizar_alertas__id__patch"];
         trace?: never;
     };
+    "/robos/catalogo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Catalogo */
+        get: operations["catalogo_robos_catalogo_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/robos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Saude */
+        get: operations["saude_robos_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/robos/erros": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Erros */
+        get: operations["erros_robos_erros_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/robos/erros/{origem}/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Detalhe */
+        get: operations["detalhe_robos_erros__origem___id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/robos/{robo}/pedidos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pedir */
+        post: operations["pedir_robos__robo__pedidos_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/portal/termo": {
         parameters: {
             query?: never;
@@ -2174,6 +2259,34 @@ export interface components {
             /** Nome */
             nome: string;
         };
+        /** Cartao */
+        Cartao: {
+            /**
+             * Robo
+             * @enum {string}
+             */
+            robo: "excelsior" | "canario" | "bradesco" | "backup";
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "no_ar" | "parado" | "sem_dados" | "com_erro";
+            /** Ultimo Batimento */
+            ultimo_batimento: string | null;
+            /** Ultima Execucao */
+            ultima_execucao: string | null;
+            /** Proxima Execucao */
+            proxima_execucao: string | null;
+            /** Taxa 7D */
+            taxa_7d: number | null;
+            /** Taxa 30D */
+            taxa_30d: number | null;
+            ultimo_erro: components["schemas"]["UltimoErro"] | null;
+            /** Acionavel */
+            acionavel: boolean;
+            /** Pedido Pendente */
+            pedido_pendente: boolean;
+        };
         /** CelulaAcompanhamento */
         CelulaAcompanhamento: {
             /**
@@ -3103,6 +3216,45 @@ export interface components {
             /** Decisao */
             decisao: string;
         };
+        /** DetalheErro */
+        DetalheErro: {
+            /** Codigo */
+            codigo: string;
+            /**
+             * Em
+             * Format: date-time
+             */
+            em: string;
+            /**
+             * Origem
+             * @enum {string}
+             */
+            origem: "canario" | "execucao" | "pedido" | "coleta";
+            /** Id */
+            id: string;
+            /**
+             * Robo
+             * @enum {string}
+             */
+            robo: "excelsior" | "canario" | "bradesco" | "backup";
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "tecnico" | "dado" | "bloqueio";
+            /** Titulo */
+            titulo: string;
+            /** Par Id */
+            par_id: string | null;
+            /** O Que Aconteceu */
+            o_que_aconteceu: string;
+            /** Como Corrigir */
+            como_corrigir: string;
+            /** Tentativas */
+            tentativas: number | null;
+            /** Seletores Falhos */
+            seletores_falhos: string[] | null;
+        };
         /**
          * DivergenciaIA
          * @description motivo: diferente (do digitado), antiga (IM > 180 dias), vencido ou ilegivel.
@@ -3261,6 +3413,44 @@ export interface components {
             id: number;
             /** Codigo */
             codigo: string;
+        };
+        /** ErroRobo */
+        ErroRobo: {
+            /** Codigo */
+            codigo: string;
+            /**
+             * Em
+             * Format: date-time
+             */
+            em: string;
+            /**
+             * Origem
+             * @enum {string}
+             */
+            origem: "canario" | "execucao" | "pedido" | "coleta";
+            /** Id */
+            id: string;
+            /**
+             * Robo
+             * @enum {string}
+             */
+            robo: "excelsior" | "canario" | "bradesco" | "backup";
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "tecnico" | "dado" | "bloqueio";
+            /** Titulo */
+            titulo: string;
+            /** Par Id */
+            par_id: string | null;
+        };
+        /** Erros */
+        Erros: {
+            /** Itens */
+            itens: components["schemas"]["ErroRobo"][];
+            /** Proximo */
+            proximo: string | null;
         };
         /**
          * EtapaOut
@@ -4095,6 +4285,25 @@ export interface components {
             /** Versao */
             versao: number;
         };
+        /** Orientacao */
+        Orientacao: {
+            /**
+             * Robo
+             * @enum {string}
+             */
+            robo: "excelsior" | "canario" | "bradesco" | "backup";
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "tecnico" | "dado" | "bloqueio";
+            /** Titulo */
+            titulo: string;
+            /** O Que Aconteceu */
+            o_que_aconteceu: string;
+            /** Como Corrigir */
+            como_corrigir: string;
+        };
         /** PaginaAuditoria */
         PaginaAuditoria: {
             /** Itens */
@@ -4498,6 +4707,19 @@ export interface components {
             seguradoras: string[];
             bancario: components["schemas"]["Bancario"];
             aceite: components["schemas"]["Aceite-Input"];
+        };
+        /** PedidoRobo */
+        PedidoRobo: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Situacao
+             * @enum {string}
+             */
+            situacao: "pendente" | "rodando";
         };
         /** PendenciaDocumento */
         PendenciaDocumento: {
@@ -5073,6 +5295,16 @@ export interface components {
              * Format: date-time
              */
             expira_em: string;
+        };
+        /** UltimoErro */
+        UltimoErro: {
+            /** Codigo */
+            codigo: string;
+            /**
+             * Em
+             * Format: date-time
+             */
+            em: string;
         };
         /** UsuarioOut */
         UsuarioOut: {
@@ -8647,6 +8879,243 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    catalogo_robos_catalogo_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: components["schemas"]["Orientacao"];
+                    };
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    saude_robos_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Cartao"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    erros_robos_erros_get: {
+        parameters: {
+            query?: {
+                robo?: ("excelsior" | "canario" | "bradesco" | "backup") | null;
+                tipo?: ("tecnico" | "dado" | "bloqueio") | null;
+                dias?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Erros"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    detalhe_robos_erros__origem___id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                origem: "canario" | "execucao" | "pedido" | "coleta";
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetalheErro"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pedir_robos__robo__pedidos_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                robo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PedidoRobo"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

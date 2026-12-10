@@ -69,6 +69,8 @@ from app.producao.schemas import (
     PreviaImportacao,
     ResumoColeta,
 )
+from app.robos.batimento import bater, proxima_do_timer
+from app.robos.catalogo import CATALOGO
 from app.settings import get_settings
 
 
@@ -274,6 +276,7 @@ def coleta_cli(
     agenda: bool = False,
     *,
     finalizar: tuple[UUID, str, Path] | None = None,
+    codigo_erro: str | None = None,
 ) -> int:
     url = get_settings().migration_database_url
     if not url:
@@ -308,6 +311,7 @@ def coleta_cli(
                         "situacao": situacao,
                         "resumo": json.dumps(
                             resumo.model_dump(mode="json", exclude_unset=True)["resumo"]
+                            | ({"codigo": codigo_erro} if codigo_erro else {})
                         ),
                     },
                 ).scalar_one_or_none()
@@ -969,6 +973,14 @@ def main(argv: list[str] | None = None) -> int:
     finalizar.add_argument(
         "--situacao", required=True, choices=("concluida", "precisa_login", "erro")
     )
+    finalizar.add_argument(
+        "--codigo", choices=[c for c, v in CATALOGO.items() if v.robo == "bradesco"]
+    )
+    catalogo = comandos.add_parser("catalogo", help="consulta a orientação para um código")
+    catalogo.add_argument("codigo", choices=CATALOGO)
+    batimento = comandos.add_parser("robo-bater", help="registra o fim de um ciclo do timer")
+    batimento.add_argument("robo", choices=["bradesco", "backup"])
+    batimento.add_argument("resultado", choices=["ok", "erro", *CATALOGO])
     finalizar.add_argument("--resumo", required=True, type=Path)
     for nome, (_, _, ajuda) in ROTINAS.items():
         comandos.add_parser(nome, help=ajuda)
@@ -1030,6 +1042,20 @@ def main(argv: list[str] | None = None) -> int:
     conciliar.add_argument("--tenant", required=True)
     conciliar.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
+    if args.comando == "catalogo":
+        item = CATALOGO[args.codigo]
+        print(item.titulo, item.o_que_aconteceu, item.como_corrigir, sep="\n")
+        return 0
+    if args.comando == "robo-bater":
+        url = get_settings().migration_database_url
+        if not url:
+            return 2
+        engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+        try:
+            bater(engine, args.robo, args.resultado, proxima_do_timer(f"crm-{args.robo}.timer"))
+        finally:
+            engine.dispose()
+        return 0
     if args.comando == "cadastros" and args.acao == "conciliar-base":
         return conciliar_base(get_settings().migration_database_url, args.tenant, args.dry_run)
     if args.comando == "cadastros":
@@ -1087,7 +1113,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.comando == "coleta-iniciar":
         return coleta_cli(args.tenant, args.agenda)
     if args.comando == "coleta-finalizar":
-        return coleta_cli(args.tenant, finalizar=(args.id, args.situacao, args.resumo))
+        return coleta_cli(
+            args.tenant, finalizar=(args.id, args.situacao, args.resumo), codigo_erro=args.codigo
+        )
     if args.comando == "resetar-2fa":
         return resetar_2fa(args.email)
     if args.comando == "mfa-exigido":

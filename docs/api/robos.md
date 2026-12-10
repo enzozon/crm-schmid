@@ -1,0 +1,21 @@
+# Saúde dos robôs
+
+### GET /robos
+
+Gestor e administrativo consultam os quatro robôs. Cada cartão informa estado, último batimento, última e próxima execução, taxas percentuais em 7 e 30 dias, último erro, permissão de acionamento e existência de pedido ativo. Uma taxa nula indica ausência de execuções que entrem no cálculo. O backup exibe estado e horários.
+
+### GET /robos/erros
+
+Gestor e administrativo consultam até 50 registros por página. Aceita filtros `robo`, `tipo` e `dias` (1 a 30, padrão 7). Sem tipo, inclui falhas técnicas e bloqueios. Passe o valor de `proximo` em `cursor` para continuar com os mesmos filtros.
+
+### GET /robos/erros/{origem}/{id}
+
+Gestor e administrativo consultam a orientação para um erro de execução, canário, coleta ou pedido do tenant nos últimos 30 dias. Retorna 404 quando o registro está fora desse recorte. O detalhe inclui tentativas e seletores conhecidos quando disponíveis.
+
+### GET /robos/catalogo
+
+Usuários internos autenticados consultam o dicionário de códigos com robô, tipo, título, descrição e orientação de correção.
+
+### POST /robos/{robo}/pedidos
+
+O gestor pode pedir um canário ou uma coleta Bradesco. A resposta 202 contém o identificador e a situação. Um segundo pedido ativo recebe 409. Um robô sem acionamento manual recebe 404 e um canário sem configuração da Excelsior recebe 423. O canário expira após 15 minutos de espera.

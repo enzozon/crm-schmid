@@ -1,0 +1,386 @@
+"""Orientação operacional exibida no CRM e nas issues de coleta."""
+
+from typing import Literal
+
+from pydantic import BaseModel
+
+Tipo = Literal["tecnico", "dado", "bloqueio"]
+Robo = Literal["excelsior", "canario", "bradesco", "backup"]
+
+
+class Orientacao(BaseModel):
+    robo: Robo
+    tipo: Tipo
+    titulo: str
+    o_que_aconteceu: str
+    como_corrigir: str
+
+
+def _item(robo: Robo, tipo: Tipo, titulo: str, descricao: str, correcao: str) -> Orientacao:
+    return Orientacao(
+        robo=robo, tipo=tipo, titulo=titulo, o_que_aconteceu=descricao, como_corrigir=correcao
+    )
+
+
+CATALOGO = {
+    "ja_cadastrado": _item(
+        "excelsior",
+        "dado",
+        "Ja cadastrado",
+        "A Excelsior diz que o CNPJ já tem cadastro; o robô parou sem alterar nada.",
+        "Confira o cadastro existente com a seguradora.",
+    ),
+    "modo_atualizar": _item(
+        "excelsior",
+        "bloqueio",
+        "Modo atualizar",
+        'O site abriu em "Atualize seus dados".',
+        "Confira a situação do par e gere uma nova prévia se o cadastro estiver pronto.",
+    ),
+    "modo_incerto": _item(
+        "excelsior",
+        "tecnico",
+        "Modo incerto",
+        "Não deu para confirmar que é um cadastro novo.",
+        "Confira a tela da Excelsior e os seletores antes de repetir o preparo.",
+    ),
+    "assessoria_nome_vazio": _item(
+        "excelsior",
+        "tecnico",
+        "Assessoria nome vazio",
+        "O nome da assessoria não apareceu no site.",
+        "Confira a tela da Excelsior e os seletores antes de repetir o preparo.",
+    ),
+    "sem_aceite": _item(
+        "excelsior",
+        "bloqueio",
+        "Sem aceite",
+        "O pedido não tem aceite com a Ciência da Excelsior.",
+        "Solicite o aceite da Ciência da Excelsior.",
+    ),
+    "status_invalido": _item(
+        "excelsior",
+        "bloqueio",
+        "Status invalido",
+        'O par saiu de "Pronto para envio".',
+        "Confira a situação do par e gere uma nova prévia se o cadastro estiver pronto.",
+    ),
+    "config_incompleta": _item(
+        "excelsior",
+        "tecnico",
+        "Config incompleta",
+        "Configuração da Excelsior incompleta.",
+        "Complete os valores fixos na configuração da Excelsior e repita o preparo.",
+    ),
+    "tela": _item(
+        "excelsior",
+        "tecnico",
+        "Tela",
+        "A tela do site não era a esperada.",
+        "Confira a tela da Excelsior e os seletores antes de repetir o preparo.",
+    ),
+    "tentativas": _item(
+        "excelsior",
+        "tecnico",
+        "Tentativas",
+        "O robô parou três vezes no meio.",
+        "Verifique se o serviço Excelsior está rodando antes de retomar a fila.",
+    ),
+    "hash_divergente": _item(
+        "excelsior",
+        "bloqueio",
+        "Hash divergente",
+        "Os dados mudaram depois da prévia aprovada.",
+        "Confira a situação do par e gere uma nova prévia se o cadastro estiver pronto.",
+    ),
+    "previa_expirada": _item(
+        "excelsior",
+        "bloqueio",
+        "Previa expirada",
+        "A prévia passou de 24 h.",
+        "Confira a situação do par e gere uma nova prévia se o cadastro estiver pronto.",
+    ),
+    "envio_real_desligado": _item(
+        "excelsior",
+        "bloqueio",
+        "Envio real desligado",
+        "O envio real foi desligado.",
+        "Confira com o gestor se o envio real está autorizado.",
+    ),
+    "envio_desligado": _item(
+        "excelsior",
+        "bloqueio",
+        "Envio desligado",
+        "O envio real foi desligado.",
+        "Confira com o gestor se o envio real está autorizado.",
+    ),
+    "canario_falhou": _item(
+        "excelsior",
+        "bloqueio",
+        "Canario falhou",
+        "O canário viu o site mudar.",
+        "Confira o último erro do canário e rode a verificação após a correção.",
+    ),
+    "transicao_invalida": _item(
+        "excelsior",
+        "bloqueio",
+        "Transicao invalida",
+        'O par saiu de "Pronto para envio".',
+        "Confira a situação do par e gere uma nova prévia se o cadastro estiver pronto.",
+    ),
+    "lease_vencida": _item(
+        "excelsior",
+        "tecnico",
+        "Lease vencida",
+        "O robô parou no meio.",
+        "Verifique se o serviço Excelsior está rodando antes de retomar a fila.",
+    ),
+    "sem_protocolo": _item(
+        "excelsior",
+        "tecnico",
+        "Sem protocolo",
+        'O site não mostrou o protocolo depois de "Finalizar".',
+        "Consulte o cadastro na seguradora e reconcilie o envio antes de tentar novamente.",
+    ),
+    "erro_pos_clique": _item(
+        "excelsior",
+        "tecnico",
+        "Erro pos clique",
+        'O robô falhou depois de clicar em "Finalizar".',
+        "Consulte o cadastro na seguradora e reconcilie o envio antes de tentar novamente.",
+    ),
+    "status_mudou": _item(
+        "excelsior",
+        "bloqueio",
+        "Status mudou",
+        "O status do par mudou durante o envio.",
+        "Confira a situação do par e gere uma nova prévia se o cadastro estiver pronto.",
+    ),
+    "banco_nao_encontrado": _item(
+        "excelsior",
+        "dado",
+        "Banco nao encontrado",
+        "O banco do pedido não existe na lista do site.",
+        "Confira o código do banco no pedido e as opções aceitas pela Excelsior.",
+    ),
+    "seguradora_site": _item(
+        "excelsior",
+        "dado",
+        "Seguradora site",
+        "Uma seguradora do pedido não existe na lista do site.",
+        "Revise o campo indicado no pedido antes de preparar outra prévia.",
+    ),
+    "simples_ausente": _item(
+        "excelsior",
+        "dado",
+        "Simples ausente",
+        "O pedido não diz se a corretora é do Simples Nacional.",
+        "Revise o campo indicado no pedido antes de preparar outra prévia.",
+    ),
+    "telefone_ausente": _item(
+        "excelsior",
+        "dado",
+        "Telefone ausente",
+        "O pedido está sem telefone de contato.",
+        "Preencha o telefone de contato no pedido.",
+    ),
+    "modo_cpf": _item(
+        "excelsior",
+        "dado",
+        "Modo cpf",
+        "O site pediu campos de pessoa física (PIS/INSS ou dependentes).",
+        "Revise o campo indicado no pedido antes de preparar outra prévia.",
+    ),
+    "contato_tipo_ausente": _item(
+        "excelsior",
+        "tecnico",
+        "Contato tipo ausente",
+        'Falta o valor fixo "tipo do contato" na configuração da Excelsior.',
+        "Complete os valores fixos na configuração da Excelsior e repita o preparo.",
+    ),
+    "conheceu_ausente": _item(
+        "excelsior",
+        "tecnico",
+        "Conheceu ausente",
+        'Falta o valor fixo "como conheceu" na configuração da Excelsior.',
+        "Complete os valores fixos na configuração da Excelsior e repita o preparo.",
+    ),
+    "conheceu_detalhe_ausente": _item(
+        "excelsior",
+        "tecnico",
+        "Conheceu detalhe ausente",
+        'Falta o detalhe de "como conheceu" na configuração da Excelsior.',
+        "Complete os valores fixos na configuração da Excelsior e repita o preparo.",
+    ),
+    "rede_social_ausente": _item(
+        "excelsior",
+        "tecnico",
+        "Rede social ausente",
+        'Falta o valor fixo "sem rede social" na configuração da Excelsior.',
+        "Complete os valores fixos na configuração da Excelsior e repita o preparo.",
+    ),
+    "seguradoras_site_ausente": _item(
+        "excelsior",
+        "tecnico",
+        "Seguradoras site ausente",
+        "Falta a lista de seguradoras do site na configuração da Excelsior.",
+        "Complete os valores fixos na configuração da Excelsior e repita o preparo.",
+    ),
+    "outras_seguradoras_ausente": _item(
+        "excelsior",
+        "tecnico",
+        "Outras seguradoras ausente",
+        'Falta o texto de "Outras seguradoras" na configuração da Excelsior.',
+        "Complete os valores fixos na configuração da Excelsior e repita o preparo.",
+    ),
+    "especialidades_ausente": _item(
+        "excelsior",
+        "tecnico",
+        "Especialidades ausente",
+        "Falta a lista de especialidades na configuração da Excelsior.",
+        "Complete os valores fixos na configuração da Excelsior e repita o preparo.",
+    ),
+    "seguradora_sem_robo": _item(
+        "excelsior",
+        "bloqueio",
+        "Seguradora sem robo",
+        "Esta seguradora ainda não tem robô.",
+        "Siga pelo cadastro manual da seguradora.",
+    ),
+    "canario_seletor": _item(
+        "canario",
+        "tecnico",
+        "Seletores de várias etapas mudaram",
+        "Seletores de várias etapas mudaram.",
+        "Confira o formulário e revise os seletores do canário.",
+    ),
+    "canario_etapa1": _item(
+        "canario",
+        "tecnico",
+        "A primeira etapa do cadastro mudou",
+        "A primeira etapa do cadastro mudou.",
+        "Revise os seletores do documento e do botão de avançar.",
+    ),
+    "canario_fixtures": _item(
+        "canario",
+        "tecnico",
+        "Campos das etapas seguintes mudaram",
+        "Campos das etapas seguintes mudaram.",
+        "Revise os campos esperados nas etapas dois e três.",
+    ),
+    "pedido_expirado": _item(
+        "canario",
+        "tecnico",
+        "O worker não iniciou o canário em 15 minutos",
+        "O worker não iniciou o canário em 15 minutos.",
+        "Confira o serviço Excelsior e faça um novo pedido.",
+    ),
+    "login": _item(
+        "bradesco",
+        "bloqueio",
+        "Login não resolvido há mais de 3 horas",
+        "O portal pediu login e o login automático (CPF/CNPJ preenchido → Continuar → "
+        "senha salva no Chrome → vínculo) não passou nas novas tentativas.",
+        "Abra o Chrome da coleta, entre no portal Bradesco à mão (pode ter pedido "
+        "token, captcha ou troca de senha) e salve a senha no Chrome se ele oferecer. A "
+        "coleta tenta de novo em até 15 min.",
+    ),
+    "importar": _item(
+        "bradesco",
+        "tecnico",
+        "Importação falhou",
+        "O arquivo baixado do portal não passou na importação do CRM (layout da "
+        "planilha mudou, coluna nova/renomeada ou arquivo incompleto).",
+        "Em Produção → Importar, envie à mão o arquivo mais recente de Downloads\\crm- "
+        "bradesco para ver a mensagem exata. Se o layout mudou, ajuste o importador em "
+        "backend/app/producao/importadores/.",
+    ),
+    "iniciar": _item(
+        "bradesco",
+        "tecnico",
+        "Coleta não iniciou",
+        "O CLI do CRM não conseguiu registrar a coleta (banco parado, migração pendente "
+        "ou deploy quebrado).",
+        "Rode pg-status e ~/.local/state/crm/deploy/atualizar.sh com o commit atual; "
+        "depois crm-bradesco-atualizar.",
+    ),
+    "wrapper": _item(
+        "bradesco",
+        "tecnico",
+        "Falha inesperada no bradesco.sh",
+        "O script da coleta parou no meio (comando faltando, permissão ou erro de "
+        "shell); a coleta ficou registrada como erro.",
+        "Rode crm-bradesco-atualizar no terminal e leia a saída; veja também journalctl "
+        "--user -u crm-bradesco -n 50.",
+    ),
+    "chrome": _item(
+        "bradesco",
+        "tecnico",
+        "Chrome da coleta não abriu",
+        "O coletor não conseguiu abrir ou falar com o Chrome de depuração (porta 9223).",
+        "Feche todas as janelas do Chrome da coleta e rode crm-bradesco-atualizar; se "
+        "repetir, confira o caminho do Chrome e o perfil chrome-bradesco em "
+        "bradesco_coletar.py.",
+    ),
+    "rede": _item(
+        "bradesco",
+        "tecnico",
+        "Portal bradesco fora do ar ou sem internet",
+        "O portal não respondeu (sem internet, instabilidade ou manutenção do Bradesco).",
+        "Confira a internet do notebook e se o portal abre no Chrome. Se abrir, rode "
+        "crm-bradesco-atualizar; senão a próxima coleta agendada tenta sozinha.",
+    ),
+    "download": _item(
+        "bradesco",
+        "tecnico",
+        "Download do relatório não chegou",
+        "O portal começou a exportação, mas o arquivo não apareceu em Downloads\\crm- "
+        "bradesco a tempo.",
+        "Veja se o Chrome está bloqueando downloads automáticos ou pedindo onde salvar, "
+        "e se a pasta Downloads\\crm-bradesco existe. Depois rode crm-bradesco- "
+        "atualizar.",
+    ),
+    "seletor": _item(
+        "bradesco",
+        "tecnico",
+        "Tela do portal diferente do esperado",
+        "Um botão, menu ou tabela do portal não apareceu: o portal ficou lento ou o "
+        "Bradesco mudou a tela.",
+        "Rode crm-bradesco-atualizar de novo. Se repetir, abra a tela no Chrome, "
+        "compare com o passo indicado no erro e ajuste o seletor em "
+        "deploy/local/bradesco_coletar.py.",
+    ),
+    "timeout": _item(
+        "bradesco",
+        "tecnico",
+        "Portal bradesco demorou demais",
+        "Uma página do portal passou do tempo limite (lentidão do portal ou tela mudou).",
+        "Rode crm-bradesco-atualizar de novo; se repetir em horários diferentes, a tela "
+        "provavelmente mudou: ajuste o passo indicado em "
+        "deploy/local/bradesco_coletar.py.",
+    ),
+    "sem_saida": _item(
+        "bradesco",
+        "tecnico",
+        "Coletor terminou sem resposta",
+        "O coletor Python quebrou antes de responder (dependência, Playwright ou mise).",
+        "Rode crm-bradesco-atualizar no terminal para ver o erro completo; confira mise "
+        "e uv no PATH do serviço.",
+    ),
+    "formato_invalido": _item(
+        "bradesco",
+        "tecnico",
+        "Coletor respondeu com formato inválido",
+        "O coletor Python imprimiu um JSON fora do contrato esperado pelo bradesco.sh.",
+        "Rode crm-bradesco-atualizar no terminal para ver a saída; confira "
+        "deploy/local/bradesco_coletar.py.",
+    ),
+    "coletor": _item(
+        "bradesco",
+        "tecnico",
+        "Erro no coletor",
+        "O coletor parou com um erro não classificado.",
+        "Rode crm-bradesco-atualizar no terminal e leia a mensagem completa; ajuste "
+        "deploy/local/bradesco_coletar.py conforme o passo que falhou.",
+    ),
+}

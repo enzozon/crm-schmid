@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 
 from app.base_corretores.dias_uteis import feriados
 from app.db import sqlalchemy_url
+from app.robos.batimento import bater, proxima_do_timer
 from app.robos.excelsior import DINAMICOS, TEXTOS, TIMEOUT_MS
 from app.robos.previa import UrlRecusada, pode_requisitar, validar_url
 from app.settings import get_settings
@@ -86,6 +87,11 @@ def rodar(
     engine: Engine, verificar: Verificar, tenant: uuid.UUID, seguradora: str = "excelsior"
 ) -> str:
     """'ok' ou 'falha'; o resultado vai para o banco."""
+    with Session(engine) as db, db.begin():
+        return _verificar(db, verificar, tenant, seguradora)
+
+
+def _verificar(db: Session, verificar: Verificar, tenant: uuid.UUID, seguradora: str) -> str:
     erro: str | None = None
     try:
         faltando = verificar()
@@ -94,19 +100,18 @@ def rodar(
     etapa1_ok = not any(s in faltando for s in ETAPA1)
     fixtures_ok = not any(s in faltando for s in ETAPAS_2_3)
     situacao = "ok" if etapa1_ok and fixtures_ok else "falha"
-    with Session(engine) as s, s.begin():
-        s.execute(
-            text("SELECT robo_registrar_canario(:t, :seg, :sit, :e1, :fx, :falhos, :erro)"),
-            {
-                "t": tenant,
-                "seg": seguradora,
-                "sit": situacao,
-                "e1": etapa1_ok,
-                "fx": fixtures_ok,
-                "falhos": faltando,
-                "erro": erro,
-            },
-        )
+    db.execute(
+        text("SELECT robo_registrar_canario(:t, :seg, :sit, :e1, :fx, :falhos, :erro)"),
+        {
+            "t": tenant,
+            "seg": seguradora,
+            "sit": situacao,
+            "e1": etapa1_ok,
+            "fx": fixtures_ok,
+            "falhos": faltando,
+            "erro": erro,
+        },
+    )
     log.info(
         "canário %s tenant %s: %s (%d seletores faltando)",
         seguradora,
@@ -115,6 +120,48 @@ def rodar(
         len(faltando),
     )
     return situacao
+
+
+def consumir_pedido(engine: Engine, verificar: Verificar) -> bool:
+    # O lock cobre a verificação de leitura. Se o processo cair, o pedido volta à fila.
+    with Session(engine) as db, db.begin():
+        db.execute(
+            text("""
+            UPDATE robo_pedidos SET situacao='expirado', resultado='pedido_expirado',
+                concluido_em=criado_em+interval '15 minutes'
+            WHERE situacao='pendente' AND criado_em < now()-interval '15 minutes'
+        """)
+        )
+        pedido = db.execute(
+            text("""
+            SELECT id,tenant_id FROM robo_pedidos WHERE situacao='pendente'
+            ORDER BY criado_em,id LIMIT 1 FOR UPDATE SKIP LOCKED
+        """)
+        ).one_or_none()
+        if pedido is None:
+            return False
+        db.execute(
+            text("UPDATE robo_pedidos SET situacao='rodando', iniciado_em=now() WHERE id=:id"),
+            {"id": pedido.id},
+        )
+        resultado = _verificar(db, verificar, pedido.tenant_id, "excelsior")
+        db.execute(
+            text(
+                "UPDATE robo_pedidos SET situacao=:situacao, resultado=:resultado, "
+                "concluido_em=clock_timestamp() WHERE id=:id"
+            ),
+            {
+                "id": pedido.id,
+                "situacao": "concluido" if resultado == "ok" else "erro",
+                "resultado": "ok" if resultado == "ok" else "erro",
+            },
+        )
+        db.execute(
+            text("""SELECT robo_bater('canario',:resultado,
+            (SELECT proxima_em FROM robo_batimentos WHERE robo='canario'))"""),
+            {"resultado": "ok" if resultado == "ok" else "erro"},
+        )
+        return True
 
 
 def tenants_habilitados(engine: Engine, seguradora: str = "excelsior") -> list[uuid.UUID]:
@@ -155,7 +202,9 @@ def main() -> int:
         return 0
     engine = create_engine(sqlalchemy_url(settings.migration_database_url), hide_parameters=True)
     try:
-        return 0 if all(v == "ok" for v in rodar_todos(engine, verificar).values()) else 1
+        ok = all(v == "ok" for v in rodar_todos(engine, verificar).values())
+        bater(engine, "canario", "ok" if ok else "erro", proxima_do_timer("crm-robo-canario.timer"))
+        return 0 if ok else 1
     finally:
         engine.dispose()
 

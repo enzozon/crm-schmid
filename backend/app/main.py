@@ -35,6 +35,7 @@ from app.producao.rotas import router as producao_router
 from app.publico.config import get_publico_settings
 from app.publico.rotas import CORPO_MAXIMO, ROTAS_STREAMING
 from app.publico.rotas import router as publico_router
+from app.robos.rotas import router as robos_router
 from app.settings import get_settings
 from app.usuarios.rotas import router as usuarios_router
 from app.usuarios.rotas import router_responsaveis
@@ -440,6 +441,7 @@ app.include_router(corretores_router)
 app.include_router(base_corretores_router)
 app.include_router(producao_router)
 app.include_router(alertas_router)
+app.include_router(robos_router)
 app.include_router(portal_router)
 app.include_router(painel_router)
 app.include_router(cadastros_router)
