@@ -313,7 +313,12 @@ def _consultar_documento(page: Page, cnpj: str) -> None:
         raise Parada("revisao_manual", "modo_incerto")
     # etapa 2 aberta ou título do modo atualizar: o que aparecer primeiro
     alvo = page.locator("#razaoSocial").or_(page.get_by_role("heading", name="Atualize seus dados"))
+    # layout de 10/12: o site pode parar na etapa 1 com "Próximo" liberado em vez de avançar sozinho
+    proximo = page.locator("#btnProximo:enabled")
     try:
+        alvo.or_(proximo).first.wait_for(state="visible", timeout=ESPERA_ETAPA2_MS)
+        if not alvo.first.is_visible():
+            proximo.click()
         alvo.first.wait_for(state="visible", timeout=ESPERA_ETAPA2_MS)
     except PlaywrightTimeout:
         raise Parada("revisao_manual", "segunda_etapa_nao_abriu") from None
