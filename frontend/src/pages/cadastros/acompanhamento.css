@@ -941,3 +941,8 @@ button.acomp-m-chip {
     transition: none !important;
   }
 }
+
+/* #109: envio indeterminado precisa de reconciliação humana */
+.robo-indeterminado > td {
+  background: var(--st-recusado-bg);
+}

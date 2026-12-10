@@ -254,3 +254,19 @@ export async function consultarCep(cep: string, signal?: AbortSignal): Promise<C
   const response = await apiFetch(`/cadastros/cep/${encodeURIComponent(cep)}`, { signal });
   return (await response.json()) as CepSaida;
 }
+
+// #109: aba "Robô" — envios feitos pelo robô (gestor e administrativo)
+export type EnviosRobo = Schemas['EnviosRobo'];
+export type EnvioRobo = Schemas['EnvioRobo'];
+export type FiltrosEnvios = { situacao?: Finalizacao['situacao']; de?: string; ate?: string };
+
+export async function listarEnviosRobo(
+  filtros: FiltrosEnvios,
+  cursor?: string,
+  signal?: AbortSignal,
+): Promise<EnviosRobo> {
+  const params = new URLSearchParams();
+  for (const [chave, valor] of Object.entries({ ...filtros, cursor })) if (valor) params.set(chave, valor);
+  const response = await apiFetch(`/cadastros/robo/envios?${params.toString()}`, { signal });
+  return (await response.json()) as EnviosRobo;
+}

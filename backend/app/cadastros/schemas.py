@@ -357,20 +357,23 @@ class EnvioRecusado(BaseModel):
     detail: CodigoRecusaEnvio
 
 
+SituacaoEnvio = Literal[
+    "pendente",
+    "rodando",
+    "enviado",
+    "envio_indeterminado",
+    "abortada",
+    "cancelada",
+    "ja_cadastrado",
+    "revisao_manual",
+]
+
+
 class Finalizacao(BaseModel):
     """Última execução 'finalizar' do par (sem dados do pedido)."""
 
     id: UUID
-    situacao: Literal[
-        "pendente",
-        "rodando",
-        "enviado",
-        "envio_indeterminado",
-        "abortada",
-        "cancelada",
-        "ja_cadastrado",
-        "revisao_manual",
-    ]
+    situacao: SituacaoEnvio
     motivo: str | None
     aprovada_em: AwareDatetime
     aprovada_por_nome: str | None
@@ -379,6 +382,39 @@ class Finalizacao(BaseModel):
     reconciliada_em: AwareDatetime | None
     criado_em: AwareDatetime
     concluido_em: AwareDatetime | None
+
+
+class EnvioRobo(Finalizacao):
+    """Uma execução 'finalizar' na lista da aba "Robô" (#109)."""
+
+    par_id: UUID
+    pedido_id: UUID
+    razao_social: str
+    cnpj: str
+    seguradora: str
+
+
+class FiltrosEnvios(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    situacao: SituacaoEnvio | None = None
+    de: date | None = None
+    ate: date | None = None
+    cursor: str | None = Field(default=None, max_length=100)
+
+
+class ContadoresEnvios(BaseModel):
+    na_fila: int
+    enviando: int
+    concluidos: int
+    indeterminados: int
+    em_revisao: int
+
+
+class EnviosRobo(BaseModel):
+    itens: list[EnvioRobo]
+    proximo: str | None
+    contadores: ContadoresEnvios
 
 
 class Reconciliar(BaseModel):

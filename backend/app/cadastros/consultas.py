@@ -275,3 +275,62 @@ def resumo(db: Session) -> list[s.TotalStatus]:
             """)
         ).mappings()
     ]
+
+
+ENVIOS_POR_PAGINA = 50
+CONTADORES_ENVIOS = """
+SELECT count(*) FILTER (WHERE situacao = 'pendente') AS na_fila,
+       count(*) FILTER (WHERE situacao = 'rodando') AS enviando,
+       count(*) FILTER (WHERE situacao = 'enviado' AND protocolo_seguradora IS NOT NULL)
+           AS concluidos,
+       count(*) FILTER (WHERE situacao = 'envio_indeterminado' AND reconciliada_em IS NULL)
+           AS indeterminados,
+       count(*) FILTER (WHERE situacao IN ('ja_cadastrado', 'revisao_manual', 'abortada'))
+           AS em_revisao
+  FROM cadastro_envios_robo()
+"""
+
+
+def envios_robo(
+    db: Session, filtros: s.FiltrosEnvios, cursor: tuple[datetime, UUID] | None
+) -> s.EnviosRobo:
+    """#109: execuções 'finalizar', mais recentes primeiro; contadores ignoram situação e cursor."""
+    periodo: list[str] = []
+    params: dict[str, Any] = {}
+    if filtros.de is not None:
+        periodo.append("dia >= :de")
+        params["de"] = filtros.de
+    if filtros.ate is not None:
+        periodo.append("dia <= :ate")
+        params["ate"] = filtros.ate
+    condicoes = list(periodo)
+    if filtros.situacao is not None:
+        condicoes.append("situacao = :situacao")
+        params["situacao"] = filtros.situacao
+    if cursor is not None:
+        condicoes.append("(criado_em, id) < (:em, :id)")
+        params.update(em=cursor[0], id=cursor[1])
+
+    def onde(c: list[str]) -> str:
+        return " WHERE " + " AND ".join(c) if c else ""
+
+    linhas = (
+        db.execute(
+            text(
+                "SELECT * FROM cadastro_envios_robo()"
+                + onde(condicoes)
+                + f" ORDER BY criado_em DESC, id DESC LIMIT {ENVIOS_POR_PAGINA + 1}"
+            ),
+            params,
+        )
+        .mappings()
+        .all()
+    )
+    itens = [s.EnvioRobo.model_validate(linha) for linha in linhas[:ENVIOS_POR_PAGINA]]
+    proximo = None
+    if len(linhas) > ENVIOS_POR_PAGINA:
+        proximo = f"{itens[-1].criado_em.isoformat()}|{itens[-1].id}"
+    contadores = db.execute(text(CONTADORES_ENVIOS + onde(periodo)), params).mappings().one()
+    return s.EnviosRobo(
+        itens=itens, proximo=proximo, contadores=s.ContadoresEnvios.model_validate(contadores)
+    )

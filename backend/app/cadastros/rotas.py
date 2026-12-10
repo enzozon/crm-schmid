@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from json import dumps
 from typing import Annotated, Any, get_args
 from uuid import UUID
@@ -496,6 +496,22 @@ def canario(
         )
     ultima = None if linha["situacao"] is None else s.CanarioExecucao.model_validate(linha)
     return s.Canario(seguradora=seguradora, saudavel=linha["saudavel"], ultima_execucao=ultima)
+
+
+@router.get("/robo/envios", dependencies=[Depends(_edita_par)], responses={422: {}})
+def envios_robo(db: DbDep, filtros: Annotated[s.FiltrosEnvios, Query()]) -> s.EnviosRobo:
+    """#109: cadastros enviados pelo robô; o comercial recebe 403."""
+    cursor = None
+    if filtros.cursor:
+        try:
+            hora, ident = filtros.cursor.split("|")
+            cursor = (datetime.fromisoformat(hora), UUID(ident))
+            if cursor[0].tzinfo is None:
+                raise ValueError
+        except ValueError:
+            raise HTTPException(422, detail="Cursor inválido") from None
+    with erros_cadastro():
+        return q.envios_robo(db, filtros, cursor)
 
 
 @router.post("/documentos/{id}/link", dependencies=[Depends(_edita_par)], responses={404: {}})

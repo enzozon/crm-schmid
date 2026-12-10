@@ -34,7 +34,7 @@ const SITUACAO: Record<ExecucaoRobo['situacao'], { label: string; cls: string }>
   cancelada: { label: 'Cancelada', cls: 'badge badge-neutral' },
 };
 
-const SITUACAO_ENVIO: Record<Finalizacao['situacao'], { label: string; cls: string }> = {
+export const SITUACAO_ENVIO: Record<Finalizacao['situacao'], { label: string; cls: string }> = {
   pendente: { label: 'Envio confirmado — na fila', cls: 'badge badge-warn' },
   rodando: { label: 'Enviando', cls: 'badge badge-warn' },
   enviado: { label: 'Enviado pelo robô', cls: 'badge badge-success' },
@@ -46,7 +46,7 @@ const SITUACAO_ENVIO: Record<Finalizacao['situacao'], { label: string; cls: stri
 };
 
 // texto do catálogo da API + código cru, para facilitar o suporte
-const motivoTexto = (catalogo: Catalogo, codigo: string) =>
+export const motivoTexto = (catalogo: Catalogo, codigo: string) =>
   catalogo[codigo] ? `${catalogo[codigo].titulo} (${codigo})` : codigo;
 
 const RECUSA: Record<RecusaRobo, string> = {
