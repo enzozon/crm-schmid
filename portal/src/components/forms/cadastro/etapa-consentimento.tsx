@@ -7,7 +7,8 @@ import { Turnstile, type TurnstileHandle } from "@/components/forms/turnstile";
 import { Button } from "@/components/ui/button";
 import { ITENS_ACEITE, textoCiencia } from "@/lib/cadastro";
 import type { SeguradoraPublica } from "@/lib/publico";
-import { Aviso, choiceClass, describedBy, ErrorsContext, FieldError, hintClass } from "./comum";
+import { Aviso, choiceClass, describedBy, ErrorsContext, FieldError, hintClass, type CamposTextoEstado, type CampoTextoNome } from "./comum";
+import { DadosBancarios } from "./dados-bancarios";
 
 function AceiteItem({
   name,
@@ -53,6 +54,10 @@ export interface EtapaConsentimentoProps {
   enviando: boolean;
   aviso: string;
   aoVoltar: () => void;
+  camposTexto: CamposTextoEstado;
+  aoMudarTexto: (nome: CampoTextoNome, valor: string) => void;
+  pagamento: "conta" | "pix";
+  aoMudarPagamento: (valor: "conta" | "pix") => void;
 }
 
 export function EtapaConsentimento({
@@ -67,6 +72,10 @@ export function EtapaConsentimento({
   enviando,
   aviso,
   aoVoltar,
+  camposTexto,
+  aoMudarTexto,
+  pagamento,
+  aoMudarPagamento,
 }: EtapaConsentimentoProps) {
   const errors = useContext(ErrorsContext);
 
@@ -79,7 +88,7 @@ export function EtapaConsentimento({
           id="etapa-consentimento-titulo"
           className="t-h2 scroll-mt-36 text-tinta outline-none"
         >
-          <span className="sr-only">Etapa 5 de 5 — </span>Consentimento e envio
+          <span className="sr-only">Etapa 5 de 5 — </span>Pagamento, consentimento e envio
         </h2>
         <div id="consentimento-nota" className="space-y-2 text-[0.9375rem] leading-7 text-tinta-2">
           <p>
@@ -110,8 +119,15 @@ export function EtapaConsentimento({
         </div>
       </dl>
 
+      <DadosBancarios
+        camposTexto={camposTexto}
+        aoMudarTexto={aoMudarTexto}
+        pagamento={pagamento}
+        aoMudarPagamento={aoMudarPagamento}
+      />
+
       <fieldset
-        className="space-y-3"
+        className="space-y-3 border-t border-linha pt-7"
         aria-describedby={describedBy("consentimento-nota", errors.aceite && "aceite-erro")}
       >
         <legend className="sr-only">Itens do consentimento</legend>

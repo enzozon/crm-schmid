@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { AnimatePresence, LazyMotion, domAnimation, m } from "motion/react";
-import { Check, Clock, Copy } from "lucide-react";
+import { Check, Clock, Copy, Trash2 } from "lucide-react";
 import { usarMovimento } from "@/components/fx/usar-movimento";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,6 +12,14 @@ import { EnvioDocumentos } from "@/components/forms/envio-documentos";
 import {
   autopreenchimentoPorCnpj,
   campoDoFormulario,
+  campoFunil,
+  eventoFunil,
+  numero,
+  rascunho,
+  TETO_SEGUNDOS,
+  tokenSessao,
+  type DadosRascunho,
+  type RascunhoLido,
   cnpjValido,
   ehCampoEndereco,
   enderecoDaReceita,
@@ -30,6 +38,7 @@ import {
 } from "@/lib/cadastro";
 import { ErroPublico, publico, type CepSaida, type CnpjSaida, type SeguradoraPublica } from "@/lib/publico";
 import {
+  Aviso,
   CAMPOS_TEXTO_INICIAL,
   ENDERECO_MANUAL_INICIAL,
   ETAPAS_CADASTRO,
@@ -49,9 +58,16 @@ import { EtapaSeguradoras } from "./cadastro/etapa-seguradoras";
 import { ENDERECO_MANUAL_CAMPOS, EtapaDados } from "./cadastro/etapa-dados";
 import { EtapaDocumentos } from "./cadastro/etapa-documentos";
 import { EtapaConsentimento } from "./cadastro/etapa-consentimento";
+import { AvisoRascunho } from "./cadastro/aviso-rascunho";
 
 const CAMPOS_ENDERECO_BUSCA: readonly CampoExigivel[] = ["cep", "logradouro", "bairro", "cidade", "uf"];
 const CURVA_SAIDA: [number, number, number, number] = [0.23, 1, 0.32, 1];
+
+export const NAO_SALVOU = "Não conseguimos salvar agora. O cadastro segue normalmente.";
+export const LINK_EXPIRADO = "Este link expirou. Você pode começar um novo cadastro.";
+const CAMPOS_ENDERECO_SALVOS = ["cep", "logradouro", "numero", "complemento", "bairro", "cidade", "uf"] as const;
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+const telefoneOk = (v: string) => /^\+?[0-9 ()-]+$/.test(v) && soDigitos(v).length >= 10 && soDigitos(v).length <= 13;
 
 export const VOLTE_EM_INSTANTES =
   "O cadastro está fora do ar agora. Volte em instantes: o que você digitou continua nesta página.";
@@ -66,10 +82,13 @@ function mensagemDoErro(erro: unknown) {
   return "Não foi possível concluir agora. Confira os campos e tente de novo.";
 }
 
+const CAMPOS_ETAPA_1 = new Set(["cnpj", "contato_nome", "email", "telefone", "whatsapp"]);
+const CAMPOS_ETAPA_5 = new Set(["pagamento", "banco_codigo", "agencia", "conta", "digito", "pix_tipo", "pix_chave", "aceite", "verificacao"]);
+
 function etapaDoCampo(nome: string): EtapaNumero {
-  if (nome === "cnpj") return 1;
+  if (CAMPOS_ETAPA_1.has(nome)) return 1;
   if (nome === "seguradoras") return 2;
-  if (nome === "aceite" || nome.startsWith("aceite_") || nome.startsWith("ciencia_") || nome === "verificacao") {
+  if (CAMPOS_ETAPA_5.has(nome) || nome.startsWith("aceite_") || nome.startsWith("ciencia_")) {
     return 5;
   }
   return 3;
@@ -102,8 +121,12 @@ function PainelEtapa({
   return <>{children}</>;
 }
 
-/** Formulário real do cadastro em assistente de 5 etapas (spec 017f + redesign fase 1). */
-export function CadastroForm() {
+/**
+ * Formulário real do cadastro em assistente de 5 etapas (spec 017f + redesign fase 1).
+ * Spec 020: aviso LGPD ao fim da etapa 1, rascunho gravado por etapa (1 a 4), funil por etapa e,
+ * com `continuar`, retomada pelo token do fragmento (`/cadastro/continuar#<token>`).
+ */
+export function CadastroForm({ continuar = false }: { continuar?: boolean } = {}) {
   const { reduzido } = usarMovimento();
   const form = useRef<HTMLFormElement>(null);
   const resumo = useRef<HTMLDivElement>(null);
@@ -111,6 +134,7 @@ export function CadastroForm() {
   const sucesso = useRef<HTMLHeadingElement>(null);
   const captchaCnpj = useRef<TurnstileHandle>(null);
   const captchaPedido = useRef<TurnstileHandle>(null);
+  const captchaRascunho = useRef<TurnstileHandle>(null);
 
   const [etapa, setEtapa] = useState<EtapaNumero>(1);
   const [maiorEtapa, setMaiorEtapa] = useState<EtapaNumero>(1);
@@ -155,6 +179,29 @@ export function CadastroForm() {
   const [errors, setErrors] = useState<Errors>({});
   const [aviso, setAviso] = useState("");
   const [enviando, setEnviando] = useState(false);
+  // spec 020: rascunho (token só em memória e no sessionStorage, nunca os dados)
+  const tokenRascunho = useRef<string | null>(null);
+  const cnpjRascunho = useRef("");
+  const [temRascunho, setTemRascunho] = useState(false);
+  const [consentiu, setConsentiu] = useState<boolean | null>(null);
+  const [avisoAberto, setAvisoAberto] = useState(false);
+  const [salvandoAviso, setSalvandoAviso] = useState(false);
+  const [erroAviso, setErroAviso] = useState("");
+  const [tokenTurnstileRascunho, setTokenTurnstileRascunho] = useState<string | null>(null);
+  const [statusRascunho, setStatusRascunho] = useState<"" | "salvo" | "falhou" | "apagado">("");
+  const [estadoContinuar, setEstadoContinuar] = useState<"lendo" | "invalido" | "fora" | null>(
+    continuar ? "lendo" : null,
+  );
+  const [tentativaLeitura, setTentativaLeitura] = useState(0);
+  const [autoFalhouSalvo, setAutoFalhouSalvo] = useState(false);
+  const [seguradorasIndisponiveis, setSeguradorasIndisponiveis] = useState<string[]>([]);
+  // funil (regra 12): um entrou e um concluiu por etapa e por sessão; só o nome do último campo
+  const funilEnviado = useRef(new Set<string>());
+  const inicioEtapa = useRef<Record<number, number>>({});
+  const ultimoCampo = useRef("");
+  const etapaAtual = useRef<EtapaNumero>(1);
+  const enviado = useRef(false);
+
   const [resultado, setResultado] = useState<{
     protocolo: string;
     link: string;
@@ -173,6 +220,83 @@ export function CadastroForm() {
   useEffect(() => {
     if (resultado) sucesso.current?.focus();
   }, [resultado]);
+
+  function guardarToken(token: string | null, cnpjDoRascunho = "") {
+    tokenRascunho.current = token;
+    cnpjRascunho.current = token ? cnpjDoRascunho : "";
+    setTemRascunho(Boolean(token));
+    if (token) tokenSessao.gravar(token);
+    else tokenSessao.apagar();
+  }
+
+  // F5 relê o rascunho pelo token da sessão; /cadastro/continuar usa o token do fragmento (sem Turnstile)
+  useEffect(() => {
+    let vivo = true;
+    let token = tokenRascunho.current;
+    if (!token && continuar) {
+      const doLink = window.location.hash.slice(1);
+      // tira o token da barra e do histórico
+      if (doLink) history.replaceState(null, "", window.location.pathname);
+      if (doLink) tokenSessao.gravar(doLink);
+      token = doLink || tokenSessao.ler();
+    } else if (!token) {
+      token = tokenSessao.ler();
+    }
+    if (!token && !continuar) return;
+    // sem token no link: o mesmo caminho do token inválido
+    const leitura = token
+      ? Promise.all([rascunho.ler(token), publico.requisitos()])
+      : Promise.reject(new ErroPublico(422, "token"));
+    leitura.then(
+      ([r, lista]) => {
+        if (!vivo) return;
+        guardarToken(token, r.contato.cnpj);
+        setCatalogo(lista);
+        aplicarRascunho(r, lista);
+        setEstadoContinuar(null);
+      },
+      (erro) => {
+        if (!vivo) return;
+        const invalido = erro instanceof ErroPublico && erro.status === 422;
+        if (invalido || !continuar) guardarToken(null);
+        if (continuar) setEstadoContinuar(invalido ? "invalido" : "fora");
+      },
+    );
+    return () => {
+      vivo = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- lê uma vez por tentativa
+  }, [tentativaLeitura]);
+
+  // funil: `entrou` ao abrir cada etapa (uma vez por sessão)
+  useEffect(() => {
+    etapaAtual.current = etapa;
+    if (resultado || estadoContinuar) return;
+    const chave = `${etapa}:entrou`;
+    if (funilEnviado.current.has(chave)) return;
+    funilEnviado.current.add(chave);
+    inicioEtapa.current[etapa] = Date.now();
+    eventoFunil({ etapa, acao: "entrou" });
+  }, [etapa, resultado, estadoContinuar]);
+
+  // funil: `saiu` com o nome (nunca o valor) do último campo tocado, por sendBeacon
+  useEffect(() => {
+    const sair = () => {
+      if (enviado.current) return;
+      eventoFunil({ etapa: etapaAtual.current, acao: "saiu", ...(ultimoCampo.current ? { campo: ultimoCampo.current } : {}) });
+    };
+    window.addEventListener("pagehide", sair);
+    return () => window.removeEventListener("pagehide", sair);
+  }, []);
+
+  function funilConcluiu(n: EtapaNumero) {
+    const chave = `${n}:concluiu`;
+    if (funilEnviado.current.has(chave)) return;
+    funilEnviado.current.add(chave);
+    const inicio = inicioEtapa.current[n];
+    const segundos = inicio ? Math.min(TETO_SEGUNDOS, Math.max(0, Math.round((Date.now() - inicio) / 1000))) : 0;
+    eventoFunil({ etapa: n, acao: "concluiu", segundos });
+  }
 
   // nada fica guardado no navegador: avisa antes de sair com o formulário preenchido
   const sujo = useRef(false);
@@ -506,6 +630,14 @@ export function CadastroForm() {
     const found: Errors = {};
     if (!cnpjOk) found.cnpj = "CNPJ inválido. Confira os 14 números.";
     else if (receitaAusente) found.cnpj = "Este CNPJ não foi encontrado na Receita. Confira o número.";
+    // mesmas regras com ou sem aviso aceito (spec 020): é para ligar
+    const { contato_nome, email, telefone, whatsapp } = camposTexto;
+    if (!contato_nome.trim()) found.contato_nome = "Preencha este campo.";
+    if (!email.trim()) found.email = "Preencha este campo.";
+    else if (!EMAIL.test(email.trim())) found.email = "Digite um e-mail válido, como contato@corretora.com.br.";
+    if (!telefone.trim() && !whatsapp.trim()) found.telefone = "Informe o telefone ou o WhatsApp.";
+    if (telefone.trim() && !telefoneOk(telefone.trim())) found.telefone = "Telefone inválido. Informe DDD e número.";
+    if (whatsapp.trim() && !telefoneOk(whatsapp.trim())) found.whatsapp = "WhatsApp inválido. Informe DDD e número.";
     return found;
   }
 
@@ -529,17 +661,6 @@ export function CadastroForm() {
     } else {
       // Fallback para ambiente de teste sem DOM completo (ex.: vitest)
       if (!camposTexto.razao_social.trim()) found.razao_social = "Preencha este campo.";
-      if (exigidos.has("email") && !camposTexto.email.trim()) found.email = "Preencha este campo.";
-      if (exigidos.has("contato_nome") && !camposTexto.contato_nome.trim()) found.contato_nome = "Preencha este campo.";
-      if (exigidos.has("telefone") && !camposTexto.telefone.trim()) found.telefone = "Preencha este campo.";
-      if (pagamento === "conta") {
-        for (const k of ["banco_codigo", "agencia", "conta", "digito"] as const) {
-          if (!camposTexto[k].trim()) found[k] = "Preencha este campo.";
-        }
-      } else {
-        if (!camposTexto.pix_tipo.trim()) found.pix_tipo = "Escolha uma opção.";
-        if (!camposTexto.pix_chave.trim()) found.pix_chave = "Preencha este campo.";
-      }
     }
     if (!receitaCompleta && !enderecoCep && !modoManualEndereco && cepObrigatorio && !found.cep) {
       found.cep = cepDigitado.trim()
@@ -560,10 +681,18 @@ export function CadastroForm() {
       if (!aceites[chave]) found[chave] = "Marque esta opção para continuar.";
     }
     if (root && typeof root.querySelectorAll === "function") {
-      root.querySelectorAll<HTMLInputElement>("input[name]").forEach((campo) => {
+      root.querySelectorAll<HTMLInputElement | HTMLSelectElement>("input[name], select[name]").forEach((campo) => {
         if (campo.type === "hidden") return;
         if (!found[campo.name] && !campo.checkValidity()) found[campo.name] = messageFor(campo);
       });
+    } else if (pagamento === "conta") {
+      // Fallback para ambiente de teste sem DOM completo (ex.: vitest)
+      for (const k of ["banco_codigo", "agencia", "conta", "digito"] as const) {
+        if (!camposTexto[k].trim()) found[k] = "Preencha este campo.";
+      }
+    } else {
+      if (!camposTexto.pix_tipo.trim()) found.pix_tipo = "Escolha uma opção.";
+      if (!camposTexto.pix_chave.trim()) found.pix_chave = "Preencha este campo.";
     }
     if (!tokenPedido) found.verificacao = "Faça a verificação de segurança antes de enviar.";
     return found;
@@ -586,9 +715,179 @@ export function CadastroForm() {
       return;
     }
 
-    if (etapa < 5) {
-      irParaEtapa((etapa + 1) as EtapaNumero);
+    if (etapa === 1) {
+      // outro CNPJ = outro rascunho, com novo aceite (regra 2)
+      if (tokenRascunho.current && cnpjRascunho.current !== soDigitos(cnpj)) {
+        guardarToken(null);
+        setConsentiu(null);
+      }
+      if (!tokenRascunho.current && consentiu !== false) {
+        setErroAviso("");
+        setAvisoAberto(true);
+        return;
+      }
     }
+
+    if (etapa < 5) concluirEtapa(etapa);
+  }
+
+  function concluirEtapa(n: EtapaNumero, opcoes: { jaSalvo?: boolean } = {}) {
+    funilConcluiu(n);
+    if (!opcoes.jaSalvo && n <= 4) salvarEtapa(n);
+    irParaEtapa((n + 1) as EtapaNumero);
+  }
+
+  function dadosDaEtapa(n: EtapaNumero): DadosRascunho {
+    const t = camposTextoRef.current;
+    if (n === 1) {
+      return {
+        cnpj: soDigitos(cnpj),
+        razao_social: t.razao_social.trim(),
+        contato_nome: t.contato_nome.trim(),
+        email: t.email.trim(),
+        telefone: t.telefone.trim(),
+        whatsapp: t.whatsapp.trim(),
+      };
+    }
+    if (n === 2) return { seguradoras: escolhidas };
+    if (n === 3) {
+      const endereco = resolverValoresEndereco();
+      return {
+        razao_social: t.razao_social.trim(),
+        susep: t.susep.trim(),
+        inscricao_municipal: t.inscricao_municipal.trim(),
+        ...Object.fromEntries(CAMPOS_ENDERECO_SALVOS.map((c) => [c, (endereco[c] ?? "").trim()])),
+        uf: endereco.uf.trim().toUpperCase(),
+        multicalculo,
+        foco,
+        producao_ano: numero(t.producao_ano),
+        simples: simples === null ? null : simples === "sim",
+        aliquota_iss: simples === "sim" ? numero(iss) : null,
+        autopreenchimento_falhou: autopreenchimentoFalhou || autoFalhouSalvo,
+      };
+    }
+    return {};
+  }
+
+  // regra 2: grava ao concluir as etapas 1 a 4; falha não bloqueia o cadastro
+  function salvarEtapa(n: EtapaNumero) {
+    const token = tokenRascunho.current;
+    if (!token || n > 4) return;
+    rascunho.salvar(token, n, dadosDaEtapa(n)).then(
+      () => setStatusRascunho("salvo"),
+      (erro) => {
+        if (erro instanceof ErroPublico && erro.status === 422 && (erro.campo === "token" || erro.campo === "cnpj")) {
+          // sessão vencida ou outro CNPJ: segue sem salvar; o CNPJ novo pede o aviso de novo
+          guardarToken(null);
+          if (erro.campo === "cnpj") setConsentiu(null);
+        }
+        setStatusRascunho("falhou");
+      },
+    );
+  }
+
+  async function concordarAviso() {
+    if (!tokenTurnstileRascunho) {
+      setErroAviso("Faça a verificação de segurança acima dos botões.");
+      return;
+    }
+    setSalvandoAviso(true);
+    setErroAviso("");
+    try {
+      const dados = dadosDaEtapa(1);
+      const r = await rascunho.criar(dados, tokenTurnstileRascunho);
+      guardarToken(r.token, String(dados.cnpj));
+      setConsentiu(true);
+      setAvisoAberto(false);
+      setStatusRascunho("salvo");
+      concluirEtapa(1, { jaSalvo: true });
+    } catch (erro) {
+      if (erro instanceof ErroPublico && erro.status === 422 && erro.campo && CAMPOS_ETAPA_1.has(erro.campo)) {
+        setAvisoAberto(false);
+        setErrors({ [erro.campo]: "Confira este campo." });
+      } else {
+        setErroAviso(
+          erro instanceof ErroPublico && erro.foraDoAr
+            ? "Não conseguimos salvar agora. Tente de novo ou continue sem salvar."
+            : mensagemDoErro(erro),
+        );
+      }
+    } finally {
+      captchaRascunho.current?.reset();
+      setTokenTurnstileRascunho(null);
+      setSalvandoAviso(false);
+    }
+  }
+
+  function recusarAviso() {
+    setConsentiu(false);
+    setAvisoAberto(false);
+    concluirEtapa(1);
+  }
+
+  // regra 13 (D-20-10): o corretor apaga o próprio rascunho; o cadastro continua sem salvar
+  async function apagarRascunho() {
+    const token = tokenRascunho.current;
+    if (!token) return;
+    try {
+      await rascunho.descartar(token);
+      guardarToken(null);
+      setConsentiu(false);
+      setStatusRascunho("apagado");
+    } catch {
+      setStatusRascunho("falhou");
+    }
+  }
+
+  function aplicarRascunho(r: RascunhoLido, lista: SeguradoraPublica[]) {
+    const d = r.dados;
+    const txt = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
+    const proximo: CamposTextoEstado = {
+      ...camposTextoRef.current,
+      razao_social: r.contato.razao_social ?? "",
+      contato_nome: r.contato.contato_nome ?? "",
+      email: r.contato.email ?? "",
+      telefone: r.contato.telefone ?? "",
+      whatsapp: r.contato.whatsapp ?? "",
+      susep: txt(d.susep),
+      inscricao_municipal: txt(d.inscricao_municipal),
+      producao_ano: txt(d.producao_ano),
+    };
+    camposTextoRef.current = proximo;
+    setCamposTexto(proximo);
+    setCnpj(r.contato.cnpj);
+    auto.current.digitou(r.contato.cnpj, {});
+    const lista2 = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+    setFoco(lista2(d.foco));
+    setMulticalculo(lista2(d.multicalculo));
+    if (typeof d.simples === "boolean") setSimples(d.simples ? "sim" : "nao");
+    setIss(txt(d.aliquota_iss));
+    const falhou = d.autopreenchimento_falhou === true;
+    setAutoFalhouSalvo(falhou);
+    const temEndereco = CAMPOS_ENDERECO_SALVOS.some((c) => txt(d[c]).trim());
+    if (temEndereco || falhou) {
+      setModoManualEndereco(true);
+      setCepDigitado(txt(d.cep) ? formatarCep(txt(d.cep)) : "");
+      setEnderecoManualValores({
+        logradouro: txt(d.logradouro),
+        numero: txt(d.numero),
+        complemento: txt(d.complemento),
+        bairro: txt(d.bairro),
+        cidade: txt(d.cidade),
+        uf: txt(d.uf),
+      });
+    }
+    const ativas = new Set(lista.map((s) => s.seguradora));
+    const salvas = lista2(d.seguradoras);
+    const mantidas = salvas.filter((c) => ativas.has(c));
+    setEscolhidas(mantidas);
+    setSeguradorasIndisponiveis(salvas.filter((c) => !ativas.has(c)));
+    setConsentiu(true);
+    const concluida = Math.min(Math.max(r.etapa_concluida, 1), 4);
+    const destino = (salvas.length && !mantidas.length ? 2 : Math.min(concluida + 1, 5)) as EtapaNumero;
+    setEtapa(destino);
+    setMaiorEtapa(destino);
+    setAnuncioEtapa(`Etapa ${destino} de ${ETAPAS_CADASTRO.length}: ${ETAPAS_CADASTRO[destino - 1].titulo}`);
   }
 
   function voltarEtapa() {
@@ -622,7 +921,11 @@ export function CadastroForm() {
         { cnpj, seguradoras: escolhidas, autopreenchimentoFalhou },
         escolhidasInfo,
       );
-      const r = await publico.criarPedido(pedido, tokenPedido!);
+      const token = tokenRascunho.current;
+      const r = await publico.criarPedido(token ? { ...pedido, rascunho_token: token } : pedido, tokenPedido!);
+      funilConcluiu(5);
+      enviado.current = true;
+      guardarToken(null);
       // D8: o link "completar" aparece só aqui; o token vai no fragmento (não chega ao servidor nem ao log)
       setResultado({
         protocolo: r.protocolo,
@@ -662,6 +965,37 @@ export function CadastroForm() {
   }
 
   if (resultado) return <CadastroEnviado {...resultado} titulo={sucesso} />;
+  if (estadoContinuar === "lendo") {
+    return (
+      <p role="status" className="mx-auto max-w-3xl t-body">
+        Abrindo o seu cadastro…
+      </p>
+    );
+  }
+  if (estadoContinuar === "invalido" || estadoContinuar === "fora") {
+    const expirado = estadoContinuar === "invalido";
+    return (
+      <div className="mx-auto max-w-3xl space-y-4">
+        <Aviso tom="erro">{expirado ? LINK_EXPIRADO : VOLTE_EM_INSTANTES}</Aviso>
+        {expirado ? (
+          <a href="/cadastro" className="link">
+            Começar um novo cadastro
+          </a>
+        ) : (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              setEstadoContinuar("lendo");
+              setTentativaLeitura((n) => n + 1);
+            }}
+          >
+            Tentar de novo
+          </Button>
+        )}
+      </div>
+    );
+  }
 
   const nErros = Object.keys(errors).length;
   const exigido = (nome: CampoExigivel) => exigidos.has(nome);
@@ -688,6 +1022,20 @@ export function CadastroForm() {
           aoTokenCnpj={setTokenCnpj}
           aoBuscarCnpj={buscarCnpj}
           aoAvancar={avancarEtapa}
+          camposTexto={camposTexto}
+          aoMudarTexto={atualizarTexto}
+          avisoRascunho={
+            avisoAberto ? (
+              <AvisoRascunho
+                captcha={captchaRascunho}
+                aoToken={setTokenTurnstileRascunho}
+                salvando={salvandoAviso}
+                erro={erroAviso}
+                aoConcordar={concordarAviso}
+                aoRecusar={recusarAviso}
+              />
+            ) : undefined
+          }
         />
       )}
 
@@ -767,11 +1115,6 @@ export function CadastroForm() {
             sujo.current = true;
             setIss(valor);
           }}
-          pagamento={pagamento}
-          aoMudarPagamento={(valor) => {
-            sujo.current = true;
-            setPagamento(valor);
-          }}
           aoVoltar={voltarEtapa}
           aoAvancar={avancarEtapa}
         />
@@ -809,6 +1152,13 @@ export function CadastroForm() {
           enviando={enviando}
           aviso={aviso}
           aoVoltar={voltarEtapa}
+          camposTexto={camposTexto}
+          aoMudarTexto={atualizarTexto}
+          pagamento={pagamento}
+          aoMudarPagamento={(valor) => {
+            sujo.current = true;
+            setPagamento(valor);
+          }}
         />
       )}
     </PainelEtapa>
@@ -830,6 +1180,30 @@ export function CadastroForm() {
           {anuncioEtapa}
         </p>
 
+        {seguradorasIndisponiveis.map((codigo) => (
+          <Aviso key={codigo}>A seguradora {codigo} não está mais disponível.</Aviso>
+        ))}
+
+        {(temRascunho || statusRascunho) && (
+          <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-tinta-2">
+            <p role="status" aria-live="polite">
+              {statusRascunho === "salvo" && temRascunho
+                ? "Dados salvos até aqui."
+                : statusRascunho === "falhou"
+                  ? NAO_SALVOU
+                  : statusRascunho === "apagado"
+                    ? "Seus dados salvos foram apagados. O cadastro segue sem salvar."
+                    : ""}
+            </p>
+            {temRascunho && (
+              <Button type="button" variant="outline" size="sm" onClick={apagarRascunho}>
+                <Trash2 aria-hidden="true" className="size-4" />
+                Apagar meus dados salvos
+              </Button>
+            )}
+          </div>
+        )}
+
         <Progresso
           etapa={etapa}
           total={ETAPAS_CADASTRO.length}
@@ -844,6 +1218,10 @@ export function CadastroForm() {
           onSubmit={enviar}
           onInput={() => {
             sujo.current = true;
+          }}
+          onFocus={(e) => {
+            const nome = (e.target as unknown as { name?: string }).name;
+            if (nome) ultimoCampo.current = campoFunil(nome);
           }}
           className="space-y-6 rounded-xs border border-linha bg-superficie/70 p-5 shadow-[0_18px_44px_-30px_rgba(10,14,23,0.32)] sm:p-8"
         >

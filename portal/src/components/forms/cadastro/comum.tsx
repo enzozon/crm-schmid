@@ -12,11 +12,11 @@ export const ErrorsContext = createContext<Errors>({});
 export type EtapaNumero = 1 | 2 | 3 | 4 | 5;
 
 export const ETAPAS_CADASTRO = [
-  { numero: 1 as EtapaNumero, id: "etapa-cnpj", curto: "CNPJ", titulo: "CNPJ da corretora" },
+  { numero: 1 as EtapaNumero, id: "etapa-cnpj", curto: "CNPJ e contato", titulo: "CNPJ e contato" },
   { numero: 2 as EtapaNumero, id: "etapa-seguradoras", curto: "Seguradoras", titulo: "Escolha as seguradoras" },
   { numero: 3 as EtapaNumero, id: "etapa-dados", curto: "Dados", titulo: "Dados da corretora" },
   { numero: 4 as EtapaNumero, id: "etapa-documentos", curto: "Documentos", titulo: "Documentos necessários" },
-  { numero: 5 as EtapaNumero, id: "etapa-consentimento", curto: "Consentimento", titulo: "Consentimento e envio" },
+  { numero: 5 as EtapaNumero, id: "etapa-consentimento", curto: "Pagamento e envio", titulo: "Pagamento, consentimento e envio" },
 ] as const;
 
 export type CampoTextoNome =

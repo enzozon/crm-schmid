@@ -276,3 +276,22 @@ describe("endereço da Receita e consulta de CEP", () => {
     expect(mensagemErroCep(new ErroPublico(0))).toMatch(/fora do ar/);
   });
 });
+
+describe("aviso do rascunho (spec 020)", () => {
+  it("o texto exibido tem o mesmo SHA-256 do texto canônico do backend (texto_aviso, versão 2026-12-09)", async () => {
+    const { AVISO_RASCUNHO_VERSAO, textoAvisoRascunho } = await import("./cadastro");
+    expect(AVISO_RASCUNHO_VERSAO).toBe("2026-12-09");
+    // backend: uv run python -c "from app.publico.rascunho import sha256_aviso; print(sha256_aviso())"
+    expect(await sha256Hex(textoAvisoRascunho())).toBe("58cd287ffe2887c54ef657afb5e0cf5f7ebee5b703a70e0f819710bc465404b9");
+  });
+
+  it("nenhuma chave da etapa 5 sai no salvar", async () => {
+    const { rascunho } = await import("./cadastro");
+    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await rascunho.salvar("t".repeat(43), 3, { susep: "123", banco_codigo: "341", pix_chave: "x", pagamento: "conta" });
+    const corpo = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+    expect(corpo).toEqual({ token: "t".repeat(43), etapa: 3, dados: { susep: "123" } });
+    vi.unstubAllGlobals();
+  });
+});

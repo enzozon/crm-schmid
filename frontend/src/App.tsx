@@ -1,4 +1,5 @@
 import { CadastrosAcompanhamentoPage } from './pages/cadastros/CadastrosAcompanhamentoPage';
+import { CadastrosFunilPage } from './pages/cadastros/CadastrosFunilPage';
 import { ContaPage } from './pages/ContaPage';
 import { useEffect } from 'react';
 import { AuthProvider, useAuth } from './auth/AuthContext';
@@ -163,6 +164,10 @@ function AppRoutes() {
   const cadastroPath = location.pathname.replace(/\/+$/, '');
   if (cadastroPath === '/cadastros' || cadastroPath === '/cadastros/acompanhamento') {
     return <CadastrosAcompanhamentoPage />;
+  }
+
+  if (cadastroPath === '/cadastros/funil') {
+    return <CadastrosFunilPage />;
   }
 
   if (cadastroPath === '/cadastros/pedidos') {
