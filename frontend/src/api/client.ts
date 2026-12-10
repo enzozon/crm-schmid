@@ -162,8 +162,10 @@ export async function apiFetch(path: string, options: ApiRequestOptions = {}): P
     headers['X-Requested-With'] = 'crm';
   }
 
-  let body: string | undefined;
-  if (options.body !== undefined) {
+  let body: BodyInit | undefined;
+  if (options.body instanceof FormData) {
+    body = options.body; // o navegador define o multipart com boundary
+  } else if (options.body !== undefined) {
     headers['Content-Type'] = 'application/json';
     body = JSON.stringify(options.body);
   }
