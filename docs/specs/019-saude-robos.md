@@ -135,3 +135,46 @@ Uma tela única para o gestor e o administrativo verem se cada robô está no ar
 - **D-19-4:** backup visível para gestor e administrativo, só estado e horários.
 - **D-19-5:** "parado" com 5 min (worker Excelsior), 10 min de atraso (canário) e 26 h (Bradesco e backup).
 - **D-19-6:** ligar o timer `crm-robo-canario` na entrega (passo do deploy, feito pelo orquestrador).
+
+## Delta 1–3 (pacote funil · robôs · metas, 09/12/2026, vai ao PORTÃO 1)
+Implementado numa tarefa própria, encadeada depois do backend e da tela da 019 (t188 e seguintes). O resto da 019 não muda. A migração da 019 é a `0035_saude_robos` (em produção); o ponto do robô e o Delta 1 usam a `0036` (t194). Revisão adversarial aplicada em 09/12/2026 (t195/t197).
+
+- **Delta 1: erros da Excelsior por tipo.**
+  - Hoje todo erro de página vira `revisao_manual/tela` em dois lugares:
+    - em `excelsior.py`, no `except PlaywrightError` de `processar_um`. Antes disso, `_consultar_documento` e `_avancar` engolem o `PlaywrightError` e devolvem `modo_incerto`;
+    - em `finalizar.py`, no pré-clique, com o motivo fixo `tela`.
+  - Ele passa a separar em três códigos novos do catálogo, todos com `tipo = tecnico`:
+
+    | Código | Quando acontece | O que aconteceu | Como corrigir |
+    |---|---|---|---|
+    | `seletor` | o elemento esperado não existe na página | "o site mudou um campo ou botão" | "rodar o canário; se ele também falhar, abrir issue com o passo do log" |
+    | `timeout` | o elemento existe mas não ficou pronto a tempo | "o site demorou ou um botão não liberou" | "tentar de novo em alguns minutos; se repetir, ver o motivo do passo anterior" |
+    | `site_fora` | erro de rede, HTTP 5xx ou `net::ERR_*` | "o site da Excelsior não respondeu" | "esperar e tentar de novo; o canário confirma quando voltar" |
+
+  - **Classificador** (uma função só, usada pelos dois arquivos). O tipo da exceção não basta: `PlaywrightTimeout` herda de `PlaywrightError` e acontece tanto quando o seletor não existe quanto quando ele demora. Por isso:
+    1. `site_fora`: a resposta de `page.goto()` tem `response.status >= 500` (o `goto` não lança erro em 5xx; sem essa checagem vira timeout depois), ou a mensagem do erro tem `net::ERR_`;
+    2. `seletor`: depois de um `PlaywrightTimeout`, `locator.count() == 0` para o seletor esperado;
+    3. `timeout`: `PlaywrightTimeout` com `locator.count() > 0`;
+    4. `tela`: qualquer outro caso.
+  - **Onde se aplica:** em `processar_um` (`excelsior.py`) e no pré-clique de `finalizar.py`, no lugar do motivo fixo `tela`.
+    - `_consultar_documento` e `_avancar` deixam de transformar `net::ERR_*` e 5xx em `modo_incerto`: esses erros sobem para o classificador e viram `site_fora`.
+    - `modo_incerto` fica só para o caso de negócio que já existia (resposta da página que o robô não reconhece).
+  - A classificação usa a mensagem do Playwright só dentro do processo: o texto bruto não sai da API (D-19-3).
+  - A migração amplia o `CHECK` de `robo_execucoes.motivo` se for preciso (hoje é `^[a-z_]{1,40}$`, e os três códigos novos já passam).
+  - **Testes:**
+    - no site falso, um cenário por código e por arquivo (`processar_um` e pré-clique de `finalizar.py`): 5xx no `goto`, `net::ERR_*`, seletor ausente, seletor presente mas lento, e um erro que cai em `tela`;
+    - um cenário prova que `net::ERR_*` em `_consultar_documento` vira `site_fora`, não `modo_incerto`;
+    - o teste do catálogo passa a conferir **todos** os códigos que o classificador devolve (`seletor`, `timeout`, `site_fora`, `tela`), não só os de `Parada`/`Indeterminado`;
+    - um teste de taxa de sucesso com execuções dos 3 códigos novos confere que eles contam como falha técnica.
+- **Delta 2:** "Como corrigir" é o texto fixo do catálogo. Sugestão por IA fica para uma fase futura.
+- **Delta 3: spike de IA, fora do produto.**
+  - Um script em `backend/scripts/spike_ia_robos.py`, que não entra no app nem em timer.
+  - **Entrada só do catálogo:** o script lê o código e o texto de 3 erros do catálogo (módulo Python do catálogo). Ele não abre conexão com o banco e não lê nenhuma tabela operacional (`robo_execucoes`, pedidos, leads) nem log bruto. Assim nenhum dado de cliente chega ao prompt.
+  - Ele manda ao Haiku atual (modelo conferido pela skill `claude-api`) esses códigos e textos e pede a sugestão de correção em saída estruturada.
+  - **Trava no código:** constantes `MAX_CHAMADAS = 3` e `MAX_TOKENS` pequeno; o script para com erro se tentar a 4ª chamada. O custo fica abaixo de US$ 0,10 no total.
+  - **Teste com mock** (`backend/tests/test_spike_ia_robos.py`): cliente da API falso, sem rede; confere que são no máximo 3 chamadas, que cada uma usa `max_tokens = MAX_TOKENS`, e que o prompt só contém textos do catálogo.
+  - A chave `ANTHROPIC_API_KEY` vem do ambiente (`mise.local.toml`) e nunca aparece em código, prompt ou log.
+  - O script só roda depois do ok do PORTÃO 1. O resultado vai para a seção "Fase futura: IA" abaixo.
+
+## Fase futura: IA
+(preenchida pelo spike do Delta 3)

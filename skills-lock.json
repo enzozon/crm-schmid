@@ -1,47 +1,61 @@
 {
-  "version": 2,
   "skills": {
     "api-security-review": {
-      "source": "OWASP/secure-agent-playbook",
       "commit": "65d4efd2cd0b081d52101e9708792b944e4ddebb",
-      "sourceType": "github",
+      "computedHash": "3278d70ea006ffb3c0457114fae4fa45263fefadec48d08487969aba195aa673",
       "skillPath": "plugins/code-security-skills/skills/api-security-review/SKILL.md",
-      "computedHash": "3278d70ea006ffb3c0457114fae4fa45263fefadec48d08487969aba195aa673"
+      "source": "OWASP/secure-agent-playbook",
+      "sourceType": "github"
     },
     "fastapi": {
-      "source": "fastapi/fastapi",
       "commit": "05e6df7e906c3decba377c37548019973f40bf15",
-      "sourceType": "github",
+      "computedHash": "141f0146e357365d518029ccc74e5b0a256f9a352573c65856780995d1bea52c",
       "skillPath": "fastapi/.agents/skills/fastapi/SKILL.md",
-      "computedHash": "141f0146e357365d518029ccc74e5b0a256f9a352573c65856780995d1bea52c"
+      "source": "fastapi/fastapi",
+      "sourceType": "github"
     },
     "pytest-coverage": {
-      "source": "github/awesome-copilot",
       "commit": "93fc8b9ee3ef56b9b5e7261e6ce92d314cb2c1cf",
-      "sourceType": "github",
+      "computedHash": "5ebf8e7f62e91d2d6a41517055be778fc7bf962dd710a556a9b6c1216b511b07",
       "skillPath": "skills/pytest-coverage/SKILL.md",
-      "computedHash": "5ebf8e7f62e91d2d6a41517055be778fc7bf962dd710a556a9b6c1216b511b07"
+      "source": "github/awesome-copilot",
+      "sourceType": "github"
     },
     "shadcn": {
-      "source": "shadcn-ui/ui",
       "commit": "0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4",
-      "sourceType": "github",
+      "computedHash": "388962d16c7a4f13aaeee0d8f128e50a87df8553d42ef7988c39c0e1c74a40e8",
       "skillPath": "skills/shadcn/SKILL.md",
-      "computedHash": "388962d16c7a4f13aaeee0d8f128e50a87df8553d42ef7988c39c0e1c74a40e8"
+      "source": "shadcn-ui/ui",
+      "sourceType": "github"
+    },
+    "signup": {
+      "commit": "e3c5fbbd53ff1d45fd9e868025a78f23064383e3",
+      "computedHash": "f6ee15c99bdc3a774f20f6d7a6ff8bf111a9a33431b6962ee34ce307762a3c14",
+      "skillPath": "skills/signup/SKILL.md",
+      "source": "coreyhaines31/marketingskills",
+      "sourceType": "github"
+    },
+    "supabase-postgres-best-practices": {
+      "commit": "c9be0e931b7930f7d02126d04774d904c381e7d7",
+      "computedHash": "3eb972c2d7c818e544e35cc33ea8d7147d4d78ae08142ef40037b0fbac7a2505",
+      "skillPath": "skills/supabase-postgres-best-practices/SKILL.md",
+      "source": "supabase/agent-skills",
+      "sourceType": "github"
     },
     "vercel-react-best-practices": {
-      "source": "vercel-labs/agent-skills",
       "commit": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
-      "sourceType": "github",
+      "computedHash": "7991ed4fbecdac23f47c1a40c243e00a212a9e7f3604db93959b3ae11dffe299",
       "skillPath": "skills/react-best-practices/SKILL.md",
-      "computedHash": "7991ed4fbecdac23f47c1a40c243e00a212a9e7f3604db93959b3ae11dffe299"
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
     },
     "web-security-review": {
-      "source": "OWASP/secure-agent-playbook",
       "commit": "65d4efd2cd0b081d52101e9708792b944e4ddebb",
-      "sourceType": "github",
+      "computedHash": "4616411513f87759f62286ac51d099e14e113b3925e73baba020cf646b8c516e",
       "skillPath": "plugins/code-security-skills/skills/web-security-review/SKILL.md",
-      "computedHash": "4616411513f87759f62286ac51d099e14e113b3925e73baba020cf646b8c516e"
+      "source": "OWASP/secure-agent-playbook",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }
