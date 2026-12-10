@@ -165,6 +165,10 @@ def metas_importar_legado(dump: Path, tenant: UUID, aplicar: bool, detalhar: boo
                     print("Gravado.")
                     return 0
                 transacao.rollback()
+            except legado.ErroLegado as erro:
+                transacao.rollback()
+                print(f"Recusado: {erro}", file=sys.stderr)
+                return 1
             except BaseException:
                 transacao.rollback()
                 raise

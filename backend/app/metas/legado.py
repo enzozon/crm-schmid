@@ -2,7 +2,8 @@
 
 Lê o dump pg_dump (formato custom) com `pg_restore --data-only` (texto COPY, sem banco
 temporário), mapeia as cinco tabelas públicas do Metas para metas_* e grava como crm_owner em
-UMA transação. Preserva os UUIDs; repetir o mesmo dump não muda nada (id já existente = igual).
+UMA transação. Preserva os UUIDs; repetir o mesmo dump não muda nada (id do mesmo tenant com
+todas as colunas iguais = igual; outro tenant ou dados diferentes = pendência).
 Relatório só com contagens e tipos de pendência: nunca imprime nome, valor ou identificador,
 salvo `detalhar` (operador, terminal).
 
@@ -32,11 +33,22 @@ from app.metas.rotas import normalizar_alias
 TABELAS = ("profiles", "activity_goals", "financial_targets", "entries", "production_snapshots")
 _PG17 = Path.home() / ".local/opt/pg17/usr/lib/postgresql/17/bin/pg_restore"
 _ESCAPES = {"b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v"}
-_COPY = re.compile(r"^COPY (?:public\.)?(\w+) \(([^)]*)\) FROM stdin;$")
+_COPY = re.compile(r'^COPY (?:"?(\w+)"?\.)?"?(\w+)"? \(([^)]*)\) FROM stdin;$')
+_TIPOS_DESAFIO = ("sale", "contact", "check")
+_TIPOS_ENTRADA = {
+    "contact": "contact",
+    "check": "check",
+    "daily_contact": "contact",
+    "weekly_visit": "visit",
+}
 
 
 class ErroLegado(Exception):
     pass
+
+
+class _Pendente(Exception):
+    """Registro que não dá para mapear sem adivinhar: vira pendência e bloqueia a gravação."""
 
 
 def _desescapar(campo: str) -> str | None:
@@ -48,13 +60,16 @@ def _desescapar(campo: str) -> str | None:
 def ler_copy(sql: str) -> dict[str, list[dict[str, str | None]]]:
     """Blocos `COPY public.t (cols) FROM stdin;` ... `\\.` do texto do pg_restore."""
     dados: dict[str, list[dict[str, str | None]]] = {}
-    linhas: Iterator[str] = iter(sql.splitlines())
+    # split("\n"), não splitlines(): U+2028, \x0b etc. são texto válido dentro de um campo
+    linhas: Iterator[str] = iter(sql.split("\n"))
     for linha in linhas:
         m = _COPY.match(linha)
-        if not m or m.group(1) not in TABELAS:
+        if not m:
             continue
-        colunas = [c.strip().strip('"') for c in m.group(2).split(",")]
-        registros = dados.setdefault(m.group(1), [])
+        colunas = [c.strip().strip('"') for c in m.group(3).split(",")]
+        quer = m.group(1) in (None, "public") and m.group(2) in TABELAS
+        # todo bloco é consumido até o terminador, mesmo de tabela ignorada (app_private etc.)
+        registros = dados.setdefault(m.group(2), []) if quer else []
         for registro in linhas:
             if registro == r"\.":
                 break
@@ -62,6 +77,8 @@ def ler_copy(sql: str) -> dict[str, list[dict[str, str | None]]]:
             if len(campos) != len(colunas):
                 raise ErroLegado("linha do dump com número de colunas inesperado")
             registros.append({c: _desescapar(v) for c, v in zip(colunas, campos, strict=True)})
+        else:
+            raise ErroLegado("bloco COPY sem terminador (dump truncado?)")
     return dados
 
 
@@ -72,10 +89,10 @@ def extrair(dump: Path) -> str:
     )
     if not exe:
         raise ErroLegado("pg_restore não encontrado (defina METAS_PG_RESTORE)")
-    args = [exe, "--data-only", "-f", "-"]
+    args = [exe, "--data-only", "-f", "-", "-n", "public"]
     for t in TABELAS:
         args += ["-t", t]
-    r = subprocess.run([*args, str(dump)], capture_output=True, text=True, check=False)
+    r = subprocess.run([*args, str(dump)], capture_output=True, encoding="utf-8", check=False)
     if r.returncode:
         # stderr do pg_restore descreve o formato, nunca o conteúdo dos dados
         raise ErroLegado(f"pg_restore falhou: {r.stderr.strip()[:300]}")
@@ -102,8 +119,40 @@ class Relatorio:
         return bool(self.pendencias)
 
 
-def _centavos(v: str | None) -> int:
-    return int((Decimal(v or "0") * 100).to_integral_value())
+def _obrig(v: str | None) -> str:
+    if v is None:
+        raise _Pendente("campo obrigatório nulo")
+    return v
+
+
+def _centavos(v: str | Decimal | None) -> int:
+    d = v if isinstance(v, Decimal) else Decimal(_obrig(v))
+    if d != d.quantize(Decimal("0.01")):
+        raise _Pendente("valor com mais de 2 casas decimais")
+    return int(d * 100)
+
+
+def _alvo(v: str | None) -> int:
+    d = Decimal(_obrig(v))
+    if d != d.to_integral_value():
+        raise _Pendente("alvo de desafio não inteiro")
+    return int(d)
+
+
+def _bool(v: str | None) -> bool:
+    if _obrig(v) not in ("t", "f"):
+        raise _Pendente("booleano inválido")
+    return v == "t"
+
+
+def _produtos(v: str | None) -> str:
+    produtos: dict[str, int] = {}
+    for p in json.loads(_obrig(v), parse_float=Decimal):
+        k = chave(_obrig(p.get("product")))
+        if k in produtos:
+            raise _Pendente("produto repetido no mesmo acumulado")
+        produtos[k] = _centavos(Decimal(_obrig(p.get("amount"))))
+    return json.dumps(produtos)
 
 
 def _catalogo(conn: Connection, tenant: UUID) -> dict[str, str]:
@@ -124,21 +173,38 @@ def _catalogo(conn: Connection, tenant: UUID) -> dict[str, str]:
 def _inserir(
     conn: Connection, rel: Relatorio, tabela: str, id_: str, colunas: dict[str, Any]
 ) -> None:
-    """Insere com o UUID de origem; id já existente com os mesmos dados = igual (idempotente)."""
+    """Insere com o UUID de origem. Repetir o dump é idempotente: id do mesmo tenant com TODAS as
+    colunas mapeadas iguais = igual; id de outro tenant ou com dados diferentes = pendência."""
     nome = f"metas_{tabela}"
-    existe = conn.execute(text(f"SELECT 1 FROM {nome} WHERE id=:i"), {"i": id_}).first()
-    if existe:
-        rel.iguais[tabela] += 1
+    params = {c: f"CAST(:{c} AS jsonb)" if c == "produtos" else f":{c}" for c in colunas}
+    iguais = " AND ".join(f"{c} IS NOT DISTINCT FROM {p}" for c, p in params.items())
+    achado = conn.execute(
+        text(
+            f"SELECT tenant_id=:tenant_id AS mesmo_tenant, {iguais} AS igual FROM {nome}"
+            " WHERE id=:id"
+        ),
+        colunas | {"id": id_},
+    ).first()
+    if achado:
+        if not achado.mesmo_tenant:
+            rel.pendente(f"id de {tabela} já existe em outro tenant")
+        elif not achado.igual:
+            rel.pendente(f"id de {tabela} já existe com dados diferentes do dump")
+        else:
+            rel.iguais[tabela] += 1
         return
-    cols = ",".join(colunas)
-    params = ",".join(f"CAST(:{c} AS jsonb)" if c == "produtos" else f":{c}" for c in colunas)
     try:
         with conn.begin_nested():
             conn.execute(
-                text(f"INSERT INTO {nome}(id,{cols}) VALUES (:id,{params})"), colunas | {"id": id_}
+                text(
+                    f"INSERT INTO {nome}(id,{','.join(params)})"
+                    f" VALUES (:id,{','.join(params.values())})"
+                ),
+                colunas | {"id": id_},
             )
-    except IntegrityError:
-        rel.pendente(f"conflito em {tabela} (chave natural já usada por outro registro)")
+    except IntegrityError as e:
+        restricao = getattr(getattr(e.orig, "diag", None), "constraint_name", None)
+        rel.pendente(f"conflito em {tabela} (restrição {restricao or 'desconhecida'})")
         return
     rel.novos[tabela] += 1
 
@@ -181,46 +247,38 @@ def importar(
         if u is None:
             continue
         rel.avisos["título do desafio não tem coluna no CRM (descartado)"] += 1
-        _inserir(
-            conn,
-            rel,
-            "desafios",
-            str(g["id"]),
-            base
-            | {
+        try:
+            if g["kind"] not in _TIPOS_DESAFIO:
+                raise _Pendente("kind desconhecido")
+            cols = base | {
                 "usuario_id": u,
                 "tipo": g["kind"],
-                "starts_on": g["starts_on"],
-                "ends_on": g["ends_on"],
-                "alvo": int(Decimal(g["target"] or 0)),
-            },
-        )
+                "starts_on": _obrig(g["starts_on"]),
+                "ends_on": _obrig(g["ends_on"]),
+                "alvo": _alvo(g["target"]),
+            }
+        except _Pendente as p:
+            rel.pendente(f"{p} em desafios")
+            continue
+        _inserir(conn, rel, "desafios", str(g["id"]), cols)
     for f in dados.get("financial_targets", []):
         u, seg = dono(f["owner"]), seguradora(f["insurer"])
         if u is None or seg is None:
             continue
-        _inserir(
-            conn,
-            rel,
-            "financeiras",
-            str(f["id"]),
-            base
-            | {
+        try:
+            cols = base | {
                 "usuario_id": u,
                 "seguradora_codigo": seg,
-                "competencia": f["month"],
+                "competencia": _obrig(f["month"]),
                 "mensal": _centavos(f["amount"]),
-                "divisor": int(f["daily_divisor"] or 0),
+                "divisor": int(_obrig(f["daily_divisor"])),
                 "week4": _centavos(f["week4"]),
-                "ativa": f["is_active"] == "t",
-            },
-        )
-    tipos = {
-        "contact": "contact",
-        "check": "check",
-        "daily_contact": "contact",
-        "weekly_visit": "visit",
-    }
+                "ativa": _bool(f["is_active"]),
+            }
+        except _Pendente as p:
+            rel.pendente(f"{p} em financeiras")
+            continue
+        _inserir(conn, rel, "financeiras", str(f["id"]), cols)
     for e in dados.get("entries", []):
         u = dono(e["owner"])
         if u is None:
@@ -229,61 +287,53 @@ def importar(
             seg = seguradora(e["insurer"])
             if seg is None:
                 continue
-            if e["external_sale_id"] is None:
-                rel.avisos["venda sem id externo (id sintético legado:<uuid>)"] += 1
-            _inserir(
-                conn,
-                rel,
-                "vendas",
-                str(e["id"]),
-                base
-                | {
+            try:
+                cols = base | {
                     "usuario_id": u,
                     "seguradora_codigo": seg,
                     "id_venda": e["external_sale_id"] or f"legado:{e['id']}",
-                    "data": e["occurred_on"],
+                    "data": _obrig(e["occurred_on"]),
                     "valor": _centavos(e["amount"]),
                     "produto": e["product"],
                     "produto_key": chave(e["product"]) if e["product"] else None,
-                },
-            )
-        else:
-            _inserir(
-                conn,
-                rel,
-                "atividades",
-                str(e["id"]),
-                base
-                | {
+                }
+            except _Pendente as p:
+                rel.pendente(f"{p} em vendas")
+                continue
+            if e["external_sale_id"] is None:
+                rel.avisos["venda sem id externo (id sintético legado:<uuid>)"] += 1
+            _inserir(conn, rel, "vendas", str(e["id"]), cols)
+        elif e["kind"] in _TIPOS_ENTRADA:
+            try:
+                cols = base | {
                     "usuario_id": u,
-                    "data": e["occurred_on"],
-                    "tipo": tipos[e["kind"] or ""],
+                    "data": _obrig(e["occurred_on"]),
+                    "tipo": _TIPOS_ENTRADA[e["kind"]],
                     "desafio_id": e["goal_id"],
-                    "broker_key": chave(e["label"] or ""),
+                    "broker_key": chave(_obrig(e["label"])),
                     "observacao": e["observation"],
-                },
-            )
+                }
+            except _Pendente as p:
+                rel.pendente(f"{p} em atividades")
+                continue
+            _inserir(conn, rel, "atividades", str(e["id"]), cols)
+        else:
+            rel.pendente("kind desconhecido em entries", e["kind"] if detalhar else None)
     for s in dados.get("production_snapshots", []):
         u, seg = dono(s["owner"]), seguradora(s["insurer"])
         if u is None or seg is None:
             continue
-        produtos = {
-            chave(p["product"]): _centavos(str(p["amount"]))
-            for p in json.loads(s["products"] or "[]")
-        }
-        _inserir(
-            conn,
-            rel,
-            "acumulados",
-            str(s["id"]),
-            base
-            | {
+        try:
+            cols = base | {
                 "usuario_id": u,
                 "seguradora_codigo": seg,
-                "data": s["occurred_on"],
-                "produtos": json.dumps(produtos),
-            },
-        )
+                "data": _obrig(s["occurred_on"]),
+                "produtos": _produtos(s["products"]),
+            }
+        except _Pendente as p:
+            rel.pendente(f"{p} em acumulados")
+            continue
+        _inserir(conn, rel, "acumulados", str(s["id"]), cols)
     return rel
 
 
