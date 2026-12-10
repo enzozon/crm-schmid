@@ -7,6 +7,9 @@ competências pedidas e imprime uma linha JSON:
    "erro": str|null}
 Nunca lê, digita nem guarda senha: no login só clica, e o gerenciador de senhas do Chrome
 preenche (regra 6).
+Spec 022: falha de rede/portal refaz a fonte até 3× (espera de 30 s e 120 s) e o número de
+tentativas sai em "tentativas"; login caído tenta o relogin 2× (2 min); "precisa_login" traz o
+"motivo" (token/captcha/senha/desconhecido). --manter é o keep-alive: só confere a sessão.
 """
 
 from __future__ import annotations
@@ -16,13 +19,16 @@ import asyncio
 import json
 import os
 import re
+import shutil
 import subprocess
 import time
 import urllib.request
+from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from datetime import date
 from pathlib import Path
 
-from playwright.async_api import Frame, Page, async_playwright
+from playwright.async_api import Frame, Page, Playwright, async_playwright
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
 CDP = os.environ.get("CRM_BRADESCO_CDP", "http://127.0.0.1:9223")
@@ -41,8 +47,143 @@ MESES = [
 ]  # fmt: skip
 
 
+# prints da tela de login que falhou (local, 0700, 7 dias)
+FALHAS = Path(os.environ.get("CRM_ROBO_FALHAS", Path.home() / ".local/state/crm/robo-falhas"))
+ESPERAS = (30, 120)  # entre as tentativas de uma fonte (3 no total)
+ESPERA_RELOGIN = 120
+# rede ou portal instável: vale tentar de novo (spec 022, regra 1)
+TRANSITORIO = re.compile(
+    r"net::ERR_|Timeout \d+ms exceeded|has been closed|HTTP 5\d\d|"
+    r"Cannot read properties of null|Execution context was destroyed|não carregou",
+    re.IGNORECASE,
+)
+
+
 class PrecisaLogin(Exception):
-    pass
+    def __init__(self, motivo: str = "desconhecido") -> None:
+        super().__init__(motivo)
+        self.motivo = motivo
+
+
+def transitorio(erro: BaseException) -> bool:
+    return isinstance(erro, PlaywrightTimeout) or bool(TRANSITORIO.search(str(erro)))
+
+
+def motivo_login(texto: str) -> str:
+    """Por que o login não passou, pelos textos da tela (nada é lido de campo)."""
+    t = texto.lower()
+    if re.search(r"captcha|não sou um robô", t):
+        return "captcha"
+    if re.search(r"token|código de (verificação|segurança|acesso)|autenticação em (dois|2)", t):
+        return "token"
+    if re.search(
+        r"senha (expirada|expirou|vencida)|troca de senha|(troque|altere|crie|cadastre) "
+        r"(a |sua |uma )*nova senha|(trocar|alterar) (a |sua )?senha",
+        t,
+    ):
+        return "senha"
+    return "desconhecido"
+
+
+async def _texto(pg: Page) -> str:
+    try:
+        return str(await pg.evaluate("document.body?.innerText ?? ''"))
+    except Exception:  # página fechada ou navegando: sem texto
+        return ""
+
+
+def limpar_prints(agora: float | None = None) -> None:
+    limite = (time.time() if agora is None else agora) - 7 * 86400
+    for pasta in FALHAS.glob("bradesco-*"):
+        if pasta.is_dir() and pasta.stat().st_mtime < limite:
+            shutil.rmtree(pasta, ignore_errors=True)
+
+
+async def guardar_print(pg: Page) -> None:
+    try:
+        FALHAS.mkdir(mode=0o700, parents=True, exist_ok=True)
+        FALHAS.chmod(0o700)
+        limpar_prints()
+        pasta = FALHAS / f"bradesco-{date.today().isoformat()}"
+        pasta.mkdir(mode=0o700, exist_ok=True)
+        await pg.screenshot(  # CPF/CNPJ preenchido pelo Chrome não vai para o disco
+            path=str(pasta / f"login-{time.strftime('%H%M%S')}.png"), mask=[pg.locator("input")]
+        )
+    except Exception:  # o print só ajuda a entender; nunca derruba a coleta
+        pass
+
+
+SO_CONFERIR = False  # --so-conferir: só confere a sessão, nunca submete o login
+
+
+async def garantir_login(pg: Page) -> None:
+    """entrar() com relogin: 2 tentativas, 2 min entre elas; token/captcha/senha param já."""
+    for tentativa in range(1 if SO_CONFERIR else 2):
+        try:
+            await entrar(pg)
+            return
+        except PrecisaLogin:
+            motivo = motivo_login(await _texto(pg))
+            if tentativa or SO_CONFERIR or motivo != "desconhecido":
+                await guardar_print(pg)
+                raise PrecisaLogin(motivo) from None
+        await asyncio.sleep(ESPERA_RELOGIN)
+
+
+async def com_tentativas[T](
+    passo: Callable[[], Awaitable[T]], nome: str, tentativas: dict[str, int]
+) -> T:
+    for n in range(len(ESPERAS) + 1):
+        tentativas[nome] = n + 1
+        try:
+            return await passo()
+        except PrecisaLogin:
+            raise  # o relogin já foi tentado dentro do passo
+        except Exception as erro:
+            if n == len(ESPERAS) or not transitorio(erro):
+                raise
+        await asyncio.sleep(ESPERAS[n])
+    raise AssertionError("inalcançável")
+
+
+# Banner de consentimento de cookies: cobre a página e bloqueia os cliques do login. Só clica num
+# botão visível de aceite dentro de um bloco curto (até 5 níveis, < 1500 caracteres) que fala de
+# cookies: um "Aceito" de termos ou de uma tela grande do portal não bate.
+ACEITAR_COOKIES = """() => {
+  const perto = e => { for (let p = e.parentElement, i = 0; p && i < 5; p = p.parentElement, i++) {
+    const t = p.innerText || '';
+    if (t.length >= 1500) return false;
+    if (/cookie/i.test(t)) return true;
+  } return false; };
+  const visivel = e => !!(e && (e.offsetWidth || e.offsetHeight));
+  const rotulo = new RegExp('^(aceitar|aceito|concordo|entendi|ok, entendi|aceitar cookies|' +
+    'aceitar e (fechar|continuar)|(aceitar|permitir) (todos|tudo)( os cookies)?)$', 'i');
+  const ot = document.querySelector('#onetrust-accept-btn-handler');
+  const b = (visivel(ot) && ot) ||
+    [...document.querySelectorAll('button,a,[role=button]')].find(e =>
+      visivel(e) && rotulo.test((e.innerText || '').trim()) && perto(e));
+  if (!b) return false;
+  b.click();
+  return true;
+}"""
+
+
+async def aceitar_cookies(pg: Page) -> bool:
+    """Fecha o banner de cookies, como o usuário faz; nada a fazer se ele não aparece."""
+    try:
+        aceitou = bool(await pg.evaluate(ACEITAR_COOKIES))
+    except Exception:  # página navegando: o próximo ir()/entrar() tenta de novo
+        return False
+    if aceitou:
+        await pg.wait_for_timeout(1500)
+    return aceitou
+
+
+async def ir(pg: Page, url: str) -> None:
+    resposta = await pg.goto(url, wait_until="domcontentloaded", timeout=90000)
+    if resposta is not None and resposta.status >= 500:
+        raise RuntimeError(f"portal respondeu HTTP {resposta.status}")
+    await aceitar_cookies(pg)
 
 
 def garantir_chrome() -> None:
@@ -77,16 +218,19 @@ def _cdp_no_ar() -> bool:
 async def logado(pg: Page) -> bool:
     if "/arealogada/" not in pg.url:
         return False
-    texto = await pg.evaluate("document.body.innerText")
+    texto = await _texto(pg)
     return "Corretora:" in texto and await pg.locator("input[type=password]").count() == 0
 
 
 async def entrar(pg: Page) -> None:
     """Abre o portal; se a sessão caiu, tenta o login com o preenchimento do Chrome."""
-    await pg.goto(HOME, wait_until="domcontentloaded", timeout=90000)
+    await ir(pg, HOME)
     await pg.wait_for_timeout(4000)
+    await aceitar_cookies(pg)  # o banner pode surgir depois do domcontentloaded
     if await logado(pg):
         return
+    if SO_CONFERIR:  # após uma queda: login a cada 10 min pode bloquear a conta
+        raise PrecisaLogin("desconhecido")
     if await pg.locator("input[type=password]").count() == 0:
         entrar_link = pg.get_by_text("Entrar", exact=True)
         if await entrar_link.count():
@@ -108,7 +252,7 @@ async def entrar(pg: Page) -> None:
         await pg.wait_for_timeout(1000)
         await senha.first.press("Enter")
         await pg.wait_for_timeout(10000)
-        await pg.goto(HOME, wait_until="domcontentloaded", timeout=90000)
+        await ir(pg, HOME)
         await pg.wait_for_timeout(4000)
     if not await logado(pg):
         await escolher_vinculo(pg)
@@ -121,11 +265,7 @@ async def escolher_vinculo(pg: Page) -> None:
     if not VINCULO:
         return
     if "alterarvinculo" not in pg.url:
-        await pg.goto(
-            f"{PORTAL}/painel-do-usuario/alterarvinculo/",
-            wait_until="domcontentloaded",
-            timeout=90000,
-        )
+        await ir(pg, f"{PORTAL}/painel-do-usuario/alterarvinculo/")
         await pg.wait_for_timeout(5000)
     if "/arealogada/" not in pg.url:
         return  # sem login não há lista de vínculos
@@ -150,7 +290,7 @@ async def escolher_vinculo(pg: Page) -> None:
     if await acessar.is_enabled():  # desabilitado = já é o vínculo atual
         await acessar.click()
     await pg.wait_for_timeout(8000)
-    await pg.goto(HOME, wait_until="domcontentloaded", timeout=90000)
+    await ir(pg, HOME)
     await pg.wait_for_timeout(4000)
 
 
@@ -181,7 +321,7 @@ async def _frame_powerbi(pg: Page) -> Frame:
     for _ in range(60):
         for f in pg.frames:
             if "powerbi" in f.url:
-                texto = await f.evaluate("document.body.innerText")
+                texto = await f.evaluate("document.body?.innerText ?? ''")
                 if "Dados até" in texto and await f.locator("[role=columnheader]").count():
                     return f
         await pg.wait_for_timeout(2000)
@@ -191,7 +331,7 @@ async def _frame_powerbi(pg: Page) -> Frame:
 async def mapa(pg: Page) -> dict[str, str]:
     linha = pg.locator("tr", has_text="MAPA DE PRODUÇÃO").first
     for tentativa in range(2):  # a lista às vezes não carrega; recarregar resolve
-        await pg.goto(BARE, wait_until="domcontentloaded", timeout=90000)
+        await ir(pg, BARE)
         await pg.wait_for_timeout(5000)
         await _sem_modal(pg)
         try:
@@ -205,7 +345,7 @@ async def mapa(pg: Page) -> dict[str, str]:
         force=True
     )
     f = await _frame_powerbi(pg)
-    texto = await f.evaluate("document.body.innerText")
+    texto = await f.evaluate("document.body?.innerText ?? ''")
     achado = re.search(r"Dados até:\s*(\d{2})/(\d{2})/(\d{4})", texto)
     if not achado:
         raise RuntimeError("'Dados até' não encontrado no relatório")
@@ -262,7 +402,7 @@ async def mapa(pg: Page) -> dict[str, str]:
 async def premio_aceito(pg: Page, competencias: list[date]) -> list[dict[str, str]]:
     if not EMPRESA:
         raise RuntimeError("defina CRM_BRADESCO_EMPRESA em ~/.config/crm/bradesco.env")
-    await pg.goto(HOME, wait_until="domcontentloaded", timeout=90000)
+    await ir(pg, HOME)
     await pg.wait_for_timeout(4000)
     await _sem_modal(pg)
     # menu do usuário → Extratos e relatórios → Remunerações (layout 1600×1000)
@@ -298,7 +438,7 @@ async def premio_aceito(pg: Page, competencias: list[date]) -> list[dict[str, st
         if linhas:
             break
     else:
-        texto = await pg.evaluate("document.body.innerText")
+        texto = await pg.evaluate("document.body?.innerText ?? ''")
         if re.search(r"nenhum|não (foram )?encontrad", texto, re.IGNORECASE):
             return []
         raise RuntimeError("lista do Prêmio Aceito não carregou")
@@ -358,46 +498,81 @@ def competencias_padrao(hoje: date) -> list[date]:
     return [anterior, hoje.replace(day=1)]
 
 
-async def coletar(fontes: set[str]) -> dict[str, object]:
-    DL.mkdir(parents=True, exist_ok=True)
+async def _na_aba[T](
+    p: Playwright, acao: Callable[[Page], Awaitable[T]], login_aberto: bool = True
+) -> T:
+    """Conecta de novo a cada tentativa: aba ou conexão fechada não contamina a próxima."""
     garantir_chrome()
-    async with async_playwright() as p:
-        navegador = await p.chromium.connect_over_cdp(CDP)
-        cdp = await navegador.new_browser_cdp_session()
-        await cdp.send(
-            "Browser.setDownloadBehavior",
-            {"behavior": "allow", "downloadPath": DL_WIN, "eventsEnabled": True},
-        )
-        pg = await navegador.contexts[0].new_page()
-        manter_aberta = False
+    navegador = await p.chromium.connect_over_cdp(CDP)
+    cdp = await navegador.new_browser_cdp_session()
+    await cdp.send(
+        "Browser.setDownloadBehavior",
+        {"behavior": "allow", "downloadPath": DL_WIN, "eventsEnabled": True},
+    )
+    pg = await navegador.contexts[0].new_page()
+    manter_aberta = False
+    try:
+        await pg.set_viewport_size({"width": 1600, "height": 1000})
         try:
-            await pg.set_viewport_size({"width": 1600, "height": 1000})
-            try:
-                await entrar(pg)
-            except PrecisaLogin:
-                manter_aberta = True  # a tela de login/2FA fica aberta para o usuário
-                raise
-            arquivos = []
-            if "mapa" in fontes:
-                arquivos.append(await mapa(pg))
-            if "pa" in fontes:
-                arquivos += await premio_aceito(pg, competencias_padrao(date.today()))
-            return {"situacao": "ok", "arquivos": arquivos, "erro": None}
-        finally:
-            if not manter_aberta:
+            await garantir_login(pg)
+        except PrecisaLogin:
+            manter_aberta = login_aberto  # a tela de login/2FA fica aberta para o usuário
+            raise
+        return await acao(pg)
+    finally:
+        if not manter_aberta:
+            with suppress(Exception):  # aba já fechada não esconde o erro original
                 await pg.close()  # fecha só a aba que abriu
+
+
+async def coletar(fontes: set[str], tentativas: dict[str, int]) -> dict[str, object]:
+    DL.mkdir(parents=True, exist_ok=True)
+    competencias = competencias_padrao(date.today())
+    arquivos: list[dict[str, str]] = []
+    async with async_playwright() as p:
+        if "mapa" in fontes:
+            arquivos.append(await com_tentativas(lambda: _na_aba(p, mapa), "mapa", tentativas))
+        if "pa" in fontes:
+
+            async def pa(pg: Page) -> list[dict[str, str]]:
+                return await premio_aceito(pg, competencias)
+
+            arquivos += await com_tentativas(lambda: _na_aba(p, pa), "pa", tentativas)
+    return {"situacao": "ok", "arquivos": arquivos, "erro": None}
+
+
+async def manter() -> dict[str, object]:
+    """Keep-alive: abre a home da área logada (garantir_login) e não baixa nada."""
+
+    async def nada(pg: Page) -> None:
+        return None
+
+    async with async_playwright() as p:
+        await _na_aba(p, nada, login_aberto=False)  # a cada 10 min: não acumula abas
+    return {"situacao": "ok", "arquivos": [], "erro": None}
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--fontes", default="mapa,pa")
+    parser.add_argument("--manter", action="store_true", help="keep-alive da sessão")
+    parser.add_argument("--so-conferir", action="store_true", help="não tenta login")
     args = parser.parse_args()
+    tentativas: dict[str, int] = {}
+    resultado: dict[str, object]
     try:
-        resultado = asyncio.run(coletar(set(args.fontes.split(","))))
-    except PrecisaLogin:
+        global SO_CONFERIR
+        SO_CONFERIR = args.so_conferir
+        if args.manter:
+            resultado = asyncio.run(manter())
+        else:
+            resultado = asyncio.run(coletar(set(args.fontes.split(",")), tentativas))
+    except PrecisaLogin as erro:
         resultado = {"situacao": "precisa_login", "arquivos": [], "erro": None}
+        resultado["motivo"] = erro.motivo
     except Exception as erro:  # o wrapper registra a falha na coleta
         resultado = {"situacao": "erro", "arquivos": [], "erro": str(erro)[:300]}
+    resultado["tentativas"] = tentativas
     print(json.dumps(resultado, ensure_ascii=False))
     return 0 if resultado["situacao"] == "ok" else 1
 

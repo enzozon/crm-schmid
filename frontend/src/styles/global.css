@@ -563,6 +563,8 @@ textarea:disabled {
 .app-shell {
   display: grid;
   grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+  /* linha presa à altura da tela: menu comprido rola dentro da sidebar, não estica o layout */
+  grid-template-rows: minmax(0, 1fr);
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
@@ -579,6 +581,7 @@ textarea:disabled {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
   z-index: 30;
 }
 

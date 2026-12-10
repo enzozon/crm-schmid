@@ -29,6 +29,7 @@ from app.robos.previa import (
     pode_requisitar,
     previa_para,
     previa_sha256,
+    rastreador,
     validar_url,
 )
 from tests.test_producao_db import Pessoa
@@ -129,6 +130,14 @@ def falsa() -> Iterator[Falsa]:
     yield servidor
     servidor.shutdown()
     servidor.server_close()
+
+
+@pytest.fixture(autouse=True)
+def sem_espera(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Novas tentativas sem esperar e artefatos de falha numa pasta temporária."""
+    monkeypatch.setattr(robo, "ESPERAS_RETENTATIVA", (0.0, 0.0))
+    monkeypatch.setattr(robo, "PASTA_FALHAS", tmp_path / "falhas")
+    return tmp_path / "falhas"
 
 
 @pytest.fixture(scope="session")
@@ -290,9 +299,12 @@ def test_sem_etapa2_automatica_vai_para_revisao(
     disparado: str, falsa: Falsa, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(robo, "TIMEOUT_MS", 1500)
+    monkeypatch.setattr(robo, "ESPERA_ETAPA2_MS", 1500)
     falsa.susep_invalida = True
     assert rodar_navegador(owner_engine, falsa) == "revisao_manual"
     assert execucao(owner_engine)["motivo"] == "segunda_etapa_nao_abriu"
+    # transitória: a preparação inteira foi refeita 3 vezes
+    assert falsa.chamadas.count("existe-cnpj") >= 3
 
 
 @pytest.mark.navegador
@@ -319,6 +331,7 @@ def test_falhas_tecnicas_no_preparo(
     owner_engine: Engine,
     monkeypatch: pytest.MonkeyPatch,
     cenario: str,
+    sem_espera: Path,
 ) -> None:
     falsa.cenario = cenario
     monkeypatch.setattr(robo, "TIMEOUT_MS", 1500)
@@ -327,7 +340,12 @@ def test_falhas_tecnicas_no_preparo(
         robo.processar_um(owner_engine, robo.preencher_no_navegador(url, "test"))
         == "revisao_manual"
     )
-    assert execucao(owner_engine)["motivo"] == cenario
+    linha = execucao(owner_engine)
+    assert linha["motivo"] == cenario
+    # falha final: trace + screenshot em <pasta>/<execucao_id>/, só para o dono
+    pasta = sem_espera / str(linha["id"])
+    assert (pasta / "trace.zip").is_file() and (pasta / "tela.png").is_file()
+    assert pasta.stat().st_mode & 0o777 == 0o700
 
 
 @pytest.mark.navegador
@@ -577,3 +595,97 @@ def test_mascara() -> None:
     assert previa_para("administrativo", previa) == [
         {"etapa": 2, "campo": "conta", "valor": "•••45"}
     ]
+
+
+# --- robustez (t207): sem navegador ---
+
+
+def test_rastreadores_de_outro_host_sao_bloqueados() -> None:
+    site = "cadastro.excelsior.example"
+    for url in (
+        "https://www.google-analytics.com/g/collect?v=2",
+        "https://www.googletagmanager.com/gtag/js?id=G-X",
+        "https://ad.doubleclick.net/x",
+        "https://www.google.com/rmkt/collect/1",
+        "https://www.google.com.br/pagead/1p-user-list/1",
+        "https://z.clarity.ms/collect",
+        "https://bat.bing.com/action/0",
+    ):
+        assert rastreador(url, site), url
+    for url in (
+        f"https://{site}/cdn-cgi/rum",  # mesmo host: nunca bloquear
+        f"https://{site}/api/existe-cnpj",
+        "https://www.google.com/recaptcha/api.js",
+        "https://cdn.jsdelivr.net/npm/x.js",
+        "https://notbing.com/x",
+    ):
+        assert not rastreador(url, site), url
+
+
+def _falhar(motivos: list[str]) -> Any:
+    tentativas: list[int] = []
+
+    def tentar(n: int) -> list[dict[str, Any]]:
+        tentativas.append(n)
+        if motivos:
+            raise robo.Parada("revisao_manual", motivos.pop(0))
+        return [{"ok": True}]
+
+    return tentar, tentativas
+
+
+def test_retentativa_refaz_so_falha_transitoria() -> None:
+    esperas: list[float] = []
+    tentar, tentativas = _falhar(["site_fora", "timeout"])
+    assert robo.com_retentativas(tentar, (10.0, 30.0), esperas.append) == [{"ok": True}]
+    assert tentativas == [1, 2, 3] and esperas == [10.0, 30.0]
+
+    tentar, tentativas = _falhar(["segunda_etapa_nao_abriu"] * 3)
+    with pytest.raises(robo.Parada, match="segunda_etapa_nao_abriu"):
+        robo.com_retentativas(tentar, (10.0, 30.0), esperas.append)
+    assert tentativas == [1, 2, 3]
+
+    tentar, tentativas = _falhar(["assessoria_nome_vazio", "timeout"])
+    with pytest.raises(robo.Parada, match="assessoria_nome_vazio"):
+        robo.com_retentativas(tentar, (10.0, 30.0), esperas.append)
+    assert tentativas == [1]
+
+
+def test_erro_de_rede_do_playwright_e_transitorio() -> None:
+    from playwright.sync_api import Error as PlaywrightError
+
+    chamadas: list[int] = []
+
+    def tentar(n: int) -> list[dict[str, Any]]:
+        chamadas.append(n)
+        if n == 1:
+            raise PlaywrightError("net::ERR_NETWORK_CHANGED at /api/existe-cnpj")
+        return []
+
+    assert robo.com_retentativas(tentar, (0.0, 0.0), lambda _: None) == []
+    assert chamadas == [1, 2]
+
+
+def test_pasta_de_falhas_700_e_retencao(tmp_path: Path) -> None:
+    base = tmp_path / "robo-falhas"
+    velha = base / "velha"
+    velha.mkdir(parents=True)
+    oito_dias = time.time() - 8 * 24 * 3600
+    os.utime(velha, (oito_dias, oito_dias))
+    recente = base / "recente"
+    recente.mkdir()
+    pasta = robo.pasta_da_falha(base, "exec-1")
+    assert pasta == base / "exec-1" and pasta.is_dir()
+    assert pasta.stat().st_mode & 0o777 == 0o700 and base.stat().st_mode & 0o777 == 0o700
+    assert not velha.exists() and recente.exists()
+
+
+def test_consulta_de_leitura_so_para_consultas_de_cnpj_do_proprio_site() -> None:
+    from app.robos.excelsior import consulta_de_leitura
+
+    site = "excelsior.exemplo"
+    assert consulta_de_leitura("https://excelsior.exemplo/cadastrocorretor/api/existe-cnpj", site)
+    assert consulta_de_leitura("https://excelsior.exemplo/cadastrocorretor/api/susep-cnpj", site)
+    assert not consulta_de_leitura("https://outro.exemplo/cadastrocorretor/api/existe-cnpj", site)
+    assert not consulta_de_leitura("https://excelsior.exemplo/cadastrocorretor/api/cadastro", site)
+    assert not consulta_de_leitura("https://excelsior.exemplo/cadastrocorretor/api/finalizar", site)

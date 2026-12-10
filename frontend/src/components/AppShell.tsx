@@ -4,6 +4,7 @@ import { useAuth } from '../auth/AuthContext';
 import { useTheme } from '../hooks/useTheme';
 import { useResumoAlertas } from './alertas/alertas';
 import { Link, useRouter } from '../router';
+import { useAcessoMetas } from '../pages/metas/api';
 import {
   IconAlert,
   IconBarChart,
@@ -55,6 +56,23 @@ const IconRobos = (
     aria-hidden="true"
   >
     <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+  </svg>
+);
+
+const IconClock = (
+  <svg
+    width="16"
+    height="16"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <circle cx="12" cy="12" r="9" />
+    <polyline points="12 7 12 12 15 14" />
   </svg>
 );
 
@@ -122,11 +140,19 @@ export function AppShell({ sectionTitle, wide = false, children }: AppShellProps
   }, [userMenuOpen]);
 
   const resumoAlertas = useResumoAlertas(isPapelInterno(user?.papel));
+  const acessoMetas = useAcessoMetas(isPapelInterno(user?.papel) ? (user?.id ?? null) : null);
 
   if (!user) {
     return null;
   }
 
+  const itensMetas = [
+    { to: '/metas', label: 'Minhas metas', ver: acessoMetas.comercial },
+    { to: '/metas/equipe', label: 'Equipe', ver: acessoMetas.metas },
+    { to: '/metas/historico', label: 'Histórico', ver: acessoMetas.metas },
+    { to: '/metas/relatorio', label: 'Relatório mensal', ver: acessoMetas.metas },
+    { to: '/metas/importar', label: 'Importar vendas', ver: acessoMetas.comercial },
+  ].filter((item) => item.ver);
   const isGestor = user.papel === 'gestor';
   const canViewApis = podeGerirCarteira(user.papel);
   const hasCarteira = isPapelInterno(user.papel);
@@ -155,6 +181,7 @@ export function AppShell({ sectionTitle, wide = false, children }: AppShellProps
     location.pathname === '/apis' || location.pathname.startsWith('/apis/');
   const isAlertasRoute =
     location.pathname === '/alertas' || location.pathname.startsWith('/alertas/');
+  const rotaLimpa = location.pathname.replace(/\/+$/, '');
   const initials = getIniciais(user.nome);
   const papelLabel = PAPEL_LABEL[user.papel];
 
@@ -316,6 +343,53 @@ export function AppShell({ sectionTitle, wide = false, children }: AppShellProps
                 ) : null}
               </ul>
             </div>
+
+            {acessoMetas.ponto || acessoMetas.metas ? (
+              <div>
+                <div className="nav-group-label">Metas e ponto</div>
+                <ul className="nav-list">
+                  {itensMetas.map((item) => (
+                    <li key={item.to}>
+                      <Link
+                        to={item.to}
+                        className="nav-item"
+                        aria-current={rotaLimpa === item.to ? 'page' : undefined}
+                        onClick={() => setMobileMenuOpen(false)}
+                      >
+                        {IconCheck}
+                        <span className="nav-label">{item.label}</span>
+                      </Link>
+                    </li>
+                  ))}
+                  {acessoMetas.ponto ? (
+                    <li>
+                      <Link
+                        to="/ponto"
+                        className="nav-item"
+                        aria-current={rotaLimpa === '/ponto' ? 'page' : undefined}
+                        onClick={() => setMobileMenuOpen(false)}
+                      >
+                        {IconClock}
+                        <span className="nav-label">Ponto</span>
+                      </Link>
+                    </li>
+                  ) : null}
+                  {acessoMetas.editor ? (
+                    <li>
+                      <Link
+                        to="/metas/configuracao"
+                        className="nav-item"
+                        aria-current={rotaLimpa === '/metas/configuracao' ? 'page' : undefined}
+                        onClick={() => setMobileMenuOpen(false)}
+                      >
+                        {IconCheck}
+                        <span className="nav-label">Configuração</span>
+                      </Link>
+                    </li>
+                  ) : null}
+                </ul>
+              </div>
+            ) : null}
 
             {isGestor || canViewApis ? (
               <div>

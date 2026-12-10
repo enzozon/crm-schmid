@@ -39,6 +39,7 @@ EOF
   cat > "$cenario/bin/mise-falso" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
+printf '%s\n' "$*" >> "$CENARIO/mise.log"
 cat "$CENARIO/saida_coletor.txt"
 printf '\n'
 EOF
@@ -80,6 +81,8 @@ case "$cmd" in
   coleta-iniciar)
     printf '%s\n' "$COLETA_ID_TESTE"
     ;;
+  robo-bater)
+    ;;
   importar-producao)
     printf '{"corretoras": 2, "linhas": 4, "parcelas": 0, "pendencias": 0}\n'
     ;;
@@ -108,7 +111,7 @@ EOF
 }
 
 executar_cenario() {
-  local nome=$1
+  local nome=$1 modo=${2:-agenda}
   local cenario=$TMP_BASE/$nome
   set +e
   env -i \
@@ -122,7 +125,8 @@ executar_cenario() {
     CRM_TENANT="$TENANT" \
     CRM_BRADESCO_DL="$cenario/dl" \
     MISE="$cenario/bin/mise-falso" \
-    bash "$cenario/app/bradesco.sh" agenda \
+    CRM_BRADESCO_TRAVA_ESPERA="${ESPERA_TRAVA:-900}" \
+    bash "$cenario/app/bradesco.sh" "$modo" \
     > "$cenario/stdout.log" 2> "$cenario/stderr.log"
   rc=$?
   set -e
@@ -197,5 +201,68 @@ assert_finalizou_com "$TMP_BASE/sucesso" concluida
 jq -e '.bi_xlsx[0].situacao == "publicada" and .bi_xlsx[0].corretoras == 2' \
   "$TMP_BASE/sucesso/resumo_final.json" > /dev/null \
   || falhar "sucesso: resumo inesperado: $(cat "$TMP_BASE/sucesso/resumo_final.json")"
+
+# 5. Tentativas do coletor (spec 022) vão para o journal
+preparar_cenario "tentativas" \
+  '{"situacao": "ok", "arquivos": [], "erro": null, "tentativas": {"mapa": 2, "pa": 1}}' 0
+executar_cenario "tentativas"
+[[ "$rc" -eq 0 ]] || falhar "tentativas: esperava rc=0, obteve $rc"
+assert_finalizou_com "$TMP_BASE/tentativas" concluida
+cat "$TMP_BASE/tentativas/stdout.log" "$TMP_BASE/tentativas/stderr.log" | grep -q "mapa=2 pa=1" \
+  || falhar "tentativas: número de tentativas não foi registrado"
+
+# 6. Trava ocupada por pouco tempo: a segunda coleta espera e conclui, sem erro
+segurar_trava() { # cenario segundos
+  mkdir -p "$1/raiz/bradesco"
+  flock "$1/raiz/bradesco/trava" sleep "$2" &
+  sleep 0.3
+}
+preparar_cenario "trava_espera" \
+  '{"situacao": "ok", "arquivos": [{"fonte": "bi_xlsx", "caminho": "/tmp/falso.xlsx", "referencia": "2026-12-07"}], "erro": null}' 0
+segurar_trava "$TMP_BASE/trava_espera" 2
+ESPERA_TRAVA=20 executar_cenario "trava_espera"
+wait
+[[ "$rc" -eq 0 ]] || falhar "trava_espera: esperava rc=0, obteve $rc"
+assert_finalizou_com "$TMP_BASE/trava_espera" concluida
+
+# 7. Trava presa além do limite: sai como adiada, sem erro, sem coleta nem batimento
+preparar_cenario "trava_adiada" '{"situacao": "ok", "arquivos": [], "erro": null}' 0
+segurar_trava "$TMP_BASE/trava_adiada" 4
+ESPERA_TRAVA=1 executar_cenario "trava_adiada" pedidos
+wait
+[[ "$rc" -eq 0 ]] || falhar "trava_adiada: esperava rc=0, obteve $rc"
+[[ ! -e "$TMP_BASE/trava_adiada/cli.log" ]] || falhar "trava_adiada: chamou a CLI: $(cat "$TMP_BASE/trava_adiada/cli.log")"
+cat "$TMP_BASE/trava_adiada/stdout.log" "$TMP_BASE/trava_adiada/stderr.log" | grep -q "adiada" \
+  || falhar "trava_adiada: não registrou 'adiada'"
+
+# 8. Keep-alive com sessão viva: só batimento ok, nada de coleta
+preparar_cenario "manter_ok" '{"situacao": "ok", "arquivos": [], "erro": null, "tentativas": {}}' 0
+executar_cenario "manter_ok" manter
+[[ "$rc" -eq 0 ]] || falhar "manter_ok: esperava rc=0, obteve $rc (stderr: $(cat "$TMP_BASE/manter_ok/stderr.log"))"
+grep -q -- "--manter" "$TMP_BASE/manter_ok/mise.log" || falhar "manter_ok: coletor sem --manter"
+grep -qx "robo-bater bradesco ok" "$TMP_BASE/manter_ok/cli.log" \
+  || falhar "manter_ok: batimento inesperado: $(cat "$TMP_BASE/manter_ok/cli.log")"
+! grep -q "coleta-" "$TMP_BASE/manter_ok/cli.log" || falhar "manter_ok: abriu coleta"
+
+# 9. Keep-alive com relogin barrado por token: batimento login e um único aviso por queda
+preparar_cenario "manter_login" \
+  '{"situacao": "precisa_login", "motivo": "token", "arquivos": [], "erro": null}' 0
+executar_cenario "manter_login" manter
+executar_cenario "manter_login" manter
+[[ "$rc" -eq 0 ]] || falhar "manter_login: esperava rc=0, obteve $rc"
+[[ "$(grep -c "robo-bater bradesco login" "$TMP_BASE/manter_login/cli.log")" -eq 2 ]] \
+  || falhar "manter_login: batimentos inesperados: $(cat "$TMP_BASE/manter_login/cli.log")"
+[[ "$(wc -l < "$TMP_BASE/manter_login/notificar.log")" -eq 1 ]] \
+  || falhar "manter_login: esperava 1 aviso, obteve: $(cat "$TMP_BASE/manter_login/notificar.log")"
+grep -q "(token)" "$TMP_BASE/manter_login/notificar.log" || falhar "manter_login: aviso sem o motivo"
+
+# 10. Keep-alive com erro de rede: batimento com o código do erro, sem dado pessoal no log
+preparar_cenario "manter_rede" \
+  '{"situacao": "erro", "arquivos": [], "erro": "net::ERR_EMPTY_RESPONSE para fulano@teste.invalid"}' 0
+executar_cenario "manter_rede" manter
+[[ "$rc" -eq 0 ]] || falhar "manter_rede: esperava rc=0, obteve $rc"
+grep -qx "robo-bater bradesco rede" "$TMP_BASE/manter_rede/cli.log" \
+  || falhar "manter_rede: batimento inesperado: $(cat "$TMP_BASE/manter_rede/cli.log")"
+assert_sem_dado_pessoal "$TMP_BASE/manter_rede"
 
 echo "OK: todos os testes de bradesco.sh passaram."

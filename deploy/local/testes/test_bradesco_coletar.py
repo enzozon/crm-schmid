@@ -1,0 +1,274 @@
+"""Testes do bradesco_coletar.py (spec 022) com página falsa; nunca acessa o portal.
+
+Rode: uv run --no-project --with playwright==1.65.3 --with pytest pytest deploy/local/testes
+"""
+
+from __future__ import annotations
+
+import asyncio
+import importlib.util
+import os
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+_ARQ = Path(__file__).resolve().parent.parent / "bradesco_coletar.py"
+_spec = importlib.util.spec_from_file_location("bradesco_coletar", _ARQ)
+assert _spec and _spec.loader
+bc: Any = importlib.util.module_from_spec(_spec)
+sys.modules["bradesco_coletar"] = bc
+_spec.loader.exec_module(bc)
+
+
+class PaginaFalsa:
+    def __init__(self, texto: str = "") -> None:
+        self.texto = texto
+        self.prints: list[str] = []
+
+    async def evaluate(self, _js: str) -> str:
+        return self.texto
+
+    async def screenshot(self, path: str, mask: list[object] | None = None) -> None:
+        assert mask, "o print da tela de login mascara os campos (CPF/CNPJ do autofill)"
+        Path(path).write_bytes(b"png")
+        self.prints.append(path)
+
+    def locator(self, seletor: str) -> str:
+        return seletor
+
+
+@pytest.fixture(autouse=True)
+def sem_espera(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[float]:
+    esperas: list[float] = []
+
+    async def dormir(segundos: float) -> None:
+        esperas.append(segundos)
+
+    monkeypatch.setattr(bc.asyncio, "sleep", dormir)
+    monkeypatch.setattr(bc, "FALHAS", tmp_path / "robo-falhas")
+    return esperas
+
+
+def rodar(coro: Any) -> Any:
+    return asyncio.run(coro)
+
+
+def test_rede_se_recupera_na_segunda_tentativa(sem_espera: list[float]) -> None:
+    chamadas = 0
+
+    async def passo() -> str:
+        nonlocal chamadas
+        chamadas += 1
+        if chamadas == 1:
+            raise RuntimeError("Page.goto: net::ERR_EMPTY_RESPONSE at https://portal.invalid/")
+        return "ok"
+
+    tentativas: dict[str, int] = {}
+    assert rodar(bc.com_tentativas(passo, "mapa", tentativas)) == "ok"
+    assert tentativas == {"mapa": 2}
+    assert sem_espera == [30]
+
+
+@pytest.mark.parametrize(
+    "erro",
+    [
+        "Page.wait_for_timeout: Target page, context or browser has been closed",
+        "Frame.evaluate: TypeError: Cannot read properties of null (reading 'innerText')",
+        "portal respondeu HTTP 503",
+        "Timeout 90000ms exceeded.",
+    ],
+)
+def test_transitorio_esgota_tres_tentativas(sem_espera: list[float], erro: str) -> None:
+    async def passo() -> None:
+        raise RuntimeError(erro)
+
+    tentativas: dict[str, int] = {}
+    with pytest.raises(RuntimeError):
+        rodar(bc.com_tentativas(passo, "pa", tentativas))
+    assert tentativas == {"pa": 3}
+    assert sem_espera == [30, 120]
+
+
+def test_erro_definitivo_e_login_nao_repetem(sem_espera: list[float]) -> None:
+    async def seletor() -> None:
+        raise RuntimeError("tabela do Mapa não encontrada")
+
+    async def login() -> None:
+        raise bc.PrecisaLogin("token")
+
+    tentativas: dict[str, int] = {}
+    with pytest.raises(RuntimeError):
+        rodar(bc.com_tentativas(seletor, "mapa", tentativas))
+    with pytest.raises(bc.PrecisaLogin):
+        rodar(bc.com_tentativas(login, "pa", tentativas))
+    assert tentativas == {"mapa": 1, "pa": 1}
+    assert sem_espera == []
+
+
+@pytest.mark.parametrize(
+    ("texto", "motivo"),
+    [
+        ("Digite o token enviado ao seu celular", "token"),
+        ("Informe o código de verificação", "token"),
+        ("Confirme que você não é um robô (reCAPTCHA)", "captcha"),
+        ("Sua senha expirou. Crie uma nova senha", "senha"),
+        ("CPF/CNPJ  Continuar  Esqueci minha senha", "desconhecido"),
+        ("", "desconhecido"),
+    ],
+)
+def test_motivo_login(texto: str, motivo: str) -> None:
+    assert bc.motivo_login(texto) == motivo
+
+
+def test_relogin_tenta_duas_vezes_e_guarda_print(
+    monkeypatch: pytest.MonkeyPatch, sem_espera: list[float], tmp_path: Path
+) -> None:
+    chamadas = 0
+
+    async def entrar(_pg: Any) -> None:
+        nonlocal chamadas
+        chamadas += 1
+        raise bc.PrecisaLogin
+
+    monkeypatch.setattr(bc, "entrar", entrar)
+    pg = PaginaFalsa("Entrar  CPF/CNPJ  Continuar")
+    with pytest.raises(bc.PrecisaLogin) as erro:
+        rodar(bc.garantir_login(pg))
+    assert erro.value.motivo == "desconhecido"
+    assert chamadas == 2
+    assert sem_espera == [120]
+    assert len(pg.prints) == 1
+    pasta = Path(pg.prints[0]).parent
+    assert pasta.name.startswith("bradesco-")
+    assert pasta.stat().st_mode & 0o777 == 0o700
+    assert (tmp_path / "robo-falhas").stat().st_mode & 0o777 == 0o700
+
+
+def test_relogin_para_no_token(monkeypatch: pytest.MonkeyPatch, sem_espera: list[float]) -> None:
+    chamadas = 0
+
+    async def entrar(_pg: Any) -> None:
+        nonlocal chamadas
+        chamadas += 1
+        raise bc.PrecisaLogin
+
+    monkeypatch.setattr(bc, "entrar", entrar)
+    pg = PaginaFalsa("Digite o token de acesso")
+    with pytest.raises(bc.PrecisaLogin) as erro:
+        rodar(bc.garantir_login(pg))
+    assert erro.value.motivo == "token"
+    assert chamadas == 1
+    assert sem_espera == []
+
+
+def test_relogin_recupera_na_segunda(
+    monkeypatch: pytest.MonkeyPatch, sem_espera: list[float]
+) -> None:
+    chamadas = 0
+
+    async def entrar(_pg: Any) -> None:
+        nonlocal chamadas
+        chamadas += 1
+        if chamadas == 1:
+            raise bc.PrecisaLogin
+
+    monkeypatch.setattr(bc, "entrar", entrar)
+    pg = PaginaFalsa("")
+    rodar(bc.garantir_login(pg))
+    assert chamadas == 2
+    assert pg.prints == []
+
+
+def test_limpar_prints_apaga_so_os_antigos(tmp_path: Path) -> None:
+    falhas = tmp_path / "robo-falhas"
+    velha, nova = falhas / "bradesco-2026-11-01", falhas / "bradesco-2026-12-09"
+    velha.mkdir(parents=True)
+    nova.mkdir()
+    agora = time.time()
+    os.utime(velha, (agora - 8 * 86400, agora - 8 * 86400))
+    bc.limpar_prints(agora)
+    assert not velha.exists()
+    assert nova.exists()
+
+
+class PaginaComBanner:
+    """Página falsa: o primeiro evaluate do aceite encontra o banner; os seguintes, não."""
+
+    def __init__(self, banner: bool = True, quebra: bool = False) -> None:
+        self.banner = banner
+        self.quebra = quebra
+        self.aceites = 0
+        self.esperas: list[int] = []
+
+    async def goto(self, _url: str, **_kw: Any) -> None:
+        return None
+
+    async def evaluate(self, js: str) -> bool:
+        assert js == bc.ACEITAR_COOKIES
+        if self.quebra:
+            raise RuntimeError("Execution context was destroyed (navigation)")
+        if self.banner:
+            self.banner = False
+            self.aceites += 1
+            return True
+        return False
+
+    async def wait_for_timeout(self, ms: int) -> None:
+        self.esperas.append(ms)
+
+
+def test_ir_aceita_banner_de_cookies() -> None:
+    pg = PaginaComBanner()
+    rodar(bc.ir(pg, "https://portal.invalid/"))
+    assert pg.aceites == 1
+    assert pg.esperas == [1500]
+    rodar(bc.ir(pg, "https://portal.invalid/"))  # sem banner: não clica nem espera
+    assert pg.aceites == 1
+    assert pg.esperas == [1500]
+
+
+def test_aceite_de_cookies_nunca_derruba_a_navegacao() -> None:
+    pg = PaginaComBanner(quebra=True)
+    rodar(bc.ir(pg, "https://portal.invalid/"))
+    assert pg.esperas == []
+
+
+_CLICA = 'onclick="window.clicou=(window.clicou||0)+1"'
+_DOMS = {
+    "banner": (f"<div><p>Usamos cookies.</p><div><button {_CLICA}>Aceitar</button></div></div>", 1),
+    "termos": (f"<div><p>Termos de uso do portal</p><button {_CLICA}>Aceito</button></div>", 0),
+    "onetrust": (f"<div><button id=onetrust-accept-btn-handler {_CLICA}>Accept</button></div>", 1),
+    "onetrust_oculto": (
+        f"<div hidden><button id=onetrust-accept-btn-handler {_CLICA}>Accept</button></div>",
+        0,
+    ),
+    "tela_grande": (
+        f"<div><p>{'texto do portal ' * 120} cookies</p><button {_CLICA}>Concordo</button></div>",
+        0,
+    ),
+}
+
+
+@pytest.mark.parametrize("caso", list(_DOMS))
+def test_script_de_aceite_num_dom_real(caso: str) -> None:
+    from playwright.async_api import async_playwright
+
+    html, cliques = _DOMS[caso]
+
+    async def rodar_js() -> int:
+        async with async_playwright() as p:
+            try:
+                navegador = await p.chromium.launch()
+            except Exception as erro:  # CI sem Chromium instalado
+                pytest.skip(f"Chromium indisponível: {erro}")
+            pg = await navegador.new_page()
+            await pg.set_content(html)
+            await pg.evaluate(bc.ACEITAR_COOKIES)
+            total = int(await pg.evaluate("window.clicou || 0"))
+            await navegador.close()
+            return total
+
+    assert rodar(rodar_js()) == cliques
