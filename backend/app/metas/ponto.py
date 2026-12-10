@@ -13,6 +13,7 @@ import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
+from functools import cache
 from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo
 
@@ -24,6 +25,12 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.auth.deps import DbDep, erros_de_negocio, exige_papel
+from app.base_corretores.dias_uteis import (
+    _NACIONAIS_FIXOS,
+    FERIADOS_ES,
+    FERIADOS_VITORIA,
+    _pascoa,
+)
 
 router = APIRouter(
     prefix="/ponto",
@@ -34,6 +41,7 @@ router = APIRouter(
 
 FUSO = ZoneInfo("America/Sao_Paulo")
 TETO = timedelta(hours=16)
+JORNADA_DIA = 30240  # 42 h / 5 dias úteis, em segundos (igual a ponto_semanas, 0039)
 VERSAO_PROJECAO = 1
 _ERROS_SQL = {
     "23505": (409, "Registro de ponto duplicado"),
@@ -568,13 +576,44 @@ def presenca(
     )
 
 
+@cache
+def feriados(ano: int) -> frozenset[date]:
+    """Feriados do Ponto (#215): nacionais fixos, Sexta-feira Santa, Corpus Christi e os de
+    ES/Vitória (23/05, 08/09 e N. Sra. da Penha). Carnaval é ponto facultativo: dia útil."""
+    p = _pascoa(ano)
+    fixos = _NACIONAIS_FIXOS | FERIADOS_ES | FERIADOS_VITORIA
+    moveis = {p - timedelta(days=2), p + timedelta(days=8), p + timedelta(days=60)}
+    return frozenset({date(ano, m, d) for m, d in fixos} | moveis)
+
+
+def dia_util(dia: date) -> bool:
+    return dia.weekday() < 5 and dia not in feriados(dia.year)
+
+
 def _semanas(db: Session, tenant: uuid.UUID, membro: uuid.UUID, ate: date) -> list[Any]:
-    return list(
-        db.execute(
+    """ponto_semanas (0039) conta 42 h/5 em todo seg–sex vigente; aqui o feriado sai da meta
+    (batida nele vira crédito, como no fim de semana) e o saldo é reencadeado.
+    shortcut: o SQL (e o anonimizar-ponto, que o usa) ainda ignora feriados; levar a regra
+    para ponto_semanas numa migração se a âncora precisar dela."""
+    semanas = [
+        dict(s)
+        for s in db.execute(
             text("SELECT * FROM ponto_semanas(:t, :m, :ate)"),
             {"t": tenant, "m": membro, "ate": ate},
         ).mappings()
-    )
+    ]
+    vigencias = _vigencias(db, tenant, membro)
+    saldo = semanas[0]["saldo_abertura"] if semanas else 0
+    for s in semanas:
+        dias = (s["semana"] + timedelta(days=k) for k in range(5))
+        folga = JORNADA_DIA * sum(
+            1 for d in dias if d <= ate and d in feriados(d.year) and _dia_vigente(vigencias, d)
+        )
+        s["esperado"] -= folga
+        s["delta"] += folga
+        s["saldo_abertura"] = saldo
+        s["saldo_final"] = saldo = saldo + s["delta"]
+    return semanas
 
 
 def _vigencias(db: Session, tenant: uuid.UUID, membro: uuid.UUID) -> list[tuple[date, date]]:
@@ -622,7 +661,7 @@ def _banco(db: Session, tenant: uuid.UUID, membro: uuid.UUID, de: date, ate: dat
                 dias=[
                     Dia(
                         data=d,
-                        util=d.weekday() < 5,
+                        util=dia_util(d),
                         vigente=_dia_vigente(vigencias, d),
                         segundos=por_dia.get(d, 0),
                     )
@@ -964,7 +1003,7 @@ def enviar_fechamento(dados: PedidoFechamento, db: DbDep) -> Fechamento:
         uteis = sum(
             1
             for k in range(fim.day)
-            if (d := inicio + timedelta(days=k)).weekday() < 5 and _dia_vigente(vigencias, d)
+            if dia_util(d := inicio + timedelta(days=k)) and _dia_vigente(vigencias, d)
         )
         if uteis == 0 and not registros:
             raise HTTPException(422, detail="Sem dia útil vigente nem batida no mês")

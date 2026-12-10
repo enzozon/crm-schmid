@@ -16,11 +16,12 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 
 from app import cli
-from app.metas.ponto import celula_segura, projecao
+from app.metas.ponto import celula_segura, dia_util, feriados, projecao
 from tests.conftest import criar_inquilino, criar_sessao, criar_usuario, logar, novo_cliente
 from tests.test_carteira_db import contexto
 
 FUSO = ZoneInfo("America/Sao_Paulo")
+JORNADA = 30240  # 42 h / 5
 
 
 def local(dia: date, hora: str) -> datetime:
@@ -356,6 +357,44 @@ def test_banco_proporcional_almoco_e_encadeado(eq: Equipe) -> None:
     }
 
 
+# --- feriados (#215) ---
+
+
+def test_feriados_do_ponto() -> None:
+    f = feriados(2026)  # Páscoa em 05/04/2026
+    assert {date(2026, 4, 3), date(2026, 6, 4), date(2026, 4, 13), date(2026, 4, 21)} <= f
+    assert {date(2026, 1, 1), date(2026, 5, 23), date(2026, 9, 8), date(2026, 11, 20)} <= f
+    assert date(2026, 2, 16) not in f and date(2026, 2, 17) not in f  # Carnaval é dia útil
+    assert not dia_util(date(2026, 4, 21)) and dia_util(date(2026, 4, 22))
+    assert not dia_util(date(2026, 4, 25))  # sábado
+
+
+def test_feriado_sem_debito_e_batida_vira_credito(eq: Equipe) -> None:
+    eq.vigencia("lia", date(2026, 4, 20))
+    # ter 21/04 (Tiradentes) 8h-17h sem almoço = 8 h de crédito; sex 01/05 sem batida
+    eq.jornada("lia", local(date(2026, 4, 21), "08:00"), local(date(2026, 4, 21), "17:00"))
+    banco = (
+        eq.cliente("lia")
+        .get("/ponto/banco", params={"de": "2026-04-20", "ate": "2026-05-03"})
+        .json()
+    )
+    s1, s2 = banco["semanas"]
+    assert s1["esperado"] == s2["esperado"] == 4 * JORNADA
+    assert s1["trabalhado"] == 8 * 3600 and s1["delta"] == 8 * 3600 - 4 * JORNADA
+    assert s2["saldo_abertura"] == s1["saldo_final"] == s1["delta"]
+    assert banco["saldo_atual"] == s2["saldo_final"] == s1["delta"] - 4 * JORNADA
+    assert [d["util"] for d in s1["dias"]] == [True, False, True, True, True, False, False]
+
+
+def test_espelho_sem_falta_em_feriado(eq: Equipe) -> None:
+    eq.vigencia("davi", date(2026, 4, 1))
+    # semanas com domingo em abril: 30/03 (qua, qui; 03/04 Sexta-feira Santa), 06/04 (5),
+    # 13/04 (Penha na segunda: 4) e 20/04 (Tiradentes: 4) = 15 dias úteis, 0 batidas
+    espelho = fechar(eq.cliente("editor"), eq.ids["davi"], date(2026, 4, 1))
+    assert espelho.status_code == 200, espelho.text
+    assert espelho.json()["saldo_semanal_segundos"] == -15 * JORNADA
+
+
 # --- espelho, semana entre meses e reabertura ---
 
 
@@ -551,7 +590,12 @@ def test_projecao_aceita_snapshot_legado_sem_invalidar_recibo(eq: Equipe) -> Non
     semanas = sql(
         eq.owner, "SELECT * FROM ponto_semanas(:t, :u, :f)", t=eq.tenant, u=eq.ids["lia"], f=fim
     )
-    domingo_em_m = [s for s in semanas if (s["semana"] + timedelta(days=6)).month == m.month]
+    domingo_em_m = [dict(s) for s in semanas if (s["semana"] + timedelta(days=6)).month == m.month]
+    for s in domingo_em_m:  # o SQL não tira feriados da meta; o app tira (#215)
+        dias = (s["semana"] + timedelta(days=k) for k in range(5))
+        folga = JORNADA * sum(1 for d in dias if m <= d <= fim and d in feriados(d.year))
+        s["esperado"] -= folga
+        s["delta"] += folga
     snapshot = {
         "snapshot": {
             "weekly_balance": 0,
