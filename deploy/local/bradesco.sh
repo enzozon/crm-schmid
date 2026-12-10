@@ -5,6 +5,9 @@
 #   bradesco.sh pedidos  — crm-bradesco-pedidos.timer (2 min): botão do CRM e nova tentativa de
 #                          login a cada 15 min até 18h
 #   bradesco.sh agora    — comando manual (atalho crm-bradesco-atualizar)
+#   bradesco.sh manter   — crm-bradesco-sessao.timer (10 min, 06–23h): keep-alive da sessão do
+#                          portal, sem baixar nada; sessão caída dispara o relogin (spec 022)
+# Todos os modos dividem a trava: o segundo espera até 15 min e, sem ela, sai como "adiada".
 set -euo pipefail
 SCRIPT_DIR=$(dirname "$(readlink -f "$0")")
 . "$SCRIPT_DIR/comum.sh"
@@ -22,7 +25,7 @@ fi
 readonly DL=${CRM_BRADESCO_DL:-/mnt/c/Users/user/Downloads/crm-bradesco}
 
 modo=${1:-agora}
-[[ "$modo" =~ ^(agenda|pedidos|agora)$ ]] || falha "uso: bradesco.sh agenda|pedidos|agora"
+[[ "$modo" =~ ^(agenda|pedidos|agora|manter)$ ]] || falha "uso: bradesco.sh agenda|pedidos|agora|manter"
 
 avisar() {
   if command -v notificar > /dev/null; then notificar "$1" "$2" < /dev/null; else info "$1: $2"; fi
@@ -89,18 +92,67 @@ cli() (
 )
 
 motivo=ok
+adiada=0
 batimento_bradesco() {
+  ((!adiada)) || return 0 # não rodou: não há batimento
   local resultado=$motivo
   if (($1 != 0)) && [[ "$resultado" == ok ]]; then resultado=wrapper; fi
   cli robo-bater bradesco "$resultado" || info "batimento do Bradesco indisponível"
 }
 trap 'batimento_bradesco "$?"' EXIT
 
-# um coletor por vez (regra 9)
+# um coletor por vez (regra 9); o segundo espera a trava em vez de virar erro (spec 022)
 exec 9> "$ESTADO/trava"
-flock -n 9 || { info "outra coleta em andamento"; exit 0; }
+if ! flock -w "${CRM_BRADESCO_TRAVA_ESPERA:-900}" 9; then
+  adiada=1
+  info "Bradesco ($modo) adiada: outra coleta segurou a trava por mais de 15 min"
+  exit 0
+fi
 
 postgres_no_ar
+
+coletor() { # args do bradesco_coletar.py -> última linha da saída (JSON)
+  (cd /tmp && "${MISE:-mise}" -C "$SCRIPT_DIR" exec -- \
+    uv run --quiet --no-project --with playwright==1.65.3 \
+    python -I "$SCRIPT_DIR/bradesco_coletar.py" "$@" | tail -n 1) || true
+}
+
+motivo_login() { # saída do coletor -> token|captcha|senha|desconhecido
+  local m
+  m=$(jq -r '.motivo // ""' <<< "$1" 2> /dev/null) || m=""
+  case $m in token | captcha | senha) ;; *) m=desconhecido ;; esac # detalhe do login, não código do catálogo
+  echo "$m"
+}
+
+if [[ "$modo" == manter ]]; then
+  marca_sessao=$ESTADO/sessao_caiu
+  # depois de uma queda, só confere: login a cada 10 min pode bloquear a conta (o relogin fica com agenda/pedidos)
+  so_conferir=()
+  [[ -e "$marca_sessao" ]] && so_conferir=(--so-conferir)
+  saida=$(coletor --manter "${so_conferir[@]}")
+  situacao=$(jq -r 'if type == "object" then .situacao // "erro" else "erro" end' \
+    <<< "$saida" 2> /dev/null) || situacao=erro
+  case $situacao in
+    ok) rm -f "$marca_sessao" ;;
+    precisa_login)
+      motivo=login
+      if [[ ! -e "$marca_sessao" ]]; then # um aviso por queda, não a cada 10 min
+        touch "$marca_sessao"
+        avisar "Bradesco: entre no portal" \
+          "A sessão caiu e o relogin não passou ($(motivo_login "$saida")); faça login no Chrome do Bradesco"
+      fi
+      ;;
+    *)
+      erro_coletor=$(jq -r '.erro // "falha no keep-alive"' <<< "$saida" 2> /dev/null) \
+        || erro_coletor="saída do keep-alive com formato inválido"
+      motivo=$(codigo_coletor "$erro_coletor")
+      info "keep-alive: $(sanitizar_detalhe "$erro_coletor")" >&2
+      situacao=erro
+      ;;
+  esac
+  info "sessão do Bradesco: $situacao"
+  exit 0
+fi
 tenant=${CRM_TENANT:-$("$PGBIN/psql" -X -d "$BANCO" -qAt -c "SELECT id FROM inquilinos")}
 [[ "$tenant" =~ ^[0-9a-f-]{36}$ ]] || falha "defina CRM_TENANT em ~/.config/crm/bradesco.env (há mais de um inquilino)"
 
@@ -155,15 +207,14 @@ encerrar() {
   if [[ -n "$resumo" ]]; then rm -f "$resumo" "$resumo.novo"; fi
   if [[ -n "$fallback" ]]; then rm -f "$fallback"; fi
 }
+# shellcheck disable=SC2154 # rc é atribuído dentro do próprio trap
 trap 'rc=$?; encerrar; batimento_bradesco "$rc"' EXIT
 
 resumo=$(mktemp)
 echo '{}' > "$resumo"
 
 find "$DL" -maxdepth 1 -type f -mtime +30 -delete 2> /dev/null || true
-saida=$(cd /tmp && "${MISE:-mise}" -C "$SCRIPT_DIR" exec -- \
-  uv run --quiet --no-project --with playwright==1.65.3 \
-  python -I "$SCRIPT_DIR/bradesco_coletar.py" | tail -n 1) || true
+saida=$(coletor)
 if [[ -z "$saida" ]]; then
   saida='{"situacao": "erro", "arquivos": [], "erro": "coletor sem saída"}'
 elif ! jq -se '
@@ -171,6 +222,9 @@ elif ! jq -se '
     type == "object"
     and (.situacao | IN("ok", "precisa_login", "erro"))
     and (.erro == null or (.erro | type == "string"))
+    and (.tentativas == null
+      or (.tentativas | type == "object" and all(.[]; type == "number")
+        and all(keys[]; test("^[a-z_]{1,20}$"))))
     and (
       if .situacao == "ok" then
         (.arquivos | type == "array")
@@ -190,6 +244,9 @@ elif ! jq -se '
 fi
 situacao=$(jq -r '.situacao' <<< "$saida")
 final=$situacao
+# tentativas por fonte (spec 022); o resumo da coleta no banco só aceita contagens de importação
+tentativas=$(jq -r '.tentativas // {} | to_entries | map("\(.key)=\(.value)") | join(" ")' <<< "$saida")
+info "tentativas do coletor: ${tentativas:-nenhuma}"
 if [[ "$situacao" == ok ]]; then
   rm -f "$marca_login" "$marca_login.desde" "$marca_login.issue"
   while IFS=$'\t' read -r fonte caminho referencia; do
@@ -221,7 +278,8 @@ elif [[ "$situacao" == precisa_login ]]; then
     && abrir_issue login; then
     touch "$marca_login.issue"
   fi
-  avisar "Bradesco: entre no portal" "Faça login no Chrome do Bradesco; a coleta tenta de novo em 15 min"
+  avisar "Bradesco: entre no portal" \
+    "O relogin não passou ($(motivo_login "$saida")); faça login no Chrome do Bradesco; a coleta tenta de novo em 15 min"
 else
   rm -f "$marca_login" "$marca_login.desde" "$marca_login.issue" # erro não é login: volta para a agenda normal
   erro_coletor=$(jq -r 'if (.erro // "") == "" then "falha no coletor" else .erro end' <<< "$saida")
