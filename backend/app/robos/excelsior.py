@@ -55,8 +55,8 @@ from app.settings import get_settings
 log = logging.getLogger(__name__)
 
 LEASE_SEGUNDOS = 300
-# o preparar pode tentar 3 vezes (até ~90 s cada) com esperas de 10 s e 30 s: cabe na lease
-LEASE_PREPARAR_SEGUNDOS = 600
+# 3 tentativas (até ~4 min cada no pior caso) + esperas de 10 s e 30 s; preparo duplicado não envia
+LEASE_PREPARAR_SEGUNDOS = 900
 MAX_TENTATIVAS = 3
 VALIDADE_PREVIA = "24 hours"
 TIMEOUT_MS = 15_000
@@ -713,6 +713,7 @@ def main(argv: list[str] | None = None) -> int:
     except UrlRecusada as erro:
         print(f"EXCELSIOR_URL recusada: {erro}", file=sys.stderr)
         return 2
+    limpar_falhas(PASTA_FALHAS)  # retenção de 7 dias vale mesmo sem falha nova
     engine = create_engine(sqlalchemy_url(settings.migration_database_url), hide_parameters=True)
     try:
         ultima_batida = float("-inf")
