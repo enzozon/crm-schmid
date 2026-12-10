@@ -25,7 +25,7 @@ Reduzir as falhas dos robôs (Excelsior e Bradesco) e o tempo até alguém agir 
    - `precisa_login` dispara antes o relogin (regra 3);
    - a trava impede duas coletas ao mesmo tempo, e a segunda espera em vez de virar `erro`.
 2. **Sessão viva (Bradesco):**
-   - um timer a cada 10 min, das 06:00 às 23:00, faz uma navegação leve no portal, no mesmo Chrome da coleta, para a sessão não expirar por inatividade;
+   - um timer a cada 10 min, 24h por dia (decisão do Enzo em 10/12: sessão sempre no ar; depois de uma queda são no máximo 2 logins e então só confere; #217), faz uma navegação leve no portal, no mesmo Chrome da coleta, para a sessão não expirar por inatividade;
    - não baixa nada;
    - registra a batida em `robo_batimentos` (spec 019).
 3. **Relogin automático:**
