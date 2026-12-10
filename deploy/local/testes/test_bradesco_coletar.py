@@ -192,3 +192,50 @@ def test_limpar_prints_apaga_so_os_antigos(tmp_path: Path) -> None:
     bc.limpar_prints(agora)
     assert not velha.exists()
     assert nova.exists()
+
+
+class PaginaComBanner:
+    """Página falsa: o primeiro evaluate do aceite encontra o banner; os seguintes, não."""
+
+    def __init__(self, banner: bool = True, quebra: bool = False) -> None:
+        self.banner = banner
+        self.quebra = quebra
+        self.aceites = 0
+        self.esperas: list[int] = []
+
+    async def goto(self, _url: str, **_kw: Any) -> None:
+        return None
+
+    async def evaluate(self, js: str) -> bool:
+        assert js == bc.ACEITAR_COOKIES
+        if self.quebra:
+            raise RuntimeError("Execution context was destroyed (navigation)")
+        if self.banner:
+            self.banner = False
+            self.aceites += 1
+            return True
+        return False
+
+    async def wait_for_timeout(self, ms: int) -> None:
+        self.esperas.append(ms)
+
+
+def test_ir_aceita_banner_de_cookies() -> None:
+    pg = PaginaComBanner()
+    rodar(bc.ir(pg, "https://portal.invalid/"))
+    assert pg.aceites == 1
+    assert pg.esperas == [1500]
+    rodar(bc.ir(pg, "https://portal.invalid/"))  # sem banner: não clica nem espera
+    assert pg.aceites == 1
+    assert pg.esperas == [1500]
+
+
+def test_aceite_de_cookies_nunca_derruba_a_navegacao() -> None:
+    pg = PaginaComBanner(quebra=True)
+    rodar(bc.ir(pg, "https://portal.invalid/"))
+    assert pg.esperas == []
+
+
+def test_script_de_aceite_so_clica_em_banner_de_cookies() -> None:
+    assert "#onetrust-accept-btn-handler" in bc.ACEITAR_COOKIES
+    assert "/cookie/i" in bc.ACEITAR_COOKIES

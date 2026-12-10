@@ -146,10 +146,38 @@ async def com_tentativas[T](
     raise AssertionError("inalcançável")
 
 
+# Banner de consentimento de cookies: cobre a página e bloqueia os cliques do login. Só clica num
+# botão visível de aceite cujo bloco (até 5 níveis acima) fala de cookies.
+ACEITAR_COOKIES = """() => {
+  const perto = e => { for (let p = e.parentElement, i = 0; p && i < 5; p = p.parentElement, i++)
+    if (/cookie/i.test(p.innerText || '')) return true; return false; };
+  const rotulo = new RegExp('^(aceitar|aceito|concordo|entendi|ok, entendi|aceitar cookies|' +
+    'aceitar e (fechar|continuar)|(aceitar|permitir) (todos|tudo)( os cookies)?)$', 'i');
+  const b = document.querySelector('#onetrust-accept-btn-handler') ||
+    [...document.querySelectorAll('button,a,[role=button]')].find(e =>
+      (e.offsetWidth || e.offsetHeight) && rotulo.test((e.innerText || '').trim()) && perto(e));
+  if (!b) return false;
+  b.click();
+  return true;
+}"""
+
+
+async def aceitar_cookies(pg: Page) -> bool:
+    """Fecha o banner de cookies, como o usuário faz; nada a fazer se ele não aparece."""
+    try:
+        aceitou = bool(await pg.evaluate(ACEITAR_COOKIES))
+    except Exception:  # página navegando: o próximo ir()/entrar() tenta de novo
+        return False
+    if aceitou:
+        await pg.wait_for_timeout(1500)
+    return aceitou
+
+
 async def ir(pg: Page, url: str) -> None:
     resposta = await pg.goto(url, wait_until="domcontentloaded", timeout=90000)
     if resposta is not None and resposta.status >= 500:
         raise RuntimeError(f"portal respondeu HTTP {resposta.status}")
+    await aceitar_cookies(pg)
 
 
 def garantir_chrome() -> None:
@@ -192,6 +220,7 @@ async def entrar(pg: Page) -> None:
     """Abre o portal; se a sessão caiu, tenta o login com o preenchimento do Chrome."""
     await ir(pg, HOME)
     await pg.wait_for_timeout(4000)
+    await aceitar_cookies(pg)  # o banner pode surgir depois do domcontentloaded
     if await logado(pg):
         return
     if SO_CONFERIR:  # após uma queda: login a cada 10 min pode bloquear a conta
