@@ -1,7 +1,7 @@
 # Spec 022 — Robôs: IA no diagnóstico, sessão do Bradesco sempre ativa e aviso no celular
 
-- **Status:** rascunho (aguarda PORTÃO 1)
-- **Issue:** a abrir
+- **Status:** aprovada (PORTÃO 1, Enzo, 10/12/2026)
+- **Issue:** #205
 - **Tamanho (/maestro):** crítica (integração externa: API de IA; robôs de produção)
 - **Autor / data:** maestro — 2026-12-10
 
@@ -57,7 +57,7 @@ Reduzir as falhas dos robôs (Excelsior e Bradesco) e o tempo até alguém agir 
    - mensagens para `precisa_login` não resolvido em 15 min, falha final de qualquer robô, canário falhando e envio indeterminado;
    - texto sem dados pessoais (robô, motivo, link para o CRM);
    - no máximo 1 aviso por motivo a cada 60 min;
-   - canal: **[decisão do Enzo]**.
+   - canal: **Telegram** (bot próprio; token e chat_id só no ambiente do robô).
 
 ## Modelo de dados
 - `robo_execucoes`: colunas novas
