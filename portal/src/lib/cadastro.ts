@@ -1,5 +1,6 @@
 // Regras do cadastro público (spec 017f) sem React: união dos requisitos, aceite e montagem do pedido.
-import { ErroPublico, type CnpjSaida, type SeguradoraPublica } from "./publico";
+import { site } from "../data/site";
+import { API_PUBLICA, ErroPublico, type CnpjSaida, type SeguradoraPublica } from "./publico";
 
 export const soDigitos = (valor: string) => valor.replace(/\D/g, "");
 
@@ -291,4 +292,106 @@ export function campoDoFormulario(campo: string) {
   if (campo === "bancario") return "pagamento";
   if (campo.startsWith("aceite")) return "aceite";
   return campo;
+}
+
+// --- spec 020: aviso LGPD do rascunho, token da sessão e funil por etapa ---
+// Cópia exata de backend/app/publico/rascunho.py (texto_aviso): o servidor recalcula o SHA-256.
+// Mudou o texto, mude AVISO_RASCUNHO_VERSAO nos dois lados.
+export const AVISO_RASCUNHO_VERSAO = "2026-12-09";
+export const AVISO_RASCUNHO_TITULO = "Salvamento dos dados informados até aqui";
+export const AVISO_RASCUNHO_PARAGRAFOS = [
+  `Para que possamos retomar o contato caso o cadastro não seja concluído, a ${site.name}, inscrita no CNPJ ${site.cnpj}, na qualidade de controladora, salvará os dados informados neste formulário a partir deste ponto: o CNPJ e a razão social da corretora, o nome, o e-mail, o telefone e o WhatsApp do contato, e, à medida que as etapas forem concluídas, as seguradoras escolhidas e os dados cadastrais da corretora.`,
+  "Esses dados serão tratados com base no seu consentimento (art. 7º, inciso I, da Lei nº 13.709/2018 – LGPD), exclusivamente para retomar o contato sobre este cadastro e permitir que você o conclua sem preencher tudo de novo. Eles não serão usados para outra finalidade nem compartilhados com terceiros, inclusive seguradoras, antes do envio do cadastro.",
+  "Dados bancários, chave PIX e documentos não são salvos nesta fase: eles só são recebidos no envio final do cadastro.",
+  `Se o cadastro não for retomado em 90 (noventa) dias, os dados salvos serão eliminados. Você pode revogar este consentimento e pedir a eliminação a qualquer momento, pelo botão "Apagar meus dados salvos" neste formulário ou pelo e-mail ${site.dpoEmail}, sem prejuízo da continuidade do cadastro.`,
+  "Caso não concorde, você pode continuar o cadastro normalmente, sem que os dados sejam salvos antes do envio.",
+] as const;
+
+/** Texto exibido no aviso (versão, título e parágrafos, um por linha); o hash vai no `criar`. */
+export function textoAvisoRascunho() {
+  return [`Aviso ${AVISO_RASCUNHO_VERSAO}`, AVISO_RASCUNHO_TITULO, ...AVISO_RASCUNHO_PARAGRAFOS].join("\n");
+}
+
+// D-20-3: só o token, em sessionStorage (some ao fechar a aba); nunca os dados do formulário.
+const CHAVE_TOKEN = "cadastro.rascunho";
+export const tokenSessao = {
+  ler(): string | null {
+    try { return sessionStorage.getItem(CHAVE_TOKEN); } catch { return null; }
+  },
+  gravar(token: string) {
+    try { sessionStorage.setItem(CHAVE_TOKEN, token); } catch { /* navegador sem storage: segue sem F5 */ }
+  },
+  apagar() {
+    try { sessionStorage.removeItem(CHAVE_TOKEN); } catch { /* idem */ }
+  },
+};
+
+export type DadosRascunho = Record<string, unknown>;
+export type RascunhoLido = {
+  etapa_concluida: number;
+  contato: { cnpj: string; razao_social: string | null; contato_nome: string | null; email: string | null; telefone: string | null; whatsapp: string | null };
+  dados: DadosRascunho;
+  expira_em: string;
+};
+
+// Regra 3: chaves da etapa 5 nunca saem no `salvar` (o backend e o banco também recusam).
+const PROIBIDAS_RASCUNHO = new Set(["banco_codigo", "agencia", "conta", "digito", "pix_tipo", "pix_chave", "pagamento", "bancario", "aceite"]);
+export function semBancario(dados: DadosRascunho): DadosRascunho {
+  return Object.fromEntries(Object.entries(dados).filter(([k]) => !PROIBIDAS_RASCUNHO.has(k)));
+}
+
+async function postarPublico<T>(caminho: string, corpo: unknown, turnstile?: string): Promise<T> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (turnstile) headers["X-Turnstile-Token"] = turnstile;
+  let resposta: Response;
+  try {
+    resposta = await fetch(API_PUBLICA + caminho, {
+      method: "POST", headers, body: JSON.stringify(corpo), credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer",
+    });
+  } catch {
+    throw new ErroPublico(0);
+  }
+  if (!resposta.ok) {
+    let campo: string | null = null;
+    if (resposta.status === 422) {
+      const c = await resposta.json().catch(() => null) as { detail?: { campo?: unknown } } | null;
+      campo = typeof c?.detail?.campo === "string" ? c.detail.campo : null;
+    }
+    throw new ErroPublico(resposta.status, campo);
+  }
+  return (resposta.status === 204 ? undefined : await resposta.json()) as T;
+}
+
+/** Rotas do rascunho (spec 020): o token vai só no corpo; `criar` é a única com Turnstile. */
+export const rascunho = {
+  async criar(dados: DadosRascunho, turnstile: string) {
+    const corpo = { aviso_versao: AVISO_RASCUNHO_VERSAO, aviso_hash: await sha256Hex(textoAvisoRascunho()), dados };
+    return postarPublico<{ token: string }>("/publico/rascunhos", corpo, turnstile);
+  },
+  salvar: (token: string, etapa: number, dados: DadosRascunho) =>
+    postarPublico<void>("/publico/rascunhos/salvar", { token, etapa, dados: semBancario(dados) }),
+  ler: (token: string) => postarPublico<RascunhoLido>("/publico/rascunhos/ler", { token }),
+  descartar: (token: string) => postarPublico<void>("/publico/rascunhos/descartar", { token }),
+};
+
+/** Nome do campo para o funil (só o nome, nunca o valor); o servidor troca o desconhecido por `outro`. */
+export function campoFunil(nome: string) {
+  if (nome.startsWith("aceite") || nome.startsWith("ciencia_")) return "aceite";
+  return nome;
+}
+
+export const TETO_SEGUNDOS = 3600;
+
+/** Evento do funil (regra 12). `saiu` usa sendBeacon com text/plain (sem preflight). */
+export function eventoFunil(evento: { etapa: number; acao: "entrou" | "concluiu" | "saiu"; campo?: string; segundos?: number }) {
+  const corpo = JSON.stringify(evento);
+  const url = API_PUBLICA + "/publico/funil";
+  if (evento.acao === "saiu" && typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
+    navigator.sendBeacon(url, new Blob([corpo], { type: "text/plain" }));
+    return;
+  }
+  if (typeof fetch !== "function") return;
+  void fetch(url, {
+    method: "POST", headers: { "Content-Type": "text/plain" }, body: corpo, credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer", keepalive: true,
+  }).catch(() => undefined);
 }

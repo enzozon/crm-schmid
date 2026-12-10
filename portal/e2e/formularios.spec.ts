@@ -38,6 +38,7 @@ const DADOS_FICTICIOS = {
   agencia: "1234",
   conta: "56789",
   digito: "0",
+  tokenRascunho: "r".repeat(43),
   tokenCompletar: "tok-ficticio-completar",
   mensagemContato: "Mensagem ficticia de teste para verificar o formulario de contato.",
 };
@@ -93,7 +94,11 @@ type RequisicaoRegistrada = {
   postData: string | null;
 };
 
-async function verificarSemArmazenamento(page: Page, context: BrowserContext) {
+async function verificarSemArmazenamento(
+  page: Page,
+  context: BrowserContext,
+  sessionEsperada: [string, string][] = [],
+) {
   const storage = await page.evaluate(() => ({
     local: Object.entries(window.localStorage),
     session: Object.entries(window.sessionStorage),
@@ -105,9 +110,23 @@ async function verificarSemArmazenamento(page: Page, context: BrowserContext) {
     ([chave, valor]) => chave !== "tema" || (valor !== "claro" && valor !== "escuro"),
   );
   expect(chavesNaoPermitidas).toEqual([]);
-  expect(storage.session).toEqual([]);
+  expect(storage.session).toEqual(sessionEsperada);
   expect(storage.documentCookie).toBe("");
   expect(cookies).toEqual([]);
+}
+
+async function preencherContato(page: Page) {
+  await page.locator('input[name="contato_nome"]').fill(DADOS_FICTICIOS.contatoNome);
+  await page.locator('input[name="email"]').fill(DADOS_FICTICIOS.email);
+  await page.locator('input[name="telefone"]').fill(DADOS_FICTICIOS.telefone);
+  await page.locator('input[name="whatsapp"]').fill(DADOS_FICTICIOS.whatsapp);
+}
+
+async function preencherDadosBancarios(page: Page) {
+  await page.locator('input[name="banco_codigo"]:visible').fill(DADOS_FICTICIOS.bancoCodigo);
+  await page.locator('input[name="agencia"]:visible').fill(DADOS_FICTICIOS.agencia);
+  await page.locator('input[name="conta"]:visible').fill(DADOS_FICTICIOS.conta);
+  await page.locator('input[name="digito"]:visible').fill(DADOS_FICTICIOS.digito);
 }
 
 async function configurarRotasSimuladas(
@@ -277,6 +296,19 @@ async function configurarRotasSimuladas(
           contentType: "application/json; charset=utf-8",
           body: JSON.stringify({ detail: "cep_nao_encontrado" }),
         });
+        return;
+      }
+
+      if (url === `${API_BASE}/publico/rascunhos` && req.method() === "POST") {
+        await route.fulfill({ status: 201, headers: corsHeaders, json: { token: DADOS_FICTICIOS.tokenRascunho } });
+        return;
+      }
+
+      if (
+        req.method() === "POST" &&
+        (url === `${API_BASE}/publico/rascunhos/salvar` || url === `${API_BASE}/publico/funil`)
+      ) {
+        await route.fulfill({ status: 204, headers: corsHeaders });
         return;
       }
 
@@ -463,7 +495,9 @@ test.describe("Com JS e API simulada — todos os formulários e envio de docume
     await page.locator('input[name="cnpj"]').fill(DADOS_FICTICIOS.cnpj);
     await page.getByRole("button", { name: "Buscar dados do CNPJ" }).click();
     await expect(page.locator('[data-cnpj-card="pronto"]')).toContainText(DADOS_FICTICIOS.razaoSocial);
+    await preencherContato(page);
     await page.getByRole("button", { name: "Continuar" }).click();
+    await page.getByRole("button", { name: "Concordo e continuar", exact: true }).click();
 
     // Etapa 2: foco vai para o título da etapa 2; seleciona Excelsior (sem filtro de ramos)
     const tituloEtapa2 = page.getByRole("heading", { name: /Etapa 2 de 5/i });
@@ -492,14 +526,6 @@ test.describe("Com JS e API simulada — todos os formulários e envio de docume
     await expect(page.locator('input[name="complemento"]:not([type="hidden"])')).toBeVisible();
     await page.locator('input[name="complemento"]').fill("Sala 402");
 
-    await page.locator('input[name="contato_nome"]').fill(DADOS_FICTICIOS.contatoNome);
-    await page.locator('input[name="email"]').fill(DADOS_FICTICIOS.email);
-    await page.locator('input[name="telefone"]').fill(DADOS_FICTICIOS.telefone);
-    await page.locator('input[name="whatsapp"]').fill(DADOS_FICTICIOS.whatsapp);
-    await page.locator('input[name="banco_codigo"]').fill(DADOS_FICTICIOS.bancoCodigo);
-    await page.locator('input[name="agencia"]').fill(DADOS_FICTICIOS.agencia);
-    await page.locator('input[name="conta"]').fill(DADOS_FICTICIOS.conta);
-    await page.locator('input[name="digito"]').fill(DADOS_FICTICIOS.digito);
     await page.getByRole("button", { name: "Continuar" }).click();
 
     // Etapa 4: documentos exigidos (sempre com comprovante bancário)
@@ -512,12 +538,13 @@ test.describe("Com JS e API simulada — todos os formulários e envio de docume
     );
     await page.getByRole("button", { name: "Continuar" }).click();
 
-    // Etapa 5: consentimento e envio
+    // Etapa 5: dados bancários, consentimento e envio
     const tituloEtapa5 = page.getByRole("heading", { name: /Etapa 5 de 5/i });
     await expect(tituloEtapa5).toBeVisible();
     await expect(tituloEtapa5).toBeFocused();
 
-    await verificarSemArmazenamento(page, context);
+    await preencherDadosBancarios(page);
+    await verificarSemArmazenamento(page, context, [["cadastro.rascunho", DADOS_FICTICIOS.tokenRascunho]]);
 
     const aceites = page.locator('#etapa-consentimento input[type="checkbox"]');
     const totalAceites = await aceites.count();
@@ -559,14 +586,17 @@ test.describe("Com JS e API simulada — todos os formulários e envio de docume
     expect(terceirosInesperados).toEqual([]);
     expect(chamadasTurnstile.length).toBeGreaterThanOrEqual(1);
 
-    // Ordem idêntica das chamadas /publico/* para manter o funil do dashboard intacto
-    const ordemFunil = chamadasApi.map((r) => {
-      const u = new URL(r.url);
-      return `${r.method} ${u.pathname.replace(/^\/api/, "")}${u.search}`;
-    });
-    expect(ordemFunil).toEqual([
+    // Ordem das operações do cadastro, excluindo salvamentos e eventos assíncronos.
+    const ordemCadastro = chamadasApi
+      .filter((r) => r.url !== `${API_BASE}/publico/rascunhos/salvar` && r.url !== `${API_BASE}/publico/funil`)
+      .map((r) => {
+        const u = new URL(r.url);
+        return `${r.method} ${u.pathname.replace(/^\/api/, "")}${u.search}`;
+      });
+    expect(ordemCadastro).toEqual([
       "GET /publico/requisitos",
       `GET /publico/cnpj/${DADOS_FICTICIOS.cnpjDigitos}`,
+      "POST /publico/rascunhos",
       "POST /publico/pedidos",
       "POST /publico/documentos?tipo=contrato_social&extensao=pdf",
       "POST /publico/documentos?tipo=comprovante_bancario&extensao=pdf",
@@ -781,7 +811,9 @@ test.describe("Com JS e API simulada — todos os formulários e envio de docume
     await page.locator('input[name="cnpj"]').fill(DADOS_FICTICIOS.cnpjSemEndereco);
     await page.getByRole("button", { name: "Buscar dados do CNPJ" }).click();
     await expect(page.locator('[data-cnpj-card="pronto"]')).toContainText(DADOS_FICTICIOS.razaoSocial);
+    await preencherContato(page);
     await page.getByRole("button", { name: "Continuar" }).click();
+    await page.getByRole("button", { name: "Continuar sem salvar", exact: true }).click();
 
     // Etapa 2: escolhe Excelsior
     await page.getByRole("checkbox", { name: "Excelsior" }).click();
@@ -818,25 +850,24 @@ test.describe("Com JS e API simulada — todos os formulários e envio de docume
     await expect(page.locator('input[name="numero"]')).toHaveValue("250");
     await expect(page.locator('input[name="complemento"]')).toHaveValue("Andar 3");
 
-    await page.locator('input[name="contato_nome"]').fill(DADOS_FICTICIOS.contatoNome);
-    await page.locator('input[name="email"]').fill(DADOS_FICTICIOS.email);
-    await page.locator('input[name="banco_codigo"]').fill(DADOS_FICTICIOS.bancoCodigo);
-    await page.locator('input[name="agencia"]').fill(DADOS_FICTICIOS.agencia);
-    await page.locator('input[name="conta"]').fill(DADOS_FICTICIOS.conta);
-    await page.locator('input[name="digito"]').fill(DADOS_FICTICIOS.digito);
     await page.getByRole("button", { name: "Continuar" }).click();
 
-    // Etapa 4 -> voltar até Etapa 2 e retornar à Etapa 4 sem perder seleção nem dados digitados
+    // Etapa 4 -> voltar até Etapa 1 e retornar à Etapa 4 sem perder seleção nem dados digitados
     await expect(page.getByRole("heading", { name: /Etapa 4 de 5/i })).toBeVisible();
     await page.getByRole("button", { name: "Voltar", exact: true }).click();
     await expect(page.getByRole("heading", { name: /Etapa 3 de 5/i })).toBeVisible();
-    await expect(page.locator('input[name="contato_nome"]')).toHaveValue(DADOS_FICTICIOS.contatoNome);
     await expect(page.locator('input[name="numero"]')).toHaveValue("250");
     await expect(page.locator('input[name="complemento"]')).toHaveValue("Andar 3");
 
     await page.getByRole("button", { name: "Voltar", exact: true }).click();
     await expect(page.getByRole("heading", { name: /Etapa 2 de 5/i })).toBeVisible();
     await expect(page.getByRole("checkbox", { name: "Excelsior" })).toHaveAttribute("aria-checked", "true");
+
+    await page.getByRole("button", { name: "Voltar", exact: true }).click();
+    await expect(page.getByRole("heading", { name: /Etapa 1 de 5/i })).toBeVisible();
+    await expect(page.locator('input[name="contato_nome"]')).toHaveValue(DADOS_FICTICIOS.contatoNome);
+    await page.getByRole("button", { name: "Continuar", exact: true }).click();
+    await expect(page.getByRole("heading", { name: /Etapa 2 de 5/i })).toBeVisible();
 
     await page.getByRole("button", { name: "Continuar" }).click();
     await expect(page.getByRole("heading", { name: /Etapa 3 de 5/i })).toBeVisible();
@@ -846,8 +877,9 @@ test.describe("Com JS e API simulada — todos os formulários e envio de docume
     await expect(page.locator("#etapa-documentos")).toContainText("Comprovante de dados bancários");
     await page.getByRole("button", { name: "Continuar" }).click();
 
-    // Etapa 5: consentimento e envio
+    // Etapa 5: dados bancários, consentimento e envio
     await expect(page.getByRole("heading", { name: /Etapa 5 de 5/i })).toBeVisible();
+    await preencherDadosBancarios(page);
     const aceites = page.locator('#etapa-consentimento input[type="checkbox"]');
     for (let i = 0; i < (await aceites.count()); i++) {
       await aceites.nth(i).check();
@@ -883,7 +915,9 @@ test.describe("Com JS e API simulada — todos os formulários e envio de docume
     await page.locator('input[name="cnpj"]').fill(DADOS_FICTICIOS.cnpjEnderecoParcial);
     await page.getByRole("button", { name: "Buscar dados do CNPJ" }).click();
     await expect(page.locator('[data-cnpj-card="pronto"]')).toContainText(DADOS_FICTICIOS.razaoSocial);
+    await preencherContato(page);
     await page.getByRole("button", { name: "Continuar" }).click();
+    await page.getByRole("button", { name: "Continuar sem salvar", exact: true }).click();
 
     await page.getByRole("checkbox", { name: "Excelsior" }).click();
     await page.getByRole("button", { name: "Continuar" }).click();
@@ -918,18 +952,13 @@ test.describe("Com JS e API simulada — todos os formulários e envio de docume
     await page.locator('input[name="numero"]').fill("320");
     await page.locator('input[name="complemento"]').fill("Sala 10");
 
-    await page.locator('input[name="contato_nome"]').fill(DADOS_FICTICIOS.contatoNome);
-    await page.locator('input[name="email"]').fill(DADOS_FICTICIOS.email);
-    await page.locator('input[name="banco_codigo"]').fill(DADOS_FICTICIOS.bancoCodigo);
-    await page.locator('input[name="agencia"]').fill(DADOS_FICTICIOS.agencia);
-    await page.locator('input[name="conta"]').fill(DADOS_FICTICIOS.conta);
-    await page.locator('input[name="digito"]').fill(DADOS_FICTICIOS.digito);
     await page.getByRole("button", { name: "Continuar" }).click();
 
     await expect(page.getByRole("heading", { name: /Etapa 4 de 5/i })).toBeVisible();
     await page.getByRole("button", { name: "Continuar" }).click();
     await expect(page.getByRole("heading", { name: /Etapa 5 de 5/i })).toBeVisible();
 
+    await preencherDadosBancarios(page);
     const aceites = page.locator('#etapa-consentimento input[type="checkbox"]');
     for (let i = 0; i < (await aceites.count()); i++) {
       await aceites.nth(i).check();
@@ -965,7 +994,9 @@ test.describe("Com JS e API simulada — todos os formulários e envio de docume
     await page.locator('input[name="cnpj"]').fill(DADOS_FICTICIOS.cnpj);
     await page.getByRole("button", { name: "Buscar dados do CNPJ" }).click();
     await expect(page.locator('[data-cnpj-card="pronto"]')).toContainText(DADOS_FICTICIOS.razaoSocial);
+    await preencherContato(page);
     await page.getByRole("button", { name: "Continuar" }).click();
+    await page.getByRole("button", { name: "Continuar sem salvar", exact: true }).click();
 
     await page.getByRole("checkbox", { name: "Excelsior" }).click();
     await page.getByRole("button", { name: "Continuar" }).click();
@@ -973,18 +1004,13 @@ test.describe("Com JS e API simulada — todos os formulários e envio de docume
     await expect(page.locator('input[name="razao_social"]')).toHaveValue(DADOS_FICTICIOS.razaoSocial);
     await expect(page.locator('input[name="logradouro"][type="hidden"]')).toHaveValue("Rua Exemplo");
 
-    await page.locator('input[name="contato_nome"]').fill(DADOS_FICTICIOS.contatoNome);
-    await page.locator('input[name="email"]').fill(DADOS_FICTICIOS.email);
-    await page.locator('input[name="banco_codigo"]').fill(DADOS_FICTICIOS.bancoCodigo);
-    await page.locator('input[name="agencia"]').fill(DADOS_FICTICIOS.agencia);
-    await page.locator('input[name="conta"]').fill(DADOS_FICTICIOS.conta);
-    await page.locator('input[name="digito"]').fill(DADOS_FICTICIOS.digito);
     await page.getByRole("button", { name: "Continuar" }).click();
 
     await expect(page.getByRole("heading", { name: /Etapa 4 de 5/i })).toBeVisible();
     await page.getByRole("button", { name: "Continuar" }).click();
     await expect(page.getByRole("heading", { name: /Etapa 5 de 5/i })).toBeVisible();
 
+    await preencherDadosBancarios(page);
     const aceites = page.locator('#etapa-consentimento input[type="checkbox"]');
     for (let i = 0; i < (await aceites.count()); i++) {
       await aceites.nth(i).check();

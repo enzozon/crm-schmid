@@ -1,6 +1,7 @@
 import type { Context, ReactElement, ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ErroPublico, publico, type SeguradoraPublica } from "../../lib/publico";
+import { AVISO_RASCUNHO_PARAGRAFOS, AVISO_RASCUNHO_TITULO, rascunho, type RascunhoLido } from "../../lib/cadastro";
 
 type HookState =
   | { kind: "state"; value: unknown }
@@ -184,6 +185,7 @@ vi.mock("lucide-react", () => {
   const Icon = () => null;
   return {
     ArrowLeft: Icon,
+    Trash2: Icon,
     ArrowRight: Icon,
     Building2: Icon,
     Check: Icon,
@@ -202,7 +204,7 @@ vi.mock("lucide-react", () => {
 });
 
 const { CompletarForm, ehTokenInvalido } = await import("./completar-form");
-const { CadastroForm, VOLTE_EM_INSTANTES } = await import("./cadastro-form");
+const { CadastroForm, LINK_EXPIRADO, VOLTE_EM_INSTANTES } = await import("./cadastro-form");
 const { EnvioDocumentos } = await import("./envio-documentos");
 
 function toArray(node: ReactNode): (ReactElement | string | number)[] {
@@ -420,6 +422,23 @@ function stubWindow(opcoes: { reduzido?: boolean } = {}) {
     cb(0);
     return 0;
   });
+  // funil (spec 020): nenhum evento sai para a rede nos testes
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204 })));
+}
+
+function preencherContato(tela: ReturnType<typeof montar>) {
+  preencherInput(tela, "contato_nome", "Fulana de Teste");
+  preencherInput(tela, "email", "contato@exemplo.com");
+  preencherInput(tela, "telefone", "(27) 90000-0000");
+}
+
+/** Conclui a etapa 1 recusando o aviso do rascunho ("Continuar sem salvar"). */
+async function concluirEtapa1SemSalvar(tela: ReturnType<typeof montar>) {
+  preencherContato(tela);
+  clicarBotao(tela, /^Continuar$/);
+  await flush();
+  clicarBotao(tela, "Continuar sem salvar");
+  await flush();
 }
 
 function clicarBotao(tela: ReturnType<typeof montar>, rotulo: RegExp | string) {
@@ -447,8 +466,7 @@ async function irAteEtapaDados(
     clicarBotao(tela, /Buscar dados do CNPJ/i);
     await flush();
   }
-  clicarBotao(tela, /Continuar/i);
-  await flush();
+  await concluirEtapa1SemSalvar(tela);
   const cardExcelsior = tela.buscarTodos(
     (n) => n.type === "button" && n.props.role === "checkbox" && n.props["data-seguradora-card"] === "excelsior",
   )[0];
@@ -605,8 +623,7 @@ describe("CadastroForm — assistente de 5 etapas (navegação, foco, acessibili
     await flush();
 
     preencherInput(tela, "cnpj", CNPJ_FICTICIO);
-    clicarBotao(tela, /Continuar/i);
-    await flush();
+    await concluirEtapa1SemSalvar(tela);
 
     const tituloEtapa2 = tela.buscarTodos((n) => n.type === "h2" && n.props.id === "etapa-seguradoras-titulo")[0];
     expect(tituloEtapa2).toBeDefined();
@@ -678,11 +695,6 @@ describe("CadastroForm — endereço por CEP, preservação de número/complemen
 
     // Preenche mínimos da etapa 3 para avançar à etapa 4 (documentos)
     preencherInput(tela, "razao_social", "Corretora Exemplo Ltda");
-    preencherInput(tela, "email", "contato@exemplo.com");
-    preencherInput(tela, "banco_codigo", "341");
-    preencherInput(tela, "agencia", "1234");
-    preencherInput(tela, "conta", "56789");
-    preencherInput(tela, "digito", "0");
     clicarBotao(tela, /Continuar/i);
     await flush();
 
@@ -825,6 +837,13 @@ describe("CadastroForm — campos de PIX e conta têm keys distintas", () => {
     const tela = montar(<CadastroForm />);
     await flush();
     await irAteEtapaDados(tela);
+    // dados bancários ficam na etapa 5 (spec 020, D-20-1)
+    expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "pagamento")).toHaveLength(0);
+    preencherInput(tela, "razao_social", "Corretora Exemplo Ltda");
+    clicarBotao(tela, /Continuar/i);
+    await flush();
+    clicarBotao(tela, /Continuar/i);
+    await flush();
 
     const radioPagamento = (valor: "conta" | "pix") =>
       tela.buscarTodos((n) => n.type === "input" && n.props.name === "pagamento" && n.props.value === valor)[0];
@@ -896,7 +915,7 @@ describe("CadastroForm — endereço da Receita completo, parcial e 422 em campo
     expect(tela.texto()).toContain("Rua Exemplo, 100");
 
     // Avança para Etapa 2 -> escolhe Excelsior -> Etapa 3
-    clicarBotao(tela, /Continuar/i);
+    await concluirEtapa1SemSalvar(tela);
     await flush();
     const cardExcelsior = tela.buscarTodos(
       (n) => n.type === "button" && n.props.role === "checkbox" && n.props["data-seguradora-card"] === "excelsior",
@@ -1183,16 +1202,15 @@ describe("CadastroForm — endereço da Receita completo, parcial e 422 em campo
     expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "logradouro" && n.props.type === "hidden")).toHaveLength(1);
     expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "logradouro" && n.props.type !== "hidden")).toHaveLength(0);
 
-    // Preenche obrigatórios e avança até Etapa 5
-    preencherInput(tela, "email", "cadastro@exemplo.com");
+    // Avança até a Etapa 5 e preenche a conta (spec 020: banco só na etapa 5)
+    clicarBotao(tela, /Continuar/i);
+    await flush();
+    clicarBotao(tela, /Continuar/i);
+    await flush();
     preencherInput(tela, "banco_codigo", "341");
     preencherInput(tela, "agencia", "1234");
     preencherInput(tela, "conta", "56789");
     preencherInput(tela, "digito", "0");
-    clicarBotao(tela, /Continuar/i);
-    await flush();
-    clicarBotao(tela, /Continuar/i);
-    await flush();
 
     // Marca todos os checkboxes de consentimento na Etapa 5
     const aceites = tela.buscarTodos((n) => n.type === "input" && n.props.type === "checkbox");
@@ -1220,5 +1238,214 @@ describe("CadastroForm — endereço da Receita completo, parcial e 422 em campo
     expect(tela.texto()).toContain("Confira este campo.");
 
     tela.desmontar();
+  });
+});
+
+describe("CadastroForm — rascunho e aviso LGPD (spec 020, T20-5)", () => {
+  function stubSessao(inicial: Record<string, string> = {}) {
+    const dados = new Map(Object.entries(inicial));
+    const storage = {
+      getItem: (k: string) => dados.get(k) ?? null,
+      setItem: (k: string, v: string) => void dados.set(k, v),
+      removeItem: (k: string) => void dados.delete(k),
+    };
+    vi.stubGlobal("sessionStorage", storage);
+    return dados;
+  }
+
+  const lidoFicticio = (extra: Partial<RascunhoLido> = {}): RascunhoLido => ({
+    etapa_concluida: 2,
+    contato: {
+      cnpj: "11222333000181",
+      razao_social: "Corretora Ficticia Ltda",
+      contato_nome: "Fulana de Teste",
+      email: "contato@exemplo.com",
+      telefone: "(27) 90000-0000",
+      whatsapp: null,
+    },
+    dados: { seguradoras: ["excelsior"] },
+    expira_em: "2026-12-11T12:00:00Z",
+    ...extra,
+  });
+
+  const secao = (tela: ReturnType<typeof montar>, id: string) =>
+    tela.buscarTodos((n) => n.type === "section" && n.props.id === id);
+
+  it("mostra o aviso literal ao concluir a etapa 1; recusar segue sem criar rascunho e sem token", async () => {
+    stubWindow();
+    const sessao = stubSessao();
+    vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
+    const criar = vi.spyOn(rascunho, "criar");
+    const salvar = vi.spyOn(rascunho, "salvar");
+
+    const tela = montar(<CadastroForm />);
+    await flush();
+    preencherInput(tela, "cnpj", CNPJ_FICTICIO);
+    clicarBotao(tela, /^Continuar$/);
+    await flush();
+    // sem contato não abre o aviso
+    expect(tela.buscarTodos((n) => n.props["data-aviso-rascunho"] === "aberto")).toHaveLength(0);
+    expect(tela.texto()).toContain("Informe o telefone ou o WhatsApp.");
+
+    preencherContato(tela);
+    clicarBotao(tela, /^Continuar$/);
+    await flush();
+    expect(tela.buscarTodos((n) => n.props["data-aviso-rascunho"] === "aberto")).toHaveLength(1);
+    expect(tela.texto()).toContain(AVISO_RASCUNHO_TITULO);
+    for (const p of AVISO_RASCUNHO_PARAGRAFOS) expect(tela.texto()).toContain(p);
+
+    clicarBotao(tela, "Continuar sem salvar");
+    await flush();
+    expect(secao(tela, "etapa-seguradoras")).toHaveLength(1);
+    expect(criar).not.toHaveBeenCalled();
+    expect(salvar).not.toHaveBeenCalled();
+    expect(sessao.size).toBe(0);
+    expect(tela.texto()).not.toContain("Apagar meus dados salvos");
+    tela.desmontar();
+  });
+
+  it("concordar cria o rascunho com Turnstile `rascunho`, guarda só o token e salva as etapas sem chave bancária", async () => {
+    stubWindow();
+    const sessao = stubSessao();
+    vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
+    const criar = vi.spyOn(rascunho, "criar").mockResolvedValue({ token: "t".repeat(43) });
+    const salvar = vi.spyOn(rascunho, "salvar").mockResolvedValue(undefined);
+    const descartar = vi.spyOn(rascunho, "descartar").mockResolvedValue(undefined);
+
+    const tela = montar(<CadastroForm />);
+    await flush();
+    preencherInput(tela, "cnpj", CNPJ_FICTICIO);
+    preencherContato(tela);
+    clicarBotao(tela, /^Continuar$/);
+    await flush();
+    clicarBotao(tela, "Concordo e continuar");
+    await flush();
+
+    expect(criar).toHaveBeenCalledTimes(1);
+    const [dados, turnstile] = criar.mock.calls[0];
+    expect(turnstile).toBe("tok-rascunho");
+    expect(dados).toMatchObject({ cnpj: "11222333000181", contato_nome: "Fulana de Teste", email: "contato@exemplo.com" });
+    expect([...sessao.values()]).toEqual(["t".repeat(43)]);
+    expect(secao(tela, "etapa-seguradoras")).toHaveLength(1);
+    expect(tela.texto()).toContain("Dados salvos até aqui.");
+
+    const card = tela.buscarTodos((n) => n.props["data-seguradora-card"] === "excelsior")[0];
+    (card.props.onClick as () => void)();
+    clicarBotao(tela, /^Continuar$/);
+    await flush();
+    expect(salvar).toHaveBeenCalledWith("t".repeat(43), 2, { seguradoras: ["excelsior"] });
+
+    preencherInput(tela, "razao_social", "Corretora Ficticia Ltda");
+    clicarBotao(tela, /^Continuar$/);
+    await flush();
+    clicarBotao(tela, /^Continuar$/);
+    await flush();
+    expect(salvar.mock.calls.map((c) => c[1])).toEqual([2, 3, 4]);
+    for (const [, , d] of salvar.mock.calls) {
+      for (const proibida of ["banco_codigo", "agencia", "conta", "digito", "pix_tipo", "pix_chave", "pagamento"]) {
+        expect(d).not.toHaveProperty(proibida);
+      }
+    }
+    // etapa 5 nunca grava
+    expect(secao(tela, "etapa-consentimento")).toHaveLength(1);
+    expect(salvar).toHaveBeenCalledTimes(3);
+
+    clicarBotao(tela, /Apagar meus dados salvos/);
+    await flush();
+    expect(descartar).toHaveBeenCalledWith("t".repeat(43));
+    expect(sessao.size).toBe(0);
+    expect(tela.texto()).toContain("Seus dados salvos foram apagados.");
+    tela.desmontar();
+  });
+
+  it("falha de rede ao salvar não bloqueia; 422 token descarta o token e segue sem salvar", async () => {
+    stubWindow();
+    const sessao = stubSessao();
+    vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
+    vi.spyOn(rascunho, "criar").mockResolvedValue({ token: "t".repeat(43) });
+    vi.spyOn(rascunho, "salvar").mockRejectedValueOnce(new ErroPublico(422, "token"));
+
+    const tela = montar(<CadastroForm />);
+    await flush();
+    preencherInput(tela, "cnpj", CNPJ_FICTICIO);
+    preencherContato(tela);
+    clicarBotao(tela, /^Continuar$/);
+    await flush();
+    clicarBotao(tela, "Concordo e continuar");
+    await flush();
+    const card = tela.buscarTodos((n) => n.props["data-seguradora-card"] === "excelsior")[0];
+    (card.props.onClick as () => void)();
+    clicarBotao(tela, /^Continuar$/);
+    await flush();
+    expect(secao(tela, "etapa-dados")).toHaveLength(1);
+    expect(tela.texto()).toContain("Não conseguimos salvar agora.");
+    expect(sessao.size).toBe(0);
+    tela.desmontar();
+  });
+
+  it("F5 relê o rascunho pelo token da sessão (sem Turnstile) e abre a etapa seguinte à concluída", async () => {
+    stubWindow();
+    stubSessao({ "cadastro.rascunho": "s".repeat(43) });
+    vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
+    const ler = vi.spyOn(rascunho, "ler").mockResolvedValue(lidoFicticio());
+
+    const tela = montar(<CadastroForm />);
+    await flush();
+    await flush();
+    expect(ler).toHaveBeenCalledWith("s".repeat(43));
+    expect(secao(tela, "etapa-dados")).toHaveLength(1);
+    expect(tela.texto()).toContain("Apagar meus dados salvos");
+    tela.desmontar();
+  });
+
+  it("/cadastro/continuar: token do fragmento, apaga o fragmento, liga endereço manual e avisa seguradora desativada", async () => {
+    stubWindow();
+    stubSessao();
+    const replaceState = vi.fn();
+    vi.stubGlobal("history", { replaceState });
+    (window as unknown as { location: { hash: string } }).location.hash = "#" + "c".repeat(43);
+    vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
+    vi.spyOn(rascunho, "ler").mockResolvedValue(
+      lidoFicticio({
+        etapa_concluida: 3,
+        dados: { seguradoras: ["excelsior", "desativada"], cep: "29050000", logradouro: "Rua Exemplo", numero: "10" },
+      }),
+    );
+
+    const tela = montar(<CadastroForm continuar />);
+    await flush();
+    await flush();
+    expect(replaceState).toHaveBeenCalledWith(null, "", "/cadastro");
+    expect(tela.texto()).toContain("A seguradora desativada não está mais disponível.");
+    expect(secao(tela, "etapa-documentos")).toHaveLength(1);
+
+    clicarBotao(tela, /Voltar/);
+    await flush();
+    const logradouro = tela.buscarTodos((n) => n.type === "input" && n.props.name === "logradouro" && n.props.type !== "hidden");
+    expect(logradouro).toHaveLength(1);
+    expect(logradouro[0].props.value).toBe("Rua Exemplo");
+    tela.desmontar();
+  });
+
+  it("/cadastro/continuar sem seguradora ativa volta à etapa 2; token inválido mostra o link expirado", async () => {
+    stubWindow();
+    stubSessao();
+    vi.stubGlobal("history", { replaceState: vi.fn() });
+    (window as unknown as { location: { hash: string } }).location.hash = "#" + "c".repeat(43);
+    vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
+    vi.spyOn(rascunho, "ler").mockResolvedValueOnce(lidoFicticio({ etapa_concluida: 4, dados: { seguradoras: ["desativada"] } }));
+    const tela = montar(<CadastroForm continuar />);
+    await flush();
+    await flush();
+    expect(secao(tela, "etapa-seguradoras")).toHaveLength(1);
+    tela.desmontar();
+
+    (window as unknown as { location: { hash: string } }).location.hash = "#" + "x".repeat(43);
+    vi.spyOn(rascunho, "ler").mockRejectedValueOnce(new ErroPublico(422, "token"));
+    const tela2 = montar(<CadastroForm continuar />);
+    await flush();
+    await flush();
+    expect(tela2.texto()).toContain(LINK_EXPIRADO);
+    tela2.desmontar();
   });
 });

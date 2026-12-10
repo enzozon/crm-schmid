@@ -1,6 +1,6 @@
 "use client";
 
-import type { RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 import { ArrowRight, Building2, Check, FileCheck2, Loader2, MapPin, Search, ShieldCheck } from "lucide-react";
 import { BorderBeam } from "@/components/fx/border-beam";
 import { usarMovimento } from "@/components/fx/usar-movimento";
@@ -18,8 +18,12 @@ import {
   hintClass,
   linhaPrincipalEndereco,
   linhaSecundariaEndereco,
+  TextField,
+  type CamposTextoEstado,
+  type CampoTextoNome,
   type Errors,
 } from "./comum";
+import { CONTATO_CAMPOS } from "./etapa-dados";
 
 export interface EtapaCnpjProps {
   tituloRef: RefObject<HTMLHeadingElement | null>;
@@ -33,6 +37,10 @@ export interface EtapaCnpjProps {
   aoTokenCnpj: (token: string | null) => void;
   aoBuscarCnpj: () => void;
   aoAvancar: () => void;
+  camposTexto: CamposTextoEstado;
+  aoMudarTexto: (nome: CampoTextoNome, valor: string) => void;
+  /** Aviso LGPD do rascunho (spec 020), aberto ao concluir a etapa. */
+  avisoRascunho?: ReactNode;
 }
 
 export function EtapaCnpj({
@@ -47,6 +55,9 @@ export function EtapaCnpj({
   aoTokenCnpj,
   aoBuscarCnpj,
   aoAvancar,
+  camposTexto,
+  aoMudarTexto,
+  avisoRascunho,
 }: EtapaCnpjProps) {
   const { reduzido } = usarMovimento();
   const buscando = consulta === "buscando";
@@ -64,10 +75,10 @@ export function EtapaCnpj({
           id="etapa-cnpj-titulo"
           className="t-h2 scroll-mt-36 text-tinta outline-none"
         >
-          <span className="sr-only">Etapa 1 de 5 — </span>CNPJ da corretora
+          <span className="sr-only">Etapa 1 de 5 — </span>CNPJ e contato
         </h2>
         <p className="t-body max-w-[56ch]">
-          Informe o CNPJ para preenchermos razão social, SUSEP e endereço automaticamente. Você confere tudo na etapa de dados.
+          Informe o CNPJ para preenchermos razão social, SUSEP e endereço automaticamente, e diga com quem falamos sobre o cadastro.
         </p>
       </div>
 
@@ -140,12 +151,30 @@ export function EtapaCnpj({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-end gap-3 border-t border-linha pt-6">
-        <Button type="button" size="lg" onClick={aoAvancar} className="w-full sm:w-auto">
-          Continuar
-          <ArrowRight aria-hidden="true" className="size-5" />
-        </Button>
-      </div>
+      <fieldset className="min-w-0 space-y-4 border-t border-linha pt-7">
+        <legend className="text-[0.9375rem] font-semibold text-tinta">Contato</legend>
+        <p className={hintClass}>Informe o telefone, o WhatsApp ou os dois.</p>
+        <div className="grid gap-5 sm:grid-cols-2">
+          {CONTATO_CAMPOS.map((c) => (
+            <TextField
+              key={c.name}
+              {...c}
+              value={camposTexto[c.name]}
+              onChange={(e) => aoMudarTexto(c.name, e.target.value)}
+              required={c.name === "contato_nome" || c.name === "email"}
+            />
+          ))}
+        </div>
+      </fieldset>
+
+      {avisoRascunho ?? (
+        <div className="flex flex-wrap items-center justify-end gap-3 border-t border-linha pt-6">
+          <Button type="button" size="lg" onClick={aoAvancar} className="w-full sm:w-auto">
+            Continuar
+            <ArrowRight aria-hidden="true" className="size-5" />
+          </Button>
+        </div>
+      )}
     </section>
   );
 }
