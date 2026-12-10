@@ -4,6 +4,7 @@ import { useAuth } from '../auth/AuthContext';
 import { useTheme } from '../hooks/useTheme';
 import { useResumoAlertas } from './alertas/alertas';
 import { Link, useRouter } from '../router';
+import { useAcessoMetas } from '../pages/metas/api';
 import {
   IconAlert,
   IconBarChart,
@@ -55,6 +56,23 @@ const IconRobos = (
     aria-hidden="true"
   >
     <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+  </svg>
+);
+
+const IconClock = (
+  <svg
+    width="16"
+    height="16"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <circle cx="12" cy="12" r="9" />
+    <polyline points="12 7 12 12 15 14" />
   </svg>
 );
 
@@ -122,6 +140,7 @@ export function AppShell({ sectionTitle, wide = false, children }: AppShellProps
   }, [userMenuOpen]);
 
   const resumoAlertas = useResumoAlertas(isPapelInterno(user?.papel));
+  const acessoMetas = useAcessoMetas(isPapelInterno(user?.papel) ? (user?.id ?? null) : null);
 
   if (!user) {
     return null;
@@ -155,6 +174,7 @@ export function AppShell({ sectionTitle, wide = false, children }: AppShellProps
     location.pathname === '/apis' || location.pathname.startsWith('/apis/');
   const isAlertasRoute =
     location.pathname === '/alertas' || location.pathname.startsWith('/alertas/');
+  const rotaLimpa = location.pathname.replace(/\/+$/, '');
   const initials = getIniciais(user.nome);
   const papelLabel = PAPEL_LABEL[user.papel];
 
@@ -316,6 +336,40 @@ export function AppShell({ sectionTitle, wide = false, children }: AppShellProps
                 ) : null}
               </ul>
             </div>
+
+            {acessoMetas.ponto || acessoMetas.editor ? (
+              <div>
+                <div className="nav-group-label">Metas e ponto</div>
+                <ul className="nav-list">
+                  {acessoMetas.ponto ? (
+                    <li>
+                      <Link
+                        to="/ponto"
+                        className="nav-item"
+                        aria-current={rotaLimpa === '/ponto' ? 'page' : undefined}
+                        onClick={() => setMobileMenuOpen(false)}
+                      >
+                        {IconClock}
+                        <span className="nav-label">Ponto</span>
+                      </Link>
+                    </li>
+                  ) : null}
+                  {acessoMetas.editor ? (
+                    <li>
+                      <Link
+                        to="/metas/configuracao"
+                        className="nav-item"
+                        aria-current={rotaLimpa === '/metas/configuracao' ? 'page' : undefined}
+                        onClick={() => setMobileMenuOpen(false)}
+                      >
+                        {IconCheck}
+                        <span className="nav-label">Configuração</span>
+                      </Link>
+                    </li>
+                  ) : null}
+                </ul>
+              </div>
+            ) : null}
 
             {isGestor || canViewApis ? (
               <div>
