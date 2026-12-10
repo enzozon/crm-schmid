@@ -37,8 +37,10 @@ _ERROS_SQL = {
 
 _SELECT = """
 SELECT c.*, u.id AS resp_id, u.nome AS resp_nome,
-       (u.ativo AND NOT u.pendente AND u.papel = 'comercial') AS resp_valido
+       (u.ativo AND NOT u.pendente AND NOT u.sistema
+        AND coalesce(m.comercial_ativo, u.papel = 'comercial')) AS resp_valido
   FROM corretores c JOIN usuarios u ON u.tenant_id = c.tenant_id AND u.id = c.responsavel_id
+  LEFT JOIN metas_usuarios m ON m.tenant_id = u.tenant_id AND m.usuario_id = u.id
 """
 
 

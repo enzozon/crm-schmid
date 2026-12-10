@@ -3,7 +3,7 @@
 
 ### GET /usuarios/responsaveis
 
-Lista os comerciais ativos que podem receber carteiras.
+Lista quem pode receber carteiras: usuário ativo, não pendente, não-sistema e com código comercial ativo (spec 021a), seja qual for o papel. Na transição, o papel `comercial` ainda sem vínculo de metas também entra.
 
 **Acesso.** `gestor` e `administrativo`.
 
@@ -302,7 +302,7 @@ Altera os dados de acesso informados para a pessoa.
 - `409` · O estado atual do recurso impede a operação.
 - `422` · Campo ou combinação de valores fora das regras.
 
-**Efeitos.** Atualiza o usuário e aplica as regras de revogação de acesso.
+**Efeitos.** Atualiza o usuário e aplica as regras de revogação de acesso. Campos fora do contrato, como `editor_metas_ponto` ou `codigo_comercial`, recebem `422`: só a CLI do operador os concede.
 
 **Exemplo fictício de requisição.**
 

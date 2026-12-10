@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import TextClause, text
 from sqlalchemy.orm import Session
 
@@ -76,6 +76,8 @@ class ConviteCriadoOut(ConviteOut):
 
 
 class UsuarioPatch(BaseModel):
+    # extra=forbid: editor_metas_ponto/codigo_comercial no corpo dão 422 (só a CLI concede).
+    model_config = ConfigDict(extra="forbid")
     nome: Nome | None = None
     papel: Papel | None = None
     ativo: bool | None = None
@@ -302,11 +304,15 @@ class ResponsavelOut(BaseModel):
 
 @router_responsaveis.get("/responsaveis")
 def listar_responsaveis(db: DbDep) -> list[ResponsavelOut]:
-    """Comerciais ativos (quem pode ser responsável por carteira)."""
+    """Quem pode ser responsável por carteira: ativo, não pendente, não-sistema e com código
+    comercial ativo ou, na transição, papel comercial ainda sem vínculo de metas (spec 021a)."""
     linhas = db.execute(
         text(
-            "SELECT id, nome FROM usuarios WHERE papel = 'comercial' AND ativo AND NOT pendente"
-            " ORDER BY nome, id"
+            "SELECT u.id, u.nome FROM usuarios u LEFT JOIN metas_usuarios m"
+            " ON m.tenant_id = u.tenant_id AND m.usuario_id = u.id"
+            " WHERE u.ativo AND NOT u.pendente AND NOT u.sistema"
+            " AND (m.comercial_ativo OR (u.papel = 'comercial' AND m.usuario_id IS NULL))"
+            " ORDER BY u.nome, u.id"
         )
     ).mappings()
     return [ResponsavelOut.model_validate(dict(linha)) for linha in linhas]

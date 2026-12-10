@@ -18,6 +18,8 @@ uv run python -m app.cli base-corretores adotar-receita --tenant <id>  (Q26, em 
 uv run python -m app.cli base-corretores aplicar-regras --tenant <id>  (Q14, Q27, Q31)
 uv run python -m app.cli base-corretores fechar-ausentes --seguradoras a,b --tenant <id>  (Q38)
 uv run python -m app.cli cadastros conciliar-base --tenant <slug|id> [--dry-run]  (017l)
+uv run python -m app.cli metas-vincular-usuario --email ... [--codigo c] [--comercial on|off]
+    [--editor on|off]  (spec 021a; revoga as sessões do alvo)
 
 Atômico e único: auth_criar_primeiro_gestor usa pg_advisory_xact_lock e recusa se já existir
 qualquer gestor; cria o inquilino Schmid se faltar. Só o operador roda: conecta como crm_owner
@@ -133,6 +135,46 @@ def resetar_2fa(email: str) -> int:
     finally:
         engine.dispose()
     print("2FA zerado; o próximo login exige novo cadastro.")
+    return 0
+
+
+def metas_vincular_usuario(
+    email: str, codigo: str | None, comercial: bool | None, editor: bool | None
+) -> int:
+    """Única via de conceder editor_metas_ponto e codigo_comercial (spec 021a, item 2). O código
+    não muda depois de definido nem passa a outra pessoa; a mudança é auditada, sobe
+    credencial_versao e encerra as sessões do alvo."""
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        with Session(engine) as session, session.begin():
+            session.execute(
+                text("SELECT metas_vincular_usuario(:e, :c, :com, :ed, :op)"),
+                {
+                    "e": canonizar_email(email),
+                    "c": codigo,
+                    "com": comercial,
+                    "ed": editor,
+                    "op": f"cli:{getpass.getuser()}"[:120],
+                },
+            )
+    except DBAPIError as erro:
+        recusas = {
+            "CR404": "Recusado: usuário interno não encontrado.",
+            "CR409": "Recusado: código comercial já definido ou usado por outra pessoa.",
+            "CR422": "Recusado: código inválido ou comercial ativo sem código.",
+        }
+        motivo = recusas.get(getattr(erro.orig, "sqlstate", None) or "")
+        if motivo is None:
+            raise
+        print(motivo, file=sys.stderr)
+        return 1
+    finally:
+        engine.dispose()
+    print("Vínculo de metas atualizado; as sessões do usuário foram encerradas.")
     return 0
 
 
@@ -957,6 +999,13 @@ def main(argv: list[str] | None = None) -> int:
     politica = comandos.add_parser("mfa-exigido", help="liga/desliga o 2FA obrigatório (operador)")
     politica.add_argument("estado", choices=("on", "off"))
     politica.add_argument("--tenant", type=UUID)
+    metas = comandos.add_parser(
+        "metas-vincular-usuario", help="concede código comercial/editor de metas (operador)"
+    )
+    metas.add_argument("--email", required=True)
+    metas.add_argument("--codigo")
+    metas.add_argument("--comercial", choices=("on", "off"))
+    metas.add_argument("--editor", choices=("on", "off"))
     senha = comandos.add_parser("redefinir-senha", help="troca a senha de um usuário (operador)")
     senha.add_argument("--email", required=True)
     importar = comandos.add_parser("importar-producao", help="publica um arquivo de produção")
@@ -1129,6 +1178,15 @@ def main(argv: list[str] | None = None) -> int:
         return mfa_exigido(args.estado, args.tenant)
     if args.comando == "redefinir-senha":
         return redefinir_senha(args.email)
+    if args.comando == "metas-vincular-usuario":
+        if args.codigo is None and args.comercial is None and args.editor is None:
+            metas.error("informe --codigo, --comercial ou --editor")
+        return metas_vincular_usuario(
+            args.email,
+            args.codigo,
+            None if args.comercial is None else args.comercial == "on",
+            None if args.editor is None else args.editor == "on",
+        )
     if args.comando in ROTINAS:
         funcao, rotulo, _ = ROTINAS[args.comando]
         return rotina_do_dono(funcao, rotulo)

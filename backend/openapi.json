@@ -429,7 +429,7 @@
           "usuarios"
         ],
         "summary": "Listar Responsaveis",
-        "description": "Comerciais ativos (quem pode ser respons\u00e1vel por carteira).",
+        "description": "Quem pode ser respons\u00e1vel por carteira: ativo, n\u00e3o pendente, n\u00e3o-sistema e com c\u00f3digo\ncomercial ativo ou, na transi\u00e7\u00e3o, papel comercial ainda sem v\u00ednculo de metas (spec 021a).",
         "operationId": "listar_responsaveis_usuarios_responsaveis_get",
         "responses": {
           "200": {
@@ -7055,6 +7055,77 @@
         }
       }
     },
+    "/metas/configuracao": {
+      "get": {
+        "tags": [
+          "metas"
+        ],
+        "summary": "Ler Configuracao",
+        "operationId": "ler_configuracao_metas_configuracao_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Configuracao"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "metas"
+        ],
+        "summary": "Alterar Configuracao",
+        "operationId": "alterar_configuracao_metas_configuracao_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfiguracaoPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Configuracao"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
     "/publico/cnpj/{cnpj}": {
       "get": {
         "tags": [
@@ -8201,6 +8272,55 @@
           "severidade"
         ],
         "title": "AlertaProducao"
+      },
+      "AliasMetas": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "alias": {
+            "type": "string",
+            "title": "Alias"
+          },
+          "seguradora_codigo": {
+            "type": "string",
+            "title": "Seguradora Codigo"
+          },
+          "do_tenant": {
+            "type": "boolean",
+            "title": "Do Tenant"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "alias",
+          "seguradora_codigo",
+          "do_tenant"
+        ],
+        "title": "AliasMetas"
+      },
+      "AliasNovo": {
+        "properties": {
+          "alias": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Alias"
+          },
+          "seguradora_codigo": {
+            "type": "string",
+            "title": "Seguradora Codigo"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "alias",
+          "seguradora_codigo"
+        ],
+        "title": "AliasNovo"
       },
       "AlterarLimiar": {
         "properties": {
@@ -10160,6 +10280,71 @@
         ],
         "title": "ConfigGestor"
       },
+      "Configuracao": {
+        "properties": {
+          "editor": {
+            "type": "boolean",
+            "title": "Editor"
+          },
+          "codigo_comercial": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Codigo Comercial"
+          },
+          "pessoas": {
+            "items": {
+              "$ref": "#/components/schemas/PessoaMetas"
+            },
+            "type": "array",
+            "title": "Pessoas"
+          },
+          "seguradoras": {
+            "items": {
+              "$ref": "#/components/schemas/SeguradoraMetas"
+            },
+            "type": "array",
+            "title": "Seguradoras"
+          },
+          "vigencias": {
+            "items": {
+              "$ref": "#/components/schemas/Vigencia"
+            },
+            "type": "array",
+            "title": "Vigencias"
+          },
+          "aliases": {
+            "items": {
+              "$ref": "#/components/schemas/AliasMetas"
+            },
+            "type": "array",
+            "title": "Aliases"
+          },
+          "datas": {
+            "items": {
+              "$ref": "#/components/schemas/DataPrograma"
+            },
+            "type": "array",
+            "title": "Datas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "editor",
+          "codigo_comercial",
+          "pessoas",
+          "seguradoras",
+          "vigencias",
+          "aliases",
+          "datas"
+        ],
+        "title": "Configuracao"
+      },
       "ConfiguracaoAplicada": {
         "properties": {
           "ativo": {
@@ -10223,6 +10408,67 @@
           "marcos_dias"
         ],
         "title": "ConfiguracaoAplicada"
+      },
+      "ConfiguracaoPatch": {
+        "properties": {
+          "vigencias_novas": {
+            "items": {
+              "$ref": "#/components/schemas/VigenciaNova"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Vigencias Novas",
+            "default": []
+          },
+          "vigencias_encerrar": {
+            "items": {
+              "$ref": "#/components/schemas/VigenciaFim"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Vigencias Encerrar",
+            "default": []
+          },
+          "aliases_novos": {
+            "items": {
+              "$ref": "#/components/schemas/AliasNovo"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Aliases Novos",
+            "default": []
+          },
+          "aliases_remover": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Aliases Remover",
+            "default": []
+          },
+          "datas": {
+            "additionalProperties": {
+              "type": "string",
+              "format": "date"
+            },
+            "propertyNames": {
+              "enum": [
+                "inicio_programa",
+                "inicio_ponto",
+                "referencia_recorrencia"
+              ]
+            },
+            "type": "object",
+            "title": "Datas",
+            "default": {}
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ConfiguracaoPatch",
+        "description": "extra=forbid: editor_metas_ponto/codigo_comercial no corpo d\u00e3o 422."
       },
       "ConfirmarEnvio": {
         "properties": {
@@ -12383,6 +12629,42 @@
           "custo_ia"
         ],
         "title": "DashboardCadastro"
+      },
+      "DataPrograma": {
+        "properties": {
+          "chave": {
+            "type": "string",
+            "enum": [
+              "inicio_programa",
+              "inicio_ponto",
+              "referencia_recorrencia"
+            ],
+            "title": "Chave"
+          },
+          "valor": {
+            "type": "string",
+            "format": "date",
+            "title": "Valor"
+          },
+          "criado_por": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Criado Por"
+          },
+          "criado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Criado Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "chave",
+          "valor",
+          "criado_por",
+          "criado_em"
+        ],
+        "title": "DataPrograma"
       },
       "DecisaoEntrada": {
         "properties": {
@@ -17960,6 +18242,47 @@
         ],
         "title": "PendenciaDocumento"
       },
+      "PessoaMetas": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "codigo_comercial": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Codigo Comercial"
+          },
+          "comercial_ativo": {
+            "type": "boolean",
+            "title": "Comercial Ativo"
+          },
+          "editor_metas_ponto": {
+            "type": "boolean",
+            "title": "Editor Metas Ponto"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "nome",
+          "codigo_comercial",
+          "comercial_ativo",
+          "editor_metas_ponto"
+        ],
+        "title": "PessoaMetas"
+      },
       "PontoRobo": {
         "properties": {
           "situacao": {
@@ -19178,6 +19501,24 @@
         ],
         "title": "Seguradora"
       },
+      "SeguradoraMetas": {
+        "properties": {
+          "codigo": {
+            "type": "string",
+            "title": "Codigo"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          }
+        },
+        "type": "object",
+        "required": [
+          "codigo",
+          "nome"
+        ],
+        "title": "SeguradoraMetas"
+      },
       "SeguradoraReferencias": {
         "properties": {
           "codigo": {
@@ -19929,6 +20270,7 @@
             "title": "Ativo"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "title": "UsuarioPatch"
       },
@@ -20045,6 +20387,205 @@
           "codigo"
         ],
         "title": "VerificarIn"
+      },
+      "Vigencia": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "ponto",
+              "acumulado",
+              "produto"
+            ],
+            "title": "Tipo"
+          },
+          "usuario_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Usuario Id"
+          },
+          "seguradora_codigo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seguradora Codigo"
+          },
+          "produto": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Produto"
+          },
+          "active_from": {
+            "type": "string",
+            "format": "date",
+            "title": "Active From"
+          },
+          "active_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Until"
+          },
+          "criado_por": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Criado Por"
+          },
+          "criado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Criado Em"
+          },
+          "encerrado_por": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Encerrado Por"
+          },
+          "encerrado_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Encerrado Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "tipo",
+          "usuario_id",
+          "seguradora_codigo",
+          "produto",
+          "active_from",
+          "active_until",
+          "criado_por",
+          "criado_em",
+          "encerrado_por",
+          "encerrado_em"
+        ],
+        "title": "Vigencia"
+      },
+      "VigenciaFim": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "active_until": {
+            "type": "string",
+            "format": "date",
+            "title": "Active Until"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "active_until"
+        ],
+        "title": "VigenciaFim"
+      },
+      "VigenciaNova": {
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "ponto",
+              "acumulado",
+              "produto"
+            ],
+            "title": "Tipo"
+          },
+          "usuario_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Usuario Id"
+          },
+          "seguradora_codigo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seguradora Codigo"
+          },
+          "produto": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Produto"
+          },
+          "active_from": {
+            "type": "string",
+            "format": "date",
+            "title": "Active From"
+          },
+          "active_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Until"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "tipo",
+          "usuario_id",
+          "active_from"
+        ],
+        "title": "VigenciaNova"
       },
       "Vinculo": {
         "properties": {
