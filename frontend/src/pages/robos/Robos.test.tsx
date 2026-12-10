@@ -53,6 +53,15 @@ const ERRO = {
 let cartoes: unknown[];
 let pedido: () => Response;
 let chamadas: string[];
+let diagnostico: Record<string, unknown> | null;
+const PROPOSTO = {
+  execucao_id: 'e-9',
+  em: new Date().toISOString(),
+  passo: 'empresa',
+  seletor_sugerido: '#btnAvancar',
+  confianca: 0.85,
+  explicacao_pt: 'O botão Próximo mudou de id.',
+};
 
 function montar(papel: Papel) {
   window.history.replaceState(null, '', '/robos');
@@ -65,10 +74,18 @@ function montar(papel: Papel) {
     }
     if (url.endsWith('/robos')) return json(cartoes);
     if (url.includes('/robos/erros/execucao/')) {
-      return json({ ...ERRO, ...CATALOGO.banco_nao_encontrado, tentativas: 2, seletores_falhos: null });
+      return json({
+        ...ERRO,
+        ...CATALOGO.banco_nao_encontrado,
+        tentativas: 2,
+        seletores_falhos: null,
+        passo: diagnostico ? 'empresa' : null,
+        diagnostico,
+      });
     }
     if (url.includes('/robos/erros')) return json({ itens: [ERRO], proximo: null });
     if (url.endsWith('/robos/catalogo')) return json(CATALOGO);
+    if (url.endsWith('/robos/seletores-propostos')) return json([PROPOSTO]);
     if (metodo === 'POST' && url.includes('/pedidos')) return pedido();
     return new Response(null, { status: 404 });
   });
@@ -79,6 +96,7 @@ describe('Saúde dos robôs (/robos)', () => {
   beforeEach(() => {
     limparCatalogoEmMemoria();
     chamadas = [];
+    diagnostico = null;
     pedido = () => json({ id: 'p-1', situacao: 'pendente' }, 202);
     cartoes = [
       cartao('excelsior'),
@@ -147,6 +165,38 @@ describe('Saúde dos robôs (/robos)', () => {
     const dialogo = await screen.findByRole('dialog');
     expect(await within(dialogo).findByText('O banco do pedido não existe na lista do site.')).toBeInTheDocument();
     expect(within(dialogo).getByText('Ajuste o banco do pedido.')).toBeInTheDocument();
+  });
+
+  it('mostra "O que a IA viu" no detalhe quando há diagnóstico', async () => {
+    diagnostico = { causa: 'layout_mudou', explicacao_pt: 'O botão Próximo mudou de id.', seletor_sugerido: '#btnAvancar', confianca: 0.85 };
+    montar('administrativo');
+    fireEvent.click(await screen.findByRole('button', { name: /Banco fora da lista do site/ }));
+    const dialogo = await screen.findByRole('dialog');
+    expect(await within(dialogo).findByRole('heading', { name: 'O que a IA viu' })).toBeInTheDocument();
+    expect(within(dialogo).getByText('O botão Próximo mudou de id.')).toBeInTheDocument();
+    expect(within(dialogo).getByText('#btnAvancar')).toBeInTheDocument();
+    expect(within(dialogo).getByText(/O site mudou de layout/)).toBeInTheDocument();
+  });
+
+  it('sem diagnóstico, o detalhe não mostra a seção da IA', async () => {
+    montar('gestor');
+    fireEvent.click(await screen.findByRole('button', { name: /Banco fora da lista do site/ }));
+    const dialogo = await screen.findByRole('dialog');
+    await within(dialogo).findByText('Ajuste o banco do pedido.');
+    expect(within(dialogo).queryByText('O que a IA viu')).not.toBeInTheDocument();
+  });
+
+  it('gestor vê os seletores propostos', async () => {
+    montar('gestor');
+    const secao = await screen.findByRole('region', { name: 'Seletores propostos' });
+    expect(within(secao).getByText('#btnAvancar')).toBeInTheDocument();
+    expect(within(secao).getByText(/nunca aplica sozinho/)).toBeInTheDocument();
+  });
+
+  it('administrativo nem consulta os seletores propostos', async () => {
+    montar('administrativo');
+    await screen.findByRole('article', { name: 'Robô Excelsior' });
+    expect(chamadas.some((c) => c.includes('seletores-propostos'))).toBe(false);
   });
 
   it('mostra o vazio e o erro da API na lista de erros', async () => {

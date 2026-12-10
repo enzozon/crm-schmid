@@ -1125,6 +1125,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/robos/seletores-propostos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Seletores Propostos */
+        get: operations["seletores_propostos_robos_seletores_propostos_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/robos/{robo}/pedidos": {
         parameters: {
             query?: never;
@@ -4175,6 +4192,9 @@ export interface components {
             tentativas: number | null;
             /** Seletores Falhos */
             seletores_falhos: string[] | null;
+            /** Passo */
+            passo?: string | null;
+            diagnostico?: components["schemas"]["Diagnostico"] | null;
         };
         /** Dia */
         Dia: {
@@ -4189,6 +4209,20 @@ export interface components {
             vigente: boolean;
             /** Segundos */
             segundos: number;
+        };
+        /** Diagnostico */
+        Diagnostico: {
+            /**
+             * Causa
+             * @enum {string}
+             */
+            causa: "layout_mudou" | "lentidao" | "login" | "captcha" | "site_fora" | "dado_invalido" | "outro";
+            /** Explicacao Pt */
+            explicacao_pt: string;
+            /** Seletor Sugerido */
+            seletor_sugerido?: string | null;
+            /** Confianca */
+            confianca: number;
         };
         /**
          * DivergenciaIA
@@ -6709,6 +6743,27 @@ export interface components {
             mapa: components["schemas"]["RefPortal"][];
             /** Premio */
             premio: components["schemas"]["CompetenciaPortal"][];
+        };
+        /**
+         * SeletorProposto
+         * @description Sugestão da IA para o gestor conferir; nunca aplicada pelo robô (spec 022, regra 5).
+         */
+        SeletorProposto: {
+            /** Execucao Id */
+            execucao_id: string;
+            /**
+             * Em
+             * Format: date-time
+             */
+            em: string;
+            /** Passo */
+            passo: string | null;
+            /** Seletor Sugerido */
+            seletor_sugerido: string;
+            /** Confianca */
+            confianca: number;
+            /** Explicacao Pt */
+            explicacao_pt: string;
         };
         /** Semana */
         Semana: {
@@ -10784,6 +10839,40 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    seletores_propostos_robos_seletores_propostos_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeletorProposto"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

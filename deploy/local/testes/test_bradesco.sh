@@ -87,12 +87,14 @@ case "$cmd" in
     printf '{"corretoras": 2, "linhas": 4, "parcelas": 0, "pendencias": 0}\n'
     ;;
   coleta-finalizar)
+    [[ ! -e "$CENARIO/finalizar_falha" ]] || { echo "falha simulada" >&2; exit 1; }
     resumo_arq=""
     situacao=""
     while (($#)); do
       case "$1" in
         --resumo) resumo_arq=$2; shift 2 ;;
         --situacao) situacao=$2; shift 2 ;;
+        --passo | --pagina) printf '%s %s\n' "$1" "$2" >> "$CENARIO/ia.log"; shift 2 ;;
         *) shift ;;
       esac
     done
@@ -124,6 +126,7 @@ executar_cenario() {
     CRM_ENV_MIGRACAO="$cenario/migracao.env" \
     CRM_TENANT="$TENANT" \
     CRM_BRADESCO_DL="$cenario/dl" \
+    CRM_ROBO_FALHAS="$cenario/falhas" \
     MISE="$cenario/bin/mise-falso" \
     CRM_BRADESCO_TRAVA_ESPERA="${ESPERA_TRAVA:-900}" \
     bash "$cenario/app/bradesco.sh" "$modo" \
@@ -191,6 +194,40 @@ executar_cenario "erro_mascarado"
 [[ "$rc" -eq 0 ]] || falhar "erro_mascarado: esperava rc=0, obteve $rc"
 assert_finalizou_com "$TMP_BASE/erro_mascarado" erro
 assert_sem_dado_pessoal "$TMP_BASE/erro_mascarado"
+
+# 3b. Erro com a aba guardada: passo e página vão ao diagnóstico por IA e o HTML é apagado
+pagina_ia="$TMP_BASE/erro_pagina/falhas/bradesco-2026-12-10/pagina-101010.html"
+preparar_cenario "erro_pagina" \
+  "{\"situacao\": \"erro\", \"arquivos\": [], \"erro\": \"tabela do Mapa não encontrada\", \"passo\": \"mapa\", \"pagina\": \"$pagina_ia\"}" 0
+mkdir -p "$(dirname "$pagina_ia")" && printf '<html></html>' > "$pagina_ia"
+executar_cenario "erro_pagina"
+[[ "$rc" -eq 0 ]] || falhar "erro_pagina: esperava rc=0, obteve $rc"
+assert_finalizou_com "$TMP_BASE/erro_pagina" erro
+[[ "$(cat "$TMP_BASE/erro_pagina/ia.log")" == "--passo mapa"$'\n'"--pagina $pagina_ia" ]] \
+  || falhar "erro_pagina: passo/página não chegaram ao coleta-finalizar"
+[[ ! -e "$pagina_ia" ]] || falhar "erro_pagina: o HTML bruto não foi apagado"
+[[ ! -e "$TMP_BASE/erro_mascarado/ia.log" ]] || falhar "erro sem página não pede diagnóstico"
+
+# 3c. coleta-finalizar falhou: o HTML bruto (dados pessoais) é apagado mesmo assim
+pagina_ia="$TMP_BASE/erro_finalizar/falhas/bradesco-2026-12-10/pagina-101010.html"
+preparar_cenario "erro_finalizar" \
+  "{\"situacao\": \"erro\", \"arquivos\": [], \"erro\": \"tabela do Mapa não encontrada\", \"passo\": \"mapa\", \"pagina\": \"$pagina_ia\"}" 0
+mkdir -p "$(dirname "$pagina_ia")" && printf '<html></html>' > "$pagina_ia"
+touch "$TMP_BASE/erro_finalizar/finalizar_falha"
+executar_cenario "erro_finalizar"
+[[ "$rc" -ne 0 ]] || falhar "erro_finalizar: a falha do coleta-finalizar devia propagar"
+[[ ! -e "$pagina_ia" ]] || falhar "erro_finalizar: o HTML bruto ficou em disco"
+
+# 3d. caminho com .. que sai da pasta de falhas: não vai ao diagnóstico nem é apagado
+fora="$TMP_BASE/erro_fora/outra/bradesco-x/pagina-1.html"
+preparar_cenario "erro_fora" \
+  "{\"situacao\": \"erro\", \"arquivos\": [], \"erro\": \"tabela do Mapa não encontrada\", \"passo\": \"mapa\", \"pagina\": \"$TMP_BASE/erro_fora/falhas/bradesco-a/../../outra/bradesco-x/pagina-1.html\"}" 0
+mkdir -p "$TMP_BASE/erro_fora/falhas/bradesco-a" "$(dirname "$fora")" && printf '<html></html>' > "$fora"
+executar_cenario "erro_fora"
+[[ "$rc" -eq 0 ]] || falhar "erro_fora: esperava rc=0, obteve $rc"
+assert_finalizou_com "$TMP_BASE/erro_fora" erro
+[[ ! -e "$TMP_BASE/erro_fora/ia.log" ]] || falhar "erro_fora: caminho fora da pasta foi ao diagnóstico"
+[[ -e "$fora" ]] || falhar "erro_fora: arquivo fora da pasta de falhas foi apagado"
 
 # 4. Caminho feliz: situacao ok com arquivo válido
 preparar_cenario "sucesso" \
