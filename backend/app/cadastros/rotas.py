@@ -14,12 +14,13 @@ from sqlalchemy.exc import DBAPIError
 
 from app.auth.deps import DbDep, UsuarioAtual, exige_papel, token_do_cookie
 from app.cadastros import consultas as q
-from app.cadastros import dashboard
+from app.cadastros import dashboard, funil
 from app.cadastros import schemas as s
 from app.cadastros.documentos import LINKS
 from app.publico import cep as consulta_cep
+from app.publico.config import get_publico_settings
 from app.publico.documentos import EXTENSAO_DO_MIME, caminho_da_chave
-from app.publico.pedido import Bancario
+from app.publico.pedido import Bancario, novo_token
 from app.robos.previa import previa_para
 
 _interno = exige_papel("gestor", "administrativo", "comercial")
@@ -256,6 +257,18 @@ def salvar_config(
     return s.NovaVersao(versao=versao)
 
 
+def _periodo(de: str | None, ate: str | None) -> tuple[date, date]:
+    """Padrão 30 dias até hoje; até 366 dias; 422 {campo: periodo}."""
+    try:
+        fim = date.fromisoformat(ate) if ate is not None else dashboard.hoje()
+        inicio = date.fromisoformat(de) if de is not None else fim - timedelta(days=29)
+    except (ValueError, OverflowError):
+        raise HTTPException(422, detail={"campo": "periodo"}) from None
+    if not 0 <= (fim - inicio).days < 366:
+        raise HTTPException(422, detail={"campo": "periodo"})
+    return inicio, fim
+
+
 @router.get("/dashboard")
 def dashboard_cadastro(
     db: DbDep,
@@ -272,13 +285,7 @@ def dashboard_cadastro(
     importadas não registram cotações. A competência é mensal: contam vendas em qualquer
     competência que se sobreponha aos últimos 30 dias.
     """
-    try:
-        fim = date.fromisoformat(ate) if ate is not None else dashboard.hoje()
-        inicio = date.fromisoformat(de) if de is not None else fim - timedelta(days=29)
-    except (ValueError, OverflowError):
-        raise HTTPException(422, detail={"campo": "periodo"}) from None
-    if not 0 <= (fim - inicio).days < 366:
-        raise HTTPException(422, detail={"campo": "periodo"})
+    inicio, fim = _periodo(de, ate)
     if origem not in ("portal", "importado", "todos"):
         raise HTTPException(422, detail={"campo": "origem"})
     if dias_parado != "30":
@@ -538,3 +545,83 @@ def baixar_documento(
         content_disposition_type="attachment",
         headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"},
     )
+
+
+# --- spec 020: aba Funil (gestor e administrativo; comercial 403 e RLS 0 linhas) ---
+
+
+@router.get("/funil", dependencies=[Depends(_edita_par)], responses={422: {}})
+def funil_etapas(
+    db: DbDep,
+    de: Annotated[str | None, Query(description="Data inicial YYYY-MM-DD")] = None,
+    ate: Annotated[str | None, Query(description="Data final YYYY-MM-DD")] = None,
+) -> s.FunilEtapas:
+    """Contagens por etapa no período; `leads` é o estoque atual (sem filtro de período)."""
+    inicio, fim = _periodo(de, ate)
+    return funil.funil(db, inicio, fim)
+
+
+@router.get("/leads", dependencies=[Depends(_edita_par)], responses={422: {}})
+def listar_leads(db: DbDep, filtros: Annotated[s.FiltrosLeads, Query()]) -> s.ListaLeads:
+    return funil.listar(db, filtros)
+
+
+@router.get("/leads/{id}", dependencies=[Depends(_edita_par)], responses={404: {}})
+def detalhe_lead(id: UUID, db: DbDep) -> s.Lead:
+    lead = funil.detalhe(db, id)
+    if lead is None:
+        raise indisponivel()
+    return lead
+
+
+@contextmanager
+def erros_lead() -> Iterator[None]:
+    """403 (papel), 404 (outro tenant ou apagado) e 422 só com o nome do campo."""
+    with erros_cadastro():
+        try:
+            yield
+        except DBAPIError as erro:
+            diag = getattr(erro.orig, "diag", None)
+            if (
+                getattr(erro.orig, "sqlstate", None) == "P0001"
+                and getattr(diag, "message_primary", None) == "pedido_invalido"
+            ):
+                campo = getattr(diag, "message_detail", None) or "dados"
+                raise HTTPException(422, detail={"campo": campo}) from None
+            raise
+
+
+@router.patch("/leads/{id}", dependencies=[Depends(_edita_par)], responses={404: {}, 422: {}})
+def atualizar_lead(id: UUID, dados: s.AtualizarLead, db: DbDep) -> s.Lead:
+    mudancas = dados.model_dump(mode="json", exclude_unset=True)
+    if not mudancas:
+        raise HTTPException(422, detail={"campo": "dados"})
+    with erros_lead():
+        db.execute(
+            text("SELECT funil_lead_atualizar(:id, CAST(:m AS jsonb))"),
+            {"id": id, "m": dumps(mudancas)},
+        )
+    lead = funil.detalhe(db, id)
+    if lead is None:
+        raise indisponivel()
+    return lead
+
+
+@router.post(
+    "/leads/{id}/link",
+    status_code=201,
+    dependencies=[Depends(_edita_par)],
+    responses={404: {}, 422: {}, 503: {}},
+)
+def gerar_link(id: UUID, db: DbDep) -> s.LinkContinuar:
+    """Troca o token do lead (o anterior deixa de valer); o link sai só nesta resposta."""
+    origem = get_publico_settings().origem
+    if not origem:
+        raise HTTPException(503, detail="portal_indisponivel")
+    token, token_hash = novo_token()
+    with erros_lead():
+        expira = db.execute(
+            text("SELECT funil_lead_gerar_link(:id, :h)"), {"id": id, "h": token_hash}
+        ).scalar_one()
+        db.commit()  # antes de devolver o link
+    return s.LinkContinuar(link=f"{origem}/cadastro/continuar#{token}", expira_em=expira)

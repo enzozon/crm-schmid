@@ -6729,6 +6729,332 @@
         }
       }
     },
+    "/cadastros/funil": {
+      "get": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Funil Etapas",
+        "description": "Contagens por etapa no per\u00edodo; `leads` \u00e9 o estoque atual (sem filtro de per\u00edodo).",
+        "operationId": "funil_etapas_cadastros_funil_get",
+        "parameters": [
+          {
+            "name": "de",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Data inicial YYYY-MM-DD",
+              "title": "De"
+            },
+            "description": "Data inicial YYYY-MM-DD"
+          },
+          {
+            "name": "ate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Data final YYYY-MM-DD",
+              "title": "Ate"
+            },
+            "description": "Data final YYYY-MM-DD"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FunilEtapas"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/cadastros/leads": {
+      "get": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Listar Leads",
+        "operationId": "listar_leads_cadastros_leads_get",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "a_ligar",
+                    "liguei",
+                    "retomou",
+                    "nao_quer",
+                    "sem_resposta"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "responsavel_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Responsavel Id"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "CNPJ ou raz\u00e3o social",
+              "title": "Q"
+            },
+            "description": "CNPJ ou raz\u00e3o social"
+          },
+          {
+            "name": "pagina",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 10000,
+              "minimum": 1,
+              "default": 1,
+              "title": "Pagina"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaLeads"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/cadastros/leads/{id}": {
+      "get": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Detalhe Lead",
+        "operationId": "detalhe_lead_cadastros_leads__id__get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Lead"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Atualizar Lead",
+        "operationId": "atualizar_lead_cadastros_leads__id__patch",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AtualizarLead"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Lead"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/cadastros/leads/{id}/link": {
+      "post": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Gerar Link",
+        "description": "Troca o token do lead (o anterior deixa de valer); o link sai s\u00f3 nesta resposta.",
+        "operationId": "gerar_link_cadastros_leads__id__link_post",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkContinuar"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
     "/publico/cnpj/{cnpj}": {
       "get": {
         "tags": [
@@ -7115,6 +7441,328 @@
           },
           "408": {
             "description": "Request Timeout"
+          },
+          "413": {
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/publico/rascunhos": {
+      "post": {
+        "tags": [
+          "publico"
+        ],
+        "summary": "Criar Rascunho",
+        "description": "Regra 1: s\u00f3 depois do aviso aceito, com vers\u00e3o e hash do texto can\u00f4nico do servidor.",
+        "operationId": "criar_rascunho_publico_rascunhos_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RascunhoCriar"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RascunhoCriado"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/publico/rascunhos/salvar": {
+      "post": {
+        "tags": [
+          "publico"
+        ],
+        "summary": "Salvar Rascunho",
+        "description": "Regras 2 e 3: grava a etapa conclu\u00edda; sem Turnstile (o token autentica a sess\u00e3o).",
+        "operationId": "salvar_rascunho_publico_rascunhos_salvar_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RascunhoSalvar"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "429": {
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/publico/rascunhos/ler": {
+      "post": {
+        "tags": [
+          "publico"
+        ],
+        "summary": "Ler Rascunho",
+        "description": "\u00danica resposta com dado: s\u00f3 para quem tem o token.",
+        "operationId": "ler_rascunho_publico_rascunhos_ler_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RascunhoToken"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RascunhoLido"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/publico/rascunhos/descartar": {
+      "post": {
+        "tags": [
+          "publico"
+        ],
+        "summary": "Descartar Rascunho",
+        "description": "Regra 13 (D-20-10): apaga o rascunho e o hist\u00f3rico; igual se o token n\u00e3o existe.",
+        "operationId": "descartar_rascunho_publico_rascunhos_descartar_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RascunhoDescartar"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "429": {
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/publico/funil": {
+      "post": {
+        "tags": [
+          "publico"
+        ],
+        "summary": "Registrar Funil",
+        "description": "Regra 12: contagem an\u00f4nima. Aceita text/plain (sendBeacon sem preflight); por isso l\u00ea o\ncorpo e valida \u00e0 m\u00e3o (o CORPO_MAXIMO do main j\u00e1 cortou acima de 8 KB).",
+        "operationId": "registrar_funil_publico_funil_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "etapa": {
+                    "type": "integer",
+                    "maximum": 5.0,
+                    "minimum": 1.0,
+                    "title": "Etapa"
+                  },
+                  "acao": {
+                    "type": "string",
+                    "enum": [
+                      "entrou",
+                      "concluiu",
+                      "saiu"
+                    ],
+                    "title": "Acao"
+                  },
+                  "campo": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Campo"
+                  },
+                  "segundos": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "maximum": 3600.0,
+                        "minimum": 0.0
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Segundos"
+                  }
+                },
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "etapa",
+                  "acao"
+                ],
+                "title": "FunilEvento"
+              }
+            },
+            "text/plain": {
+              "schema": {
+                "properties": {
+                  "etapa": {
+                    "type": "integer",
+                    "maximum": 5.0,
+                    "minimum": 1.0,
+                    "title": "Etapa"
+                  },
+                  "acao": {
+                    "type": "string",
+                    "enum": [
+                      "entrou",
+                      "concluiu",
+                      "saiu"
+                    ],
+                    "title": "Acao"
+                  },
+                  "campo": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Campo"
+                  },
+                  "segundos": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "maximum": 3600.0,
+                        "minimum": 0.0
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Segundos"
+                  }
+                },
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "etapa",
+                  "acao"
+                ],
+                "title": "FunilEvento"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "429": {
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          },
+          "403": {
+            "description": "Forbidden"
           },
           "413": {
             "description": "Request Entity Too Large"
@@ -7768,6 +8416,56 @@
         ],
         "title": "AlterarStatus"
       },
+      "AtualizarLead": {
+        "properties": {
+          "status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "a_ligar",
+                  "liguei",
+                  "retomou",
+                  "nao_quer",
+                  "sem_resposta"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "responsavel_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Responsavel Id"
+          },
+          "observacao": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observacao"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "AtualizarLead",
+        "description": "Chave ausente n\u00e3o muda; `null` em responsavel_id ou observacao limpa."
+      },
       "AuditoriaItem": {
         "properties": {
           "em": {
@@ -8051,6 +8749,24 @@
           "chave_manual"
         ],
         "title": "CadastroOut"
+      },
+      "CampoFunil": {
+        "properties": {
+          "campo": {
+            "type": "string",
+            "title": "Campo"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "campo",
+          "total"
+        ],
+        "title": "CampoFunil"
       },
       "CampoIA": {
         "properties": {
@@ -10010,6 +10726,79 @@
         "additionalProperties": false,
         "type": "object",
         "title": "ContatoEditar"
+      },
+      "ContatoRascunho": {
+        "properties": {
+          "cnpj": {
+            "type": "string",
+            "title": "Cnpj"
+          },
+          "razao_social": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Razao Social"
+          },
+          "contato_nome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contato Nome"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "telefone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Telefone"
+          },
+          "whatsapp": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Whatsapp"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cnpj",
+          "razao_social",
+          "contato_nome",
+          "email",
+          "telefone",
+          "whatsapp"
+        ],
+        "title": "ContatoRascunho"
       },
       "ConviteCorretorIn": {
         "properties": {
@@ -12431,6 +13220,98 @@
         ],
         "title": "Erros"
       },
+      "EstoqueLeads": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "por_status": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Por Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "por_status"
+        ],
+        "title": "EstoqueLeads",
+        "description": "Leads ainda n\u00e3o expurgados, sem filtro de per\u00edodo."
+      },
+      "EtapaFunil": {
+        "properties": {
+          "etapa": {
+            "type": "integer",
+            "title": "Etapa"
+          },
+          "entrou": {
+            "type": "integer",
+            "title": "Entrou"
+          },
+          "concluiu": {
+            "type": "integer",
+            "title": "Concluiu"
+          },
+          "saiu": {
+            "type": "integer",
+            "title": "Saiu"
+          },
+          "taxa_conclusao": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taxa Conclusao",
+            "description": "% de concluiu sobre entrou, at\u00e9 100"
+          },
+          "segundos_medio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Segundos Medio"
+          },
+          "faixas": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Faixas",
+            "description": "concluiu por faixa: at\u00e9 30 s, 2 min, 10 min, 30 min e mais"
+          },
+          "ultimos_campos": {
+            "items": {
+              "$ref": "#/components/schemas/CampoFunil"
+            },
+            "type": "array",
+            "title": "Ultimos Campos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "etapa",
+          "entrou",
+          "concluiu",
+          "saiu",
+          "taxa_conclusao",
+          "segundos_medio",
+          "faixas",
+          "ultimos_campos"
+        ],
+        "title": "EtapaFunil"
+      },
       "EtapaOut": {
         "properties": {
           "etapa": {
@@ -13447,6 +14328,26 @@
         ],
         "title": "FunilDia"
       },
+      "FunilEtapas": {
+        "properties": {
+          "etapas": {
+            "items": {
+              "$ref": "#/components/schemas/EtapaFunil"
+            },
+            "type": "array",
+            "title": "Etapas"
+          },
+          "leads": {
+            "$ref": "#/components/schemas/EstoqueLeads"
+          }
+        },
+        "type": "object",
+        "required": [
+          "etapas",
+          "leads"
+        ],
+        "title": "FunilEtapas"
+      },
       "FunilPortal": {
         "properties": {
           "totais": {
@@ -13668,6 +14569,69 @@
           "criado_em"
         ],
         "title": "Historico"
+      },
+      "HistoricoLead": {
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "status",
+              "responsavel",
+              "observacao",
+              "link",
+              "retomada",
+              "conversao"
+            ],
+            "title": "Tipo"
+          },
+          "autor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResponsavelLead"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nulo = portal"
+          },
+          "de": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "De"
+          },
+          "para": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Para"
+          },
+          "criado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Criado Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tipo",
+          "autor",
+          "de",
+          "para",
+          "criado_em"
+        ],
+        "title": "HistoricoLead"
       },
       "Identificacao": {
         "properties": {
@@ -14013,6 +14977,135 @@
         ],
         "title": "InteracaoIn"
       },
+      "ItemLead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "cnpj": {
+            "type": "string",
+            "title": "Cnpj"
+          },
+          "razao_social": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Razao Social"
+          },
+          "contato_nome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contato Nome"
+          },
+          "telefone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Telefone"
+          },
+          "whatsapp": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Whatsapp"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "etapa_concluida": {
+            "type": "integer",
+            "title": "Etapa Concluida"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "a_ligar",
+              "liguei",
+              "retomou",
+              "nao_quer",
+              "sem_resposta"
+            ],
+            "title": "Status"
+          },
+          "responsavel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResponsavelLead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tentativas": {
+            "type": "integer",
+            "title": "Tentativas"
+          },
+          "convertido": {
+            "type": "boolean",
+            "title": "Convertido"
+          },
+          "retomado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Retomado Em"
+          },
+          "expira_em_dias": {
+            "type": "integer",
+            "title": "Expira Em Dias",
+            "description": "Dias at\u00e9 o expurgo (0 = vence hoje)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "cnpj",
+          "razao_social",
+          "contato_nome",
+          "telefone",
+          "whatsapp",
+          "email",
+          "etapa_concluida",
+          "status",
+          "responsavel",
+          "tentativas",
+          "convertido",
+          "retomado_em",
+          "expira_em_dias"
+        ],
+        "title": "ItemLead"
+      },
       "ItemPar": {
         "properties": {
           "par_id": {
@@ -14218,6 +15311,175 @@
           "itens"
         ],
         "title": "KpiProdutoPortal"
+      },
+      "Lead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "cnpj": {
+            "type": "string",
+            "title": "Cnpj"
+          },
+          "razao_social": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Razao Social"
+          },
+          "contato_nome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contato Nome"
+          },
+          "telefone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Telefone"
+          },
+          "whatsapp": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Whatsapp"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "etapa_concluida": {
+            "type": "integer",
+            "title": "Etapa Concluida"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "a_ligar",
+              "liguei",
+              "retomou",
+              "nao_quer",
+              "sem_resposta"
+            ],
+            "title": "Status"
+          },
+          "responsavel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResponsavelLead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tentativas": {
+            "type": "integer",
+            "title": "Tentativas"
+          },
+          "convertido": {
+            "type": "boolean",
+            "title": "Convertido"
+          },
+          "retomado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Retomado Em"
+          },
+          "expira_em_dias": {
+            "type": "integer",
+            "title": "Expira Em Dias",
+            "description": "Dias at\u00e9 o expurgo (0 = vence hoje)"
+          },
+          "observacao": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observacao"
+          },
+          "dados": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Dados"
+          },
+          "pedido_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pedido Id"
+          },
+          "historico": {
+            "items": {
+              "$ref": "#/components/schemas/HistoricoLead"
+            },
+            "type": "array",
+            "title": "Historico"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "cnpj",
+          "razao_social",
+          "contato_nome",
+          "telefone",
+          "whatsapp",
+          "email",
+          "etapa_concluida",
+          "status",
+          "responsavel",
+          "tentativas",
+          "convertido",
+          "retomado_em",
+          "expira_em_dias",
+          "observacao",
+          "dados",
+          "pedido_id",
+          "historico"
+        ],
+        "title": "Lead",
+        "description": "Ficha: `dados` nunca tem chave banc\u00e1ria (a tabela recusa por CHECK)."
       },
       "Limiar": {
         "properties": {
@@ -14695,6 +15957,26 @@
         ],
         "title": "LinhaCorretora"
       },
+      "LinkContinuar": {
+        "properties": {
+          "link": {
+            "type": "string",
+            "title": "Link"
+          },
+          "expira_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expira Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "link",
+          "expira_em"
+        ],
+        "title": "LinkContinuar",
+        "description": "\u00danico momento em que o token aparece: o anterior deixa de valer."
+      },
       "LinkDocumento": {
         "properties": {
           "caminho": {
@@ -14836,6 +16118,27 @@
           "por_pagina"
         ],
         "title": "ListaImportacoes"
+      },
+      "ListaLeads": {
+        "properties": {
+          "itens": {
+            "items": {
+              "$ref": "#/components/schemas/ItemLead"
+            },
+            "type": "array",
+            "title": "Itens"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "itens",
+          "total"
+        ],
+        "title": "ListaLeads"
       },
       "ListaPares": {
         "properties": {
@@ -16571,6 +17874,17 @@
           },
           "aceite": {
             "$ref": "#/components/schemas/Aceite-Input"
+          },
+          "rascunho_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rascunho Token"
           }
         },
         "additionalProperties": false,
@@ -16944,6 +18258,135 @@
           "fonte"
         ],
         "title": "RankingCorretoraItem"
+      },
+      "RascunhoCriado": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "title": "Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "title": "RascunhoCriado",
+        "description": "O token sai s\u00f3 aqui; o banco guarda o SHA-256."
+      },
+      "RascunhoCriar": {
+        "properties": {
+          "aviso_versao": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Aviso Versao"
+          },
+          "aviso_hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Aviso Hash"
+          },
+          "dados": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Dados"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "aviso_versao",
+          "aviso_hash",
+          "dados"
+        ],
+        "title": "RascunhoCriar"
+      },
+      "RascunhoDescartar": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Token"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "title": "RascunhoDescartar"
+      },
+      "RascunhoLido": {
+        "properties": {
+          "etapa_concluida": {
+            "type": "integer",
+            "title": "Etapa Concluida"
+          },
+          "contato": {
+            "$ref": "#/components/schemas/ContatoRascunho"
+          },
+          "dados": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Dados"
+          },
+          "expira_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expira Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "etapa_concluida",
+          "contato",
+          "dados",
+          "expira_em"
+        ],
+        "title": "RascunhoLido"
+      },
+      "RascunhoSalvar": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "title": "Token"
+          },
+          "etapa": {
+            "type": "integer",
+            "maximum": 4.0,
+            "minimum": 1.0,
+            "title": "Etapa"
+          },
+          "dados": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Dados"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "token",
+          "etapa",
+          "dados"
+        ],
+        "title": "RascunhoSalvar"
+      },
+      "RascunhoToken": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "title": "Token"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "title": "RascunhoToken"
       },
       "Recalcular": {
         "properties": {
@@ -17331,6 +18774,25 @@
           "responsavel_id"
         ],
         "title": "ResponsavelIn"
+      },
+      "ResponsavelLead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "nome"
+        ],
+        "title": "ResponsavelLead"
       },
       "ResponsavelOut": {
         "properties": {

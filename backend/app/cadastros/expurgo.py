@@ -3,7 +3,9 @@
 Operador (crm_owner, MIGRATION_DATABASE_URL). Idempotente:
 1. cadastro_expurgar_documentos(6): apaga as linhas com excluir_em vencido e as de pedido
    abandonado há 6 meses; robo_expurgar_execucoes(12): prévias e finalizações do robô de pedido
-   cujo último par ficou final há 12 meses (spec 017j); commit;
+   cujo último par ficou final há 12 meses (spec 017j); funil_expurgar_leads(90): leads do
+   funil sem retomada há 90 dias (spec 020, regra 11: não convertido apagado, convertido
+   anonimizado, link "continuar" vigente espera); commit;
 2. apaga os arquivos dessas linhas;
 3. reconcilia o disco: arquivo sem linha e resto da quarentena com mais de 1 hora saem.
 Rodar de novo depois de restaurar um backup (a exclusão é refeita).
@@ -23,10 +25,16 @@ from app.settings import get_settings
 MESES_ABANDONO = 6  # D9
 MESES_RETENCAO = 12  # regra 16
 IDADE_ORFAO = 3600.0  # upload em curso: entre o rename e o commit
+DIAS_LEADS = 90  # spec 020, regra 11
 
 
 def expurgar(engine: Engine, agora: float | None = None) -> tuple[int, int]:
     """(linhas apagadas, arquivos órfãos removidos)."""
+    return expurgar_tudo(engine, agora)[:2]
+
+
+def expurgar_tudo(engine: Engine, agora: float | None = None) -> tuple[int, int, int]:
+    """(documentos apagados, arquivos órfãos removidos, leads do funil expurgados)."""
     with Session(engine) as session, session.begin():
         chaves = list(
             session.execute(
@@ -34,6 +42,9 @@ def expurgar(engine: Engine, agora: float | None = None) -> tuple[int, int]:
             ).scalars()
         )
         session.execute(text("SELECT robo_expurgar_execucoes(:m)"), {"m": MESES_RETENCAO})
+        leads = int(
+            session.execute(text("SELECT funil_expurgar_leads(:d)"), {"d": DIAS_LEADS}).scalar_one()
+        )
     for chave in chaves:
         caminho_da_chave(chave).unlink(missing_ok=True)
     with Session(engine) as session:
@@ -46,7 +57,7 @@ def expurgar(engine: Engine, agora: float | None = None) -> tuple[int, int]:
             orfaos += _remover_velho(arquivo, corte)
     for arquivo in raiz.glob(f"*/{QUARENTENA}/*") if raiz.is_dir() else []:
         orfaos += _remover_velho(arquivo, corte)
-    return len(chaves), orfaos
+    return len(chaves), orfaos, leads
 
 
 def _remover_velho(arquivo: Path, corte: float) -> int:
@@ -67,10 +78,13 @@ def main() -> int:
         return 2
     engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
     try:
-        linhas, orfaos = expurgar(engine)
+        linhas, orfaos, leads = expurgar_tudo(engine)
     finally:
         engine.dispose()
-    print(f"Documentos expurgados: {linhas}; arquivos órfãos removidos: {orfaos}.")
+    print(
+        f"Documentos expurgados: {linhas}; arquivos órfãos removidos: {orfaos};"
+        f" leads do funil expurgados: {leads}."
+    )
     return 0
 
 

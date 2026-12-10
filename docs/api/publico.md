@@ -330,6 +330,208 @@ Content-Type: application/json
 {"id": "11111111-1111-4111-8111-111111111111"}
 ```
 
+### POST /publico/rascunhos
+
+Cria o rascunho do cadastro depois do aviso LGPD aceito, com o contato da etapa 1.
+
+**Acesso.** Sem sessão do CRM.
+
+**Parâmetros e corpo.**
+- Cabeçalho `Origin` (texto obrigatório) com a origem do portal.
+- Corpo `application/json` · [`RascunhoCriar`](#rascunhocriar). `dados` aceita só as chaves de [`DadosRascunho`](#dadosrascunho); exige `cnpj`, `contato_nome`, `email` e ao menos um entre `telefone` e `whatsapp`.
+- Cabeçalho `X-Turnstile-Token` (texto obrigatório) com a ação `rascunho`.
+
+**Resposta.**
+- `201` · `application/json` de [`RascunhoCriado`](#rascunhocriado).
+
+**Erros.**
+- `403` · Origem recusada ou verificação Turnstile recusada.
+- `413` · Corpo acima do tamanho aceito.
+- `422` · `{"campo": ...}` com o nome do campo, nunca o valor.
+- `429` · Limite de requisições atingido. Respeite `Retry-After`.
+- `503` · Serviço temporariamente indisponível.
+
+**Efeitos.** Grava o rascunho e devolve o token uma única vez; o banco guarda só o SHA-256. Válido por 24 horas desde a última gravação. Versão ou hash do aviso diferente do texto canônico do servidor dá `422` com `{"campo": "aviso"}`.
+
+**Exemplo fictício de requisição.**
+
+```http
+POST /api/publico/rascunhos HTTP/1.1
+Host: hero-api.tschmid.com.br
+Origin: https://hero.tschmid.com.br
+X-Turnstile-Token: <token da verificação>
+Content-Type: application/json
+
+{"aviso_versao": "2026-12-09", "aviso_hash": "<sha-256 do texto exibido>", "dados": {"cnpj": "12345678000195", "razao_social": "Corretora Exemplo", "contato_nome": "Ana Exemplo", "email": "ana@exemplo.com", "telefone": "(27) 90000-0000"}}
+```
+
+**Exemplo fictício de resposta.**
+
+```http
+HTTP/1.1 201
+Content-Type: application/json
+
+{"token": "exemplo_token_ficticio_00000000000000000000"}
+```
+
+### POST /publico/rascunhos/salvar
+
+Grava a etapa concluída (1 a 4) no rascunho do token.
+
+**Acesso.** Sem sessão do CRM. Sem Turnstile: o token do rascunho autentica a sessão.
+
+**Parâmetros e corpo.**
+- Cabeçalho `Origin` (texto obrigatório) com a origem do portal.
+- Corpo `application/json` · [`RascunhoSalvar`](#rascunhosalvar).
+
+**Resposta.**
+- `204` · sem corpo.
+
+**Erros.**
+- `403` · Origem recusada.
+- `413` · Corpo acima do tamanho aceito.
+- `422` · `{"campo": ...}` com o nome do campo, nunca o valor.
+- `429` · Limite de requisições atingido. Respeite `Retry-After`.
+- `503` · Serviço temporariamente indisponível.
+
+**Efeitos.** Mescla as chaves enviadas; o contato vai para as colunas próprias. O CNPJ não muda (`422` `cnpj`). A etapa concluída nunca regride. Renova a validade de 24 horas. Chave bancária (`banco_codigo`, `agencia`, `conta`, `digito`, `pix_tipo`, `pix_chave`, `pagamento`) dá `422` com o nome da chave; token vencido ou desconhecido dá `422` `token`.
+
+**Exemplo fictício de requisição.**
+
+```http
+POST /api/publico/rascunhos/salvar HTTP/1.1
+Host: hero-api.tschmid.com.br
+Origin: https://hero.tschmid.com.br
+Content-Type: application/json
+
+{"token": "exemplo_token_ficticio_00000000000000000000", "etapa": 2, "dados": {"seguradoras": ["excelsior"]}}
+```
+
+**Exemplo fictício de resposta.**
+
+```http
+HTTP/1.1 204
+```
+
+### POST /publico/rascunhos/ler
+
+Lê o rascunho do token (recarregar a página ou abrir o link "continuar").
+
+**Acesso.** Sem sessão do CRM. Sem Turnstile: o token do rascunho autentica a sessão.
+
+**Parâmetros e corpo.**
+- Cabeçalho `Origin` (texto obrigatório) com a origem do portal.
+- Corpo `application/json` · [`RascunhoToken`](#rascunhotoken).
+
+**Resposta.**
+- `200` · `application/json` de [`RascunhoLido`](#rascunholido).
+
+**Erros.**
+- `403` · Origem recusada.
+- `413` · Corpo acima do tamanho aceito.
+- `422` · `{"campo": ...}` com o nome do campo, nunca o valor.
+- `429` · Limite de requisições atingido. Respeite `Retry-After`.
+- `503` · Serviço temporariamente indisponível.
+
+**Efeitos.** Nenhum. Única resposta pública com dado, e só para quem tem o token.
+
+**Exemplo fictício de requisição.**
+
+```http
+POST /api/publico/rascunhos/ler HTTP/1.1
+Host: hero-api.tschmid.com.br
+Origin: https://hero.tschmid.com.br
+Content-Type: application/json
+
+{"token": "exemplo_token_ficticio_00000000000000000000"}
+```
+
+**Exemplo fictício de resposta.**
+
+```http
+HTTP/1.1 200
+Content-Type: application/json
+
+{"etapa_concluida": 2, "contato": {"cnpj": "12345678000195", "razao_social": "Corretora Exemplo", "contato_nome": "Ana Exemplo", "email": "ana@exemplo.com", "telefone": "(27) 90000-0000", "whatsapp": null}, "dados": {"seguradoras": ["excelsior"]}, "expira_em": "2026-12-11T12:00:00Z"}
+```
+
+### POST /publico/rascunhos/descartar
+
+Apaga o rascunho do token ("Apagar meus dados salvos").
+
+**Acesso.** Sem sessão do CRM. Sem Turnstile: o token do rascunho autentica a sessão.
+
+**Parâmetros e corpo.**
+- Cabeçalho `Origin` (texto obrigatório) com a origem do portal.
+- Corpo `application/json` · [`RascunhoDescartar`](#rascunhodescartar).
+
+**Resposta.**
+- `204` · sem corpo, também quando o token não existe.
+
+**Erros.**
+- `403` · Origem recusada.
+- `413` · Corpo acima do tamanho aceito.
+- `429` · Limite de requisições atingido. Respeite `Retry-After`.
+- `503` · Serviço temporariamente indisponível.
+
+**Efeitos.** Apaga o rascunho e o histórico do lead.
+
+**Exemplo fictício de requisição.**
+
+```http
+POST /api/publico/rascunhos/descartar HTTP/1.1
+Host: hero-api.tschmid.com.br
+Origin: https://hero.tschmid.com.br
+Content-Type: application/json
+
+{"token": "exemplo_token_ficticio_00000000000000000000"}
+```
+
+**Exemplo fictício de resposta.**
+
+```http
+HTTP/1.1 204
+```
+
+### POST /publico/funil
+
+Conta a entrada, a conclusão ou a saída de uma etapa do formulário.
+
+**Acesso.** Sem sessão do CRM.
+
+**Parâmetros e corpo.**
+- Cabeçalho `Origin` (texto obrigatório) com a origem do portal.
+- Corpo `application/json` ou `text/plain` (JSON no corpo, para `navigator.sendBeacon`) · [`FunilEvento`](#funilevento).
+
+**Resposta.**
+- `204` · sem corpo.
+
+**Erros.**
+- `403` · Origem recusada.
+- `413` · Corpo acima do tamanho aceito.
+- `422` · `{"campo": ...}` com o nome do campo, nunca o valor.
+- `429` · Limite de requisições atingido. Respeite `Retry-After`.
+- `503` · Serviço temporariamente indisponível.
+
+**Efeitos.** Soma 1 na contagem diária por etapa e ação, sem IP, token ou valor digitado. `campo` fora da lista vira `outro`. Só `concluiu` leva `segundos` (até 3600).
+
+**Exemplo fictício de requisição.**
+
+```http
+POST /api/publico/funil HTTP/1.1
+Host: hero-api.tschmid.com.br
+Origin: https://hero.tschmid.com.br
+Content-Type: application/json
+
+{"etapa": 2, "acao": "concluiu", "segundos": 45}
+```
+
+**Exemplo fictício de resposta.**
+
+```http
+HTTP/1.1 204
+```
+
 ## Campos dos modelos
 
 Em respostas, “obrigatório” indica um campo definido como sempre presente no contrato. O tipo nulo indica que o campo pode vir com o valor `null`.
@@ -438,6 +640,53 @@ Em respostas, “obrigatório” indica um campo definido como sempre presente n
 - `pix_tipo` (texto · máx. caracteres `20` ou nulo; opcional).
 - `pix_chave` (texto · máx. caracteres `100` ou nulo; opcional).
 
+#### DadosRascunho
+
+Chaves aceitas no rascunho; texto vazio vale `null`. Chaves bancárias e documentos nunca entram.
+
+- `cnpj` (texto · formato `^\d{14}$`), `razao_social`, `contato_nome`, `email`, `telefone`, `whatsapp` (contato).
+- `susep`, `cep`, `logradouro`, `numero`, `complemento`, `bairro`, `cidade`, `uf`, `inscricao_municipal` (texto · máx. caracteres `200`).
+- `multicalculo`, `foco` (lista de texto · máx. itens `30`), `seguradoras` (lista de códigos · máx. itens `30`).
+- `producao_ano` (número ≥ 0), `aliquota_iss` (número de 0 a 5), `simples`, `autopreenchimento_falhou` (booleano).
+
+#### RascunhoCriar
+
+- `aviso_versao` (texto · máx. caracteres `40`; obrigatório).
+- `aviso_hash` (texto · formato `^[0-9a-f]{64}$`; obrigatório): SHA-256 do texto do aviso exibido.
+- `dados` (objeto [`DadosRascunho`](#dadosrascunho); obrigatório).
+
+#### RascunhoCriado
+
+- `token` (texto; obrigatório).
+
+#### RascunhoSalvar
+
+- `token` (texto · formato `^[A-Za-z0-9_-]{43}$`; obrigatório).
+- `etapa` (inteiro de 1 a 4; obrigatório).
+- `dados` (objeto [`DadosRascunho`](#dadosrascunho); obrigatório).
+
+#### RascunhoToken
+
+- `token` (texto · formato `^[A-Za-z0-9_-]{43}$`; obrigatório).
+
+#### RascunhoDescartar
+
+- `token` (texto · máx. caracteres `200`; obrigatório).
+
+#### RascunhoLido
+
+- `etapa_concluida` (inteiro; obrigatório).
+- `contato` (objeto com `cnpj`, `razao_social`, `contato_nome`, `email`, `telefone`, `whatsapp`; obrigatório).
+- `dados` (objeto; obrigatório).
+- `expira_em` (data e hora; obrigatório).
+
+#### FunilEvento
+
+- `etapa` (inteiro de 1 a 5; obrigatório).
+- `acao` (texto (`entrou` ou `concluiu` ou `saiu`); obrigatório).
+- `campo` (texto ou nulo; opcional): nome do último campo tocado antes de sair.
+- `segundos` (inteiro de 0 a 3600 ou nulo; opcional): só com `concluiu`.
+
 #### Requisito
 
 - `seguradora` (texto; obrigatório).
@@ -447,10 +696,11 @@ Em respostas, “obrigatório” indica um campo definido como sempre presente n
 
 ## Regras de negócio
 
-Os requisitos são os da configuração vigente de cada seguradora. O token de complementação dá acesso ao pedido específico. As ações de CNPJ, criação, complementação e envio de documento exigem Turnstile.
+Os requisitos são os da configuração vigente de cada seguradora. O token de complementação dá acesso ao pedido específico. As ações de CNPJ, criação, complementação, envio de documento e criação do rascunho exigem Turnstile. O pedido aceita `rascunho_token` opcional: com o token de um rascunho vigente do mesmo CNPJ, o lead é vinculado ao pedido e os dados do rascunho são apagados; token inválido é ignorado e não falha o pedido.
 
 Specs do módulo.
 
 - [017e · Ingresso publico](../specs/017e-ingresso-publico.md)
 - [017f · Cadastro publico](../specs/017f-cadastro-publico.md)
 - [017g · Upload documentos](../specs/017g-upload-documentos.md)
+- [020 · Funil do cadastro parcial](../specs/020-funil-cadastro-parcial.md)

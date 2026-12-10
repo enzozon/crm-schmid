@@ -1463,3 +1463,193 @@ Specs do módulo.
 ### GET /cadastros/acompanhamento
 
 Lista os pares visíveis ao usuário com totais por seguradora e os comerciais disponíveis para filtro. Aceita os filtros da lista de pares, a página e o identificador do comercial.
+
+## Funil do cadastro (spec 020)
+
+Aba Funil de Cadastros: contagens anônimas por etapa do formulário público e leads dos rascunhos salvos depois do aviso LGPD. Nenhuma resposta traz dado bancário. Spec: [020 · Funil do cadastro parcial](../specs/020-funil-cadastro-parcial.md).
+
+### GET /cadastros/funil
+
+Mostra o funil por etapa no período e o estoque atual de leads.
+
+**Acesso.** Sessão de `gestor` ou `administrativo`; `comercial` recebe `403`. Leitura pela RLS do tenant.
+
+**Parâmetros e corpo.**
+- Query `de` e `ate` (data `AAAA-MM-DD`; opcionais): padrão dos últimos 30 dias, no máximo 366 dias.
+
+**Resposta.**
+- `200` · `application/json` de `FunilEtapas`: `etapas` (5 itens com `entrou`, `concluiu`, `saiu` = máx(0, entrou − concluiu), `taxa_conclusao` até 100, `segundos_medio`, `faixas` de tempo e os 5 `ultimos_campos` antes de sair) e `leads` (`total` e `por_status`, sem filtro de período).
+
+**Erros.**
+- `401` · Sessão ausente ou expirada.
+- `403` · Papel sem acesso.
+- `422` · `{"detail": {"campo": "periodo"}}`.
+
+**Efeitos.** Nenhum.
+
+**Exemplo fictício de requisição.**
+
+```http
+GET /api/cadastros/funil?de=2026-11-01&ate=2026-11-30 HTTP/1.1
+Host: crm.tschmid.com.br
+```
+
+**Exemplo fictício de resposta.**
+
+```http
+HTTP/1.1 200
+Content-Type: application/json
+
+{"etapas": [{"etapa": 1, "entrou": 10, "concluiu": 7, "saiu": 3, "taxa_conclusao": 70.0, "segundos_medio": 140.0, "faixas": [4, 0, 3, 0, 0], "ultimos_campos": [{"campo": "email", "total": 2}]}], "leads": {"total": 3, "por_status": {"a_ligar": 2, "liguei": 1}}}
+```
+
+### GET /cadastros/leads
+
+Lista os leads, 50 por página, do mais recente para o mais antigo.
+
+**Acesso.** Sessão de `gestor` ou `administrativo`; `comercial` recebe `403`. Leitura pela RLS do tenant.
+
+**Parâmetros e corpo.**
+- Query `status` (`a_ligar`, `liguei`, `retomou`, `nao_quer`, `sem_resposta`), `responsavel_id` (UUID), `q` (CNPJ ou razão social) e `pagina` (a partir de 1); todos opcionais.
+
+**Resposta.**
+- `200` · `application/json` de `ListaLeads`: `itens` (contato, `etapa_concluida`, `status`, `responsavel`, `tentativas` do mesmo CNPJ, `convertido`, `retomado_em`, `expira_em_dias`) e `total`.
+
+**Erros.**
+- `401` · Sessão ausente ou expirada.
+- `403` · Papel sem acesso.
+- `422` · Filtro inválido.
+
+**Efeitos.** Nenhum.
+
+**Exemplo fictício de requisição.**
+
+```http
+GET /api/cadastros/leads?status=a_ligar HTTP/1.1
+Host: crm.tschmid.com.br
+```
+
+**Exemplo fictício de resposta.**
+
+```http
+HTTP/1.1 200
+Content-Type: application/json
+
+{"itens": [{"id": "00000000-0000-4000-8000-000000000001", "cnpj": "12345678000195", "razao_social": "Corretora Exemplo", "contato_nome": "Ana Exemplo", "telefone": "(27) 90000-0000", "whatsapp": null, "email": "ana@exemplo.com", "etapa_concluida": 2, "status": "a_ligar", "responsavel": null, "tentativas": 1, "convertido": false, "retomado_em": "2026-12-10T12:00:00Z", "expira_em_dias": 90}], "total": 1}
+```
+
+### GET /cadastros/leads/{id}
+
+Mostra a ficha do lead: contato, dados salvos, observação, pedido e histórico.
+
+**Acesso.** Sessão de `gestor` ou `administrativo`; `comercial` recebe `403`. Leitura pela RLS do tenant.
+
+**Parâmetros e corpo.**
+- Caminho `id` (UUID obrigatório).
+
+**Resposta.**
+- `200` · `application/json` de `Lead` (campos da lista, `observacao`, `dados`, `pedido_id` e `historico` com `tipo`, `autor` (nulo = portal), `de`, `para`, `criado_em`).
+
+**Erros.**
+- `401` · Sessão ausente ou expirada.
+- `403` · Papel sem acesso.
+- `404` · Lead inexistente ou de outro tenant.
+
+**Efeitos.** Nenhum. O token do link nunca aparece.
+
+**Exemplo fictício de requisição.**
+
+```http
+GET /api/cadastros/leads/00000000-0000-4000-8000-000000000001 HTTP/1.1
+Host: crm.tschmid.com.br
+```
+
+**Exemplo fictício de resposta.**
+
+```http
+HTTP/1.1 200
+Content-Type: application/json
+
+{"id": "00000000-0000-4000-8000-000000000001", "cnpj": "12345678000195", "status": "liguei", "observacao": "Retornar à tarde", "dados": {"seguradoras": ["excelsior"]}, "pedido_id": null, "historico": [{"tipo": "status", "autor": {"id": "00000000-0000-4000-8000-000000000001", "nome": "Gestora"}, "de": "a_ligar", "para": "liguei", "criado_em": "2026-12-10T12:00:00Z"}]}
+```
+
+### PATCH /cadastros/leads/{id}
+
+Muda status, responsável ou observação do lead.
+
+**Acesso.** Sessão de `gestor` ou `administrativo`; `comercial` recebe `403`. Leitura pela RLS do tenant.
+
+**Parâmetros e corpo.**
+- Caminho `id` (UUID obrigatório).
+- Corpo `application/json` com ao menos uma das chaves `status`, `responsavel_id` (gestor ou administrativo ativo do tenant) e `observacao` (até 1000 caracteres). Chave ausente não muda; `null` em `responsavel_id` ou `observacao` limpa.
+
+**Resposta.**
+- `200` · `application/json` de `Lead`.
+
+**Erros.**
+- `401` · Sessão ausente ou expirada.
+- `403` · Papel sem acesso.
+- `404` · Lead inexistente ou de outro tenant.
+- `422` · `{"detail": {"campo": "responsavel_id"}}` ou outro campo.
+
+**Efeitos.** Grava cada mudança no histórico do lead, com o autor.
+
+**Exemplo fictício de requisição.**
+
+```http
+PATCH /api/cadastros/leads/00000000-0000-4000-8000-000000000001 HTTP/1.1
+Host: crm.tschmid.com.br
+Origin: https://crm.tschmid.com.br
+X-Requested-With: crm
+Content-Type: application/json
+
+{"status": "liguei", "observacao": "Retornar à tarde"}
+```
+
+**Exemplo fictício de resposta.**
+
+```http
+HTTP/1.1 200
+Content-Type: application/json
+
+{"id": "00000000-0000-4000-8000-000000000001", "status": "liguei", "observacao": "Retornar à tarde"}
+```
+
+### POST /cadastros/leads/{id}/link
+
+Gera o link "continuar cadastro" do lead, válido por 7 dias.
+
+**Acesso.** Sessão de `gestor` ou `administrativo`; `comercial` recebe `403`. Leitura pela RLS do tenant.
+
+**Parâmetros e corpo.**
+- Caminho `id` (UUID obrigatório).
+
+**Resposta.**
+- `201` · `application/json` com `link` e `expira_em`. É o único momento em que o token aparece.
+
+**Erros.**
+- `401` · Sessão ausente ou expirada.
+- `403` · Papel sem acesso.
+- `404` · Lead inexistente ou de outro tenant.
+- `422` · `{"detail": {"campo": "lead"}}`: lead convertido ou sem retomada há mais de 90 dias.
+- `503` · Origem do portal não configurada.
+
+**Efeitos.** Troca o token do lead: o link ou a sessão anterior deixa de valer. O histórico registra quem gerou, sem o token.
+
+**Exemplo fictício de requisição.**
+
+```http
+POST /api/cadastros/leads/00000000-0000-4000-8000-000000000001/link HTTP/1.1
+Host: crm.tschmid.com.br
+Origin: https://crm.tschmid.com.br
+X-Requested-With: crm
+```
+
+**Exemplo fictício de resposta.**
+
+```http
+HTTP/1.1 201
+Content-Type: application/json
+
+{"link": "https://hero.tschmid.com.br/cadastro/continuar#exemplo_token_ficticio_00000000000000000000", "expira_em": "2026-12-17T12:00:00Z"}
+```

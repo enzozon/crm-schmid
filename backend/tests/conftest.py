@@ -112,6 +112,7 @@ TABELAS_AUTH = (
     "auditoria_alertas, alertas_comerciais, alertas_limiares, "
     "robo_batimentos, robo_pedidos, robo_canario_execucoes, robo_execucoes,"
     " cadastro_importacao_itens, cadastro_importacoes, pedido_documentos_legados, "
+    "cadastro_lead_historico, cadastro_leads, funil_etapas_dia, "
     "orcamento_ia, extracoes_documento, auditoria_cadastro, eventos_portal, pedido_documentos,"
     " pedido_historico,"
     " pedido_seguradoras, pedido_dados_bancarios, pedido_aceites, pedidos_cadastro,"

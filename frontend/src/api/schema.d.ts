@@ -1765,6 +1765,81 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cadastros/funil": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Funil Etapas
+         * @description Contagens por etapa no período; `leads` é o estoque atual (sem filtro de período).
+         */
+        get: operations["funil_etapas_cadastros_funil_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cadastros/leads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Listar Leads */
+        get: operations["listar_leads_cadastros_leads_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cadastros/leads/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Detalhe Lead */
+        get: operations["detalhe_lead_cadastros_leads__id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Atualizar Lead */
+        patch: operations["atualizar_lead_cadastros_leads__id__patch"];
+        trace?: never;
+    };
+    "/cadastros/leads/{id}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Gerar Link
+         * @description Troca o token do lead (o anterior deixa de valer); o link sai só nesta resposta.
+         */
+        post: operations["gerar_link_cadastros_leads__id__link_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/publico/cnpj/{cnpj}": {
         parameters: {
             query?: never;
@@ -1920,6 +1995,107 @@ export interface paths {
          *     pedido. Recusa sem gravar nada: tamanho, tipo real, extensão disfarçada, cota, disco.
          */
         post: operations["enviar_documento_publico_documentos_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/publico/rascunhos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Criar Rascunho
+         * @description Regra 1: só depois do aviso aceito, com versão e hash do texto canônico do servidor.
+         */
+        post: operations["criar_rascunho_publico_rascunhos_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/publico/rascunhos/salvar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Salvar Rascunho
+         * @description Regras 2 e 3: grava a etapa concluída; sem Turnstile (o token autentica a sessão).
+         */
+        post: operations["salvar_rascunho_publico_rascunhos_salvar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/publico/rascunhos/ler": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ler Rascunho
+         * @description Única resposta com dado: só para quem tem o token.
+         */
+        post: operations["ler_rascunho_publico_rascunhos_ler_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/publico/rascunhos/descartar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Descartar Rascunho
+         * @description Regra 13 (D-20-10): apaga o rascunho e o histórico; igual se o token não existe.
+         */
+        post: operations["descartar_rascunho_publico_rascunhos_descartar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/publico/funil": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Registrar Funil
+         * @description Regra 12: contagem anônima. Aceita text/plain (sendBeacon sem preflight); por isso lê o
+         *     corpo e valida à mão (o CORPO_MAXIMO do main já cortou acima de 8 KB).
+         */
+        post: operations["registrar_funil_publico_funil_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2121,6 +2297,18 @@ export interface components {
             /** Motivo Recusa Texto */
             motivo_recusa_texto?: string | null;
         };
+        /**
+         * AtualizarLead
+         * @description Chave ausente não muda; `null` em responsavel_id ou observacao limpa.
+         */
+        AtualizarLead: {
+            /** Status */
+            status?: ("a_ligar" | "liguei" | "retomou" | "nao_quer" | "sem_resposta") | null;
+            /** Responsavel Id */
+            responsavel_id?: string | null;
+            /** Observacao */
+            observacao?: string | null;
+        };
         /** AuditoriaItem */
         AuditoriaItem: {
             /**
@@ -2184,6 +2372,13 @@ export interface components {
             uri_otpauth: string;
             /** Chave Manual */
             chave_manual: string;
+        };
+        /** CampoFunil */
+        CampoFunil: {
+            /** Campo */
+            campo: string;
+            /** Total */
+            total: number;
         };
         /** CampoIA */
         CampoIA: {
@@ -2801,6 +2996,21 @@ export interface components {
              * @default false
              */
             principal: boolean;
+        };
+        /** ContatoRascunho */
+        ContatoRascunho: {
+            /** Cnpj */
+            cnpj: string;
+            /** Razao Social */
+            razao_social: string | null;
+            /** Contato Nome */
+            contato_nome: string | null;
+            /** Email */
+            email: string | null;
+            /** Telefone */
+            telefone: string | null;
+            /** Whatsapp */
+            whatsapp: string | null;
         };
         /** ConviteCorretorIn */
         ConviteCorretorIn: {
@@ -3453,6 +3663,43 @@ export interface components {
             proximo: string | null;
         };
         /**
+         * EstoqueLeads
+         * @description Leads ainda não expurgados, sem filtro de período.
+         */
+        EstoqueLeads: {
+            /** Total */
+            total: number;
+            /** Por Status */
+            por_status: {
+                [key: string]: number;
+            };
+        };
+        /** EtapaFunil */
+        EtapaFunil: {
+            /** Etapa */
+            etapa: number;
+            /** Entrou */
+            entrou: number;
+            /** Concluiu */
+            concluiu: number;
+            /** Saiu */
+            saiu: number;
+            /**
+             * Taxa Conclusao
+             * @description % de concluiu sobre entrou, até 100
+             */
+            taxa_conclusao: number | null;
+            /** Segundos Medio */
+            segundos_medio: number | null;
+            /**
+             * Faixas
+             * @description concluiu por faixa: até 30 s, 2 min, 10 min, 30 min e mais
+             */
+            faixas: number[];
+            /** Ultimos Campos */
+            ultimos_campos: components["schemas"]["CampoFunil"][];
+        };
+        /**
          * EtapaOut
          * @description Primeiro passo aceito (spec 013): segue para o segundo fator ou para o cadastro.
          */
@@ -3782,6 +4029,12 @@ export interface components {
              */
             dia: string;
         };
+        /** FunilEtapas */
+        FunilEtapas: {
+            /** Etapas */
+            etapas: components["schemas"]["EtapaFunil"][];
+            leads: components["schemas"]["EstoqueLeads"];
+        };
         /** FunilPortal */
         FunilPortal: {
             totais: components["schemas"]["TotaisFunil"];
@@ -3839,6 +4092,25 @@ export interface components {
             origem: "interno" | "portal" | "robo" | "importacao";
             /** Observacao */
             observacao: string | null;
+            /**
+             * Criado Em
+             * Format: date-time
+             */
+            criado_em: string;
+        };
+        /** HistoricoLead */
+        HistoricoLead: {
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "status" | "responsavel" | "observacao" | "link" | "retomada" | "conversao";
+            /** @description Nulo = portal */
+            autor: components["schemas"]["ResponsavelLead"] | null;
+            /** De */
+            de: string | null;
+            /** Para */
+            para: string | null;
             /**
              * Criado Em
              * Format: date-time
@@ -3947,6 +4219,48 @@ export interface components {
             /** Resumo */
             resumo: string;
         };
+        /** ItemLead */
+        ItemLead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Cnpj */
+            cnpj: string;
+            /** Razao Social */
+            razao_social: string | null;
+            /** Contato Nome */
+            contato_nome: string | null;
+            /** Telefone */
+            telefone: string | null;
+            /** Whatsapp */
+            whatsapp: string | null;
+            /** Email */
+            email: string | null;
+            /** Etapa Concluida */
+            etapa_concluida: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "a_ligar" | "liguei" | "retomou" | "nao_quer" | "sem_resposta";
+            responsavel: components["schemas"]["ResponsavelLead"] | null;
+            /** Tentativas */
+            tentativas: number;
+            /** Convertido */
+            convertido: boolean;
+            /**
+             * Retomado Em
+             * Format: date-time
+             */
+            retomado_em: string;
+            /**
+             * Expira Em Dias
+             * @description Dias até o expurgo (0 = vence hoje)
+             */
+            expira_em_dias: number;
+        };
         /** ItemPar */
         ItemPar: {
             /**
@@ -4010,6 +4324,61 @@ export interface components {
             pct_real_obj: string | null;
             /** Itens */
             itens: number | null;
+        };
+        /**
+         * Lead
+         * @description Ficha: `dados` nunca tem chave bancária (a tabela recusa por CHECK).
+         */
+        Lead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Cnpj */
+            cnpj: string;
+            /** Razao Social */
+            razao_social: string | null;
+            /** Contato Nome */
+            contato_nome: string | null;
+            /** Telefone */
+            telefone: string | null;
+            /** Whatsapp */
+            whatsapp: string | null;
+            /** Email */
+            email: string | null;
+            /** Etapa Concluida */
+            etapa_concluida: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "a_ligar" | "liguei" | "retomou" | "nao_quer" | "sem_resposta";
+            responsavel: components["schemas"]["ResponsavelLead"] | null;
+            /** Tentativas */
+            tentativas: number;
+            /** Convertido */
+            convertido: boolean;
+            /**
+             * Retomado Em
+             * Format: date-time
+             */
+            retomado_em: string;
+            /**
+             * Expira Em Dias
+             * @description Dias até o expurgo (0 = vence hoje)
+             */
+            expira_em_dias: number;
+            /** Observacao */
+            observacao: string | null;
+            /** Dados */
+            dados: {
+                [key: string]: unknown;
+            };
+            /** Pedido Id */
+            pedido_id: string | null;
+            /** Historico */
+            historico: components["schemas"]["HistoricoLead"][];
         };
         /** Limiar */
         Limiar: {
@@ -4130,6 +4499,19 @@ export interface components {
             };
         };
         /**
+         * LinkContinuar
+         * @description Único momento em que o token aparece: o anterior deixa de valer.
+         */
+        LinkContinuar: {
+            /** Link */
+            link: string;
+            /**
+             * Expira Em
+             * Format: date-time
+             */
+            expira_em: string;
+        };
+        /**
          * LinkDocumento
          * @description Caminho relativo à API (ex.: /api + caminho); vale `expira_em_segundos`, uso único.
          */
@@ -4178,6 +4560,13 @@ export interface components {
             pagina: number;
             /** Por Pagina */
             por_pagina: number;
+        };
+        /** ListaLeads */
+        ListaLeads: {
+            /** Itens */
+            itens: components["schemas"]["ItemLead"][];
+            /** Total */
+            total: number;
         };
         /** ListaPares */
         ListaPares: {
@@ -4709,6 +5098,8 @@ export interface components {
             seguradoras: string[];
             bancario: components["schemas"]["Bancario"];
             aceite: components["schemas"]["Aceite-Input"];
+            /** Rascunho Token */
+            rascunho_token?: string | null;
         };
         /** PedidoRobo */
         PedidoRobo: {
@@ -4825,6 +5216,61 @@ export interface components {
             itens: number | null;
             /** Fonte */
             fonte: ("mapa_pdf" | "bi_xlsx" | "premio_aceito_xls" | "api_bradesco") | null;
+        };
+        /**
+         * RascunhoCriado
+         * @description O token sai só aqui; o banco guarda o SHA-256.
+         */
+        RascunhoCriado: {
+            /** Token */
+            token: string;
+        };
+        /** RascunhoCriar */
+        RascunhoCriar: {
+            /** Aviso Versao */
+            aviso_versao: string;
+            /** Aviso Hash */
+            aviso_hash: string;
+            /** Dados */
+            dados: {
+                [key: string]: unknown;
+            };
+        };
+        /** RascunhoDescartar */
+        RascunhoDescartar: {
+            /** Token */
+            token: string;
+        };
+        /** RascunhoLido */
+        RascunhoLido: {
+            /** Etapa Concluida */
+            etapa_concluida: number;
+            contato: components["schemas"]["ContatoRascunho"];
+            /** Dados */
+            dados: {
+                [key: string]: unknown;
+            };
+            /**
+             * Expira Em
+             * Format: date-time
+             */
+            expira_em: string;
+        };
+        /** RascunhoSalvar */
+        RascunhoSalvar: {
+            /** Token */
+            token: string;
+            /** Etapa */
+            etapa: number;
+            /** Dados */
+            dados: {
+                [key: string]: unknown;
+            };
+        };
+        /** RascunhoToken */
+        RascunhoToken: {
+            /** Token */
+            token: string;
         };
         /** Recalcular */
         Recalcular: {
@@ -4958,6 +5404,16 @@ export interface components {
              * Format: uuid
              */
             responsavel_id: string;
+        };
+        /** ResponsavelLead */
+        ResponsavelLead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Nome */
+            nome: string;
         };
         /** ResponsavelOut */
         ResponsavelOut: {
@@ -10973,6 +11429,262 @@ export interface operations {
             };
         };
     };
+    funil_etapas_cadastros_funil_get: {
+        parameters: {
+            query?: {
+                /** @description Data inicial YYYY-MM-DD */
+                de?: string | null;
+                /** @description Data final YYYY-MM-DD */
+                ate?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FunilEtapas"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listar_leads_cadastros_leads_get: {
+        parameters: {
+            query?: {
+                status?: ("a_ligar" | "liguei" | "retomou" | "nao_quer" | "sem_resposta") | null;
+                responsavel_id?: string | null;
+                /** @description CNPJ ou razão social */
+                q?: string | null;
+                pagina?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListaLeads"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    detalhe_lead_cadastros_leads__id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Lead"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    atualizar_lead_cadastros_leads__id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AtualizarLead"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Lead"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    gerar_link_cadastros_leads__id__link_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkContinuar"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     autopreencher_publico_cnpj__cnpj__get: {
         parameters: {
             query?: never;
@@ -11382,6 +12094,322 @@ export interface operations {
             };
             /** @description Request Timeout */
             408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    criar_rascunho_publico_rascunhos_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RascunhoCriar"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RascunhoCriado"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    salvar_rascunho_publico_rascunhos_salvar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RascunhoSalvar"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ler_rascunho_publico_rascunhos_ler_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RascunhoToken"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RascunhoLido"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    descartar_rascunho_publico_rascunhos_descartar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RascunhoDescartar"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    registrar_funil_publico_funil_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Etapa */
+                    etapa: number;
+                    /**
+                     * Acao
+                     * @enum {string}
+                     */
+                    acao: "entrou" | "concluiu" | "saiu";
+                    /** Campo */
+                    campo?: string | null;
+                    /** Segundos */
+                    segundos?: number | null;
+                };
+                "text/plain": {
+                    /** Etapa */
+                    etapa: number;
+                    /**
+                     * Acao
+                     * @enum {string}
+                     */
+                    acao: "entrou" | "concluiu" | "saiu";
+                    /** Campo */
+                    campo?: string | null;
+                    /** Segundos */
+                    segundos?: number | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

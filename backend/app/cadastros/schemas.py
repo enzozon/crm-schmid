@@ -582,3 +582,105 @@ class PedidoEditado(BaseModel):
     """Só os nomes dos campos que mudaram (os mesmos gravados na auditoria)."""
 
     campos_alterados: list[str]
+
+
+# --- spec 020: funil do cadastro e leads ---
+
+StatusLead = Literal["a_ligar", "liguei", "retomou", "nao_quer", "sem_resposta"]
+
+
+class CampoFunil(BaseModel):
+    campo: str
+    total: int
+
+
+class EtapaFunil(BaseModel):
+    etapa: int
+    entrou: int
+    concluiu: int
+    saiu: int
+    taxa_conclusao: float | None = Field(description="% de concluiu sobre entrou, até 100")
+    segundos_medio: float | None
+    faixas: list[int] = Field(
+        description="concluiu por faixa: até 30 s, 2 min, 10 min, 30 min e mais"
+    )
+    ultimos_campos: list[CampoFunil]
+
+
+class EstoqueLeads(BaseModel):
+    """Leads ainda não expurgados, sem filtro de período."""
+
+    total: int
+    por_status: dict[str, int]
+
+
+class FunilEtapas(BaseModel):
+    etapas: list[EtapaFunil]
+    leads: EstoqueLeads
+
+
+class FiltrosLeads(BaseModel):
+    status: StatusLead | None = None
+    responsavel_id: UUID | None = None
+    q: str | None = Field(default=None, max_length=200, description="CNPJ ou razão social")
+    pagina: int = Field(default=1, ge=1, le=10_000)
+
+
+class ResponsavelLead(BaseModel):
+    id: UUID
+    nome: str
+
+
+class ItemLead(BaseModel):
+    id: UUID
+    cnpj: str
+    razao_social: str | None
+    contato_nome: str | None
+    telefone: str | None
+    whatsapp: str | None
+    email: str | None
+    etapa_concluida: int
+    status: StatusLead
+    responsavel: ResponsavelLead | None
+    tentativas: int
+    convertido: bool
+    retomado_em: datetime
+    expira_em_dias: int = Field(description="Dias até o expurgo (0 = vence hoje)")
+
+
+class ListaLeads(BaseModel):
+    itens: list[ItemLead]
+    total: int
+
+
+class HistoricoLead(BaseModel):
+    tipo: Literal["status", "responsavel", "observacao", "link", "retomada", "conversao"]
+    autor: ResponsavelLead | None = Field(description="Nulo = portal")
+    de: str | None
+    para: str | None
+    criado_em: datetime
+
+
+class Lead(ItemLead):
+    """Ficha: `dados` nunca tem chave bancária (a tabela recusa por CHECK)."""
+
+    observacao: str | None
+    dados: dict[str, Any]
+    pedido_id: UUID | None
+    historico: list[HistoricoLead]
+
+
+class AtualizarLead(BaseModel):
+    """Chave ausente não muda; `null` em responsavel_id ou observacao limpa."""
+
+    model_config = ConfigDict(extra="forbid")
+    status: StatusLead | None = None
+    responsavel_id: UUID | None = None
+    observacao: Annotated[str, StringConstraints(max_length=1000)] | None = None
+
+
+class LinkContinuar(BaseModel):
+    """Único momento em que o token aparece: o anterior deixa de valer."""
+
+    link: str
+    expira_em: datetime
