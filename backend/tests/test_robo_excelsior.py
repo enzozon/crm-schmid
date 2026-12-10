@@ -678,3 +678,14 @@ def test_pasta_de_falhas_700_e_retencao(tmp_path: Path) -> None:
     assert pasta == base / "exec-1" and pasta.is_dir()
     assert pasta.stat().st_mode & 0o777 == 0o700 and base.stat().st_mode & 0o777 == 0o700
     assert not velha.exists() and recente.exists()
+
+
+def test_consulta_de_leitura_so_para_consultas_de_cnpj_do_proprio_site() -> None:
+    from app.robos.excelsior import consulta_de_leitura
+
+    site = "excelsior.exemplo"
+    assert consulta_de_leitura("https://excelsior.exemplo/cadastrocorretor/api/existe-cnpj", site)
+    assert consulta_de_leitura("https://excelsior.exemplo/cadastrocorretor/api/susep-cnpj", site)
+    assert not consulta_de_leitura("https://outro.exemplo/cadastrocorretor/api/existe-cnpj", site)
+    assert not consulta_de_leitura("https://excelsior.exemplo/cadastrocorretor/api/cadastro", site)
+    assert not consulta_de_leitura("https://excelsior.exemplo/cadastrocorretor/api/finalizar", site)

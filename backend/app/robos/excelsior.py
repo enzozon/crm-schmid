@@ -569,6 +569,35 @@ def pasta_da_falha(base: Path, execucao_id: str) -> Path:
 _EXECUCAO: ContextVar[uuid.UUID | None] = ContextVar("robo_execucao", default=None)
 
 
+CONSULTAS_DE_LEITURA = ("/api/existe-cnpj", "/api/cartao-cnpj", "/api/susep-cnpj")
+TENTATIVAS_CONSULTA = 3
+
+
+def consulta_de_leitura(url: str, host_do_site: str | None) -> bool:
+    """Consultas de CNPJ do próprio site: só leem, então podem ser repetidas com segurança."""
+    partes = urlparse(url)
+    return (partes.hostname or "").lower() == (host_do_site or "").lower() and partes.path.endswith(
+        CONSULTAS_DE_LEITURA
+    )
+
+
+def repassar_consulta(route: Route) -> None:
+    """Faz a consulta pelo Playwright, fora da pilha de rede do Chromium.
+
+    No WSL (rede "mirrored") o Chromium aborta requisições em voo com net::ERR_NETWORK_CHANGED;
+    reproduzido em 10/12 em todas as tentativas, sempre nas consultas de CNPJ.
+    """
+    for tentativa in range(1, TENTATIVAS_CONSULTA + 1):
+        try:
+            route.fulfill(response=route.fetch())
+            return
+        except PlaywrightError:
+            if tentativa == TENTATIVAS_CONSULTA:
+                route.abort()
+                return
+            time.sleep(2)
+
+
 def preencher_no_navegador(url: str, app_env: str) -> Preencher:
     validar_url(url, app_env)
     host = urlparse(url).hostname
@@ -584,10 +613,12 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
                 def guarda(route: Route) -> None:
                     destino = route.request.url
                     # rastreador de outro host é abortado sem marcar falha; o próprio host passa
-                    if pode_requisitar(destino, app_env) and not rastreador(destino, host):
-                        route.continue_()
-                    else:
+                    if not pode_requisitar(destino, app_env) or rastreador(destino, host):
                         route.abort()
+                    elif consulta_de_leitura(destino, host):
+                        repassar_consulta(route)
+                    else:
+                        route.continue_()
 
                 contexto.route("**/*", guarda)
                 page = contexto.new_page()
