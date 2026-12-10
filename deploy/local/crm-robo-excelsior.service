@@ -13,8 +13,8 @@ WorkingDirectory=@RAIZ@/current/backend
 Environment=PYTHONDONTWRITEBYTECODE=1
 # MIGRATION_DATABASE_URL (crm_owner) e EXCELSIOR_URL; nunca no repositório
 EnvironmentFile=%h/.config/secrets/crm-robo.env
-# no boot o Postgres pode levar minutos recuperando o WAL; falha no ExecStartPre não religa a unit (#217)
-ExecStartPre=/usr/lib/postgresql/16/bin/pg_isready -q -t 600 -h %h/.local/run/postgresql
+# no boot o Postgres pode levar minutos recuperando o WAL e o pg_isready recusa na hora: espera em laço (#217)
+ExecStartPre=/bin/sh -c 'until /usr/lib/postgresql/16/bin/pg_isready -q -h %h/.local/run/postgresql; do sleep 5; done'
 TimeoutStartSec=660
 ExecStart=@RAIZ@/current/backend/.venv/bin/python -m app.robos.excelsior --intervalo 30
 Restart=on-failure
