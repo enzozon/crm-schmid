@@ -1,6 +1,7 @@
 """Relatórios xlsx da base de corretores (spec 011, "Relatórios"), lidos do banco.
 
-Contêm dado real: só gravados em disco (dados-reais/relatorios/), nunca impressos. Rodam como
+Contêm dado real: só gravados em disco, fora do repositório
+(~/dados/ops-base-dados/dados-reais/relatorios/), nunca impressos. Rodam como
 crm_owner (a política dele não filtra tenant: todo SELECT filtra tenant_id).
 """
 

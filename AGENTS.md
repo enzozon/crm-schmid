@@ -4,7 +4,7 @@
 - Banco PostgreSQL 16 com RLS. O app usa `crm_app` (nunca dono, nunca superusuário); migrações usam `crm_owner` (`MIGRATION_DATABASE_URL`).
 - Toda tabela com dados de cliente tem política de RLS e teste que prova o isolamento.
 - Dados pessoais (LGPD): só dados fictícios em testes/fixtures; nunca logar CPF, telefone, e-mail ou documentos sem mascarar.
-- Dados reais de clientes/corretoras nunca entram no repositório nem em prompts. A pasta `dados-reais/` (fora do git) é proibida para agentes.
+- Dados reais de clientes/corretoras nunca entram no repositório nem em prompts. As pastas `dados-reais/` (fora do git) e `~/dados/ops-base-dados/` (dado real da CLI da base de corretores, fora do repositório) são proibidas para agentes.
 
 ## Segredos
 - Nunca leia `.env*` nem `~/.config/secrets/**`. Variáveis vêm do `mise.local.toml` (gerado pelo `wt-db`).
