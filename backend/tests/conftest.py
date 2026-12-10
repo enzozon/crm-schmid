@@ -109,6 +109,8 @@ def publico_engine() -> Iterator[Engine]:
 
 SENHA = "senha-ficticia-123"
 TABELAS_AUTH = (
+    "auditoria_metas, metas_vigencias, metas_programa_datas, metas_seguradora_aliases, "
+    "metas_usuarios, "
     "auditoria_alertas, alertas_comerciais, alertas_limiares, "
     "robo_batimentos, robo_pedidos, robo_canario_execucoes, robo_execucoes,"
     " cadastro_importacao_itens, cadastro_importacoes, pedido_documentos_legados, "
@@ -167,9 +169,12 @@ def criar_usuario(
     ativo: bool = True,
     corretor_id: uuid.UUID | None = None,
     carencia: bool = True,
+    codigo_comercial: str | None = None,
 ) -> uuid.UUID:
     """Grava como crm_owner (política TO crm_owner), como as funções SECURITY DEFINER.
-    carencia: conta existente na ativação do 2FA (7 dias para cadastrar; spec 013)."""
+    carencia: conta existente na ativação do 2FA (7 dias para cadastrar; spec 013).
+    codigo_comercial: grava vínculo de metas ativo com esse código (spec 021a); None = sem
+    vínculo (papel comercial segue responsável válido pela regra de transição)."""
     with owner_engine.begin() as conn:
         usuario: uuid.UUID = conn.execute(
             text(
@@ -194,6 +199,15 @@ def criar_usuario(
                 " WHERE table_name = 'usuarios' AND column_name = 'mfa_carencia_ate'"
             )
         ).first()
+        tem_metas = conn.execute(text("SELECT to_regclass('metas_usuarios') IS NOT NULL")).scalar()
+        if codigo_comercial and tem_metas:
+            conn.execute(
+                text(
+                    "INSERT INTO metas_usuarios (tenant_id, usuario_id, codigo_comercial,"
+                    " comercial_ativo) VALUES (:t, :u, :c, true)"
+                ),
+                {"t": tenant, "u": usuario, "c": codigo_comercial},
+            )
         if carencia and senha and tem_coluna:
             conn.execute(
                 text(

@@ -29,6 +29,7 @@ from app.cadastros.rotas import router as cadastros_router
 from app.corretores.rotas import router as corretores_router
 from app.db import conferir_papeis
 from app.logs import configurar_logs, mascarar, request_id_var
+from app.metas.rotas import router as metas_router
 from app.painel.rotas import router as painel_router
 from app.portal.rotas import router as portal_router
 from app.producao.rotas import router as producao_router
@@ -445,6 +446,7 @@ app.include_router(robos_router)
 app.include_router(portal_router)
 app.include_router(painel_router)
 app.include_router(cadastros_router)
+app.include_router(metas_router)
 app.include_router(publico_router)
 
 

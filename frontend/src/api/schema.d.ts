@@ -206,7 +206,8 @@ export interface paths {
         };
         /**
          * Listar Responsaveis
-         * @description Comerciais ativos (quem pode ser responsável por carteira).
+         * @description Quem pode ser responsável por carteira: ativo, não pendente, não-sistema e com código
+         *     comercial ativo ou, na transição, papel comercial ainda sem vínculo de metas (spec 021a).
          */
         get: operations["listar_responsaveis_usuarios_responsaveis_get"];
         put?: never;
@@ -1840,6 +1841,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/metas/configuracao": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ler Configuracao */
+        get: operations["ler_configuracao_metas_configuracao_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Alterar Configuracao */
+        patch: operations["alterar_configuracao_metas_configuracao_patch"];
+        trace?: never;
+    };
     "/publico/cnpj/{cnpj}": {
         parameters: {
             query?: never;
@@ -2252,6 +2271,27 @@ export interface components {
              * @enum {string}
              */
             severidade: "bad" | "warn";
+        };
+        /** AliasMetas */
+        AliasMetas: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Alias */
+            alias: string;
+            /** Seguradora Codigo */
+            seguradora_codigo: string;
+            /** Do Tenant */
+            do_tenant: boolean;
+        };
+        /** AliasNovo */
+        AliasNovo: {
+            /** Alias */
+            alias: string;
+            /** Seguradora Codigo */
+            seguradora_codigo: string;
         };
         /** AlterarLimiar */
         AlterarLimiar: {
@@ -2818,6 +2858,23 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** Configuracao */
+        Configuracao: {
+            /** Editor */
+            editor: boolean;
+            /** Codigo Comercial */
+            codigo_comercial: string | null;
+            /** Pessoas */
+            pessoas: components["schemas"]["PessoaMetas"][];
+            /** Seguradoras */
+            seguradoras: components["schemas"]["SeguradoraMetas"][];
+            /** Vigencias */
+            vigencias: components["schemas"]["Vigencia"][];
+            /** Aliases */
+            aliases: components["schemas"]["AliasMetas"][];
+            /** Datas */
+            datas: components["schemas"]["DataPrograma"][];
+        };
         /** ConfiguracaoAplicada */
         ConfiguracaoAplicada: {
             /** Ativo */
@@ -2830,6 +2887,39 @@ export interface components {
             janela_meses: number | null;
             /** Marcos Dias */
             marcos_dias: number[] | null;
+        };
+        /**
+         * ConfiguracaoPatch
+         * @description extra=forbid: editor_metas_ponto/codigo_comercial no corpo dão 422.
+         */
+        ConfiguracaoPatch: {
+            /**
+             * Vigencias Novas
+             * @default []
+             */
+            vigencias_novas: components["schemas"]["VigenciaNova"][];
+            /**
+             * Vigencias Encerrar
+             * @default []
+             */
+            vigencias_encerrar: components["schemas"]["VigenciaFim"][];
+            /**
+             * Aliases Novos
+             * @default []
+             */
+            aliases_novos: components["schemas"]["AliasNovo"][];
+            /**
+             * Aliases Remover
+             * @default []
+             */
+            aliases_remover: string[];
+            /**
+             * Datas
+             * @default {}
+             */
+            datas: {
+                [key: string]: string;
+            };
         };
         /** ConfirmarEnvio */
         ConfirmarEnvio: {
@@ -3404,6 +3494,29 @@ export interface components {
             /** Pendencias Documento */
             pendencias_documento: components["schemas"]["PendenciaDocumento"][] | null;
             custo_ia: components["schemas"]["CustoIa"] | null;
+        };
+        /** DataPrograma */
+        DataPrograma: {
+            /**
+             * Chave
+             * @enum {string}
+             */
+            chave: "inicio_programa" | "inicio_ponto" | "referencia_recorrencia";
+            /**
+             * Valor
+             * Format: date
+             */
+            valor: string;
+            /**
+             * Criado Por
+             * Format: uuid
+             */
+            criado_por: string;
+            /**
+             * Criado Em
+             * Format: date-time
+             */
+            criado_em: string;
         };
         /**
          * DecisaoEntrada
@@ -5126,6 +5239,22 @@ export interface components {
             /** Docs Quarentena */
             docs_quarentena: number;
         };
+        /** PessoaMetas */
+        PessoaMetas: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Nome */
+            nome: string;
+            /** Codigo Comercial */
+            codigo_comercial: string | null;
+            /** Comercial Ativo */
+            comercial_ativo: boolean;
+            /** Editor Metas Ponto */
+            editor_metas_ponto: boolean;
+        };
         /** PontoRobo */
         PontoRobo: {
             /**
@@ -5541,6 +5670,13 @@ export interface components {
             /** Ordem */
             ordem: number | null;
         };
+        /** SeguradoraMetas */
+        SeguradoraMetas: {
+            /** Codigo */
+            codigo: string;
+            /** Nome */
+            nome: string;
+        };
         /** SeguradoraReferencias */
         SeguradoraReferencias: {
             /** Codigo */
@@ -5845,6 +5981,86 @@ export interface components {
             tipo: "totp" | "recuperacao";
             /** Codigo */
             codigo: string;
+        };
+        /** Vigencia */
+        Vigencia: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "ponto" | "acumulado" | "produto";
+            /**
+             * Usuario Id
+             * Format: uuid
+             */
+            usuario_id: string;
+            /** Seguradora Codigo */
+            seguradora_codigo: string | null;
+            /** Produto */
+            produto: string | null;
+            /**
+             * Active From
+             * Format: date
+             */
+            active_from: string;
+            /** Active Until */
+            active_until: string | null;
+            /**
+             * Criado Por
+             * Format: uuid
+             */
+            criado_por: string;
+            /**
+             * Criado Em
+             * Format: date-time
+             */
+            criado_em: string;
+            /** Encerrado Por */
+            encerrado_por: string | null;
+            /** Encerrado Em */
+            encerrado_em: string | null;
+        };
+        /** VigenciaFim */
+        VigenciaFim: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Active Until
+             * Format: date
+             */
+            active_until: string;
+        };
+        /** VigenciaNova */
+        VigenciaNova: {
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "ponto" | "acumulado" | "produto";
+            /**
+             * Usuario Id
+             * Format: uuid
+             */
+            usuario_id: string;
+            /** Seguradora Codigo */
+            seguradora_codigo?: string | null;
+            /** Produto */
+            produto?: string | null;
+            /**
+             * Active From
+             * Format: date
+             */
+            active_from: string;
+            /** Active Until */
+            active_until?: string | null;
         };
         /** Vinculo */
         Vinculo: {
@@ -11689,6 +11905,99 @@ export interface operations {
             };
             /** @description Service Unavailable */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ler_configuracao_metas_configuracao_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Configuracao"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    alterar_configuracao_metas_configuracao_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfiguracaoPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Configuracao"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
