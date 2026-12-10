@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
 
@@ -10,7 +10,21 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
-function abrir(codigo: string | null) {
+const VIG_ACUMULADO = {
+  id: 'ffffffff-0000-4000-8000-000000000001',
+  tipo: 'acumulado',
+  usuario_id: 'u-2',
+  seguradora_codigo: 'excelsior',
+  produto: null,
+  active_from: '2026-12-01',
+  active_until: null,
+  criado_por: 'u-1',
+  criado_em: '2026-12-01T12:00:00Z',
+  encerrado_por: null,
+  encerrado_em: null,
+};
+
+function abrir(codigo: string | null, vigencias: unknown[] = [VIG_ACUMULADO]) {
   window.history.replaceState(null, '', '/metas/importar');
   const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input);
@@ -20,8 +34,11 @@ function abrir(codigo: string | null) {
         editor: false,
         codigo_comercial: codigo,
         pessoas: [],
-        seguradoras: [{ codigo: 'excelsior', nome: 'Excelsior' }],
-        vigencias: [],
+        seguradoras: [
+          { codigo: 'excelsior', nome: 'Excelsior' },
+          { codigo: 'outra', nome: 'Outra Seguradora' },
+        ],
+        vigencias,
         aliases: [],
         datas: [],
       });
@@ -65,7 +82,9 @@ describe('Importar vendas (spec 021b)', () => {
 
   it('acumulado manual valida as linhas e envia os produtos como texto', async () => {
     const spy = abrir('C01');
-    fireEvent.change(await screen.findByLabelText('Seguradora do acumulado'), { target: { value: 'excelsior' } });
+    const select = await screen.findByLabelText('Seguradora do acumulado');
+    expect(within(select).queryByRole('option', { name: 'Outra Seguradora' })).not.toBeInTheDocument();
+    fireEvent.change(select, { target: { value: 'excelsior' } });
     fireEvent.change(screen.getByLabelText('Data do corte'), { target: { value: '2026-12-09' } });
     const produtos = screen.getByLabelText('Produtos (um por linha: produto;valor)');
     fireEvent.change(produtos, { target: { value: 'Auto sem valor' } });
@@ -83,5 +102,16 @@ describe('Importar vendas (spec 021b)', () => {
       origem: 'manual',
       total_mapa: null,
     });
+  });
+
+  it('sem vigência de acumulado não lista seguradoras e avisa', async () => {
+    const spy = abrir('C01', [{ ...VIG_ACUMULADO, usuario_id: 'u-3' }]);
+    const select = await screen.findByLabelText('Seguradora do acumulado');
+    expect(within(select).getAllByRole('option')).toHaveLength(1);
+    expect(screen.getByText(/Nenhuma seguradora com acumulado habilitado/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Produtos (um por linha: produto;valor)'), { target: { value: 'Auto;1,00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gerar prévia do acumulado' }));
+    expect(await screen.findByText('Escolha uma seguradora com acumulado habilitado na data do corte.')).toBeInTheDocument();
+    expect(spy.mock.calls.some(([u]) => String(u).endsWith('/metas/acumulados'))).toBe(false);
   });
 });

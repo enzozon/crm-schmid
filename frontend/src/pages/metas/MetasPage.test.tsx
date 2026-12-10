@@ -203,4 +203,21 @@ describe('Telas de metas (spec 021b)', () => {
     expect(within(screen.getByRole('region', { name: 'Comercial Teste' })).getByText('Comissão de metas (mês)')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Nova meta/ })).not.toBeInTheDocument();
   });
+
+  it('erro ao salvar aparece dentro do modal', async () => {
+    window.history.replaceState(null, '', '/metas/equipe');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) return json({ ...EU, id: 'u-1', papel: 'gestor' });
+      if (url.endsWith('/metas/configuracao')) return json(config(true));
+      if (init?.method === 'DELETE') return json({ detail: 'Competência fechada' }, 409);
+      if (url.includes('/metas/equipe')) return json(relatorio([linha('u-2', 'Comercial Teste', 18518)]));
+      return json([]);
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Inativar meta Excelsior de Comercial Teste' }));
+    const dialogo = screen.getByRole('dialog', { name: 'Inativar meta de Comercial Teste' });
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Confirmar' }));
+    expect(await within(dialogo).findByRole('alert')).toHaveTextContent('Competência fechada');
+  });
 });

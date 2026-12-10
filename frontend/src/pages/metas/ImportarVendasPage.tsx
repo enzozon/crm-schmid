@@ -29,7 +29,7 @@ const resumo = (c: Contagens) => `${c.novos} novas, ${c.alterados} alteradas, ${
 
 export function ImportarVendasPage() {
   useDocumentTitle('Importar vendas');
-  const { clearSession } = useAuth();
+  const { clearSession, user } = useAuth();
   const { navigate } = useRouter();
   const [cfg, setCfg] = useState<Configuracao | null>(null);
   const [estado, setEstado] = useState<'carregando' | 'ok' | 'sem-acesso' | 'erro'>('carregando');
@@ -161,6 +161,7 @@ export function ImportarVendasPage() {
           />
           <AcumuladoManual
             seguradoras={cfg.seguradoras}
+            vigencias={cfg.vigencias.filter((v) => v.tipo === 'acumulado' && v.usuario_id === user?.id)}
             enviando={enviando}
             onPrevia={(c) => void gerarPrevia(() => previaAcumulado(c), 'acumulado manual')}
           />
@@ -257,20 +258,32 @@ function ArquivoVendas({
 
 function AcumuladoManual({
   seguradoras,
+  vigencias,
   enviando,
   onPrevia,
 }: {
   seguradoras: Configuracao['seguradoras'];
+  /** vigências de acumulado do próprio comercial */
+  vigencias: Configuracao['vigencias'];
   enviando: boolean;
   onPrevia: (c: Corte) => void;
 }) {
   const [f, setF] = useState({ seguradora: '', data: hojeSP(), produtos: '', origem: 'manual', total: '' });
   const [erro, setErro] = useState<string | null>(null);
+  // Só as seguradoras com acumulado vigente na data do corte; o backend recusa as demais (403).
+  const habilitadas = seguradoras.filter((s) =>
+    vigencias.some(
+      (v) =>
+        v.seguradora_codigo === s.codigo && v.active_from <= f.data && (v.active_until == null || v.active_until >= f.data),
+    ),
+  );
 
   const enviar = (e: FormEvent) => {
     e.preventDefault();
     setErro(null);
-    if (!f.seguradora || !f.data) return setErro('Escolha a seguradora e a data do corte.');
+    if (!f.data) return setErro('Informe a data do corte.');
+    if (!habilitadas.some((s) => s.codigo === f.seguradora))
+      return setErro('Escolha uma seguradora com acumulado habilitado na data do corte.');
     const produtos: Record<string, string> = {};
     for (const linha of f.produtos.split('\n').filter((l) => l.trim())) {
       const i = linha.lastIndexOf(';');
@@ -297,13 +310,18 @@ function AcumuladoManual({
         Saldo acumulado do mês por produto, para as seguradoras com acumulado habilitado na sua configuração. Valores
         negativos (estornos) são aceitos.
       </p>
+      {habilitadas.length === 0 ? (
+        <p className="surface-card-desc" role="status">
+          Nenhuma seguradora com acumulado habilitado para você nesta data. Peça ao editor de metas para habilitar.
+        </p>
+      ) : null}
       <form className="form-stack" onSubmit={enviar} noValidate>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
           <label className="field">
             <span className="field-label">Seguradora do acumulado</span>
             <select className="select" value={f.seguradora} onChange={(e) => setF((v) => ({ ...v, seguradora: e.target.value }))}>
               <option value="">Escolha…</option>
-              {seguradoras.map((s) => (
+              {habilitadas.map((s) => (
                 <option key={s.codigo} value={s.codigo}>
                   {s.nome}
                 </option>

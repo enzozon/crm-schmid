@@ -118,7 +118,11 @@ export function MetasPage({ visao }: { visao: Visao }) {
   };
 
   /** Executa a escrita, avisa e recarrega o relatório; devolve false se falhou. */
-  const executar = async (acao: () => Promise<unknown>, texto: string): Promise<boolean> => {
+  const executar = async (
+    acao: () => Promise<unknown>,
+    texto: string,
+    onErro?: (msg: string) => void,
+  ): Promise<boolean> => {
     setAviso(null);
     try {
       await acao();
@@ -127,6 +131,7 @@ export function MetasPage({ visao }: { visao: Visao }) {
       return true;
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) sair();
+      else if (onErro) onErro(mensagem(e));
       else setAviso({ tipo: 'erro', texto: mensagem(e) });
       return false;
     }
@@ -446,7 +451,7 @@ function Desafios({ linha, editor, onEditar }: { linha: Linha; editor: boolean; 
   );
 }
 
-type Executar = (acao: () => Promise<unknown>, texto: string) => Promise<boolean>;
+type Executar = (acao: () => Promise<unknown>, texto: string, onErro?: (msg: string) => void) => Promise<boolean>;
 
 function EdicaoModal({
   edicao,
@@ -520,7 +525,8 @@ function EdicaoModal({
       }
     }
     setEnviando(true);
-    const ok = await executar(acao, texto);
+    // Erro da API fica dentro do modal; o aviso da página estaria atrás dele.
+    const ok = await executar(acao, texto, setErro);
     setEnviando(false);
     if (ok) onFechar();
   };
@@ -608,13 +614,13 @@ function EdicaoModal({
               </label>
             </>
           )}
-          {erro ? (
-            <p className="field-error" role="alert">
-              {erro}
-            </p>
-          ) : null}
         </form>
       )}
+      {erro ? (
+        <p className="field-error" role="alert">
+          {erro}
+        </p>
+      ) : null}
     </ModalDialog>
   );
 }
