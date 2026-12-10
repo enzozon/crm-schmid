@@ -320,3 +320,44 @@ def test_cli_telegram_teste(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(avisos, "enviar", enviar)
     assert cli.main(["telegram-teste"]) == 0
     assert "crm.tschmid.com.br/robos" in enviados[0]
+
+
+def test_falha_da_coleta_bradesco_grava_diagnostico(
+    equipe: dict[str, Pessoa], owner_engine: Engine, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    vistos: list[Falha] = []
+
+    def falso_diag(falha: Falha, cliente: Any = None) -> Diagnostico:
+        vistos.append(falha)
+        return Diagnostico.model_validate(IA_OK)
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "chave-ficticia")
+    monkeypatch.setattr(diagnostico, "diagnosticar", falso_diag)
+    tenant_id = equipe["gestor"].tenant
+    with owner_engine.begin() as conn:
+        coleta = conn.execute(
+            text(
+                "INSERT INTO coletas_bradesco (tenant_id, situacao, iniciado_em)"
+                " VALUES (:t, 'rodando', now()) RETURNING id"
+            ),
+            {"t": tenant_id},
+        ).scalar_one()
+    resumo, pagina = tmp_path / "resumo.json", tmp_path / "pagina.html"
+    resumo.write_text("{}", encoding="utf-8")
+    pagina.write_text(PAGINA, encoding="utf-8")
+    base = ["coleta-finalizar", "--tenant", str(tenant_id), "--id", str(coleta), "--situacao"]
+    resto = ["--resumo", str(resumo), "--codigo", "seletor", "--passo", "mapa"]
+    assert cli.main([*base, "erro", *resto, "--pagina", str(pagina)]) == 0
+
+    [falha] = vistos
+    assert (falha.passo, falha.codigo) == ("mapa", "seletor")
+    assert not [d for d in DADOS if d in falha.retrato] and "btnProximo" in falha.retrato
+    with owner_engine.begin() as conn:
+        passo, causa = conn.execute(
+            text("SELECT passo, diagnostico->>'causa' FROM coletas_bradesco WHERE id=:id"),
+            {"id": coleta},
+        ).one()
+    assert (passo, causa) == ("mapa", "layout_mudou")
+    detalhe = interno(equipe["gestor"]).get(f"/robos/erros/coleta/{coleta}").json()
+    assert detalhe["passo"] == "mapa" and detalhe["diagnostico"]["causa"] == "layout_mudou"
+    assert interno(equipe["gestor_t2"]).get(f"/robos/erros/coleta/{coleta}").status_code == 404

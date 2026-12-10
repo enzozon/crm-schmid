@@ -43,7 +43,7 @@ from uuid import UUID
 
 import httpx
 from fastapi import HTTPException
-from sqlalchemy import Connection, create_engine, text
+from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
@@ -74,6 +74,8 @@ from app.producao.schemas import (
 )
 from app.robos.batimento import bater, proxima_do_timer
 from app.robos.catalogo import CATALOGO
+from app.robos.diagnostico import Falha, diagnosticar_execucao
+from app.robos.saneador import retrato
 from app.settings import get_settings
 
 
@@ -314,12 +316,29 @@ class _ResumoColetaArquivo(Entrada):
     resumo: ResumoColeta
 
 
+def _diagnosticar_coleta(
+    engine: Engine, id_coleta: UUID, codigo: str, passo: str, html: Path
+) -> None:
+    """Spec 022, regra 4: só o retrato saneado da aba que falhou vai para a IA; nunca levanta."""
+    try:
+        conteudo = html.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return
+    diagnosticar_execucao(
+        engine,
+        id_coleta,
+        Falha(passo, codigo, retrato(conteudo, com_texto=False)),
+        tabela="coletas_bradesco",
+    )
+
+
 def coleta_cli(
     tenant: UUID,
     agenda: bool = False,
     *,
     finalizar: tuple[UUID, str, Path] | None = None,
     codigo_erro: str | None = None,
+    pagina: tuple[str, Path] | None = None,
 ) -> int:
     url = get_settings().migration_database_url
     if not url:
@@ -361,8 +380,12 @@ def coleta_cli(
                 if concluida is None:
                     print("Coleta em andamento não encontrada.", file=sys.stderr)
                     return 1
-                return 0
-            codigo, iniciada = coleta_iniciar(db, tenant, agenda)
+            else:
+                codigo, iniciada = coleta_iniciar(db, tenant, agenda)
+        if finalizar is not None:
+            if pagina is not None and finalizar[1] == "erro":
+                _diagnosticar_coleta(engine, finalizar[0], codigo_erro or "coletor", *pagina)
+            return 0
     except DBAPIError:
         print("Falha de banco na coleta.", file=sys.stderr)
         return 1
@@ -998,6 +1021,12 @@ ROTINAS = {
 }
 
 
+def _passo(valor: str) -> str:
+    if not re.fullmatch(r"[a-z0-9_]{1,40}", valor):
+        raise argparse.ArgumentTypeError("passo inválido")
+    return valor
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     comandos = parser.add_subparsers(dest="comando", required=True)
@@ -1040,6 +1069,8 @@ def main(argv: list[str] | None = None) -> int:
     finalizar.add_argument(
         "--codigo", choices=[c for c, v in CATALOGO.items() if v.robo == "bradesco"]
     )
+    finalizar.add_argument("--passo", type=_passo, default="coletor")
+    finalizar.add_argument("--pagina", type=Path, help="HTML da aba que falhou (diagnóstico IA)")
     comandos.add_parser("telegram-teste", help="manda uma mensagem de teste no Telegram")
     catalogo = comandos.add_parser("catalogo", help="consulta a orientação para um código")
     catalogo.add_argument("codigo", choices=CATALOGO)
@@ -1185,7 +1216,10 @@ def main(argv: list[str] | None = None) -> int:
         return coleta_cli(args.tenant, args.agenda)
     if args.comando == "coleta-finalizar":
         return coleta_cli(
-            args.tenant, finalizar=(args.id, args.situacao, args.resumo), codigo_erro=args.codigo
+            args.tenant,
+            finalizar=(args.id, args.situacao, args.resumo),
+            codigo_erro=args.codigo,
+            pagina=(args.passo, args.pagina) if args.pagina else None,
         )
     if args.comando == "resetar-2fa":
         return resetar_2fa(args.email)

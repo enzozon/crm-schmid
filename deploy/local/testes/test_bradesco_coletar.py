@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib.util
+import json
 import os
 import sys
 import time
@@ -192,3 +193,27 @@ def test_limpar_prints_apaga_so_os_antigos(tmp_path: Path) -> None:
     bc.limpar_prints(agora)
     assert not velha.exists()
     assert nova.exists()
+
+
+def test_falha_guarda_a_pagina_para_o_diagnostico(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class ComHtml(PaginaFalsa):
+        async def content(self) -> str:
+            return "<html><button id='x'>Baixar</button></html>"
+
+    async def coletar(_fontes: set[str], tentativas: dict[str, int]) -> dict[str, object]:
+        tentativas["mapa"] = 1
+        await bc.guardar_pagina(ComHtml())
+        raise RuntimeError("tabela do Mapa não encontrada")
+
+    monkeypatch.setattr(bc, "PAGINA", None)
+    monkeypatch.setattr(bc, "coletar", coletar)
+    monkeypatch.setattr(sys, "argv", ["bradesco_coletar.py"])
+    assert bc.main() == 1
+    saida = json.loads(capsys.readouterr().out)
+    assert saida["passo"] == "mapa"
+    pagina = Path(saida["pagina"])
+    assert pagina.parent.parent == tmp_path / "robo-falhas"
+    assert pagina.read_text(encoding="utf-8").startswith("<html>")
+    assert pagina.stat().st_mode & 0o777 == 0o600

@@ -93,6 +93,7 @@ case "$cmd" in
       case "$1" in
         --resumo) resumo_arq=$2; shift 2 ;;
         --situacao) situacao=$2; shift 2 ;;
+        --passo | --pagina) printf '%s %s\n' "$1" "$2" >> "$CENARIO/ia.log"; shift 2 ;;
         *) shift ;;
       esac
     done
@@ -191,6 +192,19 @@ executar_cenario "erro_mascarado"
 [[ "$rc" -eq 0 ]] || falhar "erro_mascarado: esperava rc=0, obteve $rc"
 assert_finalizou_com "$TMP_BASE/erro_mascarado" erro
 assert_sem_dado_pessoal "$TMP_BASE/erro_mascarado"
+
+# 3b. Erro com a aba guardada: passo e página vão ao diagnóstico por IA e o HTML é apagado
+pagina_ia="$TMP_BASE/erro_pagina/falhas/bradesco-2026-12-10/pagina-101010.html"
+preparar_cenario "erro_pagina" \
+  "{\"situacao\": \"erro\", \"arquivos\": [], \"erro\": \"tabela do Mapa não encontrada\", \"passo\": \"mapa\", \"pagina\": \"$pagina_ia\"}" 0
+mkdir -p "$(dirname "$pagina_ia")" && printf '<html></html>' > "$pagina_ia"
+executar_cenario "erro_pagina"
+[[ "$rc" -eq 0 ]] || falhar "erro_pagina: esperava rc=0, obteve $rc"
+assert_finalizou_com "$TMP_BASE/erro_pagina" erro
+[[ "$(cat "$TMP_BASE/erro_pagina/ia.log")" == "--passo mapa"$'\n'"--pagina $pagina_ia" ]] \
+  || falhar "erro_pagina: passo/página não chegaram ao coleta-finalizar"
+[[ ! -e "$pagina_ia" ]] || falhar "erro_pagina: o HTML bruto não foi apagado"
+[[ ! -e "$TMP_BASE/erro_mascarado/ia.log" ]] || falhar "erro sem página não pede diagnóstico"
 
 # 4. Caminho feliz: situacao ok com arquivo válido
 preparar_cenario "sucesso" \

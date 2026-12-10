@@ -254,11 +254,10 @@ def detalhe(origem: Origem, id: str, db: DbDep, _usuario: Leitor) -> DetalheErro
         raise HTTPException(404, "Erro não encontrado")
     guia = orientacao(row["codigo"], row["robo"])
     seletores = row["seletores_falhos"]
-    ia = None
-    if origem == "execucao":
-        ia = db.execute(
-            text("SELECT passo, diagnostico FROM robos_diagnosticos() WHERE id=:id"), {"id": id}
-        ).one_or_none()
+    ia = db.execute(
+        text("SELECT passo, diagnostico FROM robos_diagnosticos() WHERE origem=:origem AND id=:id"),
+        {"origem": origem, "id": id},
+    ).one_or_none()
     return DetalheErro.model_validate(
         {
             **row,

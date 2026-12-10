@@ -8,9 +8,8 @@ Custo: 1 chamada por execução que falhou (diagnostico IS NULL) e no máximo TE
 (fuso de São Paulo), contadas no banco. Sem ANTHROPIC_API_KEY, ou com erro da API, devolve None
 e o robô segue igual. O prompt e a resposta nunca vão para o log.
 
-TODO(t208): a coleta do Bradesco ainda não tem coletas_bradesco.diagnostico; quando a t208
-estiver na main, o bradesco_coletar.py monta Falha(passo, codigo, retrato(html, None)) e chama
-diagnosticar() (sem banco) e grava o resultado na coleta, respeitando reservar()/TETO_DIA.
+Bradesco: o coletor guarda o HTML da aba que falhou e o `cli coleta-finalizar --pagina` saneia
+e chama diagnosticar_execucao(..., tabela="coletas_bradesco"); o teto do dia soma as duas tabelas.
 """
 
 import json
@@ -144,44 +143,62 @@ def diagnosticar(falha: Falha, cliente: httpx.Client | None = None) -> Diagnosti
     return diagnostico
 
 
-RESERVAR = text("""
-    UPDATE robo_execucoes SET diagnostico = jsonb_build_object('estado', 'chamando', 'em', now())
+Tabela = Literal["robo_execucoes", "coletas_bradesco"]
+_HOJE = """(SELECT count(*) FROM {t} WHERE diagnostico IS NOT NULL
+              AND (diagnostico->>'em')::timestamptz
+                  >= date_trunc('day', now() AT TIME ZONE 'America/Sao_Paulo')
+                     AT TIME ZONE 'America/Sao_Paulo')"""
+RESERVAR = (
+    """
+    UPDATE {t} SET diagnostico = jsonb_build_object('estado', 'chamando', 'em', now())
      WHERE id = :id AND diagnostico IS NULL
-       AND (SELECT count(*) FROM robo_execucoes
-             WHERE diagnostico IS NOT NULL
-               AND (diagnostico->>'em')::timestamptz
-                   >= date_trunc('day', now() AT TIME ZONE 'America/Sao_Paulo')
-                      AT TIME ZONE 'America/Sao_Paulo') < :teto
+       AND """
+    + _HOJE.format(t="robo_execucoes")
+    + " + "
+    + _HOJE.format(t="coletas_bradesco")
+    + """
+           < :teto
     RETURNING id
-""")
+"""
+)
 
 
-def reservar(engine: Engine, execucao_id: uuid.UUID, passo: str) -> bool:
+def reservar(
+    engine: Engine, execucao_id: uuid.UUID, passo: str, tabela: Tabela = "robo_execucoes"
+) -> bool:
     """Grava o passo e reserva a chamada (1 por execução, TETO_DIA por dia, em COMMIT próprio)."""
+    assert tabela in ("robo_execucoes", "coletas_bradesco")  # nome vai no SQL
     with Session(engine) as db, db.begin():
         db.execute(text("SELECT pg_advisory_xact_lock(hashtext('robo_diagnostico'))"))
         db.execute(
-            text("UPDATE robo_execucoes SET passo = :passo WHERE id = :id"),
+            text(f"UPDATE {tabela} SET passo = :passo WHERE id = :id"),
             {"id": execucao_id, "passo": passo},
         )
         if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
             return False
-        return db.execute(RESERVAR, {"id": execucao_id, "teto": TETO_DIA}).first() is not None
+        reserva = db.execute(
+            text(RESERVAR.format(t=tabela)), {"id": execucao_id, "teto": TETO_DIA}
+        ).first()
+        return reserva is not None
 
 
 def diagnosticar_execucao(
-    engine: Engine, execucao_id: uuid.UUID, falha: Falha, cliente: httpx.Client | None = None
+    engine: Engine,
+    execucao_id: uuid.UUID,
+    falha: Falha,
+    cliente: httpx.Client | None = None,
+    tabela: Tabela = "robo_execucoes",
 ) -> Diagnostico | None:
-    """Falha final de uma execução do Excelsior: grava passo e diagnóstico; nunca levanta."""
+    """Falha final de um robô (execução ou coleta): grava passo e diagnóstico; nunca levanta."""
     try:
-        if not reservar(engine, execucao_id, falha.passo):
+        if not reservar(engine, execucao_id, falha.passo, tabela):
             return None
         diagnostico = diagnosticar(falha, cliente)
         dados = {**diagnostico.model_dump(), "estado": "ok"} if diagnostico else {"estado": "erro"}
         with Session(engine) as db, db.begin():
             db.execute(
                 text(
-                    "UPDATE robo_execucoes SET diagnostico = CAST(:d AS jsonb)"
+                    f"UPDATE {tabela} SET diagnostico = CAST(:d AS jsonb)"
                     " || jsonb_build_object('em', diagnostico->'em') WHERE id = :id"
                 ),
                 {"id": execucao_id, "d": json.dumps(dados)},

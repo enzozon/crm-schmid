@@ -291,6 +291,17 @@ else
 fi
 codigo_args=()
 [[ "$motivo" == ok ]] || codigo_args=(--codigo "$motivo")
+# spec 022: a aba que falhou vai saneada para o diagnóstico por IA; o HTML bruto é apagado depois
+pagina=""
+if [[ "$final" == erro ]]; then
+  pagina=$(jq -r '.pagina // ""' <<< "$saida" 2> /dev/null) || pagina=""
+  passo=$(jq -r '.passo // ""' <<< "$saida" 2> /dev/null) || passo=""
+  [[ "$pagina" == */bradesco-*/pagina-*.html ]] || pagina="" # só o arquivo que o coletor gravou
+  if [[ -f "$pagina" && "$passo" =~ ^[a-z0-9_]{1,40}$ ]]; then
+    codigo_args+=(--passo "$passo" --pagina "$pagina")
+  fi
+fi
 cli coleta-finalizar --tenant "$tenant" --id "$coleta" --situacao "$final" --resumo "$resumo" "${codigo_args[@]}"
 finalizada=1
+if [[ -n "$pagina" ]]; then rm -f "$pagina"; fi
 info "coleta $coleta: $final"

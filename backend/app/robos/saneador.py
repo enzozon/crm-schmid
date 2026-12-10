@@ -6,6 +6,7 @@ title) e o texto de títulos, botões e labels. Fica de fora:
 - todo texto ou rótulo com dígito, "@" ou que contenha uma string do snapshot do par;
 - id, name e classe com 3+ dígitos seguidos, "@" ou string do snapshot;
 - script, style, svg, head e todo o resto do texto da página. Sem screenshot.
+Com com_texto=False (Bradesco, sem snapshot para filtrar nomes) nenhum texto nem rótulo entra.
 """
 
 import re
@@ -69,9 +70,10 @@ def nome_ok(valor: str, proibido: Iterable[str]) -> bool:
 
 
 class _Retrato(HTMLParser):
-    def __init__(self, proibido: set[str]) -> None:
+    def __init__(self, proibido: set[str], com_texto: bool = True) -> None:
         super().__init__(convert_charrefs=True)
         self.proibido = proibido
+        self.com_texto = com_texto
         self.linhas: list[list[str]] = []
         self.profundidade = 0
         self.ignorando = 0  # dentro de script/style/select...
@@ -93,13 +95,13 @@ class _Retrato(HTMLParser):
         classes = [c for c in a.get("class", "").split() if nome_ok(c, self.proibido)]
         if classes:
             partes.append(f'class="{" ".join(classes[:6])}"')
-        for chave in ("role", "type", *ROTULOS):
+        for chave in ("role", "type", *(ROTULOS if self.com_texto else ())):
             if a.get(chave) and texto_ok(a[chave], self.proibido):
                 partes.append(f'{chave}="{" ".join(a[chave].split())[:80]}"')
         if tag in ESTRUTURA or len(partes) > 1:
             linha = ["  " * min(self.profundidade, 20) + "<" + " ".join(partes) + ">"]
             self.linhas.append(linha)
-            if tag in COM_TEXTO:
+            if tag in COM_TEXTO and self.com_texto:
                 self.capturas.append((tag, linha, []))
         if tag in VALORES:
             self.ignorando = 1  # o conteúdo deles é valor: nunca entra
@@ -125,9 +127,9 @@ class _Retrato(HTMLParser):
             self.capturas[-1][2].append(data)
 
 
-def retrato(html: str, snapshot: Any = None, limite: int = LIMITE) -> str:
+def retrato(html: str, snapshot: Any = None, limite: int = LIMITE, com_texto: bool = True) -> str:
     """Árvore resumida da página, uma linha por elemento, cortada em `limite` caracteres."""
-    leitor = _Retrato(proibidos(snapshot))
+    leitor = _Retrato(proibidos(snapshot), com_texto)
     leitor.feed(html)
     leitor.close()
     saida = "\n".join("".join(linha) for linha in leitor.linhas)

@@ -113,6 +113,24 @@ async def guardar_print(pg: Page) -> None:
         pass
 
 
+PAGINA: Path | None = None  # HTML da aba que falhou: o wrapper passa ao diagnóstico por IA e apaga
+
+
+async def guardar_pagina(pg: Page) -> None:
+    """Spec 022: HTML bruto fica local (0600); só o retrato saneado pelo CRM vai para a IA."""
+    global PAGINA
+    try:
+        FALHAS.mkdir(mode=0o700, parents=True, exist_ok=True)
+        pasta = FALHAS / f"bradesco-{date.today().isoformat()}"
+        pasta.mkdir(mode=0o700, exist_ok=True)
+        destino = pasta / f"pagina-{time.strftime('%H%M%S')}.html"
+        destino.touch(mode=0o600)
+        destino.write_text(await pg.content(), encoding="utf-8")
+        PAGINA = destino
+    except Exception:  # o diagnóstico só ajuda a entender; nunca derruba a coleta
+        pass
+
+
 SO_CONFERIR = False  # --so-conferir: só confere a sessão, nunca submete o login
 
 
@@ -483,7 +501,11 @@ async def _na_aba[T](
         except PrecisaLogin:
             manter_aberta = login_aberto  # a tela de login/2FA fica aberta para o usuário
             raise
-        return await acao(pg)
+        try:
+            return await acao(pg)
+        except Exception:
+            await guardar_pagina(pg)
+            raise
     finally:
         if not manter_aberta:
             with suppress(Exception):  # aba já fechada não esconde o erro original
@@ -537,6 +559,9 @@ def main() -> int:
         resultado["motivo"] = erro.motivo
     except Exception as erro:  # o wrapper registra a falha na coleta
         resultado = {"situacao": "erro", "arquivos": [], "erro": str(erro)[:300]}
+        resultado["passo"] = next(reversed(tentativas), "coletor")
+        if PAGINA is not None:
+            resultado["pagina"] = str(PAGINA)
     resultado["tentativas"] = tentativas
     print(json.dumps(resultado, ensure_ascii=False))
     return 0 if resultado["situacao"] == "ok" else 1
