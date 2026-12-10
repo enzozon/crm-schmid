@@ -1459,3 +1459,7 @@ Specs do módulo.
 - [017j · Robo excelsior finalizar](../specs/017j-robo-excelsior-finalizar.md)
 - [017k · Dashboard cadastro](../specs/017k-dashboard-cadastro.md)
 - [017m · Editar pedido](../specs/017m-editar-pedido.md)
+
+### GET /cadastros/acompanhamento
+
+Lista os pares visíveis ao usuário com totais por seguradora e os comerciais disponíveis para filtro. Aceita os filtros da lista de pares, a página e o identificador do comercial.

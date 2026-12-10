@@ -6,6 +6,15 @@
 # shellcheck source=comum.sh source-path=SCRIPTDIR
 . "$(dirname "$0")/comum.sh"
 
+batimento_backup() (
+  local codigo=$1 resultado=ok
+  ((codigo == 0)) || resultado=erro
+  carrega_env_migracao
+  cd "$RAIZ/current/backend"
+  .venv/bin/python -m app.cli robo-bater backup "$resultado"
+)
+trap 'batimento_backup "$?" || info "batimento do backup indisponível"' EXIT
+
 valida_banco "$BANCO"
 ferramentas
 postgres_no_ar

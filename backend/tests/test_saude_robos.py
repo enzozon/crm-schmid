@@ -1,0 +1,210 @@
+"""Spec 019. Sessões e dados fictícios, canário sem acesso à rede."""
+
+import ast
+import re
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from sqlalchemy import Engine, text
+
+from app.robos import canario, excelsior
+from app.robos.batimento import bater
+from app.robos.catalogo import CATALOGO
+from tests.test_producao_db import Pessoa, entrar
+from tests.test_producao_db import equipe as equipe
+from tests.test_publico_documentos import interno
+from tests.test_publico_pedido import portal as portal
+from tests.test_publico_pedido import siteverify as siteverify
+from tests.test_publico_pedido import tenant as tenant
+from tests.test_publico_pedido import zera_limites as zera_limites
+from tests.test_robo_excelsior import par as par
+
+RAIZ = Path(__file__).resolve().parents[2]
+
+
+def test_catalogo_cobre_paradas_e_categorias() -> None:
+    codigos = set()
+    for nome in ("excelsior", "finalizar"):
+        arvore = ast.parse((RAIZ / f"backend/app/robos/{nome}.py").read_text())
+        for no in ast.walk(arvore):
+            if isinstance(no, ast.Call) and isinstance(no.func, ast.Name):
+                if no.func.id == "_avancar":  # repassa o motivo para Parada
+                    codigos.add(no.args[-1].value)  # type: ignore[attr-defined]
+                elif no.func.id in ("Parada", "Indeterminado"):
+                    codigo = no.args[-1]
+                    if isinstance(codigo, ast.Name) and codigo.id == "motivo":
+                        continue  # só dentro de _avancar, coberto acima
+                    assert isinstance(codigo, ast.Constant)
+                    codigos.add(codigo.value)
+    shell = (RAIZ / "deploy/local/bradesco.sh").read_text()
+    codigos.update(re.findall(r"(?:\) echo |motivo=|abrir_issue )([a-z_]+)", shell))
+    codigos.discard("ok")
+    assert codigos - set(CATALOGO) == set()
+
+
+def test_estado_e_limites(
+    owner_engine: Engine, equipe: dict[str, Pessoa], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gestor = interno(equipe["gestor"])
+    assert all(c["estado"] == "sem_dados" for c in gestor.get("/robos").json())
+    monkeypatch.setenv("EXCELSIOR_URL", "http://127.0.0.1:8001/index.html")
+    assert excelsior.main(["--uma-vez"]) == 0
+    proxima = datetime.now(UTC) + timedelta(hours=1)
+    bater(owner_engine, "bradesco", "ok", proxima)
+    bater(owner_engine, "canario", "ok", proxima - timedelta(hours=1, minutes=11))
+    bater(owner_engine, "backup", "erro", proxima)
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE robo_batimentos SET ultimo_em=now()-interval '27h' WHERE robo='bradesco'")
+        )
+    cards = {c["robo"]: c for c in gestor.get("/robos").json()}
+    assert cards["excelsior"]["estado"] == "no_ar"
+    assert datetime.now(UTC) - datetime.fromisoformat(cards["excelsior"]["ultimo_batimento"]) < (
+        timedelta(minutes=1)
+    )
+    assert cards["excelsior"]["proxima_execucao"] is None
+    assert cards["canario"]["estado"] == cards["bradesco"]["estado"] == "parado"
+    assert cards["backup"]["estado"] == "com_erro"
+    assert cards["backup"]["taxa_7d"] is None
+    assert datetime.fromisoformat(cards["backup"]["proxima_execucao"]) == proxima
+
+
+def test_taxas_detalhe_e_isolamento(
+    par: str, equipe: dict[str, Pessoa], owner_engine: Engine
+) -> None:
+    gestor = interno(equipe["gestor"])
+    outro = interno(equipe["gestor_t2"])
+    with owner_engine.begin() as conn:
+        params = {"t": equipe["gestor"].tenant, "par": par}
+        conn.execute(
+            text("""
+            INSERT INTO robo_execucoes(tenant_id,par_id,situacao,previa,dados_sha256,previa_sha256,
+                                       config_versao,expira_em)
+            SELECT :t,:par,'previa_pronta','[]',sha256('a'),sha256('b'),1,now()
+            FROM generate_series(1,3)
+        """),
+            params,
+        )
+        for codigo in ["tela", "telefone_ausente", "telefone_ausente", "banco_nao_encontrado"]:
+            conn.execute(
+                text(
+                    "INSERT INTO robo_execucoes(tenant_id,par_id,situacao,motivo) "
+                    "VALUES (:t,:par,'revisao_manual',:codigo)"
+                ),
+                {**params, "codigo": codigo},
+            )
+    cartao = next(c for c in gestor.get("/robos").json() if c["robo"] == "excelsior")
+    assert cartao["taxa_7d"] == cartao["taxa_30d"] == 75
+    erros = gestor.get("/robos/erros?tipo=dado").json()["itens"]
+    banco = next(e for e in erros if e["codigo"] == "banco_nao_encontrado")
+    caminho = "/robos/erros/execucao/" + banco["id"]
+    detalhe = gestor.get(caminho).json()
+    assert detalhe["como_corrigir"] == CATALOGO["banco_nao_encontrado"].como_corrigir
+    assert detalhe["o_que_aconteceu"] == CATALOGO["banco_nao_encontrado"].o_que_aconteceu
+    assert detalhe["par_id"] == par
+    assert len(gestor.get("/robos/erros").json()["itens"]) == 1
+    assert outro.get("/robos/erros?tipo=dado").json()["itens"] == []
+    assert outro.get(caminho).status_code == 404
+
+
+def test_pedidos_consumo_expiracao_rls(
+    owner_engine: Engine, app_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    gestor = interno(equipe["gestor"])
+    outro = interno(equipe["gestor_t2"])
+    url = "/robos/canario/pedidos"
+    assert outro.post(url).status_code == 423
+    assert gestor.post("/robos/excelsior/pedidos").status_code == 404
+    with ThreadPoolExecutor(2) as pool:
+        respostas = list(pool.map(lambda _: interno(equipe["gestor"]).post(url), range(2)))
+    assert sorted(r.status_code for r in respostas) == [202, 409]
+    with app_engine.begin() as conn:
+        entrar(conn, equipe["gestor_t2"])
+        assert conn.execute(text("SELECT id FROM robo_pedidos")).first() is None
+    with owner_engine.begin() as conn:
+        a = conn.execute(
+            text(
+                "SELECT tenant_id,usuario_id,seguradora FROM auditoria_cadastro "
+                "WHERE acao='robo_pedir'"
+            )
+        ).one()
+        assert tuple(a) == (equipe["gestor"].tenant, equipe["gestor"].id, "canario")
+    assert canario.consumir_pedido(owner_engine, lambda: ["#documento"])
+    assert not canario.consumir_pedido(owner_engine, lambda: [])
+    cartao = next(c for c in gestor.get("/robos").json() if c["robo"] == "canario")
+    assert cartao["estado"] == "com_erro" and not cartao["pedido_pendente"]
+    assert gestor.post(url).status_code == 202
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE robo_pedidos SET criado_em=now()-interval '16min' WHERE situacao='pendente'"
+            )
+        )
+    erros = gestor.get("/robos/erros").json()["itens"]
+    assert {e["codigo"] for e in erros} == {"pedido_expirado", "canario_etapa1"}
+    assert outro.get("/robos/erros").json()["itens"] == []
+    assert gestor.post(url).status_code == 202
+
+
+def test_bradesco_paginacao_sem_texto_livre(
+    owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    gestor = interno(equipe["gestor"])
+    assert gestor.post("/robos/bradesco/pedidos").status_code == 202
+    assert gestor.post("/producao/coletas").status_code == 409
+    assert gestor.post("/robos/bradesco/pedidos").status_code == 409
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("""
+            INSERT INTO coletas_bradesco (tenant_id,situacao,resumo)
+            SELECT :t,'erro','{"erro":"MARCADOR PRIVADO","codigo":"MARCADOR PRIVADO"}'
+            FROM generate_series(1,51)
+        """),
+            {"t": equipe["gestor"].tenant},
+        )
+        conn.execute(
+            text("""
+            INSERT INTO robo_canario_execucoes
+            (tenant_id,seguradora,situacao,etapa1_ok,fixtures_ok,seletores_falhos,erro_resumo)
+            VALUES (:t,'excelsior','falha',false,true,ARRAY['#documento','MARCADOR PRIVADO'],
+                    'MARCADOR PRIVADO')
+        """),
+            {"t": equipe["gestor"].tenant},
+        )
+    pagina = gestor.get("/robos/erros", params={"robo": "bradesco"}).json()
+    assert len(pagina["itens"]) == 50
+    prox = gestor.get(
+        "/robos/erros", params={"robo": "bradesco", "cursor": pagina["proximo"]}
+    ).json()
+    assert len(prox["itens"]) == 1 and prox["proximo"] is None
+    assert prox["itens"][0]["id"] not in {e["id"] for e in pagina["itens"]}
+    for robo in ("canario", "bradesco"):
+        lista = gestor.get("/robos/erros", params={"robo": robo})
+        item = lista.json()["itens"][0]
+        detalhe = gestor.get(f"/robos/erros/{item['origem']}/{item['id']}")
+        assert detalhe.status_code == 200 and "MARCADOR" not in lista.text + detalhe.text
+    assert interno(equipe["gestor_t2"]).get("/robos/erros").json()["itens"] == []
+    assert gestor.get("/robos/erros?dias=31").status_code == 422
+    assert gestor.get("/robos/erros?cursor=ruim").status_code == 422
+
+
+def test_permissoes(equipe: dict[str, Pessoa], app_engine: Engine) -> None:
+    for papel in ("administrativo", "comercial"):
+        client = interno(equipe[papel])
+        for caminho in ("/robos", "/robos/erros"):
+            assert client.get(caminho).status_code == (200 if papel == "administrativo" else 403)
+        assert client.get("/robos/catalogo").status_code == 200
+        for robo in ("bradesco", "canario"):
+            assert client.post(f"/robos/{robo}/pedidos").status_code == 403
+    with app_engine.begin() as conn:
+        entrar(conn, equipe["comercial"])
+        assert conn.execute(text("SELECT * FROM robos_saude()")).first() is None
+        assert not conn.execute(
+            text(
+                "SELECT has_table_privilege('robo_batimentos','SELECT') "
+                "OR has_function_privilege('robo_bater(text,text,timestamptz)',"
+                "'EXECUTE')"
+            )
+        ).scalar_one()

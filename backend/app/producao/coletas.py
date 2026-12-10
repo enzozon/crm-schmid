@@ -16,7 +16,7 @@ _leitura = exige_papel("gestor", "administrativo")
 
 _SELECAO = """
     SELECT c.id, c.situacao, u.nome AS pedido_por_nome,
-           c.criado_em, c.iniciado_em, c.concluido_em, c.resumo
+           c.criado_em, c.iniciado_em, c.concluido_em, c.resumo - 'codigo' AS resumo
       FROM coletas_bradesco c
       LEFT JOIN usuarios u ON (u.tenant_id, u.id) = (c.tenant_id, c.pedido_por)
 """

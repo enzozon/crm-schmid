@@ -1,0 +1,271 @@
+from datetime import datetime, timedelta
+from typing import Annotated, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from pydantic import BaseModel
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm import Session
+
+from app.auth.deps import DbDep, UsuarioAtual, exige_papel
+from app.producao.coletas import GestorDep, pedir_coleta
+from app.robos.canario import ETAPA1, ETAPAS_2_3
+from app.robos.catalogo import CATALOGO, Orientacao, Robo, Tipo
+
+router = APIRouter(prefix="/robos", tags=["robos"], responses={401: {}, 403: {}})
+Leitor = Annotated[UsuarioAtual, Depends(exige_papel("gestor", "administrativo"))]
+Origem = Literal["canario", "execucao", "pedido", "coleta"]
+Estado = Literal["no_ar", "parado", "sem_dados", "com_erro"]
+LIMITES: dict[Robo, timedelta] = {
+    "excelsior": timedelta(minutes=5),
+    "bradesco": timedelta(hours=26),
+    "canario": timedelta(hours=26),
+    "backup": timedelta(hours=26),
+}
+
+
+class UltimoErro(BaseModel):
+    codigo: str
+    em: datetime
+
+
+class Cartao(BaseModel):
+    robo: Robo
+    estado: Estado
+    ultimo_batimento: datetime | None
+    ultima_execucao: datetime | None
+    proxima_execucao: datetime | None
+    taxa_7d: float | None
+    taxa_30d: float | None
+    ultimo_erro: UltimoErro | None
+    acionavel: bool
+    pedido_pendente: bool
+
+
+class ErroRobo(UltimoErro):
+    origem: Origem
+    id: str
+    robo: Robo
+    tipo: Tipo
+    titulo: str
+    par_id: UUID | None
+
+
+class DetalheErro(ErroRobo):
+    o_que_aconteceu: str
+    como_corrigir: str
+    tentativas: int | None
+    seletores_falhos: list[str] | None
+
+
+class Erros(BaseModel):
+    itens: list[ErroRobo]
+    proximo: str | None
+
+
+class PedidoRobo(BaseModel):
+    id: UUID
+    situacao: Literal["pendente", "rodando"]
+
+
+def orientacao(codigo: str, robo: Robo) -> Orientacao:
+    return CATALOGO.get(codigo) or Orientacao(
+        robo=robo,
+        tipo="tecnico",
+        titulo=codigo,
+        o_que_aconteceu=codigo,
+        como_corrigir="Sem orientação cadastrada.",
+    )
+
+
+@router.get(
+    "/catalogo", dependencies=[Depends(exige_papel("gestor", "administrativo", "comercial"))]
+)
+def catalogo() -> dict[str, Orientacao]:
+    return CATALOGO
+
+
+def taxas(db: Session, dias: int) -> dict[str, float]:
+    contagens: dict[str, list[int]] = {}
+    for robo, codigo, sucesso, n in db.execute(
+        text("SELECT * FROM robos_taxas(:dias)"), {"dias": dias}
+    ):
+        if sucesso or (codigo and orientacao(codigo, robo).tipo == "tecnico"):
+            totais = contagens.setdefault(robo, [0, 0])
+            totais[0] += n if sucesso else 0
+            totais[1] += n
+    return {robo: 100 * ok / total for robo, (ok, total) in contagens.items()}
+
+
+@router.get("")
+def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
+    db.execute(text("SELECT robo_expirar()"))
+    agora = db.execute(text("SELECT now()")).scalar_one()
+    batidas = {r.robo: r for r in db.execute(text("SELECT * FROM robos_saude()"))}
+    ultimas = {
+        r.robo: r
+        for r in db.execute(
+            text("""
+        SELECT DISTINCT ON (robo) robo,em,codigo FROM robos_eventos()
+        WHERE origem <> 'pedido' ORDER BY robo,em DESC,id DESC
+    """)
+        )
+    }
+    falhas = {
+        r.robo: UltimoErro(codigo=r.codigo, em=r.em)
+        for r in db.execute(
+            text("""
+        SELECT DISTINCT ON (robo) robo,em,codigo FROM robos_erros(30) ORDER BY robo,em DESC,id DESC
+    """)
+        )
+    }
+    pendentes = set(
+        db.execute(
+            text("""
+        SELECT robo FROM robo_pedidos WHERE situacao IN ('pendente','rodando') UNION
+        SELECT 'bradesco' FROM coletas_bradesco WHERE situacao IN ('pendente','rodando')
+    """)
+        ).scalars()
+    )
+    sete, trinta = taxas(db, 7), taxas(db, 30)
+    cartoes = []
+    for robo, limite in LIMITES.items():
+        b = batidas.get(robo)
+        ultima = ultimas.get(robo)
+        estado: Estado = "sem_dados"
+        if b:
+            prazo = b.ultimo_em + limite
+            if robo == "canario" and b.proxima_em:
+                prazo = b.proxima_em + timedelta(minutes=10)
+            if agora >= prazo:
+                estado = "parado"
+            elif (robo in ("backup", "excelsior") and b.resultado == "erro") or (
+                ultima and ultima.codigo and orientacao(ultima.codigo, robo).tipo == "tecnico"
+            ):
+                estado = "com_erro"
+            else:
+                estado = "no_ar"
+        cartoes.append(
+            Cartao(
+                robo=robo,
+                estado=estado,
+                ultimo_batimento=b.ultimo_em if b else None,
+                ultima_execucao=b.ultimo_em
+                if b and robo == "backup"
+                else ultima.em
+                if ultima
+                else None,
+                proxima_execucao=b.proxima_em if b else None,
+                taxa_7d=sete.get(robo),
+                taxa_30d=trinta.get(robo),
+                ultimo_erro=falhas.get(robo),
+                acionavel=usuario.papel == "gestor" and robo in ("canario", "bradesco"),
+                pedido_pendente=robo in pendentes,
+            )
+        )
+    return cartoes
+
+
+@router.get("/erros")
+def erros(
+    db: DbDep,
+    _usuario: Leitor,
+    robo: Robo | None = None,
+    tipo: Tipo | None = None,
+    dias: Annotated[int, Query(ge=1, le=30)] = 7,
+    cursor: Annotated[str | None, Query(max_length=160)] = None,
+) -> Erros:
+    db.execute(text("SELECT robo_expirar()"))
+    filtros = []
+    params: dict[str, object] = {"dias": dias}
+    if robo:
+        filtros.append("robo=:robo")
+        params["robo"] = robo
+    if tipo == "tecnico":
+        filtros.append("codigo <> ALL(:codigos)")
+        params["codigos"] = [c for c, v in CATALOGO.items() if v.tipo != "tecnico"]
+    elif tipo:
+        filtros.append("codigo = ANY(:codigos)")
+        params["codigos"] = [c for c, v in CATALOGO.items() if v.tipo == tipo]
+    else:
+        filtros.append("codigo <> ALL(:codigos)")
+        params["codigos"] = [c for c, v in CATALOGO.items() if v.tipo == "dado"]
+    if cursor:
+        try:
+            hora, origem, ident = cursor.split("|")
+            em = datetime.fromisoformat(hora)
+            if em.tzinfo is None or origem not in ("execucao", "canario", "pedido", "coleta"):
+                raise ValueError
+        except ValueError as exc:
+            raise HTTPException(422, "Cursor inválido") from exc
+        filtros.append("(em,origem,id)<(:em,:origem,:id)")
+        params.update(em=em, origem=origem, id=ident)
+    rows = (
+        db.execute(
+            text(
+                "SELECT * FROM robos_erros(:dias) WHERE "
+                + " AND ".join(filtros)
+                + " ORDER BY em DESC,origem DESC,id DESC LIMIT 51"
+            ),
+            params,
+        )
+        .mappings()
+        .all()
+    )
+    itens = []
+    for row in rows[:50]:
+        guia = orientacao(row["codigo"], row["robo"])
+        itens.append(ErroRobo.model_validate({**row, "tipo": guia.tipo, "titulo": guia.titulo}))
+    proximo = None
+    if len(rows) > 50:
+        ultimo = itens[-1]
+        proximo = f"{ultimo.em.isoformat()}|{ultimo.origem}|{ultimo.id}"
+    return Erros(itens=itens, proximo=proximo)
+
+
+@router.get("/erros/{origem}/{id}", responses={404: {}})
+def detalhe(origem: Origem, id: str, db: DbDep, _usuario: Leitor) -> DetalheErro:
+    db.execute(text("SELECT robo_expirar()"))
+    row = (
+        db.execute(
+            text("SELECT * FROM robos_erros(30) WHERE origem=:origem AND id=:id"),
+            {"origem": origem, "id": id},
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if not row:
+        raise HTTPException(404, "Erro não encontrado")
+    guia = orientacao(row["codigo"], row["robo"])
+    seletores = row["seletores_falhos"]
+    return DetalheErro.model_validate(
+        {
+            **row,
+            **guia.model_dump(),
+            "seletores_falhos": [s for s in seletores if s in ETAPA1 + ETAPAS_2_3]
+            if seletores is not None
+            else None,
+        }
+    )
+
+
+@router.post("/{robo}/pedidos", status_code=202, responses={404: {}, 409: {}, 423: {}})
+def pedir(robo: str, db: DbDep, usuario: GestorDep, response: Response) -> PedidoRobo:
+    if robo == "bradesco":
+        coleta = pedir_coleta(db, usuario, response)
+        return PedidoRobo.model_validate(coleta.model_dump())
+    try:
+        pedido = db.execute(text("SELECT robo_pedir(:robo)"), {"robo": robo}).scalar_one()
+    except DBAPIError as exc:
+        codigo = getattr(exc.orig, "sqlstate", None)
+        mensagens = {
+            "RB403": "Sem permissão",
+            "RB404": "Robô não acionável",
+            "RB409": "Pedido em andamento",
+            "RB423": "Seguradora sem configuração",
+        }
+        if codigo in mensagens:
+            raise HTTPException(int(codigo[2:]), mensagens[codigo]) from exc
+        raise
+    return PedidoRobo(id=pedido, situacao="pendente")

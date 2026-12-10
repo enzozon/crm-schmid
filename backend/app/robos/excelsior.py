@@ -543,10 +543,12 @@ def main(argv: list[str] | None = None) -> int:
     if not settings.migration_database_url:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
         return 2
-    from app.robos import finalizar
+    from app.robos import canario, finalizar
+    from app.robos.batimento import bater
 
     url = os.environ.get("EXCELSIOR_URL", "")
     try:
+        verificar = canario.verificar_no_navegador(url, settings.app_env)
         preencher = preencher_no_navegador(url, settings.app_env)
         finalizador = finalizar.finalizar_no_navegador(url, settings.app_env)
     except UrlRecusada as erro:
@@ -554,12 +556,16 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     engine = create_engine(sqlalchemy_url(settings.migration_database_url), hide_parameters=True)
     try:
+        ultima_batida = float("-inf")
         while True:
-            while (
-                processar_um(engine, preencher) is not None
-                or finalizar.processar_um(engine, finalizador) is not None
-            ):
-                pass
+            if time.monotonic() - ultima_batida >= 60:
+                bater(engine, "excelsior", "ok")
+                ultima_batida = time.monotonic()
+            canario_processado = canario.consumir_pedido(engine, verificar)
+            preparado = processar_um(engine, preencher)
+            finalizado = finalizar.processar_um(engine, finalizador)
+            if canario_processado or preparado is not None or finalizado is not None:
+                continue
             if args.uma_vez:
                 return 0
             time.sleep(args.intervalo)

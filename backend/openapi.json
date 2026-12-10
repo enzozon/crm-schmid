@@ -4056,6 +4056,302 @@
         }
       }
     },
+    "/robos/catalogo": {
+      "get": {
+        "tags": [
+          "robos"
+        ],
+        "summary": "Catalogo",
+        "operationId": "catalogo_robos_catalogo_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/Orientacao"
+                  },
+                  "type": "object",
+                  "title": "Response Catalogo Robos Catalogo Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/robos": {
+      "get": {
+        "tags": [
+          "robos"
+        ],
+        "summary": "Saude",
+        "operationId": "saude_robos_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Cartao"
+                  },
+                  "type": "array",
+                  "title": "Response Saude Robos Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/robos/erros": {
+      "get": {
+        "tags": [
+          "robos"
+        ],
+        "summary": "Erros",
+        "operationId": "erros_robos_erros_get",
+        "parameters": [
+          {
+            "name": "robo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "excelsior",
+                    "canario",
+                    "bradesco",
+                    "backup"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Robo"
+            }
+          },
+          {
+            "name": "tipo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "tecnico",
+                    "dado",
+                    "bloqueio"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tipo"
+            }
+          },
+          {
+            "name": "dias",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 30,
+              "minimum": 1,
+              "default": 7,
+              "title": "Dias"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 160
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erros"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/robos/erros/{origem}/{id}": {
+      "get": {
+        "tags": [
+          "robos"
+        ],
+        "summary": "Detalhe",
+        "operationId": "detalhe_robos_erros__origem___id__get",
+        "parameters": [
+          {
+            "name": "origem",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "canario",
+                "execucao",
+                "pedido",
+                "coleta"
+              ],
+              "type": "string",
+              "title": "Origem"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetalheErro"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/robos/{robo}/pedidos": {
+      "post": {
+        "tags": [
+          "robos"
+        ],
+        "summary": "Pedir",
+        "operationId": "pedir_robos__robo__pedidos_post",
+        "parameters": [
+          {
+            "name": "robo",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Robo"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PedidoRobo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "423": {
+            "description": "Locked"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/portal/termo": {
       "get": {
         "tags": [
@@ -7952,6 +8248,120 @@
         ],
         "title": "CandidatoVinculo"
       },
+      "Cartao": {
+        "properties": {
+          "robo": {
+            "type": "string",
+            "enum": [
+              "excelsior",
+              "canario",
+              "bradesco",
+              "backup"
+            ],
+            "title": "Robo"
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "no_ar",
+              "parado",
+              "sem_dados",
+              "com_erro"
+            ],
+            "title": "Estado"
+          },
+          "ultimo_batimento": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ultimo Batimento"
+          },
+          "ultima_execucao": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ultima Execucao"
+          },
+          "proxima_execucao": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proxima Execucao"
+          },
+          "taxa_7d": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taxa 7D"
+          },
+          "taxa_30d": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taxa 30D"
+          },
+          "ultimo_erro": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UltimoErro"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "acionavel": {
+            "type": "boolean",
+            "title": "Acionavel"
+          },
+          "pedido_pendente": {
+            "type": "boolean",
+            "title": "Pedido Pendente"
+          }
+        },
+        "type": "object",
+        "required": [
+          "robo",
+          "estado",
+          "ultimo_batimento",
+          "ultima_execucao",
+          "proxima_execucao",
+          "taxa_7d",
+          "taxa_30d",
+          "ultimo_erro",
+          "acionavel",
+          "pedido_pendente"
+        ],
+        "title": "Cartao"
+      },
       "CelulaAcompanhamento": {
         "properties": {
           "par_id": {
@@ -11237,6 +11647,117 @@
         ],
         "title": "DecisaoSaida"
       },
+      "DetalheErro": {
+        "properties": {
+          "codigo": {
+            "type": "string",
+            "title": "Codigo"
+          },
+          "em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Em"
+          },
+          "origem": {
+            "type": "string",
+            "enum": [
+              "canario",
+              "execucao",
+              "pedido",
+              "coleta"
+            ],
+            "title": "Origem"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "robo": {
+            "type": "string",
+            "enum": [
+              "excelsior",
+              "canario",
+              "bradesco",
+              "backup"
+            ],
+            "title": "Robo"
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "tecnico",
+              "dado",
+              "bloqueio"
+            ],
+            "title": "Tipo"
+          },
+          "titulo": {
+            "type": "string",
+            "title": "Titulo"
+          },
+          "par_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Par Id"
+          },
+          "o_que_aconteceu": {
+            "type": "string",
+            "title": "O Que Aconteceu"
+          },
+          "como_corrigir": {
+            "type": "string",
+            "title": "Como Corrigir"
+          },
+          "tentativas": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tentativas"
+          },
+          "seletores_falhos": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seletores Falhos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "codigo",
+          "em",
+          "origem",
+          "id",
+          "robo",
+          "tipo",
+          "titulo",
+          "par_id",
+          "o_que_aconteceu",
+          "como_corrigir",
+          "tentativas",
+          "seletores_falhos"
+        ],
+        "title": "DetalheErro"
+      },
       "DivergenciaIA": {
         "properties": {
           "campo": {
@@ -11807,6 +12328,108 @@
           "codigo"
         ],
         "title": "ErroLote"
+      },
+      "ErroRobo": {
+        "properties": {
+          "codigo": {
+            "type": "string",
+            "title": "Codigo"
+          },
+          "em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Em"
+          },
+          "origem": {
+            "type": "string",
+            "enum": [
+              "canario",
+              "execucao",
+              "pedido",
+              "coleta"
+            ],
+            "title": "Origem"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "robo": {
+            "type": "string",
+            "enum": [
+              "excelsior",
+              "canario",
+              "bradesco",
+              "backup"
+            ],
+            "title": "Robo"
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "tecnico",
+              "dado",
+              "bloqueio"
+            ],
+            "title": "Tipo"
+          },
+          "titulo": {
+            "type": "string",
+            "title": "Titulo"
+          },
+          "par_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Par Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "codigo",
+          "em",
+          "origem",
+          "id",
+          "robo",
+          "tipo",
+          "titulo",
+          "par_id"
+        ],
+        "title": "ErroRobo"
+      },
+      "Erros": {
+        "properties": {
+          "itens": {
+            "items": {
+              "$ref": "#/components/schemas/ErroRobo"
+            },
+            "type": "array",
+            "title": "Itens"
+          },
+          "proximo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proximo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "itens",
+          "proximo"
+        ],
+        "title": "Erros"
       },
       "EtapaOut": {
         "properties": {
@@ -14509,6 +15132,50 @@
         ],
         "title": "NovaVersao"
       },
+      "Orientacao": {
+        "properties": {
+          "robo": {
+            "type": "string",
+            "enum": [
+              "excelsior",
+              "canario",
+              "bradesco",
+              "backup"
+            ],
+            "title": "Robo"
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "tecnico",
+              "dado",
+              "bloqueio"
+            ],
+            "title": "Tipo"
+          },
+          "titulo": {
+            "type": "string",
+            "title": "Titulo"
+          },
+          "o_que_aconteceu": {
+            "type": "string",
+            "title": "O Que Aconteceu"
+          },
+          "como_corrigir": {
+            "type": "string",
+            "title": "Como Corrigir"
+          }
+        },
+        "type": "object",
+        "required": [
+          "robo",
+          "tipo",
+          "titulo",
+          "o_que_aconteceu",
+          "como_corrigir"
+        ],
+        "title": "Orientacao"
+      },
       "PaginaAuditoria": {
         "properties": {
           "itens": {
@@ -15916,6 +16583,29 @@
           "aceite"
         ],
         "title": "PedidoEntrada"
+      },
+      "PedidoRobo": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "pendente",
+              "rodando"
+            ],
+            "title": "Situacao"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "situacao"
+        ],
+        "title": "PedidoRobo"
       },
       "PendenciaDocumento": {
         "properties": {
@@ -17608,6 +18298,25 @@
           "expira_em"
         ],
         "title": "TrocaOut"
+      },
+      "UltimoErro": {
+        "properties": {
+          "codigo": {
+            "type": "string",
+            "title": "Codigo"
+          },
+          "em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "codigo",
+          "em"
+        ],
+        "title": "UltimoErro"
       },
       "UsuarioOut": {
         "properties": {
