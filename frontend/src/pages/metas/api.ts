@@ -37,15 +37,16 @@ export function useAcessoMetas(usuarioId: string | null): AcessoMetas {
     const cfg = apiFetch('/metas/configuracao', { signal: controller.signal })
       .then((r) => r.json() as Promise<Configuracao>)
       .then((c) => c.editor === true)
-      .catch(() => false);
+      .catch(() => null);
     const part = apiFetch('/ponto/participantes', { signal: controller.signal })
       .then((r) => r.json() as Promise<unknown[]>)
       .then((l) => Array.isArray(l) && l.length > 0)
-      .catch(() => false);
+      .catch(() => null);
     void Promise.all([cfg, part]).then(([editor, participa]) => {
       if (controller.signal.aborted) return;
-      const valor = { editor, ponto: editor || participa };
-      setCachedQuery(chave, valor);
+      const valor = { editor: editor === true, ponto: editor === true || participa === true };
+      // erro transitório não vai para o cache: senão o menu some até recarregar a página
+      if (editor !== null && participa !== null) setCachedQuery(chave, valor);
       setLido({ chave, valor });
     });
     return () => controller.abort();
