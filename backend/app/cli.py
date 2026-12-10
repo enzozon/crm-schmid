@@ -970,6 +970,11 @@ ROTINAS = {
         "Parcelas anonimizadas",
         "anula o segurado de parcelas com retenção vencida (LGPD)",
     ),
+    "anonimizar-ponto": (
+        "ponto_anonimizar_vencidos",
+        "Registros de ponto anonimizados",
+        "consolida o banco e anonimiza ponto com competência fechada há 5 anos (spec 021c)",
+    ),
     "limpar-previas-producao": (
         "producao_limpar_previas",
         "Prévias limpas",

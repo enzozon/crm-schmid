@@ -7126,6 +7126,624 @@
         }
       }
     },
+    "/ponto/marcacoes": {
+      "post": {
+        "tags": [
+          "ponto"
+        ],
+        "summary": "Marcar",
+        "operationId": "marcar_ponto_marcacoes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Marcacao"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Jornada"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/ponto/correcoes": {
+      "post": {
+        "tags": [
+          "ponto"
+        ],
+        "summary": "Corrigir",
+        "operationId": "corrigir_ponto_correcoes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Correcao"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Jornada"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/ponto/presenca": {
+      "get": {
+        "tags": [
+          "ponto"
+        ],
+        "summary": "Presenca",
+        "operationId": "presenca_ponto_presenca_get",
+        "parameters": [
+          {
+            "name": "membro_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Membro Id"
+            }
+          },
+          {
+            "name": "de",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "De"
+            }
+          },
+          {
+            "name": "ate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ate"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Presenca"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/ponto/banco": {
+      "get": {
+        "tags": [
+          "ponto"
+        ],
+        "summary": "Banco",
+        "operationId": "banco_ponto_banco_get",
+        "parameters": [
+          {
+            "name": "membro_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Membro Id"
+            }
+          },
+          {
+            "name": "de",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "De"
+            }
+          },
+          {
+            "name": "ate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ate"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Banco"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/ponto/participantes": {
+      "get": {
+        "tags": [
+          "ponto"
+        ],
+        "summary": "Participantes",
+        "description": "Editor: ativos e ex-participantes dos \u00faltimos 5 anos; demais: s\u00f3 a pr\u00f3pria pessoa.",
+        "operationId": "participantes_ponto_participantes_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Participante"
+                  },
+                  "type": "array",
+                  "title": "Response Participantes Ponto Participantes Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/ponto/eventos": {
+      "get": {
+        "tags": [
+          "ponto"
+        ],
+        "summary": "Eventos",
+        "operationId": "eventos_ponto_eventos_get",
+        "parameters": [
+          {
+            "name": "membro_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Membro Id"
+            }
+          },
+          {
+            "name": "jornada_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Jornada Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Evento-Output"
+                  },
+                  "title": "Response Eventos Ponto Eventos Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ponto/exportacao": {
+      "get": {
+        "tags": [
+          "ponto"
+        ],
+        "summary": "Exportacao",
+        "description": "Em mem\u00f3ria (no-store). Sem membro_id: o editor exporta toda a equipe vis\u00edvel.",
+        "operationId": "exportacao_ponto_exportacao_get",
+        "parameters": [
+          {
+            "name": "ano",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2100,
+              "minimum": 2000,
+              "title": "Ano"
+            }
+          },
+          {
+            "name": "mes",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 12,
+              "minimum": 1,
+              "title": "Mes"
+            }
+          },
+          {
+            "name": "membro_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Membro Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {}
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/ponto/fechamentos": {
+      "get": {
+        "tags": [
+          "ponto"
+        ],
+        "summary": "Listar Fechamentos",
+        "operationId": "listar_fechamentos_ponto_fechamentos_get",
+        "parameters": [
+          {
+            "name": "membro_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Membro Id"
+            }
+          },
+          {
+            "name": "competencia",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Competencia"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Fechamento"
+                  },
+                  "title": "Response Listar Fechamentos Ponto Fechamentos Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "ponto"
+        ],
+        "summary": "Enviar Fechamento",
+        "description": "Emite (ou reaproveita, se a proje\u00e7\u00e3o n\u00e3o mudou) a revis\u00e3o do espelho de M.",
+        "operationId": "enviar_fechamento_ponto_fechamentos_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PedidoFechamento"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Fechamento"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/ponto/fechamentos/{fechamento_id}/aceite": {
+      "post": {
+        "tags": [
+          "ponto"
+        ],
+        "summary": "Aceitar Fechamento",
+        "description": "Titular (inclusive ex-participante) aceita a revis\u00e3o vigente pela sess\u00e3o do CRM.",
+        "operationId": "aceitar_fechamento_ponto_fechamentos__fechamento_id__aceite_post",
+        "parameters": [
+          {
+            "name": "fechamento_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Fechamento Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Fechamento"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/publico/cnpj/{cnpj}": {
       "get": {
         "tags": [
@@ -7298,7 +7916,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Evento"
+                "$ref": "#/components/schemas/Evento-Input"
               }
             }
           },
@@ -8825,6 +9443,33 @@
           "pix_chave"
         ],
         "title": "Bancarios"
+      },
+      "Banco": {
+        "properties": {
+          "membro_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Membro Id"
+          },
+          "saldo_atual": {
+            "type": "integer",
+            "title": "Saldo Atual"
+          },
+          "semanas": {
+            "items": {
+              "$ref": "#/components/schemas/Semana"
+            },
+            "type": "array",
+            "title": "Semanas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "membro_id",
+          "saldo_atual",
+          "semanas"
+        ],
+        "title": "Banco"
       },
       "Body_carregar_producao_importacoes_post": {
         "properties": {
@@ -11189,6 +11834,96 @@
         ],
         "title": "ConviteTokenIn"
       },
+      "Correcao": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 8,
+            "pattern": "^[\\w.:-]+$",
+            "title": "Request Id"
+          },
+          "membro_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Membro Id"
+          },
+          "jornada_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Jornada Id"
+          },
+          "versao_esperada": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Versao Esperada"
+          },
+          "entrada_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Entrada Em"
+          },
+          "almoco_saida_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Almoco Saida Em"
+          },
+          "almoco_volta_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Almoco Volta Em"
+          },
+          "saida_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Saida Em"
+          },
+          "justificativa": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Justificativa"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "request_id",
+          "membro_id",
+          "entrada_em",
+          "saida_em",
+          "justificativa"
+        ],
+        "title": "Correcao",
+        "description": "Lan\u00e7amento manual (sem jornada_id) ou corre\u00e7\u00e3o de uma jornada, s\u00f3 pelo editor."
+      },
       "Corretor": {
         "properties": {
           "id": {
@@ -12840,6 +13575,35 @@
         ],
         "title": "DetalheErro"
       },
+      "Dia": {
+        "properties": {
+          "data": {
+            "type": "string",
+            "format": "date",
+            "title": "Data"
+          },
+          "util": {
+            "type": "boolean",
+            "title": "Util"
+          },
+          "vigente": {
+            "type": "boolean",
+            "title": "Vigente"
+          },
+          "segundos": {
+            "type": "integer",
+            "title": "Segundos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data",
+          "util",
+          "vigente",
+          "segundos"
+        ],
+        "title": "Dia"
+      },
       "DivergenciaIA": {
         "properties": {
           "campo": {
@@ -13642,7 +14406,7 @@
         "title": "EtapaOut",
         "description": "Primeiro passo aceito (spec 013): segue para o segundo fator ou para o cadastro."
       },
-      "Evento": {
+      "Evento-Input": {
         "properties": {
           "tipo": {
             "type": "string",
@@ -13669,6 +14433,103 @@
         "type": "object",
         "required": [
           "tipo"
+        ],
+        "title": "Evento"
+      },
+      "Evento-Output": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "jornada_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Jornada Id"
+          },
+          "data_trabalho": {
+            "type": "string",
+            "format": "date",
+            "title": "Data Trabalho"
+          },
+          "acao": {
+            "type": "string",
+            "title": "Acao"
+          },
+          "versao": {
+            "type": "integer",
+            "title": "Versao"
+          },
+          "origem": {
+            "type": "string",
+            "title": "Origem"
+          },
+          "ator_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ator Id"
+          },
+          "motivo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo"
+          },
+          "antes": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Antes"
+          },
+          "depois": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depois"
+          },
+          "em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "jornada_id",
+          "data_trabalho",
+          "acao",
+          "versao",
+          "origem",
+          "ator_id",
+          "motivo",
+          "antes",
+          "depois",
+          "em"
         ],
         "title": "Evento"
       },
@@ -14003,6 +14864,114 @@
         ],
         "title": "ExtracaoIA",
         "description": "Spec 017h: confer\u00eancia por IA; nunca preenche nada sem revis\u00e3o humana."
+      },
+      "Fechamento": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "membro_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Membro Id"
+          },
+          "competencia": {
+            "type": "string",
+            "title": "Competencia"
+          },
+          "revisao": {
+            "type": "integer",
+            "title": "Revisao"
+          },
+          "origem": {
+            "type": "string",
+            "title": "Origem"
+          },
+          "documento": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Documento"
+          },
+          "segundos_trabalhados": {
+            "type": "integer",
+            "title": "Segundos Trabalhados"
+          },
+          "saldo_semanal_segundos": {
+            "type": "integer",
+            "title": "Saldo Semanal Segundos"
+          },
+          "solicitado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Solicitado Em"
+          },
+          "assinado_por": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assinado Por"
+          },
+          "assinado_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assinado Em"
+          },
+          "reaberto_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reaberto Em"
+          },
+          "vigente": {
+            "type": "boolean",
+            "title": "Vigente"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "membro_id",
+          "competencia",
+          "revisao",
+          "origem",
+          "documento",
+          "segundos_trabalhados",
+          "saldo_semanal_segundos",
+          "solicitado_em",
+          "assinado_por",
+          "assinado_em",
+          "reaberto_em",
+          "vigente"
+        ],
+        "title": "Fechamento"
       },
       "Ficha": {
         "properties": {
@@ -15544,6 +16513,121 @@
         ],
         "title": "ItemRevisao"
       },
+      "Jornada": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "membro_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Membro Id"
+          },
+          "data_trabalho": {
+            "type": "string",
+            "format": "date",
+            "title": "Data Trabalho"
+          },
+          "entrada_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Entrada Em"
+          },
+          "almoco_saida_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Almoco Saida Em"
+          },
+          "almoco_volta_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Almoco Volta Em"
+          },
+          "saida_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saida Em"
+          },
+          "versao": {
+            "type": "integer",
+            "title": "Versao"
+          },
+          "origem": {
+            "type": "string",
+            "title": "Origem"
+          },
+          "justificativa": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Justificativa"
+          },
+          "aberta": {
+            "type": "boolean",
+            "title": "Aberta"
+          },
+          "estourada": {
+            "type": "boolean",
+            "title": "Estourada"
+          },
+          "segundos": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Segundos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "membro_id",
+          "data_trabalho",
+          "entrada_em",
+          "almoco_saida_em",
+          "almoco_volta_em",
+          "saida_em",
+          "versao",
+          "origem",
+          "justificativa",
+          "aberta",
+          "estourada",
+          "segundos"
+        ],
+        "title": "Jornada"
+      },
       "KpiProdutoPortal": {
         "properties": {
           "produto": {
@@ -16501,6 +17585,45 @@
           "erros"
         ],
         "title": "LoteSaida"
+      },
+      "Marcacao": {
+        "properties": {
+          "acao": {
+            "type": "string",
+            "enum": [
+              "entrada",
+              "saida_almoco",
+              "volta_almoco",
+              "saida"
+            ],
+            "title": "Acao"
+          },
+          "request_id": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 8,
+            "pattern": "^[\\w.:-]+$",
+            "title": "Request Id"
+          },
+          "versao_esperada": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Versao Esperada"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "acao",
+          "request_id"
+        ],
+        "title": "Marcacao"
       },
       "MeOut": {
         "properties": {
@@ -17524,6 +18647,61 @@
         ],
         "title": "ParetoPonto"
       },
+      "Participante": {
+        "properties": {
+          "membro_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Membro Id"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "active_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active From"
+          },
+          "active_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Until"
+          },
+          "ativo": {
+            "type": "boolean",
+            "title": "Ativo"
+          },
+          "pendentes": {
+            "type": "integer",
+            "title": "Pendentes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "membro_id",
+          "nome",
+          "active_from",
+          "active_until",
+          "ativo",
+          "pendentes"
+        ],
+        "title": "Participante"
+      },
       "Pedido": {
         "properties": {
           "id": {
@@ -18191,6 +19369,27 @@
         ],
         "title": "PedidoEntrada"
       },
+      "PedidoFechamento": {
+        "properties": {
+          "membro_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Membro Id"
+          },
+          "competencia": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+            "title": "Competencia"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "membro_id",
+          "competencia"
+        ],
+        "title": "PedidoFechamento"
+      },
       "PedidoRobo": {
         "properties": {
           "id": {
@@ -18315,6 +19514,41 @@
           "motivo"
         ],
         "title": "PontoRobo"
+      },
+      "Presenca": {
+        "properties": {
+          "membro_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Membro Id"
+          },
+          "jornadas": {
+            "items": {
+              "$ref": "#/components/schemas/Jornada"
+            },
+            "type": "array",
+            "title": "Jornadas"
+          },
+          "referencias": {
+            "items": {
+              "$ref": "#/components/schemas/Referencia"
+            },
+            "type": "array",
+            "title": "Referencias"
+          },
+          "pendentes": {
+            "type": "integer",
+            "title": "Pendentes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "membro_id",
+          "jornadas",
+          "referencias",
+          "pendentes"
+        ],
+        "title": "Presenca"
       },
       "PreviaImportacao": {
         "properties": {
@@ -18920,6 +20154,54 @@
           "referencia"
         ],
         "title": "RefPortal"
+      },
+      "Referencia": {
+        "properties": {
+          "data": {
+            "type": "string",
+            "format": "date",
+            "title": "Data"
+          },
+          "entrada": {
+            "type": "string",
+            "title": "Entrada"
+          },
+          "almoco_saida": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Almoco Saida"
+          },
+          "almoco_volta": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Almoco Volta"
+          },
+          "saida": {
+            "type": "string",
+            "title": "Saida"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data",
+          "entrada",
+          "almoco_saida",
+          "almoco_volta",
+          "saida"
+        ],
+        "title": "Referencia"
       },
       "ReferenciaItem": {
         "properties": {
@@ -19547,6 +20829,59 @@
           "premio"
         ],
         "title": "SeguradoraReferencias"
+      },
+      "Semana": {
+        "properties": {
+          "semana": {
+            "type": "string",
+            "format": "date",
+            "title": "Semana"
+          },
+          "fim": {
+            "type": "string",
+            "format": "date",
+            "title": "Fim"
+          },
+          "trabalhado": {
+            "type": "integer",
+            "title": "Trabalhado"
+          },
+          "esperado": {
+            "type": "integer",
+            "title": "Esperado"
+          },
+          "delta": {
+            "type": "integer",
+            "title": "Delta"
+          },
+          "saldo_abertura": {
+            "type": "integer",
+            "title": "Saldo Abertura"
+          },
+          "saldo_final": {
+            "type": "integer",
+            "title": "Saldo Final"
+          },
+          "dias": {
+            "items": {
+              "$ref": "#/components/schemas/Dia"
+            },
+            "type": "array",
+            "title": "Dias"
+          }
+        },
+        "type": "object",
+        "required": [
+          "semana",
+          "fim",
+          "trabalhado",
+          "esperado",
+          "delta",
+          "saldo_abertura",
+          "saldo_final",
+          "dias"
+        ],
+        "title": "Semana"
       },
       "SituacaoFicha": {
         "properties": {
