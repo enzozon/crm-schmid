@@ -144,6 +144,12 @@ jobs:
           tar -xzf "caddy_${v}_linux_amd64.tar.gz" caddy
           echo "CADDY=$RUNNER_TEMP/caddy" >> "$GITHUB_ENV"
       - run: uv run pytest -q
+      - name: testes do deploy local (bradesco.sh e coletor, com fakes; sem portal real)
+        working-directory: deploy/local
+        run: |
+          uv run --quiet --no-project --with playwright==1.65.3 --with pytest --with pytest-asyncio \
+            python -m pytest -q -p no:cacheprovider testes/test_bradesco_coletar.py
+          bash testes/test_bradesco.sh
 
   frontend:
     needs: detectar
