@@ -120,7 +120,8 @@ coletor() { # args do bradesco_coletar.py -> última linha da saída (JSON)
 motivo_login() { # saída do coletor -> token|captcha|senha|desconhecido
   local m
   m=$(jq -r '.motivo // ""' <<< "$1" 2> /dev/null) || m=""
-  case $m in token | captcha | senha) echo "$m" ;; *) echo desconhecido ;; esac
+  case $m in token | captcha | senha) ;; *) m=desconhecido ;; esac # detalhe do login, não código do catálogo
+  echo "$m"
 }
 
 if [[ "$modo" == manter ]]; then
