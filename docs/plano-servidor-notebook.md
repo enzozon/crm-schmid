@@ -60,25 +60,32 @@ nunca lê os segredos, nunca copia dados reais e nunca roda `sudo`.
    `~/.cloudflared/` (`cert.pem` e `<id>.json` do túnel `crm`).
 6. [Enzo] `bash ~/code/crm-schmid/deploy/local/instalar.sh`. Ele instala caddy, cloudflared,
    age, uv, node e pnpm pelo `mise`, grava as units e cria o `crm_producao` vazio.
-   **Não** habilite o `crm-cloudflared` ainda.
+   **Não** habilite o `crm-cloudflared` ainda. O `instalar.sh` habilita os timers do Bradesco
+   e do backup: desligue-os até o passo 4.6, senão o Bradesco roda em paralelo ao antigo:
+   `systemctl --user disable --now crm-bradesco.timer crm-bradesco-pedidos.timer crm-bradesco-sessao.timer crm-backup.timer`.
 7. [Enzo] Google Drive para computador logado (cópia diária do backup) e Chrome instalado.
 8. [Enzo] Chrome do Bradesco: abra o perfil `chrome-bradesco` com `--remote-debugging-port=9223`
    (ou rode `crm-bradesco-atualizar`, que o abre pelo `garantir_chrome`). Entre no portal e salve
    o login no gerenciador de senhas. Se o Bradesco pedir token para o aparelho novo, resolva
    agora, não na janela de corte.
-9. [Orq] Roteiro de conferência sem dados: `systemctl --user list-timers`, `pg_isready` e
-   `curl http://127.0.0.1:8080/api/health` depois do passo 4.3.
+9. [Orq] Roteiro de conferência sem dados: `systemctl --user list-timers` e `pg_isready`.
+   O `curl http://127.0.0.1:8080/api/health` só depois do passo 4.4: a API sobe no `atualizar.sh`.
 
 ## 4. Corte (janela de ~30 min, fora do expediente)
 
-Ensaio antes [Enzo + Orq]: faça os passos 4.2 a 4.4 num dia qualquer com o backup da véspera,
-restaurando em `crm_ensaio`. Confira as contagens e apague o `crm_ensaio`.
+Ensaio antes [Enzo]: só `restaurar.sh` de um `.age` já existente (o backup diário) em
+`crm_ensaio`, no notebook novo. Confira as contagens e apague o `crm_ensaio`. Não ensaie os passos
+4.2 a 4.4: o 4.2 para a produção, e o `atualizar.sh` grava sempre no `crm_producao`.
 
-1. [Orq] Anote o SHA da `main` em produção (`readlink ~/.local/state/crm/current`) e avise a
+1. [Orq] Anote o SHA da `main` em produção (`basename "$(readlink -f ~/.local/state/crm/current)"`) e avise a
    equipe do horário.
 2. [Enzo] No notebook **antigo**, nesta ordem:
    - `systemctl --user stop crm-bradesco.timer crm-bradesco-pedidos.timer crm-bradesco-sessao.timer crm-robo-canario.timer crm-robo-excelsior`;
+   - pare também os oneshot que estiverem rodando:
+     `systemctl --user stop crm-bradesco.service crm-bradesco-pedidos.service crm-bradesco-sessao.service`;
    - `systemctl --user stop crm-api`, para que nada mais escreva;
+   - `systemctl --user is-active crm-api crm-bradesco crm-bradesco-pedidos crm-bradesco-sessao crm-robo-excelsior`
+     precisa mostrar só `inactive` (ou `failed`); senão, não siga;
    - `systemctl --user start crm-backup.service`, que gera o `AAAA-MM-DD.dump.age` e o
      `AAAA-MM-DD.uploads.tar.age` em `~/.local/state/crm/backup/`.
 3. [Enzo] Copie os dois `.age` para o notebook novo (pendrive ou `scp` na rede local). Os
@@ -87,10 +94,11 @@ restaurando em `crm_ensaio`. Confira as contagens e apague o `crm_ensaio`.
    ```bash
    D=~/.local/state/crm/deploy; K=/caminho/no/pendrive/crm-backup.key
    $D/restaurar.sh <data>.dump.age $K crm_restaurado
-   psql -h ~/.local/run/postgresql -d postgres -c 'DROP DATABASE crm_producao' \
-     -c 'ALTER DATABASE crm_restaurado RENAME TO crm_producao'   # o crm_producao novo está vazio
+   (. $D/comum.sh; contagens crm_producao)   # tem de vir tudo 0: o crm_producao novo está vazio
+   psql -h ~/.local/run/postgresql -d postgres -v ON_ERROR_STOP=1 -c 'DROP DATABASE crm_producao' \
+     -c 'ALTER DATABASE crm_restaurado RENAME TO crm_producao'
    R=~/.local/state/crm; $D/restaurar.sh --uploads <data>.uploads.tar.age $K $R/uploads-novos
-   rmdir $R/uploads && mv $R/uploads-novos/uploads $R/uploads && rmdir $R/uploads-novos
+   mv $R/uploads-novos/uploads $R/uploads && rmdir $R/uploads-novos   # uploads ainda não existe no novo
    $D/atualizar.sh <mesmo-sha-do-passo-1>     # monta o release; a migração não muda nada
    ```
    Confira as contagens que o `restaurar.sh` imprime contra as do banco antigo. Rode o expurgo (README-local.md, seção 8).
@@ -102,8 +110,10 @@ restaurando em `crm_ensaio`. Confira as contagens e apague o `crm_ensaio`.
    - Alternativa (túnel novo): `cloudflared tunnel create crm2` e
      `cloudflared tunnel route dns -f crm2 crm.tschmid.com.br` (e o `hero-api`). Ela regrava o
      CNAME. Só vale a pena se o `<id>.json` antigo tiver se perdido.
-6. [Enzo] Ligue os timers do Bradesco e do canário no novo (`instalar.sh` já os habilitou;
-   o Excelsior só se já estava ligado no antigo).
+6. [Enzo] No novo, ligue os timers desligados no passo 3.6:
+   `systemctl --user enable --now crm-bradesco.timer crm-bradesco-pedidos.timer crm-bradesco-sessao.timer crm-backup.timer`.
+   O canário e o Excelsior não vêm do `instalar.sh`: instale-os à mão (README-local.md, seções
+   11 e 11.1) só se já estavam ligados no antigo.
 7. [Orq + Enzo] Rode o checklist da seção 5. Se estiver verde, o corte terminou.
 
 **Rollback** (até a primeira escrita relevante no novo, de preferência na mesma janela):
@@ -123,12 +133,12 @@ O notebook antigo fica com tudo parado (`disable`) por 2 semanas e só então pe
    da rede: Access, login e 2FA.
 2. `curl -i https://hero-api.tschmid.com.br/api/publico/requisitos` dá 200, e um formulário do
    portal enviado de ponta a ponta.
-3. `systemctl --user list-timers` com bradesco, pedidos, sessão, canário e backup, todos com
+3. `systemctl --user list-timers` com bradesco, pedidos, sessão e backup (e o canário, se instalado), todos com
    próxima execução.
 4. Bradesco: `crm-bradesco-atualizar` termina sem erro (`journalctl --user -u crm-bradesco`), e o
    botão "Atualizar do Bradesco agora" é atendido em até 2 min.
 5. Sessão: depois de 10 min, `crm-bradesco-sessao` bate o batimento.
-6. Canário: `uv run python -m app.robos.canario` verde (se o robô estiver instalado).
+6. Canário, só se foi instalado à mão no 4.6: `uv run python -m app.robos.canario` verde.
 7. Backup: `systemctl --user start crm-backup.service` grava o `.dump.age` e o `.uploads.tar.age`,
    e a cópia aparece no Google Drive.
 8. Tela **Saúde dos robôs**: todos os robôs com batimento recente e nenhum aviso aberto.
