@@ -141,14 +141,14 @@ túnel (`systemctl --user stop crm-cloudflared`) e revise o Access.
 
 ### 5.4 API pública do portal (spec 017e), fora do Access
 
-A landing fica no Cloudflare (`hero.tschmid.com.br`); só a API pública passa pelo notebook, num
+A landing fica no Cloudflare (`tschmid.com.br`; `www.` e o antigo `hero.` redirecionam com 301); só a API pública passa pelo notebook, num
 host próprio **sem** Access. O Caddy atende esse host só em `/api/publico/*` (o resto é 404) e o
 host do CRM não atende `/api/publico`.
 
 1. Papel do banco (se ainda não existir; senha nova, só no cofre): `CREATE ROLE crm_publico LOGIN PASSWORD
    '...' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;` como superusuário do
    cluster, antes de migrar a 0017.
-2. **Turnstile > Add widget:** hostname `hero.tschmid.com.br`; a site key vai para o portal, a
+2. **Turnstile > Add widget:** hostnames `tschmid.com.br`, `www.tschmid.com.br` e `hero.tschmid.com.br` (transição); a site key vai para o portal, a
    secret key para `TURNSTILE_SECRET_KEY` (seção 2).
 3. Hostname no túnel (o mesmo túnel `crm`; o Caddy separa pelo host):
 
@@ -164,8 +164,14 @@ host do CRM não atende `/api/publico`.
    `curl -i https://hero-api.tschmid.com.br/api/publico/requisitos` dá 200 (ou 503 sem
    `portal_inquilino`); `https://crm.tschmid.com.br/api/publico/requisitos` dá 404.
 
-A origem aceita pelo CORS é `https://hero.tschmid.com.br` (padrão de produção; `PORTAL_ORIGIN`
-troca, só em dev).
+As origens aceitas pelo CORS, pelo `Origin` dos POSTs e pelo hostname do Turnstile são
+`https://tschmid.com.br`, `https://www.tschmid.com.br` e `https://hero.tschmid.com.br` (transição);
+a canônica, usada nos links enviados, é `https://tschmid.com.br`. `PORTAL_ORIGIN` troca, só em dev.
+
+**Mudança para o domínio raiz (painel do Cloudflare):** apagar os registros A do domínio raiz
+(página de estacionamento); em Workers > `crm-schmid` > Domains & Routes, adicionar os custom
+domains `tschmid.com.br` e `www.tschmid.com.br`; em Rules > Redirect Rules, 301 de
+`hero.tschmid.com.br/*` e de `www.tschmid.com.br/*` para `https://tschmid.com.br/${1}`.
 
 ## 6. Primeira subida e carga dos dados reais
 
