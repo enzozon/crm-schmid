@@ -1,0 +1,10 @@
+# Keep-alive da sessão do portal Bradesco (spec 022); disparado pelo crm-bradesco-sessao.timer.
+[Unit]
+Description=CRM Schmid sessão do Bradesco (keep-alive)
+After=crm-postgres.service
+
+[Service]
+Type=oneshot
+Environment=MISE=@MISE@
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin:/mnt/c/Windows/System32:/mnt/c/Windows/System32/WindowsPowerShell/v1.0
+ExecStart=@RAIZ@/deploy/bradesco.sh manter
