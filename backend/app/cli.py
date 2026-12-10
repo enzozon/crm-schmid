@@ -955,6 +955,11 @@ CACHE_CNPJ = DADOS_REAIS / "cache_cnpj"
 CACHE_SUSEP = DADOS_REAIS / "cache_susep"
 
 ROTINAS = {
+    "limpar-previas-metas": (
+        "metas_limpar_previas",
+        "Prévias removidas",
+        "limpa prévias vencidas de metas",
+    ),
     "expurgar-2fa": (
         "auth_2fa_expurgar",
         "Registros de 2FA expurgados",

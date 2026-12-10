@@ -7744,6 +7744,1036 @@
         }
       }
     },
+    "/metas/metas": {
+      "post": {
+        "tags": [
+          "metas"
+        ],
+        "summary": "Nova Meta",
+        "operationId": "nova_meta_metas_metas_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Meta"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Identificador"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/metas/metas/{id}": {
+      "patch": {
+        "tags": [
+          "metas"
+        ],
+        "summary": "Editar Meta",
+        "operationId": "editar_meta_metas_metas__id__patch",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MetaPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Identificador"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "metas"
+        ],
+        "summary": "Inativar Meta",
+        "operationId": "inativar_meta_metas_metas__id__delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          },
+          {
+            "name": "competencia",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Competencia"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Identificador"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/metas/desafios": {
+      "post": {
+        "tags": [
+          "metas"
+        ],
+        "summary": "Novo Desafio",
+        "operationId": "novo_desafio_metas_desafios_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Desafio"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Identificador"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/metas/desafios/{id}": {
+      "patch": {
+        "tags": [
+          "metas"
+        ],
+        "summary": "Editar Desafio",
+        "operationId": "editar_desafio_metas_desafios__id__patch",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DesafioPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Identificador"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "metas"
+        ],
+        "summary": "Cancelar Desafio",
+        "operationId": "cancelar_desafio_metas_desafios__id__delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Identificador"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/metas/atividades": {
+      "post": {
+        "tags": [
+          "metas"
+        ],
+        "summary": "Atividade",
+        "operationId": "atividade_metas_atividades_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Atividade"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Identificador"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/metas/atividades/{id}": {
+      "delete": {
+        "tags": [
+          "metas"
+        ],
+        "summary": "Apagar Atividade",
+        "operationId": "apagar_atividade_metas_atividades__id__delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Identificador"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/metas/importacoes/modelo": {
+      "get": {
+        "tags": [
+          "metas"
+        ],
+        "summary": "Modelo",
+        "operationId": "modelo_metas_importacoes_modelo_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/metas/importacoes": {
+      "post": {
+        "tags": [
+          "metas"
+        ],
+        "summary": "Importar",
+        "operationId": "importar_metas_importacoes_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_importar_metas_importacoes_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Previa"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          },
+          "413": {
+            "description": "Request Entity Too Large"
+          }
+        }
+      }
+    },
+    "/metas/acumulados": {
+      "post": {
+        "tags": [
+          "metas"
+        ],
+        "summary": "Acumulado",
+        "operationId": "acumulado_metas_acumulados_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Corte"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Previa"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/metas/importacoes/{id}/confirmar": {
+      "post": {
+        "tags": [
+          "metas"
+        ],
+        "summary": "Confirmar",
+        "operationId": "confirmar_metas_importacoes__id__confirmar_post",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Contagens"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/metas/relatorio": {
+      "get": {
+        "tags": [
+          "metas"
+        ],
+        "summary": "Relatorio",
+        "operationId": "relatorio_metas_relatorio_get",
+        "parameters": [
+          {
+            "name": "competencia",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Competencia"
+            }
+          },
+          {
+            "name": "data",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Data"
+            }
+          },
+          {
+            "name": "periodo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "mes",
+                "semana",
+                "dia"
+              ],
+              "type": "string",
+              "default": "mes",
+              "title": "Periodo"
+            }
+          },
+          {
+            "name": "usuario_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Usuario Id"
+            }
+          },
+          {
+            "name": "seguradora",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Seguradora"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Relatorio"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/metas/historico": {
+      "get": {
+        "tags": [
+          "metas"
+        ],
+        "summary": "Equipe",
+        "operationId": "equipe_metas_historico_get",
+        "parameters": [
+          {
+            "name": "competencia",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Competencia"
+            }
+          },
+          {
+            "name": "data",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Data"
+            }
+          },
+          {
+            "name": "periodo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "mes",
+                "semana",
+                "dia"
+              ],
+              "type": "string",
+              "default": "mes",
+              "title": "Periodo"
+            }
+          },
+          {
+            "name": "usuario_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Usuario Id"
+            }
+          },
+          {
+            "name": "seguradora",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Seguradora"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Relatorio"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/metas/equipe": {
+      "get": {
+        "tags": [
+          "metas"
+        ],
+        "summary": "Equipe",
+        "operationId": "equipe_metas_equipe_get",
+        "parameters": [
+          {
+            "name": "competencia",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Competencia"
+            }
+          },
+          {
+            "name": "data",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Data"
+            }
+          },
+          {
+            "name": "periodo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "mes",
+                "semana",
+                "dia"
+              ],
+              "type": "string",
+              "default": "mes",
+              "title": "Periodo"
+            }
+          },
+          {
+            "name": "usuario_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Usuario Id"
+            }
+          },
+          {
+            "name": "seguradora",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Seguradora"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Relatorio"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/metas/minhas": {
+      "get": {
+        "tags": [
+          "metas"
+        ],
+        "summary": "Minhas",
+        "operationId": "minhas_metas_minhas_get",
+        "parameters": [
+          {
+            "name": "competencia",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Competencia"
+            }
+          },
+          {
+            "name": "data",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Data"
+            }
+          },
+          {
+            "name": "periodo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "mes",
+                "semana",
+                "dia"
+              ],
+              "type": "string",
+              "default": "mes",
+              "title": "Periodo"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Relatorio"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
     "/publico/cnpj/{cnpj}": {
       "get": {
         "tags": [
@@ -9154,6 +10184,61 @@
         ],
         "title": "AlterarStatus"
       },
+      "Atividade": {
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "contact",
+              "visit",
+              "check"
+            ],
+            "title": "Tipo"
+          },
+          "data": {
+            "type": "string",
+            "format": "date",
+            "title": "Data"
+          },
+          "corretora": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Corretora",
+            "default": ""
+          },
+          "desafio_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Desafio Id"
+          },
+          "observacao": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observacao"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "tipo",
+          "data"
+        ],
+        "title": "Atividade"
+      },
       "AtualizarLead": {
         "properties": {
           "status": {
@@ -9496,6 +10581,43 @@
           "arquivo"
         ],
         "title": "Body_carregar_producao_importacoes_post"
+      },
+      "Body_importar_metas_importacoes_post": {
+        "properties": {
+          "arquivo": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "Arquivo"
+          },
+          "aba": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aba"
+          },
+          "cabecalho": {
+            "type": "integer",
+            "maximum": 5000.0,
+            "minimum": 1.0,
+            "title": "Cabecalho",
+            "default": 1
+          },
+          "colunas": {
+            "type": "string",
+            "title": "Colunas",
+            "default": "{}"
+          }
+        },
+        "type": "object",
+        "required": [
+          "arquivo"
+        ],
+        "title": "Body_importar_metas_importacoes_post"
       },
       "CadastroOut": {
         "properties": {
@@ -11434,6 +12556,27 @@
         ],
         "title": "ConsumoIaPeriodo"
       },
+      "Contagens": {
+        "properties": {
+          "novos": {
+            "type": "integer",
+            "title": "Novos",
+            "default": 0
+          },
+          "alterados": {
+            "type": "integer",
+            "title": "Alterados",
+            "default": 0
+          },
+          "iguais": {
+            "type": "integer",
+            "title": "Iguais",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "Contagens"
+      },
       "Contato": {
         "properties": {
           "id": {
@@ -13001,6 +14144,55 @@
         ],
         "title": "CorretorasSemProducao"
       },
+      "Corte": {
+        "properties": {
+          "data": {
+            "type": "string",
+            "format": "date",
+            "title": "Data"
+          },
+          "seguradora": {
+            "type": "string",
+            "title": "Seguradora"
+          },
+          "produtos": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "maxProperties": 100,
+            "minProperties": 1,
+            "title": "Produtos"
+          },
+          "total_mapa": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Mapa"
+          },
+          "origem": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "mapa"
+            ],
+            "title": "Origem",
+            "default": "manual"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data",
+          "seguradora",
+          "produtos"
+        ],
+        "title": "Corte"
+      },
       "CustoIa": {
         "properties": {
           "mes_atual": {
@@ -13463,6 +14655,94 @@
           "decisao"
         ],
         "title": "DecisaoSaida"
+      },
+      "Desafio": {
+        "properties": {
+          "usuario_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Usuario Id"
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "sale",
+              "contact",
+              "check"
+            ],
+            "title": "Tipo"
+          },
+          "starts_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Starts On"
+          },
+          "ends_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Ends On"
+          },
+          "alvo": {
+            "type": "integer",
+            "maximum": 1000000000000000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Alvo"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "usuario_id",
+          "tipo",
+          "starts_on",
+          "ends_on",
+          "alvo"
+        ],
+        "title": "Desafio"
+      },
+      "DesafioPatch": {
+        "properties": {
+          "starts_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts On"
+          },
+          "ends_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends On"
+          },
+          "alvo": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000000000000000.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alvo"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "DesafioPatch"
       },
       "DetalheErro": {
         "properties": {
@@ -15914,6 +17194,20 @@
         ],
         "title": "Identificacao"
       },
+      "Identificador": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "Identificador"
+      },
       "ImportacaoItem": {
         "properties": {
           "id": {
@@ -16955,6 +18249,74 @@
         ],
         "title": "Limiar"
       },
+      "Linha": {
+        "properties": {
+          "usuario_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Usuario Id"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "realizado": {
+            "type": "integer",
+            "title": "Realizado"
+          },
+          "comissao": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comissao"
+          },
+          "seguradoras": {
+            "items": {
+              "$ref": "#/components/schemas/ResultadoSeguradora"
+            },
+            "type": "array",
+            "title": "Seguradoras"
+          },
+          "desafios": {
+            "items": {
+              "$ref": "#/components/schemas/Progresso"
+            },
+            "type": "array",
+            "title": "Desafios"
+          },
+          "atividades_periodo": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Atividades Periodo"
+          },
+          "recorrencias": {
+            "items": {
+              "$ref": "#/components/schemas/Recorrencia"
+            },
+            "type": "array",
+            "title": "Recorrencias"
+          }
+        },
+        "type": "object",
+        "required": [
+          "usuario_id",
+          "nome",
+          "realizado",
+          "comissao",
+          "seguradoras",
+          "desafios",
+          "atividades_periodo",
+          "recorrencias"
+        ],
+        "title": "Linha"
+      },
       "LinhaAcompanhamento": {
         "properties": {
           "pedido_id": {
@@ -17684,6 +19046,117 @@
           "papel"
         ],
         "title": "MeOut"
+      },
+      "Meta": {
+        "properties": {
+          "usuario_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Usuario Id"
+          },
+          "competencia": {
+            "type": "string",
+            "format": "date",
+            "title": "Competencia"
+          },
+          "seguradora_codigo": {
+            "type": "string",
+            "title": "Seguradora Codigo"
+          },
+          "mensal": {
+            "type": "integer",
+            "maximum": 1000000000000000.0,
+            "minimum": 0.0,
+            "title": "Mensal"
+          },
+          "divisor": {
+            "type": "integer",
+            "maximum": 366.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Divisor"
+          },
+          "week4": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000000000000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Week4"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "usuario_id",
+          "competencia",
+          "seguradora_codigo",
+          "mensal",
+          "divisor"
+        ],
+        "title": "Meta"
+      },
+      "MetaPatch": {
+        "properties": {
+          "competencia": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Competencia"
+          },
+          "mensal": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000000000000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mensal"
+          },
+          "divisor": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 366.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Divisor"
+          },
+          "week4": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000000000000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Week4"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "MetaPatch"
       },
       "MixProdutoItem": {
         "properties": {
@@ -19550,6 +21023,35 @@
         ],
         "title": "Presenca"
       },
+      "Previa": {
+        "properties": {
+          "novos": {
+            "type": "integer",
+            "title": "Novos",
+            "default": 0
+          },
+          "alterados": {
+            "type": "integer",
+            "title": "Alterados",
+            "default": 0
+          },
+          "iguais": {
+            "type": "integer",
+            "title": "Iguais",
+            "default": 0
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "Previa"
+      },
       "PreviaImportacao": {
         "properties": {
           "id": {
@@ -19742,6 +21244,47 @@
           "kpis"
         ],
         "title": "ProducaoPortal"
+      },
+      "Progresso": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "tipo": {
+            "type": "string",
+            "title": "Tipo"
+          },
+          "starts_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Starts On"
+          },
+          "ends_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Ends On"
+          },
+          "alvo": {
+            "type": "integer",
+            "title": "Alvo"
+          },
+          "realizado": {
+            "type": "integer",
+            "title": "Realizado"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "tipo",
+          "starts_on",
+          "ends_on",
+          "alvo",
+          "realizado"
+        ],
+        "title": "Progresso"
       },
       "RamoInternoItem": {
         "properties": {
@@ -20141,6 +21684,35 @@
         ],
         "title": "Reconciliar"
       },
+      "Recorrencia": {
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "title": "Tipo"
+          },
+          "inicio": {
+            "type": "string",
+            "format": "date",
+            "title": "Inicio"
+          },
+          "alvo": {
+            "type": "integer",
+            "title": "Alvo"
+          },
+          "realizado": {
+            "type": "integer",
+            "title": "Realizado"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tipo",
+          "inicio",
+          "alvo",
+          "realizado"
+        ],
+        "title": "Recorrencia"
+      },
       "RefPortal": {
         "properties": {
           "referencia": {
@@ -20321,6 +21893,39 @@
         ],
         "title": "RegistrarAviso"
       },
+      "Relatorio": {
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "format": "date",
+            "title": "Competencia"
+          },
+          "data": {
+            "type": "string",
+            "format": "date",
+            "title": "Data"
+          },
+          "estado": {
+            "type": "string",
+            "title": "Estado"
+          },
+          "linhas": {
+            "items": {
+              "$ref": "#/components/schemas/Linha"
+            },
+            "type": "array",
+            "title": "Linhas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "competencia",
+          "data",
+          "estado",
+          "linhas"
+        ],
+        "title": "Relatorio"
+      },
       "ReprocessarResponse": {
         "properties": {
           "linhas_alteradas": {
@@ -20484,6 +22089,77 @@
           "resolvidos"
         ],
         "title": "ResultadoCalculo"
+      },
+      "ResultadoSeguradora": {
+        "properties": {
+          "seguradora_codigo": {
+            "type": "string",
+            "title": "Seguradora Codigo"
+          },
+          "meta_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta Id"
+          },
+          "mensal": {
+            "type": "integer",
+            "title": "Mensal"
+          },
+          "alvo": {
+            "type": "integer",
+            "title": "Alvo"
+          },
+          "realizado": {
+            "type": "integer",
+            "title": "Realizado"
+          },
+          "percentual": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Percentual"
+          },
+          "percentual_barra": {
+            "type": "string",
+            "title": "Percentual Barra"
+          },
+          "cor": {
+            "type": "string",
+            "title": "Cor"
+          },
+          "produtos": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Produtos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seguradora_codigo",
+          "meta_id",
+          "mensal",
+          "alvo",
+          "realizado",
+          "percentual",
+          "percentual_barra",
+          "cor",
+          "produtos"
+        ],
+        "title": "ResultadoSeguradora"
       },
       "ResumoAlertas": {
         "properties": {
