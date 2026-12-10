@@ -87,8 +87,23 @@ abrir_issue() { # tipo [detalhe]
   fi
 }
 
+# IA e Telegram (spec 022) ficam no env do robô; daqui só estas três variáveis (#225)
+readonly ENV_ROBO=${CRM_ENV_ROBO:-$HOME/.config/secrets/crm-robo.env}
+
 cli() (
   carrega_env_migracao
+  # Leitura literal, como o EnvironmentFile= do systemd: nada do arquivo é executado
+  if [[ -r "$ENV_ROBO" ]]; then
+    local linha
+    while IFS= read -r linha || [[ -n "$linha" ]]; do
+      linha=${linha%$'\r'}
+      case "$linha" in
+        ANTHROPIC_API_KEY=* | TELEGRAM_BOT_TOKEN=* | TELEGRAM_CHAT_ID=*) export "$linha" ;;
+      esac
+    done < "$ENV_ROBO"
+  else
+    echo "bradesco.sh: $ENV_ROBO ausente; coleta sem diagnóstico por IA nem aviso no Telegram" >&2
+  fi
   export APP_ENV=production
   cd "$BACKEND"
   .venv/bin/python -m app.cli "$@"
