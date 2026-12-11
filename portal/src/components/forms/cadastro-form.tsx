@@ -158,6 +158,11 @@ export function CadastroForm({ continuar = false }: { continuar?: boolean } = {}
   const [foco, setFoco] = useState<string[]>([]);
   const [multicalculo, setMulticalculo] = useState<string[]>([]);
   const [simples, setSimples] = useState<"sim" | "nao" | null>(null);
+  const simplesRef = useRef<"sim" | "nao" | null>(null); // lido pelo autopreenchimento após o await
+  function definirSimples(valor: "sim" | "nao" | null) {
+    simplesRef.current = valor;
+    setSimples(valor);
+  }
   const [iss, setIss] = useState("");
   const [pagamento, setPagamento] = useState<"conta" | "pix">("conta");
 
@@ -330,10 +335,12 @@ export function CadastroForm({ continuar = false }: { continuar?: boolean } = {}
       susep: camposTextoRef.current.susep,
       email: camposTextoRef.current.email,
       telefone: camposTextoRef.current.telefone,
+      simples: simplesRef.current ?? "",
     };
   }
   function aplicarAuto(valores: Record<string, string> | null) {
     if (!valores || !Object.keys(valores).length) return;
+    if ("simples" in valores) definirSimples(valores.simples === "sim" || valores.simples === "nao" ? valores.simples : null);
     const proximo = { ...camposTextoRef.current };
     for (const [nome, valor] of Object.entries(valores)) {
       if (nome === "razao_social" || nome === "susep" || nome === "email" || nome === "telefone") {
@@ -487,11 +494,10 @@ export function CadastroForm({ continuar = false }: { continuar?: boolean } = {}
         susep: r.susep_codigo,
         email: r.email,
         telefone: r.telefones?.[0],
+        simples: typeof r.simples === "boolean" ? (r.simples ? "sim" : "nao") : null,
       });
       if (valores === null) return; // o CNPJ digitado já é outro: resposta antiga não preenche nada
       aplicarAuto(valores);
-      // shortcut: só preenche o Simples ainda sem resposta; trocar de CNPJ não desfaz. Se incomodar, levar para o autopreenchimento.
-      if (typeof r.simples === "boolean") setSimples((atual) => atual ?? (r.simples ? "sim" : "nao"));
       const endReceita = r.receita === "ok" ? enderecoDaReceita(r.endereco) : null;
       setCamposEnderecoLiberados(new Set());
       if (endReceita) {
@@ -866,7 +872,7 @@ export function CadastroForm({ continuar = false }: { continuar?: boolean } = {}
     const lista2 = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
     setFoco(lista2(d.foco));
     setMulticalculo(lista2(d.multicalculo));
-    if (typeof d.simples === "boolean") setSimples(d.simples ? "sim" : "nao");
+    if (typeof d.simples === "boolean") definirSimples(d.simples ? "sim" : "nao");
     setIss(txt(d.aliquota_iss));
     const falhou = d.autopreenchimento_falhou === true;
     setAutoFalhouSalvo(falhou);
@@ -1115,7 +1121,7 @@ export function CadastroForm({ continuar = false }: { continuar?: boolean } = {}
           iss={iss}
           aoMudarSimples={(valor) => {
             sujo.current = true;
-            setSimples(valor);
+            definirSimples(valor);
           }}
           aoMudarIss={(valor) => {
             sujo.current = true;

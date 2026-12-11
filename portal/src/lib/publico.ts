@@ -25,7 +25,7 @@ export type CnpjSaida = {
   cnaes_secundarios?: Cnae[];
   telefones?: string[];
   email?: string | null;
-  socios?: { nome: string; qualificacao: string | null }[];
+  socios?: { qualificacao: string | null }[]; // sem nome (LGPD): só quantidade e qualificação
   simples?: boolean | null;
   mei?: boolean | null;
 };

@@ -23525,10 +23525,6 @@
       },
       "Socio": {
         "properties": {
-          "nome": {
-            "type": "string",
-            "title": "Nome"
-          },
           "qualificacao": {
             "anyOf": [
               {
@@ -23543,10 +23539,10 @@
         },
         "type": "object",
         "required": [
-          "nome",
           "qualificacao"
         ],
-        "title": "Socio"
+        "title": "Socio",
+        "description": "Sem o nome (LGPD): a rota \u00e9 p\u00fablica; s\u00f3 a qualifica\u00e7\u00e3o, para contar e resumir."
       },
       "StatusAlterado": {
         "properties": {

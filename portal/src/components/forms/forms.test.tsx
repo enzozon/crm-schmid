@@ -958,7 +958,7 @@ describe("CadastroForm — endereço da Receita completo, parcial e 422 em campo
       cnaes_secundarios: [{ codigo: "6630-4/00", descricao: null }],
       telefones: ["2733334444"],
       email: "contato@exemplo.test",
-      socios: [{ nome: "Fulano Ficticio", qualificacao: "Sócio-Administrador" }],
+      socios: [{ qualificacao: "Sócio-Administrador" }, { qualificacao: "Sócio-Administrador" }],
       simples: true,
       mei: false,
     });
@@ -982,7 +982,7 @@ describe("CadastroForm — endereço da Receita completo, parcial e 422 em campo
       "Sociedade Empresária Limitada",
       "6622-3/00 Corretores e agentes de seguros",
       "6630-4/00",
-      "Fulano Ficticio (Sócio-Administrador)",
+      "2 sócios: Sócio-Administrador",
     ]) {
       expect(tela.texto()).toContain(trecho);
     }
@@ -997,6 +997,49 @@ describe("CadastroForm — endereço da Receita completo, parcial e 422 em campo
     await flush();
     const simples = tela.buscarTodos((n) => n.type === "input" && n.props.name === "simples" && n.props.checked === true);
     expect(simples.map((n) => n.props.value)).toEqual(["sim"]);
+
+    tela.desmontar();
+  });
+
+  it("trocar o CNPJ desfaz Simples, e-mail e telefone autopreenchidos e preserva o que foi digitado", async () => {
+    stubWindow();
+    vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
+    vi.spyOn(publico, "cnpj").mockResolvedValueOnce({
+      receita: "ok",
+      razao_social: "Corretora Ficticia Ltda",
+      endereco: null,
+      susep: "ausente",
+      susep_codigo: null,
+      susep_situacao: null,
+      telefones: ["2733334444"],
+      email: "contato@exemplo.test",
+      simples: true,
+    });
+
+    const tela = montar(<CadastroForm />);
+    await flush();
+    preencherInput(tela, "cnpj", CNPJ_FICTICIO);
+    clicarBotao(tela, /Buscar dados do CNPJ/i);
+    await flush();
+    const valor = (nome: string) =>
+      tela.buscarTodos((n) => n.type === "input" && n.props.name === nome && n.props.type !== "hidden")[0].props.value;
+    expect(valor("telefone")).toBe("2733334444");
+    preencherInput(tela, "email", "editado@exemplo.test"); // edição depois da resposta fica
+
+    preencherInput(tela, "cnpj", "11.444.777/0001-61");
+    await flush();
+    expect(valor("email")).toBe("editado@exemplo.test");
+    expect(valor("telefone")).toBe("");
+
+    await concluirEtapa1SemSalvar(tela);
+    await flush();
+    const cardExcelsior = tela.buscarTodos(
+      (n) => n.type === "button" && n.props.role === "checkbox" && n.props["data-seguradora-card"] === "excelsior",
+    )[0];
+    (cardExcelsior.props.onClick as () => void)();
+    clicarBotao(tela, /Continuar/i);
+    await flush();
+    expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "simples" && n.props.checked === true)).toHaveLength(0);
 
     tela.desmontar();
   });

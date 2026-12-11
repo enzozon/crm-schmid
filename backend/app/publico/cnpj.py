@@ -1,14 +1,16 @@
 """Autopreenchimento do portal (spec 017, regra 7): Receita + SUSEP em até 5 s, com cache.
 
 Da Receita sai o cadastro público do CNPJ (razão, fantasia, situação, endereço, CNAEs, contato,
-sócios, Simples/MEI) só para o formulário: nada disso vai a log nem a disco (só o cache em
-memória). Da SUSEP, só código e situação (nome e documento devolvidos pela SUSEP não saem).
+qualificação dos sócios, Simples/MEI) só para o formulário: nada disso vai a log nem a disco
+(só o cache em memória). Da SUSEP, só código e situação (nome e documento devolvidos pela
+SUSEP não saem).
 O CNPJ nunca vai a log.
 """
 
 import hashlib
 import json
 import logging
+import math
 import time
 from collections import OrderedDict
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -52,7 +54,8 @@ class Cnae(BaseModel):
 
 
 class Socio(BaseModel):
-    nome: str
+    """Sem o nome (LGPD): a rota é pública; só a qualificação, para contar e resumir."""
+
     qualificacao: str | None
 
 
@@ -168,7 +171,8 @@ def _data(valor: object) -> date | None:
 
 def _cnae(codigo: object, descricao: object) -> Cnae | None:
     """6622300 (BrasilAPI) ou 66.22-3-00 (ReceitaWS) -> 6622-3/00; zerado = não informado."""
-    d = _digitos(codigo)
+    # int perde o zero à esquerda (0111301 -> 111301)
+    d = str(codigo).zfill(7) if isinstance(codigo, int) else _digitos(codigo)
     if d is None or len(d) != 7 or not int(d):
         return None
     return Cnae(codigo=f"{d[:4]}-{d[4]}/{d[5:]}", descricao=_texto(descricao))
@@ -176,9 +180,10 @@ def _cnae(codigo: object, descricao: object) -> Cnae | None:
 
 def _capital(valor: object) -> float | None:
     try:
-        return float(str(valor)) if valor not in (None, "") else None
+        v = float(str(valor)) if valor not in (None, "") else None
     except ValueError:
         return None
+    return v if v is not None and math.isfinite(v) else None  # NaN/inf quebram o JSON
 
 
 def _opcao(valor: object) -> bool | None:
@@ -208,7 +213,7 @@ def _projetar(d: dict[str, Any]) -> dict[str, Any]:
             (c.get("codigo"), c.get("descricao")) for c in _lista(d.get("cnaes_secundarios"))
         ]
         brutos: list[object] = [d.get("ddd_telefone_1"), d.get("ddd_telefone_2")]
-        socios = [(s.get("nome_socio"), s.get("qualificacao_socio")) for s in _lista(d.get("qsa"))]
+        socios = [s.get("qualificacao_socio") for s in _lista(d.get("qsa"))]
         datas = (d.get("data_situacao_cadastral"), d.get("data_inicio_atividade"))
         opcoes = (d.get("opcao_pelo_simples"), d.get("opcao_pelo_mei"))
     else:
@@ -218,7 +223,7 @@ def _projetar(d: dict[str, Any]) -> dict[str, Any]:
             (c.get("code"), c.get("text")) for c in _lista(d.get("atividades_secundarias"))
         ]
         brutos = list(str(d.get("telefone") or "").split("/"))
-        socios = [(s.get("nome"), s.get("qual")) for s in _lista(d.get("qsa"))]
+        socios = [s.get("qual") for s in _lista(d.get("qsa"))]
         datas = (d.get("data_situacao"), d.get("abertura"))
         opcoes = (d.get("simples"), d.get("simei"))
     telefones = [t for t in map(_digitos, brutos) if t and 10 <= len(t) <= 11]
@@ -245,9 +250,7 @@ def _projetar(d: dict[str, Any]) -> dict[str, Any]:
         "cnaes_secundarios": [c for c in (_cnae(*s) for s in secundarios) if c],
         "telefones": list(dict.fromkeys(telefones)),
         "email": email.lower() if email and "@" in email else None,
-        "socios": [
-            Socio(nome=nome, qualificacao=_texto(q)) for n, q in socios if (nome := _texto(n))
-        ],
+        "socios": [Socio(qualificacao=_texto(q)) for q in socios],
         "simples": _opcao(opcoes[0]),
         "mei": _opcao(opcoes[1]),
     }

@@ -6936,10 +6936,11 @@ export interface components {
             /** Arquivo Nome */
             arquivo_nome: string | null;
         };
-        /** Socio */
+        /**
+         * Socio
+         * @description Sem o nome (LGPD): a rota é pública; só a qualificação, para contar e resumir.
+         */
         Socio: {
-            /** Nome */
-            nome: string;
             /** Qualificacao */
             qualificacao: string | null;
         };

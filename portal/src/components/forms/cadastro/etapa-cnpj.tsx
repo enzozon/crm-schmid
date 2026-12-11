@@ -369,6 +369,13 @@ function CardResultadoCnpj({
 }
 
 const dataBr = (iso: string | null | undefined) => (iso ? iso.split("-").reverse().join("/") : "");
+function resumoSocios(socios: { qualificacao: string | null }[]) {
+  if (!socios.length) return "";
+  const qualificacoes = [...new Set(socios.map((s) => s.qualificacao).filter(Boolean))].join(", ");
+  const total = `${socios.length} ${socios.length === 1 ? "sócio" : "sócios"}`;
+  return qualificacoes ? `${total}: ${qualificacoes}` : total;
+}
+
 const simNao = (v: boolean | null | undefined) => (v == null ? "" : v ? "Sim" : "Não");
 
 /** Dados da Receita só para conferência (não vão ao pedido). */
@@ -392,7 +399,7 @@ function ResumoReceita({ consulta: c }: { consulta: CnpjSaida }) {
     ["Atividades secundárias", (c.cnaes_secundarios ?? []).map((a) => a.codigo).join(", ")],
     ["Optante pelo Simples", simNao(c.simples)],
     ["MEI", simNao(c.mei)],
-    ["Sócios", (c.socios ?? []).map((s) => (s.qualificacao ? `${s.nome} (${s.qualificacao})` : s.nome)).join("; ")],
+    ["Sócios", resumoSocios(c.socios ?? [])],
   ];
   const visiveis = itens.filter(([, valor]) => valor);
   if (!visiveis.length) return null;

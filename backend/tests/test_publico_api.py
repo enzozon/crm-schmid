@@ -607,11 +607,22 @@ def test_projecao_completa_brasilapi() -> None:
     )
     assert [c.codigo for c in p["cnaes_secundarios"]] == ["6630-4/00"]
     assert p["telefones"] == ["2733334444"] and p["email"] == "contato@exemplo.test"
-    # do sócio só nome e qualificação (o documento mascarado da fonte não sai)
-    assert p["socios"] == [
-        consulta_cnpj.Socio(nome="FULANO FICTICIO", qualificacao="Sócio-Administrador")
-    ]
+    # do sócio só a qualificação (nome e documento mascarado da fonte não saem)
+    assert p["socios"] == [consulta_cnpj.Socio(qualificacao="Sócio-Administrador")]
     assert (p["simples"], p["mei"]) == (True, False)
+
+
+def test_cnae_inteiro_com_zero_a_esquerda() -> None:
+    assert consulta_cnpj._cnae(111301, None) == consulta_cnpj.Cnae(
+        codigo="0111-3/01", descricao=None
+    )
+    assert consulta_cnpj._cnae("01.11-3-01", "x") is not None
+    assert consulta_cnpj._cnae(0, "") is None
+
+
+@pytest.mark.parametrize("valor", [float("nan"), float("inf"), "-inf", "1e400", "NaN"])
+def test_capital_nao_finito_vira_none(valor: object) -> None:
+    assert consulta_cnpj._capital(valor) is None
 
 
 def test_projecao_completa_receitaws() -> None:
@@ -635,7 +646,8 @@ def test_consulta_devolve_campos_da_receita_sem_log(
     with caplog.at_level(logging.DEBUG):
         saida = consulta_cnpj.consultar(CNPJ)
     assert saida is not None and saida.email == "contato@exemplo.test"
-    assert saida.socios[0].nome == "FULANO FICTICIO" and saida.cnae_principal is not None
+    assert len(saida.socios) == 1 and saida.cnae_principal is not None
+    assert "FULANO" not in saida.model_dump_json()
     for dado in ("contato@exemplo.test", "2733334444", "FULANO"):
         assert dado not in caplog.text
 
