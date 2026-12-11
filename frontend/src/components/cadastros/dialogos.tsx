@@ -92,7 +92,6 @@ export function MudarStatusDialog({
   const motivoId = useId();
   const motivoTextoId = useId();
   const erroId = useId();
-  const obsObrigatoria = exigeObservacao(par.status);
   const formId = useId();
   const opcoesRef = useRef<HTMLFieldSetElement | null>(null);
   const obsRef = useRef<HTMLTextAreaElement | null>(null);
@@ -113,6 +112,7 @@ export function MudarStatusDialog({
   const escolhido = para && opcoes.includes(para) ? para : '';
 
   const recusado = escolhido === 'recusado';
+  const obsObrigatoria = exigeObservacao(par.status, escolhido);
 
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();

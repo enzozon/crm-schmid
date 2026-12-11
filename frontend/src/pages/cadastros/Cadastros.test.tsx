@@ -411,18 +411,22 @@ describe('Cadastros — telas internas (spec 017d)', () => {
     expect(opcoes).toEqual(['documentacao_incompleta', 'pronto_para_envio', 'recusado', 'cancelado']);
   });
 
-  it('seguradora sem robô pronta para envio: marca Enviado à mão; Excelsior não (#232)', async () => {
-    await abrirPedido({
-      papel: 'gestor',
-      detalhe: () =>
-        json({
-          ...pedido('gestor'),
-          pares: [
-            par(PAR_ANALISE, 'excelsior', 'pronto_para_envio'),
-            par('bbbbbbbb-0000-4000-8000-0000000000aa', 'suhai', 'pronto_para_envio'),
-          ],
-        }),
+  const comSuhai = (papel: Papel) => () =>
+    json({
+      ...pedido(papel),
+      pares: [
+        par(PAR_ANALISE, 'excelsior', 'pronto_para_envio'),
+        par('bbbbbbbb-0000-4000-8000-0000000000aa', 'suhai', 'pronto_para_envio'),
+      ],
     });
+
+  it('comercial não vê Mudar status no par sem robô (#240)', async () => {
+    await abrirPedido({ papel: 'comercial', detalhe: comSuhai('comercial') });
+    expect(within(cardDe('Suhai')).queryByRole('button', { name: 'Mudar status' })).not.toBeInTheDocument();
+  });
+
+  it('seguradora sem robô pronta para envio: marca Enviado à mão; Excelsior não (#232)', async () => {
+    const spy = await abrirPedido({ papel: 'gestor', detalhe: comSuhai('gestor') });
     expect(within(cardDe('Suhai')).queryByRole('button', { name: /Disparar/ })).not.toBeInTheDocument();
 
     fireEvent.click(within(cardDe('Suhai')).getByRole('button', { name: 'Mudar status' }));
@@ -430,6 +434,12 @@ describe('Cadastros — telas internas (spec 017d)', () => {
     const valores = (d: HTMLElement) =>
       within(d).getAllByRole('radio').map((r) => (r as HTMLInputElement).value);
     expect(valores(dialogo)).toEqual(['em_analise', 'cancelado', 'enviado']);
+    // revisão #240: envio manual exige observação
+    fireEvent.click(within(dialogo).getByRole('radio', { name: 'Enviado' }));
+    expect(within(dialogo).getByLabelText('Observação (obrigatória)')).toBeRequired();
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Confirmar' }));
+    expect(await within(dialogo).findByRole('alert')).toHaveTextContent(/o que foi visto/);
+    expect(spy.mock.calls.some(([u]) => String(u).includes('/status'))).toBe(false);
     fireEvent.click(within(dialogo).getByRole('button', { name: 'Cancelar' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 

@@ -1,8 +1,9 @@
 """Envio manual para seguradora sem robô (#232).
 
 Todas as seguradoras podem ser habilitadas no portal, mas só a Excelsior tem robô. Para as
-outras a equipe cadastra à mão no site da seguradora e marca o par como `enviado` a partir de
-`pronto_para_envio`; daí seguem as transições já existentes (`concluido`/`recusado`).
+outras a equipe cadastra à mão no site da seguradora e marca o par como `enviado`, com
+observação obrigatória, a partir de `pronto_para_envio`; daí seguem as transições já
+existentes (`concluido`/`recusado`).
 Para a Excelsior, `enviado` continua reservado ao robô.
 """
 
@@ -10,8 +11,8 @@ from pathlib import Path
 
 from alembic import op, util
 
-revision = "0044"
-down_revision = "0043"
+revision = "0045"
+down_revision = "0044"
 branch_labels = None
 depends_on = None
 
@@ -35,7 +36,9 @@ _TROCAS = (
     (
         "WHEN 'pronto_para_envio' THEN p_para IN ('em_analise', 'cancelado')\n",
         "WHEN 'pronto_para_envio' THEN p_para IN ('em_analise', 'cancelado')\n"
-        f"            OR (p_para = 'enviado' AND v_seguradora NOT IN {_COM_ROBO})\n",
+        f"            OR (p_para = 'enviado' AND v_seguradora NOT IN {_COM_ROBO}\n"
+        # envio manual: registrar como/onde foi feito o cadastro na seguradora
+        "                AND coalesce(btrim(p_obs), '') <> '')\n",
     ),
 )
 _NOVA = _ANTERIOR

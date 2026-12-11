@@ -937,14 +937,24 @@ def test_seguradora_sem_robo_habilitada_vai_ao_portal_e_tem_envio_manual(
 
     criar(publico_engine, dados(seguradoras=("suhai",)))
     par = par_de(owner_engine, "suhai")
-    assert erro_chamar(app_engine, cad.gestor, MUDAR, p=par, s="enviado", o=None)
-    for para in ("em_analise", "pronto_para_envio", "enviado", "concluido"):
+    assert erro_chamar(app_engine, cad.gestor, MUDAR, p=par, s="enviado", o="no site") == "22023"
+    for para in ("em_analise", "pronto_para_envio"):
         chamar(app_engine, cad.gestor, MUDAR, p=par, s=para, o=None)
+    # revisão #240: envio manual exige observação; comercial não marca
+    for obs in (None, "", "   "):
+        assert erro_chamar(app_engine, cad.gestor, MUDAR, p=par, s="enviado", o=obs) == "22023"
+    assert erro_chamar(app_engine, cad.com, MUDAR, p=par, s="enviado", o="no site") == "42501"
+    chamar(app_engine, cad.adm, MUDAR, p=par, s="enviado", o="cadastrado no site da Suhai")
+    chamar(app_engine, cad.gestor, MUDAR, p=par, s="concluido", o=None)
     with owner_engine.connect() as conn:
         status = conn.execute(
             text("SELECT status FROM pedido_seguradoras WHERE id = :p"), {"p": par}
         ).scalar_one()
+        envio = conn.execute(
+            text("SELECT usuario_id, observacao FROM pedido_historico WHERE para = 'enviado'")
+        ).one()
     assert status == "concluido"
+    assert tuple(envio) == (cad.adm.id, "cadastrado no site da Suhai")
 
 
 def test_final_libera_novo_par(
