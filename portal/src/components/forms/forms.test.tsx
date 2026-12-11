@@ -900,7 +900,7 @@ describe("CadastroForm — endereço da Receita completo, parcial e 422 em campo
         uf: "ES",
       },
       susep: "ok",
-      susep_codigo: null,
+      susep_codigo: "900000001", // número fictício (o backend lê do protocolo, nunca o corretorId)
       susep_situacao: "ATIVO",
     });
 
@@ -913,6 +913,7 @@ describe("CadastroForm — endereço da Receita completo, parcial e 422 em campo
     await flush();
     expect(tela.texto()).toContain("Corretora Ficticia Ltda");
     expect(tela.texto()).toContain("Rua Exemplo, 100");
+    expect(tela.texto()).toContain("900000001");
 
     // Avança para Etapa 2 -> escolhe Excelsior -> Etapa 3
     await concluirEtapa1SemSalvar(tela);
@@ -927,6 +928,9 @@ describe("CadastroForm — endereço da Receita completo, parcial e 422 em campo
     expect(tela.texto()).toContain("Endereço da Receita");
     expect(tela.texto()).toContain("Rua Exemplo, 100");
     expect(tela.texto()).toContain("Centro · Vitoria/ES · CEP 29050-000");
+    const susep = tela.buscarTodos((n) => n.type === "input" && n.props.name === "susep");
+    expect(susep.length).toBeGreaterThan(0);
+    expect(susep.every((n) => n.props.value === "900000001")).toBe(true);
 
     for (const nome of ["cep", "logradouro", "numero", "bairro", "cidade", "uf"]) {
       expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === nome && n.props.type === "hidden")).toHaveLength(1);

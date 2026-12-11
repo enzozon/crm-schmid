@@ -310,7 +310,7 @@ def _receita(cnpj: str, limite: float) -> tuple[Situacao, dict[str, Any] | None]
     return ("ausente" if ausente else "falha"), None
 
 
-SusepMinimo = tuple[str, str] | None  # (código, situação) ou ausente
+SusepMinimo = tuple[str | None, str] | None  # (número SUSEP, situação) ou ausente
 
 
 def _arquivo_cache(cnpj: str) -> Path:
@@ -330,16 +330,17 @@ def _ler_cache(cnpj: str) -> SusepMinimo | Literal["falha"]:
     idade = time.time() - d["ts"]  # relógio de parede: o arquivo sobrevive ao processo
     if d.keys() == {"ausente", "ts"} and d["ausente"] is True:
         return None if 0 <= idade <= TTL_SUSEP_AUSENTE else "falha"
-    if d.keys() == {"codigo", "situacao", "ts"} and 0 <= idade <= TTL_SUSEP:
-        if isinstance(d["codigo"], str) and isinstance(d["situacao"], str):
-            return d["codigo"], d["situacao"]
+    # formato antigo ({"codigo": UUID interno}) cai aqui como miss
+    if d.keys() == {"numero", "situacao", "ts"} and 0 <= idade <= TTL_SUSEP:
+        if isinstance(d["numero"], str | None) and isinstance(d["situacao"], str):
+            return d["numero"], d["situacao"]
     return "falha"
 
 
 def _gravar_cache(cnpj: str, valor: SusepMinimo) -> None:
     """Falha de disco não derruba a consulta e não vai a log (o caminho deriva do CNPJ)."""
     dados: dict[str, object] = (
-        {"ausente": True} if valor is None else {"codigo": valor[0], "situacao": valor[1]}
+        {"ausente": True} if valor is None else {"numero": valor[0], "situacao": valor[1]}
     )
     dados["ts"] = time.time()
     try:
@@ -390,7 +391,7 @@ def _consultar_susep(cnpj: str, limite: float) -> SusepMinimo | Literal["falha"]
     reg = susep._interpretar(dados, cnpj) if dados is not None else "falha"
     if reg == "falha":
         return "falha"
-    valor = None if reg is None else (reg.corretor_id, reg.situacao)
+    valor = None if reg is None else (reg.numero, reg.situacao)
     _gravar_cache(cnpj, valor)
     return valor
 

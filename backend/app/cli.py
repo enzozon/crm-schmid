@@ -29,6 +29,8 @@ uv run python -m app.cli metas-conta-historica --tenant <id> --codigo <c> --nome
 uv run python -m app.cli metas-vinculo-bradesco --tenant <id> --email ... [--automatico on|off]
     (spec 021e; vínculo novo começa em conferência: a leitura não conta no acumulado)
 uv run python -m app.cli metas-sincronizar-bradesco --tenant <id>  (spec 021e; idempotente)
+uv run python -m app.cli corrigir-susep-uuid --tenant <id> [--aplicar]
+    (troca o UUID interno da SUSEP gravado como número; padrão é ensaio; só contagens)
 
 Atômico e único: auth_criar_primeiro_gestor usa pg_advisory_xact_lock e recusa se já existir
 qualquer gestor; cria o inquilino Schmid se faltar. Só o operador roda: conecta como crm_owner
@@ -67,7 +69,7 @@ from app.base_corretores.receita import adotar_receita, cliente_http, enriquecer
 from app.base_corretores.regras import aplicar_regras, fechar_ausentes
 from app.base_corretores.resolver_nome import buscar_susep_nome, resolver_registros
 from app.base_corretores.revisao import aplicar_revisao_xlsx, gerar_revisao_xlsx
-from app.base_corretores.susep import cruzar_susep
+from app.base_corretores.susep import corrigir_susep_uuid, cruzar_susep
 from app.cadastros.conciliar_base import conciliar_base
 from app.cadastros.importador import importar_historico
 from app.db import make_app_engine, sqlalchemy_url
@@ -968,6 +970,28 @@ def cruzar_susep_cli(tenant: UUID, cache: Path, renovar: bool) -> int:
     return 0
 
 
+def corrigir_susep_uuid_cli(tenant: UUID, aplicar: bool) -> int:
+    """Pedidos e corretores com o UUID da SUSEP no lugar do número; imprime só contagens."""
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        with cliente_http() as http:
+            contagem = corrigir_susep_uuid(engine, tenant, CACHE_SUSEP, http, aplicar)
+    except DBAPIError:
+        print("Falha de banco na correção; reexecute para retomar.", file=sys.stderr)
+        return 1
+    except Exception:  # noqa: BLE001 — sem traceback: a mensagem pode citar dado de corretor
+        print("Erro inesperado na correção; reexecute para retomar.", file=sys.stderr)
+        return 1
+    finally:
+        engine.dispose()
+    print("aplicado" if aplicar else "ensaio (nada gravado)", dict(sorted(contagem.items())))
+    return 0
+
+
 def cruzar_cli(
     seguradora: str,
     arquivo: Path,
@@ -1377,6 +1401,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     fec.add_argument("--tenant", required=True, type=UUID)
     fec.add_argument("--seguradoras", required=True, help="códigos separados por vírgula")
+    corrigir = comandos.add_parser(
+        "corrigir-susep-uuid", help="troca o UUID interno da SUSEP pelo número (padrão: ensaio)"
+    )
+    corrigir.add_argument("--tenant", required=True, type=UUID)
+    corrigir.add_argument("--aplicar", action="store_true", help="grava (sem isso, só conta)")
     cadastros = comandos.add_parser("cadastros")
     acoes_cadastro = cadastros.add_subparsers(dest="acao", required=True)
     historico = acoes_cadastro.add_parser("importar-historico")
@@ -1449,6 +1478,8 @@ def main(argv: list[str] | None = None) -> int:
         return relatorio_cli(args.tipo, args.tenant, args.saida)
     if args.comando == "base-corretores" and args.acao == "enriquecer-receita":
         return enriquecer_receita(args.tenant, args.cache, args.renovar)
+    if args.comando == "corrigir-susep-uuid":
+        return corrigir_susep_uuid_cli(args.tenant, args.aplicar)
     if args.comando == "base-corretores" and args.acao == "cruzar-susep":
         return cruzar_susep_cli(args.tenant, args.cache, args.renovar)
     if args.comando == "base-corretores":
