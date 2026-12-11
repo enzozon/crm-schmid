@@ -225,6 +225,12 @@ def _corte(ctx: Contexto, r: dict[str, Any], gravar: bool) -> Contagens:
     ).first():
         raise HTTPException(403, "Acumulado não habilitado")
     if ctx.sql(
+        """SELECT 1 FROM metas_coleta_vinculos WHERE usuario_id=app_current_usuario()
+        AND seguradora_codigo=:s AND automatico""",
+        s=seg,
+    ).first():
+        raise HTTPException(409, "Acumulado automático pela coleta")
+    if ctx.sql(
         """SELECT 1 FROM metas_vendas WHERE usuario_id=app_current_usuario()
         AND seguradora_codigo=:s AND date_trunc('month',data)=:m LIMIT 1""",
         s=seg,
