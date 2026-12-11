@@ -114,6 +114,9 @@ def listar(db: Session, filtros: s.FiltrosPares) -> s.ListaPares:
 
 def acompanhamento(db: Session, filtros: s.FiltrosAcompanhamento) -> s.Acompanhamento:
     onde, params = filtros_pares(filtros)
+    if filtros.grupo is not None:
+        onde += " AND s.status = ANY(CAST(:grupo AS status_pedido_seguradora[]))"
+        params["grupo"] = list(s.STATUS_DO_GRUPO[filtros.grupo])
     params.update(
         comercial=filtros.comercial, hoje=hoje(), origem=None, seguradora=filtros.seguradora
     )

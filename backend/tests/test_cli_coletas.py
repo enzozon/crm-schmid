@@ -67,6 +67,8 @@ def test_coleta_cli(
         "concluida",
         "--resumo",
         str(resumo),
+        "--tentativas",
+        "2",
         "--tenant",
     ]
     assert cli([*finalizar, str(equipe["gestor_t2"].tenant)]) == 1
@@ -78,6 +80,7 @@ def test_coleta_cli(
         assert estado.situacao == "concluida"
         assert estado.iniciado_em <= estado.concluido_em
         assert estado.resumo == conteudo
+        assert estado.tentativas == 2
     assert capsys.readouterr().out == ""
 
     assert cli([*iniciar, "--agenda"]) == 0
