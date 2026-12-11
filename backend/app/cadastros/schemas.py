@@ -20,6 +20,17 @@ StatusCadastro = Literal[
     "cancelado",
 ]
 
+GrupoStatus = Literal["concluido", "enviado", "em_analise", "pendente", "recusado", "cancelado"]
+# Mesmo agrupamento da legenda do acompanhamento (frontend: GRUPO_DO_STATUS).
+STATUS_DO_GRUPO: dict[GrupoStatus, tuple[StatusCadastro, ...]] = {
+    "pendente": ("pendente", "solicitado", "documentacao_incompleta"),
+    "em_analise": ("em_analise", "pronto_para_envio"),
+    "enviado": ("enviado", "envio_indeterminado"),
+    "concluido": ("concluido",),
+    "recusado": ("recusado",),
+    "cancelado": ("cancelado",),
+}
+
 
 MotivoRecusa = Literal[
     "documentacao_incompleta",
@@ -43,6 +54,7 @@ class FiltrosPares(BaseModel):
 
 class FiltrosAcompanhamento(FiltrosPares):
     comercial: UUID | None = None
+    grupo: GrupoStatus | None = None
 
 
 class ItemPar(BaseModel):

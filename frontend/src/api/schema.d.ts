@@ -11518,6 +11518,7 @@ export interface operations {
                 dias_parado?: number | null;
                 pagina?: number;
                 comercial?: string | null;
+                grupo?: ("concluido" | "enviado" | "em_analise" | "pendente" | "recusado" | "cancelado") | null;
             };
             header?: never;
             path?: never;

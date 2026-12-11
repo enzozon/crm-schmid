@@ -1,5 +1,5 @@
 import { apiFetch } from '../../api/client';
-import type { components } from '../../api/schema';
+import type { components, paths } from '../../api/schema';
 
 type Schemas = components['schemas'];
 
@@ -42,7 +42,10 @@ export type Acompanhamento = Schemas['Acompanhamento'];
 export type CelulaAcompanhamento = Schemas['CelulaAcompanhamento'];
 export type LinhaAcompanhamento = Schemas['LinhaAcompanhamento'];
 export type DashboardCadastro = Schemas['DashboardCadastro'];
-export type FiltrosAcompanhamento = FiltrosPares & { comercial?: string };
+export type GrupoStatus = NonNullable<
+  NonNullable<paths['/cadastros/acompanhamento']['get']['parameters']['query']>['grupo']
+>;
+export type FiltrosAcompanhamento = FiltrosPares & { comercial?: string; grupo?: GrupoStatus };
 
 export async function listarAcompanhamento(
   filtros: FiltrosAcompanhamento,
