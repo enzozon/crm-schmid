@@ -1,12 +1,15 @@
 """Importador do Metas legado (spec 021d) com dump 100% fictício em texto COPY."""
 
+import json
 import uuid
+from datetime import date, timedelta
 
 import pytest
 from sqlalchemy import Engine, text
 
-from app.metas.legado import ErroLegado, Relatorio, importar, ler_copy
-from tests.conftest import criar_inquilino, criar_usuario
+from app import cli
+from app.metas.legado import ErroLegado, Relatorio, formatar, importar, ler_copy
+from tests.conftest import criar_inquilino, criar_usuario, logar, novo_cliente
 
 G, E1, E2, E3, S, F = (str(uuid.uuid4()) for _ in range(6))
 
@@ -203,3 +206,199 @@ def test_cli_recusa_erro_legado_no_importar(
     monkeypatch.setattr(legado, "extrair", lambda _: "COPY public.profiles (id) FROM stdin;\na\tb")
     assert cli.main(["metas-importar-legado", "x.dump", "--tenant", str(base)]) == 1
     assert "Recusado: linha do dump com número de colunas inesperado" in capsys.readouterr().err
+
+
+# --- ponto (app_private.presence_*), dump 100% fictício ---
+
+A_AUTH, C_AUTH = str(uuid.uuid4()), str(uuid.uuid4())
+R1, R2, Q1, Q2 = (str(uuid.uuid4()) for _ in range(4))
+
+
+def copia_ponto(mes: date, recibo: str | None = None, requested_by: str = C_AUTH) -> str:
+    """ana (membro) e chefe (editor); R1 batida corrigida pelo chefe, R2 carga administrativa."""
+    dia = next(mes + timedelta(days=k) for k in range(7) if (mes + timedelta(days=k)).weekday() < 4)
+    d1, d2 = dia.isoformat(), (dia + timedelta(days=1)).isoformat()
+    linhas = [
+        "COPY public.profiles (id, user_id, name, role) FROM stdin;",
+        f"ana{t}{A_AUTH}{t}Ana Fictícia{t}commercial",
+        f"chefe{t}{C_AUTH}{t}Chefe Fictício{t}admin",
+        "\\.",
+        "COPY app_private.presence_settings (singleton, enabled) FROM stdin;",
+        f"t{t}t",
+        "\\.",
+        "COPY app_private.presence_members (profile_id, active_from, active) FROM stdin;",
+        f"ana{t}{mes.isoformat()}{t}t",
+        "\\.",
+        "COPY app_private.presence_records (id, profile_id, business_date, check_in_at,"
+        " check_out_at, version, lunch_out_at, lunch_in_at, lunch_required, source) FROM stdin;",
+        f"{R1}{t}ana{t}{d1}{t}{d1} 08:00:00-03{t}{d1} 17:00:00-03{t}2{t}\\N{t}\\N{t}f{t}point",
+        f"{R2}{t}ana{t}{d2}{t}{d2} 09:00:00-03{t}{d2} 13:00:00-03{t}1{t}\\N{t}\\N{t}f{t}manual",
+        "\\.",
+        "COPY app_private.presence_events (id, record_id, actor_profile, actor_user, request_id,"
+        " operation, occurred_at, reason, before_record, after_record, request_payload)"
+        " FROM stdin;",
+        f"1001{t}{R1}{t}ana{t}{A_AUTH}{t}{Q1}{t}check_in{t}{d1} 08:00:00-03{t}\\N"
+        f'{t}\\N{t}{{"version": 1}}{t}{{}}',
+        f"1002{t}{R1}{t}\\N{t}{C_AUTH}{t}{Q2}{t}correction{t}{d1} 18:00:00-03"
+        f'{t}Ajuste fictício{t}{{"version": 1}}{t}{{"version": 2}}{t}{{}}',
+        "\\.",
+        "COPY app_private.presence_reference_days (profile_id, business_date, check_in,"
+        " lunch_out, lunch_in, check_out) FROM stdin;",
+        f"ana{t}{(dia + timedelta(days=7)).isoformat()}{t}08:00{t}12:00{t}13:00{t}17:00",
+        "\\.",
+    ]
+    if recibo is not None:
+        linhas += [
+            "COPY app_private.presence_month_receipts (profile_id, month_start, revision,"
+            " snapshot, requested_at, requested_by, signed_at, signed_by) FROM stdin;",
+            f"ana{t}{mes.isoformat()}{t}1{t}{recibo}{t}2026-01-02 10:00:00-03{t}{requested_by}"
+            f"{t}2026-01-03 10:00:00-03{t}{A_AUTH}",
+            "\\.",
+        ]
+    return "\n".join(linhas)
+
+
+@pytest.fixture
+def ponto(owner_engine: Engine, base: uuid.UUID) -> tuple[uuid.UUID, date]:
+    criar_usuario(owner_engine, base, "chefe@exemplo.test", "gestor", codigo_comercial="chefe")
+    assert (
+        cli.main(["metas-vincular-usuario", "--email", "chefe@exemplo.test", "--editor", "on"]) == 0
+    )
+    with owner_engine.connect() as conn:
+        hoje: date = conn.execute(
+            text("SELECT (now() AT TIME ZONE 'America/Sao_Paulo')::date")
+        ).scalar_one()
+    return base, (hoje.replace(day=1) - timedelta(days=1)).replace(day=1)
+
+
+def recibo_de(engine: Engine, tenant: uuid.UUID, mes: date) -> str:
+    """Snapshot no formato presumido do legado, coerente com o que a C3 calcula para o mês."""
+    fim = (mes + timedelta(days=32)).replace(day=1) - timedelta(days=1)
+    with engine.connect() as conn:
+        ana = conn.execute(
+            text("SELECT usuario_id FROM metas_usuarios WHERE codigo_comercial='ana'")
+        ).scalar_one()
+        semanas = (
+            conn.execute(
+                text("SELECT * FROM ponto_semanas(:t, :u, :f)"), {"t": tenant, "u": ana, "f": fim}
+            )
+            .mappings()
+            .all()
+        )
+        jornadas = conn.execute(
+            text("SELECT data_trabalho, entrada_em, saida_em FROM ponto_jornadas")
+        ).all()
+    semanas = [s for s in semanas if (s["semana"] + timedelta(days=6)).month == mes.month]
+    return json.dumps(
+        {
+            "weekly_balance": sum(s["delta"] for s in semanas),
+            "worked_seconds": 39600,
+            "weeks": [
+                {
+                    "week_start": s["semana"].isoformat(),
+                    "worked_seconds": s["trabalhado"],
+                    "expected_seconds": s["esperado"],
+                }
+                for s in semanas
+            ],
+            "records": [
+                {
+                    "work_date": j.data_trabalho.isoformat(),
+                    "entry_at": j.entrada_em.isoformat(),
+                    "exit_at": j.saida_em.isoformat(),
+                }
+                for j in jornadas
+            ],
+        }
+    )
+
+
+PONTO = (
+    "metas_vigencias",
+    "ponto_jornadas",
+    "ponto_eventos",
+    "ponto_jornadas_referencia",
+    "ponto_fechamentos",
+)
+
+
+def test_ponto_carga_completa_idempotente_e_vigente_na_c3(
+    owner_engine: Engine, ponto: tuple[uuid.UUID, date]
+) -> None:
+    tenant, mes = ponto
+    rel = rodar(owner_engine, tenant, copia_ponto(mes), True)
+    assert not rel.pendencias, rel.pendencias
+    recibo = recibo_de(owner_engine, tenant, mes)
+
+    rel = rodar(owner_engine, tenant, copia_ponto(mes, recibo), True)
+    assert not rel.pendencias, rel.pendencias
+    assert rel.novos == {"ponto_fechamentos": 1}
+    assert rel.iguais["ponto_jornadas"] == 2 and rel.iguais["ponto_eventos"] == 2
+    relatorio = formatar(rel)
+    assert "presence_records: lidas=2" in relatorio
+    assert "ponto_fechamentos: novos=1 iguais=0" in relatorio
+    assert "PENDÊNCIA DO CORTE" in relatorio and "active_from" in relatorio
+    assert "colunas de presence_events sem destino no CRM: request_payload" in relatorio
+    assert "Fictíci" not in relatorio and "@" not in relatorio
+
+    with owner_engine.connect() as conn:
+        ids: dict[str, uuid.UUID] = dict(
+            conn.execute(text("SELECT codigo_comercial, usuario_id FROM metas_usuarios")).all()
+        )
+        jor = conn.execute(
+            text("SELECT id::text, origem, criado_por, versao FROM ponto_jornadas ORDER BY 1")
+        ).all()
+        ev = conn.execute(
+            text("SELECT id, acao, ator_id, origem FROM ponto_eventos ORDER BY id")
+        ).all()
+        fe = conn.execute(text("SELECT * FROM ponto_fechamentos")).mappings().one()
+        proximo = conn.execute(
+            text("SELECT nextval(pg_get_serial_sequence('ponto_eventos', 'id'))")
+        ).scalar_one()
+    assert {(j.id, j.origem, j.criado_por) for j in jor} == {
+        (R1, "batida", ids["ana"]),
+        (R2, "legado_migrado", None),
+    }
+    assert [(e.id, e.acao, e.ator_id) for e in ev] == [
+        (1001, "entrada", ids["ana"]),
+        (1002, "correcao", ids["chefe"]),
+    ]
+    assert proximo > 1002
+    assert fe["documento"] == json.loads(recibo) and fe["origem"] == "legado_migrado"
+    assert fe["solicitado_por"] == ids["chefe"] and fe["assinado_por"] == ids["ana"]
+
+    rel = rodar(owner_engine, tenant, copia_ponto(mes, recibo), True)
+    assert not rel.pendencias and not rel.novos
+    assert rel.iguais["ponto_fechamentos"] == 1 and rel.iguais["vigencias"] == 1
+    assert [contar(owner_engine, p) for p in PONTO] == [1, 2, 2, 1, 1]
+
+    lista = logar(novo_cliente(), "ana@exemplo.test").get("/ponto/fechamentos")
+    assert lista.status_code == 200, lista.text
+    [vigente] = lista.json()
+    assert vigente["id"] == str(fe["id"]) and vigente["vigente"] is True
+    r = logar(novo_cliente(), "chefe@exemplo.test").post(
+        "/ponto/fechamentos",
+        json={"membro_id": str(ids["ana"]), "competencia": mes.strftime("%Y-%m")},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["id"] == str(fe["id"]) and r.json()["vigente"] is True
+
+
+def test_ponto_identidade_ausente_bloqueia(
+    owner_engine: Engine, ponto: tuple[uuid.UUID, date]
+) -> None:
+    tenant, mes = ponto
+    sql = copia_ponto(
+        mes, json.dumps({"weekly_balance": 0, "worked_seconds": 0}), str(uuid.uuid4())
+    )
+    rel = rodar(owner_engine, tenant, sql, True)
+    assert "usuário do Supabase Auth sem perfil no dump" in rel.pendencias
+    assert [contar(owner_engine, p) for p in PONTO] == [0] * 5
+
+
+def test_ponto_ensaio_nao_grava(owner_engine: Engine, ponto: tuple[uuid.UUID, date]) -> None:
+    tenant, mes = ponto
+    rel = rodar(owner_engine, tenant, copia_ponto(mes), False)
+    assert not rel.pendencias and rel.novos["ponto_eventos"] == 2
+    assert "ENSAIO (nada gravado)" in formatar(rel)
+    assert [contar(owner_engine, p) for p in PONTO] == [0] * 5

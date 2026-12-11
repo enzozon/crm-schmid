@@ -10,6 +10,53 @@ PORTÃO 1 aprovado em 09/12/2026 (noite); revisão adversarial aplicada · #33 �
 4. **Carga integral e compatibilidade dos recibos com a C3:** importar configuração/vigências, metas, desafios, atividades, vendas e leituras de acumulado; em seguida pontos, eventos, jornadas de referência, cargas administrativas e recibos de todas as revisões, preservando UUIDs, ordem, timestamps, atores e FKs compostas (`seguradora_codigo` validado contra `seguradoras.codigo`). Conservar o JSONB original dos recibos aceitos estritamente imutável com `origem = 'legado_migrado'`, validando no ensaio que a projeção de negócio da [C3](021c-ponto-e-espelho.md) os reconhece como vigentes (`vigente = true`) sem falso-positivo estrutural, só exigindo nova revisão se uma jornada daquele período sofrer edição pós-corte.
 5. **Idempotência, conciliação e ajuste auditado de `active_from`:** repetir o mesmo dump em área isolada mantém IDs, contagens e somas; conflito aborta a promoção. Conciliar origem × destino por competência e titular: contagem/centavos de vendas por seguradora, leituras e totais por corte/produto, segundos de saldo semanal, revisões/estados e integridade dos recibos aceitos, além de referência, cargas administrativas e eventos. Para o salto entre o saldo congelado nos recibos legados e o saldo recalculado pela correção P1 de `active_from`, emitir demonstrativo por membro `(saldo_legado, saldo_recalculado_C3, delta_active_from)`: recibos aceitos permanecem intactos como prova histórica, o banco corrente opera com o cálculo corrigido (registrando evento/âncora auditada da transição quando autorizado no termo do corte) e **qualquer diferença de segundos fora da fórmula exata de `active_from` bloqueia o corte**.
 
+## Mapeamento do ponto legado
+
+O dump traz o esquema `app_private` com seis tabelas `presence_*`. O `metas-importar-legado` lê os blocos COPY delas como faz com `public` e grava na ordem do item 4: configuração e vigências, metas, jornadas, eventos, jornadas de referência e recibos. O esquema conhecido na implementação é parcial, com linhas cortadas. Por isso, toda coluna sem destino aparece como aviso no relatório, só com o nome dela. Toda coluna obrigatória ausente vira pendência e bloqueia a gravação.
+
+**Identidades.** `profile_id`/`actor_profile` (texto) → `profiles.id` → `metas_usuarios.codigo_comercial` → `usuarios.id`, o mesmo mapa das metas. `actor_user`/`requested_by`/`signed_by` (UUID do Supabase Auth) → `profiles.user_id` do dump → mesmo caminho. Se faltar perfil, código ou usuário, é pendência. UUID de Auth em mais de um perfil também é pendência, e `actor_user` e `actor_profile` apontando para pessoas diferentes também.
+
+| Legado (`app_private`) | CRM (C1/C3) | Regra |
+|---|---|---|
+| `presence_settings.singleton`, `enabled` e demais | — | Sem destino: no CRM o ponto vale por vigência. Aviso: conferir `metas_programa_datas.inicio_ponto` |
+| `presence_members.profile_id` | `metas_vigencias.usuario_id` (`tipo = 'ponto'`) | mapa de identidades |
+| `presence_members.active_from` | `metas_vigencias.active_from` | igual |
+| `presence_members.active` | `metas_vigencias.active_until` | `t` → `NULL`. `f` exige uma vigência encerrada já cadastrada no CRM, porque o legado não guarda a data de saída; sem ela, é pendência. Uma vigência do CRM que difere do legado também é pendência |
+| — | `metas_vigencias.id`, `criado_por` | id `uuid5` (tenant, perfil); `criado_por` = o próprio membro, porque o legado não guarda autor (aviso no relatório) |
+| `presence_records.id` | `ponto_jornadas.id` | preservado |
+| `presence_records.profile_id` | `ponto_jornadas.usuario_id` | mapa de identidades |
+| `presence_records.business_date` | `ponto_jornadas.data_trabalho` | igual. O gatilho da C3 exige a data local da entrada; se divergir, é pendência |
+| `presence_records.check_in_at` | `ponto_jornadas.entrada_em` | igual |
+| `presence_records.lunch_out_at` | `ponto_jornadas.almoco_saida_em` | igual |
+| `presence_records.lunch_in_at` | `ponto_jornadas.almoco_volta_em` | igual |
+| `presence_records.check_out_at` | `ponto_jornadas.saida_em` | igual. Jornada aberta entra aberta (a C3 permite encerrar dentro do teto) |
+| `presence_records.version` | `ponto_jornadas.versao` | igual |
+| `presence_records.source` | `ponto_jornadas.origem`, `criado_por` | `point` → `batida` com `criado_por` = membro. Outro valor → `legado_migrado` (carga administrativa), com `criado_por` nulo e aviso |
+| `presence_records.lunch_required` | `ponto_jornadas.almoco_fallback` | Sem equivalente exato: grava `true` (regra C3: sem intervalo, desconta 1 h). O efeito sobre o saldo entra no demonstrativo de `active_from` |
+| `presence_events.id` (bigint) | `ponto_eventos.id` | preservado (`OVERRIDING SYSTEM VALUE`). Na aplicação, a sequência avança até o maior id |
+| `presence_events.record_id` | `ponto_eventos.jornada_id` (+ `usuario_id`, `data_trabalho` da jornada) | Jornada fora do dump é pendência |
+| `presence_events.actor_user`/`actor_profile` | `ponto_eventos.ator_id` | mapa de identidades. Os dois nulos dão ator nulo, permitido em `legado_migrado` |
+| `presence_events.request_id` | `ponto_eventos.request_id` | UUID como texto |
+| `presence_events.operation` | `ponto_eventos.acao` | `check_in`→`entrada`, `lunch_out`→`saida_almoco`, `lunch_in`→`volta_almoco`, `check_out`→`saida`, `manual`/`create`/`insert`→`manual`, `correction`/`correct`/`update`/`edit`→`correcao`. Os nomes são presumidos; outro valor é pendência e aparece com `--detalhar` |
+| `presence_events.occurred_at` | `ponto_eventos.em` | igual |
+| `presence_events.reason` | `ponto_eventos.motivo` | igual |
+| `presence_events.before_record`/`after_record` | `ponto_eventos.antes`/`depois` | JSONB intacto. `versao` = `after_record.version`; se faltar, é pendência |
+| `presence_events.request_payload` | — | sem coluna no CRM (aviso) |
+| — | `ponto_eventos.origem`, `pedido_hash` | `legado_migrado`, nulo |
+| `presence_reference_days.profile_id`, `business_date` | `ponto_jornadas_referencia.usuario_id`, `data` | id `uuid5` (tenant, perfil, data) |
+| `presence_reference_days.check_in`/`lunch_out`/`lunch_in`/`check_out` | `entrada`/`almoco_saida`/`almoco_volta`/`saida` | Nomes presumidos. Se faltar `profile_id`, `check_in` ou `check_out`, é pendência, com a lista de colunas reais |
+| `presence_month_receipts.profile_id` | `ponto_fechamentos.usuario_id` | mapa de identidades |
+| `presence_month_receipts.month_start` | `ponto_fechamentos.competencia` | igual |
+| `presence_month_receipts.revision` | `ponto_fechamentos.revisao` | todas as revisões. id `uuid5` (tenant, perfil, mês, revisão) |
+| `presence_month_receipts.snapshot` | `ponto_fechamentos.documento` | JSONB original intacto, com `origem = 'legado_migrado'`. A projeção C3 (`ponto.projecao`) o reconhece como vigente |
+| (do `snapshot`) | `segundos_trabalhados`, `saldo_semanal_segundos` | lidos do JSONB (`worked_seconds`/`segundos_trabalhados`, `weekly_balance`/`saldo_semanal`), sem recálculo. Sem eles, é pendência |
+| `presence_month_receipts.requested_at`/`requested_by` | `solicitado_em`/`solicitado_por` | mapa de identidades (Auth) |
+| `presence_month_receipts.signed_at`/`signed_by` | `assinado_em`/`assinado_por` | mapa de identidades (Auth) |
+
+**Idempotência.** O mesmo id no mesmo tenant com todas as colunas mapeadas iguais conta como "iguais". Id com dados diferentes, id de outro tenant, violação de restrição ou erro de gatilho da C3 é pendência. Com pendência, nada é gravado.
+
+**Pendência do corte (não bloqueia a carga).** O demonstrativo `(saldo_legado, saldo_recalculado_C3, delta_active_from)` por membro não está implementado. O dump não traz a fórmula do saldo legado nem as chaves do saldo congelado no `snapshot`. O relatório do importador lista essa pendência sempre que há dados de ponto. Ela precisa ser resolvida antes do corte.
+
 ## Corte e recuperação
 
 Escolher dia útil diferente do dia 1. O legado permanece operacional até a C4. Conferir ausência de ponto aberto e de espelho pendente, colocar o legado em **somente leitura**, repetir a verificação e extrair o dump final. Se alguma pré-condição falhar, reabrir o legado e remarcar. Gerar backup restaurável do CRM, executar a importação e validar a conciliação completa antes de abrir a escrita no CRM.
