@@ -916,6 +916,37 @@ def test_enviado_recusado_mesmo_de_pronto_para_envio(
     assert erro_chamar(app_engine, cad.gestor, MUDAR, p=par, s="enviado", o=None)
 
 
+def test_seguradora_sem_robo_habilitada_vai_ao_portal_e_tem_envio_manual(
+    owner_engine: Engine, app_engine: Engine, publico_engine: Engine, cad: Cad
+) -> None:
+    """#232: seguradora sem robô habilitada pelo gestor; a equipe marca o envio à mão."""
+    chamar(app_engine, cad.gestor, SALVAR, s="suhai", v=json.dumps({}), r=json.dumps(REQUISITOS))
+    with publico_engine.connect() as conn:
+        linhas = list(conn.execute(text("SELECT * FROM publico_requisitos()")).mappings())
+    suhai = next(r for r in linhas if r["seguradora"] == "suhai")
+    assert (suhai["nome"], suhai["requisitos"], suhai["versao"]) == ("Suhai", REQUISITOS, 1)
+    with owner_engine.connect() as conn:
+        flags = conn.execute(
+            text(
+                "SELECT disparo_automatico, envio_real_ativo FROM seguradora_config"
+                " WHERE tenant_id = :t AND seguradora = 'suhai'"
+            ),
+            {"t": cad.tenant},
+        ).one()
+    assert tuple(flags) == (False, False)
+
+    criar(publico_engine, dados(seguradoras=("suhai",)))
+    par = par_de(owner_engine, "suhai")
+    assert erro_chamar(app_engine, cad.gestor, MUDAR, p=par, s="enviado", o=None)
+    for para in ("em_analise", "pronto_para_envio", "enviado", "concluido"):
+        chamar(app_engine, cad.gestor, MUDAR, p=par, s=para, o=None)
+    with owner_engine.connect() as conn:
+        status = conn.execute(
+            text("SELECT status FROM pedido_seguradoras WHERE id = :p"), {"p": par}
+        ).scalar_one()
+    assert status == "concluido"
+
+
 def test_final_libera_novo_par(
     owner_engine: Engine, app_engine: Engine, publico_engine: Engine, cad: Cad
 ) -> None:

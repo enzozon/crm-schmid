@@ -411,6 +411,33 @@ describe('Cadastros — telas internas (spec 017d)', () => {
     expect(opcoes).toEqual(['documentacao_incompleta', 'pronto_para_envio', 'recusado', 'cancelado']);
   });
 
+  it('seguradora sem robô pronta para envio: marca Enviado à mão; Excelsior não (#232)', async () => {
+    await abrirPedido({
+      papel: 'gestor',
+      detalhe: () =>
+        json({
+          ...pedido('gestor'),
+          pares: [
+            par(PAR_ANALISE, 'excelsior', 'pronto_para_envio'),
+            par('bbbbbbbb-0000-4000-8000-0000000000aa', 'suhai', 'pronto_para_envio'),
+          ],
+        }),
+    });
+    expect(within(cardDe('Suhai')).queryByRole('button', { name: /Disparar/ })).not.toBeInTheDocument();
+
+    fireEvent.click(within(cardDe('Suhai')).getByRole('button', { name: 'Mudar status' }));
+    let dialogo = await screen.findByRole('dialog');
+    const valores = (d: HTMLElement) =>
+      within(d).getAllByRole('radio').map((r) => (r as HTMLInputElement).value);
+    expect(valores(dialogo)).toEqual(['em_analise', 'cancelado', 'enviado']);
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    fireEvent.click(within(cardDe('Excelsior')).getByRole('button', { name: 'Mudar status' }));
+    dialogo = await screen.findByRole('dialog');
+    expect(valores(dialogo)).toEqual(['em_analise', 'cancelado']);
+  });
+
   it('envio indeterminado exige observação e só volta para pronto para envio', async () => {
     const spy = await abrirPedido({ papel: 'administrativo', status: () => json({}, 500) });
     fireEvent.click(within(cardDe('AXA')).getByRole('button', { name: 'Mudar status' }));
@@ -697,7 +724,9 @@ describe('Cadastros — telas internas (spec 017d)', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Habilitar seguradora' }));
     const dialogo = await screen.findByRole('dialog');
-    expect(within(dialogo).getByLabelText('Seguradora')).toHaveValue('excelsior');
+    const seletor = within(dialogo).getByLabelText('Seguradora');
+    expect(within(seletor).getAllByRole('option')).toHaveLength(13);
+    fireEvent.change(seletor, { target: { value: 'excelsior' } });
 
     fireEvent.click(within(dialogo).getByRole('button', { name: 'Salvar configuração' }));
 
@@ -713,6 +742,44 @@ describe('Cadastros — telas internas (spec 017d)', () => {
     expect(await screen.findByRole('heading', { name: 'Excelsior' })).toBeInTheDocument();
     expect(screen.getByText('Versão 1')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Editar' })).toBeInTheDocument();
+  });
+
+  it('habilitar seguradora sem robô: Suhai vai com o modelo padrão e fica sem envio real (#232)', async () => {
+    const modelo = SEGURADORAS_DISPONIVEIS.find((s) => s.codigo === 'suhai')!;
+    let configuracoes: unknown[] = [];
+    const salvarConfig = vi.fn<(url: string, body: unknown) => Response>((_url, body) => {
+      const dados = body as { requisitos: Record<string, unknown>; valores_fixos: Record<string, unknown> };
+      configuracoes = [
+        {
+          seguradora: 'suhai',
+          requisitos: dados.requisitos,
+          valores_fixos: dados.valores_fixos,
+          versao: 1,
+          disparo_automatico: false,
+          envio_real_ativo: false,
+        },
+      ];
+      return json({ versao: 1 });
+    });
+
+    window.history.replaceState(null, '', '/cadastros/configuracao');
+    mockApi({ papel: 'gestor', config: () => json(configuracoes), salvarConfig });
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Habilitar seguradora' }));
+    const dialogo = await screen.findByRole('dialog');
+    fireEvent.change(within(dialogo).getByLabelText('Seguradora'), { target: { value: 'suhai' } });
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Salvar configuração' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const [url, body] = salvarConfig.mock.calls[0]!;
+    expect(url).toMatch(/\/cadastros\/config\/suhai$/);
+    expect(body).toEqual({ requisitos: modelo.requisitos, valores_fixos: modelo.valores_fixos });
+    expect(modelo.requisitos).toEqual(SEGURADORAS_DISPONIVEIS.find((s) => s.codigo === 'excelsior')!.requisitos);
+
+    expect(await screen.findByRole('heading', { name: 'Suhai' })).toBeInTheDocument();
+    expect(screen.getByText('Disparo automático desligado')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ligar envio real' })).not.toBeInTheDocument();
   });
 
   it('habilitar seguradora: erro 422 aparece na tela e marca o campo inválido', async () => {

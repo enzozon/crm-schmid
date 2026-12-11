@@ -42,7 +42,8 @@ const STATUS_BADGE: Record<StatusPar, string> = {
   cancelado: 'badge badge-neutral',
 };
 
-// Espelha cadastro_mudar_status (migrações 0017–0025); enviado e envio_indeterminado são do robô.
+// Espelha cadastro_mudar_status (migrações 0017–0043); enviado e envio_indeterminado são do robô
+// (enviado também à mão para seguradora sem robô: use `transicoes`).
 export const TRANSICOES: Record<StatusPar, readonly StatusPar[]> = {
   pendente: ['documentacao_incompleta', 'em_analise', 'cancelado'],
   solicitado: ['documentacao_incompleta', 'em_analise', 'cancelado', 'concluido'],
@@ -55,6 +56,17 @@ export const TRANSICOES: Record<StatusPar, readonly StatusPar[]> = {
   recusado: [],
   cancelado: [],
 };
+
+// shortcut: lista fixa como em cadastro_disparar_robo (0029/0043); com o 2º robô, vir da API.
+export const SEGURADORAS_COM_ROBO: ReadonlySet<string> = new Set(['excelsior']);
+
+/** Transições do par; sem robô, a equipe envia à mão e marca "Enviado" (migração 0043). */
+export function transicoes(par: { status: StatusPar; seguradora: string }): readonly StatusPar[] {
+  const base = TRANSICOES[par.status];
+  return par.status === 'pronto_para_envio' && !SEGURADORAS_COM_ROBO.has(par.seguradora)
+    ? [...base, 'enviado']
+    : base;
+}
 
 /** Reconciliação humana do envio indeterminado exige registrar o que foi visto. */
 export function exigeObservacao(de: StatusPar): boolean {

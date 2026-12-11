@@ -247,6 +247,20 @@ def test_config_permissoes_e_versao(cadastro: tuple[UUID, UUID], equipe: dict[st
         assert cliente.get(rota).json()[0]["versao"] == 2
 
 
+def test_habilitar_seguradora_sem_robo(
+    cadastro: tuple[UUID, UUID], equipe: dict[str, Pessoa]
+) -> None:
+    """#232: qualquer seguradora da tabela é habilitável; sem robô, nada automático."""
+    rota = f"{BASE}/config"
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["gestor"])
+        r = cliente.put(f"{rota}/metlife", json={"valores_fixos": {}, "requisitos": REQUISITOS})
+        assert r.json() == {"versao": 1}
+        metlife = next(c for c in cliente.get(rota).json() if c["seguradora"] == "metlife")
+        assert metlife["requisitos"] == REQUISITOS
+        assert (metlife["disparo_automatico"], metlife["envio_real_ativo"]) == (False, False)
+
+
 def test_corretor_sem_acesso(
     cadastro: tuple[UUID, UUID], owner_engine: Engine, equipe: dict[str, Pessoa]
 ) -> None:

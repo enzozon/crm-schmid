@@ -15,7 +15,7 @@ import {
   DuplicadoBadge,
   STATUS_LABEL,
   StatusBadge,
-  TRANSICOES,
+  transicoes,
 } from '../../components/cadastros/status';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { Link, useRouter } from '../../router';
@@ -165,7 +165,7 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
       : null;
   // Um 409 pode levar o par a status final: aí o diálogo de status some.
   const statusAberto =
-    parAberto && dialogo?.tipo === 'status' && TRANSICOES[parAberto.status].length > 0;
+    parAberto && dialogo?.tipo === 'status' && transicoes(parAberto).length > 0;
   const endereco = [
     pedido.logradouro,
     pedido.numero,
@@ -481,7 +481,7 @@ function ParCard({
         </div>
         {podeEditar ? (
           <div className="cad-par-acoes">
-            {TRANSICOES[par.status].length > 0 ? (
+            {transicoes(par).length > 0 ? (
               <button type="button" className="btn btn-secondary btn-sm" onClick={onStatus}>
                 Mudar status
               </button>

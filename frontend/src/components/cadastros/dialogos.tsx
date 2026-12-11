@@ -11,7 +11,7 @@ import {
 } from '../../pages/cadastros/api';
 import { IconAlert, IconShield } from '../Icons';
 import { ModalDialog } from '../ModalDialog';
-import { STATUS_LABEL, TRANSICOES, exigeObservacao } from './status';
+import { STATUS_LABEL, exigeObservacao, transicoes } from './status';
 
 /** Mensagem para o usuário; nunca repete valores enviados (o 422 só traz o campo). */
 export function mensagemErro(
@@ -80,7 +80,7 @@ export function MudarStatusDialog({
   onRecarregar,
   onUnauthorized,
 }: ParDialogProps) {
-  const opcoes = TRANSICOES[par.status];
+  const opcoes = transicoes(par);
   const [para, setPara] = useState<StatusPar | ''>('');
   const [motivo, setMotivo] = useState<MotivoRecusa | ''>('');
   const [motivoTexto, setMotivoTexto] = useState('');
