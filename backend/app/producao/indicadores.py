@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.base_corretores.dias_uteis import _NACIONAIS_FIXOS, _pascoa
 from app.producao import consultas as q
 from app.producao import schemas as s
+from app.producao.ritmo import ritmo_meta
 
 REAL = ("realizado", "pct_cresc_real")
 ITENS = ("itens", "pct_cresc_itens")
@@ -216,6 +217,7 @@ def visao(
         periodo=periodo,
         competencia_pa=comp,
         escopo=escopo,
+        ritmo_meta=ritmo_meta(db, ref),
         tem_pel=tabela.tem_pel,
         tem_pa=tabela.tem_pa,
         kpis=s.VisaoGeralKpis(

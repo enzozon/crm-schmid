@@ -406,6 +406,7 @@ def test_grants_minimos(owner_engine: Engine) -> None:
         "producao_parcelas_ler",
         "producao_chave",
         "producao_total_confere",
+        "producao_grupo_mes",
     }
     invoker = {
         "producao_chave",
@@ -413,7 +414,7 @@ def test_grants_minimos(owner_engine: Engine) -> None:
         "producao_anonimizar_vencidos",
         "premio_aceito_parcelas_antes_inserir",
     }
-    assert len(funcoes) == 14
+    assert len(funcoes) == 15
     for f in funcoes.values():
         assert f.dono == "crm_owner"
         assert "search_path=pg_catalog, public, pg_temp" in f.proconfig

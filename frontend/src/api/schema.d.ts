@@ -6744,6 +6744,68 @@ export interface components {
             /** Pendencias */
             pendencias?: number | null;
         };
+        /** RitmoLinha */
+        RitmoLinha: {
+            /**
+             * Produto
+             * @enum {string}
+             */
+            produto: "total" | "auto" | "residencial" | "demais_re";
+            /** Realizado */
+            realizado: number;
+            /** Objetivo */
+            objetivo: number;
+            /** Pct Atingido */
+            pct_atingido: number;
+            /** Esperado */
+            esperado: number;
+            /** Diferenca */
+            diferenca: number;
+            /** Diferenca Pct */
+            diferenca_pct: number;
+            /**
+             * Selo
+             * @enum {string}
+             */
+            selo: "a_frente" | "atras" | "meta_atingida";
+            /** Falta Por Dia */
+            falta_por_dia: number | null;
+            /** Semanas */
+            semanas: components["schemas"]["RitmoSemana"][];
+        };
+        /** RitmoMeta */
+        RitmoMeta: {
+            /**
+             * Referencia
+             * Format: date
+             */
+            referencia: string;
+            /** Dias Uteis Mes */
+            dias_uteis_mes: number;
+            /** Dias Uteis Ate Ref */
+            dias_uteis_ate_ref: number;
+            /** Dias Uteis Restantes */
+            dias_uteis_restantes: number;
+            /** Linhas */
+            linhas: components["schemas"]["RitmoLinha"][];
+        };
+        /** RitmoSemana */
+        RitmoSemana: {
+            /**
+             * Inicio
+             * Format: date
+             */
+            inicio: string;
+            /**
+             * Fim
+             * Format: date
+             */
+            fim: string;
+            /** Dias Uteis */
+            dias_uteis: number;
+            /** Valor */
+            valor: number;
+        };
         /** RoboAtivacao */
         RoboAtivacao: {
             /** Seguradora */
@@ -7356,6 +7418,7 @@ export interface components {
             insights: components["schemas"]["InsightProducao"][];
             /** Alertas */
             alertas: components["schemas"]["AlertaProducao"][];
+            ritmo_meta?: components["schemas"]["RitmoMeta"] | null;
         };
     };
     responses: never;

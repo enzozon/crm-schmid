@@ -20,6 +20,7 @@ import {
   ProducaoSkeleton,
   ProducaoVazio,
 } from '../../components/producao/ProducaoStates';
+import { RitmoMetaCard } from '../../components/producao/RitmoMetaCard';
 import { ProducaoSubnav } from '../../components/producao/ProducaoSubnav';
 import {
   listarReferenciasPel,
@@ -1050,6 +1051,8 @@ export function ProducaoVisaoGeralPage() {
               </div>
             </article>
           </section>
+
+          <RitmoMetaCard ritmo={visao.ritmo_meta} />
 
           <div className="prod-grid">
             <section className="chart-card col-7">

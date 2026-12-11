@@ -22954,6 +22954,152 @@
         ],
         "title": "ResumoFonteColeta"
       },
+      "RitmoLinha": {
+        "properties": {
+          "produto": {
+            "type": "string",
+            "enum": [
+              "total",
+              "auto",
+              "residencial",
+              "demais_re"
+            ],
+            "title": "Produto"
+          },
+          "realizado": {
+            "type": "number",
+            "title": "Realizado"
+          },
+          "objetivo": {
+            "type": "number",
+            "title": "Objetivo"
+          },
+          "pct_atingido": {
+            "type": "number",
+            "title": "Pct Atingido"
+          },
+          "esperado": {
+            "type": "number",
+            "title": "Esperado"
+          },
+          "diferenca": {
+            "type": "number",
+            "title": "Diferenca"
+          },
+          "diferenca_pct": {
+            "type": "number",
+            "title": "Diferenca Pct"
+          },
+          "selo": {
+            "type": "string",
+            "enum": [
+              "a_frente",
+              "atras",
+              "meta_atingida"
+            ],
+            "title": "Selo"
+          },
+          "falta_por_dia": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Falta Por Dia"
+          },
+          "semanas": {
+            "items": {
+              "$ref": "#/components/schemas/RitmoSemana"
+            },
+            "type": "array",
+            "title": "Semanas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "produto",
+          "realizado",
+          "objetivo",
+          "pct_atingido",
+          "esperado",
+          "diferenca",
+          "diferenca_pct",
+          "selo",
+          "falta_por_dia",
+          "semanas"
+        ],
+        "title": "RitmoLinha"
+      },
+      "RitmoMeta": {
+        "properties": {
+          "referencia": {
+            "type": "string",
+            "format": "date",
+            "title": "Referencia"
+          },
+          "dias_uteis_mes": {
+            "type": "integer",
+            "title": "Dias Uteis Mes"
+          },
+          "dias_uteis_ate_ref": {
+            "type": "integer",
+            "title": "Dias Uteis Ate Ref"
+          },
+          "dias_uteis_restantes": {
+            "type": "integer",
+            "title": "Dias Uteis Restantes"
+          },
+          "linhas": {
+            "items": {
+              "$ref": "#/components/schemas/RitmoLinha"
+            },
+            "type": "array",
+            "title": "Linhas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "referencia",
+          "dias_uteis_mes",
+          "dias_uteis_ate_ref",
+          "dias_uteis_restantes",
+          "linhas"
+        ],
+        "title": "RitmoMeta"
+      },
+      "RitmoSemana": {
+        "properties": {
+          "inicio": {
+            "type": "string",
+            "format": "date",
+            "title": "Inicio"
+          },
+          "fim": {
+            "type": "string",
+            "format": "date",
+            "title": "Fim"
+          },
+          "dias_uteis": {
+            "type": "integer",
+            "title": "Dias Uteis"
+          },
+          "valor": {
+            "type": "number",
+            "title": "Valor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "inicio",
+          "fim",
+          "dias_uteis",
+          "valor"
+        ],
+        "title": "RitmoSemana"
+      },
       "RoboAtivacao": {
         "properties": {
           "seguradora": {
@@ -24689,6 +24835,16 @@
             },
             "type": "array",
             "title": "Alertas"
+          },
+          "ritmo_meta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RitmoMeta"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
