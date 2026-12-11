@@ -768,8 +768,8 @@ function NovaAtividade({ desafios, executar }: { desafios: Progresso[]; executar
           </label>
         </div>
         <div className="mp-form-acoes">
-          <button type="submit" className="btn btn-primary" disabled={enviando}>
-            {enviando ? 'Registrando…' : 'Registrar'}
+          <button type="submit" className="btn btn-primary" disabled={enviando} aria-busy={enviando}>
+            Registrar
           </button>
         </div>
         {erro ? (

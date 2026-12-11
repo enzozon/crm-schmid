@@ -195,8 +195,9 @@ function DatasPrograma({ cfg, onSalvar }: { cfg: Configuracao; onSalvar: Salvar 
             type="submit"
             className="btn btn-primary"
             disabled={enviando || Object.keys(alteradas).length === 0}
+            aria-busy={enviando}
           >
-            {enviando ? 'Salvando…' : 'Salvar datas'}
+            Salvar datas
           </button>
         </div>
       </form>
