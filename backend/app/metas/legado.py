@@ -12,8 +12,8 @@ salvo `detalhar` (operador, terminal).
 Ponto (mapa coluna a coluna na spec 021d): presence_members -> vigência de ponto, records ->
 ponto_jornadas, events -> ponto_eventos (id bigint preservado), reference_days (só datas) ->
 ponto_jornadas_referencia por membro vigente na data, com os horários presumidos informados pelo
-operador (--referencia; o dump não os traz), month_receipts -> ponto_fechamentos (JSONB
-intacto, origem legado_migrado). Atores do Supabase Auth
+operador (--referencia, padrão REFERENCIA_PADRAO; o dump não os traz), month_receipts ->
+ponto_fechamentos (JSONB intacto, origem legado_migrado). Atores do Supabase Auth
 (actor_user, requested_by, signed_by) passam por
 profiles.user_id -> profiles.id -> código comercial -> usuário, o mesmo mapa das metas.
 Fica de fora: o demonstrativo do delta de active_from (pendência do corte no relatório).
@@ -99,6 +99,7 @@ class ErroLegado(Exception):
 
 
 Referencia = tuple[str, str | None, str | None, str]
+REFERENCIA_PADRAO: Referencia = ("08:00", "12:00", "13:00", "18:00")  # Enzo, 11/12
 
 
 def horarios_referencia(valor: str) -> Referencia:
@@ -332,7 +333,7 @@ def importar(
     copy_sql: str,
     gravar: bool,
     detalhar: bool = False,
-    referencia: Referencia | None = None,
+    referencia: Referencia = REFERENCIA_PADRAO,
 ) -> Relatorio:
     """Roda dentro da transação do chamador; a CLI dá rollback no ensaio ou com pendências."""
     dados = ler_copy(copy_sql)
@@ -647,15 +648,12 @@ def _importar_referencias(
     dados: dict[str, list[dict[str, str | None]]],
     base: dict[str, Any],
     membros: dict[str, UUID],
-    referencia: Referencia | None,
+    referencia: Referencia,
 ) -> None:
     """O legado guarda só as datas (globais); a C3 guarda por membro com horários. Cada data
     vira uma linha por membro vigente nela pela própria C3 (ponto_vigencias)."""
     dias = [d["business_date"] for d in dados.get("presence_reference_days", [])]
     if not dias:
-        return
-    if referencia is None:
-        rel.pendente("jornadas de referência sem horários: informe --referencia")
         return
     entrada, almoco_saida, almoco_volta, saida = referencia
     for perfil, u in membros.items():

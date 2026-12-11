@@ -10,6 +10,7 @@ from sqlalchemy import Engine, text
 
 from app import cli
 from app.metas.legado import (
+    REFERENCIA_PADRAO,
     ErroLegado,
     Relatorio,
     formatar,
@@ -17,7 +18,7 @@ from app.metas.legado import (
     importar,
     ler_copy,
 )
-from tests.conftest import criar_inquilino, criar_usuario, logar, novo_cliente
+from tests.conftest import SENHA, criar_inquilino, criar_usuario, logar, novo_cliente
 
 G, E1, E2, E3, S, F = (str(uuid.uuid4()) for _ in range(6))
 
@@ -63,7 +64,11 @@ def base(owner_engine: Engine, limpa_auth: None) -> uuid.UUID:
 
 
 def rodar(
-    engine: Engine, tenant: uuid.UUID, sql: str, gravar: bool, referencia: Any = None
+    engine: Engine,
+    tenant: uuid.UUID,
+    sql: str,
+    gravar: bool,
+    referencia: Any = REFERENCIA_PADRAO,
 ) -> Relatorio:
     with engine.connect() as conn:
         tx = conn.begin()
@@ -438,13 +443,102 @@ def test_ponto_ensaio_nao_grava(owner_engine: Engine, ponto: tuple[uuid.UUID, da
     assert [contar(owner_engine, p) for p in PONTO] == [0] * 5
 
 
-def test_ponto_referencia_sem_horarios_bloqueia(
+def test_ponto_referencia_usa_horarios_padrao(
     owner_engine: Engine, ponto: tuple[uuid.UUID, date]
 ) -> None:
     tenant, mes = ponto
     rel = rodar(owner_engine, tenant, copia_ponto(mes), True)
-    assert rel.pendencias == {"jornadas de referência sem horários: informe --referencia": 1}
-    assert [contar(owner_engine, p) for p in PONTO] == [0] * 5
+    assert not rel.pendencias, rel.pendencias
+    with owner_engine.connect() as conn:
+        horas = conn.execute(
+            text(
+                "SELECT to_char(entrada, 'HH24:MI'), to_char(almoco_saida, 'HH24:MI'),"
+                " to_char(almoco_volta, 'HH24:MI'), to_char(saida, 'HH24:MI')"
+                " FROM ponto_jornadas_referencia"
+            )
+        ).one()
+    assert tuple(horas) == REFERENCIA_PADRAO == ("08:00", "12:00", "13:00", "18:00")
+
+
+# --- conta histórica inativa (spec 021d, item 3) ---
+
+HISTORICA = ["--codigo", "thiago", "--nome", "Suporte Metas (legado)"]
+
+
+def test_conta_historica_idempotente_e_casada_pelo_importador(
+    owner_engine: Engine, ponto: tuple[uuid.UUID, date], capsys: pytest.CaptureFixture[str]
+) -> None:
+    tenant, mes = ponto
+    args = ["metas-conta-historica", "--tenant", str(tenant), *HISTORICA]
+    assert cli.main(args) == 0 and cli.main(args) == 0
+    assert "@" not in capsys.readouterr().out
+    with owner_engine.connect() as conn:
+        [conta] = conn.execute(
+            text(
+                "SELECT u.id, u.email, u.papel::text AS papel, u.ativo, u.senha_hash, u.sistema,"
+                " m.codigo_comercial, m.comercial_ativo, m.editor_metas_ponto FROM usuarios u"
+                " JOIN metas_usuarios m ON m.usuario_id = u.id"
+                " WHERE u.email LIKE '%@legado.invalid'"
+            )
+        ).all()
+    assert tuple(conta)[1:] == (
+        "thiago@legado.invalid",
+        "comercial",
+        False,
+        None,
+        False,
+        "thiago",
+        False,
+        False,
+    )
+    # o perfil legado thiago (ator do ajuste) casa pela conta histórica, nunca pelo operador
+    rel = rodar(owner_engine, tenant, troca(copia_ponto(mes), f"chefe{t}", f"thiago{t}"), True)
+    assert not rel.pendencias, rel.pendencias
+    with owner_engine.connect() as conn:
+        ator = conn.execute(text("SELECT ator_id FROM ponto_eventos WHERE id = 1002")).scalar()
+    assert ator == conta.id
+
+    outro = criar_inquilino(owner_engine, "Outra")
+    assert cli.main(["metas-conta-historica", "--tenant", str(outro), *HISTORICA]) == 1
+    assert (
+        cli.main(
+            ["metas-conta-historica", "--tenant", str(tenant), "--codigo", "ana", "--nome", "X"]
+        )
+        == 1
+    )  # código já de outra pessoa
+    assert (
+        cli.main(
+            ["metas-conta-historica", "--tenant", str(tenant), "--codigo", "Thiago!", "--nome", "X"]
+        )
+        == 1
+    )
+
+
+def test_conta_historica_nao_loga_nem_recebe_convite(owner_engine: Engine, base: uuid.UUID) -> None:
+    assert cli.main(["metas-conta-historica", "--tenant", str(base), *HISTORICA]) == 0
+    criar_usuario(owner_engine, base, "gestora@exemplo.test", "gestor")
+    with owner_engine.connect() as conn:
+        conta = conn.execute(
+            text("SELECT id FROM usuarios WHERE email = 'thiago@legado.invalid'")
+        ).scalar_one()
+    anonimo = novo_cliente()
+    r = anonimo.post("/auth/login", json={"email": "thiago@legado.invalid", "senha": SENHA})
+    assert r.status_code == 401, r.text
+    gestora = logar(novo_cliente(), "gestora@exemplo.test")
+    r = gestora.post(
+        "/usuarios/convites",
+        json={"email": "thiago@legado.invalid", "nome": "Suporte", "papel": "comercial"},
+    )
+    assert r.status_code in (409, 422), r.text
+    assert gestora.post(f"/usuarios/{conta}/convite").status_code == 409
+    assert gestora.post(f"/usuarios/{conta}/redefinir-acesso").status_code == 409
+    with owner_engine.connect() as conn:
+        assert (
+            conn.execute(
+                text("SELECT count(*) FROM sessoes WHERE usuario_id = :u"), {"u": conta}
+            ).scalar_one()
+            == 0
+        )
 
 
 def test_horarios_referencia() -> None:

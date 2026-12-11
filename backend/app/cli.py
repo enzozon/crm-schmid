@@ -21,7 +21,10 @@ uv run python -m app.cli cadastros conciliar-base --tenant <slug|id> [--dry-run]
 uv run python -m app.cli metas-vincular-usuario --email ... [--codigo c] [--comercial on|off]
     [--editor on|off]  (spec 021a; revoga as sessões do alvo)
 uv run python -m app.cli metas-importar-legado <dump> --tenant <id> [--aplicar] [--detalhar]
-    [--referencia HH:MM,HH:MM,HH:MM,HH:MM]  (horários presumidos da jornada de referência legada)
+    [--referencia HH:MM,HH:MM,HH:MM,HH:MM]  (horários presumidos da referência legada;
+    padrão 08:00,12:00,13:00,18:00, decisão do Enzo de 11/12)
+uv run python -m app.cli metas-conta-historica --tenant <id> --codigo <c> --nome <nome>
+    (spec 021d, item 3; conta histórica inativa para ator legado sem pessoa ativa; idempotente)
     (spec 021d; padrão é ensaio, sem gravar; --aplicar grava em uma transação)
 uv run python -m app.cli metas-vinculo-bradesco --tenant <id> --email ... [--automatico on|off]
     (spec 021e; vínculo novo começa em conferência: a leitura não conta no acumulado)
@@ -158,7 +161,7 @@ def metas_importar_legado(
     tenant: UUID,
     aplicar: bool,
     detalhar: bool,
-    referencia: tuple[str, str | None, str | None, str] | None = None,
+    referencia: tuple[str, str | None, str | None, str],
 ) -> int:
     """Spec 021d: importa o dump do Metas. Ensaio por padrão; --aplicar só grava sem pendências."""
     from app.metas import legado
@@ -277,6 +280,72 @@ def metas_vinculo_bradesco(tenant: UUID, email: str, automatico: bool | None) ->
     return 0
 
 
+_RECUSAS_VINCULO = {
+    "CR404": "Recusado: usuário interno não encontrado.",
+    "CR409": "Recusado: código comercial já definido ou usado por outra pessoa.",
+    "CR422": "Recusado: código inválido ou comercial ativo sem código.",
+}
+
+
+def metas_conta_historica(tenant: UUID, codigo: str, nome: str) -> int:
+    """Spec 021d, item 3: conta histórica inativa para um ator do legado que não tem conta ativa
+    (ex-colaborador, conta de suporte), para não atribuir eventos ao operador. Inativa, sem
+    senha (sem convite, redefinição nem sessão), e-mail não roteável `<codigo>@legado.invalid`
+    (RFC 2606), papel interno mais restrito (comercial) e vínculo de metas sem acesso comercial.
+    Idempotente: repetir com a conta já provisionada não muda nada."""
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    if not re.fullmatch(r"[a-z][a-z0-9_]{1,31}", codigo) or not nome.strip():
+        print("Recusado: código inválido ou nome vazio.", file=sys.stderr)
+        return 1
+    email = f"{codigo}@legado.invalid"
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        with Session(engine) as session, session.begin():
+            if (
+                session.execute(
+                    text("SELECT 1 FROM inquilinos WHERE id = :t"), {"t": tenant}
+                ).first()
+                is None
+            ):
+                print("Recusado: inquilino não encontrado.", file=sys.stderr)
+                return 1
+            atual = session.execute(
+                text(
+                    "SELECT tenant_id, ativo, senha_hash IS NULL AS sem_senha FROM usuarios"
+                    " WHERE email = :e"
+                ),
+                {"e": email},
+            ).first()
+            if atual is None:
+                session.execute(
+                    text(
+                        "INSERT INTO usuarios (tenant_id, email, nome, papel, senha_hash, ativo)"
+                        " VALUES (:t, :e, :n, 'comercial', NULL, false)"
+                    ),
+                    {"t": tenant, "e": email, "n": nome.strip()},
+                )
+            elif atual.tenant_id != tenant or atual.ativo or not atual.sem_senha:
+                print("Recusado: o e-mail histórico já pertence a outra conta.", file=sys.stderr)
+                return 1
+            session.execute(
+                text("SELECT metas_vincular_usuario(:e, :c, false, false, :op)"),
+                {"e": email, "c": codigo, "op": f"cli:{getpass.getuser()}"[:120]},
+            )
+    except DBAPIError as erro:
+        motivo = _RECUSAS_VINCULO.get(getattr(erro.orig, "sqlstate", None) or "")
+        if motivo is None:
+            raise
+        print(motivo, file=sys.stderr)
+        return 1
+    finally:
+        engine.dispose()
+    print(f"Conta histórica inativa pronta para o código {codigo}.")
+    return 0
+
+
 def metas_vincular_usuario(
     email: str, codigo: str | None, comercial: bool | None, editor: bool | None
 ) -> int:
@@ -301,12 +370,7 @@ def metas_vincular_usuario(
                 },
             )
     except DBAPIError as erro:
-        recusas = {
-            "CR404": "Recusado: usuário interno não encontrado.",
-            "CR409": "Recusado: código comercial já definido ou usado por outra pessoa.",
-            "CR422": "Recusado: código inválido ou comercial ativo sem código.",
-        }
-        motivo = recusas.get(getattr(erro.orig, "sqlstate", None) or "")
+        motivo = _RECUSAS_VINCULO.get(getattr(erro.orig, "sqlstate", None) or "")
         if motivo is None:
             raise
         print(motivo, file=sys.stderr)
@@ -1195,7 +1259,15 @@ def main(argv: list[str] | None = None) -> int:
     legado.add_argument("--tenant", required=True, type=UUID)
     legado.add_argument("--aplicar", action="store_true")
     legado.add_argument("--detalhar", action="store_true")
-    legado.add_argument("--referencia", type=_horarios_referencia)
+    legado.add_argument(
+        "--referencia", type=_horarios_referencia, default="08:00,12:00,13:00,18:00"
+    )
+    historica = comandos.add_parser(
+        "metas-conta-historica", help="conta histórica inativa para ator do legado (operador)"
+    )
+    historica.add_argument("--tenant", required=True, type=UUID)
+    historica.add_argument("--codigo", required=True)
+    historica.add_argument("--nome", required=True)
     sinc = comandos.add_parser(
         "metas-sincronizar-bradesco", help="reaplica o acumulado Bradesco da coleta (operador)"
     )
@@ -1407,6 +1479,8 @@ def main(argv: list[str] | None = None) -> int:
         return metas_vinculo_bradesco(
             args.tenant, args.email, None if args.automatico is None else args.automatico == "on"
         )
+    if args.comando == "metas-conta-historica":
+        return metas_conta_historica(args.tenant, args.codigo, args.nome)
     if args.comando == "metas-vincular-usuario":
         if args.codigo is None and args.comercial is None and args.editor is None:
             metas.error("informe --codigo, --comercial ou --editor")

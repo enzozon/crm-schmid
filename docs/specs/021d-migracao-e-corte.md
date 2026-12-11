@@ -16,13 +16,15 @@ O dump traz o esquema `app_private` com seis tabelas `presence_*`. O `metas-impo
 
 **Identidades.** `profile_id`/`actor_profile` (texto) → `profiles.id` → `metas_usuarios.codigo_comercial` → `usuarios.id`, o mesmo mapa das metas. `actor_user`/`requested_by`/`signed_by` (UUID do Supabase Auth) → `profiles.user_id` do dump → mesmo caminho. Se faltar perfil, código ou usuário, é pendência. UUID de Auth em mais de um perfil também é pendência, e `actor_user` e `actor_profile` apontando para pessoas diferentes também.
 
+**Conta histórica inativa.** Um ator do legado sem conta ativa no CRM recebe uma conta histórica pelo comando `uv run python -m app.cli metas-conta-historica --tenant <id> --codigo <código> --nome <nome>` (`crm_owner`). Isso vale para ex-colaboradores e para a conta administrativa/suporte. O comando é idempotente. A conta tem e-mail não roteável `<código>@legado.invalid` (RFC 2606), papel `comercial` (o interno mais restrito), `ativo = false` e `senha_hash = NULL`. Não recebe convite, redefinição nem sessão. O `metas_usuarios` sai com `codigo_comercial = <código>`, `comercial_ativo = false` e sem editor. O importador casa o perfil legado por esse código. O perfil legado `thiago` não é pessoa da equipe: é a conta administrativa/suporte usada pelo Enzo, que não bate ponto e vê o ponto de todos. Para que seus eventos não caiam na conta do operador, rodar antes da carga `metas-conta-historica --tenant <id> --codigo thiago --nome "Suporte Metas (legado)"`.
+
 | Legado (`app_private`) | CRM (C1/C3) | Regra |
 |---|---|---|
 | `presence_settings.singleton`, `enabled` | — | Sem destino: no CRM o ponto vale por vigência. Aviso: conferir `metas_programa_datas.inicio_ponto` |
 | `presence_members.profile_id` | `metas_vigencias.usuario_id` (`tipo = 'ponto'`) | mapa de identidades |
 | `presence_members.active_from` | `metas_vigencias.active_from` | igual |
 | `presence_members.active` | `metas_vigencias.active_until` | `t` → `NULL`. `f` exige uma vigência encerrada já cadastrada no CRM, porque o legado não guarda a data de saída; sem ela, é pendência. Uma vigência do CRM que difere do legado também é pendência |
-| — | `metas_vigencias.id`, `criado_por` | id `uuid5` (tenant, perfil); `criado_por` = o próprio membro, porque o legado não guarda autor (aviso no relatório) |
+| — | `metas_vigencias.id`, `criado_por` | id `uuid5` (tenant, perfil); `criado_por` = o próprio membro, porque o legado não guarda autor (aviso no relatório). **Decisão do Enzo, 11/12/2026** |
 | `presence_records.id` | `ponto_jornadas.id` | preservado |
 | `presence_records.profile_id` | `ponto_jornadas.usuario_id` | mapa de identidades |
 | `presence_records.business_date` | `ponto_jornadas.data_trabalho` | igual. O gatilho da C3 exige a data local da entrada; se divergir, é pendência |
@@ -31,7 +33,7 @@ O dump traz o esquema `app_private` com seis tabelas `presence_*`. O `metas-impo
 | `presence_records.lunch_in_at` | `ponto_jornadas.almoco_volta_em` | igual |
 | `presence_records.check_out_at` | `ponto_jornadas.saida_em` | igual. Jornada aberta entra aberta (a C3 permite encerrar dentro do teto) |
 | `presence_records.version` | `ponto_jornadas.versao` | igual |
-| `presence_records.source` | `ponto_jornadas.origem`, `criado_por` | `point` → `batida` com `criado_por` = membro. `administrative_import` → `legado_migrado` (carga administrativa), com `criado_por` nulo e aviso |
+| `presence_records.source` | `ponto_jornadas.origem`, `criado_por` | `point` → `batida` com `criado_por` = membro. Qualquer `source` diferente de `point` (no esquema, `administrative_import`) → `legado_migrado` (carga administrativa), com `criado_por` nulo e aviso. **Decisão do Enzo, 11/12/2026** |
 | `presence_records.lunch_required` | `ponto_jornadas.almoco_fallback` | `not lunch_required`: sem almoço obrigatório, a jornada sem intervalo desconta 1 h (regra da criação). Valor nulo ou inválido é pendência |
 | `presence_events.id` (bigint) | `ponto_eventos.id` | preservado (`OVERRIDING SYSTEM VALUE`). Na aplicação, a sequência avança até o maior id |
 | `presence_events.record_id` | `ponto_eventos.jornada_id` (+ `usuario_id`, `data_trabalho` da jornada) | Jornada fora do dump é pendência |
@@ -44,7 +46,7 @@ O dump traz o esquema `app_private` com seis tabelas `presence_*`. O `metas-impo
 | `presence_events.request_payload` | — | sem coluna no CRM (aviso) |
 | — | `ponto_eventos.origem`, `pedido_hash` | `legado_migrado`, nulo |
 | `presence_reference_days.business_date` | `ponto_jornadas_referencia.data` + `usuario_id` | O legado guarda só datas globais (dias úteis de 01/01 a 30/11/2026). A C3 guarda uma linha por membro e data. Cada data vira uma linha para cada membro de `presence_members` vigente nela segundo `ponto_vigencias()` da C3. id `uuid5` (tenant, perfil, data). A C3 já só exibe a referência onde falta ponto real |
-| — | `ponto_jornadas_referencia.entrada`/`almoco_saida`/`almoco_volta`/`saida` | O dump não traz os horários presumidos do legado; ficavam no `presence.js`. O operador informa os horários com `--referencia entrada,almoço_saída,almoço_volta,saída` (HH:MM crescentes; almoço opcional, em par). Sem a flag, havendo datas, é pendência e a carga fica bloqueada |
+| — | `ponto_jornadas_referencia.entrada`/`almoco_saida`/`almoco_volta`/`saida` | O dump não traz os horários presumidos do legado; ficavam no `presence.js`. Padrão **08:00, 12:00, 13:00, 18:00** (entrada, saída e volta do almoço, saída), por **decisão do Enzo de 11/12/2026**. O operador pode sobrescrever com `--referencia entrada,almoço_saída,almoço_volta,saída` (HH:MM crescentes; almoço opcional, em par) |
 | `presence_month_receipts.profile_id` | `ponto_fechamentos.usuario_id` | mapa de identidades |
 | `presence_month_receipts.month_start` | `ponto_fechamentos.competencia` | igual |
 | `presence_month_receipts.revision` | `ponto_fechamentos.revisao` | todas as revisões. id `uuid5` (tenant, perfil, mês, revisão) |
