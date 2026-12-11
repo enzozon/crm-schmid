@@ -146,8 +146,19 @@ def limpa_auth(owner_engine: Engine) -> Iterator[None]:
                     text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
                 ).scalars()
             )
-            tabelas = ", ".join(t for t in TABELAS_AUTH.split(", ") if t in existentes)
-            conn.execute(text(f"TRUNCATE {tabelas}"))
+            tabelas = [t for t in TABELAS_AUTH.split(", ") if t in existentes]
+            # TRUNCATE de ~80 tabelas custa ~1,5 s mesmo vazias: só roda se alguma tem dado.
+            # pg_relation_size ignora RLS e é exato: tabela que recebeu linha tem ao menos 1 página.
+            suja = conn.execute(
+                text(
+                    "SELECT coalesce(bool_or(pg_relation_size(t::regclass) > 0), false)"
+                    " FROM unnest(CAST(:t AS text[])) AS t"
+                ),
+                {"t": tabelas},
+            ).scalar_one()
+            if suja:
+                conn.execute(text("SET LOCAL synchronous_commit = off"))  # banco de teste
+                conn.execute(text(f"TRUNCATE {', '.join(tabelas)}"))
             # O portal usa uma seguradora fictícia fora do catálogo semeado.
             if "seguradoras" in existentes:
                 conn.execute(text("DELETE FROM seguradoras WHERE codigo = 'outra'"))
