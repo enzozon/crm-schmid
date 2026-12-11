@@ -65,7 +65,7 @@ FUNCOES = (
     "publico_completar_documentos(bytea)",
     "publico_documento_preparar(bytea, text)",
     "publico_registrar_documento(bytea, text, text, text, bigint, bytea)",
-    "publico_remover_documento(bytea, uuid)",  # 0047
+    "publico_remover_documento(bytea, uuid)",  # 0048
     "cadastro_ler_documento(uuid)",
     "cadastro_expurgar_documentos(integer)",
     "cadastro_ler_extracoes(uuid)",  # 0023 (spec 017h)
@@ -582,9 +582,9 @@ def test_par_vencedor_finalizado_durante_a_espera_nao_deixa_pedido_orfao(
 
 
 def _migracao_inventario() -> Any:
-    """A última migração que redefine o inventário do crm_publico (0047)."""
-    caminho = BACKEND / "alembic" / "versions" / "0047_publico_remover_documento.py"
-    spec = importlib.util.spec_from_file_location("migracao_0047", caminho)
+    """A última migração que redefine o inventário do crm_publico (0048)."""
+    caminho = BACKEND / "alembic" / "versions" / "0048_publico_remover_documento.py"
+    spec = importlib.util.spec_from_file_location("migracao_0048", caminho)
     assert spec is not None and spec.loader is not None
     modulo = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(modulo)
@@ -756,7 +756,7 @@ def test_crm_publico_executa_so_as_publico(owner_engine: Engine, cad: Cad) -> No
         "publico_rascunho_ler",
         "publico_rascunho_salvar",
         "publico_registrar_documento",
-        "publico_remover_documento",  # 0047
+        "publico_remover_documento",  # 0048
         "publico_requisitos",
     ]
     assert publico == esperadas

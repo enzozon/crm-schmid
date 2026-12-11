@@ -6,16 +6,16 @@ enviado à seguradora nem finalizado, e grava um evento por par no histórico do
 Devolve a chave do arquivo (a rota apaga do armazenamento depois do commit).
 Falhas: P0001 'pedido_invalido' com DETAIL = campo (token, documento, pedido_fechado).
 
-Revision ID: 0047
-Revises: 0046
+Revision ID: 0048
+Revises: 0047
 """
 
 from pathlib import Path
 
 from alembic import op, util
 
-revision = "0047"
-down_revision = "0046"
+revision = "0048"
+down_revision = "0047"
 branch_labels = None
 depends_on = None
 
@@ -24,7 +24,7 @@ _REGISTRAR = "'public.publico_registrar_documento(bytea, text, text, text, bigin
 _0036 = util.load_python_file(str(Path(__file__).parent), "0036_funil_cadastro.py")
 _ANTERIOR: str = _0036.INVENTARIO
 _ITEM = f"{_REGISTRAR}::regprocedure::text"
-assert _ANTERIOR.count(_ITEM) == 1, "inventário da 0036 mudou: ajuste a 0047"
+assert _ANTERIOR.count(_ITEM) == 1, "inventário da 0036 mudou: ajuste a 0048"
 INVENTARIO = _ANTERIOR.replace(_ITEM, f"{_ITEM}, 'public.{ASSINATURA}'::regprocedure::text")
 
 FUNCAO = """
