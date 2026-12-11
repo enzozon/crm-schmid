@@ -478,6 +478,41 @@ def test_siteverify_fora_do_formato_503(
     assert consulta == []
 
 
+@pytest.mark.parametrize(
+    ("status", "codigos", "esperado"),
+    [
+        (400, ["invalid-input-secret"], (503, "verificacao_indisponivel")),
+        (400, ["missing-input-secret"], (503, "verificacao_indisponivel")),
+        (400, ["timeout-or-duplicate"], (403, "verificacao_falhou")),
+        (200, ["invalid-input-response"], (403, "verificacao_falhou")),
+        (500, [], (503, "verificacao_indisponivel")),
+    ],
+)
+def test_siteverify_4xx_le_error_codes(
+    portal: TestClient,
+    consulta: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    status: int,
+    codigos: list[str],
+    esperado: tuple[int, str],
+) -> None:
+    """A Cloudflare responde 400 + JSON: token ruim = 403; segredo recusado = 503 com log."""
+
+    def post(_self: httpx.Client, url: str, **_kw: object) -> httpx.Response:
+        corpo = {"success": False, "error-codes": codigos}
+        return httpx.Response(status, json=corpo, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx.Client, "post", post)
+    with caplog.at_level(logging.ERROR, logger="app.publico.seguranca"):
+        r = portal.get(f"/publico/cnpj/{CNPJ}", headers=TOKEN)
+    assert (r.status_code, r.json()) == (esperado[0], {"detail": esperado[1]})
+    assert consulta == []
+    if "secret" in "".join(codigos):
+        assert "TURNSTILE_SECRET_KEY recusada" in caplog.text
+    assert "1x0000000000000000000000000000000AA" not in caplog.text
+
+
 def test_turnstile_envia_segredo_token_e_ip(monkeypatch: pytest.MonkeyPatch) -> None:
     enviados: list[dict[str, str]] = []
 
