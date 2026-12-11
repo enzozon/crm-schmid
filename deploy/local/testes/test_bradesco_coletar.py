@@ -341,6 +341,15 @@ class PaginaMeiaLogada:
         self.sair = [("link", True)] if sair is None else sair
         self.texto = texto
         self.raiz = False
+        self.apagados: list[tuple[str, str]] = []
+        self.home = False
+        pg = self
+
+        class Contexto:
+            async def clear_cookies(self, name: str, domain: str) -> None:
+                pg.apagados.append((name, domain))
+
+        self.context = Contexto()
 
     async def evaluate(self, js: str) -> Any:
         if "autofill" in js:
@@ -427,22 +436,43 @@ def _entrar_meia(monkeypatch: pytest.MonkeyPatch, pg: PaginaMeiaLogada) -> None:
         rodar(bc.entrar(pg))
 
 
-def test_sem_sair_visivel_vai_para_a_raiz(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_sem_sair_visivel_apaga_so_os_3_cookies_e_vai_a_home(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     pg = PaginaMeiaLogada(sair=[])
-    _entrar_meia(monkeypatch, pg)
-    assert pg.raiz
+    visitas: list[str] = []
+
+    async def ir_falso(_pg: Any, url: str = "", *_a: Any, **_k: Any) -> None:
+        visitas.append(url)
+
+    async def nada(*_a: Any, **_k: Any) -> None:
+        return None
+
+    monkeypatch.setattr(bc, "ir", ir_falso)
+    monkeypatch.setattr(bc, "aceitar_cookies", nada)
+    rodar(bc.forcar_login(pg))
+    assert sorted(n for n, _ in pg.apagados) == [
+        "JSESSIONID",
+        "LtpaToken2",
+        "WasSamlSpReqURL",
+    ]
+    assert all(
+        d.endswith("bradescoseguros.com.br") and not d.startswith("login")
+        for _, d in pg.apagados
+    )
+    assert visitas == [bc.HOME]
 
 
 def test_sair_oculto_e_ignorado(monkeypatch: pytest.MonkeyPatch) -> None:
     pg = PaginaMeiaLogada(sair=[("link", False), ("button", False)])
     _entrar_meia(monkeypatch, pg)
-    assert pg.raiz
+    assert pg.apagados
 
 
 def test_sair_visivel_e_clicado_sem_ir_a_raiz(monkeypatch: pytest.MonkeyPatch) -> None:
     pg = PaginaMeiaLogada(sair=[("link", False), ("button", True)])
     _entrar_meia(monkeypatch, pg)
-    assert pg.saiu and not pg.raiz
+    assert pg.saiu and not pg.apagados
 
 
 @pytest.mark.parametrize(
@@ -453,7 +483,7 @@ def test_frase_isolada_nao_e_meia_sessao(
 ) -> None:
     pg = PaginaMeiaLogada(texto=texto)
     _entrar_meia(monkeypatch, pg)
-    assert not pg.saiu and not pg.raiz
+    assert not pg.saiu and not pg.apagados
 
 
 def test_meio_logado_que_nao_loga_avisa_sessao_meia(

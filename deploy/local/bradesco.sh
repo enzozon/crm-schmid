@@ -146,9 +146,16 @@ motivo_login() { # saída do coletor -> token|captcha|senha|sessao_meia|desconhe
 
 if [[ "$modo" == manter ]]; then
   marca_sessao=$ESTADO/sessao_caiu
-  # depois de uma queda, só confere: login a cada 10 min pode bloquear a conta (o relogin fica com agenda/pedidos)
+  # marca: linha 1 = epoch da última tentativa de relogin; linha 2 = motivo que exige humano (token|captcha|senha)
+  # depois de uma queda, relogina no máximo 1 vez a cada 30 min; com motivo humano, só confere
   so_conferir=()
-  [[ -e "$marca_sessao" ]] && so_conferir=(--so-conferir)
+  if [[ -e "$marca_sessao" ]]; then
+    ultima=$(sed -n 1p "$marca_sessao"); parado=$(sed -n 2p "$marca_sessao")
+    [[ "$ultima" =~ ^[0-9]+$ ]] || ultima=0
+    if [[ -n "$parado" ]] || (($(date +%s) - ultima < ${CRM_BRADESCO_RELOGIN_INTERVALO:-1800})); then
+      so_conferir=(--so-conferir)
+    fi
+  fi
   saida=$(coletor --manter "${so_conferir[@]}")
   situacao=$(jq -r 'if type == "object" then .situacao // "erro" else "erro" end' \
     <<< "$saida" 2> /dev/null) || situacao=erro
@@ -156,10 +163,17 @@ if [[ "$modo" == manter ]]; then
     ok) rm -f "$marca_sessao" ;;
     precisa_login)
       motivo=login
-      if [[ ! -e "$marca_sessao" ]]; then # um aviso por queda, não a cada 10 min
-        touch "$marca_sessao"
+      m=$(motivo_login "$saida")
+      novo=0
+      [[ -e "$marca_sessao" ]] || novo=1
+      if ((${#so_conferir[@]} == 0)); then # tentou o relogin agora
+        parado=""
+        case $m in token | captcha | senha) parado=$m ;; esac
+        printf '%s\n%s\n' "$(date +%s)" "$parado" > "$marca_sessao"
+      fi
+      if ((novo)); then # um aviso por queda, não a cada 10 min
         avisar "Bradesco: entre no portal" \
-          "A sessão caiu e o relogin não passou ($(motivo_login "$saida")); faça login no Chrome do Bradesco"
+          "A sessão caiu e o relogin não passou ($m); faça login no Chrome do Bradesco"
       fi
       ;;
     *)

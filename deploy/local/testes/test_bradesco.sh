@@ -302,6 +302,29 @@ executar_cenario "manter_login" manter
   || falhar "manter_login: esperava 1 aviso, obteve: $(cat "$TMP_BASE/manter_login/notificar.log")"
 grep -q "(token)" "$TMP_BASE/manter_login/notificar.log" || falhar "manter_login: aviso sem o motivo"
 
+# 9b. Queda sem motivo humano: relogina no máximo 1 vez a cada 30 min; aviso uma vez só
+preparar_cenario "manter_30min" \
+  '{"situacao": "precisa_login", "motivo": "desconhecido", "arquivos": [], "erro": null}' 0
+executar_cenario "manter_30min" manter
+executar_cenario "manter_30min" manter # dentro dos 30 min: só confere
+marca30="$TMP_BASE/manter_30min/raiz/bradesco/sessao_caiu"
+printf '%s\n\n' "$(($(date +%s) - 1900))" > "$marca30" # última tentativa há 31 min
+executar_cenario "manter_30min" manter
+[[ "$(grep -c -- '--so-conferir' "$TMP_BASE/manter_30min/mise.log")" -eq 1 ]] \
+  || falhar "manter_30min: esperava 1 só conferência: $(cat "$TMP_BASE/manter_30min/mise.log")"
+[[ "$(wc -l < "$TMP_BASE/manter_30min/mise.log")" -eq 3 ]] || falhar "manter_30min: esperava 3 execuções"
+sed -n 2p "$TMP_BASE/manter_30min/mise.log" | grep -q -- '--so-conferir' || falhar "manter_30min: 2ª não só conferiu"
+[[ "$(wc -l < "$TMP_BASE/manter_30min/notificar.log")" -eq 1 ]] || falhar "manter_30min: esperava 1 aviso"
+
+# 9c. Captcha/token: não tenta de novo, nem passados os 30 min
+preparar_cenario "manter_captcha" \
+  '{"situacao": "precisa_login", "motivo": "captcha", "arquivos": [], "erro": null}' 0
+executar_cenario "manter_captcha" manter
+printf '%s\ncaptcha\n' "$(($(date +%s) - 7200))" > "$TMP_BASE/manter_captcha/raiz/bradesco/sessao_caiu"
+executar_cenario "manter_captcha" manter
+sed -n 2p "$TMP_BASE/manter_captcha/mise.log" | grep -q -- '--so-conferir' || falhar "manter_captcha: tentou de novo"
+[[ "$(wc -l < "$TMP_BASE/manter_captcha/notificar.log")" -eq 1 ]] || falhar "manter_captcha: esperava 1 aviso"
+
 # 10. Keep-alive com erro de rede: batimento com o código do erro, sem dado pessoal no log
 preparar_cenario "manter_rede" \
   '{"situacao": "erro", "arquivos": [], "erro": "net::ERR_EMPTY_RESPONSE para fulano@teste.invalid"}' 0
