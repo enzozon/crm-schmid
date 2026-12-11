@@ -303,6 +303,8 @@ def _consultar_documento(page: Page, cnpj: str) -> None:
     ) as resposta:
         page.fill("#documento", cnpj)
         page.press("#documento", "Tab")
+    if resposta.value.status >= 500:  # site fora, não modo incerto
+        raise Parada("revisao_manual", "site_fora")
     # Uma resposta bem formada precisa dizer explicitamente se o cadastro existe.
     try:
         existe = resposta.value.json().get("exists")

@@ -20,6 +20,8 @@ uv run python -m app.cli base-corretores fechar-ausentes --seguradoras a,b --ten
 uv run python -m app.cli cadastros conciliar-base --tenant <slug|id> [--dry-run]  (017l)
 uv run python -m app.cli metas-vincular-usuario --email ... [--codigo c] [--comercial on|off]
     [--editor on|off]  (spec 021a; revoga as sessões do alvo)
+uv run python -m app.cli metas-importar-legado <dump> --tenant <id> [--aplicar] [--detalhar]
+    (spec 021d; padrão é ensaio, sem gravar; --aplicar grava em uma transação)
 
 Atômico e único: auth_criar_primeiro_gestor usa pg_advisory_xact_lock e recusa se já existir
 qualquer gestor; cria o inquilino Schmid se faltar. Só o operador roda: conecta como crm_owner
@@ -137,6 +139,46 @@ def resetar_2fa(email: str) -> int:
     finally:
         engine.dispose()
     print("2FA zerado; o próximo login exige novo cadastro.")
+    return 0
+
+
+def metas_importar_legado(dump: Path, tenant: UUID, aplicar: bool, detalhar: bool) -> int:
+    """Spec 021d: importa o dump do Metas. Ensaio por padrão; --aplicar só grava sem pendências."""
+    from app.metas import legado
+
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    try:
+        copia = legado.extrair(dump)
+    except legado.ErroLegado as erro:
+        print(f"Recusado: {erro}", file=sys.stderr)
+        return 1
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        with engine.connect() as conn:
+            transacao = conn.begin()
+            try:
+                rel = legado.importar(conn, tenant, copia, aplicar, detalhar)
+                print(legado.formatar(rel))
+                if aplicar and not rel.bloqueado:
+                    transacao.commit()
+                    print("Gravado.")
+                    return 0
+                transacao.rollback()
+            except legado.ErroLegado as erro:
+                transacao.rollback()
+                print(f"Recusado: {erro}", file=sys.stderr)
+                return 1
+            except BaseException:
+                transacao.rollback()
+                raise
+    finally:
+        engine.dispose()
+    if aplicar:
+        print("Nada gravado: resolva as pendências.", file=sys.stderr)
+        return 1
     return 0
 
 
@@ -339,6 +381,7 @@ def coleta_cli(
     finalizar: tuple[UUID, str, Path] | None = None,
     codigo_erro: str | None = None,
     pagina: tuple[str, Path] | None = None,
+    tentativas: int | None = None,
 ) -> int:
     url = get_settings().migration_database_url
     if not url:
@@ -363,7 +406,7 @@ def coleta_cli(
                     text("""
                         UPDATE coletas_bradesco
                         SET situacao = :situacao, concluido_em = now(),
-                            resumo = CAST(:resumo AS jsonb)
+                            resumo = CAST(:resumo AS jsonb), tentativas = :tentativas
                         WHERE tenant_id = :t AND id = :id AND situacao = 'rodando'
                         RETURNING id
                     """),
@@ -371,6 +414,7 @@ def coleta_cli(
                         "t": tenant,
                         "id": id_coleta,
                         "situacao": situacao,
+                        "tentativas": tentativas,
                         "resumo": json.dumps(
                             resumo.model_dump(mode="json", exclude_unset=True)["resumo"]
                             | ({"codigo": codigo_erro} if codigo_erro else {})
@@ -1045,6 +1089,13 @@ def main(argv: list[str] | None = None) -> int:
     metas.add_argument("--codigo")
     metas.add_argument("--comercial", choices=("on", "off"))
     metas.add_argument("--editor", choices=("on", "off"))
+    legado = comandos.add_parser(
+        "metas-importar-legado", help="importa o dump do Metas (ensaio por padrão; operador)"
+    )
+    legado.add_argument("dump", type=Path)
+    legado.add_argument("--tenant", required=True, type=UUID)
+    legado.add_argument("--aplicar", action="store_true")
+    legado.add_argument("--detalhar", action="store_true")
     senha = comandos.add_parser("redefinir-senha", help="troca a senha de um usuário (operador)")
     senha.add_argument("--email", required=True)
     importar = comandos.add_parser("importar-producao", help="publica um arquivo de produção")
@@ -1071,11 +1122,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     finalizar.add_argument("--passo", type=_passo, default="coletor")
     finalizar.add_argument("--pagina", type=Path, help="HTML da aba que falhou (diagnóstico IA)")
+    finalizar.add_argument(
+        "--tentativas", type=int, choices=range(101), metavar="N", help="maior nº de tentativas"
+    )
     comandos.add_parser("telegram-teste", help="manda uma mensagem de teste no Telegram")
     catalogo = comandos.add_parser("catalogo", help="consulta a orientação para um código")
     catalogo.add_argument("codigo", choices=CATALOGO)
     batimento = comandos.add_parser("robo-bater", help="registra o fim de um ciclo do timer")
     batimento.add_argument("robo", choices=["bradesco", "backup"])
+    batimento.add_argument("--etapa", choices=["sessao"], help="keep-alive do Bradesco")
     batimento.add_argument(
         "resultado", choices=["ok", "erro", *(c for c in CATALOGO if "." not in c)]
     )
@@ -1149,12 +1204,16 @@ def main(argv: list[str] | None = None) -> int:
         print(item.titulo, item.o_que_aconteceu, item.como_corrigir, sep="\n")
         return 0
     if args.comando == "robo-bater":
+        if args.etapa and args.robo != "bradesco":
+            batimento.error("--etapa sessao só vale para o bradesco")
         url = get_settings().migration_database_url
         if not url:
             return 2
         engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
         try:
-            bater(engine, args.robo, args.resultado, proxima_do_timer(f"crm-{args.robo}.timer"))
+            timer = f"crm-{args.robo}-{args.etapa}" if args.etapa else f"crm-{args.robo}"
+            proxima = proxima_do_timer(f"{timer}.timer")
+            bater(engine, args.robo, args.resultado, proxima, args.etapa or "ciclo")
         finally:
             engine.dispose()
         return 0
@@ -1220,6 +1279,7 @@ def main(argv: list[str] | None = None) -> int:
             finalizar=(args.id, args.situacao, args.resumo),
             codigo_erro=args.codigo,
             pagina=(args.passo, args.pagina) if args.pagina else None,
+            tentativas=args.tentativas,
         )
     if args.comando == "resetar-2fa":
         return resetar_2fa(args.email)
@@ -1227,6 +1287,8 @@ def main(argv: list[str] | None = None) -> int:
         return mfa_exigido(args.estado, args.tenant)
     if args.comando == "redefinir-senha":
         return redefinir_senha(args.email)
+    if args.comando == "metas-importar-legado":
+        return metas_importar_legado(args.dump, args.tenant, args.aplicar, args.detalhar)
     if args.comando == "metas-vincular-usuario":
         if args.codigo is None and args.comercial is None and args.editor is None:
             metas.error("informe --codigo, --comercial ou --editor")

@@ -238,7 +238,9 @@ def finalizar_no_navegador(url: str, app_env: str) -> Finalizar:
                 page = contexto.new_page()
                 passos = ["abrir"]
                 try:
-                    page.goto(url)
+                    resposta = page.goto(url)
+                    if resposta and resposta.status >= 500:  # o goto não lança erro em 5xx
+                        raise base.Parada("abortada", "site_fora")
                     return finalizar_pagina(page, snap, barreira, passos)
                 except (base.Parada, Indeterminado, PlaywrightError) as erro:
                     motivo = getattr(erro, "motivo", None) or (
@@ -302,7 +304,8 @@ def _processar(engine: Engine, finalizar: Finalizar, dono: uuid.UUID, execucao: 
         log.warning("robô %s: falha na finalização (%s)", execucao.id, type(erro).__name__)
         if clicou:
             return _indeterminado(engine, execucao, "erro_pos_clique")
-        return _fim_antes(engine, execucao, dono, "abortada", "tela")
+        motivo = base._motivo_pagina(erro) if isinstance(erro, PlaywrightError) else "tela"
+        return _fim_antes(engine, execucao, dono, "abortada", motivo)
     # se a gravação falhar aqui, a lease vence e o recuperador marca envio_indeterminado
     concluir(engine, execucao, dono, protocolo)
     log.info("robô %s: enviado", execucao.id)

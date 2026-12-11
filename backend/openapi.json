@@ -5365,6 +5365,30 @@
               ],
               "title": "Comercial"
             }
+          },
+          {
+            "name": "grupo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "concluido",
+                    "enviado",
+                    "em_analise",
+                    "pendente",
+                    "recusado",
+                    "cancelado"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Grupo"
+            }
           }
         ],
         "responses": {

@@ -8,7 +8,9 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy import Engine, text
+from sqlalchemy.exc import IntegrityError
 
+from app.cli import main as cli
 from app.robos import canario, excelsior
 from app.robos.batimento import bater
 from app.robos.catalogo import CATALOGO
@@ -23,6 +25,13 @@ from tests.test_publico_pedido import zera_limites as zera_limites
 from tests.test_robo_excelsior import par as par
 
 RAIZ = Path(__file__).resolve().parents[2]
+
+
+def test_robo_bater_etapa_so_bradesco(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as saida:
+        cli(["robo-bater", "backup", "ok", "--etapa", "sessao"])
+    assert saida.value.code == 2
+    assert "só vale para o bradesco" in capsys.readouterr().err
 
 
 def test_catalogo_cobre_paradas_e_categorias() -> None:
@@ -46,7 +55,19 @@ def test_catalogo_cobre_paradas_e_categorias() -> None:
 
 
 def test_orientacoes_tecnicas_distinguem_robos() -> None:
-    for codigo in ("seletor", "timeout", "site_fora"):
+    arvore = ast.parse((RAIZ / "backend/app/robos/excelsior.py").read_text())
+    classificador = next(
+        no
+        for no in ast.walk(arvore)
+        if isinstance(no, ast.FunctionDef) and no.name == "_motivo_pagina"
+    )
+    devolvidos = {
+        str(no.value.value)
+        for no in ast.walk(classificador)
+        if isinstance(no, ast.Return) and isinstance(no.value, ast.Constant)
+    }
+    assert devolvidos == {"seletor", "timeout", "site_fora", "tela"}
+    for codigo in devolvidos:
         guia = orientacao(codigo, "excelsior")
         assert (guia.robo, guia.tipo) == ("excelsior", "tecnico")
         assert guia.como_corrigir != "Sem orientação cadastrada."
@@ -69,6 +90,10 @@ def test_estado_e_limites(
         conn.execute(
             text("UPDATE robo_batimentos SET ultimo_em=now()-interval '27h' WHERE robo='bradesco'")
         )
+    # keep-alive (spec 022) bate a etapa 'sessao': não esconde a coleta parada
+    bater(owner_engine, "bradesco", "ok", proxima, "sessao")
+    with pytest.raises(IntegrityError), owner_engine.begin() as conn:
+        conn.execute(text("SELECT robo_bater('backup','ok',NULL,'sessao')"))
     cards = {c["robo"]: c for c in gestor.get("/robos").json()}
     assert cards["excelsior"]["estado"] == "no_ar"
     assert datetime.now(UTC) - datetime.fromisoformat(cards["excelsior"]["ultimo_batimento"]) < (
@@ -117,6 +142,33 @@ def test_taxas_detalhe_e_isolamento(
     assert len(gestor.get("/robos/erros").json()["itens"]) == 1
     assert outro.get("/robos/erros?tipo=dado").json()["itens"] == []
     assert outro.get(caminho).status_code == 404
+
+
+def test_erros_de_pagina_contam_como_falha_tecnica(
+    par: str, equipe: dict[str, Pessoa], owner_engine: Engine
+) -> None:
+    with owner_engine.begin() as conn:
+        params = {"t": equipe["gestor"].tenant, "par": par}
+        conn.execute(
+            text("""
+            INSERT INTO robo_execucoes(tenant_id,par_id,situacao,previa,dados_sha256,previa_sha256,
+                                       config_versao,expira_em)
+            VALUES (:t,:par,'previa_pronta','[]',sha256('a'),sha256('b'),1,now())
+        """),
+            params,
+        )
+        for codigo in ["seletor", "timeout", "site_fora"]:
+            conn.execute(
+                text(
+                    "INSERT INTO robo_execucoes(tenant_id,par_id,situacao,motivo) "
+                    "VALUES (:t,:par,'revisao_manual',:codigo)"
+                ),
+                {**params, "codigo": codigo},
+            )
+    cartao = next(
+        c for c in interno(equipe["gestor"]).get("/robos").json() if c["robo"] == "excelsior"
+    )
+    assert cartao["taxa_7d"] == cartao["taxa_30d"] == 25
 
 
 def test_pedidos_consumo_expiracao_rls(
@@ -168,8 +220,8 @@ def test_bradesco_paginacao_sem_texto_livre(
     with owner_engine.begin() as conn:
         conn.execute(
             text("""
-            INSERT INTO coletas_bradesco (tenant_id,situacao,resumo)
-            SELECT :t,'erro','{"erro":"MARCADOR PRIVADO","codigo":"MARCADOR PRIVADO"}'
+            INSERT INTO coletas_bradesco (tenant_id,situacao,resumo,tentativas)
+            SELECT :t,'erro','{"erro":"MARCADOR PRIVADO","codigo":"MARCADOR PRIVADO"}',3
             FROM generate_series(1,51)
         """),
             {"t": equipe["gestor"].tenant},
@@ -195,6 +247,7 @@ def test_bradesco_paginacao_sem_texto_livre(
         item = lista.json()["itens"][0]
         detalhe = gestor.get(f"/robos/erros/{item['origem']}/{item['id']}")
         assert detalhe.status_code == 200 and "MARCADOR" not in lista.text + detalhe.text
+        assert detalhe.json()["tentativas"] == (3 if robo == "bradesco" else None)
     assert interno(equipe["gestor_t2"]).get("/robos/erros").json()["itens"] == []
     assert gestor.get("/robos/erros?dias=31").status_code == 422
     assert gestor.get("/robos/erros?cursor=ruim").status_code == 422
@@ -214,7 +267,7 @@ def test_permissoes(equipe: dict[str, Pessoa], app_engine: Engine) -> None:
         assert not conn.execute(
             text(
                 "SELECT has_table_privilege('robo_batimentos','SELECT') "
-                "OR has_function_privilege('robo_bater(text,text,timestamptz)',"
+                "OR has_function_privilege('robo_bater(text,text,timestamptz,text)',"
                 "'EXECUTE')"
             )
         ).scalar_one()
