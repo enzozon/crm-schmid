@@ -548,6 +548,18 @@ def test_conta_historica_nao_loga_nem_recebe_convite(owner_engine: Engine, base:
             "/usuarios/convites-corretor",
             json={"email": "c@legado.invalid", "nome": "C", "corretor_id": str(uuid.uuid4())},
         ),
+        gestora.post(f"/usuarios/{conta}/2fa/resetar", json={"senha": SENHA, "codigo_totp": "1"}),
+        *(
+            gestora.post(
+                "/usuarios/convites", json={"email": email, "nome": "V", "papel": "comercial"}
+            )
+            # ponto final, maiúsculas, espaços e largura total (NFKC) caem na mesma reserva
+            for email in (
+                "x@legado.invalid.",
+                " X@Legado.Invalid ",
+                "x@\uff4c\uff45\uff47\uff41\uff44\uff4f.invalid",
+            )
+        ),
     ]
     for r in tentativas:
         assert r.status_code == 422, r.text
@@ -610,3 +622,90 @@ def test_ponto_valor_malformado_vira_pendencia(
     assert pendencia in rel.pendencias, rel.pendencias
     assert not para or para not in formatar(rel)  # o relatório não repete o valor do dump
     assert [contar(owner_engine, p) for p in PONTO] == [0] * 5
+
+
+def test_conta_historica_fora_de_todo_acesso(
+    owner_engine: Engine, base: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Mesmo com uma senha gravada por fora, a conta inativa não loga, não chega ao TOTP, não
+    aceita convite e não tem a senha redefinida."""
+    assert cli.main(["metas-conta-historica", "--tenant", str(base), *HISTORICA]) == 0
+    from app.auth.seguranca import gerar_hash_senha, hash_token
+
+    with owner_engine.begin() as conn:
+        conta = conn.execute(
+            text(
+                "UPDATE usuarios SET senha_hash = :h WHERE email = 'thiago@legado.invalid'"
+                " RETURNING id"
+            ),
+            {"h": gerar_hash_senha(SENHA)},
+        ).scalar_one()
+        conn.execute(
+            text("INSERT INTO convites (token_hash, tenant_id, usuario_id) VALUES (:h, :t, :u)"),
+            {"h": hash_token("token-ficticio-historico"), "t": base, "u": conta},
+        )
+    c = novo_cliente()
+    r = c.post("/auth/login", json={"email": "thiago@legado.invalid", "senha": SENHA})
+    assert r.status_code == 401, r.text
+    r = c.post("/auth/2fa/verificar", json={"tipo": "totp", "codigo": "123456"})
+    assert r.status_code == 401, r.text
+    corpo = {"token": "token-ficticio-historico"}
+    assert c.post("/auth/convites/preview", json=corpo).status_code == 404
+    r = c.post("/auth/convites/aceitar", json={**corpo, "senha": "outra-senha-ficticia"})
+    assert r.status_code == 404, r.text
+    monkeypatch.setattr("getpass.getpass", lambda *_: "nova-senha-ficticia")
+    assert cli.main(["redefinir-senha", "--email", "thiago@legado.invalid"]) == 1
+    with owner_engine.connect() as conn:
+        linha = conn.execute(
+            text(
+                "SELECT ativo, (SELECT count(*) FROM sessoes s WHERE s.usuario_id = u.id)"
+                " FROM usuarios u WHERE u.id = :u"
+            ),
+            {"u": conta},
+        ).one()
+    assert tuple(linha) == (False, 0)
+
+
+def test_conta_historica_repetida_concorrente_e_sem_acesso_comercial(
+    owner_engine: Engine,
+    base: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from sqlalchemy.exc import IntegrityError
+    from sqlalchemy.orm import Session
+
+    args = ["metas-conta-historica", "--tenant", str(base), *HISTORICA]
+    assert cli.main(args) == 0
+    outro_nome = ["metas-conta-historica", "--tenant", str(base), "--codigo", "thiago"]
+    assert cli.main([*outro_nome, "--nome", "Outro nome"]) == 0
+    assert "já existia, nome mantido" in capsys.readouterr().out
+
+    class Unica(Exception):
+        sqlstate = "23505"
+
+    executar = Session.execute
+
+    def corrida(self: Session, sql: Any, *a: Any, **k: Any) -> Any:
+        if "metas_vincular_usuario" in str(sql):
+            raise IntegrityError(str(sql), {}, Unica())
+        return executar(self, sql, *a, **k)
+
+    with monkeypatch.context() as m:
+        m.setattr(Session, "execute", corrida)
+        assert cli.main(args) == 1
+    assert "conflito com outra execução simultânea" in capsys.readouterr().err
+
+    for flag in (["--comercial", "on"], ["--editor", "on"]):
+        email = ["--email", "thiago@legado.invalid"]
+        assert cli.main(["metas-vincular-usuario", *email, *flag]) == 1
+    assert "não recebe acesso comercial nem de editor" in capsys.readouterr().err
+    with owner_engine.connect() as conn:
+        linha = conn.execute(
+            text(
+                "SELECT u.nome, m.comercial_ativo, m.editor_metas_ponto FROM usuarios u"
+                " JOIN metas_usuarios m ON m.usuario_id = u.id"
+                " WHERE u.email = 'thiago@legado.invalid'"
+            )
+        ).one()
+    assert tuple(linha) == ("Suporte Metas (legado)", False, False)

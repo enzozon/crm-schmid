@@ -1,7 +1,7 @@
 # Usuários
 > resumo: Administração de acessos e convites do CRM.
 
-**Conta histórica do legado.** E-mail `@legado.invalid` identifica a conta histórica inativa criada só pela CLI `metas-conta-historica` (spec 021d). Reativar, alterar papel ou nome, convidar (interno ou corretor), reemitir convite e redefinir acesso dessa conta recebem `422` com `detail = {"codigo": "conta_historica"}`, mesmo para gestor e sem `DOMINIO_EMAIL_INTERNO`. Nenhuma rota troca e-mail.
+**Conta histórica do legado.** E-mail `@legado.invalid` identifica a conta histórica inativa criada só pela CLI `metas-conta-historica` (spec 021d). Reativar, alterar papel ou nome, convidar (interno ou corretor, com o domínio comparado normalizado: NFKC, minúsculas, sem ponto final), reemitir convite, redefinir acesso e zerar o 2FA dessa conta recebem `422` com `detail = {"codigo": "conta_historica"}`, mesmo para gestor e sem `DOMINIO_EMAIL_INTERNO`. Nenhuma rota troca e-mail.
 
 ### GET /usuarios/responsaveis
 

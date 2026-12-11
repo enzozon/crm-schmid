@@ -56,7 +56,7 @@ from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.auth.seguranca import EMAIL_PADRAO, canonizar_email, gerar_hash_senha
+from app.auth.seguranca import EMAIL_PADRAO, canonizar_email, email_historico, gerar_hash_senha
 from app.base_corretores import relatorios
 from app.base_corretores.adapters import ADAPTERS, FONTES, PARCIAIS
 from app.base_corretores.cruzamento import cruzar
@@ -312,30 +312,38 @@ def metas_conta_historica(tenant: UUID, codigo: str, nome: str) -> int:
             ):
                 print("Recusado: inquilino não encontrado.", file=sys.stderr)
                 return 1
+            # ON CONFLICT: execução simultânea espera a outra e segue para a conferência
+            criada = session.execute(
+                text(
+                    "INSERT INTO usuarios (tenant_id, email, nome, papel, senha_hash, ativo)"
+                    " VALUES (:t, :e, :n, 'comercial', NULL, false)"
+                    " ON CONFLICT (email) DO NOTHING RETURNING id"
+                ),
+                {"t": tenant, "e": email, "n": nome.strip()},
+            ).first()
             atual = session.execute(
                 text(
-                    "SELECT tenant_id, ativo, senha_hash IS NULL AS sem_senha FROM usuarios"
+                    "SELECT tenant_id, ativo, senha_hash IS NULL AS sem_senha, nome FROM usuarios"
                     " WHERE email = :e"
                 ),
                 {"e": email},
-            ).first()
-            if atual is None:
-                session.execute(
-                    text(
-                        "INSERT INTO usuarios (tenant_id, email, nome, papel, senha_hash, ativo)"
-                        " VALUES (:t, :e, :n, 'comercial', NULL, false)"
-                    ),
-                    {"t": tenant, "e": email, "n": nome.strip()},
-                )
-            elif atual.tenant_id != tenant or atual.ativo or not atual.sem_senha:
+            ).one()
+            if atual.tenant_id != tenant or atual.ativo or not atual.sem_senha:
                 print("Recusado: o e-mail histórico já pertence a outra conta.", file=sys.stderr)
                 return 1
+            if criada is None and atual.nome != nome.strip():
+                print("Aviso: a conta histórica já existia, nome mantido.")
             session.execute(
                 text("SELECT metas_vincular_usuario(:e, :c, false, false, :op)"),
                 {"e": email, "c": codigo, "op": f"cli:{getpass.getuser()}"[:120]},
             )
     except DBAPIError as erro:
-        motivo = _RECUSAS_VINCULO.get(getattr(erro.orig, "sqlstate", None) or "")
+        estado = getattr(erro.orig, "sqlstate", None) or ""
+        motivo = _RECUSAS_VINCULO.get(estado) or (
+            "Recusado: conflito com outra execução simultânea; rode de novo."
+            if estado.startswith("23")
+            else None
+        )
         if motivo is None:
             raise
         print(motivo, file=sys.stderr)
@@ -356,6 +364,12 @@ def metas_vincular_usuario(
     if not url:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
         return 2
+    if email_historico(email) and (comercial or editor):
+        print(
+            "Recusado: conta histórica do legado não recebe acesso comercial nem de editor.",
+            file=sys.stderr,
+        )
+        return 1
     engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
     try:
         with Session(engine) as session, session.begin():

@@ -112,11 +112,8 @@ def _validar_dominio(email: str, papel: str, dominio: str) -> None:
 
 # Conta histórica do legado (spec 021d, item 3): só a CLI metas-conta-historica cria, inativa e
 # sem senha; nenhuma rota reativa, convida, redefine ou altera, mesmo sem DOMINIO_EMAIL_INTERNO.
-DOMINIO_HISTORICO = "legado.invalid"
-
-
 def _recusar_historica(email: str | None) -> None:
-    if email and seguranca.canonizar_email(email).rpartition("@")[2] == DOMINIO_HISTORICO:
+    if email and seguranca.email_historico(email):
         raise HTTPException(422, detail={"codigo": "conta_historica"})
 
 
@@ -126,8 +123,8 @@ def _dominio_interno() -> str:
 
 @router.post("/convites", status_code=201, responses={409: {}})
 def convidar(dados: ConviteIn, request: Request, db: DbGestorAuthDep) -> ConviteCriadoOut:
+    _recusar_historica(dados.email)  # o e-mail cru: a normalização da reserva é mais ampla
     email = seguranca.canonizar_email(dados.email)
-    _recusar_historica(email)
     _validar_dominio(email, dados.papel, _dominio_interno())
     token = seguranca.novo_token()
     with erros_de_negocio():
@@ -254,12 +251,15 @@ def resetar_2fa(
     request: Request,
     gestor: UsuarioAtualDep,
     db: DbGestorAuthDep,
+    leitura: DbDep,
 ) -> ConviteOut:
     """Spec 013, regra 6: gestor com sessão completa, senha atual e TOTP novo. Zera fator,
     códigos, desafios e sessões do alvo e devolve o convite de redefinição (só o titular cadastra
     o novo fator). Auditado com ator e alvo."""
     if gestor.papel != "gestor":
         raise HTTPException(403, detail="Sem permissão")
+    alvo = leitura.execute(text("SELECT email FROM usuarios WHERE id = :u"), {"u": usuario_id})
+    _recusar_historica(alvo.scalar())
     ip = seguranca.ip_cliente(request)
     token = token_do_cookie(request)
     assert token is not None  # usuario_atual já exigiu
