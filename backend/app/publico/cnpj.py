@@ -49,18 +49,30 @@ class CnpjSaida(BaseModel):
     susep_situacao: str | None = None
 
 
-def _ocultar_susep(registro: logging.LogRecord) -> bool:
+_MASCARAS = (
+    (susep.URL, susep.URL + "?[mascarado]"),
+    (receita.BRASILAPI.split("{")[0], receita.BRASILAPI.format("[mascarado]")),
+    (receita.RECEITAWS.split("{")[0], receita.RECEITAWS.format("[mascarado]")),
+)
+
+
+def _ocultar_cnpj(registro: logging.LogRecord) -> bool:
     args = registro.args
     if isinstance(args, tuple) and len(args) > 1 and isinstance(args[1], httpx.URL):
-        if str(args[1]).startswith(susep.URL):
-            registro.args = (args[0], susep.URL + "?[mascarado]", *args[2:])
+        url = str(args[1])
+        for prefixo, mascara in _MASCARAS:
+            if url.startswith(prefixo):
+                registro.args = (args[0], mascara, *args[2:])
+                break
     return True
 
 
-logging.getLogger("httpx").addFilter(_ocultar_susep)
+logging.getLogger("httpx").addFilter(_ocultar_cnpj)
 _log = logging.getLogger(__name__)
 
-_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="publico-cnpj")
+# shortcut: folga para 2 pares de threads abandonados (PRAZO_VAGA); se houver mais, a fila cresce
+# e as consultas dão "falha" até eles terminarem. Se acontecer, contar os abandonados.
+_pool = ThreadPoolExecutor(max_workers=2 * 2 + 4, thread_name_prefix="publico-cnpj")
 _vagas = BoundedSemaphore(2)  # consultas em andamento (até o fim real); cheio -> 503
 _lock = Lock()
 _cache: OrderedDict[str, tuple[float, CnpjSaida]] = OrderedDict()
@@ -110,7 +122,7 @@ def _cliente(limite: float) -> httpx.Client:
         pedido.extensions["timeout"] = httpx.Timeout(min(TIMEOUT_HTTP, resta)).as_dict()
 
     return httpx.Client(
-        transport=httpx.HTTPTransport(local_address="0.0.0.0", retries=1),
+        transport=httpx.HTTPTransport(local_address="0.0.0.0"),  # sem retries: não passa pelo prazo
         headers={"User-Agent": receita.USER_AGENT},
         event_hooks={"request": [prazo]},
     )

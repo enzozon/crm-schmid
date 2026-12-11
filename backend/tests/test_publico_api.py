@@ -22,7 +22,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 from starlette.requests import Request
 
-from app.base_corretores import susep
+from app.base_corretores import receita, susep
 from app.main import CorsPorCaminho, app
 from app.publico import cnpj as consulta_cnpj
 from app.publico import rotas, seguranca
@@ -647,15 +647,44 @@ def test_cliente_corta_o_pedido_no_orcamento() -> None:
         vistos.append(pedido.extensions["timeout"])
         return httpx.Response(200, json={})
 
-    with consulta_cnpj._cliente(time.monotonic() + 0.5) as c:
+    with consulta_cnpj._cliente(time.monotonic() + 1.5) as c:
         c._transport = httpx.MockTransport(responder)
         c.get("https://exemplo.invalid/")
-    assert 0 < vistos[0]["read"] <= 0.5
+    assert 0 < vistos[0]["read"] <= 1.5 < consulta_cnpj.TIMEOUT_HTTP
     with consulta_cnpj._cliente(time.monotonic() - 1) as c:
         c._transport = httpx.MockTransport(responder)
         with pytest.raises(consulta_cnpj._Estourou):
             c.get("https://exemplo.invalid/")
     assert len(vistos) == 1
+
+
+def test_cliente_usa_ipv4() -> None:
+    with consulta_cnpj._cliente(time.monotonic() + 1) as c:
+        transporte = c._transport
+        assert isinstance(transporte, httpx.HTTPTransport)
+        assert transporte._pool._local_address == "0.0.0.0"
+
+
+def test_log_do_httpx_nao_traz_o_cnpj(caplog: pytest.LogCaptureFixture) -> None:
+    urls = [
+        receita.BRASILAPI.format(CNPJ),
+        receita.RECEITAWS.format(CNPJ),
+        f"{susep.URL}?cpfCnpj={CNPJ}&page=1",
+    ]
+    with (
+        caplog.at_level(logging.DEBUG, logger="httpx"),  # o app deixa o httpx em WARNING
+        consulta_cnpj._cliente(time.monotonic() + 5) as c,
+    ):
+        c._transport = httpx.MockTransport(lambda _p: httpx.Response(200, json={}))
+        for url in urls:
+            c.get(url)
+    assert caplog.text.count("[mascarado]") == len(urls)
+    assert CNPJ not in caplog.text
+    for url in urls:  # o filtro desta consulta, sem depender do de base_corretores.rotas
+        reg = logging.LogRecord(
+            "httpx", logging.INFO, "", 0, "%s %s", ("GET", httpx.URL(url)), None
+        )
+        assert consulta_cnpj._ocultar_cnpj(reg) and CNPJ not in reg.getMessage()
 
 
 # --- papel da conexão ---
