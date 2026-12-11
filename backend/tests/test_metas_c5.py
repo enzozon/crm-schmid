@@ -1,6 +1,7 @@
 """Aceite C5 (spec 021e): acumulado Bradesco pela coleta bi_xlsx. Só dados fictícios."""
 
 # ruff: noqa: F811
+import json
 import uuid
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -158,7 +159,10 @@ def test_revisao_fora_de_ordem_e_queda(automatico: Time, owner_engine: Engine) -
     assert sinc(owner_engine, t, a, "2027-03-10") == "aplicada"
     b = publicar(owner_engine, t, "2027-03-10", ("80", "50", "0"))  # revisão do mesmo corte
     assert sinc(owner_engine, t, b, "2027-03-11") == "aplicada"
-    assert sinc(owner_engine, t, a, "2027-03-11") == "ignorada"  # retry atrasado da antiga
+    # importação substituída (situacao <> 'ativo'): ignorada antes de qualquer regra, sem gravar
+    assert sinc(owner_engine, t, a, "2027-03-11") == "ignorada"
+    assert leitura(owner_engine, a) == ("aplicada", None)
+    # revisão ativa com confirmado_em mais antigo que a aplicada: regra do confirmado_em
     [b_em] = sql(owner_engine, "SELECT confirmado_em FROM importacoes_producao WHERE id=:i", i=b)
     antiga = publicar(
         owner_engine, t, "2027-03-10", ("1", "1", "1"), confirmado=b_em.confirmado_em - timedelta(1)
@@ -347,3 +351,43 @@ def test_rls_e_isolamento(
     with pytest.raises(DBAPIError), app_engine.begin() as conn:
         contexto(conn, automatico.tenant, token)
         conn.execute(text("UPDATE metas_coleta_vinculos SET automatico=false"))
+
+
+def test_manual_do_mesmo_corte_prevalece(automatico: Time, owner_engine: Engine) -> None:
+    t = automatico
+    manual = {"auto": 777}
+    sql(
+        owner_engine,
+        """INSERT INTO metas_acumulados(tenant_id,usuario_id,seguradora_codigo,data,produtos)
+        VALUES (:t,:u,'bradesco','2027-03-10',CAST(:p AS jsonb))""",
+        t=t.tenant,
+        u=t.ids["lia"],
+        p=json.dumps(manual),
+    )
+    imp = publicar(owner_engine, t, "2027-03-10")
+    assert sinc(owner_engine, t, imp, "2027-03-10") == "pendente"
+    assert leitura(owner_engine, imp) == ("pendente", "manual_existente")
+    [linha] = sql(
+        owner_engine, "SELECT origem,produtos,importacao_producao_id FROM metas_acumulados"
+    )
+    assert (linha.origem, linha.produtos, linha.importacao_producao_id) == ("manual", manual, None)
+
+
+def test_downgrade_recusa_com_acumulado_da_coleta(automatico: Time, owner_engine: Engine) -> None:
+    from tests.test_cadastro_db import _alembic
+
+    imp = publicar(owner_engine, automatico, "2027-03-10")
+    assert sinc(owner_engine, automatico, imp, "2027-03-10") == "aplicada"
+    try:
+        recusa = _alembic("downgrade", "0043")
+        assert recusa.returncode != 0
+        assert "CR409" in recusa.stderr  # o log da migração só expõe o SQLSTATE
+        assert len(acumulados(owner_engine, automatico)) == 1  # nada apagado
+        sql(owner_engine, "DELETE FROM metas_acumulados WHERE origem='coleta_bradesco'")
+        desce = _alembic("downgrade", "0043")
+        assert desce.returncode == 0, desce.stderr
+        assert sql(owner_engine, "SELECT to_regclass('metas_leituras_coleta') r")[0].r is None
+    finally:
+        sobe = _alembic("upgrade", "head")
+        assert sobe.returncode == 0, sobe.stderr
+    assert sql(owner_engine, "SELECT to_regclass('metas_leituras_coleta') r")[0].r is not None

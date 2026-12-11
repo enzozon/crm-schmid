@@ -701,9 +701,10 @@ def importar_producao(
             session.execute(
                 text("DELETE FROM sessoes WHERE token_hash = :hash"), {"hash": sessao_hash}
             )
-        if publicada and previa.fonte == "bi_xlsx":
+            previa_id = previa.id if publicada and previa.fonte == "bi_xlsx" else None
+        if previa_id is not None:
             # Transação própria, depois do commit: o Metas nunca derruba a Produção (spec 021e).
-            coleta.sincronizar(engine, tenant, previa.id)
+            coleta.sincronizar(engine, tenant, previa_id)
     except HTTPException as erro:
         detalhe = f" {erro.detail}" if automatico and erro.status_code in {413, 415, 422} else ""
         print(f"Importação recusada ({erro.status_code}).{detalhe}", file=sys.stderr)

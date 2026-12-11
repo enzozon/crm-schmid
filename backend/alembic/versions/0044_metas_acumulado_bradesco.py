@@ -153,6 +153,15 @@ BEGIN
         -- Retry atrasado de revisão antiga do mesmo corte não restaura valores antigos.
         v_situacao := 'ignorada';
         v_motivo := 'revisao_antiga';
+    ELSIF v_vinc.automatico AND EXISTS (
+        SELECT 1 FROM public.metas_acumulados a
+         WHERE a.tenant_id = v_tenant AND a.usuario_id = v_vinc.usuario_id
+           AND a.seguradora_codigo = 'bradesco' AND a.data = v_imp.referencia
+           AND a.origem = 'manual'
+    ) THEN
+        -- O corte manual do mesmo dia prevalece; o editor concilia.
+        v_situacao := 'pendente';
+        v_motivo := 'manual_existente';
     ELSE
         v_situacao := CASE WHEN v_vinc.automatico THEN 'aplicada' ELSE 'conferencia' END;
     END IF;
@@ -172,8 +181,8 @@ BEGIN
            SET produtos = EXCLUDED.produtos, origem = EXCLUDED.origem,
                importacao_producao_id = EXCLUDED.importacao_producao_id,
                confirmado_em_origem = EXCLUDED.confirmado_em_origem
-         WHERE a.confirmado_em_origem IS NULL
-            OR a.confirmado_em_origem <= EXCLUDED.confirmado_em_origem;
+         WHERE a.origem = 'coleta_bradesco'
+           AND a.confirmado_em_origem <= EXCLUDED.confirmado_em_origem;
     END IF;
     INSERT INTO public.metas_leituras_coleta AS l (tenant_id, importacao_producao_id, usuario_id,
            data, produtos, situacao, motivo, confirmado_em_origem)
@@ -217,6 +226,13 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Apagar a função deixaria acumulados da coleta sem trilha (leituras): recusa em vez de perder.
+    op.execute("""DO $$ BEGIN
+        IF EXISTS (SELECT 1 FROM metas_acumulados WHERE origem = 'coleta_bradesco') THEN
+            RAISE EXCEPTION 'downgrade C5 recusado: há acumulados coleta_bradesco; nada apagado'
+                USING ERRCODE = 'CR409';
+        END IF;
+    END $$""")
     op.execute(
         "DROP FUNCTION public.metas_sincronizar_acumulado_bradesco(uuid),"
         " public.metas_sincronizar_bradesco_em(uuid, date)"
