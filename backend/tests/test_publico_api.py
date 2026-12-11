@@ -11,6 +11,7 @@ import threading
 import time
 import uuid
 from collections.abc import Iterator
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -550,18 +551,93 @@ def test_turnstile_envia_segredo_token_e_ip(monkeypatch: pytest.MonkeyPatch) -> 
 
 
 def test_projecao_brasilapi_e_receitaws() -> None:
-    razao, end = consulta_cnpj._projetar(
+    p = consulta_cnpj._projetar(
         {"razao_social": "CORRETORA FICTICIA LTDA", "descricao_tipo_de_logradouro": "RUA",
          "logradouro": "DAS FLORES", "numero": "10", "complemento": "", "bairro": "CENTRO",
          "municipio": "VITORIA", "uf": "ES", "cep": "29000000", "email": "x@exemplo.com"}
     )  # fmt: skip
-    assert razao == "CORRETORA FICTICIA LTDA"
+    end = p["endereco"]
+    assert p["razao_social"] == "CORRETORA FICTICIA LTDA"
     assert end.logradouro == "RUA DAS FLORES" and end.cep == "29000000"
     assert end.complemento is None
-    razao, end = consulta_cnpj._projetar(
+    p = consulta_cnpj._projetar(
         {"nome": "OUTRA FICTICIA", "logradouro": "AV. BRASIL", "cep": "29.000-100", "uf": "ES"}
     )
-    assert razao == "OUTRA FICTICIA" and end.cep == "29000100"
+    assert p["razao_social"] == "OUTRA FICTICIA" and p["endereco"].cep == "29000100"
+    assert p["cnae_principal"] is None and p["telefones"] == [] and p["socios"] == []
+
+
+# respostas fictícias no formato de cada fonte (nada sai para a rede)
+BRASILAPI_COMPLETA = {
+    "razao_social": "CORRETORA FICTICIA LTDA", "nome_fantasia": "FICTICIA SEGUROS",
+    "descricao_situacao_cadastral": "ATIVA", "data_situacao_cadastral": "2005-11-03",
+    "data_inicio_atividade": "2001-02-01", "natureza_juridica": "Sociedade Empresária Limitada",
+    "porte": "MICRO EMPRESA", "capital_social": 10000.5, "cnae_fiscal": 6622300,
+    "cnae_fiscal_descricao": "Corretores e agentes de seguros",
+    "cnaes_secundarios": [{"codigo": 6630400, "descricao": "Gestão de fundos"},
+                          {"codigo": 0, "descricao": ""}],
+    "ddd_telefone_1": "2733334444", "ddd_telefone_2": "", "email": "Contato@Exemplo.test",
+    "qsa": [{"nome_socio": "FULANO FICTICIO", "qualificacao_socio": "Sócio-Administrador",
+             "cnpj_cpf_do_socio": "***000000**"}],
+    "opcao_pelo_simples": True, "opcao_pelo_mei": False,
+    "logradouro": "DAS FLORES", "municipio": "VITORIA", "uf": "ES",
+}  # fmt: skip
+RECEITAWS_COMPLETA = {
+    "nome": "CORRETORA FICTICIA LTDA", "fantasia": "", "situacao": "BAIXADA",
+    "data_situacao": "03/11/2005", "abertura": "01/02/2001",
+    "natureza_juridica": "206-2 - Sociedade Empresária Limitada", "porte": "DEMAIS",
+    "capital_social": "10000.50",
+    "atividade_principal": [{"code": "66.22-3-00", "text": "Corretores e agentes de seguros"}],
+    "atividades_secundarias": [{"code": "00.00-0-00", "text": "Não informada"}],
+    "telefone": "(27) 3333-4444 / (27) 99999-8888", "email": "",
+    "qsa": [{"nome": "FULANO FICTICIO", "qual": "49-Sócio-Administrador"}],
+    "simples": {"optante": False}, "simei": {"optante": False},
+}  # fmt: skip
+
+
+def test_projecao_completa_brasilapi() -> None:
+    p = consulta_cnpj._projetar(BRASILAPI_COMPLETA)
+    assert p["nome_fantasia"] == "FICTICIA SEGUROS" and p["situacao_cadastral"] == "ATIVA"
+    assert p["data_situacao_cadastral"] == date(2005, 11, 3)
+    assert p["data_abertura"] == date(2001, 2, 1)
+    assert p["natureza_juridica"] == "Sociedade Empresária Limitada"
+    assert p["porte"] == "MICRO EMPRESA" and p["capital_social"] == 10000.5
+    assert p["cnae_principal"] == consulta_cnpj.Cnae(
+        codigo="6622-3/00", descricao="Corretores e agentes de seguros"
+    )
+    assert [c.codigo for c in p["cnaes_secundarios"]] == ["6630-4/00"]
+    assert p["telefones"] == ["2733334444"] and p["email"] == "contato@exemplo.test"
+    # do sócio só nome e qualificação (o documento mascarado da fonte não sai)
+    assert p["socios"] == [
+        consulta_cnpj.Socio(nome="FULANO FICTICIO", qualificacao="Sócio-Administrador")
+    ]
+    assert (p["simples"], p["mei"]) == (True, False)
+
+
+def test_projecao_completa_receitaws() -> None:
+    p = consulta_cnpj._projetar(RECEITAWS_COMPLETA)
+    assert p["nome_fantasia"] is None and p["situacao_cadastral"] == "BAIXADA"
+    assert p["data_situacao_cadastral"] == date(2005, 11, 3)
+    assert p["data_abertura"] == date(2001, 2, 1)
+    assert p["porte"] == "DEMAIS" and p["capital_social"] == 10000.5
+    assert p["cnae_principal"] is not None and p["cnae_principal"].codigo == "6622-3/00"
+    assert p["cnaes_secundarios"] == []
+    assert p["telefones"] == ["2733334444", "27999998888"] and p["email"] is None
+    assert p["socios"][0].qualificacao == "49-Sócio-Administrador"
+    assert (p["simples"], p["mei"]) == (False, False)
+
+
+def test_consulta_devolve_campos_da_receita_sem_log(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(consulta_cnpj, "_receita", lambda _c, _l: ("ok", BRASILAPI_COMPLETA))
+    monkeypatch.setattr(consulta_cnpj, "_susep", lambda _c, _l: None)
+    with caplog.at_level(logging.DEBUG):
+        saida = consulta_cnpj.consultar(CNPJ)
+    assert saida is not None and saida.email == "contato@exemplo.test"
+    assert saida.socios[0].nome == "FULANO FICTICIO" and saida.cnae_principal is not None
+    for dado in ("contato@exemplo.test", "2733334444", "FULANO"):
+        assert dado not in caplog.text
 
 
 def test_consulta_distingue_susep_ausente_de_falha(monkeypatch: pytest.MonkeyPatch) -> None:

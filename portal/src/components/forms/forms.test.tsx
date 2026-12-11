@@ -937,6 +937,70 @@ describe("CadastroForm — endereço da Receita completo, parcial e 422 em campo
     tela.desmontar();
   });
 
+  it("Receita com todos os dados: preenche contato e Simples, mostra resumo e avisa situação não ATIVA", async () => {
+    stubWindow();
+    vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
+    vi.spyOn(publico, "cnpj").mockResolvedValueOnce({
+      receita: "ok",
+      razao_social: "Corretora Ficticia Ltda",
+      endereco: null,
+      susep: "ausente",
+      susep_codigo: null,
+      susep_situacao: null,
+      nome_fantasia: "Ficticia Seguros",
+      situacao_cadastral: "BAIXADA",
+      data_situacao_cadastral: "2005-11-03",
+      data_abertura: "2001-02-01",
+      natureza_juridica: "Sociedade Empresária Limitada",
+      porte: "MICRO EMPRESA",
+      capital_social: 10000,
+      cnae_principal: { codigo: "6622-3/00", descricao: "Corretores e agentes de seguros" },
+      cnaes_secundarios: [{ codigo: "6630-4/00", descricao: null }],
+      telefones: ["2733334444"],
+      email: "contato@exemplo.test",
+      socios: [{ nome: "Fulano Ficticio", qualificacao: "Sócio-Administrador" }],
+      simples: true,
+      mei: false,
+    });
+
+    const tela = montar(<CadastroForm />);
+    await flush();
+    preencherInput(tela, "cnpj", CNPJ_FICTICIO);
+    clicarBotao(tela, /Buscar dados do CNPJ/i);
+    await flush();
+
+    const valor = (nome: string) =>
+      tela.buscarTodos((n) => n.type === "input" && n.props.name === nome && n.props.type !== "hidden")[0].props.value;
+    expect(valor("email")).toBe("contato@exemplo.test");
+    expect(valor("telefone")).toBe("2733334444");
+    for (const trecho of [
+      "A Receita informa este CNPJ como BAIXADA",
+      "Ficticia Seguros",
+      "BAIXADA desde 03/11/2005",
+      "01/02/2001",
+      "MICRO EMPRESA",
+      "Sociedade Empresária Limitada",
+      "6622-3/00 Corretores e agentes de seguros",
+      "6630-4/00",
+      "Fulano Ficticio (Sócio-Administrador)",
+    ]) {
+      expect(tela.texto()).toContain(trecho);
+    }
+
+    await concluirEtapa1SemSalvar(tela);
+    await flush();
+    const cardExcelsior = tela.buscarTodos(
+      (n) => n.type === "button" && n.props.role === "checkbox" && n.props["data-seguradora-card"] === "excelsior",
+    )[0];
+    (cardExcelsior.props.onClick as () => void)();
+    clicarBotao(tela, /Continuar/i);
+    await flush();
+    const simples = tela.buscarTodos((n) => n.type === "input" && n.props.name === "simples" && n.props.checked === true);
+    expect(simples.map((n) => n.props.value)).toEqual(["sim"]);
+
+    tela.desmontar();
+  });
+
   it("Receita parcial: mostra fluxo de CEP pré-preenchendo o que veio da Receita e completa pelo CEP", async () => {
     stubWindow();
     vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);

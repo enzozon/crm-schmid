@@ -3082,6 +3082,13 @@ export interface components {
             /** Uf */
             uf: string;
         };
+        /** Cnae */
+        Cnae: {
+            /** Codigo */
+            codigo: string;
+            /** Descricao */
+            descricao: string | null;
+        };
         /** CnpjSaida */
         CnpjSaida: {
             /**
@@ -3092,6 +3099,33 @@ export interface components {
             /** Razao Social */
             razao_social?: string | null;
             endereco?: components["schemas"]["Endereco"] | null;
+            /** Nome Fantasia */
+            nome_fantasia?: string | null;
+            /** Situacao Cadastral */
+            situacao_cadastral?: string | null;
+            /** Data Situacao Cadastral */
+            data_situacao_cadastral?: string | null;
+            /** Data Abertura */
+            data_abertura?: string | null;
+            /** Natureza Juridica */
+            natureza_juridica?: string | null;
+            /** Porte */
+            porte?: string | null;
+            /** Capital Social */
+            capital_social?: number | null;
+            cnae_principal?: components["schemas"]["Cnae"] | null;
+            /** Cnaes Secundarios */
+            cnaes_secundarios?: components["schemas"]["Cnae"][];
+            /** Telefones */
+            telefones?: string[];
+            /** Email */
+            email?: string | null;
+            /** Socios */
+            socios?: components["schemas"]["Socio"][];
+            /** Simples */
+            simples?: boolean | null;
+            /** Mei */
+            mei?: boolean | null;
             /**
              * Susep
              * @enum {string}
@@ -6901,6 +6935,13 @@ export interface components {
             importado_em: string;
             /** Arquivo Nome */
             arquivo_nome: string | null;
+        };
+        /** Socio */
+        Socio: {
+            /** Nome */
+            nome: string;
+            /** Qualificacao */
+            qualificacao: string | null;
         };
         /** StatusAlterado */
         StatusAlterado: {

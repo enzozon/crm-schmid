@@ -328,13 +328,15 @@ export function CadastroForm({ continuar = false }: { continuar?: boolean } = {}
     return {
       razao_social: camposTextoRef.current.razao_social,
       susep: camposTextoRef.current.susep,
+      email: camposTextoRef.current.email,
+      telefone: camposTextoRef.current.telefone,
     };
   }
   function aplicarAuto(valores: Record<string, string> | null) {
     if (!valores || !Object.keys(valores).length) return;
     const proximo = { ...camposTextoRef.current };
     for (const [nome, valor] of Object.entries(valores)) {
-      if (nome === "razao_social" || nome === "susep") {
+      if (nome === "razao_social" || nome === "susep" || nome === "email" || nome === "telefone") {
         proximo[nome] = valor;
       }
     }
@@ -483,9 +485,13 @@ export function CadastroForm({ continuar = false }: { continuar?: boolean } = {}
       const valores = auto.current.respondeu(consultado, camposAutoAtuais(), {
         razao_social: r.razao_social,
         susep: r.susep_codigo,
+        email: r.email,
+        telefone: r.telefones?.[0],
       });
       if (valores === null) return; // o CNPJ digitado já é outro: resposta antiga não preenche nada
       aplicarAuto(valores);
+      // shortcut: só preenche o Simples ainda sem resposta; trocar de CNPJ não desfaz. Se incomodar, levar para o autopreenchimento.
+      if (typeof r.simples === "boolean") setSimples((atual) => atual ?? (r.simples ? "sim" : "nao"));
       const endReceita = r.receita === "ok" ? enderecoDaReceita(r.endereco) : null;
       setCamposEnderecoLiberados(new Set());
       if (endReceita) {
