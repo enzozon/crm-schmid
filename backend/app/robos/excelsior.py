@@ -445,7 +445,8 @@ def preencher_pagina(
     page.fill(CONTATO.format("whatsapp"), _texto(p.get("whatsapp")))
     passo("assessoria")
     # digitado tecla a tecla: o campo tem máscara jQuery e só consulta o nome (cartao-cnpj)
-    # no evento "input" ao completar 14 dígitos; fill() direto passava pela máscara sem consultar
+    # ao completar 14 dígitos (evento exato do site real não confirmado: input ou change, por isso
+    # o Tab no fim); fill() direto passava pela máscara sem consultar
     page.fill("#assessoriaDocumento", "")
     page.locator("#assessoriaDocumento").press_sequentially(
         "".join(c for c in fixos["assessoria_documento"] if c.isdigit()), delay=30
