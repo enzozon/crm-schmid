@@ -391,3 +391,74 @@ def test_downgrade_recusa_com_acumulado_da_coleta(automatico: Time, owner_engine
         sobe = _alembic("upgrade", "head")
         assert sobe.returncode == 0, sobe.stderr
     assert sql(owner_engine, "SELECT to_regclass('metas_leituras_coleta') r")[0].r is not None
+
+
+def test_pendencias_rls_resolver_e_auditoria(
+    time_a: Time, time_b: Time, owner_engine: Engine, app_engine: Engine
+) -> None:
+    imp = publicar(owner_engine, time_a, "2027-03-10")
+    assert sinc(owner_engine, time_a, imp, "2027-03-10") == "pendente"
+    [leit] = sql(
+        owner_engine, "SELECT id FROM metas_leituras_coleta WHERE importacao_producao_id=:i", i=imp
+    )
+    editor, lia = time_a.cliente("editor"), time_a.cliente("lia")
+
+    lista = editor.get("/metas/coleta-bradesco", params={"competencia": "2027-03-01"})
+    assert lista.status_code == 200
+    assert [(x["situacao"], x["motivo"]) for x in lista.json()] == [("pendente", "sem_vinculo")]
+    assert lia.get("/metas/coleta-bradesco").status_code == 403  # comercial: nenhuma
+    assert time_b.cliente("editor").get("/metas/coleta-bradesco").json() == []  # outro tenant
+    url = f"/metas/coleta-bradesco/{leit.id}/resolver"
+    assert lia.post(url, json={"observacao": "tentei"}).status_code == 403
+    assert editor.post(url, json={"observacao": "   "}).status_code == 422
+    assert editor.post(url, json={}).status_code == 422
+    assert time_b.cliente("editor").post(url, json={"observacao": "x"}).status_code == 404
+
+    ok = editor.post(url, json={"observacao": "  vinculei a Lia  "})
+    assert ok.status_code == 200 and ok.json()["resolucao"] == "vinculei a Lia"
+    [aud] = sql(
+        owner_engine,
+        "SELECT alvo_id, depois FROM auditoria_metas WHERE depois ? 'coleta_bradesco_resolvida'",
+    )
+    assert aud.depois["coleta_bradesco_resolvida"]["observacao"] == "vinculei a Lia"
+    assert editor.post(url, json={"observacao": "de novo"}).status_code == 409
+    # sem vínculo: o alvo da auditoria cai no próprio editor (alvo_id é FK de usuário)
+    assert aud.alvo_id == time_a.ids["editor"]
+    # não-editor nunca lê a observação (RLS, direto no banco como crm_app)
+    token = criar_sessao(owner_engine, time_a.tenant, time_a.ids["lia"])
+    with app_engine.begin() as conn:
+        contexto(conn, time_a.tenant, token)
+        assert conn.scalar(text("SELECT count(resolucao) FROM metas_leituras_coleta")) == 0
+
+
+def test_downgrade_recusa_com_pendencia_resolvida(
+    time_a: Time, owner_engine: Engine, app_engine: Engine
+) -> None:
+    from tests.test_cadastro_db import _alembic
+
+    imp = publicar(owner_engine, time_a, "2027-03-10")
+    assert sinc(owner_engine, time_a, imp, "2027-03-10") == "pendente"
+    token = criar_sessao(owner_engine, time_a.tenant, time_a.ids["editor"])
+    with app_engine.begin() as conn:
+        contexto(conn, time_a.tenant, token)
+        conn.execute(text("SELECT metas_resolver_pendencia(id, 'ok') FROM metas_leituras_coleta"))
+    try:
+        recusa = _alembic("downgrade", "0044")
+        assert recusa.returncode != 0
+        assert "CR409" in recusa.stderr
+        assert (
+            sql(
+                owner_engine,
+                "SELECT count(*) c FROM metas_leituras_coleta WHERE resolucao IS NOT NULL",
+            )[0].c
+            == 1
+        )
+        sql(
+            owner_engine,
+            "UPDATE metas_leituras_coleta SET resolvida_em=NULL,resolvida_por=NULL,resolucao=NULL",
+        )
+        desce = _alembic("downgrade", "0044")
+        assert desce.returncode == 0, desce.stderr
+    finally:
+        sobe = _alembic("upgrade", "head")
+        assert sobe.returncode == 0, sobe.stderr

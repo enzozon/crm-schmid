@@ -41,10 +41,14 @@ def test_downgrade_ate_0028_devolve_funcoes_e_auditoria(
     assert "disparar_robo" in acao_head and "confirmar_envio" in acao_head
     monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")
     try:
+        # 0046 (envio manual, #232) muda cadastro_mudar_status de propósito: compara com a 0045
+        desce = _alembic("downgrade", "0045")
+        assert desce.returncode == 0, desce.stderr
+        funcoes_0045, _ = _estado(owner_engine)
         desce = _alembic("downgrade", "0028")
         assert desce.returncode == 0, desce.stderr
         funcoes_0028, acao_0028 = _estado(owner_engine)
-        assert funcoes_0028 == funcoes_head
+        assert funcoes_0028 == funcoes_0045
         assert "importar_historico" in acao_0028
         assert "disparar_robo" not in acao_0028 and "confirmar_envio" not in acao_0028
     finally:

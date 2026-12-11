@@ -5,14 +5,17 @@ outras a equipe cadastra à mão no site da seguradora e marca o par como `envia
 observação obrigatória, a partir de `pronto_para_envio`; daí seguem as transições já
 existentes (`concluido`/`recusado`).
 Para a Excelsior, `enviado` continua reservado ao robô.
+
+Revision ID: 0046
+Revises: 0045
 """
 
 from pathlib import Path
 
 from alembic import op, util
 
-revision = "0045"
-down_revision = "0044"
+revision = "0046"
+down_revision = "0045"
 branch_labels = None
 depends_on = None
 

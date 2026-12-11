@@ -1896,6 +1896,43 @@ export interface paths {
         patch: operations["alterar_configuracao_metas_configuracao_patch"];
         trace?: never;
     };
+    "/metas/coleta-bradesco": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Listar Leituras Coleta
+         * @description Editor lê todas as leituras (RLS); quem não é editor não vê nenhuma.
+         */
+        get: operations["listar_leituras_coleta_metas_coleta_bradesco_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/metas/coleta-bradesco/{leitura_id}/resolver": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resolver Pendencia */
+        post: operations["resolver_pendencia_metas_coleta_bradesco__leitura_id__resolver_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/ponto/marcacoes": {
         parameters: {
             query?: never;
@@ -5325,6 +5362,47 @@ export interface components {
             /** Historico */
             historico: components["schemas"]["HistoricoLead"][];
         };
+        /**
+         * LeituraColeta
+         * @description Uma importação da coleta Bradesco; produtos em centavos por segmento.
+         */
+        LeituraColeta: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Competencia
+             * Format: date
+             */
+            competencia: string;
+            /**
+             * Data
+             * Format: date
+             */
+            data: string;
+            /**
+             * Situacao
+             * @enum {string}
+             */
+            situacao: "aplicada" | "conferencia" | "ignorada" | "pendente";
+            /** Motivo */
+            motivo: string | null;
+            /** Produtos */
+            produtos: {
+                [key: string]: number;
+            } | null;
+            /**
+             * Em
+             * Format: date-time
+             */
+            em: string;
+            /** Resolvida Em */
+            resolvida_em: string | null;
+            /** Resolucao */
+            resolucao: string | null;
+        };
         /** Limiar */
         Limiar: {
             /** Ativo */
@@ -6559,6 +6637,11 @@ export interface components {
             senha: string;
             /** Codigo Totp */
             codigo_totp: string;
+        };
+        /** Resolucao */
+        Resolucao: {
+            /** Observacao */
+            observacao: string;
         };
         /** Responsavel */
         Responsavel: {
@@ -13151,6 +13234,110 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Configuracao"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listar_leituras_coleta_metas_coleta_bradesco_get: {
+        parameters: {
+            query?: {
+                competencia?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeituraColeta"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    resolver_pendencia_metas_coleta_bradesco__leitura_id__resolver_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                leitura_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Resolucao"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeituraColeta"];
                 };
             };
             /** @description Unauthorized */

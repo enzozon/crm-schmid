@@ -64,7 +64,9 @@ def test_rede_se_recupera_na_segunda_tentativa(sem_espera: list[float]) -> None:
         nonlocal chamadas
         chamadas += 1
         if chamadas == 1:
-            raise RuntimeError("Page.goto: net::ERR_EMPTY_RESPONSE at https://portal.invalid/")
+            raise RuntimeError(
+                "Page.goto: net::ERR_EMPTY_RESPONSE at https://portal.invalid/"
+            )
         return "ok"
 
     tentativas: dict[str, int] = {}
@@ -117,6 +119,18 @@ def test_erro_definitivo_e_login_nao_repetem(sem_espera: list[float]) -> None:
         ("Confirme que você não é um robô (reCAPTCHA)", "captcha"),
         ("Sua senha expirou. Crie uma nova senha", "senha"),
         ("CPF/CNPJ  Continuar  Esqueci minha senha", "desconhecido"),
+        (
+            "NOME NÃO ENCONTRADO  Nenhum conteúdo localizado para: portal site",
+            "sessao_meia",
+        ),
+        ("NOME NÃO ENCONTRADO", "desconhecido"),
+        ("Nenhum conteúdo localizado", "desconhecido"),
+        ("Corretora: X  Nome não encontrado", "sessao_meia"),
+        (
+            "Nome não encontrado  Nenhum conteúdo localizado  informe o captcha",
+            "captcha",
+        ),
+        ("Nome não encontrado  Nenhum conteúdo localizado  digite o token", "token"),
         ("", "desconhecido"),
     ],
 )
@@ -148,7 +162,9 @@ def test_relogin_tenta_duas_vezes_e_guarda_print(
     assert (tmp_path / "robo-falhas").stat().st_mode & 0o777 == 0o700
 
 
-def test_relogin_para_no_token(monkeypatch: pytest.MonkeyPatch, sem_espera: list[float]) -> None:
+def test_relogin_para_no_token(
+    monkeypatch: pytest.MonkeyPatch, sem_espera: list[float]
+) -> None:
     chamadas = 0
 
     async def entrar(_pg: Any) -> None:
@@ -202,7 +218,9 @@ def test_falha_guarda_a_pagina_para_o_diagnostico(
         async def content(self) -> str:
             return "<html><button id='x'>Baixar</button></html>"
 
-    async def coletar(_fontes: set[str], tentativas: dict[str, int]) -> dict[str, object]:
+    async def coletar(
+        _fontes: set[str], tentativas: dict[str, int]
+    ) -> dict[str, object]:
         tentativas["mapa"] = 1
         await bc.guardar_pagina(ComHtml())
         raise RuntimeError("tabela do Mapa não encontrada")
@@ -263,9 +281,18 @@ def test_aceite_de_cookies_nunca_derruba_a_navegacao() -> None:
 
 _CLICA = 'onclick="window.clicou=(window.clicou||0)+1"'
 _DOMS = {
-    "banner": (f"<div><p>Usamos cookies.</p><div><button {_CLICA}>Aceitar</button></div></div>", 1),
-    "termos": (f"<div><p>Termos de uso do portal</p><button {_CLICA}>Aceito</button></div>", 0),
-    "onetrust": (f"<div><button id=onetrust-accept-btn-handler {_CLICA}>Accept</button></div>", 1),
+    "banner": (
+        f"<div><p>Usamos cookies.</p><div><button {_CLICA}>Aceitar</button></div></div>",
+        1,
+    ),
+    "termos": (
+        f"<div><p>Termos de uso do portal</p><button {_CLICA}>Aceito</button></div>",
+        0,
+    ),
+    "onetrust": (
+        f"<div><button id=onetrust-accept-btn-handler {_CLICA}>Accept</button></div>",
+        1,
+    ),
     "onetrust_oculto": (
         f"<div hidden><button id=onetrust-accept-btn-handler {_CLICA}>Accept</button></div>",
         0,
@@ -297,3 +324,147 @@ def test_script_de_aceite_num_dom_real(caso: str) -> None:
             return total
 
     assert rodar(rodar_js()) == cliques
+
+
+class PaginaMeiaLogada:
+    """Cabeçalho logado sem conteúdo; só depois de "Sair" a tela de login (senha) aparece."""
+
+    url = "https://portal.invalid/arealogada/home"
+
+    def __init__(
+        self,
+        sair: list[tuple[str, bool]] | None = None,
+        texto: str = "NOME NÃO ENCONTRADO Nenhum conteúdo localizado",
+    ) -> None:
+        self.saiu = False
+        self.relogin = False
+        self.sair = [("link", True)] if sair is None else sair
+        self.texto = texto
+        self.raiz = False
+
+    async def evaluate(self, js: str) -> Any:
+        if "autofill" in js:
+            self.relogin = True
+            return False  # sem autofill: nada é enviado
+        return "Entrar" if self.saiu else self.texto
+
+    async def wait_for_timeout(self, _ms: int) -> None:
+        return None
+
+    def get_by_text(self, texto: str, exact: bool = False) -> Any:
+        return self._alvo([])  # "Entrar" não existe nesta página
+
+    def get_by_role(self, papel: str, name: str = "", exact: bool = False) -> Any:
+        if name != "Sair" or not exact or self.saiu:
+            return self._alvo([])
+        return self._alvo([v for p, v in self.sair if p == papel])
+
+    def _alvo(self, visiveis: list[bool]) -> Any:
+        pg = self
+
+        class Alvo:
+            async def count(self) -> int:
+                return len(visiveis)
+
+            def nth(self, i: int) -> Any:
+                alvo = Alvo()
+                alvo.i = i  # type: ignore[attr-defined]
+                return alvo
+
+            async def is_visible(self) -> bool:
+                return visiveis[self.i]  # type: ignore[attr-defined]
+
+            async def click(self, timeout: int = 0) -> None:
+                assert timeout, "clique do Sair leva timeout curto"
+                pg.saiu = True
+
+        alvo = Alvo()
+        alvo.first = alvo  # type: ignore[attr-defined]
+        return alvo
+
+    def locator(self, seletor: str) -> Any:
+        pg = self
+
+        class Loc:
+            async def count(self) -> int:
+                return 1 if pg.saiu and "password" in seletor else 0
+
+            async def evaluate(self, js: str) -> bool:
+                return await pg.evaluate(js)
+
+        loc = Loc()
+        loc.first = loc  # type: ignore[attr-defined]
+        return loc
+
+
+def test_meio_logado_forca_o_login_e_chama_o_relogin(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def sem_navegar(*_a: Any, **_k: Any) -> None:
+        return None
+
+    monkeypatch.setattr(bc, "ir", sem_navegar)
+    monkeypatch.setattr(bc, "aceitar_cookies", sem_navegar)
+    pg = PaginaMeiaLogada()
+    with pytest.raises(bc.PrecisaLogin):
+        rodar(bc.entrar(pg))
+    assert pg.saiu, "o estado meio logado força o logout"
+    assert pg.relogin, "depois do logout o caminho de relogin (autofill) é tentado"
+
+
+def _entrar_meia(monkeypatch: pytest.MonkeyPatch, pg: PaginaMeiaLogada) -> None:
+    async def sem_navegar(_pg: Any, url: str = "", *_a: Any, **_k: Any) -> None:
+        if url and url != bc.HOME:
+            pg.raiz = True
+            pg.saiu = True  # a raiz pública abre o login
+
+    async def nada(*_a: Any, **_k: Any) -> None:
+        return None
+
+    monkeypatch.setattr(bc, "ir", sem_navegar)
+    monkeypatch.setattr(bc, "aceitar_cookies", nada)
+    with pytest.raises(bc.PrecisaLogin):
+        rodar(bc.entrar(pg))
+
+
+def test_sem_sair_visivel_vai_para_a_raiz(monkeypatch: pytest.MonkeyPatch) -> None:
+    pg = PaginaMeiaLogada(sair=[])
+    _entrar_meia(monkeypatch, pg)
+    assert pg.raiz
+
+
+def test_sair_oculto_e_ignorado(monkeypatch: pytest.MonkeyPatch) -> None:
+    pg = PaginaMeiaLogada(sair=[("link", False), ("button", False)])
+    _entrar_meia(monkeypatch, pg)
+    assert pg.raiz
+
+
+def test_sair_visivel_e_clicado_sem_ir_a_raiz(monkeypatch: pytest.MonkeyPatch) -> None:
+    pg = PaginaMeiaLogada(sair=[("link", False), ("button", True)])
+    _entrar_meia(monkeypatch, pg)
+    assert pg.saiu and not pg.raiz
+
+
+@pytest.mark.parametrize(
+    "texto", ["NOME NÃO ENCONTRADO", "Nenhum conteúdo localizado para: portal site"]
+)
+def test_frase_isolada_nao_e_meia_sessao(
+    monkeypatch: pytest.MonkeyPatch, texto: str
+) -> None:
+    pg = PaginaMeiaLogada(texto=texto)
+    _entrar_meia(monkeypatch, pg)
+    assert not pg.saiu and not pg.raiz
+
+
+def test_meio_logado_que_nao_loga_avisa_sessao_meia(
+    monkeypatch: pytest.MonkeyPatch, sem_espera: list[float]
+) -> None:
+    async def entrar(_pg: Any) -> None:
+        raise bc.PrecisaLogin
+
+    monkeypatch.setattr(bc, "entrar", entrar)
+    pg = PaginaFalsa("NOME NÃO ENCONTRADO Nenhum conteúdo localizado")
+    with pytest.raises(bc.PrecisaLogin) as erro:
+        rodar(bc.garantir_login(pg))
+    assert erro.value.motivo == "sessao_meia"
+    assert sem_espera == [120] and len(pg.prints) == 1  # 2 tentativas e print

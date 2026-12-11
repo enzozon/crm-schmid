@@ -302,8 +302,9 @@ def test_cnpj_ja_cadastrado_para_sem_preencher(
 @pytest.mark.navegador
 @pytest.mark.usefixtures("chromium")
 def test_nome_da_assessoria_vazio_vai_para_revisao(
-    disparado: str, falsa: Falsa, owner_engine: Engine
+    disparado: str, falsa: Falsa, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(robo, "ESPERA_NOME_MS", 1500)  # a página falsa responde na hora
     falsa.nome_assessoria = ""
     assert rodar_navegador(owner_engine, falsa) == "revisao_manual"
     linha = execucao(owner_engine)
