@@ -22,6 +22,9 @@ uv run python -m app.cli metas-vincular-usuario --email ... [--codigo c] [--come
     [--editor on|off]  (spec 021a; revoga as sessões do alvo)
 uv run python -m app.cli metas-importar-legado <dump> --tenant <id> [--aplicar] [--detalhar]
     (spec 021d; padrão é ensaio, sem gravar; --aplicar grava em uma transação)
+uv run python -m app.cli metas-vinculo-bradesco --tenant <id> --email ... [--automatico on|off]
+    (spec 021e; vínculo novo começa em conferência: a leitura não conta no acumulado)
+uv run python -m app.cli metas-sincronizar-bradesco --tenant <id>  (spec 021e; idempotente)
 
 Atômico e único: auth_criar_primeiro_gestor usa pg_advisory_xact_lock e recusa se já existir
 qualquer gestor; cria o inquilino Schmid se faltar. Só o operador roda: conecta como crm_owner
@@ -65,6 +68,7 @@ from app.cadastros.conciliar_base import conciliar_base
 from app.cadastros.importador import importar_historico
 from app.db import make_app_engine, sqlalchemy_url
 from app.logs import configurar_logs
+from app.metas import coleta
 from app.producao.coletas import travar_fila
 from app.producao.importacoes import MAX_ARQUIVO, gravar_previa, impressao_conteudo, publicar
 from app.producao.importadores import ErroImportacao, LoteNormalizado, ler_arquivo
@@ -179,6 +183,84 @@ def metas_importar_legado(dump: Path, tenant: UUID, aplicar: bool, detalhar: boo
     if aplicar:
         print("Nada gravado: resolva as pendências.", file=sys.stderr)
         return 1
+    return 0
+
+
+def metas_sincronizar_bradesco(tenant: UUID) -> int:
+    """Spec 021e: reaplica as coletas bi_xlsx ativas da janela aberta (idempotente)."""
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        print(json.dumps(coleta.sincronizar_tenant(engine, tenant), sort_keys=True))
+    finally:
+        engine.dispose()
+    return 0
+
+
+def metas_vinculo_bradesco(tenant: UUID, email: str, automatico: bool | None) -> int:
+    """Spec 021e: define quem recebe o acumulado da coleta e liga/desliga a contagem automática
+    (decisão do gestor). Vínculo novo começa em modo conferência; a troca é auditada."""
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("SELECT set_config('app.tenant', :t, true)"), {"t": str(tenant)})
+            usuario = conn.execute(
+                text("""SELECT m.usuario_id FROM metas_usuarios m JOIN usuarios u
+                    ON u.tenant_id = m.tenant_id AND u.id = m.usuario_id
+                    WHERE m.tenant_id = :t AND u.email = :e AND m.comercial_ativo"""),
+                {"t": tenant, "e": canonizar_email(email)},
+            ).scalar_one_or_none()
+            if usuario is None:
+                print("Recusado: comercial ativo não encontrado no tenant.", file=sys.stderr)
+                return 1
+            antes = conn.execute(
+                text("""SELECT usuario_id, automatico FROM metas_coleta_vinculos
+                    WHERE tenant_id = :t AND seguradora_codigo = 'bradesco' FOR UPDATE"""),
+                {"t": tenant},
+            ).first()
+            if automatico is None:
+                automatico = bool(antes and antes.usuario_id == usuario and antes.automatico)
+            conn.execute(
+                text("""INSERT INTO metas_coleta_vinculos
+                    (tenant_id, seguradora_codigo, usuario_id, automatico)
+                    VALUES (:t, 'bradesco', :u, :a)
+                    ON CONFLICT (tenant_id, seguradora_codigo) DO UPDATE
+                    SET usuario_id = EXCLUDED.usuario_id, automatico = EXCLUDED.automatico,
+                        atualizado_em = now()"""),
+                {"t": tenant, "u": usuario, "a": automatico},
+            )
+            depois = {"coleta_bradesco": {"usuario_id": str(usuario), "automatico": automatico}}
+            conn.execute(
+                text("""INSERT INTO auditoria_metas (tenant_id, alvo_id, operador, antes, depois)
+                    VALUES (:t, :u, :op, CAST(:antes AS jsonb), CAST(:depois AS jsonb))"""),
+                {
+                    "t": tenant,
+                    "u": usuario,
+                    "op": f"cli:{getpass.getuser()}"[:120],
+                    "antes": json.dumps(
+                        {
+                            "coleta_bradesco": {
+                                "usuario_id": str(antes.usuario_id),
+                                "automatico": antes.automatico,
+                            }
+                        }
+                    )
+                    if antes
+                    else None,
+                    "depois": json.dumps(depois),
+                },
+            )
+    finally:
+        engine.dispose()
+    modo = "automático" if automatico else "conferência (não conta no acumulado)"
+    print(f"Vínculo da coleta Bradesco gravado; modo {modo}.")
     return 0
 
 
@@ -617,6 +699,9 @@ def importar_producao(
             session.execute(
                 text("DELETE FROM sessoes WHERE token_hash = :hash"), {"hash": sessao_hash}
             )
+        if publicada and previa.fonte == "bi_xlsx":
+            # Transação própria, depois do commit: o Metas nunca derruba a Produção (spec 021e).
+            coleta.sincronizar(engine, tenant, previa.id)
     except HTTPException as erro:
         detalhe = f" {erro.detail}" if automatico and erro.status_code in {413, 415, 422} else ""
         print(f"Importação recusada ({erro.status_code}).{detalhe}", file=sys.stderr)
@@ -1094,6 +1179,16 @@ def main(argv: list[str] | None = None) -> int:
     legado.add_argument("--tenant", required=True, type=UUID)
     legado.add_argument("--aplicar", action="store_true")
     legado.add_argument("--detalhar", action="store_true")
+    sinc = comandos.add_parser(
+        "metas-sincronizar-bradesco", help="reaplica o acumulado Bradesco da coleta (operador)"
+    )
+    sinc.add_argument("--tenant", required=True, type=UUID)
+    vinc = comandos.add_parser(
+        "metas-vinculo-bradesco", help="define o titular do acumulado da coleta (operador)"
+    )
+    vinc.add_argument("--tenant", required=True, type=UUID)
+    vinc.add_argument("--email", required=True)
+    vinc.add_argument("--automatico", choices=("on", "off"))
     senha = comandos.add_parser("redefinir-senha", help="troca a senha de um usuário (operador)")
     senha.add_argument("--email", required=True)
     importar = comandos.add_parser("importar-producao", help="publica um arquivo de produção")
@@ -1278,6 +1373,12 @@ def main(argv: list[str] | None = None) -> int:
         return redefinir_senha(args.email)
     if args.comando == "metas-importar-legado":
         return metas_importar_legado(args.dump, args.tenant, args.aplicar, args.detalhar)
+    if args.comando == "metas-sincronizar-bradesco":
+        return metas_sincronizar_bradesco(args.tenant)
+    if args.comando == "metas-vinculo-bradesco":
+        return metas_vinculo_bradesco(
+            args.tenant, args.email, None if args.automatico is None else args.automatico == "on"
+        )
     if args.comando == "metas-vincular-usuario":
         if args.codigo is None and args.comercial is None and args.editor is None:
             metas.error("informe --codigo, --comercial ou --editor")

@@ -1,0 +1,349 @@
+"""Aceite C5 (spec 021e): acumulado Bradesco pela coleta bi_xlsx. Só dados fictícios."""
+
+# ruff: noqa: F811
+import uuid
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+from io import BytesIO
+from pathlib import Path
+from typing import Any
+
+import pytest
+from openpyxl import Workbook
+from sqlalchemy import Engine, text
+from sqlalchemy.exc import DBAPIError
+
+from app import cli
+from app.metas.motor import movimentos
+from tests.conftest import criar_sessao
+from tests.test_carteira_db import contexto
+from tests.test_metas_c1 import HOJE, Time, time_a, time_b  # noqa: F401
+
+SEGMENTOS = ("auto", "residencial", "demais_re")
+
+
+def sql(engine: Engine, consulta: str, **params: Any) -> list[Any]:
+    with engine.begin() as conn:
+        resultado = conn.execute(text(consulta), params)
+        return list(resultado) if resultado.returns_rows else []
+
+
+def vigencia(owner_engine: Engine, time: Time, desde: str = "2026-01-01") -> None:
+    sql(
+        owner_engine,
+        """INSERT INTO metas_vigencias(tenant_id,tipo,usuario_id,seguradora_codigo,active_from,
+        criado_por) VALUES (:t,'acumulado',:u,'bradesco',:d,:e)""",
+        t=time.tenant,
+        u=time.ids["lia"],
+        d=date.fromisoformat(desde),
+        e=time.ids["editor"],
+    )
+
+
+def vincular(time: Time, *args: str) -> int:
+    return cli.main(
+        ["metas-vinculo-bradesco", "--tenant", str(time.tenant), "--email", time.emails["lia"]]
+        + list(args)
+    )
+
+
+def publicar(
+    owner_engine: Engine,
+    time: Time,
+    referencia: str,
+    valores: tuple[str, ...] = ("100", "50", "0"),
+    total: str | None = None,
+    confirmado: datetime | None = None,
+) -> uuid.UUID:
+    """Publicação bi_xlsx fictícia: substitui a ativa do mesmo corte, como producao_publicar."""
+    ref = date.fromisoformat(referencia)
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("""UPDATE importacoes_producao SET situacao='substituido'
+            WHERE tenant_id=:t AND fonte='bi_xlsx' AND referencia=:r AND situacao='ativo'"""),
+            {"t": time.tenant, "r": ref},
+        )
+        ident: uuid.UUID = conn.execute(
+            text("""INSERT INTO importacoes_producao
+            (tenant_id,fonte,referencia,situacao,importado_por,confirmado_em)
+            VALUES (:t,'bi_xlsx',:r,'ativo',:u,coalesce(:c,clock_timestamp())) RETURNING id"""),
+            {"t": time.tenant, "r": ref, "u": time.ids["gestor"], "c": confirmado},
+        ).scalar_one()
+        linhas = dict(zip(SEGMENTOS, valores, strict=False))
+        linhas["total"] = total or str(sum(Decimal(v) for v in valores))
+        for produto, valor in linhas.items():
+            conn.execute(
+                text("""INSERT INTO producao_grupo
+                (tenant_id,importacao_id,produto,periodo,realizado)
+                VALUES (:t,:i,CAST(:p AS produto_producao),'mes',CAST(:v AS numeric))"""),
+                {"t": time.tenant, "i": ident, "p": produto, "v": valor},
+            )
+    return ident
+
+
+def sinc(owner_engine: Engine, time: Time, ident: uuid.UUID, hoje: str) -> str:
+    with owner_engine.begin() as conn:
+        conn.execute(text("SELECT set_config('app.tenant', :t, true)"), {"t": str(time.tenant)})
+        return str(
+            conn.scalar(
+                text("SELECT metas_sincronizar_bradesco_em(:i, :h)"),
+                {"i": ident, "h": date.fromisoformat(hoje)},
+            )
+        )
+
+
+def acumulados(owner_engine: Engine, time: Time) -> dict[str, dict[str, int]]:
+    return {
+        str(r.data): r.produtos
+        for r in sql(
+            owner_engine,
+            "SELECT data,produtos FROM metas_acumulados WHERE tenant_id=:t ORDER BY data",
+            t=time.tenant,
+        )
+    }
+
+
+def leitura(owner_engine: Engine, ident: uuid.UUID) -> tuple[str, str | None]:
+    [r] = sql(
+        owner_engine,
+        "SELECT situacao,motivo FROM metas_leituras_coleta WHERE importacao_producao_id=:i",
+        i=ident,
+    )
+    return r.situacao, r.motivo
+
+
+@pytest.fixture
+def automatico(owner_engine: Engine, time_a: Time) -> Time:
+    vigencia(owner_engine, time_a)
+    assert vincular(time_a, "--automatico", "on") == 0
+    return time_a
+
+
+def test_modo_conferencia_reprocessamento_e_upload_manual(
+    time_a: Time, owner_engine: Engine
+) -> None:
+    vigencia(owner_engine, time_a)
+    assert vincular(time_a) == 0
+    [vinc] = sql(owner_engine, "SELECT automatico FROM metas_coleta_vinculos")
+    assert vinc.automatico is False  # começa em conferência
+    imp = publicar(owner_engine, time_a, "2027-03-10", ("100.10", "50", "0.35"), "150.45")
+    assert sinc(owner_engine, time_a, imp, "2027-03-10") == "conferencia"
+    assert acumulados(owner_engine, time_a) == {}  # não conta no acumulado
+    [conf] = sql(owner_engine, "SELECT produtos FROM metas_leituras_coleta")
+    assert conf.produtos == {"auto": 10010, "residencial": 5000, "demais re": 35}
+
+    assert vincular(time_a, "--automatico", "on") == 0
+    for _ in range(2):  # reprocessamento idêntico não cria movimento
+        assert sinc(owner_engine, time_a, imp, "2027-03-10") == "aplicada"
+    assert acumulados(owner_engine, time_a) == {"2027-03-10": conf.produtos}
+    assert len(sql(owner_engine, "SELECT 1 FROM metas_leituras_coleta")) == 1
+    [acc] = sql(owner_engine, "SELECT origem,importacao_producao_id FROM metas_acumulados")
+    assert (acc.origem, acc.importacao_producao_id) == ("coleta_bradesco", imp)
+    auditoria = sql(
+        owner_engine, "SELECT depois FROM auditoria_metas WHERE depois ? 'coleta_bradesco'"
+    )
+    assert [a.depois["coleta_bradesco"]["automatico"] for a in auditoria] == [False, True]
+
+    # com a coleta automática ligada, o upload manual do Bradesco fica desligado
+    lia = time_a.cliente("lia")
+    corte = dict(seguradora="bradesco", data=str(HOJE), produtos={"Auto": "1"})
+    assert lia.post("/metas/acumulados", json=corte).status_code == 409
+    assert vincular(time_a, "--automatico", "off") == 0  # volta ao manual
+    assert lia.post("/metas/acumulados", json=corte).status_code == 200
+
+
+def test_revisao_fora_de_ordem_e_queda(automatico: Time, owner_engine: Engine) -> None:
+    t = automatico
+    a = publicar(owner_engine, t, "2027-03-10", ("100", "50", "0"))
+    assert sinc(owner_engine, t, a, "2027-03-10") == "aplicada"
+    b = publicar(owner_engine, t, "2027-03-10", ("80", "50", "0"))  # revisão do mesmo corte
+    assert sinc(owner_engine, t, b, "2027-03-11") == "aplicada"
+    assert sinc(owner_engine, t, a, "2027-03-11") == "ignorada"  # retry atrasado da antiga
+    [b_em] = sql(owner_engine, "SELECT confirmado_em FROM importacoes_producao WHERE id=:i", i=b)
+    antiga = publicar(
+        owner_engine, t, "2027-03-10", ("1", "1", "1"), confirmado=b_em.confirmado_em - timedelta(1)
+    )
+    assert sinc(owner_engine, t, antiga, "2027-03-11") == "ignorada"
+    assert leitura(owner_engine, antiga) == ("ignorada", "revisao_antiga")
+    assert acumulados(owner_engine, t)["2027-03-10"]["auto"] == 8000
+
+    # queda do acumulado (estorno): o corte seguinte menor gera delta negativo visível
+    c = publicar(owner_engine, t, "2027-03-12", ("-20", "50", "0"))
+    assert sinc(owner_engine, t, c, "2027-03-12") == "aplicada"
+    cortes = [(date.fromisoformat(d), p) for d, p in acumulados(owner_engine, t).items()]
+    assert (date(2027, 3, 12), "auto", -10000, False) in movimentos(cortes)
+
+
+def test_leitura_tardia_mes_fechado_e_virada(automatico: Time, owner_engine: Engine) -> None:
+    t = automatico
+    tardia = publicar(owner_engine, t, "2027-03-31", ("100", "0", "0"))
+    assert sinc(owner_engine, t, tardia, "2027-04-01") == "aplicada"  # dia 1 aceita ontem
+    abril = publicar(owner_engine, t, "2027-04-01", ("30", "0", "0"))
+    assert sinc(owner_engine, t, abril, "2027-04-02") == "aplicada"
+    # republicação retroativa de mês fechado: Produção publica, Metas só registra pendência
+    retro = publicar(owner_engine, t, "2027-03-31", ("999", "0", "0"))
+    assert sinc(owner_engine, t, retro, "2027-04-02") == "pendente"
+    assert leitura(owner_engine, retro) == ("pendente", "competencia_fechada")
+    assert acumulados(owner_engine, t) == {
+        "2027-03-31": {"auto": 10000, "residencial": 0, "demais re": 0},
+        "2027-04-01": {"auto": 3000, "residencial": 0, "demais re": 0},
+    }
+    # virada de mês: abril começa do próprio corte, sem herdar março
+    abril_mov = movimentos([(date(2027, 4, 1), acumulados(owner_engine, t)["2027-04-01"])])
+    assert (date(2027, 4, 1), "auto", 3000, False) in abril_mov
+    futura = publicar(owner_engine, t, "2027-04-05", ("1", "0", "0"))
+    assert sinc(owner_engine, t, futura, "2027-04-02") == "pendente"
+    assert leitura(owner_engine, futura) == ("pendente", "referencia_futura")
+
+
+def test_falhas_mantem_ultima_leitura(automatico: Time, owner_engine: Engine) -> None:
+    t = automatico
+    ok = publicar(owner_engine, t, "2027-03-10", ("100", "50", "0"))
+    assert sinc(owner_engine, t, ok, "2027-03-10") == "aplicada"
+    antes = acumulados(owner_engine, t)
+    incompleta = publicar(owner_engine, t, "2027-03-11", ("100", "50"), total="150")
+    divergente = publicar(owner_engine, t, "2027-03-12", ("100", "50", "0"), total="150.01")
+    for ident, motivo in [
+        (incompleta, "segmentos_incompletos"),
+        (divergente, "total_divergente"),
+    ]:
+        assert sinc(owner_engine, t, ident, "2027-03-12") == "pendente"
+        assert leitura(owner_engine, ident) == ("pendente", motivo)
+    # falha de coleta: prévia não publicada não move nada nem grava leitura
+    previa = sql(
+        owner_engine,
+        """INSERT INTO importacoes_producao(tenant_id,fonte,importado_por)
+        VALUES (:t,'bi_xlsx',:u) RETURNING id""",
+        t=t.tenant,
+        u=t.ids["gestor"],
+    )[0].id
+    assert sinc(owner_engine, t, previa, "2027-03-12") == "ignorada"
+    assert acumulados(owner_engine, t) == antes
+    assert len(sql(owner_engine, "SELECT 1 FROM metas_leituras_coleta")) == 3
+    # vínculo encerrado (sem vigência no dia) também vira pendência
+    sql(owner_engine, "UPDATE metas_vigencias SET active_until='2027-03-12'")
+    tarde = publicar(owner_engine, t, "2027-03-13", ("1", "0", "0"))
+    assert sinc(owner_engine, t, tarde, "2027-03-13") == "pendente"
+    assert leitura(owner_engine, tarde) == ("pendente", "vinculo_desabilitado")
+    assert acumulados(owner_engine, t) == antes
+
+
+def test_sem_vinculo_gera_pendencia(time_a: Time, owner_engine: Engine) -> None:
+    imp = publicar(owner_engine, time_a, "2027-03-10")
+    assert sinc(owner_engine, time_a, imp, "2027-03-10") == "pendente"
+    assert leitura(owner_engine, imp) == ("pendente", "sem_vinculo")
+
+
+def bi_xlsx(auto: int, residencial: int, demais: int) -> bytes:
+    """Export do BI com os totais do grupo por segmento e uma corretora fictícia."""
+    livro = Workbook()
+    aba = livro.create_sheet("Export")
+    aba.append(
+        [
+            "Grupo ou Assessoria",
+            "IPSSOA",
+            "DESC_SGMTO_PROD",
+            "Realizado",
+            "% Real Obj",
+            "Itens",
+            "Realizado",
+            "% Real Obj",
+            "Itens",
+        ]
+    )
+    total = auto + residencial + demais
+    for corretor in ("Total", "Corretora Ficticia Alfa"):
+        for i, (rotulo, valor) in enumerate(
+            [("Total", total), ("Auto", auto), ("Residencial", residencial), ("Demais RE", demais)]
+        ):
+            nome = corretor if i == 0 else None
+            grupo = "Grupo Ficticio" if i == 0 else None
+            produto = None if corretor == "Total" and i == 0 else rotulo
+            aba.append([grupo, nome, produto, valor, 90, 1, valor, 80, 1])
+    saida = BytesIO()
+    livro.save(saida)
+    return saida.getvalue()
+
+
+def test_producao_publica_mesmo_com_falha_no_metas(
+    automatico: Time, owner_engine: Engine, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    t = automatico
+    arquivo = tmp_path / "bi.xlsx"
+    arquivo.write_bytes(bi_xlsx(100, 50, 25))
+    importar = ["importar-producao", str(arquivo), "--tenant", str(t.tenant)]
+
+    # exclusão mútua: venda individual Bradesco na competência recusa no Metas
+    sql(
+        owner_engine,
+        """INSERT INTO metas_vendas(tenant_id,usuario_id,seguradora_codigo,id_venda,data,valor)
+        VALUES (:t,:u,'bradesco','0001',:d,1)""",
+        t=t.tenant,
+        u=t.ids["lia"],
+        d=HOJE,
+    )
+    assert cli.main([*importar, "--referencia", str(HOJE)]) == 0
+    [imp] = sql(owner_engine, "SELECT id, situacao FROM importacoes_producao")
+    assert imp.situacao == "ativo"
+    assert leitura(owner_engine, imp.id) == ("pendente", "vendas_individuais")
+    assert acumulados(owner_engine, t) == {}
+
+    # falha inesperada (função ausente): Produção segue com exit 0 e o Metas registra pendência
+    arquivo.write_bytes(bi_xlsx(110, 50, 25))
+    sql(owner_engine, "ALTER FUNCTION metas_sincronizar_acumulado_bradesco(uuid) RENAME TO x_c5")
+    try:
+        capsys.readouterr()
+        assert cli.main([*importar, "--referencia", str(HOJE)]) == 0
+        assert "Metas:" in capsys.readouterr().err
+    finally:
+        sql(
+            owner_engine, "ALTER FUNCTION x_c5(uuid) RENAME TO metas_sincronizar_acumulado_bradesco"
+        )
+    [nova] = sql(owner_engine, "SELECT id FROM importacoes_producao WHERE situacao='ativo'")
+    assert nova.id != imp.id
+    assert leitura(owner_engine, nova.id) == ("pendente", "falha")
+
+    # o comando idempotente reaplica a janela aberta depois de resolvida a exclusão mútua
+    sql(owner_engine, "DELETE FROM metas_vendas")
+    comando = ["metas-sincronizar-bradesco", "--tenant", str(t.tenant)]
+    assert cli.main(comando) == 0
+    assert '"aplicada": 1' in capsys.readouterr().out
+    assert acumulados(owner_engine, t) == {
+        str(HOJE): {"auto": 11000, "residencial": 5000, "demais re": 2500}
+    }
+    assert cli.main(comando) == 0
+    assert len(acumulados(owner_engine, t)) == 1
+
+
+def test_rls_e_isolamento(
+    automatico: Time, time_b: Time, owner_engine: Engine, app_engine: Engine
+) -> None:
+    imp = publicar(owner_engine, automatico, "2027-03-10")
+    assert sinc(owner_engine, automatico, imp, "2027-03-10") == "aplicada"
+    # outro tenant não enxerga nem sincroniza a importação alheia
+    with pytest.raises(DBAPIError) as erro:
+        sinc(owner_engine, time_b, imp, "2027-03-10")
+    assert getattr(erro.value.orig, "sqlstate", None) == "CR404"
+    for time, nome, vinculos, leituras in [
+        (automatico, "editor", 1, 1),
+        (automatico, "lia", 1, 0),
+        (automatico, "davi", 0, 0),
+        (time_b, "editor", 0, 0),
+    ]:
+        token = criar_sessao(owner_engine, time.tenant, time.ids[nome])
+        with app_engine.begin() as conn:
+            contexto(conn, time.tenant, token)
+            assert conn.scalar(text("SELECT count(*) FROM metas_coleta_vinculos")) == vinculos
+            assert conn.scalar(text("SELECT count(*) FROM metas_leituras_coleta")) == leituras
+    token = criar_sessao(owner_engine, automatico.tenant, automatico.ids["editor"])
+    for funcao in [
+        "metas_sincronizar_acumulado_bradesco(:i)",
+        "metas_sincronizar_bradesco_em(:i, current_date)",
+    ]:
+        with pytest.raises(DBAPIError) as erro, app_engine.begin() as conn:
+            contexto(conn, automatico.tenant, token)
+            conn.execute(text(f"SELECT {funcao}"), {"i": imp})
+        assert getattr(erro.value.orig, "sqlstate", None) == "42501"
+    with pytest.raises(DBAPIError), app_engine.begin() as conn:
+        contexto(conn, automatico.tenant, token)
+        conn.execute(text("UPDATE metas_coleta_vinculos SET automatico=false"))
