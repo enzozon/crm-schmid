@@ -519,3 +519,191 @@ def test_logout_com_5xx_vira_precisa_login(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(bc, "ir", ir_falso)
     with pytest.raises(bc.PrecisaLogin):
         rodar(bc.forcar_login(pg))
+
+
+class AbaDoMapa:
+    """Aba falsa: registra viewport emulado e fechamento."""
+
+    def __init__(self) -> None:
+        self.viewport: dict[str, int] | None = None
+        self.fechada = False
+
+    async def set_viewport_size(self, tamanho: dict[str, int]) -> None:
+        self.viewport = tamanho
+
+    async def content(self) -> str:
+        return "<html>mapa</html>"
+
+    async def close(self) -> None:
+        self.fechada = True
+
+
+class AbaDoLogin(AbaDoMapa):
+    def __init__(self, nova: type[AbaDoMapa] = AbaDoMapa) -> None:
+        super().__init__()
+        self.nova = nova
+        self.viewport = {"width": 1600, "height": 1000}
+        self.novas: list[AbaDoMapa] = []
+        self.context = self
+
+    async def new_page(self) -> AbaDoMapa:
+        self.novas.append(self.nova())
+        return self.novas[-1]
+
+
+@pytest.mark.parametrize("falha", [False, True])
+def test_mapa_roda_em_aba_nova_sem_viewport_e_a_fecha(
+    monkeypatch: pytest.MonkeyPatch, falha: bool
+) -> None:
+    usadas: list[Any] = []
+
+    async def fluxo(pg: Any) -> dict[str, str]:
+        usadas.append(pg)
+        if falha:
+            raise RuntimeError("tabela do Mapa não encontrada")
+        return {"fonte": "bi_xlsx"}
+
+    monkeypatch.setattr(bc, "_mapa", fluxo)
+    monkeypatch.setattr(bc, "PAGINA", None)
+    login = AbaDoLogin()
+    if falha:
+        with pytest.raises(RuntimeError, match="tabela do Mapa"):
+            rodar(bc.mapa(login))
+        assert bc.PAGINA is not None  # o diagnóstico é o HTML da aba do Mapa
+        assert bc.PAGINA.read_text() == "<html>mapa</html>"
+    else:
+        assert rodar(bc.mapa(login)) == {"fonte": "bi_xlsx"}
+    (aba,) = login.novas
+    assert usadas == [aba]
+    assert aba.viewport is None and aba.fechada
+    assert not login.fechada
+
+
+class FrameDoMenu:
+    """Frame falso do Power BI: o menu abre só depois de `abre_no` cliques."""
+
+    def __init__(self, pg: MouseFalso, abre_no: int, tarde: bool = False) -> None:
+        self.pg = pg
+        self.abre_no = abre_no
+        self.tarde = tarde  # abre logo depois de a espera estourar
+        self.clicado = False
+
+    async def evaluate(self, _js: str) -> list[float]:
+        return [804.0, 20.0]
+
+    def get_by_role(self, papel: str, name: str = "") -> Any:
+        assert (papel, name) == ("menuitem", "Exportar dados")
+        frame = self
+
+        class Item:
+            async def wait_for(self, timeout: int = 0) -> None:
+                assert timeout == 15000
+                if len(frame.pg.cliques) < frame.abre_no:
+                    raise bc.PlaywrightTimeout("menu fechado")
+
+            async def is_visible(self) -> bool:
+                return frame.tarde
+
+            async def click(self) -> None:
+                frame.clicado = True
+
+        return Item()
+
+
+class MouseFalso:
+    def __init__(self) -> None:
+        self.cliques: list[tuple[float, float]] = []
+        self.teclas: list[str] = []
+        self.mouse = self
+        self.keyboard = self
+
+    async def press(self, tecla: str) -> None:
+        self.teclas.append(tecla)
+
+    async def move(self, _x: float, _y: float) -> None:
+        pass
+
+    async def click(self, x: float, y: float) -> None:
+        self.cliques.append((x, y))
+
+    async def wait_for_timeout(self, _ms: int) -> None:
+        pass
+
+
+@pytest.mark.parametrize("abre_no", [1, 2])
+def test_menu_de_exportacao_abre_com_ate_uma_nova_tentativa(abre_no: int) -> None:
+    pg = MouseFalso()
+    f = FrameDoMenu(pg, abre_no)
+    rodar(bc._abrir_exportar(pg, f, {"x": 10, "y": 100}, [0, 0, 900, 400]))
+    assert pg.cliques == [(814.0, 120.0)] * abre_no and f.clicado
+    # fecha o meio-menu antes de reclicar
+    assert pg.teclas == ["Escape"] * (abre_no - 1)
+
+
+def test_menu_que_abre_tarde_e_usado_sem_reclicar() -> None:
+    pg = MouseFalso()
+    f = FrameDoMenu(pg, abre_no=99, tarde=True)
+    rodar(bc._abrir_exportar(pg, f, {"x": 10, "y": 100}, [0, 0, 900, 400]))
+    assert len(pg.cliques) == 1 and pg.teclas == [] and f.clicado
+
+
+def test_menu_de_exportacao_que_nao_abre_falha_claro() -> None:
+    pg = MouseFalso()
+    f = FrameDoMenu(pg, abre_no=99)
+    with pytest.raises(RuntimeError, match="menu de exportação do Mapa não abriu"):
+        rodar(bc._abrir_exportar(pg, f, {"x": 10, "y": 100}, [0, 0, 900, 400]))
+    assert len(pg.cliques) == 2 and not f.clicado
+
+
+class PlaywrightFalso:
+    """connect_over_cdp falso: a aba aberta pelo _na_aba é uma AbaDoLogin."""
+
+    def __init__(self) -> None:
+        self.aba = AbaDoLogin()
+        self.chromium = self
+        self.contexts = [self]
+
+    async def connect_over_cdp(self, _url: str) -> PlaywrightFalso:
+        return self
+
+    async def new_browser_cdp_session(self) -> PlaywrightFalso:
+        return self
+
+    async def send(self, *_a: Any) -> None:
+        pass
+
+    async def new_page(self) -> AbaDoLogin:
+        return self.aba
+
+
+class AbaSemHtml(AbaDoMapa):
+    async def content(self) -> str:
+        raise RuntimeError("aba do Mapa travou")
+
+
+@pytest.mark.parametrize("veio_do_mapa", [True, False])
+def test_na_aba_so_pula_o_diagnostico_quando_o_erro_vem_do_mapa(
+    monkeypatch: pytest.MonkeyPatch, veio_do_mapa: bool
+) -> None:
+    async def nada(*_a: Any) -> None:
+        pass
+
+    async def fluxo(_pg: Any) -> dict[str, str]:
+        raise RuntimeError("menu de exportação do Mapa não abriu")
+
+    async def premio(_pg: Any) -> None:
+        raise RuntimeError("lista do Prêmio Aceito não carregou")
+
+    p = PlaywrightFalso()
+    p.aba.nova = AbaSemHtml
+    monkeypatch.setattr(bc, "garantir_chrome", lambda: None)
+    monkeypatch.setattr(bc, "garantir_login", nada)
+    monkeypatch.setattr(bc, "_mapa", fluxo)
+    monkeypatch.setattr(bc, "PAGINA", None)
+    with pytest.raises(RuntimeError):
+        rodar(bc._na_aba(p, bc.mapa if veio_do_mapa else premio))
+    if veio_do_mapa:  # guardar a aba do Mapa falhou: a aba do PA não vira diagnóstico
+        assert bc.PAGINA is None
+    else:
+        assert bc.PAGINA is not None and bc.PAGINA.read_text() == "<html>mapa</html>"
+    assert p.aba.fechada
