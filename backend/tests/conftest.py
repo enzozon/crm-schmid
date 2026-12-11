@@ -4,6 +4,7 @@ import secrets
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from pathlib import Path
 
 # Chaveiro fictício do TOTP (spec 013) antes de importar o app (Settings em cache).
 os.environ.setdefault("TOTP_ENCRYPTION_KEY_ID", "teste")
@@ -21,6 +22,16 @@ from app.auth.seguranca import gerar_hash_senha, hash_token  # noqa: E402
 from app.db import make_app_engine, make_auth_engine, sqlalchemy_url  # noqa: E402
 from app.main import app  # noqa: E402
 from app.settings import get_settings  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def susep_ficticia(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """O envio do pedido do portal consulta a SUSEP: nos testes, sempre uma SUSEP ativa falsa.
+    O cache em disco da SUSEP vai para tmp_path (nenhum teste grava em ~/.cache)."""
+    from app.publico import cnpj
+
+    monkeypatch.setattr(cnpj, "CACHE_SUSEP", tmp_path / "publico-susep")
+    monkeypatch.setattr(cnpj, "situacao_susep", lambda _cnpj: ("FICT-1", "ATIVO"))
 
 
 def db_url(var: str) -> str:

@@ -18,9 +18,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
 from app.main import app
+from app.publico import cnpj as consulta_cnpj
 from app.publico import rotas, seguranca
 from app.publico.aceite import TERMO_VERSAO, sha256_aceite
 from app.publico.config import get_publico_settings
+from app.publico.db import get_publico_engine
 from app.publico.pedido import PedidoEntrada, campo_invalido, uniao
 from tests.conftest import criar_inquilino
 
@@ -571,3 +573,69 @@ def test_completar_turnstile_producao_exige_action_e_hostname(
         monkeypatch.undo()
         get_publico_settings.cache_clear()
     assert len(_pares(owner_engine)) == 2
+
+
+@pytest.mark.parametrize(
+    ("susep", "detalhe"),
+    [
+        (
+            ("FICT-1", "CANCELADO"),
+            {"campo": "cnpj", "codigo": "susep_inativa", "situacao": "CANCELADO"},
+        ),
+        (
+            ("FICT-1", "SUSPENSO"),
+            {"campo": "cnpj", "codigo": "susep_inativa", "situacao": "SUSPENSO"},
+        ),
+        (None, {"campo": "cnpj", "codigo": "susep_nao_encontrada"}),
+    ],
+)
+def test_susep_inativa_ou_ausente_422_nada_gravado(
+    portal: TestClient,
+    tenant: uuid.UUID,
+    owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    susep: object,
+    detalhe: dict[str, str],
+) -> None:
+    monkeypatch.setattr(consulta_cnpj, "situacao_susep", lambda _c: susep)
+    r = portal.post("/publico/pedidos", json=pedido())
+    assert r.status_code == 422
+    assert r.json() == {"detail": detalhe}
+    assert CNPJ not in r.text and "FICT-1" not in r.text
+    assert _contar(owner_engine, "pedidos_cadastro") == 0
+
+
+@pytest.mark.parametrize(
+    ("susep", "revisar"),
+    [
+        (("FICT-1", "ATIVA"), False),
+        (("FICT-1", "Ativo"), False),  # caixa e acento normalizados na comparação
+        (("FICT-1", "ativa"), False),
+        ("indisponivel", True),
+    ],
+)
+def test_susep_ativa_ou_indisponivel_passa(
+    portal: TestClient,
+    tenant: uuid.UUID,
+    owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    susep: object,
+    revisar: bool,
+) -> None:
+    """SUSEP fora do ar não barra: o pedido sai marcado para a equipe conferir."""
+    consultados: list[str] = []
+
+    def falsa(cnpj: str) -> object:
+        # a consulta (até 5 s) não segura conexão do banco
+        engine = get_publico_engine()
+        assert engine is not None and engine.pool.checkedout() == 0  # type: ignore[attr-defined]
+        consultados.append(cnpj)
+        return susep
+
+    monkeypatch.setattr(consulta_cnpj, "situacao_susep", falsa)
+    r = portal.post("/publico/pedidos", json=pedido())
+    assert r.status_code == 201, r.text
+    assert consultados == [CNPJ]
+    with owner_engine.connect() as conn:
+        falhou = conn.execute(text("SELECT autopreenchimento_falhou FROM pedidos_cadastro")).one()
+    assert falhou[0] is revisar

@@ -30,6 +30,8 @@ TIMEOUT_HTTP = 2.0
 PRAZO_VAGA = 3 * ORCAMENTO  # trabalho pendurado além disso perde a vaga (thread abandonado)
 TTL = 24 * 60 * 60
 TTL_SEM_SUSEP = 10 * 60  # resultado sem a SUSEP (disjuntor aberto): cache curto
+TTL_SUSEP = 24 * 60 * 60  # cache em disco da SUSEP: situação muda (cancelada, suspensa)
+TTL_SUSEP_AUSENTE = 6 * 60 * 60  # "sem registro" expira antes: o registro pode sair
 LIMITE_CACHE = 1024
 FALHAS_PARA_ABRIR = 3
 PAUSA_SUSEP = 5 * 60
@@ -317,14 +319,18 @@ def _arquivo_cache(cnpj: str) -> Path:
 
 
 def _ler_cache(cnpj: str) -> SusepMinimo | Literal["falha"]:
-    """Só a projeção mínima; arquivo ausente, ilegível ou fora do formato = "falha" (consulta)."""
+    """Só a projeção mínima; arquivo ausente, ilegível, fora do formato, sem `ts` ou vencido =
+    "falha" (consulta de novo)."""
     try:
         d = json.loads(_arquivo_cache(cnpj).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return "falha"
-    if d == {"ausente": True}:
-        return None
-    if isinstance(d, dict) and set(d) == {"codigo", "situacao"}:
+    if not isinstance(d, dict) or not isinstance(d.get("ts"), int | float):
+        return "falha"
+    idade = time.time() - d["ts"]  # relógio de parede: o arquivo sobrevive ao processo
+    if d.keys() == {"ausente", "ts"} and d["ausente"] is True:
+        return None if 0 <= idade <= TTL_SUSEP_AUSENTE else "falha"
+    if d.keys() == {"codigo", "situacao", "ts"} and 0 <= idade <= TTL_SUSEP:
         if isinstance(d["codigo"], str) and isinstance(d["situacao"], str):
             return d["codigo"], d["situacao"]
     return "falha"
@@ -332,7 +338,10 @@ def _ler_cache(cnpj: str) -> SusepMinimo | Literal["falha"]:
 
 def _gravar_cache(cnpj: str, valor: SusepMinimo) -> None:
     """Falha de disco não derruba a consulta e não vai a log (o caminho deriva do CNPJ)."""
-    dados = {"ausente": True} if valor is None else {"codigo": valor[0], "situacao": valor[1]}
+    dados: dict[str, object] = (
+        {"ausente": True} if valor is None else {"codigo": valor[0], "situacao": valor[1]}
+    )
+    dados["ts"] = time.time()
     try:
         CACHE_SUSEP.mkdir(parents=True, exist_ok=True)
         _arquivo_cache(cnpj).write_text(json.dumps(dados), encoding="utf-8")
@@ -354,6 +363,16 @@ def _susep(cnpj: str, limite: float) -> SusepMinimo | Literal["falha", "indispon
         return resultado
     finally:
         _susep_registrar(ok)
+
+
+def situacao_susep(cnpj: str) -> SusepMinimo | Literal["indisponivel"]:
+    """Envio do pedido: o mesmo cache e o mesmo disjuntor da busca, no mesmo orçamento.
+    Falha, estouro ou disjuntor aberto = "indisponivel" (o pedido segue, marcado para conferir)."""
+    try:
+        r = _susep(cnpj, time.monotonic() + ORCAMENTO)
+    except Exception:  # sem log: a exceção pode trazer o CNPJ
+        return "indisponivel"
+    return "indisponivel" if r == "falha" else r
 
 
 def _consultar_susep(cnpj: str, limite: float) -> SusepMinimo | Literal["falha"]:

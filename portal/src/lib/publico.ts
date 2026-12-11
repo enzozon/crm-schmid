@@ -43,9 +43,15 @@ export type CepSaida = {
 export type Requisitos = { campos?: string[]; documentos?: (string | { tipo?: string; max?: number })[] };
 export type SeguradoraPublica = { seguradora: string; nome: string; requisitos: Requisitos; versao: number };
 
-/** Erro da API: `foraDoAr` = rede ou 503 ("volte em instantes"); `campo` = 422 do contrato. */
+/** Erro da API: `foraDoAr` = rede ou 503 ("volte em instantes"); `campo` = 422 do contrato;
+ * `codigo`/`situacao` = motivo do 422 quando há (ex.: susep_inativa). */
 export class ErroPublico extends Error {
-  constructor(readonly status: number, readonly campo: string | null = null) {
+  constructor(
+    readonly status: number,
+    readonly campo: string | null = null,
+    readonly codigo: string | null = null,
+    readonly situacao: string | null = null,
+  ) {
     super(`publico ${status}`);
   }
   get foraDoAr() { return this.status === 0 || this.status >= 500; }
@@ -59,12 +65,13 @@ async function chamar<T>(caminho: string, init: RequestInit = {}): Promise<T> {
     throw new ErroPublico(0);
   }
   if (!resposta.ok) {
-    let campo: string | null = null;
+    let detalhe: Record<string, unknown> = {};
     if (resposta.status === 422) {
-      const corpo = await resposta.json().catch(() => null) as { detail?: { campo?: unknown } } | null;
-      campo = typeof corpo?.detail?.campo === "string" ? corpo.detail.campo : null;
+      const corpo = await resposta.json().catch(() => null) as { detail?: unknown } | null;
+      if (corpo?.detail && typeof corpo.detail === "object") detalhe = corpo.detail as Record<string, unknown>;
     }
-    throw new ErroPublico(resposta.status, campo);
+    const texto = (v: unknown) => (typeof v === "string" ? v : null);
+    throw new ErroPublico(resposta.status, texto(detalhe.campo), texto(detalhe.codigo), texto(detalhe.situacao));
   }
   return (resposta.status === 204 ? undefined : await resposta.json()) as T;
 }

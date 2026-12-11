@@ -30,6 +30,8 @@ export interface EtapaCnpjProps {
   cnpj: string;
   consulta: CnpjSaida | "buscando" | "erro" | null;
   erroConsulta: string;
+  /** SUSEP inativa ou sem registro: mensagem do bloqueio ("" = segue). */
+  bloqueioSusep: string;
   enderecoReceita: EnderecoNormalizado | null;
   errors: Errors;
   captchaCnpj: RefObject<TurnstileHandle | null>;
@@ -48,6 +50,7 @@ export function EtapaCnpj({
   cnpj,
   consulta,
   erroConsulta,
+  bloqueioSusep,
   enderecoReceita,
   errors,
   captchaCnpj,
@@ -139,6 +142,7 @@ export function EtapaCnpj({
           {receitaAusente && (
             <Aviso tom="erro">Este CNPJ não foi encontrado na Receita. Confira o número.</Aviso>
           )}
+          {bloqueioSusep && <Aviso tom="erro">{bloqueioSusep}</Aviso>}
           {receitaOk && resultadoObj?.situacao_cadastral && resultadoObj.situacao_cadastral !== "ATIVA" && (
             <Aviso tom="erro">
               A Receita informa este CNPJ como {resultadoObj.situacao_cadastral}. Confira se o número está certo
@@ -175,7 +179,13 @@ export function EtapaCnpj({
 
       {avisoRascunho ?? (
         <div className="flex flex-wrap items-center justify-end gap-3 border-t border-linha pt-6">
-          <Button type="button" size="lg" onClick={aoAvancar} className="w-full sm:w-auto">
+          <Button
+            type="button"
+            size="lg"
+            onClick={aoAvancar}
+            disabled={Boolean(bloqueioSusep)}
+            className="w-full sm:w-auto"
+          >
             Continuar
             <ArrowRight aria-hidden="true" className="size-5" />
           </Button>
@@ -324,12 +334,12 @@ function CardResultadoCnpj({
               )}
               {consulta.susep === "ausente" && (
                 <p className="mt-0.5 text-sm text-tinta-2">
-                  <strong>Sem SUSEP:</strong> não encontramos registro para este CNPJ. O cadastro pode seguir.
+                  <strong>Sem SUSEP:</strong> não encontramos registro para este CNPJ.
                 </p>
               )}
               {consulta.susep === "falha" && (
                 <p className="mt-0.5 text-sm text-tinta-2">
-                  A consulta à SUSEP não respondeu. Informe o número à mão, se tiver.
+                  A consulta à SUSEP não respondeu. Informe o número à mão, se tiver: a equipe confere depois.
                 </p>
               )}
             </div>

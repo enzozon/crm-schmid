@@ -207,9 +207,9 @@ async function configurarRotasSimuladas(
               municipio: "Vitoria",
               uf: "ES",
             },
-            susep: "ausente",
+            susep: "ok",
             susep_codigo: null,
-            susep_situacao: null,
+            susep_situacao: "ATIVO",
           }),
         });
         return;
@@ -224,9 +224,9 @@ async function configurarRotasSimuladas(
             receita: "ok",
             razao_social: DADOS_FICTICIOS.razaoSocial,
             endereco: null,
-            susep: "ausente",
+            susep: "ok",
             susep_codigo: null,
-            susep_situacao: null,
+            susep_situacao: "ATIVO",
           }),
         });
         return;
@@ -249,9 +249,9 @@ async function configurarRotasSimuladas(
               municipio: "Vitoria",
               uf: "ES",
             },
-            susep: "ausente",
+            susep: "ok",
             susep_codigo: null,
-            susep_situacao: null,
+            susep_situacao: "ATIVO",
           }),
         });
         return;

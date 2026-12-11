@@ -685,7 +685,9 @@ def test_susep_cache_so_projecao_minima(monkeypatch: pytest.MonkeyPatch, tmp_pat
     assert consulta_cnpj._susep(CNPJ, time.monotonic() + 5) == ("123456", "ATIVO")
     [arquivo] = list(tmp_path.iterdir())
     assert CNPJ not in arquivo.name
-    assert json.loads(arquivo.read_text()) == {"codigo": "123456", "situacao": "ATIVO"}
+    gravado = json.loads(arquivo.read_text())
+    assert gravado.keys() == {"codigo", "situacao", "ts"}  # validade: TTL_SUSEP
+    assert (gravado["codigo"], gravado["situacao"]) == ("123456", "ATIVO")
     monkeypatch.setattr(susep, "_buscar", _proibido)  # segunda vez, só o cache
     assert consulta_cnpj._susep(CNPJ, time.monotonic() + 5) == ("123456", "ATIVO")
     arquivo.write_text(json.dumps(SUSEP_RESPOSTA))  # formato antigo/cheio: ignorado
