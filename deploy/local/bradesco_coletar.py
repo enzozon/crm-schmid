@@ -99,6 +99,8 @@ def motivo_login(texto: str) -> str:
         t,
     ):
         return "senha"
+    if re.search(r"senha (inv[aá]lida|incorreta)|usu[aá]rio ou senha", t):
+        return "senha"
     if meio_logado(t):
         return "sessao_meia"
     return "desconhecido"
@@ -268,8 +270,15 @@ async def logado(pg: Page) -> bool:
     )
 
 
+COOKIES_SESSAO_PORTAL = (
+    ("LtpaToken2", ".bradescoseguros.com.br"),
+    ("JSESSIONID", "wwwn.bradescoseguros.com.br"),
+    ("WasSamlSpReqURL", "wwwn.bradescoseguros.com.br"),
+)
+
+
 async def forcar_login(pg: Page) -> None:
-    """Sessão meio logada: sai pelo "Sair" do portal (ou vai à raiz pública) para abrir o login."""
+    """Sessão meio logada: sai pelo "Sair" do portal (ou apaga os cookies de sessão) para abrir o login."""
     for papel in ("link", "button"):
         sair = pg.get_by_role(papel, name="Sair", exact=True)
         for i in range(await sair.count()):
@@ -280,7 +289,10 @@ async def forcar_login(pg: Page) -> None:
             continue
         break
     else:
-        await ir(pg, PORTAL.rsplit("/", 1)[0])
+        # sem "Sair" no DOM: apaga só a sessão do portal (nunca login.* nem cookies persistentes)
+        for nome, dominio in COOKIES_SESSAO_PORTAL:
+            await pg.context.clear_cookies(name=nome, domain=dominio)
+        await ir(pg, HOME)
     await pg.wait_for_timeout(5000)
     await aceitar_cookies(pg)
 
