@@ -263,3 +263,66 @@ def alterar_configuracao(dados: ConfiguracaoPatch, db: DbDep) -> Configuracao:
                 {"c": chave, "v": valor},
             )
     return _ler(db, editor, codigo)
+
+
+class LeituraColeta(BaseModel):
+    """Uma importação da coleta Bradesco; produtos em centavos por segmento."""
+
+    id: uuid.UUID
+    competencia: date
+    data: date  # data do corte
+    situacao: Literal["aplicada", "conferencia", "ignorada", "pendente"]
+    motivo: str | None
+    produtos: dict[str, int] | None
+    em: datetime
+    resolvida_em: datetime | None
+    resolucao: str | None
+
+
+class Resolucao(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    observacao: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+    ]
+
+
+@router.get("/coleta-bradesco", responses={422: {}})
+def listar_leituras_coleta(db: DbDep, competencia: date | None = None) -> list[LeituraColeta]:
+    """Editor lê todas as leituras (RLS); quem não é editor não vê nenhuma."""
+    editor, _ = _identidade(db)
+    if not editor:
+        raise HTTPException(403, detail="Só o editor de metas vê a coleta Bradesco")
+    inicio = competencia.replace(day=1) if competencia else None
+    linhas = db.execute(
+        text(
+            "SELECT id, date_trunc('month', data)::date AS competencia, data, situacao, motivo,"
+            " produtos, em, resolvida_em, resolucao FROM metas_leituras_coleta"
+            " WHERE (CAST(:i AS date) IS NULL OR date_trunc('month', data)::date = :i)"
+            " ORDER BY data DESC, em DESC, id LIMIT 500"
+        ),
+        {"i": inicio},
+    ).mappings()
+    return [LeituraColeta.model_validate(dict(r)) for r in linhas]
+
+
+@router.post(
+    "/coleta-bradesco/{leitura_id}/resolver", responses={403: {}, 404: {}, 409: {}, 422: {}}
+)
+def resolver_pendencia(leitura_id: uuid.UUID, dados: Resolucao, db: DbDep) -> LeituraColeta:
+    with _erros_metas():
+        db.execute(
+            text("SELECT metas_resolver_pendencia(:i, :o)"),
+            {"i": leitura_id, "o": dados.observacao},
+        )
+    linha = (
+        db.execute(
+            text(
+                "SELECT id, date_trunc('month', data)::date AS competencia, data, situacao, motivo,"
+                " produtos, em, resolvida_em, resolucao FROM metas_leituras_coleta WHERE id = :i"
+            ),
+            {"i": leitura_id},
+        )
+        .mappings()
+        .one()
+    )
+    return LeituraColeta.model_validate(dict(linha))
