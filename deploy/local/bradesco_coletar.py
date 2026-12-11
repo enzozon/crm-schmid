@@ -99,6 +99,8 @@ def motivo_login(texto: str) -> str:
         t,
     ):
         return "senha"
+    if re.search(r"senha (inv[aá]lida|incorreta)|usu[aá]rio ou senha", t):
+        return "senha"
     if meio_logado(t):
         return "sessao_meia"
     return "desconhecido"

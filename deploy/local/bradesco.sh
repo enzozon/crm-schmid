@@ -144,18 +144,43 @@ motivo_login() { # saída do coletor -> token|captcha|senha|sessao_meia|desconhe
   echo "$m"
 }
 
-if [[ "$modo" == manter ]]; then
-  marca_sessao=$ESTADO/sessao_caiu
-  # marca: linha 1 = epoch da última tentativa de relogin; linha 2 = motivo que exige humano (token|captcha|senha)
-  # depois de uma queda, relogina no máximo 1 vez a cada 30 min; com motivo humano, só confere
-  so_conferir=()
-  if [[ -e "$marca_sessao" ]]; then
-    ultima=$(sed -n 1p "$marca_sessao"); parado=$(sed -n 2p "$marca_sessao")
-    [[ "$ultima" =~ ^[0-9]+$ ]] || ultima=0
-    if [[ -n "$parado" ]] || (($(date +%s) - ultima < ${CRM_BRADESCO_RELOGIN_INTERVALO:-1800})); then
-      so_conferir=(--so-conferir)
+marca_sessao=$ESTADO/sessao_caiu
+# marca: linha 1 = epoch da última tentativa de relogin; linha 2 = motivo que exige humano (token|captcha|senha);
+# linha 3 = rodadas seguidas que falharam sem motivo humano. Vale para todo modo que relogue:
+# relogina no máximo 1 vez a cada 30 min, para na 3ª falha seguida, e com motivo humano só confere
+TETO_RELOGIN=3
+so_conferir=()
+falhas=0
+if [[ -e "$marca_sessao" ]]; then
+  ultima=$(sed -n 1p "$marca_sessao"); parado=$(sed -n 2p "$marca_sessao"); falhas=$(sed -n 3p "$marca_sessao")
+  agora=$(date +%s)
+  [[ "$ultima" =~ ^[0-9]+$ ]] || ultima=0
+  ((ultima <= agora)) || ultima=0 # carimbo no futuro conta como vencido
+  case $parado in token | captcha | senha) ;; *) parado="" ;; esac
+  [[ "$falhas" =~ ^[0-9]{1,4}$ ]] || falhas=0
+  if [[ -n "$parado" ]] || ((falhas >= TETO_RELOGIN)) \
+    || ((agora - ultima < ${CRM_BRADESCO_RELOGIN_INTERVALO:-1800})); then
+    so_conferir=(--so-conferir)
+  fi
+fi
+# depois de um precisa_login: grava a marca se o relogin foi tentado agora; ecoa 1 quando é a queda nova
+marcar_queda() { # $1 = motivo do login
+  local m=$1 novo=0 humano=""
+  [[ -e "$marca_sessao" ]] || novo=1
+  if ((${#so_conferir[@]} == 0)); then
+    case $m in token | captcha | senha) humano=$m ;; esac
+    falhas=$((10#${falhas:-0} + 1))
+    [[ -n "$humano" ]] && falhas=0
+    printf '%s\n%s\n%s\n' "$(date +%s)" "$humano" "$falhas" > "$marca_sessao"
+    if [[ -z "$humano" ]] && ((falhas == TETO_RELOGIN)); then
+      avisar "Bradesco: relogin parou" \
+        "relogin automático parou depois de $TETO_RELOGIN tentativas; faça login no Chrome do Bradesco"
     fi
   fi
+  return $((1 - novo))
+}
+
+if [[ "$modo" == manter ]]; then
   saida=$(coletor --manter "${so_conferir[@]}")
   situacao=$(jq -r 'if type == "object" then .situacao // "erro" else "erro" end' \
     <<< "$saida" 2> /dev/null) || situacao=erro
@@ -165,12 +190,7 @@ if [[ "$modo" == manter ]]; then
       motivo=login
       m=$(motivo_login "$saida")
       novo=0
-      [[ -e "$marca_sessao" ]] || novo=1
-      if ((${#so_conferir[@]} == 0)); then # tentou o relogin agora
-        parado=""
-        case $m in token | captcha | senha) parado=$m ;; esac
-        printf '%s\n%s\n' "$(date +%s)" "$parado" > "$marca_sessao"
-      fi
+      marcar_queda "$m" && novo=1
       if ((novo)); then # um aviso por queda, não a cada 10 min
         avisar "Bradesco: entre no portal" \
           "A sessão caiu e o relogin não passou ($m); faça login no Chrome do Bradesco"
@@ -250,7 +270,7 @@ resumo=$(mktemp)
 echo '{}' > "$resumo"
 
 find "$DL" -maxdepth 1 -type f -mtime +30 -delete 2> /dev/null || true
-saida=$(coletor)
+saida=$(coletor "${so_conferir[@]}")
 if [[ -z "$saida" ]]; then
   saida='{"situacao": "erro", "arquivos": [], "erro": "coletor sem saída"}'
 elif ! jq -se '
@@ -284,7 +304,7 @@ final=$situacao
 tentativas=$(jq -r '.tentativas // {} | to_entries | map("\(.key)=\(.value)") | join(" ")' <<< "$saida")
 info "tentativas do coletor: ${tentativas:-nenhuma}"
 if [[ "$situacao" == ok ]]; then
-  rm -f "$marca_login" "$marca_login.desde" "$marca_login.issue"
+  rm -f "$marca_login" "$marca_login.desde" "$marca_login.issue" "$marca_sessao"
   while IFS=$'\t' read -r fonte caminho referencia; do
     set +e
     # < /dev/null: o python não pode consumir a lista de arquivos do while
@@ -307,6 +327,7 @@ if [[ "$situacao" == ok ]]; then
   final=$([[ "$final" == erro ]] && echo erro || echo concluida)
 elif [[ "$situacao" == precisa_login ]]; then
   motivo=login
+  marcar_queda "$(motivo_login "$saida")" || true
   touch "$marca_login"
   # login que não se resolve em 3 h (várias tentativas de 15 min) vira issue, uma vez por queda
   [[ -e "$marca_login.desde" ]] || touch "$marca_login.desde"

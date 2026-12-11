@@ -118,6 +118,8 @@ def test_erro_definitivo_e_login_nao_repetem(sem_espera: list[float]) -> None:
         ("Informe o código de verificação", "token"),
         ("Confirme que você não é um robô (reCAPTCHA)", "captcha"),
         ("Sua senha expirou. Crie uma nova senha", "senha"),
+        ("Usuário ou senha inválida. Tente novamente", "senha"),
+        ("Senha incorreta", "senha"),
         ("CPF/CNPJ  Continuar  Esqueci minha senha", "desconhecido"),
         (
             "NOME NÃO ENCONTRADO  Nenhum conteúdo localizado para: portal site",

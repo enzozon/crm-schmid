@@ -325,6 +325,39 @@ executar_cenario "manter_captcha" manter
 sed -n 2p "$TMP_BASE/manter_captcha/mise.log" | grep -q -- '--so-conferir' || falhar "manter_captcha: tentou de novo"
 [[ "$(wc -l < "$TMP_BASE/manter_captcha/notificar.log")" -eq 1 ]] || falhar "manter_captcha: esperava 1 aviso"
 
+# 9d. Teto: 3 falhas seguidas param o relogin, com um aviso; ok apaga a marca
+preparar_cenario "manter_teto" \
+  '{"situacao": "precisa_login", "motivo": "desconhecido", "arquivos": [], "erro": null}' 0
+marcat="$TMP_BASE/manter_teto/raiz/bradesco/sessao_caiu"
+for _ in 1 2 3 4; do
+  executar_cenario "manter_teto" manter
+  [[ ! -e "$marcat" ]] || printf '%s\n\n%s\n' "$(($(date +%s) - 7200))" "$(sed -n 3p "$marcat")" > "$marcat"
+done
+[[ "$(grep -c -- '--so-conferir' "$TMP_BASE/manter_teto/mise.log")" -eq 1 ]] \
+  || falhar "manter_teto: esperava só a 4ª conferindo: $(cat "$TMP_BASE/manter_teto/mise.log")"
+[[ "$(grep -c "3 tentativas" "$TMP_BASE/manter_teto/notificar.log")" -eq 1 ]] \
+  || falhar "manter_teto: esperava 1 aviso do teto: $(cat "$TMP_BASE/manter_teto/notificar.log")"
+
+# 9e. pedidos respeita a marca (motivo humano e teto) e o intervalo; linha 2 com lixo e carimbo no futuro
+preparar_cenario "pedidos_marca" \
+  '{"situacao": "precisa_login", "motivo": "desconhecido", "arquivos": [], "erro": null}' 0
+marcap="$TMP_BASE/pedidos_marca/raiz/bradesco/sessao_caiu"
+mkdir -p "$(dirname "$marcap")"
+printf '%s\ncaptcha\n' "$(($(date +%s) - 7200))" > "$marcap"
+executar_cenario "pedidos_marca" pedidos
+printf '%s\n\n3\n' "$(($(date +%s) - 7200))" > "$marcap"
+executar_cenario "pedidos_marca" pedidos
+[[ "$(grep -c -- '--so-conferir' "$TMP_BASE/pedidos_marca/mise.log")" -eq 2 ]] \
+  || falhar "pedidos_marca: esperava 2 conferências: $(cat "$TMP_BASE/pedidos_marca/mise.log")"
+printf '%s\nlixo\n' "$(($(date +%s) - 7200))" > "$marcap"
+executar_cenario "pedidos_marca" pedidos
+printf '%s\n\n' "$(($(date +%s) + 7200))" > "$marcap"
+executar_cenario "pedidos_marca" pedidos
+printf '' > "$marcap"
+executar_cenario "pedidos_marca" pedidos
+[[ "$(grep -c -- '--so-conferir' "$TMP_BASE/pedidos_marca/mise.log")" -eq 2 ]] \
+  || falhar "pedidos_marca: lixo/futuro/vazio deviam relogar: $(cat "$TMP_BASE/pedidos_marca/mise.log")"
+
 # 10. Keep-alive com erro de rede: batimento com o código do erro, sem dado pessoal no log
 preparar_cenario "manter_rede" \
   '{"situacao": "erro", "arquivos": [], "erro": "net::ERR_EMPTY_RESPONSE para fulano@teste.invalid"}' 0
