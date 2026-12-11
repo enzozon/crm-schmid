@@ -3,12 +3,20 @@
 import json
 import uuid
 from datetime import date, timedelta
+from typing import Any
 
 import pytest
 from sqlalchemy import Engine, text
 
 from app import cli
-from app.metas.legado import ErroLegado, Relatorio, formatar, importar, ler_copy
+from app.metas.legado import (
+    ErroLegado,
+    Relatorio,
+    formatar,
+    horarios_referencia,
+    importar,
+    ler_copy,
+)
 from tests.conftest import criar_inquilino, criar_usuario, logar, novo_cliente
 
 G, E1, E2, E3, S, F = (str(uuid.uuid4()) for _ in range(6))
@@ -54,10 +62,12 @@ def base(owner_engine: Engine, limpa_auth: None) -> uuid.UUID:
     return tenant
 
 
-def rodar(engine: Engine, tenant: uuid.UUID, sql: str, gravar: bool) -> Relatorio:
+def rodar(
+    engine: Engine, tenant: uuid.UUID, sql: str, gravar: bool, referencia: Any = None
+) -> Relatorio:
     with engine.connect() as conn:
         tx = conn.begin()
-        rel = importar(conn, tenant, sql, gravar)
+        rel = importar(conn, tenant, sql, gravar, referencia=referencia)
         if gravar and not rel.bloqueado:
             tx.commit()
         else:
@@ -211,11 +221,13 @@ def test_cli_recusa_erro_legado_no_importar(
 # --- ponto (app_private.presence_*), dump 100% fictício ---
 
 A_AUTH, C_AUTH = str(uuid.uuid4()), str(uuid.uuid4())
-R1, R2, Q1, Q2 = (str(uuid.uuid4()) for _ in range(4))
+R1, R2, Q1, Q2, Q3 = (str(uuid.uuid4()) for _ in range(5))
+REF = ("08:00", "12:00", "13:00", "17:00")
 
 
 def copia_ponto(mes: date, recibo: str | None = None, requested_by: str = C_AUTH) -> str:
-    """ana (membro) e chefe (editor); R1 batida corrigida pelo chefe, R2 carga administrativa."""
+    """ana (membro) e chefe (editor); R1 batida ajustada pelo chefe, R2 carga administrativa
+    (sem ator). Referência: só datas, uma dentro e outra antes da vigência da ana."""
     dia = next(mes + timedelta(days=k) for k in range(7) if (mes + timedelta(days=k)).weekday() < 4)
     d1, d2 = dia.isoformat(), (dia + timedelta(days=1)).isoformat()
     linhas = [
@@ -232,19 +244,22 @@ def copia_ponto(mes: date, recibo: str | None = None, requested_by: str = C_AUTH
         "COPY app_private.presence_records (id, profile_id, business_date, check_in_at,"
         " check_out_at, version, lunch_out_at, lunch_in_at, lunch_required, source) FROM stdin;",
         f"{R1}{t}ana{t}{d1}{t}{d1} 08:00:00-03{t}{d1} 17:00:00-03{t}2{t}\\N{t}\\N{t}f{t}point",
-        f"{R2}{t}ana{t}{d2}{t}{d2} 09:00:00-03{t}{d2} 13:00:00-03{t}1{t}\\N{t}\\N{t}f{t}manual",
+        f"{R2}{t}ana{t}{d2}{t}{d2} 09:00:00-03{t}{d2} 13:00:00-03{t}1{t}\\N{t}\\N{t}f"
+        f"{t}administrative_import",
         "\\.",
         "COPY app_private.presence_events (id, record_id, actor_profile, actor_user, request_id,"
         " operation, occurred_at, reason, before_record, after_record, request_payload)"
         " FROM stdin;",
         f"1001{t}{R1}{t}ana{t}{A_AUTH}{t}{Q1}{t}check_in{t}{d1} 08:00:00-03{t}\\N"
         f'{t}\\N{t}{{"version": 1}}{t}{{}}',
-        f"1002{t}{R1}{t}\\N{t}{C_AUTH}{t}{Q2}{t}correction{t}{d1} 18:00:00-03"
+        f"1002{t}{R1}{t}\\N{t}{C_AUTH}{t}{Q2}{t}adjust{t}{d1} 18:00:00-03"
         f'{t}Ajuste fictício{t}{{"version": 1}}{t}{{"version": 2}}{t}{{}}',
+        f"1003{t}{R2}{t}\\N{t}\\N{t}{Q3}{t}administrative_import{t}{d2} 20:00:00-03"
+        f'{t}Carga fictícia{t}\\N{t}{{"version": 1}}{t}{{}}',
         "\\.",
-        "COPY app_private.presence_reference_days (profile_id, business_date, check_in,"
-        " lunch_out, lunch_in, check_out) FROM stdin;",
-        f"ana{t}{(dia + timedelta(days=7)).isoformat()}{t}08:00{t}12:00{t}13:00{t}17:00",
+        "COPY app_private.presence_reference_days (business_date) FROM stdin;",
+        (dia + timedelta(days=7)).isoformat(),
+        (mes - timedelta(days=3)).isoformat(),
         "\\.",
     ]
     if recibo is not None:
@@ -326,14 +341,15 @@ def test_ponto_carga_completa_idempotente_e_vigente_na_c3(
     owner_engine: Engine, ponto: tuple[uuid.UUID, date]
 ) -> None:
     tenant, mes = ponto
-    rel = rodar(owner_engine, tenant, copia_ponto(mes), True)
+    rel = rodar(owner_engine, tenant, copia_ponto(mes), True, REF)
     assert not rel.pendencias, rel.pendencias
     recibo = recibo_de(owner_engine, tenant, mes)
 
-    rel = rodar(owner_engine, tenant, copia_ponto(mes, recibo), True)
+    rel = rodar(owner_engine, tenant, copia_ponto(mes, recibo), True, REF)
     assert not rel.pendencias, rel.pendencias
     assert rel.novos == {"ponto_fechamentos": 1}
-    assert rel.iguais["ponto_jornadas"] == 2 and rel.iguais["ponto_eventos"] == 2
+    assert rel.iguais["ponto_jornadas"] == 2 and rel.iguais["ponto_eventos"] == 3
+    assert rel.iguais["ponto_jornadas_referencia"] == 1
     relatorio = formatar(rel)
     assert "presence_records: lidas=2" in relatorio
     assert "ponto_fechamentos: novos=1 iguais=0" in relatorio
@@ -352,9 +368,19 @@ def test_ponto_carga_completa_idempotente_e_vigente_na_c3(
             text("SELECT id, acao, ator_id, origem FROM ponto_eventos ORDER BY id")
         ).all()
         fe = conn.execute(text("SELECT * FROM ponto_fechamentos")).mappings().one()
+        ref = conn.execute(
+            text(
+                "SELECT data, usuario_id, to_char(entrada, 'HH24:MI'),"
+                " to_char(almoco_saida, 'HH24:MI'), to_char(almoco_volta, 'HH24:MI'),"
+                " to_char(saida, 'HH24:MI') FROM ponto_jornadas_referencia"
+            )
+        ).one()
         proximo = conn.execute(
             text("SELECT nextval(pg_get_serial_sequence('ponto_eventos', 'id'))")
         ).scalar_one()
+    dia_ref = next(
+        mes + timedelta(days=k) for k in range(7) if (mes + timedelta(days=k)).weekday() < 4
+    ) + timedelta(days=7)
     assert {(j.id, j.origem, j.criado_por) for j in jor} == {
         (R1, "batida", ids["ana"]),
         (R2, "legado_migrado", None),
@@ -362,15 +388,17 @@ def test_ponto_carga_completa_idempotente_e_vigente_na_c3(
     assert [(e.id, e.acao, e.ator_id) for e in ev] == [
         (1001, "entrada", ids["ana"]),
         (1002, "correcao", ids["chefe"]),
+        (1003, "manual", None),
     ]
-    assert proximo > 1002
+    assert proximo > 1003
+    assert ref == (dia_ref, ids["ana"], "08:00", "12:00", "13:00", "17:00")
     assert fe["documento"] == json.loads(recibo) and fe["origem"] == "legado_migrado"
     assert fe["solicitado_por"] == ids["chefe"] and fe["assinado_por"] == ids["ana"]
 
-    rel = rodar(owner_engine, tenant, copia_ponto(mes, recibo), True)
+    rel = rodar(owner_engine, tenant, copia_ponto(mes, recibo), True, REF)
     assert not rel.pendencias and not rel.novos
     assert rel.iguais["ponto_fechamentos"] == 1 and rel.iguais["vigencias"] == 1
-    assert [contar(owner_engine, p) for p in PONTO] == [1, 2, 2, 1, 1]
+    assert [contar(owner_engine, p) for p in PONTO] == [1, 2, 3, 1, 1]
 
     lista = logar(novo_cliente(), "ana@exemplo.test").get("/ponto/fechamentos")
     assert lista.status_code == 200, lista.text
@@ -391,14 +419,31 @@ def test_ponto_identidade_ausente_bloqueia(
     sql = copia_ponto(
         mes, json.dumps({"weekly_balance": 0, "worked_seconds": 0}), str(uuid.uuid4())
     )
-    rel = rodar(owner_engine, tenant, sql, True)
+    rel = rodar(owner_engine, tenant, sql, True, REF)
     assert "usuário do Supabase Auth sem perfil no dump" in rel.pendencias
     assert [contar(owner_engine, p) for p in PONTO] == [0] * 5
 
 
 def test_ponto_ensaio_nao_grava(owner_engine: Engine, ponto: tuple[uuid.UUID, date]) -> None:
     tenant, mes = ponto
-    rel = rodar(owner_engine, tenant, copia_ponto(mes), False)
-    assert not rel.pendencias and rel.novos["ponto_eventos"] == 2
+    rel = rodar(owner_engine, tenant, copia_ponto(mes), False, REF)
+    assert not rel.pendencias and rel.novos["ponto_eventos"] == 3
     assert "ENSAIO (nada gravado)" in formatar(rel)
     assert [contar(owner_engine, p) for p in PONTO] == [0] * 5
+
+
+def test_ponto_referencia_sem_horarios_bloqueia(
+    owner_engine: Engine, ponto: tuple[uuid.UUID, date]
+) -> None:
+    tenant, mes = ponto
+    rel = rodar(owner_engine, tenant, copia_ponto(mes), True)
+    assert rel.pendencias == {"jornadas de referência sem horários: informe --referencia": 1}
+    assert [contar(owner_engine, p) for p in PONTO] == [0] * 5
+
+
+def test_horarios_referencia() -> None:
+    assert horarios_referencia("08:00,12:00,13:00,17:00") == REF
+    assert horarios_referencia("08:00,,,17:00") == ("08:00", None, None, "17:00")
+    for ruim in ("08:00,12:00,,17:00", "17:00,,,08:00", "08:00,17:00", "8h,,,17:00"):
+        with pytest.raises(ValueError):
+            horarios_referencia(ruim)

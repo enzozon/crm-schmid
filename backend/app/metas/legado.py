@@ -10,9 +10,11 @@ Relatório só com contagens e tipos de pendência: nunca imprime nome, valor ou
 salvo `detalhar` (operador, terminal).
 
 Ponto (mapa coluna a coluna na spec 021d): presence_members -> vigência de ponto, records ->
-ponto_jornadas, events -> ponto_eventos (id bigint preservado), reference_days ->
-ponto_jornadas_referencia, month_receipts -> ponto_fechamentos (JSONB intacto, origem
-legado_migrado). Atores do Supabase Auth (actor_user, requested_by, signed_by) passam por
+ponto_jornadas, events -> ponto_eventos (id bigint preservado), reference_days (só datas) ->
+ponto_jornadas_referencia por membro vigente na data, com os horários presumidos informados pelo
+operador (--referencia; o dump não os traz), month_receipts -> ponto_fechamentos (JSONB
+intacto, origem legado_migrado). Atores do Supabase Auth
+(actor_user, requested_by, signed_by) passam por
 profiles.user_id -> profiles.id -> código comercial -> usuário, o mesmo mapa das metas.
 Fica de fora: o demonstrativo do delta de active_from (pendência do corte no relatório).
 """
@@ -25,6 +27,7 @@ import subprocess
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from datetime import time
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -49,7 +52,7 @@ TABELAS_PONTO = (
 )
 # colunas com destino no CRM; o resto vira aviso (só o nome da coluna)
 _MAPEADAS = {
-    "presence_settings": {"singleton"},
+    "presence_settings": {"singleton", "enabled"},
     "presence_members": {"profile_id", "active_from", "active"},
     "presence_records": {
         *("id", "profile_id", "business_date", "check_in_at", "lunch_out_at", "lunch_in_at"),
@@ -59,27 +62,22 @@ _MAPEADAS = {
         *("id", "record_id", "actor_profile", "actor_user", "request_id", "operation"),
         *("occurred_at", "reason", "before_record", "after_record"),
     },
-    "presence_reference_days": {
-        *("profile_id", "business_date", "check_in", "lunch_out", "lunch_in", "check_out"),
-    },
+    "presence_reference_days": {"business_date"},
     "presence_month_receipts": {
         *("profile_id", "month_start", "revision", "snapshot", "requested_at", "requested_by"),
         *("signed_at", "signed_by"),
     },
 }
-# shortcut: nomes de operation presumidos; outro valor vira pendência (--detalhar mostra qual)
+# todos os valores do CHECK presence_events_operation_check; administrative_import é carga
+# administrativa (sem ator no legado; a C3 aceita ator nulo em origem legado_migrado)
 _ACOES = {
     "check_in": "entrada",
     "lunch_out": "saida_almoco",
     "lunch_in": "volta_almoco",
     "check_out": "saida",
+    "adjust": "correcao",
     "manual": "manual",
-    "create": "manual",
-    "insert": "manual",
-    "correction": "correcao",
-    "correct": "correcao",
-    "update": "correcao",
-    "edit": "correcao",
+    "administrative_import": "manual",
 }
 _JSONB = {"produtos", "antes", "depois", "documento"}
 # ids determinísticos de linhas que não têm UUID no legado (recibos, vigências, referências)
@@ -98,6 +96,22 @@ _TIPOS_ENTRADA = {
 
 class ErroLegado(Exception):
     pass
+
+
+Referencia = tuple[str, str | None, str | None, str]
+
+
+def horarios_referencia(valor: str) -> Referencia:
+    """`entrada,almoço_saída,almoço_volta,saída` (HH:MM, almoço opcional e em par, crescentes)."""
+    partes = [p.strip() or None for p in valor.split(",")]
+    if len(partes) != 4 or partes[0] is None or partes[3] is None:
+        raise ValueError("use entrada,almoço_saída,almoço_volta,saída")
+    if (partes[1] is None) != (partes[2] is None):
+        raise ValueError("almoço exige saída e volta")
+    horas = [time.fromisoformat(h) for h in partes if h]
+    if horas != sorted(set(horas)):
+        raise ValueError("horários precisam ser crescentes")
+    return partes[0], partes[1], partes[2], partes[3]
 
 
 class _Pendente(Exception):
@@ -298,7 +312,12 @@ def _inserir(
 
 
 def importar(
-    conn: Connection, tenant: UUID, copy_sql: str, gravar: bool, detalhar: bool = False
+    conn: Connection,
+    tenant: UUID,
+    copy_sql: str,
+    gravar: bool,
+    detalhar: bool = False,
+    referencia: Referencia | None = None,
 ) -> Relatorio:
     """Roda dentro da transação do chamador; a CLI dá rollback no ensaio ou com pendências."""
     dados = ler_copy(copy_sql)
@@ -348,10 +367,12 @@ def importar(
             rel.avisos[f"colunas de {t} sem destino no CRM: {', '.join(sorted(sobra))}"] += 1
     if dados.get("presence_settings"):
         rel.avisos["presence_settings sem destino (ponto vale por vigência; ver inicio_ponto)"] += 1
+    membros: dict[str, UUID] = {}
     for m in dados.get("presence_members", []):
         u = dono(m["profile_id"])
         if u is None:
             continue
+        membros[_obrig(m["profile_id"])] = u
         try:
             ativo, de = _bool(m["active"]), _obrig(m["active_from"])
         except _Pendente as p:
@@ -475,6 +496,7 @@ def importar(
             continue
         _inserir(conn, rel, "acumulados", str(s["id"]), cols)
     _importar_ponto(conn, rel, dados, base, dono, ator, detalhar)
+    _importar_referencias(conn, rel, dados, base, membros, referencia)
     if rel.gravar and not rel.bloqueado and rel.novos["ponto_eventos"]:
         conn.execute(
             text(
@@ -508,7 +530,7 @@ def _importar_ponto(
             continue
         batida = r["source"] == "point"
         if not batida:
-            rel.avisos["jornada com source <> point entra como legado_migrado (carga adm.)"] += 1
+            rel.avisos["jornada administrative_import entra como legado_migrado (carga adm.)"] += 1
         try:
             id_, dia = _obrig(r["id"]), _obrig(r["business_date"])
             cols = base | {
@@ -570,28 +592,6 @@ def _importar_ponto(
             rel.pendente(f"{p} em eventos")
             continue
         _inserir(conn, rel, "ponto_eventos", _obrig(e["id"]), cols)
-    for d in dados.get("presence_reference_days", []):
-        if {"profile_id", "check_in", "check_out"} - d.keys():
-            rel.pendente(f"presence_reference_days sem colunas conhecidas ({', '.join(sorted(d))})")
-            continue
-        u = dono(d["profile_id"])
-        if u is None:
-            continue
-        try:
-            dia = _obrig(d["business_date"])
-            cols = base | {
-                "usuario_id": u,
-                "data": dia,
-                "entrada": _obrig(d["check_in"]),
-                "almoco_saida": d.get("lunch_out"),
-                "almoco_volta": d.get("lunch_in"),
-                "saida": _obrig(d["check_out"]),
-            }
-        except _Pendente as p:
-            rel.pendente(f"{p} em referências")
-            continue
-        id_ = str(uuid5(_NS, f"{tenant}:ref:{d['profile_id']}:{dia}"))
-        _inserir(conn, rel, "ponto_jornadas_referencia", id_, cols)
     for rc in dados.get("presence_month_receipts", []):
         u = dono(rc["profile_id"])
         solicitante = ator(rc["requested_by"])
@@ -620,6 +620,44 @@ def _importar_ponto(
             continue
         id_ = str(uuid5(_NS, f"{tenant}:recibo:{rc['profile_id']}:{mes}:{revisao}"))
         _inserir(conn, rel, "ponto_fechamentos", id_, cols)
+
+
+def _importar_referencias(
+    conn: Connection,
+    rel: Relatorio,
+    dados: dict[str, list[dict[str, str | None]]],
+    base: dict[str, Any],
+    membros: dict[str, UUID],
+    referencia: Referencia | None,
+) -> None:
+    """O legado guarda só as datas (globais); a C3 guarda por membro com horários. Cada data
+    vira uma linha por membro vigente nela pela própria C3 (ponto_vigencias)."""
+    dias = [d["business_date"] for d in dados.get("presence_reference_days", [])]
+    if not dias:
+        return
+    if referencia is None:
+        rel.pendente("jornadas de referência sem horários: informe --referencia")
+        return
+    entrada, almoco_saida, almoco_volta, saida = referencia
+    for perfil, u in membros.items():
+        vigentes = conn.execute(
+            text(
+                "SELECT d::text FROM unnest(CAST(:dias AS date[])) d WHERE EXISTS"
+                " (SELECT 1 FROM ponto_vigencias(:t, :u) v WHERE d BETWEEN v.de AND v.ate)"
+            ),
+            {"dias": dias, "t": base["tenant_id"], "u": u},
+        ).scalars()
+        for dia in vigentes:
+            cols = base | {
+                "usuario_id": u,
+                "data": dia,
+                "entrada": entrada,
+                "almoco_saida": almoco_saida,
+                "almoco_volta": almoco_volta,
+                "saida": saida,
+            }
+            id_ = str(uuid5(_NS, f"{base['tenant_id']}:ref:{perfil}:{dia}"))
+            _inserir(conn, rel, "ponto_jornadas_referencia", id_, cols)
 
 
 def formatar(rel: Relatorio) -> str:

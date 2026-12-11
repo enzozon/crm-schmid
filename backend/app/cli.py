@@ -21,6 +21,7 @@ uv run python -m app.cli cadastros conciliar-base --tenant <slug|id> [--dry-run]
 uv run python -m app.cli metas-vincular-usuario --email ... [--codigo c] [--comercial on|off]
     [--editor on|off]  (spec 021a; revoga as sessões do alvo)
 uv run python -m app.cli metas-importar-legado <dump> --tenant <id> [--aplicar] [--detalhar]
+    [--referencia HH:MM,HH:MM,HH:MM,HH:MM]  (horários presumidos da jornada de referência legada)
     (spec 021d; padrão é ensaio, sem gravar; --aplicar grava em uma transação)
 uv run python -m app.cli metas-vinculo-bradesco --tenant <id> --email ... [--automatico on|off]
     (spec 021e; vínculo novo começa em conferência: a leitura não conta no acumulado)
@@ -146,7 +147,19 @@ def resetar_2fa(email: str) -> int:
     return 0
 
 
-def metas_importar_legado(dump: Path, tenant: UUID, aplicar: bool, detalhar: bool) -> int:
+def _horarios_referencia(valor: str) -> tuple[str, str | None, str | None, str]:
+    from app.metas.legado import horarios_referencia
+
+    return horarios_referencia(valor)
+
+
+def metas_importar_legado(
+    dump: Path,
+    tenant: UUID,
+    aplicar: bool,
+    detalhar: bool,
+    referencia: tuple[str, str | None, str | None, str] | None = None,
+) -> int:
     """Spec 021d: importa o dump do Metas. Ensaio por padrão; --aplicar só grava sem pendências."""
     from app.metas import legado
 
@@ -164,7 +177,7 @@ def metas_importar_legado(dump: Path, tenant: UUID, aplicar: bool, detalhar: boo
         with engine.connect() as conn:
             transacao = conn.begin()
             try:
-                rel = legado.importar(conn, tenant, copia, aplicar, detalhar)
+                rel = legado.importar(conn, tenant, copia, aplicar, detalhar, referencia)
                 print(legado.formatar(rel))
                 if aplicar and not rel.bloqueado:
                     transacao.commit()
@@ -1182,6 +1195,7 @@ def main(argv: list[str] | None = None) -> int:
     legado.add_argument("--tenant", required=True, type=UUID)
     legado.add_argument("--aplicar", action="store_true")
     legado.add_argument("--detalhar", action="store_true")
+    legado.add_argument("--referencia", type=_horarios_referencia)
     sinc = comandos.add_parser(
         "metas-sincronizar-bradesco", help="reaplica o acumulado Bradesco da coleta (operador)"
     )
@@ -1384,7 +1398,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.comando == "redefinir-senha":
         return redefinir_senha(args.email)
     if args.comando == "metas-importar-legado":
-        return metas_importar_legado(args.dump, args.tenant, args.aplicar, args.detalhar)
+        return metas_importar_legado(
+            args.dump, args.tenant, args.aplicar, args.detalhar, args.referencia
+        )
     if args.comando == "metas-sincronizar-bradesco":
         return metas_sincronizar_bradesco(args.tenant)
     if args.comando == "metas-vinculo-bradesco":
