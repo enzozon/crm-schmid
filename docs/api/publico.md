@@ -183,7 +183,7 @@ Origin: https://hero.tschmid.com.br
 X-Turnstile-Token: <token da verificação>
 Content-Type: application/json
 
-{"cnpj": "12345678000195", "razao_social": "Corretora Exemplo", "email": "ana@exemplo.com", "seguradoras": ["excelsior"], "bancario": {"banco_codigo": "000", "agencia": "0001", "conta": "000000", "digito": "0", "pix_tipo": "email", "pix_chave": "financeiro@exemplo.com"}, "aceite": {"termo_versao": "2026-12-08", "itens": ["termo", "ia_anthropic", "envio_seguradoras", "exclusao_12_meses"], "texto_sha256": "5a9ee4ff3d10951e260f9cf594978652f315252c6887379508420875d3351261", "seguradoras_ciencia": ["excelsior"]}}
+{"cnpj": "12345678000195", "razao_social": "Corretora Exemplo", "email": "ana@exemplo.com", "seguradoras": ["excelsior"], "bancario": {"banco_codigo": "000", "agencia": "0001", "conta": "000000", "digito": "0"}, "aceite": {"termo_versao": "2026-12-08", "itens": ["termo", "ia_anthropic", "envio_seguradoras", "exclusao_12_meses"], "texto_sha256": "5a9ee4ff3d10951e260f9cf594978652f315252c6887379508420875d3351261", "seguradoras_ciencia": ["excelsior"]}}
 ```
 
 **Exemplo fictício de resposta.**
@@ -362,7 +362,7 @@ Origin: https://hero.tschmid.com.br
 X-Turnstile-Token: <token da verificação>
 Content-Type: application/json
 
-{"aviso_versao": "2026-12-09", "aviso_hash": "<sha-256 do texto exibido>", "dados": {"cnpj": "12345678000195", "razao_social": "Corretora Exemplo", "contato_nome": "Ana Exemplo", "email": "ana@exemplo.com", "telefone": "(27) 90000-0000"}}
+{"aviso_versao": "2026-12-11", "aviso_hash": "<sha-256 do texto exibido>", "dados": {"cnpj": "12345678000195", "razao_social": "Corretora Exemplo", "contato_nome": "Ana Exemplo", "email": "ana@exemplo.com", "telefone": "(27) 90000-0000"}}
 ```
 
 **Exemplo fictício de resposta.**
@@ -633,12 +633,10 @@ Em respostas, “obrigatório” indica um campo definido como sempre presente n
 
 #### Bancario
 
-- `banco_codigo` (texto · máx. caracteres `10` ou nulo; opcional).
-- `agencia` (texto · máx. caracteres `20` ou nulo; opcional).
-- `conta` (texto · máx. caracteres `30` ou nulo; opcional).
-- `digito` (texto · máx. caracteres `5` ou nulo; opcional).
-- `pix_tipo` (texto · máx. caracteres `20` ou nulo; opcional).
-- `pix_chave` (texto · máx. caracteres `100` ou nulo; opcional).
+- `banco_codigo` (texto · mín. caracteres `1` · máx. caracteres `10`; obrigatório).
+- `agencia` (texto · mín. caracteres `1` · máx. caracteres `20`; obrigatório).
+- `conta` (texto · mín. caracteres `1` · máx. caracteres `30`; obrigatório).
+- `digito` (texto · mín. caracteres `1` · máx. caracteres `5`; obrigatório).
 
 #### DadosRascunho
 

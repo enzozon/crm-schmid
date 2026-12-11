@@ -31,6 +31,9 @@ const conhecidos = new Set<string>(CAMPOS_EXIGIVEIS);
 
 export type Documento = { tipo: string; max: number };
 
+/** A inscrição municipal serve de comprovante de endereço: o requisito da configuração é ignorado. */
+const DOCUMENTOS_REMOVIDOS = new Set(["comprovante_endereco"]);
+
 /** Regra 6: união dos requisitos das escolhidas; em conflito vale o mais exigente (maior `max`). */
 export function uniao(seguradoras: SeguradoraPublica[], escolhidas: readonly string[]) {
   const marcadas = new Set(escolhidas);
@@ -41,7 +44,7 @@ export function uniao(seguradoras: SeguradoraPublica[], escolhidas: readonly str
     for (const campo of requisitos?.campos ?? []) if (conhecidos.has(campo)) campos.add(campo as CampoExigivel);
     for (const doc of requisitos?.documentos ?? []) {
       const [tipo, max] = typeof doc === "string" ? [doc, 1] : [doc?.tipo, doc?.max];
-      if (typeof tipo !== "string" || !tipo) continue;
+      if (typeof tipo !== "string" || !tipo || DOCUMENTOS_REMOVIDOS.has(tipo)) continue;
       const limite = Number.isInteger(max) && (max as number) > 0 ? (max as number) : 1;
       documentos.set(tipo, Math.max(documentos.get(tipo) ?? 0, limite));
     }
@@ -62,8 +65,14 @@ export function garantirComprovanteBancario(documentos: readonly Documento[]): D
   return [...documentos, DOCUMENTO_BANCARIO].sort((a, b) => a.tipo.localeCompare(b.tipo));
 }
 
+const AJUDAS_DOCUMENTO: Record<string, string> = {
+  comprovante_bancario: AJUDA_COMPROVANTE_BANCARIO,
+  inscricao_municipal: "Emitida há no máximo 180 dias.",
+  contrato_social: "Original e todas as alterações, ou o contrato consolidado.",
+};
+
 export function ajudaDocumento(tipo: string): string | null {
-  return tipo === DOCUMENTO_BANCARIO.tipo ? AJUDA_COMPROVANTE_BANCARIO : null;
+  return AJUDAS_DOCUMENTO[tipo] ?? null;
 }
 
 export const CAMPOS_ENDERECO = [
@@ -122,9 +131,8 @@ export function mensagemErroCep(erro: unknown): string {
 }
 
 const NOMES_DOCUMENTO: Record<string, string> = {
-  contrato_social: "Contrato social (última atualização)",
+  contrato_social: "Contrato social",
   cartao_cnpj: "Cartão CNPJ",
-  comprovante_endereco: "Comprovante de endereço",
   comprovante_bancario: "Comprovante de dados bancários",
   inscricao_municipal: "Inscrição municipal",
   documento_socios: "Documento do responsável técnico e dos sócios",
@@ -255,7 +263,6 @@ export function montarPedido(form: FormData, extras: {
 }) {
   const simples = form.get("simples") === "sim" ? true : form.get("simples") === "nao" ? false : null;
   const lista = (nome: string) => form.getAll(nome).filter((v): v is string => typeof v === "string" && !!v.trim()).map(v => v.trim());
-  const pagamento = form.get("pagamento");
   return {
     cnpj: soDigitos(extras.cnpj),
     ...Object.fromEntries(TEXTOS.map(nome => [nome, texto(form, nome)])),
@@ -268,9 +275,7 @@ export function montarPedido(form: FormData, extras: {
     aliquota_iss: simples ? numero(form.get("aliquota_iss")) : null,
     autopreenchimento_falhou: extras.autopreenchimentoFalhou,
     seguradoras: extras.seguradoras,
-    bancario: pagamento === "pix"
-      ? { pix_tipo: texto(form, "pix_tipo"), pix_chave: texto(form, "pix_chave") }
-      : { banco_codigo: texto(form, "banco_codigo"), agencia: texto(form, "agencia"), conta: texto(form, "conta"), digito: texto(form, "digito") },
+    bancario: { banco_codigo: texto(form, "banco_codigo"), agencia: texto(form, "agencia"), conta: texto(form, "conta"), digito: texto(form, "digito") },
     aceite: extras.aceite,
   };
 }
@@ -317,12 +322,12 @@ export function campoDoFormulario(campo: string) {
 // --- spec 020: aviso LGPD do rascunho, token da sessão e funil por etapa ---
 // Cópia exata de backend/app/publico/rascunho.py (texto_aviso): o servidor recalcula o SHA-256.
 // Mudou o texto, mude AVISO_RASCUNHO_VERSAO nos dois lados.
-export const AVISO_RASCUNHO_VERSAO = "2026-12-09";
+export const AVISO_RASCUNHO_VERSAO = "2026-12-11";
 export const AVISO_RASCUNHO_TITULO = "Salvamento dos dados informados até aqui";
 export const AVISO_RASCUNHO_PARAGRAFOS = [
   `Para que possamos retomar o contato caso o cadastro não seja concluído, a ${site.name}, inscrita no CNPJ ${site.cnpj}, na qualidade de controladora, salvará os dados informados neste formulário a partir deste ponto: o CNPJ e a razão social da corretora, o nome, o e-mail, o telefone e o WhatsApp do contato, e, à medida que as etapas forem concluídas, as seguradoras escolhidas e os dados cadastrais da corretora.`,
   "Esses dados serão tratados com base no seu consentimento (art. 7º, inciso I, da Lei nº 13.709/2018 – LGPD), exclusivamente para retomar o contato sobre este cadastro e permitir que você o conclua sem preencher tudo de novo. Eles não serão usados para outra finalidade nem compartilhados com terceiros, inclusive seguradoras, antes do envio do cadastro.",
-  "Dados bancários, chave PIX e documentos não são salvos nesta fase: eles só são recebidos no envio final do cadastro.",
+  "Dados bancários e documentos não são salvos nesta fase: eles só são recebidos no envio final do cadastro.",
   `Se o cadastro não for retomado em 90 (noventa) dias, os dados salvos serão eliminados. Você pode revogar este consentimento e pedir a eliminação a qualquer momento, pelo botão "Apagar meus dados salvos" neste formulário ou pelo e-mail ${site.dpoEmail}, sem prejuízo da continuidade do cadastro.`,
   "Caso não concorde, você pode continuar o cadastro normalmente, sem que os dados sejam salvos antes do envio.",
 ] as const;

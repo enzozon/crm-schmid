@@ -3,7 +3,7 @@ import {
   AJUDA_COMPROVANTE_BANCARIO, ajudaDocumento, autopreenchimentoPorCnpj, bloqueioSusep, bloqueioSusepDoErro,
   campoDoFormulario, cnpjValido,
   ehCampoEndereco, enderecoDaReceita, enderecoReceitaCompleto, formatarCep, garantirComprovanteBancario,
-  mensagemErroCep, montarAceite, montarPedido, numero, prepararPedido, sha256Hex, textoAceite, uniao,
+  mensagemErroCep, montarAceite, nomeDocumento, montarPedido, numero, prepararPedido, sha256Hex, textoAceite, uniao,
 } from "./cadastro";
 import { ErroPublico, publico, type SeguradoraPublica } from "./publico";
 
@@ -73,13 +73,14 @@ describe("montarPedido", () => {
     expect(JSON.stringify(pedido)).not.toContain("nao-vai");
   });
 
-  it("D7: sem Simples não manda ISS; PIX manda só tipo e chave", async () => {
+  it("D7: sem Simples não manda ISS; o bancário é só a conta (PIX não sai)", async () => {
     const pedido = montarPedido(formulario([
-      ["simples", "nao"], ["aliquota_iss", "3"], ["pagamento", "pix"], ["pix_tipo", "email"], ["pix_chave", "pix@exemplo.com"], ["conta", "123"],
+      ["simples", "nao"], ["aliquota_iss", "3"], ["pagamento", "pix"], ["pix_tipo", "email"], ["pix_chave", "pix@exemplo.com"],
+      ["banco_codigo", "341"], ["agencia", "0001"], ["conta", "123"], ["digito", "4"],
     ]), await extras());
     expect(pedido.simples).toBe(false);
     expect(pedido.aliquota_iss).toBeNull();
-    expect(pedido.bancario).toEqual({ pix_tipo: "email", pix_chave: "pix@exemplo.com" });
+    expect(pedido.bancario).toEqual({ banco_codigo: "341", agencia: "0001", conta: "123", digito: "4" });
   });
 });
 
@@ -226,7 +227,18 @@ describe("comprovante bancário sempre pedido", () => {
     expect(ajudaDocumento("comprovante_bancario")).toBe(
       "Envie uma foto ou PDF do cartão, extrato ou comprovante da conta informada.",
     );
-    expect(ajudaDocumento("contrato_social")).toBeNull();
+    expect(ajudaDocumento("cartao_cnpj")).toBeNull();
+  });
+
+  it("textos pedidos pela equipe: contrato social e inscrição municipal", () => {
+    expect(nomeDocumento("contrato_social")).toBe("Contrato social");
+    expect(ajudaDocumento("contrato_social")).toBe("Original e todas as alterações, ou o contrato consolidado.");
+    expect(ajudaDocumento("inscricao_municipal")).toBe("Emitida há no máximo 180 dias.");
+  });
+
+  it("comprovante de endereço sai do catálogo (a inscrição municipal serve de comprovante)", () => {
+    const catalogo = [{ seguradora: "excelsior", nome: "Excelsior", versao: 1, requisitos: { documentos: ["comprovante_endereco", { tipo: "contrato_social", max: 10 }] } }];
+    expect(uniao(catalogo, ["excelsior"]).documentos).toEqual([{ tipo: "contrato_social", max: 10 }]);
   });
 });
 
@@ -292,11 +304,11 @@ describe("endereço da Receita e consulta de CEP", () => {
 });
 
 describe("aviso do rascunho (spec 020)", () => {
-  it("o texto exibido tem o mesmo SHA-256 do texto canônico do backend (texto_aviso, versão 2026-12-09)", async () => {
+  it("o texto exibido tem o mesmo SHA-256 do texto canônico do backend (texto_aviso, versão 2026-12-11)", async () => {
     const { AVISO_RASCUNHO_VERSAO, textoAvisoRascunho } = await import("./cadastro");
-    expect(AVISO_RASCUNHO_VERSAO).toBe("2026-12-09");
+    expect(AVISO_RASCUNHO_VERSAO).toBe("2026-12-11");
     // backend: uv run python -c "from app.publico.rascunho import sha256_aviso; print(sha256_aviso())"
-    expect(await sha256Hex(textoAvisoRascunho())).toBe("58cd287ffe2887c54ef657afb5e0cf5f7ebee5b703a70e0f819710bc465404b9");
+    expect(await sha256Hex(textoAvisoRascunho())).toBe("d5f349ae71a7ca13ee76347b3ec01d22618dd581089dad08a747b1e2091dec71");
   });
 
   it("nenhuma chave da etapa 5 sai no salvar", async () => {

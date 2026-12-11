@@ -23,7 +23,7 @@ from pydantic import (
 from app.corretores.schemas import cnpj_valido
 from app.publico.pedido import Codigo, Fechado, Opcao, Texto, TokenCompletar
 
-AVISO_RASCUNHO_VERSAO = "2026-12-09"
+AVISO_RASCUNHO_VERSAO = "2026-12-11"
 # mesmos valores de site.* (portal/src/data/site.ts), usados na página /privacidade
 SITE_NOME = "Schmid Assessoria de Seguros"
 SITE_CNPJ = "44.922.658/0001-26"
@@ -39,7 +39,7 @@ AVISO_PARAGRAFOS = (
     " 13.709/2018 – LGPD), exclusivamente para retomar o contato sobre este cadastro e permitir"
     " que você o conclua sem preencher tudo de novo. Eles não serão usados para outra finalidade"
     " nem compartilhados com terceiros, inclusive seguradoras, antes do envio do cadastro.",
-    "Dados bancários, chave PIX e documentos não são salvos nesta fase: eles só são recebidos no"
+    "Dados bancários e documentos não são salvos nesta fase: eles só são recebidos no"
     " envio final do cadastro.",
     "Se o cadastro não for retomado em 90 (noventa) dias, os dados salvos serão eliminados. Você"
     " pode revogar este consentimento e pedir a eliminação a qualquer momento, pelo botão"
