@@ -136,7 +136,10 @@ def diagnosticar(falha: Falha, cliente: httpx.Client | None = None) -> Diagnosti
         + "\n</retrato_pagina>"
     )
     proprio = cliente is None
-    http = cliente or httpx.Client(timeout=TIMEOUT_S)
+    # IPv4 + nova tentativa: ver avisos.enviar (#228)
+    http = cliente or httpx.Client(
+        timeout=TIMEOUT_S, transport=httpx.HTTPTransport(local_address="0.0.0.0", retries=2)
+    )
     try:
         resposta = http.post(
             URL,

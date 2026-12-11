@@ -38,6 +38,42 @@ def test_previa_equipe(time_a: Time, time_b: Time) -> None:
     )
 
 
+def test_comissao_de_colega_nunca_sai(time_a: Time) -> None:
+    """#221: o frontend confia no backend para ocultar a comissão alheia."""
+    mes = str(HOJE.replace(day=1))
+    for nome, valor in [("lia", "180"), ("davi", "1000")]:
+        csv = "data;seguradora;comercial;id_venda;valor;produto\n"
+        csv += f"{HOJE};AXA;{nome};{nome};{valor};Auto\n"
+        cliente = time_a.cliente(nome)
+        previa = cliente.post("/metas/importacoes", files={"arquivo": ("v.csv", csv)})
+        assert previa.status_code == 200
+        url = f"/metas/importacoes/{previa.json()['id']}/confirmar"
+        assert cliente.post(url).status_code == 200
+    propria = {"lia": 27, "davi": 150}
+    for leitor in ["lia", "davi", "editor"]:
+        cliente = time_a.cliente(leitor)
+        for visao in ["relatorio", "historico", "equipe"]:
+            for periodo in ["mes", "semana", "dia"]:
+                for filtro in [None, "lia", "davi"]:
+                    params = {"competencia": mes, "periodo": periodo}
+                    if filtro:
+                        params["usuario_id"] = str(time_a.ids[filtro])
+                    resp = cliente.get(f"/metas/{visao}", params=params)
+                    assert resp.status_code == 200
+                    linhas = {x["usuario_id"]: x["comissao"] for x in resp.json()["linhas"]}
+                    for dono, valor_comissao in propria.items():
+                        if filtro not in (None, dono):
+                            continue
+                        visivel = leitor in ("editor", dono)
+                        esperado = valor_comissao if visivel else None
+                        assert linhas[str(time_a.ids[dono])] == esperado, (leitor, visao, dono)
+                    # a comissão alheia não pode sair nem com outro nome no JSON
+                    assert "comiss" not in resp.text.replace('"comissao"', "")
+        if leitor != "editor":
+            minhas = cliente.get("/metas/minhas", params={"competencia": mes}).json()["linhas"]
+            assert [x["usuario_id"] for x in minhas] == [str(time_a.ids[leitor])]
+
+
 def test_motor() -> None:
     from app.metas.motor import alvo_recorrente, centavos, chave, comissao, janela_venda, movimentos
 

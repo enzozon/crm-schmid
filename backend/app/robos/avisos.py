@@ -96,7 +96,10 @@ def enviar(texto: str, cliente: httpx.Client | None = None) -> bool:
         return False
     token, chat = cfg
     proprio = cliente is None
-    http = cliente or httpx.Client(timeout=10.0)
+    # IPv4 + nova tentativa: no WSL o IPv6 não tem rota e o httpx não recua sozinho (#228)
+    http = cliente or httpx.Client(
+        timeout=10.0, transport=httpx.HTTPTransport(local_address="0.0.0.0", retries=2)
+    )
     try:
         resposta = http.post(
             f"https://api.telegram.org/bot{token}/sendMessage",

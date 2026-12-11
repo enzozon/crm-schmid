@@ -97,6 +97,7 @@ case "$cmd" in
         --resumo) resumo_arq=$2; shift 2 ;;
         --situacao) situacao=$2; shift 2 ;;
         --passo | --pagina) printf '%s %s\n' "$1" "$2" >> "$CENARIO/ia.log"; shift 2 ;;
+        --tentativas) printf '%s\n' "$2" >> "$CENARIO/tentativas.log"; shift 2 ;;
         *) shift ;;
       esac
     done
@@ -250,6 +251,8 @@ executar_cenario "tentativas"
 assert_finalizou_com "$TMP_BASE/tentativas" concluida
 cat "$TMP_BASE/tentativas/stdout.log" "$TMP_BASE/tentativas/stderr.log" | grep -q "mapa=2 pa=1" \
   || falhar "tentativas: número de tentativas não foi registrado"
+[[ "$(cat "$TMP_BASE/tentativas/tentativas.log" 2> /dev/null)" == 2 ]] \
+  || falhar "tentativas: coleta-finalizar sem --tentativas 2"
 
 # 6. Trava ocupada por pouco tempo: a segunda coleta espera e conclui, sem erro
 segurar_trava() { # cenario segundos
@@ -283,7 +286,7 @@ grep -q -- "--manter" "$TMP_BASE/manter_ok/mise.log" || falhar "manter_ok: colet
 ! grep -q INJETOU "$TMP_BASE/manter_ok/stderr.log" || falhar "manter_ok: env do robô executou comando"
 grep -qxF 'robo-bater ia=chave-falsa outra= chat=1;OUTRA_DO_ROBO=$(echo INJETOU >&2)' "$TMP_BASE/manter_ok/env.log" \
   || falhar "manter_ok: cli sem a chave da IA ou com variável extra: $(cat "$TMP_BASE/manter_ok/env.log")"
-grep -qx "robo-bater bradesco ok" "$TMP_BASE/manter_ok/cli.log" \
+grep -qx "robo-bater bradesco ok --etapa sessao" "$TMP_BASE/manter_ok/cli.log" \
   || falhar "manter_ok: batimento inesperado: $(cat "$TMP_BASE/manter_ok/cli.log")"
 ! grep -q "coleta-" "$TMP_BASE/manter_ok/cli.log" || falhar "manter_ok: abriu coleta"
 
@@ -293,7 +296,7 @@ preparar_cenario "manter_login" \
 executar_cenario "manter_login" manter
 executar_cenario "manter_login" manter
 [[ "$rc" -eq 0 ]] || falhar "manter_login: esperava rc=0, obteve $rc"
-[[ "$(grep -c "robo-bater bradesco login" "$TMP_BASE/manter_login/cli.log")" -eq 2 ]] \
+[[ "$(grep -cx "robo-bater bradesco login --etapa sessao" "$TMP_BASE/manter_login/cli.log")" -eq 2 ]] \
   || falhar "manter_login: batimentos inesperados: $(cat "$TMP_BASE/manter_login/cli.log")"
 [[ "$(wc -l < "$TMP_BASE/manter_login/notificar.log")" -eq 1 ]] \
   || falhar "manter_login: esperava 1 aviso, obteve: $(cat "$TMP_BASE/manter_login/notificar.log")"
@@ -304,7 +307,7 @@ preparar_cenario "manter_rede" \
   '{"situacao": "erro", "arquivos": [], "erro": "net::ERR_EMPTY_RESPONSE para fulano@teste.invalid"}' 0
 executar_cenario "manter_rede" manter
 [[ "$rc" -eq 0 ]] || falhar "manter_rede: esperava rc=0, obteve $rc"
-grep -qx "robo-bater bradesco rede" "$TMP_BASE/manter_rede/cli.log" \
+grep -qx "robo-bater bradesco rede --etapa sessao" "$TMP_BASE/manter_rede/cli.log" \
   || falhar "manter_rede: batimento inesperado: $(cat "$TMP_BASE/manter_rede/cli.log")"
 assert_sem_dado_pessoal "$TMP_BASE/manter_rede"
 
