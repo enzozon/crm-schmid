@@ -137,10 +137,10 @@ coletor() { # args do bradesco_coletar.py -> última linha da saída (JSON)
     python -I "$SCRIPT_DIR/bradesco_coletar.py" "$@" | tail -n 1) || true
 }
 
-motivo_login() { # saída do coletor -> token|captcha|senha|desconhecido
+motivo_login() { # saída do coletor -> token|captcha|senha|sessao_meia|desconhecido
   local m
   m=$(jq -r '.motivo // ""' <<< "$1" 2> /dev/null) || m=""
-  case $m in token | captcha | senha) ;; *) m=desconhecido ;; esac # detalhe do login, não código do catálogo
+  case $m in token | captcha | senha | sessao_meia) ;; *) m=desconhecido ;; esac # detalhe do login, não código do catálogo
   echo "$m"
 }
 
