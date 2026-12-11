@@ -899,9 +899,9 @@ describe("CadastroForm — endereço da Receita completo, parcial e 422 em campo
         municipio: "Vitoria",
         uf: "ES",
       },
-      susep: "ausente",
+      susep: "ok",
       susep_codigo: null,
-      susep_situacao: null,
+      susep_situacao: "ATIVO",
     });
 
     const tela = montar(<CadastroForm />);
@@ -944,9 +944,9 @@ describe("CadastroForm — endereço da Receita completo, parcial e 422 em campo
       receita: "ok",
       razao_social: "Corretora Ficticia Ltda",
       endereco: null,
-      susep: "ausente",
+      susep: "ok",
       susep_codigo: null,
-      susep_situacao: null,
+      susep_situacao: "ATIVO",
       nome_fantasia: "Ficticia Seguros",
       situacao_cadastral: "BAIXADA",
       data_situacao_cadastral: "2005-11-03",
@@ -1008,9 +1008,9 @@ describe("CadastroForm — endereço da Receita completo, parcial e 422 em campo
       receita: "ok",
       razao_social: "Corretora Ficticia Ltda",
       endereco: null,
-      susep: "ausente",
+      susep: "ok",
       susep_codigo: null,
-      susep_situacao: null,
+      susep_situacao: "ATIVO",
       telefones: ["2733334444"],
       email: "contato@exemplo.test",
       simples: true,
@@ -1059,9 +1059,9 @@ describe("CadastroForm — endereço da Receita completo, parcial e 422 em campo
         municipio: "Vitoria",
         uf: "ES",
       },
-      susep: "ausente",
+      susep: "ok",
       susep_codigo: null,
-      susep_situacao: null,
+      susep_situacao: "ATIVO",
     });
     const consultarCep = vi.spyOn(publico, "cep").mockResolvedValueOnce({
       cep: "29050000",
@@ -1106,9 +1106,9 @@ describe("CadastroForm — endereço da Receita completo, parcial e 422 em campo
       receita: "ok" as const,
       razao_social: "Corretora Parcial Ltda",
       endereco: { cep: "29050000", logradouro: null, numero: null, complemento: null, bairro: null, municipio: "Vitoria", uf: "ES" },
-      susep: "ausente" as const,
+      susep: "ok" as const,
       susep_codigo: null,
-      susep_situacao: null,
+      susep_situacao: "ATIVO",
     };
     vi.spyOn(publico, "cnpj").mockResolvedValueOnce(semNumero).mockResolvedValueOnce(semNumero);
     vi.spyOn(publico, "cep").mockResolvedValue({
@@ -1176,9 +1176,9 @@ describe("CadastroForm — endereço da Receita completo, parcial e 422 em campo
         municipio: "Vitoria",
         uf: "ES",
       },
-      susep: "ausente",
+      susep: "ok",
       susep_codigo: null,
-      susep_situacao: null,
+      susep_situacao: "ATIVO",
     });
 
     const tela = montar(<CadastroForm />);
@@ -1231,9 +1231,9 @@ describe("CadastroForm — endereço da Receita completo, parcial e 422 em campo
         municipio: "Vitoria",
         uf: "ES",
       },
-      susep: "ausente",
+      susep: "ok",
       susep_codigo: null,
-      susep_situacao: null,
+      susep_situacao: "ATIVO",
     });
     vi.spyOn(publico, "cep").mockRejectedValueOnce(new ErroPublico(404));
 
@@ -1271,9 +1271,9 @@ describe("CadastroForm — endereço da Receita completo, parcial e 422 em campo
         municipio: "Vitoria",
         uf: "ES",
       },
-      susep: "ausente",
+      susep: "ok",
       susep_codigo: null,
-      susep_situacao: null,
+      susep_situacao: "ATIVO",
     });
     vi.spyOn(publico, "criarPedido").mockRejectedValueOnce(new ErroPublico(422, "logradouro"));
     const FormDataOriginal = FormData;
@@ -1554,5 +1554,113 @@ describe("CadastroForm — rascunho e aviso LGPD (spec 020, T20-5)", () => {
     await flush();
     expect(tela2.texto()).toContain(LINK_EXPIRADO);
     tela2.desmontar();
+  });
+});
+
+describe("CadastroForm — só SUSEP ativa se cadastra", () => {
+  const consultaCom = (susep: "ok" | "ausente" | "falha", situacao: string | null) => ({
+    receita: "ok" as const,
+    razao_social: "Corretora Ficticia Ltda",
+    endereco: null,
+    susep,
+    susep_codigo: null,
+    susep_situacao: situacao,
+  });
+  const botaoContinuar = (tela: ReturnType<typeof montar>) =>
+    tela.buscarTodos((n) => n.type === "button" && n.dom.textContent.trim() === "Continuar")[0];
+  const naEtapaCnpj = (tela: ReturnType<typeof montar>) =>
+    tela.buscarTodos((n) => n.type === "section" && n.props.id === "etapa-cnpj").length === 1;
+
+  it.each([
+    [consultaCom("ok", "CANCELADO"), "A SUSEP deste CNPJ está cancelado. Só corretores com SUSEP ativa podem se cadastrar."],
+    [consultaCom("ausente", null), "Não encontramos registro ativo na SUSEP para este CNPJ"],
+  ])("SUSEP inativa ou sem registro: mensagem e Continuar desabilitado", async (consulta, mensagem) => {
+    stubWindow();
+    vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
+    vi.spyOn(publico, "cnpj").mockResolvedValueOnce(consulta);
+    const tela = montar(<CadastroForm />);
+    await flush();
+    preencherInput(tela, "cnpj", CNPJ_FICTICIO);
+    clicarBotao(tela, /Buscar dados do CNPJ/i);
+    await flush();
+    expect(tela.texto()).toContain(mensagem);
+    expect(botaoContinuar(tela).props.disabled).toBe(true);
+    // nem pelo Enter (submit do formulário) passa da etapa 1
+    preencherContato(tela);
+    (botaoContinuar(tela).props.onClick as () => void)();
+    await flush();
+    expect(naEtapaCnpj(tela)).toBe(true);
+    expect(tela.texto()).not.toContain("Continuar sem salvar");
+    tela.desmontar();
+  });
+
+  it("SUSEP fora do ar não bloqueia", async () => {
+    stubWindow();
+    vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
+    vi.spyOn(publico, "cnpj").mockResolvedValueOnce(consultaCom("falha", null));
+    const tela = montar(<CadastroForm />);
+    await flush();
+    preencherInput(tela, "cnpj", CNPJ_FICTICIO);
+    clicarBotao(tela, /Buscar dados do CNPJ/i);
+    await flush();
+    expect(botaoContinuar(tela).props.disabled).toBe(false);
+    await concluirEtapa1SemSalvar(tela);
+    expect(naEtapaCnpj(tela)).toBe(false);
+    tela.desmontar();
+  });
+
+  it("envio recusado pelo servidor (susep_inativa) volta à etapa 1 com a mensagem e trava o Continuar", async () => {
+    stubWindow();
+    vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
+    vi.spyOn(publico, "cnpj").mockResolvedValueOnce({
+      ...consultaCom("ok", "ATIVO"),
+      endereco: {
+        cep: "29050000", logradouro: "Rua Exemplo", numero: "100", complemento: null,
+        bairro: "Centro", municipio: "Vitoria", uf: "ES",
+      },
+    });
+    vi.spyOn(publico, "criarPedido").mockRejectedValueOnce(new ErroPublico(422, "cnpj", "susep_inativa", "SUSPENSO"));
+    const FormDataOriginal = FormData;
+    vi.stubGlobal(
+      "FormData",
+      class extends FormDataOriginal {
+        constructor(root?: HTMLFormElement) {
+          super();
+          if (root) {
+            for (const [k, v] of Object.entries({
+              razao_social: "Corretora Ficticia Ltda", email: "cadastro@exemplo.com", cep: "29050000",
+              logradouro: "Rua Exemplo", numero: "100", bairro: "Centro", cidade: "Vitoria", uf: "ES",
+              pagamento: "conta", banco_codigo: "341", agencia: "1234", conta: "56789", digito: "0",
+            })) this.append(k, v);
+          }
+        }
+      },
+    );
+    const tela = montar(<CadastroForm />);
+    await flush();
+    await irAteEtapaDados(tela, { consultarCnpj: true });
+    clicarBotao(tela, /Continuar/i);
+    await flush();
+    clicarBotao(tela, /Continuar/i);
+    await flush();
+    preencherInput(tela, "banco_codigo", "341");
+    preencherInput(tela, "agencia", "1234");
+    preencherInput(tela, "conta", "56789");
+    preencherInput(tela, "digito", "0");
+    for (const cb of tela.buscarTodos((n) => n.type === "input" && n.props.type === "checkbox")) {
+      (cb.props.onChange as (e: { target: { checked: boolean } }) => void)({ target: { checked: true } });
+    }
+    await flush();
+    const formEl = tela.buscarTodos((n) => n.type === "form")[0];
+    await (formEl.props.onSubmit as (e: { preventDefault: () => void; currentTarget: HTMLFormElement }) => Promise<void>)({
+      preventDefault: vi.fn(),
+      currentTarget: { querySelectorAll: () => [] } as unknown as HTMLFormElement,
+    });
+    await flush();
+    expect(publico.criarPedido).toHaveBeenCalledTimes(1);
+    expect(naEtapaCnpj(tela)).toBe(true);
+    expect(tela.texto()).toContain("A SUSEP deste CNPJ está suspenso.");
+    expect(botaoContinuar(tela).props.disabled).toBe(true);
+    tela.desmontar();
   });
 });

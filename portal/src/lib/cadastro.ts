@@ -287,6 +287,26 @@ export async function prepararPedido(
   return montarPedido(form, { ...snapshot, aceite });
 }
 
+const SUSEP_ATIVAS = new Set(["ATIVO", "ATIVA"]); // igual a app.base_corretores.susep.ATIVAS
+
+/** Só corretor com SUSEP ativa se cadastra: mensagem do bloqueio, ou "" para seguir.
+ * Consulta que falhou (SUSEP fora do ar) não bloqueia: a equipe confere depois. */
+export function bloqueioSusep(c: Pick<CnpjSaida, "susep" | "susep_situacao"> | null): string {
+  if (c?.susep === "ausente") {
+    return "Não encontramos registro ativo na SUSEP para este CNPJ. Só corretores com SUSEP ativa podem se cadastrar.";
+  }
+  if (c?.susep !== "ok" || SUSEP_ATIVAS.has((c.susep_situacao ?? "").toUpperCase())) return "";
+  const situacao = (c.susep_situacao || "inativa").toLowerCase();
+  return `A SUSEP deste CNPJ está ${situacao}. Só corretores com SUSEP ativa podem se cadastrar. Regularize na SUSEP e tente de novo.`;
+}
+
+/** 422 do envio recusado pela SUSEP -> a mesma mensagem da etapa do CNPJ; "" = outro erro. */
+export function bloqueioSusepDoErro(erro: ErroPublico): string {
+  if (erro.codigo === "susep_nao_encontrada") return bloqueioSusep({ susep: "ausente", susep_situacao: null });
+  if (erro.codigo === "susep_inativa") return bloqueioSusep({ susep: "ok", susep_situacao: erro.situacao ?? "" });
+  return "";
+}
+
 /** Campo do 422 do servidor -> nome do campo no formulário. */
 export function campoDoFormulario(campo: string) {
   if (campo === "bancario") return "pagamento";

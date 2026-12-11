@@ -23,6 +23,14 @@ from app.main import app  # noqa: E402
 from app.settings import get_settings  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def susep_ficticia(monkeypatch: pytest.MonkeyPatch) -> None:
+    """O envio do pedido do portal consulta a SUSEP: nos testes, sempre uma SUSEP ativa falsa."""
+    from app.publico import cnpj
+
+    monkeypatch.setattr(cnpj, "situacao_susep", lambda _cnpj: ("FICT-1", "ATIVO"))
+
+
 def db_url(var: str) -> str:
     url = os.environ.get(var)
     if not url:

@@ -17,6 +17,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from app.base_corretores.susep import ATIVAS
 from app.corretores.schemas import cnpj_valido
 from app.publico import cep as consulta_cep
 from app.publico import cnpj as consulta_cnpj
@@ -232,11 +233,20 @@ def criar_pedido(request: Request, db: SessaoPublico, pedido: PedidoEntrada) -> 
     if campo := campo_invalido(pedido, campos):
         raise HTTPException(422, detail={"campo": campo})
     _conferir_aceite(pedido.aceite, linhas)
+    # só SUSEP ativa (não confia no front); SUSEP fora do ar não barra: a equipe confere
+    reg = consulta_cnpj.situacao_susep(pedido.cnpj)
+    if reg is None:
+        raise HTTPException(422, detail={"campo": "cnpj", "codigo": "susep_nao_encontrada"})
+    if reg != "indisponivel" and reg[1] not in ATIVAS:
+        detalhe = {"campo": "cnpj", "codigo": "susep_inativa", "situacao": reg[1]}
+        raise HTTPException(422, detail=detalhe)
     # a função grava esta versão só se ainda for a vigente (mesmo snapshot da validação)
     escolhidas = set(pedido.seguradoras)
     versoes = {str(r["seguradora"]): r["versao"] for r in linhas if r["seguradora"] in escolhidas}
     # spec 020, regra 7: o token do rascunho só vincula; nunca entra no jsonb do pedido
     dados = pedido.model_dump(exclude={"rascunho_token"}) | {"requisitos_versao": versoes}
+    if reg == "indisponivel":  # sem coluna própria: o selo "Autopreenchimento falhou" pede revisão
+        dados["autopreenchimento_falhou"] = True
     rascunho_hash = hash_token(pedido.rascunho_token) if pedido.rascunho_token else None
     token, token_hash = novo_token()
     with erros_publico():

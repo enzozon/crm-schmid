@@ -11,6 +11,8 @@ import { type TurnstileHandle } from "@/components/forms/turnstile";
 import { EnvioDocumentos } from "@/components/forms/envio-documentos";
 import {
   autopreenchimentoPorCnpj,
+  bloqueioSusep,
+  bloqueioSusepDoErro,
   campoDoFormulario,
   campoFunil,
   eventoFunil,
@@ -199,6 +201,8 @@ export function CadastroForm({ continuar = false }: { continuar?: boolean } = {}
   );
   const [tentativaLeitura, setTentativaLeitura] = useState(0);
   const [autoFalhouSalvo, setAutoFalhouSalvo] = useState(false);
+  // envio recusado pelo servidor por SUSEP inativa/ausente: vale para o CNPJ enviado
+  const [recusaSusep, setRecusaSusep] = useState<{ cnpj: string; mensagem: string } | null>(null);
   const [seguradorasIndisponiveis, setSeguradorasIndisponiveis] = useState<string[]>([]);
   // funil (regra 12): um entrou e um concluiu por etapa e por sessão; só o nome do último campo
   const funilEnviado = useRef(new Set<string>());
@@ -324,6 +328,9 @@ export function CadastroForm({ continuar = false }: { continuar?: boolean } = {}
       consulta !== null &&
       (consulta.receita === "falha" || consulta.susep === "falha"));
   const receitaAusente = typeof consulta === "object" && consulta?.receita === "ausente";
+  const bloqueio =
+    bloqueioSusep(typeof consulta === "object" ? consulta : null) ||
+    (recusaSusep?.cnpj === soDigitos(cnpj) ? recusaSusep.mensagem : "");
   const receitaCompleta = enderecoReceitaCompleto(enderecoReceita);
   const cepObrigatorio = CAMPOS_ENDERECO_BUSCA.some((c) => exigidos.has(c));
 
@@ -642,6 +649,7 @@ export function CadastroForm({ continuar = false }: { continuar?: boolean } = {}
     const found: Errors = {};
     if (!cnpjOk) found.cnpj = "CNPJ inválido. Confira os 14 números.";
     else if (receitaAusente) found.cnpj = "Este CNPJ não foi encontrado na Receita. Confira o número.";
+    else if (bloqueio) found.cnpj = "Só corretores com SUSEP ativa podem se cadastrar.";
     // mesmas regras com ou sem aviso aceito (spec 020): é para ligar
     const { contato_nome, email, telefone, whatsapp } = camposTexto;
     if (!contato_nome.trim()) found.contato_nome = "Preencha este campo.";
@@ -946,7 +954,11 @@ export function CadastroForm({ continuar = false }: { continuar?: boolean } = {}
         documentos: documentosObrigatorios,
       });
     } catch (erro) {
-      if (erro instanceof ErroPublico && erro.status === 422 && erro.campo) {
+      const recusa = erro instanceof ErroPublico ? bloqueioSusepDoErro(erro) : "";
+      if (recusa) {
+        setRecusaSusep({ cnpj: soDigitos(cnpj), mensagem: recusa });
+        irParaEtapa(1);
+      } else if (erro instanceof ErroPublico && erro.status === 422 && erro.campo) {
         const nome = campoDoFormulario(erro.campo);
         const valoresEndereco = resolverValoresEndereco();
         if (ehCampoEndereco(nome)) {
@@ -1027,6 +1039,7 @@ export function CadastroForm({ continuar = false }: { continuar?: boolean } = {}
           cnpj={cnpj}
           consulta={consulta}
           erroConsulta={erroConsulta}
+          bloqueioSusep={bloqueio}
           enderecoReceita={enderecoReceita}
           errors={errors}
           captchaCnpj={captchaCnpj}

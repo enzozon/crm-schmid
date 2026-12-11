@@ -356,6 +356,16 @@ def _susep(cnpj: str, limite: float) -> SusepMinimo | Literal["falha", "indispon
         _susep_registrar(ok)
 
 
+def situacao_susep(cnpj: str) -> SusepMinimo | Literal["indisponivel"]:
+    """Envio do pedido: o mesmo cache e o mesmo disjuntor da busca, no mesmo orçamento.
+    Falha, estouro ou disjuntor aberto = "indisponivel" (o pedido segue, marcado para conferir)."""
+    try:
+        r = _susep(cnpj, time.monotonic() + ORCAMENTO)
+    except Exception:  # sem log: a exceção pode trazer o CNPJ
+        return "indisponivel"
+    return "indisponivel" if r == "falha" else r
+
+
 def _consultar_susep(cnpj: str, limite: float) -> SusepMinimo | Literal["falha"]:
 
     def dormir(segundos: float) -> None:

@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  AJUDA_COMPROVANTE_BANCARIO, ajudaDocumento, autopreenchimentoPorCnpj, campoDoFormulario, cnpjValido,
+  AJUDA_COMPROVANTE_BANCARIO, ajudaDocumento, autopreenchimentoPorCnpj, bloqueioSusep, bloqueioSusepDoErro,
+  campoDoFormulario, cnpjValido,
   ehCampoEndereco, enderecoDaReceita, enderecoReceitaCompleto, formatarCep, garantirComprovanteBancario,
   mensagemErroCep, montarAceite, montarPedido, numero, prepararPedido, sha256Hex, textoAceite, uniao,
 } from "./cadastro";
-import { ErroPublico, type SeguradoraPublica } from "./publico";
+import { ErroPublico, publico, type SeguradoraPublica } from "./publico";
 
 // Só dados fictícios.
 const CNPJ = "11.222.333/0001-81";
@@ -306,5 +307,33 @@ describe("aviso do rascunho (spec 020)", () => {
     const corpo = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
     expect(corpo).toEqual({ token: "t".repeat(43), etapa: 3, dados: { susep: "123" } });
     vi.unstubAllGlobals();
+  });
+});
+
+describe("bloqueioSusep (só SUSEP ativa se cadastra)", () => {
+  it("ativa segue; inativa e ausente bloqueiam; falha da consulta não bloqueia", () => {
+    expect(bloqueioSusep({ susep: "ok", susep_situacao: "ATIVO" })).toBe("");
+    expect(bloqueioSusep({ susep: "ok", susep_situacao: "Ativa" })).toBe("");
+    expect(bloqueioSusep({ susep: "falha", susep_situacao: null })).toBe("");
+    expect(bloqueioSusep(null)).toBe("");
+    expect(bloqueioSusep({ susep: "ok", susep_situacao: "CANCELADO" })).toBe(
+      "A SUSEP deste CNPJ está cancelado. Só corretores com SUSEP ativa podem se cadastrar. Regularize na SUSEP e tente de novo.",
+    );
+    expect(bloqueioSusep({ susep: "ok", susep_situacao: "" })).toMatch(/^A SUSEP deste CNPJ está inativa\./);
+    expect(bloqueioSusep({ susep: "ausente", susep_situacao: null })).toMatch(
+      /^Não encontramos registro ativo na SUSEP para este CNPJ/,
+    );
+  });
+
+  it("422 do envio com código da SUSEP vira a mesma mensagem; outro 422 não", async () => {
+    const corpo = { detail: { campo: "cnpj", codigo: "susep_inativa", situacao: "SUSPENSO" } };
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(corpo), { status: 422 })));
+    const erro = await publico.criarPedido({}, "t").catch((e: unknown) => e);
+    vi.unstubAllGlobals();
+    expect(erro).toBeInstanceOf(ErroPublico);
+    expect((erro as ErroPublico).campo).toBe("cnpj");
+    expect(bloqueioSusepDoErro(erro as ErroPublico)).toMatch(/^A SUSEP deste CNPJ está suspenso\./);
+    expect(bloqueioSusepDoErro(new ErroPublico(422, "cnpj", "susep_nao_encontrada"))).toMatch(/^Não encontramos/);
+    expect(bloqueioSusepDoErro(new ErroPublico(422, "cnpj"))).toBe("");
   });
 });
