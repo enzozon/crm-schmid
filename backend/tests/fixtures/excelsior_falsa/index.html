@@ -14,6 +14,8 @@
 <meta charset="utf-8">
 <title>Cadastro de Corretor (FALSO)</title>
 <style>
+.spinner-border { display: inline-block; width: 1em; height: 1em; border: 2px solid gray; }
+.spinner-border[hidden] { display: none; }
   .oculto { display: none; }
   .collapse:not(.show) { display: none; }
 </style>
@@ -62,7 +64,7 @@
 
     <h3>Assessoria</h3>
     <label>Documento da Assessoria (CNPJ) <input id="assessoriaDocumento" name="assessoriaDocumento"></label>
-    <label>Nome da Assessoria <input id="assessoriaNome" name="assessoriaNome"></label>
+    <label>Nome da Assessoria <input id="assessoriaNome" name="assessoriaNome"><span aria-busy="true">outro widget</span><span class="spinner-border" id="assessoriaSpin" hidden></span></label>
 
     <h3>Informações Comerciais e Presença Digital</h3>
     <div id="seguradorasDisplay" tabindex="0" role="combobox">Selecione uma ou mais seguradoras</div>
@@ -225,10 +227,22 @@ $("#btnProximo").addEventListener("click", () => {
 });
 $("#btnAnterior").addEventListener("click", () => mostrar(passo - 1));
 
-$("#assessoriaDocumento").addEventListener("change", async () => {
-  const r = await api("cartao-cnpj", {cnpj: $("#assessoriaDocumento").value.replace(/\D/g, "")});
+// consulta ao completar 14 dígitos (input) e também no change, sem repetir o mesmo valor;
+// qual evento o site real usa não foi confirmado. O aria-busy ao lado do campo é de propósito:
+// indicador alheio, que o robô não pode tomar pelo spinner da consulta
+let assessoriaConsultada = "";
+async function consultarAssessoria() {
+  const cnpj = $("#assessoriaDocumento").value.replace(/\D/g, "");
+  if (cnpj.length !== 14) { assessoriaConsultada = ""; return; }
+  if (cnpj === assessoriaConsultada) return;
+  assessoriaConsultada = cnpj;
+  $("#assessoriaSpin").hidden = false;
+  const r = await api("cartao-cnpj", {cnpj});
+  $("#assessoriaSpin").hidden = true;
   $("#assessoriaNome").value = r.nome || "";
-});
+}
+$("#assessoriaDocumento").addEventListener("input", consultarAssessoria);
+$("#assessoriaDocumento").addEventListener("change", consultarAssessoria);
 
 $("#seguradorasDisplay").addEventListener("click", () => {
   const d = $("#seguradorasDropdown");

@@ -71,6 +71,7 @@ BANCARIO = {
 class Falsa(ThreadingHTTPServer):
     cadastrados: set[str]
     nome_assessoria: str
+    atraso_cartao: float  # segundos até cartao-cnpj da assessoria responder
     chamadas: list[str]
     # depois de "Finalizar" (017j): sucesso, timeout (responde tarde demais) ou erro
     cenario: str
@@ -112,6 +113,9 @@ class Manipulador(SimpleHTTPRequestHandler):
         if rota == "existe-cnpj":
             resposta = {"exists": cnpj in self.server.cadastrados}
         elif rota == "cartao-cnpj":
+            if cnpj == ASSESSORIA:
+                self.server.chamadas.append("cartao-assessoria")
+                time.sleep(self.server.atraso_cartao)
             nome = self.server.nome_assessoria if cnpj == ASSESSORIA else "Nome Ficticio Ltda"
             resposta = {"nome": nome}
         elif rota == "susep-cnpj":
@@ -139,6 +143,7 @@ class Manipulador(SimpleHTTPRequestHandler):
 def falsa() -> Iterator[Falsa]:
     servidor = Falsa(("127.0.0.1", 0), Manipulador)
     servidor.cadastrados, servidor.nome_assessoria, servidor.chamadas = set(), "Assessoria F", []
+    servidor.atraso_cartao = 0.0
     servidor.cenario = "sucesso"
     servidor.susep_invalida = False
     servidor.etapa1_manual, servidor.rotulo_botao = False, ""
@@ -297,6 +302,48 @@ def test_cnpj_ja_cadastrado_para_sem_preencher(
     linha = execucao(owner_engine)
     assert linha["motivo"] == "ja_cadastrado" and linha["previa"] is None
     assert "cartao-cnpj" not in falsa.chamadas and "submit" not in falsa.chamadas
+
+
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
+def test_nome_da_assessoria_lento_com_carregando_passa(
+    disparado: str, falsa: Falsa, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # escala 1:20 de "o nome chega depois de 20 s": a espera simples (1 s) não bastaria
+    monkeypatch.setattr(robo, "ESPERA_NOME_MS", 1000)
+    falsa.atraso_cartao = 2.0
+    assert rodar_navegador(owner_engine, falsa) == "previa_pronta"
+    assert falsa.chamadas.count("cartao-assessoria") == 1  # sem redigitação
+
+
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
+def test_nome_da_assessoria_nunca_chega_redigita_uma_vez(
+    disparado: str, falsa: Falsa, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(robo, "ESPERA_NOME_MS", 1000)
+    # prazo total folgado: o aria-busy alheio ao lado do campo (página falsa) não pode segurar
+    monkeypatch.setattr(robo, "ESPERA_NOME_TOTAL_MS", 60_000)
+    falsa.nome_assessoria = ""
+    inicio = time.monotonic()
+    assert rodar_navegador(owner_engine, falsa) == "revisao_manual"
+    assert time.monotonic() - inicio < 30
+    assert execucao(owner_engine)["motivo"] == "assessoria_nome_vazio"
+    assert falsa.chamadas.count("cartao-assessoria") == 2  # digitou + 1 redigitação
+
+
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
+def test_nome_da_assessoria_respeita_o_prazo_total(
+    disparado: str, falsa: Falsa, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(robo, "ESPERA_NOME_MS", 1000)
+    monkeypatch.setattr(robo, "ESPERA_NOME_TOTAL_MS", 2500)
+    # spinner aceso o tempo todo: sem o prazo, o nome chegaria em 6 s e o preparo passaria
+    falsa.atraso_cartao = 6.0
+    assert rodar_navegador(owner_engine, falsa) == "revisao_manual"
+    assert execucao(owner_engine)["motivo"] == "assessoria_nome_vazio"
+    assert falsa.chamadas.count("cartao-assessoria") == 1  # consulta no ar: não redigita
 
 
 @pytest.mark.navegador
