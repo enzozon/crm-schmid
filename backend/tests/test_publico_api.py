@@ -22,7 +22,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 from starlette.requests import Request
 
-from app.base_corretores import susep
+from app.base_corretores import receita, susep
 from app.main import CorsPorCaminho, app
 from app.publico import cnpj as consulta_cnpj
 from app.publico import rotas, seguranca
@@ -448,6 +448,9 @@ def test_turnstile_producao_confere_hostname_e_action(
     assert portal.get(f"/publico/cnpj/{CNPJ}", headers=TOKEN).status_code == 403
     siteverify.update(hostname=host, action="login")
     assert portal.get(f"/publico/cnpj/{CNPJ}", headers=TOKEN).status_code == 403
+    for estranho in ([host], {"h": host}, None, 1):  # fora do formato: recusa, não 500
+        siteverify.update(hostname=estranho, action="cnpj")
+        assert portal.get(f"/publico/cnpj/{CNPJ}", headers=TOKEN).status_code == 403
     for host in ("tschmid.com.br", "www.tschmid.com.br", "hero.tschmid.com.br"):
         siteverify.update(hostname=host, action="cnpj")
         assert portal.get(f"/publico/cnpj/{CNPJ}", headers=TOKEN).status_code == 200
@@ -476,6 +479,56 @@ def test_siteverify_fora_do_formato_503(
     r = portal.get(f"/publico/cnpj/{CNPJ}", headers=TOKEN)
     assert (r.status_code, r.json()) == (503, {"detail": "verificacao_indisponivel"})
     assert consulta == []
+
+
+def _cf(sucesso: bool, *codigos: str) -> bytes:
+    return json.dumps({"success": sucesso, "error-codes": list(codigos)}).encode()
+
+
+INDISPONIVEL = (503, "verificacao_indisponivel")
+FALHOU = (403, "verificacao_falhou")
+
+
+@pytest.mark.parametrize(
+    ("status", "corpo", "esperado"),
+    [
+        (400, _cf(False, "invalid-input-secret"), INDISPONIVEL),
+        (400, _cf(False, "missing-input-secret"), INDISPONIVEL),
+        (400, _cf(False, "timeout-or-duplicate"), FALHOU),
+        (200, _cf(False, "invalid-input-response"), FALHOU),
+        (500, _cf(False), INDISPONIVEL),
+        (400, b"<html>Bad Request</html>", INDISPONIVEL),
+        # fora do 200 nunca aprova, mesmo com success:true
+        (400, _cf(True), FALHOU),
+        (403, _cf(True), INDISPONIVEL),
+        (429, _cf(True), INDISPONIVEL),
+        (204, b"", INDISPONIVEL),
+    ],
+)
+def test_siteverify_status_e_error_codes(
+    portal: TestClient,
+    consulta: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    status: int,
+    corpo: bytes,
+    esperado: tuple[int, str],
+) -> None:
+    """Só 200 dá veredito; 400 + JSON: token ruim = 403, segredo recusado = 503 com log;
+    qualquer outro status ou corpo = 503 (fechado)."""
+
+    def post(_self: httpx.Client, url: str, **_kw: object) -> httpx.Response:
+        return httpx.Response(status, content=corpo, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx.Client, "post", post)
+    with caplog.at_level(logging.ERROR, logger="app.publico.seguranca"):
+        r = portal.get(f"/publico/cnpj/{CNPJ}", headers=TOKEN)
+    assert (r.status_code, r.json()) == (esperado[0], {"detail": esperado[1]})
+    assert consulta == []
+    if b"-input-secret" in corpo:
+        assert "TURNSTILE_SECRET_KEY recusada" in caplog.text
+    assert TOKEN["X-Turnstile-Token"] not in caplog.text
+    assert "1x0000000000000000000000000000000AA" not in caplog.text
 
 
 def test_turnstile_envia_segredo_token_e_ip(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -512,7 +565,7 @@ def test_projecao_brasilapi_e_receitaws() -> None:
 
 
 def test_consulta_distingue_susep_ausente_de_falha(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(consulta_cnpj, "_receita", lambda _c: ("falha", None))
+    monkeypatch.setattr(consulta_cnpj, "_receita", lambda _c, _l: ("falha", None))
     monkeypatch.setattr(consulta_cnpj, "_susep", lambda _c, _l: None)
     assert consulta_cnpj.consultar(CNPJ) == consulta_cnpj.CnpjSaida(
         receita="falha", susep="ausente"
@@ -520,7 +573,7 @@ def test_consulta_distingue_susep_ausente_de_falha(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(consulta_cnpj, "_susep", lambda _c, _l: "falha")
     saida = consulta_cnpj.consultar(CNPJ)
     assert saida is not None and saida.susep == "falha"
-    monkeypatch.setattr(consulta_cnpj, "_receita", lambda _c: ("ok", {"razao_social": "F"}))
+    monkeypatch.setattr(consulta_cnpj, "_receita", lambda _c, _l: ("ok", {"razao_social": "F"}))
     monkeypatch.setattr(consulta_cnpj, "_susep", lambda _c, _l: ("123456", "ATIVO"))
     saida = consulta_cnpj.consultar(CNPJ)
     assert saida is not None
@@ -558,7 +611,7 @@ def test_falha_de_cache_nao_derruba_nem_loga_cnpj(
     bloqueio.write_text("")
     monkeypatch.setattr(consulta_cnpj, "CACHE_SUSEP", bloqueio / "cache")  # mkdir falha
     monkeypatch.setattr(susep, "_buscar", lambda *_a: SUSEP_RESPOSTA)
-    monkeypatch.setattr(consulta_cnpj, "_receita", lambda _c: ("ok", {"razao_social": "F"}))
+    monkeypatch.setattr(consulta_cnpj, "_receita", lambda _c, _l: ("ok", {"razao_social": "F"}))
     with caplog.at_level(logging.DEBUG):
         saida = consulta_cnpj.consultar(CNPJ)
     assert saida is not None and (saida.receita, saida.susep) == ("ok", "ok")
@@ -572,7 +625,7 @@ def test_erro_inesperado_na_susep_mantem_a_receita(
         raise RuntimeError(cnpj)
 
     monkeypatch.setattr(consulta_cnpj, "_susep", explode)
-    monkeypatch.setattr(consulta_cnpj, "_receita", lambda _c: ("ok", {"razao_social": "F"}))
+    monkeypatch.setattr(consulta_cnpj, "_receita", lambda _c, _l: ("ok", {"razao_social": "F"}))
     with caplog.at_level(logging.DEBUG):
         saida = consulta_cnpj.consultar(CNPJ)
     assert saida is not None and (saida.receita, saida.razao_social) == ("ok", "F")
@@ -583,7 +636,7 @@ def test_timeout_segura_a_vaga_ate_o_fim(monkeypatch: pytest.MonkeyPatch) -> Non
     """Estourado o orçamento a resposta sai, mas a vaga só volta quando o trabalho acaba."""
     solta = threading.Event()
 
-    def lenta(_c: str) -> tuple[str, None]:
+    def lenta(_c: str, _l: float) -> tuple[str, None]:
         solta.wait(5)
         return "falha", None
 
@@ -604,9 +657,87 @@ def test_timeout_segura_a_vaga_ate_o_fim(monkeypatch: pytest.MonkeyPatch) -> Non
             consulta_cnpj._vagas.release()
             break
         time.sleep(0.02)
-    monkeypatch.setattr(consulta_cnpj, "_receita", lambda _c: ("ok", {"razao_social": "F"}))
+    monkeypatch.setattr(consulta_cnpj, "_receita", lambda _c, _l: ("ok", {"razao_social": "F"}))
     saida = consulta_cnpj.consultar(CNPJ)
     assert saida is not None and saida.receita == "ok"
+
+
+def test_consulta_pendurada_perde_a_vaga_no_prazo(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """#233: trabalho que nunca termina não prende a vaga para sempre."""
+    solta = threading.Event()
+
+    def pendura(_c: str, _l: float) -> tuple[str, None]:
+        solta.wait(10)
+        return "falha", None
+
+    monkeypatch.setattr(consulta_cnpj, "ORCAMENTO", 0.05)
+    monkeypatch.setattr(consulta_cnpj, "PRAZO_VAGA", 0.3)
+    monkeypatch.setattr(consulta_cnpj, "_receita", pendura)
+    monkeypatch.setattr(consulta_cnpj, "_susep", lambda _c, _l: None)
+    try:
+        with caplog.at_level(logging.WARNING):
+            for _ in range(2):
+                assert consulta_cnpj.consultar(CNPJ) is not None
+            assert consulta_cnpj.consultar(CNPJ) is None  # vagas tomadas: 503
+            time.sleep(0.5)
+            monkeypatch.setattr(
+                consulta_cnpj, "_receita", lambda _c, _l: ("ok", {"razao_social": "F"})
+            )
+            saida = consulta_cnpj.consultar(CNPJ)
+        assert saida is not None and saida.receita == "ok"
+        assert "vaga liberada" in caplog.text and CNPJ not in caplog.text
+    finally:
+        solta.set()
+
+
+def test_cliente_corta_o_pedido_no_orcamento() -> None:
+    """Timeout de cada GET = min(TIMEOUT_HTTP, o que resta); sem prazo, nem envia."""
+    vistos: list[dict[str, float]] = []
+
+    def responder(pedido: httpx.Request) -> httpx.Response:
+        vistos.append(pedido.extensions["timeout"])
+        return httpx.Response(200, json={})
+
+    with consulta_cnpj._cliente(time.monotonic() + 1.5) as c:
+        c._transport = httpx.MockTransport(responder)
+        c.get("https://exemplo.invalid/")
+    assert 0 < vistos[0]["read"] <= 1.5 < consulta_cnpj.TIMEOUT_HTTP
+    with consulta_cnpj._cliente(time.monotonic() - 1) as c:
+        c._transport = httpx.MockTransport(responder)
+        with pytest.raises(consulta_cnpj._Estourou):
+            c.get("https://exemplo.invalid/")
+    assert len(vistos) == 1
+
+
+def test_cliente_usa_ipv4() -> None:
+    with consulta_cnpj._cliente(time.monotonic() + 1) as c:
+        transporte = c._transport
+        assert isinstance(transporte, httpx.HTTPTransport)
+        assert transporte._pool._local_address == "0.0.0.0"
+
+
+def test_log_do_httpx_nao_traz_o_cnpj(caplog: pytest.LogCaptureFixture) -> None:
+    urls = [
+        receita.BRASILAPI.format(CNPJ),
+        receita.RECEITAWS.format(CNPJ),
+        f"{susep.URL}?cpfCnpj={CNPJ}&page=1",
+    ]
+    with (
+        caplog.at_level(logging.DEBUG, logger="httpx"),  # o app deixa o httpx em WARNING
+        consulta_cnpj._cliente(time.monotonic() + 5) as c,
+    ):
+        c._transport = httpx.MockTransport(lambda _p: httpx.Response(200, json={}))
+        for url in urls:
+            c.get(url)
+    assert caplog.text.count("[mascarado]") == len(urls)
+    assert CNPJ not in caplog.text
+    for url in urls:  # o filtro desta consulta, sem depender do de base_corretores.rotas
+        reg = logging.LogRecord(
+            "httpx", logging.INFO, "", 0, "%s %s", ("GET", httpx.URL(url)), None
+        )
+        assert consulta_cnpj._ocultar_cnpj(reg) and CNPJ not in reg.getMessage()
 
 
 # --- papel da conexão ---

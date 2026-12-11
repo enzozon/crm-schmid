@@ -19,6 +19,8 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError, ProgrammingError
 
@@ -74,6 +76,9 @@ class Falsa(ThreadingHTTPServer):
     cenario: str
     # SUSEP recusa o documento: o site não abre sessão nem vai para a etapa 2
     susep_invalida: bool
+    # layout de 10/12: o site para na etapa 1 e só abre a 2 no "Próximo"
+    etapa1_manual: bool | str  # True ou "desativado"
+    rotulo_botao: str
 
 
 class Manipulador(SimpleHTTPRequestHandler):
@@ -97,6 +102,12 @@ class Manipulador(SimpleHTTPRequestHandler):
         rota = self.path.rsplit("/", 1)[-1]
         self.server.chamadas.append(rota)
         cnpj = corpo.get("cnpj", "")
+        if rota == "existe-cnpj" and self.server.cenario == "consulta_cai":
+            self.close_connection = True  # sem resposta: o navegador vê net::ERR_*
+            return
+        if rota == "existe-cnpj" and self.server.cenario == "consulta_503":
+            self.send_error(503)
+            return
         resposta: dict[str, Any] = {"ok": True}
         if rota == "existe-cnpj":
             resposta = {"exists": cnpj in self.server.cadastrados}
@@ -104,7 +115,12 @@ class Manipulador(SimpleHTTPRequestHandler):
             nome = self.server.nome_assessoria if cnpj == ASSESSORIA else "Nome Ficticio Ltda"
             resposta = {"nome": nome}
         elif rota == "susep-cnpj":
-            resposta = {"susep": "FICT-0001", "invalido": self.server.susep_invalida}
+            resposta = {
+                "susep": "FICT-0001",
+                "invalido": self.server.susep_invalida,
+                "manual": self.server.etapa1_manual,
+                "rotulo": self.server.rotulo_botao,
+            }
         elif rota == "submit":
             if self.server.cenario == "timeout":
                 time.sleep(3)
@@ -125,6 +141,7 @@ def falsa() -> Iterator[Falsa]:
     servidor.cadastrados, servidor.nome_assessoria, servidor.chamadas = set(), "Assessoria F", []
     servidor.cenario = "sucesso"
     servidor.susep_invalida = False
+    servidor.etapa1_manual, servidor.rotulo_botao = False, ""
     fio = threading.Thread(target=servidor.serve_forever, daemon=True)
     fio.start()
     yield servidor
@@ -295,6 +312,43 @@ def test_nome_da_assessoria_vazio_vai_para_revisao(
 
 @pytest.mark.navegador
 @pytest.mark.usefixtures("chromium")
+def test_etapa1_com_proximo_manual_avanca(
+    disparado: str, falsa: Falsa, owner_engine: Engine
+) -> None:
+    falsa.etapa1_manual = True
+    assert rodar_navegador(owner_engine, falsa) == "previa_pronta"
+    assert "submit" not in falsa.chamadas
+    assert falsa.chamadas.count("proximo-manual") == 1  # exatamente um clique, no montarEtapa2
+
+
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
+def test_etapa1_proximo_desativado_vai_para_revisao(
+    disparado: str, falsa: Falsa, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(robo, "TIMEOUT_MS", 1500)
+    monkeypatch.setattr(robo, "ESPERA_ETAPA2_MS", 1500)
+    falsa.etapa1_manual = "desativado"
+    assert rodar_navegador(owner_engine, falsa) == "revisao_manual"
+    assert execucao(owner_engine)["motivo"] == "segunda_etapa_nao_abriu"
+    assert "proximo-manual" not in falsa.chamadas
+
+
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
+def test_etapa1_botao_com_outro_texto_nao_clica(
+    disparado: str, falsa: Falsa, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(robo, "ESPERA_GRACA_MS", 500)
+    falsa.etapa1_manual = True
+    falsa.rotulo_botao = "Confirmar envio"
+    assert rodar_navegador(owner_engine, falsa) == "revisao_manual"
+    assert execucao(owner_engine)["motivo"] == "botao_inesperado"
+    assert "proximo-manual" not in falsa.chamadas and "submit" not in falsa.chamadas
+
+
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
 def test_sem_etapa2_automatica_vai_para_revisao(
     disparado: str, falsa: Falsa, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -346,6 +400,43 @@ def test_falhas_tecnicas_no_preparo(
     pasta = sem_espera / str(linha["id"])
     assert (pasta / "trace.zip").is_file() and (pasta / "tela.png").is_file()
     assert pasta.stat().st_mode & 0o777 == 0o700
+
+
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
+def test_erro_de_rede_na_consulta_do_documento_e_site_fora(
+    disparado: str, falsa: Falsa, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(robo, "TENTATIVAS_CONSULTA", 1)
+    monkeypatch.setattr(robo, "ESPERA_ETAPA2_MS", 1500)
+    falsa.cenario = "consulta_cai"
+    assert rodar_navegador(owner_engine, falsa) == "revisao_manual"
+    assert execucao(owner_engine)["motivo"] == "site_fora"  # não modo_incerto
+
+
+# mensagens no formato do Playwright, só para o classificador (nenhuma sai da API)
+ERROS_DE_PAGINA = {
+    "seletor": PlaywrightTimeout(
+        'Timeout 1500ms exceeded.\nCall log:\n  - waiting for locator("#btnNovo")\n'
+    ),
+    "timeout": PlaywrightTimeout(
+        'Timeout 1500ms exceeded.\nCall log:\n  - waiting for locator("#btnProximo")\n'
+        '  - locator resolved to <button id="btnProximo" disabled>\n'
+    ),
+    "site_fora": PlaywrightError("net::ERR_CONNECTION_REFUSED at http://127.0.0.1/"),
+    "tela": PlaywrightError("Error: Element is not an <input>, <textarea> or <select> element"),
+}
+
+
+@pytest.mark.parametrize("codigo", list(ERROS_DE_PAGINA))
+def test_processar_um_classifica_erro_de_pagina(
+    disparado: str, owner_engine: Engine, codigo: str
+) -> None:
+    def quebra(_: dict[str, Any]) -> list[dict[str, Any]]:
+        raise ERROS_DE_PAGINA[codigo]
+
+    assert robo.processar_um(owner_engine, quebra) == "revisao_manual"
+    assert execucao(owner_engine)["motivo"] == codigo
 
 
 @pytest.mark.navegador
@@ -652,8 +743,6 @@ def test_retentativa_refaz_so_falha_transitoria() -> None:
 
 
 def test_erro_de_rede_do_playwright_e_transitorio() -> None:
-    from playwright.sync_api import Error as PlaywrightError
-
     chamadas: list[int] = []
 
     def tentar(n: int) -> list[dict[str, Any]]:

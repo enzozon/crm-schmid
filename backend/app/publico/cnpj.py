@@ -11,7 +11,7 @@ import time
 from collections import OrderedDict
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
-from threading import BoundedSemaphore, Lock
+from threading import BoundedSemaphore, Lock, Timer
 from typing import Any, Literal
 
 import httpx
@@ -22,6 +22,7 @@ from app.base_corretores.rotas import _reservar_receitaws
 
 ORCAMENTO = 5.0
 TIMEOUT_HTTP = 2.0
+PRAZO_VAGA = 3 * ORCAMENTO  # trabalho pendurado além disso perde a vaga (thread abandonado)
 TTL = 24 * 60 * 60
 LIMITE_CACHE = 1024
 CACHE_SUSEP = Path.home() / ".cache" / "crm" / "publico-susep"
@@ -48,17 +49,30 @@ class CnpjSaida(BaseModel):
     susep_situacao: str | None = None
 
 
-def _ocultar_susep(registro: logging.LogRecord) -> bool:
+_MASCARAS = (
+    (susep.URL, susep.URL + "?[mascarado]"),
+    (receita.BRASILAPI.split("{")[0], receita.BRASILAPI.format("[mascarado]")),
+    (receita.RECEITAWS.split("{")[0], receita.RECEITAWS.format("[mascarado]")),
+)
+
+
+def _ocultar_cnpj(registro: logging.LogRecord) -> bool:
     args = registro.args
     if isinstance(args, tuple) and len(args) > 1 and isinstance(args[1], httpx.URL):
-        if str(args[1]).startswith(susep.URL):
-            registro.args = (args[0], susep.URL + "?[mascarado]", *args[2:])
+        url = str(args[1])
+        for prefixo, mascara in _MASCARAS:
+            if url.startswith(prefixo):
+                registro.args = (args[0], mascara, *args[2:])
+                break
     return True
 
 
-logging.getLogger("httpx").addFilter(_ocultar_susep)
+logging.getLogger("httpx").addFilter(_ocultar_cnpj)
+_log = logging.getLogger(__name__)
 
-_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="publico-cnpj")
+# shortcut: folga para 2 pares de threads abandonados (PRAZO_VAGA); se houver mais, a fila cresce
+# e as consultas dão "falha" até eles terminarem. Se acontecer, contar os abandonados.
+_pool = ThreadPoolExecutor(max_workers=2 * 2 + 4, thread_name_prefix="publico-cnpj")
 _vagas = BoundedSemaphore(2)  # consultas em andamento (até o fim real); cheio -> 503
 _lock = Lock()
 _cache: OrderedDict[str, tuple[float, CnpjSaida]] = OrderedDict()
@@ -93,10 +107,31 @@ def _projetar(d: dict[str, Any]) -> tuple[str | None, Endereco]:
     )
 
 
+class _Estourou(Exception):
+    pass
+
+
+def _cliente(limite: float) -> httpx.Client:
+    """IPv4 (o servidor não tem rota IPv6) e timeout de cada pedido = min(TIMEOUT_HTTP, o que
+    resta do orçamento): o prazo vale para o total, não só por operação."""
+
+    def prazo(pedido: httpx.Request) -> None:
+        resta = limite - time.monotonic()
+        if resta <= 0:
+            raise _Estourou
+        pedido.extensions["timeout"] = httpx.Timeout(min(TIMEOUT_HTTP, resta)).as_dict()
+
+    return httpx.Client(
+        transport=httpx.HTTPTransport(local_address="0.0.0.0"),  # sem retries: não passa pelo prazo
+        headers={"User-Agent": receita.USER_AGENT},
+        event_hooks={"request": [prazo]},
+    )
+
+
 def _buscar(cliente: httpx.Client, url: str) -> tuple[dict[str, Any] | None, bool]:
     """(dados, ausente): 404 da BrasilAPI ou 'não encontrado' da ReceitaWS = ausente."""
     try:
-        r = cliente.get(url, timeout=TIMEOUT_HTTP)
+        r = cliente.get(url)
         if r.status_code == 404:
             return None, True
         if r.status_code != 200:
@@ -110,19 +145,18 @@ def _buscar(cliente: httpx.Client, url: str) -> tuple[dict[str, Any] | None, boo
     return None, ausente
 
 
-def _receita(cnpj: str) -> tuple[Situacao, dict[str, Any] | None]:
-    with receita.cliente_http() as cliente:
-        d, ausente = _buscar(cliente, receita.BRASILAPI.format(cnpj))
-        if d is None and _reservar_receitaws():
-            d, ausente_reserva = _buscar(cliente, receita.RECEITAWS.format(cnpj))
-            ausente = ausente or ausente_reserva
+def _receita(cnpj: str, limite: float) -> tuple[Situacao, dict[str, Any] | None]:
+    with _cliente(limite) as cliente:
+        try:
+            d, ausente = _buscar(cliente, receita.BRASILAPI.format(cnpj))
+            if d is None and _reservar_receitaws():
+                d, ausente_reserva = _buscar(cliente, receita.RECEITAWS.format(cnpj))
+                ausente = ausente or ausente_reserva
+        except _Estourou:
+            return "falha", None
     if d is not None:
         return "ok", d
     return ("ausente" if ausente else "falha"), None
-
-
-class _Estourou(Exception):
-    pass
 
 
 SusepMinimo = tuple[str, str] | None  # (código, situação) ou ausente
@@ -168,7 +202,7 @@ def _susep(cnpj: str, limite: float) -> SusepMinimo | Literal["falha"]:
             raise _Estourou
         time.sleep(segundos)
 
-    with httpx.Client(timeout=TIMEOUT_HTTP, headers={"User-Agent": receita.USER_AGENT}) as c:
+    with _cliente(limite) as c:
         try:
             dados = susep._buscar(cnpj, c, dormir)
         except _Estourou:
@@ -183,15 +217,33 @@ def _susep(cnpj: str, limite: float) -> SusepMinimo | Literal["falha"]:
 
 def _devolver_vaga_ao_fim(*futuros: Future[Any]) -> None:
     """A vaga só volta quando o trabalho termina de fato, não no fim do orçamento: o trabalho
-    pendente fica limitado às vagas, mesmo com a resposta já enviada."""
+    pendente fica limitado às vagas, mesmo com a resposta já enviada. Passado PRAZO_VAGA, a vaga
+    volta mesmo assim e o thread fica abandonado: uma consulta pendurada não prende a vaga."""
     restantes = [len(futuros)]
     trava = Lock()
+
+    def devolver() -> bool:
+        with trava:
+            if restantes[0] <= 0:
+                return False
+            restantes[0] = 0
+        _vagas.release()
+        return True
+
+    def estourou() -> None:
+        if devolver():  # sem o CNPJ no log
+            _log.warning("consulta de CNPJ passou do prazo; vaga liberada, thread abandonado")
+
+    relogio = Timer(PRAZO_VAGA, estourou)
+    relogio.daemon = True
+    relogio.start()
 
     def terminou(_f: Future[Any]) -> None:
         with trava:
             restantes[0] -= 1
             fim = restantes[0] == 0
         if fim:
+            relogio.cancel()
             _vagas.release()
 
     for f in futuros:
@@ -217,7 +269,7 @@ def consultar(cnpj: str) -> CnpjSaida | None:
         return None
     limite = time.monotonic() + ORCAMENTO
     try:
-        f_receita = _pool.submit(_receita, cnpj)
+        f_receita = _pool.submit(_receita, cnpj, limite)
     except BaseException:
         _vagas.release()
         raise

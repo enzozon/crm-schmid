@@ -8,7 +8,7 @@ import { formatarCnpj } from '../../utils/documentos';
 import { SeguradoraLogoBox } from '../../components/baseCorretores/SeguradoraHeader';
 import { MOTIVOS_RECUSA, MudarStatusDialog } from '../../components/cadastros/dialogos';
 import {
-  CadastrosSubnav, STATUS_LABEL, STATUS_ORDEM, StatusBadge, transicoes,
+  CadastrosSubnav, STATUS_LABEL, StatusBadge, transicoes,
 } from '../../components/cadastros/status';
 import '../../components/cadastros/cadastros.css';
 import './acompanhamento.css';
@@ -19,7 +19,7 @@ import { obterMarcaSeguradora } from '../../utils/seguradoras';
 import {
   lerDashboardCadastro, listarAcompanhamento, obterPedido, POR_PAGINA,
   type Acompanhamento, type CelulaAcompanhamento, type DashboardCadastro,
-  type FiltrosAcompanhamento, type LinhaAcompanhamento, type ParDetalhado, type StatusPar,
+  type FiltrosAcompanhamento, type GrupoStatus, type LinhaAcompanhamento, type ParDetalhado, type StatusPar,
 } from './api';
 import { RoboExcelsior } from './RoboExcelsior';
 
@@ -32,7 +32,7 @@ const PERCENTUAL = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFra
 const DATA_BRASIL = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' });
 
 /** Os 10 status do par agrupados nas 6 categorias visuais do protótipo (+ vazio). */
-type Grupo = 'concluido' | 'enviado' | 'em_analise' | 'pendente' | 'recusado' | 'cancelado' | 'vazio';
+type Grupo = GrupoStatus | 'vazio';
 const GRUPO_DO_STATUS: Record<StatusPar, Grupo> = {
   pendente: 'pendente', solicitado: 'pendente', documentacao_incompleta: 'pendente',
   em_analise: 'em_analise', pronto_para_envio: 'em_analise',
@@ -346,9 +346,9 @@ function Celula({ linha, seguradora, visao }: { linha: LinhaAcompanhamento; segu
   }
   const grupo = GRUPO_DO_STATUS[celula.status];
   const parado = estaParado(celula, diasParado);
-  const filtroAtivo = Boolean(filtros.seguradora || filtros.status || filtros.dias_parado);
+  const filtroAtivo = Boolean(filtros.seguradora || filtros.grupo || filtros.dias_parado);
   const combina = (!filtros.seguradora || filtros.seguradora === seguradora)
-    && (!filtros.status || filtros.status === celula.status)
+    && (!filtros.grupo || filtros.grupo === grupo)
     && (!filtros.dias_parado || parado);
   const classes = ['acomp-celula', `st-${grupo}`, parado && 'is-parado',
     selecao?.celula.par_id === celula.par_id && 'is-selecionada', filtroAtivo && !combina && 'is-esmaecida']
@@ -631,7 +631,7 @@ export function CadastrosAcompanhamentoPage() {
   const contagens = Object.fromEntries(GRUPOS.map((grupo) => [grupo, 0])) as Record<Grupo, number>;
   for (const item of dados?.totais_por_seguradora ?? []) contagens[GRUPO_DO_STATUS[item.status]] += item.total;
   if (dados) contagens.vazio = Math.max(0, dados.total * n - GRUPOS.reduce((soma, grupo) => soma + contagens[grupo], 0));
-  const temFiltro = Boolean(busca || filtros.q || filtros.seguradora || filtros.status || filtros.comercial
+  const temFiltro = Boolean(busca || filtros.q || filtros.seguradora || filtros.grupo || filtros.comercial
     || soParados || periodo !== PERIODO_PADRAO);
   const visao = dados && { dados, filtros, diasParado: filtros.dias_parado ?? diasParado, selecao, selecionar: setSelecao };
 
@@ -669,10 +669,10 @@ export function CadastrosAcompanhamentoPage() {
             </div>
             <div className="acomp-campo">
               <label className="acomp-rotulo" htmlFor="acomp-status">Status do par</label>
-              <select id="acomp-status" className="select" value={filtros.status ?? ''}
-                onChange={(e) => filtrar({ status: (e.target.value || undefined) as StatusPar | undefined })}>
+              <select id="acomp-status" className="select" value={filtros.grupo ?? ''}
+                onChange={(e) => filtrar({ grupo: (e.target.value || undefined) as GrupoStatus | undefined })}>
                 <option value="">Todos os status</option>
-                {STATUS_ORDEM.map((status) => <option key={status} value={status}>{STATUS_LABEL[status]}</option>)}
+                {GRUPOS.filter((grupo) => grupo !== 'vazio').map((grupo) => <option key={grupo} value={grupo}>{GRUPO_META[grupo].label}</option>)}
               </select>
             </div>
             {podeEditar && (
@@ -726,12 +726,10 @@ export function CadastrosAcompanhamentoPage() {
                   const meta = GRUPO_META[grupo];
                   const conteudo = <>{meta.icone}<span>{meta.label}</span><span className="acomp-legenda-qtd">({contagens[grupo]})</span></>;
                   if (grupo === 'vazio') return <span key={grupo} className="acomp-legenda-chip st-vazio">{conteudo}</span>;
-                  // shortcut: a legenda filtra pelo status principal do grupo; os demais do grupo ficam no select.
-                  const status = grupo as StatusPar;
                   return (
                     <button key={grupo} type="button" className={`acomp-legenda-chip st-${grupo}`}
-                      aria-pressed={filtros.status === status} title={`Filtrar por ${meta.label}`}
-                      onClick={() => filtrar({ status: filtros.status === status ? undefined : status })}>
+                      aria-pressed={filtros.grupo === grupo} title={`Filtrar por ${meta.label}`}
+                      onClick={() => filtrar({ grupo: filtros.grupo === grupo ? undefined : grupo })}>
                       {conteudo}
                     </button>
                   );

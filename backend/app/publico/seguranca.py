@@ -1,6 +1,7 @@
 """IP confiável, limites por janela e Turnstile do portal público (spec 017e)."""
 
 import ipaddress
+import logging
 import time
 from collections import deque
 from threading import Lock
@@ -14,6 +15,9 @@ from app.publico.config import get_publico_settings
 
 SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
 CABECALHO_TURNSTILE = "x-turnstile-token"
+# a Cloudflare responde 400 com estes códigos quando o segredo do servidor é inválido
+SEGREDO_RECUSADO = frozenset({"invalid-input-secret", "missing-input-secret"})
+_log = logging.getLogger(__name__)
 
 
 def ip_publico(request: Request) -> str:
@@ -77,10 +81,14 @@ def exigir(limite: Limite, chave: str) -> None:
 def _siteverify(dados: dict[str, str]) -> dict[str, Any]:
     with httpx.Client(timeout=5.0) as cliente:
         resposta = cliente.post(SITEVERIFY, data=dados)
-        resposta.raise_for_status()
+        # 200 = veredito; 400 só para ler os error-codes (nunca aprova); o resto vira 503
+        if resposta.status_code not in (200, 400):
+            raise ValueError("siteverify com status inesperado")
         corpo = resposta.json()
     if not isinstance(corpo, dict):
         raise ValueError("siteverify fora do formato")  # vira 503 (fechado), não 500
+    if resposta.status_code != 200:
+        corpo["success"] = False
     return corpo
 
 
@@ -96,11 +104,18 @@ def validar_turnstile(request: Request, acao: str, ip: str) -> None:
         raise HTTPException(403, detail="verificacao_falhou")
     try:
         r = _siteverify({"secret": segredo, "response": token, "remoteip": ip})
-    except (httpx.HTTPError, ValueError):
+    except (httpx.HTTPError, ValueError) as erro:
+        _log.error("siteverify do Turnstile indisponível: %s", type(erro).__name__)
         raise HTTPException(503, detail="verificacao_indisponivel") from None
+    codigos = r.get("error-codes")
+    if isinstance(codigos, list) and SEGREDO_RECUSADO.intersection(map(str, codigos)):
+        # erro de configuração, não do visitante: 503 e log (só os códigos, nunca o segredo)
+        _log.error("TURNSTILE_SECRET_KEY recusada pela Cloudflare: %s", sorted(map(str, codigos)))
+        raise HTTPException(503, detail="verificacao_indisponivel")
     ok = r.get("success") is True
     if ok and config.producao:
         hosts = {urlsplit(o).hostname for o in config.origens}
-        ok = r.get("hostname") in hosts and r.get("action") == acao
+        h = r.get("hostname")
+        ok = isinstance(h, str) and h in hosts and r.get("action") == acao
     if not ok:
         raise HTTPException(403, detail="verificacao_falhou")

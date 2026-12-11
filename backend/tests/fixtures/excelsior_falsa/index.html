@@ -193,6 +193,17 @@ $("#documento").addEventListener("change", async () => {
   if (susep.invalido) return;  // SUSEP recusou: fica na etapa 1, sem sessão
   // como o site real: documento validado abre sessão e mostra "Sair" também no cadastro novo
   $("#btnSair").classList.remove("oculto");
+  if (susep.manual) {  // layout de 10/12: fica na etapa 1 e só avança no "Próximo"
+    $("#btnProximo").disabled = susep.manual === "desativado";
+    if (susep.rotulo) $("#btnProximo").textContent = susep.rotulo;
+    $("#btnProximo").addEventListener("click", () => {
+      api("proximo-manual");  // conta os cliques que de fato abrem a etapa 2
+      montarEtapa2();
+    }, {once: true});
+    return;
+  }
+  montarEtapa2();
+  function montarEtapa2() {
   $("#camposDinamicos").innerHTML =
     '<label>Razão Social * <input id="razaoSocial" name="razaoSocial" readonly></label>' +
     '<label>SUSEP * <input id="susep" name="susep" readonly></label>' +
@@ -205,6 +216,7 @@ $("#documento").addEventListener("change", async () => {
   // quando a etapa estiver válida (updateNavigationButtons)
   mostrar(2);
   $("#btnProximo").disabled = !etapaValida(2);
+  }
 });
 document.addEventListener("change", () => { if (passo === 2) $("#btnProximo").disabled = !etapaValida(2); });
 document.addEventListener("input", () => { if (passo === 2) $("#btnProximo").disabled = !etapaValida(2); });
