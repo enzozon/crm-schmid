@@ -270,6 +270,22 @@ def test_pre_clique_classifica_erro_de_pagina(
     assert site.cliques == 0
 
 
+@pytest.mark.parametrize("codigo", list(ERROS_DE_PAGINA))
+def test_pos_clique_e_sempre_indeterminado(
+    confirmada: str, owner_engine: Engine, codigo: str
+) -> None:
+    def quebra() -> str:
+        raise ERROS_DE_PAGINA[codigo]
+
+    site = Site(owner_engine, quebra)
+    assert finalizar.processar_um(owner_engine, site) == "envio_indeterminado"
+    linha = exec_final(owner_engine)
+    assert (linha["situacao"], linha["motivo"]) == ("envio_indeterminado", "erro_pos_clique")
+    assert status_par(owner_engine, confirmada)[0] == "envio_indeterminado"
+    assert finalizar.processar_um(owner_engine, site) is None  # sem nova tentativa
+    assert site.cliques == 1
+
+
 @pytest.mark.navegador
 @pytest.mark.usefixtures("chromium")
 def test_canario_na_pagina_falsa_nao_envia_nada(
