@@ -98,14 +98,16 @@ export function ColetaBradesco() {
   };
 
   return (
-    <section className="surface-card" aria-labelledby="metas-coleta">
-      <h2 className="surface-card-title" id="metas-coleta">
-        Coleta Bradesco
-      </h2>
-      <p className="surface-card-desc">
-        Uma linha por importação do BI. Pendência resolvida some da fila, mas a
-        observação fica na auditoria.
-      </p>
+    <section className="surface-card mp-card" aria-labelledby="metas-coleta">
+      <div>
+        <h2 className="mp-card-title" id="metas-coleta">
+          Coleta Bradesco
+        </h2>
+        <p className="surface-card-desc">
+          Uma linha por importação do BI. Pendência resolvida some da fila, mas a
+          observação fica na auditoria.
+        </p>
+      </div>
       {falha ? (
         <p className="field-error" role="alert">
           Não foi possível carregar a coleta.
@@ -113,9 +115,9 @@ export function ColetaBradesco() {
       ) : itens === null ? (
         <p className="surface-card-desc">Carregando…</p>
       ) : itens.length === 0 ? (
-        <p className="surface-card-desc">Nenhuma leitura da coleta.</p>
+        <p className="mp-vazio">Nenhuma leitura da coleta.</p>
       ) : (
-        <div className="table-scroll">
+        <div className="table-scroll mp-tabela">
           <table className="data-table">
             <thead>
               <tr>

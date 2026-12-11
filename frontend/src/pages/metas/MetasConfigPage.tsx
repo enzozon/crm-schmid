@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
 import { ApiError } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
-import { IconAlert } from '../../components/Icons';
+import { IconAlert, IconPlus, IconShield } from '../../components/Icons';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { useRouter } from '../../router';
 import {
@@ -15,6 +15,7 @@ import {
   type VigenciaNova,
 } from './api';
 import { ColetaBradesco } from './ColetaBradesco';
+import { Carregando, EstadoVazio } from './ui';
 
 const CHAVES: { chave: ChaveData; rotulo: string }[] = [
   { chave: 'inicio_programa', rotulo: 'Início do programa' },
@@ -103,17 +104,22 @@ export function MetasConfigPage() {
       </div>
 
       {aviso ? (
-        <div className={aviso.tipo === 'ok' ? 'alert alert-success' : 'alert alert-error'} role="alert">
+        <div
+          className={aviso.tipo === 'ok' ? 'alert alert-success' : 'alert alert-error'}
+          role="alert"
+          style={{ marginBottom: 16 }}
+        >
           {aviso.tipo === 'erro' ? IconAlert : null}
           <span>{aviso.texto}</span>
         </div>
       ) : null}
 
       {estado === 'sem-acesso' ? (
-        <div className="empty-state">
-          <h2 className="empty-title">Só o editor de metas e ponto</h2>
-          <p className="empty-desc">Esta configuração é restrita ao editor de metas e ponto.</p>
-        </div>
+        <EstadoVazio
+          icone={IconShield}
+          titulo="Só o editor de metas e ponto"
+          desc="Esta configuração é restrita ao editor de metas e ponto."
+        />
       ) : estado === 'erro' ? (
         <div className="alert alert-error" role="alert">
           {IconAlert}
@@ -130,15 +136,13 @@ export function MetasConfigPage() {
           </button>
         </div>
       ) : estado === 'carregando' || !cfg ? (
-        <div className="empty-state" role="status" aria-live="polite">
-          <p className="empty-desc">Carregando configuração…</p>
-        </div>
+        <Carregando rotulo="Carregando configuração…" alturas={[150, 320]} />
       ) : (
-        <>
+        <div className="mp-stack">
           <DatasPrograma key={cfg.datas.length} cfg={cfg} onSalvar={salvar} />
           <Vigencias cfg={cfg} onSalvar={salvar} />
           <ColetaBradesco />
-        </>
+        </div>
       )}
     </AppShell>
   );
@@ -165,13 +169,15 @@ function DatasPrograma({ cfg, onSalvar }: { cfg: Configuracao; onSalvar: Salvar 
   };
 
   return (
-    <section className="surface-card" aria-labelledby="metas-datas">
-      <h2 className="surface-card-title" id="metas-datas">
-        Datas do programa
-      </h2>
-      <p className="surface-card-desc">Cada alteração entra no histórico; vale a mais recente.</p>
+    <section className="surface-card mp-card" aria-labelledby="metas-datas">
+      <div>
+        <h2 className="mp-card-title" id="metas-datas">
+          Datas do programa
+        </h2>
+        <p className="surface-card-desc">Cada alteração entra no histórico; vale a mais recente.</p>
+      </div>
       <form className="form-stack" onSubmit={(e) => void enviar(e)}>
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+        <div className="mp-form-row">
           {CHAVES.map(({ chave, rotulo }) => (
             <label className="field" key={chave}>
               <span className="field-label">{rotulo}</span>
@@ -184,11 +190,12 @@ function DatasPrograma({ cfg, onSalvar }: { cfg: Configuracao; onSalvar: Salvar 
             </label>
           ))}
         </div>
-        <div>
+        <div className="mp-form-acoes">
           <button
             type="submit"
-            className="btn btn-primary btn-sm"
+            className="btn btn-primary"
             disabled={enviando || Object.keys(alteradas).length === 0}
+            aria-busy={enviando}
           >
             Salvar datas
           </button>
@@ -245,19 +252,21 @@ function Vigencias({ cfg, onSalvar }: { cfg: Configuracao; onSalvar: Salvar }) {
   };
 
   return (
-    <section className="surface-card" aria-labelledby="metas-vigencias">
-      <h2 className="surface-card-title" id="metas-vigencias">
-        Participação e vigências
-      </h2>
-      <p className="surface-card-desc">
-        Editor e código comercial não se alteram aqui (só pela CLI). Encerrar a vigência de ponto mantém a leitura do
-        histórico.
-      </p>
+    <section className="surface-card mp-card" aria-labelledby="metas-vigencias">
+      <div>
+        <h2 className="mp-card-title" id="metas-vigencias">
+          Participação e vigências
+        </h2>
+        <p className="surface-card-desc">
+          Editor e código comercial não se alteram aqui (só pela CLI). Encerrar a vigência de ponto mantém a leitura do
+          histórico.
+        </p>
+      </div>
 
       {cfg.vigencias.length === 0 ? (
-        <p className="surface-card-desc">Nenhuma vigência cadastrada.</p>
+        <p className="mp-vazio">Nenhuma vigência cadastrada.</p>
       ) : (
-        <div className="table-scroll">
+        <div className="table-scroll mp-tabela">
           <table className="data-table">
             <thead>
               <tr>
@@ -267,23 +276,28 @@ function Vigencias({ cfg, onSalvar }: { cfg: Configuracao; onSalvar: Salvar }) {
                 <th scope="col">Produto</th>
                 <th scope="col">De</th>
                 <th scope="col">Até</th>
-                <th scope="col">Encerrar em</th>
+                <th scope="col" className="mp-acoes">Encerrar em</th>
               </tr>
             </thead>
             <tbody>
               {cfg.vigencias.map((v) => (
                 <tr key={v.id}>
-                  <td>{nome(v.usuario_id)}</td>
-                  <td>{TIPO_LABEL[v.tipo]}</td>
+                  <td className="mp-nome">{nome(v.usuario_id)}</td>
+                  <td>
+                    <span className="badge badge-neutral">{TIPO_LABEL[v.tipo]}</span>
+                  </td>
                   <td>{seguradora(v.seguradora_codigo)}</td>
                   <td>{v.produto ?? '—'}</td>
                   <td className="tabular">{dataBR(v.active_from)}</td>
-                  <td className="tabular">{v.active_until ? dataBR(v.active_until) : 'em aberto'}</td>
-                  <td>
+                  <td className="tabular">
+                    {v.active_until ? dataBR(v.active_until) : <span className="badge badge-success">em aberto</span>}
+                  </td>
+                  <td className="mp-acoes">
                     {v.active_until ? null : (
-                      <span style={{ display: 'flex', gap: 6 }}>
+                      <span className="row-actions">
                         <input
                           className="input"
+                          style={{ width: 150 }}
                           type="date"
                           aria-label={`Fim da vigência de ${nome(v.usuario_id)}`}
                           min={v.active_from}
@@ -308,9 +322,11 @@ function Vigencias({ cfg, onSalvar }: { cfg: Configuracao; onSalvar: Salvar }) {
         </div>
       )}
 
-      <h3 className="surface-card-title">Nova vigência</h3>
-      <form id={formId} className="form-stack" onSubmit={(e) => void adicionar(e)} noValidate>
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+      <form id={formId} className="mp-painel" onSubmit={(e) => void adicionar(e)} noValidate>
+        <h3 className="mp-subtitulo" style={{ margin: 0 }}>
+          Nova vigência
+        </h3>
+        <div className="mp-form-row">
           <label className="field">
             <span className="field-label">Pessoa</span>
             <select
@@ -387,7 +403,10 @@ function Vigencias({ cfg, onSalvar }: { cfg: Configuracao; onSalvar: Salvar }) {
               onChange={(e) => setNova((n) => ({ ...n, active_until: e.target.value }))}
             />
           </label>
-          <button type="submit" className="btn btn-primary btn-sm" disabled={enviando}>
+        </div>
+        <div className="mp-form-acoes">
+          <button type="submit" className="btn btn-primary" disabled={enviando}>
+            {IconPlus}
             Incluir
           </button>
         </div>

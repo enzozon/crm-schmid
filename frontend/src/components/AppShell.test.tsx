@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthContext';
 import { RouterProvider } from '../router';
@@ -163,5 +163,80 @@ describe('AppShell — menu do usuário (disclosure acessível)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível sair');
     expect(screen.getByRole('button', { name: 'Sair' })).not.toBeDisabled();
     expect(screen.getByRole('main')).toBeInTheDocument();
+  });
+});
+
+describe('AppShell — grupo Metas e ponto recolhível', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  // Só dados fictícios: editor de metas que também participa do ponto.
+  function renderComMetas(caminho: string) {
+    window.history.replaceState(null, '', caminho);
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({ id: 'u-1', nome: 'Ana Gestora', email: 'ana@exemplo.test', papel: 'gestor' });
+      }
+      if (url.endsWith('/metas/configuracao')) return jsonResponse({ editor: true, codigo_comercial: null });
+      if (url.endsWith('/ponto/participantes')) return jsonResponse([{ membro_id: 'u-1' }]);
+      return new Response(null, { status: 404 });
+    });
+    render(
+      <RouterProvider>
+        <AuthProvider>
+          <AppShell sectionTitle="Teste">
+            <h1>Conteúdo</h1>
+          </AppShell>
+        </AuthProvider>
+      </RouterProvider>,
+    );
+  }
+
+  it('fora de metas começa recolhido, abre e fecha pelo título e lembra a escolha', async () => {
+    renderComMetas('/');
+    const grupo = await screen.findByRole('button', { name: 'Metas e ponto' });
+    expect(grupo).toHaveAttribute('aria-expanded', 'false');
+    expect(document.getElementById(grupo.getAttribute('aria-controls') ?? '')).not.toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Equipe' })).not.toBeInTheDocument();
+
+    fireEvent.click(grupo);
+    expect(grupo).toHaveAttribute('aria-expanded', 'true');
+    expect(await screen.findByRole('link', { name: 'Equipe' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Ponto' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Configuração' })).toBeVisible();
+    expect(localStorage.getItem('schmid-crm-nav-metas')).toBe('aberto');
+
+    fireEvent.click(grupo);
+    expect(grupo).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('link', { name: 'Equipe' })).not.toBeInTheDocument();
+    expect(localStorage.getItem('schmid-crm-nav-metas')).toBe('fechado');
+  });
+
+  it('o botão do grupo é alcançável por teclado (Enter abre)', async () => {
+    renderComMetas('/');
+    const grupo = (await screen.findByRole('button', { name: 'Metas e ponto' })) as HTMLButtonElement;
+    grupo.focus();
+    activateFocusedButton(grupo, 'Enter');
+    expect(grupo).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('já vem aberto numa rota de metas, mesmo com o grupo lembrado como fechado', async () => {
+    localStorage.setItem('schmid-crm-nav-metas', 'fechado');
+    renderComMetas('/metas/equipe');
+    const grupo = await screen.findByRole('button', { name: 'Metas e ponto' });
+    expect(grupo).toHaveAttribute('aria-expanded', 'true');
+    expect(await screen.findByRole('link', { name: 'Equipe' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('já vem aberto na rota do ponto e fora de metas quando a escolha lembrada é aberto', async () => {
+    renderComMetas('/ponto');
+    expect(await screen.findByRole('button', { name: 'Metas e ponto' })).toHaveAttribute('aria-expanded', 'true');
+    cleanup();
+    localStorage.setItem('schmid-crm-nav-metas', 'aberto');
+    renderComMetas('/');
+    expect(await screen.findByRole('button', { name: 'Metas e ponto' })).toHaveAttribute('aria-expanded', 'true');
   });
 });
