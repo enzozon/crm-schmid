@@ -365,6 +365,7 @@ def test_ponto_carga_completa_idempotente_e_vigente_na_c3(
     assert "presence_records: lidas=2" in relatorio
     assert "ponto_fechamentos: novos=1 iguais=0" in relatorio
     assert "PENDÊNCIA DO CORTE" in relatorio and "active_from" in relatorio
+    assert "demonstrativo: não se aplica" not in relatorio
     assert "colunas de presence_events sem destino no CRM: request_payload" in relatorio
     assert "Fictíci" not in relatorio and "@" not in relatorio
 
@@ -439,7 +440,11 @@ def test_ponto_ensaio_nao_grava(owner_engine: Engine, ponto: tuple[uuid.UUID, da
     tenant, mes = ponto
     rel = rodar(owner_engine, tenant, copia_ponto(mes), False, REF)
     assert not rel.pendencias and rel.novos["ponto_eventos"] == 3
-    assert "ENSAIO (nada gravado)" in formatar(rel)
+    relatorio = formatar(rel)
+    assert "ENSAIO (nada gravado)" in relatorio
+    # sem recibo legado: não há saldo congelado nem delta de active_from a conciliar
+    assert "demonstrativo: não se aplica (0 recibos legados)" in relatorio
+    assert "PENDÊNCIA DO CORTE" not in relatorio and not rel.corte
     assert [contar(owner_engine, p) for p in PONTO] == [0] * 5
 
 

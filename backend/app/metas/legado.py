@@ -16,7 +16,8 @@ operador (--referencia, padrão REFERENCIA_PADRAO; o dump não os traz), month_r
 ponto_fechamentos (JSONB intacto, origem legado_migrado). Atores do Supabase Auth
 (actor_user, requested_by, signed_by) passam por
 profiles.user_id -> profiles.id -> código comercial -> usuário, o mesmo mapa das metas.
-Fica de fora: o demonstrativo do delta de active_from (pendência do corte no relatório).
+Fica de fora: o demonstrativo do delta de active_from (pendência do corte no relatório quando há
+recibos legados; sem recibo não há saldo congelado e o demonstrativo não se aplica).
 """
 
 import json
@@ -178,6 +179,7 @@ class Relatorio:
     pendencias: Counter[str] = field(default_factory=Counter)
     avisos: Counter[str] = field(default_factory=Counter)
     corte: Counter[str] = field(default_factory=Counter)  # não bloqueia a carga, bloqueia o corte
+    demonstrativo: str | None = None
     detalhes: dict[str, set[str]] = field(default_factory=dict)
 
     def pendente(self, tipo: str, detalhe: str | None = None) -> None:
@@ -520,7 +522,11 @@ def importar(
                 " (SELECT max(id) FROM ponto_eventos))"
             )
         )
-    if any(dados.get(t) for t in TABELAS_PONTO):
+    if not dados.get("presence_month_receipts"):
+        # sem recibo legado não há saldo congelado: nada a conciliar com o recálculo da C3
+        if any(dados.get(t) for t in TABELAS_PONTO):
+            rel.demonstrativo = "não se aplica (0 recibos legados)"
+    else:
         rel.corte[
             "demonstrativo (saldo_legado, saldo_recalculado_C3, delta_active_from) não"
             " implementado: o dump não traz a fórmula do saldo legado"
@@ -686,6 +692,8 @@ def formatar(rel: Relatorio) -> str:
     for tipo, n in sorted(rel.pendencias.items()):
         det = rel.detalhes.get(tipo)
         saida.append(f"PENDÊNCIA ({n}): {tipo}" + (f" -> {sorted(det)}" if det else ""))
+    if rel.demonstrativo:
+        saida.append(f"demonstrativo: {rel.demonstrativo}")
     for tipo, n in sorted(rel.corte.items()):
         saida.append(f"PENDÊNCIA DO CORTE ({n}, não bloqueia a carga): {tipo}")
     for tipo, n in sorted(rel.avisos.items()):

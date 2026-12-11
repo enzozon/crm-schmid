@@ -61,7 +61,7 @@ O dump traz o esquema `app_private` com seis tabelas `presence_*`. O `metas-impo
 
 **Idempotência.** O mesmo id no mesmo tenant com todas as colunas mapeadas iguais conta como "iguais". Id com dados diferentes, id de outro tenant, violação de restrição ou erro de gatilho da C3 é pendência. Com pendência, nada é gravado.
 
-**Pendência do corte (não bloqueia a carga).** O demonstrativo `(saldo_legado, saldo_recalculado_C3, delta_active_from)` por membro não está implementado. O dump não traz a fórmula do saldo legado nem as chaves do saldo congelado no `snapshot`. O relatório do importador lista essa pendência sempre que há dados de ponto. Ela precisa ser resolvida antes do corte.
+**Pendência do corte (não bloqueia a carga).** O demonstrativo `(saldo_legado, saldo_recalculado_C3, delta_active_from)` por membro não está implementado. O dump não traz a fórmula do saldo legado nem as chaves do saldo congelado no `snapshot`. O saldo legado só fica congelado nos recibos (`presence_month_receipts`). Com recibos legados, o relatório do importador lista essa pendência, que precisa ser resolvida antes do corte. Com 0 recibos, não há saldo congelado nem delta de `active_from` a conciliar. Nesse caso o relatório imprime `demonstrativo: não se aplica (0 recibos legados)` e não gera a pendência do corte. O ensaio real de 11/12/2026 leu 0 recibos.
 
 ## Corte e recuperação
 
