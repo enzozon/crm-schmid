@@ -62,7 +62,9 @@ LEASE_PREPARAR_SEGUNDOS = 900
 MAX_TENTATIVAS = 3
 VALIDADE_PREVIA = "24 hours"
 TIMEOUT_MS = 15_000
-ESPERA_NOME_MS = 15_000
+ESPERA_NOME_MS = 45_000  # cartao-cnpj chegou a passar de 15 s em produção (11/12)
+ESPERA_NOME_TOTAL_MS = 120_000  # teto de todo o passo (1ª espera + redigitação), mesmo com spinner
+NOME_CARREGANDO = "#assessoriaNome ~ .spinner-border, #assessoriaNome ~ [aria-busy='true']"
 # existe-cnpj leva de 1 a 8 s; depois cartao-cnpj, outro existe-cnpj e susep-cnpj, e só então
 # o site vai sozinho para a etapa 2. Espera por condição concreta, nunca por "networkidle"
 # (Clarity e GA mandam /collect sem parar e a rede nunca fica ociosa).
@@ -375,6 +377,24 @@ def _marcar_especialidade(page: Page, alvo: str) -> None:
     page.check(f"#{alvo}")
 
 
+def _esperar_nome(page: Page, fim: float) -> bool:
+    """Espera o nome da assessoria; com indicador de carregamento visível, continua até `fim`."""
+    while True:
+        resta = (fim - time.monotonic()) * 1000
+        espera = max(1.0, min(ESPERA_NOME_MS, resta))
+        try:
+            page.wait_for_function(
+                "s => document.querySelector(s).value.trim() !== ''",
+                arg="#assessoriaNome",
+                timeout=espera,
+            )
+            return True
+        except PlaywrightTimeout:
+            carregando = page.locator(NOME_CARREGANDO).first.is_visible()
+            if not carregando or time.monotonic() >= fim:
+                return False
+
+
 def preencher_pagina(
     page: Page, snap: dict[str, Any], passos: list[str] | None = None
 ) -> list[dict[str, Any]]:
@@ -427,14 +447,16 @@ def preencher_pagina(
         "".join(c for c in fixos["assessoria_documento"] if c.isdigit()), delay=30
     )
     page.press("#assessoriaDocumento", "Tab")
-    try:  # o site preenche o nome sozinho; no teste de 07/12 ele ficou vazio
-        page.wait_for_function(
-            "s => document.querySelector(s).value.trim() !== ''",
-            arg="#assessoriaNome",
-            timeout=ESPERA_NOME_MS,
+    fim = time.monotonic() + ESPERA_NOME_TOTAL_MS / 1000
+    # o site preenche o nome sozinho; na 1ª espera sobra tempo para a redigitação
+    if not _esperar_nome(page, fim - ESPERA_NOME_MS / 1000):
+        page.fill("#assessoriaDocumento", "")
+        page.locator("#assessoriaDocumento").press_sequentially(
+            "".join(c for c in fixos["assessoria_documento"] if c.isdigit()), delay=30
         )
-    except PlaywrightTimeout:
-        raise Parada("revisao_manual", "assessoria_nome_vazio") from None
+        page.press("#assessoriaDocumento", "Tab")
+        if not _esperar_nome(page, fim):
+            raise Parada("revisao_manual", "assessoria_nome_vazio")
     passo("seguradoras")
     _marcar_seguradoras(page, fixos["seguradoras_site"])
     if "Outros" in fixos["seguradoras_site"]:

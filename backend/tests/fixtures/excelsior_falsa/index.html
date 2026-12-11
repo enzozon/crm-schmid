@@ -14,6 +14,8 @@
 <meta charset="utf-8">
 <title>Cadastro de Corretor (FALSO)</title>
 <style>
+.spinner-border { display: inline-block; width: 1em; height: 1em; border: 2px solid gray; }
+.spinner-border[hidden] { display: none; }
   .oculto { display: none; }
   .collapse:not(.show) { display: none; }
 </style>
@@ -62,7 +64,7 @@
 
     <h3>Assessoria</h3>
     <label>Documento da Assessoria (CNPJ) <input id="assessoriaDocumento" name="assessoriaDocumento"></label>
-    <label>Nome da Assessoria <input id="assessoriaNome" name="assessoriaNome"></label>
+    <label>Nome da Assessoria <input id="assessoriaNome" name="assessoriaNome"><span class="spinner-border" id="assessoriaSpin" hidden></span></label>
 
     <h3>Informações Comerciais e Presença Digital</h3>
     <div id="seguradorasDisplay" tabindex="0" role="combobox">Selecione uma ou mais seguradoras</div>
@@ -225,8 +227,12 @@ $("#btnProximo").addEventListener("click", () => {
 });
 $("#btnAnterior").addEventListener("click", () => mostrar(passo - 1));
 
-$("#assessoriaDocumento").addEventListener("change", async () => {
+// como o site real: consulta ao completar 14 dígitos (evento input), não no change
+$("#assessoriaDocumento").addEventListener("input", async () => {
+  if ($("#assessoriaDocumento").value.replace(/\D/g, "").length !== 14) return;
+  $("#assessoriaSpin").hidden = false;
   const r = await api("cartao-cnpj", {cnpj: $("#assessoriaDocumento").value.replace(/\D/g, "")});
+  $("#assessoriaSpin").hidden = true;
   $("#assessoriaNome").value = r.nome || "";
 });
 
