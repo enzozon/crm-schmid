@@ -30,7 +30,7 @@ FALHAS_PARA_ABRIR = 3
 PAUSA_SUSEP = 5 * 60
 CACHE_SUSEP = Path.home() / ".cache" / "crm" / "publico-susep"
 
-Situacao = Literal["ok", "ausente", "falha", "indisponivel"]
+Situacao = Literal["ok", "ausente", "falha"]
 
 
 class Endereco(BaseModel):
@@ -317,12 +317,13 @@ def consultar(cnpj: str) -> CnpjSaida | None:
         saida.razao_social, saida.endereco = _projetar(dados)
     if reg is None:
         saida.susep = "ausente"
-    elif reg == "indisponivel":
-        saida.susep = "indisponivel"
-    elif reg != "falha":
+    elif reg not in ("falha", "indisponivel"):  # indisponivel = disjuntor aberto: sai como falha
         saida.susep, saida.susep_codigo, saida.susep_situacao = "ok", reg[0], reg[1]
-    if saida.receita != "falha" and saida.susep != "falha":  # falha não entra no cache
-        ttl = TTL_SEM_SUSEP if saida.susep == "indisponivel" else TTL
+    sem_susep = reg == "indisponivel"
+    if saida.receita != "falha" and (
+        saida.susep != "falha" or sem_susep
+    ):  # falha não entra no cache
+        ttl = TTL_SEM_SUSEP if sem_susep else TTL
         with _lock:
             _cache[cnpj] = (time.monotonic() + ttl, saida)
             _cache.move_to_end(cnpj)

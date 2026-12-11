@@ -49,7 +49,7 @@ def test_abre_pula_e_fecha(monkeypatch: pytest.MonkeyPatch) -> None:
     # aberto: pula a SUSEP, segue 200 com a Receita e cacheia pouco tempo
     saida = c.consultar(CNPJ)
     assert saida is not None
-    assert (saida.receita, saida.razao_social, saida.susep) == ("ok", "F", "indisponivel")
+    assert (saida.receita, saida.razao_social, saida.susep) == ("ok", "F", "falha")
     assert len(chamadas) == c.FALHAS_PARA_ABRIR
     validade, _ = c._cache[CNPJ]
     assert validade <= time.monotonic() + c.TTL_SEM_SUSEP
