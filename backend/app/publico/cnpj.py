@@ -78,21 +78,41 @@ _log = logging.getLogger(__name__)
 _pool = ThreadPoolExecutor(max_workers=2 * 2 + 4, thread_name_prefix="publico-cnpj")
 _vagas = BoundedSemaphore(2)  # consultas em andamento (até o fim real); cheio -> 503
 _lock = Lock()
-_cache: OrderedDict[str, tuple[float, CnpjSaida]] = OrderedDict()
-# Disjuntor da SUSEP (sob _lock). Depois da pausa a consulta volta (meio-aberto): uma falha reabre,
-# um sucesso zera.
+_cache: OrderedDict[str, tuple[float, CnpjSaida, bool]] = (
+    OrderedDict()
+)  # (validade, saída, sem_susep)
+# Disjuntor da SUSEP (sob _lock). Depois da pausa a consulta volta (meio-aberto): uma falha
+# reabre, um sucesso zera. No meio-aberto só uma consulta sonda a SUSEP (_susep_sonda).
 _susep_falhas = 0
 _susep_aberto_ate = 0.0
+_susep_sonda = False
+
+
+def _susep_aberta_sem_lock() -> bool:
+    return _susep_falhas >= FALHAS_PARA_ABRIR and time.monotonic() < _susep_aberto_ate
 
 
 def _susep_aberta() -> bool:
     with _lock:
-        return _susep_falhas >= FALHAS_PARA_ABRIR and time.monotonic() < _susep_aberto_ate
+        return _susep_aberta_sem_lock()
+
+
+def _susep_pode_consultar() -> bool:
+    """Fechado: sim. Aberto: não. Meio-aberto: só a primeira consulta (a sonda)."""
+    global _susep_sonda
+    with _lock:
+        if _susep_falhas < FALHAS_PARA_ABRIR:
+            return True
+        if time.monotonic() < _susep_aberto_ate or _susep_sonda:
+            return False
+        _susep_sonda = True
+        return True
 
 
 def _susep_registrar(ok: bool) -> None:
-    global _susep_falhas, _susep_aberto_ate
+    global _susep_falhas, _susep_aberto_ate, _susep_sonda
     with _lock:
+        _susep_sonda = False
         _susep_falhas = 0 if ok else _susep_falhas + 1
         if _susep_falhas >= FALHAS_PARA_ABRIR:
             _susep_aberto_ate = time.monotonic() + PAUSA_SUSEP
@@ -216,11 +236,15 @@ def _susep(cnpj: str, limite: float) -> SusepMinimo | Literal["falha", "indispon
     em_cache = _ler_cache(cnpj)
     if em_cache != "falha":
         return em_cache
-    if _susep_aberta():
+    if not _susep_pode_consultar():
         return "indisponivel"
-    resultado = _consultar_susep(cnpj, limite)
-    _susep_registrar(resultado != "falha")
-    return resultado
+    ok = False  # exceção inesperada conta como falha e segue subindo
+    try:
+        resultado = _consultar_susep(cnpj, limite)
+        ok = resultado != "falha"
+        return resultado
+    finally:
+        _susep_registrar(ok)
 
 
 def _consultar_susep(cnpj: str, limite: float) -> SusepMinimo | Literal["falha"]:
@@ -290,7 +314,12 @@ def consultar(cnpj: str) -> CnpjSaida | None:
     """None = sem vaga (503). Falha de uma fonte não derruba a outra."""
     with _lock:
         entrada = _cache.get(cnpj)
-        if entrada is not None and entrada[0] > time.monotonic():
+        # entrada sem SUSEP só vale com o disjuntor aberto; fechado, consulta de novo
+        if (
+            entrada is not None
+            and entrada[0] > time.monotonic()
+            and not (entrada[2] and not _susep_aberta_sem_lock())
+        ):
             _cache.move_to_end(cnpj)
             return entrada[1]
     if not _vagas.acquire(blocking=False):
@@ -325,7 +354,7 @@ def consultar(cnpj: str) -> CnpjSaida | None:
     ):  # falha não entra no cache
         ttl = TTL_SEM_SUSEP if sem_susep else TTL
         with _lock:
-            _cache[cnpj] = (time.monotonic() + ttl, saida)
+            _cache[cnpj] = (time.monotonic() + ttl, saida, sem_susep)
             _cache.move_to_end(cnpj)
             if len(_cache) > LIMITE_CACHE:
                 _cache.popitem(last=False)
