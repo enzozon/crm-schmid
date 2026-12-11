@@ -13,6 +13,7 @@ import httpx
 import pytest
 from sqlalchemy import Engine, text
 
+from app.base_corretores import susep
 from app.base_corretores.importador import importar
 from app.base_corretores.planilha import ler_planilha
 from app.base_corretores.susep import (
@@ -72,17 +73,29 @@ def test_numero_vem_do_protocolo_nunca_do_corretor_id(tmp_path: Path) -> None:
     assert UUID_FICTICIO not in r
 
 
-@pytest.mark.parametrize("protocolo", [None, "", "abc", "9000-0001", True, "１２３"])
+@pytest.mark.parametrize("protocolo", [None, "", "abc", "9000-0001", True, "１２３", "1" * 19])
 def test_protocolo_ausente_ou_nao_numerico_vira_none(tmp_path: Path, protocolo: object) -> None:
     c = cliente(lambda req: httpx.Response(200, json=resposta(CNPJ, "Ativo", protocolo)))
     r = consultar_susep(CNPJ, tmp_path, c, lambda s: None)
     assert isinstance(r, RegistroSusep) and r.numero is None and r.situacao == "ATIVO"
 
 
-def test_cache_sem_numero_conta_como_miss(tmp_path: Path) -> None:
-    antigo = resposta(CNPJ)
-    del antigo["retorno"]["registros"][0]["protocolo"]
-    (tmp_path / f"{CNPJ}.json").write_text(json.dumps(antigo))
+def test_protocolo_de_18_digitos_ainda_vale(tmp_path: Path) -> None:
+    c = cliente(lambda req: httpx.Response(200, json=resposta(CNPJ, "Ativo", "9" * 18)))
+    r = consultar_susep(CNPJ, tmp_path, c, lambda s: None)
+    assert isinstance(r, RegistroSusep) and r.numero == "9" * 18
+
+
+def test_cache_com_numero_nulo_e_hit(tmp_path: Path) -> None:
+    sem = resposta(CNPJ, "Ativo", None) | {"numero": None}  # SUSEP sem protocolo: vale
+    (tmp_path / f"{CNPJ}.json").write_text(json.dumps(sem))
+    r = consultar_susep(CNPJ, tmp_path, cliente(sem_rede), lambda s: None)
+    assert isinstance(r, RegistroSusep) and r.numero is None
+
+
+def test_cache_sem_chave_numero_conta_como_miss(tmp_path: Path) -> None:
+    # formato antigo: resposta bruta sem a chave "numero", mesmo com protocolo
+    (tmp_path / f"{CNPJ}.json").write_text(json.dumps(resposta(CNPJ, "Ativo", "900000009")))
     c = cliente(lambda req: httpx.Response(200, json=resposta(CNPJ, "Ativo", "900000001")))
     r = consultar_susep(CNPJ, tmp_path, c, lambda s: None)
     assert isinstance(r, RegistroSusep) and r.numero == "900000001"
@@ -333,7 +346,8 @@ def test_suspenso_vira_ativo_na_segunda(
 def test_falha_na_segunda_apos_cache_preserva_cache(
     owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path
 ) -> None:
-    (tmp_path / f"{ALFA}.json").write_text(json.dumps(resposta(ALFA, "Cancelado", "123456")))
+    cancelado = resposta(ALFA, "Cancelado", "123456") | {"numero": "123456"}
+    (tmp_path / f"{ALFA}.json").write_text(json.dumps(cancelado))
     contagem = _rodar_alfa(owner_engine, tenant, tmp_path, [None])
     assert contagem["reconsulta_falhou"] == 1 and motivos(owner_engine, ALFA) == ["situacao"]
     assert "Cancelado" in (tmp_path / f"{ALFA}.json").read_text()
@@ -561,3 +575,38 @@ def test_corrigir_susep_uuid_falha_de_consulta_nao_grava(
         consulta(owner_engine, "SELECT susep FROM corretores WHERE documento = :d", d=ALFA)[0].susep
         == u
     )
+
+
+def test_corrigir_susep_uuid_normaliza_documento_e_pula_invalido(
+    owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    u1, u2 = str(uuid.uuid4()), str(uuid.uuid4())
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO pedidos_cadastro (tenant_id, protocolo, cnpj, razao_social, origem,"
+                " susep) VALUES (:t, '00000000B1', :c, 'Fictícia', 'importado', :u1),"
+                " (:t, '00000000B2', :c, 'Fictícia', 'importado', :u2)"
+            ),
+            {"t": tenant, "c": ALFA, "u1": u1, "u2": u2},
+        )
+    # o banco só aceita documento válido: a seleção devolve um formatado e um inválido
+    formatado = f"{ALFA[:2]}.{ALFA[2:5]}.{ALFA[5:8]}/{ALFA[8:12]}-{ALFA[12:]}"
+    monkeypatch.setitem(
+        susep._COM_UUID,
+        "pedidos",
+        "SELECT id, CASE protocolo WHEN '00000000B1' THEN :f ELSE '12.3' END AS documento,"
+        " susep FROM pedidos_cadastro WHERE tenant_id = :t AND susep ~ :re ORDER BY id"
+        .replace(":f", f"'{formatado}'"),
+    )  # fmt: skip
+    chamadas: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        chamadas.append(req.url.params["cpfCnpj"])
+        return httpx.Response(200, json=resposta(ALFA, "Ativo", "900000001"))
+
+    c = corrigir_susep_uuid(owner_engine, tenant, tmp_path, cliente(handler), True, lambda s: None)
+    assert (c["pedidos_numero"], c["pedidos_falha_consulta"]) == (1, 1)
+    assert chamadas == [ALFA]
+    pedidos = consulta(owner_engine, "SELECT susep FROM pedidos_cadastro ORDER BY protocolo")
+    assert [p.susep for p in pedidos] == ["900000001", u2]

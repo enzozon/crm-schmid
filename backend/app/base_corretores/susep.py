@@ -69,7 +69,7 @@ def _interpretar(d: object, documento: str) -> RegistroSusep | None | Literal["f
         return "falha"
     protocolo = str(g.get("protocolo") or "").strip()
     return RegistroSusep(
-        protocolo if re.fullmatch(r"[0-9]+", protocolo) else None,
+        protocolo if re.fullmatch(r"[0-9]{1,18}", protocolo) else None,
         documento,
         str(g.get("nome") or "").strip(),
         _situacao(g.get("situacao")) or "",
@@ -120,16 +120,17 @@ def consultar_susep(
             em_cache = json.loads(arquivo.read_text(encoding="utf-8"))
         except (ValueError, OSError):
             em_cache = None  # cache ilegível: consulta de novo
-        r = _interpretar(em_cache, cnpj) if isinstance(em_cache, dict) else "falha"
-        # registro sem número (cache do formato antigo ou protocolo ausente) conta como miss
-        if r is None or isinstance(r, RegistroSusep) and r.numero is not None:
-            return r
+        # sem a chave "numero" = formato antigo (antes do protocolo): miss; "numero": null vale
+        if isinstance(em_cache, dict) and "numero" in em_cache:
+            r = _interpretar(em_cache, cnpj)
+            if r != "falha":
+                return r
     dados = _buscar(cnpj, cliente, dormir)
     if dados is None:
         return "falha"
     resultado = _interpretar(dados, cnpj)
     if resultado != "falha":
-        _gravar_cache(arquivo, dados)
+        _gravar_cache(arquivo, dados | {"numero": resultado.numero if resultado else None})
     return resultado
 
 
@@ -215,7 +216,7 @@ def cruzar_susep(
                         # int(): zero à esquerda perdido na planilha não é divergência
                         if (
                             r.numero is not None
-                            and re.fullmatch(r"[0-9]+", planilha)
+                            and re.fullmatch(r"[0-9]{1,18}", planilha)
                             and int(r.numero) != int(planilha)
                         ):
                             motivos.append(
@@ -263,11 +264,12 @@ def corrigir_susep_uuid(
             linhas = conn.execute(text(sql), {"t": tenant, "re": _UUID}).all()
         contagem[f"{chave}_uuid"] += len(linhas)
         for linha in linhas:
-            doc = linha.documento or ""
+            doc = _digitos(linha.documento or "")
+            # documento inválido não consulta nem grava: o UUID fica até a próxima rodada
             r = (
                 consultar_susep(doc, cache_dir, cliente, dormir)
-                if re.fullmatch(r"\d{11}|\d{14}", doc)
-                else None  # sem documento não há como achar: o UUID sai mesmo assim
+                if len(doc) in (11, 14)
+                else "falha"
             )
             if r == "falha":
                 contagem[f"{chave}_falha_consulta"] += 1

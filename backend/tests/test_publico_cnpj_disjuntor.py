@@ -186,6 +186,9 @@ def test_cache_em_disco_vence(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
     # número ausente na SUSEP também é resposta válida
     c._gravar_cache(CNPJ, (None, "ATIVO"))
     assert c._ler_cache(CNPJ) == (None, "ATIVO")
+    # sem a chave "numero" (formato antigo): miss; "numero": null (sem protocolo): hit
+    c._arquivo_cache(CNPJ).write_text(json.dumps({"situacao": "ATIVO", "ts": agora[0]}))
+    assert c._ler_cache(CNPJ) == "falha"
 
     # formato antigo, sem ts: miss
     c._arquivo_cache(CNPJ).write_text(json.dumps({"codigo": "123456", "situacao": "ATIVO"}))
