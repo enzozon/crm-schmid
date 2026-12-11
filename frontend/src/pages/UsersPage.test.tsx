@@ -53,6 +53,34 @@ const INITIAL_USERS: UsuarioItem[] = [
 ];
 
 describe('UsersPage (/usuarios)', () => {
+  it('mostra conta histórica do legado com selo e sem ações', async () => {
+    window.history.replaceState(null, '', '/usuarios');
+    const historica: UsuarioItem = {
+      id: 'u-historica',
+      nome: 'Suporte Metas (legado)',
+      email: 'thiago@legado.invalid',
+      papel: 'comercial',
+      ativo: false,
+      pendente: true,
+    };
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);
+      if (url.endsWith('/usuarios')) return jsonResponse([...INITIAL_USERS, historica]);
+      return jsonResponse([]);
+    });
+
+    render(<App />);
+
+    const celula = await screen.findByText('thiago@legado.invalid');
+    const linha = celula.closest('tr') as HTMLElement;
+    expect(within(linha).getByText('Histórica (legado)')).toBeInTheDocument();
+    expect(within(linha).queryByRole('button')).not.toBeInTheDocument();
+    expect(within(linha).queryByRole('combobox')).not.toBeInTheDocument();
+    const outra = screen.getByText('fabio@exemplo.test').closest('tr') as HTMLElement;
+    expect(within(outra).getByRole('button', { name: 'Reativar' })).toBeInTheDocument();
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
   });

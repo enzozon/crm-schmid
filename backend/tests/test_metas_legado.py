@@ -524,15 +524,39 @@ def test_conta_historica_nao_loga_nem_recebe_convite(owner_engine: Engine, base:
     anonimo = novo_cliente()
     r = anonimo.post("/auth/login", json={"email": "thiago@legado.invalid", "senha": SENHA})
     assert r.status_code == 401, r.text
+    # sem DOMINIO_EMAIL_INTERNO (como no CI) e por gestor: o backend recusa com 422
     gestora = logar(novo_cliente(), "gestora@exemplo.test")
-    r = gestora.post(
-        "/usuarios/convites",
-        json={"email": "thiago@legado.invalid", "nome": "Suporte", "papel": "comercial"},
-    )
-    assert r.status_code in (409, 422), r.text
-    assert gestora.post(f"/usuarios/{conta}/convite").status_code == 409
-    assert gestora.post(f"/usuarios/{conta}/redefinir-acesso").status_code == 409
+    tentativas = [
+        gestora.patch(f"/usuarios/{conta}", json={"ativo": True}),
+        gestora.patch(f"/usuarios/{conta}", json={"papel": "gestor"}),
+        gestora.post(f"/usuarios/{conta}/convite"),
+        gestora.post(f"/usuarios/{conta}/redefinir-acesso"),
+        gestora.post(
+            "/usuarios/convites",
+            json={"email": "thiago@legado.invalid", "nome": "Suporte", "papel": "comercial"},
+        ),
+        gestora.post(
+            "/usuarios/convites",
+            json={"email": "outro@LEGADO.invalid", "nome": "Outro", "papel": "gestor"},
+        ),
+        gestora.post(
+            "/usuarios/convites-corretor",
+            json={"email": "c@legado.invalid", "nome": "C", "corretor_id": str(uuid.uuid4())},
+        ),
+    ]
+    for r in tentativas:
+        assert r.status_code == 422, r.text
+        assert r.json()["detail"] == {"codigo": "conta_historica"}
     with owner_engine.connect() as conn:
+        assert conn.execute(
+            text("SELECT ativo, papel::text, senha_hash FROM usuarios WHERE id = :u"), {"u": conta}
+        ).one() == (False, "comercial", None)
+        assert (
+            conn.execute(
+                text("SELECT count(*) FROM usuarios WHERE email LIKE '%legado.invalid'")
+            ).scalar_one()
+            == 1
+        )
         assert (
             conn.execute(
                 text("SELECT count(*) FROM sessoes WHERE usuario_id = :u"), {"u": conta}

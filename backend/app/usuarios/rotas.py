@@ -110,6 +110,16 @@ def _validar_dominio(email: str, papel: str, dominio: str) -> None:
         raise HTTPException(422, detail={"codigo": "dominio_nao_permitido", "dominio": dominio})
 
 
+# Conta histórica do legado (spec 021d, item 3): só a CLI metas-conta-historica cria, inativa e
+# sem senha; nenhuma rota reativa, convida, redefine ou altera, mesmo sem DOMINIO_EMAIL_INTERNO.
+DOMINIO_HISTORICO = "legado.invalid"
+
+
+def _recusar_historica(email: str | None) -> None:
+    if email and seguranca.canonizar_email(email).rpartition("@")[2] == DOMINIO_HISTORICO:
+        raise HTTPException(422, detail={"codigo": "conta_historica"})
+
+
 def _dominio_interno() -> str:
     return seguranca.canonizar_email(get_settings().dominio_email_interno)
 
@@ -117,6 +127,7 @@ def _dominio_interno() -> str:
 @router.post("/convites", status_code=201, responses={409: {}})
 def convidar(dados: ConviteIn, request: Request, db: DbGestorAuthDep) -> ConviteCriadoOut:
     email = seguranca.canonizar_email(dados.email)
+    _recusar_historica(email)
     _validar_dominio(email, dados.papel, _dominio_interno())
     token = seguranca.novo_token()
     with erros_de_negocio():
@@ -144,6 +155,7 @@ def convidar_corretor(
     """Função de domínio do convite de corretor externo (spec 010, regra 3): o gestor hoje; o
     onboarding (#45) chama esta mesma função com origem 'onboarding'.
     Devolve (usuário, token, expiração)."""
+    _recusar_historica(email)
     token = seguranca.novo_token()
     # Argon2 de referência em todo caminho: o tempo não distingue e-mail existente (regra 17).
     seguranca.verificar_senha(None, token)
@@ -211,16 +223,22 @@ def reemitir_convite(
             text("SELECT pg_advisory_xact_lock(hashtextextended('auth_gestores:' || :t, 0))"),
             {"t": str(gestor.tenant_id)},
         )
-        alvo = leitura.execute(
-            text("SELECT email, papel FROM usuarios WHERE id = :u"), {"u": usuario_id}
-        ).one_or_none()
-        if alvo is not None:
+    alvo = leitura.execute(
+        text("SELECT email, papel FROM usuarios WHERE id = :u"), {"u": usuario_id}
+    ).one_or_none()
+    if alvo is not None:
+        _recusar_historica(alvo.email)
+        if dominio:
             _validar_dominio(seguranca.canonizar_email(alvo.email), alvo.papel, dominio)
     return _novo_link(_REEMITIR, usuario_id, request, db)
 
 
 @router.post("/{usuario_id}/redefinir-acesso", status_code=201, responses={404: {}, 409: {}})
-def redefinir_acesso(usuario_id: uuid.UUID, request: Request, db: DbGestorAuthDep) -> ConviteOut:
+def redefinir_acesso(
+    usuario_id: uuid.UUID, request: Request, db: DbGestorAuthDep, leitura: DbDep
+) -> ConviteOut:
+    email = leitura.execute(text("SELECT email FROM usuarios WHERE id = :u"), {"u": usuario_id})
+    _recusar_historica(email.scalar())
     return _novo_link(_REDEFINIR, usuario_id, request, db)
 
 
@@ -280,6 +298,7 @@ def alterar(
 ) -> UsuarioOut:
     # Lê antes: quem altera a si mesmo perde a sessão, e sem sessão crm_app não vê usuarios.
     antes = db.execute(_USUARIO, {"u": usuario_id}).mappings().first()
+    _recusar_historica(antes["email"] if antes else None)
     with erros_de_negocio():
         db_auth.execute(
             text("SELECT auth_alterar_usuario(:u, :n, CAST(:p AS papel_usuario), :a, :ip)"),
