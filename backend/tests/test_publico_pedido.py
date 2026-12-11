@@ -22,6 +22,7 @@ from app.publico import cnpj as consulta_cnpj
 from app.publico import rotas, seguranca
 from app.publico.aceite import TERMO_VERSAO, sha256_aceite
 from app.publico.config import get_publico_settings
+from app.publico.db import get_publico_engine
 from app.publico.pedido import PedidoEntrada, campo_invalido, uniao
 from tests.conftest import criar_inquilino
 
@@ -605,7 +606,13 @@ def test_susep_inativa_ou_ausente_422_nada_gravado(
 
 
 @pytest.mark.parametrize(
-    ("susep", "revisar"), [(("FICT-1", "ATIVA"), False), ("indisponivel", True)]
+    ("susep", "revisar"),
+    [
+        (("FICT-1", "ATIVA"), False),
+        (("FICT-1", "Ativo"), False),  # caixa e acento normalizados na comparação
+        (("FICT-1", "ativa"), False),
+        ("indisponivel", True),
+    ],
 )
 def test_susep_ativa_ou_indisponivel_passa(
     portal: TestClient,
@@ -619,6 +626,9 @@ def test_susep_ativa_ou_indisponivel_passa(
     consultados: list[str] = []
 
     def falsa(cnpj: str) -> object:
+        # a consulta (até 5 s) não segura conexão do banco
+        engine = get_publico_engine()
+        assert engine is not None and engine.pool.checkedout() == 0  # type: ignore[attr-defined]
         consultados.append(cnpj)
         return susep
 

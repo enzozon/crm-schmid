@@ -17,6 +17,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from app.base_corretores.receita import _situacao
 from app.base_corretores.susep import ATIVAS
 from app.corretores.schemas import cnpj_valido
 from app.publico import cep as consulta_cep
@@ -226,6 +227,14 @@ def criar_pedido(request: Request, db: SessaoPublico, pedido: PedidoEntrada) -> 
     validar_turnstile(request, "pedido", ip)
     exigir(LIMITES["pedido_global"], "*")
     exigir(LIMITES["pedido_cnpj"], pedido.cnpj)
+    # só SUSEP ativa (não confia no front); SUSEP fora do ar não barra: a equipe confere.
+    # Antes da 1ª query: a sessão é lazy e não segura conexão durante a consulta (até 5 s).
+    reg = consulta_cnpj.situacao_susep(pedido.cnpj)
+    if reg is None:
+        raise HTTPException(422, detail={"campo": "cnpj", "codigo": "susep_nao_encontrada"})
+    if reg != "indisponivel" and (_situacao(reg[1]) or "") not in ATIVAS:  # caixa e acento
+        detalhe = {"campo": "cnpj", "codigo": "susep_inativa", "situacao": reg[1]}
+        raise HTTPException(422, detail=detalhe)
     linhas = _requisitos(db)
     if not set(pedido.seguradoras) <= {str(r["seguradora"]) for r in linhas}:
         raise HTTPException(422, detail={"campo": "seguradoras"})
@@ -233,13 +242,6 @@ def criar_pedido(request: Request, db: SessaoPublico, pedido: PedidoEntrada) -> 
     if campo := campo_invalido(pedido, campos):
         raise HTTPException(422, detail={"campo": campo})
     _conferir_aceite(pedido.aceite, linhas)
-    # só SUSEP ativa (não confia no front); SUSEP fora do ar não barra: a equipe confere
-    reg = consulta_cnpj.situacao_susep(pedido.cnpj)
-    if reg is None:
-        raise HTTPException(422, detail={"campo": "cnpj", "codigo": "susep_nao_encontrada"})
-    if reg != "indisponivel" and reg[1] not in ATIVAS:
-        detalhe = {"campo": "cnpj", "codigo": "susep_inativa", "situacao": reg[1]}
-        raise HTTPException(422, detail=detalhe)
     # a função grava esta versão só se ainda for a vigente (mesmo snapshot da validação)
     escolhidas = set(pedido.seguradoras)
     versoes = {str(r["seguradora"]): r["versao"] for r in linhas if r["seguradora"] in escolhidas}
