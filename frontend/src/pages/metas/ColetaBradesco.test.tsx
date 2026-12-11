@@ -69,4 +69,29 @@ describe("ColetaBradesco", () => {
     });
     expect(screen.queryByRole("button", { name: "Resolver" })).toBeNull();
   });
+
+  it("em 409 recarrega a fila e fecha o formulário", async () => {
+    let gets = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_i, init) => {
+      if (init?.method === "POST")
+        return json({ detail: "não há pendência aberta" }, 409);
+      gets += 1;
+      return json([
+        gets === 1
+          ? leitura
+          : { ...leitura, resolvida_em: "2027-03-11T10:00:00Z", resolucao: "outra" },
+      ]);
+    });
+    render(<ColetaBradesco />);
+    fireEvent.click(await screen.findByRole("button", { name: "Resolver" }));
+    fireEvent.change(screen.getByLabelText("Observação"), {
+      target: { value: "x" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+    await waitFor(() =>
+      expect(screen.getByText("Pendente (resolvida)")).toBeTruthy(),
+    );
+    expect(gets).toBe(2);
+    expect(screen.queryByLabelText("Observação")).toBeNull();
+  });
 });

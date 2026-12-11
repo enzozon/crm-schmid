@@ -75,6 +75,19 @@ export function ColetaBradesco() {
       setAberta(null);
       setObs("");
     } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        // Outra sessão já resolveu: recarrega a fila e fecha o formulário.
+        setAberta(null);
+        setObs("");
+        try {
+          const r = await lerColetaBradesco();
+          setItens(Array.isArray(r) ? r : []);
+        } catch {
+          setFalha(true);
+        }
+        setEnviando(false);
+        return;
+      }
       setErro(
         err instanceof ApiError
           ? (err.detail ?? err.message)

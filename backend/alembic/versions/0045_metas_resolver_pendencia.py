@@ -51,7 +51,7 @@ BEGIN
        SET resolvida_em = now(), resolvida_por = v_usuario, resolucao = v_obs
      WHERE id = v_l.id;
     INSERT INTO public.auditoria_metas (tenant_id, alvo_id, operador, antes, depois)
-    VALUES (v_tenant, v_usuario, 'editor:' || v_usuario::text,
+    VALUES (v_tenant, coalesce(v_l.usuario_id, v_usuario), 'editor:' || v_usuario::text,
             jsonb_build_object('leitura', v_l.id, 'situacao', v_l.situacao, 'motivo', v_l.motivo),
             jsonb_build_object('coleta_bradesco_resolvida',
                                jsonb_build_object('leitura', v_l.id, 'data', v_l.data,
@@ -67,6 +67,13 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Apagar as colunas perderia a observação das pendências resolvidas: recusa em vez de perder.
+    op.execute("""DO $$ BEGIN
+        IF EXISTS (SELECT 1 FROM metas_leituras_coleta WHERE resolvida_em IS NOT NULL) THEN
+            RAISE EXCEPTION 'downgrade C5 recusado: há pendências resolvidas; nada apagado'
+                USING ERRCODE = 'CR409';
+        END IF;
+    END $$""")
     op.execute("DROP FUNCTION public.metas_resolver_pendencia(uuid, text)")
     op.execute(
         "ALTER TABLE metas_leituras_coleta DROP COLUMN resolvida_em,"
