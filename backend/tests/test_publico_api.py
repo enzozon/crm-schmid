@@ -448,6 +448,9 @@ def test_turnstile_producao_confere_hostname_e_action(
     assert portal.get(f"/publico/cnpj/{CNPJ}", headers=TOKEN).status_code == 403
     siteverify.update(hostname=host, action="login")
     assert portal.get(f"/publico/cnpj/{CNPJ}", headers=TOKEN).status_code == 403
+    for estranho in ([host], {"h": host}, None, 1):  # fora do formato: recusa, não 500
+        siteverify.update(hostname=estranho, action="cnpj")
+        assert portal.get(f"/publico/cnpj/{CNPJ}", headers=TOKEN).status_code == 403
     for host in ("tschmid.com.br", "www.tschmid.com.br", "hero.tschmid.com.br"):
         siteverify.update(hostname=host, action="cnpj")
         assert portal.get(f"/publico/cnpj/{CNPJ}", headers=TOKEN).status_code == 200
@@ -478,38 +481,53 @@ def test_siteverify_fora_do_formato_503(
     assert consulta == []
 
 
+def _cf(sucesso: bool, *codigos: str) -> bytes:
+    return json.dumps({"success": sucesso, "error-codes": list(codigos)}).encode()
+
+
+INDISPONIVEL = (503, "verificacao_indisponivel")
+FALHOU = (403, "verificacao_falhou")
+
+
 @pytest.mark.parametrize(
-    ("status", "codigos", "esperado"),
+    ("status", "corpo", "esperado"),
     [
-        (400, ["invalid-input-secret"], (503, "verificacao_indisponivel")),
-        (400, ["missing-input-secret"], (503, "verificacao_indisponivel")),
-        (400, ["timeout-or-duplicate"], (403, "verificacao_falhou")),
-        (200, ["invalid-input-response"], (403, "verificacao_falhou")),
-        (500, [], (503, "verificacao_indisponivel")),
+        (400, _cf(False, "invalid-input-secret"), INDISPONIVEL),
+        (400, _cf(False, "missing-input-secret"), INDISPONIVEL),
+        (400, _cf(False, "timeout-or-duplicate"), FALHOU),
+        (200, _cf(False, "invalid-input-response"), FALHOU),
+        (500, _cf(False), INDISPONIVEL),
+        (400, b"<html>Bad Request</html>", INDISPONIVEL),
+        # fora do 200 nunca aprova, mesmo com success:true
+        (400, _cf(True), FALHOU),
+        (403, _cf(True), INDISPONIVEL),
+        (429, _cf(True), INDISPONIVEL),
+        (204, b"", INDISPONIVEL),
     ],
 )
-def test_siteverify_4xx_le_error_codes(
+def test_siteverify_status_e_error_codes(
     portal: TestClient,
     consulta: list[str],
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     status: int,
-    codigos: list[str],
+    corpo: bytes,
     esperado: tuple[int, str],
 ) -> None:
-    """A Cloudflare responde 400 + JSON: token ruim = 403; segredo recusado = 503 com log."""
+    """Só 200 dá veredito; 400 + JSON: token ruim = 403, segredo recusado = 503 com log;
+    qualquer outro status ou corpo = 503 (fechado)."""
 
     def post(_self: httpx.Client, url: str, **_kw: object) -> httpx.Response:
-        corpo = {"success": False, "error-codes": codigos}
-        return httpx.Response(status, json=corpo, request=httpx.Request("POST", url))
+        return httpx.Response(status, content=corpo, request=httpx.Request("POST", url))
 
     monkeypatch.setattr(httpx.Client, "post", post)
     with caplog.at_level(logging.ERROR, logger="app.publico.seguranca"):
         r = portal.get(f"/publico/cnpj/{CNPJ}", headers=TOKEN)
     assert (r.status_code, r.json()) == (esperado[0], {"detail": esperado[1]})
     assert consulta == []
-    if "secret" in "".join(codigos):
+    if b"-input-secret" in corpo:
         assert "TURNSTILE_SECRET_KEY recusada" in caplog.text
+    assert TOKEN["X-Turnstile-Token"] not in caplog.text
     assert "1x0000000000000000000000000000000AA" not in caplog.text
 
 

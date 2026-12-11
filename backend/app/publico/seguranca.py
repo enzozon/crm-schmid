@@ -81,11 +81,14 @@ def exigir(limite: Limite, chave: str) -> None:
 def _siteverify(dados: dict[str, str]) -> dict[str, Any]:
     with httpx.Client(timeout=5.0) as cliente:
         resposta = cliente.post(SITEVERIFY, data=dados)
-        if resposta.status_code >= 500:  # 4xx traz JSON com error-codes: lido abaixo
-            resposta.raise_for_status()
+        # 200 = veredito; 400 só para ler os error-codes (nunca aprova); o resto vira 503
+        if resposta.status_code not in (200, 400):
+            raise ValueError("siteverify com status inesperado")
         corpo = resposta.json()
     if not isinstance(corpo, dict):
         raise ValueError("siteverify fora do formato")  # vira 503 (fechado), não 500
+    if resposta.status_code != 200:
+        corpo["success"] = False
     return corpo
 
 
@@ -112,6 +115,7 @@ def validar_turnstile(request: Request, acao: str, ip: str) -> None:
     ok = r.get("success") is True
     if ok and config.producao:
         hosts = {urlsplit(o).hostname for o in config.origens}
-        ok = r.get("hostname") in hosts and r.get("action") == acao
+        h = r.get("hostname")
+        ok = isinstance(h, str) and h in hosts and r.get("action") == acao
     if not ok:
         raise HTTPException(403, detail="verificacao_falhou")
