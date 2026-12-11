@@ -19,6 +19,8 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError, ProgrammingError
 
@@ -97,6 +99,12 @@ class Manipulador(SimpleHTTPRequestHandler):
         rota = self.path.rsplit("/", 1)[-1]
         self.server.chamadas.append(rota)
         cnpj = corpo.get("cnpj", "")
+        if rota == "existe-cnpj" and self.server.cenario == "consulta_cai":
+            self.close_connection = True  # sem resposta: o navegador vê net::ERR_*
+            return
+        if rota == "existe-cnpj" and self.server.cenario == "consulta_503":
+            self.send_error(503)
+            return
         resposta: dict[str, Any] = {"ok": True}
         if rota == "existe-cnpj":
             resposta = {"exists": cnpj in self.server.cadastrados}
@@ -346,6 +354,43 @@ def test_falhas_tecnicas_no_preparo(
     pasta = sem_espera / str(linha["id"])
     assert (pasta / "trace.zip").is_file() and (pasta / "tela.png").is_file()
     assert pasta.stat().st_mode & 0o777 == 0o700
+
+
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
+def test_erro_de_rede_na_consulta_do_documento_e_site_fora(
+    disparado: str, falsa: Falsa, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(robo, "TENTATIVAS_CONSULTA", 1)
+    monkeypatch.setattr(robo, "ESPERA_ETAPA2_MS", 1500)
+    falsa.cenario = "consulta_cai"
+    assert rodar_navegador(owner_engine, falsa) == "revisao_manual"
+    assert execucao(owner_engine)["motivo"] == "site_fora"  # não modo_incerto
+
+
+# mensagens no formato do Playwright, só para o classificador (nenhuma sai da API)
+ERROS_DE_PAGINA = {
+    "seletor": PlaywrightTimeout(
+        'Timeout 1500ms exceeded.\nCall log:\n  - waiting for locator("#btnNovo")\n'
+    ),
+    "timeout": PlaywrightTimeout(
+        'Timeout 1500ms exceeded.\nCall log:\n  - waiting for locator("#btnProximo")\n'
+        '  - locator resolved to <button id="btnProximo" disabled>\n'
+    ),
+    "site_fora": PlaywrightError("net::ERR_CONNECTION_REFUSED at http://127.0.0.1/"),
+    "tela": PlaywrightError("Error: Element is not an <input>, <textarea> or <select> element"),
+}
+
+
+@pytest.mark.parametrize("codigo", list(ERROS_DE_PAGINA))
+def test_processar_um_classifica_erro_de_pagina(
+    disparado: str, owner_engine: Engine, codigo: str
+) -> None:
+    def quebra(_: dict[str, Any]) -> list[dict[str, Any]]:
+        raise ERROS_DE_PAGINA[codigo]
+
+    assert robo.processar_um(owner_engine, quebra) == "revisao_manual"
+    assert execucao(owner_engine)["motivo"] == codigo
 
 
 @pytest.mark.navegador
@@ -652,8 +697,6 @@ def test_retentativa_refaz_so_falha_transitoria() -> None:
 
 
 def test_erro_de_rede_do_playwright_e_transitorio() -> None:
-    from playwright.sync_api import Error as PlaywrightError
-
     chamadas: list[int] = []
 
     def tentar(n: int) -> list[dict[str, Any]]:
