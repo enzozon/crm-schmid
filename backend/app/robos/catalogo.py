@@ -37,6 +37,20 @@ CATALOGO = {
         "Depois do CNPJ o site não foi sozinho para a etapa 2 (a SUSEP pode ter recusado).",
         "Confira o CNPJ e a SUSEP da corretora e gere uma nova prévia; se repetir, rode o canário.",
     ),
+    "botao_inesperado": _item(
+        "excelsior",
+        "tecnico",
+        "Botão inesperado",
+        'Na etapa 1 o botão de avançar não diz "Próximo"; o robô não clicou por segurança.',
+        "Confira a tela da Excelsior e os seletores antes de repetir o preparo.",
+    ),
+    "proximo_nao_clicou": _item(
+        "excelsior",
+        "tecnico",
+        "Clique em Próximo falhou",
+        'O botão "Próximo" apareceu na etapa 1, mas o clique não funcionou a tempo.',
+        "Gere uma nova prévia; se repetir, rode o canário.",
+    ),
     "segunda_etapa_incompleta": _item(
         "excelsior",
         "dado",
