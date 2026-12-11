@@ -20,6 +20,8 @@ uv run python -m app.cli base-corretores fechar-ausentes --seguradoras a,b --ten
 uv run python -m app.cli cadastros conciliar-base --tenant <slug|id> [--dry-run]  (017l)
 uv run python -m app.cli metas-vincular-usuario --email ... [--codigo c] [--comercial on|off]
     [--editor on|off]  (spec 021a; revoga as sessões do alvo)
+uv run python -m app.cli metas-importar-legado <dump> --tenant <id> [--aplicar] [--detalhar]
+    (spec 021d; padrão é ensaio, sem gravar; --aplicar grava em uma transação)
 
 Atômico e único: auth_criar_primeiro_gestor usa pg_advisory_xact_lock e recusa se já existir
 qualquer gestor; cria o inquilino Schmid se faltar. Só o operador roda: conecta como crm_owner
@@ -137,6 +139,46 @@ def resetar_2fa(email: str) -> int:
     finally:
         engine.dispose()
     print("2FA zerado; o próximo login exige novo cadastro.")
+    return 0
+
+
+def metas_importar_legado(dump: Path, tenant: UUID, aplicar: bool, detalhar: bool) -> int:
+    """Spec 021d: importa o dump do Metas. Ensaio por padrão; --aplicar só grava sem pendências."""
+    from app.metas import legado
+
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    try:
+        copia = legado.extrair(dump)
+    except legado.ErroLegado as erro:
+        print(f"Recusado: {erro}", file=sys.stderr)
+        return 1
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        with engine.connect() as conn:
+            transacao = conn.begin()
+            try:
+                rel = legado.importar(conn, tenant, copia, aplicar, detalhar)
+                print(legado.formatar(rel))
+                if aplicar and not rel.bloqueado:
+                    transacao.commit()
+                    print("Gravado.")
+                    return 0
+                transacao.rollback()
+            except legado.ErroLegado as erro:
+                transacao.rollback()
+                print(f"Recusado: {erro}", file=sys.stderr)
+                return 1
+            except BaseException:
+                transacao.rollback()
+                raise
+    finally:
+        engine.dispose()
+    if aplicar:
+        print("Nada gravado: resolva as pendências.", file=sys.stderr)
+        return 1
     return 0
 
 
@@ -1045,6 +1087,13 @@ def main(argv: list[str] | None = None) -> int:
     metas.add_argument("--codigo")
     metas.add_argument("--comercial", choices=("on", "off"))
     metas.add_argument("--editor", choices=("on", "off"))
+    legado = comandos.add_parser(
+        "metas-importar-legado", help="importa o dump do Metas (ensaio por padrão; operador)"
+    )
+    legado.add_argument("dump", type=Path)
+    legado.add_argument("--tenant", required=True, type=UUID)
+    legado.add_argument("--aplicar", action="store_true")
+    legado.add_argument("--detalhar", action="store_true")
     senha = comandos.add_parser("redefinir-senha", help="troca a senha de um usuário (operador)")
     senha.add_argument("--email", required=True)
     importar = comandos.add_parser("importar-producao", help="publica um arquivo de produção")
@@ -1227,6 +1276,8 @@ def main(argv: list[str] | None = None) -> int:
         return mfa_exigido(args.estado, args.tenant)
     if args.comando == "redefinir-senha":
         return redefinir_senha(args.email)
+    if args.comando == "metas-importar-legado":
+        return metas_importar_legado(args.dump, args.tenant, args.aplicar, args.detalhar)
     if args.comando == "metas-vincular-usuario":
         if args.codigo is None and args.comercial is None and args.editor is None:
             metas.error("informe --codigo, --comercial ou --editor")
