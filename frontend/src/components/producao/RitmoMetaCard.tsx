@@ -6,6 +6,7 @@ const SELO: Record<RitmoMeta['linhas'][number]['selo'], { texto: string; classe:
   a_frente: { texto: 'À frente', classe: 'val-up' },
   atras: { texto: 'Atrás', classe: 'val-down' },
   meta_atingida: { texto: 'Meta atingida', classe: 'val-up' },
+  sem_base: { texto: 'Sem base', classe: '' },
 };
 
 function dm(iso: string): string {
@@ -37,10 +38,16 @@ export function RitmoMetaCard({ ritmo }: { ritmo: RitmoMeta | null | undefined }
         </span>
       </div>
       <div className="kpi-sub">
-        Meta {formatarMoeda(total.objetivo)} · {formatarPctPontos(total.pct_atingido)} atingido ·
-        esperado {formatarMoeda(total.esperado)} ({sinal(total.diferenca)}
-        {formatarMoeda(Math.abs(total.diferenca))}, {sinal(total.diferenca_pct)}
-        {formatarPctPontos(Math.abs(total.diferenca_pct))})
+        Meta {formatarMoeda(total.objetivo)} · {formatarPctPontos(total.pct_atingido)} atingido ·{' '}
+        {ritmo.dias_uteis_ate_ref === 0 ? (
+          'ainda sem dias úteis no mês'
+        ) : (
+          <>
+            esperado {formatarMoeda(total.esperado)} ({sinal(total.diferenca)}
+            {formatarMoeda(Math.abs(total.diferenca))}, {sinal(total.diferenca_pct)}
+            {formatarPctPontos(Math.abs(total.diferenca_pct))})
+          </>
+        )}
       </div>
       {total.falta_por_dia !== null && (
         <div className="kpi-sub">Falta {formatarMoeda(total.falta_por_dia)} por dia útil</div>

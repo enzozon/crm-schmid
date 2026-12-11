@@ -19,18 +19,17 @@ def uteis(inicio: date, fim: date) -> list[date]:
     return [d for d in dias if d.weekday() < 5 and d not in fer]
 
 
-def _semanas(restantes: list[date], falta: float) -> list[s.RitmoSemana]:
+def _semanas(restantes: list[date], falta: int) -> list[s.RitmoSemana]:
+    """`falta` em centavos; o resto da divisão vai para a última semana (soma exata)."""
     por_semana: dict[tuple[int, int], list[date]] = defaultdict(list)
     for d in restantes:
         por_semana[d.isocalendar()[:2]].append(d)
+    grupos = list(por_semana.values())
+    valores = [falta * len(dias) // len(restantes) for dias in grupos[:-1]]
+    valores.append(falta - sum(valores))
     return [
-        s.RitmoSemana(
-            inicio=dias[0],
-            fim=dias[-1],
-            dias_uteis=len(dias),
-            valor=falta * len(dias) / len(restantes),
-        )
-        for dias in por_semana.values()
+        s.RitmoSemana(inicio=dias[0], fim=dias[-1], dias_uteis=len(dias), valor=v / 100)
+        for dias, v in zip(grupos, valores, strict=True)
     ]
 
 
@@ -42,24 +41,32 @@ def calcular(valores: dict[str, tuple[float, float]], ref: date) -> s.RitmoMeta 
     linhas = []
     for produto in get_args(s.ProdutoRitmo):
         realizado, objetivo = valores.get(produto, (0.0, 0.0))
-        if objetivo <= 0:
+        # contas e comparações em centavos inteiros: sem ruído de float no selo
+        real_c, obj_c = round(realizado * 100), round(objetivo * 100)
+        if obj_c <= 0:
             continue
-        esperado = objetivo * len(ate_ref) / len(mes)
-        diferenca = realizado - esperado
-        atingida = realizado >= objetivo
-        falta = max(objetivo - realizado, 0.0)
+        esp_c = round(obj_c * len(ate_ref) / len(mes))
+        dif_c = real_c - esp_c
+        falta_c = max(obj_c - real_c, 0)
+        pendente = bool(restantes) and falta_c > 0
+        if falta_c == 0:
+            selo: s.SeloRitmo = "meta_atingida"
+        elif not ate_ref:  # ref antes do 1º dia útil: ainda não há esperado
+            selo = "sem_base"
+        else:
+            selo = "a_frente" if dif_c >= 0 else "atras"
         linhas.append(
             s.RitmoLinha(
                 produto=produto,
-                realizado=realizado,
-                objetivo=objetivo,
-                pct_atingido=100 * realizado / objetivo,
-                esperado=esperado,
-                diferenca=diferenca,
-                diferenca_pct=100 * diferenca / esperado if esperado else 0.0,
-                selo="meta_atingida" if atingida else "a_frente" if diferenca >= 0 else "atras",
-                falta_por_dia=falta / len(restantes) if restantes and not atingida else None,
-                semanas=_semanas(restantes, falta) if restantes and not atingida else [],
+                realizado=real_c / 100,
+                objetivo=obj_c / 100,
+                pct_atingido=100 * real_c / obj_c,
+                esperado=esp_c / 100,
+                diferenca=dif_c / 100,
+                diferenca_pct=100 * dif_c / esp_c if esp_c else 0.0,
+                selo=selo,
+                falta_por_dia=round(falta_c / len(restantes)) / 100 if pendente else None,
+                semanas=_semanas(restantes, falta_c) if pendente else [],
             )
         )
     if not any(item.produto == "total" for item in linhas):

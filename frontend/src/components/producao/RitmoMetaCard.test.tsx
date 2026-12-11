@@ -37,6 +37,23 @@ describe('RitmoMetaCard', () => {
     expect(screen.getAllByText('Atrás').length).toBeGreaterThan(0);
   });
 
+  it('fica neutro antes do 1º dia útil do mês', () => {
+    const base = ritmo([0, 2000]);
+    render(
+      <RitmoMetaCard
+        ritmo={{
+          ...base,
+          referencia: '2026-08-01',
+          dias_uteis_ate_ref: 0,
+          linhas: base.linhas.map((l) => ({ ...l, esperado: 0, selo: 'sem_base' as const })),
+        }}
+      />,
+    );
+    expect(screen.getByText(/ainda sem dias úteis no mês/)).toBeInTheDocument();
+    expect(screen.queryByText('À frente')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Sem base').length).toBeGreaterThan(0);
+  });
+
   it('some sem dados', () => {
     const { container } = render(<RitmoMetaCard ritmo={null} />);
     expect(container).toBeEmptyDOMElement();

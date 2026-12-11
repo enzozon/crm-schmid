@@ -45,17 +45,52 @@ def test_falta_por_dia_e_semana_com_semana_atual_parcial() -> None:
     r = calcular({"total": (500, 2000)}, SET)
     assert r is not None
     t = r.linhas[0]
-    assert t.falta_por_dia == pytest.approx(1500 / 14)
+    assert t.falta_por_dia == 107.14  # 1500 / 14, arredondado a centavo
     assert [(w.inicio, w.fim, w.dias_uteis) for w in t.semanas] == [
         (date(2026, 9, 11), date(2026, 9, 11), 1),
         (date(2026, 9, 14), date(2026, 9, 18), 5),
         (date(2026, 9, 21), date(2026, 9, 25), 5),
         (date(2026, 9, 28), date(2026, 9, 30), 3),
     ]
-    assert [w.valor for w in t.semanas] == pytest.approx(
-        [1500 / 14, 1500 * 5 / 14, 1500 * 5 / 14, 1500 * 3 / 14]
-    )
-    assert sum(w.valor for w in t.semanas) == pytest.approx(1500)
+    # centavos truncados por semana; o resto vai para a última
+    assert [w.valor for w in t.semanas] == [107.14, 535.71, 535.71, 321.44]
+    assert sum(round(w.valor * 100) for w in t.semanas) == 150000
+
+
+def test_valores_em_centavos_e_semanas_somam_a_falta() -> None:
+    r = calcular({"total": (333.336, 1000.0)}, SET)
+    assert r is not None
+    t = r.linhas[0]
+    for v in (t.realizado, t.objetivo, t.esperado, t.diferenca, t.falta_por_dia):
+        assert v is not None and v == round(v, 2)
+    assert (t.realizado, t.esperado, t.diferenca, t.falta_por_dia) == (333.34, 300.0, 33.34, 47.62)
+    assert [w.valor for w in t.semanas] == [47.61, 238.09, 238.09, 142.87]
+    assert sum(round(w.valor * 100) for w in t.semanas) == 66666  # 1000,00 - 333,34
+
+
+def test_empate_exato_em_centavos() -> None:
+    quase = 0.7 - 0.4  # 0.29999999999999993 em float
+    r = calcular({"total": (quase, 1.0)}, SET)  # esperado 1.0 * 6/20 = 0.30
+    assert r is not None
+    t = r.linhas[0]
+    assert (t.esperado, t.diferenca, t.selo) == (0.3, 0.0, "a_frente")
+    r = calcular({"total": (quase, 0.3)}, SET)
+    assert r is not None
+    t = r.linhas[0]
+    assert (t.selo, t.falta_por_dia, t.semanas) == ("meta_atingida", None, [])
+
+
+@pytest.mark.parametrize(
+    "ref",
+    [date(2026, 8, 1), date(2027, 1, 1), date(2027, 1, 3)],
+    ids=["sabado-dia-1", "feriado-dia-1", "domingo-apos-feriado"],
+)
+def test_ref_antes_do_primeiro_dia_util_fica_sem_base(ref: date) -> None:
+    r = calcular({"total": (500, 2000)}, ref)
+    assert r is not None and r.dias_uteis_ate_ref == 0
+    t = r.linhas[0]
+    assert (t.esperado, t.diferenca_pct, t.selo) == (0.0, 0.0, "sem_base")
+    assert sum(round(w.valor * 100) for w in t.semanas) == 150000
 
 
 def test_meta_batida_sem_falta() -> None:

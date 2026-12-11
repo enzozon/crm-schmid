@@ -145,6 +145,7 @@ class AlertaProducao(BaseModel):
 
 
 ProdutoRitmo = Literal["total", "auto", "residencial", "demais_re"]
+SeloRitmo = Literal["a_frente", "atras", "meta_atingida", "sem_base"]
 
 
 class RitmoSemana(BaseModel):
@@ -162,7 +163,7 @@ class RitmoLinha(BaseModel):
     esperado: float
     diferenca: float
     diferenca_pct: float
-    selo: Literal["a_frente", "atras", "meta_atingida"]
+    selo: SeloRitmo
     falta_por_dia: float | None
     semanas: list[RitmoSemana]
 

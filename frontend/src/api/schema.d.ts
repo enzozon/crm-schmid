@@ -6767,7 +6767,7 @@ export interface components {
              * Selo
              * @enum {string}
              */
-            selo: "a_frente" | "atras" | "meta_atingida";
+            selo: "a_frente" | "atras" | "meta_atingida" | "sem_base";
             /** Falta Por Dia */
             falta_por_dia: number | null;
             /** Semanas */

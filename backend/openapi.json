@@ -22995,7 +22995,8 @@
             "enum": [
               "a_frente",
               "atras",
-              "meta_atingida"
+              "meta_atingida",
+              "sem_base"
             ],
             "title": "Selo"
           },
