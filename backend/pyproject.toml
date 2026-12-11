@@ -49,7 +49,7 @@ testpaths = ["tests"]
 pythonpath = ["."]
 # nenhum teste trava a sessão: corta em 5 min (thread: funciona com Playwright/threads)
 timeout = 300
-timeout_method = "thread"
+timeout_method = "signal"
 markers = [
     "navegador: usa Chromium (Playwright); sem navegador pula com aviso no CI (spec 017i)",
 ]
