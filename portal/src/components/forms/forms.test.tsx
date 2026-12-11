@@ -867,7 +867,7 @@ describe("EnvioDocumentos — envio com confirmação", () => {
   const docs = [{ tipo: "contrato_social", max: 3 }, { tipo: "cartao_cnpj", max: 1 }];
 
   it("escolher não envia: lista nome, tamanho e Remover; remover tira da lista", async () => {
-    const enviar = vi.spyOn(documentosLib, "enviarDocumento").mockResolvedValue();
+    const enviar = vi.spyOn(documentosLib, "enviarDocumento").mockResolvedValue("id-ficticio");
     const tela = montar(<EnvioDocumentos token="tok-ficticio" documentos={docs} />);
     escolher(tela, "contrato_social", arquivo("contrato.pdf"));
     await flush();
@@ -894,7 +894,7 @@ describe("EnvioDocumentos — envio com confirmação", () => {
   });
 
   it("Enviar documentos envia todos de uma vez e só então marca como recebido", async () => {
-    const enviar = vi.spyOn(documentosLib, "enviarDocumento").mockResolvedValue();
+    const enviar = vi.spyOn(documentosLib, "enviarDocumento").mockResolvedValue("id-ficticio");
     const tela = montar(<EnvioDocumentos token="tok-ficticio" documentos={docs} />);
     escolher(tela, "contrato_social", arquivo("c1.pdf"), arquivo("c2.pdf"));
     escolher(tela, "cartao_cnpj", arquivo("cnpj.pdf"));
@@ -912,7 +912,7 @@ describe("EnvioDocumentos — envio com confirmação", () => {
 
   it("erro parcial: o arquivo com falha fica com mensagem e Remover; os outros são recebidos", async () => {
     vi.spyOn(documentosLib, "enviarDocumento")
-      .mockResolvedValueOnce()
+      .mockResolvedValueOnce("id-ok")
       .mockRejectedValueOnce(new ErroPublico(413));
     const tela = montar(<EnvioDocumentos token="tok-ficticio" documentos={docs} />);
     escolher(tela, "contrato_social", arquivo("ok.pdf"), arquivo("grande.pdf"));
@@ -922,7 +922,49 @@ describe("EnvioDocumentos — envio com confirmação", () => {
     expect(tela.texto()).toContain("1 de 2 arquivos recebidos. 1 com erro");
     expect(tela.texto()).toContain("passa de 10 MB");
     expect(botao(tela, /Remover grande\.pdf/)).toBeDefined();
-    expect(botao(tela, /Remover ok\.pdf/)).toBeUndefined();
+    expect(botao(tela, /Remover grande\.pdf/)).toBeDefined();
+    tela.desmontar();
+  });
+
+  async function receber(tela: ReturnType<typeof montar>) {
+    escolher(tela, "contrato_social", arquivo("c1.pdf"));
+    await flush();
+    (botao(tela, /Enviar documentos/).props.onClick as () => void)();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(tela.texto()).toContain("· recebido");
+  }
+
+  it("arquivo já recebido: Remover pede confirmação e apaga no servidor", async () => {
+    vi.spyOn(documentosLib, "enviarDocumento").mockResolvedValue("id-do-servidor");
+    const apagar = vi.spyOn(documentosLib, "removerDocumento").mockResolvedValue();
+    const confirmar = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+    vi.stubGlobal("confirm", confirmar);
+    const tela = montar(<EnvioDocumentos token="tok-ficticio" documentos={docs} />);
+    await receber(tela);
+    (botao(tela, /Remover c1\.pdf/).props.onClick as () => void)();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(apagar).not.toHaveBeenCalled(); // confirmação recusada
+    expect(tela.texto()).toContain("· recebido");
+    (botao(tela, /Remover c1\.pdf/).props.onClick as () => void)();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(apagar).toHaveBeenCalledWith("tok-ficticio", "id-do-servidor", expect.any(String));
+    expect(tela.texto()).toContain("c1.pdf removido de Contrato social.");
+    expect(tela.texto()).toContain("Nenhum arquivo escolhido");
+    vi.unstubAllGlobals();
+    tela.desmontar();
+  });
+
+  it("remoção recusada pelo servidor mantém o arquivo e mostra o motivo", async () => {
+    vi.spyOn(documentosLib, "enviarDocumento").mockResolvedValue("id-do-servidor");
+    vi.spyOn(documentosLib, "removerDocumento").mockRejectedValue(new ErroPublico(422, "pedido_fechado"));
+    vi.stubGlobal("confirm", () => true);
+    const tela = montar(<EnvioDocumentos token="tok-ficticio" documentos={docs} />);
+    await receber(tela);
+    (botao(tela, /Remover c1\.pdf/).props.onClick as () => void)();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(tela.texto()).toContain("já foi enviado à seguradora");
+    expect(tela.texto()).toContain("· recebido");
+    vi.unstubAllGlobals();
     tela.desmontar();
   });
 });

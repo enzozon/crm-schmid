@@ -230,7 +230,9 @@ class CorpoPequenoNoPublico:
             await self.app(scope, receive, send)
             return
         grande = JSONResponse({"detail": "corpo_grande"}, status_code=413)
-        tamanho = dict(scope["headers"]).get(b"content-length", b"")
+        # DELETE não leva corpo: sem Content-Length vale 0 (com corpo, o limite vale igual)
+        sem_corpo = b"0" if scope["method"] == "DELETE" else b""
+        tamanho = dict(scope["headers"]).get(b"content-length", sem_corpo)
         if not tamanho.isdigit() or int(tamanho) > CORPO_MAXIMO:
             await grande(scope, receive, send)
             return
@@ -395,7 +397,7 @@ class CorsPorCaminho:
             app,
             allow_origins=list(get_publico_settings().origens),
             allow_credentials=False,
-            allow_methods=["GET", "POST"],
+            allow_methods=["GET", "POST", "DELETE"],
             allow_headers=["Content-Type", "X-Turnstile-Token", "X-Completar-Token"],
             expose_headers=["Retry-After", "X-Request-ID"],
             max_age=600,

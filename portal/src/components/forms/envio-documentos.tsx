@@ -5,11 +5,11 @@ import { Check, FileUp } from "lucide-react";
 import { Turnstile, type TurnstileHandle } from "@/components/forms/turnstile";
 import { Button } from "@/components/ui/button";
 import { ajudaDocumento, garantirComprovanteBancario, nomeDocumento, type Documento } from "@/lib/cadastro";
-import { ACEITA, conferirArquivo, enviarDocumento, formatarTamanho, mensagemDoEnvio } from "@/lib/documentos";
+import { ACEITA, conferirArquivo, enviarDocumento, formatarTamanho, mensagemDaRemocao, mensagemDoEnvio, removerDocumento } from "@/lib/documentos";
 import { cn } from "@/lib/utils";
 
 type Estado = "fila" | "enviando" | "ok" | "erro";
-type Item = { id: number; tipo: string; arquivo: File; estado: Estado; pct: number; erro: string };
+type Item = { id: number; tipo: string; arquivo: File; estado: Estado; pct: number; erro: string; docId?: string };
 
 const ESPERA_TOKEN_MS = 90_000;
 
@@ -49,9 +49,34 @@ export function EnvioDocumentos({ token, documentos }: { token: string; document
     setStatus(`${arquivo.name} adicionado a ${nomeDocumento(d.tipo)}. Ainda não enviado.`);
   }
 
-  function remover(item: Item) {
+  async function remover(item: Item) {
+    if (item.estado === "ok") return removerRecebido(item);
     setItens(a => a.filter(i => i.id !== item.id));
     setStatus(`${item.arquivo.name} removido de ${nomeDocumento(item.tipo)}.`);
+  }
+
+  /** Arquivo já recebido pelo servidor: pede confirmação e apaga lá (DELETE com o mesmo token e Turnstile). */
+  async function removerRecebido(item: Item) {
+    if (!item.docId || enviando) return;
+    if (!globalThis.confirm?.(`Remover ${item.arquivo.name} de ${nomeDocumento(item.tipo)}? O arquivo enviado será apagado.`)) return;
+    setEnviando(true);
+    mudar(item.id, { erro: "" });
+    setStatus(`Removendo ${item.arquivo.name}…`);
+    try {
+      const turnstile = await obterToken();
+      if (!turnstile) throw new Error("sem verificação");
+      verificacao.current = null;
+      await removerDocumento(token, item.docId, turnstile);
+      setItens(a => a.filter(i => i.id !== item.id));
+      setStatus(`${item.arquivo.name} removido de ${nomeDocumento(item.tipo)}.`);
+    } catch (erro) {
+      const msg = mensagemDaRemocao(erro);
+      mudar(item.id, { erro: msg });
+      setStatus(msg);
+    } finally {
+      captcha.current?.reset();
+      setEnviando(false);
+    }
   }
 
   /** Cada envio consome um token do Turnstile (uso único); após o reset espera o seguinte. */
@@ -74,8 +99,8 @@ export function EnvioDocumentos({ token, documentos }: { token: string; document
         continue;
       }
       try {
-        await enviarDocumento(token, item.tipo, item.arquivo, turnstile, pct => mudar(item.id, { pct }));
-        mudar(item.id, { estado: "ok", pct: 100 });
+        const docId = await enviarDocumento(token, item.tipo, item.arquivo, turnstile, pct => mudar(item.id, { pct }));
+        mudar(item.id, { estado: "ok", pct: 100, docId });
         ok++;
       } catch (erro) {
         mudar(item.id, { estado: "erro", erro: mensagemDoEnvio(erro) });
@@ -156,17 +181,15 @@ export function EnvioDocumentos({ token, documentos }: { token: string; document
                           <span className="text-tinta-suave"> · {formatarTamanho(i.arquivo.size)}</span>
                           {i.estado === "ok" && <span className="font-medium text-tinta-2"> · recebido</span>}
                         </p>
-                        {i.estado !== "ok" && (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            disabled={i.estado === "enviando"}
-                            aria-label={`Remover ${i.arquivo.name} de ${nomeDocumento(d.tipo)}`}
-                            onClick={() => remover(i)}
-                          >
-                            Remover
-                          </Button>
-                        )}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={i.estado === "enviando" || enviando}
+                          aria-label={`Remover ${i.arquivo.name} de ${nomeDocumento(d.tipo)}`}
+                          onClick={() => void remover(i)}
+                        >
+                          Remover
+                        </Button>
                       </div>
                       {i.estado === "enviando" && (
                         <progress max={100} value={i.pct} aria-label={`Envio de ${i.arquivo.name}`} className="h-2 w-full accent-acao" />
