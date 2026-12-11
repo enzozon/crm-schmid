@@ -148,7 +148,8 @@ jobs:
         working-directory: deploy/local
         run: |
           uv run --quiet --no-project --with playwright==1.65.3 --with pytest --with pytest-asyncio \
-            python -m pytest -q -p no:cacheprovider testes/test_bradesco_coletar.py
+            --with pytest-timeout python -m pytest -q -p no:cacheprovider --timeout 300 \
+            --timeout-method thread testes/test_bradesco_coletar.py
           bash testes/test_bradesco.sh
 
   frontend:
