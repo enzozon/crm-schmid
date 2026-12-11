@@ -85,6 +85,11 @@ function mensagemDominioNaoPermitido(erro: ApiError): string | null {
   return 'Só e-mails do domínio interno permitido podem ser convidados para a equipe interna.';
 }
 
+// Conta histórica do legado (spec 021d): só a CLI cria; o backend recusa toda ação com 422.
+export function isContaHistorica(usuario: UsuarioItem): boolean {
+  return usuario.email.toLowerCase().endsWith('@legado.invalid');
+}
+
 const ESTADO_BADGE_CLASS: Record<EstadoUsuario, string> = {
   ativo: 'badge badge-success',
   pendente: 'badge badge-warn',
@@ -792,6 +797,7 @@ export function UsersPage() {
                   const estado = getEstadoUsuario(usuario);
                   const isSelf = usuario.id === currentUser?.id;
                   const isCorretorExterno = !isPapelInterno(usuario.papel);
+                  const historica = isContaHistorica(usuario);
 
                   return (
                     <tr key={usuario.id}>
@@ -810,7 +816,7 @@ export function UsersPage() {
                       </td>
                       <td className="mono">{usuario.email}</td>
                       <td>
-                        {isCorretorExterno ? (
+                        {isCorretorExterno || historica ? (
                           <span className="badge badge-neutral">{PAPEL_LABEL[usuario.papel]}</span>
                         ) : (
                           <select
@@ -836,54 +842,61 @@ export function UsersPage() {
                           <span className="badge-dot" aria-hidden="true" />
                           <span>{ESTADO_LABEL[estado]}</span>
                         </span>
+                        {historica ? (
+                          <span className="badge badge-neutral">Histórica (legado)</span>
+                        ) : null}
                       </td>
                       <td>
-                        <div className="row-actions">
-                          {estado === 'pendente' ? (
+                        {historica ? (
+                          <span aria-label="Sem ações para conta histórica">—</span>
+                        ) : (
+                          <div className="row-actions">
+                            {estado === 'pendente' ? (
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() =>
+                                  openConfirmDialog({ kind: 'reemitir', user: usuario })
+                                }
+                              >
+                                Reemitir convite
+                              </button>
+                            ) : null}
+
+                            {estado === 'ativo' && currentUser?.mfa_ativo && usuario.id !== currentUser.id && (
+                              <button type="button" className="btn btn-secondary btn-sm"
+                                onClick={() => openConfirmDialog({ kind: 'resetar-2fa', user: usuario })}>
+                                Redefinir 2FA
+                              </button>
+                            )}
+
+                            {estado === 'ativo' ? (
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() =>
+                                  openConfirmDialog({ kind: 'redefinir', user: usuario })
+                                }
+                              >
+                                Redefinir acesso
+                              </button>
+                            ) : null}
+
                             <button
                               type="button"
-                              className="btn btn-secondary btn-sm"
+                              className={
+                                usuario.ativo
+                                  ? 'btn btn-danger-outline btn-sm'
+                                  : 'btn btn-secondary btn-sm'
+                              }
                               onClick={() =>
-                                openConfirmDialog({ kind: 'reemitir', user: usuario })
+                                openConfirmDialog({ kind: 'toggle-ativo', user: usuario })
                               }
                             >
-                              Reemitir convite
+                              {usuario.ativo ? 'Desativar' : 'Reativar'}
                             </button>
-                          ) : null}
-
-                          {estado === 'ativo' && currentUser?.mfa_ativo && usuario.id !== currentUser.id && (
-                            <button type="button" className="btn btn-secondary btn-sm"
-                              onClick={() => openConfirmDialog({ kind: 'resetar-2fa', user: usuario })}>
-                              Redefinir 2FA
-                            </button>
-                          )}
-
-                          {estado === 'ativo' ? (
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              onClick={() =>
-                                openConfirmDialog({ kind: 'redefinir', user: usuario })
-                              }
-                            >
-                              Redefinir acesso
-                            </button>
-                          ) : null}
-
-                          <button
-                            type="button"
-                            className={
-                              usuario.ativo
-                                ? 'btn btn-danger-outline btn-sm'
-                                : 'btn btn-secondary btn-sm'
-                            }
-                            onClick={() =>
-                              openConfirmDialog({ kind: 'toggle-ativo', user: usuario })
-                            }
-                          >
-                            {usuario.ativo ? 'Desativar' : 'Reativar'}
-                          </button>
-                        </div>
+                          </div>
+                        )}
                       </td>
                     </tr>
                   );

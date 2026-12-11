@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import ipaddress
 import secrets
+import unicodedata
 from functools import lru_cache
 
 from argon2 import PasswordHasher
@@ -38,6 +39,17 @@ def verificar_senha(senha_hash: str | None, senha: str) -> bool:
 
 def canonizar_email(email: str) -> str:
     return email.strip().lower()
+
+
+# Conta histórica do legado (spec 021d, item 3): domínio reservado, só a CLI cria.
+DOMINIO_HISTORICO = "legado.invalid"
+
+
+def email_historico(email: str) -> bool:
+    """Compara o domínio já normalizado (NFKC, minúsculas, sem espaços nem ponto final), para que
+    `x@legado.invalid.` ou variantes unicode não escapem da reserva."""
+    dominio = unicodedata.normalize("NFKC", email).strip().lower().rpartition("@")[2]
+    return dominio.rstrip(".") == DOMINIO_HISTORICO
 
 
 def _hmac(valor: str) -> bytes:
