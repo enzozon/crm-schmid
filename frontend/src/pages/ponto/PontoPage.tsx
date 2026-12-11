@@ -2,11 +2,12 @@ import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
 import { ApiError } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
-import { IconAlert } from '../../components/Icons';
+import { IconAlert, IconClock, IconDownload, IconPlus, IconShield } from '../../components/Icons';
 import { ModalDialog } from '../../components/ModalDialog';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { useRouter } from '../../router';
-import { useAcessoMetas } from '../metas/api';
+import { mesBR, useAcessoMetas } from '../metas/api';
+import { Carregando, EstadoVazio } from '../metas/ui';
 import {
   ACAO_LABEL,
   aceitarFechamento,
@@ -158,17 +159,22 @@ export function PontoPage() {
       </div>
 
       {aviso ? (
-        <div className={aviso.tipo === 'ok' ? 'alert alert-success' : 'alert alert-error'} role="alert">
+        <div
+          className={aviso.tipo === 'ok' ? 'alert alert-success' : 'alert alert-error'}
+          role="alert"
+          style={{ marginBottom: 16 }}
+        >
           {aviso.tipo === 'erro' ? IconAlert : null}
           <span>{aviso.texto}</span>
         </div>
       ) : null}
 
       {estado === 'sem-acesso' ? (
-        <div className="empty-state">
-          <h2 className="empty-title">Sem acesso ao ponto</h2>
-          <p className="empty-desc">Você não participa do controle de ponto. Fale com o editor de metas e ponto.</p>
-        </div>
+        <EstadoVazio
+          icone={IconShield}
+          titulo="Sem acesso ao ponto"
+          desc="Você não participa do controle de ponto. Fale com o editor de metas e ponto."
+        />
       ) : estado === 'erro' ? (
         <div className="alert alert-error" role="alert">
           {IconAlert}
@@ -185,11 +191,9 @@ export function PontoPage() {
           </button>
         </div>
       ) : estado === 'carregando' || !dados ? (
-        <div className="empty-state" role="status" aria-live="polite">
-          <p className="empty-desc">Carregando ponto…</p>
-        </div>
+        <Carregando rotulo="Carregando ponto…" alturas={[170, 300, 200]} />
       ) : (
-        <>
+        <div className="mp-stack">
           {proprio ? (
             <BaterPonto
               jornadas={dados.presenca.jornadas}
@@ -227,7 +231,7 @@ export function PontoPage() {
             }}
             onErro={(e) => (e instanceof ApiError && e.status === 401 ? sair() : setAviso({ tipo: 'erro', texto: mensagem(e) }))}
           />
-        </>
+        </div>
       )}
     </AppShell>
   );
@@ -270,10 +274,33 @@ function BaterPonto({
   };
 
   return (
-    <section className="surface-card" aria-labelledby="ponto-hoje">
-      <h2 className="surface-card-title" id="ponto-hoje">
-        Hoje, {dataBR(hoje)}
-      </h2>
+    <section className="surface-card mp-card" aria-labelledby="ponto-hoje">
+      <div className="mp-card-head">
+        <h2 className="mp-card-title" id="ponto-hoje">
+          Hoje, {dataBR(hoje)}
+        </h2>
+        {exibida ? (
+          <span className={atual ? 'badge badge-success' : 'badge badge-neutral'}>
+            <span className="badge-dot" aria-hidden="true" />
+            {atual ? 'Jornada em andamento' : 'Jornada encerrada'}
+          </span>
+        ) : null}
+        <div className="mp-card-head-fim">
+          {fechadaHoje && !atual ? (
+            <p className="surface-card-desc">Jornada de hoje encerrada.</p>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={bloqueada || enviando}
+              onClick={() => setConfirmando(true)}
+            >
+              {IconClock}
+              Bater {ACAO_LABEL[acao].toLowerCase()}
+            </button>
+          )}
+        </div>
+      </div>
       {estouradaAntiga || atual?.estourada ? (
         <div className="alert alert-error" role="alert">
           {IconAlert}
@@ -283,7 +310,7 @@ function BaterPonto({
           </span>
         </div>
       ) : null}
-      <div className="detail-grid">
+      <ol className="mp-batidas">
         {(
           [
             ['Entrada', exibida?.entrada_em],
@@ -292,28 +319,18 @@ function BaterPonto({
             ['Saída', exibida?.saida_em],
           ] as const
         ).map(([rotulo, valor]) => (
-          <div className="detail-meta-item" key={rotulo}>
-            <span className="detail-meta-label">{rotulo}</span>
-            <span className="tabular">{hora(valor)}</span>
-          </div>
+          <li className={valor ? 'mp-batida feita' : 'mp-batida'} key={rotulo}>
+            <span className="mp-batida-rotulo">{rotulo}</span>
+            <span className="mp-batida-valor">{hora(valor)}</span>
+          </li>
         ))}
-        <div className="detail-meta-item">
-          <span className="detail-meta-label">Jornada</span>
-          <span className="tabular">{exibida?.segundos != null ? duracao(exibida.segundos) : exibida ? 'em andamento' : '—'}</span>
-        </div>
-      </div>
-      {fechadaHoje && !atual ? (
-        <p className="surface-card-desc">Jornada de hoje encerrada.</p>
-      ) : (
-        <button
-          type="button"
-          className="btn btn-primary"
-          disabled={bloqueada || enviando}
-          onClick={() => setConfirmando(true)}
-        >
-          Bater {ACAO_LABEL[acao].toLowerCase()}
-        </button>
-      )}
+        <li className="mp-batida">
+          <span className="mp-batida-rotulo">Jornada</span>
+          <span className="mp-batida-valor">
+            {exibida?.segundos != null ? duracao(exibida.segundos) : exibida ? 'em andamento' : '—'}
+          </span>
+        </li>
+      </ol>
       <ModalDialog
         open={confirmando}
         title={`Confirmar ${ACAO_LABEL[acao].toLowerCase()}`}
@@ -335,6 +352,11 @@ function BaterPonto({
     </section>
   );
 }
+
+const ORIGEM_BADGE: Record<string, string> = {
+  batida: 'badge-neutral',
+  correcao: 'badge-warn',
+};
 
 const ORIGEM_LABEL: Record<string, string> = {
   batida: 'Batida',
@@ -363,15 +385,18 @@ function JornadasDoMes({
   ].sort((a, b) => b.data.localeCompare(a.data));
 
   return (
-    <section className="surface-card" aria-labelledby="ponto-jornadas">
-      <div className="page-header">
-        <h2 className="surface-card-title" id="ponto-jornadas">
+    <section className="surface-card mp-card" aria-labelledby="ponto-jornadas">
+      <div className="mp-card-head">
+        <h2 className="mp-card-title" id="ponto-jornadas">
           Jornadas do mês
         </h2>
         {editor && membroId ? (
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setCorrigindo('nova')}>
-            Lançar dia
-          </button>
+          <div className="mp-card-head-fim">
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setCorrigindo('nova')}>
+              {IconPlus}
+              Lançar dia
+            </button>
+          </div>
         ) : null}
       </div>
       {presenca.pendentes > 0 ? (
@@ -381,9 +406,9 @@ function JornadasDoMes({
         </div>
       ) : null}
       {linhas.length === 0 ? (
-        <p className="surface-card-desc">Nenhuma jornada no período.</p>
+        <p className="mp-vazio">Nenhuma jornada no período.</p>
       ) : (
-        <div className="table-scroll">
+        <div className="table-scroll mp-tabela">
           <table className="data-table">
             <thead>
               <tr>
@@ -392,26 +417,40 @@ function JornadasDoMes({
                 <th scope="col">Almoço</th>
                 <th scope="col">Volta</th>
                 <th scope="col">Saída</th>
-                <th scope="col">Trabalhado</th>
+                <th scope="col" className="num-col">Trabalhado</th>
                 <th scope="col">Origem</th>
-                {editor ? <th scope="col"><span className="sr-only">Ações</span></th> : null}
+                {editor ? (
+                  <th scope="col" className="mp-acoes">
+                    <span className="sr-only">Ações</span>
+                  </th>
+                ) : null}
               </tr>
             </thead>
             <tbody>
               {linhas.map(({ data, jornada, ref }) =>
                 jornada ? (
                   <tr key={jornada.id}>
-                    <td className="tabular">{dataBR(data)}</td>
+                    <td className="tabular mp-nome">{dataBR(data)}</td>
                     <td className="tabular">{hora(jornada.entrada_em)}</td>
                     <td className="tabular">{hora(jornada.almoco_saida_em)}</td>
                     <td className="tabular">{hora(jornada.almoco_volta_em)}</td>
                     <td className="tabular">{hora(jornada.saida_em)}</td>
-                    <td className="tabular">
-                      {jornada.estourada ? 'pendente (> 16 h)' : jornada.aberta ? 'aberta' : duracao(jornada.segundos)}
+                    <td className="num-col">
+                      {jornada.estourada ? (
+                        <span className="badge badge-error">pendente (&gt; 16 h)</span>
+                      ) : jornada.aberta ? (
+                        <span className="badge badge-success">aberta</span>
+                      ) : (
+                        duracao(jornada.segundos)
+                      )}
                     </td>
-                    <td title={jornada.justificativa ?? undefined}>{ORIGEM_LABEL[jornada.origem] ?? jornada.origem}</td>
+                    <td title={jornada.justificativa ?? undefined}>
+                      <span className={`badge ${ORIGEM_BADGE[jornada.origem] ?? 'badge-neutral'}`}>
+                        {ORIGEM_LABEL[jornada.origem] ?? jornada.origem}
+                      </span>
+                    </td>
                     {editor ? (
-                      <td>
+                      <td className="mp-acoes">
                         <button type="button" className="btn btn-ghost btn-sm" onClick={() => setCorrigindo(jornada)}>
                           Corrigir
                         </button>
@@ -420,13 +459,15 @@ function JornadasDoMes({
                   </tr>
                 ) : ref ? (
                   <tr key={`ref-${data}`}>
-                    <td className="tabular">{dataBR(data)}</td>
+                    <td className="tabular mp-nome">{dataBR(data)}</td>
                     <td className="tabular">{ref.entrada}</td>
                     <td className="tabular">{ref.almoco_saida ?? '—'}</td>
                     <td className="tabular">{ref.almoco_volta ?? '—'}</td>
                     <td className="tabular">{ref.saida}</td>
-                    <td>—</td>
-                    <td>Referência (fora do saldo)</td>
+                    <td className="num-col">—</td>
+                    <td>
+                      <span className="badge">Referência (fora do saldo)</span>
+                    </td>
                     {editor ? <td /> : null}
                   </tr>
                 ) : null,
@@ -557,39 +598,51 @@ function CorrecaoDialog({
   );
 }
 
+const sinal = (segundos: number) => (segundos < 0 ? 'mp-neg' : segundos > 0 ? 'mp-pos' : undefined);
+
 function BancoHoras({ banco }: { banco: Banco }) {
   return (
-    <section className="surface-card" aria-labelledby="ponto-banco">
-      <h2 className="surface-card-title" id="ponto-banco">
-        Banco de horas
-      </h2>
-      <p className="surface-card-desc">
-        Saldo atual: <strong className="tabular">{duracao(banco.saldo_atual, true)}</strong>
-      </p>
+    <section className="surface-card mp-card" aria-labelledby="ponto-banco">
+      <div className="mp-card-head">
+        <div>
+          <h2 className="mp-card-title" id="ponto-banco">
+            Banco de horas
+          </h2>
+          <p className="surface-card-desc">Meta semanal de 42 h; o saldo acumula semana a semana.</p>
+        </div>
+        <p className="mp-card-head-fim mp-saldo" style={{ margin: '0 0 0 auto' }}>
+          <span>Saldo atual:</span>
+          <strong className={sinal(banco.saldo_atual)}>{duracao(banco.saldo_atual, true)}</strong>
+        </p>
+      </div>
       {banco.semanas.length === 0 ? (
-        <p className="surface-card-desc">Nenhuma semana no período.</p>
+        <p className="mp-vazio">Nenhuma semana no período.</p>
       ) : (
-        <div className="table-scroll">
+        <div className="table-scroll mp-tabela">
           <table className="data-table">
             <thead>
               <tr>
                 <th scope="col">Semana</th>
-                <th scope="col">Trabalhado</th>
-                <th scope="col">Esperado</th>
-                <th scope="col">Saldo da semana</th>
-                <th scope="col">Saldo acumulado</th>
+                <th scope="col" className="num-col">Trabalhado</th>
+                <th scope="col" className="num-col">Esperado</th>
+                <th scope="col" className="num-col">Saldo da semana</th>
+                <th scope="col" className="num-col">Saldo acumulado</th>
               </tr>
             </thead>
             <tbody>
               {banco.semanas.map((s) => (
                 <tr key={s.semana}>
-                  <td className="tabular">
+                  <td className="tabular mp-nome">
                     {dataBR(s.semana)} a {dataBR(s.fim)}
                   </td>
-                  <td className="tabular">{duracao(s.trabalhado)}</td>
-                  <td className="tabular">{duracao(s.esperado)}</td>
-                  <td className="tabular">{duracao(s.delta, true)}</td>
-                  <td className="tabular">{duracao(s.saldo_final, true)}</td>
+                  <td className="num-col">{duracao(s.trabalhado)}</td>
+                  <td className="num-col">{duracao(s.esperado)}</td>
+                  <td className="num-col">
+                    <span className={sinal(s.delta)}>{duracao(s.delta, true)}</span>
+                  </td>
+                  <td className="num-col">
+                    <span className={sinal(s.saldo_final)}>{duracao(s.saldo_final, true)}</span>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -635,12 +688,15 @@ function Espelhos({
   const [ano, mes] = competencia.split('-').map(Number) as [number, number];
 
   return (
-    <section className="surface-card" aria-labelledby="ponto-espelho">
-      <h2 className="surface-card-title" id="ponto-espelho">
-        Espelho mensal
-      </h2>
-      <div className="cad-filtro" style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-        <label className="field">
+    <section className="surface-card mp-card" aria-labelledby="ponto-espelho">
+      <div>
+        <h2 className="mp-card-title" id="ponto-espelho">
+          Espelho mensal
+        </h2>
+        <p className="surface-card-desc">Fechamento do mês para aceite do participante e exportação em planilha.</p>
+      </div>
+      <div className="mp-painel" style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end' }}>
+        <label className="field" style={{ minWidth: 180 }}>
           <span className="field-label">Competência</span>
           <input
             className="input"
@@ -655,6 +711,7 @@ function Espelhos({
           disabled={ocupado || !ano || !mes}
           onClick={() => void executar(() => baixarExportacao(ano, mes, membroId), 'Exportação gerada.')}
         >
+          {IconDownload}
           Exportar XLSX
         </button>
         {editor && membroId ? (
@@ -669,18 +726,18 @@ function Espelhos({
         ) : null}
       </div>
       {fechamentos.length === 0 ? (
-        <p className="surface-card-desc">Nenhum espelho emitido.</p>
+        <p className="mp-vazio">Nenhum espelho emitido.</p>
       ) : (
-        <div className="table-scroll">
+        <div className="table-scroll mp-tabela">
           <table className="data-table">
             <thead>
               <tr>
                 <th scope="col">Competência</th>
-                <th scope="col">Revisão</th>
-                <th scope="col">Trabalhado</th>
-                <th scope="col">Saldo das semanas</th>
+                <th scope="col" className="num-col">Revisão</th>
+                <th scope="col" className="num-col">Trabalhado</th>
+                <th scope="col" className="num-col">Saldo das semanas</th>
                 <th scope="col">Situação</th>
-                <th scope="col">
+                <th scope="col" className="mp-acoes">
                   <span className="sr-only">Ações</span>
                 </th>
               </tr>
@@ -688,20 +745,26 @@ function Espelhos({
             <tbody>
               {fechamentos.map((f) => (
                 <tr key={f.id}>
-                  <td className="tabular">{f.competencia.slice(0, 7)}</td>
-                  <td className="tabular">{f.revisao}</td>
-                  <td className="tabular">{duracao(f.segundos_trabalhados)}</td>
-                  <td className="tabular">{duracao(f.saldo_semanal_segundos, true)}</td>
-                  <td>
-                    {f.assinado_em
-                      ? `Aceito em ${dataBR(f.assinado_em)}`
-                      : !f.vigente
-                        ? f.reaberto_em
-                          ? 'Reaberto para nova revisão'
-                          : 'Substituído'
-                        : 'Aguardando aceite'}
+                  <td className="tabular mp-nome">{mesBR(f.competencia)}</td>
+                  <td className="num-col">{f.revisao}</td>
+                  <td className="num-col">{duracao(f.segundos_trabalhados)}</td>
+                  <td className="num-col">
+                    <span className={sinal(f.saldo_semanal_segundos)}>{duracao(f.saldo_semanal_segundos, true)}</span>
                   </td>
                   <td>
+                    <span
+                      className={`badge ${f.assinado_em ? 'badge-success' : f.vigente ? 'badge-warn' : 'badge-neutral'}`}
+                    >
+                      {f.assinado_em
+                        ? `Aceito em ${dataBR(f.assinado_em)}`
+                        : !f.vigente
+                          ? f.reaberto_em
+                            ? 'Reaberto para nova revisão'
+                            : 'Substituído'
+                          : 'Aguardando aceite'}
+                    </span>
+                  </td>
+                  <td className="mp-acoes">
                     {podeAceitar(f) ? (
                       <button
                         type="button"

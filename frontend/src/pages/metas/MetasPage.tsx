@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
+import { getIniciais } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
-import { IconAlert } from '../../components/Icons';
+import { IconAlert, IconPlus, IconShield, IconTarget } from '../../components/Icons';
 import { ModalDialog } from '../../components/ModalDialog';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { useRouter } from '../../router';
@@ -32,6 +33,7 @@ import {
   type Relatorio,
   type Visao,
 } from './api';
+import { Barra, Carregando, EstadoVazio } from './ui';
 
 type Segmento = components['schemas']['ResultadoSeguradora'];
 
@@ -150,16 +152,26 @@ export function MetasPage({ visao }: { visao: Visao }) {
           <h1 className="page-title">{titulo}</h1>
           <p className="page-desc">{desc}</p>
         </div>
+        {rel ? (
+          <span className={`badge ${ESTADO_BADGE[rel.estado] ?? 'badge-neutral'}`}>
+            <span className="badge-dot" aria-hidden="true" />
+            {mesBR(rel.competencia)} · {rel.estado}
+          </span>
+        ) : null}
       </div>
 
       {aviso ? (
-        <div className={aviso.tipo === 'ok' ? 'alert alert-success' : 'alert alert-error'} role="alert">
+        <div
+          className={aviso.tipo === 'ok' ? 'alert alert-success' : 'alert alert-error'}
+          role="alert"
+          style={{ marginBottom: 16 }}
+        >
           {aviso.tipo === 'erro' ? IconAlert : null}
           <span>{aviso.texto}</span>
         </div>
       ) : null}
 
-      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 16 }}>
+      <div className="mp-toolbar" role="group" aria-label="Filtros do relatório">
         <label className="field">
           <span className="field-label">Competência</span>
           <input
@@ -192,18 +204,14 @@ export function MetasPage({ visao }: { visao: Visao }) {
             onChange={(e) => mudar({ data: e.target.value || null })}
           />
         </label>
-        {rel ? (
-          <span className={`badge ${ESTADO_BADGE[rel.estado] ?? 'badge-neutral'}`}>
-            {mesBR(rel.competencia)} · {rel.estado}
-          </span>
-        ) : null}
       </div>
 
       {estado === 'sem-acesso' ? (
-        <div className="empty-state">
-          <h2 className="empty-title">Sem acesso às metas</h2>
-          <p className="empty-desc">Estas telas são do editor de metas e de quem tem código comercial ativo.</p>
-        </div>
+        <EstadoVazio
+          icone={IconShield}
+          titulo="Sem acesso às metas"
+          desc="Estas telas são do editor de metas e de quem tem código comercial ativo."
+        />
       ) : estado === 'erro' ? (
         <div className="alert alert-error" role="alert">
           {IconAlert}
@@ -220,42 +228,46 @@ export function MetasPage({ visao }: { visao: Visao }) {
           </button>
         </div>
       ) : estado === 'carregando' || !rel || !cfg ? (
-        <div className="empty-state" role="status" aria-live="polite">
-          <p className="empty-desc">Carregando metas…</p>
-        </div>
+        <Carregando rotulo="Carregando metas…" alturas={[260, 260]} />
       ) : (
-        <>
+        <div className="mp-stack">
           {visao === 'minhas' && cfg.codigo_comercial && aberto ? (
             <NovaAtividade desafios={rel.linhas[0]?.desafios ?? []} executar={executar} />
           ) : null}
           {rel.linhas.length === 0 ? (
-            <div className="empty-state">
-              <h2 className="empty-title">Nenhum resultado</h2>
-              <p className="empty-desc">Não há comerciais com meta, venda ou acumulado nesta competência.</p>
-            </div>
+            <EstadoVazio
+              icone={IconTarget}
+              titulo="Nenhum resultado"
+              desc="Não há comerciais com meta, venda ou acumulado nesta competência."
+            />
           ) : (
             rel.linhas.map((l) => (
-              <section className="surface-card" key={l.usuario_id} aria-label={l.nome}>
-                <h2 className="surface-card-title">{l.nome}</h2>
-                <div className="detail-grid">
-                  <Item rotulo="Realizado no período" valor={reais(l.realizado)} />
+              <section className="surface-card mp-card" key={l.usuario_id} aria-label={l.nome}>
+                <div className="mp-card-head">
+                  <span className="user-avatar" aria-hidden="true">
+                    {getIniciais(l.nome)}
+                  </span>
+                  <h2 className="mp-card-title">{l.nome}</h2>
+                </div>
+
+                <dl className="mp-metricas">
+                  <Item rotulo="Realizado no período" valor={reais(l.realizado)} destaque />
                   {l.comissao != null ? <Item rotulo="Comissão de metas (mês)" valor={reais(l.comissao)} /> : null}
                   {l.recorrencias.map((r) => (
                     <Item
                       key={r.tipo}
                       rotulo={r.tipo === 'contact' ? 'Contatos do dia' : 'Visitas da semana'}
                       valor={`${r.realizado} de ${r.alvo}`}
+                      pct={r.alvo > 0 ? (r.realizado / r.alvo) * 100 : undefined}
                     />
                   ))}
                   <Item
                     rotulo="Atividades no período"
-                    valor={
-                      (Object.keys(ATIVIDADE_LABEL) as Atividade['tipo'][])
-                        .map((t) => `${ATIVIDADE_LABEL[t]}: ${l.atividades_periodo[t] ?? 0}`)
-                        .join(' · ')
-                    }
+                    valor={(Object.keys(ATIVIDADE_LABEL) as Atividade['tipo'][])
+                      .map((t) => `${ATIVIDADE_LABEL[t]}: ${l.atividades_periodo[t] ?? 0}`)
+                      .join(' · ')}
                   />
-                </div>
+                </dl>
 
                 <Segmentos
                   linha={l}
@@ -269,8 +281,9 @@ export function MetasPage({ visao }: { visao: Visao }) {
                 <Desafios linha={l} editor={editor} onEditar={setEdicao} />
 
                 {editor ? (
-                  <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+                  <div className="mp-card-foot">
                     <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEdicao({ tipo: 'meta', linha: l })}>
+                      {IconPlus}
                       Nova meta para {l.nome}
                     </button>
                     <button
@@ -278,6 +291,7 @@ export function MetasPage({ visao }: { visao: Visao }) {
                       className="btn btn-secondary btn-sm"
                       onClick={() => setEdicao({ tipo: 'desafio', linha: l })}
                     >
+                      {IconPlus}
                       Novo desafio para {l.nome}
                     </button>
                   </div>
@@ -285,7 +299,7 @@ export function MetasPage({ visao }: { visao: Visao }) {
               </section>
             ))
           )}
-        </>
+        </div>
       )}
 
       {edicao && rel && cfg ? (
@@ -302,11 +316,12 @@ export function MetasPage({ visao }: { visao: Visao }) {
   );
 }
 
-function Item({ rotulo, valor }: { rotulo: string; valor: string }) {
+function Item({ rotulo, valor, destaque, pct }: { rotulo: string; valor: string; destaque?: boolean; pct?: number }) {
   return (
-    <div className="detail-meta-item">
-      <span className="detail-meta-label">{rotulo}</span>
-      <span className="tabular">{valor}</span>
+    <div className={destaque ? 'mp-metrica mp-metrica-destaque' : 'mp-metrica'}>
+      <dt>{rotulo}</dt>
+      <dd>{valor}</dd>
+      {pct !== undefined ? <Barra pct={pct} /> : null}
     </div>
   );
 }
@@ -326,72 +341,83 @@ function Segmentos({
   titularEdita: boolean;
   onEditar: (e: Edicao) => void;
 }) {
-  if (linha.seguradoras.length === 0) return <p className="surface-card-desc">Sem metas nem vendas na competência.</p>;
+  if (linha.seguradoras.length === 0) return <p className="mp-vazio">Sem metas nem vendas na competência.</p>;
+  const acoes = editor || titularEdita;
   return (
-    <div className="table-scroll">
-      <table className="data-table">
-        <thead>
-          <tr>
-            <th scope="col">Seguradora</th>
-            <th scope="col">Meta mensal</th>
-            <th scope="col">Alvo ({PERIODO_LABEL[periodo].toLowerCase()})</th>
-            <th scope="col">Realizado</th>
-            <th scope="col">Atingido</th>
-            {editor || titularEdita ? <th scope="col">Ações</th> : null}
-          </tr>
-        </thead>
-        <tbody>
-          {linha.seguradoras.map((s) => (
-            <tr key={s.seguradora_codigo}>
-              <td>
-                {nomeSeg(s.seguradora_codigo)}
-                {Object.keys(s.produtos).length > 0 ? (
-                  <div className="surface-card-desc">
-                    {Object.entries(s.produtos)
-                      .map(([p, v]) => `${p}: ${reais(v)}`)
-                      .join(' · ')}
-                  </div>
-                ) : null}
-              </td>
-              <td className="tabular">{s.meta_id ? reais(s.mensal) : '—'}</td>
-              <td className="tabular">{s.meta_id ? reais(s.alvo) : '—'}</td>
-              <td className="tabular">{reais(s.realizado)}</td>
-              <td>
-                <span className={`badge ${COR_BADGE[s.cor] ?? 'badge-neutral'}`}>
-                  {s.percentual != null ? `${s.percentual.replace('.', ',')}%` : s.cor}
-                </span>
-              </td>
-              {editor || titularEdita ? (
+    <>
+      <h3 className="mp-subtitulo">Seguradoras</h3>
+      <div className="table-scroll mp-tabela">
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th scope="col">Seguradora</th>
+              <th scope="col" className="num-col">Meta mensal</th>
+              <th scope="col" className="num-col">Alvo ({PERIODO_LABEL[periodo].toLowerCase()})</th>
+              <th scope="col" className="num-col">Realizado</th>
+              <th scope="col">Atingido</th>
+              {acoes ? (
+                <th scope="col" className="mp-acoes">
+                  <span className="sr-only">Ações</span>
+                </th>
+              ) : null}
+            </tr>
+          </thead>
+          <tbody>
+            {linha.seguradoras.map((s) => (
+              <tr key={s.seguradora_codigo}>
                 <td>
-                  {s.meta_id ? (
-                    <span style={{ display: 'flex', gap: 6 }}>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        aria-label={`Editar meta ${nomeSeg(s.seguradora_codigo)} de ${linha.nome}`}
-                        onClick={() => onEditar({ tipo: 'meta', linha, segmento: s })}
-                      >
-                        Editar
-                      </button>
-                      {editor ? (
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm"
-                          aria-label={`Inativar meta ${nomeSeg(s.seguradora_codigo)} de ${linha.nome}`}
-                          onClick={() => onEditar({ tipo: 'inativar', linha, segmento: s })}
-                        >
-                          Inativar
-                        </button>
-                      ) : null}
+                  <span className="mp-nome">{nomeSeg(s.seguradora_codigo)}</span>
+                  {Object.keys(s.produtos).length > 0 ? (
+                    <span className="mp-sub">
+                      {Object.entries(s.produtos)
+                        .map(([p, v]) => `${p}: ${reais(v)}`)
+                        .join(' · ')}
                     </span>
                   ) : null}
                 </td>
-              ) : null}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+                <td className="num-col">{s.meta_id ? reais(s.mensal) : '—'}</td>
+                <td className="num-col">{s.meta_id ? reais(s.alvo) : '—'}</td>
+                <td className="num-col">{reais(s.realizado)}</td>
+                <td>
+                  <span className="mp-atingido">
+                    <span className={`badge ${COR_BADGE[s.cor] ?? 'badge-neutral'}`}>
+                      {s.percentual != null ? `${s.percentual.replace('.', ',')}%` : s.cor}
+                    </span>
+                    {s.percentual_barra != null ? <Barra pct={Number(s.percentual_barra)} cor={s.cor} /> : null}
+                  </span>
+                </td>
+                {acoes ? (
+                  <td className="mp-acoes">
+                    {s.meta_id ? (
+                      <span className="row-actions">
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          aria-label={`Editar meta ${nomeSeg(s.seguradora_codigo)} de ${linha.nome}`}
+                          onClick={() => onEditar({ tipo: 'meta', linha, segmento: s })}
+                        >
+                          Editar
+                        </button>
+                        {editor ? (
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            aria-label={`Inativar meta ${nomeSeg(s.seguradora_codigo)} de ${linha.nome}`}
+                            onClick={() => onEditar({ tipo: 'inativar', linha, segmento: s })}
+                          >
+                            Inativar
+                          </button>
+                        ) : null}
+                      </span>
+                    ) : null}
+                  </td>
+                ) : null}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
 
@@ -399,30 +425,38 @@ function Desafios({ linha, editor, onEditar }: { linha: Linha; editor: boolean; 
   if (linha.desafios.length === 0) return null;
   return (
     <>
-      <h3 className="surface-card-title">Desafios</h3>
-      <div className="table-scroll">
+      <h3 className="mp-subtitulo">Desafios</h3>
+      <div className="table-scroll mp-tabela">
         <table className="data-table">
           <thead>
             <tr>
               <th scope="col">Tipo</th>
               <th scope="col">Período</th>
-              <th scope="col">Alvo</th>
-              <th scope="col">Realizado</th>
-              {editor ? <th scope="col">Ações</th> : null}
+              <th scope="col" className="num-col">Alvo</th>
+              <th scope="col" className="num-col">Realizado</th>
+              <th scope="col">Progresso</th>
+              {editor ? (
+                <th scope="col" className="mp-acoes">
+                  <span className="sr-only">Ações</span>
+                </th>
+              ) : null}
             </tr>
           </thead>
           <tbody>
             {linha.desafios.map((d) => (
               <tr key={d.id}>
-                <td>{DESAFIO_LABEL[d.tipo as Desafio['tipo']] ?? d.tipo}</td>
+                <td className="mp-nome">{DESAFIO_LABEL[d.tipo as Desafio['tipo']] ?? d.tipo}</td>
                 <td className="tabular">
                   {dataBR(d.starts_on)} a {dataBR(d.ends_on)}
                 </td>
-                <td className="tabular">{alvoDesafio(d, d.alvo)}</td>
-                <td className="tabular">{alvoDesafio(d, d.realizado)}</td>
+                <td className="num-col">{alvoDesafio(d, d.alvo)}</td>
+                <td className="num-col">{alvoDesafio(d, d.realizado)}</td>
+                <td style={{ minWidth: 96 }}>
+                  <Barra pct={d.alvo > 0 ? (d.realizado / d.alvo) * 100 : 0} />
+                </td>
                 {editor ? (
-                  <td>
-                    <span style={{ display: 'flex', gap: 6 }}>
+                  <td className="mp-acoes">
+                    <span className="row-actions">
                       <button
                         type="button"
                         className="btn btn-ghost btn-sm"
@@ -664,13 +698,13 @@ function NovaAtividade({ desafios, executar }: { desafios: Progresso[]; executar
   };
 
   return (
-    <section className="surface-card" aria-labelledby="metas-atividade">
+    <section className="surface-card mp-card" aria-labelledby="metas-atividade">
       <h2 className="surface-card-title" id="metas-atividade">
         Registrar atividade
       </h2>
       <p className="surface-card-desc">Contatos, visitas e checks do mês aberto, até hoje.</p>
       <form className="form-stack" onSubmit={(e) => void enviar(e)} noValidate>
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+        <div className="mp-form-row">
           <label className="field">
             <span className="field-label">Atividade</span>
             <select
@@ -723,7 +757,7 @@ function NovaAtividade({ desafios, executar }: { desafios: Progresso[]; executar
               </select>
             </label>
           ) : null}
-          <label className="field">
+          <label className="field mp-largo">
             <span className="field-label">Observação</span>
             <input
               className="input"
@@ -732,8 +766,10 @@ function NovaAtividade({ desafios, executar }: { desafios: Progresso[]; executar
               onChange={(e) => setA((v) => ({ ...v, observacao: e.target.value }))}
             />
           </label>
-          <button type="submit" className="btn btn-primary btn-sm" disabled={enviando}>
-            Registrar
+        </div>
+        <div className="mp-form-acoes">
+          <button type="submit" className="btn btn-primary" disabled={enviando}>
+            {enviando ? 'Registrando…' : 'Registrar'}
           </button>
         </div>
         {erro ? (
@@ -743,9 +779,9 @@ function NovaAtividade({ desafios, executar }: { desafios: Progresso[]; executar
         ) : null}
       </form>
       {feitas.length > 0 ? (
-        <ul className="form-stack" aria-label="Registradas agora">
+        <ul className="mp-feitas" aria-label="Registradas agora">
           {feitas.map((x) => (
-            <li key={x.id} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <li key={x.id}>
               <span>{x.texto}</span>
               <button
                 type="button"

@@ -9,8 +9,10 @@ import {
   IconAlert,
   IconBarChart,
   IconBriefcase,
+  IconCalendar,
   IconCheck,
   IconChevronDown,
+  IconClock,
   IconDashboard,
   IconDocument,
   IconHome,
@@ -18,13 +20,27 @@ import {
   IconLogout,
   IconMenu,
   IconMoon,
+  IconReport,
+  IconSettings,
   IconShield,
   IconSidebar,
   IconSun,
+  IconTarget,
+  IconUpload,
   IconUsers,
 } from './Icons';
 
 const CORRETOR_DETALHE_RE = /^\/corretores\/[^/]+\/?$/;
+const ROTA_METAS_RE = /^\/(metas|ponto)(\/|$)/;
+const NAV_METAS_KEY = 'schmid-crm-nav-metas';
+
+function navMetasLembrado(): boolean {
+  try {
+    return localStorage.getItem(NAV_METAS_KEY) === 'aberto';
+  } catch {
+    return false;
+  }
+}
 
 const IconApis = (
   <svg
@@ -59,23 +75,6 @@ const IconRobos = (
   </svg>
 );
 
-const IconClock = (
-  <svg
-    width="16"
-    height="16"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.8"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <circle cx="12" cy="12" r="9" />
-    <polyline points="12 7 12 12 15 14" />
-  </svg>
-);
-
 function referrerVeioDaBase(): boolean {
   if (typeof document === 'undefined' || !document.referrer) {
     return false;
@@ -103,8 +102,12 @@ export function AppShell({ sectionTitle, wide = false, children }: AppShellProps
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState(false);
+  const [metasAberto, setMetasAberto] = useState(
+    () => ROTA_METAS_RE.test(location.pathname) || navMetasLembrado(),
+  );
 
   const userMenuId = useId();
+  const metasListaId = useId();
   const userMenuWrapRef = useRef<HTMLDivElement | null>(null);
   const userMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
 
@@ -147,12 +150,25 @@ export function AppShell({ sectionTitle, wide = false, children }: AppShellProps
   }
 
   const itensMetas = [
-    { to: '/metas', label: 'Minhas metas', ver: acessoMetas.comercial },
-    { to: '/metas/equipe', label: 'Equipe', ver: acessoMetas.metas },
-    { to: '/metas/historico', label: 'Histórico', ver: acessoMetas.metas },
-    { to: '/metas/relatorio', label: 'Relatório mensal', ver: acessoMetas.metas },
-    { to: '/metas/importar', label: 'Importar vendas', ver: acessoMetas.comercial },
+    { to: '/metas', label: 'Minhas metas', icone: IconTarget, ver: acessoMetas.comercial },
+    { to: '/metas/equipe', label: 'Equipe', icone: IconUsers, ver: acessoMetas.metas },
+    { to: '/metas/historico', label: 'Histórico', icone: IconCalendar, ver: acessoMetas.metas },
+    { to: '/metas/relatorio', label: 'Relatório mensal', icone: IconReport, ver: acessoMetas.metas },
+    { to: '/metas/importar', label: 'Importar vendas', icone: IconUpload, ver: acessoMetas.comercial },
+    { to: '/ponto', label: 'Ponto', icone: IconClock, ver: acessoMetas.ponto },
+    { to: '/metas/configuracao', label: 'Configuração', icone: IconSettings, ver: acessoMetas.editor },
   ].filter((item) => item.ver);
+  // Com a barra lateral só de ícones não há rótulo para clicar: o grupo fica sempre visível.
+  const metasVisivel = sidebarCollapsed || metasAberto;
+  const alternarMetas = () => {
+    const novo = !metasAberto;
+    setMetasAberto(novo);
+    try {
+      localStorage.setItem(NAV_METAS_KEY, novo ? 'aberto' : 'fechado');
+    } catch {
+      // Sem localStorage (modo privado): só não lembra a escolha.
+    }
+  };
   const isGestor = user.papel === 'gestor';
   const canViewApis = podeGerirCarteira(user.papel);
   const hasCarteira = isPapelInterno(user.papel);
@@ -346,8 +362,17 @@ export function AppShell({ sectionTitle, wide = false, children }: AppShellProps
 
             {acessoMetas.ponto || acessoMetas.metas ? (
               <div>
-                <div className="nav-group-label">Metas e ponto</div>
-                <ul className="nav-list">
+                <button
+                  type="button"
+                  className="nav-group-label nav-group-toggle"
+                  aria-expanded={metasVisivel}
+                  aria-controls={metasListaId}
+                  onClick={alternarMetas}
+                >
+                  <span>Metas e ponto</span>
+                  {IconChevronDown}
+                </button>
+                <ul id={metasListaId} className="nav-list" hidden={!metasVisivel}>
                   {itensMetas.map((item) => (
                     <li key={item.to}>
                       <Link
@@ -356,37 +381,11 @@ export function AppShell({ sectionTitle, wide = false, children }: AppShellProps
                         aria-current={rotaLimpa === item.to ? 'page' : undefined}
                         onClick={() => setMobileMenuOpen(false)}
                       >
-                        {IconCheck}
+                        {item.icone}
                         <span className="nav-label">{item.label}</span>
                       </Link>
                     </li>
                   ))}
-                  {acessoMetas.ponto ? (
-                    <li>
-                      <Link
-                        to="/ponto"
-                        className="nav-item"
-                        aria-current={rotaLimpa === '/ponto' ? 'page' : undefined}
-                        onClick={() => setMobileMenuOpen(false)}
-                      >
-                        {IconClock}
-                        <span className="nav-label">Ponto</span>
-                      </Link>
-                    </li>
-                  ) : null}
-                  {acessoMetas.editor ? (
-                    <li>
-                      <Link
-                        to="/metas/configuracao"
-                        className="nav-item"
-                        aria-current={rotaLimpa === '/metas/configuracao' ? 'page' : undefined}
-                        onClick={() => setMobileMenuOpen(false)}
-                      >
-                        {IconCheck}
-                        <span className="nav-label">Configuração</span>
-                      </Link>
-                    </li>
-                  ) : null}
                 </ul>
               </div>
             ) : null}
