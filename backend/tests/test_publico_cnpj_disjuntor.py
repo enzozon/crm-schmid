@@ -14,11 +14,18 @@ from app.publico import cnpj as c
 # a real: o conftest troca c.situacao_susep por uma falsa em todos os testes
 SITUACAO_REAL = c.situacao_susep
 CNPJ = "11222333000181"  # fictício
+UUID_FICTICIO = "00000000-0000-4000-8000-000000000001"  # corretorId: interno, não é o número
 RESPOSTA = {
     "retorno": {
         "totalRegistros": 1,
         "registros": [
-            {"corretorId": "123456", "cpfCnpj": CNPJ, "nome": "FICTICIO", "situacao": "ATIVO"}
+            {
+                "corretorId": UUID_FICTICIO,
+                "cpfCnpj": CNPJ,
+                "protocolo": "900000001",
+                "nome": "FICTICIO",
+                "situacao": "ATIVO",
+            }
         ],
     }
 }
@@ -70,7 +77,7 @@ def test_abre_pula_e_fecha(monkeypatch: pytest.MonkeyPatch) -> None:
     c._susep_aberto_ate = time.monotonic() - 1
     resposta[0] = RESPOSTA
     saida = c.consultar(CNPJ)
-    assert saida is not None and (saida.susep, saida.susep_codigo) == ("ok", "123456")
+    assert saida is not None and (saida.susep, saida.susep_codigo) == ("ok", "900000001")
     assert c._susep_falhas == 0 and not c._susep_aberta()
 
 
@@ -146,7 +153,7 @@ def test_envio_usa_cache_e_disjuntor(monkeypatch: pytest.MonkeyPatch) -> None:
     assert saida is not None and saida.susep_situacao == "ATIVO"
     antes = len(chamadas)
     resposta[0] = RuntimeError("não devia consultar")
-    assert SITUACAO_REAL(CNPJ) == ("123456", "ATIVO")
+    assert SITUACAO_REAL(CNPJ) == ("900000001", "ATIVO")
     assert len(chamadas) == antes
 
     # ausente também fica no cache
@@ -158,10 +165,10 @@ def test_cache_em_disco_vence(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
     assert c.CACHE_SUSEP == tmp_path  # nada em ~/.cache
     agora = [1_000_000.0]
     monkeypatch.setattr(time, "time", lambda: agora[0])
-    c._gravar_cache(CNPJ, ("123456", "ATIVO"))
+    c._gravar_cache(CNPJ, ("900000001", "ATIVO"))
     assert json.loads(c._arquivo_cache(CNPJ).read_text())["ts"] == agora[0]
     agora[0] += c.TTL_SUSEP
-    assert c._ler_cache(CNPJ) == ("123456", "ATIVO")
+    assert c._ler_cache(CNPJ) == ("900000001", "ATIVO")
     agora[0] += 1
     assert c._ler_cache(CNPJ) == "falha"  # vencido: consulta de novo
 
@@ -170,6 +177,15 @@ def test_cache_em_disco_vence(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
     assert c._ler_cache(CNPJ) is None
     agora[0] += 1
     assert c._ler_cache(CNPJ) == "falha"
+
+    # formato antigo (UUID em "codigo"), mesmo dentro da validade: miss
+    c._arquivo_cache(CNPJ).write_text(
+        json.dumps({"codigo": UUID_FICTICIO, "situacao": "ATIVO", "ts": agora[0]})
+    )
+    assert c._ler_cache(CNPJ) == "falha"
+    # número ausente na SUSEP também é resposta válida
+    c._gravar_cache(CNPJ, (None, "ATIVO"))
+    assert c._ler_cache(CNPJ) == (None, "ATIVO")
 
     # formato antigo, sem ts: miss
     c._arquivo_cache(CNPJ).write_text(json.dumps({"codigo": "123456", "situacao": "ATIVO"}))

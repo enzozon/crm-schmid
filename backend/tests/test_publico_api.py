@@ -672,7 +672,8 @@ SUSEP_RESPOSTA = {
     "retorno": {
         "totalRegistros": 1,
         "registros": [
-            {"corretorId": "123456", "cpfCnpj": CNPJ, "nome": "NOME FICTICIO",
+            {"corretorId": "00000000-0000-4000-8000-000000000001", "cpfCnpj": CNPJ,
+             "protocolo": "900000001", "nome": "NOME FICTICIO",
              "situacao": "ATIVO", "recadastrado": True, "produtos": "X"}
         ],
     }
@@ -682,14 +683,14 @@ SUSEP_RESPOSTA = {
 def test_susep_cache_so_projecao_minima(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(consulta_cnpj, "CACHE_SUSEP", tmp_path)
     monkeypatch.setattr(susep, "_buscar", lambda *_a: SUSEP_RESPOSTA)
-    assert consulta_cnpj._susep(CNPJ, time.monotonic() + 5) == ("123456", "ATIVO")
+    assert consulta_cnpj._susep(CNPJ, time.monotonic() + 5) == ("900000001", "ATIVO")
     [arquivo] = list(tmp_path.iterdir())
     assert CNPJ not in arquivo.name
     gravado = json.loads(arquivo.read_text())
-    assert gravado.keys() == {"codigo", "situacao", "ts"}  # validade: TTL_SUSEP
-    assert (gravado["codigo"], gravado["situacao"]) == ("123456", "ATIVO")
+    assert gravado.keys() == {"numero", "situacao", "ts"}  # validade: TTL_SUSEP
+    assert (gravado["numero"], gravado["situacao"]) == ("900000001", "ATIVO")
     monkeypatch.setattr(susep, "_buscar", _proibido)  # segunda vez, só o cache
-    assert consulta_cnpj._susep(CNPJ, time.monotonic() + 5) == ("123456", "ATIVO")
+    assert consulta_cnpj._susep(CNPJ, time.monotonic() + 5) == ("900000001", "ATIVO")
     arquivo.write_text(json.dumps(SUSEP_RESPOSTA))  # formato antigo/cheio: ignorado
     assert consulta_cnpj._ler_cache(CNPJ) == "falha"
 

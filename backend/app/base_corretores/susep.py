@@ -31,7 +31,8 @@ _ultima: float | None = None
 
 
 class RegistroSusep(NamedTuple):
-    corretor_id: str
+    # "Número de corretor" do site da SUSEP: vem de `protocolo`; `corretorId` é UUID interno
+    numero: str | None
     cpf_cnpj: str
     nome: str
     situacao: str
@@ -66,8 +67,9 @@ def _interpretar(d: object, documento: str) -> RegistroSusep | None | Literal["f
         return "falha"
     if not _mesmo_documento(g.get("cpfCnpj"), documento):
         return "falha"
+    protocolo = str(g.get("protocolo") or "").strip()
     return RegistroSusep(
-        str(g.get("corretorId") or "").strip(),
+        protocolo if re.fullmatch(r"[0-9]+", protocolo) else None,
         documento,
         str(g.get("nome") or "").strip(),
         _situacao(g.get("situacao")) or "",
@@ -76,8 +78,8 @@ def _interpretar(d: object, documento: str) -> RegistroSusep | None | Literal["f
     )
 
 
-def _chave(r: RegistroSusep | None) -> tuple[str, str] | None:
-    return (r.situacao, r.corretor_id) if r else None
+def _chave(r: RegistroSusep | None) -> tuple[str, str | None] | None:
+    return (r.situacao, r.numero) if r else None
 
 
 def _buscar(
@@ -118,8 +120,10 @@ def consultar_susep(
             em_cache = json.loads(arquivo.read_text(encoding="utf-8"))
         except (ValueError, OSError):
             em_cache = None  # cache ilegível: consulta de novo
-        if isinstance(em_cache, dict) and _interpretar(em_cache, cnpj) != "falha":
-            return _interpretar(em_cache, cnpj)
+        r = _interpretar(em_cache, cnpj) if isinstance(em_cache, dict) else "falha"
+        # registro sem número (cache do formato antigo ou protocolo ausente) conta como miss
+        if r is None or isinstance(r, RegistroSusep) and r.numero is not None:
+            return r
     dados = _buscar(cnpj, cliente, dormir)
     if dados is None:
         return "falha"
@@ -208,13 +212,14 @@ def cruzar_susep(
                         if r.situacao not in ATIVAS:
                             motivos.append({"motivo": "situacao", "situacao": r.situacao})
                         planilha = (c.susep or "").strip()
+                        # int(): zero à esquerda perdido na planilha não é divergência
                         if (
-                            r.corretor_id.isdigit()
-                            and planilha.isdigit()
-                            and r.corretor_id != planilha
+                            r.numero is not None
+                            and re.fullmatch(r"[0-9]+", planilha)
+                            and int(r.numero) != int(planilha)
                         ):
                             motivos.append(
-                                {"motivo": "numero", "oficial": r.corretor_id, "planilha": planilha}
+                                {"motivo": "numero", "oficial": r.numero, "planilha": planilha}
                             )
                         parcial["divergente" if motivos else "regular"] += 1
                     for m in motivos:
@@ -225,4 +230,64 @@ def cruzar_susep(
         if rebaixar:
             parcial["rebaixado_prospecto"] += 1
         contagem.update(parcial)
+    return contagem
+
+
+_UUID = r"^\s*[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\s*$"
+_COM_UUID = {
+    "pedidos": "SELECT id, cnpj AS documento, susep FROM pedidos_cadastro"
+    " WHERE tenant_id = :t AND susep ~ :re ORDER BY id",
+    "corretores": "SELECT id, documento, susep FROM corretores"
+    " WHERE tenant_id = :t AND anonimizado_em IS NULL AND susep ~ :re ORDER BY id",
+}
+_TABELA = {"pedidos": "pedidos_cadastro", "corretores": "corretores"}
+
+
+def corrigir_susep_uuid(
+    engine: Engine,
+    tenant: UUID,
+    cache_dir: Path,
+    cliente: httpx.Client,
+    aplicar: bool = False,
+    dormir: Callable[[float], None] = time.sleep,
+) -> Counter[str]:
+    """O portal gravou o corretorId (UUID interno) como número SUSEP. Reconsulta pelo documento e
+    troca pelo número (protocolo), ou NULL se a SUSEP não o tem. Idempotente; sem `aplicar` só
+    conta. Chaves `<pedidos|corretores>_<uuid|numero|nulo|falha_consulta|falha_gravacao|
+    mudou_durante_consulta>`; falha de consulta não grava (a próxima rodada tenta de novo)."""
+    fixar = text("SELECT set_config('app.tenant', :s, true)")
+    contagem: Counter[str] = Counter()
+    for chave, sql in _COM_UUID.items():
+        with engine.begin() as conn:
+            conn.execute(fixar, {"s": str(tenant)})
+            linhas = conn.execute(text(sql), {"t": tenant, "re": _UUID}).all()
+        contagem[f"{chave}_uuid"] += len(linhas)
+        for linha in linhas:
+            doc = linha.documento or ""
+            r = (
+                consultar_susep(doc, cache_dir, cliente, dormir)
+                if re.fullmatch(r"\d{11}|\d{14}", doc)
+                else None  # sem documento não há como achar: o UUID sai mesmo assim
+            )
+            if r == "falha":
+                contagem[f"{chave}_falha_consulta"] += 1
+                continue
+            numero = r.numero if r else None
+            resultado = "numero" if numero else "nulo"
+            if aplicar:
+                try:
+                    with engine.begin() as conn:
+                        conn.execute(fixar, {"s": str(tenant)})
+                        trocou = conn.execute(
+                            text(
+                                f"UPDATE {_TABELA[chave]} SET susep = :n"
+                                " WHERE tenant_id = :t AND id = :id AND susep = :antes"
+                            ),
+                            {"n": numero, "t": tenant, "id": linha.id, "antes": linha.susep},
+                        ).rowcount
+                except IntegrityError:  # ex.: corretor ativo sem número nem situação ativa
+                    resultado = "falha_gravacao"
+                else:
+                    resultado = resultado if trocou else "mudou_durante_consulta"
+            contagem[f"{chave}_{resultado}"] += 1
     return contagem
