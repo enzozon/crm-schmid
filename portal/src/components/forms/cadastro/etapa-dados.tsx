@@ -50,6 +50,8 @@ export const SEGMENTS = [
   "RD Máquinas e Equipamentos",
   "Garantia",
   "Automóvel Frota",
+  "Saúde e benefícios",
+  "Consórcio",
 ] as const;
 
 

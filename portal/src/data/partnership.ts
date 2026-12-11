@@ -13,8 +13,7 @@ export const partnershipBenefits = [
 ] as const;
 
 export const requiredDocuments = [
-  "Comprovante de endereço",
-  "Contrato social (última atualização)",
+  "Contrato social",
   "Cartão CNPJ",
   "Comprovante de dados bancários",
   "Inscrição municipal",

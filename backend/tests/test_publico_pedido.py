@@ -91,6 +91,9 @@ def aceite(ciencia: list[str] | tuple[str, ...], **mudar: Any) -> dict[str, Any]
     }
 
 
+CONTA = {"banco_codigo": "341", "agencia": "0001", "conta": "12345", "digito": "6"}
+
+
 def pedido(
     cnpj: str = CNPJ, seguradoras: tuple[str, ...] = ("excelsior", "bradesco"), **mudar: Any
 ) -> dict[str, Any]:
@@ -106,7 +109,7 @@ def pedido(
         "simples": True,
         "aliquota_iss": 2,
         "seguradoras": list(seguradoras),
-        "bancario": {"pix_tipo": "email", "pix_chave": "pix@exemplo.com"},
+        "bancario": CONTA,
         "aceite": aceite(seguradoras),
     }
     d.update(mudar)
@@ -248,7 +251,12 @@ def test_reenvio_mesma_resposta_sem_par_novo_nada_antigo_muda(
         ({"simples": False}, "aliquota_iss"),  # D7
         ({"seguradoras": ["excelsior", "zurich"]}, "seguradoras"),  # sem configuração
         ({"cnpj": "11222333000182"}, "cnpj"),
-        ({"bancario": {"pix_tipo": "cpf"}}, "bancario"),
+        ({"bancario": {"pix_tipo": "cpf"}}, "banco_codigo"),  # só PIX: falta a conta
+        ({"bancario": {**CONTA, "pix_tipo": "email", "pix_chave": "p@exemplo.com"}}, "corpo"),
+        ({"bancario": {"pix_tipo": "email", "pix_chave": "p@exemplo.com"}}, "banco_codigo"),
+        ({"bancario": {"banco_codigo": "341", "agencia": "1", "conta": "2"}}, "digito"),
+        ({"bancario": {**CONTA, "conta": " "}}, "conta"),
+        ({"bancario": {}}, "banco_codigo"),
         ({"email": "sem-arroba"}, "email"),
         ({"aceite": aceite(["bradesco", "excelsior"], itens=ITENS[:3])}, "aceite.itens"),
         ({"aceite": aceite(["bradesco"])}, "aceite.seguradoras_ciencia"),
@@ -639,3 +647,17 @@ def test_susep_ativa_ou_indisponivel_passa(
     with owner_engine.connect() as conn:
         falhou = conn.execute(text("SELECT autopreenchimento_falhou FROM pedidos_cadastro")).one()
     assert falhou[0] is revisar
+
+
+def test_uniao_ignora_comprovante_de_endereco() -> None:
+    """A inscrição municipal serve de comprovante: o requisito da configuração é descartado."""
+    linhas = [
+        {
+            "seguradora": "excelsior",
+            "requisitos": {
+                "documentos": ["comprovante_endereco", {"tipo": "contrato_social", "max": 10}]
+            },
+        }
+    ]
+    _campos, documentos = uniao(linhas, ["excelsior"])
+    assert documentos == [{"tipo": "contrato_social", "max": 10}]

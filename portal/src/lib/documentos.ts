@@ -18,6 +18,12 @@ export function conferirArquivo(arquivo: { name: string; size: number }): string
   return null;
 }
 
+/** "230 KB" / "1,4 MB": tamanho legível do arquivo escolhido. */
+export function formatarTamanho(bytes: number): string {
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1).replace(".", ",")} MB`;
+}
+
 export function mensagemDoEnvio(erro: unknown): string {
   if (erro instanceof ErroPublico) {
     if (erro.status === 408) return "O envio demorou demais. Tente novamente.";

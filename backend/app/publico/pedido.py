@@ -23,12 +23,15 @@ class Fechado(BaseModel):
 
 
 class Bancario(Fechado):
-    banco_codigo: Annotated[str, StringConstraints(max_length=10)] | None = None
-    agencia: Annotated[str, StringConstraints(max_length=20)] | None = None
-    conta: Annotated[str, StringConstraints(max_length=30)] | None = None
-    digito: Annotated[str, StringConstraints(max_length=5)] | None = None
-    pix_tipo: Annotated[str, StringConstraints(max_length=20)] | None = None
-    pix_chave: Annotated[str, StringConstraints(max_length=100)] | None = None
+    """Só conta bancária: o PIX deixou de ser aceito (chave pix_* cai em `extra=forbid` → 422).
+    Pedidos antigos com PIX continuam legíveis no CRM (o banco não mudou)."""
+
+    banco_codigo: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=10)
+    ]
+    agencia: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20)]
+    conta: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=30)]
+    digito: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=5)]
 
 
 class Aceite(Fechado):
@@ -106,6 +109,10 @@ CAMPOS_EXIGIVEIS = frozenset(
 )  # fmt: skip
 
 
+# a inscrição municipal serve de comprovante de endereço: o requisito da configuração é ignorado
+DOCUMENTOS_REMOVIDOS = frozenset({"comprovante_endereco"})
+
+
 def uniao(
     linhas: Iterable[Mapping[str, Any]], escolhidas: Iterable[str]
 ) -> tuple[list[str], list[dict[str, Any]]]:
@@ -121,7 +128,7 @@ def uniao(
         campos.update(c for c in req.get("campos") or [] if c in CAMPOS_EXIGIVEIS)
         for doc in req.get("documentos") or []:
             tipo, maximo = (doc, 1) if isinstance(doc, str) else (doc.get("tipo"), doc.get("max"))
-            if isinstance(tipo, str) and tipo:
+            if isinstance(tipo, str) and tipo and tipo not in DOCUMENTOS_REMOVIDOS:
                 maximo = maximo if isinstance(maximo, int) and maximo > 0 else 1
                 documentos[tipo] = max(documentos.get(tipo, 0), maximo)
     return sorted(campos), [{"tipo": t, "max": m} for t, m in sorted(documentos.items())]

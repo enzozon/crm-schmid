@@ -188,7 +188,7 @@ Texto literal, exibido em caixa própria ao concluir a etapa 1. `{site.name}`, `
 > você o conclua sem preencher tudo de novo. Eles não serão usados para outra finalidade nem
 > compartilhados com terceiros, inclusive seguradoras, antes do envio do cadastro.
 >
-> Dados bancários, chave PIX e documentos não são salvos nesta fase: eles só são recebidos no
+> Dados bancários e documentos não são salvos nesta fase: eles só são recebidos no
 > envio final do cadastro.
 >
 > Se o cadastro não for retomado em 90 (noventa) dias, os dados salvos serão eliminados. Você pode

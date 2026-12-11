@@ -28,6 +28,7 @@ from app.publico.aceite import TERMO_VERSAO, sha256_aceite
 from app.publico.config import get_publico_settings
 from app.publico.db import sessao_publico
 from app.publico.pedido import (
+    DOCUMENTOS_REMOVIDOS,
     Aceite,
     CompletarEntrada,
     CompletarLer,
@@ -270,7 +271,8 @@ def ler_completar(request: Request, db: SessaoPublico, entrada: CompletarLer) ->
             {"h": hash_token(entrada.token)},
         ).one()
     return CompletarValido(
-        expira_em=linha.expira_em.date().isoformat(), documentos=linha.documentos
+        expira_em=linha.expira_em.date().isoformat(),
+        documentos=[d for d in linha.documentos if d["tipo"] not in DOCUMENTOS_REMOVIDOS],
     )
 
 

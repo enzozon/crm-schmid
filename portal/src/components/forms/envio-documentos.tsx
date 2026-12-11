@@ -3,73 +3,121 @@
 import { useRef, useState, type ChangeEvent } from "react";
 import { Check, FileUp } from "lucide-react";
 import { Turnstile, type TurnstileHandle } from "@/components/forms/turnstile";
+import { Button } from "@/components/ui/button";
 import { ajudaDocumento, garantirComprovanteBancario, nomeDocumento, type Documento } from "@/lib/cadastro";
-import { ACEITA, conferirArquivo, enviarDocumento, mensagemDoEnvio } from "@/lib/documentos";
+import { ACEITA, conferirArquivo, enviarDocumento, formatarTamanho, mensagemDoEnvio } from "@/lib/documentos";
 import { cn } from "@/lib/utils";
 
-type Situacao = { enviados: number; progresso: number | null; erro: string };
-const VAZIA: Situacao = { enviados: 0, progresso: null, erro: "" };
+type Estado = "fila" | "enviando" | "ok" | "erro";
+type Item = { id: number; tipo: string; arquivo: File; estado: Estado; pct: number; erro: string };
 
-/** Passo de documentos (spec 017g): um campo por documento exigido, um arquivo por vez, com
- * progresso. O arquivo só existe na memória da página até o envio (nada em storage do navegador). */
+const ESPERA_TOKEN_MS = 90_000;
+
+/** Passo de documentos (spec 017g): escolher não envia nada. Os arquivos ficam numa lista por
+ * documento (nome, tamanho, "Remover") e só vão ao servidor no botão "Enviar documentos". O arquivo
+ * só existe na memória da página (nada em storage do navegador). */
 export function EnvioDocumentos({ token, documentos }: { token: string; documentos: Documento[] }) {
   const captcha = useRef<TurnstileHandle>(null);
-  const [verificacao, setVerificacao] = useState<string | null>(null);
-  const [situacao, setSituacao] = useState<Record<string, Situacao>>({});
+  const verificacao = useRef<string | null>(null);
+  const proximoId = useRef(1);
+  const [itens, setItens] = useState<Item[]>([]);
+  const [erros, setErros] = useState<Record<string, string>>({});
+  const [enviando, setEnviando] = useState(false);
   const [status, setStatus] = useState("");
-  const enviando = Object.values(situacao).some(s => s.progresso !== null);
 
-  const atualizar = (tipo: string, mudar: Partial<Situacao>) =>
-    setSituacao(a => ({ ...a, [tipo]: { ...(a[tipo] ?? VAZIA), ...mudar } }));
+  const mudar = (id: number, parte: Partial<Item>) =>
+    setItens(a => a.map(i => (i.id === id ? { ...i, ...parte } : i)));
+  const erroDoTipo = (tipo: string, erro: string) => setErros(a => ({ ...a, [tipo]: erro }));
 
-  async function escolher(tipo: string, event: ChangeEvent<HTMLInputElement>) {
+  function escolher(d: Documento, event: ChangeEvent<HTMLInputElement>) {
     const campo = event.currentTarget;
     const arquivo = campo.files?.[0];
     campo.value = ""; // solta a referência: o mesmo arquivo pode ser escolhido de novo
     if (!arquivo) return;
     const problema = conferirArquivo(arquivo);
-    if (problema) return atualizar(tipo, { erro: problema });
-    if (!verificacao) return atualizar(tipo, { erro: "Faça a verificação de segurança abaixo antes de enviar." });
-    atualizar(tipo, { erro: "", progresso: 0 });
-    setStatus(`Enviando ${nomeDocumento(tipo)}…`);
-    try {
-      await enviarDocumento(token, tipo, arquivo, verificacao, pct => atualizar(tipo, { progresso: pct }));
-      setSituacao(a => ({ ...a, [tipo]: { enviados: (a[tipo]?.enviados ?? 0) + 1, progresso: null, erro: "" } }));
-      setStatus(`${nomeDocumento(tipo)}: arquivo recebido.`);
-    } catch (erro) {
-      atualizar(tipo, { progresso: null, erro: mensagemDoEnvio(erro) });
-      setStatus("");
-    } finally {
-      captcha.current?.reset(); // token do Turnstile é de uso único: um por arquivo
+    if (problema) return erroDoTipo(d.tipo, problema);
+    const doTipo = itens.filter(i => i.tipo === d.tipo);
+    const recebidos = doTipo.filter(i => i.estado === "ok").length;
+    const pendentes = doTipo.filter(i => i.estado !== "ok");
+    const trocar = d.max === 1 && recebidos === 0 && pendentes.length === 1; // um só arquivo: a escolha nova troca a antiga
+    if (!trocar && doTipo.length >= d.max) {
+      return erroDoTipo(d.tipo, `Este documento aceita até ${d.max} ${d.max > 1 ? "arquivos" : "arquivo"}. Remova um para trocar.`);
     }
+    erroDoTipo(d.tipo, "");
+    const novo: Item = { id: proximoId.current++, tipo: d.tipo, arquivo, estado: "fila", pct: 0, erro: "" };
+    setItens(a => [...(trocar ? a.filter(i => i.tipo !== d.tipo) : a), novo]);
+    setStatus(`${arquivo.name} adicionado a ${nomeDocumento(d.tipo)}. Ainda não enviado.`);
+  }
+
+  function remover(item: Item) {
+    setItens(a => a.filter(i => i.id !== item.id));
+    setStatus(`${item.arquivo.name} removido de ${nomeDocumento(item.tipo)}.`);
+  }
+
+  /** Cada envio consome um token do Turnstile (uso único); após o reset espera o seguinte. */
+  async function obterToken(): Promise<string | null> {
+    for (let t = 0; !verificacao.current && t < ESPERA_TOKEN_MS; t += 250) await new Promise(r => setTimeout(r, 250));
+    return verificacao.current;
+  }
+
+  async function enviarTudo() {
+    const fila = itens.filter(i => i.estado === "fila" || i.estado === "erro");
+    if (!fila.length || enviando) return;
+    setEnviando(true);
+    let ok = 0;
+    for (const [n, item] of fila.entries()) {
+      setStatus(`Enviando ${nomeDocumento(item.tipo)}: arquivo ${n + 1} de ${fila.length}…`);
+      mudar(item.id, { estado: "enviando", pct: 0, erro: "" });
+      const turnstile = await obterToken();
+      if (!turnstile) {
+        mudar(item.id, { estado: "erro", erro: "A verificação de segurança não terminou. Tente de novo." });
+        continue;
+      }
+      try {
+        await enviarDocumento(token, item.tipo, item.arquivo, turnstile, pct => mudar(item.id, { pct }));
+        mudar(item.id, { estado: "ok", pct: 100 });
+        ok++;
+      } catch (erro) {
+        mudar(item.id, { estado: "erro", erro: mensagemDoEnvio(erro) });
+      } finally {
+        captcha.current?.reset();
+      }
+    }
+    setEnviando(false);
+    const falhas = fila.length - ok;
+    setStatus(falhas === 0
+      ? `${ok} ${ok > 1 ? "arquivos recebidos" : "arquivo recebido"}.`
+      : `${ok} de ${fila.length} arquivos recebidos. ${falhas} com erro: corrija ou remova e envie de novo.`);
   }
 
   const lista = garantirComprovanteBancario(documentos);
+  const naFila = itens.filter(i => i.estado !== "ok");
+  const tiposNaFila = new Set(naFila.map(i => i.tipo)).size;
 
   return (
     <section aria-labelledby="documentos-titulo" className="space-y-5">
       <div className="space-y-1.5">
         <h3 id="documentos-titulo" className="t-h3 text-tinta">Enviar documentos</h3>
         <p id="documentos-regras" className="text-sm leading-6 text-tinta-2">
-          PDF, JPG ou PNG, até 10 MB por arquivo. Envie um arquivo por vez; cada envio pede uma nova verificação de segurança.
+          PDF, JPG ou PNG, até 10 MB por arquivo. Escolha os arquivos de cada documento e, no fim, use o botão &ldquo;Enviar documentos&rdquo;. Nada é enviado antes disso.
         </p>
       </div>
 
       <ul className="space-y-3.5">
         {lista.map(d => {
-          const s = situacao[d.tipo];
           const id = `doc-${d.tipo}`;
           const ajuda = ajudaDocumento(d.tipo);
-          const completo = (s?.enviados ?? 0) >= d.max;
+          const doTipo = itens.filter(i => i.tipo === d.tipo);
+          const recebidos = doTipo.filter(i => i.estado === "ok").length;
+          const completo = recebidos >= d.max;
+          const erro = erros[d.tipo];
           const describedBy = ["documentos-regras", ajuda && `${id}-hint`, `${id}-erro`].filter(Boolean).join(" ");
           return (
             <li
               key={d.tipo}
               className={cn(
                 "space-y-2.5 rounded-xs border p-4 transition-colors",
-                completo
-                  ? "border-dourado/50 bg-fundo"
-                  : "border-linha bg-fundo",
+                completo ? "border-dourado/50 bg-fundo" : "border-linha bg-fundo",
               )}
             >
               <div className="flex items-start justify-between gap-3">
@@ -81,9 +129,7 @@ export function EnvioDocumentos({ token, documentos }: { token: string; document
                   aria-hidden="true"
                   className={cn(
                     "grid size-7 shrink-0 place-items-center rounded-xs border",
-                    completo
-                      ? "border-acao bg-acao text-acao-tinta"
-                      : "border-linha bg-superficie text-dourado",
+                    completo ? "border-acao bg-acao text-acao-tinta" : "border-linha bg-superficie text-dourado",
                   )}
                 >
                   {completo ? <Check className="size-3.5" strokeWidth={2.5} /> : <FileUp className="size-3.5" />}
@@ -96,32 +142,60 @@ export function EnvioDocumentos({ token, documentos }: { token: string; document
                 accept={ACEITA}
                 disabled={enviando || completo}
                 aria-describedby={describedBy}
-                aria-invalid={s?.erro ? true : undefined}
-                onChange={e => escolher(d.tipo, e)}
+                aria-invalid={erro ? true : undefined}
+                onChange={e => escolher(d, e)}
                 className="block w-full text-sm text-tinta-2 file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-xs file:border file:border-dourado/60 file:bg-superficie file:px-4 file:font-semibold file:text-tinta hover:file:border-acao disabled:opacity-60"
               />
-              {s?.progresso != null && (
-                <progress
-                  max={100}
-                  value={s.progresso}
-                  aria-label={`Envio de ${nomeDocumento(d.tipo)}`}
-                  className="h-2 w-full accent-acao"
-                />
+              {doTipo.length > 0 && (
+                <ul aria-label={`Arquivos de ${nomeDocumento(d.tipo)}`} className="space-y-2">
+                  {doTipo.map(i => (
+                    <li key={i.id} className="space-y-1 rounded-xs border border-linha bg-superficie px-3 py-2">
+                      <div className="flex items-center justify-between gap-3">
+                        <p className="min-w-0 break-words text-sm text-tinta">
+                          <span className="font-medium">{i.arquivo.name}</span>
+                          <span className="text-tinta-suave"> · {formatarTamanho(i.arquivo.size)}</span>
+                          {i.estado === "ok" && <span className="font-medium text-tinta-2"> · recebido</span>}
+                        </p>
+                        {i.estado !== "ok" && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={i.estado === "enviando"}
+                            aria-label={`Remover ${i.arquivo.name} de ${nomeDocumento(d.tipo)}`}
+                            onClick={() => remover(i)}
+                          >
+                            Remover
+                          </Button>
+                        )}
+                      </div>
+                      {i.estado === "enviando" && (
+                        <progress max={100} value={i.pct} aria-label={`Envio de ${i.arquivo.name}`} className="h-2 w-full accent-acao" />
+                      )}
+                      {i.erro && <p role="alert" className="text-sm font-medium text-perigo">{i.erro}</p>}
+                    </li>
+                  ))}
+                </ul>
               )}
-              {(s?.enviados ?? 0) > 0 && (
-                <p className="text-sm font-medium text-tinta-2">
-                  {s!.enviados} de {d.max} {d.max > 1 ? "arquivos recebidos" : "arquivo recebido"}.
-                </p>
-              )}
-              <p id={`${id}-erro`} role={s?.erro ? "alert" : undefined} className="text-sm font-medium text-perigo">
-                {s?.erro}
+              <p id={`${id}-erro`} role={erro ? "alert" : undefined} className="text-sm font-medium text-perigo">
+                {erro}
               </p>
             </li>
           );
         })}
       </ul>
 
-      <Turnstile ref={captcha} action="documento" onToken={setVerificacao} />
+      <Turnstile ref={captcha} action="documento" onToken={t => { verificacao.current = t; }} />
+
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-sm text-tinta-2">
+          {naFila.length === 0
+            ? "Nenhum arquivo escolhido para enviar."
+            : `${naFila.length} ${naFila.length > 1 ? "arquivos" : "arquivo"} em ${tiposNaFila} ${tiposNaFila > 1 ? "documentos" : "documento"}, prontos para enviar.`}
+        </p>
+        <Button type="button" size="lg" disabled={enviando || naFila.length === 0} onClick={enviarTudo} className="w-full sm:w-auto">
+          {enviando ? "Enviando…" : "Enviar documentos"}
+        </Button>
+      </div>
       <p role="status" aria-live="polite" className="text-sm text-tinta-2">{status}</p>
     </section>
   );
