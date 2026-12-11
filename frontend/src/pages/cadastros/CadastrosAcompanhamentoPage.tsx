@@ -8,7 +8,7 @@ import { formatarCnpj } from '../../utils/documentos';
 import { SeguradoraLogoBox } from '../../components/baseCorretores/SeguradoraHeader';
 import { MOTIVOS_RECUSA, MudarStatusDialog } from '../../components/cadastros/dialogos';
 import {
-  CadastrosSubnav, STATUS_LABEL, StatusBadge, TRANSICOES,
+  CadastrosSubnav, STATUS_LABEL, StatusBadge, transicoes,
 } from '../../components/cadastros/status';
 import '../../components/cadastros/cadastros.css';
 import './acompanhamento.css';
@@ -260,7 +260,7 @@ function PainelPar({ selecao, podeEditar, fechar, onUnauthorized, atualizar }: {
     >
       <div className="acomp-par-status">
         <StatusBadge status={status} />
-        {podeEditar && par && TRANSICOES[status].length > 0 && (
+        {podeEditar && par && transicoes({ status, seguradora }).length > 0 && (
           <button className="btn btn-secondary btn-sm" type="button" onClick={() => setEditar(true)}>Mudar status</button>
         )}
       </div>
@@ -288,7 +288,7 @@ function PainelPar({ selecao, podeEditar, fechar, onUnauthorized, atualizar }: {
               ))}
             </ol>
           )}
-          {editar && TRANSICOES[status].length > 0 && (
+          {editar && transicoes({ status, seguradora }).length > 0 && (
             <MudarStatusDialog par={par} seguradoraNome={marca.nome} onClose={() => setEditar(false)}
               onUnauthorized={onUnauthorized} onRecarregar={recarregar} />
           )}
