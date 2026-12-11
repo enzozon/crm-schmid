@@ -244,7 +244,8 @@ def copia_ponto(mes: date, recibo: str | None = None, requested_by: str = C_AUTH
         "COPY app_private.presence_records (id, profile_id, business_date, check_in_at,"
         " check_out_at, version, lunch_out_at, lunch_in_at, lunch_required, source) FROM stdin;",
         f"{R1}{t}ana{t}{d1}{t}{d1} 08:00:00-03{t}{d1} 17:00:00-03{t}2{t}\\N{t}\\N{t}f{t}point",
-        f"{R2}{t}ana{t}{d2}{t}{d2} 09:00:00-03{t}{d2} 13:00:00-03{t}1{t}\\N{t}\\N{t}f"
+        f"{R2}{t}ana{t}{d2}{t}{d2} 09:00:00-03{t}{d2} 13:00:00-03{t}1{t}{d2} 10:00:00-03"
+        f"{t}{d2} 10:30:00-03{t}t"
         f"{t}administrative_import",
         "\\.",
         "COPY app_private.presence_events (id, record_id, actor_profile, actor_user, request_id,"
@@ -301,7 +302,10 @@ def recibo_de(engine: Engine, tenant: uuid.UUID, mes: date) -> str:
             .all()
         )
         jornadas = conn.execute(
-            text("SELECT data_trabalho, entrada_em, saida_em FROM ponto_jornadas")
+            text(
+                "SELECT data_trabalho, entrada_em, almoco_saida_em, almoco_volta_em, saida_em"
+                " FROM ponto_jornadas"
+            )
         ).all()
     semanas = [s for s in semanas if (s["semana"] + timedelta(days=6)).month == mes.month]
     return json.dumps(
@@ -320,6 +324,8 @@ def recibo_de(engine: Engine, tenant: uuid.UUID, mes: date) -> str:
                 {
                     "work_date": j.data_trabalho.isoformat(),
                     "entry_at": j.entrada_em.isoformat(),
+                    "lunch_start_at": j.almoco_saida_em and j.almoco_saida_em.isoformat(),
+                    "lunch_end_at": j.almoco_volta_em and j.almoco_volta_em.isoformat(),
                     "exit_at": j.saida_em.isoformat(),
                 }
                 for j in jornadas
@@ -362,7 +368,7 @@ def test_ponto_carga_completa_idempotente_e_vigente_na_c3(
             conn.execute(text("SELECT codigo_comercial, usuario_id FROM metas_usuarios")).all()
         )
         jor = conn.execute(
-            text("SELECT id::text, origem, criado_por, versao FROM ponto_jornadas ORDER BY 1")
+            text("SELECT id::text, origem, criado_por, almoco_fallback FROM ponto_jornadas")
         ).all()
         ev = conn.execute(
             text("SELECT id, acao, ator_id, origem FROM ponto_eventos ORDER BY id")
@@ -381,9 +387,9 @@ def test_ponto_carga_completa_idempotente_e_vigente_na_c3(
     dia_ref = next(
         mes + timedelta(days=k) for k in range(7) if (mes + timedelta(days=k)).weekday() < 4
     ) + timedelta(days=7)
-    assert {(j.id, j.origem, j.criado_por) for j in jor} == {
-        (R1, "batida", ids["ana"]),
-        (R2, "legado_migrado", None),
+    assert {tuple(j) for j in jor} == {
+        (R1, "batida", ids["ana"], True),
+        (R2, "legado_migrado", None, False),
     }
     assert [(e.id, e.acao, e.ator_id) for e in ev] == [
         (1001, "entrada", ids["ana"]),
@@ -447,3 +453,37 @@ def test_horarios_referencia() -> None:
     for ruim in ("08:00,12:00,,17:00", "17:00,,,08:00", "08:00,17:00", "8h,,,17:00"):
         with pytest.raises(ValueError):
             horarios_referencia(ruim)
+
+
+SNAP = json.dumps({"weekly_balance": 0, "worked_seconds": 0})
+SEM_TOTAL = "recibo sem total trabalhado/saldo semanal reconhecível em recibos"
+
+
+@pytest.mark.parametrize(
+    ("de", "para", "pendencia"),
+    [
+        (f"f{t}point", f"\\N{t}point", "campo obrigatório nulo em jornadas"),
+        (f"f{t}point", f"x{t}point", "booleano inválido em jornadas"),
+        (f"{t}2{t}\\N", f"{t}dois{t}\\N", "presence_records.version não é inteiro em jornadas"),
+        ('{"version": 2}', '{"version": 2', "presence_events.after_record não é JSON em eventos"),
+        ('{"version": 2}', '{"version": "2"}', "after_record sem version em eventos"),
+        (
+            f"{t}1{t}{SNAP}",
+            f"{t}um{t}{SNAP}",
+            "presence_month_receipts.revision não é inteiro em recibos",
+        ),
+        (SNAP, "{x", "presence_month_receipts.snapshot não é JSON em recibos"),
+        ('"weekly_balance": 0, ', "", SEM_TOTAL),
+        ('"worked_seconds": 0', '"worked_seconds": "0"', SEM_TOTAL),
+        ('"weekly_balance": 0', '"weekly_balance": true', SEM_TOTAL),
+        ('"weekly_balance": 0', '"weekly_balance": 1.5', SEM_TOTAL),
+    ],
+)
+def test_ponto_valor_malformado_vira_pendencia(
+    owner_engine: Engine, ponto: tuple[uuid.UUID, date], de: str, para: str, pendencia: str
+) -> None:
+    tenant, mes = ponto
+    rel = rodar(owner_engine, tenant, troca(copia_ponto(mes, SNAP), de, para), True, REF)
+    assert pendencia in rel.pendencias, rel.pendencias
+    assert not para or para not in formatar(rel)  # o relatório não repete o valor do dump
+    assert [contar(owner_engine, p) for p in PONTO] == [0] * 5

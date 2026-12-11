@@ -32,7 +32,7 @@ O dump traz o esquema `app_private` com seis tabelas `presence_*`. O `metas-impo
 | `presence_records.check_out_at` | `ponto_jornadas.saida_em` | igual. Jornada aberta entra aberta (a C3 permite encerrar dentro do teto) |
 | `presence_records.version` | `ponto_jornadas.versao` | igual |
 | `presence_records.source` | `ponto_jornadas.origem`, `criado_por` | `point` → `batida` com `criado_por` = membro. `administrative_import` → `legado_migrado` (carga administrativa), com `criado_por` nulo e aviso |
-| `presence_records.lunch_required` | `ponto_jornadas.almoco_fallback` | Sem equivalente exato: grava `true` (regra C3: sem intervalo, desconta 1 h). O efeito sobre o saldo entra no demonstrativo de `active_from` |
+| `presence_records.lunch_required` | `ponto_jornadas.almoco_fallback` | `not lunch_required`: sem almoço obrigatório, a jornada sem intervalo desconta 1 h (regra da criação). Valor nulo ou inválido é pendência |
 | `presence_events.id` (bigint) | `ponto_eventos.id` | preservado (`OVERRIDING SYSTEM VALUE`). Na aplicação, a sequência avança até o maior id |
 | `presence_events.record_id` | `ponto_eventos.jornada_id` (+ `usuario_id`, `data_trabalho` da jornada) | Jornada fora do dump é pendência |
 | `presence_events.actor_user`/`actor_profile` | `ponto_eventos.ator_id` | mapa de identidades. Em `administrative_import` os dois são nulos no legado. O evento entra sem ator, o que a C3 aceita em `origem = 'legado_migrado'`, sem exigir outro ator |
@@ -52,6 +52,10 @@ O dump traz o esquema `app_private` com seis tabelas `presence_*`. O `metas-impo
 | (do `snapshot`) | `segundos_trabalhados`, `saldo_semanal_segundos` | lidos do JSONB (`worked_seconds`/`segundos_trabalhados`, `weekly_balance`/`saldo_semanal`), sem recálculo. Sem eles, é pendência |
 | `presence_month_receipts.requested_at`/`requested_by` | `solicitado_em`/`solicitado_por` | mapa de identidades (Auth) |
 | `presence_month_receipts.signed_at`/`signed_by` | `assinado_em`/`assinado_por` | mapa de identidades (Auth) |
+
+**Valores malformados.** Inteiro ou JSON inválido (`version`, `revision`, `after_record`, `snapshot`) é pendência, que cita tabela e coluna mas não o valor. Total do recibo ausente ou que não é inteiro também é pendência, nunca 0.
+
+**Efeitos fora da transação.** As tabelas gravadas (`metas_*`, `metas_vigencias`, `ponto_*`) só têm gatilhos `BEFORE` e advisory locks da própria transação. Não há NOTIFY, outbox nem chamada externa. O ensaio não consome sequência, porque os ids vêm do dump (`ponto_eventos` com `OVERRIDING SYSTEM VALUE`), e o `setval` só roda ao aplicar.
 
 **Idempotência.** O mesmo id no mesmo tenant com todas as colunas mapeadas iguais conta como "iguais". Id com dados diferentes, id de outro tenant, violação de restrição ou erro de gatilho da C3 é pendência. Com pendência, nada é gravado.
 

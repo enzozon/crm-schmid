@@ -56,7 +56,7 @@ _MAPEADAS = {
     "presence_members": {"profile_id", "active_from", "active"},
     "presence_records": {
         *("id", "profile_id", "business_date", "check_in_at", "lunch_out_at", "lunch_in_at"),
-        *("check_out_at", "version", "source"),
+        *("check_out_at", "version", "source", "lunch_required"),
     },
     "presence_events": {
         *("id", "record_id", "actor_profile", "actor_user", "request_id", "operation"),
@@ -195,6 +195,24 @@ def _obrig(v: str | None) -> str:
     return v
 
 
+def _int(v: str | None, coluna: str) -> int:
+    try:
+        return int(_obrig(v))
+    except ValueError:
+        raise _Pendente(f"{coluna} não é inteiro") from None
+
+
+def _json(v: str | None, coluna: str) -> Any:
+    try:
+        return json.loads(_obrig(v))
+    except ValueError:
+        raise _Pendente(f"{coluna} não é JSON") from None
+
+
+def _inteiro_json(v: Any) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
 def _centavos(v: str | Decimal | None) -> int:
     d = v if isinstance(v, Decimal) else Decimal(_obrig(v))
     if d != d.quantize(Decimal("0.01")):
@@ -228,16 +246,13 @@ def _produtos(v: str | None) -> str:
 def _totais(bruto: str) -> tuple[int, int]:
     """(segundos trabalhados, saldo semanal) do snapshot do recibo, sem recalcular nada.
     shortcut: chaves presumidas como em ponto.projecao; sem elas, pendência no ensaio."""
-    try:
-        doc = json.loads(bruto)
-    except ValueError:
-        raise _Pendente("snapshot inválido") from None
+    doc = _json(bruto, "presence_month_receipts.snapshot")
     fonte = doc.get("snapshot", doc) if isinstance(doc, dict) else None
     if not isinstance(fonte, dict):
         raise _Pendente("snapshot inválido")
     trab = _campo(fonte, "segundos_trabalhados", "worked_seconds", "total_worked_seconds")
     saldo = _campo(fonte, "weekly_balance", "saldo_semanal")
-    if not isinstance(trab, int) or not isinstance(saldo, int):
+    if not _inteiro_json(trab) or not _inteiro_json(saldo):
         raise _Pendente("recibo sem total trabalhado/saldo semanal reconhecível")
     return trab, saldo
 
@@ -432,7 +447,7 @@ def importar(
                 "seguradora_codigo": seg,
                 "competencia": _obrig(f["month"]),
                 "mensal": _centavos(f["amount"]),
-                "divisor": int(_obrig(f["daily_divisor"])),
+                "divisor": _int(f["daily_divisor"], "financial_targets.daily_divisor"),
                 "week4": _centavos(f["week4"]),
                 "ativa": _bool(f["is_active"]),
             }
@@ -540,8 +555,9 @@ def _importar_ponto(
                 "almoco_saida_em": r["lunch_out_at"],
                 "almoco_volta_em": r["lunch_in_at"],
                 "saida_em": r["check_out_at"],
-                "almoco_fallback": True,
-                "versao": int(_obrig(r["version"])),
+                # sem almoço obrigatório, a jornada sem intervalo desconta 1 h (regra da criação)
+                "almoco_fallback": not _bool(r["lunch_required"]),
+                "versao": _int(r["version"], "presence_records.version"),
                 "origem": "batida" if batida else "legado_migrado",
                 "criado_por": u if batida else None,
             }
@@ -570,9 +586,9 @@ def _importar_ponto(
                 op = e["operation"] if detalhar else None
                 rel.pendente("operation de evento desconhecida", op)
                 continue
-            depois = json.loads(_obrig(e["after_record"]))
+            depois = _json(e["after_record"], "presence_events.after_record")
             versao = depois.get("version") if isinstance(depois, dict) else None
-            if not isinstance(versao, int):
+            if not _inteiro_json(versao):
                 raise _Pendente("after_record sem version")
             cols = base | {
                 "usuario_id": jornada[0],
@@ -601,7 +617,10 @@ def _importar_ponto(
         try:
             bruto = _obrig(rc["snapshot"])
             trabalhados, saldo = _totais(bruto)
-            mes, revisao = _obrig(rc["month_start"]), int(_obrig(rc["revision"]))
+            mes, revisao = (
+                _obrig(rc["month_start"]),
+                _int(rc["revision"], "presence_month_receipts.revision"),
+            )
             cols = base | {
                 "usuario_id": u,
                 "competencia": mes,
