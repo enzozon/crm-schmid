@@ -69,9 +69,15 @@ def transitorio(erro: BaseException) -> bool:
     return isinstance(erro, PlaywrightTimeout) or bool(TRANSITORIO.search(str(erro)))
 
 
+# Cabeçalho logado sem conteúdo (sessão meio morta): a tela de login não aparece sozinha
+MEIO_LOGADO = re.compile(r"nome não encontrado|nenhum conteúdo localizado")
+
+
 def motivo_login(texto: str) -> str:
     """Por que o login não passou, pelos textos da tela (nada é lido de campo)."""
     t = texto.lower()
+    if MEIO_LOGADO.search(t):
+        return "sessao_meia"
     if re.search(r"captcha|não sou um robô", t):
         return "captcha"
     if re.search(r"token|código de (verificação|segurança|acesso)|autenticação em (dois|2)", t):
@@ -142,7 +148,7 @@ async def garantir_login(pg: Page) -> None:
             return
         except PrecisaLogin:
             motivo = motivo_login(await _texto(pg))
-            if tentativa or SO_CONFERIR or motivo != "desconhecido":
+            if tentativa or SO_CONFERIR or motivo not in ("desconhecido", "sessao_meia"):
                 await guardar_print(pg)
                 raise PrecisaLogin(motivo) from None
         await asyncio.sleep(ESPERA_RELOGIN)
@@ -240,6 +246,17 @@ async def logado(pg: Page) -> bool:
     return "Corretora:" in texto and await pg.locator("input[type=password]").count() == 0
 
 
+async def forcar_login(pg: Page) -> None:
+    """Sessão meio logada: sai pelo "Sair" do portal (ou vai à raiz pública) para abrir o login."""
+    sair = pg.get_by_text("Sair", exact=True)
+    if await sair.count():
+        await sair.first.click()
+    else:
+        await ir(pg, PORTAL.rsplit("/", 1)[0])
+    await pg.wait_for_timeout(5000)
+    await aceitar_cookies(pg)
+
+
 async def entrar(pg: Page) -> None:
     """Abre o portal; se a sessão caiu, tenta o login com o preenchimento do Chrome."""
     await ir(pg, HOME)
@@ -249,6 +266,8 @@ async def entrar(pg: Page) -> None:
         return
     if SO_CONFERIR:  # após uma queda: login a cada 10 min pode bloquear a conta
         raise PrecisaLogin("desconhecido")
+    if MEIO_LOGADO.search((await _texto(pg)).lower()):
+        await forcar_login(pg)
     if await pg.locator("input[type=password]").count() == 0:
         entrar_link = pg.get_by_text("Entrar", exact=True)
         if await entrar_link.count():

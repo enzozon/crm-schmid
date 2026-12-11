@@ -117,6 +117,7 @@ def test_erro_definitivo_e_login_nao_repetem(sem_espera: list[float]) -> None:
         ("Confirme que você não é um robô (reCAPTCHA)", "captcha"),
         ("Sua senha expirou. Crie uma nova senha", "senha"),
         ("CPF/CNPJ  Continuar  Esqueci minha senha", "desconhecido"),
+        ("NOME NÃO ENCONTRADO  Nenhum conteúdo localizado para: portal site", "sessao_meia"),
         ("", "desconhecido"),
     ],
 )
@@ -297,3 +298,82 @@ def test_script_de_aceite_num_dom_real(caso: str) -> None:
             return total
 
     assert rodar(rodar_js()) == cliques
+
+
+class PaginaMeiaLogada:
+    """Cabeçalho logado sem conteúdo; só depois de "Sair" a tela de login (senha) aparece."""
+
+    url = "https://portal.invalid/arealogada/home"
+
+    def __init__(self) -> None:
+        self.saiu = False
+        self.relogin = False
+
+    async def evaluate(self, js: str) -> Any:
+        if "autofill" in js:
+            self.relogin = True
+            return False  # sem autofill: nada é enviado
+        return "Entrar" if self.saiu else "NOME NÃO ENCONTRADO Nenhum conteúdo localizado"
+
+    async def wait_for_timeout(self, _ms: int) -> None:
+        return None
+
+    def get_by_text(self, texto: str, exact: bool = False) -> Any:
+        pg = self
+
+        class Alvo:
+            first = None
+
+            async def count(self) -> int:
+                return 1 if texto == "Sair" and not pg.saiu else 0
+
+            async def click(self) -> None:
+                pg.saiu = True
+
+        alvo = Alvo()
+        alvo.first = alvo
+        return alvo
+
+    def get_by_role(self, *_a: Any, **_k: Any) -> Any:
+        return self.get_by_text("")
+
+    def locator(self, seletor: str) -> Any:
+        pg = self
+
+        class Loc:
+            async def count(self) -> int:
+                return 1 if pg.saiu and "password" in seletor else 0
+
+            async def evaluate(self, js: str) -> bool:
+                return await pg.evaluate(js)
+
+        loc = Loc()
+        loc.first = loc  # type: ignore[attr-defined]
+        return loc
+
+
+def test_meio_logado_forca_o_login_e_chama_o_relogin(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def sem_navegar(*_a: Any, **_k: Any) -> None:
+        return None
+
+    monkeypatch.setattr(bc, "ir", sem_navegar)
+    monkeypatch.setattr(bc, "aceitar_cookies", sem_navegar)
+    pg = PaginaMeiaLogada()
+    with pytest.raises(bc.PrecisaLogin):
+        rodar(bc.entrar(pg))
+    assert pg.saiu, "o estado meio logado força o logout"
+    assert pg.relogin, "depois do logout o caminho de relogin (autofill) é tentado"
+
+
+def test_meio_logado_que_nao_loga_avisa_sessao_meia(
+    monkeypatch: pytest.MonkeyPatch, sem_espera: list[float]
+) -> None:
+    async def entrar(_pg: Any) -> None:
+        raise bc.PrecisaLogin
+
+    monkeypatch.setattr(bc, "entrar", entrar)
+    pg = PaginaFalsa("NOME NÃO ENCONTRADO")
+    with pytest.raises(bc.PrecisaLogin) as erro:
+        rodar(bc.garantir_login(pg))
+    assert erro.value.motivo == "sessao_meia"
+    assert sem_espera == [120] and len(pg.prints) == 1  # 2 tentativas e print
