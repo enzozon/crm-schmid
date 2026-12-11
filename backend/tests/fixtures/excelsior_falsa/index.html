@@ -194,8 +194,12 @@ $("#documento").addEventListener("change", async () => {
   // como o site real: documento validado abre sessão e mostra "Sair" também no cadastro novo
   $("#btnSair").classList.remove("oculto");
   if (susep.manual) {  // layout de 10/12: fica na etapa 1 e só avança no "Próximo"
-    $("#btnProximo").disabled = false;
-    $("#btnProximo").addEventListener("click", montarEtapa2, {once: true});
+    $("#btnProximo").disabled = susep.manual === "desativado";
+    if (susep.rotulo) $("#btnProximo").textContent = susep.rotulo;
+    $("#btnProximo").addEventListener("click", () => {
+      api("proximo-manual");  // conta os cliques que de fato abrem a etapa 2
+      montarEtapa2();
+    }, {once: true});
     return;
   }
   montarEtapa2();

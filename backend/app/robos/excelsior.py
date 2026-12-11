@@ -67,6 +67,7 @@ ESPERA_NOME_MS = 15_000
 # o site vai sozinho para a etapa 2. Espera por condição concreta, nunca por "networkidle"
 # (Clarity e GA mandam /collect sem parar e a rede nunca fica ociosa).
 ESPERA_ETAPA2_MS = 60_000
+ESPERA_GRACA_MS = 3_000  # quanto esperar o avanço automático antes de clicar em "Próximo"
 # preparar não envia nada: falha transitória refaz a preparação inteira (nunca o finalizar)
 ESPERAS_RETENTATIVA = (10.0, 30.0)
 MOTIVOS_TRANSITORIOS = frozenset({"timeout", "site_fora", "segunda_etapa_nao_abriu"})
@@ -313,13 +314,27 @@ def _consultar_documento(page: Page, cnpj: str) -> None:
         raise Parada("revisao_manual", "modo_incerto")
     # etapa 2 aberta ou título do modo atualizar: o que aparecer primeiro
     alvo = page.locator("#razaoSocial").or_(page.get_by_role("heading", name="Atualize seus dados"))
-    # layout de 10/12: o site pode parar na etapa 1 com "Próximo" liberado em vez de avançar sozinho
+    # layout de 10/12: o site pode parar na etapa 1 com "Próximo" liberado, sem avançar sozinho.
+    # Um prazo só para esperar, clicar e esperar a etapa 2.
+    fim = time.monotonic() + ESPERA_ETAPA2_MS / 1000
+
+    def resta() -> float:
+        # piso de 1 ms: timeout=0 no Playwright significa "sem limite"
+        return max(1.0, (fim - time.monotonic()) * 1000)
+
     proximo = page.locator("#btnProximo:enabled")
     try:
-        alvo.or_(proximo).first.wait_for(state="visible", timeout=ESPERA_ETAPA2_MS)
-        if not alvo.first.is_visible():
-            proximo.click()
-        alvo.first.wait_for(state="visible", timeout=ESPERA_ETAPA2_MS)
+        try:  # curta espera: se o site avançar sozinho, não há nada a clicar
+            alvo.first.wait_for(state="visible", timeout=min(ESPERA_GRACA_MS, resta()))
+        except PlaywrightTimeout:
+            proximo.wait_for(state="visible", timeout=resta())
+            if proximo.inner_text().strip().lower() != "próximo":
+                raise Parada("revisao_manual", "botao_inesperado") from None
+            try:
+                proximo.click(timeout=resta())
+            except PlaywrightTimeout:
+                raise Parada("revisao_manual", "proximo_nao_clicou") from None
+            alvo.first.wait_for(state="visible", timeout=resta())
     except PlaywrightTimeout:
         raise Parada("revisao_manual", "segunda_etapa_nao_abriu") from None
     conferir_cadastro_novo(page)

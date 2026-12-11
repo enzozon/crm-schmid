@@ -75,7 +75,8 @@ class Falsa(ThreadingHTTPServer):
     # SUSEP recusa o documento: o site não abre sessão nem vai para a etapa 2
     susep_invalida: bool
     # layout de 10/12: o site para na etapa 1 e só abre a 2 no "Próximo"
-    etapa1_manual: bool
+    etapa1_manual: bool | str  # True ou "desativado"
+    rotulo_botao: str
 
 
 class Manipulador(SimpleHTTPRequestHandler):
@@ -110,6 +111,7 @@ class Manipulador(SimpleHTTPRequestHandler):
                 "susep": "FICT-0001",
                 "invalido": self.server.susep_invalida,
                 "manual": self.server.etapa1_manual,
+                "rotulo": self.server.rotulo_botao,
             }
         elif rota == "submit":
             if self.server.cenario == "timeout":
@@ -131,7 +133,7 @@ def falsa() -> Iterator[Falsa]:
     servidor.cadastrados, servidor.nome_assessoria, servidor.chamadas = set(), "Assessoria F", []
     servidor.cenario = "sucesso"
     servidor.susep_invalida = False
-    servidor.etapa1_manual = False
+    servidor.etapa1_manual, servidor.rotulo_botao = False, ""
     fio = threading.Thread(target=servidor.serve_forever, daemon=True)
     fio.start()
     yield servidor
@@ -308,6 +310,33 @@ def test_etapa1_com_proximo_manual_avanca(
     falsa.etapa1_manual = True
     assert rodar_navegador(owner_engine, falsa) == "previa_pronta"
     assert "submit" not in falsa.chamadas
+    assert falsa.chamadas.count("proximo-manual") == 1  # exatamente um clique, no montarEtapa2
+
+
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
+def test_etapa1_proximo_desativado_vai_para_revisao(
+    disparado: str, falsa: Falsa, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(robo, "TIMEOUT_MS", 1500)
+    monkeypatch.setattr(robo, "ESPERA_ETAPA2_MS", 1500)
+    falsa.etapa1_manual = "desativado"
+    assert rodar_navegador(owner_engine, falsa) == "revisao_manual"
+    assert execucao(owner_engine)["motivo"] == "segunda_etapa_nao_abriu"
+    assert "proximo-manual" not in falsa.chamadas
+
+
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
+def test_etapa1_botao_com_outro_texto_nao_clica(
+    disparado: str, falsa: Falsa, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(robo, "ESPERA_GRACA_MS", 500)
+    falsa.etapa1_manual = True
+    falsa.rotulo_botao = "Confirmar envio"
+    assert rodar_navegador(owner_engine, falsa) == "revisao_manual"
+    assert execucao(owner_engine)["motivo"] == "botao_inesperado"
+    assert "proximo-manual" not in falsa.chamadas and "submit" not in falsa.chamadas
 
 
 @pytest.mark.navegador
