@@ -24,10 +24,13 @@ ORCAMENTO = 5.0
 TIMEOUT_HTTP = 2.0
 PRAZO_VAGA = 3 * ORCAMENTO  # trabalho pendurado além disso perde a vaga (thread abandonado)
 TTL = 24 * 60 * 60
+TTL_SEM_SUSEP = 10 * 60  # resultado sem a SUSEP (disjuntor aberto): cache curto
 LIMITE_CACHE = 1024
+FALHAS_PARA_ABRIR = 3
+PAUSA_SUSEP = 5 * 60
 CACHE_SUSEP = Path.home() / ".cache" / "crm" / "publico-susep"
 
-Situacao = Literal["ok", "ausente", "falha"]
+Situacao = Literal["ok", "ausente", "falha", "indisponivel"]
 
 
 class Endereco(BaseModel):
@@ -76,6 +79,23 @@ _pool = ThreadPoolExecutor(max_workers=2 * 2 + 4, thread_name_prefix="publico-cn
 _vagas = BoundedSemaphore(2)  # consultas em andamento (até o fim real); cheio -> 503
 _lock = Lock()
 _cache: OrderedDict[str, tuple[float, CnpjSaida]] = OrderedDict()
+# Disjuntor da SUSEP (sob _lock). Depois da pausa a consulta volta (meio-aberto): uma falha reabre,
+# um sucesso zera.
+_susep_falhas = 0
+_susep_aberto_ate = 0.0
+
+
+def _susep_aberta() -> bool:
+    with _lock:
+        return _susep_falhas >= FALHAS_PARA_ABRIR and time.monotonic() < _susep_aberto_ate
+
+
+def _susep_registrar(ok: bool) -> None:
+    global _susep_falhas, _susep_aberto_ate
+    with _lock:
+        _susep_falhas = 0 if ok else _susep_falhas + 1
+        if _susep_falhas >= FALHAS_PARA_ABRIR:
+            _susep_aberto_ate = time.monotonic() + PAUSA_SUSEP
 
 
 def _texto(valor: object) -> str | None:
@@ -191,11 +211,19 @@ def _gravar_cache(cnpj: str, valor: SusepMinimo) -> None:
         pass
 
 
-def _susep(cnpj: str, limite: float) -> SusepMinimo | Literal["falha"]:
+def _susep(cnpj: str, limite: float) -> SusepMinimo | Literal["falha", "indisponivel"]:
     """Cache próprio só com código e situação (nome e documento da SUSEP nunca são gravados)."""
     em_cache = _ler_cache(cnpj)
     if em_cache != "falha":
         return em_cache
+    if _susep_aberta():
+        return "indisponivel"
+    resultado = _consultar_susep(cnpj, limite)
+    _susep_registrar(resultado != "falha")
+    return resultado
+
+
+def _consultar_susep(cnpj: str, limite: float) -> SusepMinimo | Literal["falha"]:
 
     def dormir(segundos: float) -> None:
         if time.monotonic() + segundos > limite:
@@ -289,11 +317,14 @@ def consultar(cnpj: str) -> CnpjSaida | None:
         saida.razao_social, saida.endereco = _projetar(dados)
     if reg is None:
         saida.susep = "ausente"
+    elif reg == "indisponivel":
+        saida.susep = "indisponivel"
     elif reg != "falha":
         saida.susep, saida.susep_codigo, saida.susep_situacao = "ok", reg[0], reg[1]
     if saida.receita != "falha" and saida.susep != "falha":  # falha não entra no cache
+        ttl = TTL_SEM_SUSEP if saida.susep == "indisponivel" else TTL
         with _lock:
-            _cache[cnpj] = (time.monotonic() + TTL, saida)
+            _cache[cnpj] = (time.monotonic() + ttl, saida)
             _cache.move_to_end(cnpj)
             if len(_cache) > LIMITE_CACHE:
                 _cache.popitem(last=False)
