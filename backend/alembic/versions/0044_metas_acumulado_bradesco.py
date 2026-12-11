@@ -1,11 +1,8 @@
 """Metas C5: acumulado Bradesco pela coleta bi_xlsx (spec 021e, #195)
 
-Revision ID: 0043
-Revises: 0042
+Revision ID: 0044
+Revises: 0043
 Create Date: 2026-12-10
-
-NUMERAÇÃO PROVISÓRIA: a C5 deve virar 0046 (down_revision 0045) quando as PRs da 0043–0045
-entrarem na main.
 
 - metas_coleta_vinculos: quem recebe o acumulado da coleta (um por tenant e seguradora).
   `automatico` começa desligado (modo conferência): a leitura é gravada só para conferência e
@@ -21,8 +18,8 @@ entrarem na main.
 
 from alembic import op
 
-revision = "0043"
-down_revision = "0042"
+revision = "0044"
+down_revision = "0043"
 branch_labels = None
 depends_on = None
 
