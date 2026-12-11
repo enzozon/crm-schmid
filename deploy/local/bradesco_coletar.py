@@ -432,8 +432,10 @@ async def mapa(pg: Page) -> dict[str, str]:
     pg2 = await pg.context.new_page()
     try:
         return await _mapa(pg2)
-    except Exception:
-        await guardar_pagina(pg2)  # o diagnóstico é o da aba do Mapa
+    except Exception as erro:
+        # o diagnóstico é o da aba do Mapa; mesmo se falhar, _na_aba não troca pela aba do PA
+        erro.pagina_do_mapa = True  # type: ignore[attr-defined]
+        await guardar_pagina(pg2)
         raise
     finally:
         with suppress(Exception):  # aba já fechada não esconde o erro original
@@ -447,6 +449,10 @@ async def _abrir_exportar(
     x, y, w, h = tabela
     menu = f.get_by_role("menuitem", name="Exportar dados")
     for tentativa in range(2):  # o menu às vezes não abre no 1º clique; refaz uma vez
+        if tentativa:
+            if await menu.is_visible():  # abriu depois da espera: usa sem reclicar
+                break
+            await pg.keyboard.press("Escape")  # fecha menu/realce pela metade
         for dx, dy in ((w / 2, h / 2), (w - 60, 40), (w - 30, 20)):
             await pg.mouse.move(fb["x"] + x + dx, fb["y"] + y + dy)
             await pg.wait_for_timeout(700)
@@ -654,11 +660,10 @@ async def _na_aba[T](
                 login_aberto  # a tela de login/2FA fica aberta para o usuário
             )
             raise
-        guardada = PAGINA
         try:
             return await acao(pg)
-        except Exception:
-            if PAGINA is guardada:  # o mapa já guardou a página da aba dele
+        except Exception as erro:
+            if not getattr(erro, "pagina_do_mapa", False):  # o mapa guarda a aba dele
                 await guardar_pagina(pg)
             raise
     finally:
