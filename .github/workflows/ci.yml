@@ -84,6 +84,8 @@ jobs:
       TOTP_ENCRYPTION_KEY_ID: teste
       TOTP_ENCRYPTION_KEYS: teste:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
       FRONTEND_ORIGIN: http://localhost:5173
+      # pytest-xdist (#251): superusuário só para criar/apagar os bancos app_test_gwN dos workers
+      TEST_ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -143,7 +145,8 @@ jobs:
           grep " caddy_${v}_linux_amd64.tar.gz$" "caddy_${v}_checksums.txt" | sha512sum -c -
           tar -xzf "caddy_${v}_linux_amd64.tar.gz" caddy
           echo "CADDY=$RUNNER_TEMP/caddy" >> "$GITHUB_ENV"
-      - run: uv run pytest -q
+      # 4 workers, cada um com banco próprio copiado do app_test migrado (tests/conftest.py)
+      - run: uv run pytest -q -n 4 --dist loadgroup
       - name: testes do deploy local (bradesco.sh e coletor, com fakes; sem portal real)
         working-directory: deploy/local
         run: |

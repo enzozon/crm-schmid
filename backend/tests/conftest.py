@@ -11,6 +11,71 @@ os.environ.setdefault("TOTP_ENCRYPTION_KEYS", "teste:" + "A" * 43)
 # Origem fictícia do portal público (spec 017e): CORS e Origin das rotas /publico.
 os.environ.setdefault("PORTAL_ORIGIN", "http://portal.exemplo.test")
 
+from urllib.parse import urlsplit  # noqa: E402
+
+import psycopg  # noqa: E402
+from psycopg import sql  # noqa: E402
+
+# pytest-xdist (#251): cada worker (gw0, gw1...) usa <base>_gwN, cópia do banco já migrado.
+# Migração, papéis e ACL são por banco, então downgrade/upgrade de um worker não afeta os outros.
+# Sem -n nada muda. Admin: superusuário (local: socket do PGHOST; CI: TEST_ADMIN_DATABASE_URL).
+_ADMIN_URL = os.environ.get("TEST_ADMIN_DATABASE_URL", "dbname=postgres")
+_URLS = ("DATABASE_URL", "MIGRATION_DATABASE_URL", "AUTH_DATABASE_URL", "PUBLICO_DATABASE_URL")
+
+
+def _criar_banco_do_worker(worker: str) -> str:
+    base = urlsplit(os.environ["MIGRATION_DATABASE_URL"]).path.lstrip("/")
+    novo = sql.Identifier(f"{base}_{worker}")
+    with psycopg.connect(_ADMIN_URL, autocommit=True) as conn:
+        conn.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(novo))
+        dono = conn.execute(
+            "SELECT datdba::regrole::text FROM pg_database WHERE datname = %s", (base,)
+        ).fetchone()
+        assert dono, f"banco base {base} não existe"
+        conn.execute(
+            sql.SQL("CREATE DATABASE {} TEMPLATE {} OWNER {}").format(
+                novo, sql.Identifier(base), sql.SQL(dono[0])
+            )
+        )
+        # TEMPLATE não copia a ACL do banco (CONNECT/TEMP): replica a do base.
+        conn.execute(sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(novo))
+        acl = conn.execute(
+            "SELECT CASE g.grantee WHEN 0 THEN 'PUBLIC' ELSE g.grantee::regrole::text END,"
+            " g.privilege_type FROM pg_database d,"
+            " aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) g"
+            " WHERE d.datname = %s AND g.grantee <> d.datdba",
+            (base,),
+        ).fetchall()
+        for papel, privilegio in acl:
+            conn.execute(
+                sql.SQL("GRANT {} ON DATABASE {} TO {}").format(
+                    sql.SQL(privilegio), novo, sql.SQL(papel)
+                )
+            )
+    for var in _URLS:
+        if url := os.environ.get(var):
+            os.environ[var] = urlsplit(url)._replace(path=f"/{base}_{worker}").geturl()
+    return f"{base}_{worker}"
+
+
+_WORKER = os.environ.get("PYTEST_XDIST_WORKER")
+_BANCO_WORKER = (
+    _criar_banco_do_worker(_WORKER)
+    if _WORKER and os.environ.get("MIGRATION_DATABASE_URL")
+    else None
+)
+
+
+def pytest_sessionfinish() -> None:
+    if _BANCO_WORKER:
+        with psycopg.connect(_ADMIN_URL, autocommit=True) as conn:
+            conn.execute(
+                sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(
+                    sql.Identifier(_BANCO_WORKER)
+                )
+            )
+
+
 import pyotp  # noqa: E402
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
