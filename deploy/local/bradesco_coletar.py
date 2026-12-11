@@ -48,7 +48,9 @@ MESES = [
 
 
 # prints da tela de login que falhou (local, 0700, 7 dias)
-FALHAS = Path(os.environ.get("CRM_ROBO_FALHAS", Path.home() / ".local/state/crm/robo-falhas"))
+FALHAS = Path(
+    os.environ.get("CRM_ROBO_FALHAS", Path.home() / ".local/state/crm/robo-falhas")
+)
 ESPERAS = (30, 120)  # entre as tentativas de uma fonte (3 no total)
 ESPERA_RELOGIN = 120
 # rede ou portal instável: vale tentar de novo (spec 022, regra 1)
@@ -70,17 +72,26 @@ def transitorio(erro: BaseException) -> bool:
 
 
 # Cabeçalho logado sem conteúdo (sessão meio morta): a tela de login não aparece sozinha
-MEIO_LOGADO = re.compile(r"nome não encontrado|nenhum conteúdo localizado")
+CAPTCHA = re.compile(r"captcha|não sou um robô")
+TOKEN = re.compile(
+    r"token|código de (verificação|segurança|acesso)|autenticação em (dois|2)"
+)
+
+
+def meio_logado(t: str) -> bool:
+    """As duas frases juntas (ou uma com o cabeçalho logado); captcha/token nunca são meia sessão."""
+    if CAPTCHA.search(t) or TOKEN.search(t):
+        return False
+    nome, vazio = "nome não encontrado" in t, "nenhum conteúdo localizado" in t
+    return (nome and vazio) or ((nome or vazio) and "corretora:" in t)
 
 
 def motivo_login(texto: str) -> str:
     """Por que o login não passou, pelos textos da tela (nada é lido de campo)."""
     t = texto.lower()
-    if MEIO_LOGADO.search(t):
-        return "sessao_meia"
-    if re.search(r"captcha|não sou um robô", t):
+    if CAPTCHA.search(t):
         return "captcha"
-    if re.search(r"token|código de (verificação|segurança|acesso)|autenticação em (dois|2)", t):
+    if TOKEN.search(t):
         return "token"
     if re.search(
         r"senha (expirada|expirou|vencida)|troca de senha|(troque|altere|crie|cadastre) "
@@ -88,6 +99,8 @@ def motivo_login(texto: str) -> str:
         t,
     ):
         return "senha"
+    if meio_logado(t):
+        return "sessao_meia"
     return "desconhecido"
 
 
@@ -113,13 +126,16 @@ async def guardar_print(pg: Page) -> None:
         pasta = FALHAS / f"bradesco-{date.today().isoformat()}"
         pasta.mkdir(mode=0o700, exist_ok=True)
         await pg.screenshot(  # CPF/CNPJ preenchido pelo Chrome não vai para o disco
-            path=str(pasta / f"login-{time.strftime('%H%M%S')}.png"), mask=[pg.locator("input")]
+            path=str(pasta / f"login-{time.strftime('%H%M%S')}.png"),
+            mask=[pg.locator("input")],
         )
     except Exception:  # o print só ajuda a entender; nunca derruba a coleta
         pass
 
 
-PAGINA: Path | None = None  # HTML da aba que falhou: o wrapper passa ao diagnóstico por IA e apaga
+PAGINA: Path | None = (
+    None  # HTML da aba que falhou: o wrapper passa ao diagnóstico por IA e apaga
+)
 
 
 async def guardar_pagina(pg: Page) -> None:
@@ -148,7 +164,11 @@ async def garantir_login(pg: Page) -> None:
             return
         except PrecisaLogin:
             motivo = motivo_login(await _texto(pg))
-            if tentativa or SO_CONFERIR or motivo not in ("desconhecido", "sessao_meia"):
+            if (
+                tentativa
+                or SO_CONFERIR
+                or motivo not in ("desconhecido", "sessao_meia")
+            ):
                 await guardar_print(pg)
                 raise PrecisaLogin(motivo) from None
         await asyncio.sleep(ESPERA_RELOGIN)
@@ -243,14 +263,22 @@ async def logado(pg: Page) -> bool:
     if "/arealogada/" not in pg.url:
         return False
     texto = await _texto(pg)
-    return "Corretora:" in texto and await pg.locator("input[type=password]").count() == 0
+    return (
+        "Corretora:" in texto and await pg.locator("input[type=password]").count() == 0
+    )
 
 
 async def forcar_login(pg: Page) -> None:
     """Sessão meio logada: sai pelo "Sair" do portal (ou vai à raiz pública) para abrir o login."""
-    sair = pg.get_by_text("Sair", exact=True)
-    if await sair.count():
-        await sair.first.click()
+    for papel in ("link", "button"):
+        sair = pg.get_by_role(papel, name="Sair", exact=True)
+        for i in range(await sair.count()):
+            if await sair.nth(i).is_visible():
+                await sair.nth(i).click(timeout=5000)
+                break
+        else:
+            continue
+        break
     else:
         await ir(pg, PORTAL.rsplit("/", 1)[0])
     await pg.wait_for_timeout(5000)
@@ -266,7 +294,9 @@ async def entrar(pg: Page) -> None:
         return
     if SO_CONFERIR:  # após uma queda: login a cada 10 min pode bloquear a conta
         raise PrecisaLogin("desconhecido")
-    if MEIO_LOGADO.search((await _texto(pg)).lower()):
+    if await pg.locator("input[type=password]").count() == 0 and meio_logado(
+        (await _texto(pg)).lower()
+    ):
         await forcar_login(pg)
     if await pg.locator("input[type=password]").count() == 0:
         entrar_link = pg.get_by_text("Entrar", exact=True)
@@ -275,12 +305,17 @@ async def entrar(pg: Page) -> None:
             await pg.wait_for_timeout(5000)
     # tela de login nova: CPF/CNPJ já preenchido pelo Chrome, senha só depois de "Continuar"
     continuar = pg.get_by_role("button", name="Continuar")
-    if await pg.locator("input[type=password]").count() == 0 and await continuar.count():
+    if (
+        await pg.locator("input[type=password]").count() == 0
+        and await continuar.count()
+    ):
         await continuar.first.click()
         await pg.wait_for_timeout(5000)
     senha = pg.locator("input[type=password]")
     # só envia se o Chrome preencheu (pseudo-classe; o valor nunca é lido)
-    if await senha.count() and await senha.first.evaluate("e=>e.matches(':-webkit-autofill')"):
+    if await senha.count() and await senha.first.evaluate(
+        "e=>e.matches(':-webkit-autofill')"
+    ):
         # clique real nos campos libera o valor que o Chrome preencheu; nada é digitado
         campos = pg.locator("input:not([type=hidden]):not([type=password])")
         if await campos.count():
@@ -318,7 +353,9 @@ async def escolher_vinculo(pg: Page) -> None:
     await pg.wait_for_timeout(3000)
     linha = (
         pg.locator("tr")
-        .filter(has=pg.locator("td", has_text=re.compile(rf"^\s*{re.escape(VINCULO)}\s*$")))
+        .filter(
+            has=pg.locator("td", has_text=re.compile(rf"^\s*{re.escape(VINCULO)}\s*$"))
+        )
         .filter(has=pg.get_by_role("button", name="Acessar"))
     )
     if await linha.count() != 1:
@@ -332,7 +369,9 @@ async def escolher_vinculo(pg: Page) -> None:
 
 
 async def _sem_modal(pg: Page) -> None:
-    await pg.evaluate("document.querySelectorAll('.modal,.modal-backdrop').forEach(e=>e.remove())")
+    await pg.evaluate(
+        "document.querySelectorAll('.modal,.modal-backdrop').forEach(e=>e.remove())"
+    )
 
 
 def _estado_downloads() -> dict[str, float]:
@@ -359,7 +398,10 @@ async def _frame_powerbi(pg: Page) -> Frame:
         for f in pg.frames:
             if "powerbi" in f.url:
                 texto = await f.evaluate("document.body?.innerText ?? ''")
-                if "Dados até" in texto and await f.locator("[role=columnheader]").count():
+                if (
+                    "Dados até" in texto
+                    and await f.locator("[role=columnheader]").count()
+                ):
                     return f
         await pg.wait_for_timeout(2000)
     raise RuntimeError("relatório do Mapa de Produção não carregou")
@@ -376,11 +418,13 @@ async def mapa(pg: Page) -> dict[str, str]:
             break
         except PlaywrightTimeout:
             if tentativa:
-                raise RuntimeError("lista de relatórios do portal não carregou") from None
+                raise RuntimeError(
+                    "lista de relatórios do portal não carregou"
+                ) from None
     await _sem_modal(pg)
-    await linha.locator("button.action-button, td:last-child a, td:last-child button").last.click(
-        force=True
-    )
+    await linha.locator(
+        "button.action-button, td:last-child a, td:last-child button"
+    ).last.click(force=True)
     f = await _frame_powerbi(pg)
     texto = await f.evaluate("document.body?.innerText ?? ''")
     achado = re.search(r"Dados até:\s*(\d{2})/(\d{2})/(\d{4})", texto)
@@ -426,14 +470,20 @@ async def mapa(pg: Page) -> dict[str, str]:
     await f.get_by_role("menuitem", name="Exportar dados").click()
     await pg.wait_for_timeout(3000)
     # já vem marcado por padrão; o clique só garante
-    await f.get_by_text("Dados com layout atual", exact=True).click(force=True, timeout=5000)
+    await f.get_by_text("Dados com layout atual", exact=True).click(
+        force=True, timeout=5000
+    )
     await pg.wait_for_timeout(1000)
     antes = _estado_downloads()
     await f.get_by_role("button", name="Exportar").last.click()
     baixado = await _esperar_arquivo(antes)
     destino = DL / f"Producao_BI_{referencia.isoformat()}.xlsx"
     baixado.replace(destino)
-    return {"fonte": "bi_xlsx", "caminho": str(destino), "referencia": referencia.isoformat()}
+    return {
+        "fonte": "bi_xlsx",
+        "caminho": str(destino),
+        "referencia": referencia.isoformat(),
+    }
 
 
 async def premio_aceito(pg: Page, competencias: list[date]) -> list[dict[str, str]]:
@@ -553,7 +603,9 @@ async def _na_aba[T](
         try:
             await garantir_login(pg)
         except PrecisaLogin:
-            manter_aberta = login_aberto  # a tela de login/2FA fica aberta para o usuário
+            manter_aberta = (
+                login_aberto  # a tela de login/2FA fica aberta para o usuário
+            )
             raise
         try:
             return await acao(pg)
@@ -572,7 +624,9 @@ async def coletar(fontes: set[str], tentativas: dict[str, int]) -> dict[str, obj
     arquivos: list[dict[str, str]] = []
     async with async_playwright() as p:
         if "mapa" in fontes:
-            arquivos.append(await com_tentativas(lambda: _na_aba(p, mapa), "mapa", tentativas))
+            arquivos.append(
+                await com_tentativas(lambda: _na_aba(p, mapa), "mapa", tentativas)
+            )
         if "pa" in fontes:
 
             async def pa(pg: Page) -> list[dict[str, str]]:
@@ -622,6 +676,12 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    assert competencias_padrao(date(2026, 1, 15)) == [date(2025, 12, 1), date(2026, 1, 1)]
-    assert competencias_padrao(date(2026, 12, 7)) == [date(2026, 11, 1), date(2026, 12, 1)]
+    assert competencias_padrao(date(2026, 1, 15)) == [
+        date(2025, 12, 1),
+        date(2026, 1, 1),
+    ]
+    assert competencias_padrao(date(2026, 12, 7)) == [
+        date(2026, 11, 1),
+        date(2026, 12, 1),
+    ]
     raise SystemExit(main())

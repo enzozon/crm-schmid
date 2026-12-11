@@ -313,7 +313,7 @@ Para trocar a produção por um backup, siga esta ordem:
   - `crm-bradesco-sessao.timer` (spec 022): a cada 10 min (minuto 5), 24h por dia, roda `bradesco.sh manter`. Ele abre a home da área logada no mesmo Chrome, não baixa nada e bate o batimento do robô `bradesco`.
 - Robustez (spec 022):
   - erro de rede ou do portal (`net::ERR_*`, timeout, aba fechada, HTTP 5xx, elemento nulo) refaz a fonte até 3×, com esperas de 30 s e 120 s; o journal mostra `tentativas do coletor: mapa=N pa=N`;
-  - sessão caída: relogin pelo autofill do Chrome, até 2 tentativas com 2 min entre elas. Token, captcha ou troca de senha param na hora e o aviso traz o motivo (`token`/`captcha`/`senha`/`desconhecido`). Sessão "meio logada" (cabeçalho logado com "NOME NÃO ENCONTRADO"/"Nenhum conteúdo localizado") força a saída para abrir o login e segue o relogin; se não passar, o motivo é `sessao_meia`;
+  - sessão caída: relogin pelo autofill do Chrome, até 2 tentativas com 2 min entre elas. Token, captcha ou troca de senha param na hora e o aviso traz o motivo (`token`/`captcha`/`senha`/`desconhecido`). Sessão "meio logada" (cabeçalho logado com "NOME NÃO ENCONTRADO"/"Nenhum conteúdo localizado") força a saída para abrir o login e segue o relogin; se não passar, o motivo é `sessao_meia`. O teto entre rodadas é a marca `sessao_caiu` do `bradesco.sh`;
   - login que falhou deixa um print em `~/.local/state/crm/robo-falhas/bradesco-<data>/` (pasta 0700, apagado depois de 7 dias);
   - os modos dividem a trava `~/.local/state/crm/bradesco/trava`: o segundo espera até 15 min e, sem ela, sai sem erro com "adiada" no journal.
 - Manual: `crm-bradesco-atualizar`. Log: `journalctl --user -u crm-bradesco -u crm-bradesco-pedidos -u crm-bradesco-sessao`.
