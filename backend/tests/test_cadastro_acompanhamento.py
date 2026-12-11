@@ -1,10 +1,15 @@
 """Contrato e recortes da matriz de acompanhamento."""
 
+import re
 from datetime import UTC, datetime
+from pathlib import Path
+from typing import get_args
 from uuid import UUID
 
+import pytest
 from sqlalchemy import Engine, text
 
+from app.cadastros import schemas as s
 from tests.conftest import novo_cliente
 from tests.test_cadastro_api import cadastro as cadastro
 from tests.test_cadastro_dashboard_api import painel as painel
@@ -154,14 +159,31 @@ def test_ponto_robo_respeita_carteira_e_tenant(
             assert ponto == (None if papel in ("comercial_b", "gestor_t2") else esperado)
 
 
+@pytest.mark.parametrize(
+    ("status", "grupo"),
+    [
+        ("solicitado", "pendente"),
+        ("pronto_para_envio", "em_analise"),
+        ("envio_indeterminado", "enviado"),
+        ("recusado", "recusado"),
+        ("cancelado", "cancelado"),
+    ],
+)
 def test_filtro_por_grupo_usa_a_classificacao_da_legenda(
-    cadastro: tuple[UUID, UUID], owner_engine: Engine, equipe: dict[str, Pessoa]
+    status: str,
+    grupo: str,
+    cadastro: tuple[UUID, UUID],
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
 ) -> None:
     pedido, _ = cadastro
     with owner_engine.begin() as conn:
         conn.execute(
-            text("UPDATE pedido_seguradoras SET status = 'solicitado' WHERE pedido_id = :p"),
-            {"p": pedido},
+            text(
+                "UPDATE pedido_seguradoras SET status = CAST(:s AS status_pedido_seguradora) "
+                "WHERE pedido_id = :p"
+            ),
+            {"s": status, "p": pedido},
         )
     with novo_cliente() as cliente:
         entrar(cliente, equipe["gestor"])
@@ -169,7 +191,20 @@ def test_filtro_por_grupo_usa_a_classificacao_da_legenda(
         def ids(filtro: dict[str, str]) -> set[str]:
             return {x["pedido_id"] for x in cliente.get(URL, params=filtro).json()["itens"]}
 
-        assert str(pedido) in ids({"grupo": "pendente"})
+        assert str(pedido) in ids({"grupo": grupo})
         assert str(pedido) not in ids({"status": "pendente"})
         assert str(pedido) not in ids({"grupo": "concluido"})
         assert cliente.get(URL, params={"grupo": "vazio"}).status_code == 422
+
+
+def test_grupos_do_backend_iguais_aos_da_legenda_do_frontend() -> None:
+    pagina = (
+        Path(__file__).resolve().parents[2]
+        / "frontend/src/pages/cadastros/CadastrosAcompanhamentoPage.tsx"
+    ).read_text(encoding="utf-8")
+    literal = re.search(r"GRUPO_DO_STATUS: Record<StatusPar, Grupo> = \{(.*?)\};", pagina, re.S)
+    assert literal, "GRUPO_DO_STATUS não encontrado na página do acompanhamento"
+    frontend = dict(re.findall(r"(\w+): '(\w+)'", literal.group(1)))
+    backend = {st: g for g, sts in s.STATUS_DO_GRUPO.items() for st in sts}
+    assert frontend == backend
+    assert set(backend) == set(get_args(s.StatusCadastro))
