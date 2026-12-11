@@ -40,6 +40,7 @@ EMPRESA = os.environ.get("CRM_BRADESCO_EMPRESA", "")
 VINCULO = os.environ.get("CRM_BRADESCO_VINCULO", "")
 PORTAL = "https://wwwn.bradescoseguros.com.br/pnegocios/wps/myportal/portalnegocios/arealogada"
 HOME = f"{PORTAL}/home"
+LOGOUT = "https://wwwn.bradescoseguros.com.br/AGLogout"
 BARE = f"{PORTAL}/painel-do-usuario/assessorias/relatorios-gerenciais-bare/"
 MESES = [
     "janeiro", "fevereiro", "março", "abril", "maio", "junho",
@@ -84,6 +85,15 @@ def meio_logado(t: str) -> bool:
         return False
     nome, vazio = "nome não encontrado" in t, "nenhum conteúdo localizado" in t
     return (nome and vazio) or ((nome or vazio) and "corretora:" in t)
+
+
+def acesso_proibido(t: str) -> bool:
+    """Página "Acesso Proibido" do gateway (cookies de sessão inválidos): também pede o logout."""
+    if CAPTCHA.search(t) or TOKEN.search(t):
+        return False
+    return "não tem permissão para acessar o diretório" in t or any(
+        l.strip().rstrip("!") == "acesso proibido" for l in t.splitlines()
+    )
 
 
 def motivo_login(texto: str) -> str:
@@ -270,15 +280,8 @@ async def logado(pg: Page) -> bool:
     )
 
 
-COOKIES_SESSAO_PORTAL = (
-    ("LtpaToken2", ".bradescoseguros.com.br"),
-    ("JSESSIONID", "wwwn.bradescoseguros.com.br"),
-    ("WasSamlSpReqURL", "wwwn.bradescoseguros.com.br"),
-)
-
-
 async def forcar_login(pg: Page) -> None:
-    """Sessão meio logada: sai pelo "Sair" do portal (ou apaga os cookies de sessão) para abrir o login."""
+    """Sessão meio logada: sai pelo "Sair" do portal (ou pela URL de logout do gateway) para abrir o login."""
     for papel in ("link", "button"):
         sair = pg.get_by_role(papel, name="Sair", exact=True)
         for i in range(await sair.count()):
@@ -289,10 +292,13 @@ async def forcar_login(pg: Page) -> None:
             continue
         break
     else:
-        # sem "Sair" no DOM: apaga só a sessão do portal (nunca login.* nem cookies persistentes)
-        for nome, dominio in COOKIES_SESSAO_PORTAL:
-            await pg.context.clear_cookies(name=nome, domain=dominio)
-        await ir(pg, HOME)
+        # sem "Sair" no DOM: o AGLogout encerra a sessão do gateway e a home abre o login
+        try:
+            await ir(pg, LOGOUT)
+            await pg.wait_for_timeout(2000)
+            await ir(pg, HOME)
+        except Exception as e:  # 5xx/rede no logout: conta como rodada falha (teto e intervalo do bradesco.sh)
+            raise PrecisaLogin("desconhecido") from e
     await pg.wait_for_timeout(5000)
     await aceitar_cookies(pg)
 
@@ -306,8 +312,9 @@ async def entrar(pg: Page) -> None:
         return
     if SO_CONFERIR:  # após uma queda: login a cada 10 min pode bloquear a conta
         raise PrecisaLogin("desconhecido")
-    if await pg.locator("input[type=password]").count() == 0 and meio_logado(
-        (await _texto(pg)).lower()
+    texto = (await _texto(pg)).lower()
+    if await pg.locator("input[type=password]").count() == 0 and (
+        meio_logado(texto) or acesso_proibido(texto)
     ):
         await forcar_login(pg)
     if await pg.locator("input[type=password]").count() == 0:
