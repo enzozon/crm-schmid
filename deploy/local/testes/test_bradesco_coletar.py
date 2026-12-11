@@ -519,3 +519,118 @@ def test_logout_com_5xx_vira_precisa_login(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(bc, "ir", ir_falso)
     with pytest.raises(bc.PrecisaLogin):
         rodar(bc.forcar_login(pg))
+
+
+class AbaDoMapa:
+    """Aba falsa: registra viewport emulado e fechamento."""
+
+    def __init__(self) -> None:
+        self.viewport: dict[str, int] | None = None
+        self.fechada = False
+
+    async def set_viewport_size(self, tamanho: dict[str, int]) -> None:
+        self.viewport = tamanho
+
+    async def content(self) -> str:
+        return "<html>mapa</html>"
+
+    async def close(self) -> None:
+        self.fechada = True
+
+
+class AbaDoLogin(AbaDoMapa):
+    def __init__(self) -> None:
+        super().__init__()
+        self.viewport = {"width": 1600, "height": 1000}
+        self.novas: list[AbaDoMapa] = []
+        self.context = self
+
+    async def new_page(self) -> AbaDoMapa:
+        self.novas.append(AbaDoMapa())
+        return self.novas[-1]
+
+
+@pytest.mark.parametrize("falha", [False, True])
+def test_mapa_roda_em_aba_nova_sem_viewport_e_a_fecha(
+    monkeypatch: pytest.MonkeyPatch, falha: bool
+) -> None:
+    usadas: list[Any] = []
+
+    async def fluxo(pg: Any) -> dict[str, str]:
+        usadas.append(pg)
+        if falha:
+            raise RuntimeError("tabela do Mapa não encontrada")
+        return {"fonte": "bi_xlsx"}
+
+    monkeypatch.setattr(bc, "_mapa", fluxo)
+    monkeypatch.setattr(bc, "PAGINA", None)
+    login = AbaDoLogin()
+    if falha:
+        with pytest.raises(RuntimeError, match="tabela do Mapa"):
+            rodar(bc.mapa(login))
+        assert bc.PAGINA is not None  # o diagnóstico é o HTML da aba do Mapa
+        assert bc.PAGINA.read_text() == "<html>mapa</html>"
+    else:
+        assert rodar(bc.mapa(login)) == {"fonte": "bi_xlsx"}
+    (aba,) = login.novas
+    assert usadas == [aba]
+    assert aba.viewport is None and aba.fechada
+    assert not login.fechada
+
+
+class FrameDoMenu:
+    """Frame falso do Power BI: o menu abre só depois de `abre_no` cliques."""
+
+    def __init__(self, pg: MouseFalso, abre_no: int) -> None:
+        self.pg = pg
+        self.abre_no = abre_no
+        self.clicado = False
+
+    async def evaluate(self, _js: str) -> list[float]:
+        return [804.0, 20.0]
+
+    def get_by_role(self, papel: str, name: str = "") -> Any:
+        assert (papel, name) == ("menuitem", "Exportar dados")
+        frame = self
+
+        class Item:
+            async def wait_for(self, timeout: int = 0) -> None:
+                assert timeout == 15000
+                if len(frame.pg.cliques) < frame.abre_no:
+                    raise bc.PlaywrightTimeout("menu fechado")
+
+            async def click(self) -> None:
+                frame.clicado = True
+
+        return Item()
+
+
+class MouseFalso:
+    def __init__(self) -> None:
+        self.cliques: list[tuple[float, float]] = []
+        self.mouse = self
+
+    async def move(self, _x: float, _y: float) -> None:
+        pass
+
+    async def click(self, x: float, y: float) -> None:
+        self.cliques.append((x, y))
+
+    async def wait_for_timeout(self, _ms: int) -> None:
+        pass
+
+
+@pytest.mark.parametrize("abre_no", [1, 2])
+def test_menu_de_exportacao_abre_com_ate_uma_nova_tentativa(abre_no: int) -> None:
+    pg = MouseFalso()
+    f = FrameDoMenu(pg, abre_no)
+    rodar(bc._abrir_exportar(pg, f, {"x": 10, "y": 100}, [0, 0, 900, 400]))
+    assert pg.cliques == [(814.0, 120.0)] * abre_no and f.clicado
+
+
+def test_menu_de_exportacao_que_nao_abre_falha_claro() -> None:
+    pg = MouseFalso()
+    f = FrameDoMenu(pg, abre_no=99)
+    with pytest.raises(RuntimeError, match="menu de exportação do Mapa não abriu"):
+        rodar(bc._abrir_exportar(pg, f, {"x": 10, "y": 100}, [0, 0, 900, 400]))
+    assert len(pg.cliques) == 2 and not f.clicado

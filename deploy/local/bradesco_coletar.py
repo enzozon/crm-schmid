@@ -28,7 +28,7 @@ from contextlib import suppress
 from datetime import date
 from pathlib import Path
 
-from playwright.async_api import Frame, Page, Playwright, async_playwright
+from playwright.async_api import FloatRect, Frame, Page, Playwright, async_playwright
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
 CDP = os.environ.get("CRM_BRADESCO_CDP", "http://127.0.0.1:9223")
@@ -427,6 +427,50 @@ async def _frame_powerbi(pg: Page) -> Frame:
 
 
 async def mapa(pg: Page) -> dict[str, str]:
+    # o viewport emulado (1600×1000, do premio_aceito) escala o iframe do Power BI e o
+    # "Mais opções" da tabela não abre: o Mapa roda numa aba do tamanho real da janela
+    pg2 = await pg.context.new_page()
+    try:
+        return await _mapa(pg2)
+    except Exception:
+        await guardar_pagina(pg2)  # o diagnóstico é o da aba do Mapa
+        raise
+    finally:
+        with suppress(Exception):  # aba já fechada não esconde o erro original
+            await pg2.close()
+
+
+async def _abrir_exportar(
+    pg: Page, f: Frame, fb: FloatRect, tabela: list[float]
+) -> None:
+    """Hover na tabela, clique no "Mais opções" do visual e no "Exportar dados"."""
+    x, y, w, h = tabela
+    menu = f.get_by_role("menuitem", name="Exportar dados")
+    for tentativa in range(2):  # o menu às vezes não abre no 1º clique; refaz uma vez
+        for dx, dy in ((w / 2, h / 2), (w - 60, 40), (w - 30, 20)):
+            await pg.mouse.move(fb["x"] + x + dx, fb["y"] + y + dy)
+            await pg.wait_for_timeout(700)
+        # o "Mais opções" certo é o do visual que contém a tabela (há outros no relatório)
+        botao = await f.evaluate(
+            "()=>{let melhor=null,nivel=99;for(const b of document.querySelectorAll("
+            "'button[aria-label=\\\"Mais opções\\\"]')){const r=b.getBoundingClientRect();"
+            "if(!r.width)continue;let a=b;for(let k=0;k<15&&a;k++){a=a.parentElement;"
+            "if(a&&a.querySelector('[data-crm-alvo]')){if(k<nivel){nivel=k;melhor=r}break}}}"
+            "return melhor?[melhor.x+melhor.width/2,melhor.y+melhor.height/2]:null}"
+        )
+        if not botao:
+            raise RuntimeError("menu da tabela do Mapa não apareceu")
+        await pg.mouse.click(fb["x"] + botao[0], fb["y"] + botao[1])
+        try:
+            await menu.wait_for(timeout=15000)
+            break
+        except PlaywrightTimeout:
+            if tentativa:
+                raise RuntimeError("menu de exportação do Mapa não abriu") from None
+    await menu.click()
+
+
+async def _mapa(pg: Page) -> dict[str, str]:
     linha = pg.locator("tr", has_text="MAPA DE PRODUÇÃO").first
     for tentativa in range(2):  # a lista às vezes não carrega; recarregar resolve
         await ir(pg, BARE)
@@ -470,23 +514,7 @@ async def mapa(pg: Page) -> dict[str, str]:
     )
     if not tabela:
         raise RuntimeError("tabela do Mapa não encontrada")
-    x, y, w, h = tabela
-    for dx, dy in ((w / 2, h / 2), (w - 60, 40), (w - 30, 20)):
-        await pg.mouse.move(fb["x"] + x + dx, fb["y"] + y + dy)
-        await pg.wait_for_timeout(700)
-    # o "Mais opções" certo é o do visual que contém a tabela (há outros no relatório)
-    botao = await f.evaluate(
-        "()=>{let melhor=null,nivel=99;for(const b of document.querySelectorAll("
-        "'button[aria-label=\\\"Mais opções\\\"]')){const r=b.getBoundingClientRect();"
-        "if(!r.width)continue;let a=b;for(let k=0;k<15&&a;k++){a=a.parentElement;"
-        "if(a&&a.querySelector('[data-crm-alvo]')){if(k<nivel){nivel=k;melhor=r}break}}}"
-        "return melhor?[melhor.x+melhor.width/2,melhor.y+melhor.height/2]:null}"
-    )
-    if not botao:
-        raise RuntimeError("menu da tabela do Mapa não apareceu")
-    await pg.mouse.click(fb["x"] + botao[0], fb["y"] + botao[1])
-    await pg.wait_for_timeout(1500)
-    await f.get_by_role("menuitem", name="Exportar dados").click()
+    await _abrir_exportar(pg, f, fb, tabela)
     await pg.wait_for_timeout(3000)
     # já vem marcado por padrão; o clique só garante
     await f.get_by_text("Dados com layout atual", exact=True).click(
@@ -626,10 +654,12 @@ async def _na_aba[T](
                 login_aberto  # a tela de login/2FA fica aberta para o usuário
             )
             raise
+        guardada = PAGINA
         try:
             return await acao(pg)
         except Exception:
-            await guardar_pagina(pg)
+            if PAGINA is guardada:  # o mapa já guardou a página da aba dele
+                await guardar_pagina(pg)
             raise
     finally:
         if not manter_aberta:
