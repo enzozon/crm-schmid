@@ -1,6 +1,8 @@
 import functools
 import os
+import re
 import secrets
+import time
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -23,57 +25,99 @@ _ADMIN_URL = os.environ.get("TEST_ADMIN_DATABASE_URL", "dbname=postgres")
 _URLS = ("DATABASE_URL", "MIGRATION_DATABASE_URL", "AUTH_DATABASE_URL", "PUBLICO_DATABASE_URL")
 
 
-def _criar_banco_do_worker(worker: str) -> str:
-    base = urlsplit(os.environ["MIGRATION_DATABASE_URL"]).path.lstrip("/")
-    novo = sql.Identifier(f"{base}_{worker}")
-    with psycopg.connect(_ADMIN_URL, autocommit=True) as conn:
-        conn.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(novo))
-        dono = conn.execute(
-            "SELECT datdba::regrole::text FROM pg_database WHERE datname = %s", (base,)
-        ).fetchone()
-        assert dono, f"banco base {base} não existe"
+def _vivo(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    return True
+
+
+def _trocar_banco(var: str, base: str, novo: str) -> None:
+    partes = urlsplit(os.environ[var])
+    assert partes.path == f"/{base}", f"{var} aponta para outro banco que não {base}"
+    os.environ[var] = partes._replace(path=f"/{novo}").geturl()
+
+
+def _criar_banco_do_worker(conn: psycopg.Connection[tuple[str, ...]], base: str, nome: str) -> None:
+    novo = sql.Identifier(nome)
+    dono = conn.execute(
+        "SELECT datdba::regrole::text FROM pg_database WHERE datname = %s", (base,)
+    ).fetchone()
+    assert dono, f"banco base {base} não existe"
+    criar = sql.SQL("CREATE DATABASE {} TEMPLATE {} OWNER {}").format(
+        novo, sql.Identifier(base), sql.SQL(dono[0])
+    )
+    for tentativa in range(3):
+        try:
+            conn.execute(criar)
+            break
+        except psycopg.errors.ObjectInUse:  # base com sessão aberta (app ou psql)
+            if tentativa == 2:
+                raise RuntimeError(
+                    f"banco base {base} tem sessão aberta: feche o app/psql nele e rode de novo"
+                ) from None
+            time.sleep(1)
+    # TEMPLATE não copia a ACL do banco (CONNECT/TEMP): replica a do base.
+    conn.execute(sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(novo))
+    acl = conn.execute(
+        "SELECT CASE g.grantee WHEN 0 THEN 'PUBLIC' ELSE g.grantee::regrole::text END,"
+        " g.privilege_type FROM pg_database d,"
+        " aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) g"
+        " WHERE d.datname = %s AND g.grantee <> d.datdba",
+        (base,),
+    ).fetchall()
+    for papel, privilegio in acl:
         conn.execute(
-            sql.SQL("CREATE DATABASE {} TEMPLATE {} OWNER {}").format(
-                novo, sql.Identifier(base), sql.SQL(dono[0])
+            sql.SQL("GRANT {} ON DATABASE {} TO {}").format(
+                sql.SQL(privilegio), novo, sql.SQL(papel)
             )
         )
-        # TEMPLATE não copia a ACL do banco (CONNECT/TEMP): replica a do base.
-        conn.execute(sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(novo))
-        acl = conn.execute(
-            "SELECT CASE g.grantee WHEN 0 THEN 'PUBLIC' ELSE g.grantee::regrole::text END,"
-            " g.privilege_type FROM pg_database d,"
-            " aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) g"
-            " WHERE d.datname = %s AND g.grantee <> d.datdba",
-            (base,),
+
+
+def _dropar(conn: psycopg.Connection[tuple[str, ...]], nome: str) -> None:
+    conn.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(nome)))
+
+
+def _preparar_worker(worker: str) -> None:
+    """<base>_gwN_<pid da sessão controladora>: dois `pytest -n` no mesmo worktree não colidem."""
+    global _BANCO_WORKER
+    base = urlsplit(os.environ["MIGRATION_DATABASE_URL"]).path.lstrip("/")
+    # execnet sobe cada worker como filho direto da sessão controladora
+    nome = f"{base}_{worker}_{os.getppid()}"
+    with psycopg.connect(_ADMIN_URL, autocommit=True) as conn:
+        # sobras de sessões que morreram sem o pytest_sessionfinish
+        restos = conn.execute(
+            "SELECT datname FROM pg_database WHERE datname ~ %s",
+            (f"^{re.escape(base)}_gw[0-9]+_[0-9]+$",),
         ).fetchall()
-        for papel, privilegio in acl:
-            conn.execute(
-                sql.SQL("GRANT {} ON DATABASE {} TO {}").format(
-                    sql.SQL(privilegio), novo, sql.SQL(papel)
-                )
-            )
+        for (velho,) in restos:
+            if not _vivo(int(velho.rsplit("_", 1)[1])):
+                _dropar(conn, velho)
+        _BANCO_WORKER = nome  # antes do CREATE: o sessionfinish apaga mesmo após falha parcial
+        try:
+            _dropar(conn, nome)
+            _criar_banco_do_worker(conn, base, nome)
+        except BaseException:
+            _dropar(conn, nome)
+            raise
     for var in _URLS:
-        if url := os.environ.get(var):
-            os.environ[var] = urlsplit(url)._replace(path=f"/{base}_{worker}").geturl()
-    return f"{base}_{worker}"
+        if var in os.environ:
+            _trocar_banco(var, base, nome)
 
 
+_BANCO_WORKER: str | None = None
 _WORKER = os.environ.get("PYTEST_XDIST_WORKER")
-_BANCO_WORKER = (
-    _criar_banco_do_worker(_WORKER)
-    if _WORKER and os.environ.get("MIGRATION_DATABASE_URL")
-    else None
-)
+if _WORKER and os.environ.get("MIGRATION_DATABASE_URL"):
+    _preparar_worker(_WORKER)
 
 
 def pytest_sessionfinish() -> None:
     if _BANCO_WORKER:
         with psycopg.connect(_ADMIN_URL, autocommit=True) as conn:
-            conn.execute(
-                sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(
-                    sql.Identifier(_BANCO_WORKER)
-                )
-            )
+            _dropar(conn, _BANCO_WORKER)
 
 
 import pyotp  # noqa: E402
