@@ -4,6 +4,7 @@ Só a página FALSA local, servida em 127.0.0.1 (ver test_robo_excelsior). Nunca
 nunca dados reais. Sem navegador, o "finalizar" é uma função falsa que conta os cliques.
 """
 
+import socket
 import threading
 import uuid
 from collections.abc import Callable
@@ -26,6 +27,7 @@ from tests.test_publico_pedido import siteverify as siteverify
 from tests.test_publico_pedido import tenant as tenant
 from tests.test_publico_pedido import zera_limites as zera_limites
 from tests.test_robo_excelsior import (
+    ERROS_DE_PAGINA,
     Falsa,
     _auditoria,
     _owner,
@@ -204,6 +206,68 @@ def test_cnpj_cadastrado_entre_preparar_e_finalizar(
     assert finalizar.processar_um(owner_engine, site) == "ja_cadastrado"
     assert "submit" not in falsa.chamadas
     assert status_par(owner_engine, disparado)[0] == "pronto_para_envio"
+
+
+def _porta_fechada() -> int:
+    with socket.socket() as livre:
+        livre.bind(("127.0.0.1", 0))
+        return int(livre.getsockname()[1])
+
+
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
+@pytest.mark.parametrize(
+    ("cenario", "esperado"),
+    [
+        ("site_fora", ("abortada", "site_fora")),  # 5xx no goto
+        ("rede", ("abortada", "site_fora")),  # net::ERR_CONNECTION_REFUSED
+        ("consulta_503", ("revisao_manual", "site_fora")),  # 5xx na consulta do documento
+        ("timeout", ("abortada", "timeout")),  # campo existe mas não fica editável
+    ],
+)
+def test_falha_tecnica_antes_do_clique(
+    disparado: str,
+    falsa: Falsa,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    monkeypatch: pytest.MonkeyPatch,
+    cenario: str,
+    esperado: tuple[str, str],
+) -> None:
+    assert rodar_navegador(owner_engine, falsa) == "previa_pronta"
+    ligar(owner_engine)
+    confirmar(equipe["gestor"], disparado, previa_de(equipe["gestor"], disparado))
+    monkeypatch.setattr(robo, "TIMEOUT_MS", 1500)
+    url = url_da(falsa)
+    if cenario == "rede":
+        url = url.replace(str(falsa.server_address[1]), str(_porta_fechada()))
+    elif cenario == "timeout":
+        url += "?cenario=timeout"
+    else:
+        falsa.cenario = cenario
+    assert (
+        finalizar.processar_um(owner_engine, finalizar.finalizar_no_navegador(url, "test"))
+        == (esperado[0])
+    )
+    linha = exec_final(owner_engine)
+    assert (linha["situacao"], linha["motivo"]) == esperado
+    assert linha["intencao_clique_em"] is None and "submit" not in falsa.chamadas
+    assert status_par(owner_engine, disparado)[0] == "pronto_para_envio"
+
+
+@pytest.mark.parametrize("codigo", list(ERROS_DE_PAGINA))
+def test_pre_clique_classifica_erro_de_pagina(
+    confirmada: str, owner_engine: Engine, codigo: str
+) -> None:
+    site = Site(owner_engine)
+
+    def quebra() -> None:
+        raise ERROS_DE_PAGINA[codigo]
+
+    site.antes_da_barreira = quebra
+    assert finalizar.processar_um(owner_engine, site) == "abortada"
+    assert exec_final(owner_engine)["motivo"] == codigo
+    assert site.cliques == 0
 
 
 @pytest.mark.navegador

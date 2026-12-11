@@ -46,7 +46,19 @@ def test_catalogo_cobre_paradas_e_categorias() -> None:
 
 
 def test_orientacoes_tecnicas_distinguem_robos() -> None:
-    for codigo in ("seletor", "timeout", "site_fora"):
+    arvore = ast.parse((RAIZ / "backend/app/robos/excelsior.py").read_text())
+    classificador = next(
+        no
+        for no in ast.walk(arvore)
+        if isinstance(no, ast.FunctionDef) and no.name == "_motivo_pagina"
+    )
+    devolvidos = {
+        str(no.value.value)
+        for no in ast.walk(classificador)
+        if isinstance(no, ast.Return) and isinstance(no.value, ast.Constant)
+    }
+    assert devolvidos == {"seletor", "timeout", "site_fora", "tela"}
+    for codigo in devolvidos:
         guia = orientacao(codigo, "excelsior")
         assert (guia.robo, guia.tipo) == ("excelsior", "tecnico")
         assert guia.como_corrigir != "Sem orientação cadastrada."
@@ -117,6 +129,33 @@ def test_taxas_detalhe_e_isolamento(
     assert len(gestor.get("/robos/erros").json()["itens"]) == 1
     assert outro.get("/robos/erros?tipo=dado").json()["itens"] == []
     assert outro.get(caminho).status_code == 404
+
+
+def test_erros_de_pagina_contam_como_falha_tecnica(
+    par: str, equipe: dict[str, Pessoa], owner_engine: Engine
+) -> None:
+    with owner_engine.begin() as conn:
+        params = {"t": equipe["gestor"].tenant, "par": par}
+        conn.execute(
+            text("""
+            INSERT INTO robo_execucoes(tenant_id,par_id,situacao,previa,dados_sha256,previa_sha256,
+                                       config_versao,expira_em)
+            VALUES (:t,:par,'previa_pronta','[]',sha256('a'),sha256('b'),1,now())
+        """),
+            params,
+        )
+        for codigo in ["seletor", "timeout", "site_fora"]:
+            conn.execute(
+                text(
+                    "INSERT INTO robo_execucoes(tenant_id,par_id,situacao,motivo) "
+                    "VALUES (:t,:par,'revisao_manual',:codigo)"
+                ),
+                {**params, "codigo": codigo},
+            )
+    cartao = next(
+        c for c in interno(equipe["gestor"]).get("/robos").json() if c["robo"] == "excelsior"
+    )
+    assert cartao["taxa_7d"] == cartao["taxa_30d"] == 25
 
 
 def test_pedidos_consumo_expiracao_rls(
