@@ -152,3 +152,24 @@ def test_ponto_robo_respeita_carteira_e_tenant(
             contexto(conn, pessoa.tenant, pessoa.token)
             ponto = conn.scalar(text("SELECT cadastro_ponto_robo(:par)"), {"par": par})
             assert ponto == (None if papel in ("comercial_b", "gestor_t2") else esperado)
+
+
+def test_filtro_por_grupo_usa_a_classificacao_da_legenda(
+    cadastro: tuple[UUID, UUID], owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    pedido, _ = cadastro
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE pedido_seguradoras SET status = 'solicitado' WHERE pedido_id = :p"),
+            {"p": pedido},
+        )
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["gestor"])
+
+        def ids(filtro: dict[str, str]) -> set[str]:
+            return {x["pedido_id"] for x in cliente.get(URL, params=filtro).json()["itens"]}
+
+        assert str(pedido) in ids({"grupo": "pendente"})
+        assert str(pedido) not in ids({"status": "pendente"})
+        assert str(pedido) not in ids({"grupo": "concluido"})
+        assert cliente.get(URL, params={"grupo": "vazio"}).status_code == 422

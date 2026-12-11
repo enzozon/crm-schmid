@@ -177,7 +177,7 @@ function mockApi({
           comercial: 'Comercial Teste',
           sem_producao: true,
           pares: {
-            excelsior: { par_id: PAR_ANALISE, status: 'em_analise', dias_no_status: 31, robo: { situacao: 'revisao_manual', motivo: 'timeout' } },
+            excelsior: { par_id: PAR_ANALISE, status: query.get('grupo') === 'pendente' ? 'solicitado' : 'em_analise', dias_no_status: 31, robo: { situacao: 'revisao_manual', motivo: 'timeout' } },
             axa: { par_id: PAR_INDET, status: 'recusado', dias_no_status: 1, robo: null },
           },
         }] : [],
@@ -1137,6 +1137,23 @@ describe('Cadastros — acompanhamento', () => {
       return query.get('seguradora') === 'excelsior' && query.get('dias_parado') === '30'
         && query.get('q') === 'outra' && query.get('pagina') === '1' && query.has('desde');
     })).toBe(true);
+  });
+
+  it('filtra pelo grupo da legenda: Pendente inclui pares solicitados (#234)', async () => {
+    const fetch = mockApi({ papel: 'gestor' });
+    window.history.replaceState(null, '', '/cadastros');
+    render(<App />);
+    await screen.findByRole('table');
+    fireEvent.change(screen.getByLabelText('Status do par'), { target: { value: 'pendente' } });
+    const tabela = await screen.findByRole('table');
+    const solicitado = await within(tabela).findByRole('button', { name: /Corretora Fictícia · .* · Solicitado/ });
+    expect(solicitado).not.toHaveClass('is-esmaecida');
+    expect(within(tabela).getByRole('button', { name: /Corretora Fictícia · .* · Recusado/ })).toHaveClass('is-esmaecida');
+    const legenda = screen.getByRole('group', { name: /Legenda de status/ });
+    expect(within(legenda).getByRole('button', { name: /Pendente/ })).toHaveAttribute('aria-pressed', 'true');
+    const ultima = new URL(String(fetch.mock.calls.filter(([u]) => String(u).includes('/acompanhamento?')).at(-1)?.[0]), 'http://localhost');
+    expect(ultima.searchParams.get('grupo')).toBe('pendente');
+    expect(ultima.searchParams.has('status')).toBe(false);
   });
 
   it('abre o painel da célula com histórico, recusa e link para o pedido', async () => {
