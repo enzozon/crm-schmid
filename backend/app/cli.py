@@ -381,6 +381,7 @@ def coleta_cli(
     finalizar: tuple[UUID, str, Path] | None = None,
     codigo_erro: str | None = None,
     pagina: tuple[str, Path] | None = None,
+    tentativas: int | None = None,
 ) -> int:
     url = get_settings().migration_database_url
     if not url:
@@ -405,7 +406,7 @@ def coleta_cli(
                     text("""
                         UPDATE coletas_bradesco
                         SET situacao = :situacao, concluido_em = now(),
-                            resumo = CAST(:resumo AS jsonb)
+                            resumo = CAST(:resumo AS jsonb), tentativas = :tentativas
                         WHERE tenant_id = :t AND id = :id AND situacao = 'rodando'
                         RETURNING id
                     """),
@@ -413,6 +414,7 @@ def coleta_cli(
                         "t": tenant,
                         "id": id_coleta,
                         "situacao": situacao,
+                        "tentativas": tentativas,
                         "resumo": json.dumps(
                             resumo.model_dump(mode="json", exclude_unset=True)["resumo"]
                             | ({"codigo": codigo_erro} if codigo_erro else {})
@@ -1120,11 +1122,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     finalizar.add_argument("--passo", type=_passo, default="coletor")
     finalizar.add_argument("--pagina", type=Path, help="HTML da aba que falhou (diagnóstico IA)")
+    finalizar.add_argument(
+        "--tentativas", type=int, choices=range(101), metavar="N", help="maior nº de tentativas"
+    )
     comandos.add_parser("telegram-teste", help="manda uma mensagem de teste no Telegram")
     catalogo = comandos.add_parser("catalogo", help="consulta a orientação para um código")
     catalogo.add_argument("codigo", choices=CATALOGO)
     batimento = comandos.add_parser("robo-bater", help="registra o fim de um ciclo do timer")
     batimento.add_argument("robo", choices=["bradesco", "backup"])
+    batimento.add_argument("--etapa", choices=["sessao"], help="keep-alive do Bradesco")
     batimento.add_argument(
         "resultado", choices=["ok", "erro", *(c for c in CATALOGO if "." not in c)]
     )
@@ -1198,12 +1204,16 @@ def main(argv: list[str] | None = None) -> int:
         print(item.titulo, item.o_que_aconteceu, item.como_corrigir, sep="\n")
         return 0
     if args.comando == "robo-bater":
+        if args.etapa and args.robo != "bradesco":
+            batimento.error("--etapa sessao só vale para o bradesco")
         url = get_settings().migration_database_url
         if not url:
             return 2
         engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
         try:
-            bater(engine, args.robo, args.resultado, proxima_do_timer(f"crm-{args.robo}.timer"))
+            timer = f"crm-{args.robo}-{args.etapa}" if args.etapa else f"crm-{args.robo}"
+            proxima = proxima_do_timer(f"{timer}.timer")
+            bater(engine, args.robo, args.resultado, proxima, args.etapa or "ciclo")
         finally:
             engine.dispose()
         return 0
@@ -1269,6 +1279,7 @@ def main(argv: list[str] | None = None) -> int:
             finalizar=(args.id, args.situacao, args.resumo),
             codigo_erro=args.codigo,
             pagina=(args.passo, args.pagina) if args.pagina else None,
+            tentativas=args.tentativas,
         )
     if args.comando == "resetar-2fa":
         return resetar_2fa(args.email)

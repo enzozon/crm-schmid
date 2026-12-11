@@ -115,7 +115,9 @@ batimento_bradesco() {
   ((!adiada)) || return 0 # não rodou: não há batimento
   local resultado=$motivo
   if (($1 != 0)) && [[ "$resultado" == ok ]]; then resultado=wrapper; fi
-  cli robo-bater bradesco "$resultado" || info "batimento do Bradesco indisponível"
+  local etapa=()
+  [[ "$modo" != manter ]] || etapa=(--etapa sessao) # keep-alive não conta como ciclo da coleta
+  cli robo-bater bradesco "$resultado" "${etapa[@]}" || info "batimento do Bradesco indisponível"
 }
 trap 'batimento_bradesco "$?"' EXIT
 
@@ -311,6 +313,9 @@ else
 fi
 codigo_args=()
 [[ "$motivo" == ok ]] || codigo_args=(--codigo "$motivo")
+# coluna tentativas (spec 022): a fonte que mais precisou de tentativas
+max_tentativas=$(jq -r '[.tentativas // {} | .[]] | max // ""' <<< "$saida" 2> /dev/null) || max_tentativas=""
+[[ "$max_tentativas" =~ ^[0-9]{1,2}$ ]] && codigo_args+=(--tentativas "$max_tentativas")
 # spec 022: a aba que falhou vai saneada para o diagnóstico por IA; o HTML bruto é apagado depois
 if [[ "$final" == erro ]]; then
   pagina=$(jq -r '.pagina // ""' <<< "$saida" 2> /dev/null) || pagina=""
