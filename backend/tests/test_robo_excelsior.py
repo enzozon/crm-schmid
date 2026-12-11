@@ -322,8 +322,12 @@ def test_nome_da_assessoria_nunca_chega_redigita_uma_vez(
     disparado: str, falsa: Falsa, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(robo, "ESPERA_NOME_MS", 1000)
+    # prazo total folgado: o aria-busy alheio ao lado do campo (página falsa) não pode segurar
+    monkeypatch.setattr(robo, "ESPERA_NOME_TOTAL_MS", 60_000)
     falsa.nome_assessoria = ""
+    inicio = time.monotonic()
     assert rodar_navegador(owner_engine, falsa) == "revisao_manual"
+    assert time.monotonic() - inicio < 30
     assert execucao(owner_engine)["motivo"] == "assessoria_nome_vazio"
     assert falsa.chamadas.count("cartao-assessoria") == 2  # digitou + 1 redigitação
 
@@ -339,6 +343,7 @@ def test_nome_da_assessoria_respeita_o_prazo_total(
     falsa.atraso_cartao = 6.0
     assert rodar_navegador(owner_engine, falsa) == "revisao_manual"
     assert execucao(owner_engine)["motivo"] == "assessoria_nome_vazio"
+    assert falsa.chamadas.count("cartao-assessoria") == 1  # consulta no ar: não redigita
 
 
 @pytest.mark.navegador

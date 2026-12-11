@@ -64,7 +64,6 @@ VALIDADE_PREVIA = "24 hours"
 TIMEOUT_MS = 15_000
 ESPERA_NOME_MS = 45_000  # cartao-cnpj chegou a passar de 15 s em produção (11/12)
 ESPERA_NOME_TOTAL_MS = 120_000  # teto de todo o passo (1ª espera + redigitação), mesmo com spinner
-NOME_CARREGANDO = "#assessoriaNome ~ .spinner-border, #assessoriaNome ~ [aria-busy='true']"
 # existe-cnpj leva de 1 a 8 s; depois cartao-cnpj, outro existe-cnpj e susep-cnpj, e só então
 # o site vai sozinho para a etapa 2. Espera por condição concreta, nunca por "networkidle"
 # (Clarity e GA mandam /collect sem parar e a rede nunca fica ociosa).
@@ -377,6 +376,12 @@ def _marcar_especialidade(page: Page, alvo: str) -> None:
     page.check(f"#{alvo}")
 
 
+def _carregando_nome(page: Page) -> bool:
+    # só o spinner do contêiner do próprio campo: aria-busy de outro lugar não segura a espera
+    pai = page.locator("#assessoriaNome").locator("xpath=..")
+    return pai.locator(".spinner-border").first.is_visible()
+
+
 def _esperar_nome(page: Page, fim: float) -> bool:
     """Espera o nome da assessoria; com indicador de carregamento visível, continua até `fim`."""
     while True:
@@ -390,8 +395,7 @@ def _esperar_nome(page: Page, fim: float) -> bool:
             )
             return True
         except PlaywrightTimeout:
-            carregando = page.locator(NOME_CARREGANDO).first.is_visible()
-            if not carregando or time.monotonic() >= fim:
+            if not _carregando_nome(page) or time.monotonic() >= fim:
                 return False
 
 
@@ -450,11 +454,13 @@ def preencher_pagina(
     fim = time.monotonic() + ESPERA_NOME_TOTAL_MS / 1000
     # o site preenche o nome sozinho; na 1ª espera sobra tempo para a redigitação
     if not _esperar_nome(page, fim - ESPERA_NOME_MS / 1000):
-        page.fill("#assessoriaDocumento", "")
-        page.locator("#assessoriaDocumento").press_sequentially(
-            "".join(c for c in fixos["assessoria_documento"] if c.isdigit()), delay=30
-        )
-        page.press("#assessoriaDocumento", "Tab")
+        # redigita só sem consulta no ar: duas cartao-cnpj sobrepostas disputariam o campo
+        if not _carregando_nome(page) and not page.input_value("#assessoriaNome").strip():
+            page.fill("#assessoriaDocumento", "")
+            page.locator("#assessoriaDocumento").press_sequentially(
+                "".join(c for c in fixos["assessoria_documento"] if c.isdigit()), delay=30
+            )
+            page.press("#assessoriaDocumento", "Tab")
         if not _esperar_nome(page, fim):
             raise Parada("revisao_manual", "assessoria_nome_vazio")
     passo("seguradoras")

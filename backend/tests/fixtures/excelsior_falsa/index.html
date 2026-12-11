@@ -64,7 +64,7 @@
 
     <h3>Assessoria</h3>
     <label>Documento da Assessoria (CNPJ) <input id="assessoriaDocumento" name="assessoriaDocumento"></label>
-    <label>Nome da Assessoria <input id="assessoriaNome" name="assessoriaNome"><span class="spinner-border" id="assessoriaSpin" hidden></span></label>
+    <label>Nome da Assessoria <input id="assessoriaNome" name="assessoriaNome"><span aria-busy="true">outro widget</span><span class="spinner-border" id="assessoriaSpin" hidden></span></label>
 
     <h3>Informações Comerciais e Presença Digital</h3>
     <div id="seguradorasDisplay" tabindex="0" role="combobox">Selecione uma ou mais seguradoras</div>
@@ -227,14 +227,22 @@ $("#btnProximo").addEventListener("click", () => {
 });
 $("#btnAnterior").addEventListener("click", () => mostrar(passo - 1));
 
-// como o site real: consulta ao completar 14 dígitos (evento input), não no change
-$("#assessoriaDocumento").addEventListener("input", async () => {
-  if ($("#assessoriaDocumento").value.replace(/\D/g, "").length !== 14) return;
+// consulta ao completar 14 dígitos (input) e também no change, sem repetir o mesmo valor;
+// qual evento o site real usa não foi confirmado. O aria-busy ao lado do campo é de propósito:
+// indicador alheio, que o robô não pode tomar pelo spinner da consulta
+let assessoriaConsultada = "";
+async function consultarAssessoria() {
+  const cnpj = $("#assessoriaDocumento").value.replace(/\D/g, "");
+  if (cnpj.length !== 14) { assessoriaConsultada = ""; return; }
+  if (cnpj === assessoriaConsultada) return;
+  assessoriaConsultada = cnpj;
   $("#assessoriaSpin").hidden = false;
-  const r = await api("cartao-cnpj", {cnpj: $("#assessoriaDocumento").value.replace(/\D/g, "")});
+  const r = await api("cartao-cnpj", {cnpj});
   $("#assessoriaSpin").hidden = true;
   $("#assessoriaNome").value = r.nome || "";
-});
+}
+$("#assessoriaDocumento").addEventListener("input", consultarAssessoria);
+$("#assessoriaDocumento").addEventListener("change", consultarAssessoria);
 
 $("#seguradorasDisplay").addEventListener("click", () => {
   const d = $("#seguradorasDropdown");
