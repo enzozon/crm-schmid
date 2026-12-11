@@ -14,6 +14,7 @@ import {
   type Vigencia,
   type VigenciaNova,
 } from './api';
+import { ColetaBradesco } from './ColetaBradesco';
 
 const CHAVES: { chave: ChaveData; rotulo: string }[] = [
   { chave: 'inicio_programa', rotulo: 'Início do programa' },
@@ -136,6 +137,7 @@ export function MetasConfigPage() {
         <>
           <DatasPrograma key={cfg.datas.length} cfg={cfg} onSalvar={salvar} />
           <Vigencias cfg={cfg} onSalvar={salvar} />
+          <ColetaBradesco />
         </>
       )}
     </AppShell>
