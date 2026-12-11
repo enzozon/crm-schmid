@@ -91,7 +91,9 @@ def acesso_proibido(t: str) -> bool:
     """Página "Acesso Proibido" do gateway (cookies de sessão inválidos): também pede o logout."""
     if CAPTCHA.search(t) or TOKEN.search(t):
         return False
-    return "acesso proibido" in t or "não tem permissão para acessar o diretório" in t
+    return "não tem permissão para acessar o diretório" in t or any(
+        l.strip().rstrip("!") == "acesso proibido" for l in t.splitlines()
+    )
 
 
 def motivo_login(texto: str) -> str:
@@ -291,9 +293,12 @@ async def forcar_login(pg: Page) -> None:
         break
     else:
         # sem "Sair" no DOM: o AGLogout encerra a sessão do gateway e a home abre o login
-        await ir(pg, LOGOUT)
-        await pg.wait_for_timeout(2000)
-        await ir(pg, HOME)
+        try:
+            await ir(pg, LOGOUT)
+            await pg.wait_for_timeout(2000)
+            await ir(pg, HOME)
+        except Exception as e:  # 5xx/rede no logout: conta como rodada falha (teto e intervalo do bradesco.sh)
+            raise PrecisaLogin("desconhecido") from e
     await pg.wait_for_timeout(5000)
     await aceitar_cookies(pg)
 

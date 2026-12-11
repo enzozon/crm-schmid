@@ -431,7 +431,7 @@ def _entrar_meia(monkeypatch: pytest.MonkeyPatch, pg: PaginaMeiaLogada) -> None:
 
 
 @pytest.mark.parametrize(
-    "texto", ["NOME NÃO ENCONTRADO Nenhum conteúdo localizado", "Acesso Proibido! clique aqui"]
+    "texto", ["NOME NÃO ENCONTRADO Nenhum conteúdo localizado", "Acesso Proibido!"]
 )
 def test_sem_sair_visivel_vai_ao_logout_e_depois_a_home(
     monkeypatch: pytest.MonkeyPatch, texto: str
@@ -494,3 +494,28 @@ def test_meio_logado_que_nao_loga_avisa_sessao_meia(
         rodar(bc.garantir_login(pg))
     assert erro.value.motivo == "sessao_meia"
     assert sem_espera == [120] and len(pg.prints) == 1  # 2 tentativas e print
+
+
+@pytest.mark.parametrize(
+    ("texto", "casa"),
+    [
+        ("cabeçalho\nAcesso Proibido!\nrodapé", True),
+        ("o aviso: acesso proibido a menores de idade", False),
+        ("acesso proibido!\ncaptcha", False),
+        ("acesso proibido!\ntoken de verificação", False),
+    ],
+)
+def test_acesso_proibido_casa_so_a_linha_inteira(texto: str, casa: bool) -> None:
+    assert bc.acesso_proibido(texto.lower()) is casa
+
+
+def test_logout_com_5xx_vira_precisa_login(monkeypatch: pytest.MonkeyPatch) -> None:
+    pg = PaginaMeiaLogada(sair=[])
+
+    async def ir_falso(_pg: Any, url: str = "", *_a: Any, **_k: Any) -> None:
+        if url == bc.LOGOUT:
+            raise RuntimeError("HTTP 503 em AGLogout")
+
+    monkeypatch.setattr(bc, "ir", ir_falso)
+    with pytest.raises(bc.PrecisaLogin):
+        rodar(bc.forcar_login(pg))
