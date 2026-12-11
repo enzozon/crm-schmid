@@ -78,7 +78,7 @@ export function EtapaCnpj({
           <span className="sr-only">Etapa 1 de 5 — </span>CNPJ e contato
         </h2>
         <p className="t-body max-w-[56ch]">
-          Informe o CNPJ para preenchermos razão social, SUSEP e endereço automaticamente, e diga com quem falamos sobre o cadastro.
+          Informe o CNPJ para preenchermos razão social, SUSEP, endereço e contato automaticamente, e diga com quem falamos sobre o cadastro.
         </p>
       </div>
 
@@ -86,7 +86,7 @@ export function EtapaCnpj({
         <div className="min-w-0 max-w-md space-y-2">
           <Label htmlFor="cnpj">CNPJ</Label>
           <p id="cnpj-hint" className={hintClass}>
-            Buscamos a razão social, o endereço e a SUSEP para você conferir.
+            Buscamos na Receita e na SUSEP os dados da empresa para você conferir.
           </p>
           <Input
             id="cnpj"
@@ -138,6 +138,12 @@ export function EtapaCnpj({
           {erroConsulta && <Aviso tom="erro">{erroConsulta}</Aviso>}
           {receitaAusente && (
             <Aviso tom="erro">Este CNPJ não foi encontrado na Receita. Confira o número.</Aviso>
+          )}
+          {receitaOk && resultadoObj?.situacao_cadastral && resultadoObj.situacao_cadastral !== "ATIVA" && (
+            <Aviso tom="erro">
+              A Receita informa este CNPJ como {resultadoObj.situacao_cadastral}. Confira se o número está certo
+              antes de seguir.
+            </Aviso>
           )}
           {resultadoObj && !receitaAusente && (
             <CardResultadoCnpj
@@ -355,7 +361,56 @@ function CardResultadoCnpj({
             </div>
           </div>
         </div>
+
+        {receitaOk && <ResumoReceita consulta={consulta} />}
       </div>
     </div>
+  );
+}
+
+const dataBr = (iso: string | null | undefined) => (iso ? iso.split("-").reverse().join("/") : "");
+function resumoSocios(socios: { qualificacao: string | null }[]) {
+  if (!socios.length) return "";
+  const qualificacoes = [...new Set(socios.map((s) => s.qualificacao).filter(Boolean))].join(", ");
+  const total = `${socios.length} ${socios.length === 1 ? "sócio" : "sócios"}`;
+  return qualificacoes ? `${total}: ${qualificacoes}` : total;
+}
+
+const simNao = (v: boolean | null | undefined) => (v == null ? "" : v ? "Sim" : "Não");
+
+/** Dados da Receita só para conferência (não vão ao pedido). */
+function ResumoReceita({ consulta: c }: { consulta: CnpjSaida }) {
+  const situacao = c.situacao_cadastral
+    ? `${c.situacao_cadastral}${c.data_situacao_cadastral ? ` desde ${dataBr(c.data_situacao_cadastral)}` : ""}`
+    : "";
+  const itens: [string, string][] = [
+    ["Nome fantasia", c.nome_fantasia ?? ""],
+    ["Situação cadastral", situacao],
+    ["Abertura", dataBr(c.data_abertura)],
+    ["Porte", c.porte ?? ""],
+    ["Natureza jurídica", c.natureza_juridica ?? ""],
+    [
+      "Capital social",
+      c.capital_social == null
+        ? ""
+        : c.capital_social.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }),
+    ],
+    ["Atividade principal", c.cnae_principal ? `${c.cnae_principal.codigo} ${c.cnae_principal.descricao ?? ""}`.trim() : ""],
+    ["Atividades secundárias", (c.cnaes_secundarios ?? []).map((a) => a.codigo).join(", ")],
+    ["Optante pelo Simples", simNao(c.simples)],
+    ["MEI", simNao(c.mei)],
+    ["Sócios", resumoSocios(c.socios ?? [])],
+  ];
+  const visiveis = itens.filter(([, valor]) => valor);
+  if (!visiveis.length) return null;
+  return (
+    <dl data-cnpj-resumo="true" className="grid gap-x-6 gap-y-3 border-t border-linha pt-4 sm:grid-cols-2">
+      {visiveis.map(([rotulo, valor]) => (
+        <div key={rotulo} className="min-w-0">
+          <dt className="text-xs text-tinta-suave">{rotulo}</dt>
+          <dd className="mt-0.5 break-words text-sm text-tinta">{valor}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }

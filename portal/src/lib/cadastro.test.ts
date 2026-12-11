@@ -184,6 +184,19 @@ describe("autopreenchimento amarrado ao CNPJ", () => {
     expect(b).toEqual({ razao_social: "Corretora B Ltda" });
   });
 
+  it("e-mail, telefone e Simples digitados durante ou depois da consulta não são sobrescritos", () => {
+    const auto = autopreenchimentoPorCnpj();
+    auto.digitou(CNPJ, {});
+    const vindo = { email: "receita@exemplo.test", telefone: "2733334444", simples: "sim" };
+    // digitou o e-mail enquanto a consulta estava em andamento
+    const r = auto.respondeu(CNPJ, { email: "meu@exemplo.test", telefone: "", simples: "" }, vindo);
+    expect(r).toEqual({ telefone: "2733334444", simples: "sim" });
+    // depois da resposta, editou telefone e Simples; nova consulta do mesmo CNPJ não mexe
+    const editados = { email: "meu@exemplo.test", telefone: "27900000000", simples: "nao" };
+    expect(auto.respondeu(CNPJ, editados, vindo)).toEqual({});
+    expect(auto.digitou(CNPJ_B, editados)).toEqual({});
+  });
+
   it("nova consulta do mesmo CNPJ troca o que ainda é autopreenchido", () => {
     const auto = autopreenchimentoPorCnpj();
     auto.digitou(CNPJ, {});

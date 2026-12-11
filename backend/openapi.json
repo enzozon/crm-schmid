@@ -11328,6 +11328,31 @@
         ],
         "title": "CepSaida"
       },
+      "Cnae": {
+        "properties": {
+          "codigo": {
+            "type": "string",
+            "title": "Codigo"
+          },
+          "descricao": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Descricao"
+          }
+        },
+        "type": "object",
+        "required": [
+          "codigo",
+          "descricao"
+        ],
+        "title": "Cnae"
+      },
       "CnpjSaida": {
         "properties": {
           "receita": {
@@ -11359,6 +11384,149 @@
                 "type": "null"
               }
             ]
+          },
+          "nome_fantasia": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nome Fantasia"
+          },
+          "situacao_cadastral": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Situacao Cadastral"
+          },
+          "data_situacao_cadastral": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Situacao Cadastral"
+          },
+          "data_abertura": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Abertura"
+          },
+          "natureza_juridica": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Natureza Juridica"
+          },
+          "porte": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Porte"
+          },
+          "capital_social": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capital Social"
+          },
+          "cnae_principal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Cnae"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cnaes_secundarios": {
+            "items": {
+              "$ref": "#/components/schemas/Cnae"
+            },
+            "type": "array",
+            "title": "Cnaes Secundarios"
+          },
+          "telefones": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Telefones"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "socios": {
+            "items": {
+              "$ref": "#/components/schemas/Socio"
+            },
+            "type": "array",
+            "title": "Socios"
+          },
+          "simples": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Simples"
+          },
+          "mei": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mei"
           },
           "susep": {
             "type": "string",
@@ -23354,6 +23522,27 @@
           "arquivo_nome"
         ],
         "title": "SnapshotSubstituidoInfo"
+      },
+      "Socio": {
+        "properties": {
+          "qualificacao": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qualificacao"
+          }
+        },
+        "type": "object",
+        "required": [
+          "qualificacao"
+        ],
+        "title": "Socio",
+        "description": "Sem o nome (LGPD): a rota \u00e9 p\u00fablica; s\u00f3 a qualifica\u00e7\u00e3o, para contar e resumir."
       },
       "StatusAlterado": {
         "properties": {

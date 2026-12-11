@@ -13,7 +13,24 @@ export type CnpjSaida = {
   susep: Situacao;
   susep_codigo: string | null;
   susep_situacao: string | null;
+  // demais dados da Receita (opcionais; datas em AAAA-MM-DD, telefones só dígitos)
+  nome_fantasia?: string | null;
+  situacao_cadastral?: string | null;
+  data_situacao_cadastral?: string | null;
+  data_abertura?: string | null;
+  natureza_juridica?: string | null;
+  porte?: string | null;
+  capital_social?: number | null;
+  cnae_principal?: Cnae | null;
+  cnaes_secundarios?: Cnae[];
+  telefones?: string[];
+  email?: string | null;
+  socios?: { qualificacao: string | null }[]; // sem nome (LGPD): só quantidade e qualificação
+  simples?: boolean | null;
+  mei?: boolean | null;
 };
+
+export type Cnae = { codigo: string; descricao: string | null };
 
 export type CepSaida = {
   cep: string;

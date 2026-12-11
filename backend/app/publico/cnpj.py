@@ -1,21 +1,26 @@
 """Autopreenchimento do portal (spec 017, regra 7): Receita + SUSEP em até 5 s, com cache.
 
-Projeção mínima: razão social e endereço da Receita; da SUSEP, só código e situação (nome e
-documento devolvidos pela SUSEP não saem). O CNPJ nunca vai a log.
+Da Receita sai o cadastro público do CNPJ (razão, fantasia, situação, endereço, CNAEs, contato,
+qualificação dos sócios, Simples/MEI) só para o formulário: nada disso vai a log nem a disco
+(só o cache em memória). Da SUSEP, só código e situação (nome e documento devolvidos pela
+SUSEP não saem).
+O CNPJ nunca vai a log.
 """
 
 import hashlib
 import json
 import logging
+import math
 import time
 from collections import OrderedDict
 from concurrent.futures import Future, ThreadPoolExecutor
+from datetime import date, datetime
 from pathlib import Path
 from threading import BoundedSemaphore, Lock, Timer
 from typing import Any, Literal
 
 import httpx
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.base_corretores import receita, susep
 from app.base_corretores.rotas import _reservar_receitaws
@@ -43,10 +48,35 @@ class Endereco(BaseModel):
     uf: str | None
 
 
+class Cnae(BaseModel):
+    codigo: str  # 0000-0/00
+    descricao: str | None
+
+
+class Socio(BaseModel):
+    """Sem o nome (LGPD): a rota é pública; só a qualificação, para contar e resumir."""
+
+    qualificacao: str | None
+
+
 class CnpjSaida(BaseModel):
     receita: Situacao
     razao_social: str | None = None
     endereco: Endereco | None = None
+    nome_fantasia: str | None = None
+    situacao_cadastral: str | None = None  # ATIVA, BAIXADA... (maiúsculas, sem acento)
+    data_situacao_cadastral: date | None = None
+    data_abertura: date | None = None
+    natureza_juridica: str | None = None
+    porte: str | None = None
+    capital_social: float | None = None
+    cnae_principal: Cnae | None = None
+    cnaes_secundarios: list[Cnae] = Field(default_factory=list)
+    telefones: list[str] = Field(default_factory=list)  # só dígitos, com DDD
+    email: str | None = None
+    socios: list[Socio] = Field(default_factory=list)
+    simples: bool | None = None
+    mei: bool | None = None
     susep: Situacao
     susep_codigo: str | None = None
     susep_situacao: str | None = None
@@ -128,23 +158,102 @@ def _digitos(valor: object) -> str | None:
     return "".join(c for c in str(valor) if c.isdigit()) or None
 
 
-def _projetar(d: dict[str, Any]) -> tuple[str | None, Endereco]:
-    """BrasilAPI (razao_social, descricao_tipo_de_logradouro) ou ReceitaWS (nome)."""
-    razao = _texto(d.get("razao_social") if "razao_social" in d else d.get("nome"))
+def _data(valor: object) -> date | None:
+    """BrasilAPI manda AAAA-MM-DD; ReceitaWS, DD/MM/AAAA."""
+    t = _texto(valor)
+    for formato in ("%Y-%m-%d", "%d/%m/%Y"):
+        try:
+            return datetime.strptime(t or "", formato).date()
+        except ValueError:
+            pass
+    return None
+
+
+def _cnae(codigo: object, descricao: object) -> Cnae | None:
+    """6622300 (BrasilAPI) ou 66.22-3-00 (ReceitaWS) -> 6622-3/00; zerado = não informado."""
+    # int perde o zero à esquerda (0111301 -> 111301)
+    d = str(codigo).zfill(7) if isinstance(codigo, int) else _digitos(codigo)
+    if d is None or len(d) != 7 or not int(d):
+        return None
+    return Cnae(codigo=f"{d[:4]}-{d[4]}/{d[5:]}", descricao=_texto(descricao))
+
+
+def _capital(valor: object) -> float | None:
+    try:
+        v = float(str(valor)) if valor not in (None, "") else None
+    except ValueError:
+        return None
+    return v if v is not None and math.isfinite(v) else None  # NaN/inf quebram o JSON
+
+
+def _opcao(valor: object) -> bool | None:
+    """BrasilAPI: booleano; ReceitaWS: {"optante": booleano}."""
+    if isinstance(valor, dict):
+        valor = valor.get("optante")
+    return valor if isinstance(valor, bool) else None
+
+
+def _lista(valor: object) -> list[dict[str, Any]]:
+    return [i for i in valor if isinstance(i, dict)] if isinstance(valor, list) else []
+
+
+def _projetar(d: dict[str, Any]) -> dict[str, Any]:
+    """Campos da CnpjSaida. BrasilAPI (razao_social, descricao_tipo_de_logradouro) ou
+    ReceitaWS (nome, fantasia, atividade_principal)."""
+    basico = receita._interpretar(d)
+    brasilapi = "razao_social" in d
     logradouro = _texto(d.get("logradouro"))
     tipo = _texto(d.get("descricao_tipo_de_logradouro"))
     if tipo and logradouro and not logradouro.upper().startswith(tipo.upper()):
         logradouro = f"{tipo} {logradouro}"
     cep = _digitos(d.get("cep"))
-    return razao, Endereco(
-        cep=cep if cep and len(cep) == 8 else None,
-        logradouro=logradouro,
-        numero=_texto(d.get("numero")),
-        complemento=_texto(d.get("complemento")),
-        bairro=_texto(d.get("bairro")),
-        municipio=_texto(d.get("municipio")),
-        uf=_texto(d.get("uf")),
-    )
+    if brasilapi:
+        principal = _cnae(d.get("cnae_fiscal"), d.get("cnae_fiscal_descricao"))
+        secundarios = [
+            (c.get("codigo"), c.get("descricao")) for c in _lista(d.get("cnaes_secundarios"))
+        ]
+        brutos: list[object] = [d.get("ddd_telefone_1"), d.get("ddd_telefone_2")]
+        socios = [s.get("qualificacao_socio") for s in _lista(d.get("qsa"))]
+        datas = (d.get("data_situacao_cadastral"), d.get("data_inicio_atividade"))
+        opcoes = (d.get("opcao_pelo_simples"), d.get("opcao_pelo_mei"))
+    else:
+        [p, *_] = _lista(d.get("atividade_principal")) or [{}]
+        principal = _cnae(p.get("code"), p.get("text"))
+        secundarios = [
+            (c.get("code"), c.get("text")) for c in _lista(d.get("atividades_secundarias"))
+        ]
+        brutos = list(str(d.get("telefone") or "").split("/"))
+        socios = [s.get("qual") for s in _lista(d.get("qsa"))]
+        datas = (d.get("data_situacao"), d.get("abertura"))
+        opcoes = (d.get("simples"), d.get("simei"))
+    telefones = [t for t in map(_digitos, brutos) if t and 10 <= len(t) <= 11]
+    email = _texto(d.get("email"))
+    return {
+        "razao_social": basico.razao_social,
+        "endereco": Endereco(
+            cep=cep if cep and len(cep) == 8 else None,
+            logradouro=logradouro,
+            numero=_texto(d.get("numero")),
+            complemento=_texto(d.get("complemento")),
+            bairro=_texto(d.get("bairro")),
+            municipio=_texto(d.get("municipio")),
+            uf=_texto(d.get("uf")),
+        ),
+        "nome_fantasia": basico.nome_fantasia,
+        "situacao_cadastral": basico.situacao,
+        "data_situacao_cadastral": _data(datas[0]),
+        "data_abertura": _data(datas[1]),
+        "natureza_juridica": _texto(d.get("natureza_juridica")),
+        "porte": _texto(d.get("porte") or d.get("descricao_porte")),
+        "capital_social": _capital(d.get("capital_social")),
+        "cnae_principal": principal,
+        "cnaes_secundarios": [c for c in (_cnae(*s) for s in secundarios) if c],
+        "telefones": list(dict.fromkeys(telefones)),
+        "email": email.lower() if email and "@" in email else None,
+        "socios": [Socio(qualificacao=_texto(q)) for q in socios],
+        "simples": _opcao(opcoes[0]),
+        "mei": _opcao(opcoes[1]),
+    }
 
 
 class _Estourou(Exception):
@@ -341,9 +450,9 @@ def consultar(cnpj: str) -> CnpjSaida | None:
     dados: dict[str, Any] | None
     sit_receita, dados = ("falha", None) if r_receita == "falha" else r_receita
     reg = _resultado(f_susep, limite)
-    saida = CnpjSaida(receita=sit_receita, susep="falha")
-    if dados is not None:
-        saida.razao_social, saida.endereco = _projetar(dados)
+    saida = CnpjSaida(
+        receita=sit_receita, susep="falha", **(_projetar(dados) if dados is not None else {})
+    )
     if reg is None:
         saida.susep = "ausente"
     elif reg not in ("falha", "indisponivel"):  # indisponivel = disjuntor aberto: sai como falha
