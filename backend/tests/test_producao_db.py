@@ -406,6 +406,7 @@ def test_grants_minimos(owner_engine: Engine) -> None:
         "producao_parcelas_ler",
         "producao_chave",
         "producao_total_confere",
+        "producao_grupo_mes",
     }
     invoker = {
         "producao_chave",
@@ -413,12 +414,26 @@ def test_grants_minimos(owner_engine: Engine) -> None:
         "producao_anonimizar_vencidos",
         "premio_aceito_parcelas_antes_inserir",
     }
-    assert len(funcoes) == 14
+    assert len(funcoes) == 15
     for f in funcoes.values():
         assert f.dono == "crm_owner"
         assert "search_path=pg_catalog, public, pg_temp" in f.proconfig
         assert f.app is (f.proname in publicas), f.proname
         assert f.prosecdef is (f.proname not in invoker), f.proname
+
+
+def test_acl_producao_grupo_mes_so_crm_app(owner_engine: Engine) -> None:
+    """SECURITY DEFINER que lê `producao_grupo`: EXECUTE só para o crm_app, nunca PUBLIC."""
+    with owner_engine.connect() as conn:
+        acl = conn.execute(
+            text(
+                "SELECT coalesce(r.rolname, 'PUBLIC'), a.privilege_type FROM pg_proc p"
+                " CROSS JOIN LATERAL aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a"
+                " LEFT JOIN pg_roles r ON r.oid = a.grantee"
+                " WHERE p.proname = 'producao_grupo_mes' AND a.grantee <> p.proowner"
+            )
+        ).all()
+    assert [tuple(r) for r in acl] == [("crm_app", "EXECUTE")]
 
 
 # --- publicação ---

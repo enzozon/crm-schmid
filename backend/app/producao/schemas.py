@@ -144,6 +144,38 @@ class AlertaProducao(BaseModel):
     severidade: Literal["bad", "warn"]
 
 
+ProdutoRitmo = Literal["total", "auto", "residencial", "demais_re"]
+SeloRitmo = Literal["a_frente", "atras", "meta_atingida", "sem_base"]
+
+
+class RitmoSemana(BaseModel):
+    inicio: date
+    fim: date
+    dias_uteis: int
+    valor: float
+
+
+class RitmoLinha(BaseModel):
+    produto: ProdutoRitmo
+    realizado: float
+    objetivo: float
+    pct_atingido: float
+    esperado: float
+    diferenca: float
+    diferenca_pct: float
+    selo: SeloRitmo
+    falta_por_dia: float | None
+    semanas: list[RitmoSemana]
+
+
+class RitmoMeta(BaseModel):
+    referencia: date
+    dias_uteis_mes: int
+    dias_uteis_ate_ref: int
+    dias_uteis_restantes: int
+    linhas: list[RitmoLinha]
+
+
 class VisaoGeralProducao(BaseModel):
     referencia: date | None
     atualizado_ate: date | None
@@ -160,6 +192,7 @@ class VisaoGeralProducao(BaseModel):
     treemap: list[TreemapProdutoGrupo]
     insights: list[InsightProducao]
     alertas: list[AlertaProducao]
+    ritmo_meta: RitmoMeta | None = None
 
 
 class EvolucaoPonto(BaseModel):

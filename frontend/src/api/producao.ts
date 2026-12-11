@@ -34,6 +34,7 @@ export type TreemapProdutoGrupo = Schemas['TreemapProdutoGrupo'];
 export type InsightProducao = Schemas['InsightProducao'];
 export type AlertaProducao = Schemas['AlertaProducao'];
 export type VisaoGeralProducao = Schemas['VisaoGeralProducao'];
+export type RitmoMeta = Schemas['RitmoMeta'];
 export type EvolucaoPonto = Schemas['EvolucaoPonto'];
 export type EvolucaoProducao = Schemas['EvolucaoProducao'];
 export type LinhaCorretora = Schemas['LinhaCorretora'];
