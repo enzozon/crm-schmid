@@ -1,6 +1,7 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
+import { limparCatalogoEmMemoria } from '../robos/api';
 
 // #109: só dados fictícios.
 type Papel = 'gestor' | 'administrativo' | 'comercial';
@@ -67,7 +68,10 @@ const chamadasEnvios = (spy: ReturnType<typeof abrir>) =>
   spy.mock.calls.filter(([u]) => String(u).includes('/cadastros/robo/envios')).length;
 
 describe('Cadastros — aba Robô (#109)', () => {
+  // o catálogo fica em cache no módulo: sem limpar, um teste herda a promessa do anterior
+  beforeEach(() => limparCatalogoEmMemoria());
   afterEach(() => {
+    cleanup(); // desmonta antes de restaurar o fetch, senão efeitos pendentes chamam a rede real
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
@@ -95,7 +99,7 @@ describe('Cadastros — aba Robô (#109)', () => {
     );
     const linha = within(tabela).getByText('Envio indeterminado').closest('tr');
     expect(linha).toHaveClass('robo-indeterminado');
-    expect(await within(linha!).findByText(/reconcilie o envio antes de tentar novamente/, {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(await within(linha!).findByText(/reconcilie o envio antes de tentar novamente/)).toBeInTheDocument();
     expect(within(tabela).getByText('EXC-FICT-000123').closest('tr')).not.toHaveClass('robo-indeterminado');
     expect(screen.queryByText(/atualiza a cada 30 s/)).not.toBeInTheDocument();
   });
