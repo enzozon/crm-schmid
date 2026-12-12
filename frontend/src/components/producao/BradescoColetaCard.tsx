@@ -64,6 +64,7 @@ function normalizarResumo(resumo: ColetaBradesco['resumo']): ResumoLinha[] {
   if (!resumo) return [];
   const saida: ResumoLinha[] = [];
   for (const [fonteKey, valor] of Object.entries(resumo)) {
+    if (typeof valor === 'string') continue; // aviso do Mapa, mostrado acima da tabela
     const lista: ResumoFonteColeta[] = Array.isArray(valor) ? valor : [valor];
     lista.forEach((item, index) => {
       const fonteCodigo = item.fonte ?? (isFonteConhecida(fonteKey) ? fonteKey : null);
@@ -329,6 +330,17 @@ export function BradescoColetaCard({
             <div className="alert alert-warn" role="status">
               {IconWarning}
               <span>Entre no portal Bradesco no Chrome do escritório</span>
+            </div>
+          ) : null}
+
+          {coleta.resumo?.mapa === 'sem_dados' || coleta.resumo?.mapa === 'erro' ? (
+            <div className="alert alert-warn" role="status">
+              {IconWarning}
+              <span>
+                {coleta.resumo.mapa === 'sem_dados'
+                  ? 'O Mapa de Produção estava sem dados no portal e não foi importado.'
+                  : 'O Mapa de Produção falhou e não foi importado.'}
+              </span>
             </div>
           ) : null}
 

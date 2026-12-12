@@ -278,6 +278,7 @@ elif ! jq -se '
     type == "object"
     and (.situacao | IN("ok", "precisa_login", "erro"))
     and (.erro == null or (.erro | type == "string"))
+    and (.mapa == null or (.mapa | IN("sem_dados", "erro")))
     and (.tentativas == null
       or (.tentativas | type == "object" and all(.[]; type == "number")
         and all(keys[]; test("^[a-z_]{1,20}$"))))
@@ -324,6 +325,24 @@ if [[ "$situacao" == ok ]]; then
         | with_entries(select(.value != null))) + {fonte: $f, referencia: $r, situacao: $s}]' \
       "$resumo" > "$resumo.novo" && mv "$resumo.novo" "$resumo"
   done < <(jq -r '.arquivos[] | [.fonte, .caminho, .referencia] | @tsv' <<< "$saida")
+  # Mapa pulado ou com falha: o resto já foi importado; a coleta conclui com aviso no resumo
+  aviso_mapa=$(jq -r '.mapa // ""' <<< "$saida")
+  if [[ -n "$aviso_mapa" ]]; then
+    jq --arg m "$aviso_mapa" '.mapa = $m' "$resumo" > "$resumo.novo" && mv "$resumo.novo" "$resumo"
+  fi
+  if [[ "$aviso_mapa" == sem_dados && "$(jq '.arquivos | length' <<< "$saida")" == 0 ]]; then
+    # só o Mapa foi pedido e veio vazio: não é sucesso silencioso, nada foi importado nem o Metas mudou
+    avisar "Bradesco: Mapa sem dados" "Nada foi importado nesta coleta; o acumulado do Metas ficou como estava"
+  fi
+  if [[ "$aviso_mapa" == erro ]]; then
+    erro_coletor=$(jq -r 'if (.erro // "") == "" then "falha no Mapa" else .erro end' <<< "$saida")
+    codigo_mapa=$(codigo_coletor "$erro_coletor")
+    erro_coletor=$(sanitizar_detalhe "$erro_coletor")
+    info "coletor (mapa): $erro_coletor" >&2
+    [[ "$motivo" != ok ]] || motivo=$codigo_mapa
+    abrir_issue "$codigo_mapa" "$erro_coletor" || true
+    avisar "Bradesco: Mapa falhou" "O resto da coleta foi importado; veja Produção → Importar no CRM"
+  fi
   final=$([[ "$final" == erro ]] && echo erro || echo concluida)
 elif [[ "$situacao" == precisa_login ]]; then
   motivo=login
@@ -352,7 +371,7 @@ codigo_args=()
 max_tentativas=$(jq -r '[.tentativas // {} | .[]] | max // ""' <<< "$saida" 2> /dev/null) || max_tentativas=""
 [[ "$max_tentativas" =~ ^[0-9]{1,2}$ ]] && codigo_args+=(--tentativas "$max_tentativas")
 # spec 022: a aba que falhou vai saneada para o diagnóstico por IA; o HTML bruto é apagado depois
-if [[ "$final" == erro ]]; then
+if [[ "$final" == erro || "$(jq -r '.mapa // ""' <<< "$saida")" == erro ]]; then
   pagina=$(jq -r '.pagina // ""' <<< "$saida" 2> /dev/null) || pagina=""
   passo=$(jq -r '.passo // ""' <<< "$saida" 2> /dev/null) || passo=""
   # só o arquivo que o coletor gravou: caminho resolvido (sem ..) dentro de $FALHAS/bradesco-*/

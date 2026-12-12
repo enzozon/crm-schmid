@@ -11755,6 +11755,13 @@
                         "$ref": "#/components/schemas/ResumoFonteColeta"
                       },
                       "type": "array"
+                    },
+                    {
+                      "type": "string",
+                      "enum": [
+                        "sem_dados",
+                        "erro"
+                      ]
                     }
                   ]
                 },
@@ -11763,7 +11770,8 @@
                     "mapa_pdf",
                     "bi_xlsx",
                     "premio_aceito_xls",
-                    "api_bradesco"
+                    "api_bradesco",
+                    "mapa"
                   ]
                 },
                 "type": "object"

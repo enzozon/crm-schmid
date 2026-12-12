@@ -602,7 +602,7 @@ def coleta_cli(
             else:
                 codigo, iniciada = coleta_iniciar(db, tenant, agenda)
         if finalizar is not None:
-            if pagina is not None and finalizar[1] == "erro":
+            if pagina is not None:  # erro, ou concluída com o Mapa em erro
                 _diagnosticar_coleta(engine, finalizar[0], codigo_erro or "coletor", *pagina)
             return 0
     except DBAPIError:

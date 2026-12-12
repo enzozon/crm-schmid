@@ -56,7 +56,8 @@ def test_coleta_cli(
             "linhas": 4,
             "parcelas": 0,
             "pendencias": 0,
-        }
+        },
+        "mapa": "sem_dados",
     }
     resumo.write_text(json.dumps(conteudo), encoding="utf-8")
     finalizar = [
@@ -298,3 +299,32 @@ def test_impressao_conteudo_deterministica() -> None:
         ],
     )
     assert impressao_conteudo(lote_pa) == impressao_conteudo(lote_pa_reordenado)
+
+
+def test_mapa_sem_dados_nao_toca_o_acumulado_do_metas(
+    equipe: dict[str, Pessoa], owner_engine: Engine, tmp_path: Path
+) -> None:
+    gestor = equipe["gestor"]
+    with owner_engine.begin() as conn:
+        coleta = conn.execute(
+            text("""
+                INSERT INTO coletas_bradesco (tenant_id, pedido_por, situacao, iniciado_em)
+                VALUES (:t, :u, 'rodando', now()) RETURNING id
+            """),
+            {"t": gestor.tenant, "u": gestor.id},
+        ).scalar_one()
+    consulta = text("""
+        SELECT (SELECT count(*) FROM metas_acumulados) a,
+               (SELECT count(*) FROM metas_leituras_coleta) l
+    """)
+    with owner_engine.begin() as conn:
+        antes = tuple(conn.execute(consulta).one())
+    resumo = tmp_path / "resumo.json"
+    resumo.write_text(json.dumps({"mapa": "sem_dados"}), encoding="utf-8")
+    args = ["coleta-finalizar", "--id", str(coleta), "--situacao", "concluida"]
+    assert cli([*args, "--resumo", str(resumo), "--tenant", str(gestor.tenant)]) == 0
+    with owner_engine.begin() as conn:
+        assert tuple(conn.execute(consulta).one()) == antes
+        assert conn.execute(
+            text("SELECT resumo FROM coletas_bradesco WHERE id = :i"), {"i": coleta}
+        ).scalar_one() == {"mapa": "sem_dados"}
