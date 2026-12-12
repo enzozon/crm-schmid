@@ -505,8 +505,9 @@ function ParCard({
         ) : null}
       </dl>
 
-      {podeEditar && par.seguradora === 'excelsior' ? (
+      {podeEditar && (par.seguradora === 'excelsior' || par.seguradora === 'mapfre') ? (
         <RoboExcelsior
+          seguradora={par.seguradora}
           parId={par.id}
           status={par.status}
           onUnauthorized={onUnauthorized}
