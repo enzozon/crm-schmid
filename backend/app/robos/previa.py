@@ -102,9 +102,14 @@ def previa_para(papel: str, previa: list[dict[str, Any]] | None) -> list[dict[st
 VALIDADE_PRINTS_SEGUNDOS = 24 * 3600
 
 
+def raiz_estado() -> Path:
+    """$CRM_RAIZ (mesmo padrão de raiz_uploads e do deploy/local/comum.sh)."""
+    return Path(os.environ.get("CRM_RAIZ") or Path.home() / ".local/state/crm")
+
+
 def raiz_prints() -> Path:
-    """$CRM_RAIZ/robo-prints (mesmo padrão de raiz_uploads): o worker grava, a API lê."""
-    return Path(os.environ.get("CRM_RAIZ") or Path.home() / ".local/state/crm") / "robo-prints"
+    """$CRM_RAIZ/robo-prints: o worker grava, a API lê."""
+    return raiz_estado() / "robo-prints"
 
 
 def pasta_prints(execucao_id: uuid.UUID) -> Path:

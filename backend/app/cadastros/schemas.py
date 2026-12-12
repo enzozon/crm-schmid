@@ -7,6 +7,8 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
+from app.robos.diagnostico import Diagnostico
+
 StatusCadastro = Literal[
     "pendente",
     "solicitado",
@@ -332,8 +334,12 @@ class ExecucaoRobo(BaseModel):
     concluido_em: AwareDatetime | None
     prints: list[str] | None = Field(
         default=None,
-        description="Etapas fotografadas (spec 024), só para o gestor; o print n (1..) sai em"
+        description="Etapas fotografadas (spec 024), só para o gestor, da prévia ou da revisão"
+        " manual (o último, 'falha', é a tela no momento da falha); o print n (1..) sai em"
         " GET /robos/execucoes/{id}/prints/{n}",
+    )
+    diagnostico: Diagnostico | None = Field(
+        default=None, description="Explicação da IA para a revisão manual (spec 022), se houver"
     )
 
 

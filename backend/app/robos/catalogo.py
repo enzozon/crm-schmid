@@ -37,6 +37,21 @@ CATALOGO = {
         "Depois do CNPJ o site não foi sozinho para a etapa 2 (a SUSEP pode ter recusado).",
         "Confira o CNPJ e a SUSEP da corretora e gere uma nova prévia; se repetir, rode o canário.",
     ),
+    "susep_consulta_lenta": _item(
+        "excelsior",
+        "tecnico",
+        "Consulta SUSEP lenta",
+        'A etapa 2 abriu, mas o campo SUSEP ficou em "Aguardando consulta SUSEP" até o fim da'
+        " espera (2 min, em 3 tentativas): o site da Excelsior não terminou a consulta.",
+        "Gere uma nova prévia em alguns minutos; se repetir, confira a SUSEP da corretora no site.",
+    ),
+    "susep_vazia": _item(
+        "excelsior",
+        "dado",
+        "SUSEP não encontrada",
+        "O site da Excelsior terminou a consulta da SUSEP e deixou o campo SUSEP vazio.",
+        "Confira se a SUSEP da corretora está ativa e vinculada ao CNPJ e gere uma nova prévia.",
+    ),
     "botao_inesperado": _item(
         "excelsior",
         "tecnico",
@@ -76,8 +91,8 @@ CATALOGO = {
         "excelsior",
         "tecnico",
         "Assessoria nome vazio",
-        "O nome da assessoria não apareceu no site.",
-        "Confira a tela da Excelsior e os seletores antes de repetir o preparo.",
+        "O nome da assessoria não apareceu no site em 2 min, em 3 tentativas (consulta lenta).",
+        "Gere uma nova prévia em alguns minutos; se repetir, confira o CNPJ da assessoria.",
     ),
     "sem_aceite": _item(
         "excelsior",

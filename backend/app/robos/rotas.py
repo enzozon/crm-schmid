@@ -326,7 +326,8 @@ def pedir(robo: str, db: DbDep, usuario: GestorDep, response: Response) -> Pedid
 def print_da_previa(
     id: UUID, n: Annotated[int, Path(ge=1, le=10)], db: DbDep, _usuario: GestorDep
 ) -> Response:
-    """Spec 024: o n-ésimo print da prévia (1 = primeira etapa); só o gestor, no tenant dele."""
+    """Spec 024: o n-ésimo print (1 = primeira etapa) da prévia ou da revisão manual (o último
+    é a tela da falha); só o gestor, no tenant dele, por 24 h."""
     prints = db.execute(text("SELECT cadastro_ler_prints(:id)"), {"id": id}).scalar_one()
     if not prints or n > len(prints):
         raise HTTPException(404, "Print indisponível")

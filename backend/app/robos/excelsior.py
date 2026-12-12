@@ -15,8 +15,16 @@ MIGRATION_DATABASE_URL), como a extração. Para cada execução 'preparar' na f
    app.robos.finalizar, que este mesmo processo roda para as execuções 'finalizar'
    confirmadas pelo gestor);
 6. grava a prévia (campos lidos de volta da página) e o hash imutável; expira em 24 h.
+   Grava também o tempo de cada passo, em ms e por tentativa (robo_execucoes.tempos), para
+   calibrar as esperas com o site real.
    Tira um print (viewport) de cada etapa preenchida e da tela final, antes de "Finalizar"
    (spec 024), em $CRM_RAIZ/robo-prints/<execução>/<n>.png; só os nomes vão para o banco.
+   Na falha final (revisão manual) guarda os prints já tirados e o da tela no momento da
+   falha ("falha"), para o gestor ver o porquê; valem 24 h, como os da prévia.
+
+O site faz consultas lentas (existe-cnpj, cartao-cnpj, susep-cnpj): o robô espera o estado
+final de cada uma (campo preenchido, "Aguardando consulta…" sumir), com teto, em vez de checar
+uma vez.
 
 O log leva só ids e situação: nunca dados do pedido.
 """
@@ -53,6 +61,7 @@ from app.robos.previa import (
     pasta_prints,
     pode_requisitar,
     previa_sha256,
+    raiz_estado,
     rastreador,
     validar_url,
 )
@@ -61,23 +70,40 @@ from app.settings import get_settings
 
 log = logging.getLogger(__name__)
 
-LEASE_SEGUNDOS = 300
-# 3 tentativas (até ~4 min cada no pior caso) + esperas de 10 s e 30 s; preparo duplicado não envia
-LEASE_PREPARAR_SEGUNDOS = 900
+# finalizar refaz as 3 etapas (até ~10 min com o site lento) antes da intenção de clique
+LEASE_SEGUNDOS = 900
+# 3 tentativas (até ~10 min cada no pior caso) + esperas de 10 s e 30 s; preparo duplicado não envia
+LEASE_PREPARAR_SEGUNDOS = 2400
 MAX_TENTATIVAS = 3
 VALIDADE_PREVIA = "24 hours"
-TIMEOUT_MS = 15_000
+TIMEOUT_MS = 15_000  # ações locais na página (preencher, clicar): não dependem de consulta externa
+ESPERA_PAGINA_MS = 60_000  # carregar a página do site
+# Cada consulta externa do site (existe-cnpj, cartao-cnpj, susep-cnpj), repassada pelo Playwright:
+# o route.fetch corta em 30 s por padrão e o site ficava preso em "Aguardando consulta SUSEP".
+ESPERA_CONSULTA_MS = 90_000
 ESPERA_NOME_MS = 45_000  # cartao-cnpj chegou a passar de 15 s em produção (11/12)
 ESPERA_NOME_TOTAL_MS = 120_000  # teto de todo o passo (1ª espera + redigitação), mesmo com spinner
 # existe-cnpj leva de 1 a 8 s; depois cartao-cnpj, outro existe-cnpj e susep-cnpj, e só então
 # o site vai sozinho para a etapa 2. Espera por condição concreta, nunca por "networkidle"
 # (Clarity e GA mandam /collect sem parar e a rede nunca fica ociosa).
-ESPERA_ETAPA2_MS = 60_000
+ESPERA_ETAPA2_MS = 120_000
 ESPERA_GRACA_MS = 3_000  # quanto esperar o avanço automático antes de clicar em "Próximo"
-# preparar não envia nada: falha transitória refaz a preparação inteira (nunca o finalizar)
+# etapa 2 aberta, o campo SUSEP mostra "Aguardando consulta SUSEP" até a consulta voltar (12/12)
+ESPERA_SUSEP_MS = 120_000
+ESPERA_PROXIMO_MS = 30_000  # a validação do site pode segurar "Próximo" por alguns segundos
+ESPERA_ETAPA3_MS = 30_000
+# preparar não envia nada: falha transitória refaz a preparação inteira (nunca o finalizar).
+# As consultas lentas do site também: às vezes a mesma preparação passa minutos depois (11/12).
 ESPERAS_RETENTATIVA = (10.0, 30.0)
-MOTIVOS_TRANSITORIOS = frozenset({"timeout", "site_fora", "segunda_etapa_nao_abriu"})
-PASTA_FALHAS = Path.home() / ".local/state/crm/robo-falhas"
+MOTIVOS_TRANSITORIOS = frozenset(
+    {
+        "timeout",
+        "site_fora",
+        "segunda_etapa_nao_abriu",
+        "susep_consulta_lenta",
+        "assessoria_nome_vazio",
+    }
+)
 RETENCAO_FALHAS_SEGUNDOS = 7 * 24 * 3600
 ESPECIALIDADE = re.compile(r"^esp_[a-z]+_\d+$")
 CONTATO = '[name="contatos[1][{}]"]'
@@ -191,15 +217,21 @@ def concluir(
     dados_sha256: bytes | None = None,
     config_versao: int | None = None,
     prints: list[str] | None = None,
+    tempos: list[dict[str, Any]] | None = None,
 ) -> bool:
-    """Grava o fim só se a lease ainda é deste worker; False = lease perdida (descarta)."""
+    """Grava o fim só se a lease ainda é deste worker; False = lease perdida (descarta).
+
+    prints ficam com a prévia ou com a revisão manual (o porquê da falha); nas outras, não.
+    """
     hash_previa = previa_sha256(dados_sha256, previa) if previa and dados_sha256 else None
+    com_prints = hash_previa is not None or situacao == "revisao_manual"
     with Session(engine) as s, s.begin():
         linha = s.execute(
             text(
                 "UPDATE robo_execucoes SET situacao = :s, motivo = :m, trava_dono = NULL,"
                 " trava_ate = NULL, concluido_em = now(), previa = CAST(:previa AS jsonb),"
                 " dados_sha256 = :dh, previa_sha256 = :ph, config_versao = :cv, prints = :pr,"
+                " tempos = CAST(:tempos AS jsonb),"
                 " expira_em = CASE WHEN CAST(:ph AS bytea) IS NULL THEN NULL"
                 f"   ELSE now() + interval '{VALIDADE_PREVIA}' END"
                 " WHERE id = :id AND trava_dono = :dono AND situacao = 'rodando'"
@@ -214,7 +246,8 @@ def concluir(
                 "dh": dados_sha256 if hash_previa else None,
                 "ph": hash_previa,
                 "cv": config_versao if hash_previa else None,
-                "pr": (prints or None) if hash_previa else None,
+                "pr": (prints or None) if com_prints else None,
+                "tempos": json.dumps(tempos) if tempos else None,
             },
         ).first()
     return linha is not None
@@ -305,10 +338,45 @@ def conferir_cadastro_novo(page: Page) -> None:
         raise Parada("revisao_manual", "modo_atualizar")
 
 
+def pasta_falhas() -> Path:
+    """$CRM_RAIZ/robo-falhas (em produção ~/.local/state/crm/robo-falhas, como antes)."""
+    return raiz_estado() / "robo-falhas"
+
+
+# SUSEP já consultada: campos dinâmicos criados e nada "Aguardando…" no valor do campo nem num
+# aviso no mesmo contêiner. O placeholder não conta: pode dizer "Aguardando…" para sempre.
+# Consulta terminada com o valor vazio = "vazia" (a SUSEP não devolveu número).
+ESTADO_SUSEP_JS = """() => {
+    const s = document.querySelector('#susep');
+    if (!s || !document.querySelector('#razaoSocial')) return 'campos';
+    const caixa = s.closest('label, .form-group, .mb-3') || s.parentElement || s;
+    const espera = /aguardando/i;
+    if (espera.test(s.value) || espera.test(caixa.innerText || '')) return 'susep';
+    return s.value.trim() ? 'pronta' : 'vazia';
+}"""
+
+
+def _esperar_susep(page: Page) -> None:
+    """Espera a consulta SUSEP da etapa 2 terminar antes de preencher (falha de 12/12)."""
+    terminou = f"['pronta', 'vazia'].includes(({ESTADO_SUSEP_JS})())"
+    try:
+        page.wait_for_function(terminou, timeout=ESPERA_SUSEP_MS)
+        if page.evaluate(ESTADO_SUSEP_JS) == "vazia":
+            # o campo pode nascer vazio por um instante antes do "Aguardando…": confirma
+            page.wait_for_function(f"({ESTADO_SUSEP_JS})() === 'pronta'", timeout=ESPERA_GRACA_MS)
+    except PlaywrightTimeout:
+        estado = page.evaluate(ESTADO_SUSEP_JS)
+        if estado == "susep":
+            raise Parada("revisao_manual", "susep_consulta_lenta") from None
+        if estado == "vazia":
+            raise Parada("revisao_manual", "susep_vazia") from None
+        raise Parada("revisao_manual", "segunda_etapa_nao_abriu") from None
+
+
 def _consultar_documento(page: Page, cnpj: str, foto: Fotografar) -> None:
     """Etapa 1: o documento decide o modo (D2); nada mais é preenchido antes disso."""
     with page.expect_response(
-        lambda r: urlparse(r.url).path.endswith("/api/existe-cnpj"), timeout=ESPERA_ETAPA2_MS
+        lambda r: urlparse(r.url).path.endswith("/api/existe-cnpj"), timeout=ESPERA_CONSULTA_MS
     ) as resposta:
         page.fill("#documento", cnpj)
         foto("documento")  # antes do Tab: com ele o site consulta e avança sozinho
@@ -324,8 +392,13 @@ def _consultar_documento(page: Page, cnpj: str, foto: Fotografar) -> None:
         raise Parada("ja_cadastrado", "ja_cadastrado")
     if existe is not False:
         raise Parada("revisao_manual", "modo_incerto")
-    # etapa 2 aberta ou título do modo atualizar: o que aparecer primeiro
-    alvo = page.locator("#razaoSocial").or_(page.get_by_role("heading", name="Atualize seus dados"))
+    # etapa 2 aberta (ativa, mesmo com a SUSEP ainda em consulta) ou título do modo atualizar: o
+    # que aparecer primeiro. :visible porque o .first pega o 1º do DOM, oculto ou não
+    alvo = (
+        page.locator("#step2:visible")
+        .or_(page.locator("#razaoSocial:visible"))
+        .or_(page.get_by_role("heading", name="Atualize seus dados"))
+    )
     # layout de 10/12: o site pode parar na etapa 1 com "Próximo" liberado, sem avançar sozinho.
     # Um prazo só para esperar, clicar e esperar a etapa 2.
     fim = time.monotonic() + ESPERA_ETAPA2_MS / 1000
@@ -334,20 +407,28 @@ def _consultar_documento(page: Page, cnpj: str, foto: Fotografar) -> None:
         # piso de 1 ms: timeout=0 no Playwright significa "sem limite"
         return max(1.0, (fim - time.monotonic()) * 1000)
 
-    proximo = page.locator("#btnProximo:enabled")
+    proximo = page.locator("#btnProximo:enabled:visible")
     try:
         try:  # curta espera: se o site avançar sozinho, não há nada a clicar
             alvo.first.wait_for(state="visible", timeout=min(ESPERA_GRACA_MS, resta()))
         except PlaywrightTimeout:
-            proximo.wait_for(state="visible", timeout=resta())
+            # site lento: ainda pode avançar sozinho; só clica se "Próximo" vier antes da etapa 2
+            alvo.or_(proximo).first.wait_for(state="visible", timeout=resta())
+        if not alvo.first.is_visible():
             if proximo.inner_text().strip().lower() != "próximo":
                 raise Parada("revisao_manual", "botao_inesperado") from None
-            try:
-                proximo.click(timeout=resta())
-            except PlaywrightTimeout:
-                raise Parada("revisao_manual", "proximo_nao_clicou") from None
-            alvo.first.wait_for(state="visible", timeout=resta())
+            # logo antes do clique: se o site avançou sozinho nesse meio-tempo, não clica (o
+            # "Próximo" da etapa 2 levaria à etapa 3 sem preencher nada)
+            if not alvo.first.is_visible():
+                try:
+                    proximo.click(timeout=resta())
+                except PlaywrightTimeout:
+                    raise Parada("revisao_manual", "proximo_nao_clicou") from None
+                alvo.first.wait_for(state="visible", timeout=resta())
     except PlaywrightTimeout:
+        # etapa 2 sem #step2 e com os campos ocultos até a SUSEP voltar: o motivo é a consulta
+        if page.evaluate(ESTADO_SUSEP_JS) == "susep":
+            raise Parada("revisao_manual", "susep_consulta_lenta") from None
         raise Parada("revisao_manual", "segunda_etapa_nao_abriu") from None
     conferir_cadastro_novo(page)
 
@@ -355,7 +436,7 @@ def _consultar_documento(page: Page, cnpj: str, foto: Fotografar) -> None:
 def _avancar(page: Page, motivo: str) -> None:
     """O site só libera "Próximo" com a etapa válida; desativado = faltou algum obrigatório."""
     try:
-        page.wait_for_selector("#btnProximo:enabled", state="visible", timeout=5_000)
+        page.wait_for_selector("#btnProximo:enabled", state="visible", timeout=ESPERA_PROXIMO_MS)
     except PlaywrightTimeout:
         raise Parada("revisao_manual", motivo) from None
     page.click("#btnProximo")
@@ -429,6 +510,7 @@ def preencher_pagina(
     # etapa 1: com o documento validado na SUSEP o site abre sessão e vai sozinho para a etapa 2
     # (goToStep(2) no cadastro.js); não há "Próximo" a clicar aqui
     _consultar_documento(page, p["cnpj"], foto)
+    _esperar_susep(page)
     try:
         page.wait_for_selector("#razaoSocial", state="visible")
     except PlaywrightTimeout:
@@ -494,7 +576,7 @@ def preencher_pagina(
 
     passo("fiscal_bancario")
     # etapa 3: PIS/INSS e dependentes são só de CPF; visíveis = o site tratou como CPF
-    page.wait_for_selector("#simplesNacionalSim", state="visible")
+    page.wait_for_selector("#simplesNacionalSim", state="visible", timeout=ESPERA_ETAPA3_MS)
     if page.is_visible("#pis_inss") or page.is_visible("#dependenteNao"):
         raise Parada("revisao_manual", "modo_cpf")
     if p.get("simples") is True:
@@ -508,6 +590,10 @@ def preencher_pagina(
         codigo = str(b["banco_codigo"]).zfill(3)
         page.fill("#banco", codigo)
         item = page.locator(".autocomplete-item", has_text=re.compile(rf"^{codigo} "))
+        try:  # a lista do autocomplete pode chegar depois do fill: espera, não checa uma vez
+            item.first.wait_for(state="visible")
+        except PlaywrightTimeout:
+            raise Parada("revisao_manual", "banco_nao_encontrado") from None
         if item.count() != 1:
             raise Parada("revisao_manual", "banco_nao_encontrado")
         item.click()
@@ -643,6 +729,40 @@ _EXECUCAO: ContextVar[uuid.UUID | None] = ContextVar("robo_execucao", default=No
 _FALHAS: ContextVar[list[Falha] | None] = ContextVar("robo_falhas", default=None)
 # nomes das etapas já fotografadas nesta execução (o PNG n é o n-ésimo nome)
 _PRINTS: ContextVar[list[str] | None] = ContextVar("robo_prints", default=None)
+# tempo de cada passo, por tentativa, para calibrar as esperas com o site real
+_TEMPOS: ContextVar[list[dict[str, Any]] | None] = ContextVar("robo_tempos", default=None)
+
+
+class Cronometro(list[str]):
+    """Lista de passos (a de preencher_pagina) que anota quando cada um começou."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.inicios: list[float] = []
+
+    def append(self, nome: str) -> None:
+        super().append(nome)
+        self.inicios.append(time.monotonic())
+
+    def tempos_ms(self, fim: float) -> list[dict[str, Any]]:
+        """[{passo, ms}]: cada passo dura até o começo do seguinte; o último, até `fim`."""
+        limites = [*self.inicios[1:], fim]
+        return [
+            {"passo": nome, "ms": round((ate - de) * 1000)}
+            for nome, de, ate in zip(self, self.inicios, limites, strict=True)
+        ]
+
+
+def _anotar_tempos(passos: Cronometro, motivo: str | None) -> None:
+    tempos = _TEMPOS.get()
+    if tempos is not None:
+        tempos.append(
+            {
+                "tentativa": len(tempos) + 1,
+                "motivo": motivo,
+                "passos": passos.tempos_ms(time.monotonic()),
+            }
+        )
 
 
 def guardar_print(nome: str, png: bytes) -> None:
@@ -706,13 +826,17 @@ def repassar_consulta(route: Route) -> None:
 
     No WSL (rede "mirrored") o Chromium aborta requisições em voo com net::ERR_NETWORK_CHANGED;
     reproduzido em 10/12 em todas as tentativas, sempre nas consultas de CNPJ.
+    Uma consulta lenta não é erro de rede: todas as tentativas cabem em ESPERA_CONSULTA_MS (o
+    padrão do route.fetch, 30 s, cortava a consulta SUSEP e o site ficava "Aguardando consulta").
     """
+    fim = time.monotonic() + ESPERA_CONSULTA_MS / 1000
     for tentativa in range(1, TENTATIVAS_CONSULTA + 1):
+        resta = (fim - time.monotonic()) * 1000
         try:
-            route.fulfill(response=route.fetch())
+            route.fulfill(response=route.fetch(timeout=max(1.0, resta)))
             return
         except PlaywrightError:
-            if tentativa == TENTATIVAS_CONSULTA:
+            if tentativa == TENTATIVAS_CONSULTA or fim - time.monotonic() < 2:
                 route.abort()
                 return
             time.sleep(2)
@@ -744,7 +868,7 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
                 page = contexto.new_page()
                 reiniciar_prints()  # nova tentativa: os prints da anterior não valem
                 falha_de_rede = False
-                passos: list[str] = []
+                passos = Cronometro()
 
                 def registrar_falha(request: Request) -> None:
                     nonlocal falha_de_rede
@@ -759,7 +883,7 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
                 )
                 try:
                     passos.append("abrir")
-                    resposta = page.goto(url)
+                    resposta = page.goto(url, timeout=ESPERA_PAGINA_MS)
                     if resposta and resposta.status >= 500:
                         raise Parada("revisao_manual", "site_fora")
                     try:
@@ -776,14 +900,17 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
                         raise
                     if falha_de_rede:
                         raise Parada("revisao_manual", "site_fora")
+                    _anotar_tempos(passos, None)
                     return previa
                 except (Parada, PlaywrightError) as erro:
                     motivo = _motivo(erro)
+                    _anotar_tempos(passos, motivo)
                     situacao = erro.situacao if isinstance(erro, Parada) else "revisao_manual"
                     # falha final: esgotou as tentativas ou não é transitória (ja_cadastrado não)
                     if situacao == "revisao_manual" and (
                         ultima or motivo not in MOTIVOS_TRANSITORIOS
                     ):
+                        _print_da_falha(page)
                         guardar_retrato(page, snap, passos[-1], motivo, erro)
                         _guardar_falha(page, contexto, passos[-1], motivo)
                     raise
@@ -797,11 +924,21 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
     return preencher
 
 
+def _print_da_falha(page: Page) -> None:
+    """Print (viewport) da tela no momento da falha final, junto dos já tirados (spec 024)."""
+    try:
+        png = page.screenshot()
+    except PlaywrightError as erro:
+        log.warning("robô %s: print da falha não salvo (%s)", _EXECUCAO.get(), type(erro).__name__)
+        return
+    guardar_print("falha", png)
+
+
 def _guardar_falha(page: Page, contexto: Any, passo: str, motivo: str | None) -> None:
     """Trace + screenshot da falha final; o log leva só o caminho, o passo e o motivo."""
     execucao = _EXECUCAO.get()
     try:
-        pasta = pasta_da_falha(PASTA_FALHAS, str(execucao or uuid.uuid4()))
+        pasta = pasta_da_falha(pasta_falhas(), str(execucao or uuid.uuid4()))
         page.screenshot(path=str(pasta / "tela.png"), full_page=True)
         contexto.tracing.stop(path=str(pasta / "trace.zip"))
     except (OSError, PlaywrightError) as erro:
@@ -826,6 +963,8 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
     marca_falhas = _FALHAS.set(falhas)
     prints: list[str] = []
     marca_prints = _PRINTS.set(prints)
+    tempos: list[dict[str, Any]] = []
+    marca_tempos = _TEMPOS.set(tempos)
     try:
         if canario_falhou(engine, execucao.tenant_id):
             raise Parada("bloqueado", "canario_falhou")
@@ -841,7 +980,10 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
         _EXECUCAO.reset(marca)
         _FALHAS.reset(marca_falhas)
         _PRINTS.reset(marca_prints)
-    if not previa:  # sem prévia (None ou []), nada a conferir: prints parciais saem já
+        _TEMPOS.reset(marca_tempos)
+    # sem prévia (None ou []) os prints só ficam na revisão manual, para o gestor ver o porquê
+    if not previa and situacao != "revisao_manual":
+        prints.clear()
         shutil.rmtree(pasta_prints(execucao.id), ignore_errors=True)
     ok = concluir(
         engine,
@@ -853,6 +995,7 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
         dados_sha256 if previa else None,
         snap["config"]["versao"] if previa else None,
         prints,
+        tempos,
     )
     if not ok:
         log.warning("robô %s: lease perdida, resultado descartado", execucao.id)
@@ -860,6 +1003,8 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
     if previa is None:
         diagnosticar_falhas(engine, execucao.id, falhas)
     log.info("robô %s: %s", execucao.id, situacao if motivo is None else f"{situacao} ({motivo})")
+    if tempos:  # só nomes de passo e ms: nada do pedido
+        log.info("robô %s: tempos %s", execucao.id, json.dumps(tempos))
     return situacao
 
 
@@ -883,7 +1028,7 @@ def main(argv: list[str] | None = None) -> int:
     except UrlRecusada as erro:
         print(f"EXCELSIOR_URL recusada: {erro}", file=sys.stderr)
         return 2
-    limpar_falhas(PASTA_FALHAS)  # retenção de 7 dias vale mesmo sem falha nova
+    limpar_falhas(pasta_falhas())  # retenção de 7 dias vale mesmo sem falha nova
     limpar_prints()
     engine = create_engine(sqlalchemy_url(settings.migration_database_url), hide_parameters=True)
     try:

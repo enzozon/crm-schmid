@@ -3,16 +3,27 @@ import { ModalDialog } from '../../components/ModalDialog';
 import { lerPrint } from './api';
 
 // Spec 024: prints que o robô tirou da página da Excelsior já preenchida, para conferir
-// junto da tabela antes de "Confirmar envio".
+// junto da tabela antes de "Confirmar envio"; na revisão manual, os da falha.
 const ROTULO: Record<string, string> = {
   documento: 'Documento',
   empresa: 'Empresa e contatos',
   fiscal_bancario: 'Fiscal e bancário',
   final: 'Tela final, antes de "Finalizar"',
+  falha: 'Tela no momento da falha',
 };
 
 // Montado com key={execucaoId}: outra execução recomeça do zero.
-export function PrintsPrevia({ execucaoId, prints }: { execucaoId: string; prints: string[] }) {
+export function PrintsPrevia({
+  execucaoId,
+  prints,
+  titulo = 'Prints da página da Excelsior já preenchida (clique para ampliar)',
+  rotuloSecao = 'Prints da prévia',
+}: {
+  execucaoId: string;
+  prints: string[];
+  titulo?: string;
+  rotuloSecao?: string;
+}) {
   const [urls, setUrls] = useState<(string | null | undefined)[]>([]);
   const [aberto, setAberto] = useState<number | null>(null);
   const total = prints.length;
@@ -51,8 +62,8 @@ export function PrintsPrevia({ execucaoId, prints }: { execucaoId: string; print
   const urlAberta = aberto === null ? null : urls[aberto];
 
   return (
-    <section aria-label="Prints da prévia">
-      <p className="cad-sub">Prints da página da Excelsior já preenchida (clique para ampliar)</p>
+    <section aria-label={rotuloSecao}>
+      <p className="cad-sub">{titulo}</p>
       <ul className="cad-prints">
         {prints.map((nome, i) => (
           <li key={`${i}-${nome}`}>

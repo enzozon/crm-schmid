@@ -1168,7 +1168,8 @@ export interface paths {
         };
         /**
          * Print Da Previa
-         * @description Spec 024: o n-ésimo print da prévia (1 = primeira etapa); só o gestor, no tenant dele.
+         * @description Spec 024: o n-ésimo print (1 = primeira etapa) da prévia ou da revisão manual (o último
+         *     é a tela da falha); só o gestor, no tenant dele, por 24 h.
          */
         get: operations["print_da_previa_robos_execucoes__id__prints__n__get"];
         put?: never;
@@ -4791,9 +4792,11 @@ export interface components {
             concluido_em: string | null;
             /**
              * Prints
-             * @description Etapas fotografadas (spec 024), só para o gestor; o print n (1..) sai em GET /robos/execucoes/{id}/prints/{n}
+             * @description Etapas fotografadas (spec 024), só para o gestor, da prévia ou da revisão manual (o último, 'falha', é a tela no momento da falha); o print n (1..) sai em GET /robos/execucoes/{id}/prints/{n}
              */
             prints?: string[] | null;
+            /** @description Explicação da IA para a revisão manual (spec 022), se houver */
+            diagnostico?: components["schemas"]["Diagnostico"] | null;
         };
         /**
          * ExtracaoIA

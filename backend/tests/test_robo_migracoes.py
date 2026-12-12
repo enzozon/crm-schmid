@@ -55,3 +55,38 @@ def test_downgrade_ate_0028_devolve_funcoes_e_auditoria(
         sobe = _alembic("upgrade", "head")
         assert sobe.returncode == 0, sobe.stderr
     assert _estado(owner_engine) == (funcoes_head, acao_head)
+
+
+LER_PRINTS = "SELECT pg_get_functiondef(to_regprocedure('cadastro_ler_prints(uuid)'))"
+
+
+def test_0051_prints_da_revisao_manual_sobe_e_desce(owner_engine: Engine) -> None:
+    def corpo() -> str:
+        with owner_engine.connect() as conn:
+            return str(conn.execute(text(LER_PRINTS)).scalar_one())
+
+    def tem_tempos() -> bool:
+        with owner_engine.connect() as conn:
+            return bool(
+                conn.execute(
+                    text(
+                        "SELECT count(*) FROM information_schema.columns"
+                        " WHERE table_name = 'robo_execucoes' AND column_name = 'tempos'"
+                    )
+                ).scalar_one()
+            )
+
+    head = corpo()
+    assert "revisao_manual" in head and "24 hours" in head and tem_tempos()
+    try:
+        assert _alembic("downgrade", "0050").returncode == 0
+        desceu = corpo()
+        assert "revisao_manual" not in desceu and not tem_tempos()
+        # a 0050 recriada do zero define a mesma função que a descida da 0051 devolve
+        assert _alembic("downgrade", "0049").returncode == 0
+        assert _alembic("upgrade", "0050").returncode == 0
+        assert corpo() == desceu
+    finally:
+        sobe = _alembic("upgrade", "head")
+        assert sobe.returncode == 0, sobe.stderr
+    assert corpo() == head and tem_tempos()
