@@ -84,6 +84,10 @@ class Falsa(ThreadingHTTPServer):
     # layout de 10/12: o site para na etapa 1 e só abre a 2 no "Próximo"
     etapa1_manual: bool | str  # True ou "desativado"
     rotulo_botao: str
+    # 12/12: quantas consultas SUSEP da etapa 1 deixam a página travada (sem consulta no ar)
+    travas: int
+    cadastra_na_trava: bool  # a página travada recarrega e o existe-cnpj passa a dizer "sim"
+    atraso_susep1: float  # segundos da consulta SUSEP da etapa 1 no ar (consulta lenta)
 
 
 class Manipulador(SimpleHTTPRequestHandler):
@@ -127,9 +131,15 @@ class Manipulador(SimpleHTTPRequestHandler):
             time.sleep(self.server.atraso_susep)
             resposta = {"susep": self.server.susep_numero}
         elif rota == "susep-cnpj":
+            time.sleep(self.server.atraso_susep1)
+            travou = self.server.travas > 0
+            if travou:
+                self.server.travas -= 1
+                if self.server.cadastra_na_trava:
+                    self.server.cadastrados.add(cnpj)
             resposta = {
                 "susep": "FICT-0001",
-                "invalido": self.server.susep_invalida,
+                "invalido": self.server.susep_invalida or travou,
                 "manual": self.server.etapa1_manual,
                 "rotulo": self.server.rotulo_botao,
                 "avanca": self.server.avanca_sozinho,
@@ -157,6 +167,7 @@ def falsa() -> Iterator[Falsa]:
     servidor.cenario = "sucesso"
     servidor.susep_invalida = False
     servidor.etapa1_manual, servidor.rotulo_botao = False, ""
+    servidor.travas, servidor.cadastra_na_trava, servidor.atraso_susep1 = 0, False, 0.0
     fio = threading.Thread(target=servidor.serve_forever, daemon=True)
     fio.start()
     yield servidor
@@ -514,6 +525,101 @@ def test_sem_etapa2_automatica_vai_para_revisao(
     assert execucao(owner_engine)["motivo"] == "segunda_etapa_nao_abriu"
     # transitória: a preparação inteira foi refeita 3 vezes
     assert falsa.chamadas.count("existe-cnpj") >= 3
+
+
+def _passos(tentativa: dict[str, Any]) -> list[str]:
+    return [t["passo"] for t in tentativa["passos"]]
+
+
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
+def test_etapa1_travada_sem_consulta_recarrega_e_passa(
+    disparado: str,
+    falsa: Falsa,
+    owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    sem_espera: Path,
+) -> None:
+    # 12/12: sem consulta no ar e sem etapa 2, o robô não espera o teto (120 s) para recarregar
+    monkeypatch.setattr(robo, "ESPERA_TRAVADA_MS", 1000)
+    falsa.travas = 1
+    inicio = time.monotonic()
+    assert rodar_navegador(owner_engine, falsa) == "previa_pronta"
+    assert time.monotonic() - inicio < 30
+    assert falsa.chamadas.count("existe-cnpj") == 2  # documento redigitado depois da recarga
+    linha = execucao(owner_engine)
+    (tentativa,) = linha["tempos"]
+    assert _passos(tentativa)[:5] == ["abrir", "documento", "recarregar", "documento", "empresa"]
+    # o print da recarga fica só no disco; os do banco são os de sempre
+    assert linha["prints"] == ["documento", "empresa", "fiscal_bancario", "final"]
+    pasta = sem_espera / str(linha["id"])
+    assert (pasta / "tentativa-1-recarga.png").read_bytes().startswith(PNG_MAGICO)
+    assert "submit" not in falsa.chamadas
+
+
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
+def test_etapa1_com_consulta_lenta_no_ar_nao_recarrega(
+    disparado: str, falsa: Falsa, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(robo, "ESPERA_TRAVADA_MS", 1000)
+    falsa.atraso_susep1 = 4.0  # consulta no ar bem além do tempo de travada
+    assert rodar_navegador(owner_engine, falsa) == "previa_pronta"
+    assert falsa.chamadas.count("existe-cnpj") == 1
+    (tentativa,) = execucao(owner_engine)["tempos"]
+    assert "recarregar" not in _passos(tentativa)
+
+
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
+def test_etapa1_travada_de_novo_apos_a_recarga_refaz_a_preparacao(
+    disparado: str,
+    falsa: Falsa,
+    owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    sem_espera: Path,
+) -> None:
+    monkeypatch.setattr(robo, "ESPERA_TRAVADA_MS", 1000)
+    falsa.travas = 2  # trava antes e depois da recarga; a 2ª tentativa passa
+    assert rodar_navegador(owner_engine, falsa) == "previa_pronta"
+    linha = execucao(owner_engine)
+    primeira, segunda = linha["tempos"]
+    assert primeira["motivo"] == "segunda_etapa_nao_abriu"
+    assert _passos(primeira).count("recarregar") == 1  # no máximo 1 recarga por tentativa
+    assert "recarregar" not in _passos(segunda) and segunda["motivo"] is None
+    assert falsa.chamadas.count("existe-cnpj") == 3
+    # falha da tentativa refeita: print só no disco, com o número da tentativa
+    pasta = sem_espera / str(linha["id"])
+    assert sorted(a.name for a in pasta.glob("tentativa-*")) == [
+        "tentativa-1-falha.png",
+        "tentativa-1-recarga.png",
+    ]
+
+
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
+def test_etapa1_travada_sempre_vai_para_revisao(
+    disparado: str, falsa: Falsa, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(robo, "ESPERA_TRAVADA_MS", 1000)
+    falsa.travas = 99
+    assert rodar_navegador(owner_engine, falsa) == "revisao_manual"
+    linha = execucao(owner_engine)
+    assert linha["motivo"] == "segunda_etapa_nao_abriu"
+    assert [_passos(t).count("recarregar") for t in linha["tempos"]] == [1, 1, 1]
+    assert falsa.chamadas.count("existe-cnpj") == 6
+
+
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
+def test_etapa1_recarga_reconfere_o_modo(
+    disparado: str, falsa: Falsa, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(robo, "ESPERA_TRAVADA_MS", 1000)
+    falsa.travas, falsa.cadastra_na_trava = 1, True
+    assert rodar_navegador(owner_engine, falsa) == "ja_cadastrado"
+    assert execucao(owner_engine)["motivo"] == "ja_cadastrado"
+    assert falsa.chamadas.count("existe-cnpj") == 2 and "submit" not in falsa.chamadas
 
 
 @pytest.mark.navegador
