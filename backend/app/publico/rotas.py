@@ -392,7 +392,11 @@ def _listar(db: Session, token_hash: bytes) -> list[DocumentoRecebido]:
             text("SELECT id, tipo, tamanho FROM publico_listar_documentos(:h)"), {"h": token_hash}
         ).all()
         db.rollback()
-    return [DocumentoRecebido(id=str(i), tipo=t, tamanho=n) for i, t, n in linhas]
+    return [
+        DocumentoRecebido(id=str(i), tipo=t, tamanho=n)
+        for i, t, n in linhas
+        if t not in DOCUMENTOS_REMOVIDOS
+    ]
 
 
 @router.get("/documentos", responses={403: {}, 422: {}})
@@ -429,7 +433,7 @@ async def remover_documento(request: Request, db: SessaoPublico, documento: uuid
     chave = await run_in_threadpool(_remover, db, hash_token(token), documento)
     try:
         docs.caminho_da_chave(chave).unlink(missing_ok=True)
-    except OSError:
+    except (OSError, ValueError):
         # linha já apagada e commitada: o arquivo órfão não pode virar 500
         _log.warning("falha ao apagar arquivo do documento %s", documento)
 
