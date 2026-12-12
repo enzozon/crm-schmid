@@ -16,10 +16,12 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import fcntl
 import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import time
 import urllib.request
@@ -27,11 +29,21 @@ from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from datetime import date
 from pathlib import Path
+from typing import IO
+from urllib.parse import urlparse
 
-from playwright.async_api import FloatRect, Frame, Page, Playwright, async_playwright
+from playwright.async_api import (
+    BrowserContext,
+    FloatRect,
+    Frame,
+    Page,
+    Playwright,
+    async_playwright,
+)
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
-CDP = os.environ.get("CRM_BRADESCO_CDP", "http://127.0.0.1:9223")
+PORTA_DEDICADA = 9223  # Chrome só dos robôs (perfil chrome-bradesco)
+CDP = os.environ.get("CRM_BRADESCO_CDP", f"http://127.0.0.1:{PORTA_DEDICADA}")
 DL_WIN = os.environ.get("CRM_BRADESCO_DL_WIN", r"C:\Users\user\Downloads\crm-bradesco")
 DL = Path(os.environ.get("CRM_BRADESCO_DL", "/mnt/c/Users/user/Downloads/crm-bradesco"))
 # código da empresa no Prêmio Aceito (fica no ~/.config/crm/bradesco.env, fora do git)
@@ -255,7 +267,8 @@ def garantir_chrome() -> None:
     comando = (
         '$perfil = Join-Path $env:LOCALAPPDATA "chrome-bradesco"; '
         'Start-Process chrome -ArgumentList "--user-data-dir=`"$perfil`"",'
-        "'--remote-debugging-port=9223'"
+        f"'--remote-debugging-port={PORTA_DEDICADA}','--no-first-run',"
+        "'--disable-features=ChromeWhatsNewUI','about:blank'"
     )
     subprocess.run(
         ["powershell.exe", "-NoProfile", "-Command", comando],
@@ -394,6 +407,58 @@ async def escolher_vinculo(pg: Page) -> None:
     await pg.wait_for_timeout(4000)
 
 
+# Abas (t278): tudo que o robô abre é fechado ao fim, inclusive popups. Se não sobrar nenhuma,
+# fica uma about:blank de âncora: fechar a última fecha o Chrome e derruba o CDP e a sessão.
+def vigiar(pg: Page, abas: list[Page]) -> None:
+    abas.append(pg)
+    pg.on("popup", lambda nova: vigiar(nova, abas))
+
+
+async def fechar_abas(contexto: BrowserContext, abas: list[Page]) -> None:
+    with suppress(Exception):
+        if all(aba in abas for aba in contexto.pages):
+            await contexto.new_page()
+    for aba in abas:
+        with suppress(Exception):  # aba já fechada não esconde o erro original
+            await aba.close()
+
+
+# login do NetIQ/SSO (o host não está no código, então vale o URL): o usuário pode estar digitando
+LOGIN = re.compile(r"nidp|netiq|login|logon|(?<![a-z])sso(?![a-z])", re.IGNORECASE)
+
+
+def travar() -> IO[str]:
+    """Trava própria (a do bradesco.sh não cobre quem roda o coletor direto): sem ela a faxina
+    fecharia abas de outro coletor. Vale até o processo sair."""
+    FALHAS.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    trava = (FALHAS.parent / "bradesco-coletor.trava").open("w")
+    try:
+        fcntl.flock(trava, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        trava.close()
+        raise RuntimeError("outro coletor do Bradesco em andamento") from None
+    return trava
+
+
+def orfa(url: str) -> bool:
+    """Sobra de execução anterior: toda aba da instância dedicada (porta 9223), de qualquer site.
+
+    Exceções: aba em URL de login e, com a sessão caída, a aba do portal (usuário logando).
+    """
+    if (
+        urlparse(CDP).port != PORTA_DEDICADA
+    ):  # outro Chrome (talvez o pessoal): não toca
+        return False
+    partes = urlparse(url)
+    host = partes.hostname or ""
+    if LOGIN.search(host + partes.path):
+        return False
+    portal = host == "bradescoseguros.com.br" or host.endswith(
+        ".bradescoseguros.com.br"
+    )
+    return not (portal and SO_CONFERIR)
+
+
 async def _sem_modal(pg: Page) -> None:
     await pg.evaluate(
         "document.querySelectorAll('.modal,.modal-backdrop').forEach(e=>e.remove())"
@@ -450,7 +515,9 @@ async def mapa(pg: Page) -> dict[str, str]:
     # o viewport emulado (1600×1000, do premio_aceito) escala o iframe do Power BI e o
     # "Mais opções" da tabela não abre: o Mapa roda numa aba do tamanho real da janela
     pg2 = await pg.context.new_page()
+    abas: list[Page] = []
     try:
+        vigiar(pg2, abas)
         return await _mapa(pg2)
     except MapaSemDados:
         raise
@@ -460,8 +527,7 @@ async def mapa(pg: Page) -> dict[str, str]:
         await guardar_pagina(pg2)
         raise
     finally:
-        with suppress(Exception):  # aba já fechada não esconde o erro original
-            await pg2.close()
+        await fechar_abas(pg.context, abas)
 
 
 async def _abrir_exportar(
@@ -662,9 +728,7 @@ def competencias_padrao(hoje: date) -> list[date]:
     return [anterior, hoje.replace(day=1)]
 
 
-async def _na_aba[T](
-    p: Playwright, acao: Callable[[Page], Awaitable[T]], login_aberto: bool = True
-) -> T:
+async def _na_aba[T](p: Playwright, acao: Callable[[Page], Awaitable[T]]) -> T:
     """Conecta de novo a cada tentativa: aba ou conexão fechada não contamina a próxima."""
     garantir_chrome()
     navegador = await p.chromium.connect_over_cdp(CDP)
@@ -673,17 +737,17 @@ async def _na_aba[T](
         "Browser.setDownloadBehavior",
         {"behavior": "allow", "downloadPath": DL_WIN, "eventsEnabled": True},
     )
-    pg = await navegador.contexts[0].new_page()
-    manter_aberta = False
+    contexto = navegador.contexts[0]
+    pg = await contexto.new_page()
+    abas: list[Page] = []
     try:
+        vigiar(pg, abas)
+        # só um coletor roda por vez (travar() no main): essas abas não estão em uso
+        await fechar_abas(
+            contexto, [a for a in contexto.pages if a is not pg and orfa(a.url)]
+        )
         await pg.set_viewport_size({"width": 1600, "height": 1000})
-        try:
-            await garantir_login(pg)
-        except PrecisaLogin:
-            manter_aberta = (
-                login_aberto  # a tela de login/2FA fica aberta para o usuário
-            )
-            raise
+        await garantir_login(pg)
         try:
             return await acao(pg)
         except Exception as erro:
@@ -691,9 +755,7 @@ async def _na_aba[T](
                 await guardar_pagina(pg)
             raise
     finally:
-        if not manter_aberta:
-            with suppress(Exception):  # aba já fechada não esconde o erro original
-                await pg.close()  # fecha só a aba que abriu
+        await fechar_abas(contexto, abas)
 
 
 async def coletar(fontes: set[str], tentativas: dict[str, int]) -> dict[str, object]:
@@ -733,8 +795,22 @@ async def manter() -> dict[str, object]:
         return None
 
     async with async_playwright() as p:
-        await _na_aba(p, nada, login_aberto=False)  # a cada 10 min: não acumula abas
+        await _na_aba(p, nada)
     return {"situacao": "ok", "arquivos": [], "erro": None}
+
+
+async def interrompivel[T](execucao: Awaitable[T]) -> T:
+    """SIGTERM (systemd stop) cancela a tarefa: os finally fecham as abas antes de sair."""
+    tarefa = asyncio.current_task()
+    assert tarefa
+    loop = asyncio.get_running_loop()
+
+    def parar() -> None:  # o 2º SIGTERM mata na hora se a limpeza travar
+        loop.remove_signal_handler(signal.SIGTERM)
+        tarefa.cancel()
+
+    loop.add_signal_handler(signal.SIGTERM, parar)
+    return await execucao
 
 
 def main() -> int:
@@ -748,13 +824,19 @@ def main() -> int:
     try:
         global SO_CONFERIR
         SO_CONFERIR = args.so_conferir
-        if args.manter:
-            resultado = asyncio.run(manter())
-        else:
-            resultado = asyncio.run(coletar(set(args.fontes.split(",")), tentativas))
+        with travar():
+            if args.manter:
+                resultado = asyncio.run(interrompivel(manter()))
+            else:
+                fontes = set(args.fontes.split(","))
+                resultado = asyncio.run(interrompivel(coletar(fontes, tentativas)))
     except PrecisaLogin as erro:
         resultado = {"situacao": "precisa_login", "arquivos": [], "erro": None}
         resultado["motivo"] = erro.motivo
+    except (
+        asyncio.CancelledError
+    ):  # SIGTERM; "erro" é a situação que o bradesco.sh aceita
+        resultado = {"situacao": "erro", "arquivos": [], "erro": "interrompido"}
     except Exception as erro:  # o wrapper registra a falha na coleta
         resultado = {"situacao": "erro", "arquivos": [], "erro": str(erro)[:300]}
         resultado["passo"] = next(reversed(tentativas), "coletor")
