@@ -925,10 +925,37 @@ def test_faxina_fecha_toda_aba_da_instancia_dedicada(
     monkeypatch.setattr(bc, "garantir_login", nada)
     rodar(bc._na_aba(p, nada))
     assert all(a.fechada for a in demais)
-    assert (
-        portal.fechada is not so_conferir
-    )  # sessão caída: o usuário pode estar logando
-    assert len(p.pages) == 1  # a âncora, ou a aba do portal
+    assert portal.fechada  # sessão ok: é sobra, mesmo no --so-conferir
+    assert len(p.pages) == 1  # a âncora
+
+
+@pytest.mark.parametrize("so_conferir", [False, True])
+@pytest.mark.parametrize("sessao_ok", [True, False])
+def test_faxina_so_poupa_login_com_a_sessao_caida(
+    monkeypatch: pytest.MonkeyPatch, sessao_ok: bool, so_conferir: bool
+) -> None:
+    async def nada(_pg: Any) -> None:
+        pass
+
+    async def login(_pg: Any) -> None:
+        if not sessao_ok:
+            raise bc.PrecisaLogin("desconhecido")
+
+    p = PlaywrightFalso()
+    tela = aba_em("https://login.exemplo.invalid/nidp/idff/sso")
+    guias = [aba_em("chrome://newtab/"), aba_em("chrome://new-tab-page/")]
+    p.outras = [tela, *guias]
+    monkeypatch.setattr(bc, "SO_CONFERIR", so_conferir)
+    monkeypatch.setattr(bc, "garantir_chrome", lambda: None)
+    monkeypatch.setattr(bc, "garantir_login", login)
+    if sessao_ok:
+        rodar(bc._na_aba(p, nada))
+    else:
+        with pytest.raises(bc.PrecisaLogin):
+            rodar(bc._na_aba(p, nada))
+    assert all(a.fechada for a in guias)
+    assert tela.fechada is sessao_ok
+    assert len(p.pages) == 1  # a âncora, ou a tela de login
 
 
 def test_faxina_nao_toca_em_chrome_fora_da_porta_dedicada(
