@@ -439,3 +439,53 @@ def test_falha_da_coleta_bradesco_grava_diagnostico(
     detalhe = interno(equipe["gestor"]).get(f"/robos/erros/coleta/{coleta}").json()
     assert detalhe["passo"] == "mapa" and detalhe["diagnostico"]["causa"] == "layout_mudou"
     assert interno(equipe["gestor_t2"]).get(f"/robos/erros/coleta/{coleta}").status_code == 404
+
+
+def _coleta(owner_engine: Engine, tenant: Any, situacao: str, minutos: int) -> None:
+    sql = (
+        "INSERT INTO coletas_bradesco (tenant_id, situacao, criado_em, concluido_em) VALUES "
+        "(:t, :s, now() - make_interval(mins => :m), now() - make_interval(mins => :m - 1))"
+    )
+    with owner_engine.begin() as conn:
+        conn.execute(text(sql), {"t": tenant, "s": situacao, "m": minutos})
+
+
+def _avisos_antigos(owner_engine: Engine, minutos: int) -> None:
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE robo_avisos SET enviado_em = now() - make_interval(mins => :m)"),
+            {"m": minutos},
+        )
+
+
+def test_bradesco_avisa_uma_vez_por_queda_e_quando_volta(
+    equipe: dict[str, Pessoa], owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tenant_id = equipe["gestor"].tenant
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:token-ficticio")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "-100")
+    cliente = _telegram()
+
+    # duas falhas seguidas: 1 aviso, mesmo depois da janela de 60 min
+    _coleta(owner_engine, tenant_id, "erro", 20)
+    assert avisos.verificar(owner_engine, cliente) == 1
+    _coleta(owner_engine, tenant_id, "erro", 12)
+    assert avisos.verificar(owner_engine, cliente) == 0
+    _avisos_antigos(owner_engine, 90)
+    assert avisos.verificar(owner_engine, cliente) == 0
+
+    # sucesso depois da queda: 1 aviso de volta, só uma vez
+    _coleta(owner_engine, tenant_id, "concluida", 8)
+    assert avisos.verificar(owner_engine, cliente) == 1
+    assert avisos.verificar(owner_engine, cliente) == 0
+    textos = [json.loads(p.content)["text"] for p in cliente.pedidos]  # type: ignore[attr-defined]
+    assert [t.splitlines()[0] for t in textos] == [
+        "Robô Bradesco: falhou.",
+        "Robô Bradesco: a coleta voltou a funcionar.",
+    ]
+
+    # nova queda depois da volta: avisa de novo
+    _avisos_antigos(owner_engine, 10)
+    _coleta(owner_engine, tenant_id, "erro", 4)
+    assert avisos.verificar(owner_engine, cliente) == 1
+    assert avisos.verificar(owner_engine, cliente) == 0

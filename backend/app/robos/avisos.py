@@ -2,6 +2,7 @@
 
 Motivos: falha final de robô, canário falhando, precisa_login há mais de 15 min e envio
 indeterminado. No máximo 1 aviso por (tenant, robô, motivo) a cada 60 min (robo_avisos).
+Bradesco: 1 aviso por queda (até a próxima coleta concluída) e 1 aviso "voltou" quando ela vier.
 O texto leva só o robô, o motivo, o título do catálogo e o link do CRM: nunca dados pessoais.
 Sem TELEGRAM_BOT_TOKEN ou TELEGRAM_CHAT_ID no ambiente, não faz nada.
 
@@ -29,6 +30,7 @@ MOTIVOS = {
     "canario_falhando": "canário falhando",
     "precisa_login": "precisa de login há mais de 15 min",
     "envio_indeterminado": "envio indeterminado",
+    "voltou": "a coleta voltou a funcionar",
 }
 
 RECENTES = text("""
@@ -46,8 +48,11 @@ RECENTES = text("""
      WHERE situacao = 'falha' AND executado_em > now() - interval '30 minutes'
     UNION ALL
     SELECT tenant_id, 'bradesco', 'falha_final', coalesce(resumo->>'codigo', 'coletor')
-      FROM coletas_bradesco
+      FROM coletas_bradesco b
      WHERE situacao = 'erro' AND concluido_em > now() - interval '30 minutes'
+       AND NOT EXISTS (SELECT 1 FROM coletas_bradesco n
+                        WHERE n.tenant_id = b.tenant_id AND n.criado_em > b.criado_em
+                          AND n.situacao = 'concluida')
     UNION ALL
     SELECT b.tenant_id, 'bradesco', 'precisa_login', 'login'
       FROM coletas_bradesco b
@@ -57,6 +62,16 @@ RECENTES = text("""
        AND NOT EXISTS (SELECT 1 FROM coletas_bradesco n
                         WHERE n.tenant_id = b.tenant_id AND n.criado_em > b.criado_em
                           AND n.situacao = 'concluida')
+    UNION ALL
+    SELECT a.tenant_id, 'bradesco', 'voltou', 'voltou'
+      FROM robo_avisos a
+     WHERE a.robo = 'bradesco'
+     GROUP BY a.tenant_id
+    HAVING max(a.enviado_em) FILTER (WHERE a.motivo <> 'voltou')
+           > coalesce(max(a.enviado_em) FILTER (WHERE a.motivo = 'voltou'), '-infinity')
+       AND max(a.enviado_em) FILTER (WHERE a.motivo <> 'voltou')
+           < (SELECT max(c.concluido_em) FROM coletas_bradesco c
+               WHERE c.tenant_id = a.tenant_id AND c.situacao = 'concluida')
 """)
 
 REGISTRAR = text("""
@@ -65,6 +80,22 @@ REGISTRAR = text("""
      WHERE NOT EXISTS (SELECT 1 FROM robo_avisos
                         WHERE tenant_id = :tenant AND robo = :robo AND motivo = :motivo
                           AND enviado_em > now() - interval '60 minutes')
+    RETURNING id
+""")
+
+# Bradesco: a queda vale até a próxima coleta concluída; o "voltou", até a próxima queda avisada
+REGISTRAR_BRADESCO = text("""
+    INSERT INTO robo_avisos (tenant_id, robo, motivo)
+    SELECT :tenant, 'bradesco', :motivo
+     WHERE NOT EXISTS (
+        SELECT 1 FROM robo_avisos
+         WHERE tenant_id = :tenant AND robo = 'bradesco' AND motivo = :motivo
+           AND enviado_em > coalesce(CASE WHEN :motivo = 'voltou'
+               THEN (SELECT max(enviado_em) FROM robo_avisos
+                      WHERE tenant_id = :tenant AND robo = 'bradesco' AND motivo <> 'voltou')
+               ELSE (SELECT max(concluido_em) FROM coletas_bradesco
+                      WHERE tenant_id = :tenant AND situacao = 'concluida') END,
+               '-infinity'))
     RETURNING id
 """)
 
@@ -123,14 +154,16 @@ def avisar(
     codigo: str,
     cliente: httpx.Client | None = None,
 ) -> bool:
-    """Envia e registra; False se não configurado, se já houve aviso igual na última hora ou se
-    o envio falhou (aí nada fica registrado e o próximo batimento tenta de novo)."""
+    """Envia e registra; False se não configurado, se já houve aviso igual na última hora (no
+    Bradesco: na mesma queda) ou se o envio falhou (aí nada fica registrado e o próximo
+    batimento tenta de novo)."""
     if configuracao() is None:
         return False
     with Session(engine) as db:
         # a trava vale até o COMMIT: outro processo espera e então vê o aviso já registrado
         db.execute(text("SELECT pg_advisory_xact_lock(hashtext('robo_avisos'))"))
-        novo = db.execute(REGISTRAR, {"tenant": tenant, "robo": robo, "motivo": motivo}).first()
+        sql = REGISTRAR_BRADESCO if robo == "bradesco" else REGISTRAR
+        novo = db.execute(sql, {"tenant": tenant, "robo": robo, "motivo": motivo}).first()
         enviado = novo is not None and enviar(montar(robo, motivo, codigo), cliente)
         if enviado:
             db.commit()  # sem commit, o Session fecha com ROLLBACK e o aviso não suprime nada
