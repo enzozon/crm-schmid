@@ -265,3 +265,38 @@ dialog.crm-dialog.crm-dialog-drawer {
   flex-direction: column;
   gap: 10px;
 }
+
+/* Spec 024: prints da prévia do robô. */
+.cad-prints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.cad-print {
+  display: grid;
+  gap: 4px;
+  width: 160px;
+  padding: 4px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: none;
+  cursor: zoom-in;
+  text-align: left;
+}
+
+.cad-print img {
+  width: 100%;
+  height: 100px;
+  object-fit: cover;
+  object-position: top;
+}
+
+.cad-print-grande {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}

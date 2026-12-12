@@ -1186,6 +1186,7 @@ Em respostas, “obrigatório” indica um campo definido como sempre presente n
 - `pedido_por_nome` (texto ou nulo; obrigatório).
 - `criado_em` (texto (date-time); obrigatório).
 - `concluido_em` (texto (date-time) ou nulo; obrigatório).
+- `prints` (lista de texto ou nulo; opcional). Etapas fotografadas pelo robô, só para o `gestor` com a prévia pronta e válida; o print n (a partir de 1) sai em `GET /robos/execucoes/{id}/prints/{n}`.
 
 #### CampoPrevia
 

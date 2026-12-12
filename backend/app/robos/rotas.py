@@ -2,7 +2,7 @@ from datetime import datetime, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
@@ -13,6 +13,7 @@ from app.producao.coletas import GestorDep, pedir_coleta
 from app.robos.canario import ETAPA1, ETAPAS_2_3
 from app.robos.catalogo import CATALOGO, Orientacao, Robo, Tipo
 from app.robos.diagnostico import CONFIANCA_SELETOR, Diagnostico
+from app.robos.previa import caminho_print
 
 router = APIRouter(prefix="/robos", tags=["robos"], responses={401: {}, 403: {}})
 Leitor = Annotated[UsuarioAtual, Depends(exige_papel("gestor", "administrativo"))]
@@ -315,3 +316,22 @@ def pedir(robo: str, db: DbDep, usuario: GestorDep, response: Response) -> Pedid
             raise HTTPException(int(codigo[2:]), mensagens[codigo]) from exc
         raise
     return PedidoRobo(id=pedido, situacao="pendente")
+
+
+@router.get(
+    "/execucoes/{id}/prints/{n}",
+    response_class=Response,
+    responses={200: {"content": {"image/png": {}}}, 404: {}},
+)
+def print_da_previa(
+    id: UUID, n: Annotated[int, Path(ge=1, le=10)], db: DbDep, _usuario: GestorDep
+) -> Response:
+    """Spec 024: o n-ésimo print da prévia (1 = primeira etapa); só o gestor, no tenant dele."""
+    prints = db.execute(text("SELECT cadastro_ler_prints(:id)"), {"id": id}).scalar_one()
+    if not prints or n > len(prints):
+        raise HTTPException(404, "Print indisponível")
+    try:
+        png = caminho_print(id, n).read_bytes()
+    except FileNotFoundError:
+        raise HTTPException(404, "Print indisponível") from None
+    return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
