@@ -5,7 +5,8 @@ import { Check, FileUp } from "lucide-react";
 import { Turnstile, type TurnstileHandle } from "@/components/forms/turnstile";
 import { Button } from "@/components/ui/button";
 import { ajudaDocumento, garantirComprovanteBancario, nomeDocumento, type Documento } from "@/lib/cadastro";
-import { ACEITA, conferirArquivo, enviarDocumento, formatarTamanho, mensagemDaRemocao, mensagemDoEnvio, removerDocumento } from "@/lib/documentos";
+import { ACEITA, AVISO_TALVEZ_RECEBIDO, conferirArquivo, enviarDocumento, formatarTamanho, listarDocumentos, mensagemDaRemocao, mensagemDoEnvio, removerDocumento } from "@/lib/documentos";
+import { ErroPublico } from "@/lib/publico";
 import { cn } from "@/lib/utils";
 
 type Estado = "fila" | "enviando" | "ok" | "erro";
@@ -85,11 +86,22 @@ export function EnvioDocumentos({ token, documentos }: { token: string; document
     return verificacao.current;
   }
 
+  /** id do documento do servidor que bate com o arquivo (tipo + tamanho) e ainda não é de outro item; null = não consta ou lista indisponível. */
+  async function conferirNoServidor(item: Item, conhecidos: Set<string>): Promise<string | null> {
+    try {
+      const lista = await listarDocumentos(token);
+      return lista.find(d => d.tipo === item.tipo && d.tamanho === item.arquivo.size && !conhecidos.has(d.id))?.id ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   async function enviarTudo() {
     const fila = itens.filter(i => i.estado === "fila" || i.estado === "erro");
     if (!fila.length || enviando) return;
     setEnviando(true);
     let ok = 0;
+    const conhecidos = new Set(itens.flatMap(i => (i.docId ? [i.docId] : [])));
     for (const [n, item] of fila.entries()) {
       setStatus(`Enviando ${nomeDocumento(item.tipo)}: arquivo ${n + 1} de ${fila.length}…`);
       mudar(item.id, { estado: "enviando", pct: 0, erro: "" });
@@ -100,10 +112,23 @@ export function EnvioDocumentos({ token, documentos }: { token: string; document
       }
       try {
         const docId = await enviarDocumento(token, item.tipo, item.arquivo, turnstile, pct => mudar(item.id, { pct }));
+        conhecidos.add(docId);
         mudar(item.id, { estado: "ok", pct: 100, docId });
         ok++;
       } catch (erro) {
-        mudar(item.id, { estado: "erro", erro: mensagemDoEnvio(erro) });
+        if (erro instanceof ErroPublico && erro.status === 0) {
+          // sem resposta: o servidor pode ter gravado; confere a lista antes de liberar o reenvio
+          const achado = await conferirNoServidor(item, conhecidos);
+          if (achado) {
+            conhecidos.add(achado);
+            mudar(item.id, { estado: "ok", pct: 100, docId: achado });
+            ok++;
+          } else {
+            mudar(item.id, { estado: "erro", erro: AVISO_TALVEZ_RECEBIDO });
+          }
+        } else {
+          mudar(item.id, { estado: "erro", erro: mensagemDoEnvio(erro) });
+        }
       } finally {
         captcha.current?.reset();
       }

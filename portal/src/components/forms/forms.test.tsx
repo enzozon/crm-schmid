@@ -934,6 +934,59 @@ describe("EnvioDocumentos — envio com confirmação", () => {
     expect(tela.texto()).toContain("· recebido");
   }
 
+  it("falha de rede: confere a lista; se o arquivo consta, fica recebido sem reenviar", async () => {
+    const enviar = vi.spyOn(documentosLib, "enviarDocumento").mockRejectedValue(new ErroPublico(0));
+    const listar = vi.spyOn(documentosLib, "listarDocumentos").mockResolvedValue([{ id: "id-no-servidor", tipo: "contrato_social", tamanho: 2048 }]);
+    const tela = montar(<EnvioDocumentos token="tok-ficticio" documentos={docs} />);
+    escolher(tela, "contrato_social", arquivo("c1.pdf"));
+    await flush();
+    (botao(tela, /Enviar documentos/).props.onClick as () => void)();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(listar).toHaveBeenCalledWith("tok-ficticio");
+    expect(enviar).toHaveBeenCalledTimes(1);
+    expect(tela.texto()).toContain("· recebido");
+    expect(tela.texto()).toContain("1 arquivo recebido");
+    tela.desmontar();
+  });
+
+  it("falha de rede e arquivo fora da lista: erro com aviso de confirmar antes de reenviar", async () => {
+    vi.spyOn(documentosLib, "enviarDocumento").mockRejectedValue(new ErroPublico(0));
+    vi.spyOn(documentosLib, "listarDocumentos").mockResolvedValue([]);
+    const tela = montar(<EnvioDocumentos token="tok-ficticio" documentos={docs} />);
+    escolher(tela, "contrato_social", arquivo("c1.pdf"));
+    await flush();
+    (botao(tela, /Enviar documentos/).props.onClick as () => void)();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(tela.texto()).toContain("Pode ter sido recebido; confira a lista antes de reenviar.");
+    expect(tela.texto()).not.toContain("· recebido");
+    tela.desmontar();
+  });
+
+  it("falha de rede também na conferência: mantém o aviso", async () => {
+    vi.spyOn(documentosLib, "enviarDocumento").mockRejectedValue(new ErroPublico(0));
+    vi.spyOn(documentosLib, "listarDocumentos").mockRejectedValue(new ErroPublico(0));
+    const tela = montar(<EnvioDocumentos token="tok-ficticio" documentos={docs} />);
+    escolher(tela, "contrato_social", arquivo("c1.pdf"));
+    await flush();
+    (botao(tela, /Enviar documentos/).props.onClick as () => void)();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(tela.texto()).toContain("Pode ter sido recebido");
+    tela.desmontar();
+  });
+
+  it("201 sem id no JSON é tratado como falha de rede (confere a lista)", async () => {
+    class Xhr {
+      status = 201; responseText = "{}"; upload = {} as { onprogress?: unknown };
+      onload: () => void = () => {}; onerror: () => void = () => {};
+      open() {} setRequestHeader() {} send() { this.onload(); }
+    }
+    vi.stubGlobal("XMLHttpRequest", Xhr);
+    const erro = await documentosLib.enviarDocumento("tok-ficticio", "contrato_social", arquivo("c1.pdf"), "t", () => {}).catch((e: unknown) => e);
+    expect(erro).toBeInstanceOf(ErroPublico);
+    expect((erro as ErroPublico).status).toBe(0);
+    vi.unstubAllGlobals();
+  });
+
   it("arquivo já recebido: Remover pede confirmação e apaga no servidor", async () => {
     vi.spyOn(documentosLib, "enviarDocumento").mockResolvedValue("id-do-servidor");
     const apagar = vi.spyOn(documentosLib, "removerDocumento").mockResolvedValue();

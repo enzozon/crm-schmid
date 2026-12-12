@@ -66,6 +66,7 @@ FUNCOES = (
     "publico_documento_preparar(bytea, text)",
     "publico_registrar_documento(bytea, text, text, text, bigint, bytea)",
     "publico_remover_documento(bytea, uuid)",  # 0048
+    "publico_listar_documentos(bytea)",  # 0048
     "cadastro_ler_documento(uuid)",
     "cadastro_expurgar_documentos(integer)",
     "cadastro_ler_extracoes(uuid)",  # 0023 (spec 017h)
@@ -751,6 +752,7 @@ def test_crm_publico_executa_so_as_publico(owner_engine: Engine, cad: Cad) -> No
         "publico_documento_preparar",  # 0022 (spec 017g)
         "publico_evento",
         "publico_funil_evento",  # 0036 (spec 020)
+        "publico_listar_documentos",  # 0048
         "publico_rascunho_criar",
         "publico_rascunho_descartar",
         "publico_rascunho_ler",

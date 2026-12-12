@@ -411,6 +411,7 @@ def test_acl_das_funcoes_novas(owner_engine: Engine) -> None:
         "cadastro_documento_tipos(uuid,uuid)": (False, False),
         "publico_registrar_documento(bytea,text,text,text,bigint,bytea)": (True, False),
         "publico_remover_documento(bytea,uuid)": (True, False),
+        "publico_listar_documentos(bytea)": (True, False),
         "cadastro_documento_vaga(bytea,text,bigint,boolean)": (False, False),
         "cadastro_ler_documento(uuid)": (False, True),
         "cadastro_expurgar_documentos(integer)": (False, False),
@@ -454,6 +455,60 @@ def test_remove_o_proprio_documento_apaga_arquivo_e_registra_historico(
         )
     assert obs == ["documento removido: contrato_social"]
     assert remover(portal, token, id_).json()["detail"] == {"campo": "documento"}
+
+
+def test_remover_nao_vira_500_se_o_unlink_falha(
+    portal: TestClient,
+    tenant: uuid.UUID,
+    owner_engine: Engine,
+    raiz: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    token = criar(portal)
+    id_ = enviar(portal, token, PDF).json()["id"]
+
+    def falha(self: Path, missing_ok: bool = False) -> None:
+        raise OSError("disco")
+
+    monkeypatch.setattr(Path, "unlink", falha)
+    assert remover(portal, token, id_).status_code == 204
+    monkeypatch.undo()
+    assert linhas(owner_engine) == []  # a linha saiu; o arquivo órfão fica para o expurgo
+
+
+def test_tipo_removido_e_422_mesmo_na_config_da_seguradora(
+    portal: TestClient, tenant: uuid.UUID, owner_engine: Engine, raiz: Path
+) -> None:
+    token = criar(portal)
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE seguradora_config SET requisitos = jsonb_set(requisitos, '{documentos}',"
+                " '[\"comprovante_endereco\"]')"
+            )
+        )
+    resposta = enviar(portal, token, PDF, tipo="comprovante_endereco")
+    assert resposta.status_code == 422
+    assert resposta.json()["detail"] == {"campo": "tipo"}
+    assert linhas(owner_engine) == [] and arquivos(raiz) == []
+
+
+def test_listar_documentos_do_proprio_pedido(
+    portal: TestClient, tenant: uuid.UUID, raiz: Path
+) -> None:
+    token = criar(portal)
+    id_ = enviar(portal, token, PDF).json()["id"]
+    resposta = portal.get("/publico/documentos", headers={"X-Completar-Token": token})
+    assert resposta.status_code == 200
+    assert resposta.json() == [{"id": id_, "tipo": "contrato_social", "tamanho": len(PDF)}]
+    outro = portal.get("/publico/documentos", headers={"X-Completar-Token": criar(portal)})
+    assert outro.json() == []
+    assert portal.get("/publico/documentos", headers={"X-Completar-Token": "x" * 43}).json()[
+        "detail"
+    ] == {"campo": "token"}
+    assert (
+        portal.get("/publico/documentos", headers={"X-Completar-Token": "curto"}).status_code == 422
+    )
 
 
 def test_remover_documento_de_outro_pedido_e_recusado(

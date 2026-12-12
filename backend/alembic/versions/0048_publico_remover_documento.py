@@ -6,6 +6,10 @@ enviado à seguradora nem finalizado, e grava um evento por par no histórico do
 Devolve a chave do arquivo (a rota apaga do armazenamento depois do commit).
 Falhas: P0001 'pedido_invalido' com DETAIL = campo (token, documento, pedido_fechado).
 
+publico_listar_documentos(bytea): documentos recebidos do pedido do token (id, tipo, tamanho),
+para o portal conferir o que o servidor gravou depois de uma falha de rede no envio.
+Falha: P0001 'pedido_invalido' com DETAIL = token.
+
 Revision ID: 0048
 Revises: 0047
 """
@@ -20,12 +24,16 @@ branch_labels = None
 depends_on = None
 
 ASSINATURA = "publico_remover_documento(bytea, uuid)"
+LISTAR = "publico_listar_documentos(bytea)"
 _REGISTRAR = "'public.publico_registrar_documento(bytea, text, text, text, bigint, bytea)'"
 _0036 = util.load_python_file(str(Path(__file__).parent), "0036_funil_cadastro.py")
 _ANTERIOR: str = _0036.INVENTARIO
 _ITEM = f"{_REGISTRAR}::regprocedure::text"
 assert _ANTERIOR.count(_ITEM) == 1, "inventário da 0036 mudou: ajuste a 0048"
-INVENTARIO = _ANTERIOR.replace(_ITEM, f"{_ITEM}, 'public.{ASSINATURA}'::regprocedure::text")
+INVENTARIO = _ANTERIOR.replace(
+    _ITEM,
+    f"{_ITEM}, 'public.{ASSINATURA}'::regprocedure::text, 'public.{LISTAR}'::regprocedure::text",
+)
 
 FUNCAO = """
 CREATE FUNCTION public.publico_remover_documento(p_token_hash bytea, p_documento uuid)
@@ -80,14 +88,43 @@ END;
 $$;
 """
 
+FUNCAO_LISTAR = """
+CREATE FUNCTION public.publico_listar_documentos(p_token_hash bytea)
+RETURNS TABLE (id uuid, tipo text, tamanho bigint)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+    RETURN QUERY
+    SELECT d.id, d.tipo, d.tamanho
+      FROM public.portal_inquilino p
+      JOIN public.pedidos_cadastro c ON c.tenant_id = p.tenant_id
+      JOIN public.pedido_documentos d ON d.tenant_id = c.tenant_id AND d.pedido_id = c.id
+     WHERE c.token_hash = p_token_hash
+       AND c.token_revogado_em IS NULL AND c.token_expira_em > now()
+     ORDER BY d.criado_em, d.id;
+    IF NOT EXISTS (
+        SELECT 1 FROM public.portal_inquilino p
+          JOIN public.pedidos_cadastro c ON c.tenant_id = p.tenant_id
+         WHERE c.token_hash = p_token_hash
+           AND c.token_revogado_em IS NULL AND c.token_expira_em > now()
+    ) THEN
+        RAISE EXCEPTION 'pedido_invalido' USING ERRCODE = 'P0001', DETAIL = 'token';
+    END IF;
+END;
+$$;
+"""
+
 
 def upgrade() -> None:
     op.execute(FUNCAO)
+    op.execute(FUNCAO_LISTAR)
+    op.execute(f"REVOKE EXECUTE ON FUNCTION public.{LISTAR} FROM PUBLIC")
+    op.execute(f"GRANT EXECUTE ON FUNCTION public.{LISTAR} TO crm_publico")
     op.execute(f"REVOKE EXECUTE ON FUNCTION public.{ASSINATURA} FROM PUBLIC")
     op.execute(f"GRANT EXECUTE ON FUNCTION public.{ASSINATURA} TO crm_publico")
     op.execute(INVENTARIO)
 
 
 def downgrade() -> None:
+    op.execute(f"DROP FUNCTION public.{LISTAR}")
     op.execute(f"DROP FUNCTION public.{ASSINATURA}")
     op.execute(_ANTERIOR)

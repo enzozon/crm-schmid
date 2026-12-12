@@ -55,7 +55,11 @@ export function enviarDocumento(
     xhr.onerror = () => falha(new ErroPublico(0));
     xhr.onload = () => {
       if (xhr.status === 201) {
-        try { return ok(String((JSON.parse(xhr.responseText) as { id: unknown }).id)); } catch { return falha(new ErroPublico(xhr.status)); }
+        // 201 sem id utilizável: o servidor pode ter gravado, então o chamador confere a lista
+        try {
+          const id = (JSON.parse(xhr.responseText) as { id?: unknown }).id;
+          return typeof id === "string" && id ? ok(id) : falha(new ErroPublico(0));
+        } catch { return falha(new ErroPublico(0)); }
       }
       let campo: string | null = null;
       try {
@@ -66,6 +70,27 @@ export function enviarDocumento(
     };
     xhr.send(arquivo);
   });
+}
+
+export const AVISO_TALVEZ_RECEBIDO = "Pode ter sido recebido; confira a lista antes de reenviar.";
+
+export type DocumentoRecebido = { id: string; tipo: string; tamanho: number };
+
+/** Documentos que o servidor já gravou neste pedido (conferência depois de falha de rede). */
+export async function listarDocumentos(token: string): Promise<DocumentoRecebido[]> {
+  let resposta: Response;
+  try {
+    resposta = await fetch(`${API_PUBLICA}/publico/documentos`, {
+      headers: { "X-Completar-Token": token },
+      credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer",
+    });
+  } catch {
+    throw new ErroPublico(0);
+  }
+  if (!resposta.ok) throw new ErroPublico(resposta.status);
+  const corpo = await resposta.json().catch(() => null) as unknown;
+  if (!Array.isArray(corpo)) throw new ErroPublico(0);
+  return corpo.filter((d): d is DocumentoRecebido => typeof d?.id === "string" && typeof d?.tipo === "string" && typeof d?.tamanho === "number");
 }
 
 export function mensagemDaRemocao(erro: unknown): string {
