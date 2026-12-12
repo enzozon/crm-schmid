@@ -28,6 +28,13 @@ describe('RitmoMetaCard', () => {
   it('mostra o selo "À frente" com o corte e as semanas', () => {
     render(<RitmoMetaCard ritmo={ritmo([700, 2000])} />);
     expect(screen.getAllByText('À frente').length).toBeGreaterThan(0);
+    const barra = screen.getByRole('progressbar', { name: /Progresso da meta de Total/ });
+    expect(barra).toHaveAttribute('aria-valuenow', '35');
+    expect(barra).toHaveAttribute('aria-valuemin', '0');
+    expect(barra).toHaveAttribute('aria-valuemax', '100');
+    expect(screen.getAllByRole('img', { name: /Esperado até a data de corte/ })).toHaveLength(2);
+    expect(screen.getByText('Dias úteis restantes').nextSibling).toHaveTextContent('14');
+    expect(screen.getByText('À frente do esperado')).toBeInTheDocument();
     expect(screen.getByText(/Dados até 10\/09 — 6 de 20 dias úteis/)).toBeInTheDocument();
     expect(screen.getByRole('list', { name: 'Falta por semana' })).toHaveTextContent('11/09 a 11/09');
   });
@@ -35,6 +42,7 @@ describe('RitmoMetaCard', () => {
   it('mostra o selo "Atrás"', () => {
     render(<RitmoMetaCard ritmo={ritmo([100, 2000])} />);
     expect(screen.getAllByText('Atrás').length).toBeGreaterThan(0);
+    expect(screen.getByText('Atrás do esperado')).toBeInTheDocument();
   });
 
   it('fica neutro antes do 1º dia útil do mês', () => {
@@ -49,7 +57,8 @@ describe('RitmoMetaCard', () => {
         }}
       />,
     );
-    expect(screen.getByText(/ainda sem dias úteis no mês/)).toBeInTheDocument();
+    expect(screen.getByText(/Ainda sem dias úteis no mês/)).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: /Esperado/ })).not.toBeInTheDocument();
     expect(screen.queryByText('À frente')).not.toBeInTheDocument();
     expect(screen.getAllByText('Sem base').length).toBeGreaterThan(0);
   });
