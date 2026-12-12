@@ -1,6 +1,7 @@
 # Spec 025 — Robô MAPFRE: cadastro por e-mail no padrão Excelsior
 
-- **Status:** rascunho (PORTÃO 1 pendente: ver "Decisões do Enzo")
+- **Status:** aprovada (PORTÃO 1, Enzo, 12/12/2026; D4 é interpretação a confirmar, ver
+  "Decisões do Enzo")
 - **Issue:** a abrir (parte do rascunho da PR #227, `bots/mapfre`)
 - **Tamanho (/maestro):** crítica (integração externa com envio irreversível, dados pessoais e
   bancários, migração, autorização de caixa de e-mail)
@@ -55,11 +56,12 @@ testes. O protótipo fica no histórico do git.
      `seguradora_tem_robo(text)`, `IMMUTABLE`, com `('excelsior', 'mapfre')`. Ela resolve o
      `shortcut:` da `0046`.
 3. **Preparar: monta o e-mail e os anexos sem enviar nada:**
-   - lê o snapshot (`robo_snapshot`) e confere os bloqueios: aceite, status, duplicidade, os 4
-     campos do sócio e a configuração;
+   - lê o snapshot (`robo_snapshot`) e confere os bloqueios: aceite, status, duplicidade e a
+     configuração, incluindo os 4 campos de acesso (regra 5);
    - **corpo:** saudação e destinatário vêm de `seguradora_config.valores_fixos`. Os 7 campos
-     seguem a ordem do protótipo: razão social, CNPJ e SUSEP da corretora; nome, CPF, e-mail e
-     telefone do sócio, sob o título "Dados do sócio para cadastro no Mapfre Negócios". Um
+     seguem a ordem do protótipo: razão social, CNPJ e SUSEP da corretora (do pedido); nome,
+     CPF, e-mail e telefone de acesso ao MAPFRE Negócios (da config, regra 5), sob o título
+     "Dados do sócio para cadastro no Mapfre Negócios" (o título também vem da config). Um
      valor vazio ou com quebra de linha recusa o preparo, como no `montar_email`;
    - **anexos (4, nomes canônicos):**
 
@@ -93,14 +95,14 @@ testes. O protótipo fica no histórico do git.
      |---|---|---|
      | `email` | `de`, `para`, `cc`, `assunto` | cabeçalhos como serão enviados |
      | `email` | `corpo` | texto completo renderizado |
-     | `corpo` | `razao_social`, `cnpj`, `susep`, `socio_nome`, `socio_cpf`, `socio_email`, `socio_telefone` | os 7 campos |
+     | `corpo` | `razao_social`, `cnpj`, `susep`, `acesso_nome`, `acesso_cpf`, `acesso_email`, `acesso_telefone` | os 7 campos |
      | `ficha` | nome da coluna | as 21 colunas (regra 6) |
      | `anexo` | nome do arquivo | SHA-256 hex; mais `mime` e `tamanho` em bytes |
 
    - `dados_sha256` = `robo_dados_sha256(tenant, par)`, sem mudança na função. O snapshot já
-     inclui a linha inteira de `pedidos_cadastro`, onde entram as colunas do sócio (regra 5),
-     além dos bancários, dos documentos ok com o SHA-256, de `valores_fixos` e da versão da
-     config (destinatário, saudação, assunto e fixos da ficha) e do último aceite.
+     inclui a linha inteira de `pedidos_cadastro`, os bancários, dos documentos ok com o SHA-256, de `valores_fixos` e da versão da
+     config (destinatário, saudação, assunto, os 4 campos de acesso e os fixos da ficha) e o
+     último aceite.
    - `previa_sha256` = sha256(`dados_sha256` ‖ JSON canônico da prévia), calculado por
      `previa.previa_sha256` como na Excelsior. Ele cobre os cabeçalhos, o corpo e o SHA-256 de
      cada anexo.
@@ -119,22 +121,23 @@ testes. O protótipo fica no histórico do git.
    - Tempos por passo em `robo_execucoes.tempos` (formato da `0051`). Passos do preparo:
      `snapshot`, `documentos`, `converter`, `ficha`, `email`, `prints`. Passos do envio:
      `recheque`, `rascunho`, `intencao`, `enviar`, `confirmar`.
-5. **Os 4 campos do sócio no pedido:**
-   - colunas novas em `pedidos_cadastro`: `socio_nome`, `socio_cpf` (11 dígitos, com dígito
-     verificador conferido), `socio_email` e `socio_telefone`, todas `NULL` por padrão;
-   - é **um** sócio por pedido, o que vai acessar o MAPFRE Negócios (D4);
-   - os campos são separados do contato (`contato_nome`, `email`, `telefone`). O robô nunca
-     copia o contato para o sócio e nunca extrai o CPF de documento ou de chave PIX, como no
-     protótipo;
-   - **portal (017f):** os 4 nomes entram em `CAMPOS_EXIGIVEIS`
-     (`portal/src/lib/cadastro.ts`) e no validador do `backend/app/publico`;
-     `requisitos.campos` da config `mapfre` passa a listá-los;
-   - o portal mostra a seção "Sócio para o MAPFRE Negócios" só quando a MAPFRE está entre as
-     escolhidas, pela regra 6 de união dos requisitos que já existe;
-   - **edição interna (017m):** gestor e administrativo editam os 4 campos;
-   - pedidos importados ou antigos sem sócio param no preparo com `socio_incompleto`;
-   - como as colunas ficam em `pedidos_cadastro`, a edição muda o snapshot e invalida a prévia
-     sem código novo.
+5. **Os 4 campos "do sócio" vêm da config, não do pedido (D4, interpretação a confirmar):**
+   - em todos os pedidos, o remetente e a pessoa de contato e acesso ao MAPFRE Negócios são a
+     Hevelyn;
+   - nome, CPF, e-mail e telefone ficam em `seguradora_config.valores_fixos` da `mapfre`:
+     `acesso_nome`, `acesso_cpf` (11 dígitos, com DV), `acesso_email` e `acesso_telefone`;
+   - eles ficam **no banco**, nunca no repositório, em fixture ou em prompt; testes usam
+     valores fictícios;
+   - o gestor preenche uma vez na tela de configuração. A mudança gera uma versão nova da
+     config (`seguradora_config_versoes`), o que invalida as prévias abertas sem código novo;
+   - sem algum dos 4 campos, ou com o CPF inválido, o preparo para antes de tudo com
+     `config_incompleta`;
+   - nada muda no portal nem em `pedidos_cadastro`. O contato do pedido continua sendo o da
+     corretora e só aparece na ficha;
+   - o robô nunca extrai CPF de documento ou de chave PIX, como no protótipo;
+   - se o Enzo não confirmar a interpretação e os dados tiverem de ser do sócio de cada
+     corretora, a alternativa é a da versão anterior desta spec: 4 colunas em
+     `pedidos_cadastro`, pedidas no portal quando a MAPFRE é escolhida.
 6. **Ficha MAPFRE (aba `Formulário`, 21 colunas):**
    - gerada com openpyxl (XLSX) ou reportlab (PDF), conforme a D1;
    - layout com os 21 cabeçalhos do modelo vazio, nunca com o arquivo da MAPFRE copiado para o
@@ -170,8 +173,8 @@ testes. O protótipo fica no histórico do git.
      | 20 | assessoria | CNPJ da assessoria | `valores_fixos.assessoria_documento` |
      | 21 | solicitação | Data da solicitação | data do preparo (America/Sao_Paulo) |
 
-   - O nome e o CPF do sócio não entram nas colunas de contato da ficha. Eles vão no corpo do
-     e-mail, como pede a PR #227.
+   - O contato da ficha (13–15) é o do pedido. Os 4 campos de acesso (regra 5) vão só no corpo
+     do e-mail, como pede a PR #227.
 7. **Aprovação do gestor amarra o hash (017j, regra 1, sem mudança):**
    - rota de hoje: `POST /cadastros/pares/{id}/robo/confirmar` com `{execucao_previa_id,
      previa_hash}`, só para o gestor;
@@ -193,16 +196,16 @@ testes. O protótipo fica no histórico do git.
       - se o worker cair aqui, sobra só um rascunho, que o recuperador apaga;
       - um rascunho separa o upload dos anexos (lento) do envio (rápido e irreversível) e diminui
         a janela de dúvida;
-      - o rascunho também devolve o id antes do envio, o que importa no Graph: lá o `sendMail`
-        responde 202 sem id.
+      - o rascunho também devolve o id antes do envio: o `sendMail` direto da Graph responde
+        202 sem id, e o `internetMessageId` só pode ser fixado em rascunho (D3).
    3. **Intenção:** `robo_registrar_intencao_clique(execução, dono, hash)` em `COMMIT` próprio.
       Ela recusa se a lease, o hash, o prazo, o envio real, o canário ou o status mudaram. Se a
       função recusar, o e-mail não sai e o rascunho é apagado. A coluna
       `intencao_clique_em` mantém o nome e passa a significar "intenção de envio".
-   4. **Envio:** o worker manda o rascunho (`drafts.send` no Gmail ou `/messages/{id}/send` no
-      Graph). Uma resposta de sucesso leva a `robo_concluir_finalizacao(execução, dono,
-      protocolo)`, com `protocolo_seguradora` = o `Message-ID`, que tem até 100 caracteres e é
-      estável nos dois provedores. O par vai para `enviado` com histórico `origem = 'robo'`.
+   4. **Envio:** o worker manda o rascunho pela Graph
+      (`POST /users/{id}/messages/{id}/send`). Uma resposta de sucesso leva a
+      `robo_concluir_finalizacao(execução, dono, protocolo)`, com `protocolo_seguradora` = o
+      `Message-ID`, que tem até 100 caracteres e é estável (o id interno da Graph passa disso). O par vai para `enviado` com histórico `origem = 'robo'`.
    5. **Timeout ou queda depois da intenção:** `robo_marcar_indeterminado`, e o par vai para
       `envio_indeterminado`. O recuperador de lease faz o mesmo se o worker morrer.
    - **Idempotência:**
@@ -211,8 +214,8 @@ testes. O protótipo fica no histórico do git.
        anterior tem intenção sem reconciliação;
      - antes de criar o rascunho, o worker procura o `Message-ID` em Enviados. Se achar,
        conclui como `enviado` sem mandar de novo.
-   - Se o provedor reescrever o `Message-ID`, um caso a conferir na homologação, o worker guarda
-     o id devolvido e busca por `X-CRM-Execucao`.
+   - Se a Graph reescrever o `Message-ID` no envio, um caso a conferir na homologação, o worker
+     guarda o `internetMessageId` devolvido e busca por `X-CRM-Execucao`.
 9. **Reconciliação (a MAPFRE permite conferir sozinho, ao contrário do site da Excelsior):**
    - **Automática:** para cada execução MAPFRE em `envio_indeterminado`, o worker procura o
      `Message-ID` em Enviados da caixa da Hevelyn em 1, 5 e 15 min:
@@ -229,7 +232,8 @@ testes. O protótipo fica no histórico do git.
     - `envio_real_ativo` da config `mapfre` começa em `false`. Só o gestor liga, pela rota de
       hoje.
     - **Canário MAPFRE** (dias úteis, 1×, timer do canário de hoje):
-      - `etapa1_ok`: autentica no transporte e lê o perfil da caixa, sem enviar;
+      - `etapa1_ok`: obtém o token (certificado) e lista 1 mensagem de Enviados da caixa da
+        Hevelyn (`Mail.ReadWrite`), sem enviar;
       - `fixtures_ok`: monta o e-mail e a ficha com dados fictícios e confere a renderização;
       - grava com `robo_registrar_canario(..., 'mapfre', ...)`. Uma falha cancela as execuções
         pendentes sem intenção, como hoje.
@@ -252,15 +256,13 @@ testes. O protótipo fica no histórico do git.
 
       | Código | Tipo | `causa` | Quando |
       |---|---|---|---|
-      | `socio_incompleto` | dado | dado_invalido | falta algum dos 4 campos do sócio |
-      | `socio_cpf_invalido` | dado | dado_invalido | CPF do sócio com dígito verificador errado |
       | `duplicado` | bloqueio | dado_invalido | pedido com `duplicado_de` sem revisão |
       | `documento_ausente` | dado | dado_invalido | falta cartão CNPJ, cartão SUSEP ou contrato social ok |
       | `documento_alterado` | dado | dado_invalido | tamanho ou SHA-256 do arquivo diferente do banco |
       | `documento_ilegivel` | dado | dado_invalido | PDF ou imagem que não abre na leitura estrita |
       | `anexos_grandes` | dado | dado_invalido | soma dos anexos acima do limite |
       | `ficha_campo_ausente` | dado | dado_invalido | coluna obrigatória da ficha sem dado nem valor fixo |
-      | `config_incompleta` | técnico | outro | falta destinatário, saudação, assunto ou limite |
+      | `config_incompleta` | técnico | outro | falta destinatário, saudação, assunto, limite ou campo de acesso; CPF de acesso com DV errado |
       | `dados_mudaram` | técnico | outro | snapshot mudou durante o preparo |
       | `transporte_auth` | técnico | login | token expirado, revogado ou sem o escopo |
       | `transporte_fora` | técnico | site_fora | timeout ou 5xx **antes** da intenção (`abortada`) |
@@ -272,7 +274,7 @@ testes. O protótipo fica no histórico do git.
       `envio_real_desligado`, `canario_falhou`, `sem_aceite_seguradora`,
       `transicao_invalida`) e `lease_vencida` ganham textos `mapfre.*`.
 12. **Isolamento de ambiente (017i, regra 8, adaptada ao e-mail):**
-    - `MAPFRE_TRANSPORTE` = `falso` (padrão), `gmail` ou `graph`;
+    - `MAPFRE_TRANSPORTE` = `falso` (padrão) ou `graph` (D3);
     - fora de `APP_ENV=production`, um transporte real é recusado antes de qualquer chamada, e
       o destinatário precisa terminar em `.invalid`. O `TransporteFalso` também recusa outros
       domínios.
@@ -280,10 +282,6 @@ testes. O protótipo fica no histórico do git.
 ## Modelo de dados
 | Tabela | Campo | Tipo | Nulo? | Observação (FK, índice, RLS) |
 |---|---|---|---|---|
-| `pedidos_cadastro` | `socio_nome` | text | sim | até 200; RLS da tabela |
-| | `socio_cpf` | text | sim | `CHECK (socio_cpf ~ '^[0-9]{11}$')`; DV conferido na API e no portal |
-| | `socio_email` | text | sim | até 254 |
-| | `socio_telefone` | text | sim | só dígitos, 10–11 |
 | `robo_execucoes` | `provedor_rascunho_id` | text | sim | até 300; só `etapa = 'finalizar'` |
 | | `reconciliacao_busca` | jsonb | sim | `[{em, achado: true\|false\|null}]`, sem dados |
 
@@ -300,8 +298,10 @@ testes. O protótipo fica no histórico do git.
   `'mapfre'`, e a leitura da Saúde dos robôs deixa de supor `'excelsior'` em toda execução: a
   seguradora vem do par.
 - Config `mapfre`: `valores_fixos` ganha `destinatario`, `cc` (opcional), `saudacao`,
-  `assunto`, `anexos_max_mb`, `assessoria_nome` e `assessoria_documento`;
-  `requisitos.campos` ganha os 4 campos do sócio. Os documentos exigidos são `cartao_cnpj`,
+  `assunto`, `titulo_acesso`, `acesso_nome`, `acesso_cpf`, `acesso_email`,
+  `acesso_telefone`, `anexos_max_mb`, `assessoria_nome` e `assessoria_documento`. O
+  `PUT /cadastros/config/mapfre` confere o DV do CPF e o formato do e-mail e do telefone ao
+  salvar. `requisitos.campos` não muda. Os documentos exigidos são `cartao_cnpj`,
   `comprovante_susep` e `contrato_social` (máximo 2).
 
 Migração: a próxima livre (hoje `0052`). Ela é reversível. A descida devolve as funções da
@@ -343,8 +343,8 @@ Sem rota nova: as rotas da Excelsior já recebem o par e servem a qualquer segur
 ## Casos de borda
 - Dois workers (Excelsior e MAPFRE) com fila comum → cada um só pega a própria seguradora
   (regra 1).
-- O sócio é editado depois da prévia → o snapshot muda, a prévia fica `invalidada` e a aprovação
-  é recusada (`hash_divergente`).
+- Um campo de acesso ou o destinatário é editado na config depois da prévia → a versão da config
+  muda, a prévia fica `invalidada` e a aprovação é recusada (`hash_divergente`).
 - Um documento é trocado no storage sem mudar o banco → `documento_alterado` no preparo. No
   envio, os bytes guardados são conferidos contra a prévia.
 - 2 contratos sociais → um PDF só, juntado. 3 ou mais é impossível (`max: 2` na config).
@@ -367,20 +367,22 @@ Sem rota nova: as rotas da Excelsior já recebem o par e servem a qualquer segur
   O comercial recebe 403, e outro inquilino recebe 404.
 - `robo_execucoes` continua com RLS `FORCE` e acesso só do operador. O app lê pelas funções,
   que conferem tenant e papel.
-- As colunas do sócio seguem a RLS de `pedidos_cadastro`. Testes de isolamento:
+- `valores_fixos` (com os campos de acesso) só aparece para o gestor (`ConfigGestor`), como
+  hoje, e segue a RLS de `seguradora_config`. Testes de isolamento:
   - inquilino B não dispara, não lê a prévia, os prints nem a finalização de um par MAPFRE do
     inquilino A (404);
-  - inquilino B não lê os campos do sócio do A;
+  - inquilino B não lê a config `mapfre` do A;
   - o comercial recebe 403 nas rotas do robô.
 
 ## Dados pessoais envolvidos
-- **Campos:** nome, CPF, e-mail e telefone do sócio; dados da corretora; contato; bancários
-  (ficha); documentos (contrato social, cartões).
-- **Finalidade:** cadastro da corretora e acesso do sócio ao MAPFRE Negócios.
+- **Campos:** nome, CPF, e-mail e telefone da Hevelyn (acesso ao MAPFRE Negócios, na config);
+  dados da corretora; contato; bancários (ficha); documentos (contrato social, cartões).
+- **Finalidade:** cadastro da corretora; os dados da Hevelyn servem só como contato e acesso
+  da Schmid no MAPFRE Negócios, com a concordância dela por escrito (D3 e D4).
 - **Base legal:** o aceite com a Ciência da MAPFRE (regra 14 da 017), conferido no preparo e de
   novo na intenção.
-- **Máscara por papel:** `SENSIVEIS` (`previa.py`) ganha `socio_cpf`, `socio_email`,
-  `socio_telefone` e `corpo`, porque o corpo contém o CPF. O administrativo vê a prévia
+- **Máscara por papel:** `SENSIVEIS` (`previa.py`) ganha `acesso_cpf`, `acesso_email`,
+  `acesso_telefone` e `corpo`, porque o corpo contém o CPF. O administrativo vê a prévia
   mascarada e não vê os prints; o gestor vê tudo. A leitura é auditada (`ler_previa`).
 - **Log:** só ids, situação, motivo, passo e ms. O log nunca leva:
   - o corpo, o `.eml` ou os anexos;
@@ -393,13 +395,14 @@ Sem rota nova: as rotas da Excelsior já recebem o par e servem a qualquer segur
   - prévia: 12 meses depois do estado final (`robo_expurgar_execucoes`);
   - a cópia do e-mail enviado fica só em Enviados da caixa da Hevelyn. O CRM guarda o
     `Message-ID` e os hashes.
-- **Credenciais:** o segredo do OAuth fica em `~/.config/secrets/crm.env` (via `mise`), só no
-  ambiente do worker, nunca no banco nem no repositório.
+- **Credenciais:** o certificado do app (D3) e os ids de tenant e app ficam em
+  `~/.config/secrets/` (via `mise`), só no ambiente do worker, nunca no banco nem no
+  repositório.
 - **Testes:** só dados fictícios (CPF e CNPJ gerados com DV válido, `@example.invalid`, PDFs
   sintéticos). Dados reais da ficha da Hevelyn nunca entram no repositório nem em prompts.
 
 ## Fonte de dados
-- Banco do CRM (pedido, sócio, bancários, documentos ok, config, aceite) e storage privado dos
+- Banco do CRM (pedido, bancários, documentos ok, config com os campos de acesso, aceite) e storage privado dos
   documentos.
 - Ficha: o layout vem do modelo **vazio** (sem dados) que a Hevelyn fornece (D1). Os 21
   cabeçalhos são transcritos no código e no teste. O arquivo original não é commitado.
@@ -419,10 +422,11 @@ Sem rota nova: as rotas da Excelsior já recebem o par e servem a qualquer segur
 - **`backend/tests/test_robo_mapfre.py`**, com banco por worker (pytest-xdist, #251):
   - preparo feliz: prévia com 7 campos, 21 colunas, 4 anexos com tamanho e SHA-256 e 2 prints;
     nenhuma chamada a `enviar_rascunho`;
+  - config sem campo de acesso ou com CPF de DV errado: `config_incompleta`, sem abrir nada;
   - os testes portados do protótipo: PDF truncado, mudança durante o preparo, identidade
     divergente, campo com quebra de linha e documento com SHA-256 divergente;
   - junção dos 2 contratos sociais, conversão de JPG e limite de tamanho;
-  - hash: editar o sócio, um documento ou a config invalida a prévia; aprovar com hash velho
+  - hash: editar um campo de acesso, um documento ou o pedido invalida a prévia; aprovar com hash velho
     dá `hash_divergente`;
   - envio feliz: `enviado`, `protocolo_seguradora` = `Message-ID` e exatamente 1 mensagem no
     falso;
@@ -449,10 +453,10 @@ Sem rota nova: as rotas da Excelsior já recebem o par e servem a qualquer segur
   3. depois, o primeiro envio real supervisionado, como na 017j, regra 7.
 
 ## Critérios de aceite
-- **Dado** um par MAPFRE pronto, com aceite, sócio e 3 documentos ok, **quando** o gestor
+- **Dado** um par MAPFRE pronto, com aceite, config completa e 3 documentos ok, **quando** o gestor
   prepara **então** a prévia mostra o e-mail, as 21 colunas, os 4 anexos com tamanho e SHA-256
   e os 2 prints, e nada é enviado.
-- **Dado** uma prévia pronta **quando** o sócio é editado **então** ela aparece invalidada e a
+- **Dado** uma prévia pronta **quando** um campo de acesso da config é editado **então** ela aparece invalidada e a
   aprovação é recusada.
 - **Dado** a aprovação do gestor **quando** o worker envia **então** sai exatamente 1 e-mail,
   com o conteúdo idêntico ao da prévia, e o par vai para `enviado` com o `Message-ID`.
@@ -468,40 +472,80 @@ Sem rota nova: as rotas da Excelsior já recebem o par e servem a qualquer segur
 - Ler as respostas da MAPFRE e levar o par de `enviado` a `concluido`/`recusado`. Fica para
   uma fase seguinte.
 - Disparo automático sem o clique de preparar.
-- Múltiplos sócios por pedido.
+- Dados de sócio por pedido no portal (só se a D4 mudar).
 - Diagnóstico por IA no MAPFRE (não há página; o diagnóstico vem do catálogo).
 
 ## Decisões do Enzo
-Só o que bloqueia a implementação. Cada item traz uma recomendação.
+Decididas pelo Enzo em 12/12/2026 (PORTÃO 1). A D4 é uma interpretação a confirmar.
 
-- **D1. Ficha: XLSX ou PDF, e o modelo.** Sem essa resposta não dá para gerar o anexo nem fixar
-  as 21 colunas.
-  **Recomendação:** XLSX, que é o que a Hevelyn manda hoje, e a MAPFRE pode copiar as células.
-  O openpyxl já está no backend. Gerar por código a partir dos cabeçalhos do modelo vazio, sem
-  commitar o arquivo da MAPFRE. Pedir à Hevelyn o modelo **vazio** e a regra das colunas sem
-  dado no CRM (assessoria e solicitação). Usar PDF só se a MAPFRE exigir.
-- **D2. Destinatário operacional na MAPFRE.** Sem ele não há envio.
-  **Recomendação:** guardar em `valores_fixos.destinatario` da config `mapfre` (versionado,
-  auditado e dentro do hash). Preferir uma caixa de função da MAPFRE, se existir. Se não
-  existir, usar o endereço da pessoa de contato já usado hoje, confirmado por escrito pela
-  Hevelyn. A saudação ("Bom dia, …") vai junto, na config. O endereço nunca entra no
-  repositório.
-- **D3. Transporte do e-mail e quem autoriza.**
-  **Recomendação:** usar a API do provedor que hospeda o domínio da Schmid, com OAuth. Nunca
-  SMTP com senha: não tem rascunho nem busca em Enviados confiável, e depende de senha de app.
-  - **Google Workspace:** Gmail API com um app OAuth **interno** do Workspace e o consentimento
-    da Hevelyn uma vez. Escopos: `gmail.compose` (rascunho e envio) e `gmail.readonly` (busca do
-    `Message-ID`), a conferir na documentação atual. Evitar a delegação para o domínio inteiro.
-  - **Microsoft 365:** Microsoft Graph com permissão de aplicativo `Mail.Send` +
-    `Mail.ReadWrite`, **restrita à caixa da Hevelyn** (RBAC for Applications ou
-    ApplicationAccessPolicy).
-  - **Quem autoriza:** o Enzo decide; o administrador do domínio dá o consentimento; a Hevelyn
-    concorda por escrito com o envio em nome dela. O segredo fica só em
-    `~/.config/secrets/crm.env`.
-- **D4. Um sócio por pedido.** Isso define o modelo de dados e o portal.
-  **Recomendação:** um só, o sócio que vai acessar o MAPFRE Negócios, em 4 colunas de
-  `pedidos_cadastro`. Uma tabela de sócios só se a MAPFRE pedir mais de um.
-- **D5. Envio manual com o robô desligado.** Ao ligar o robô MAPFRE, a regra da `0046`
-  bloquearia o envio manual que a Hevelyn faz hoje.
-  **Recomendação:** permitir o envio manual quando a seguradora não tem robô **ou** está com
-  `envio_real_ativo = false`, para a MAPFRE e a Excelsior, como já prevê a 017j, regra 4.
+- **D1. Ficha em XLSX — APROVADO.**
+  - O CRM gera o XLSX (openpyxl) a partir dos cabeçalhos do modelo **vazio** que a Hevelyn
+    fornece, sem commitar o arquivo da MAPFRE.
+  - Ela também passa a regra das colunas sem dado no CRM (assessoria e solicitação).
+  - PDF só se a MAPFRE exigir.
+- **D2. Destinatário na config `mapfre` — APROVADO.**
+  - Fica em `valores_fixos.destinatario`: versionado, auditado e dentro do hash.
+  - De preferência, a caixa de função da equipe de cadastro da MAPFRE. Se não houver, o
+    contato atual, confirmado por escrito pela Hevelyn.
+  - A saudação vai junto, na config. O endereço nunca entra no repositório.
+- **D3. Transporte: Outlook / Microsoft 365 pela Microsoft Graph — DECIDIDO.** Nunca senha nem
+  SMTP.
+  - **Permissões mínimas** (fluxo da regra 8: rascunho, envio do rascunho, busca em Enviados):
+    - `Mail.ReadWrite` para criar e apagar o rascunho (`POST /users/{id}/messages`) e ler
+      Enviados. Ela não inclui envio;
+    - `Mail.Send` para `POST /users/{id}/messages/{id}/send`, sem alternativa de privilégio
+      maior. Com ela o provedor também salva a cópia em Enviados;
+    - o `internetMessageId` só pode ser alterado enquanto a mensagem é rascunho (`isDraft`).
+      Isso confirma o fluxo de rascunho para fixar o `Message-ID` da regra 8;
+    - os cabeçalhos `x-` (`X-CRM-Execucao`) só são aceitos na criação;
+    - fonte: Microsoft Graph, "Permissions reference" (`Mail.Send`, `Mail.ReadWrite`),
+      "message: send", "Create message" e "Update message"
+      (`learn.microsoft.com/graph/permissions-reference`,
+      `learn.microsoft.com/graph/api/message-send`,
+      `learn.microsoft.com/graph/api/user-post-messages`,
+      `learn.microsoft.com/graph/api/message-update`), consultados em 12/12/2026 pelo Context7
+      (`/microsoftgraph/microsoft-graph-docs-contrib`);
+    - a cota de 3 MB por anexo simples, acima da qual entra a sessão de upload, fica a conferir
+      na implementação.
+  - **Restringir a uma caixa só: dá, e a forma atual é o RBAC for Applications do Exchange
+    Online.**
+    - Fonte: "Role Based Access Control for Applications in Exchange Online"
+      (`learn.microsoft.com/exchange/permissions-exo/application-rbac`, atualizada em
+      27/10/2026), lida em 12/12/2026.
+    - A página diz que o RBAC for Applications "replaces Application Access Policies", então a
+      application access policy não entra.
+    - Passos:
+      1. `New-ServicePrincipal`;
+      2. `New-ManagementScope` com filtro que pegue só a caixa da Hevelyn;
+      3. `New-ManagementRoleAssignment` dos papéis `Application Mail.Send` e
+         `Application Mail.ReadWrite` com `-CustomResourceScope`;
+      4. conferir com `Test-ServicePrincipalAuthorization`.
+    - **O app não pode ter `Mail.Send`/`Mail.ReadWrite` consentidos no Entra ID.** As
+      permissões se somam, e um consentimento sem escopo no Entra anula o escopo.
+    - Uma mudança de permissão leva de 30 min a 2 h para valer (cache).
+  - **Comparação com o OAuth delegado da Hevelyn:**
+    - o delegado já fica preso à caixa dela;
+    - mas depende de um refresh token pessoal, que expira, é revogado com troca de senha ou
+      MFA e exige que ela faça login de novo;
+    - para um worker no systemd, esse token é o ponto frágil.
+  - **Recomendação:** aplicativo no Entra ID com permissão de aplicativo, sem consentimento de
+    mail no Entra.
+    - Acesso só pelo RBAC for Applications, escopo = a caixa da Hevelyn.
+    - Credencial por **certificado**, não segredo, só no ambiente do worker
+      (`~/.config/secrets/`).
+    - Quem configura e consente é o **administrador do domínio** (Exchange Administrator e
+      Organization Management). A **Hevelyn concorda por escrito** com o envio em nome dela.
+    - O delegado fica como plano B, se o admin não puder montar o RBAC.
+  - **MCP como alternativa:**
+    - Um servidor MCP de Outlook serve a um agente interativo, não a um worker headless com
+      lease, intenção e `Message-ID` fixo. Ele também põe mais uma camada entre o CRM e a caixa.
+    - Fica para consultas manuais. O robô fala direto com a Graph.
+- **D4. Remetente e acesso em nome da Hevelyn — INTERPRETAÇÃO A CONFIRMAR COM O ENZO.**
+  - A frase do Enzo foi "pode mandar tudo no nome da Hevelyn".
+  - Leitura adotada: em todos os pedidos, o remetente e a pessoa de contato e acesso ao MAPFRE
+    Negócios são a Hevelyn.
+  - Os 4 campos saem do portal e vêm da config `mapfre`, no banco (regra 5).
+  - Se a leitura estiver errada, volta a alternativa de 4 colunas por pedido.
+- **D5. Envio manual com o robô desligado — APROVADO.**
+  - Envio manual permitido quando a seguradora não tem robô **ou** está com
+    `envio_real_ativo = false`, para a MAPFRE e a Excelsior (017j, regra 4).
