@@ -48,7 +48,7 @@ describe('BaseCorretoresRevisaoPage (/base-corretores/revisao)', () => {
 
   it('desfazer de corretor anonimizado mostra a mensagem da spec 011b', async () => {
     window.history.replaceState(null, '', '/base-corretores/revisao');
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
       const method = init?.method ?? 'GET';
       if (url.endsWith('/auth/me')) {
@@ -67,8 +67,11 @@ describe('BaseCorretoresRevisaoPage (/base-corretores/revisao)', () => {
     });
 
     render(<App />);
-    await screen.findByRole('button', { name: /Todos\s*3/i });
-    const row101 = screen.getByText('#101').closest('tr')!;
+    // 1º teste do arquivo: a 1ª montagem do App é fria (~0,5 s sob carga); esperar o pedido da fila sem varrer o DOM
+    // não disputa a thread com essa montagem nem gasta nela o 1 s do findBy
+    await waitFor(() => expect(fetchSpy.mock.calls.some(([u]) => String(u).includes('/base-corretores/revisao'))).toBe(true));
+    const row101 = (await screen.findByText('#101')).closest('tr')!;
+    expect(screen.getByRole('button', { name: /Todos\s*3/i })).toBeInTheDocument();
     fireEvent.click(within(row101).getByRole('button', { name: 'Aprovar' }));
 
     const toast = await screen.findByRole('status');
