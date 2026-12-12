@@ -32,7 +32,9 @@ describe('RitmoMetaCard', () => {
     expect(barra).toHaveAttribute('aria-valuenow', '35');
     expect(barra).toHaveAttribute('aria-valuemin', '0');
     expect(barra).toHaveAttribute('aria-valuemax', '100');
-    expect(screen.getAllByRole('img', { name: /Esperado até a data de corte/ })).toHaveLength(2);
+    expect(barra).toHaveAttribute('aria-valuetext', expect.stringContaining('esperado até a data de corte'));
+    expect(document.querySelectorAll('.ritmo-esperado')).toHaveLength(2);
+    expect(screen.getByText(/esperado até 10\/09/i)).toBeInTheDocument();
     expect(screen.getByText('Dias úteis restantes').nextSibling).toHaveTextContent('14');
     expect(screen.getByText('À frente do esperado')).toBeInTheDocument();
     expect(screen.getByText(/Dados até 10\/09 — 6 de 20 dias úteis/)).toBeInTheDocument();
@@ -58,9 +60,25 @@ describe('RitmoMetaCard', () => {
       />,
     );
     expect(screen.getByText(/Ainda sem dias úteis no mês/)).toBeInTheDocument();
-    expect(screen.queryByRole('img', { name: /Esperado/ })).not.toBeInTheDocument();
+    expect(document.querySelector('.ritmo-esperado')).toBeNull();
     expect(screen.queryByText('À frente')).not.toBeInTheDocument();
     expect(screen.getAllByText('Sem base').length).toBeGreaterThan(0);
+  });
+
+  it('objetivo 0, acima de 100% e negativo não quebram a barra', () => {
+    const base = ritmo([700, 2000]);
+    const com = (t: Partial<RitmoMeta['linhas'][number]>) =>
+      render(<RitmoMetaCard ritmo={{ ...base, linhas: [{ ...base.linhas[0], ...t } as RitmoMeta['linhas'][number]] }} />);
+    const zero = com({ objetivo: 0, pct_atingido: Number.NaN, esperado: 0 });
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0');
+    expect(document.querySelector('.ritmo-esperado')).toBeNull();
+    expect(document.body.innerHTML).not.toContain('NaN%');
+    zero.unmount();
+    const alto = com({ realizado: 3000, pct_atingido: 150 });
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '100');
+    alto.unmount();
+    com({ realizado: -50, pct_atingido: -2.5 });
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0');
   });
 
   it('some sem dados', () => {

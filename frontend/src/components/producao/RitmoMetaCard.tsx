@@ -19,8 +19,9 @@ const clamp = (n: number) => Math.min(100, Math.max(0, n));
 const sinal = (n: number) => (n >= 0 ? '+' : '−');
 
 function Barra({ l, ate, nome, grande }: { l: Linha; ate: number; nome: string; grande?: boolean }) {
-  const pct = clamp(l.pct_atingido);
-  const marca = clamp((100 * l.esperado) / l.objetivo);
+  const valido = l.objetivo > 0;
+  const pct = valido ? clamp(l.pct_atingido) : 0;
+  const marca = valido ? clamp((100 * l.esperado) / l.objetivo) : 0;
   const tom = l.selo === 'atras' ? 'atras' : l.selo === 'sem_base' ? 'neutro' : 'frente';
   return (
     <div className={`ritmo-barra ritmo-${tom}${grande ? ' ritmo-grande' : ''}`}>
@@ -30,16 +31,17 @@ function Barra({ l, ate, nome, grande }: { l: Linha; ate: number; nome: string; 
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.round(pct)}
-        aria-valuetext={`${formatarPctPontos(l.pct_atingido)} da meta de ${formatarMoeda(l.objetivo)}`}
+        aria-valuetext={`${formatarPctPontos(l.pct_atingido)} da meta de ${formatarMoeda(l.objetivo)}${
+          valido && ate > 0 ? `; esperado até a data de corte: ${formatarMoeda(l.esperado)}` : ''
+        }`}
         aria-label={`Progresso da meta de ${nome}: ${formatarMoeda(l.realizado)} de ${formatarMoeda(l.objetivo)}`}
       >
         <div className="ritmo-fill" style={{ width: `${pct}%` }} />
-        {ate > 0 && (
+        {valido && ate > 0 && (
           <div
             className="ritmo-esperado"
             style={{ left: `${marca}%` }}
-            role="img"
-            aria-label={`Esperado até a data de corte: ${formatarMoeda(l.esperado)}`}
+            aria-hidden="true"
             title={`Esperado: ${formatarMoeda(l.esperado)}`}
           />
         )}
@@ -80,7 +82,7 @@ export function RitmoMetaCard({ ritmo }: { ritmo: RitmoMeta | null | undefined }
       <div className="kpi-value">{formatarMoeda(total.realizado)}</div>
       <Barra l={total} ate={ate} nome="Total" grande />
       <p className="kpi-sub ritmo-legenda">
-        {ate === 0 ? 'Ainda sem dias úteis no mês' : `Marcador: esperado até hoje ${formatarMoeda(total.esperado)}`}
+        {ate === 0 ? 'Ainda sem dias úteis no mês' : `Marcador: esperado até ${dm(ritmo.referencia)} ${formatarMoeda(total.esperado)}`}
       </p>
       <dl className="ritmo-nums">
         <Num rotulo="Falta no total" valor={formatarMoeda(falta)} />

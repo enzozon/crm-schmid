@@ -4841,6 +4841,7 @@ dialog.crm-dialog:not([open]) {
 /* Ritmo da meta: barra de progresso com marcador do esperado */
 .ritmo-barra {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   margin-top: 8px;
@@ -4848,6 +4849,7 @@ dialog.crm-dialog:not([open]) {
 .ritmo-trilho {
   position: relative;
   flex: 1;
+  min-width: 120px;
   height: 10px;
   border-radius: var(--radius-pill);
   background: var(--info-bg);
@@ -4869,6 +4871,7 @@ dialog.crm-dialog:not([open]) {
   margin-left: -1.5px;
   border-radius: 2px;
   background: var(--text-primary);
+  box-shadow: 0 0 0 2px var(--bg-surface);
 }
 .ritmo-frente {
   --ritmo-cor: var(--success-text);
