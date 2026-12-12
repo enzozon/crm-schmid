@@ -6,6 +6,7 @@ from datetime import date
 
 import pytest
 from sqlalchemy import Engine, text
+from sqlalchemy.exc import IntegrityError
 
 import tests.test_producao_db as db
 from app.base_corretores.dias_uteis import feriados
@@ -232,8 +233,8 @@ def test_bi_sem_objetivo_deriva_do_pct_real_obj(
     ]
 
 
-@pytest.mark.parametrize("pct", [0, None])
-def test_bi_sem_objetivo_e_sem_pct_positivo_nao_deriva(
+@pytest.mark.parametrize("pct", [0, None, -5, 0.5, float("nan")])
+def test_bi_sem_objetivo_e_pct_abaixo_de_1_ou_nan_nao_deriva(
     equipe: dict[str, Pessoa], app_engine: Engine, pct: float | None
 ) -> None:
     grupo_mes(app_engine, equipe["gestor"], SET, {"total": (500, None, pct)}, fonte="bi_xlsx")
@@ -249,3 +250,29 @@ def test_objetivo_explicito_do_mapa_vence_o_derivado_do_bi(
     grupo_mes(app_engine, equipe["gestor"], SET, {"total": (600, None, 25)}, fonte="bi_xlsx")
     grupo_mes(app_engine, equipe["gestor"], SET, {"total": (500, 3000)})
     assert grupo_mes_lido(app_engine, equipe["gestor"]) == {"total": (500.0, 3000.0)}
+
+
+def test_bi_com_realizado_nulo_nao_chega_a_funcao(
+    equipe: dict[str, Pessoa], app_engine: Engine
+) -> None:
+    # `producao_grupo.realizado` é NOT NULL: a derivação nunca vê realizado nulo com pct > 0
+    with pytest.raises(IntegrityError, match="realizado"):
+        grupo_mes(app_engine, equipe["gestor"], SET, {"total": (None, None, 25)}, fonte="bi_xlsx")
+    assert grupo_mes_lido(app_engine, equipe["gestor"]) == {}
+
+
+def test_mapa_sem_objetivo_cede_a_linha_inteira_do_bi(
+    equipe: dict[str, Pessoa], app_engine: Engine
+) -> None:
+    # par de uma só fonte: a linha com objetivo utilizável vence, nunca 500 do mapa com 2400 do BI
+    grupo_mes(app_engine, equipe["gestor"], SET, {"total": (600, None, 25)}, fonte="bi_xlsx")
+    grupo_mes(app_engine, equipe["gestor"], SET, {"total": (500, None)})
+    assert grupo_mes_lido(app_engine, equipe["gestor"]) == {"total": (600.0, 2400.0)}
+
+
+def test_sem_objetivo_utilizavel_fica_o_mapa_sem_objetivo(
+    equipe: dict[str, Pessoa], app_engine: Engine
+) -> None:
+    grupo_mes(app_engine, equipe["gestor"], SET, {"total": (600, None, 0.5)}, fonte="bi_xlsx")
+    grupo_mes(app_engine, equipe["gestor"], SET, {"total": (500, None)})
+    assert grupo_mes_lido(app_engine, equipe["gestor"]) == {"total": (500.0, None)}
