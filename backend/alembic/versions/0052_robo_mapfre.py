@@ -181,6 +181,14 @@ def downgrade() -> None:
         raise RuntimeError(
             "há dados do robô MAPFRE; defina CRM_PERMITIR_DOWNGRADE_COM_DADOS=1 para descer"
         )
+    # sem o robô MAPFRE, nada da fila dele pode ficar pendente ou rodando
+    op.execute(
+        "UPDATE robo_execucoes e SET situacao = 'cancelada', motivo = 'migracao_descida',"
+        " trava_dono = NULL, trava_ate = NULL, concluido_em = now()"
+        " FROM pedido_seguradoras s"
+        " WHERE (s.tenant_id, s.id) = (e.tenant_id, e.par_id) AND s.seguradora = 'mapfre'"
+        " AND e.situacao IN ('pendente', 'rodando')"
+    )
     op.execute(f"DROP FUNCTION public.{LER}")
     op.execute(LER_FINALIZACAO_0030)
     op.execute(f"REVOKE ALL ON FUNCTION public.{LER} FROM PUBLIC")

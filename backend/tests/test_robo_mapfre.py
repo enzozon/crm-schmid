@@ -10,6 +10,7 @@ import json
 import logging
 import re
 import uuid
+import zipfile
 from datetime import date, timedelta
 from email import message_from_bytes, policy
 from io import BytesIO
@@ -22,9 +23,10 @@ from fastapi.testclient import TestClient
 from openpyxl import Workbook, load_workbook
 from pypdf import PdfReader, PdfWriter
 from sqlalchemy import Engine, text
+from sqlalchemy.exc import DBAPIError
 
 from app.publico.documentos import raiz_uploads
-from app.robos import excelsior
+from app.robos import excelsior, finalizar
 from app.robos import mapfre as robo
 from app.robos import mapfre_email as me
 from app.robos.previa import caminho_print
@@ -35,6 +37,7 @@ from app.robos.transporte import (
     TransporteGraph,
     transporte_do_ambiente,
 )
+from tests.test_cadastro_db import _alembic
 from tests.test_producao_db import Pessoa
 from tests.test_producao_db import equipe as equipe
 from tests.test_publico_documentos import interno
@@ -614,3 +617,93 @@ def test_prints_e_conversao_no_navegador(chromium: None) -> None:
     Image.new("RGB", (40, 30), "white").save(imagem, "PNG")
     convertido = robo.imagem_para_pdf(imagem.getvalue(), "image/png")
     me.validar_pdf(convertido)
+
+
+# --- revisão da #282 ---
+
+
+@pytest.mark.parametrize(
+    "valor", ['=HYPERLINK("http://exemplo.invalid","x")', "+5511", "-1+2", "@SOMA(A1)", "=1+1"]
+)
+def test_ficha_grava_tudo_como_texto(valor: str) -> None:
+    linhas = [(c, r, valor) for c, r in me.COLUNAS]
+    gerada = me.gerar_ficha(linhas)
+    aba = load_workbook(BytesIO(gerada))[me.ABA_FICHA]
+    for coluna in range(1, len(me.COLUNAS) + 1):
+        celula = aba.cell(row=2, column=coluna)
+        assert (celula.value, celula.data_type) == (valor, "s")
+    with zipfile.ZipFile(BytesIO(gerada)) as xlsx:
+        planilha = next(n for n in xlsx.namelist() if n.startswith("xl/worksheets/sheet"))
+        assert b"<f>" not in xlsx.read(planilha)
+
+
+def test_anexos_tem_teto_de_3_mb_mesmo_com_config_maior() -> None:
+    snap = {**robo.FICTICIO, "config": {"valores_fixos": {**FIXOS, "anexos_max_mb": 50}}}
+    grande = {n: b"x" * (1024 * 1024) for n in me.ANEXOS[1:]}
+    with pytest.raises(me.Recusa, match="anexos_grandes"):
+        me.montar_pacote(snap, grande, b"ficha", date(2026, 12, 12))
+    pequeno = {n: b"x" * 1024 for n in me.ANEXOS[1:]}
+    assert me.montar_pacote(snap, pequeno, b"ficha", date(2026, 12, 12)).anexos
+    with pytest.raises(me.Recusa, match="config_incompleta"):
+        sem_numero = {"config": {"valores_fixos": {**FIXOS, "anexos_max_mb": "muito"}}}
+        me.montar_pacote({**robo.FICTICIO, **sem_numero}, pequeno, b"ficha", date(2026, 12, 12))
+
+
+def test_falha_ao_gravar_o_envio_fica_com_o_recuperador(
+    aprovada: str, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def banco_fora(*_args: Any) -> None:
+        raise RuntimeError("banco fora")
+
+    monkeypatch.setattr(finalizar, "concluir", banco_fora)
+    caixa = TransporteFalso()
+    assert robo.enviar_um(owner_engine, caixa) == "lease_perdida"
+    assert len(caixa.enviados) == 1
+    preparo = execucao(owner_engine, "preparar")
+    assert robo.pasta_anexos(preparo["id"]).exists()  # nada apagado sem o registro
+    _owner(owner_engine, "UPDATE robo_execucoes SET trava_ate = now() - interval '1 second'")
+    assert finalizar.recuperar(owner_engine) == 1
+    assert execucao(owner_engine, "finalizar")["situacao"] == "envio_indeterminado"
+    assert robo.enviar_um(owner_engine, caixa) is None and len(caixa.enviados) == 1
+
+
+def test_lease_perdida_no_preparo_nao_apaga_os_anexos(
+    disparado: str, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config(owner_engine, acesso_cpf="12345678900")
+    exe = execucao(owner_engine, "preparar")
+    pasta = robo.pasta_anexos(exe["id"])
+    pasta.mkdir(parents=True)
+    monkeypatch.setattr(excelsior, "concluir", lambda *_a: False)
+    assert robo.preparar_um(owner_engine, foto, converter=converter) == "lease_perdida"
+    assert pasta.exists()
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT robo_reconciliar_automatico(gen_random_uuid(), '<m@exemplo.invalid>')",
+        "SELECT seguradora_tem_robo('mapfre')",
+    ],
+)
+def test_crm_app_nao_executa_funcoes_do_operador(app_engine: Engine, sql: str) -> None:
+    with app_engine.connect() as conn, pytest.raises(DBAPIError) as erro:
+        conn.execute(text(sql))
+    assert getattr(erro.value.orig, "sqlstate", None) == "42501"
+
+
+def test_descida_da_0052_com_dados(
+    disparado: str, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", raising=False)
+    recusa = _alembic("downgrade", "0051")
+    assert recusa.returncode != 0 and "CRM_PERMITIR_DOWNGRADE_COM_DADOS" in recusa.stderr
+    assert execucao(owner_engine, "preparar")["situacao"] == "pendente"
+    monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")
+    try:
+        assert _alembic("downgrade", "0051").returncode == 0
+        exe = execucao(owner_engine, "preparar")
+        assert (exe["situacao"], exe["motivo"]) == ("cancelada", "migracao_descida")
+    finally:
+        sobe = _alembic("upgrade", "head")
+        assert sobe.returncode == 0, sobe.stderr

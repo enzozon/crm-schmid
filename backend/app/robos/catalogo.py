@@ -506,8 +506,11 @@ CATALOGO_MAPFRE = {
         "mapfre",
         "dado",
         "Anexos grandes demais",
-        "A soma dos 4 anexos passou do limite configurado para o e-mail.",
-        "Peça versões menores dos documentos ou ajuste o limite na configuração.",
+        "A soma dos 4 anexos passou do limite do e-mail: o configurado em anexos_max_mb,"
+        " nunca acima de 3 MB por envio.",
+        "Peça versões menores dos documentos (PDF comprimido ou digitalização em menor"
+        " resolução) e prepare de novo. Acima de 3 MB o envio fica manual até a sessão de"
+        " upload da Graph entrar.",
     ),
     "mapfre.ficha_campo_ausente": _item(
         "mapfre",

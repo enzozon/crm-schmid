@@ -309,8 +309,6 @@ def preparar_um(
         situacao, motivo = "revisao_manual", "tela"
     tempos = [{"tentativa": 1, "motivo": motivo, "passos": passos.tempos_ms(time.monotonic())}]
     if previa is None:
-        shutil.rmtree(pasta_anexos(execucao.id), ignore_errors=True)
-        shutil.rmtree(pasta_prints(execucao.id), ignore_errors=True)
         prints = []
     ok = base.concluir(
         engine,
@@ -328,6 +326,9 @@ def preparar_um(
         log.warning("robô mapfre %s: lease perdida, resultado descartado", execucao.id)
         return "lease_perdida"
     if previa is None:
+        # só depois de gravado: com a lease perdida, outra tentativa pode estar usando a pasta
+        shutil.rmtree(pasta_anexos(execucao.id), ignore_errors=True)
+        shutil.rmtree(pasta_prints(execucao.id), ignore_errors=True)
         gravar_diagnostico(engine, execucao.id, motivo)
     log.info("robô mapfre %s: %s%s", execucao.id, situacao, f" ({motivo})" if motivo else "")
     log.info("robô mapfre %s: tempos %s", execucao.id, json.dumps(tempos))
@@ -430,8 +431,12 @@ def _enviar(
     except Exception as erro:  # noqa: BLE001
         log.warning("robô mapfre %s: envio sem confirmação (%s)", execucao.id, type(erro).__name__)
         return fin._indeterminado(engine, execucao, "envio_sem_confirmacao")
-    # se esta gravação falhar, a lease vence e o recuperador marca envio_indeterminado
-    fin.concluir(engine, execucao, dono, mid)
+    try:
+        fin.concluir(engine, execucao, dono, mid)
+    except Exception as erro:  # noqa: BLE001 — já enviado: nunca reenviar nem derrubar o worker
+        # lease perdida ou banco fora: a lease vence e o recuperador marca envio_indeterminado
+        log.warning("robô mapfre %s: envio sem registro (%s)", execucao.id, type(erro).__name__)
+        return "lease_perdida"
     shutil.rmtree(pasta_anexos(execucao.previa_execucao_id), ignore_errors=True)
     log.info("robô mapfre %s: enviado", execucao.id)
     return "enviado"
@@ -618,17 +623,24 @@ def main(argv: list[str] | None = None) -> int:
     try:
         ultima_batida = ultimo_canario = float("-inf")
         while True:
-            if time.monotonic() - ultima_batida >= 60:
-                bater(engine, SEGURADORA, "ok")
-                limpar_anexos()
-                limpar_rascunhos(engine, transporte)
-                reconciliar(engine, transporte)
-                ultima_batida = time.monotonic()
-            if time.monotonic() - ultimo_canario >= 24 * 3600:
-                verificar_canario(engine, transporte)
-                ultimo_canario = time.monotonic()
-            preparado = preparar_um(engine)
-            enviado = enviar_um(engine, transporte)
+            try:
+                if time.monotonic() - ultima_batida >= 60:
+                    bater(engine, SEGURADORA, "ok")
+                    limpar_anexos()
+                    limpar_rascunhos(engine, transporte)
+                    reconciliar(engine, transporte)
+                    ultima_batida = time.monotonic()
+                if time.monotonic() - ultimo_canario >= 24 * 3600:
+                    verificar_canario(engine, transporte)
+                    ultimo_canario = time.monotonic()
+                preparado = preparar_um(engine)
+                enviado = enviar_um(engine, transporte)
+            except Exception as erro:  # noqa: BLE001 — banco ou rede fora: o worker espera e tenta de novo
+                log.warning("robô mapfre: volta do laço falhou (%s)", type(erro).__name__)
+                if args.uma_vez:
+                    return 1
+                time.sleep(args.intervalo)
+                continue
             if preparado is not None or enviado is not None:
                 continue
             if args.uma_vez:

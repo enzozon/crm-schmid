@@ -78,9 +78,10 @@ testes. O protótipo fica no histórico do git.
      imagem por página; reportlab e Pillow são só de dev;
    - todo PDF passa pela leitura estrita do protótipo (`validar_pdf`). Uma falha dá
      `documento_ilegivel`;
-   - a soma dos anexos precisa ficar até `valores_fixos.anexos_max_mb` (padrão 18 MB: a
-     codificação base64 do e-mail aumenta o tamanho em cerca de 37%). Acima disso,
-     `anexos_grandes`;
+   - a soma dos anexos precisa ficar até `valores_fixos.anexos_max_mb`, com teto rígido de
+     3 MB por requisição à Graph (padrão 3 MB; um valor maior na config é limitado a 3). Acima
+     disso, `anexos_grandes` e o envio fica manual. A sessão de upload da Graph, para anexos
+     maiores, fica para a fase do envio real;
    - os bytes gerados (ficha, PDF juntado ou convertido) ficam em
      `$CRM_RAIZ/robo-anexos/<execução>/<nome>`. O envio usa **exatamente** esses bytes:
      nenhum arquivo é gerado de novo depois da aprovação. Assim, as datas internas do
@@ -507,8 +508,9 @@ Decididas pelo Enzo em 12/12/2026 (PORTÃO 1). A D4 é uma interpretação a con
       `learn.microsoft.com/graph/api/user-post-messages`,
       `learn.microsoft.com/graph/api/message-update`), consultados em 12/12/2026 pelo Context7
       (`/microsoftgraph/microsoft-graph-docs-contrib`);
-    - a cota de 3 MB por anexo simples, acima da qual entra a sessão de upload, fica a conferir
-      na implementação.
+    - a cota de 3 MB por anexo simples, acima da qual entra a sessão de upload: nesta fase o
+      CRM aplica teto rígido de 3 MB por requisição (`anexos_grandes` acima disso, envio
+      manual); a sessão de upload fica para a fase do envio real.
   - **Restringir a uma caixa só: dá, e a forma atual é o RBAC for Applications do Exchange
     Online.**
     - Fonte: "Role Based Access Control for Applications in Exchange Online"

@@ -36,7 +36,10 @@ ANEXOS = (FICHA, *DOCUMENTOS.values())
 IMAGENS = frozenset({"image/jpeg", "image/png"})
 ABA_FICHA = "Formulário"
 TITULO_ACESSO = "Dados do sócio para cadastro no Mapfre Negócios"
-LIMITE_MB_PADRAO = 18  # o base64 do e-mail aumenta cerca de 37%: cabe nos 25 MB comuns
+# shortcut: teto de 3 MB por requisição à Graph (o MIME vai em base64 no corpo do POST);
+# a sessão de upload, para anexos maiores, fica para a fase do envio real
+LIMITE_MB_TETO = 3
+LIMITE_MB_PADRAO = LIMITE_MB_TETO
 # Message-ID fixo por execução (regra 8): domínio do CRM, não da caixa
 DOMINIO_MESSAGE_ID = "crm.tschmid.com.br"
 
@@ -282,7 +285,10 @@ def gerar_ficha(linhas: Iterable[tuple[str, str, str]], modelo: bytes | None = N
         if cabecalhos != rotulos or aba.cell(row=1, column=len(rotulos) + 1).value:
             raise Recusa("config_incompleta")
     for coluna, (_, _, valor) in enumerate(linhas, start=1):
-        aba.cell(row=2, column=coluna, value=valor)
+        celula = aba.cell(row=2, column=coluna)
+        celula.value = valor
+        # texto puro: "=HYPERLINK(...)" ou "+1" vindos do portal nunca viram fórmula
+        celula.data_type = "s"
     saida = BytesIO()
     livro.save(saida)
     return saida.getvalue()
@@ -332,7 +338,9 @@ def montar_pacote(
     anexos = ((FICHA, XLSX, ficha_bytes), *((n, PDF, documentos[n]) for n in ANEXOS[1:]))
     total = sum(len(dados) for _, _, dados in anexos)
     limite = fixos.get("anexos_max_mb") or LIMITE_MB_PADRAO
-    if not isinstance(limite, int | float) or total > limite * 1024 * 1024:
+    if not isinstance(limite, int | float):
+        raise Recusa("config_incompleta")
+    if total > min(limite, LIMITE_MB_TETO) * 1024 * 1024:
         raise Recusa("anexos_grandes")
     return Pacote(
         de=fixos["remetente"].strip(),
