@@ -143,6 +143,15 @@ def susep_ficticia(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(cnpj, "situacao_susep", lambda _cnpj: ("FICT-1", "ATIVO"))
 
 
+@pytest.fixture(autouse=True)
+def crm_raiz_temporaria(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """CRM_RAIZ tem padrão no HOME (~/.local/state/crm, a pasta real de produção): uploads,
+    prints e falhas do robô vão para tmp_path em todo teste (nenhum teste grava no HOME)."""
+    raiz = tmp_path / "crm-raiz"
+    monkeypatch.setenv("CRM_RAIZ", str(raiz))
+    return raiz
+
+
 def db_url(var: str) -> str:
     url = os.environ.get(var)
     if not url:

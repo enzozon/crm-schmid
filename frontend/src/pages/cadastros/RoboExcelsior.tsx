@@ -50,6 +50,29 @@ export const SITUACAO_ENVIO: Record<Finalizacao['situacao'], { label: string; cl
 export const motivoTexto = (catalogo: Catalogo, codigo: string) =>
   catalogo[codigo] ? `${catalogo[codigo].titulo} (${codigo})` : codigo;
 
+// Revisão manual: o porquê em português. Os prazos são os do robô (backend/app/robos/excelsior.py);
+// motivo fora do mapa usa a descrição do catálogo da API.
+const MOTIVO_FALHA: Record<string, string> = {
+  susep_consulta_lenta:
+    'A consulta da SUSEP no site da Excelsior demorou mais que 120 s (em 3 tentativas): a etapa 2 abriu, mas o campo SUSEP continuou em "Aguardando consulta SUSEP".',
+  assessoria_nome_vazio:
+    'O site da Excelsior não trouxe o nome da assessoria em 120 s (em 3 tentativas): a consulta do CNPJ da assessoria ficou lenta ou voltou vazia.',
+  segunda_etapa_nao_abriu:
+    'Depois do CNPJ, a etapa 2 do site da Excelsior não abriu em 120 s (em 3 tentativas): consulta lenta ou SUSEP recusada.',
+  segunda_etapa_incompleta:
+    'O site da Excelsior não liberou "Próximo" na etapa 2 em 30 s: algum campo obrigatório ficou vazio ou inválido.',
+  timeout: 'O site da Excelsior demorou demais para responder (em 3 tentativas).',
+  site_fora: 'O site da Excelsior não respondeu: fora do ar ou erro de rede (em 3 tentativas).',
+  seletor: 'Um campo ou botão que o robô usa não apareceu no site da Excelsior: o layout pode ter mudado.',
+  banco_nao_encontrado: 'O banco do pedido não apareceu na lista do site da Excelsior.',
+  modo_atualizar: 'O site da Excelsior abriu em "Atualize seus dados": o CNPJ pode já ter cadastro.',
+};
+
+function motivoFalha(catalogo: Catalogo, codigo: string | null): string {
+  if (!codigo) return 'O robô parou sem informar o motivo.';
+  return MOTIVO_FALHA[codigo] ?? catalogo[codigo]?.o_que_aconteceu ?? `O robô parou (${codigo}).`;
+}
+
 const RECUSA: Record<RecusaRobo, string> = {
   robo_indisponivel: 'Não há robô para esta seguradora.',
   status_invalido: 'O par precisa estar em "Pronto para envio".',
@@ -245,6 +268,23 @@ export function RoboExcelsior({
           </button>
         ) : null}
       </div>
+      {execucao?.situacao === 'revisao_manual' ? (
+        <section className="cad-robo-falha" aria-label="Por que o robô parou">
+          <p>{motivoFalha(catalogo, execucao.motivo)}</p>
+          {execucao.diagnostico ? (
+            <p className="cad-sub">Análise automática: {execucao.diagnostico.explicacao_pt}</p>
+          ) : null}
+          {execucao.prints?.length ? (
+            <PrintsPrevia
+              key={execucao.id}
+              execucaoId={execucao.id}
+              prints={execucao.prints}
+              titulo="Prints do site da Excelsior até a falha (clique para ampliar)"
+              rotuloSecao="Prints da falha"
+            />
+          ) : null}
+        </section>
+      ) : null}
       {execucao?.situacao === 'previa_pronta' && execucao.previa ? (
         <>
           {execucao.invalidada ? (

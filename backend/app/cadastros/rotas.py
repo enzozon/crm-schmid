@@ -377,12 +377,26 @@ def previa_robo(id: UUID, db: DbDep, usuario: InternoDep) -> s.ExecucaoRobo | No
         )
     if linha is None:
         return None
-    prints = None
-    if usuario.papel == "gestor" and linha["situacao"] == "previa_pronta":
+    prints = diagnostico = None
+    # prints (sem máscara) só para o gestor: da prévia ou do momento da falha (revisão manual)
+    if usuario.papel == "gestor" and linha["situacao"] in ("previa_pronta", "revisao_manual"):
         ler = text("SELECT cadastro_ler_prints(:id)")
         prints = db.execute(ler, {"id": linha["id"]}).scalar_one()
+    if linha["situacao"] == "revisao_manual":
+        diagnostico = db.execute(
+            text(
+                "SELECT diagnostico FROM robos_diagnosticos()"
+                " WHERE origem = 'execucao' AND id = :id"
+            ),
+            {"id": str(linha["id"])},
+        ).scalar_one_or_none()
     return s.ExecucaoRobo.model_validate(
-        dict(linha) | {"previa": previa_para(usuario.papel, linha["previa"]), "prints": prints}
+        dict(linha)
+        | {
+            "previa": previa_para(usuario.papel, linha["previa"]),
+            "prints": prints,
+            "diagnostico": diagnostico,
+        }
     )
 
 

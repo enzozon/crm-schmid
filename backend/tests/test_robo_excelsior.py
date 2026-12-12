@@ -72,6 +72,8 @@ class Falsa(ThreadingHTTPServer):
     cadastrados: set[str]
     nome_assessoria: str
     atraso_cartao: float  # segundos até cartao-cnpj da assessoria responder
+    # segundos com "Aguardando consulta SUSEP" na etapa 2 já aberta (falha de 12/12)
+    atraso_susep: float
     chamadas: list[str]
     # depois de "Finalizar" (017j): sucesso, timeout (responde tarde demais) ou erro
     cenario: str
@@ -100,7 +102,7 @@ class Manipulador(SimpleHTTPRequestHandler):
     def do_POST(self) -> None:
         tamanho = int(self.headers.get("Content-Length") or 0)
         corpo = json.loads(self.rfile.read(tamanho) or b"{}")
-        rota = self.path.rsplit("/", 1)[-1]
+        rota, _, consulta = self.path.rsplit("/", 1)[-1].partition("?")
         self.server.chamadas.append(rota)
         cnpj = corpo.get("cnpj", "")
         if rota == "existe-cnpj" and self.server.cenario == "consulta_cai":
@@ -118,6 +120,10 @@ class Manipulador(SimpleHTTPRequestHandler):
                 time.sleep(self.server.atraso_cartao)
             nome = self.server.nome_assessoria if cnpj == ASSESSORIA else "Nome Ficticio Ltda"
             resposta = {"nome": nome}
+        elif rota == "susep-cnpj" and consulta == "etapa=2":
+            self.server.chamadas.append("susep-etapa2")
+            time.sleep(self.server.atraso_susep)
+            resposta = {"susep": "FICT-0001"}
         elif rota == "susep-cnpj":
             resposta = {
                 "susep": "FICT-0001",
@@ -143,7 +149,7 @@ class Manipulador(SimpleHTTPRequestHandler):
 def falsa() -> Iterator[Falsa]:
     servidor = Falsa(("127.0.0.1", 0), Manipulador)
     servidor.cadastrados, servidor.nome_assessoria, servidor.chamadas = set(), "Assessoria F", []
-    servidor.atraso_cartao = 0.0
+    servidor.atraso_cartao = servidor.atraso_susep = 0.0
     servidor.cenario = "sucesso"
     servidor.susep_invalida = False
     servidor.etapa1_manual, servidor.rotulo_botao = False, ""
@@ -155,12 +161,10 @@ def falsa() -> Iterator[Falsa]:
 
 
 @pytest.fixture(autouse=True)
-def sem_espera(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Novas tentativas sem esperar e artefatos de falha numa pasta temporária."""
+def sem_espera(monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Novas tentativas sem esperar; artefatos de falha no CRM_RAIZ temporário (conftest)."""
     monkeypatch.setattr(robo, "ESPERAS_RETENTATIVA", (0.0, 0.0))
-    monkeypatch.setattr(robo, "PASTA_FALHAS", tmp_path / "falhas")
-    monkeypatch.setenv("CRM_RAIZ", str(tmp_path))  # prints da prévia fora da máquina real
-    return tmp_path / "falhas"
+    return robo.pasta_falhas()
 
 
 @pytest.fixture(scope="session")
@@ -289,6 +293,14 @@ def test_fluxo_feliz_para_antes_de_finalizar(
     assert sorted(a.name for a in pasta.iterdir()) == ["1.png", "2.png", "3.png", "4.png"]
     assert all((pasta / f"{n}.png").read_bytes().startswith(PNG_MAGICO) for n in range(1, 5))
     assert pasta.stat().st_mode & 0o777 == 0o700
+    # calibração: tempo de cada passo, em ms, da única tentativa
+    (tentativa,) = linha["tempos"]
+    assert tentativa["tentativa"] == 1 and tentativa["motivo"] is None
+    assert [t["passo"] for t in tentativa["passos"]] == [
+        "abrir", "documento", "empresa", "assessoria", "seguradoras", "avancar_etapa3",
+        "fiscal_bancario", "especialidades", "previa",
+    ]  # fmt: skip
+    assert all(isinstance(t["ms"], int) and t["ms"] >= 0 for t in tentativa["passos"])
 
     gestor = interno(equipe["gestor"]).get(f"/cadastros/pares/{disparado}/previa")
     assert gestor.status_code == 200, gestor.text
@@ -341,7 +353,8 @@ def test_nome_da_assessoria_nunca_chega_redigita_uma_vez(
     assert rodar_navegador(owner_engine, falsa) == "revisao_manual"
     assert time.monotonic() - inicio < 30
     assert execucao(owner_engine)["motivo"] == "assessoria_nome_vazio"
-    assert falsa.chamadas.count("cartao-assessoria") == 2  # digitou + 1 redigitação
+    # digitou + 1 redigitação, em cada uma das 3 tentativas (consulta lenta é transitória)
+    assert falsa.chamadas.count("cartao-assessoria") == 6
 
 
 @pytest.mark.navegador
@@ -355,7 +368,7 @@ def test_nome_da_assessoria_respeita_o_prazo_total(
     falsa.atraso_cartao = 6.0
     assert rodar_navegador(owner_engine, falsa) == "revisao_manual"
     assert execucao(owner_engine)["motivo"] == "assessoria_nome_vazio"
-    assert falsa.chamadas.count("cartao-assessoria") == 1  # consulta no ar: não redigita
+    assert falsa.chamadas.count("cartao-assessoria") == 3  # consulta no ar: só 1 por tentativa
 
 
 @pytest.mark.navegador
@@ -368,6 +381,48 @@ def test_nome_da_assessoria_vazio_vai_para_revisao(
     assert rodar_navegador(owner_engine, falsa) == "revisao_manual"
     linha = execucao(owner_engine)
     assert linha["motivo"] == "assessoria_nome_vazio" and linha["previa"] is None
+
+
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
+def test_susep_aguardando_consulta_espera_e_passa(
+    disparado: str, falsa: Falsa, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 12/12: etapa 2 ativa com "Aguardando consulta SUSEP"; o robô espera em vez de desistir
+    falsa.atraso_susep = 4.0
+    assert rodar_navegador(owner_engine, falsa) == "previa_pronta"
+    campos = {c["campo"]: c["valor"] for c in execucao(owner_engine)["previa"]}
+    assert campos["susep"] == "FICT-0001"
+    assert falsa.chamadas.count("susep-etapa2") == 1  # passou de primeira
+
+
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
+def test_susep_aguardando_alem_do_teto_tem_motivo_proprio_e_prints(
+    disparado: str,
+    falsa: Falsa,
+    owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    equipe: dict[str, Pessoa],
+) -> None:
+    monkeypatch.setattr(robo, "ESPERA_SUSEP_MS", 1000)
+    falsa.atraso_susep = 3.0
+    assert rodar_navegador(owner_engine, falsa) == "revisao_manual"
+    linha = execucao(owner_engine)
+    assert linha["motivo"] == "susep_consulta_lenta"
+    assert falsa.chamadas.count("susep-etapa2") == 3  # transitória: 3 tentativas
+    assert [t["tentativa"] for t in linha["tempos"]] == [1, 2, 3]
+    assert {t["motivo"] for t in linha["tempos"]} == {"susep_consulta_lenta"}
+    # parou no passo "documento", que inclui a espera da SUSEP (teto de 1 s no teste)
+    assert all(t["passos"][-1]["passo"] == "documento" for t in linha["tempos"])
+    assert all(t["passos"][-1]["ms"] >= 1000 for t in linha["tempos"])
+    assert "submit" not in falsa.chamadas
+    # na falha: os prints já tirados mais o da tela no momento da falha
+    assert linha["prints"] == ["documento", "falha"]
+    pasta = pasta_prints(linha["id"])
+    assert sorted(a.name for a in pasta.iterdir()) == ["1.png", "2.png"]
+    resposta = interno(equipe["gestor"]).get(f"/robos/execucoes/{linha['id']}/prints/2")
+    assert resposta.status_code == 200 and resposta.content.startswith(PNG_MAGICO)
 
 
 @pytest.mark.navegador
@@ -796,8 +851,13 @@ def test_retentativa_refaz_so_falha_transitoria() -> None:
         robo.com_retentativas(tentar, (10.0, 30.0), esperas.append)
     assert tentativas == [1, 2, 3]
 
-    tentar, tentativas = _falhar(["assessoria_nome_vazio", "timeout"])
-    with pytest.raises(robo.Parada, match="assessoria_nome_vazio"):
+    # consultas lentas do site também são refeitas (11/12 e 12/12)
+    tentar, tentativas = _falhar(["susep_consulta_lenta", "assessoria_nome_vazio"])
+    assert robo.com_retentativas(tentar, (0.0, 0.0), esperas.append) == [{"ok": True}]
+    assert tentativas == [1, 2, 3]
+
+    tentar, tentativas = _falhar(["segunda_etapa_incompleta", "timeout"])
+    with pytest.raises(robo.Parada, match="segunda_etapa_incompleta"):
         robo.com_retentativas(tentar, (10.0, 30.0), esperas.append)
     assert tentativas == [1]
 
@@ -897,14 +957,123 @@ def test_prints_somem_com_a_previa_expirada_ou_substituida(
     assert gestor.get(url).status_code == 404
 
 
-def test_sem_previa_os_prints_parciais_saem(disparado: str, owner_engine: Engine) -> None:
+def test_ja_cadastrado_os_prints_parciais_saem(disparado: str, owner_engine: Engine) -> None:
     def para_no_meio(snap: dict[str, Any]) -> list[dict[str, Any]]:
         robo.guardar_print("documento", PNG_MAGICO)
+        raise robo.Parada("ja_cadastrado", "ja_cadastrado")
+
+    assert robo.processar_um(owner_engine, para_no_meio) == "ja_cadastrado"
+    linha = execucao(owner_engine)
+    assert linha["prints"] is None and not pasta_prints(linha["id"]).exists()
+
+
+def test_revisao_manual_guarda_os_prints_por_24h_so_para_o_gestor(
+    disparado: str, owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    def para_no_meio(snap: dict[str, Any]) -> list[dict[str, Any]]:
+        robo.guardar_print("documento", PNG_MAGICO + b"etapa-1-ficticia")
+        robo.guardar_print("falha", PNG_MAGICO + b"falha-ficticia")
         raise robo.Parada("revisao_manual", "segunda_etapa_incompleta")
 
     assert robo.processar_um(owner_engine, para_no_meio) == "revisao_manual"
     linha = execucao(owner_engine)
-    assert linha["prints"] is None and not pasta_prints(linha["id"]).exists()
+    assert linha["prints"] == ["documento", "falha"] and linha["expira_em"] is None
+    assert _ler(equipe["gestor"], disparado)["prints"] == ["documento", "falha"]
+    assert _ler(equipe["administrativo"], disparado)["prints"] is None
+    gestor = interno(equipe["gestor"])
+    url = f"/robos/execucoes/{linha['id']}/prints/2"
+    resposta = gestor.get(url)
+    assert resposta.status_code == 200 and resposta.content == PNG_MAGICO + b"falha-ficticia"
+    assert interno(equipe["administrativo"]).get(url).status_code == 403
+    assert interno(equipe["gestor_t2"]).get(url).status_code == 404
+    _owner(owner_engine, "UPDATE robo_execucoes SET concluido_em = now() - interval '25 hours'")
+    assert gestor.get(url).status_code == 404
+    assert _ler(equipe["gestor"], disparado)["prints"] is None
+
+
+def test_revisao_manual_traz_o_diagnostico(
+    disparado: str, owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    def para(_: dict[str, Any]) -> list[dict[str, Any]]:
+        raise robo.Parada("revisao_manual", "susep_consulta_lenta")
+
+    assert robo.processar_um(owner_engine, para) == "revisao_manual"
+    diagnostico = {
+        "causa": "lentidao",
+        "explicacao_pt": "O campo SUSEP ainda mostrava a consulta em andamento.",
+        "seletor_sugerido": None,
+        "confianca": 0.4,
+    }
+    _owner(
+        owner_engine,
+        "UPDATE robo_execucoes SET diagnostico = CAST(:d AS jsonb)",
+        d=json.dumps(diagnostico),
+    )
+    for papel in ("gestor", "administrativo"):
+        corpo = _ler(equipe[papel], disparado)
+        assert corpo["motivo"] == "susep_consulta_lenta"
+        assert corpo["diagnostico"]["explicacao_pt"] == diagnostico["explicacao_pt"]
+
+
+def test_estado_do_robo_nunca_vai_para_o_home(tmp_path: Path) -> None:
+    """CRM_RAIZ do conftest: prints, falhas e uploads ficam no tmp_path de cada teste."""
+    from app.publico.documentos import raiz_uploads
+
+    for caminho in (pasta_prints(uuid.uuid4()), robo.pasta_falhas(), Path(raiz_uploads())):
+        assert caminho.is_relative_to(tmp_path), caminho
+        assert not caminho.is_relative_to(Path.home() / ".local/state/crm")
+
+
+def test_cronometro_mede_cada_passo_ate_o_seguinte(monkeypatch: pytest.MonkeyPatch) -> None:
+    relogio = iter([10.0, 10.25])
+    monkeypatch.setattr(time, "monotonic", lambda: next(relogio))
+    passos = robo.Cronometro()
+    passos.append("abrir")
+    passos.append("documento")
+    assert passos == ["abrir", "documento"]
+    assert passos.tempos_ms(11.5) == [
+        {"passo": "abrir", "ms": 250},
+        {"passo": "documento", "ms": 1250},
+    ]
+
+
+class RotaFalsa:
+    """Só o que repassar_consulta usa de playwright Route."""
+
+    def __init__(self, falhas: int) -> None:
+        self.falhas, self.abortada, self.entregue = falhas, False, False
+        self.timeouts: list[float] = []
+
+    def fetch(self, timeout: float) -> str:
+        self.timeouts.append(timeout)
+        if len(self.timeouts) <= self.falhas:
+            raise PlaywrightError("net::ERR_NETWORK_CHANGED")
+        return "resposta"
+
+    def fulfill(self, response: str) -> None:
+        self.entregue = True
+
+    def abort(self) -> None:
+        self.abortada = True
+
+
+def test_consulta_repassada_espera_a_consulta_lenta(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(time, "sleep", lambda _s: None)  # sem servidor da página falsa aqui
+    rota = RotaFalsa(falhas=1)
+    robo.repassar_consulta(rota)  # type: ignore[arg-type]
+    assert rota.entregue and not rota.abortada
+    # nunca o padrão de 30 s do route.fetch: a consulta SUSEP passa disso (12/12)
+    assert all(30_000 < t <= robo.ESPERA_CONSULTA_MS for t in rota.timeouts)
+    assert len(rota.timeouts) == 2
+
+    rota = RotaFalsa(falhas=99)
+    robo.repassar_consulta(rota)  # type: ignore[arg-type]
+    assert rota.abortada and len(rota.timeouts) == robo.TENTATIVAS_CONSULTA
+
+    monkeypatch.setattr(robo, "ESPERA_CONSULTA_MS", 1000)  # prazo gasto: não refaz
+    rota = RotaFalsa(falhas=99)
+    robo.repassar_consulta(rota)  # type: ignore[arg-type]
+    assert rota.abortada and len(rota.timeouts) == 1
 
 
 def test_limpar_prints_apaga_so_os_de_mais_de_24h(tmp_path: Path) -> None:

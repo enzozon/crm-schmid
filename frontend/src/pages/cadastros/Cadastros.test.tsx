@@ -1011,6 +1011,52 @@ describe('Cadastros — robô Excelsior (spec 017i)', () => {
     expect(await screen.findByText('Já cadastrado — conferir')).toBeInTheDocument();
   });
 
+  it('revisão manual explica o porquê e mostra os prints da falha ao gestor', async () => {
+    const spy = await abrirPedido({
+      papel: 'gestor',
+      previa: () =>
+        json({
+          ...EXECUCAO,
+          situacao: 'revisao_manual',
+          motivo: 'susep_consulta_lenta',
+          previa: null,
+          previa_sha256: null,
+          expira_em: null,
+          prints: ['documento', 'falha'],
+          diagnostico: {
+            causa: 'lentidao',
+            explicacao_pt: 'O campo SUSEP ainda mostrava a consulta em andamento.',
+            seletor_sugerido: null,
+            confianca: 0.4,
+          },
+        }),
+    });
+    const falha = within(await screen.findByRole('region', { name: 'Por que o robô parou' }));
+    expect(falha.getByText(/A consulta da SUSEP no site da Excelsior demorou mais que 120 s/)).toBeInTheDocument();
+    expect(
+      falha.getByText('Análise automática: O campo SUSEP ainda mostrava a consulta em andamento.'),
+    ).toBeInTheDocument();
+    const prints = within(falha.getByRole('region', { name: 'Prints da falha' }));
+    expect(await prints.findByText(/Etapa 2 · Tela no momento da falha/)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(spy.mock.calls.some(([url]) => String(url).endsWith(`/robos/execucoes/${EXECUCAO.id}/prints/2`))).toBe(
+        true,
+      ),
+    );
+    expect(screen.queryByRole('button', { name: 'Confirmar envio' })).toBeNull();
+  });
+
+  it('revisão manual sem prints nem diagnóstico ainda explica o motivo', async () => {
+    await abrirPedido({
+      papel: 'administrativo',
+      previa: () =>
+        json({ ...EXECUCAO, situacao: 'revisao_manual', motivo: 'site_fora', previa: null, previa_sha256: null }),
+    });
+    const falha = within(await screen.findByRole('region', { name: 'Por que o robô parou' }));
+    expect(falha.getByText(/O site da Excelsior não respondeu/)).toBeInTheDocument();
+    expect(falha.queryByRole('region', { name: 'Prints da falha' })).toBeNull();
+  });
+
   it('409 sem aceite explica o bloqueio', async () => {
     await abrirPedido({
       papel: 'gestor',

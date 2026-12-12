@@ -4389,7 +4389,7 @@
           "robos"
         ],
         "summary": "Print Da Previa",
-        "description": "Spec 024: o n-\u00e9simo print da pr\u00e9via (1 = primeira etapa); s\u00f3 o gestor, no tenant dele.",
+        "description": "Spec 024: o n-\u00e9simo print (1 = primeira etapa) da pr\u00e9via ou da revis\u00e3o manual (o \u00faltimo\n\u00e9 a tela da falha); s\u00f3 o gestor, no tenant dele, por 24 h.",
         "operationId": "print_da_previa_robos_execucoes__id__prints__n__get",
         "parameters": [
           {
@@ -16867,7 +16867,18 @@
               }
             ],
             "title": "Prints",
-            "description": "Etapas fotografadas (spec 024), s\u00f3 para o gestor; o print n (1..) sai em GET /robos/execucoes/{id}/prints/{n}"
+            "description": "Etapas fotografadas (spec 024), s\u00f3 para o gestor, da pr\u00e9via ou da revis\u00e3o manual (o \u00faltimo, 'falha', \u00e9 a tela no momento da falha); o print n (1..) sai em GET /robos/execucoes/{id}/prints/{n}"
+          },
+          "diagnostico": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Diagnostico"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Explica\u00e7\u00e3o da IA para a revis\u00e3o manual (spec 022), se houver"
           }
         },
         "type": "object",

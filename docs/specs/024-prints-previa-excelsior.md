@@ -15,11 +15,14 @@ clicar em "Confirmar envio".
    consulta o CNPJ), `empresa` (antes de "Próximo"), `fiscal_bancario`; mais `final`, parado
    antes de "Finalizar". Só o viewport (a página é longa).
 2. As travas continuam: o preparar nunca clica em "Finalizar" nem em "Confirmar envio".
-3. Nova tentativa (falha transitória) apaga os prints da anterior. Execução sem prévia
-   (revisão manual, bloqueio, erro) apaga os prints parciais na hora.
+3. Nova tentativa (falha transitória) apaga os prints da anterior. Na falha final (revisão
+   manual, desde 12/12) ficam os prints já tirados mais `falha`, a tela no momento da falha; o
+   painel mostra as miniaturas com o porquê (frase por motivo e `diagnostico.explicacao_pt`).
+   Bloqueio, erro e "já cadastrado" apagam os prints parciais na hora.
 4. Só o gestor vê os prints: o administrativo vê a prévia mascarada, e um print não tem como ser
    mascarado.
-5. O print só sai da última preparação do par, com a prévia pronta e não expirada.
+5. O print só sai da última preparação do par, com a prévia pronta e não expirada, ou em revisão
+   manual concluída há menos de 24 h (migração 0051).
 6. Retenção: 24 h, igual à prévia. A rota recusa assim que `expira_em` passa; o worker (a cada
    minuto e ao subir) e o expurgo (`app.cadastros.expurgo`) apagam as pastas com mais de 24 h.
    A execução expurgada (12 meses) já não tem prints em disco.
