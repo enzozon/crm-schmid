@@ -8,6 +8,7 @@ Operador (crm_owner, MIGRATION_DATABASE_URL). Idempotente:
    anonimizado, link "continuar" vigente espera); commit;
 2. apaga os arquivos dessas linhas;
 3. reconcilia o disco: arquivo sem linha e resto da quarentena com mais de 1 hora saem.
+4. apaga os prints da prévia do robô com mais de 24 h (spec 024), mesmo com o worker parado.
 Rodar de novo depois de restaurar um backup (a exclusão é refeita).
 """
 
@@ -20,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.db import sqlalchemy_url
 from app.publico.documentos import QUARENTENA, caminho_da_chave, raiz_uploads
+from app.robos.previa import limpar_prints
 from app.settings import get_settings
 
 MESES_ABANDONO = 6  # D9
@@ -57,6 +59,7 @@ def expurgar_tudo(engine: Engine, agora: float | None = None) -> tuple[int, int,
             orfaos += _remover_velho(arquivo, corte)
     for arquivo in raiz.glob(f"*/{QUARENTENA}/*") if raiz.is_dir() else []:
         orfaos += _remover_velho(arquivo, corte)
+    limpar_prints(agora)
     return len(chaves), orfaos, leads
 
 

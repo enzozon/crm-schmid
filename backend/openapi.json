@@ -4383,6 +4383,66 @@
         }
       }
     },
+    "/robos/execucoes/{id}/prints/{n}": {
+      "get": {
+        "tags": [
+          "robos"
+        ],
+        "summary": "Print Da Previa",
+        "description": "Spec 024: o n-\u00e9simo print da pr\u00e9via (1 = primeira etapa); s\u00f3 o gestor, no tenant dele.",
+        "operationId": "print_da_previa_robos_execucoes__id__prints__n__get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          },
+          {
+            "name": "n",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 10,
+              "minimum": 1,
+              "title": "N"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "image/png": {}
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/portal/termo": {
       "get": {
         "tags": [
@@ -16736,6 +16796,21 @@
               }
             ],
             "title": "Concluido Em"
+          },
+          "prints": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prints",
+            "description": "Etapas fotografadas (spec 024), s\u00f3 para o gestor; o print n (1..) sai em GET /robos/execucoes/{id}/prints/{n}"
           }
         },
         "type": "object",

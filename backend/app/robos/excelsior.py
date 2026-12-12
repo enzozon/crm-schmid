@@ -15,6 +15,8 @@ MIGRATION_DATABASE_URL), como a extração. Para cada execução 'preparar' na f
    app.robos.finalizar, que este mesmo processo roda para as execuções 'finalizar'
    confirmadas pelo gestor);
 6. grava a prévia (campos lidos de volta da página) e o hash imutável; expira em 24 h.
+   Tira um print (viewport) de cada etapa preenchida e da tela final, antes de "Finalizar"
+   (spec 024), em $CRM_RAIZ/robo-prints/<execução>/<n>.png; só os nomes vão para o banco.
 
 O log leva só ids e situação: nunca dados do pedido.
 """
@@ -46,6 +48,9 @@ from app.db import sqlalchemy_url
 from app.robos.diagnostico import Falha, diagnosticar_execucao, seletor_do_erro
 from app.robos.previa import (
     UrlRecusada,
+    caminho_print,
+    limpar_prints,
+    pasta_prints,
     pode_requisitar,
     previa_sha256,
     rastreador,
@@ -141,6 +146,7 @@ class Execucao:
 
 
 Preencher = Callable[[dict[str, Any]], list[dict[str, Any]]]
+Fotografar = Callable[[str], None]
 
 # --- fila com lease ---
 
@@ -184,6 +190,7 @@ def concluir(
     previa: list[dict[str, Any]] | None = None,
     dados_sha256: bytes | None = None,
     config_versao: int | None = None,
+    prints: list[str] | None = None,
 ) -> bool:
     """Grava o fim só se a lease ainda é deste worker; False = lease perdida (descarta)."""
     hash_previa = previa_sha256(dados_sha256, previa) if previa and dados_sha256 else None
@@ -192,7 +199,7 @@ def concluir(
             text(
                 "UPDATE robo_execucoes SET situacao = :s, motivo = :m, trava_dono = NULL,"
                 " trava_ate = NULL, concluido_em = now(), previa = CAST(:previa AS jsonb),"
-                " dados_sha256 = :dh, previa_sha256 = :ph, config_versao = :cv,"
+                " dados_sha256 = :dh, previa_sha256 = :ph, config_versao = :cv, prints = :pr,"
                 " expira_em = CASE WHEN CAST(:ph AS bytea) IS NULL THEN NULL"
                 f"   ELSE now() + interval '{VALIDADE_PREVIA}' END"
                 " WHERE id = :id AND trava_dono = :dono AND situacao = 'rodando'"
@@ -207,6 +214,7 @@ def concluir(
                 "dh": dados_sha256 if hash_previa else None,
                 "ph": hash_previa,
                 "cv": config_versao if hash_previa else None,
+                "pr": (prints or None) if hash_previa else None,
             },
         ).first()
     return linha is not None
@@ -297,12 +305,13 @@ def conferir_cadastro_novo(page: Page) -> None:
         raise Parada("revisao_manual", "modo_atualizar")
 
 
-def _consultar_documento(page: Page, cnpj: str) -> None:
+def _consultar_documento(page: Page, cnpj: str, foto: Fotografar) -> None:
     """Etapa 1: o documento decide o modo (D2); nada mais é preenchido antes disso."""
     with page.expect_response(
         lambda r: urlparse(r.url).path.endswith("/api/existe-cnpj"), timeout=ESPERA_ETAPA2_MS
     ) as resposta:
         page.fill("#documento", cnpj)
+        foto("documento")  # antes do Tab: com ele o site consulta e avança sozinho
         page.press("#documento", "Tab")
     if resposta.value.status >= 500:  # site fora, não modo incerto
         raise Parada("revisao_manual", "site_fora")
@@ -400,9 +409,16 @@ def _esperar_nome(page: Page, fim: float) -> bool:
 
 
 def preencher_pagina(
-    page: Page, snap: dict[str, Any], passos: list[str] | None = None
+    page: Page,
+    snap: dict[str, Any],
+    passos: list[str] | None = None,
+    fotografar: Fotografar | None = None,
 ) -> list[dict[str, Any]]:
-    """passos recebe o nome de cada etapa ao começar (o último é onde parou; só para o log)."""
+    """passos recebe o nome de cada etapa ao começar (o último é onde parou; só para o log).
+
+    fotografar(nome) é chamado com cada etapa preenchida, antes de avançar, e na tela final.
+    """
+    foto = fotografar or (lambda _nome: None)
     p = snap["pedido"]
     b = snap.get("bancario") or {}
     fixos = snap["config"]["valores_fixos"]
@@ -412,7 +428,7 @@ def preencher_pagina(
 
     # etapa 1: com o documento validado na SUSEP o site abre sessão e vai sozinho para a etapa 2
     # (goToStep(2) no cadastro.js); não há "Próximo" a clicar aqui
-    _consultar_documento(page, p["cnpj"])
+    _consultar_documento(page, p["cnpj"], foto)
     try:
         page.wait_for_selector("#razaoSocial", state="visible")
     except PlaywrightTimeout:
@@ -472,6 +488,7 @@ def preencher_pagina(
     if detalhe := CONHECEU[fixos["conheceu"]]:
         page.fill(detalhe, fixos["conheceu_detalhe"])
     page.check("#semRedeSocial")
+    foto("empresa")
     passo("avancar_etapa3")
     _avancar(page, "segunda_etapa_incompleta")
 
@@ -504,6 +521,7 @@ def preencher_pagina(
         # PIX tipo CPF/CNPJ: o site preenche a chave com o próprio documento e trava o campo
         if page.is_editable("#pixChave"):
             page.fill("#pixChave", _texto(b.get("pix_chave")))
+    foto("fiscal_bancario")
     passo("especialidades")
     for alvo in fixos["especialidades"]:
         _marcar_especialidade(page, str(alvo))
@@ -512,6 +530,7 @@ def preencher_pagina(
     # PARA AQUI: o clique em "Finalizar" (#btnFinalizar) é de app.robos.finalizar.
     passo("previa")
     conferir_cadastro_novo(page)
+    foto("final")  # parado antes de "Finalizar"
     return ler_previa(page)
 
 
@@ -622,6 +641,33 @@ def pasta_da_falha(base: Path, execucao_id: str) -> Path:
 _EXECUCAO: ContextVar[uuid.UUID | None] = ContextVar("robo_execucao", default=None)
 # retrato saneado da falha final, para o diagnóstico por IA depois de fechar o navegador
 _FALHAS: ContextVar[list[Falha] | None] = ContextVar("robo_falhas", default=None)
+# nomes das etapas já fotografadas nesta execução (o PNG n é o n-ésimo nome)
+_PRINTS: ContextVar[list[str] | None] = ContextVar("robo_prints", default=None)
+
+
+def guardar_print(nome: str, png: bytes) -> None:
+    """Grava o próximo PNG da execução em curso (pasta 700, arquivo 600: dados da corretora)."""
+    execucao, prints = _EXECUCAO.get(), _PRINTS.get()
+    if execucao is None or prints is None:
+        return
+    destino = caminho_print(execucao, len(prints) + 1)
+    try:
+        destino.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        for nivel in (destino.parent.parent, destino.parent):
+            nivel.chmod(0o700)
+        destino.touch(mode=0o600)
+        destino.write_bytes(png)
+    except OSError as erro:
+        log.warning("robô %s: print não salvo (%s)", execucao, type(erro).__name__)
+        return
+    prints.append(nome)
+
+
+def reiniciar_prints() -> None:
+    execucao, prints = _EXECUCAO.get(), _PRINTS.get()
+    if execucao is not None and prints is not None:
+        prints.clear()
+        shutil.rmtree(pasta_prints(execucao), ignore_errors=True)
 
 
 def guardar_retrato(
@@ -696,6 +742,7 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
 
                 contexto.route("**/*", guarda)
                 page = contexto.new_page()
+                reiniciar_prints()  # nova tentativa: os prints da anterior não valem
                 falha_de_rede = False
                 passos: list[str] = []
 
@@ -716,7 +763,13 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
                     if resposta and resposta.status >= 500:
                         raise Parada("revisao_manual", "site_fora")
                     try:
-                        previa = preencher_pagina(page, snap, passos)
+                        previa = preencher_pagina(
+                            page,
+                            snap,
+                            passos,
+                            # viewport, não full_page: a página do site é longa
+                            lambda nome: guardar_print(nome, page.screenshot()),
+                        )
                     except (Parada, PlaywrightError):
                         if falha_de_rede:
                             raise Parada("revisao_manual", "site_fora") from None
@@ -771,6 +824,8 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
     marca = _EXECUCAO.set(execucao.id)
     falhas: list[Falha] = []
     marca_falhas = _FALHAS.set(falhas)
+    prints: list[str] = []
+    marca_prints = _PRINTS.set(prints)
     try:
         if canario_falhou(engine, execucao.tenant_id):
             raise Parada("bloqueado", "canario_falhou")
@@ -785,6 +840,9 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
     finally:
         _EXECUCAO.reset(marca)
         _FALHAS.reset(marca_falhas)
+        _PRINTS.reset(marca_prints)
+    if previa is None:  # sem prévia, nada a conferir: prints parciais saem já
+        shutil.rmtree(pasta_prints(execucao.id), ignore_errors=True)
     ok = concluir(
         engine,
         execucao,
@@ -794,6 +852,7 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
         previa,
         dados_sha256 if previa else None,
         snap["config"]["versao"] if previa else None,
+        prints,
     )
     if not ok:
         log.warning("robô %s: lease perdida, resultado descartado", execucao.id)
@@ -825,6 +884,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"EXCELSIOR_URL recusada: {erro}", file=sys.stderr)
         return 2
     limpar_falhas(PASTA_FALHAS)  # retenção de 7 dias vale mesmo sem falha nova
+    limpar_prints()
     engine = create_engine(sqlalchemy_url(settings.migration_database_url), hide_parameters=True)
     try:
         ultima_batida = float("-inf")
@@ -832,6 +892,7 @@ def main(argv: list[str] | None = None) -> int:
             if time.monotonic() - ultima_batida >= 60:
                 bater(engine, "excelsior", "ok")
                 avisos.verificar(engine)
+                limpar_prints()  # prévia vale 24 h; os prints dela também
                 ultima_batida = time.monotonic()
             canario_processado = canario.consumir_pedido(engine, verificar)
             preparado = processar_um(engine, preencher)

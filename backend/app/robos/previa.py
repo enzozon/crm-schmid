@@ -5,6 +5,11 @@ Sem Playwright nem banco: a API importa daqui sem carregar o navegador.
 
 import hashlib
 import json
+import os
+import shutil
+import time
+import uuid
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -91,3 +96,35 @@ def previa_para(papel: str, previa: list[dict[str, Any]] | None) -> list[dict[st
         c | {"valor": mascarar(c.get("valor"))} if c.get("campo") in SENSIVEIS else c
         for c in previa
     ]
+
+
+# prints da prévia (spec 024): valem o mesmo que a prévia (24 h; expira_em no banco)
+VALIDADE_PRINTS_SEGUNDOS = 24 * 3600
+
+
+def raiz_prints() -> Path:
+    """$CRM_RAIZ/robo-prints (mesmo padrão de raiz_uploads): o worker grava, a API lê."""
+    return Path(os.environ.get("CRM_RAIZ") or Path.home() / ".local/state/crm") / "robo-prints"
+
+
+def pasta_prints(execucao_id: uuid.UUID) -> Path:
+    return raiz_prints() / str(execucao_id)
+
+
+def caminho_print(execucao_id: uuid.UUID, n: int) -> Path:
+    """<raiz>/<uuid>/<n>.png; uuid e int já validados: nenhum caminho vem do usuário."""
+    return pasta_prints(execucao_id) / f"{int(n)}.png"
+
+
+def limpar_prints(agora: float | None = None) -> int:
+    """Apaga as pastas com mais de 24 h (prévia expirada); devolve quantas saíram."""
+    raiz = raiz_prints()
+    if not raiz.is_dir():
+        return 0
+    limite = (agora if agora is not None else time.time()) - VALIDADE_PRINTS_SEGUNDOS
+    apagadas = 0
+    for pasta in raiz.iterdir():
+        if pasta.is_dir() and pasta.stat().st_mtime < limite:
+            shutil.rmtree(pasta, ignore_errors=True)
+            apagadas += 1
+    return apagadas

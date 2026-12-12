@@ -330,6 +330,11 @@ class ExecucaoRobo(BaseModel):
     pedido_por_nome: str | None
     criado_em: AwareDatetime
     concluido_em: AwareDatetime | None
+    prints: list[str] | None = Field(
+        default=None,
+        description="Etapas fotografadas (spec 024), só para o gestor; o print n (1..) sai em"
+        " GET /robos/execucoes/{id}/prints/{n}",
+    )
 
 
 class RoboDisparado(BaseModel):

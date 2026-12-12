@@ -19,3 +19,7 @@ Usuários internos autenticados consultam o dicionário de códigos com robô, t
 ### POST /robos/{robo}/pedidos
 
 O gestor pode pedir um canário ou uma coleta Bradesco. A resposta 202 contém o identificador e a situação. Um segundo pedido ativo recebe 409. Um robô sem acionamento manual recebe 404 e um canário sem configuração da Excelsior recebe 423. O canário expira após 15 minutos de espera.
+
+### GET /robos/execucoes/{id}/prints/{n}
+
+Devolve o print n (a partir de 1) da prévia do robô Excelsior (spec 024), em `image/png` com `Cache-Control: no-store`. Só o gestor, no próprio tenant, e só da última preparação do par com a prévia pronta e não expirada. Outro tenant, execução inexistente, prévia expirada ou substituída e n além da lista recebem 404; n fora de 1 a 10 ou id que não é uuid recebem 422.

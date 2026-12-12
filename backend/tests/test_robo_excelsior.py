@@ -27,7 +27,9 @@ from sqlalchemy.exc import DBAPIError, ProgrammingError
 from app.robos import excelsior as robo
 from app.robos.previa import (
     UrlRecusada,
+    limpar_prints,
     mascarar,
+    pasta_prints,
     pode_requisitar,
     previa_para,
     previa_sha256,
@@ -159,6 +161,7 @@ def sem_espera(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Novas tentativas sem esperar e artefatos de falha numa pasta temporária."""
     monkeypatch.setattr(robo, "ESPERAS_RETENTATIVA", (0.0, 0.0))
     monkeypatch.setattr(robo, "PASTA_FALHAS", tmp_path / "falhas")
+    monkeypatch.setenv("CRM_RAIZ", str(tmp_path))  # prints da prévia fora da máquina real
     return tmp_path / "falhas"
 
 
@@ -277,6 +280,12 @@ def test_fluxo_feliz_para_antes_de_finalizar(
     assert bytes(linha["previa_sha256"]) == previa_sha256(bytes(dados), linha["previa"])
     restante = linha["expira_em"] - datetime.now(UTC)
     assert timedelta(hours=23) < restante <= timedelta(hours=24)
+    # spec 024: um print por etapa preenchida e o da tela final, antes de "Finalizar"
+    assert linha["prints"] == ["documento", "empresa", "fiscal_bancario", "final"]
+    pasta = pasta_prints(linha["id"])
+    assert sorted(a.name for a in pasta.iterdir()) == ["1.png", "2.png", "3.png", "4.png"]
+    assert all((pasta / f"{n}.png").read_bytes().startswith(PNG_MAGICO) for n in range(1, 5))
+    assert pasta.stat().st_mode & 0o777 == 0o700
 
     gestor = interno(equipe["gestor"]).get(f"/cadastros/pares/{disparado}/previa")
     assert gestor.status_code == 200, gestor.text
@@ -826,3 +835,81 @@ def test_consulta_de_leitura_so_para_consultas_de_cnpj_do_proprio_site() -> None
     assert not consulta_de_leitura("https://outro.exemplo/cadastrocorretor/api/existe-cnpj", site)
     assert not consulta_de_leitura("https://excelsior.exemplo/cadastrocorretor/api/cadastro", site)
     assert not consulta_de_leitura("https://excelsior.exemplo/cadastrocorretor/api/finalizar", site)
+
+
+# --- prints da prévia (spec 024) ---
+
+PNG_MAGICO = b"\x89PNG\r\n\x1a\n"
+
+
+def falso_com_prints(snap: dict[str, Any]) -> list[dict[str, Any]]:
+    robo.guardar_print("documento", PNG_MAGICO + b"etapa-1-ficticia")
+    robo.guardar_print("final", PNG_MAGICO + b"final-ficticia")
+    return falso(snap)
+
+
+@pytest.fixture
+def com_prints(disparado: str, owner_engine: Engine) -> uuid.UUID:
+    assert robo.processar_um(owner_engine, falso_com_prints) == "previa_pronta"
+    return uuid.UUID(str(execucao(owner_engine)["id"]))
+
+
+def test_prints_so_para_o_gestor_do_tenant(
+    com_prints: uuid.UUID, disparado: str, owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    assert execucao(owner_engine)["prints"] == ["documento", "final"]
+    gestor = interno(equipe["gestor"])
+    assert _ler(equipe["gestor"], disparado)["prints"] == ["documento", "final"]
+    resposta = gestor.get(f"/robos/execucoes/{com_prints}/prints/2")
+    assert resposta.status_code == 200, resposta.text
+    assert resposta.content == PNG_MAGICO + b"final-ficticia"
+    assert resposta.headers["content-type"] == "image/png"
+    assert resposta.headers["cache-control"] == "no-store"
+    # administrativo vê a prévia mascarada: os prints (sem máscara) ficam só com o gestor
+    assert _ler(equipe["administrativo"], disparado)["prints"] is None
+    adm = interno(equipe["administrativo"])
+    assert adm.get(f"/robos/execucoes/{com_prints}/prints/1").status_code == 403
+    outro = interno(equipe["gestor_t2"])
+    assert outro.get(f"/robos/execucoes/{com_prints}/prints/1").status_code == 404
+    assert gestor.get(f"/robos/execucoes/{uuid.uuid4()}/prints/1").status_code == 404
+    assert gestor.get(f"/robos/execucoes/{com_prints}/prints/3").status_code == 404
+    for caminho in ("prints/0", "prints/11", "prints/x", "prints/..%2F1"):
+        assert gestor.get(f"/robos/execucoes/{com_prints}/{caminho}").status_code in {404, 422}
+    assert gestor.get("/robos/execucoes/..%2F..%2Fetc/prints/1").status_code in {404, 422}
+
+
+def test_prints_somem_com_a_previa_expirada_ou_substituida(
+    com_prints: uuid.UUID, disparado: str, owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    gestor = interno(equipe["gestor"])
+    url = f"/robos/execucoes/{com_prints}/prints/1"
+    assert gestor.get(url).status_code == 200
+    with owner_engine.begin() as conn:
+        conn.execute(text("ALTER TABLE robo_execucoes DISABLE TRIGGER robo_previa_imutavel"))
+        conn.execute(text("UPDATE robo_execucoes SET expira_em = now() - interval '1 minute'"))
+        conn.execute(text("ALTER TABLE robo_execucoes ENABLE TRIGGER robo_previa_imutavel"))
+    assert gestor.get(url).status_code == 404
+    # nova preparação do mesmo par: os prints da anterior não valem mais
+    assert gestor.post(f"/cadastros/pares/{disparado}/robo").status_code == 201
+    assert gestor.get(url).status_code == 404
+
+
+def test_sem_previa_os_prints_parciais_saem(disparado: str, owner_engine: Engine) -> None:
+    def para_no_meio(snap: dict[str, Any]) -> list[dict[str, Any]]:
+        robo.guardar_print("documento", PNG_MAGICO)
+        raise robo.Parada("revisao_manual", "segunda_etapa_incompleta")
+
+    assert robo.processar_um(owner_engine, para_no_meio) == "revisao_manual"
+    linha = execucao(owner_engine)
+    assert linha["prints"] is None and not pasta_prints(linha["id"]).exists()
+
+
+def test_limpar_prints_apaga_so_os_de_mais_de_24h(tmp_path: Path) -> None:
+    velha, recente = pasta_prints(uuid.uuid4()), pasta_prints(uuid.uuid4())
+    for pasta in (velha, recente):
+        pasta.mkdir(parents=True)
+        (pasta / "1.png").write_bytes(PNG_MAGICO)
+    vinte_cinco_horas = time.time() - 25 * 3600
+    os.utime(velha, (vinte_cinco_horas, vinte_cinco_horas))
+    assert limpar_prints() == 1
+    assert not velha.exists() and recente.exists()
