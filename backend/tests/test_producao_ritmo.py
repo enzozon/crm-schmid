@@ -1,10 +1,12 @@
 """Ritmo da meta do mês (spec 023). Só dados fictícios."""
 
 import uuid
+from collections.abc import Mapping
 from datetime import date
 
 import pytest
 from sqlalchemy import Engine, text
+from sqlalchemy.exc import IntegrityError
 
 import tests.test_producao_db as db
 from app.base_corretores.dias_uteis import feriados
@@ -116,19 +118,30 @@ def test_objetivo_zero_ou_ausente(obj: float) -> None:
 
 
 def grupo_mes(
-    app_engine: Engine, gestor: Pessoa, ref: date, valores: dict[str, tuple[float, float]]
+    app_engine: Engine,
+    gestor: Pessoa,
+    ref: date,
+    valores: Mapping[str, tuple[float | None, ...]],
+    fonte: str = "mapa_pdf",
 ) -> None:
+    """`valores`: produto -> (realizado, objetivo[, pct_real_obj])."""
     with app_engine.begin() as conn:
         db.entrar(conn, gestor)
-        importacao = db.nova_previa(conn, "mapa_pdf", ref)
-        for produto, (realizado, objetivo) in valores.items():
+        importacao = db.nova_previa(conn, fonte, ref)
+        for produto, (realizado, objetivo, *pct) in valores.items():
             conn.execute(
                 text(
                     "INSERT INTO producao_grupo (tenant_id, importacao_id, produto, periodo,"
-                    " realizado, objetivo) VALUES (app_current_tenant(), :i,"
-                    " CAST(:p AS produto_producao), 'mes', :r, :o)"
+                    " realizado, objetivo, pct_real_obj) VALUES (app_current_tenant(), :i,"
+                    " CAST(:p AS produto_producao), 'mes', :r, :o, :pct)"
                 ),
-                {"i": importacao, "p": produto, "r": realizado, "o": objetivo},
+                {
+                    "i": importacao,
+                    "p": produto,
+                    "r": realizado,
+                    "o": objetivo,
+                    "pct": pct[0] if pct else None,
+                },
             )
         db.preparar(conn, importacao)
         db.publicar(conn, importacao, motivo="Conferência sintética")
@@ -189,3 +202,77 @@ def test_funcao_grupo_mes_so_do_tenant_e_so_do_interno(
         db.entrar(conn, equipe["comercial"])
         # a tabela continua fechada ao comercial: só a função expõe os agregados
         assert conn.execute(text("SELECT count(*) FROM producao_grupo")).scalar_one() == 0
+
+
+def grupo_mes_lido(app_engine: Engine, gestor: Pessoa) -> dict[str, tuple[float, float | None]]:
+    with app_engine.begin() as conn:
+        db.entrar(conn, gestor)
+        linhas = conn.execute(
+            text("SELECT produto, realizado, objetivo FROM producao_grupo_mes(:ref)"), {"ref": SET}
+        )
+        return {r[0]: (float(r[1]), None if r[2] is None else float(r[2])) for r in linhas}
+
+
+def test_bi_sem_objetivo_deriva_do_pct_real_obj(
+    equipe: dict[str, Pessoa], app_engine: Engine
+) -> None:
+    # export do Power BI: realizado e % Real/Obj, sem coluna de objetivo
+    valores = {"total": (500, None, 25), "auto": (100, None, 30)}
+    grupo_mes(app_engine, equipe["gestor"], SET, valores, fonte="bi_xlsx")
+    assert grupo_mes_lido(app_engine, equipe["gestor"]) == {
+        "total": (500.0, 2000.0),
+        "auto": (100.0, 333.33),  # 100 / 30 * 100, arredondado a centavos
+    }
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["gestor"])
+        ritmo = cliente.get(f"{BASE}/visao-geral").json()["ritmo_meta"]
+    assert ritmo is not None
+    assert [(x["produto"], x["objetivo"]) for x in ritmo["linhas"]] == [
+        ("total", 2000.0),
+        ("auto", 333.33),
+    ]
+
+
+@pytest.mark.parametrize("pct", [0, None, -5, 0.5, float("nan")])
+def test_bi_sem_objetivo_e_pct_abaixo_de_1_ou_nan_nao_deriva(
+    equipe: dict[str, Pessoa], app_engine: Engine, pct: float | None
+) -> None:
+    grupo_mes(app_engine, equipe["gestor"], SET, {"total": (500, None, pct)}, fonte="bi_xlsx")
+    assert grupo_mes_lido(app_engine, equipe["gestor"]) == {"total": (500.0, None)}
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["gestor"])
+        assert cliente.get(f"{BASE}/visao-geral").json()["ritmo_meta"] is None
+
+
+def test_objetivo_explicito_do_mapa_vence_o_derivado_do_bi(
+    equipe: dict[str, Pessoa], app_engine: Engine
+) -> None:
+    grupo_mes(app_engine, equipe["gestor"], SET, {"total": (600, None, 25)}, fonte="bi_xlsx")
+    grupo_mes(app_engine, equipe["gestor"], SET, {"total": (500, 3000)})
+    assert grupo_mes_lido(app_engine, equipe["gestor"]) == {"total": (500.0, 3000.0)}
+
+
+def test_bi_com_realizado_nulo_nao_chega_a_funcao(
+    equipe: dict[str, Pessoa], app_engine: Engine
+) -> None:
+    # `producao_grupo.realizado` é NOT NULL: a derivação nunca vê realizado nulo com pct > 0
+    with pytest.raises(IntegrityError, match="realizado"):
+        grupo_mes(app_engine, equipe["gestor"], SET, {"total": (None, None, 25)}, fonte="bi_xlsx")
+    assert grupo_mes_lido(app_engine, equipe["gestor"]) == {}
+
+
+def test_mapa_sem_objetivo_cede_a_linha_inteira_do_bi(
+    equipe: dict[str, Pessoa], app_engine: Engine
+) -> None:
+    # par de uma só fonte: a linha com objetivo utilizável vence, nunca 500 do mapa com 2400 do BI
+    grupo_mes(app_engine, equipe["gestor"], SET, {"total": (600, None, 25)}, fonte="bi_xlsx")
+    grupo_mes(app_engine, equipe["gestor"], SET, {"total": (500, None)})
+    assert grupo_mes_lido(app_engine, equipe["gestor"]) == {"total": (600.0, 2400.0)}
+
+
+def test_sem_objetivo_utilizavel_fica_o_mapa_sem_objetivo(
+    equipe: dict[str, Pessoa], app_engine: Engine
+) -> None:
+    grupo_mes(app_engine, equipe["gestor"], SET, {"total": (600, None, 0.5)}, fonte="bi_xlsx")
+    grupo_mes(app_engine, equipe["gestor"], SET, {"total": (500, None)})
+    assert grupo_mes_lido(app_engine, equipe["gestor"]) == {"total": (500.0, None)}
