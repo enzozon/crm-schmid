@@ -440,15 +440,18 @@ def travar() -> IO[str]:
     return trava
 
 
-def orfa(url: str) -> bool:
+def orfa(url: str, sessao_ok: bool = False) -> bool:
     """Sobra de execução anterior: toda aba da instância dedicada (porta 9223), de qualquer site.
 
-    Exceções: aba em URL de login e, com a sessão caída, a aba do portal (usuário logando).
+    Exceções, só enquanto a sessão não está confirmada: aba em URL de login e, no --so-conferir,
+    a aba do portal (usuário logando). Com a sessão ok, são sobras como as outras.
     """
     if (
         urlparse(CDP).port != PORTA_DEDICADA
     ):  # outro Chrome (talvez o pessoal): não toca
         return False
+    if sessao_ok:
+        return True
     partes = urlparse(url)
     host = partes.hostname or ""
     if LOGIN.search(host + partes.path):
@@ -742,12 +745,18 @@ async def _na_aba[T](p: Playwright, acao: Callable[[Page], Awaitable[T]]) -> T:
     abas: list[Page] = []
     try:
         vigiar(pg, abas)
+
+        async def faxina(sessao_ok: bool = False) -> None:
+            sobras = [
+                a for a in contexto.pages if a not in abas and orfa(a.url, sessao_ok)
+            ]
+            await fechar_abas(contexto, sobras)
+
         # só um coletor roda por vez (travar() no main): essas abas não estão em uso
-        await fechar_abas(
-            contexto, [a for a in contexto.pages if a is not pg and orfa(a.url)]
-        )
+        await faxina()
         await pg.set_viewport_size({"width": 1600, "height": 1000})
         await garantir_login(pg)
+        await faxina(sessao_ok=True)
         try:
             return await acao(pg)
         except Exception as erro:
