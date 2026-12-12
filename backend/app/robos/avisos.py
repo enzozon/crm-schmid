@@ -51,7 +51,7 @@ RECENTES = text("""
       FROM coletas_bradesco b
      WHERE situacao = 'erro' AND concluido_em > now() - interval '30 minutes'
        AND NOT EXISTS (SELECT 1 FROM coletas_bradesco n
-                        WHERE n.tenant_id = b.tenant_id AND n.criado_em > b.criado_em
+                        WHERE n.tenant_id = b.tenant_id AND n.concluido_em > b.concluido_em
                           AND n.situacao = 'concluida')
     UNION ALL
     SELECT b.tenant_id, 'bradesco', 'precisa_login', 'login'
@@ -60,12 +60,12 @@ RECENTES = text("""
        AND b.concluido_em < now() - interval '15 minutes'
        AND b.concluido_em > now() - interval '24 hours'
        AND NOT EXISTS (SELECT 1 FROM coletas_bradesco n
-                        WHERE n.tenant_id = b.tenant_id AND n.criado_em > b.criado_em
+                        WHERE n.tenant_id = b.tenant_id AND n.concluido_em > b.concluido_em
                           AND n.situacao = 'concluida')
     UNION ALL
     SELECT a.tenant_id, 'bradesco', 'voltou', 'voltou'
       FROM robo_avisos a
-     WHERE a.robo = 'bradesco'
+     WHERE a.robo = 'bradesco' AND a.enviado_em > now() - interval '7 days'
      GROUP BY a.tenant_id
     HAVING max(a.enviado_em) FILTER (WHERE a.motivo <> 'voltou')
            > coalesce(max(a.enviado_em) FILTER (WHERE a.motivo = 'voltou'), '-infinity')
@@ -83,13 +83,15 @@ REGISTRAR = text("""
     RETURNING id
 """)
 
-# Bradesco: a queda vale até a próxima coleta concluída; o "voltou", até a próxima queda avisada
+# Bradesco: a queda (qualquer motivo ≠ voltou) vale até a próxima coleta concluída; o "voltou",
+# até a próxima queda avisada. A régua é concluido_em, a mesma do RECENTES.
 REGISTRAR_BRADESCO = text("""
     INSERT INTO robo_avisos (tenant_id, robo, motivo)
     SELECT :tenant, 'bradesco', :motivo
      WHERE NOT EXISTS (
         SELECT 1 FROM robo_avisos
-         WHERE tenant_id = :tenant AND robo = 'bradesco' AND motivo = :motivo
+         WHERE tenant_id = :tenant AND robo = 'bradesco'
+           AND (motivo = 'voltou') = (:motivo = 'voltou')
            AND enviado_em > coalesce(CASE WHEN :motivo = 'voltou'
                THEN (SELECT max(enviado_em) FROM robo_avisos
                       WHERE tenant_id = :tenant AND robo = 'bradesco' AND motivo <> 'voltou')
