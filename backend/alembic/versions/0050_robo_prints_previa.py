@@ -6,14 +6,14 @@
   com prévia pronta e não expirada (os prints mostram dados bancários sem máscara); fora
   disso, ou de outro tenant, devolve NULL (a API responde 404).
 
-Revision ID: 0048
-Revises: 0047
+Revision ID: 0050
+Revises: 0049
 """
 
 from alembic import op
 
-revision = "0048"
-down_revision = "0047"
+revision = "0050"
+down_revision = "0049"
 branch_labels = None
 depends_on = None
 
