@@ -18,7 +18,7 @@ from sqlalchemy.exc import DBAPIError
 
 import tests.test_carteira_db as carteira
 from app import cli
-from app.db import make_app_engine
+from app.db import get_engine, make_app_engine
 from tests.conftest import criar_inquilino, db_url, exige_crm_auth
 
 BACKEND = Path(__file__).resolve().parent.parent
@@ -1172,7 +1172,10 @@ def test_vinculo_ambiguo_repetido_conflito_e_remapeamento(
 def sem_conexoes_do_app(app_engine: Engine, limpa_auth: None) -> Iterator[None]:
     app_engine.dispose()
     yield
+    # a migração recria views/enums: planos preparados nas conexões do app (get_engine,
+    # que serve as rotas dos testes seguintes) falham com "cached plan must not change result type"
     app_engine.dispose()
+    get_engine().dispose()
 
 
 @pytest.mark.usefixtures("sem_conexoes_do_app")
