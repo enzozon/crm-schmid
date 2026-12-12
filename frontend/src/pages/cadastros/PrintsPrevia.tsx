@@ -23,6 +23,7 @@ export function PrintsPrevia({ execucaoId, prints }: { execucaoId: string; print
     Array.from({ length: total }, (_, i) =>
       lerPrint(execucaoId, i + 1, controller.signal)
         .then((blob) => {
+          if (controller.signal.aborted) return null; // desmontou: nada a revogar depois
           const url = URL.createObjectURL(blob);
           criadas.push(url);
           return url;

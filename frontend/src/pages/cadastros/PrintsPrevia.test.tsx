@@ -50,4 +50,18 @@ describe('PrintsPrevia', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Etapa 1 · Documento: print indisponível');
     expect(await screen.findByRole('img', { name: 'Etapa 2' })).toBeInTheDocument();
   });
+
+  it('não cria blob URL para print que chega depois de desmontar', async () => {
+    let liberar: (r: Response) => void = () => {};
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      () => new Promise<Response>((resolve) => (liberar = resolve)),
+    );
+    const criar = vi.spyOn(URL, 'createObjectURL');
+    const { unmount } = render(<PrintsPrevia execucaoId={EXECUCAO} prints={['final']} />);
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(1));
+    unmount();
+    liberar(new Response(new Blob(['png-1'], { type: 'image/png' }), { status: 200 }));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(criar).not.toHaveBeenCalled();
+  });
 });

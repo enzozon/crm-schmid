@@ -841,7 +841,7 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
         _EXECUCAO.reset(marca)
         _FALHAS.reset(marca_falhas)
         _PRINTS.reset(marca_prints)
-    if previa is None:  # sem prévia, nada a conferir: prints parciais saem já
+    if not previa:  # sem prévia (None ou []), nada a conferir: prints parciais saem já
         shutil.rmtree(pasta_prints(execucao.id), ignore_errors=True)
     ok = concluir(
         engine,
