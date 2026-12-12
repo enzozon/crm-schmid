@@ -429,7 +429,7 @@ def test_acl_das_funcoes_novas(owner_engine: Engine) -> None:
             assert tuple(linha) == (publico, app_, False), assinatura
 
 
-# --- remover documento recebido (0048) ---
+# --- remover documento recebido (0049) ---
 
 
 def remover(portal: TestClient, token: str, id_: str, **cabecalhos: str) -> Any:

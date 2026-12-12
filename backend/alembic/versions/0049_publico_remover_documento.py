@@ -10,16 +10,16 @@ publico_listar_documentos(bytea): documentos recebidos do pedido do token (id, t
 para o portal conferir o que o servidor gravou depois de uma falha de rede no envio.
 Falha: P0001 'pedido_invalido' com DETAIL = token.
 
-Revision ID: 0048
-Revises: 0047
+Revision ID: 0049
+Revises: 0048
 """
 
 from pathlib import Path
 
 from alembic import op, util
 
-revision = "0048"
-down_revision = "0047"
+revision = "0049"
+down_revision = "0048"
 branch_labels = None
 depends_on = None
 
@@ -29,7 +29,7 @@ _REGISTRAR = "'public.publico_registrar_documento(bytea, text, text, text, bigin
 _0036 = util.load_python_file(str(Path(__file__).parent), "0036_funil_cadastro.py")
 _ANTERIOR: str = _0036.INVENTARIO
 _ITEM = f"{_REGISTRAR}::regprocedure::text"
-assert _ANTERIOR.count(_ITEM) == 1, "inventário da 0036 mudou: ajuste a 0048"
+assert _ANTERIOR.count(_ITEM) == 1, "inventário da 0036 mudou: ajuste a 0049"
 INVENTARIO = _ANTERIOR.replace(
     _ITEM,
     f"{_ITEM}, 'public.{ASSINATURA}'::regprocedure::text, 'public.{LISTAR}'::regprocedure::text",
