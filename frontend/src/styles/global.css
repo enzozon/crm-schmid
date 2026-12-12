@@ -4837,3 +4837,98 @@ dialog.crm-dialog:not([open]) {
     align-items: flex-start;
   }
 }
+
+/* Ritmo da meta: barra de progresso com marcador do esperado */
+.ritmo-barra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+.ritmo-trilho {
+  position: relative;
+  flex: 1;
+  min-width: 120px;
+  height: 10px;
+  border-radius: var(--radius-pill);
+  background: var(--info-bg);
+  border: 1px solid var(--info-border);
+}
+.ritmo-grande .ritmo-trilho {
+  height: 20px;
+}
+.ritmo-fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--ritmo-cor);
+}
+.ritmo-esperado {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 3px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: var(--text-primary);
+  box-shadow: 0 0 0 2px var(--bg-surface);
+}
+.ritmo-frente {
+  --ritmo-cor: var(--success-text);
+}
+.ritmo-atras {
+  --ritmo-cor: var(--warn-text);
+}
+.ritmo-neutro {
+  --ritmo-cor: var(--text-muted);
+}
+.ritmo-meta {
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.ritmo-legenda {
+  margin-top: 6px;
+}
+.ritmo-nums {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 12px;
+  margin: 14px 0;
+}
+.ritmo-num dt {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.ritmo-num dd {
+  margin: 2px 0 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.ritmo-num dd.ritmo-atras-txt {
+  color: var(--warn-text);
+}
+.ritmo-semanas,
+.ritmo-ramos {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+}
+.ritmo-semanas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.ritmo-ramos li {
+  margin-top: 12px;
+}
+.ritmo-ramo-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
