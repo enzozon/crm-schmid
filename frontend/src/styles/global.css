@@ -4964,6 +4964,8 @@ dialog.crm-dialog:not([open]) {
     color-mix(in srgb, var(--ritmo-cor) 55%, var(--bg-surface)),
     var(--ritmo-cor)
   );
+  /* cresce de 0 até a largura do style; easing = ease-out quart, o mesmo do contador */
+  animation: ritmo-cresce 900ms cubic-bezier(0.25, 1, 0.5, 1) both;
 }
 .ritmo-frente {
   --ritmo-cor: var(--success-text);
@@ -5068,7 +5070,8 @@ dialog.crm-dialog:not([open]) {
   background: var(--schmid-branco);
   opacity: 1;
   box-shadow: 0 0 0 3px rgba(251, 252, 251, 0.28), 0 0 10px rgba(251, 252, 251, 0.7);
-  animation: ritmo-acende 420ms var(--ease-out);
+  /* animation-delay vem do style: o instante em que a barra passa pelo marco */
+  animation: ritmo-acende 420ms var(--ease-out) both;
 }
 .ritmo-marcos-legenda {
   position: relative;
@@ -5089,6 +5092,7 @@ dialog.crm-dialog:not([open]) {
 .ritmo-marcos-legenda span.aceso {
   color: var(--text-primary);
   font-weight: 650;
+  animation: ritmo-legenda-acende 200ms ease both;
 }
 
 .ritmo-msg {
@@ -5292,9 +5296,23 @@ dialog.crm-dialog:not([open]) {
     transform: translateX(100%);
   }
 }
+@keyframes ritmo-cresce {
+  from {
+    width: 0;
+  }
+}
+@keyframes ritmo-legenda-acende {
+  from {
+    color: var(--text-muted);
+    font-weight: 400;
+  }
+}
 @keyframes ritmo-acende {
   0% {
     transform: scale(0.6);
+    background: var(--border-strong);
+    opacity: 0.7;
+    box-shadow: none;
   }
   55% {
     transform: scale(1.5);
@@ -5330,7 +5348,9 @@ dialog.crm-dialog:not([open]) {
   .ritmo-confete {
     display: none;
   }
+  .ritmo-fill,
   .ritmo-marco.aceso,
+  .ritmo-marcos-legenda span.aceso,
   .ritmo-num-frente {
     animation: none;
   }
@@ -5343,6 +5363,22 @@ dialog.crm-dialog:not([open]) {
   }
   .ritmo-realizado {
     font-size: 28px;
+  }
+  /* rótulo do esperado em duas linhas para caber em 320px */
+  .ritmo-grande {
+    margin-top: 46px;
+  }
+  .ritmo-esperado-rotulo {
+    flex-direction: column;
+    align-items: center;
+    gap: 0;
+    line-height: 1.25;
+  }
+  .ritmo-esperado-rotulo[data-lado="ini"] {
+    align-items: flex-start;
+  }
+  .ritmo-esperado-rotulo[data-lado="fim"] {
+    align-items: flex-end;
   }
   .ritmo-pct {
     font-size: 22px;

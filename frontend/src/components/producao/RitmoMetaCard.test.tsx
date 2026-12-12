@@ -180,8 +180,10 @@ describe('RitmoMetaCard', () => {
     expect(document.querySelector('.ritmo-confete')).not.toBeNull();
     act(() => vi.advanceTimersByTime(2000));
     expect(document.querySelector('.ritmo-confete')).toBeNull();
+    expect(sessionStorage.getItem('ritmo-festa:2026-09')).toBe('1');
     primeiro.unmount();
-    render(<RitmoMetaCard ritmo={r} />);
+    // outro dia do mesmo mês: não comemora de novo
+    render(<RitmoMetaCard ritmo={{ ...r, referencia: '2026-09-11' }} />);
     act(() => vi.advanceTimersByTime(1000));
     act(() => vi.advanceTimersByTime(10));
     expect(document.querySelector('.ritmo-confete')).toBeNull();

@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useId, useState, type CSSProperties, type ReactNode } from 'react';
 import type { RitmoMeta } from '../../api/producao';
 import { formatarData } from '../../utils/documentos';
 import { formatarMoeda2, formatarPctPontos, PRODUTO_LABEL } from '../../utils/producaoFormat';
@@ -102,8 +102,8 @@ function animar(): boolean {
   );
 }
 
-/** Progresso 0→1 da entrada (ease-out), refeito quando `chave` muda; 1 direto com reduced-motion. */
-function useEntrada(chave: string): number {
+/** Conta de 0 até `valor` (ease-out) num componente pequeno, sem rerender do card; valor final direto com reduced-motion. */
+function Contador({ valor, formato }: { valor: number; formato: (n: number) => string }) {
   const [t, setT] = useState(() => (animar() ? 0 : 1));
   useEffect(() => {
     if (!animar()) return;
@@ -117,35 +117,40 @@ function useEntrada(chave: string): number {
     };
     raf = requestAnimationFrame(passo);
     return () => cancelAnimationFrame(raf);
-  }, [chave]);
-  return t;
+  }, [valor]);
+  return (
+    <>
+      <span aria-hidden="true">{formato(valor * t)}</span>
+      <span className="sr-only">{formato(valor)}</span>
+    </>
+  );
 }
 
-/** Confete só uma vez por sessão (por mês de referência) e nunca com reduced-motion. */
-function useFesta(ativa: boolean, chave: string): boolean {
+/** Momento (ms) em que a barra, com o ease-out da entrada (quart), passa pelo marco `m` de uma meta em `pct`. */
+function atrasoMarco(m: number, pct: number): number {
+  return Math.round((1 - (1 - Math.min(1, m / pct)) ** 0.25) * DURACAO_MS);
+}
+
+/** Confete só uma vez por sessão e por mês, nunca com reduced-motion; aparece quando a barra termina de crescer. */
+function useFesta(ativa: boolean, mes: string): boolean {
   const [festa, setFesta] = useState(false);
   useEffect(() => {
     if (!ativa || !animar()) return;
-    const k = `ritmo-festa:${chave}`;
+    const k = `ritmo-festa:${mes}`;
     try {
       if (sessionStorage.getItem(k)) return;
+      sessionStorage.setItem(k, '1');
     } catch {
       return;
     }
-    const mostra = setTimeout(() => setFesta(true), 0);
-    const some = setTimeout(() => {
-      setFesta(false);
-      try {
-        sessionStorage.setItem(k, '1');
-      } catch {
-        /* sem storage: só não lembra */
-      }
-    }, FESTA_MS);
+    const mostra = setTimeout(() => setFesta(true), DURACAO_MS);
+    const some = setTimeout(() => setFesta(false), DURACAO_MS + FESTA_MS);
     return () => {
       clearTimeout(mostra);
       clearTimeout(some);
+      setFesta(false);
     };
-  }, [ativa, chave]);
+  }, [ativa, mes]);
   return festa;
 }
 
@@ -158,23 +163,20 @@ function Barra({
   l,
   ate,
   nome,
-  t,
   referencia,
   grande,
 }: {
   l: Linha;
   ate: number;
   nome: string;
-  t: number;
   referencia: string;
   grande?: boolean;
 }) {
   const valido = l.objetivo > 0;
   const pct = valido ? clamp(l.pct_atingido) : 0;
-  const atual = pct * t;
   const marca = valido ? clamp((100 * l.esperado) / l.objetivo) : 0;
   const comMarca = valido && ate > 0;
-  const lado = marca < 18 ? 'ini' : marca > 82 ? 'fim' : 'meio';
+  const lado = marca < 30 ? 'ini' : marca > 70 ? 'fim' : 'meio';
   return (
     <div className={`ritmo-barra ritmo-${tomDe(l)}${grande ? ' ritmo-grande' : ''}`}>
       <div
@@ -188,14 +190,14 @@ function Barra({
         }`}
         aria-label={`Progresso da meta de ${nome}: ${moeda(l.realizado)} de ${moeda(l.objetivo)}`}
       >
-        <div className="ritmo-fill" style={{ width: `${atual}%` }} />
+        <div className="ritmo-fill" style={{ width: `${pct}%` }} />
         {grande &&
           valido &&
           MARCOS.map((m) => (
             <span
               key={m}
-              className={`ritmo-marco${atual >= m ? ' aceso' : ''}`}
-              style={{ left: `${m}%` }}
+              className={`ritmo-marco${pct >= m ? ' aceso' : ''}`}
+              style={{ left: `${m}%`, animationDelay: `${atrasoMarco(m, pct)}ms` }}
               aria-hidden="true"
             />
           ))}
@@ -218,7 +220,11 @@ function Barra({
       {grande && valido ? (
         <div className="ritmo-marcos-legenda" aria-hidden="true">
           {MARCOS.map((m) => (
-            <span key={m} className={atual >= m ? 'aceso' : ''} style={{ left: `${m}%` }}>
+            <span
+              key={m}
+              className={pct >= m ? 'aceso' : ''}
+              style={{ left: `${m}%`, animationDelay: `${atrasoMarco(m, pct)}ms` }}
+            >
               {m === 100 ? 'Meta' : `${m}%`}
             </span>
           ))}
@@ -272,13 +278,16 @@ const CONFETES = Array.from({ length: 14 }, (_, i) => i);
 
 export function RitmoMetaCard({ ritmo }: { ritmo: RitmoMeta | null | undefined }) {
   const total = ritmo?.linhas.find((l) => l.produto === 'total');
-  const referencia = ritmo?.referencia ?? '';
-  const t = useEntrada(referencia);
-  const valido = !!total && total.objetivo > 0;
-  const bateu = valido && total.pct_atingido >= 100;
-  const festa = useFesta(bateu && t === 1, referencia);
   if (!ritmo || !total) return null;
+  // key: trocar o mês remonta o card e refaz as animações do zero
+  return <Card key={ritmo.referencia} ritmo={ritmo} total={total} />;
+}
 
+function Card({ ritmo, total }: { ritmo: RitmoMeta; total: Linha }) {
+  const semanasId = useId();
+  const valido = total.objetivo > 0;
+  const bateu = valido && total.pct_atingido >= 100;
+  const festa = useFesta(bateu, ritmo.referencia.slice(0, 7));
   const ramos = ritmo.linhas.filter((l) => l.produto !== 'total');
   const ate = ritmo.dias_uteis_ate_ref;
   const falta = Math.max(total.objetivo - total.realizado, 0);
@@ -321,21 +330,19 @@ export function RitmoMetaCard({ ritmo }: { ritmo: RitmoMeta | null | undefined }
       <div className="ritmo-hero">
         <div>
           <div className="ritmo-realizado">
-            <span aria-hidden="true">{moeda(total.realizado * t)}</span>
-            <span className="sr-only">{moeda(total.realizado)}</span>
+            <Contador valor={total.realizado} formato={moeda} />
           </div>
           <div className="ritmo-de">de {moeda(total.objetivo)}</div>
         </div>
         {valido && (
           <div className="ritmo-pct">
-            <span aria-hidden="true">{formatarPctPontos(total.pct_atingido * t)}</span>
-            <span className="sr-only">{formatarPctPontos(total.pct_atingido)}</span>
+            <Contador valor={total.pct_atingido} formato={(n) => formatarPctPontos(n)} />
             <small>da meta</small>
           </div>
         )}
       </div>
 
-      <Barra l={total} ate={ate} nome="Total" t={t} referencia={ritmo.referencia} grande />
+      <Barra l={total} ate={ate} nome="Total" referencia={ritmo.referencia} grande />
 
       <p className={`ritmo-msg ritmo-msg-${tomDe(total)}`}>
         {nivel?.icone}
@@ -363,10 +370,10 @@ export function RitmoMetaCard({ ritmo }: { ritmo: RitmoMeta | null | undefined }
 
       {total.semanas.length > 0 && (
         <div className="ritmo-bloco">
-          <h3 className="ritmo-subtitulo" id="ritmo-semanas-titulo">
+          <h3 className="ritmo-subtitulo" id={semanasId}>
             Falta por semana
           </h3>
-          <ol className="ritmo-semanas" aria-label="Falta por semana">
+          <ol className="ritmo-semanas" aria-labelledby={semanasId}>
             {total.semanas.map((w, i) => {
               const atual = i === 0;
               return (
@@ -404,7 +411,7 @@ export function RitmoMetaCard({ ritmo }: { ritmo: RitmoMeta | null | undefined }
                       {l.falta_por_dia !== null && <> · falta {moeda(l.falta_por_dia)}/dia útil</>}
                     </span>
                   </div>
-                  <Barra l={l} ate={ate} nome={nome} t={t} referencia={ritmo.referencia} />
+                  <Barra l={l} ate={ate} nome={nome} referencia={ritmo.referencia} />
                 </li>
               );
             })}
