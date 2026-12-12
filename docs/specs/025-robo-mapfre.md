@@ -74,7 +74,8 @@ testes. O protótipo fica no histórico do git.
 
    - o robô lê cada documento do storage e confere tamanho e SHA-256 contra
      `pedido_documentos`. Uma diferença dá `documento_alterado`;
-   - um JPG ou PNG vira PDF (reportlab, uma imagem por página);
+   - um JPG ou PNG vira PDF pelo Chromium do Playwright (`page.pdf`, rede bloqueada), uma
+     imagem por página; reportlab e Pillow são só de dev;
    - todo PDF passa pela leitura estrita do protótipo (`validar_pdf`). Uma falha dá
      `documento_ilegivel`;
    - a soma dos anexos precisa ficar até `valores_fixos.anexos_max_mb` (padrão 18 MB: a
@@ -139,7 +140,7 @@ testes. O protótipo fica no histórico do git.
      corretora, a alternativa é a da versão anterior desta spec: 4 colunas em
      `pedidos_cadastro`, pedidas no portal quando a MAPFRE é escolhida.
 6. **Ficha MAPFRE (aba `Formulário`, 21 colunas):**
-   - gerada com openpyxl (XLSX) ou reportlab (PDF), conforme a D1;
+   - gerada com openpyxl (XLSX) a partir do modelo vazio (`MAPFRE_FICHA_MODELO`), conforme a D1;
    - layout com os 21 cabeçalhos do modelo vazio, nunca com o arquivo da MAPFRE copiado para o
      repositório público;
    - um teste fixa os 21 cabeçalhos e a ordem;
@@ -190,7 +191,7 @@ testes. O protótipo fica no histórico do git.
       `pronto_para_envio`.
    2. **Rascunho (sem efeito externo):**
       - o worker cria um rascunho na caixa da Hevelyn com
-        `Message-ID: <crm.<execução>@tschmid.com.br>` e o cabeçalho `X-CRM-Execucao:
+        `Message-ID: <mapfre.<execução>@crm.tschmid.com.br>` e o cabeçalho `X-CRM-Execucao:
         <execução>`;
       - o id do rascunho fica em `robo_execucoes.provedor_rascunho_id`;
       - se o worker cair aqui, sobra só um rascunho, que o recuperador apaga;
@@ -290,7 +291,8 @@ testes. O protótipo fica no histórico do git.
     envio manual;
   - `robo_reconciliar_automatico(uuid, text)`: `SECURITY DEFINER` e `search_path` fixo, sem
     `EXECUTE` para `PUBLIC`, `crm_app` ou `crm_publico`;
-  - `robo_registrar_busca(uuid, boolean)`: grava a busca da regra 9, mesmas restrições.
+  - a busca da regra 9 é gravada pelo worker (operador) direto em
+    `robo_execucoes.reconciliacao_busca`, sem função própria.
 - `cadastro_disparar_robo` troca `<> 'excelsior'` por `NOT seguradora_tem_robo(...)`.
 - A transição manual para `enviado` (`0046`) passa a valer para seguradora sem robô **ou** com
   `envio_real_ativo = false`.
