@@ -4838,7 +4838,106 @@ dialog.crm-dialog:not([open]) {
   }
 }
 
-/* Ritmo da meta: barra de progresso com marcador do esperado */
+/* Ritmo da meta: barra protagonista com marcos, esperado, nível e semanas */
+.ritmo-card {
+  position: relative;
+  overflow: hidden;
+  padding: 22px 24px 24px;
+  gap: 22px;
+}
+.ritmo-card-batida {
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 1px var(--accent-border), 0 12px 32px -18px var(--accent);
+}
+.ritmo-selos {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ritmo-selo,
+.ritmo-nivel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.3;
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-hairline);
+}
+.ritmo-nivel svg {
+  width: 14px;
+  height: 14px;
+}
+.ritmo-nivel-aquecendo {
+  color: var(--warn-text);
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+}
+.ritmo-nivel-ritmo {
+  color: var(--info-text);
+  background: var(--info-bg);
+  border-color: var(--info-border);
+}
+.ritmo-nivel-final {
+  color: var(--success-text);
+  background: var(--success-bg);
+  border-color: var(--success-border);
+}
+.ritmo-nivel-batida {
+  color: var(--text-primary);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+.ritmo-nivel-batida svg {
+  color: var(--accent);
+}
+:root[data-theme="light"] .ritmo-nivel-batida svg {
+  color: #8a6410;
+}
+
+.ritmo-hero {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 24px;
+  flex-wrap: wrap;
+}
+.ritmo-realizado {
+  font-size: 36px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+.ritmo-de {
+  margin-top: 6px;
+  font-size: 14px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.ritmo-pct {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-size: 28px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+.ritmo-pct small {
+  margin-top: 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--text-muted);
+}
+
 .ritmo-barra {
   display: flex;
   flex-wrap: wrap;
@@ -4850,18 +4949,38 @@ dialog.crm-dialog:not([open]) {
   position: relative;
   flex: 1;
   min-width: 120px;
-  height: 10px;
+  height: 8px;
   border-radius: var(--radius-pill);
   background: var(--info-bg);
-  border: 1px solid var(--info-border);
-}
-.ritmo-grande .ritmo-trilho {
-  height: 20px;
+  box-shadow: inset 0 0 0 1px var(--info-border);
 }
 .ritmo-fill {
+  position: relative;
   height: 100%;
-  border-radius: var(--radius-pill);
-  background: var(--ritmo-cor);
+  overflow: hidden;
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--ritmo-cor) 55%, var(--bg-surface)),
+    var(--ritmo-cor)
+  );
+  /* cresce de 0 até a largura do style; easing = ease-out quart, o mesmo do contador */
+  animation: ritmo-cresce 900ms cubic-bezier(0.25, 1, 0.5, 1) both;
+}
+.ritmo-frente {
+  --ritmo-cor: var(--success-text);
+}
+.ritmo-atras {
+  --ritmo-cor: var(--warn-text);
+}
+.ritmo-neutro {
+  --ritmo-cor: var(--text-muted);
+}
+.ritmo-batida {
+  --ritmo-cor: var(--success-text);
+}
+.ritmo-batida .ritmo-fill {
+  background: linear-gradient(90deg, var(--success-text), var(--accent));
 }
 .ritmo-esperado {
   position: absolute;
@@ -4873,57 +4992,259 @@ dialog.crm-dialog:not([open]) {
   background: var(--text-primary);
   box-shadow: 0 0 0 2px var(--bg-surface);
 }
-.ritmo-frente {
-  --ritmo-cor: var(--success-text);
-}
-.ritmo-atras {
-  --ritmo-cor: var(--warn-text);
-}
-.ritmo-neutro {
-  --ritmo-cor: var(--text-muted);
-}
 .ritmo-meta {
   font-size: 12px;
   color: var(--text-secondary);
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
-.ritmo-legenda {
-  margin-top: 6px;
+
+/* Barra grande: alta, com brilho, marcos e rótulo do esperado */
+.ritmo-grande {
+  display: block;
+  margin-top: 34px;
 }
+.ritmo-grande .ritmo-trilho {
+  height: 18px;
+}
+.ritmo-grande .ritmo-fill::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.32) 50%, transparent 70%);
+  transform: translateX(-100%);
+  animation: ritmo-brilho 3.6s linear 1.2s infinite;
+}
+.ritmo-grande .ritmo-esperado {
+  top: -6px;
+  bottom: -6px;
+  z-index: 2;
+}
+.ritmo-esperado-rotulo {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  gap: 6px;
+  align-items: baseline;
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-sm);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.ritmo-esperado-rotulo b {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+.ritmo-esperado-rotulo[data-lado="ini"] {
+  left: -6px;
+  transform: none;
+}
+.ritmo-esperado-rotulo[data-lado="fim"] {
+  left: auto;
+  right: -6px;
+  transform: none;
+}
+.ritmo-marco {
+  position: absolute;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 50%;
+  background: var(--border-strong);
+  opacity: 0.7;
+  z-index: 1;
+  transition: background-color 200ms ease, opacity 200ms ease, box-shadow 200ms ease;
+}
+.ritmo-marco:last-of-type {
+  margin-left: -10px;
+}
+.ritmo-marco.aceso {
+  background: var(--schmid-branco);
+  opacity: 1;
+  box-shadow: 0 0 0 3px rgba(251, 252, 251, 0.28), 0 0 10px rgba(251, 252, 251, 0.7);
+  /* animation-delay vem do style: o instante em que a barra passa pelo marco */
+  animation: ritmo-acende 420ms var(--ease-out) both;
+}
+.ritmo-marcos-legenda {
+  position: relative;
+  height: 16px;
+  margin-top: 8px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.ritmo-marcos-legenda span {
+  position: absolute;
+  transform: translateX(-50%);
+  transition: color 200ms ease;
+}
+.ritmo-marcos-legenda span:last-child {
+  transform: translateX(-100%);
+}
+.ritmo-marcos-legenda span.aceso {
+  color: var(--text-primary);
+  font-weight: 650;
+  animation: ritmo-legenda-acende 200ms ease both;
+}
+
+.ritmo-msg {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text-primary);
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-hairline);
+  font-variant-numeric: tabular-nums;
+}
+.ritmo-msg svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--ritmo-msg-cor, var(--text-muted));
+}
+.ritmo-msg-frente {
+  --ritmo-msg-cor: var(--success-text);
+}
+.ritmo-msg-atras {
+  --ritmo-msg-cor: var(--warn-text);
+}
+.ritmo-msg-batida {
+  --ritmo-msg-cor: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+
 .ritmo-nums {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 12px;
-  margin: 14px 0;
+  margin: 0;
+}
+.ritmo-num {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-hairline);
 }
 .ritmo-num dt {
-  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
   color: var(--text-muted);
 }
+.ritmo-num-ico {
+  display: inline-grid;
+  place-items: center;
+  color: var(--text-muted);
+}
+.ritmo-num-ico svg {
+  width: 15px;
+  height: 15px;
+}
 .ritmo-num dd {
-  margin: 2px 0 0;
+  margin: 0;
   font-size: 18px;
   font-weight: 700;
+  letter-spacing: -0.01em;
   color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
 }
-.ritmo-num dd.ritmo-atras-txt {
+.ritmo-num-frente {
+  background: var(--success-bg);
+  border-color: var(--success-border);
+  animation: ritmo-recompensa 1.2s var(--ease-out) 950ms both;
+}
+.ritmo-num-frente dd,
+.ritmo-num-frente .ritmo-num-ico {
+  color: var(--success-text);
+}
+.ritmo-num-atras dd,
+.ritmo-num-atras .ritmo-num-ico {
   color: var(--warn-text);
+}
+
+.ritmo-bloco {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ritmo-subtitulo {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text-secondary);
 }
 .ritmo-semanas,
 .ritmo-ramos {
   list-style: none;
   padding: 0;
-  margin: 8px 0 0;
+  margin: 0;
 }
 .ritmo-semanas {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 16px;
-  font-size: 13px;
-  color: var(--text-secondary);
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px;
 }
-.ritmo-ramos li {
-  margin-top: 12px;
+.ritmo-semanas li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface-subtle);
+}
+.ritmo-semanas li.atual {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+.ritmo-semana-periodo {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.ritmo-semana-periodo em {
+  font-style: normal;
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+.ritmo-semanas b {
+  font-size: 15.5px;
+  font-variant-numeric: tabular-nums;
+}
+.ritmo-semana-dias {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.ritmo-ramos {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ritmo-ramos .ritmo-barra {
+  margin-top: 6px;
 }
 .ritmo-ramo-head {
   display: flex;
@@ -4931,4 +5252,145 @@ dialog.crm-dialog:not([open]) {
   gap: 8px;
   flex-wrap: wrap;
   font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Comemoração dos 100%: confete em CSS, uma vez por sessão */
+.ritmo-confete {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+}
+.ritmo-confete i {
+  --x: calc(6% + var(--i) * 6.6%);
+  position: absolute;
+  top: -12px;
+  left: var(--x);
+  width: 7px;
+  height: 11px;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0;
+  animation: ritmo-confete 1.6s var(--ease-out) calc(var(--i) * 45ms) forwards;
+}
+.ritmo-confete i:nth-child(3n) {
+  background: var(--success-text);
+}
+.ritmo-confete i:nth-child(4n) {
+  background: var(--s-auto);
+}
+.ritmo-confete i:nth-child(5n) {
+  background: var(--s-res);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+@keyframes ritmo-brilho {
+  0% {
+    transform: translateX(-100%);
+  }
+  45%,
+  100% {
+    transform: translateX(100%);
+  }
+}
+@keyframes ritmo-cresce {
+  from {
+    width: 0;
+  }
+}
+@keyframes ritmo-legenda-acende {
+  from {
+    color: var(--text-muted);
+    font-weight: 400;
+  }
+}
+@keyframes ritmo-acende {
+  0% {
+    transform: scale(0.6);
+    background: var(--border-strong);
+    opacity: 0.7;
+    box-shadow: none;
+  }
+  55% {
+    transform: scale(1.5);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes ritmo-recompensa {
+  0% {
+    box-shadow: 0 0 0 0 var(--success-border);
+  }
+  40% {
+    box-shadow: 0 0 0 6px var(--success-bg);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+@keyframes ritmo-confete {
+  0% {
+    opacity: 1;
+    transform: translateY(0) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(200px) rotate(calc(200deg + var(--i) * 37deg));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ritmo-grande .ritmo-fill::after,
+  .ritmo-confete {
+    display: none;
+  }
+  .ritmo-fill,
+  .ritmo-marco.aceso,
+  .ritmo-marcos-legenda span.aceso,
+  .ritmo-num-frente {
+    animation: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .ritmo-card {
+    padding: 18px 16px 20px;
+    gap: 18px;
+  }
+  .ritmo-realizado {
+    font-size: 28px;
+  }
+  /* rótulo do esperado em duas linhas para caber em 320px */
+  .ritmo-grande {
+    margin-top: 46px;
+  }
+  .ritmo-esperado-rotulo {
+    flex-direction: column;
+    align-items: center;
+    gap: 0;
+    line-height: 1.25;
+  }
+  .ritmo-esperado-rotulo[data-lado="ini"] {
+    align-items: flex-start;
+  }
+  .ritmo-esperado-rotulo[data-lado="fim"] {
+    align-items: flex-end;
+  }
+  .ritmo-pct {
+    font-size: 22px;
+    align-items: flex-start;
+  }
+  .ritmo-nums {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ritmo-num {
+    padding: 12px;
+  }
+  .ritmo-num dd {
+    font-size: 16px;
+  }
 }
