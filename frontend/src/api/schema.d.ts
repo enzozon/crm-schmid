@@ -3209,7 +3209,7 @@ export interface components {
             concluido_em: string | null;
             /** Resumo */
             resumo: {
-                [key: string]: components["schemas"]["ResumoFonteColeta"] | components["schemas"]["ResumoFonteColeta"][];
+                [key: string]: components["schemas"]["ResumoFonteColeta"] | components["schemas"]["ResumoFonteColeta"][] | ("sem_dados" | "erro");
             } | null;
         };
         /** ComercialAcompanhamento */

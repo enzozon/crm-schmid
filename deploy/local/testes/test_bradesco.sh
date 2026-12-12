@@ -233,6 +233,31 @@ assert_finalizou_com "$TMP_BASE/erro_fora" erro
 [[ ! -e "$TMP_BASE/erro_fora/ia.log" ]] || falhar "erro_fora: caminho fora da pasta foi ao diagnóstico"
 [[ -e "$fora" ]] || falhar "erro_fora: arquivo fora da pasta de falhas foi apagado"
 
+# 3e. Mapa sem dados: importa o resto, conclui com aviso, sem issue
+preparar_cenario "mapa_sem_dados" \
+  '{"situacao": "ok", "mapa": "sem_dados", "arquivos": [{"fonte": "premio_aceito_xls", "caminho": "/tmp/falso.xls", "referencia": "2026-12-01"}], "erro": null}' 0
+executar_cenario "mapa_sem_dados"
+[[ "$rc" -eq 0 ]] || falhar "mapa_sem_dados: esperava rc=0, obteve $rc"
+assert_finalizou_com "$TMP_BASE/mapa_sem_dados" concluida
+jq -e '.mapa == "sem_dados" and .premio_aceito_xls[0].situacao == "publicada"' \
+  "$TMP_BASE/mapa_sem_dados/resumo_final.json" > /dev/null || falhar "mapa_sem_dados: resumo inesperado"
+! grep -q "^catalogo" "$TMP_BASE/mapa_sem_dados/cli.log" || falhar "mapa_sem_dados não abre issue"
+
+# 3f. Mapa com erro de seletor: importa o resto, conclui com aviso, abre issue e diagnostica
+pagina_ia="$TMP_BASE/mapa_erro/falhas/bradesco-2026-12-10/pagina-101010.html"
+preparar_cenario "mapa_erro" \
+  "{\"situacao\": \"ok\", \"mapa\": \"erro\", \"arquivos\": [{\"fonte\": \"premio_aceito_xls\", \"caminho\": \"/tmp/falso.xls\", \"referencia\": \"2026-12-01\"}], \"erro\": \"tabela do Mapa não encontrada\", \"passo\": \"mapa\", \"pagina\": \"$pagina_ia\"}" 0
+mkdir -p "$(dirname "$pagina_ia")" && printf '<html></html>' > "$pagina_ia"
+executar_cenario "mapa_erro"
+[[ "$rc" -eq 0 ]] || falhar "mapa_erro: esperava rc=0, obteve $rc"
+assert_finalizou_com "$TMP_BASE/mapa_erro" concluida
+jq -e '.mapa == "erro" and .premio_aceito_xls[0].situacao == "publicada"' \
+  "$TMP_BASE/mapa_erro/resumo_final.json" > /dev/null || falhar "mapa_erro: resumo inesperado"
+grep -q -- "--codigo seletor" "$TMP_BASE/mapa_erro/cli.log" || falhar "mapa_erro: sem código"
+grep -q -- "--passo mapa" "$TMP_BASE/mapa_erro/ia.log" || falhar "mapa_erro: sem diagnóstico"
+grep -q "^catalogo seletor" "$TMP_BASE/mapa_erro/cli.log" || falhar "mapa_erro: não tentou abrir a issue"
+[[ ! -e "$pagina_ia" ]] || falhar "mapa_erro: o HTML bruto não foi apagado"
+
 # 4. Caminho feliz: situacao ok com arquivo válido
 preparar_cenario "sucesso" \
   '{"situacao": "ok", "arquivos": [{"fonte": "bi_xlsx", "caminho": "/tmp/falso.xlsx", "referencia": "2026-12-07"}], "erro": null}' 0

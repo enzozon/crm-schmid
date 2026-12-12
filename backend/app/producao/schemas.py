@@ -528,7 +528,11 @@ class ResumoFonteColeta(Entrada):
     pendencias: int | None = Field(default=None, ge=0)
 
 
-ResumoColeta = dict[FonteProducao, ResumoFonteColeta | list[ResumoFonteColeta]]
+# "mapa": aviso de coleta concluída sem o Mapa de Produção (pulado ou com falha)
+AvisoMapa = Literal["sem_dados", "erro"]
+ResumoColeta = dict[
+    FonteProducao | Literal["mapa"], ResumoFonteColeta | list[ResumoFonteColeta] | AvisoMapa
+]
 
 
 class ColetaBradesco(BaseModel):

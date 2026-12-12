@@ -136,6 +136,18 @@ describe('Card Bradesco na tela Produção -> Importar (spec 016)', () => {
     expect(botao).toBeEnabled();
   });
 
+  it('avisa o Mapa pulado sem criar linha falsa na tabela', async () => {
+    window.history.replaceState(null, '', '/producao/importar');
+    mockImportarFetch({ ultima: { ...COLETA_CONCLUIDA, resumo: { mapa: 'sem_dados' } } });
+
+    render(<App />);
+
+    const heading = await screen.findByRole('heading', { name: 'Bradesco' });
+    const q = within(heading.closest('section')!);
+    expect(await q.findByText(/Mapa de Produção estava sem dados/)).toBeInTheDocument();
+    expect(q.queryByRole('table')).not.toBeInTheDocument();
+  });
+
   it('renderiza estado precisa_login com a orientação do Chrome do escritório', async () => {
     window.history.replaceState(null, '', '/producao/importar');
     mockImportarFetch({

@@ -56,7 +56,8 @@ def test_coleta_cli(
             "linhas": 4,
             "parcelas": 0,
             "pendencias": 0,
-        }
+        },
+        "mapa": "sem_dados",
     }
     resumo.write_text(json.dumps(conteudo), encoding="utf-8")
     finalizar = [

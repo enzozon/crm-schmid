@@ -68,6 +68,15 @@ class PrecisaLogin(Exception):
         self.motivo = motivo
 
 
+SEM_RELATORIOS = re.compile(
+    r"não há (relatórios disponíveis|dados (disponíveis|para exibir))", re.IGNORECASE
+)
+
+
+class MapaSemDados(Exception):
+    """O Power BI abriu sem relatório/dados: o Mapa é pulado, não é erro de seletor."""
+
+
 def transitorio(erro: BaseException) -> bool:
     return isinstance(erro, PlaywrightTimeout) or bool(TRANSITORIO.search(str(erro)))
 
@@ -412,6 +421,16 @@ async def _esperar_arquivo(antes: dict[str, float], limite: int = 180) -> Path:
     raise RuntimeError("download não terminou")
 
 
+async def _sem_relatorios(pg: Page) -> bool:
+    for f in pg.frames:
+        with suppress(Exception):  # frame navegando ou já removido
+            if SEM_RELATORIOS.search(
+                await f.evaluate("document.body?.innerText ?? ''")
+            ):
+                return True
+    return False
+
+
 async def _frame_powerbi(pg: Page) -> Frame:
     for _ in range(60):
         for f in pg.frames:
@@ -423,6 +442,9 @@ async def _frame_powerbi(pg: Page) -> Frame:
                 ):
                     return f
         await pg.wait_for_timeout(2000)
+    # só depois da espera toda: a mensagem pode piscar enquanto o relatório carrega
+    if await _sem_relatorios(pg):
+        raise MapaSemDados
     raise RuntimeError("relatório do Mapa de Produção não carregou")
 
 
@@ -432,6 +454,8 @@ async def mapa(pg: Page) -> dict[str, str]:
     pg2 = await pg.context.new_page()
     try:
         return await _mapa(pg2)
+    except MapaSemDados:
+        raise
     except Exception as erro:
         # o diagnóstico é o da aba do Mapa; mesmo se falhar, _na_aba não troca pela aba do PA
         erro.pagina_do_mapa = True  # type: ignore[attr-defined]
@@ -487,6 +511,8 @@ async def _mapa(pg: Page) -> dict[str, str]:
             break
         except PlaywrightTimeout:
             if tentativa:
+                if await _sem_relatorios(pg):
+                    raise MapaSemDados from None
                 raise RuntimeError(
                     "lista de relatórios do portal não carregou"
                 ) from None
@@ -676,18 +702,30 @@ async def coletar(fontes: set[str], tentativas: dict[str, int]) -> dict[str, obj
     DL.mkdir(parents=True, exist_ok=True)
     competencias = competencias_padrao(date.today())
     arquivos: list[dict[str, str]] = []
+    aviso: dict[str, str] = {}
     async with async_playwright() as p:
         if "mapa" in fontes:
-            arquivos.append(
-                await com_tentativas(lambda: _na_aba(p, mapa), "mapa", tentativas)
-            )
+            try:
+                arquivos.append(
+                    await com_tentativas(lambda: _na_aba(p, mapa), "mapa", tentativas)
+                )
+            except PrecisaLogin:
+                raise
+            except MapaSemDados:
+                aviso = {"mapa": "sem_dados"}
+            except Exception as erro:
+                if "pa" not in fontes:
+                    raise
+                aviso = {"mapa": "erro", "erro": str(erro)[:300], "passo": "mapa"}
+                if PAGINA is not None:
+                    aviso["pagina"] = str(PAGINA)
         if "pa" in fontes:
 
             async def pa(pg: Page) -> list[dict[str, str]]:
                 return await premio_aceito(pg, competencias)
 
             arquivos += await com_tentativas(lambda: _na_aba(p, pa), "pa", tentativas)
-    return {"situacao": "ok", "arquivos": arquivos, "erro": None}
+    return {"situacao": "ok", "arquivos": arquivos, "erro": None, **aviso}
 
 
 async def manter() -> dict[str, object]:

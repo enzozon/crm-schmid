@@ -707,3 +707,68 @@ def test_na_aba_so_pula_o_diagnostico_quando_o_erro_vem_do_mapa(
     else:
         assert bc.PAGINA is not None and bc.PAGINA.read_text() == "<html>mapa</html>"
     assert p.aba.fechada
+
+
+SEM_MAPA = "<html><body><div>Não há relatórios disponíveis</div></body></html>"
+
+
+class PowerBiVazio:
+    """Portal sem relatório: nenhum frame do Power BI, só o aviso na página."""
+
+    def __init__(self, html: str) -> None:
+        self.frames = [self]
+        self.url = "https://portal.invalid/"
+        self.html = html
+
+    async def evaluate(self, _js: str) -> str:
+        return self.html
+
+    async def wait_for_timeout(self, _ms: int) -> None:
+        pass
+
+
+@pytest.mark.parametrize(
+    ("html", "erro"),
+    [(SEM_MAPA, "MapaSemDados"), ("<html>outra página</html>", "RuntimeError")],
+)
+def test_mapa_sem_relatorios_nao_e_erro_de_seletor(html: str, erro: str) -> None:
+    with pytest.raises(Exception) as achado:
+        rodar(bc._frame_powerbi(PowerBiVazio(html)))
+    assert type(achado.value).__name__ == erro
+
+
+@pytest.mark.parametrize(
+    ("falha", "aviso"),
+    [
+        (bc.MapaSemDados(), "sem_dados"),
+        (RuntimeError("tabela do Mapa não encontrada"), "erro"),
+    ],
+)
+def test_falha_do_mapa_nao_descarta_o_premio_aceito(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, falha: Exception, aviso: str
+) -> None:
+    premio = {"fonte": "premio_aceito_xls", "caminho": "x", "referencia": "2026-12-01"}
+
+    async def na_aba(_p: Any, acao: Any, login_aberto: bool = True) -> Any:
+        if acao is bc.mapa:
+            raise falha
+        return [premio]
+
+    class SemPlaywright:
+        async def __aenter__(self) -> None:
+            return None
+
+        async def __aexit__(self, *_a: object) -> None:
+            pass
+
+    monkeypatch.setattr(bc, "DL", tmp_path)
+    monkeypatch.setattr(bc, "PAGINA", None)
+    monkeypatch.setattr(bc, "_na_aba", na_aba)
+    monkeypatch.setattr(bc, "async_playwright", SemPlaywright)
+    saida = rodar(bc.coletar({"mapa", "pa"}, {}))
+    assert saida["situacao"] == "ok" and saida["arquivos"] == [premio]
+    assert saida["mapa"] == aviso
+    if aviso == "erro":
+        assert saida["passo"] == "mapa" and "tabela" in saida["erro"]
+        with pytest.raises(RuntimeError):  # só o Mapa pedido: nada a importar, erro
+            rodar(bc.coletar({"mapa"}, {}))
