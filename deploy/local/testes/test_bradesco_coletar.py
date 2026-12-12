@@ -527,6 +527,18 @@ class AbaDoMapa:
     def __init__(self) -> None:
         self.viewport: dict[str, int] | None = None
         self.fechada = False
+        self.url = "about:blank"
+        self.ouvintes: list[Any] = []
+
+    def on(self, evento: str, ouvinte: Any) -> None:
+        assert evento == "popup"
+        self.ouvintes.append(ouvinte)
+
+    def abrir_popup(self) -> AbaDoMapa:
+        nova = AbaDoMapa()
+        for ouvinte in self.ouvintes:
+            ouvinte(nova)
+        return nova
 
     async def set_viewport_size(self, tamanho: dict[str, int]) -> None:
         self.viewport = tamanho
@@ -545,6 +557,10 @@ class AbaDoLogin(AbaDoMapa):
         self.viewport = {"width": 1600, "height": 1000}
         self.novas: list[AbaDoMapa] = []
         self.context = self
+
+    @property
+    def pages(self) -> list[AbaDoMapa]:
+        return [self, *(a for a in self.novas if not a.fechada)]
 
     async def new_page(self) -> AbaDoMapa:
         self.novas.append(self.nova())
@@ -660,6 +676,9 @@ class PlaywrightFalso:
 
     def __init__(self) -> None:
         self.aba = AbaDoLogin()
+        self.entregue = False
+        self.outras: list[AbaDoMapa] = []
+        self.ancoras: list[AbaDoMapa] = []
         self.chromium = self
         self.contexts = [self]
 
@@ -672,8 +691,16 @@ class PlaywrightFalso:
     async def send(self, *_a: Any) -> None:
         pass
 
-    async def new_page(self) -> AbaDoLogin:
-        return self.aba
+    @property
+    def pages(self) -> list[AbaDoMapa]:
+        return [a for a in (*self.outras, self.aba, *self.ancoras) if not a.fechada]
+
+    async def new_page(self) -> AbaDoMapa:
+        if not self.entregue:
+            self.entregue = True
+            return self.aba
+        self.ancoras.append(AbaDoMapa())
+        return self.ancoras[-1]
 
 
 class AbaSemHtml(AbaDoMapa):
@@ -707,3 +734,78 @@ def test_na_aba_so_pula_o_diagnostico_quando_o_erro_vem_do_mapa(
     else:
         assert bc.PAGINA is not None and bc.PAGINA.read_text() == "<html>mapa</html>"
     assert p.aba.fechada
+
+
+def aba_em(url: str) -> AbaDoMapa:
+    aba = AbaDoMapa()
+    aba.url = url
+    return aba
+
+
+@pytest.mark.parametrize("erro", [None, RuntimeError, bc.PrecisaLogin, asyncio.CancelledError])
+def test_na_aba_fecha_aba_e_popups_e_deixa_ancora(
+    monkeypatch: pytest.MonkeyPatch, erro: type[BaseException] | None
+) -> None:
+    popups: list[AbaDoMapa] = []
+
+    async def login(pg: Any) -> None:
+        popups.append(pg.abrir_popup())
+        popups.append(popups[0].abrir_popup())  # popup do popup
+        if erro:
+            raise erro()
+
+    async def nada(_pg: Any) -> None:
+        pass
+
+    p = PlaywrightFalso()
+    monkeypatch.setattr(bc, "garantir_chrome", lambda: None)
+    monkeypatch.setattr(bc, "garantir_login", login)
+    if erro:
+        with pytest.raises(erro):
+            rodar(bc._na_aba(p, nada))
+    else:
+        rodar(bc._na_aba(p, nada))
+    assert p.aba.fechada and all(a.fechada for a in popups)
+    (ancora,) = p.ancoras
+    assert not ancora.fechada
+
+
+@pytest.mark.parametrize("so_conferir", [False, True])
+def test_faxina_fecha_toda_aba_da_instancia_dedicada(
+    monkeypatch: pytest.MonkeyPatch, so_conferir: bool
+) -> None:
+    async def nada(_pg: Any) -> None:
+        pass
+
+    p = PlaywrightFalso()
+    portal = aba_em(bc.HOME)
+    demais = [
+        aba_em("chrome://newtab/"),
+        aba_em("chrome://whats-new/"),
+        aba_em("about:blank"),
+        aba_em("https://falsobradescoseguros.com.br/"),
+    ]
+    p.outras = [portal, *demais]
+    monkeypatch.setattr(bc, "SO_CONFERIR", so_conferir)
+    monkeypatch.setattr(bc, "garantir_chrome", lambda: None)
+    monkeypatch.setattr(bc, "garantir_login", nada)
+    rodar(bc._na_aba(p, nada))
+    assert all(a.fechada for a in demais)
+    assert portal.fechada is not so_conferir  # sessão caída: o usuário pode estar logando
+    assert len(p.pages) == 1  # a âncora, ou a aba do portal
+
+
+def test_faxina_nao_toca_em_chrome_fora_da_porta_dedicada(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def nada(_pg: Any) -> None:
+        pass
+
+    p = PlaywrightFalso()
+    alheia = aba_em("https://exemplo.com.br/")
+    p.outras = [alheia]
+    monkeypatch.setattr(bc, "CDP", "http://127.0.0.1:9222")
+    monkeypatch.setattr(bc, "garantir_chrome", lambda: None)
+    monkeypatch.setattr(bc, "garantir_login", nada)
+    rodar(bc._na_aba(p, nada))
+    assert not alheia.fechada
