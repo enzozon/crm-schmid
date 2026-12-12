@@ -343,27 +343,33 @@ def pasta_falhas() -> Path:
     return raiz_estado() / "robo-falhas"
 
 
-# SUSEP já consultada: campos dinâmicos criados e nada "Aguardando…" no campo nem ao lado dele
-# (o texto pode estar no valor, no placeholder ou num aviso no mesmo contêiner)
+# SUSEP já consultada: campos dinâmicos criados e nada "Aguardando…" no valor do campo nem num
+# aviso no mesmo contêiner. O placeholder não conta: pode dizer "Aguardando…" para sempre.
+# Consulta terminada com o valor vazio = "vazia" (a SUSEP não devolveu número).
 ESTADO_SUSEP_JS = """() => {
     const s = document.querySelector('#susep');
     if (!s || !document.querySelector('#razaoSocial')) return 'campos';
     const caixa = s.closest('label, .form-group, .mb-3') || s.parentElement || s;
     const espera = /aguardando/i;
-    if (espera.test(s.value || s.placeholder || '') || espera.test(caixa.innerText || '')) {
-        return 'susep';
-    }
-    return 'pronta';
+    if (espera.test(s.value) || espera.test(caixa.innerText || '')) return 'susep';
+    return s.value.trim() ? 'pronta' : 'vazia';
 }"""
 
 
 def _esperar_susep(page: Page) -> None:
     """Espera a consulta SUSEP da etapa 2 terminar antes de preencher (falha de 12/12)."""
+    terminou = f"['pronta', 'vazia'].includes(({ESTADO_SUSEP_JS})())"
     try:
-        page.wait_for_function(f"({ESTADO_SUSEP_JS})() === 'pronta'", timeout=ESPERA_SUSEP_MS)
+        page.wait_for_function(terminou, timeout=ESPERA_SUSEP_MS)
+        if page.evaluate(ESTADO_SUSEP_JS) == "vazia":
+            # o campo pode nascer vazio por um instante antes do "Aguardando…": confirma
+            page.wait_for_function(f"({ESTADO_SUSEP_JS})() === 'pronta'", timeout=ESPERA_GRACA_MS)
     except PlaywrightTimeout:
-        if page.evaluate(ESTADO_SUSEP_JS) == "susep":
+        estado = page.evaluate(ESTADO_SUSEP_JS)
+        if estado == "susep":
             raise Parada("revisao_manual", "susep_consulta_lenta") from None
+        if estado == "vazia":
+            raise Parada("revisao_manual", "susep_vazia") from None
         raise Parada("revisao_manual", "segunda_etapa_nao_abriu") from None
 
 
@@ -411,11 +417,14 @@ def _consultar_documento(page: Page, cnpj: str, foto: Fotografar) -> None:
         if not alvo.first.is_visible():
             if proximo.inner_text().strip().lower() != "próximo":
                 raise Parada("revisao_manual", "botao_inesperado") from None
-            try:
-                proximo.click(timeout=resta())
-            except PlaywrightTimeout:
-                raise Parada("revisao_manual", "proximo_nao_clicou") from None
-            alvo.first.wait_for(state="visible", timeout=resta())
+            # logo antes do clique: se o site avançou sozinho nesse meio-tempo, não clica (o
+            # "Próximo" da etapa 2 levaria à etapa 3 sem preencher nada)
+            if not alvo.first.is_visible():
+                try:
+                    proximo.click(timeout=resta())
+                except PlaywrightTimeout:
+                    raise Parada("revisao_manual", "proximo_nao_clicou") from None
+                alvo.first.wait_for(state="visible", timeout=resta())
     except PlaywrightTimeout:
         # etapa 2 sem #step2 e com os campos ocultos até a SUSEP voltar: o motivo é a consulta
         if page.evaluate(ESTADO_SUSEP_JS) == "susep":

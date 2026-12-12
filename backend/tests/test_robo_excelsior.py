@@ -74,6 +74,8 @@ class Falsa(ThreadingHTTPServer):
     atraso_cartao: float  # segundos até cartao-cnpj da assessoria responder
     # segundos com "Aguardando consulta SUSEP" na etapa 2 já aberta (falha de 12/12)
     atraso_susep: float
+    susep_numero: str  # o que a consulta SUSEP da etapa 2 devolve ("" = SUSEP não encontrada)
+    avanca_sozinho: float  # com etapa1_manual: segundos até o site abrir a etapa 2 sem clique
     chamadas: list[str]
     # depois de "Finalizar" (017j): sucesso, timeout (responde tarde demais) ou erro
     cenario: str
@@ -123,13 +125,14 @@ class Manipulador(SimpleHTTPRequestHandler):
         elif rota == "susep-cnpj" and consulta == "etapa=2":
             self.server.chamadas.append("susep-etapa2")
             time.sleep(self.server.atraso_susep)
-            resposta = {"susep": "FICT-0001"}
+            resposta = {"susep": self.server.susep_numero}
         elif rota == "susep-cnpj":
             resposta = {
                 "susep": "FICT-0001",
                 "invalido": self.server.susep_invalida,
                 "manual": self.server.etapa1_manual,
                 "rotulo": self.server.rotulo_botao,
+                "avanca": self.server.avanca_sozinho,
             }
         elif rota == "submit":
             if self.server.cenario == "timeout":
@@ -149,7 +152,8 @@ class Manipulador(SimpleHTTPRequestHandler):
 def falsa() -> Iterator[Falsa]:
     servidor = Falsa(("127.0.0.1", 0), Manipulador)
     servidor.cadastrados, servidor.nome_assessoria, servidor.chamadas = set(), "Assessoria F", []
-    servidor.atraso_cartao = servidor.atraso_susep = 0.0
+    servidor.atraso_cartao = servidor.atraso_susep = servidor.avanca_sozinho = 0.0
+    servidor.susep_numero = "FICT-0001"
     servidor.cenario = "sucesso"
     servidor.susep_invalida = False
     servidor.etapa1_manual, servidor.rotulo_botao = False, ""
@@ -423,6 +427,42 @@ def test_susep_aguardando_alem_do_teto_tem_motivo_proprio_e_prints(
     assert sorted(a.name for a in pasta.iterdir()) == ["1.png", "2.png"]
     resposta = interno(equipe["gestor"]).get(f"/robos/execucoes/{linha['id']}/prints/2")
     assert resposta.status_code == 200 and resposta.content.startswith(PNG_MAGICO)
+
+
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
+def test_susep_consultada_e_vazia_tem_motivo_proprio_sem_repetir(
+    disparado: str, falsa: Falsa, owner_engine: Engine
+) -> None:
+    # o placeholder "Aguardando consulta SUSEP" fica no campo: não conta como consulta no ar
+    falsa.susep_numero = ""
+    assert rodar_navegador(owner_engine, falsa) == "revisao_manual"
+    linha = execucao(owner_engine)
+    assert linha["motivo"] == "susep_vazia"
+    assert falsa.chamadas.count("susep-etapa2") == 1  # dado, não lentidão: sem nova tentativa
+    assert linha["prints"] == ["documento", "falha"]
+
+
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
+def test_proximo_nao_e_clicado_se_o_site_avancou_sozinho(
+    disparado: str, falsa: Falsa, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from playwright.sync_api import Locator
+
+    monkeypatch.setattr(robo, "ESPERA_GRACA_MS", 300)
+    falsa.etapa1_manual, falsa.avanca_sozinho = True, 1.0
+    ler_rotulo = Locator.inner_text
+
+    def site_avanca_durante_a_leitura(self: Locator, **kwargs: Any) -> str:
+        # entre ler o rótulo e clicar, o site abre a etapa 2 sozinho (corrida determinística)
+        rotulo = ler_rotulo(self, **kwargs)
+        self.page.wait_for_selector("#step2", state="visible")
+        return rotulo
+
+    monkeypatch.setattr(Locator, "inner_text", site_avanca_durante_a_leitura)
+    assert rodar_navegador(owner_engine, falsa) == "previa_pronta"
+    assert "proximo-manual" not in falsa.chamadas  # nenhum clique no "Próximo" da etapa 1
 
 
 @pytest.mark.navegador

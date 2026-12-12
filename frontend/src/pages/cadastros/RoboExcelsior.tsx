@@ -55,6 +55,8 @@ export const motivoTexto = (catalogo: Catalogo, codigo: string) =>
 const MOTIVO_FALHA: Record<string, string> = {
   susep_consulta_lenta:
     'A consulta da SUSEP no site da Excelsior demorou mais que 120 s (em 3 tentativas): a etapa 2 abriu, mas o campo SUSEP continuou em "Aguardando consulta SUSEP".',
+  susep_vazia:
+    'O site da Excelsior terminou a consulta da SUSEP, mas o campo SUSEP ficou vazio: confira se a SUSEP da corretora está ativa e ligada ao CNPJ.',
   assessoria_nome_vazio:
     'O site da Excelsior não trouxe o nome da assessoria em 120 s (em 3 tentativas): a consulta do CNPJ da assessoria ficou lenta ou voltou vazia.',
   segunda_etapa_nao_abriu:

@@ -198,17 +198,23 @@ $("#documento").addEventListener("change", async () => {
   if (susep.manual) {  // layout de 10/12: fica na etapa 1 e só avança no "Próximo"
     $("#btnProximo").disabled = susep.manual === "desativado";
     if (susep.rotulo) $("#btnProximo").textContent = susep.rotulo;
-    $("#btnProximo").addEventListener("click", () => {
+    const proximoManual = () => {
       api("proximo-manual");  // conta os cliques que de fato abrem a etapa 2
       montarEtapa2();
-    }, {once: true});
+    };
+    $("#btnProximo").addEventListener("click", proximoManual, {once: true});
+    // variante: "Próximo" liberado, mas o site avança sozinho mesmo assim
+    if (susep.avanca) setTimeout(() => {
+      $("#btnProximo").removeEventListener("click", proximoManual);
+      montarEtapa2();
+    }, susep.avanca * 1000);
     return;
   }
   montarEtapa2();
   function montarEtapa2() {
   $("#camposDinamicos").innerHTML =
     '<label>Razão Social * <input id="razaoSocial" name="razaoSocial" readonly></label>' +
-    '<label>SUSEP * <input id="susep" name="susep" readonly></label>' +
+    '<label>SUSEP * <input id="susep" name="susep" placeholder="Aguardando consulta SUSEP" readonly></label>' +
     '<label>Inscrição Municipal <input id="inscricaoMunicipal" name="inscricaoMunicipal"></label>';
   $("#razaoSocial").value = cartao.nome || "";
   // como o site real (12/12): a etapa 2 abre com a SUSEP ainda em consulta e o campo mostra

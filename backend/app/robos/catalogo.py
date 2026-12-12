@@ -45,6 +45,13 @@ CATALOGO = {
         " espera (2 min, em 3 tentativas): o site da Excelsior não terminou a consulta.",
         "Gere uma nova prévia em alguns minutos; se repetir, confira a SUSEP da corretora no site.",
     ),
+    "susep_vazia": _item(
+        "excelsior",
+        "dado",
+        "SUSEP não encontrada",
+        "O site da Excelsior terminou a consulta da SUSEP e deixou o campo SUSEP vazio.",
+        "Confira se a SUSEP da corretora está ativa e vinculada ao CNPJ e gere uma nova prévia.",
+    ),
     "botao_inesperado": _item(
         "excelsior",
         "tecnico",
