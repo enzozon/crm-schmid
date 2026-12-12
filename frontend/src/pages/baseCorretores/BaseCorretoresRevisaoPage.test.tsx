@@ -71,7 +71,7 @@ describe('BaseCorretoresRevisaoPage (/base-corretores/revisao)', () => {
     // não disputa a thread com essa montagem nem gasta nela o 1 s do findBy
     await waitFor(() => expect(fetchSpy.mock.calls.some(([u]) => String(u).includes('/base-corretores/revisao'))).toBe(true));
     const row101 = (await screen.findByText('#101')).closest('tr')!;
-    expect(screen.getByRole('button', { name: /Todos\s*3/i })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Todos\s*3/i })).toBeInTheDocument();
     fireEvent.click(within(row101).getByRole('button', { name: 'Aprovar' }));
 
     const toast = await screen.findByRole('status');
