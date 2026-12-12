@@ -2984,6 +2984,16 @@ export interface components {
              */
             colunas: string;
         };
+        /** BuscaEnviados */
+        BuscaEnviados: {
+            /**
+             * Em
+             * Format: date-time
+             */
+            em: string;
+            /** Achado */
+            achado: boolean | null;
+        };
         /** CadastroOut */
         CadastroOut: {
             /** Uri Otpauth */
@@ -3022,6 +3032,21 @@ export interface components {
             campo: string;
             /** Valor */
             valor: string | boolean | string[];
+            /**
+             * Rotulo
+             * @description MAPFRE: coluna da ficha (etapa 3)
+             */
+            rotulo?: string | null;
+            /**
+             * Mime
+             * @description MAPFRE: tipo do anexo (etapa 4)
+             */
+            mime?: string | null;
+            /**
+             * Tamanho
+             * @description MAPFRE: bytes do anexo (etapa 4)
+             */
+            tamanho?: number | null;
         };
         /** Canario */
         Canario: {
@@ -3078,7 +3103,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre";
             /**
              * Estado
              * @enum {string}
@@ -4292,7 +4317,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre";
             /**
              * Tipo
              * @enum {string}
@@ -4541,6 +4566,11 @@ export interface components {
             /** Concluido Em */
             concluido_em: string | null;
             /**
+             * Reconciliacao Busca
+             * @description MAPFRE: cada busca do Message-ID em Enviados (achado null = inconclusiva)
+             */
+            reconciliacao_busca?: components["schemas"]["BuscaEnviados"][] | null;
+            /**
              * Par Id
              * Format: uuid
              */
@@ -4592,7 +4622,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre";
             /**
              * Tipo
              * @enum {string}
@@ -5035,6 +5065,11 @@ export interface components {
             criado_em: string;
             /** Concluido Em */
             concluido_em: string | null;
+            /**
+             * Reconciliacao Busca
+             * @description MAPFRE: cada busca do Message-ID em Enviados (achado null = inconclusiva)
+             */
+            reconciliacao_busca?: components["schemas"]["BuscaEnviados"][] | null;
         };
         /** FunilDia */
         FunilDia: {
@@ -5870,7 +5905,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre";
             /**
              * Tipo
              * @enum {string}
@@ -10995,7 +11030,7 @@ export interface operations {
     erros_robos_erros_get: {
         parameters: {
             query?: {
-                robo?: ("excelsior" | "canario" | "bradesco" | "backup") | null;
+                robo?: ("excelsior" | "canario" | "bradesco" | "backup" | "mapfre") | null;
                 tipo?: ("tecnico" | "dado" | "bloqueio") | null;
                 dias?: number;
                 cursor?: string | null;

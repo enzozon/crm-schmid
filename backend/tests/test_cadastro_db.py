@@ -1110,3 +1110,31 @@ def test_migracao_desce_remove_tudo_e_sobe(owner_engine: Engine, limpa_auth: Non
         sobe = _alembic("upgrade", "head")
         assert sobe.returncode == 0, sobe.stderr
     assert len(_restos(owner_engine)) == len(NOVAS) + 1 + len(FUNCOES)
+
+
+@pytest.mark.parametrize("seguradora", ["excelsior", "mapfre"])
+def test_envio_manual_com_robo_so_com_envio_real_desligado(
+    owner_engine: Engine, app_engine: Engine, publico_engine: Engine, cad: Cad, seguradora: str
+) -> None:
+    """Spec 025, D5: com robô, o envio manual vale enquanto o envio real está desligado."""
+
+    def envio_real(ativo: bool) -> None:
+        with owner_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO seguradora_config (tenant_id, seguradora, requisitos,"
+                    " envio_real_ativo) VALUES (:t, :s, '{}', :a)"
+                    " ON CONFLICT (tenant_id, seguradora) DO UPDATE SET envio_real_ativo = :a"
+                ),
+                {"t": cad.tenant, "s": seguradora, "a": ativo},
+            )
+
+    envio_real(False)
+    criar(publico_engine, dados(seguradoras=(seguradora,)))
+    par = par_de(owner_engine, seguradora)
+    for para in ("em_analise", "pronto_para_envio"):
+        chamar(app_engine, cad.gestor, MUDAR, p=par, s=para, o=None)
+    envio_real(True)
+    assert erro_chamar(app_engine, cad.gestor, MUDAR, p=par, s="enviado", o="à mão") == "22023"
+    envio_real(False)
+    chamar(app_engine, cad.adm, MUDAR, p=par, s="enviado", o="cadastrado à mão")

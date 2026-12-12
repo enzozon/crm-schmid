@@ -1301,3 +1301,72 @@ describe('Cadastros — acompanhamento', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
+
+const PREVIA_MAPFRE = {
+  ...EXECUCAO,
+  previa: [
+    { etapa: 1, campo: 'de', valor: 'remetente@exemplo.invalid' },
+    { etapa: 1, campo: 'para', valor: 'cadastro@exemplo.invalid' },
+    { etapa: 1, campo: 'assunto', valor: 'Solicitação de cadastro de corretora' },
+    { etapa: 1, campo: 'corpo', valor: 'Bom dia, Fulana!\n\nTexto fictício do e-mail.' },
+    { etapa: 2, campo: 'razao_social', valor: 'CORRETORA FICTÍCIA DE TESTE LTDA' },
+    { etapa: 3, campo: 'cnpj', valor: '11.444.777/0001-61', rotulo: 'CNPJ' },
+    { etapa: 4, campo: 'formulario_mapfre.xlsx', valor: 'cd'.repeat(32), mime: 'application/vnd.ms-excel', tamanho: 5120 },
+    { etapa: 4, campo: 'cartao_cnpj.pdf', valor: 'ef'.repeat(32), mime: 'application/pdf', tamanho: 2 * 1024 * 1024 },
+  ],
+};
+
+function prontoMapfre(papel: Papel) {
+  return () => json({ ...pedido(papel), pares: [par(PAR_ANALISE, 'mapfre', 'pronto_para_envio')] });
+}
+
+describe('Cadastros — robô MAPFRE (spec 025)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('mostra o e-mail, a ficha e os anexos da prévia e consulta o canário da MAPFRE', async () => {
+    const spy = await abrirPedido({ papel: 'gestor', detalhe: prontoMapfre('gestor'), previa: () => json(PREVIA_MAPFRE) });
+    const painel = await screen.findByLabelText('Robô MAPFRE');
+    const email = within(painel).getByLabelText('E-mail para a MAPFRE');
+    expect(within(email).getByText('cadastro@exemplo.invalid')).toBeInTheDocument();
+    expect(within(email).getByText(/Texto fictício do e-mail/)).toBeInTheDocument();
+    const anexos = within(painel).getByRole('table', { name: 'Anexos do e-mail' });
+    expect(within(anexos).getByText('cartao_cnpj.pdf')).toBeInTheDocument();
+    expect(within(anexos).getByText('2,0 MB')).toBeInTheDocument();
+    expect(within(anexos).getByText(`${'ef'.repeat(8)}…`)).toBeInTheDocument();
+    const ficha = within(painel).getByRole('table', { name: /Ficha MAPFRE/ });
+    expect(within(ficha).getByRole('rowheader', { name: 'CNPJ' })).toBeInTheDocument();
+    expect(within(painel).getByRole('button', { name: 'Aprovar e enviar e-mail' })).toBeInTheDocument();
+    expect(spy.mock.calls.some(([url]) => String(url).includes('/cadastros/robo/canario?seguradora=mapfre'))).toBe(true);
+  });
+
+  it('explica o motivo da revisão manual pelo catálogo da MAPFRE', async () => {
+    await abrirPedido({
+      papel: 'gestor',
+      detalhe: prontoMapfre('gestor'),
+      previa: () => json({ ...EXECUCAO, situacao: 'revisao_manual', motivo: 'config_incompleta', previa: null, previa_sha256: null }),
+    });
+    const painel = await screen.findByLabelText('Robô MAPFRE');
+    expect((await within(painel).findAllByText(/config_incompleta/)).length).toBeGreaterThan(0);
+    expect(within(painel).queryByLabelText('E-mail para a MAPFRE')).toBeNull();
+  });
+
+  it('envio indeterminado mostra o Message-ID e as buscas em Enviados', async () => {
+    await abrirPedido({
+      papel: 'gestor',
+      detalhe: prontoMapfre('gestor'),
+      previa: () => json(PREVIA_MAPFRE),
+      finalizacao: () =>
+        json({
+          ...FINALIZACAO,
+          motivo: 'envio_sem_confirmacao',
+          reconciliacao_busca: [
+            { em: '2026-12-08T10:08:00Z', achado: false },
+            { em: '2026-12-08T10:12:00Z', achado: null },
+          ],
+        }),
+    });
+    expect(await screen.findByText(/Buscas do e-mail em Enviados: não achado às .* · sem resposta às/)).toBeInTheDocument();
+  });
+});

@@ -79,11 +79,13 @@ _REIVINDICAR = """
        SET situacao = 'rodando', trava_dono = :dono,
            trava_ate = now() + make_interval(secs => :lease),
            tentativas = tentativas + 1, iniciado_em = now()
-     WHERE id = (SELECT id FROM robo_execucoes
-                  WHERE etapa = 'finalizar' AND situacao = 'pendente'
-                  ORDER BY criado_em, id
+     WHERE id = (SELECT e.id FROM robo_execucoes e
+                   JOIN pedido_seguradoras s ON (s.tenant_id, s.id) = (e.tenant_id, e.par_id)
+                  WHERE e.etapa = 'finalizar' AND e.situacao = 'pendente'
+                    AND s.seguradora = :seguradora
+                  ORDER BY e.criado_em, e.id
                   LIMIT 1
-                    FOR UPDATE SKIP LOCKED)
+                    FOR UPDATE OF e SKIP LOCKED)
     RETURNING id, tenant_id, par_id, previa_execucao_id, aprovada_hash
 """
 
@@ -102,11 +104,16 @@ def recuperar(engine: Engine) -> int:
 
 
 def reivindicar(
-    engine: Engine, dono: uuid.UUID, lease: int = base.LEASE_SEGUNDOS
+    engine: Engine,
+    dono: uuid.UUID,
+    lease: int = base.LEASE_SEGUNDOS,
+    seguradora: str = "excelsior",
 ) -> Finalizacao | None:
     recuperar(engine)
     with Session(engine) as s, s.begin():
-        linha = s.execute(text(_REIVINDICAR), {"dono": dono, "lease": lease}).one_or_none()
+        linha = s.execute(
+            text(_REIVINDICAR), {"dono": dono, "lease": lease, "seguradora": seguradora}
+        ).one_or_none()
     if linha is None:
         return None
     return Finalizacao(

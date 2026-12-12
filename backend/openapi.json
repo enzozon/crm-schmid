@@ -4137,7 +4137,8 @@
                     "excelsior",
                     "canario",
                     "bradesco",
-                    "backup"
+                    "backup",
+                    "mapfre"
                   ],
                   "type": "string"
                 },
@@ -10990,6 +10991,32 @@
         ],
         "title": "Body_importar_metas_importacoes_post"
       },
+      "BuscaEnviados": {
+        "properties": {
+          "em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Em"
+          },
+          "achado": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Achado"
+          }
+        },
+        "type": "object",
+        "required": [
+          "em",
+          "achado"
+        ],
+        "title": "BuscaEnviados"
+      },
       "CadastroOut": {
         "properties": {
           "uri_otpauth": {
@@ -11085,6 +11112,42 @@
               }
             ],
             "title": "Valor"
+          },
+          "rotulo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rotulo",
+            "description": "MAPFRE: coluna da ficha (etapa 3)"
+          },
+          "mime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mime",
+            "description": "MAPFRE: tipo do anexo (etapa 4)"
+          },
+          "tamanho": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tamanho",
+            "description": "MAPFRE: bytes do anexo (etapa 4)"
           }
         },
         "type": "object",
@@ -11230,7 +11293,8 @@
               "excelsior",
               "canario",
               "bradesco",
-              "backup"
+              "backup",
+              "mapfre"
             ],
             "title": "Robo"
           },
@@ -15355,7 +15419,8 @@
               "excelsior",
               "canario",
               "bradesco",
-              "backup"
+              "backup",
+              "mapfre"
             ],
             "title": "Robo"
           },
@@ -16206,6 +16271,21 @@
             ],
             "title": "Concluido Em"
           },
+          "reconciliacao_busca": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/BuscaEnviados"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reconciliacao Busca",
+            "description": "MAPFRE: cada busca do Message-ID em Enviados (achado null = inconclusiva)"
+          },
           "par_id": {
             "type": "string",
             "format": "uuid",
@@ -16331,7 +16411,8 @@
               "excelsior",
               "canario",
               "bradesco",
-              "backup"
+              "backup",
+              "mapfre"
             ],
             "title": "Robo"
           },
@@ -17694,6 +17775,21 @@
               }
             ],
             "title": "Concluido Em"
+          },
+          "reconciliacao_busca": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/BuscaEnviados"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reconciliacao Busca",
+            "description": "MAPFRE: cada busca do Message-ID em Enviados (achado null = inconclusiva)"
           }
         },
         "type": "object",
@@ -20299,7 +20395,8 @@
               "excelsior",
               "canario",
               "bradesco",
-              "backup"
+              "backup",
+              "mapfre"
             ],
             "title": "Robo"
           },

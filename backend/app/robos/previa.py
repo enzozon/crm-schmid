@@ -15,7 +15,13 @@ from urllib.parse import urlsplit
 
 LOCAIS = frozenset({"127.0.0.1", "localhost", "::1"})
 # regra 12: o que o administrativo vê mascarado; o gestor (que confirma o envio) vê inteiro
-SENSIVEIS = frozenset({"email", "telefone", "agencia", "conta", "digito", "pix_chave"})
+SENSIVEIS = frozenset(
+    {"email", "telefone", "agencia", "conta", "digito", "pix_chave"}
+    # MAPFRE (spec 025): dados de acesso da Hevelyn e o corpo do e-mail, que contém o CPF
+    | {"acesso_cpf", "acesso_email", "acesso_telefone", "corpo"}
+)
+# texto livre com vários dados (o corpo do e-mail): some inteiro, sem sobrar parte do valor
+INTEIROS = frozenset({"corpo"})
 
 
 class UrlRecusada(ValueError):
@@ -93,7 +99,9 @@ def previa_para(papel: str, previa: list[dict[str, Any]] | None) -> list[dict[st
     if previa is None or papel == "gestor":
         return previa
     return [
-        c | {"valor": mascarar(c.get("valor"))} if c.get("campo") in SENSIVEIS else c
+        c | {"valor": "•••" if c.get("campo") in INTEIROS else mascarar(c.get("valor"))}
+        if c.get("campo") in SENSIVEIS
+        else c
         for c in previa
     ]
 

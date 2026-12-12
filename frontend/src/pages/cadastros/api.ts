@@ -213,8 +213,8 @@ export async function reconciliarEnvio(parId: string, dados: Reconciliar): Promi
   });
 }
 
-export async function lerCanario(signal?: AbortSignal): Promise<Canario> {
-  const response = await apiFetch('/cadastros/robo/canario?seguradora=excelsior', { signal });
+export async function lerCanario(signal?: AbortSignal, seguradora = 'excelsior'): Promise<Canario> {
+  const response = await apiFetch(`/cadastros/robo/canario?seguradora=${encodeURIComponent(seguradora)}`, { signal });
   return (await response.json()) as Canario;
 }
 

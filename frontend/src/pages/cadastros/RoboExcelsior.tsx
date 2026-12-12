@@ -4,6 +4,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { mensagemErro } from '../../components/cadastros/dialogos';
 import { ModalDialog } from '../../components/ModalDialog';
 import { formatarDataHora } from '../../utils/documentos';
+import { PreviaMapfre } from './PreviaMapfre';
 import { PrintsPrevia } from './PrintsPrevia';
 import { useCatalogo, type Catalogo } from '../robos/api';
 import {
@@ -46,9 +47,18 @@ export const SITUACAO_ENVIO: Record<Finalizacao['situacao'], { label: string; cl
   revisao_manual: { label: 'Revisão manual', cls: 'badge badge-warn' },
 };
 
-// texto do catálogo da API + código cru, para facilitar o suporte
-export const motivoTexto = (catalogo: Catalogo, codigo: string) =>
-  catalogo[codigo] ? `${catalogo[codigo].titulo} (${codigo})` : codigo;
+// texto do catálogo da API + código cru, para facilitar o suporte; `robo` lê antes a entrada
+// própria do robô (ex.: mapfre.sem_aceite), como a API faz
+const guiaDe = (catalogo: Catalogo, codigo: string, robo?: string) =>
+  (robo ? catalogo[`${robo}.${codigo}`] : undefined) ?? catalogo[codigo];
+
+export const motivoTexto = (catalogo: Catalogo, codigo: string, robo?: string) => {
+  const guia = guiaDe(catalogo, codigo, robo);
+  return guia ? `${guia.titulo} (${codigo})` : codigo;
+};
+
+export type SeguradoraRobo = 'excelsior' | 'mapfre';
+const NOME_ROBO: Record<SeguradoraRobo, string> = { excelsior: 'Excelsior', mapfre: 'MAPFRE' };
 
 // Revisão manual: o porquê em português. Os prazos são os do robô (backend/app/robos/excelsior.py);
 // motivo fora do mapa usa a descrição do catálogo da API.
@@ -70,9 +80,10 @@ const MOTIVO_FALHA: Record<string, string> = {
   modo_atualizar: 'O site da Excelsior abriu em "Atualize seus dados": o CNPJ pode já ter cadastro.',
 };
 
-function motivoFalha(catalogo: Catalogo, codigo: string | null): string {
+function motivoFalha(catalogo: Catalogo, codigo: string | null, robo: SeguradoraRobo): string {
   if (!codigo) return 'O robô parou sem informar o motivo.';
-  return MOTIVO_FALHA[codigo] ?? catalogo[codigo]?.o_que_aconteceu ?? `O robô parou (${codigo}).`;
+  const proprio = robo === 'excelsior' ? MOTIVO_FALHA[codigo] : undefined;
+  return proprio ?? guiaDe(catalogo, codigo, robo)?.o_que_aconteceu ?? `O robô parou (${codigo}).`;
 }
 
 const RECUSA: Record<RecusaRobo, string> = {
@@ -92,6 +103,8 @@ const RECUSA_ENVIO: Record<RecusaEnvio, string> = {
   transicao_invalida: 'O par precisa estar em "Pronto para envio".',
 };
 
+const BUSCA: Record<string, string> = { true: 'achado', false: 'não achado', null: 'sem resposta' };
+
 const POLL_INICIAL_MS = 3000;
 const POLL_MAXIMO_MS = 30000;
 
@@ -102,11 +115,13 @@ function valorTexto({ valor: v }: CampoPrevia) {
 }
 
 export function RoboExcelsior({
+  seguradora = 'excelsior',
   parId,
   status,
   onUnauthorized,
   onRecarregar,
 }: {
+  seguradora?: SeguradoraRobo;
   parId: string;
   status: StatusPar;
   onUnauthorized: () => void;
@@ -115,6 +130,8 @@ export function RoboExcelsior({
   const { user } = useAuth();
   const catalogo = useCatalogo();
   const gestor = user?.papel === 'gestor';
+  const nome = NOME_ROBO[seguradora];
+  const mapfre = seguradora === 'mapfre';
   const [execucao, setExecucao] = useState<ExecucaoRobo | null | undefined>(undefined);
   const [envio, setEnvio] = useState<Finalizacao | null>(null);
   const [canario, setCanario] = useState<Canario | null>(null);
@@ -124,7 +141,7 @@ export function RoboExcelsior({
 
   const carregar = useCallback(
     (signal?: AbortSignal) =>
-      Promise.all([lerPrevia(parId, signal), lerFinalizacao(parId, signal), lerCanario(signal)])
+      Promise.all([lerPrevia(parId, signal), lerFinalizacao(parId, signal), lerCanario(signal, seguradora)])
         .then(([previa, final, saude]) => {
           setExecucao(previa);
           setEnvio(final);
@@ -138,7 +155,7 @@ export function RoboExcelsior({
           }
           setErro('Não foi possível carregar a prévia do robô.');
         }),
-    [parId, onUnauthorized],
+    [parId, seguradora, onUnauthorized],
   );
 
   useEffect(() => {
@@ -159,7 +176,9 @@ export function RoboExcelsior({
         return;
       }
       const codigo = error instanceof ApiError ? (error.detail as RecusaRobo | undefined) : undefined;
-      setErro(codigo && codigo in RECUSA ? RECUSA[codigo] : 'Não foi possível disparar o robô.');
+      setErro(
+        codigo && codigo in RECUSA ? RECUSA[codigo].replace('Excelsior', nome) : 'Não foi possível disparar o robô.',
+      );
     } finally {
       setDisparando(false);
     }
@@ -208,14 +227,14 @@ export function RoboExcelsior({
   const podeConfirmar =
     gestor && status === 'pronto_para_envio' && previaValida && !enviando && canario?.saudavel === true;
   return (
-    <div className="cad-robo" aria-label="Robô Excelsior">
+    <div className="cad-robo" aria-label={`Robô ${nome}`}>
       <p>
-        <strong>Robô Excelsior</strong>{' '}
+        <strong>Robô {nome}</strong>{' '}
         {execucao ? (
           <span className={SITUACAO[execucao.situacao].cls}>{SITUACAO[execucao.situacao].label}</span>
         ) : null}
         {execucao?.motivo ? (
-          <span className="cad-sub"> · {motivoTexto(catalogo, execucao.motivo)}</span>
+          <span className="cad-sub"> · {motivoTexto(catalogo, execucao.motivo, seguradora)}</span>
         ) : null}
       </p>
       {canario && !canario.saudavel ? (
@@ -229,13 +248,25 @@ export function RoboExcelsior({
       {envio ? (
         <p>
           <span className={SITUACAO_ENVIO[envio.situacao].cls}>{SITUACAO_ENVIO[envio.situacao].label}</span>
-          {envio.motivo ? <span className="cad-sub"> · {motivoTexto(catalogo, envio.motivo)}</span> : null}
+          {envio.motivo ? (
+            <span className="cad-sub"> · {motivoTexto(catalogo, envio.motivo, seguradora)}</span>
+          ) : null}
           <span className="cad-sub">
             {' '}
             · confirmado por {envio.aprovada_por_nome ?? '—'} em {formatarDataHora(envio.aprovada_em)}
-            {envio.protocolo_seguradora ? ` · protocolo ${envio.protocolo_seguradora}` : ''}
+            {envio.protocolo_seguradora
+              ? ` · ${mapfre ? 'Message-ID' : 'protocolo'} ${envio.protocolo_seguradora}`
+              : ''}
             {envio.reconciliada_em ? ` · reconciliado em ${formatarDataHora(envio.reconciliada_em)}` : ''}
           </span>
+        </p>
+      ) : null}
+      {envio?.reconciliacao_busca?.length ? (
+        <p className="cad-sub" role="status">
+          Buscas do e-mail em Enviados:{' '}
+          {envio.reconciliacao_busca
+            .map((b) => `${BUSCA[String(b.achado)]} às ${formatarDataHora(b.em)}`)
+            .join(' · ')}
         </p>
       ) : null}
       {erro ? (
@@ -256,12 +287,12 @@ export function RoboExcelsior({
             disabled={disparando}
             onClick={() => void disparar()}
           >
-            {disparando ? 'Disparando…' : 'Disparar (preparar)'}
+            {disparando ? 'Disparando…' : mapfre ? 'Preparar e-mail' : 'Disparar (preparar)'}
           </button>
         ) : null}
         {podeConfirmar ? (
           <button type="button" className="btn btn-primary btn-sm" onClick={() => setDialogo('confirmar')}>
-            Confirmar envio
+            {mapfre ? 'Aprovar e enviar e-mail' : 'Confirmar envio'}
           </button>
         ) : null}
         {podeReconciliar ? (
@@ -272,7 +303,7 @@ export function RoboExcelsior({
       </div>
       {execucao?.situacao === 'revisao_manual' ? (
         <section className="cad-robo-falha" aria-label="Por que o robô parou">
-          <p>{motivoFalha(catalogo, execucao.motivo)}</p>
+          <p>{motivoFalha(catalogo, execucao.motivo, seguradora)}</p>
           {execucao.diagnostico ? (
             <p className="cad-sub">Análise automática: {execucao.diagnostico.explicacao_pt}</p>
           ) : null}
@@ -299,34 +330,38 @@ export function RoboExcelsior({
             </div>
           ) : (
             <p className="cad-sub">
-              Válida até {execucao.expira_em ? formatarDataHora(execucao.expira_em) : '—'} ·
-              parou antes de &quot;Finalizar&quot;
+              Válida até {execucao.expira_em ? formatarDataHora(execucao.expira_em) : '—'} ·{' '}
+              {mapfre ? 'nada foi enviado ainda' : 'parou antes de "Finalizar"'}
             </p>
           )}
           {execucao.prints?.length ? (
             <PrintsPrevia key={execucao.id} execucaoId={execucao.id} prints={execucao.prints} />
           ) : null}
-          <div className="table-scroll">
-            <table className="data-table">
-              <caption className="sr-only">Prévia do envio à Excelsior</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Etapa</th>
-                  <th scope="col">Campo</th>
-                  <th scope="col">Como será enviado</th>
-                </tr>
-              </thead>
-              <tbody>
-                {execucao.previa.map((c) => (
-                  <tr key={`${c.etapa}-${c.campo}`}>
-                    <td>{c.etapa}</td>
-                    <th scope="row">{c.campo}</th>
-                    <td className="mono">{valorTexto(c)}</td>
+          {mapfre ? (
+            <PreviaMapfre previa={execucao.previa} />
+          ) : (
+            <div className="table-scroll">
+              <table className="data-table">
+                <caption className="sr-only">Prévia do envio à Excelsior</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Etapa</th>
+                    <th scope="col">Campo</th>
+                    <th scope="col">Como será enviado</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {execucao.previa.map((c) => (
+                    <tr key={`${c.etapa}-${c.campo}`}>
+                      <td>{c.etapa}</td>
+                      <th scope="row">{c.campo}</th>
+                      <td className="mono">{valorTexto(c)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
           <p className="cad-sub mono" title="Hash da prévia">
             {execucao.previa_sha256?.slice(0, 16)}
           </p>
@@ -334,6 +369,7 @@ export function RoboExcelsior({
       ) : null}
       {dialogo === 'confirmar' && execucao?.previa_sha256 ? (
         <ConfirmarDialog
+          seguradora={seguradora}
           parId={parId}
           execucaoId={execucao.id}
           hash={execucao.previa_sha256}
@@ -344,6 +380,7 @@ export function RoboExcelsior({
       ) : null}
       {dialogo === 'reconciliar' ? (
         <ReconciliarDialog
+          seguradora={seguradora}
           parId={parId}
           onClose={() => setDialogo(null)}
           onFeito={() => {
@@ -358,6 +395,7 @@ export function RoboExcelsior({
 }
 
 interface DialogoRoboProps {
+  seguradora: SeguradoraRobo;
   parId: string;
   onClose: () => void;
   onFeito: () => void;
@@ -365,6 +403,7 @@ interface DialogoRoboProps {
 }
 
 function ConfirmarDialog({
+  seguradora,
   parId,
   execucaoId,
   hash,
@@ -388,7 +427,11 @@ function ConfirmarDialog({
         return;
       }
       const codigo = error instanceof ApiError ? (error.detail as RecusaEnvio | undefined) : undefined;
-      setErro(codigo && codigo in RECUSA_ENVIO ? RECUSA_ENVIO[codigo] : mensagemErro(error, 'confirmar o envio'));
+      setErro(
+        codigo && codigo in RECUSA_ENVIO
+          ? RECUSA_ENVIO[codigo].replace('Excelsior', NOME_ROBO[seguradora])
+          : mensagemErro(error, 'confirmar o envio'),
+      );
       onFeito();
     } finally {
       setEnviando(false);
@@ -398,8 +441,12 @@ function ConfirmarDialog({
   return (
     <ModalDialog
       open
-      title="Confirmar envio à Excelsior"
-      description="O robô vai preencher o site de novo e clicar em Finalizar. Isso não pode ser desfeito."
+      title={`Confirmar envio à ${NOME_ROBO[seguradora]}`}
+      description={
+        seguradora === 'mapfre'
+          ? 'O robô vai enviar o e-mail com os 4 anexos pela caixa configurada. Isso não pode ser desfeito.'
+          : 'O robô vai preencher o site de novo e clicar em Finalizar. Isso não pode ser desfeito.'
+      }
       onClose={onClose}
       footer={
         <>
@@ -432,7 +479,8 @@ function ConfirmarDialog({
   );
 }
 
-function ReconciliarDialog({ parId, onClose, onFeito, onUnauthorized }: DialogoRoboProps) {
+function ReconciliarDialog({ seguradora, parId, onClose, onFeito, onUnauthorized }: DialogoRoboProps) {
+  const nome = NOME_ROBO[seguradora];
   const [para, setPara] = useState<'enviado' | 'pronto_para_envio' | ''>('');
   const [observacao, setObservacao] = useState('');
   const [protocolo, setProtocolo] = useState('');
@@ -445,11 +493,11 @@ function ReconciliarDialog({ parId, onClose, onFeito, onUnauthorized }: DialogoR
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!para) {
-      setErro('Escolha o que aconteceu na Excelsior.');
+      setErro(`Escolha o que aconteceu na ${nome}.`);
       return;
     }
     if (observacao.trim().length < 5) {
-      setErro('Descreva o que foi conferido na Excelsior.');
+      setErro(`Descreva o que foi conferido na ${nome}.`);
       return;
     }
     setEnviando(true);
@@ -477,7 +525,11 @@ function ReconciliarDialog({ parId, onClose, onFeito, onUnauthorized }: DialogoR
     <ModalDialog
       open
       title="Reconciliar envio indeterminado"
-      description="O robô clicou em Finalizar sem confirmação do site. Confira na Excelsior antes de decidir."
+      description={
+        seguradora === 'mapfre'
+          ? 'O robô pediu o envio do e-mail sem confirmação. Confira a pasta Enviados da caixa antes de decidir.'
+          : 'O robô clicou em Finalizar sem confirmação do site. Confira na Excelsior antes de decidir.'
+      }
       onClose={onClose}
       footer={
         <>
@@ -514,7 +566,7 @@ function ReconciliarDialog({ parId, onClose, onFeito, onUnauthorized }: DialogoR
         </fieldset>
         <div className="field">
           <label htmlFor={obsId} className="field-label">
-            O que foi conferido na Excelsior
+            O que foi conferido na {nome}
           </label>
           <textarea
             id={obsId}
@@ -527,7 +579,7 @@ function ReconciliarDialog({ parId, onClose, onFeito, onUnauthorized }: DialogoR
         {para === 'enviado' ? (
           <div className="field">
             <label htmlFor={protoId} className="field-label">
-              Protocolo na Excelsior (opcional)
+              Protocolo na {nome} (opcional)
             </label>
             <input
               id={protoId}

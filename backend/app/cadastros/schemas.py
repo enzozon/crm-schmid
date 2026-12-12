@@ -305,6 +305,9 @@ class CampoPrevia(BaseModel):
     etapa: int
     campo: str
     valor: str | bool | list[str]
+    rotulo: str | None = Field(default=None, description="MAPFRE: coluna da ficha (etapa 3)")
+    mime: str | None = Field(default=None, description="MAPFRE: tipo do anexo (etapa 4)")
+    tamanho: int | None = Field(default=None, description="MAPFRE: bytes do anexo (etapa 4)")
 
 
 class ExecucaoRobo(BaseModel):
@@ -392,6 +395,11 @@ SituacaoEnvio = Literal[
 ]
 
 
+class BuscaEnviados(BaseModel):
+    em: AwareDatetime
+    achado: bool | None
+
+
 class Finalizacao(BaseModel):
     """Última execução 'finalizar' do par (sem dados do pedido)."""
 
@@ -405,6 +413,10 @@ class Finalizacao(BaseModel):
     reconciliada_em: AwareDatetime | None
     criado_em: AwareDatetime
     concluido_em: AwareDatetime | None
+    reconciliacao_busca: list[BuscaEnviados] | None = Field(
+        default=None,
+        description="MAPFRE: cada busca do Message-ID em Enviados (achado null = inconclusiva)",
+    )
 
 
 class EnvioRobo(Finalizacao):

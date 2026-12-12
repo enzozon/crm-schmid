@@ -5,7 +5,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 Tipo = Literal["tecnico", "dado", "bloqueio"]
-Robo = Literal["excelsior", "canario", "bradesco", "backup"]
+Robo = Literal["excelsior", "canario", "bradesco", "backup", "mapfre"]
 
 
 class Orientacao(BaseModel):
@@ -448,3 +448,198 @@ CATALOGO = {
         "deploy/local/bradesco_coletar.py conforme o passo que falhou.",
     ),
 }
+
+# robô MAPFRE (spec 025): chave mapfre.<motivo>; a leitura tenta <robo>.<motivo> e depois
+# <motivo>, então os códigos comuns não mostram texto da Excelsior
+CATALOGO_MAPFRE = {
+    "mapfre.sem_aceite": _item(
+        "mapfre",
+        "bloqueio",
+        "Sem aceite",
+        "O pedido não tem aceite com a Ciência da MAPFRE.",
+        "Solicite o aceite da Ciência da MAPFRE e prepare de novo.",
+    ),
+    "mapfre.status_invalido": _item(
+        "mapfre",
+        "bloqueio",
+        "Status inválido",
+        'O par saiu de "Pronto para envio".',
+        "Confira a situação do par e prepare de novo se o cadastro estiver pronto.",
+    ),
+    "mapfre.duplicado": _item(
+        "mapfre",
+        "bloqueio",
+        "Pedido duplicado",
+        "O pedido está marcado como possível duplicado e ainda não foi revisado.",
+        "Revise a duplicidade do pedido antes de preparar o e-mail.",
+    ),
+    "mapfre.config_incompleta": _item(
+        "mapfre",
+        "tecnico",
+        "Configuração incompleta",
+        "Falta destinatário, remetente, saudação, assunto, assessoria ou um dos 4 dados de acesso"
+        " na configuração da MAPFRE, ou o CPF de acesso é inválido.",
+        "Complete a configuração da MAPFRE (gestor) e prepare de novo.",
+    ),
+    "mapfre.documento_ausente": _item(
+        "mapfre",
+        "dado",
+        "Documento ausente",
+        "Falta o cartão CNPJ, o cartão SUSEP ou o contrato social aprovado no pedido.",
+        "Peça o documento à corretora, aprove-o e prepare de novo.",
+    ),
+    "mapfre.documento_alterado": _item(
+        "mapfre",
+        "dado",
+        "Documento alterado",
+        "O arquivo de um documento não confere com o tamanho ou o SHA-256 registrados no CRM.",
+        "Peça o documento de novo à corretora; não envie um arquivo que não confere.",
+    ),
+    "mapfre.documento_ilegivel": _item(
+        "mapfre",
+        "dado",
+        "Documento ilegível",
+        "Um documento não abriu como PDF ou imagem válida.",
+        "Peça um PDF legível à corretora e prepare de novo.",
+    ),
+    "mapfre.anexos_grandes": _item(
+        "mapfre",
+        "dado",
+        "Anexos grandes demais",
+        "A soma dos 4 anexos passou do limite do e-mail: o configurado em anexos_max_mb,"
+        " nunca acima de 3 MB por envio.",
+        "Peça versões menores dos documentos (PDF comprimido ou digitalização em menor"
+        " resolução) e prepare de novo. Acima de 3 MB o envio fica manual até a sessão de"
+        " upload da Graph entrar.",
+    ),
+    "mapfre.ficha_campo_ausente": _item(
+        "mapfre",
+        "dado",
+        "Campo da ficha vazio",
+        "Uma coluna obrigatória da ficha MAPFRE ficou sem dado no pedido.",
+        "Complete o pedido (endereço, contato, dados bancários) e prepare de novo.",
+    ),
+    "mapfre.dados_mudaram": _item(
+        "mapfre",
+        "tecnico",
+        "Dados mudaram",
+        "O pedido mudou enquanto o robô montava o e-mail.",
+        "Prepare de novo.",
+    ),
+    "mapfre.transporte_desligado": _item(
+        "mapfre",
+        "bloqueio",
+        "Envio por e-mail desligado",
+        "O transporte de e-mail real está desligado neste ambiente; nada foi enviado.",
+        "Siga pelo envio manual até a homologação do envio pela caixa da Hevelyn.",
+    ),
+    "mapfre.transporte_auth": _item(
+        "mapfre",
+        "tecnico",
+        "Caixa de e-mail sem autorização",
+        "O acesso do robô à caixa de e-mail falhou (credencial expirada, revogada ou sem"
+        " permissão).",
+        "Peça ao administrador do domínio para conferir o app e o escopo da caixa; o e-mail"
+        " não foi enviado.",
+    ),
+    "mapfre.transporte_fora": _item(
+        "mapfre",
+        "tecnico",
+        "Serviço de e-mail fora",
+        "O serviço de e-mail não respondeu antes do envio; nada foi enviado.",
+        "Aprove de novo em alguns minutos.",
+    ),
+    "mapfre.transporte_recusou": _item(
+        "mapfre",
+        "dado",
+        "E-mail recusado",
+        "O serviço de e-mail recusou a mensagem (destinatário ou anexo).",
+        "Confira o destinatário na configuração e os anexos; depois reconcilie o envio.",
+    ),
+    "mapfre.envio_sem_confirmacao": _item(
+        "mapfre",
+        "tecnico",
+        "Envio sem confirmação",
+        "O robô pediu o envio, mas o serviço de e-mail não confirmou a tempo.",
+        "O robô procura o e-mail em Enviados; se não achar, confira a caixa da Hevelyn e"
+        " reconcilie.",
+    ),
+    "mapfre.reconciliado_auto": _item(
+        "mapfre",
+        "dado",
+        "Achado em Enviados",
+        "O e-mail sem confirmação foi achado em Enviados: o envio aconteceu.",
+        "Nada a fazer.",
+    ),
+    "mapfre.hash_divergente": _item(
+        "mapfre",
+        "bloqueio",
+        "Hash divergente",
+        "Os dados mudaram depois da prévia aprovada.",
+        "Prepare de novo e aprove a nova prévia.",
+    ),
+    "mapfre.previa_expirada": _item(
+        "mapfre",
+        "bloqueio",
+        "Prévia expirada",
+        "A prévia passou de 24 h.",
+        "Prepare de novo e aprove a nova prévia.",
+    ),
+    "mapfre.envio_real_desligado": _item(
+        "mapfre",
+        "bloqueio",
+        "Envio real desligado",
+        "O envio real da MAPFRE está desligado.",
+        "Confira com o gestor se o envio real está autorizado.",
+    ),
+    "mapfre.envio_desligado": _item(
+        "mapfre",
+        "bloqueio",
+        "Envio desligado",
+        "O envio real da MAPFRE foi desligado.",
+        "Confira com o gestor se o envio real está autorizado.",
+    ),
+    "mapfre.canario_falhou": _item(
+        "mapfre",
+        "bloqueio",
+        "Canário falhou",
+        "A verificação diária da caixa de e-mail falhou.",
+        "Confira o acesso à caixa de e-mail; siga pelo envio manual até o canário voltar.",
+    ),
+    "mapfre.sem_aceite_seguradora": _item(
+        "mapfre",
+        "bloqueio",
+        "Sem aceite",
+        "O pedido não tem aceite com a Ciência da MAPFRE.",
+        "Solicite o aceite da Ciência da MAPFRE.",
+    ),
+    "mapfre.transicao_invalida": _item(
+        "mapfre",
+        "bloqueio",
+        "Transição inválida",
+        'O par saiu de "Pronto para envio".',
+        "Confira a situação do par.",
+    ),
+    "mapfre.lease_vencida": _item(
+        "mapfre",
+        "tecnico",
+        "Robô parou no meio",
+        "O robô MAPFRE parou no meio da execução.",
+        "Verifique se o serviço do robô MAPFRE está rodando.",
+    ),
+    "mapfre.tentativas": _item(
+        "mapfre",
+        "tecnico",
+        "Tentativas esgotadas",
+        "O robô MAPFRE parou três vezes no meio do preparo.",
+        "Verifique se o serviço do robô MAPFRE está rodando antes de preparar de novo.",
+    ),
+    "mapfre.status_mudou": _item(
+        "mapfre",
+        "tecnico",
+        "Status mudou no envio",
+        "O par mudou de situação durante o envio.",
+        "Confira a caixa de Enviados e reconcilie.",
+    ),
+}
+CATALOGO.update(CATALOGO_MAPFRE)
