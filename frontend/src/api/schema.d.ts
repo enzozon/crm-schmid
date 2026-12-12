@@ -1159,6 +1159,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/robos/execucoes/{id}/prints/{n}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Print Da Previa
+         * @description Spec 024: o n-ésimo print da prévia (1 = primeira etapa); só o gestor, no tenant dele.
+         */
+        get: operations["print_da_previa_robos_execucoes__id__prints__n__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/portal/termo": {
         parameters: {
             query?: never;
@@ -4769,6 +4789,11 @@ export interface components {
             criado_em: string;
             /** Concluido Em */
             concluido_em: string | null;
+            /**
+             * Prints
+             * @description Etapas fotografadas (spec 024), só para o gestor; o print n (1..) sai em GET /robos/execucoes/{id}/prints/{n}
+             */
+            prints?: string[] | null;
         };
         /**
          * ExtracaoIA
@@ -11162,6 +11187,59 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    print_da_previa_robos_execucoes__id__prints__n__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                n: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": unknown;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

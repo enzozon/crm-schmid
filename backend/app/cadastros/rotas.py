@@ -377,8 +377,12 @@ def previa_robo(id: UUID, db: DbDep, usuario: InternoDep) -> s.ExecucaoRobo | No
         )
     if linha is None:
         return None
+    prints = None
+    if usuario.papel == "gestor" and linha["situacao"] == "previa_pronta":
+        ler = text("SELECT cadastro_ler_prints(:id)")
+        prints = db.execute(ler, {"id": linha["id"]}).scalar_one()
     return s.ExecucaoRobo.model_validate(
-        dict(linha) | {"previa": previa_para(usuario.papel, linha["previa"])}
+        dict(linha) | {"previa": previa_para(usuario.papel, linha["previa"]), "prints": prints}
     )
 
 

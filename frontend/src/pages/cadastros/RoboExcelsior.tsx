@@ -4,6 +4,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { mensagemErro } from '../../components/cadastros/dialogos';
 import { ModalDialog } from '../../components/ModalDialog';
 import { formatarDataHora } from '../../utils/documentos';
+import { PrintsPrevia } from './PrintsPrevia';
 import { useCatalogo, type Catalogo } from '../robos/api';
 import {
   confirmarEnvio,
@@ -260,6 +261,9 @@ export function RoboExcelsior({
               parou antes de &quot;Finalizar&quot;
             </p>
           )}
+          {execucao.prints?.length ? (
+            <PrintsPrevia key={execucao.id} execucaoId={execucao.id} prints={execucao.prints} />
+          ) : null}
           <div className="table-scroll">
             <table className="data-table">
               <caption className="sr-only">Prévia do envio à Excelsior</caption>

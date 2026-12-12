@@ -173,6 +173,14 @@ export async function lerPrevia(parId: string, signal?: AbortSignal): Promise<Ex
   return (await response.json()) as ExecucaoRobo | null;
 }
 
+// Spec 024: print n (1..) da prévia; a API exige a sessão, então vem como blob.
+export async function lerPrint(execucaoId: string, n: number, signal?: AbortSignal): Promise<Blob> {
+  const response = await apiFetch(`/robos/execucoes/${encodeURIComponent(execucaoId)}/prints/${n}`, {
+    signal,
+  });
+  return response.blob();
+}
+
 // Spec 017j (F4b): confirmar envio, finalização, reconciliação, canário e envio real.
 export type Finalizacao = Schemas['Finalizacao'];
 export type Canario = Schemas['Canario'];
