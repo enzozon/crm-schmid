@@ -2486,7 +2486,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Listar Documentos
+         * @description Conferência depois de falha de rede no envio: o que o servidor gravou no pedido do token.
+         *     Só leitura (sem Turnstile), com o mesmo limite por IP do envio.
+         */
+        get: operations["listar_documentos_publico_documentos_get"];
         put?: never;
         /**
          * Enviar Documento
@@ -2495,6 +2500,27 @@ export interface paths {
          */
         post: operations["enviar_documento_publico_documentos_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/publico/documentos/{documento}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remover Documento
+         * @description Mesmo token e Turnstile do envio. Só documento do próprio pedido, antes de ir à
+         *     seguradora; o arquivo sai do armazenamento depois do commit do banco.
+         */
+        delete: operations["remover_documento_publico_documentos__documento__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2871,20 +2897,20 @@ export interface components {
             /** Ip Truncado */
             ip_truncado: string | null;
         };
-        /** Bancario */
+        /**
+         * Bancario
+         * @description Só conta bancária: o PIX deixou de ser aceito (chave pix_* cai em `extra=forbid` → 422).
+         *     Pedidos antigos com PIX continuam legíveis no CRM (o banco não mudou).
+         */
         Bancario: {
             /** Banco Codigo */
-            banco_codigo?: string | null;
+            banco_codigo: string;
             /** Agencia */
-            agencia?: string | null;
+            agencia: string;
             /** Conta */
-            conta?: string | null;
+            conta: string;
             /** Digito */
-            digito?: string | null;
-            /** Pix Tipo */
-            pix_tipo?: string | null;
-            /** Pix Chave */
-            pix_chave?: string | null;
+            digito: string;
         };
         /** Bancarios */
         Bancarios: {
@@ -4347,6 +4373,15 @@ export interface components {
             tipo: string;
             /** Max */
             max: number;
+        };
+        /** DocumentoRecebido */
+        DocumentoRecebido: {
+            /** Id */
+            id: string;
+            /** Tipo */
+            tipo: string;
+            /** Tamanho */
+            tamanho: number;
         };
         /** DocumentoRequest */
         DocumentoRequest: {
@@ -15333,6 +15368,54 @@ export interface operations {
             };
         };
     };
+    listar_documentos_publico_documentos_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentoRecebido"][];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     enviar_documento_publico_documentos_post: {
         parameters: {
             query: {
@@ -15370,6 +15453,54 @@ export interface operations {
             };
             /** @description Request Entity Too Large */
             413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    remover_documento_publico_documentos__documento__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                documento: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

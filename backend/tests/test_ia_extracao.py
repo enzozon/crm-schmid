@@ -91,8 +91,15 @@ VALIDA = {
 
 
 @pytest.fixture
-def documento(portal: TestClient, tenant: uuid.UUID) -> str:
-    resposta_ = enviar(portal, criar(portal), INJECAO)
+def documento(portal: TestClient, tenant: uuid.UUID, owner_engine: Engine) -> str:
+    pedido_id = criar(portal)
+    # pedido legado: a API não aceita mais PIX (#265), mas pedidos antigos ainda o têm
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE pedido_dados_bancarios SET pix_tipo = 'email', pix_chave = :c"),
+            {"c": "pix@exemplo.com"},
+        )
+    resposta_ = enviar(portal, pedido_id, INJECAO)
     assert resposta_.status_code == 201, resposta_.text
     return str(resposta_.json()["id"])
 

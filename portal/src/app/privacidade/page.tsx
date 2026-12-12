@@ -37,7 +37,7 @@ export default function PrivacidadePage() {
           <ul className="mt-3 list-disc space-y-2 pl-5">
             <li>
               <strong className="font-semibold text-ink">Cadastro de corretoras e complementação:</strong>{" "}
-              dados empresariais e cadastrais (CNPJ, razão social, nome fantasia, registro SUSEP, endereço, regime tributário e dados bancários ou chave PIX), dados de contato do representante (nome, e-mail e telefone), perfil de atuação, seguradoras escolhidas e documentos enviados em PDF ou imagem (como cartão CNPJ, contrato social, comprovante de endereço, comprovante bancário, inscrição municipal e documentos de sócios e do responsável técnico).
+              dados empresariais e cadastrais (CNPJ, razão social, nome fantasia, registro SUSEP, endereço, regime tributário e dados bancários), dados de contato do representante (nome, e-mail e telefone), perfil de atuação, seguradoras escolhidas e documentos enviados em PDF ou imagem (como cartão CNPJ, contrato social, comprovante de endereço, comprovante bancário, inscrição municipal e documentos de sócios e do responsável técnico).
             </li>
             <li>
               <strong className="font-semibold text-ink">Formulário de contato:</strong>{" "}

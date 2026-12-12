@@ -33,7 +33,7 @@ from tests.conftest import criar_sessao
 from tests.test_producao_api import entrar
 from tests.test_producao_db import Pessoa
 from tests.test_producao_db import equipe as equipe
-from tests.test_publico_pedido import TURNSTILE, pedido
+from tests.test_publico_pedido import CNPJ_B, TURNSTILE, pedido
 from tests.test_publico_pedido import portal as portal
 from tests.test_publico_pedido import siteverify as siteverify
 from tests.test_publico_pedido import tenant as tenant
@@ -410,6 +410,8 @@ def test_acl_das_funcoes_novas(owner_engine: Engine) -> None:
         "publico_completar_documentos(bytea)": (True, False),
         "cadastro_documento_tipos(uuid,uuid)": (False, False),
         "publico_registrar_documento(bytea,text,text,text,bigint,bytea)": (True, False),
+        "publico_remover_documento(bytea,uuid)": (True, False),
+        "publico_listar_documentos(bytea)": (True, False),
         "cadastro_documento_vaga(bytea,text,bigint,boolean)": (False, False),
         "cadastro_ler_documento(uuid)": (False, True),
         "cadastro_expurgar_documentos(integer)": (False, False),
@@ -425,6 +427,132 @@ def test_acl_das_funcoes_novas(owner_engine: Engine) -> None:
                 {"f": f"public.{assinatura}"},
             ).one()
             assert tuple(linha) == (publico, app_, False), assinatura
+
+
+# --- remover documento recebido (0049) ---
+
+
+def remover(portal: TestClient, token: str, id_: str, **cabecalhos: str) -> Any:
+    return portal.delete(
+        f"/publico/documentos/{id_}", headers={"X-Completar-Token": token} | cabecalhos
+    )
+
+
+def test_remove_o_proprio_documento_apaga_arquivo_e_registra_historico(
+    portal: TestClient, tenant: uuid.UUID, owner_engine: Engine, raiz: Path
+) -> None:
+    token = criar(portal)
+    id_ = enviar(portal, token, PDF).json()["id"]
+    assert len(arquivos(raiz)) == 1
+    assert remover(portal, token, id_).status_code == 204
+    assert linhas(owner_engine) == []
+    assert arquivos(raiz) == []
+    with owner_engine.connect() as conn:
+        obs = list(
+            conn.execute(
+                text("SELECT observacao FROM pedido_historico WHERE observacao LIKE 'documento%'")
+            ).scalars()
+        )
+    assert obs == ["documento removido: contrato_social"]
+    assert remover(portal, token, id_).json()["detail"] == {"campo": "documento"}
+
+
+def test_remover_nao_vira_500_se_o_unlink_falha(
+    portal: TestClient,
+    tenant: uuid.UUID,
+    owner_engine: Engine,
+    raiz: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    token = criar(portal)
+    id_ = enviar(portal, token, PDF).json()["id"]
+
+    def falha(self: Path, missing_ok: bool = False) -> None:
+        raise OSError("disco")
+
+    monkeypatch.setattr(Path, "unlink", falha)
+    assert remover(portal, token, id_).status_code == 204
+    monkeypatch.undo()
+    assert linhas(owner_engine) == []  # a linha saiu; o arquivo órfão fica para o expurgo
+
+
+def test_tipo_removido_e_422_mesmo_na_config_da_seguradora(
+    portal: TestClient, tenant: uuid.UUID, owner_engine: Engine, raiz: Path
+) -> None:
+    token = criar(portal)
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE seguradora_config SET requisitos = jsonb_set(requisitos, '{documentos}',"
+                " '[\"comprovante_endereco\"]')"
+            )
+        )
+    resposta = enviar(portal, token, PDF, tipo="comprovante_endereco")
+    assert resposta.status_code == 422
+    assert resposta.json()["detail"] == {"campo": "tipo"}
+    assert linhas(owner_engine) == [] and arquivos(raiz) == []
+
+
+def test_listar_documentos_do_proprio_pedido(
+    portal: TestClient, tenant: uuid.UUID, raiz: Path
+) -> None:
+    token = criar(portal)
+    id_ = enviar(portal, token, PDF).json()["id"]
+    resposta = portal.get("/publico/documentos", headers={"X-Completar-Token": token})
+    assert resposta.status_code == 200
+    assert resposta.json() == [{"id": id_, "tipo": "contrato_social", "tamanho": len(PDF)}]
+    outro = portal.get("/publico/documentos", headers={"X-Completar-Token": criar(portal)})
+    assert outro.json() == []
+    assert portal.get("/publico/documentos", headers={"X-Completar-Token": "x" * 43}).json()[
+        "detail"
+    ] == {"campo": "token"}
+    assert (
+        portal.get("/publico/documentos", headers={"X-Completar-Token": "curto"}).status_code == 422
+    )
+
+
+def test_remover_documento_de_outro_pedido_e_recusado(
+    portal: TestClient, tenant: uuid.UUID, owner_engine: Engine, raiz: Path
+) -> None:
+    dono = criar(portal)
+    id_ = enviar(portal, dono, PDF).json()["id"]
+    outro = portal.post("/publico/pedidos", json=pedido(cnpj=CNPJ_B))
+    assert outro.status_code == 201, outro.text
+    resposta = remover(portal, outro.json()["token"], id_)
+    assert resposta.status_code == 422
+    assert resposta.json()["detail"] == {"campo": "documento"}
+    assert len(linhas(owner_engine)) == 1 and len(arquivos(raiz)) == 1
+
+
+@pytest.mark.parametrize("status", ["enviado", "concluido"])
+def test_remover_com_pedido_enviado_ou_concluido_e_recusado(
+    portal: TestClient, tenant: uuid.UUID, owner_engine: Engine, raiz: Path, status: str
+) -> None:
+    token = criar(portal)
+    id_ = enviar(portal, token, PDF).json()["id"]
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE pedido_seguradoras SET status = CAST(:s AS status_pedido_seguradora)"),
+            {"s": status},
+        )
+    resposta = remover(portal, token, id_)
+    assert resposta.status_code == 422
+    assert resposta.json()["detail"] == {"campo": "pedido_fechado"}
+    assert len(linhas(owner_engine)) == 1 and len(arquivos(raiz)) == 1
+
+
+def test_remover_com_token_invalido_turnstile_ou_revogado(
+    portal: TestClient, tenant: uuid.UUID, owner_engine: Engine, raiz: Path
+) -> None:
+    token = criar(portal)
+    id_ = enviar(portal, token, PDF).json()["id"]
+    assert remover(portal, "x" * 43, id_).json()["detail"] == {"campo": "token"}
+    assert remover(portal, "curto", id_).status_code == 422
+    assert remover(portal, token, id_, **{"X-Turnstile-Token": "errado"}).status_code == 403
+    with owner_engine.begin() as conn:
+        conn.execute(text("UPDATE pedidos_cadastro SET token_revogado_em = now()"))
+    assert remover(portal, token, id_).json()["detail"] == {"campo": "token"}
+    assert len(linhas(owner_engine)) == 1 and len(arquivos(raiz)) == 1
 
 
 # --- link interno (D4) ---
@@ -618,7 +746,7 @@ def test_preflight_libera_o_cabecalho_do_token() -> None:
         "/publico/documentos",
         headers={
             "Origin": PORTAL,
-            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Method": "DELETE",
             "Access-Control-Request-Headers": "content-type,x-completar-token,x-turnstile-token",
         },
     )

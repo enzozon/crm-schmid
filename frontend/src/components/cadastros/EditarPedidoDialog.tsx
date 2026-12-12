@@ -60,14 +60,6 @@ const ROTULOS: Record<string, string> = {
   bancario: 'Dados bancários',
 };
 
-const TIPOS_PIX = {
-  cpf: 'CPF',
-  cnpj: 'CNPJ',
-  email: 'E-mail',
-  telefone: 'Telefone',
-  aleatoria: 'Chave aleatória',
-};
-
 type Simples = '' | 'sim' | 'nao';
 
 function inicial(pedido: Pedido): Record<CampoTexto, string> {
@@ -100,7 +92,6 @@ export function EditarPedidoDialog({
   const [aliquota, setAliquota] = useState(pedido.aliquota_iss ?? '');
   const [mascarados, setMascarados] = useState<Bancarios | null | undefined>(undefined);
   const [trocarBanco, setTrocarBanco] = useState(false);
-  const [modoBanco, setModoBanco] = useState<'conta' | 'pix'>('conta');
   const [banco, setBanco] = useState<Record<CampoBanco, string>>({
     banco_codigo: '',
     agencia: '',
@@ -211,14 +202,12 @@ export function EditarPedidoDialog({
       mudancas.aliquota_iss = iss ? Number(iss) : null;
     }
     const entradaBanco: BancarioEntrada | null = trocarBanco
-      ? modoBanco === 'conta'
-        ? {
-            banco_codigo: banco.banco_codigo.trim(),
-            agencia: banco.agencia.trim(),
-            conta: banco.conta.trim(),
-            digito: banco.digito.trim(),
-          }
-        : { pix_tipo: banco.pix_tipo || null, pix_chave: banco.pix_chave.trim() }
+      ? {
+          banco_codigo: banco.banco_codigo.trim(),
+          agencia: banco.agencia.trim(),
+          conta: banco.conta.trim(),
+          digito: banco.digito.trim(),
+        }
       : null;
 
     setEnviando(true);
@@ -276,7 +265,7 @@ export function EditarPedidoDialog({
     </div>
   );
 
-  const campoBanco = (campo: Exclude<CampoBanco, 'pix_tipo'>) => (
+  const campoBanco = (campo: CampoBanco) => (
     <div className="field" key={campo}>
       <label htmlFor={idDe(campo)} className="field-label">
         {BANCO[campo]}
@@ -425,56 +414,15 @@ export function EditarPedidoDialog({
               {IconShield}
               <span>Digite todos os dados de novo. A troca fica registrada na auditoria.</span>
             </div>
-            <div className="field">
-              <label htmlFor={idDe('modo')} className="field-label">
-                Forma de pagamento
-              </label>
-              <select
-                id={idDe('modo')}
-                className="select"
-                value={modoBanco}
-                onChange={(e) => setModoBanco(e.target.value as 'conta' | 'pix')}
-                disabled={enviando}
-              >
-                <option value="conta">Conta bancária</option>
-                <option value="pix">PIX</option>
-              </select>
-            </div>
             {erros.bancario ? (
               <p className="field-error">
                 {IconAlert}
-                <span>Preencha todos os dados da conta ou do PIX.</span>
+                <span>Preencha todos os dados da conta.</span>
               </p>
             ) : null}
-            {modoBanco === 'conta' ? (
-              <div className="form-grid-3">
-                {(['banco_codigo', 'agencia', 'conta', 'digito'] as const).map(campoBanco)}
-              </div>
-            ) : (
-              <div className="form-grid-3">
-                <div className="field">
-                  <label htmlFor={idDe('pix_tipo')} className="field-label">
-                    {BANCO.pix_tipo}
-                  </label>
-                  <select
-                    id={idDe('pix_tipo')}
-                    className="select"
-                    value={banco.pix_tipo}
-                    onChange={(e) => setBanco((atual) => ({ ...atual, pix_tipo: e.target.value }))}
-                    aria-invalid={erros.pix_tipo ? 'true' : undefined}
-                    disabled={enviando}
-                  >
-                    <option value="">Escolha</option>
-                    {Object.entries(TIPOS_PIX).map(([valor, rotulo]) => (
-                      <option key={valor} value={valor}>
-                        {rotulo}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                {campoBanco('pix_chave')}
-              </div>
-            )}
+            <div className="form-grid-3">
+              {(['banco_codigo', 'agencia', 'conta', 'digito'] as const).map(campoBanco)}
+            </div>
           </>
         ) : null}
       </form>

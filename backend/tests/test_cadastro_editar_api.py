@@ -195,11 +195,14 @@ def test_bancarios_mascarados_troca_e_auditoria(
             f"{BASE}/{pedido}/bancarios", json={"banco_codigo": "001", "agencia": "1"}
         )
         assert incompleto.status_code == 422
-        assert incompleto.json() == {"detail": {"campo": "bancario"}}
-        pix_ruim = cliente.put(
-            f"{BASE}/{pedido}/bancarios", json={"pix_tipo": "email", "pix_chave": "x"}
+        assert [e["loc"] for e in incompleto.json()["detail"]] == [
+            ["body", "conta"],
+            ["body", "digito"],
+        ]
+        pix = cliente.put(
+            f"{BASE}/{pedido}/bancarios", json={"pix_tipo": "aleatoria", "pix_chave": PIX_UUID}
         )
-        assert pix_ruim.json() == {"detail": {"campo": "pix_chave"}}
+        assert pix.status_code == 422
         troca = cliente.put(f"{BASE}/{pedido}/bancarios", json=BANCO)
         assert troca.status_code == 200, troca.text
         assert troca.json()["campos_alterados"] == [
@@ -210,17 +213,13 @@ def test_bancarios_mascarados_troca_e_auditoria(
             "pix_chave",
             "pix_tipo",
         ]
-        pix = cliente.put(
-            f"{BASE}/{pedido}/bancarios", json={"pix_tipo": "aleatoria", "pix_chave": PIX_UUID}
-        )
-        assert pix.status_code == 200
     with owner_engine.connect() as conn:
         banco = conn.execute(
             text("SELECT * FROM pedido_dados_bancarios WHERE pedido_id = :p"), {"p": pedido}
         ).one()
-    assert (banco.banco_codigo, banco.conta, banco.pix_chave) == (None, None, PIX_UUID)
+    assert (banco.banco_codigo, banco.pix_tipo, banco.pix_chave) == ("001", None, None)
     registros = auditoria(owner_engine, pedido)
-    assert [r[0] for r in registros] == ["editar_bancarios", "editar_bancarios"]
+    assert [r[0] for r in registros] == ["editar_bancarios"]
     assert all(v not in str(registros) for v in (NOVA_CONTA, PIX_UUID, "1234"))
     assert all(v not in logs.texto for v in (NOVA_CONTA, PIX_UUID, CONTA, PIX, EMAIL))
 

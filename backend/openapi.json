@@ -9445,6 +9445,81 @@
             "description": "Unprocessable Entity"
           }
         }
+      },
+      "get": {
+        "tags": [
+          "publico"
+        ],
+        "summary": "Listar Documentos",
+        "description": "Confer\u00eancia depois de falha de rede no envio: o que o servidor gravou no pedido do token.\nS\u00f3 leitura (sem Turnstile), com o mesmo limite por IP do envio.",
+        "operationId": "listar_documentos_publico_documentos_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DocumentoRecebido"
+                  },
+                  "title": "Response Listar Documentos Publico Documentos Get"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/publico/documentos/{documento}": {
+      "delete": {
+        "tags": [
+          "publico"
+        ],
+        "summary": "Remover Documento",
+        "description": "Mesmo token e Turnstile do envio. S\u00f3 documento do pr\u00f3prio pedido, antes de ir \u00e0\nseguradora; o arquivo sai do armazenamento depois do commit do banco.",
+        "operationId": "remover_documento_publico_documentos__documento__delete",
+        "parameters": [
+          {
+            "name": "documento",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Documento"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "429": {
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
       }
     },
     "/publico/rascunhos": {
@@ -10650,81 +10725,40 @@
       "Bancario": {
         "properties": {
           "banco_codigo": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 10
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
+            "maxLength": 10,
+            "minLength": 1,
             "title": "Banco Codigo"
           },
           "agencia": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 20
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
+            "maxLength": 20,
+            "minLength": 1,
             "title": "Agencia"
           },
           "conta": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 30
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
+            "maxLength": 30,
+            "minLength": 1,
             "title": "Conta"
           },
           "digito": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 5
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
+            "maxLength": 5,
+            "minLength": 1,
             "title": "Digito"
-          },
-          "pix_tipo": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 20
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pix Tipo"
-          },
-          "pix_chave": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 100
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pix Chave"
           }
         },
         "additionalProperties": false,
         "type": "object",
-        "title": "Bancario"
+        "required": [
+          "banco_codigo",
+          "agencia",
+          "conta",
+          "digito"
+        ],
+        "title": "Bancario",
+        "description": "S\u00f3 conta banc\u00e1ria: o PIX deixou de ser aceito (chave pix_* cai em `extra=forbid` \u2192 422).\nPedidos antigos com PIX continuam leg\u00edveis no CRM (o banco n\u00e3o mudou)."
       },
       "Bancarios": {
         "properties": {
@@ -15546,6 +15580,29 @@
           "max"
         ],
         "title": "DocumentoExigido"
+      },
+      "DocumentoRecebido": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "tipo": {
+            "type": "string",
+            "title": "Tipo"
+          },
+          "tamanho": {
+            "type": "integer",
+            "title": "Tamanho"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "tipo",
+          "tamanho"
+        ],
+        "title": "DocumentoRecebido"
       },
       "DocumentoRequest": {
         "properties": {

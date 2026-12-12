@@ -56,8 +56,6 @@ export interface EtapaConsentimentoProps {
   aoVoltar: () => void;
   camposTexto: CamposTextoEstado;
   aoMudarTexto: (nome: CampoTextoNome, valor: string) => void;
-  pagamento: "conta" | "pix";
-  aoMudarPagamento: (valor: "conta" | "pix") => void;
 }
 
 export function EtapaConsentimento({
@@ -74,8 +72,6 @@ export function EtapaConsentimento({
   aoVoltar,
   camposTexto,
   aoMudarTexto,
-  pagamento,
-  aoMudarPagamento,
 }: EtapaConsentimentoProps) {
   const errors = useContext(ErrorsContext);
 
@@ -122,8 +118,6 @@ export function EtapaConsentimento({
       <DadosBancarios
         camposTexto={camposTexto}
         aoMudarTexto={aoMudarTexto}
-        pagamento={pagamento}
-        aoMudarPagamento={aoMudarPagamento}
       />
 
       <fieldset

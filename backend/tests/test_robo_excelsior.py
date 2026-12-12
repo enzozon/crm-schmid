@@ -60,8 +60,6 @@ BANCARIO = {
     "agencia": "0001",
     "conta": "12345",
     "digito": "6",
-    "pix_tipo": "email",
-    "pix_chave": "pix@exemplo.com",
 }
 
 
@@ -199,6 +197,11 @@ def par(portal: TestClient, tenant: uuid.UUID, owner_engine: Engine) -> str:
         json=pedido(seguradoras=("excelsior",), bancario=BANCARIO, contato_nome="Fulano F"),
     )
     assert resposta.status_code == 201, resposta.text
+    # pedido legado: a API não aceita mais PIX (#265), mas pedidos antigos ainda o têm
+    _owner(
+        owner_engine,
+        "UPDATE pedido_dados_bancarios SET pix_tipo = 'email', pix_chave = 'pix@exemplo.com'",
+    )
     _owner(
         owner_engine,
         "UPDATE seguradora_config SET valores_fixos = CAST(:f AS jsonb), versao = versao + 1"

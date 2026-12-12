@@ -1,6 +1,7 @@
 import type { Context, ReactElement, ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ErroPublico, publico, type SeguradoraPublica } from "../../lib/publico";
+import * as documentosLib from "../../lib/documentos";
 import { AVISO_RASCUNHO_PARAGRAFOS, AVISO_RASCUNHO_TITULO, rascunho, type RascunhoLido } from "../../lib/cadastro";
 
 type HookState =
@@ -829,57 +830,203 @@ describe("EnvioDocumentos — sempre pede comprovante_bancario", () => {
   });
 });
 
-describe("CadastroForm — campos de PIX e conta têm keys distintas", () => {
-  it("ao trocar de PIX para conta, nenhum valor digitado em PIX fica em campo de conta", async () => {
+describe("CadastroForm — pagamento só por conta bancária", () => {
+  it("a etapa 5 mostra só os campos da conta, sem seletor nem campos de PIX", async () => {
     stubWindow();
     vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
 
     const tela = montar(<CadastroForm />);
     await flush();
     await irAteEtapaDados(tela);
-    // dados bancários ficam na etapa 5 (spec 020, D-20-1)
-    expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "pagamento")).toHaveLength(0);
     preencherInput(tela, "razao_social", "Corretora Exemplo Ltda");
     clicarBotao(tela, /Continuar/i);
     await flush();
     clicarBotao(tela, /Continuar/i);
     await flush();
 
-    const radioPagamento = (valor: "conta" | "pix") =>
-      tela.buscarTodos((n) => n.type === "input" && n.props.name === "pagamento" && n.props.value === valor)[0];
-
-    const chavesDoBloco = (chaveBloco: string) => {
-      const bloco = tela.buscarTodos((n) => n.type === "div" && n.key === chaveBloco)[0];
-      expect(bloco).toBeDefined();
-      return bloco.children.map((c) => (c.kind !== "text" ? c.key : null));
-    };
-
-    (radioPagamento("pix").props.onChange as () => void)();
-    expect(chavesDoBloco("pagamento-pix")).toEqual(["pix_tipo", "pix_chave"]);
-    preencherInput(tela, "pix_chave", "pix@corretora.exemplo");
-
-    const selectPix = tela.buscarTodos((n) => n.type === "select" && n.props.name === "pix_tipo")[0];
-    expect(selectPix).toBeDefined();
-    (selectPix.props.onChange as (e: { target: { value: string } }) => void)({ target: { value: "email" } });
-
-    // Troca de PIX para conta bancária: nenhum input herda a chave PIX
-    (radioPagamento("conta").props.onChange as () => void)();
-    expect(chavesDoBloco("pagamento-conta")).toEqual(["banco_codigo", "agencia", "conta", "digito"]);
-    const camposConta = ["banco_codigo", "agencia", "conta", "digito"].map((nome) =>
-      tela.buscarTodos((n) => n.type === "input" && n.props.name === nome)[0],
-    );
-    for (const campo of camposConta) {
-      expect(campo).toBeDefined();
-      expect(campo.props.value).toBe("");
-    }
-
-    // Ao preencher conta e voltar para PIX, os valores de PIX e conta ficam isolados
-    preencherInput(tela, "agencia", "1234");
-    (radioPagamento("pix").props.onChange as () => void)();
-    const inputPixNovo = tela.buscarTodos((n) => n.type === "input" && n.props.name === "pix_chave")[0];
-    expect(inputPixNovo.props.value).toBe("pix@corretora.exemplo");
+    const nomes = (n: string) => tela.buscarTodos((x) => x.type === "input" && x.props.name === n && x.props.type !== "hidden");
+    for (const nome of ["banco_codigo", "agencia", "conta", "digito"]) expect(nomes(nome)).toHaveLength(1);
+    for (const nome of ["pagamento", "pix_tipo", "pix_chave"]) expect(nomes(nome)).toHaveLength(0);
+    expect(tela.buscarTodos((x) => x.type === "select" && x.props.name === "pix_tipo")).toHaveLength(0);
+    expect(tela.texto()).not.toMatch(/PIX/);
 
     tela.desmontar();
+  });
+});
+
+describe("EnvioDocumentos — envio com confirmação", () => {
+  const arquivo = (nome: string, tamanho = 2048) => new File([new Uint8Array(tamanho).fill(1)], nome, { type: "application/pdf" });
+  function escolher(tela: ReturnType<typeof montar>, tipo: string, ...arqs: File[]) {
+    for (const a of arqs) {
+      const campo = tela.buscarTodos((n) => n.type === "input" && n.props.id === `doc-${tipo}`)[0];
+      (campo.props.onChange as (e: unknown) => void)({ currentTarget: { files: [a], value: "x" } });
+    }
+  }
+  const botao = (tela: ReturnType<typeof montar>, rotulo: RegExp) =>
+    tela.buscarTodos((n) => n.type === "button" && rotulo.test(n.dom.textContent + String(n.props["aria-label"] ?? "")))[0];
+  const docs = [{ tipo: "contrato_social", max: 3 }, { tipo: "cartao_cnpj", max: 1 }];
+
+  it("escolher não envia: lista nome, tamanho e Remover; remover tira da lista", async () => {
+    const enviar = vi.spyOn(documentosLib, "enviarDocumento").mockResolvedValue("id-ficticio");
+    const tela = montar(<EnvioDocumentos token="tok-ficticio" documentos={docs} />);
+    escolher(tela, "contrato_social", arquivo("contrato.pdf"));
+    await flush();
+    expect(enviar).not.toHaveBeenCalled();
+    expect(tela.texto()).toContain("contrato.pdf");
+    expect(tela.texto()).toContain("2 KB");
+    expect(tela.texto()).toContain("1 arquivo em 1 documento");
+    (botao(tela, /Remover contrato\.pdf de Contrato social/).props.onClick as () => void)();
+    await flush();
+    expect(tela.texto()).toContain("contrato.pdf removido de Contrato social.");
+    expect(tela.texto()).not.toContain("2 KB");
+    expect(tela.texto()).toContain("Nenhum arquivo escolhido");
+    tela.desmontar();
+  });
+
+  it("documento de 1 arquivo: nova escolha troca a anterior", async () => {
+    const tela = montar(<EnvioDocumentos token="tok-ficticio" documentos={docs} />);
+    escolher(tela, "cartao_cnpj", arquivo("a.pdf"));
+    escolher(tela, "cartao_cnpj", arquivo("b.pdf"));
+    await flush();
+    expect(tela.texto()).toContain("b.pdf");
+    expect(tela.texto()).not.toContain("a.pdf");
+    tela.desmontar();
+  });
+
+  it("Enviar documentos envia todos de uma vez e só então marca como recebido", async () => {
+    const enviar = vi.spyOn(documentosLib, "enviarDocumento").mockResolvedValue("id-ficticio");
+    const tela = montar(<EnvioDocumentos token="tok-ficticio" documentos={docs} />);
+    escolher(tela, "contrato_social", arquivo("c1.pdf"), arquivo("c2.pdf"));
+    escolher(tela, "cartao_cnpj", arquivo("cnpj.pdf"));
+    await flush();
+    expect(tela.texto()).toContain("3 arquivos em 2 documentos");
+    expect(tela.texto()).not.toContain("recebido");
+    (botao(tela, /Enviar documentos/).props.onClick as () => void)();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(enviar).toHaveBeenCalledTimes(3);
+    expect(enviar.mock.calls.map((c) => c[1])).toEqual(["contrato_social", "contrato_social", "cartao_cnpj"]);
+    expect(tela.texto()).toContain("3 arquivos recebidos");
+    expect(tela.texto()).toContain("· recebido");
+    tela.desmontar();
+  });
+
+  it("erro parcial: o arquivo com falha fica com mensagem e Remover; os outros são recebidos", async () => {
+    vi.spyOn(documentosLib, "enviarDocumento")
+      .mockResolvedValueOnce("id-ok")
+      .mockRejectedValueOnce(new ErroPublico(413));
+    const tela = montar(<EnvioDocumentos token="tok-ficticio" documentos={docs} />);
+    escolher(tela, "contrato_social", arquivo("ok.pdf"), arquivo("grande.pdf"));
+    await flush();
+    (botao(tela, /Enviar documentos/).props.onClick as () => void)();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(tela.texto()).toContain("1 de 2 arquivos recebidos. 1 com erro");
+    expect(tela.texto()).toContain("passa de 10 MB");
+    expect(botao(tela, /Remover grande\.pdf/)).toBeDefined();
+    expect(botao(tela, /Remover grande\.pdf/)).toBeDefined();
+    tela.desmontar();
+  });
+
+  async function receber(tela: ReturnType<typeof montar>) {
+    escolher(tela, "contrato_social", arquivo("c1.pdf"));
+    await flush();
+    (botao(tela, /Enviar documentos/).props.onClick as () => void)();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(tela.texto()).toContain("· recebido");
+  }
+
+  it("falha de rede: confere a lista; se o arquivo consta, fica recebido sem reenviar", async () => {
+    const enviar = vi.spyOn(documentosLib, "enviarDocumento").mockRejectedValue(new ErroPublico(0));
+    const listar = vi.spyOn(documentosLib, "listarDocumentos").mockResolvedValue([{ id: "id-no-servidor", tipo: "contrato_social", tamanho: 2048 }]);
+    const tela = montar(<EnvioDocumentos token="tok-ficticio" documentos={docs} />);
+    escolher(tela, "contrato_social", arquivo("c1.pdf"));
+    await flush();
+    (botao(tela, /Enviar documentos/).props.onClick as () => void)();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(listar).toHaveBeenCalledWith("tok-ficticio");
+    expect(enviar).toHaveBeenCalledTimes(1);
+    expect(tela.texto()).toContain("· recebido");
+    expect(tela.texto()).toContain("1 arquivo recebido");
+    tela.desmontar();
+  });
+
+  it("falha de rede e arquivo fora da lista: erro com aviso de confirmar antes de reenviar", async () => {
+    vi.spyOn(documentosLib, "enviarDocumento").mockRejectedValue(new ErroPublico(0));
+    vi.spyOn(documentosLib, "listarDocumentos").mockResolvedValue([]);
+    const tela = montar(<EnvioDocumentos token="tok-ficticio" documentos={docs} />);
+    escolher(tela, "contrato_social", arquivo("c1.pdf"));
+    await flush();
+    (botao(tela, /Enviar documentos/).props.onClick as () => void)();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(tela.texto()).toContain("Pode ter sido recebido; confira a lista antes de reenviar.");
+    expect(tela.texto()).not.toContain("· recebido");
+    tela.desmontar();
+  });
+
+  it("falha de rede também na conferência: mantém o aviso", async () => {
+    vi.spyOn(documentosLib, "enviarDocumento").mockRejectedValue(new ErroPublico(0));
+    vi.spyOn(documentosLib, "listarDocumentos").mockRejectedValue(new ErroPublico(0));
+    const tela = montar(<EnvioDocumentos token="tok-ficticio" documentos={docs} />);
+    escolher(tela, "contrato_social", arquivo("c1.pdf"));
+    await flush();
+    (botao(tela, /Enviar documentos/).props.onClick as () => void)();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(tela.texto()).toContain("Pode ter sido recebido");
+    tela.desmontar();
+  });
+
+  it("201 sem id no JSON é tratado como falha de rede (confere a lista)", async () => {
+    class Xhr {
+      status = 201; responseText = "{}"; upload = {} as { onprogress?: unknown };
+      onload: () => void = () => {}; onerror: () => void = () => {};
+      open() {} setRequestHeader() {} send() { this.onload(); }
+    }
+    vi.stubGlobal("XMLHttpRequest", Xhr);
+    const erro = await documentosLib.enviarDocumento("tok-ficticio", "contrato_social", arquivo("c1.pdf"), "t", () => {}).catch((e: unknown) => e);
+    expect(erro).toBeInstanceOf(ErroPublico);
+    expect((erro as ErroPublico).status).toBe(0);
+    vi.unstubAllGlobals();
+  });
+
+  it("arquivo já recebido: Remover pede confirmação e apaga no servidor", async () => {
+    vi.spyOn(documentosLib, "enviarDocumento").mockResolvedValue("id-do-servidor");
+    const apagar = vi.spyOn(documentosLib, "removerDocumento").mockResolvedValue();
+    const confirmar = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+    vi.stubGlobal("confirm", confirmar);
+    const tela = montar(<EnvioDocumentos token="tok-ficticio" documentos={docs} />);
+    await receber(tela);
+    (botao(tela, /Remover c1\.pdf/).props.onClick as () => void)();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(apagar).not.toHaveBeenCalled(); // confirmação recusada
+    expect(tela.texto()).toContain("· recebido");
+    (botao(tela, /Remover c1\.pdf/).props.onClick as () => void)();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(apagar).toHaveBeenCalledWith("tok-ficticio", "id-do-servidor", expect.any(String));
+    expect(tela.texto()).toContain("c1.pdf removido de Contrato social.");
+    expect(tela.texto()).toContain("Nenhum arquivo escolhido");
+    vi.unstubAllGlobals();
+    tela.desmontar();
+  });
+
+  it("remoção recusada pelo servidor mantém o arquivo e mostra o motivo", async () => {
+    vi.spyOn(documentosLib, "enviarDocumento").mockResolvedValue("id-do-servidor");
+    vi.spyOn(documentosLib, "removerDocumento").mockRejectedValue(new ErroPublico(422, "pedido_fechado"));
+    vi.stubGlobal("confirm", () => true);
+    const tela = montar(<EnvioDocumentos token="tok-ficticio" documentos={docs} />);
+    await receber(tela);
+    (botao(tela, /Remover c1\.pdf/).props.onClick as () => void)();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(tela.texto()).toContain("já foi enviado à seguradora");
+    expect(tela.texto()).toContain("· recebido");
+    vi.unstubAllGlobals();
+    tela.desmontar();
+  });
+});
+
+describe("Foco da corretora", () => {
+  it("inclui Saúde e benefícios e Consórcio", async () => {
+    const { SEGMENTS } = await import("./cadastro/etapa-dados");
+    expect(SEGMENTS).toContain("Saúde e benefícios");
+    expect(SEGMENTS).toContain("Consórcio");
   });
 });
 

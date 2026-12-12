@@ -31,9 +31,7 @@ export type CampoTextoNome =
   | "banco_codigo"
   | "agencia"
   | "conta"
-  | "digito"
-  | "pix_tipo"
-  | "pix_chave";
+  | "digito";
 
 export type CamposTextoEstado = Record<CampoTextoNome, string>;
 
@@ -50,8 +48,6 @@ export const CAMPOS_TEXTO_INICIAL: CamposTextoEstado = {
   agencia: "",
   conta: "",
   digito: "",
-  pix_tipo: "",
-  pix_chave: "",
 };
 
 export type CampoEnderecoSemCep = Exclude<CampoEndereco, "cep">;

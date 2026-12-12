@@ -85,7 +85,7 @@ function mensagemDoErro(erro: unknown) {
 }
 
 const CAMPOS_ETAPA_1 = new Set(["cnpj", "contato_nome", "email", "telefone", "whatsapp"]);
-const CAMPOS_ETAPA_5 = new Set(["pagamento", "banco_codigo", "agencia", "conta", "digito", "pix_tipo", "pix_chave", "aceite", "verificacao"]);
+const CAMPOS_ETAPA_5 = new Set(["banco_codigo", "agencia", "conta", "digito", "aceite", "verificacao"]);
 
 function etapaDoCampo(nome: string): EtapaNumero {
   if (CAMPOS_ETAPA_1.has(nome)) return 1;
@@ -166,7 +166,6 @@ export function CadastroForm({ continuar = false }: { continuar?: boolean } = {}
     setSimples(valor);
   }
   const [iss, setIss] = useState("");
-  const [pagamento, setPagamento] = useState<"conta" | "pix">("conta");
 
   const [enderecoReceita, setEnderecoReceita] = useState<EnderecoNormalizado | null>(null);
   const [cepDigitado, setCepDigitado] = useState("");
@@ -705,14 +704,11 @@ export function CadastroForm({ continuar = false }: { continuar?: boolean } = {}
         if (campo.type === "hidden") return;
         if (!found[campo.name] && !campo.checkValidity()) found[campo.name] = messageFor(campo);
       });
-    } else if (pagamento === "conta") {
+    } else {
       // Fallback para ambiente de teste sem DOM completo (ex.: vitest)
       for (const k of ["banco_codigo", "agencia", "conta", "digito"] as const) {
         if (!camposTexto[k].trim()) found[k] = "Preencha este campo.";
       }
-    } else {
-      if (!camposTexto.pix_tipo.trim()) found.pix_tipo = "Escolha uma opção.";
-      if (!camposTexto.pix_chave.trim()) found.pix_chave = "Preencha este campo.";
     }
     if (!tokenPedido) found.verificacao = "Faça a verificação de segurança antes de enviar.";
     return found;
@@ -1179,11 +1175,6 @@ export function CadastroForm({ continuar = false }: { continuar?: boolean } = {}
           aoVoltar={voltarEtapa}
           camposTexto={camposTexto}
           aoMudarTexto={atualizarTexto}
-          pagamento={pagamento}
-          aoMudarPagamento={(valor) => {
-            sujo.current = true;
-            setPagamento(valor);
-          }}
         />
       )}
     </PainelEtapa>
@@ -1298,20 +1289,10 @@ export function CadastroForm({ continuar = false }: { continuar?: boolean } = {}
               ))}
               {simples !== null && <input type="hidden" name="simples" value={simples} />}
               {simples === "sim" && <input type="hidden" name="aliquota_iss" value={iss} />}
-              <input type="hidden" name="pagamento" value={pagamento} />
-              {pagamento === "conta" ? (
-                <>
-                  <input type="hidden" name="banco_codigo" value={camposTexto.banco_codigo} />
-                  <input type="hidden" name="agencia" value={camposTexto.agencia} />
-                  <input type="hidden" name="conta" value={camposTexto.conta} />
-                  <input type="hidden" name="digito" value={camposTexto.digito} />
-                </>
-              ) : (
-                <>
-                  <input type="hidden" name="pix_tipo" value={camposTexto.pix_tipo} />
-                  <input type="hidden" name="pix_chave" value={camposTexto.pix_chave} />
-                </>
-              )}
+              <input type="hidden" name="banco_codigo" value={camposTexto.banco_codigo} />
+              <input type="hidden" name="agencia" value={camposTexto.agencia} />
+              <input type="hidden" name="conta" value={camposTexto.conta} />
+              <input type="hidden" name="digito" value={camposTexto.digito} />
             </div>
           )}
 

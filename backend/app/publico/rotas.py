@@ -6,6 +6,8 @@ sem credenciais (no main). Nenhuma resposta ecoa dado enviado.
 
 import asyncio
 import json
+import logging
+import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Annotated, Literal
@@ -28,6 +30,7 @@ from app.publico.aceite import TERMO_VERSAO, sha256_aceite
 from app.publico.config import get_publico_settings
 from app.publico.db import sessao_publico
 from app.publico.pedido import (
+    DOCUMENTOS_REMOVIDOS,
     Aceite,
     CompletarEntrada,
     CompletarLer,
@@ -270,7 +273,8 @@ def ler_completar(request: Request, db: SessaoPublico, entrada: CompletarLer) ->
             {"h": hash_token(entrada.token)},
         ).one()
     return CompletarValido(
-        expira_em=linha.expira_em.date().isoformat(), documentos=linha.documentos
+        expira_em=linha.expira_em.date().isoformat(),
+        documentos=[d for d in linha.documentos if d["tipo"] not in DOCUMENTOS_REMOVIDOS],
     )
 
 
@@ -292,6 +296,7 @@ def completar(request: Request, db: SessaoPublico, entrada: CompletarEntrada) ->
         db.commit()  # confirma a gravação antes de responder 204
 
 
+_log = logging.getLogger(__name__)
 PRAZO_UPLOAD = 120.0
 CABECALHO_TOKEN = "x-completar-token"
 
@@ -345,6 +350,8 @@ async def enviar_documento(
     token = request.headers.get(CABECALHO_TOKEN, "")
     if not 20 <= len(token) <= 100:
         raise HTTPException(422, detail={"campo": "token"})
+    if tipo in DOCUMENTOS_REMOVIDOS:
+        raise HTTPException(422, detail={"campo": "tipo"})
     await run_in_threadpool(validar_turnstile, request, "documento", ip)
     exigir(LIMITES["documento_global"], "*")
     token_hash = hash_token(token)
@@ -371,6 +378,64 @@ async def enviar_documento(
         final.unlink(missing_ok=True)  # banco e disco reconciliados: recusado = nada gravado
         raise
     return DocumentoEnviado(id=id_)
+
+
+class DocumentoRecebido(BaseModel):
+    id: str
+    tipo: str
+    tamanho: int
+
+
+def _listar(db: Session, token_hash: bytes) -> list[DocumentoRecebido]:
+    with erros_publico():
+        linhas = db.execute(
+            text("SELECT id, tipo, tamanho FROM publico_listar_documentos(:h)"), {"h": token_hash}
+        ).all()
+        db.rollback()
+    return [
+        DocumentoRecebido(id=str(i), tipo=t, tamanho=n)
+        for i, t, n in linhas
+        if t not in DOCUMENTOS_REMOVIDOS
+    ]
+
+
+@router.get("/documentos", responses={403: {}, 422: {}})
+async def listar_documentos(request: Request, db: SessaoPublico) -> list[DocumentoRecebido]:
+    """Conferência depois de falha de rede no envio: o que o servidor gravou no pedido do token.
+    Só leitura (sem Turnstile), com o mesmo limite por IP do envio."""
+    exigir(LIMITES["documento_ip"], ip_publico(request))
+    token = request.headers.get(CABECALHO_TOKEN, "")
+    if not 20 <= len(token) <= 100:
+        raise HTTPException(422, detail={"campo": "token"})
+    return await run_in_threadpool(_listar, db, hash_token(token))
+
+
+def _remover(db: Session, token_hash: bytes, documento: uuid.UUID) -> str:
+    with erros_publico():
+        chave = db.execute(
+            text("SELECT publico_remover_documento(:h, :d)"), {"h": token_hash, "d": documento}
+        ).scalar_one()
+        db.commit()
+    return str(chave)
+
+
+@router.delete("/documentos/{documento}", status_code=204, responses={403: {}, 422: {}})
+async def remover_documento(request: Request, db: SessaoPublico, documento: uuid.UUID) -> None:
+    """Mesmo token e Turnstile do envio. Só documento do próprio pedido, antes de ir à
+    seguradora; o arquivo sai do armazenamento depois do commit do banco."""
+    ip = ip_publico(request)
+    exigir(LIMITES["documento_ip"], ip)
+    token = request.headers.get(CABECALHO_TOKEN, "")
+    if not 20 <= len(token) <= 100:
+        raise HTTPException(422, detail={"campo": "token"})
+    await run_in_threadpool(validar_turnstile, request, "documento", ip)
+    exigir(LIMITES["documento_global"], "*")
+    chave = await run_in_threadpool(_remover, db, hash_token(token), documento)
+    try:
+        docs.caminho_da_chave(chave).unlink(missing_ok=True)
+    except (OSError, ValueError):
+        # linha já apagada e commitada: o arquivo órfão não pode virar 500
+        _log.warning("falha ao apagar arquivo do documento %s", documento)
 
 
 # --- spec 020: rascunho do cadastro (token de sessão) e funil por etapa ---

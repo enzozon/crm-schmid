@@ -139,10 +139,11 @@ async function configurarRotasSimuladas(
   const terceirosInesperados: RequisicaoRegistrada[] = [];
   let completouSeguradoras = false;
   let falhouPrimeiroPedido = false;
+  let proximoDocId = 1;
 
   const corsHeaders = {
     "access-control-allow-origin": portalOrigin,
-    "access-control-allow-methods": "GET, POST, OPTIONS",
+    "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
     "access-control-allow-headers": "content-type, x-turnstile-token, x-completar-token",
   };
 
@@ -358,7 +359,17 @@ async function configurarRotasSimuladas(
       }
 
       if (url.startsWith(`${API_BASE}/publico/documentos?`) && req.method() === "POST") {
-        await route.fulfill({ status: 201, headers: corsHeaders });
+        await route.fulfill({
+          status: 201,
+          headers: corsHeaders,
+          contentType: "application/json; charset=utf-8",
+          body: JSON.stringify({ id: `doc-ficticio-${proximoDocId++}` }),
+        });
+        return;
+      }
+
+      if (url.startsWith(`${API_BASE}/publico/documentos/`) && req.method() === "DELETE") {
+        await route.fulfill({ status: 204, headers: corsHeaders });
         return;
       }
 
@@ -566,8 +577,9 @@ test.describe("Com JS e API simulada — todos os formulários e envio de docume
       mimeType: "application/pdf",
       buffer: PDF_FICTICIO,
     });
-    await expect(page.getByText("Contrato social (última atualização): arquivo recebido.")).toBeVisible();
-    await expect(campoDoc).toBeDisabled();
+    // Escolher não envia nada: o arquivo fica na fila local até o botão.
+    await expect(page.getByText("contrato-ficticio.pdf", { exact: true })).toBeVisible();
+    expect(chamadasApi.filter((r) => r.url.startsWith(`${API_BASE}/publico/documentos`))).toHaveLength(0);
 
     const campoComprovante = page.locator("#doc-comprovante_bancario");
     await expect(campoComprovante).toBeVisible();
@@ -579,8 +591,31 @@ test.describe("Com JS e API simulada — todos os formulários e envio de docume
       mimeType: "application/pdf",
       buffer: PDF_FICTICIO,
     });
-    await expect(page.getByText("Comprovante de dados bancários: arquivo recebido.")).toBeVisible();
+    await expect(page.getByText("comprovante-ficticio.pdf", { exact: true })).toBeVisible();
+    expect(chamadasApi.filter((r) => r.url.startsWith(`${API_BASE}/publico/documentos`))).toHaveLength(0);
+
+    await page.getByRole("button", { name: "Enviar documentos" }).click();
+    await expect(page.getByText("2 arquivos recebidos.")).toBeVisible();
+    await expect(campoDoc).toBeDisabled();
     await expect(campoComprovante).toBeDisabled();
+
+    // Remover um já recebido: confirma, DELETE com token em cabeçalho; liberando o campo de novo.
+    page.once("dialog", (d) => void d.accept());
+    await page.getByRole("button", { name: /Remover contrato-ficticio\.pdf/ }).click();
+    await expect(page.getByText("contrato-ficticio.pdf removido de Contrato social", { exact: false })).toBeVisible();
+    await expect(campoDoc).toBeEnabled();
+    const apagados = chamadasApi.filter((r) => r.method === "DELETE");
+    expect(apagados).toHaveLength(1);
+    expect(apagados[0].url).toBe(`${API_BASE}/publico/documentos/doc-ficticio-1`);
+    expect(apagados[0].headers["x-completar-token"]).toBe(DADOS_FICTICIOS.tokenCompletar);
+    expect(apagados[0].headers["x-turnstile-token"]).toBe("tok-turnstile-ficticio-documento");
+
+    // Remover um ainda na fila local: sem nenhuma chamada à API.
+    await campoDoc.setInputFiles({ name: "outro-ficticio.pdf", mimeType: "application/pdf", buffer: PDF_FICTICIO });
+    await expect(page.getByText("outro-ficticio.pdf", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: /Remover outro-ficticio\.pdf/ }).click();
+    await expect(page.getByText("outro-ficticio.pdf", { exact: true })).toHaveCount(0);
+    expect(chamadasApi.filter((r) => r.method === "DELETE")).toHaveLength(1);
 
     expect(errosPagina).toEqual([]);
     expect(terceirosInesperados).toEqual([]);
@@ -600,6 +635,7 @@ test.describe("Com JS e API simulada — todos os formulários e envio de docume
       "POST /publico/pedidos",
       "POST /publico/documentos?tipo=contrato_social&extensao=pdf",
       "POST /publico/documentos?tipo=comprovante_bancario&extensao=pdf",
+      "DELETE /publico/documentos/doc-ficticio-1",
     ]);
 
     const consultasCnpj = chamadasApi.filter((r) => r.url === `${API_BASE}/publico/cnpj/${DADOS_FICTICIOS.cnpjDigitos}`);
@@ -703,7 +739,9 @@ test.describe("Com JS e API simulada — todos os formulários e envio de docume
       mimeType: "application/pdf",
       buffer: PDF_FICTICIO,
     });
-    await expect(page.getByText("1 de 1 arquivo recebido.")).toBeVisible();
+    await expect(page.getByText("cartao-cnpj-ficticio.pdf", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Enviar documentos" }).click();
+    await expect(page.getByText("1 arquivo recebido.")).toBeVisible();
     await expect(campoCartao).toBeDisabled();
 
     expect(errosPagina).toEqual([]);
