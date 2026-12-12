@@ -159,6 +159,22 @@ def db_url(var: str) -> str:
     return url
 
 
+# max_connections do cluster é 50 e cada worker do xdist tem 4+ engines de sessão: o pool padrão
+# (5 + 10 de overflow por engine) estoura "remaining connection slots are reserved".
+POOL_TESTE = {"pool_size": 2, "max_overflow": 3}
+
+
+@pytest.fixture(scope="session", autouse=True)
+def pool_pequeno_do_app() -> Iterator[None]:
+    """get_engine() (rotas do TestClient) nasce com o pool padrão: nos testes, usa o pequeno."""
+    import app.db as db
+
+    original = db.make_app_engine
+    db.make_app_engine = lambda url, **kw: original(url, **(POOL_TESTE | kw))
+    yield
+    db.make_app_engine = original
+
+
 @pytest.fixture(scope="session")
 def migration_url() -> str:
     return db_url("MIGRATION_DATABASE_URL")
@@ -166,7 +182,7 @@ def migration_url() -> str:
 
 @pytest.fixture(scope="session")
 def owner_engine(migration_url: str) -> Iterator[Engine]:
-    engine = create_engine(sqlalchemy_url(migration_url))
+    engine = create_engine(sqlalchemy_url(migration_url), **POOL_TESTE)
     yield engine
     engine.dispose()
 
@@ -229,7 +245,7 @@ def publico_engine() -> Iterator[Engine]:
         pytest.skip("PUBLICO_DATABASE_URL não definida (spec 017a)")
     if not _crm_publico_conecta():
         pytest.skip("papel crm_publico indisponível (spec 017a)")
-    engine = create_engine(sqlalchemy_url(db_url("PUBLICO_DATABASE_URL")))
+    engine = create_engine(sqlalchemy_url(db_url("PUBLICO_DATABASE_URL")), **POOL_TESTE)
     yield engine
     engine.dispose()
 
