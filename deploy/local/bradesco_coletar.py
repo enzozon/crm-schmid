@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import fcntl
 import json
 import os
 import re
@@ -28,6 +29,7 @@ from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from datetime import date
 from pathlib import Path
+from typing import IO
 from urllib.parse import urlparse
 
 from playwright.async_api import (
@@ -421,15 +423,39 @@ async def fechar_abas(contexto: BrowserContext, abas: list[Page]) -> None:
             await aba.close()
 
 
+# login do NetIQ/SSO (o host não está no código, então vale o URL): o usuário pode estar digitando
+LOGIN = re.compile(r"nidp|netiq|login|logon|(?<![a-z])sso(?![a-z])", re.IGNORECASE)
+
+
+def travar() -> IO[str]:
+    """Trava própria (a do bradesco.sh não cobre quem roda o coletor direto): sem ela a faxina
+    fecharia abas de outro coletor. Vale até o processo sair."""
+    FALHAS.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    trava = (FALHAS.parent / "bradesco-coletor.trava").open("w")
+    try:
+        fcntl.flock(trava, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        trava.close()
+        raise RuntimeError("outro coletor do Bradesco em andamento") from None
+    return trava
+
+
 def orfa(url: str) -> bool:
     """Sobra de execução anterior: toda aba da instância dedicada (porta 9223), de qualquer site.
 
-    Exceção: com a sessão caída, a aba do portal pode ser o usuário logando.
+    Exceções: aba em URL de login e, com a sessão caída, a aba do portal (usuário logando).
     """
-    if urlparse(CDP).port != PORTA_DEDICADA:  # outro Chrome (talvez o pessoal): não toca
+    if (
+        urlparse(CDP).port != PORTA_DEDICADA
+    ):  # outro Chrome (talvez o pessoal): não toca
         return False
-    host = urlparse(url).hostname or ""
-    portal = host == "bradescoseguros.com.br" or host.endswith(".bradescoseguros.com.br")
+    partes = urlparse(url)
+    host = partes.hostname or ""
+    if LOGIN.search(host + partes.path):
+        return False
+    portal = host == "bradescoseguros.com.br" or host.endswith(
+        ".bradescoseguros.com.br"
+    )
     return not (portal and SO_CONFERIR)
 
 
@@ -716,7 +742,7 @@ async def _na_aba[T](p: Playwright, acao: Callable[[Page], Awaitable[T]]) -> T:
     abas: list[Page] = []
     try:
         vigiar(pg, abas)
-        # só um coletor roda por vez (trava do bradesco.sh): essas abas não estão em uso
+        # só um coletor roda por vez (travar() no main): essas abas não estão em uso
         await fechar_abas(
             contexto, [a for a in contexto.pages if a is not pg and orfa(a.url)]
         )
@@ -777,7 +803,13 @@ async def interrompivel[T](execucao: Awaitable[T]) -> T:
     """SIGTERM (systemd stop) cancela a tarefa: os finally fecham as abas antes de sair."""
     tarefa = asyncio.current_task()
     assert tarefa
-    asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, tarefa.cancel)
+    loop = asyncio.get_running_loop()
+
+    def parar() -> None:  # o 2º SIGTERM mata na hora se a limpeza travar
+        loop.remove_signal_handler(signal.SIGTERM)
+        tarefa.cancel()
+
+    loop.add_signal_handler(signal.SIGTERM, parar)
     return await execucao
 
 
@@ -792,15 +824,19 @@ def main() -> int:
     try:
         global SO_CONFERIR
         SO_CONFERIR = args.so_conferir
-        if args.manter:
-            resultado = asyncio.run(interrompivel(manter()))
-        else:
-            resultado = asyncio.run(
-                interrompivel(coletar(set(args.fontes.split(",")), tentativas))
-            )
+        with travar():
+            if args.manter:
+                resultado = asyncio.run(interrompivel(manter()))
+            else:
+                fontes = set(args.fontes.split(","))
+                resultado = asyncio.run(interrompivel(coletar(fontes, tentativas)))
     except PrecisaLogin as erro:
         resultado = {"situacao": "precisa_login", "arquivos": [], "erro": None}
         resultado["motivo"] = erro.motivo
+    except (
+        asyncio.CancelledError
+    ):  # SIGTERM; "erro" é a situação que o bradesco.sh aceita
+        resultado = {"situacao": "erro", "arquivos": [], "erro": "interrompido"}
     except Exception as erro:  # o wrapper registra a falha na coleta
         resultado = {"situacao": "erro", "arquivos": [], "erro": str(erro)[:300]}
         resultado["passo"] = next(reversed(tentativas), "coletor")

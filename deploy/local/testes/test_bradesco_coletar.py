@@ -9,6 +9,7 @@ import asyncio
 import importlib.util
 import json
 import os
+import signal
 import sys
 import time
 from pathlib import Path
@@ -873,7 +874,9 @@ def aba_em(url: str) -> AbaDoMapa:
     return aba
 
 
-@pytest.mark.parametrize("erro", [None, RuntimeError, bc.PrecisaLogin, asyncio.CancelledError])
+@pytest.mark.parametrize(
+    "erro", [None, RuntimeError, bc.PrecisaLogin, asyncio.CancelledError]
+)
 def test_na_aba_fecha_aba_e_popups_e_deixa_ancora(
     monkeypatch: pytest.MonkeyPatch, erro: type[BaseException] | None
 ) -> None:
@@ -922,7 +925,9 @@ def test_faxina_fecha_toda_aba_da_instancia_dedicada(
     monkeypatch.setattr(bc, "garantir_login", nada)
     rodar(bc._na_aba(p, nada))
     assert all(a.fechada for a in demais)
-    assert portal.fechada is not so_conferir  # sessão caída: o usuário pode estar logando
+    assert (
+        portal.fechada is not so_conferir
+    )  # sessão caída: o usuário pode estar logando
     assert len(p.pages) == 1  # a âncora, ou a aba do portal
 
 
@@ -940,3 +945,80 @@ def test_faxina_nao_toca_em_chrome_fora_da_porta_dedicada(
     monkeypatch.setattr(bc, "garantir_login", nada)
     rodar(bc._na_aba(p, nada))
     assert not alheia.fechada
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://sso.exemplo.invalid/",
+        "https://portal.invalid/nidp/idff/sso?id=1",
+        "https://login.exemplo.invalid/",
+    ],
+)
+def test_faxina_poupa_aba_de_login(url: str) -> None:
+    assert not bc.orfa(url)
+    assert bc.orfa(bc.HOME.replace("/home", "/painel-do-usuario/assessorias/"))
+
+
+def rodar_main(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    manter: Any,
+) -> dict[str, Any]:
+    monkeypatch.setattr(bc, "manter", manter)
+    monkeypatch.setattr(sys, "argv", ["bradesco_coletar.py", "--manter"])
+    assert bc.main() == 1
+    return dict(json.loads(capsys.readouterr().out))
+
+
+def test_segundo_coletor_nao_roda_nem_faz_faxina(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    async def manter() -> dict[str, object]:
+        raise AssertionError("não pode rodar")
+
+    with bc.travar():
+        saida = rodar_main(monkeypatch, capsys, manter)
+    assert saida["situacao"] == "erro" and "em andamento" in saida["erro"]
+    bc.travar().close()  # liberada
+
+
+def test_sigterm_fecha_o_que_abriu_e_sai_como_interrompido(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fechou: list[Any] = []
+
+    async def manter() -> dict[str, object]:
+        try:
+            os.kill(os.getpid(), signal.SIGTERM)
+            await asyncio.get_running_loop().create_future()
+        finally:
+            # o 1º SIGTERM tira o handler: o 2º mata na hora
+            fechou.append(signal.getsignal(signal.SIGTERM))
+        return {}
+
+    saida = rodar_main(monkeypatch, capsys, manter)
+    assert (saida["situacao"], saida["erro"]) == ("erro", "interrompido")
+    assert fechou == [signal.SIG_DFL]
+
+
+def test_mapa_fecha_so_a_propria_aba(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fluxo(_pg: Any) -> dict[str, str]:
+        return {}
+
+    monkeypatch.setattr(bc, "_mapa", fluxo)
+    login, alheia = AbaDoLogin(), AbaDoMapa()
+    login.novas.append(alheia)
+    rodar(bc.mapa(login))
+    assert login.novas[-1].fechada
+    assert not alheia.fechada and not login.fechada
+
+
+def test_close_com_erro_nao_para_a_limpeza() -> None:
+    class Quebrada(AbaDoMapa):
+        async def close(self) -> None:
+            raise RuntimeError("Target closed")
+
+    contexto, boa = AbaDoLogin(), AbaDoMapa()
+    rodar(bc.fechar_abas(contexto, [Quebrada(), boa]))
+    assert boa.fechada
