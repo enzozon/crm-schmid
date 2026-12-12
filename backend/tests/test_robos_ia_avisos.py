@@ -439,3 +439,115 @@ def test_falha_da_coleta_bradesco_grava_diagnostico(
     detalhe = interno(equipe["gestor"]).get(f"/robos/erros/coleta/{coleta}").json()
     assert detalhe["passo"] == "mapa" and detalhe["diagnostico"]["causa"] == "layout_mudou"
     assert interno(equipe["gestor_t2"]).get(f"/robos/erros/coleta/{coleta}").status_code == 404
+
+
+def _coleta(
+    owner_engine: Engine, tenant: Any, situacao: str, minutos: int, fim: int | None = None
+) -> None:
+    """Coleta criada há `minutos` e concluída há `fim` (padrão: 1 minuto depois de criada)."""
+    sql = (
+        "INSERT INTO coletas_bradesco (tenant_id, situacao, criado_em, concluido_em) VALUES "
+        "(:t, :s, now() - make_interval(mins => :m), now() - make_interval(mins => :f))"
+    )
+    with owner_engine.begin() as conn:
+        conn.execute(text(sql), {"t": tenant, "s": situacao, "m": minutos, "f": fim or minutos - 1})
+
+
+def _avisos_antigos(owner_engine: Engine, minutos: int) -> None:
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE robo_avisos SET enviado_em = now() - make_interval(mins => :m)"),
+            {"m": minutos},
+        )
+
+
+def test_bradesco_avisa_uma_vez_por_queda_e_quando_volta(
+    equipe: dict[str, Pessoa], owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tenant_id = equipe["gestor"].tenant
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:token-ficticio")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "-100")
+    cliente = _telegram()
+
+    # duas falhas seguidas: 1 aviso, mesmo depois da janela de 60 min
+    _coleta(owner_engine, tenant_id, "erro", 20)
+    assert avisos.verificar(owner_engine, cliente) == 1
+    _coleta(owner_engine, tenant_id, "erro", 12)
+    assert avisos.verificar(owner_engine, cliente) == 0
+    _avisos_antigos(owner_engine, 90)
+    assert avisos.verificar(owner_engine, cliente) == 0
+
+    # sucesso depois da queda: 1 aviso de volta, só uma vez
+    _coleta(owner_engine, tenant_id, "concluida", 8)
+    assert avisos.verificar(owner_engine, cliente) == 1
+    assert avisos.verificar(owner_engine, cliente) == 0
+    textos = [json.loads(p.content)["text"] for p in cliente.pedidos]  # type: ignore[attr-defined]
+    assert [t.splitlines()[0] for t in textos] == [
+        "Robô Bradesco: falhou.",
+        "Robô Bradesco: a coleta voltou a funcionar.",
+    ]
+
+    # nova queda depois da volta: avisa de novo
+    _avisos_antigos(owner_engine, 10)
+    _coleta(owner_engine, tenant_id, "erro", 4)
+    assert avisos.verificar(owner_engine, cliente) == 1
+    assert avisos.verificar(owner_engine, cliente) == 0
+
+
+def _telegram_configurado(monkeypatch: pytest.MonkeyPatch) -> httpx.Client:
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:token-ficticio")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "-100")
+    return _telegram()
+
+
+def test_bradesco_corrida_timer_e_manual_usa_concluido_em(
+    equipe: dict[str, Pessoa], owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tenant_id = equipe["gestor"].tenant
+    cliente = _telegram_configurado(monkeypatch)
+    # o timer criou a coleta antes, mas ela terminou (com erro) depois da manual que concluiu
+    _coleta(owner_engine, tenant_id, "concluida", 10, fim=5)
+    _coleta(owner_engine, tenant_id, "erro", 12, fim=3)
+    assert avisos.verificar(owner_engine, cliente) == 1
+    assert avisos.verificar(owner_engine, cliente) == 0
+    # e o inverso: a que terminou por último foi a concluída, então a queda já passou
+    _avisos_antigos(owner_engine, 4)
+    _coleta(owner_engine, tenant_id, "erro", 9, fim=2)
+    _coleta(owner_engine, tenant_id, "concluida", 3, fim=1)
+    assert avisos.verificar(owner_engine, cliente) == 1  # só o "voltou"
+    textos = [json.loads(p.content)["text"] for p in cliente.pedidos]  # type: ignore[attr-defined]
+    assert textos[-1].startswith("Robô Bradesco: a coleta voltou a funcionar.")
+
+
+def test_bradesco_falha_e_login_na_mesma_queda_avisam_uma_vez(
+    equipe: dict[str, Pessoa], owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tenant_id = equipe["gestor"].tenant
+    cliente = _telegram_configurado(monkeypatch)
+    _coleta(owner_engine, tenant_id, "erro", 25)
+    assert avisos.verificar(owner_engine, cliente) == 1
+    _coleta(owner_engine, tenant_id, "precisa_login", 20)  # concluída há 19 min (> 15)
+    assert avisos.verificar(owner_engine, cliente) == 0
+    _avisos_antigos(owner_engine, 90)
+    _coleta(owner_engine, tenant_id, "erro", 5)
+    assert avisos.verificar(owner_engine, cliente) == 0
+
+
+def test_excelsior_e_canario_mantem_a_janela_de_60_min(
+    par: str, equipe: dict[str, Pessoa], owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tenant_id = equipe["gestor"].tenant
+    cliente = _telegram_configurado(monkeypatch)
+    _execucao(owner_engine, tenant_id, par)
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO robo_canario_execucoes (tenant_id,seguradora,situacao,etapa1_ok,"
+                "fixtures_ok) VALUES (:t,'excelsior','falha',false,true)"
+            ),
+            {"t": tenant_id},
+        )
+    assert avisos.verificar(owner_engine, cliente) == 2
+    assert avisos.verificar(owner_engine, cliente) == 0
+    _avisos_antigos(owner_engine, 61)  # passou a hora: as mesmas falhas avisam de novo
+    assert avisos.verificar(owner_engine, cliente) == 2
