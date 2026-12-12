@@ -3,6 +3,8 @@
 Descer até 0028 devolve exatamente as funções e a auditoria vigentes antes do robô.
 """
 
+from typing import Any
+
 import pytest
 from sqlalchemy import Engine, text
 
@@ -90,3 +92,59 @@ def test_0051_prints_da_revisao_manual_sobe_e_desce(owner_engine: Engine) -> Non
         sobe = _alembic("upgrade", "head")
         assert sobe.returncode == 0, sobe.stderr
     assert corpo() == head and tem_tempos()
+
+
+# 0052 (robô MAPFRE, spec 025): a descida devolve as funções e restrições da 0051 sem mudança
+FUNCOES_0052 = (
+    "cadastro_disparar_robo(uuid)",
+    "cadastro_mudar_status(uuid, status_pedido_seguradora, text, text, text)",
+    "cadastro_ler_finalizacao(uuid)",
+    "robos_eventos()",
+)
+RESTRICOES_0052 = (
+    "SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint"
+    " WHERE conname IN ('robo_batimentos_robo_check', 'robo_avisos_robo_check') ORDER BY conname"
+)
+
+
+def _estado_0052(owner_engine: Engine) -> tuple[Any, ...]:
+    with owner_engine.connect() as conn:
+        funcoes = tuple(
+            conn.execute(
+                text("SELECT pg_get_functiondef(to_regprocedure(:f))"), {"f": f}
+            ).scalar_one()
+            for f in FUNCOES_0052
+        )
+        restricoes = tuple(tuple(r) for r in conn.execute(text(RESTRICOES_0052)))
+        extras = conn.execute(
+            text(
+                "SELECT to_regprocedure('seguradora_tem_robo(text)') IS NOT NULL,"
+                " to_regprocedure('robo_reconciliar_automatico(uuid, text)') IS NOT NULL,"
+                " (SELECT count(*) FROM information_schema.columns"
+                "   WHERE table_name = 'robo_execucoes'"
+                "   AND column_name IN ('provedor_rascunho_id', 'reconciliacao_busca'))"
+            )
+        ).one()
+        return funcoes, restricoes, tuple(extras)
+
+
+def test_0052_robo_mapfre_sobe_e_desce(
+    owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")
+    head = _estado_0052(owner_engine)
+    assert head[2] == (True, True, 2)
+    assert "seguradora_tem_robo" in head[0][0] and "mapfre" in head[1][0][1]
+    try:
+        assert _alembic("downgrade", "0051").returncode == 0
+        desceu = _estado_0052(owner_engine)
+        assert desceu[2] == (False, False, 0)
+        assert "'excelsior'" in desceu[0][0] and "mapfre" not in desceu[1][0][1]
+        # a 0051 recriada do zero define o mesmo que a descida da 0052 devolve
+        assert _alembic("downgrade", "0045").returncode == 0
+        assert _alembic("upgrade", "0051").returncode == 0
+        assert _estado_0052(owner_engine) == desceu
+    finally:
+        sobe = _alembic("upgrade", "head")
+        assert sobe.returncode == 0, sobe.stderr
+    assert _estado_0052(owner_engine) == head
