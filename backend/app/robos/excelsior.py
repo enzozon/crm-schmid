@@ -188,22 +188,30 @@ _REIVINDICAR = """
        SET situacao = 'rodando', trava_dono = :dono,
            trava_ate = now() + make_interval(secs => :lease),
            tentativas = tentativas + 1, iniciado_em = coalesce(iniciado_em, now())
-     WHERE id = (SELECT id FROM robo_execucoes
-                  WHERE etapa = 'preparar'
-                    AND (situacao = 'pendente' OR (situacao = 'rodando' AND trava_ate < now()))
-                  ORDER BY criado_em, id
+     WHERE id = (SELECT e.id FROM robo_execucoes e
+                   JOIN pedido_seguradoras s ON (s.tenant_id, s.id) = (e.tenant_id, e.par_id)
+                  WHERE e.etapa = 'preparar' AND s.seguradora = :seguradora
+                    AND (e.situacao = 'pendente'
+                         OR (e.situacao = 'rodando' AND e.trava_ate < now()))
+                  ORDER BY e.criado_em, e.id
                   LIMIT 1
-                    FOR UPDATE SKIP LOCKED)
+                    FOR UPDATE OF e SKIP LOCKED)
     RETURNING id, tenant_id, par_id
 """
 
 
 def reivindicar(
-    engine: Engine, dono: uuid.UUID, lease: int = LEASE_PREPARAR_SEGUNDOS
+    engine: Engine,
+    dono: uuid.UUID,
+    lease: int = LEASE_PREPARAR_SEGUNDOS,
+    seguradora: str = "excelsior",
 ) -> Execucao | None:
+    """Só execuções da própria seguradora: a fila (robo_execucoes) é comum aos robôs."""
     with Session(engine) as s, s.begin():
         s.execute(text(_ESGOTADAS), {"max": MAX_TENTATIVAS})
-        linha = s.execute(text(_REIVINDICAR), {"dono": dono, "lease": lease}).one_or_none()
+        linha = s.execute(
+            text(_REIVINDICAR), {"dono": dono, "lease": lease, "seguradora": seguradora}
+        ).one_or_none()
     return Execucao(linha.id, linha.tenant_id, linha.par_id) if linha else None
 
 

@@ -24,7 +24,13 @@ log = logging.getLogger(__name__)
 logging.getLogger("httpx").setLevel(logging.WARNING)  # a URL do Telegram leva o token
 
 LINK = "https://crm.tschmid.com.br/robos"
-NOMES = {"excelsior": "Excelsior", "canario": "Canário", "bradesco": "Bradesco", "backup": "Backup"}
+NOMES = {
+    "excelsior": "Excelsior",
+    "canario": "Canário",
+    "bradesco": "Bradesco",
+    "backup": "Backup",
+    "mapfre": "MAPFRE",
+}
 MOTIVOS = {
     "falha_final": "falhou",
     "canario_falhando": "canário falhando",
@@ -34,13 +40,14 @@ MOTIVOS = {
 }
 
 RECENTES = text("""
-    SELECT tenant_id, 'excelsior' AS robo,
-           CASE WHEN situacao = 'envio_indeterminado' THEN 'envio_indeterminado'
+    SELECT e.tenant_id, s.seguradora AS robo,
+           CASE WHEN e.situacao = 'envio_indeterminado' THEN 'envio_indeterminado'
                 ELSE 'falha_final' END AS motivo,
-           coalesce(motivo, 'tela') AS codigo
-      FROM robo_execucoes
-     WHERE situacao IN ('revisao_manual', 'erro', 'abortada', 'envio_indeterminado')
-       AND concluido_em > now() - interval '30 minutes'
+           coalesce(e.motivo, 'tela') AS codigo
+      FROM robo_execucoes e
+      JOIN pedido_seguradoras s ON (s.tenant_id, s.id) = (e.tenant_id, e.par_id)
+     WHERE e.situacao IN ('revisao_manual', 'erro', 'abortada', 'envio_indeterminado')
+       AND e.concluido_em > now() - interval '30 minutes'
     UNION ALL
     SELECT tenant_id, 'canario', 'canario_falhando',
            CASE WHEN NOT etapa1_ok THEN 'canario_etapa1' ELSE 'canario_fixtures' END
