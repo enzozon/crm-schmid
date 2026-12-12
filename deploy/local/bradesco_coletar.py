@@ -68,9 +68,7 @@ class PrecisaLogin(Exception):
         self.motivo = motivo
 
 
-SEM_RELATORIOS = re.compile(
-    r"não há (relatórios disponíveis|dados (disponíveis|para exibir))", re.IGNORECASE
-)
+SEM_RELATORIOS = re.compile(r"não há relatórios disponíveis", re.IGNORECASE)
 
 
 class MapaSemDados(Exception):

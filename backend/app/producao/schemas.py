@@ -530,9 +530,9 @@ class ResumoFonteColeta(Entrada):
 
 # "mapa": aviso de coleta concluída sem o Mapa de Produção (pulado ou com falha)
 AvisoMapa = Literal["sem_dados", "erro"]
-ResumoColeta = dict[
-    FonteProducao | Literal["mapa"], ResumoFonteColeta | list[ResumoFonteColeta] | AvisoMapa
-]
+# um só Literal (não união): o OpenAPI mantém o enum em propertyNames
+ChaveResumoColeta = Literal["mapa_pdf", "bi_xlsx", "premio_aceito_xls", "api_bradesco", "mapa"]
+ResumoColeta = dict[ChaveResumoColeta, ResumoFonteColeta | list[ResumoFonteColeta] | AvisoMapa]
 
 
 class ColetaBradesco(BaseModel):

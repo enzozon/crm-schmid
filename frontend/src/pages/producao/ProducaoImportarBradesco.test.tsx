@@ -148,6 +148,28 @@ describe('Card Bradesco na tela Produção -> Importar (spec 016)', () => {
     expect(q.queryByRole('table')).not.toBeInTheDocument();
   });
 
+  it('avisa o Mapa com erro sem criar linha falsa e mantém as outras fontes', async () => {
+    window.history.replaceState(null, '', '/producao/importar');
+    mockImportarFetch({ ultima: { ...COLETA_CONCLUIDA, resumo: { mapa: 'erro' } } });
+    render(<App />);
+    const heading = await screen.findByRole('heading', { name: 'Bradesco' });
+    const q = within(heading.closest('section')!);
+    expect(await q.findByText(/Mapa de Produção falhou/)).toBeInTheDocument();
+    expect(q.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it('mostra o aviso do Mapa junto das outras fontes', async () => {
+    window.history.replaceState(null, '', '/producao/importar');
+    mockImportarFetch({
+      ultima: { ...COLETA_CONCLUIDA, resumo: { ...COLETA_CONCLUIDA.resumo, mapa: 'erro' } },
+    });
+    render(<App />);
+    const heading = await screen.findByRole('heading', { name: 'Bradesco' });
+    const q = within(heading.closest('section')!);
+    expect(await q.findByText(/Mapa de Produção falhou/)).toBeInTheDocument();
+    expect(q.getByRole('table')).toBeInTheDocument();
+  });
+
   it('renderiza estado precisa_login com a orientação do Chrome do escritório', async () => {
     window.history.replaceState(null, '', '/producao/importar');
     mockImportarFetch({

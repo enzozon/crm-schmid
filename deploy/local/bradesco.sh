@@ -330,6 +330,10 @@ if [[ "$situacao" == ok ]]; then
   if [[ -n "$aviso_mapa" ]]; then
     jq --arg m "$aviso_mapa" '.mapa = $m' "$resumo" > "$resumo.novo" && mv "$resumo.novo" "$resumo"
   fi
+  if [[ "$aviso_mapa" == sem_dados && "$(jq '.arquivos | length' <<< "$saida")" == 0 ]]; then
+    # só o Mapa foi pedido e veio vazio: não é sucesso silencioso, nada foi importado nem o Metas mudou
+    avisar "Bradesco: Mapa sem dados" "Nada foi importado nesta coleta; o acumulado do Metas ficou como estava"
+  fi
   if [[ "$aviso_mapa" == erro ]]; then
     erro_coletor=$(jq -r 'if (.erro // "") == "" then "falha no Mapa" else .erro end' <<< "$saida")
     codigo_mapa=$(codigo_coletor "$erro_coletor")

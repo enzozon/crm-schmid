@@ -729,7 +729,15 @@ class PowerBiVazio:
 
 @pytest.mark.parametrize(
     ("html", "erro"),
-    [(SEM_MAPA, "MapaSemDados"), ("<html>outra página</html>", "RuntimeError")],
+    [
+        (SEM_MAPA, "MapaSemDados"),
+        ("<html>outra página</html>", "RuntimeError"),
+        (
+            "<html>Não há dados disponíveis</html>",
+            "RuntimeError",
+        ),  # só com evidência real
+        ("<html>Não há dados para exibir</html>", "RuntimeError"),
+    ],
 )
 def test_mapa_sem_relatorios_nao_e_erro_de_seletor(html: str, erro: str) -> None:
     with pytest.raises(Exception) as achado:
@@ -772,3 +780,61 @@ def test_falha_do_mapa_nao_descarta_o_premio_aceito(
         assert saida["passo"] == "mapa" and "tabela" in saida["erro"]
         with pytest.raises(RuntimeError):  # só o Mapa pedido: nada a importar, erro
             rodar(bc.coletar({"mapa"}, {}))
+
+
+def test_so_o_mapa_sem_dados_conclui_com_aviso_e_sem_arquivos(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    async def na_aba(_p: Any, _acao: Any, login_aberto: bool = True) -> Any:
+        raise bc.MapaSemDados
+
+    class SemPlaywright:
+        async def __aenter__(self) -> None:
+            return None
+
+        async def __aexit__(self, *_a: object) -> None:
+            pass
+
+    monkeypatch.setattr(bc, "DL", tmp_path)
+    monkeypatch.setattr(bc, "_na_aba", na_aba)
+    monkeypatch.setattr(bc, "async_playwright", SemPlaywright)
+    saida = rodar(bc.coletar({"mapa"}, {}))
+    assert saida == {
+        "situacao": "ok",
+        "arquivos": [],
+        "erro": None,
+        "mapa": "sem_dados",
+    }
+
+
+@pytest.mark.parametrize(
+    ("html", "esperado"), [(SEM_MAPA, "MapaSemDados"), ("<html/>", "RuntimeError")]
+)
+def test_timeout_na_segunda_tentativa_da_lista_do_mapa(
+    monkeypatch: pytest.MonkeyPatch, html: str, esperado: str
+) -> None:
+    visitas: list[int] = []
+
+    class Linha:
+        @property
+        def first(self) -> Linha:
+            return self
+
+        async def wait_for(self, state: str, timeout: int) -> None:
+            raise bc.PlaywrightTimeout("lista")
+
+    class Pg(PowerBiVazio):
+        def locator(self, *_a: Any, **_k: Any) -> Linha:
+            return Linha()
+
+    async def ir(_pg: Any, _url: str) -> None:
+        visitas.append(1)
+
+    async def sem_modal(_pg: Any) -> None:
+        pass
+
+    monkeypatch.setattr(bc, "ir", ir)
+    monkeypatch.setattr(bc, "_sem_modal", sem_modal)
+    with pytest.raises(Exception) as achado:
+        rodar(bc._mapa(Pg(html)))
+    assert len(visitas) == 2 and type(achado.value).__name__ == esperado
