@@ -1,0 +1,18 @@
+[project]
+name = "schmid-bot-mapfre"
+version = "0.1.0"
+description = "Bot MAPFRE independente, simulador e contrato de preparação de pedidos"
+requires-python = ">=3.12"
+dependencies = ["pypdf==7.3.1"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.mypy]
+files = ["contrato_crm.py"]
+strict = true
+follow_imports = "silent"
