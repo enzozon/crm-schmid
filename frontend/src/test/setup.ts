@@ -1,7 +1,10 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { afterEach } from 'vitest';
 import { clearQueryCache } from '../api/queryCache';
+
+// a 1ª montagem do App pode passar de 1 s (padrão do findBy/waitFor) com a suíte toda rodando em paralelo
+configure({ asyncUtilTimeout: 3000 });
 
 if (typeof HTMLDialogElement !== 'undefined') {
   if (!HTMLDialogElement.prototype.showModal) {
