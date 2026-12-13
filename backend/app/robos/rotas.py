@@ -23,6 +23,7 @@ LIMITES: dict[Robo, timedelta] = {
     "excelsior": timedelta(minutes=5),
     "mapfre": timedelta(minutes=5),
     "suhai": timedelta(minutes=5),
+    "bradesco_cadastro": timedelta(minutes=5),
     "bradesco": timedelta(hours=26),
     "canario": timedelta(hours=26),
     "backup": timedelta(hours=26),
@@ -326,7 +327,7 @@ def pedir(robo: str, db: DbDep, usuario: GestorDep, response: Response) -> Pedid
     responses={200: {"content": {"image/png": {}}}, 404: {}},
 )
 def print_da_previa(
-    id: UUID, n: Annotated[int, Path(ge=1, le=10)], db: DbDep, _usuario: GestorDep
+    id: UUID, n: Annotated[int, Path(ge=1, le=20)], db: DbDep, _usuario: GestorDep
 ) -> Response:
     """Spec 024: o n-ésimo print (1 = primeira etapa) da prévia ou da revisão manual (o último
     é a tela da falha); só o gestor, no tenant dele, por 24 h."""

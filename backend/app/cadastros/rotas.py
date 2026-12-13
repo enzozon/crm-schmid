@@ -22,7 +22,7 @@ from app.publico import cep as consulta_cep
 from app.publico.config import get_publico_settings
 from app.publico.documentos import EXTENSAO_DO_MIME, caminho_da_chave
 from app.publico.pedido import Bancario, campo_complemento, novo_token
-from app.robos.previa import previa_para
+from app.robos.previa import fixos_bradesco_validos, previa_para
 
 _interno = exige_papel("gestor", "administrativo", "comercial")
 InternoDep = Annotated[UsuarioAtual, Depends(_interno)]
@@ -272,6 +272,9 @@ def salvar_config(
     # spec 027, regra 4: o e-mail da assessoria vai no formulário da Suhai; vazio = não configurado
     email = dados.valores_fixos.get("assessoria_email") if seguradora == "suhai" else None
     if email not in (None, "") and not (isinstance(email, str) and EMAIL_SIMPLES.fullmatch(email)):
+        raise HTTPException(422, detail={"campo": "valores_fixos"})
+    # spec 028: sucursal, proposta por foco (só os 6 produtos), bancos repetidos e sondagem
+    if seguradora == "bradesco" and not fixos_bradesco_validos(dados.valores_fixos):
         raise HTTPException(422, detail={"campo": "valores_fixos"})
     with erros_cadastro(campo="requisitos", config=True):
         versao = db.execute(
