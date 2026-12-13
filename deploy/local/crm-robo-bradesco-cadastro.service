@@ -1,0 +1,28 @@
+# Worker do robô Bradesco de cadastro (spec 028): fila com lease (só pares bradesco); prepara sem anexar
+# nem validar; só envia execução confirmada pelo gestor, com envio_real_ativo e canário ok. Canário,
+# sondagem diária (consulta-doc) e reconciliação no worker. Navegador e perfil próprios: nada da coleta
+# (chrome-bradesco, crm-bradesco*). Captcha nunca: o robô não abre o acompanhamento.
+# DESABILITADA POR PADRÃO: o instalar.sh não instala nem habilita esta unit.
+# Sem APP_ENV=production no crm-robo.env, o robô só aceita a página falsa local (loopback).
+[Unit]
+Description=CRM Schmid robô Bradesco cadastro (preparar, finalizar, sondagem e canário)
+After=crm-postgres.service
+Wants=crm-postgres.service
+
+[Service]
+Type=simple
+WorkingDirectory=@RAIZ@/current/backend
+Environment=PYTHONDONTWRITEBYTECODE=1
+# MIGRATION_DATABASE_URL (crm_owner) e BRADESCO_CADASTRO_URL; nunca no repositório
+EnvironmentFile=%h/.config/secrets/crm-robo.env
+# no boot o Postgres pode levar minutos recuperando o WAL e o pg_isready recusa na hora: espera em laço (#217)
+ExecStartPre=/bin/sh -c 'until /usr/lib/postgresql/16/bin/pg_isready -q -h %h/.local/run/postgresql; do sleep 5; done'
+TimeoutStartSec=660
+ExecStart=@RAIZ@/current/backend/.venv/bin/python -m app.robos.bradesco_cadastro --intervalo 30
+Restart=on-failure
+RestartSec=30
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

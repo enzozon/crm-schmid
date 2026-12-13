@@ -58,12 +58,15 @@ export const motivoTexto = (catalogo: Catalogo, codigo: string, robo?: string) =
   return guia ? `${guia.titulo} (${codigo})` : codigo;
 };
 
-export type SeguradoraRobo = 'excelsior' | 'mapfre' | 'suhai';
+export type SeguradoraRobo = 'excelsior' | 'mapfre' | 'suhai' | 'bradesco';
 const NOME_ROBO: Record<SeguradoraRobo, string> = {
   excelsior: 'Excelsior',
   mapfre: 'MAPFRE',
   suhai: 'Suhai',
+  bradesco: 'Bradesco',
 };
+// o catálogo do robô de cadastro do Bradesco é bradesco_cadastro.<motivo> ("bradesco" é a coleta)
+const roboDoCatalogo = (s: SeguradoraRobo) => (s === 'bradesco' ? 'bradesco_cadastro' : s);
 
 // Spec 027: sem envio pelo robô (revisão manual ou captcha), a equipe envia pelo formulário e marca
 // "Enviado" com observação; o banco só libera nesses casos.
@@ -92,7 +95,7 @@ const MOTIVO_FALHA: Record<string, string> = {
 function motivoFalha(catalogo: Catalogo, codigo: string | null, robo: SeguradoraRobo): string {
   if (!codigo) return 'O robô parou sem informar o motivo.';
   const proprio = robo === 'excelsior' ? MOTIVO_FALHA[codigo] : undefined;
-  return proprio ?? guiaDe(catalogo, codigo, robo)?.o_que_aconteceu ?? `O robô parou (${codigo}).`;
+  return proprio ?? guiaDe(catalogo, codigo, roboDoCatalogo(robo))?.o_que_aconteceu ?? `O robô parou (${codigo}).`;
 }
 
 const RECUSA: Record<RecusaRobo, string> = {
@@ -113,6 +116,8 @@ const RECUSA_ENVIO: Record<RecusaEnvio, string> = {
 };
 
 const BUSCA: Record<string, string> = { true: 'achado', false: 'não achado', null: 'sem resposta' };
+// Bradesco (spec 028, regra 11): sondagem do CNPJ no passo 2 aos 5 e aos 30 min
+const SONDAGEM: Record<string, string> = { true: 'em andamento ou cadastrado', false: 'livre', null: 'consulta falhou' };
 
 const POLL_INICIAL_MS = 3000;
 const POLL_MAXIMO_MS = 30000;
@@ -142,6 +147,7 @@ export function RoboExcelsior({
   const nome = NOME_ROBO[seguradora];
   const mapfre = seguradora === 'mapfre';
   const suhai = seguradora === 'suhai';
+  const bradesco = seguradora === 'bradesco';
   const [execucao, setExecucao] = useState<ExecucaoRobo | null | undefined>(undefined);
   const [envio, setEnvio] = useState<Finalizacao | null>(null);
   const [canario, setCanario] = useState<Canario | null>(null);
@@ -244,7 +250,7 @@ export function RoboExcelsior({
           <span className={SITUACAO[execucao.situacao].cls}>{SITUACAO[execucao.situacao].label}</span>
         ) : null}
         {execucao?.motivo ? (
-          <span className="cad-sub"> · {motivoTexto(catalogo, execucao.motivo, seguradora)}</span>
+          <span className="cad-sub"> · {motivoTexto(catalogo, execucao.motivo, roboDoCatalogo(seguradora))}</span>
         ) : null}
       </p>
       {canario && !canario.saudavel ? (
@@ -259,7 +265,7 @@ export function RoboExcelsior({
         <p>
           <span className={SITUACAO_ENVIO[envio.situacao].cls}>{SITUACAO_ENVIO[envio.situacao].label}</span>
           {envio.motivo ? (
-            <span className="cad-sub"> · {motivoTexto(catalogo, envio.motivo, seguradora)}</span>
+            <span className="cad-sub"> · {motivoTexto(catalogo, envio.motivo, roboDoCatalogo(seguradora))}</span>
           ) : null}
           <span className="cad-sub">
             {' '}
@@ -273,9 +279,9 @@ export function RoboExcelsior({
       ) : null}
       {envio?.reconciliacao_busca?.length ? (
         <p className="cad-sub" role="status">
-          Buscas do e-mail em Enviados:{' '}
+          {bradesco ? 'Sondagens do CNPJ no Bradesco' : 'Buscas do e-mail em Enviados'}:{' '}
           {envio.reconciliacao_busca
-            .map((b) => `${BUSCA[String(b.achado)]} às ${formatarDataHora(b.em)}`)
+            .map((b) => `${(bradesco ? SONDAGEM : BUSCA)[String(b.achado)]} às ${formatarDataHora(b.em)}`)
             .join(' · ')}
         </p>
       ) : null}
@@ -297,12 +303,18 @@ export function RoboExcelsior({
             disabled={disparando}
             onClick={() => void disparar()}
           >
-            {disparando ? 'Disparando…' : mapfre ? 'Preparar e-mail' : 'Disparar (preparar)'}
+            {disparando
+              ? 'Disparando…'
+              : mapfre
+                ? 'Preparar e-mail'
+                : bradesco
+                  ? 'Preparar cadastro'
+                  : 'Disparar (preparar)'}
           </button>
         ) : null}
         {podeConfirmar ? (
           <button type="button" className="btn btn-primary btn-sm" onClick={() => setDialogo('confirmar')}>
-            {mapfre ? 'Aprovar e enviar e-mail' : 'Confirmar envio'}
+            {mapfre ? 'Aprovar e enviar e-mail' : bradesco ? 'Aprovar e enviar ao Bradesco' : 'Confirmar envio'}
           </button>
         ) : null}
         {podeReconciliar ? (
@@ -354,7 +366,9 @@ export function RoboExcelsior({
                 ? 'nada foi enviado ainda'
                 : suhai
                   ? 'parou antes de "Enviar Cadastro", sem anexar nada'
-                  : 'parou antes de "Finalizar"'}
+                  : bradesco
+                    ? 'parou antes de "Validar", sem anexar nada'
+                    : 'parou antes de "Finalizar"'}
             </p>
           )}
           {execucao.prints?.length ? (
@@ -362,8 +376,8 @@ export function RoboExcelsior({
           ) : null}
           {mapfre ? (
             <PreviaMapfre previa={execucao.previa} />
-          ) : suhai ? (
-            <PreviaSuhai previa={execucao.previa} />
+          ) : suhai || bradesco ? (
+            <PreviaSuhai previa={execucao.previa} seguradora={seguradora} />
           ) : (
             <div className="table-scroll">
               <table className="data-table">
@@ -472,6 +486,8 @@ function ConfirmarDialog({
           ? 'O robô vai enviar o e-mail com os 4 anexos pela caixa configurada. Isso não pode ser desfeito.'
           : seguradora === 'suhai'
             ? 'O robô vai preencher o formulário de novo, anexar os documentos e clicar em Enviar Cadastro. Se aparecer desafio de captcha, nada é enviado e o envio fica manual. Isso não pode ser desfeito.'
+            : seguradora === 'bradesco'
+              ? 'O robô vai preencher o "Seja um corretor" de novo, anexar os documentos, salvar os sócios, clicar em Validar e depois em Salvar. Isso não pode ser desfeito.'
             : 'O robô vai preencher o site de novo e clicar em Finalizar. Isso não pode ser desfeito.'
       }
       onClose={onClose}
@@ -557,6 +573,8 @@ function ReconciliarDialog({ seguradora, parId, onClose, onFeito, onUnauthorized
           ? 'O robô pediu o envio do e-mail sem confirmação. Confira a pasta Enviados da caixa antes de decidir.'
           : seguradora === 'suhai'
             ? 'O robô enviou o cadastro sem confirmação do formulário. Confirme com a Suhai antes de decidir.'
+            : seguradora === 'bradesco'
+              ? 'O robô clicou em Salvar sem ver o protocolo. Confira as sondagens abaixo e o e-mail da corretora antes de decidir.'
             : 'O robô clicou em Finalizar sem confirmação do site. Confira na Excelsior antes de decidir.'
       }
       onClose={onClose}

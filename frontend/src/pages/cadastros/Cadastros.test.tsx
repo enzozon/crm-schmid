@@ -1376,3 +1376,59 @@ describe('Cadastros — robô MAPFRE (spec 025)', () => {
     expect(await screen.findByText(/Buscas do e-mail em Enviados: não achado às .* · sem resposta às/)).toBeInTheDocument();
   });
 });
+
+const PREVIA_BRADESCO = {
+  ...EXECUCAO,
+  previa: [
+    { etapa: 'sucursal', campo: 'sucursal', valor: '617 - SUCURSAL FICTICIA' },
+    { etapa: 'empresa', campo: 'razao_social', valor: 'Corretora Ficticia Ltda' },
+    { etapa: 'socio_1', campo: 'socio_nome', valor: 'Socio Ficticio Um' },
+    { etapa: 'anexo', campo: 'CNPJ', valor: 'ab'.repeat(32), nome: 'cartao_cnpj.pdf', tamanho: 1024 },
+  ],
+};
+
+function prontoBradesco(papel: Papel, extra: Record<string, unknown> = {}) {
+  return () =>
+    json({ ...pedido(papel), pares: [{ ...par(PAR_ANALISE, 'bradesco', 'pronto_para_envio'), ...extra }] });
+}
+
+describe('Cadastros — robô Bradesco de cadastro (spec 028)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('mostra a prévia por seção e sócio, o botão de aprovar e o selo da sondagem', async () => {
+    const spy = await abrirPedido({
+      papel: 'gestor',
+      detalhe: prontoBradesco('gestor', { sondagem_resultado: 'em_andamento', sondagem_em: '2026-12-14T13:00:00Z' }),
+      previa: () => json(PREVIA_BRADESCO),
+    });
+    const painel = await screen.findByLabelText('Robô Bradesco');
+    const campos = within(painel).getByRole('table', { name: 'Formulário do Bradesco como será enviado' });
+    expect(within(campos).getByText('Sócio 1')).toBeInTheDocument();
+    expect(within(painel).getByText(/parou antes de "Validar"/)).toBeInTheDocument();
+    expect(within(painel).getByRole('button', { name: 'Aprovar e enviar ao Bradesco' })).toBeInTheDocument();
+    expect(screen.getByText('cadastro em andamento')).toBeInTheDocument();
+    expect(spy.mock.calls.some(([url]) => String(url).includes('/cadastros/robo/canario?seguradora=bradesco'))).toBe(true);
+  });
+
+  it('usa o catálogo bradesco_cadastro e mostra as sondagens do envio indeterminado', async () => {
+    await abrirPedido({
+      papel: 'gestor',
+      detalhe: prontoBradesco('gestor'),
+      previa: () => json(PREVIA_BRADESCO),
+      finalizacao: () =>
+        json({
+          ...FINALIZACAO,
+          motivo: 'envio_sem_confirmacao',
+          reconciliacao_busca: [
+            { em: '2026-12-08T10:08:00Z', achado: true },
+            { em: '2026-12-08T10:33:00Z', achado: null },
+          ],
+        }),
+    });
+    expect(
+      await screen.findByText(/Sondagens do CNPJ no Bradesco: em andamento ou cadastrado às .* · consulta falhou às/),
+    ).toBeInTheDocument();
+  });
+});

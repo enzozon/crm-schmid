@@ -3176,7 +3176,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro";
             /**
              * Estado
              * @enum {string}
@@ -4417,7 +4417,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro";
             /**
              * Tipo
              * @enum {string}
@@ -4751,7 +4751,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro";
             /**
              * Tipo
              * @enum {string}
@@ -6034,7 +6034,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro";
             /**
              * Tipo
              * @enum {string}
@@ -6163,6 +6163,13 @@ export interface components {
              * Format: date-time
              */
             atualizado_em: string;
+            /**
+             * Sondagem Em
+             * @description Bradesco (spec 028): última sondagem do cadastro no site
+             */
+            sondagem_em?: string | null;
+            /** Sondagem Resultado */
+            sondagem_resultado?: ("em_andamento" | "ja_cadastrado" | "livre" | "falhou") | null;
         };
         /** ParDetalhado */
         ParDetalhado: {
@@ -6203,6 +6210,13 @@ export interface components {
              * Format: date-time
              */
             atualizado_em: string;
+            /**
+             * Sondagem Em
+             * @description Bradesco (spec 028): última sondagem do cadastro no site
+             */
+            sondagem_em?: string | null;
+            /** Sondagem Resultado */
+            sondagem_resultado?: ("em_andamento" | "ja_cadastrado" | "livre" | "falhou") | null;
             /** Motivo Recusa */
             motivo_recusa?: ("documentacao_incompleta" | "restricao_cadastral" | "susep_irregular" | "fora_do_perfil" | "ja_cadastrada" | "outro") | null;
             /** Motivo Recusa Texto */
@@ -11398,7 +11412,7 @@ export interface operations {
     erros_robos_erros_get: {
         parameters: {
             query?: {
-                robo?: ("excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai") | null;
+                robo?: ("excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro") | null;
                 tipo?: ("tecnico" | "dado" | "bloqueio") | null;
                 dias?: number;
                 cursor?: string | null;

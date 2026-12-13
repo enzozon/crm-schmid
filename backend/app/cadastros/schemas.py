@@ -101,6 +101,10 @@ class Par(BaseModel):
     corretor_avisado_obs: str | None
     criado_em: datetime
     atualizado_em: datetime
+    sondagem_em: datetime | None = Field(
+        default=None, description="Bradesco (spec 028): última sondagem do cadastro no site"
+    )
+    sondagem_resultado: Literal["em_andamento", "ja_cadastrado", "livre", "falhou"] | None = None
 
 
 class ParDetalhado(Par):

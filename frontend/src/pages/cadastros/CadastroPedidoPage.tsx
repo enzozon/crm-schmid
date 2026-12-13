@@ -23,7 +23,16 @@ import { Link, useRouter } from '../../router';
 import { formatarCep, formatarCnpj, formatarData, formatarDataHora } from '../../utils/documentos';
 import { obterMarcaSeguradora } from '../../utils/seguradoras';
 import { ConferenciaIA } from './ConferenciaIA';
-import { RoboExcelsior } from './RoboExcelsior';
+import { RoboExcelsior, type SeguradoraRobo } from './RoboExcelsior';
+
+const ROBOS: ReadonlySet<string> = new Set(['excelsior', 'mapfre', 'suhai', 'bradesco']);
+// spec 028, regra 12: o que a sondagem diária viu no "Seja um corretor" (na fase assistida, só o selo)
+const SONDAGEM: Record<'em_andamento' | 'ja_cadastrado' | 'livre' | 'falhou', string> = {
+  em_andamento: 'cadastro em andamento',
+  ja_cadastrado: 'já cadastrado — confirmar concluído',
+  livre: 'não aparece mais — conferir',
+  falhou: 'consulta falhou',
+};
 import {
   baixarDocumento,
   obterPedido,
@@ -591,9 +600,16 @@ function ParCard({
         ) : null}
       </dl>
 
-      {podeEditar && (par.seguradora === 'excelsior' || par.seguradora === 'mapfre' || par.seguradora === 'suhai') ? (
+      {par.seguradora === 'bradesco' && par.sondagem_resultado ? (
+        <p className="cad-sub" role="status">
+          Sondagem no Bradesco: <span className="badge badge-neutral">{SONDAGEM[par.sondagem_resultado]}</span>
+          {par.sondagem_em ? ` em ${formatarDataHora(par.sondagem_em)}` : ''}
+        </p>
+      ) : null}
+
+      {podeEditar && ROBOS.has(par.seguradora) ? (
         <RoboExcelsior
-          seguradora={par.seguradora}
+          seguradora={par.seguradora as SeguradoraRobo}
           parId={par.id}
           status={par.status}
           onUnauthorized={onUnauthorized}

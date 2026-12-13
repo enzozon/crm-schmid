@@ -356,3 +356,21 @@ Para trocar a produção por um backup, siga esta ordem:
   ```
   Desligar: `systemctl --user stop crm-robo-suhai.service`. Log (só ids, situação e tempos): `journalctl --user -u crm-robo-suhai`.
 - Rodada única, para testar: `uv run python -m app.robos.suhai --uma-vez`.
+
+## 13. Robô Bradesco de cadastro (spec 028) — desabilitado por padrão
+
+- Processo próprio (`app.robos.bradesco_cadastro`), Chromium headless **sem perfil salvo**. Não usa nem toca no robô de coleta (`chrome-bradesco`, `crm-bradesco*.service`, sessão logada). Abre o "Seja um corretor" público (`#/credenciamento` → `#/lista-sucursal` → `#/pessoa-juridica`), preenche empresa, contato, endereço, banco, proposta, Simples e cada sócio (e cancela o painel do sócio), marca a declaração e **para antes de "Validar"**.
+- No preparo a trava de rede barra `save-file/`, `cadastro/pj/`, `cadastro/pf/`, `cancelar-wf/`, `cadastro/detalhar/` e `captcha-google/`: nada é anexado nem gravado no Bradesco. A prévia lista os anexos (tipo do Bradesco, nome, tamanho, SHA-256); os bytes ficam em `$CRM_RAIZ/robo-anexos/<execução>/` por 24 h.
+- O `instalar.sh` **não** instala nem habilita `crm-robo-bradesco-cadastro.service`.
+- Segredos em `~/.config/secrets/crm-robo.env` (o mesmo dos outros robôs): `BRADESCO_CADASTRO_URL` (endereço público do "Seja um corretor"). Fora de `APP_ENV=production` a URL só pode ser loopback (página falsa).
+- Antes de ligar: em Cadastros → Configuração → Bradesco, preencha os valores fixos `sucursal_codigo` (`617`), `sucursal_nome`, `sucursal_segmento` (`CORPORATE_MERCADO`, resposta "Não" à agência), `sucursal_uf`, `sucursal_cidade` e a tabela `proposta_por_foco` (foco do pedido → produtos do Bradesco). Opcionais: `bancos_duplicados`, `sondagem_hora` (padrão `10:00`), `sondagem_max_dia` (padrão 30) e `sondagem_conclui_sozinha` (padrão `false`, fase assistida).
+- Envio: só depois do "Confirmar envio" do gestor, com `envio_real_ativo` ligado e canário verde. O robô anexa os bytes guardados, salva os sócios, clica em "Validar", confere a tela de validação, grava a intenção e só então clica em "Salvar" (um único `cadastro/pj/`). O protocolo da tela (`PROTOCOLO - N.`) vai para o par. Sem confirmação: `envio_indeterminado`, nunca reenvia; o worker sonda o CNPJ aos 5 e aos 30 min para ajudar a reconciliação humana.
+- Sondagem: 1x por dia útil, depois de `sondagem_hora`, até `sondagem_max_dia` consultas por tenant, para cada par `enviado`. Só o passo 2 (CNPJ → Avançar), nunca o acompanhamento com captcha. "Em andamento" fica só no selo do par; "já cadastrado" avisa o gestor (ou conclui sozinho, com `origem = robo`, se `sondagem_conclui_sozinha` estiver ligada); "livre" avisa. HTTP 429 para as sondagens do dia.
+- Canário: dentro do próprio worker, 1x por dia útil. Abre `#/credenciamento`, confere a página, os JSONs (sucursais, bancos, Simples) e o contrato do bundle `main.<hash>.js` (ids, `formControlName`, tipos de documento, caminhos e textos); não digita nem clica.
+- Quando for a hora (com ok do gestor):
+  ```bash
+  sed -e "s|@RAIZ@|${CRM_RAIZ:-$HOME/.local/state/crm}|g" deploy/local/crm-robo-bradesco-cadastro.service > ~/.config/systemd/user/crm-robo-bradesco-cadastro.service
+  systemctl --user daemon-reload && systemctl --user start crm-robo-bradesco-cadastro.service
+  ```
+  Desligar: `systemctl --user stop crm-robo-bradesco-cadastro.service`. Log (só ids, situação, motivo e tempos): `journalctl --user -u crm-robo-bradesco-cadastro`.
+- Rodada única, para testar: `uv run python -m app.robos.bradesco_cadastro --uma-vez`.

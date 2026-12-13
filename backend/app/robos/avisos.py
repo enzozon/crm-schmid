@@ -31,6 +31,7 @@ NOMES = {
     "backup": "Backup",
     "mapfre": "MAPFRE",
     "suhai": "Suhai",
+    "bradesco_cadastro": "Bradesco (cadastro)",
 }
 MOTIVOS = {
     "falha_final": "falhou",
@@ -38,10 +39,14 @@ MOTIVOS = {
     "precisa_login": "precisa de login há mais de 15 min",
     "envio_indeterminado": "envio indeterminado",
     "voltou": "a coleta voltou a funcionar",
+    # spec 028, regra 12: sondagem do pré-credenciamento (só o título do catálogo, nunca o CNPJ)
+    "cadastro_encontrado": "cadastro encontrado — confirmar concluído no CRM",
+    "cadastro_livre": "o Bradesco não mostra mais um cadastro em andamento",
 }
 
 RECENTES = text("""
-    SELECT e.tenant_id, s.seguradora AS robo,
+    SELECT e.tenant_id,
+           CASE s.seguradora WHEN 'bradesco' THEN 'bradesco_cadastro' ELSE s.seguradora END AS robo,
            CASE WHEN e.situacao = 'envio_indeterminado' THEN 'envio_indeterminado'
                 ELSE 'falha_final' END AS motivo,
            coalesce(e.motivo, 'tela') AS codigo

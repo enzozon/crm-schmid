@@ -5,7 +5,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 Tipo = Literal["tecnico", "dado", "bloqueio"]
-Robo = Literal["excelsior", "canario", "bradesco", "backup", "mapfre", "suhai"]
+Robo = Literal["excelsior", "canario", "bradesco", "backup", "mapfre", "suhai", "bradesco_cadastro"]
 
 
 class Orientacao(BaseModel):
@@ -933,3 +933,442 @@ CATALOGO_SUHAI = {
     ),
 }
 CATALOGO.update(CATALOGO_SUHAI)
+
+# robô Bradesco de cadastro (spec 028): chave bradesco_cadastro.<motivo>, sem IA
+CATALOGO_BRADESCO_CADASTRO = {
+    "bradesco_cadastro.ja_cadastrado": _item(
+        "bradesco_cadastro",
+        "bloqueio",
+        "Já cadastrado no Bradesco",
+        "O site do Bradesco diz que o CNPJ já possui cadastro; o robô parou no passo 2 sem "
+        "preencher nada.",
+        "Confira o cadastro existente com o Bradesco antes de qualquer novo envio.",
+    ),
+    "bradesco_cadastro.cadastro_em_andamento": _item(
+        "bradesco_cadastro",
+        "bloqueio",
+        "Cadastro em andamento no Bradesco",
+        "O site do Bradesco diz que o CNPJ tem um cadastro em andamento; o robô parou no passo 2.",
+        "Acompanhe o processo existente (acompanhamento do Bradesco, pela equipe) antes de "
+        "enviar outro.",
+    ),
+    "bradesco_cadastro.filial_nao_suportada": _item(
+        "bradesco_cadastro",
+        "dado",
+        "CNPJ de filial",
+        "O CNPJ do pedido não é de matriz (0001); o robô só cadastra matriz.",
+        "Confira o CNPJ com a corretora; filial vai à mão.",
+    ),
+    "bradesco_cadastro.receita_nao_localizada": _item(
+        "bradesco_cadastro",
+        "dado",
+        "Receita não localizou o CNPJ",
+        "O site do Bradesco não achou o CNPJ ativo na Receita (falha na autenticação de dados), "
+        "em 2 tentativas.",
+        "Confira o CNPJ e a situação na Receita e prepare de novo.",
+    ),
+    "bradesco_cadastro.susep_invalida": _item(
+        "bradesco_cadastro",
+        "dado",
+        "SUSEP inválida",
+        "O site do Bradesco diz que a SUSEP da corretora não está ativa.",
+        "Confira a SUSEP da corretora antes de preparar de novo.",
+    ),
+    "bradesco_cadastro.susep_indisponivel": _item(
+        "bradesco_cadastro",
+        "tecnico",
+        "Consulta SUSEP fora",
+        "A consulta SUSEP do site do Bradesco estava indisponível (em 3 tentativas).",
+        "Prepare de novo mais tarde.",
+    ),
+    "bradesco_cadastro.susep_consulta_lenta": _item(
+        "bradesco_cadastro",
+        "tecnico",
+        "Consulta SUSEP lenta",
+        "O formulário não trouxe a SUSEP da corretora nem depois de recarregar a consulta (em 3 "
+        "tentativas).",
+        "Prepare de novo mais tarde; se repetir, confira a SUSEP.",
+    ),
+    "bradesco_cadastro.susep_divergente": _item(
+        "bradesco_cadastro",
+        "dado",
+        "SUSEP diferente",
+        "A SUSEP que o site do Bradesco trouxe é diferente da SUSEP do pedido.",
+        "Confira a SUSEP com a corretora e corrija o pedido.",
+    ),
+    "bradesco_cadastro.ramo_susep_vazio": _item(
+        "bradesco_cadastro",
+        "dado",
+        "Ramo SUSEP vazio",
+        "A consulta SUSEP do site não marcou o ramo (V ou T) da corretora.",
+        "Confira a SUSEP da corretora; se estiver certa, envie à mão.",
+    ),
+    "bradesco_cadastro.limite_consultas": _item(
+        "bradesco_cadastro",
+        "tecnico",
+        "Limite de consultas",
+        "O site do Bradesco recusou por excesso de consultas (HTTP 429).",
+        "Espere e prepare de novo mais tarde.",
+    ),
+    "bradesco_cadastro.servico_indisponivel": _item(
+        "bradesco_cadastro",
+        "tecnico",
+        "Serviço indisponível",
+        "O site do Bradesco respondeu que o serviço está indisponível (HTTP 504), em 3 tentativas.",
+        "Prepare de novo mais tarde.",
+    ),
+    "bradesco_cadastro.sucursal_nao_encontrada": _item(
+        "bradesco_cadastro",
+        "tecnico",
+        "Sucursal não encontrada",
+        "A sucursal da configuração não apareceu (ou apareceu mais de uma vez) na lista do site.",
+        "Confira os valores fixos da sucursal e rode o canário.",
+    ),
+    "bradesco_cadastro.razao_social_longa": _item(
+        "bradesco_cadastro",
+        "dado",
+        "Razão social longa",
+        "A razão social, sem acentos e caracteres especiais, passa de 40 caracteres (limite do "
+        "site).",
+        "Abrevie a razão social com a corretora e envie à mão, ou corrija o pedido.",
+    ),
+    "bradesco_cadastro.formato_invalido": _item(
+        "bradesco_cadastro",
+        "dado",
+        "Campo fora do formato",
+        "Um campo está fora do padrão do site do Bradesco (o diagnóstico diz qual, nunca o valor).",
+        "Corrija o campo no pedido e prepare de novo.",
+    ),
+    "bradesco_cadastro.celular_ausente": _item(
+        "bradesco_cadastro",
+        "dado",
+        "Celular ausente",
+        "Nem o WhatsApp nem o telefone do pedido têm 11 dígitos; o site exige celular.",
+        "Corrija o celular da corretora e prepare de novo.",
+    ),
+    "bradesco_cadastro.cep_invalido": _item(
+        "bradesco_cadastro",
+        "dado",
+        "CEP inválido",
+        "O site do Bradesco recusou o CEP (da empresa ou de um sócio).",
+        "Confira o CEP e prepare de novo.",
+    ),
+    "bradesco_cadastro.cep_divergente": _item(
+        "bradesco_cadastro",
+        "dado",
+        "CEP de outra cidade",
+        "A cidade ou a UF que o site trouxe pelo CEP é diferente da do pedido.",
+        "Confira o CEP, a cidade e a UF e prepare de novo.",
+    ),
+    "bradesco_cadastro.capital_ausente": _item(
+        "bradesco_cadastro",
+        "dado",
+        "Capital social ausente",
+        "O pedido não tem capital social (dado da Receita, spec 026).",
+        "Preencha o capital social no pedido e prepare de novo.",
+    ),
+    "bradesco_cadastro.capital_diferente_das_quotas": _item(
+        "bradesco_cadastro",
+        "dado",
+        "Quotas diferentes do capital",
+        "A soma das quotas dos sócios não bate com o capital social.",
+        "Corrija as quotas ou o capital no pedido e prepare de novo.",
+    ),
+    "bradesco_cadastro.faltam_dados_socios": _item(
+        "bradesco_cadastro",
+        "dado",
+        "Faltam dados",
+        "Faltam sócios ou dados obrigatórios do pedido ou de um sócio. O diagnóstico lista os "
+        "campos.",
+        "Complete o pedido no CRM e prepare de novo.",
+    ),
+    "bradesco_cadastro.composicao_societaria_invalida": _item(
+        "bradesco_cadastro",
+        "dado",
+        "Composição não aceita",
+        "A composição de sócios não é aceita pelo site: 1 com SUSEP (e outros sem), ou 1 "
+        "responsável técnico e 1 ou mais sem SUSEP.",
+        "Corrija os tipos dos sócios no pedido e prepare de novo.",
+    ),
+    "bradesco_cadastro.socio_susep_ausente": _item(
+        "bradesco_cadastro",
+        "dado",
+        "SUSEP do sócio ausente",
+        "Um sócio com SUSEP ou responsável técnico não tem SUSEP de 9 dígitos.",
+        "Preencha a SUSEP do sócio e prepare de novo.",
+    ),
+    "bradesco_cadastro.socio_susep_divergente": _item(
+        "bradesco_cadastro",
+        "dado",
+        "SUSEP do sócio diferente",
+        "A SUSEP que o site trouxe pelo CPF do sócio é diferente da do pedido.",
+        "Confira a SUSEP do sócio e corrija o pedido.",
+    ),
+    "bradesco_cadastro.socios_demais": _item(
+        "bradesco_cadastro",
+        "dado",
+        "Sócios demais",
+        "O pedido tem mais de 14 sócios; o robô fotografa no máximo 14 (limite de 20 prints).",
+        "Envie à mão.",
+    ),
+    "bradesco_cadastro.proposta_vazia": _item(
+        "bradesco_cadastro",
+        "dado",
+        "Proposta de atuação vazia",
+        "Nenhum foco do pedido corresponde a um produto do Bradesco (tabela proposta_por_foco).",
+        "Confira o foco do pedido ou a tabela da configuração.",
+    ),
+    "bradesco_cadastro.banco_ambiguo": _item(
+        "bradesco_cadastro",
+        "dado",
+        "Banco ambíguo",
+        "O banco do pedido não existe ou aparece repetido na lista do site sem rótulo em "
+        "bancos_duplicados.",
+        "Confira o banco; para código repetido, ajuste bancos_duplicados na configuração.",
+    ),
+    "bradesco_cadastro.agencia_digito_ausente": _item(
+        "bradesco_cadastro",
+        "dado",
+        "Dígito da agência ausente",
+        "Para os bancos 001, 237 e 041 o site exige o dígito da agência, e o pedido não tem.",
+        "Preencha o dígito da agência no pedido e prepare de novo.",
+    ),
+    "bradesco_cadastro.aliquota_iss_sem_codigo": _item(
+        "bradesco_cadastro",
+        "dado",
+        "Alíquota de ISS sem código",
+        "A alíquota de ISS do pedido não está na lista do site.",
+        "Confira a alíquota com a corretora.",
+    ),
+    "bradesco_cadastro.documento_ausente": _item(
+        "bradesco_cadastro",
+        "dado",
+        "Documento ausente",
+        "Falta um documento obrigatório (cartão CNPJ, contrato social, habilitação SUSEP, "
+        "inscrição municipal ou RG/SUSEP de um sócio).",
+        "Peça o documento à corretora, aprove-o e prepare de novo.",
+    ),
+    "bradesco_cadastro.documento_alterado": _item(
+        "bradesco_cadastro",
+        "dado",
+        "Documento alterado",
+        "O arquivo de um documento não confere com o tamanho ou o SHA-256 registrados no CRM.",
+        "Peça o documento de novo à corretora.",
+    ),
+    "bradesco_cadastro.documento_ilegivel": _item(
+        "bradesco_cadastro",
+        "dado",
+        "Documento ilegível",
+        "Um documento não é PDF/PNG/JPG legível ou não pôde ser juntado.",
+        "Peça o documento de novo à corretora.",
+    ),
+    "bradesco_cadastro.anexo_grande": _item(
+        "bradesco_cadastro",
+        "dado",
+        "Anexo grande demais",
+        "Um anexo passa do limite do site (2 MB; contrato social 10 MB). O robô não comprime.",
+        "Peça um arquivo menor à corretora.",
+    ),
+    "bradesco_cadastro.config_incompleta": _item(
+        "bradesco_cadastro",
+        "tecnico",
+        "Configuração incompleta",
+        "Falta uma chave de valores fixos do Bradesco (sucursal ou proposta_por_foco).",
+        "Complete a configuração do Bradesco (gestor).",
+    ),
+    "bradesco_cadastro.trava_rede": _item(
+        "bradesco_cadastro",
+        "tecnico",
+        "Trava de rede",
+        "A página tentou uma chamada que o robô não permite nesta etapa (sinal de mudança no "
+        "site ou de bug). Nada foi salvo.",
+        "Rode o canário e peça a revisão do robô.",
+    ),
+    "bradesco_cadastro.botao_inesperado": _item(
+        "bradesco_cadastro",
+        "tecnico",
+        "Botão inesperado",
+        "Um botão não tinha o texto esperado (Avançar, Validar ou Salvar); o robô não clicou.",
+        "Rode o canário e peça a revisão do robô.",
+    ),
+    "bradesco_cadastro.anexo_recusado": _item(
+        "bradesco_cadastro",
+        "tecnico",
+        "Anexo recusado",
+        "Um anexo não subiu (sem resposta 200 do site); os que já subiram ficam órfãos, sem "
+        "cadastro.",
+        "Aprove de novo em alguns minutos ou envie à mão.",
+    ),
+    "bradesco_cadastro.validacao_recusada": _item(
+        "bradesco_cadastro",
+        "dado",
+        "Validação recusada",
+        "O site recusou o formulário no Validar (modal de erro); nada foi enviado.",
+        "Confira os dados do pedido e prepare de novo.",
+    ),
+    "bradesco_cadastro.envio_sem_confirmacao": _item(
+        "bradesco_cadastro",
+        "tecnico",
+        "Envio sem confirmação",
+        "O Salvar saiu, mas o site não confirmou o protocolo a tempo.",
+        "Confira com o Bradesco (sondagem e e-mail da corretora) e reconcilie. O robô nunca "
+        "reenvia.",
+    ),
+    "bradesco_cadastro.timeout": _item(
+        "bradesco_cadastro",
+        "tecnico",
+        "Site lento",
+        "O site do Bradesco demorou demais para responder (em 3 tentativas).",
+        "Prepare de novo em alguns minutos.",
+    ),
+    "bradesco_cadastro.site_fora": _item(
+        "bradesco_cadastro",
+        "tecnico",
+        "Site fora",
+        "O site do Bradesco não abriu ou não respondeu (em 3 tentativas).",
+        "Prepare de novo em alguns minutos.",
+    ),
+    "bradesco_cadastro.dados_mudaram": _item(
+        "bradesco_cadastro",
+        "tecnico",
+        "Dados mudaram",
+        "O pedido mudou enquanto o robô preenchia o site.",
+        "Prepare de novo.",
+    ),
+    "bradesco_cadastro.seletor": _item(
+        "bradesco_cadastro",
+        "tecnico",
+        "Campo não encontrado",
+        "Um campo que o robô usa não apareceu no site do Bradesco.",
+        "Rode o canário e peça a revisão do robô.",
+    ),
+    "bradesco_cadastro.tela": _item(
+        "bradesco_cadastro",
+        "tecnico",
+        "Falha na página",
+        "O robô parou numa situação não prevista do site.",
+        "Prepare de novo; se repetir, envie à mão.",
+    ),
+    "bradesco_cadastro.sem_aceite": _item(
+        "bradesco_cadastro",
+        "bloqueio",
+        "Sem aceite",
+        "O pedido não tem aceite com a Ciência do Bradesco.",
+        "Solicite o aceite com a Ciência do Bradesco.",
+    ),
+    "bradesco_cadastro.status_invalido": _item(
+        "bradesco_cadastro",
+        "bloqueio",
+        "Status inválido",
+        'O par saiu de "Pronto para envio".',
+        "Confira a situação do par.",
+    ),
+    "bradesco_cadastro.duplicado": _item(
+        "bradesco_cadastro",
+        "bloqueio",
+        "Pedido duplicado",
+        "O pedido está marcado como possível duplicado e ainda não foi revisado.",
+        "Revise a duplicidade antes de preparar.",
+    ),
+    "bradesco_cadastro.canario_falhou": _item(
+        "bradesco_cadastro",
+        "bloqueio",
+        "Canário falhou",
+        "A verificação diária do site do Bradesco falhou (página, JSONs ou contrato do bundle).",
+        "Siga pelo envio manual até o canário voltar.",
+    ),
+    "bradesco_cadastro.hash_divergente": _item(
+        "bradesco_cadastro",
+        "bloqueio",
+        "Hash divergente",
+        "Os dados mudaram depois da prévia aprovada.",
+        "Prepare de novo e aprove a nova prévia.",
+    ),
+    "bradesco_cadastro.previa_expirada": _item(
+        "bradesco_cadastro",
+        "bloqueio",
+        "Prévia expirada",
+        "A prévia passou de 24 h.",
+        "Prepare de novo e aprove a nova prévia.",
+    ),
+    "bradesco_cadastro.envio_real_desligado": _item(
+        "bradesco_cadastro",
+        "bloqueio",
+        "Envio real desligado",
+        "O envio real do Bradesco está desligado.",
+        "Confira com o gestor se o envio real está autorizado.",
+    ),
+    "bradesco_cadastro.sem_aceite_seguradora": _item(
+        "bradesco_cadastro",
+        "bloqueio",
+        "Sem aceite",
+        "O pedido não tem aceite com a Ciência do Bradesco.",
+        "Solicite o aceite com a Ciência do Bradesco.",
+    ),
+    "bradesco_cadastro.transicao_invalida": _item(
+        "bradesco_cadastro",
+        "bloqueio",
+        "Transição inválida",
+        'O par saiu de "Pronto para envio".',
+        "Confira a situação do par.",
+    ),
+    "bradesco_cadastro.execucao_em_andamento": _item(
+        "bradesco_cadastro",
+        "bloqueio",
+        "Envio em andamento",
+        "Já há um envio em andamento ou sem reconciliar neste par.",
+        "Espere o envio terminar ou reconcilie.",
+    ),
+    "bradesco_cadastro.lease_vencida": _item(
+        "bradesco_cadastro",
+        "tecnico",
+        "Robô parou no meio",
+        "O robô Bradesco (cadastro) parou no meio da execução, antes de salvar.",
+        "Verifique o serviço crm-robo-bradesco-cadastro e aprove de novo.",
+    ),
+    "bradesco_cadastro.lease_perdida": _item(
+        "bradesco_cadastro",
+        "tecnico",
+        "Robô perdeu a vez",
+        "Outro processo assumiu a execução antes do envio; nada foi enviado.",
+        "Verifique se há dois serviços do robô rodando.",
+    ),
+    "bradesco_cadastro.barreira_falhou": _item(
+        "bradesco_cadastro",
+        "tecnico",
+        "Barreira falhou",
+        "O banco não registrou a intenção de envio; o robô não clicou em Salvar.",
+        "Aprove de novo em alguns minutos.",
+    ),
+    "bradesco_cadastro.tentativas": _item(
+        "bradesco_cadastro",
+        "tecnico",
+        "Tentativas esgotadas",
+        "O robô parou três vezes no meio do preparo.",
+        "Verifique o serviço do robô antes de preparar de novo.",
+    ),
+    "bradesco_cadastro.erro_pos_clique": _item(
+        "bradesco_cadastro",
+        "tecnico",
+        "Erro depois do envio",
+        "O robô falhou depois de gravar a intenção de salvar.",
+        "Confira com o Bradesco e reconcilie. O robô nunca reenvia.",
+    ),
+    "bradesco_cadastro.status_mudou": _item(
+        "bradesco_cadastro",
+        "tecnico",
+        "Par mudou durante o envio",
+        "O Salvar saiu, mas o status do par mudou durante o envio; o protocolo lido está no "
+        "diagnóstico.",
+        "Confira com o Bradesco e reconcilie com o protocolo. O robô nunca reenvia.",
+    ),
+    "bradesco_cadastro.sondagem_livre": _item(
+        "bradesco_cadastro",
+        "dado",
+        "Cadastro não aparece mais",
+        "A sondagem não vê mais o cadastro em andamento: protocolo encerrado, cancelado ou "
+        "expirado.",
+        "Confira no acompanhamento do Bradesco (a equipe resolve o captcha) e decida o par.",
+    ),
+}
+CATALOGO.update(CATALOGO_BRADESCO_CADASTRO)

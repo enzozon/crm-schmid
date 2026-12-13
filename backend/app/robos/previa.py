@@ -6,6 +6,7 @@ Sem Playwright nem banco: a API importa daqui sem carregar o navegador.
 import hashlib
 import json
 import os
+import re
 import shutil
 import time
 import uuid
@@ -22,9 +23,50 @@ SENSIVEIS = frozenset(
     # Suhai (spec 027): celular da corretora, usuário master (sócio responsável) e o e-mail da
     # assessoria, que é dos valores fixos (só o gestor vê a config)
     | {"celular", "master_cpf", "master_email", "master_celular", "assessoria_email"}
+    # Bradesco (spec 028): documento, contato e endereço de cada sócio e o dígito da agência
+    | {"agencia_digito", "socio_cpf", "socio_rg", "socio_rg_emissao", "socio_nascimento"}
+    | {"socio_telefone", "socio_celular", "socio_email", "socio_cep", "socio_logradouro"}
+    | {"socio_numero", "socio_complemento", "socio_bairro"}
 )
 # texto livre com vários dados (o corpo do e-mail): some inteiro, sem sobrar parte do valor
 INTEIROS = frozenset({"corpo"})
+
+
+# Bradesco (spec 028, regra 6): os 6 produtos da proposta de atuação (formControlName do site)
+PRODUTOS_BRADESCO = (
+    "produtoVida",
+    "produtoAuto",
+    "produtoPrevidencia",
+    "produtoRE",
+    "produtoSaude",
+    "produtoDental",
+)
+
+
+def fixos_bradesco_validos(fixos: dict[str, Any]) -> bool:
+    """Tipos das chaves da config do Bradesco; vazio é aceito (o preparo dá config_incompleta)."""
+    textos = ("sucursal_codigo", "sucursal_nome", "sucursal_segmento", "sucursal_uf")
+    if any(not isinstance(fixos.get(k, ""), str) for k in (*textos, "sucursal_cidade")):
+        return False
+    proposta = fixos.get("proposta_por_foco", {})
+    duplicados = fixos.get("bancos_duplicados", {})
+    hora = fixos.get("sondagem_hora", "10:00")
+    maximo = fixos.get("sondagem_max_dia", 30)
+    return (
+        isinstance(proposta, dict)
+        and all(
+            isinstance(v, list) and all(p in PRODUTOS_BRADESCO for p in v)
+            for v in proposta.values()
+        )
+        and isinstance(duplicados, dict)
+        and all(isinstance(v, str) for v in duplicados.values())
+        and isinstance(hora, str)
+        and re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", hora) is not None
+        and isinstance(maximo, int)
+        and not isinstance(maximo, bool)
+        and 1 <= maximo <= 500
+        and isinstance(fixos.get("sondagem_conclui_sozinha", False), bool)
+    )
 
 
 class UrlRecusada(ValueError):

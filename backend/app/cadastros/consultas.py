@@ -14,7 +14,8 @@ from app.cadastros.dashboard import SEM_PRODUCAO, hoje
 
 COLUNAS_PAR = """
     id, pedido_id, seguradora, cnpj, status, responsavel_id, protocolo_seguradora,
-    corretor_avisado_em, corretor_avisado_obs, criado_em, atualizado_em
+    corretor_avisado_em, corretor_avisado_obs, criado_em, atualizado_em, sondagem_em,
+    sondagem_resultado
 """
 COLUNAS_HISTORICO = "id, par_id, de, para, usuario_id, origem, observacao, criado_em"
 

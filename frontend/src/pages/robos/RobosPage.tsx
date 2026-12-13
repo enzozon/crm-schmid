@@ -32,6 +32,7 @@ const NOME: Record<NomeRobo, string> = {
   backup: 'Backup',
   mapfre: 'MAPFRE',
   suhai: 'Suhai',
+  bradesco_cadastro: 'Bradesco (cadastro)',
 };
 
 const ESTADO: Record<Cartao['estado'], { label: string; cls: string }> = {

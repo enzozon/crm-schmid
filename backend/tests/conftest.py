@@ -1,7 +1,9 @@
 import functools
+import inspect
 import os
 import re
 import secrets
+import subprocess
 import time
 import uuid
 from collections.abc import Iterator
@@ -175,6 +177,29 @@ def pool_pequeno_do_app() -> Iterator[None]:
     db.make_app_engine = lambda url, **kw: original(url, **(POOL_TESTE | kw))
     yield
     db.make_app_engine = original
+
+
+@pytest.fixture
+def volta_ao_head() -> Iterator[None]:
+    """Devolve o banco do worker ao head mesmo se o teste falhar no meio da descida: com
+    `--dist loadfile` o próximo arquivo no mesmo worker herdaria o banco abaixo do head."""
+    yield
+    if os.environ.get("MIGRATION_DATABASE_URL"):
+        sobe = subprocess.run(
+            ["alembic", "upgrade", "head"],
+            cwd=Path(__file__).resolve().parent.parent,
+            capture_output=True,
+            text=True,
+        )
+        assert sobe.returncode == 0, sobe.stderr
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    # todo teste que desce migração ganha o volta_ao_head (inclusive os que vierem depois)
+    for item in items:
+        funcao = getattr(item, "function", None)
+        if funcao is not None and "downgrade" in inspect.getsource(funcao):
+            item.fixturenames.append("volta_ao_head")  # type: ignore[attr-defined]
 
 
 @pytest.fixture(scope="session")

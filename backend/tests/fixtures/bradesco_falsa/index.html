@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Seja um corretor | Bradesco Seguros (página FALSA de teste)</title>
+<!--
+  Página FALSA do pré-credenciamento "Seja um corretor" do Bradesco (spec 028), só para os testes
+  do robô. Imita as rotas por hash, os ids, os formControlName e os textos do mapa da spec (lidos
+  do bundle do site), o estado entre telas (abrir #/pessoa-juridica direto volta ao início), os
+  anexos que sobem na seleção do arquivo, o "Salvar" do sócio que exige os anexos dele, o
+  "Validar" que confere anexos, composição e quotas, e o segundo clique ("Salvar") que envia.
+  O comportamento das consultas (Receita, SUSEP, consulta-doc, CEP, anexos, envio) é do servidor
+  do teste; os modos da página vêm de falsa-config.json. Nada aqui sai do 127.0.0.1.
+-->
+<style>
+  body { font-family: sans-serif; margin: 16px; }
+  mat-radio-button, mat-checkbox { display: inline-block; margin-right: 12px; }
+  .campo { margin: 6px 0; }
+  .erro { color: #b00; }
+  #formSocio { border: 2px solid #888; padding: 8px; margin: 8px 0; }
+  .modal-erro { position: fixed; top: 30%; left: 30%; background: #fee; border: 2px solid #b00;
+                padding: 16px; }
+</style>
+</head>
+<body>
+<!-- busca do portal antes do app: um button[type=submit] genérico pegaria este -->
+<header><form onsubmit="return false"><input name="busca"><button type="submit">Buscar</button></form></header>
+<div id="app"></div>
+<!-- FAQ do portal, fora do app: as mesmas frases das mensagens do site; o robô não pode
+     confundir com a resposta da consulta (só vale a frase que aparece depois do clique) -->
+<footer id="faq">
+  <h2>Perguntas frequentes</h2>
+  <p>Meu CNPJ já possui cadastro: o que faço? Se o cadastro em andamento demorar, acompanhe.</p>
+  <p>Falha na autenticação de dados? Susep inválida? Susep indisponível? Fale conosco.</p>
+</footer>
+<script src="main.f4k3h4sh.js"></script>
+</body>
+</html>
