@@ -411,25 +411,25 @@ describe('Cadastros — telas internas (spec 017d)', () => {
     expect(opcoes).toEqual(['documentacao_incompleta', 'pronto_para_envio', 'recusado', 'cancelado']);
   });
 
-  const comSuhai = (papel: Papel) => () =>
+  const comEzze = (papel: Papel) => () =>
     json({
       ...pedido(papel),
       pares: [
         par(PAR_ANALISE, 'excelsior', 'pronto_para_envio'),
-        par('bbbbbbbb-0000-4000-8000-0000000000aa', 'suhai', 'pronto_para_envio'),
+        par('bbbbbbbb-0000-4000-8000-0000000000aa', 'ezze', 'pronto_para_envio'),
       ],
     });
 
   it('comercial não vê Mudar status no par sem robô (#240)', async () => {
-    await abrirPedido({ papel: 'comercial', detalhe: comSuhai('comercial') });
-    expect(within(cardDe('Suhai')).queryByRole('button', { name: 'Mudar status' })).not.toBeInTheDocument();
+    await abrirPedido({ papel: 'comercial', detalhe: comEzze('comercial') });
+    expect(within(cardDe('Ezze')).queryByRole('button', { name: 'Mudar status' })).not.toBeInTheDocument();
   });
 
   it('seguradora sem robô pronta para envio: marca Enviado à mão; Excelsior não (#232)', async () => {
-    const spy = await abrirPedido({ papel: 'gestor', detalhe: comSuhai('gestor') });
-    expect(within(cardDe('Suhai')).queryByRole('button', { name: /Disparar/ })).not.toBeInTheDocument();
+    const spy = await abrirPedido({ papel: 'gestor', detalhe: comEzze('gestor') });
+    expect(within(cardDe('Ezze')).queryByRole('button', { name: /Disparar/ })).not.toBeInTheDocument();
 
-    fireEvent.click(within(cardDe('Suhai')).getByRole('button', { name: 'Mudar status' }));
+    fireEvent.click(within(cardDe('Ezze')).getByRole('button', { name: 'Mudar status' }));
     let dialogo = await screen.findByRole('dialog');
     const valores = (d: HTMLElement) =>
       within(d).getAllByRole('radio').map((r) => (r as HTMLInputElement).value);
@@ -754,14 +754,14 @@ describe('Cadastros — telas internas (spec 017d)', () => {
     expect(screen.getByRole('button', { name: 'Editar' })).toBeInTheDocument();
   });
 
-  it('habilitar seguradora sem robô: Suhai vai com o modelo padrão e fica sem envio real (#232)', async () => {
-    const modelo = SEGURADORAS_DISPONIVEIS.find((s) => s.codigo === 'suhai')!;
+  it('habilitar seguradora sem robô: Ezze vai com o modelo padrão e fica sem envio real (#232)', async () => {
+    const modelo = SEGURADORAS_DISPONIVEIS.find((s) => s.codigo === 'ezze')!;
     let configuracoes: unknown[] = [];
     const salvarConfig = vi.fn<(url: string, body: unknown) => Response>((_url, body) => {
       const dados = body as { requisitos: Record<string, unknown>; valores_fixos: Record<string, unknown> };
       configuracoes = [
         {
-          seguradora: 'suhai',
+          seguradora: 'ezze',
           requisitos: dados.requisitos,
           valores_fixos: dados.valores_fixos,
           versao: 1,
@@ -778,18 +778,23 @@ describe('Cadastros — telas internas (spec 017d)', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Habilitar seguradora' }));
     const dialogo = await screen.findByRole('dialog');
-    fireEvent.change(within(dialogo).getByLabelText('Seguradora'), { target: { value: 'suhai' } });
+    fireEvent.change(within(dialogo).getByLabelText('Seguradora'), { target: { value: 'ezze' } });
     fireEvent.click(within(dialogo).getByRole('button', { name: 'Salvar configuração' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     const [url, body] = salvarConfig.mock.calls[0]!;
-    expect(url).toMatch(/\/cadastros\/config\/suhai$/);
+    expect(url).toMatch(/\/cadastros\/config\/ezze$/);
     expect(body).toEqual({ requisitos: modelo.requisitos, valores_fixos: modelo.valores_fixos });
     expect(modelo.requisitos).toEqual(SEGURADORAS_DISPONIVEIS.find((s) => s.codigo === 'excelsior')!.requisitos);
 
-    expect(await screen.findByRole('heading', { name: 'Suhai' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Ezze' })).toBeInTheDocument();
     expect(screen.getByText('Disparo automático desligado')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Ligar envio real' })).not.toBeInTheDocument();
+  });
+
+  it('Suhai (spec 027) vem com os valores fixos do robô, sem dado real', () => {
+    const modelo = SEGURADORAS_DISPONIVEIS.find((s) => s.codigo === 'suhai')!;
+    expect(modelo.valores_fixos).toEqual({ como_conheceu: 'Assessoria', assessoria_nome: '', assessoria_email: '' });
   });
 
   it('habilitar seguradora: erro 422 aparece na tela e marca o campo inválido', async () => {
