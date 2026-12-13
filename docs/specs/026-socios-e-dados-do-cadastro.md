@@ -54,7 +54,9 @@ base de dados, as telas do portal e do CRM e as regras. Os robôs ficam nas spec
    - `declaracao_isencoes` (1 arquivo): opcional;
    - `socio_rg` (até 2 arquivos por sócio: frente e verso) e `socio_cpf` (1 por sócio), sempre
      ligados a um sócio (`pedido_documentos.socio_id`). O upload diz o sócio pela ordem
-     (`socio=1..10`).
+     (`socio=1..10`);
+   - `socio_susep` (habilitação SUSEP pessoa física, 1 por sócio), obrigatório para sócio
+     `com_susep` e `responsavel_tecnico`; recusado (`socio`) para sócio `sem_susep`.
    - O tipo antigo `documento_socios` continua válido para pedidos antigos e para a matriz de
      quem ainda o exige. Os robôs 027/028 usam só `socio_rg`/`socio_cpf`.
    - A cota por pedido passa de 20 para 40 arquivos (o limite de 60 MB continua).
@@ -62,7 +64,11 @@ base de dados, as telas do portal e do CRM e as regras. Os robôs ficam nas spec
    enquanto o pedido não tiver sócios. Depois de enviada, ela some do link; correções só pela
    equipe no CRM. Os robôs 027/028 mandam pedido sem sócios para revisão manual com o motivo
    "faltam dados dos sócios".
-8. **Edição no CRM** (gestor e administrativo): a equipe vê e edita sócios, perguntas novas e os
+8. **Dígito da agência:** `agencia_digito` opcional (um caractere, 0–9 ou X) nos dados
+   bancários, no portal e no CRM. O Bradesco exige para Banco do Brasil (001), Bradesco (237) e
+   Banrisul (041); o portal mostra o campo para todos e destaca esses três. A agência continua
+   como está.
+9. **Edição no CRM** (gestor e administrativo): a equipe vê e edita sócios, perguntas novas e os
    três dados da Receita. Mesmas validações do portal. Bloqueada com o robô rodando (409, como na
    017m).
 
@@ -94,6 +100,7 @@ Migração **0053** (`down_revision` 0052).
 | | `logradouro`, `numero`, `bairro`, `cidade` | text | não | |
 | | `susep` | text | sim | `CHECK (tipo = 'sem_susep') = (susep IS NULL)` |
 | | `criado_em`, `atualizado_em` | timestamptz | não | |
+| `pedido_dados_bancarios` | `agencia_digito` | text | sim | `^[0-9X]$`; gravado pela `publico_criar_pedido` e pela `cadastro_editar_bancarios`, lido pelas duas leituras de bancários |
 | `pedido_documentos` | `socio_id` | uuid | sim | FK `(tenant_id, socio_id)` → `pedido_socios` `ON DELETE SET NULL (socio_id)`; `CHECK` tipos `socio_*` |
 
 **Funções novas** (`SECURITY DEFINER`, `search_path` fixo; falha = P0001 `pedido_invalido` com
@@ -246,3 +253,7 @@ completos não cabem em 8 KB.
   ficam nulos no pedido antigo até a equipe preencher.
 - **Cota de arquivos 40:** 10 sócios × 3 arquivos não cabem na cota de 20.
 - **`CORPO_MAXIMO` 16 KB** (antes 8 KB), igual ao Caddy.
+- **Do orquestrador (vindo da spec 028):** documento `socio_susep` por sócio com SUSEP/RT (sem
+  ele todo envio do Bradesco pararia) e `agencia_digito` opcional nos bancários.
+- **Prévia pronta do robô:** `robo_snapshot` usa `to_jsonb` do pedido e dos bancários; as colunas
+  novas mudam o hash, e uma prévia pronta antes do deploy precisa ser preparada de novo.

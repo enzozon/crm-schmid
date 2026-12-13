@@ -333,7 +333,7 @@ def test_comprovante_bancario_aceito_e_limitado(
     maximo = maximo_configurado or 1
     resposta = portal.post("/publico/completar/ler", json={"token": token})
     assert resposta.status_code == 200
-    assert resposta.json()["documentos"] == [
+    assert resposta.json()["documentos"][:2] == [
         {"tipo": "comprovante_bancario", "max": maximo},
         {"tipo": "contrato_social", "max": 1},
     ]
@@ -409,7 +409,9 @@ def test_acl_das_funcoes_novas(owner_engine: Engine) -> None:
         "publico_documento_preparar(bytea,text)": (True, False),
         "publico_completar_documentos(bytea)": (True, False),
         "cadastro_documento_tipos(uuid,uuid)": (False, False),
-        "publico_registrar_documento(bytea,text,text,text,bigint,bytea)": (True, False),
+        # 0053: a de 6 argumentos ficou interna; o portal chama a de 7 (com o sócio)
+        "publico_registrar_documento(bytea,text,text,text,bigint,bytea)": (False, False),
+        "publico_registrar_documento(bytea,text,text,text,bigint,bytea,integer)": (True, False),
         "publico_remover_documento(bytea,uuid)": (True, False),
         "publico_listar_documentos(bytea)": (True, False),
         "cadastro_documento_vaga(bytea,text,bigint,boolean)": (False, False),

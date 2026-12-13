@@ -192,7 +192,9 @@ def detalhe(db: Session, id: UUID, *, pode_ver_aceite: bool) -> s.Pedido | None:
                    complemento, bairro, cidade, uf, contato_nome, email, telefone, whatsapp,
                    multicalculo, foco, producao_ano, simples, aliquota_iss, inscricao_municipal,
                    origem, duplicado_de, autopreenchimento_falhou, requisitos_versao, corretor_id,
-                   responsavel_id, token_expira_em, token_revogado_em, criado_em
+                   responsavel_id, token_expira_em, token_revogado_em, criado_em,
+                   data_fundacao, capital_social, nome_fantasia, retem_inss,
+                   retem_inss_seguradora, retem_inss_cnpj, outra_corretora, outras_corretoras_cnpj
             FROM pedidos_cadastro WHERE id = :id
         """),
             {"id": id},
@@ -223,8 +225,20 @@ def detalhe(db: Session, id: UUID, *, pode_ver_aceite: bool) -> s.Pedido | None:
             {"id": id},
         ).mappings()
     ]
-    aceite, documentos = None, None
+    aceite, documentos, socios = None, None, None
     if pode_ver_aceite:
+        # spec 026: só o resumo (a política de coluna não deixa ler CPF, RG, nascimento...)
+        socios = (
+            db.execute(
+                text("""
+                SELECT id, ordem, tipo, responsavel, nome, quota, susep
+                FROM pedido_socios WHERE pedido_id = :id ORDER BY ordem
+            """),
+                {"id": id},
+            )
+            .mappings()
+            .all()
+        )
         aceite = (
             db.execute(
                 text("""
@@ -242,7 +256,7 @@ def detalhe(db: Session, id: UUID, *, pode_ver_aceite: bool) -> s.Pedido | None:
             db.execute(
                 text("""
                 SELECT id, tipo, mime, tamanho, encode(sha256, 'hex') AS sha256, situacao,
-                       excluir_em, criado_em
+                       excluir_em, criado_em, socio_id
                 FROM pedido_documentos WHERE pedido_id = :id ORDER BY criado_em, id
             """),
                 {"id": id},
@@ -251,7 +265,7 @@ def detalhe(db: Session, id: UUID, *, pode_ver_aceite: bool) -> s.Pedido | None:
             .all()
         )
     return s.Pedido.model_validate(
-        {**pedido, "pares": pares, "aceite": aceite, "documentos": documentos}
+        {**pedido, "pares": pares, "aceite": aceite, "documentos": documentos, "socios": socios}
     )
 
 

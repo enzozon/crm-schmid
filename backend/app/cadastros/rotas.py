@@ -20,7 +20,7 @@ from app.cadastros.documentos import LINKS
 from app.publico import cep as consulta_cep
 from app.publico.config import get_publico_settings
 from app.publico.documentos import EXTENSAO_DO_MIME, caminho_da_chave
-from app.publico.pedido import Bancario, novo_token
+from app.publico.pedido import Bancario, campo_complemento, novo_token
 from app.robos.previa import previa_para
 
 _interno = exige_papel("gestor", "administrativo", "comercial")
@@ -136,6 +136,30 @@ def editar_pedido(id: UUID, dados: s.EditarPedido, db: DbDep) -> s.PedidoEditado
 def editar_bancarios(id: UUID, dados: Bancario, db: DbDep) -> s.PedidoEditado:
     """Spec 017m: substitui os bancários inteiros (conta completa ou PIX completo)."""
     return _editar(db, "cadastro_editar_bancarios", id, dados.model_dump())
+
+
+@router.get("/pedidos/{id}/socios", dependencies=[Depends(_edita_par)], responses={404: {}})
+def ler_socios(id: UUID, db: DbDep) -> list[s.Socio]:
+    """Spec 026: sócios completos para o diálogo de edição; cada leitura vai à auditoria."""
+    with erros_cadastro():
+        linhas = (
+            db.execute(text("SELECT * FROM cadastro_ler_socios(:id)"), {"id": id}).mappings().all()
+        )
+    return [s.Socio.model_validate(linha) for linha in linhas]
+
+
+@router.put(
+    "/pedidos/{id}/complemento",
+    dependencies=[Depends(_edita_par)],
+    responses={404: {}, 409: {}, 422: {}},
+)
+def editar_complemento(id: UUID, dados: s.EditarComplemento, db: DbDep) -> s.PedidoEditado:
+    """Spec 026: substitui sócios e perguntas e corrige os dados da Receita."""
+    if campo := campo_complemento(dados, capital=dados.capital_social):
+        raise HTTPException(422, detail={"campo": campo})
+    return _editar(
+        db, "cadastro_editar_complemento", id, dados.model_dump(mode="json", exclude_unset=False)
+    )
 
 
 @router.get(

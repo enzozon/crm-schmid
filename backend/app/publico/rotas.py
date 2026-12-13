@@ -32,11 +32,13 @@ from app.publico.db import sessao_publico
 from app.publico.pedido import (
     DOCUMENTOS_REMOVIDOS,
     Aceite,
+    CompletarDados,
     CompletarEntrada,
     CompletarLer,
     CompletarValido,
     PedidoCriado,
     PedidoEntrada,
+    campo_complemento,
     campo_invalido,
     hash_token,
     novo_token,
@@ -45,8 +47,9 @@ from app.publico.pedido import (
 from app.publico.seguranca import Limite, exigir, ip_publico, validar_turnstile
 
 # aplicado no main, antes do parser (CorpoPequenoNoPublico); o pedido completo com as 13
-# seguradoras e a Ciência de cada uma passa de 2 KB (spec 017f); o Caddy corta em 16 KB
-CORPO_MAXIMO = 8192
+# seguradoras e a Ciência de cada uma passa de 2 KB (spec 017f); com 10 sócios passa de 8 KB
+# (spec 026). O Caddy corta em 16 KB.
+CORPO_MAXIMO = 16384
 # fora do corte de CORPO_MAXIMO no main: lê o corpo em streaming com o próprio limite (017g)
 ROTAS_STREAMING = frozenset({"/publico/documentos"})
 MINUTO = 60.0
@@ -244,12 +247,24 @@ def criar_pedido(request: Request, db: SessaoPublico, pedido: PedidoEntrada) -> 
     campos, _documentos = uniao(linhas, pedido.seguradoras)
     if campo := campo_invalido(pedido, campos):
         raise HTTPException(422, detail={"campo": campo})
+    # spec 026, regra 2: Receita do cache da etapa 1 (ou consulta nova); sem dado = nulo
+    receita = consulta_cnpj.receita_do_pedido(pedido.cnpj)
+    capital = receita.capital_social if receita else None
+    if campo := campo_complemento(pedido, cnpj=pedido.cnpj, capital=capital):
+        raise HTTPException(422, detail={"campo": campo})
     _conferir_aceite(pedido.aceite, linhas)
     # a função grava esta versão só se ainda for a vigente (mesmo snapshot da validação)
     escolhidas = set(pedido.seguradoras)
     versoes = {str(r["seguradora"]): r["versao"] for r in linhas if r["seguradora"] in escolhidas}
     # spec 020, regra 7: o token do rascunho só vincula; nunca entra no jsonb do pedido
-    dados = pedido.model_dump(exclude={"rascunho_token"}) | {"requisitos_versao": versoes}
+    dados = pedido.model_dump(mode="json", exclude={"rascunho_token"}) | {
+        "requisitos_versao": versoes,
+        "data_fundacao": (
+            receita.data_abertura.isoformat() if receita and receita.data_abertura else None
+        ),
+        "capital_social": capital,
+        "nome_fantasia": (receita.nome_fantasia or receita.razao_social) if receita else None,
+    }
     if reg == "indisponivel":  # sem coluna própria: o selo "Autopreenchimento falhou" pede revisão
         dados["autopreenchimento_falhou"] = True
     rascunho_hash = hash_token(pedido.rascunho_token) if pedido.rascunho_token else None
@@ -267,14 +282,20 @@ def criar_pedido(request: Request, db: SessaoPublico, pedido: PedidoEntrada) -> 
 def ler_completar(request: Request, db: SessaoPublico, entrada: CompletarLer) -> CompletarValido:
     """Token no corpo (nunca no caminho nem na query): devolve validade e requisitos documentais."""
     exigir(LIMITES["completar_ler_ip"], ip_publico(request))
+    token_hash = hash_token(entrada.token)
     with erros_publico():
         linha = db.execute(
-            text("SELECT * FROM publico_completar_documentos(:h)"),
-            {"h": hash_token(entrada.token)},
+            text("SELECT * FROM publico_completar_documentos(:h)"), {"h": token_hash}
+        ).one()
+        socios = db.execute(
+            text("SELECT * FROM publico_completar_situacao(:h)"), {"h": token_hash}
         ).one()
     return CompletarValido(
         expira_em=linha.expira_em.date().isoformat(),
         documentos=[d for d in linha.documentos if d["tipo"] not in DOCUMENTOS_REMOVIDOS],
+        socios=socios.socios,
+        faltam_dados=socios.faltam_dados,
+        socios_susep=socios.socios_susep,
     )
 
 
@@ -296,6 +317,25 @@ def completar(request: Request, db: SessaoPublico, entrada: CompletarEntrada) ->
         db.commit()  # confirma a gravação antes de responder 204
 
 
+@router.post("/completar/dados", status_code=204, responses={403: {}, 413: {}, 422: {}})
+def completar_dados(request: Request, db: SessaoPublico, entrada: CompletarDados) -> None:
+    """Spec 026, regra 7: sócios e perguntas novas de pedido antigo, uma vez só (depois, só
+    a equipe corrige: 422 ja_preenchido). A soma das quotas o banco confere com o capital."""
+    ip = ip_publico(request)
+    exigir(LIMITES["completar_ip"], ip)
+    validar_turnstile(request, "completar", ip)
+    exigir(LIMITES["completar_global"], "*")
+    if campo := campo_complemento(entrada):
+        raise HTTPException(422, detail={"campo": campo})
+    dados = entrada.model_dump(mode="json", exclude={"token"})
+    with erros_publico():
+        db.execute(
+            text("SELECT publico_completar_dados(:h, CAST(:d AS jsonb))"),
+            {"h": hash_token(entrada.token), "d": json.dumps(dados)},
+        )
+        db.commit()
+
+
 _log = logging.getLogger(__name__)
 PRAZO_UPLOAD = 120.0
 CABECALHO_TOKEN = "x-completar-token"
@@ -315,12 +355,18 @@ def _preparar(db: Session, token_hash: bytes, tipo: str) -> str:
 
 
 def _registrar(
-    db: Session, token_hash: bytes, tipo: str, tenant: str, recebido: docs.Recebido
+    db: Session,
+    token_hash: bytes,
+    tipo: str,
+    tenant: str,
+    recebido: docs.Recebido,
+    socio: int | None = None,
 ) -> str:
     with erros_publico():
         id_ = db.execute(
-            text("SELECT publico_registrar_documento(:h, :t, :c, :m, :n, :s)"),
+            text("SELECT publico_registrar_documento(:h, :t, :c, :m, :n, :s, :o)"),
             {
+                "o": socio,
                 "h": token_hash,
                 "t": tipo,
                 "c": f"{tenant}/{recebido.nome}",
@@ -339,6 +385,7 @@ async def enviar_documento(
     db: SessaoPublico,
     tipo: Annotated[str, Query(pattern=r"^[a-z0-9_]{1,60}$")],
     extensao: Annotated[str, Query(pattern=r"^(pdf|jpg|jpeg|png)$")],
+    socio: Annotated[int | None, Query(ge=1, le=10)] = None,
 ) -> DocumentoEnviado:
     """Spec 017g: o arquivo é o corpo (sem multipart nem nome original), escopo pelo token do
     pedido. Recusa sem gravar nada: tamanho, tipo real, extensão disfarçada, cota, disco."""
@@ -370,7 +417,7 @@ async def enviar_documento(
         if recebido.tamanho == 0 or recebido.mime != docs.MIME_DA_EXTENSAO[extensao]:
             raise HTTPException(422, detail={"campo": "arquivo"})
         final = docs.publicar(recebido, tenant)
-        id_ = await run_in_threadpool(_registrar, db, token_hash, tipo, tenant, recebido)
+        id_ = await run_in_threadpool(_registrar, db, token_hash, tipo, tenant, recebido, socio)
     except docs.SemEspaco:
         final.unlink(missing_ok=True)
         raise HTTPException(503, detail="sem_espaco") from None

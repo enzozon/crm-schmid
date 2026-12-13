@@ -5,7 +5,8 @@ Operador (crm_owner, MIGRATION_DATABASE_URL). Idempotente:
    abandonado há 6 meses; robo_expurgar_execucoes(12): prévias e finalizações do robô de pedido
    cujo último par ficou final há 12 meses (spec 017j); funil_expurgar_leads(90): leads do
    funil sem retomada há 90 dias (spec 020, regra 11: não convertido apagado, convertido
-   anonimizado, link "continuar" vigente espera); commit;
+   anonimizado, link "continuar" vigente espera); cadastro_expurgar_socios(6, 12): sócios do
+   pedido abandonado ou com os pares finais há 12 meses (spec 026); commit;
 2. apaga os arquivos dessas linhas;
 3. reconcilia o disco: arquivo sem linha e resto da quarentena com mais de 1 hora saem.
 4. apaga os prints da prévia do robô com mais de 24 h (spec 024), mesmo com o worker parado.
@@ -46,6 +47,10 @@ def expurgar_tudo(engine: Engine, agora: float | None = None) -> tuple[int, int,
         session.execute(text("SELECT robo_expurgar_execucoes(:m)"), {"m": MESES_RETENCAO})
         leads = int(
             session.execute(text("SELECT funil_expurgar_leads(:d)"), {"d": DIAS_LEADS}).scalar_one()
+        )
+        session.execute(
+            text("SELECT cadastro_expurgar_socios(:a, :r)"),
+            {"a": MESES_ABANDONO, "r": MESES_RETENCAO},
         )
     for chave in chaves:
         caminho_da_chave(chave).unlink(missing_ok=True)

@@ -5,11 +5,15 @@ limites de tamanho, a obrigatoriedade pela matriz da seguradora e o D7 (ISS só 
 """
 
 import hashlib
+import re
 import secrets
 from collections.abc import Iterable, Mapping
-from typing import Annotated, Any
+from datetime import date
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+from app.corretores.schemas import cnpj_valido, cpf_valido
 
 Texto = Annotated[str, StringConstraints(max_length=200)]
 Codigo = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_-]{1,40}$")]
@@ -32,6 +36,13 @@ class Bancario(Fechado):
     agencia: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20)]
     conta: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=30)]
     digito: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=5)]
+    # spec 026: o Bradesco exige o dígito da agência para 001, 237 e 041
+    agencia_digito: (
+        Annotated[
+            str, StringConstraints(strip_whitespace=True, to_upper=True, pattern=r"^[0-9Xx]$")
+        ]
+        | None
+    ) = None
 
 
 class Aceite(Fechado):
@@ -41,7 +52,110 @@ class Aceite(Fechado):
     seguradoras_ciencia: Annotated[list[Codigo], Field(max_length=30)]
 
 
-class PedidoEntrada(Fechado):
+# --- spec 026: sócios e perguntas novas (o banco valida tudo de novo) ---
+Obrigatorio = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+Curto = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20)]
+Uf = Annotated[
+    str, StringConstraints(strip_whitespace=True, to_upper=True, pattern=r"^[A-Za-z]{2}$")
+]
+Fone = Annotated[
+    str, StringConstraints(strip_whitespace=True, max_length=30, pattern=r"^\+?[0-9 ()-]+$")
+]
+Cnpj = Annotated[str, StringConstraints(pattern=r"^\d{14}$")]
+TipoSocio = Literal["sem_susep", "com_susep", "responsavel_tecnico"]
+
+
+class SocioEntrada(Fechado):
+    tipo: TipoSocio
+    responsavel: bool
+    cpf: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[0-9. -]{11,20}$")]
+    nome: Obrigatorio
+    nascimento: date
+    rg: Curto
+    rg_orgao: Curto
+    rg_uf: Uf
+    rg_emissao: date
+    quota: Annotated[float, Field(ge=0, lt=1e13, allow_inf_nan=False)]
+    celular: Fone
+    telefone_fixo: Fone | None = None
+    email: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, max_length=200, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+        ),
+    ]
+    cep: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[0-9.-]{8,10}$")]
+    logradouro: Obrigatorio
+    numero: Curto
+    complemento: Texto | None = None
+    bairro: Obrigatorio
+    cidade: Obrigatorio
+    uf: Uf
+    susep: Annotated[str, StringConstraints(strip_whitespace=True, max_length=30)] | None = None
+
+
+class Complemento(Fechado):
+    """Perguntas novas e sócios: obrigatórios no pedido novo e no link "completar"."""
+
+    socios: Annotated[list[SocioEntrada], Field(min_length=1, max_length=10)]
+    retem_inss: bool
+    retem_inss_seguradora: Texto | None = None
+    retem_inss_cnpj: Cnpj | None = None
+    outra_corretora: bool
+    outras_corretoras_cnpj: Annotated[list[Cnpj], Field(max_length=3)] = []
+
+
+def _digitos(valor: str | None) -> str:
+    return re.sub(r"\D", "", valor or "")
+
+
+def campo_complemento(
+    c: Complemento, *, cnpj: str | None = None, capital: float | None = None
+) -> str | None:
+    """Primeiro campo inválido das regras 3 a 5 da spec 026 (só o nome); None = ok."""
+    if c.retem_inss and not (c.retem_inss_seguradora or "").strip():
+        return "retem_inss_seguradora"
+    if c.retem_inss and not cnpj_valido(c.retem_inss_cnpj or ""):
+        return "retem_inss_cnpj"
+    lista = c.outras_corretoras_cnpj
+    if c.outra_corretora and (
+        not lista
+        or len(set(lista)) != len(lista)
+        or any(not cnpj_valido(x) or x == cnpj for x in lista)
+    ):
+        return "outras_corretoras_cnpj"
+    hoje = date.today()
+    cpfs: set[str] = set()
+    for i, s in enumerate(c.socios):
+        p = f"socios.{i}."
+        cpf = _digitos(s.cpf)
+        if len(cpf) != 11 or not cpf_valido(cpf) or cpf in cpfs:
+            return p + "cpf"
+        cpfs.add(cpf)
+        if not date(1900, 1, 1) <= s.nascimento < hoje:
+            return p + "nascimento"
+        if not s.nascimento <= s.rg_emissao <= hoje:
+            return p + "rg_emissao"
+        if s.quota == 0 and s.tipo != "responsavel_tecnico":
+            return p + "quota"
+        for nome in ("celular", "telefone_fixo"):
+            valor = getattr(s, nome)
+            if valor is not None and not 10 <= len(_digitos(valor)) <= 13:
+                return p + nome
+        if len(_digitos(s.cep)) != 8:
+            return p + "cep"
+        if s.tipo != "sem_susep" and not s.susep:
+            return p + "susep"
+    if all(s.tipo == "sem_susep" for s in c.socios):
+        return "socios"
+    if sum(s.responsavel for s in c.socios) != 1:
+        return "socios.responsavel"
+    if capital is not None and abs(round(sum(s.quota for s in c.socios), 2) - capital) > 0.005:
+        return "socios.quota"
+    return None
+
+
+class PedidoEntrada(Complemento):
     cnpj: Annotated[str, StringConstraints(pattern=r"^\d{14}$")]
     razao_social: Annotated[str, StringConstraints(min_length=1, max_length=200)]
     susep: Texto | None = None
@@ -93,10 +207,18 @@ class DocumentoExigido(BaseModel):
 
 
 class CompletarValido(BaseModel):
-    """Validade do link e documentos exigidos pelo pedido (regra 5)."""
+    """Validade do link e documentos exigidos pelo pedido (regra 5). Dos sócios, só a
+    contagem (spec 026): `faltam_dados` = pedido antigo, o link pede as perguntas novas."""
 
     expira_em: str
     documentos: list[DocumentoExigido]
+    socios: int
+    faltam_dados: bool
+    socios_susep: list[int]  # ordens dos sócios com SUSEP ou RT (pedem a habilitação)
+
+
+class CompletarDados(Complemento):
+    token: TokenCompletar
 
 
 # campos da matriz `requisitos.campos` que o formulário conhece; nome fora daqui é ignorado

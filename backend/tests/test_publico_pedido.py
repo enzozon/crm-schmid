@@ -94,6 +94,49 @@ def aceite(ciencia: list[str] | tuple[str, ...], **mudar: Any) -> dict[str, Any]
 CONTA = {"banco_codigo": "341", "agencia": "0001", "conta": "12345", "digito": "6"}
 
 
+def gerar_cpf(base: str) -> str:
+    """9 dígitos fictícios + os 2 verificadores."""
+    digitos = [int(c) for c in base]
+    for _ in range(2):
+        soma = sum(d * p for d, p in zip(digitos, range(len(digitos) + 1, 1, -1), strict=True))
+        digitos.append(soma * 10 % 11 % 10)
+    return "".join(map(str, digitos))
+
+
+def socio(n: int = 1, **mudar: Any) -> dict[str, Any]:
+    """Sócio fictício (spec 026); o 1º é o responsável com SUSEP."""
+    d: dict[str, Any] = {
+        "tipo": "com_susep" if n == 1 else "sem_susep",
+        "responsavel": n == 1,
+        "cpf": gerar_cpf(f"{n:03d}456789"),
+        "nome": f"Socio Ficticio {n}",
+        "nascimento": "1980-05-20",
+        "rg": f"{n}234567",
+        "rg_orgao": "SSP",
+        "rg_uf": "ES",
+        "rg_emissao": "2000-01-10",
+        "quota": 5000,
+        "celular": "27900000000",
+        "email": f"socio{n}@exemplo.com",
+        "cep": "29000000",
+        "logradouro": "Rua Ficticia",
+        "numero": "10",
+        "bairro": "Centro",
+        "cidade": "Cidade Ficticia",
+        "uf": "ES",
+        "susep": "SUSEP-PF-FICT" if n == 1 else None,
+    }
+    d.update(mudar)
+    return d
+
+
+COMPLEMENTO: dict[str, Any] = {
+    "socios": [socio(1), socio(2)],
+    "retem_inss": False,
+    "outra_corretora": False,
+}
+
+
 def pedido(
     cnpj: str = CNPJ, seguradoras: tuple[str, ...] = ("excelsior", "bradesco"), **mudar: Any
 ) -> dict[str, Any]:
@@ -111,6 +154,7 @@ def pedido(
         "seguradoras": list(seguradoras),
         "bancario": CONTA,
         "aceite": aceite(seguradoras),
+        **COMPLEMENTO,
     }
     d.update(mudar)
     return d
@@ -344,7 +388,12 @@ def test_completar_ler_validade_e_documentos(portal: TestClient, tenant: uuid.UU
     token = _criar(portal)
     r = portal.post("/publico/completar/ler", json={"token": token})
     assert r.status_code == 200
-    assert set(r.json()) == {"expira_em", "documentos"}
+    assert set(r.json()) == {"expira_em", "documentos", "socios", "faltam_dados", "socios_susep"}
+    assert (r.json()["socios"], r.json()["faltam_dados"], r.json()["socios_susep"]) == (
+        2,
+        False,
+        [1],
+    )
     assert r.headers["cache-control"] == "no-store"
     assert r.headers["referrer-policy"] == "no-referrer"
     errado = portal.post("/publico/completar/ler", json={"token": "A" * 43})
@@ -529,7 +578,7 @@ def test_privacidade_em_toda_resposta_do_publico(
         portal.post("/publico/completar/ler", json={"token": "curto"}),  # 422 do parser
         portal.post("/publico/completar/ler", json={"token": "A" * 43}),  # 422 do banco
         TestClient(app).post("/publico/completar/ler", json={"token": "A" * 43}),  # 403
-        portal.post("/publico/pedidos", content=b"x" * 9000),  # 413
+        portal.post("/publico/pedidos", content=b"x" * 17000),  # 413
         portal.get("/publico/nada"),  # 404
         portal.options(
             "/publico/pedidos",

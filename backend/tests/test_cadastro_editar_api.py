@@ -189,6 +189,7 @@ def test_bancarios_mascarados_troca_e_auditoria(
             "digito": "•••",
             "pix_tipo": "aleatoria",
             "pix_chave": "•••23",
+            "agencia_digito": None,
         }
         assert CONTA not in mascarado.text and PIX not in mascarado.text
         incompleto = cliente.put(

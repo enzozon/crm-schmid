@@ -141,6 +141,8 @@ def susep_ficticia(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
     monkeypatch.setattr(cnpj, "CACHE_SUSEP", tmp_path / "publico-susep")
     monkeypatch.setattr(cnpj, "situacao_susep", lambda _cnpj: ("FICT-1", "ATIVO"))
+    # spec 026: o pedido busca capital/fundação na Receita; nos testes, sem consulta de rede
+    monkeypatch.setattr(cnpj, "receita_do_pedido", lambda _cnpj: None)
 
 
 @pytest.fixture(autouse=True)
@@ -266,7 +268,7 @@ TABELAS_AUTH = (
     " cadastro_importacao_itens, cadastro_importacoes, pedido_documentos_legados, "
     "cadastro_lead_historico, cadastro_leads, funil_etapas_dia, "
     "orcamento_ia, extracoes_documento, auditoria_cadastro, eventos_portal, pedido_documentos,"
-    " pedido_historico,"
+    " pedido_socios, pedido_historico,"
     " pedido_seguradoras, pedido_dados_bancarios, pedido_aceites, pedidos_cadastro,"
     " seguradora_config_versoes, seguradora_config, portal_inquilino, "
     "auditoria_revisao, procedencia_campos, solicitacoes_inativacao, fila_revisao,"

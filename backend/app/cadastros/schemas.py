@@ -7,6 +7,7 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
+from app.publico.pedido import Complemento, SocioEntrada
 from app.robos.diagnostico import Diagnostico
 
 StatusCadastro = Literal[
@@ -126,6 +127,40 @@ class Documento(BaseModel):
     situacao: Literal["quarentena", "ok", "recusado"]
     excluir_em: datetime | None
     criado_em: datetime
+    socio_id: UUID | None = None
+
+
+class SocioResumo(BaseModel):
+    """Spec 026: o que o crm_app lê da tabela (sem CPF, RG, nascimento, contatos e endereço)."""
+
+    id: UUID
+    ordem: int
+    tipo: Literal["sem_susep", "com_susep", "responsavel_tecnico"]
+    responsavel: bool
+    nome: str
+    quota: Decimal
+    susep: str | None
+
+
+class Socio(SocioResumo):
+    """Leitura completa, só por cadastro_ler_socios (auditada)."""
+
+    cpf: str
+    nascimento: date
+    rg: str
+    rg_orgao: str
+    rg_uf: str
+    rg_emissao: date
+    celular: str
+    telefone_fixo: str | None
+    email: str
+    cep: str
+    logradouro: str
+    numero: str
+    complemento: str | None
+    bairro: str
+    cidade: str
+    uf: str
 
 
 class Pedido(BaseModel):
@@ -160,9 +195,19 @@ class Pedido(BaseModel):
     token_expira_em: datetime | None
     token_revogado_em: datetime | None
     criado_em: datetime
+    data_fundacao: date | None = None
+    capital_social: Decimal | None = None
+    nome_fantasia: str | None = None
+    retem_inss: bool | None = None
+    retem_inss_seguradora: str | None = None
+    retem_inss_cnpj: str | None = None
+    outra_corretora: bool | None = None
+    outras_corretoras_cnpj: list[str] = []
     pares: list[ParDetalhado]
     aceite: Aceite | None
     documentos: list[Documento] | None
+    # spec 026: None para o comercial (como aceite e documentos)
+    socios: list[SocioResumo] | None = None
 
 
 class Bancarios(BaseModel):
@@ -172,6 +217,7 @@ class Bancarios(BaseModel):
     digito: str | None
     pix_tipo: str | None
     pix_chave: str | None
+    agencia_digito: str | None = None
 
 
 class AlterarStatus(BaseModel):
@@ -653,6 +699,23 @@ class EditarPedido(BaseModel):
     inscricao_municipal: TextoEditavel = None
     simples: bool | None = None
     aliquota_iss: Annotated[float, Field(ge=0.01, le=5, allow_inf_nan=False)] | None = None
+
+
+class SocioEditado(SocioEntrada):
+    """Sem `id` = sócio novo; com `id`, mantém o sócio e os documentos dele."""
+
+    id: UUID | None = None
+
+
+class EditarComplemento(Complemento):
+    """Spec 026: a equipe substitui sócios e perguntas e corrige os dados da Receita."""
+
+    socios: Annotated[list[SocioEditado], Field(min_length=1, max_length=10)]  # type: ignore[assignment]
+    data_fundacao: date | None = None
+    capital_social: Annotated[float, Field(ge=0, lt=1e13, allow_inf_nan=False)] | None = None
+    nome_fantasia: (
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] | None
+    ) = None
 
 
 class PedidoEditado(BaseModel):

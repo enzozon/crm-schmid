@@ -488,3 +488,13 @@ def consultar(cnpj: str) -> CnpjSaida | None:
             if len(_cache) > LIMITE_CACHE:
                 _cache.popitem(last=False)
     return saida
+
+
+def receita_do_pedido(cnpj: str) -> CnpjSaida | None:
+    """Spec 026: data de abertura, capital e fantasia do pedido, da mesma consulta do portal
+    (o cache de 24 h da etapa 1). Falha, sem vaga ou sem dado = None (o pedido segue)."""
+    try:
+        saida = consultar(cnpj)
+    except Exception:  # sem log: a exceção pode trazer o CNPJ
+        return None
+    return saida if saida is not None and saida.receita == "ok" else None
