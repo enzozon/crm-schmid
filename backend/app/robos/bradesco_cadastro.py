@@ -40,6 +40,7 @@ import unicodedata
 import uuid
 from collections import Counter
 from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from datetime import time as hora_do_dia
@@ -102,7 +103,9 @@ SONDAGEM_INTERVALO_S = 120.0
 SONDAGEM_RECONCILIACAO_MIN = (5, 30)
 ATRASO_TECLA_MS = 40
 VIEWPORT = {"width": 1280, "height": 900}
-MAX_SOCIOS = 15  # prints: documento, sucursal, empresa, banco_atuacao, sócios, final, falha <= 20
+# prints: documento, sucursal, empresa, banco_atuacao, um por sócio, final e falha = 6 + sócios
+MAX_PRINTS = 20
+MAX_SOCIOS = MAX_PRINTS - 6  # 14
 
 # rede (regra 8): trechos do caminho, sem o host (o BFF fica em outro host)
 HOSTS_BFF = ("susc.bradescoseguros.com.br",)
@@ -782,6 +785,35 @@ def gravar_diagnostico(
         )
 
 
+# --- lease (regra 13) ---
+
+# O pior caso (15 esperas de sócio, anexos, retentativas) passa de qualquer teto fixo: a lease é
+# renovada a cada passo pelo worker que a detém; quem a perdeu para na hora (sem clicar).
+_RENOVAR: ContextVar[Callable[[], None] | None] = ContextVar("bradesco_renovar", default=None)
+
+
+def renovar() -> None:
+    f = _RENOVAR.get()
+    if f is not None:
+        f()
+
+
+def _renovador(engine: Engine, execucao_id: uuid.UUID, dono: uuid.UUID, segundos: int) -> Any:
+    def f() -> None:
+        with Session(engine) as s, s.begin():
+            ok = s.execute(
+                text(
+                    "UPDATE robo_execucoes SET trava_ate = now() + make_interval(secs => :s)"
+                    " WHERE id = :id AND trava_dono = :dono AND situacao = 'rodando' RETURNING 1"
+                ),
+                {"s": segundos, "id": execucao_id, "dono": dono},
+            ).first()
+        if ok is None:
+            raise base.Parada("abortada", "lease_perdida")
+
+    return f
+
+
 # --- rede ---
 
 
@@ -1260,20 +1292,26 @@ def _botao_painel(page: Page, rede: Rede, rotulo: str) -> None:
     _esperar(page, rede, "(p) => !document.querySelector(p)", ESPERA_LOCAL_MS, "seletor", PAINEL)
 
 
-def preencher_formulario(page: Page, rede: Rede, v: Valores, fotografar: bool) -> Previa:
+def preencher_formulario(
+    page: Page, rede: Rede, v: Valores, fotografar: bool, socios: bool = True
+) -> Previa:
     """Passos 5 a 9: o formulário inteiro, cada sócio preenchido e cancelado; para antes de
-    "Validar" (confere só o texto do botão). Devolve a prévia lida da página."""
+    "Validar" (confere só o texto do botão). Devolve a prévia lida da página. No finalizar
+    (socios=False) os sócios ficam para salvar_socios, que os preenche uma vez só."""
     preencher_empresa(page, rede, v)
+    renovar()
     if fotografar:
         page.locator("#nome").scroll_into_view_if_needed()
         base.guardar_print("empresa", page.screenshot())
     preencher_banco_atuacao(page, rede, v)
+    renovar()
     if fotografar:
         page.locator("select#banco").scroll_into_view_if_needed()
         base.guardar_print("banco_atuacao", page.screenshot())
-    socios: Previa = []
-    for n, s in enumerate(v["socios"], start=1):
-        socios += preencher_socio(page, rede, s, n)
+    lidos: Previa = []
+    for n, s in enumerate(v["socios"] if socios else [], start=1):
+        renovar()
+        lidos += preencher_socio(page, rede, s, n)
         if fotografar:
             page.locator(PAINEL).scroll_into_view_if_needed()
             base.guardar_print(f"socio_{n}", page.screenshot())
@@ -1286,12 +1324,13 @@ def preencher_formulario(page: Page, rede: Rede, v: Valores, fotografar: bool) -
     if fotografar:
         base.guardar_print("final", page.screenshot())
     empresa = ler_empresa(page)
-    return empresa[:-1] + socios + empresa[-1:]
+    return empresa[:-1] + lidos + empresa[-1:]
 
 
 def ir_ao_formulario(page: Page, rede: Rede, url: str, v: Valores) -> Previa:
     """Passos 1 a 4: até o formulário; devolve os itens de documento e sucursal da prévia."""
     abrir_e_documento(page, rede, url, v["cnpj"])
+    renovar()
     previa = [
         {"etapa": "documento", "campo": "tipo_pessoa", "valor": "Jurídica"},
         {"etapa": "documento", "campo": "cnpj", "valor": page.input_value(CNPJ)},
@@ -1354,6 +1393,7 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
         total = len(ESPERAS_RETENTATIVA) + 1
         receita = 0
         for n in range(1, total + 1):
+            renovar()
             try:
                 return tentar(valores, n, ultima=n == total)
             except (base.Parada, PlaywrightError) as erro:
@@ -1412,6 +1452,7 @@ def preparar_um(
     prints: list[str] = []
     tempos: list[dict[str, Any]] = []
     marca = base._EXECUCAO.set(execucao.id)
+    marca_renovar = _RENOVAR.set(_renovador(engine, execucao.id, dono, LEASE_PREPARAR_SEGUNDOS))
     marca_falhas = base._FALHAS.set(falhas)
     marca_prints = base._PRINTS.set(prints)
     marca_tempos = base._TEMPOS.set(tempos)
@@ -1438,6 +1479,7 @@ def preparar_um(
         situacao, motivo = "revisao_manual", "tela"
     finally:
         base._EXECUCAO.reset(marca)
+        _RENOVAR.reset(marca_renovar)
         base._FALHAS.reset(marca_falhas)
         base._PRINTS.reset(marca_prints)
         base._TEMPOS.reset(marca_tempos)
@@ -1479,23 +1521,26 @@ class Envio:
 
     subiu_anexo: bool = False
     intencao: bool = False
+    protocolo: str | None = None  # lido depois do Salvar: vai ao diagnóstico se não gravar no par
 
 
 Conferir = Callable[[Previa], None]  # hash da prévia; Parada = não anexa / não salva
-Enviar = Callable[[Valores, list[Anexo], Conferir, Conferir, Envio], str]
+# valores, anexos, itens aprovados dos sócios, barreira 1, barreira 2, marcas
+Enviar = Callable[[Valores, list[Anexo], Previa, Conferir, Conferir, Envio], str]
 
 
 def anexar(page: Page, rede: Rede, anexo: Anexo, envio: Envio) -> None:
     """Seleciona o arquivo (sobe ao servidor na hora) e espera o 200 com zidP8 e o nome."""
+    renovar()
     entrada = page.locator(f"input#{anexo.tipo.entrada}[type=file], #{anexo.tipo.entrada} input")
     try:
         with page.expect_response(
             lambda r: UPLOAD in urlparse(r.url).path, timeout=ESPERA_ANEXO_MS
         ) as resposta:
+            envio.subiu_anexo = True  # antes: o upload pode sair mesmo se a chamada falhar
             entrada.first.set_input_files(
                 {"name": anexo.nome, "mimeType": anexo.mime, "buffer": anexo.dados}
             )
-            envio.subiu_anexo = True
         try:
             corpo = resposta.value.json()
         except (PlaywrightError, ValueError):
@@ -1517,16 +1562,31 @@ def anexar(page: Page, rede: Rede, anexo: Anexo, envio: Envio) -> None:
 
 
 LINHA_SOCIO_JS = """([lista, n]) => document.querySelectorAll(lista + ' tbody tr').length >= n"""
+# CPF como a lista mostra: inteiro, com máscara (*, x, •) ou só parte dos dígitos
+CPF_NA_LINHA = re.compile(r"[0-9*xX•.\-]{11,14}")
+
+
+def cpf_confere(linha: str, cpf: str) -> bool:
+    """O CPF da linha bate com o do sócio nos dígitos que a linha mostra (mínimo 3)."""
+    for trecho in CPF_NA_LINHA.findall(linha):
+        sinais = re.sub(r"[.\-]", "", trecho)
+        if len(sinais) != 11:
+            continue
+        visiveis = [(a, b) for a, b in zip(sinais, cpf, strict=True) if a.isdigit()]
+        if len(visiveis) >= 3 and all(a == b for a, b in visiveis):
+            return True
+    return False
 
 
 def salvar_socios(
-    page: Page, rede: Rede, v: Valores, aprovada: Previa, anexos: list[Anexo], envio: Envio
+    page: Page, rede: Rede, v: Valores, aprovados: Previa, anexos: list[Anexo], envio: Envio
 ) -> None:
-    """Regra 10.4: cada sócio de novo, conferido com a prévia aprovada, com os anexos dele;
-    "Salvar" do painel e a linha na "Lista de Sócios"."""
+    """Regra 10.4: cada sócio preenchido (uma vez só) e conferido com a prévia aprovada antes do
+    "Salvar" do painel, com os anexos dele; depois a linha na "Lista de Sócios"."""
     for n, s in enumerate(v["socios"], start=1):
+        renovar()
         lido = preencher_socio(page, rede, s, n)
-        if lido != [i for i in aprovada if i["etapa"] == f"socio_{n}"]:
+        if lido != [i for i in aprovados if i["etapa"] == f"socio_{n}"]:
             raise base.Parada("abortada", "hash_divergente")
         for anexo in (a for a in anexos if a.socio == n):
             anexar(page, rede, anexo, envio)
@@ -1536,8 +1596,9 @@ def salvar_socios(
         "(l) => [...document.querySelectorAll(l + ' tbody tr')].map(r => r.innerText)",
         LISTA_SOCIOS,
     )
+    # a lista pode mascarar o CPF: confere linha a linha, na ordem, pelos dígitos visíveis
     if len(linhas) != len(v["socios"]) or not all(
-        any(s["cpf"] in _digitos(linha) for linha in linhas) for s in v["socios"]
+        cpf_confere(linha, s["cpf"]) for linha, s in zip(linhas, v["socios"], strict=True)
     ):
         raise base.Parada("abortada", "hash_divergente")
 
@@ -1555,6 +1616,7 @@ PROTOCOLO_JS = """() => {
 
 def validar_e_salvar(page: Page, rede: Rede, liberar: Conferir) -> str:
     """Regra 10.5-10.8: "Validar", tela de validação ou modal, barreira 2, "Salvar", protocolo."""
+    renovar()  # a última antes da intenção: depois dela o robô não para mais
     botao = page.locator(BOTAO_FORM)
     if botao.inner_text().strip() != "Validar":
         raise base.Parada("abortada", "botao_inesperado")
@@ -1592,7 +1654,12 @@ def enviar_no_navegador(url: str, app_env: str) -> Enviar:
     host = urlparse(url).hostname
 
     def enviar(
-        v: Valores, anexos: list[Anexo], conferir: Conferir, liberar: Conferir, envio: Envio
+        v: Valores,
+        anexos: list[Anexo],
+        socios: Previa,
+        conferir: Conferir,
+        liberar: Conferir,
+        envio: Envio,
     ) -> str:
         with sync_playwright() as pw:
             navegador = pw.chromium.launch(headless=True)
@@ -1604,15 +1671,17 @@ def enviar_no_navegador(url: str, app_env: str) -> Enviar:
                 passo = "formulario"
                 try:
                     previa = ir_ao_formulario(page, rede, url, v)
-                    previa += preencher_formulario(page, rede, v, fotografar=False)
-                    aprovada = previa + [a.item() for a in anexos]
-                    conferir(aprovada)  # barreira 1: nada subiu ainda
+                    previa += preencher_formulario(page, rede, v, fotografar=False, socios=False)
+                    # barreira 1 (nada subiu ainda): a página relida + os sócios aprovados; cada
+                    # sócio é conferido com o aprovado antes do "Salvar" dele (salvar_socios)
+                    aprovada = previa[:-1] + socios + previa[-1:] + [a.item() for a in anexos]
+                    conferir(aprovada)
                     rede.upload = True
                     passo = "anexos"
                     for anexo in (a for a in anexos if a.socio is None):
                         anexar(page, rede, anexo, envio)
                     passo = "socios"
-                    salvar_socios(page, rede, v, aprovada, anexos, envio)
+                    salvar_socios(page, rede, v, socios, anexos, envio)
                     passo = "validar"
                     return validar_e_salvar(page, rede, liberar)
                 except (base.Parada, PlaywrightError) as erro:
@@ -1643,18 +1712,31 @@ def enviar_um(engine: Engine, enviar: Enviar, dono: uuid.UUID | None = None) -> 
     falhas: list[Falha] = []
     marca = base._FALHAS.set(falhas)
     marca_execucao = base._EXECUCAO.set(execucao.id)
+    marca_renovar = _RENOVAR.set(_renovador(engine, execucao.id, dono, LEASE_ENVIO_SEGUNDOS))
     envio = Envio()
     try:
         situacao, motivo = _enviar(engine, enviar, dono, execucao, envio)
     finally:
         base._FALHAS.reset(marca)
         base._EXECUCAO.reset(marca_execucao)
+        _RENOVAR.reset(marca_renovar)
     if situacao not in ("enviado", "lease_perdida"):
-        extra = {"anexos_orfaos": True} if envio.subiu_anexo and not envio.intencao else None
+        extra: dict[str, Any] = {}
+        if envio.subiu_anexo and not envio.intencao:
+            extra["anexos_orfaos"] = True
+        if envio.protocolo:
+            extra["protocolo_lido"] = envio.protocolo  # para a reconciliação humana
         if motivo not in CAUSAS and CATALOGO.get(f"{ROBO}.{motivo}") is None:
             base.diagnosticar_falhas(engine, execucao.id, falhas)
-        gravar_diagnostico(engine, execucao.id, motivo, extra)
+        gravar_diagnostico(engine, execucao.id, motivo, extra or None)
     return situacao
+
+
+def _situacao(engine: Engine, execucao_id: uuid.UUID) -> str | None:
+    with Session(engine) as s:
+        return s.execute(
+            text("SELECT situacao FROM robo_execucoes WHERE id = :id"), {"id": execucao_id}
+        ).scalar_one_or_none()
 
 
 def _enviar(
@@ -1694,7 +1776,7 @@ def _enviar(
         conferir_antes(snap, status)
         valores = montar_valores(snap)
         anexos = anexos_guardados(execucao.previa_execucao_id, aprovada)
-        protocolo = enviar(valores, anexos, conferir, liberar, envio)
+        protocolo = enviar(valores, anexos, socios_aprovados, conferir, liberar, envio)
     except Indeterminado as erro:
         return fin._indeterminado(engine, execucao, erro.motivo), erro.motivo
     except base.Parada as parada:
@@ -1710,12 +1792,22 @@ def _enviar(
             return fin._indeterminado(engine, execucao, "erro_pos_clique"), "erro_pos_clique"
         motivo = base._motivo_pagina(erro) if isinstance(erro, PlaywrightError) else "tela"
         return fin._fim_antes(engine, execucao, dono, "abortada", motivo), motivo
+    envio.protocolo = protocolo
     try:
         fin.concluir(engine, execucao, dono, protocolo)
     except Exception as erro:  # noqa: BLE001 — já enviado: nunca reenviar nem derrubar o worker
-        log.warning("robô bradesco_cadastro %s: envio sem registro (%s)", execucao.id,
-                    type(erro).__name__)  # fmt: skip
-        return "lease_perdida", None
+        # o protocolo vai no log (número da seguradora, sem dado pessoal) e no diagnóstico
+        log.warning("robô bradesco_cadastro %s: envio sem registro (%s); protocolo %s",
+                    execucao.id, type(erro).__name__, protocolo)  # fmt: skip
+        try:
+            fin.indeterminado(engine, execucao, "envio_sem_confirmacao")
+        except Exception as erro2:  # noqa: BLE001 — a lease pode já ter vencido (recuperar marca)
+            log.warning("robô bradesco_cadastro %s: indeterminado falhou (%s)", execucao.id,
+                        type(erro2).__name__)  # fmt: skip
+        return "envio_indeterminado", "envio_sem_confirmacao"
+    if _situacao(engine, execucao.id) != "enviado":
+        # o par mudou durante o envio (robo_concluir_finalizacao marca indeterminado sem protocolo)
+        return "envio_indeterminado", "status_mudou"
     shutil.rmtree(pasta_anexos(execucao.previa_execucao_id), ignore_errors=True)
     log.info("robô bradesco_cadastro %s: enviado", execucao.id)
     return "enviado", None
@@ -1873,7 +1965,8 @@ _PARA_RECONCILIAR = """
 def reconciliar(engine: Engine, sondar: Sondar, agora: datetime | None = None) -> int:
     """Regra 11: sondagem aos 5 e aos 30 min de um envio indeterminado. achado = o Bradesco
     mostra o CNPJ em andamento (ou já cadastrado); false = livre; null = falhou. A
-    reconciliação continua humana. Devolve quantas sondagens rodaram."""
+    reconciliação continua humana. No máximo uma sondagem por chamada (o worker espaça as
+    chamadas por SONDAGEM_INTERVALO_S); devolve 1 se sondou, 0 se nada estava devido."""
     with Session(engine) as s:
         pendentes = s.execute(
             text(_PARA_RECONCILIAR), {"max": len(SONDAGEM_RECONCILIACAO_MIN)}
@@ -1898,7 +1991,41 @@ def reconciliar(engine: Engine, sondar: Sondar, agora: datetime | None = None) -
         feitas += 1
         log.info("robô bradesco_cadastro %s: sondagem do envio indeterminado: %s", linha.id,
                  resultado)  # fmt: skip
+        break  # uma por volta: o site não recebe rajadas de consulta-doc
     return feitas
+
+
+@dataclass
+class Agenda:
+    """Regra 12 no worker: no máximo uma sondagem (reconciliação ou acompanhamento) a cada
+    SONDAGEM_INTERVALO_S; HTTP 429 para as sondagens até o dia seguinte."""
+
+    ultima: float = float("-inf")
+    parada_em: date | None = None
+
+    def rodar(
+        self,
+        engine: Engine,
+        sondar: Sondar,
+        relogio: float,
+        hoje: date,
+        agora: datetime | None = None,
+    ) -> str | None:
+        """O que rodou: 'reconciliacao', o resultado da sondagem, 'limite' (429) ou None."""
+        if self.parada_em == hoje or relogio - self.ultima < SONDAGEM_INTERVALO_S:
+            return None
+        try:
+            if reconciliar(engine, sondar, agora):
+                self.ultima = relogio
+                return "reconciliacao"
+            resultado = sondar_um(engine, sondar, agora)
+        except LimiteConsultas:
+            log.warning("robô bradesco_cadastro: 429 na sondagem; volta amanhã")
+            self.parada_em = hoje
+            return "limite"
+        if resultado is not None:
+            self.ultima = relogio
+        return resultado
 
 
 # --- canário (regra 15) ---
@@ -2024,8 +2151,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     engine = create_engine(sqlalchemy_url(settings.migration_database_url), hide_parameters=True)
     try:
-        ultima_batida = ultimo_canario = ultima_sondagem = float("-inf")
-        sondagem_parada_em: date | None = None
+        ultima_batida = ultimo_canario = float("-inf")
+        agenda = Agenda()
         while True:
             try:
                 if time.monotonic() - ultima_batida >= 60:
@@ -2039,17 +2166,7 @@ def main(argv: list[str] | None = None) -> int:
                     ultimo_canario = time.monotonic()
                 preparado = preparar_um(engine, preencher)
                 enviado = enviar_um(engine, enviar)
-                hoje = datetime.now(FUSO).date()
-                if (
-                    time.monotonic() - ultima_sondagem >= SONDAGEM_INTERVALO_S
-                    and sondagem_parada_em != hoje
-                ):
-                    try:
-                        if reconciliar(engine, sondar) or sondar_um(engine, sondar):
-                            ultima_sondagem = time.monotonic()
-                    except LimiteConsultas:
-                        log.warning("robô bradesco_cadastro: 429 na sondagem; volta amanhã")
-                        sondagem_parada_em = hoje
+                agenda.rodar(engine, sondar, time.monotonic(), datetime.now(FUSO).date())
             except Exception as erro:  # noqa: BLE001 — banco ou rede fora: espera e tenta de novo
                 log.warning("robô bradesco_cadastro: volta do laço falhou (%s)",
                             type(erro).__name__)  # fmt: skip

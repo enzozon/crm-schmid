@@ -1108,7 +1108,7 @@ CATALOGO_BRADESCO_CADASTRO = {
         "bradesco_cadastro",
         "dado",
         "Sócios demais",
-        "O pedido tem mais de 15 sócios; o robô fotografa no máximo 15.",
+        "O pedido tem mais de 14 sócios; o robô fotografa no máximo 14 (limite de 20 prints).",
         "Envie à mão.",
     ),
     "bradesco_cadastro.proposta_vazia": _item(
@@ -1353,6 +1353,14 @@ CATALOGO_BRADESCO_CADASTRO = {
         "Erro depois do envio",
         "O robô falhou depois de gravar a intenção de salvar.",
         "Confira com o Bradesco e reconcilie. O robô nunca reenvia.",
+    ),
+    "bradesco_cadastro.status_mudou": _item(
+        "bradesco_cadastro",
+        "tecnico",
+        "Par mudou durante o envio",
+        "O Salvar saiu, mas o status do par mudou durante o envio; o protocolo lido está no "
+        "diagnóstico.",
+        "Confira com o Bradesco e reconcilie com o protocolo. O robô nunca reenvia.",
     ),
     "bradesco_cadastro.sondagem_livre": _item(
         "bradesco_cadastro",

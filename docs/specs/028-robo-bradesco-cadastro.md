@@ -644,8 +644,10 @@ implementação ficam aqui. Tudo foi testado só com a página falsa local
   recusa com dados sem `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`, cancela a fila bradesco, corta os
   prints em 10 e devolve funções e `CHECK` da `0054`. O `robo_snapshot` da `0054` já traz sócios
   e `socio_id`: não mudou.
-- **Sócios:** o banco (026) limita `ordem` a 1..10, então `socios_demais` (> 15) só protege
-  contra mudança futura. O responsável técnico fica fora da soma das quotas e sem `#montanteS`.
+- **Sócios:** o limite passou a 14 (`MAX_SOCIOS = 20 prints − 6`: documento, sucursal, empresa,
+  banco_atuacao, final e falha, mais um por sócio; com 15 a revisão manual depois do print
+  `final` estouraria o `CHECK`). O banco (026) limita `ordem` a 1..10, então `socios_demais` só
+  protege contra mudança futura. O responsável técnico fica fora da soma das quotas e sem `#montanteS`.
   Telefone fixo do sócio fora de 10 dígitos é ignorado (opcional no site).
 - **Filial:** `filial_nao_suportada` é conferido no CNPJ do pedido (`0001`) antes de abrir o site.
 - **Prévia:** etapas `documento`, `sucursal`, `empresa`, `contato`, `endereco`, `banco`,
@@ -659,6 +661,29 @@ implementação ficam aqui. Tudo foi testado só com a página falsa local
   `trava_rede`. GET para outro host (fontes, CDN) é abortado em silêncio, sem `trava_rede`.
   No finalizar, `save-file/` só abre depois da barreira 1 e `cadastro/pj/` só depois da
   intenção gravada, e só uma vez.
+- **Revisão (13/12/2026):**
+  - Contexto com `service_workers="block"`: o tráfego de Service Worker não passa pelo
+    `context.route` e furaria a trava (teste com um SW malicioso na página falsa).
+  - Mensagens do site ("já possui cadastro", "cadastro em andamento", Receita, SUSEP, CEP) só
+    valem se aparecerem **depois** da ação: o robô conta as ocorrências antes do clique. O portal
+    em volta do app (FAQ) pode ter as mesmas frases; a página falsa tem uma FAQ com todas elas.
+  - "Avançar" é `form:has(#cnpj) button[type=submit]` (o portal tem outros forms).
+  - `save-file/` e `cadastro/pj/` só seguem para o host do site ou do BFF.
+  - Pré-voo de CORS: conferido em 13/12/2026 que o `context.route` do Chromium não recebe o
+    OPTIONS (o Playwright responde sozinho); a regra de OPTIONS na trava é só defensiva.
+  - No finalizar cada sócio é preenchido uma vez (em `salvar_socios`) e conferido com a prévia
+    aprovada antes do "Salvar" dele; a barreira 1 usa os sócios aprovados.
+  - Lease renovada a cada passo (`renovar()`, só pelo dono e só antes da intenção); perdeu =
+    para sem clicar (`lease_perdida`).
+  - Falha ao gravar o envio depois do Salvar: o par vai para `envio_indeterminado` e o protocolo
+    lido fica no log e em `diagnostico.protocolo_lido`.
+  - Reconciliação e sondagem: no máximo uma consulta por volta, a cada 120 s (`Agenda`).
+  - Lista de sócios: o CPF é conferido pelos dígitos que a linha mostra (máscara aceita, mínimo
+    3 dígitos), linha a linha na ordem.
+  - Fase automática da sondagem: `robo_bradesco_concluir_sondagem` (0055) faz a transição
+    `enviado → concluido` com a trava do CNPJ de `cadastro_mudar_status`, histórico `origem =
+    robo`, auditoria e a promoção para a carteira (`carteira_promover_pedido_como`, o corpo da
+    promoção sem sessão; `carteira_promover_pedido` virou o invólucro com a permissão).
 - **Barreira 2:** relê os campos da empresa na tela de validação (assume que os inputs continuam
   no DOM, desabilitados) e compara com a prévia aprovada.
 - **Visibilidade:** modal e campos são conferidos por `getClientRects()`, não `offsetParent`
@@ -666,8 +691,9 @@ implementação ficam aqui. Tudo foi testado só com a página falsa local
 - **Sondagem (regra 12):** guardada no par (`sondagem_resultado`: `em_andamento`,
   `ja_cadastrado`, `livre`, `falhou`), que é o que a spec chama de em análise/aprovado/encerrado.
   A fase automática é a flag `sondagem_conclui_sozinha` que o **gestor** liga depois dos 5 acertos
-  seguidos (não há contador automático). Na fase assistida, `ja_cadastrado` avisa
-  (`robo_avisos.motivo = cadastro_encontrado`) e o gestor conclui pela transição normal do par;
+  seguidos (não há contador automático); aí o robô conclui pela função da 0055 (acima). Na fase
+  assistida, `ja_cadastrado` avisa (`robo_avisos.motivo = cadastro_encontrado`) e o gestor
+  conclui pela transição normal do par;
   `livre` avisa (`cadastro_livre`). HTTP 429 para as sondagens do dia.
 - **Reconciliação (regra 11):** reusa `robo_execucoes.reconciliacao_busca` da MAPFRE:
   `achado = true` (em andamento ou cadastrado), `false` (livre), `null` (falhou).

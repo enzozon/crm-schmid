@@ -306,7 +306,7 @@
       const quota = $('#montanteS') ? Number(digitos($('#montanteS').value)) : 0;
       estado.socios.push({ cpf: digitos($('#cpfCnpjS').value), tipo, quota });
       $('#listaSocios tbody').innerHTML = estado.socios.map((s) =>
-        `<tr><td>${mascaraDoc(s.cpf)}</td><td>${TIPOS_SOCIO[s.tipo]}</td><td>${s.quota}</td></tr>`).join('');
+        `<tr><td>***.${s.cpf.slice(3, 6)}.${s.cpf.slice(6, 9)}-**</td><td>${TIPOS_SOCIO[s.tipo]}</td><td>${s.quota}</td></tr>`).join('');
       $('#painel').innerHTML = '';
     };
   }

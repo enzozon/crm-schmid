@@ -939,6 +939,163 @@ def test_reconciliacao_aos_5_e_30_minutos(
     assert status_par(owner_engine, disparado)[0] == "envio_indeterminado"
 
 
+def test_cpf_da_lista_de_socios_aceita_mascara() -> None:
+    cpf = "52998224725"
+    for linha in ("529.982.247-25", "***.982.247-** Com SUSEP", "xxx.982.247-xx", "529982247-25"):
+        assert robo.cpf_confere(linha, cpf), linha
+    for linha in ("***.982.248-** Com SUSEP", "***.***.***-25", "sem cpf", "111.444.777-35"):
+        assert not robo.cpf_confere(linha, cpf), linha
+
+
+def _indeterminar(owner_engine: Engine, gestor: Pessoa, par_id: str) -> None:
+    """Prepara (sem navegador), aprova e deixa o envio do par indeterminado."""
+    from app.robos import finalizar as fin
+
+    assert interno(gestor).post(f"/cadastros/pares/{par_id}/robo").status_code == 201
+    assert robo.preparar_um(owner_engine, stub) == "previa_pronta"
+    aprovar(owner_engine, gestor, par_id)
+    dono = uuid.uuid4()
+    final = fin.reivindicar(owner_engine, dono, 60, seguradora="bradesco")
+    assert final is not None and str(final.par_id) == par_id
+    fin.registrar_intencao(owner_engine, final, dono, final.aprovada_hash)
+    fin.indeterminado(owner_engine, final, "envio_sem_confirmacao")
+
+
+def test_reconciliacao_uma_sondagem_por_volta(
+    par: str, portal: TestClient, owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    # segundo par Bradesco, com os mesmos documentos (cópia das linhas, mesmos arquivos)
+    novo = portal.post(
+        "/publico/pedidos", json=pedido(cnpj="11444777000161", seguradoras=("bradesco",))
+    )
+    assert novo.status_code == 201, novo.text
+    pedido_update(owner_engine, **PEDIDO_EXTRA)
+    _owner(owner_engine, "UPDATE pedido_socios SET susep = :s WHERE ordem = 1", s=SUSEP_PF)
+    docs = _owner(
+        owner_engine,
+        "SELECT d.tenant_id, d.tipo, d.storage_chave, d.tamanho, d.sha256,"
+        " (SELECT n.id FROM pedido_socios n JOIN pedido_socios o ON o.ordem = n.ordem"
+        "   JOIN pedido_seguradoras s2 ON s2.pedido_id = n.pedido_id"
+        "  WHERE o.id = d.socio_id AND s2.cnpj = '11444777000161') AS socio,"
+        " (SELECT pedido_id FROM pedido_seguradoras WHERE cnpj = '11444777000161') AS pedido"
+        " FROM pedido_documentos d",
+    ).all()
+    for d in docs:
+        chave = f"{d.tenant_id}/{uuid.uuid4()}"
+        (raiz_uploads() / chave).write_bytes((raiz_uploads() / d.storage_chave).read_bytes())
+        _owner(
+            owner_engine,
+            "INSERT INTO pedido_documentos (tenant_id, pedido_id, tipo, storage_chave, mime,"
+            " tamanho, sha256, situacao, socio_id) VALUES (:t, :p, :tipo, :c, 'application/pdf',"
+            " :n, :h, 'ok', :s)",
+            t=d.tenant_id, p=d.pedido, tipo=d.tipo, c=chave, n=d.tamanho, h=d.sha256, s=d.socio,
+        )  # fmt: skip
+    _owner(owner_engine, "UPDATE pedido_seguradoras SET status = 'pronto_para_envio'")
+    segundo = str(
+        _owner(
+            owner_engine, "SELECT id FROM pedido_seguradoras WHERE cnpj = '11444777000161'"
+        ).scalar_one()
+    )
+    for par_id in (par, segundo):
+        _indeterminar(owner_engine, equipe["gestor"], par_id)
+    depois = _owner(owner_engine, "SELECT max(concluido_em) FROM robo_execucoes").scalar_one()
+    vistos: list[str] = []
+
+    def sondar(cnpj: str) -> str:
+        vistos.append(cnpj)
+        return "livre"
+
+    # os dois estão devidos, mas sai uma sondagem por chamada
+    assert robo.reconciliar(owner_engine, sondar, depois + _min(6)) == 1
+    assert len(vistos) == 1
+    assert robo.reconciliar(owner_engine, sondar, depois + _min(6)) == 1
+    assert sorted(vistos) == ["11222333000181", "11444777000161"]
+
+
+def test_agenda_intervalo_e_limite_do_dia(monkeypatch: pytest.MonkeyPatch) -> None:
+    chamadas: list[str] = []
+    respostas: list[Any] = ["livre", "livre", robo.LimiteConsultas(), "livre"]
+
+    def sondar_um(_engine: Any, _sondar: Any, _agora: Any = None) -> str:
+        chamadas.append("sondar")
+        r = respostas.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return str(r)
+
+    monkeypatch.setattr(robo, "reconciliar", lambda *_a, **_k: 0)
+    monkeypatch.setattr(robo, "sondar_um", sondar_um)
+    agenda, hoje, amanha = robo.Agenda(), date(2026, 12, 14), date(2026, 12, 15)
+    assert agenda.rodar(None, nunca_sonda, 0.0, hoje) == "livre"  # type: ignore[arg-type]
+    assert agenda.rodar(None, nunca_sonda, 119.0, hoje) is None  # type: ignore[arg-type]
+    assert agenda.rodar(None, nunca_sonda, 120.0, hoje) == "livre"  # type: ignore[arg-type]
+    assert agenda.rodar(None, nunca_sonda, 240.0, hoje) == "limite"  # type: ignore[arg-type]
+    assert agenda.rodar(None, nunca_sonda, 9_999.0, hoje) is None  # type: ignore[arg-type]
+    assert chamadas == ["sondar"] * 3  # 429: nada mais hoje
+    assert agenda.rodar(None, nunca_sonda, 10_000.0, amanha) == "livre"  # type: ignore[arg-type]
+
+
+def test_sondagem_respeita_a_hora_da_config(par: str, owner_engine: Engine) -> None:
+    _enviado(owner_engine)
+    config(owner_engine, sondagem_hora="14:00")
+    assert robo.sondar_um(owner_engine, nunca_sonda, DIA_UTIL_10H) is None
+    tarde = datetime(2026, 12, 14, 14, 5, tzinfo=FUSO)
+    assert robo.sondar_um(owner_engine, lambda _c: "em_andamento", tarde) == "em_andamento"
+
+
+def test_lease_renovada_entre_passos(disparado: str, owner_engine: Engine) -> None:
+    def trava() -> Any:
+        return _owner(owner_engine, "SELECT trava_ate - now() FROM robo_execucoes").scalar_one()
+
+    def renova(valores: robo.Valores) -> robo.Previa:
+        _owner(owner_engine, "UPDATE robo_execucoes SET trava_ate = now() + interval '5 s'")
+        robo.renovar()
+        assert trava().total_seconds() > robo.LEASE_PREPARAR_SEGUNDOS - 60
+        return stub(valores)
+
+    assert robo.preparar_um(owner_engine, renova) == "previa_pronta"
+
+
+def test_lease_perdida_para_sem_seguir(disparado: str, owner_engine: Engine) -> None:
+    def outro_pegou(_valores: robo.Valores) -> robo.Previa:
+        _owner(owner_engine, "UPDATE robo_execucoes SET trava_dono = gen_random_uuid()")
+        robo.renovar()
+        raise AssertionError("devia parar na renovação")
+
+    assert robo.preparar_um(owner_engine, outro_pegou) == "lease_perdida"
+
+
+def test_dois_workers_com_reentrega_dao_um_envio(
+    disparado: str, owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    from app.robos import finalizar as fin
+
+    assert robo.preparar_um(owner_engine, stub) == "previa_pronta"
+    aprovar(owner_engine, equipe["gestor"], disparado)
+    envios: list[str] = []
+
+    def segundo(*_args: Any) -> str:
+        envios.append("B")
+        return PROTOCOLO
+
+    # worker A pega, grava a intenção, "salva" e morre sem concluir
+    dono_a = uuid.uuid4()
+    final = fin.reivindicar(owner_engine, dono_a, 60, seguradora="bradesco")
+    assert final is not None
+    fin.registrar_intencao(owner_engine, final, dono_a, final.aprovada_hash)
+    envios.append("A")
+    # enquanto a lease de A vale, B não acha nada
+    assert robo.enviar_um(owner_engine, segundo) is None
+    # a lease de A vence: a reentrega vira envio indeterminado, nunca um segundo envio
+    _owner(owner_engine, "UPDATE robo_execucoes SET trava_ate = now() - interval '1 s'"
+           " WHERE etapa = 'finalizar'")  # fmt: skip
+    assert robo.enviar_um(owner_engine, segundo) is None
+    assert envios == ["A"]
+    exe = execucao(owner_engine, "finalizar")
+    assert (exe["situacao"], exe["motivo"]) == ("envio_indeterminado", "lease_vencida")
+    assert status_par(owner_engine, disparado)[0] == "envio_indeterminado"
+
+
 def _min(n: int) -> Any:
     from datetime import timedelta
 
@@ -1093,6 +1250,10 @@ def test_envio_feliz_sobe_anexos_valida_e_salva_uma_vez(
     assert enviar(owner_engine, falsa) == "enviado"
     assert enviar(owner_engine, falsa) is None
     assert len(falsa.envios) == 1 and falsa.chamadas.count("cadastro/pj") == 1
+    # cada sócio preenchido uma vez só no envio: Receita do CNPJ + 1 por sócio; SUSEP do CNPJ
+    # (passo 2 e formulário) + 1 do sócio com SUSEP
+    assert falsa.chamadas.count("consulta-rbrf") == 3
+    assert falsa.chamadas.count("consulta-susep") == 3
     exe = execucao(owner_engine, "finalizar")
     assert exe["protocolo_seguradora"] == PROTOCOLO and exe["intencao_clique_em"] is not None
     assert status_par(owner_engine, disparado) == ("enviado", PROTOCOLO)
@@ -1141,6 +1302,32 @@ def test_timeout_depois_do_salvar_fica_indeterminado(
     assert execucao(owner_engine, "finalizar")["motivo"] == "envio_sem_confirmacao"
     assert status_par(owner_engine, disparado)[0] == "envio_indeterminado"
     assert enviar(owner_engine, falsa) is None and len(falsa.envios) == 1
+
+
+@pytest.mark.navegador
+def test_falha_ao_gravar_o_envio_guarda_o_protocolo(
+    chromium: None,
+    disparado: str,
+    owner_engine: Engine,
+    falsa: Falsa,
+    equipe: dict[str, Pessoa],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.robos import finalizar as fin
+
+    assert preparar(owner_engine, falsa) == "previa_pronta"
+    aprovar(owner_engine, equipe["gestor"], disparado)
+
+    def banco_caiu(*_args: Any) -> None:
+        raise RuntimeError("banco fora")
+
+    monkeypatch.setattr(fin, "concluir", banco_caiu)
+    assert enviar(owner_engine, falsa) == "envio_indeterminado"
+    assert len(falsa.envios) == 1
+    exe = execucao(owner_engine, "finalizar")
+    assert exe["motivo"] == "envio_sem_confirmacao"
+    assert exe["diagnostico"]["protocolo_lido"] == PROTOCOLO
+    assert status_par(owner_engine, disparado)[0] == "envio_indeterminado"
 
 
 @pytest.mark.navegador
