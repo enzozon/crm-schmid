@@ -348,12 +348,13 @@ class ExtracaoIA(BaseModel):
 
 
 class CampoPrevia(BaseModel):
-    etapa: int
+    etapa: int | str = Field(description="Excelsior e MAPFRE: número; Suhai: seção da página")
     campo: str
     valor: str | bool | list[str]
     rotulo: str | None = Field(default=None, description="MAPFRE: coluna da ficha (etapa 3)")
     mime: str | None = Field(default=None, description="MAPFRE: tipo do anexo (etapa 4)")
     tamanho: int | None = Field(default=None, description="MAPFRE: bytes do anexo (etapa 4)")
+    nome: str | None = Field(default=None, description="Suhai: nome enviado do anexo")
 
 
 class ExecucaoRobo(BaseModel):

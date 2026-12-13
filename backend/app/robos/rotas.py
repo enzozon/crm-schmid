@@ -22,6 +22,7 @@ Estado = Literal["no_ar", "parado", "sem_dados", "com_erro"]
 LIMITES: dict[Robo, timedelta] = {
     "excelsior": timedelta(minutes=5),
     "mapfre": timedelta(minutes=5),
+    "suhai": timedelta(minutes=5),
     "bradesco": timedelta(hours=26),
     "canario": timedelta(hours=26),
     "backup": timedelta(hours=26),

@@ -5,7 +5,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 Tipo = Literal["tecnico", "dado", "bloqueio"]
-Robo = Literal["excelsior", "canario", "bradesco", "backup", "mapfre"]
+Robo = Literal["excelsior", "canario", "bradesco", "backup", "mapfre", "suhai"]
 
 
 class Orientacao(BaseModel):
@@ -643,3 +643,284 @@ CATALOGO_MAPFRE = {
     ),
 }
 CATALOGO.update(CATALOGO_MAPFRE)
+
+# robô Suhai (spec 027): chave suhai.<motivo>, como a MAPFRE
+CATALOGO_SUHAI = {
+    "suhai.sem_aceite": _item(
+        "suhai",
+        "bloqueio",
+        "Sem aceite",
+        "O pedido não tem aceite com a Ciência da Suhai.",
+        "Solicite o aceite da Ciência da Suhai e prepare de novo.",
+    ),
+    "suhai.status_invalido": _item(
+        "suhai",
+        "bloqueio",
+        "Status inválido",
+        'O par saiu de "Pronto para envio".',
+        "Confira a situação do par e prepare de novo se o cadastro estiver pronto.",
+    ),
+    "suhai.duplicado": _item(
+        "suhai",
+        "bloqueio",
+        "Pedido duplicado",
+        "O pedido está marcado como possível duplicado e ainda não foi revisado.",
+        "Revise a duplicidade do pedido antes de preparar.",
+    ),
+    "suhai.config_incompleta": _item(
+        "suhai",
+        "tecnico",
+        "Configuração incompleta",
+        'Falta "como_conheceu" (só "Assessoria"), "assessoria_nome" ou "assessoria_email" na '
+        "configuração da Suhai.",
+        "Complete os valores fixos da Suhai (gestor) e prepare de novo.",
+    ),
+    "suhai.faltam_dados_socios": _item(
+        "suhai",
+        "dado",
+        "Faltam dados do cadastro",
+        "O pedido não tem os dados novos do cadastro (sócio responsável com nome, CPF e e-mail, "
+        "data de fundação, retenção de INSS ou outra corretora na Suhai). O diagnóstico lista "
+        "os campos que faltam.",
+        "Complete o pedido no CRM (editar pedido) e prepare de novo.",
+    ),
+    "suhai.outras_corretoras_demais": _item(
+        "suhai",
+        "dado",
+        "Outras corretoras demais",
+        "O pedido tem mais de 3 CNPJs de outras corretoras; o formulário da Suhai aceita 3.",
+        "Deixe só os 3 CNPJs que importam no pedido e prepare de novo.",
+    ),
+    "suhai.celular_ausente": _item(
+        "suhai",
+        "dado",
+        "Celular ausente",
+        "Nem o WhatsApp nem o telefone do pedido têm 11 dígitos (DDD + celular); o formulário "
+        "da Suhai exige celular.",
+        "Corrija o celular da corretora no pedido e prepare de novo.",
+    ),
+    "suhai.numero_nao_numerico": _item(
+        "suhai",
+        "dado",
+        "Número do endereço com letras",
+        'O número do endereço tem letras (ex.: "S/N"); o formulário da Suhai só aceita números. '
+        "O robô nunca inventa um número.",
+        "Confira o número com a corretora; se não houver número, envie à mão pela prévia.",
+    ),
+    "suhai.digito_conta_x": _item(
+        "suhai",
+        "dado",
+        "Dígito da conta não numérico",
+        'O dígito da conta não é número (ex.: "X"); o formulário da Suhai só aceita números.',
+        "Confira o dígito com a corretora; se for X, envie à mão.",
+    ),
+    "suhai.documento_ausente": _item(
+        "suhai",
+        "dado",
+        "Documento ausente",
+        "Falta o RG e o CPF do sócio responsável, o contrato social, ou a declaração do Simples "
+        "(exigida para optante sediada na cidade de São Paulo).",
+        "Peça o documento à corretora, aprove-o e prepare de novo.",
+    ),
+    "suhai.documento_alterado": _item(
+        "suhai",
+        "dado",
+        "Documento alterado",
+        "O arquivo de um documento não confere com o tamanho ou o SHA-256 registrados no CRM.",
+        "Peça o documento de novo à corretora; não envie um arquivo que não confere.",
+    ),
+    "suhai.documento_invalido": _item(
+        "suhai",
+        "dado",
+        "CNPJ ou CPF recusado",
+        'O formulário da Suhai recusou um CNPJ ou CPF ("Invalid document ID").',
+        "Confira o CNPJ da corretora, o CPF do sócio responsável e o CNPJ da seguradora que "
+        "retém o INSS.",
+    ),
+    "suhai.banco_nao_listado": _item(
+        "suhai",
+        "dado",
+        "Banco fora da lista",
+        "O banco do pedido não está na lista de bancos do formulário da Suhai.",
+        "Confira o banco com a corretora; se estiver certo, envie à mão.",
+    ),
+    "suhai.assessoria_nao_listada": _item(
+        "suhai",
+        "tecnico",
+        "Assessoria fora da lista",
+        "O nome da assessoria da configuração não está na lista do formulário da Suhai.",
+        "Confira o nome exato (sem acento, caixa alta) na lista da Suhai e corrija a configuração.",
+    ),
+    "suhai.formulario_mudou": _item(
+        "suhai",
+        "tecnico",
+        "Formulário mudou",
+        "O formulário da Suhai mudou (campo, tipo, obrigatório, opção ou bandeira do telefone "
+        "diferente do esperado).",
+        "Rode o canário e peça a revisão do robô antes de preparar de novo.",
+    ),
+    "suhai.campo_nao_apareceu": _item(
+        "suhai",
+        "tecnico",
+        "Campo não apareceu",
+        "Um campo condicional do formulário não apareceu a tempo (em 3 tentativas).",
+        "Prepare de novo em alguns minutos; se repetir, rode o canário.",
+    ),
+    "suhai.dados_mudaram": _item(
+        "suhai",
+        "tecnico",
+        "Dados mudaram",
+        "O pedido mudou enquanto o robô preenchia o formulário.",
+        "Prepare de novo.",
+    ),
+    "suhai.upload_falhou": _item(
+        "suhai",
+        "tecnico",
+        "Anexo não subiu",
+        "Um anexo não apareceu na lista do campo do formulário; nada foi enviado. Os arquivos "
+        "que já subiram ficam órfãos no Pipefy.",
+        "Aprove de novo em alguns minutos ou envie à mão pela prévia.",
+    ),
+    "suhai.valor_divergente": _item(
+        "suhai",
+        "tecnico",
+        "Valor divergente",
+        "O que o formulário ia enviar não confere com a prévia aprovada; o robô barrou o envio.",
+        "Prepare de novo; se repetir, peça a revisão do robô.",
+    ),
+    "suhai.captcha_desafio": _item(
+        "suhai",
+        "tecnico",
+        "Captcha pediu desafio",
+        "O hCaptcha da Suhai abriu um desafio no envio. O robô nunca resolve captcha: nada foi "
+        "enviado.",
+        "Envie à mão pela prévia (mesma ordem da página) e registre o envio manual com observação.",
+    ),
+    "suhai.captcha_sem_resposta": _item(
+        "suhai",
+        "tecnico",
+        "Captcha sem resposta",
+        "O formulário não enviou nem pediu desafio em 30 s depois do clique. Nada foi enviado.",
+        "Envie à mão pela prévia e registre o envio manual com observação.",
+    ),
+    "suhai.envio_sem_confirmacao": _item(
+        "suhai",
+        "tecnico",
+        "Envio sem confirmação",
+        "O envio saiu, mas o formulário da Suhai não confirmou a tempo.",
+        "Confira com a Suhai se o cadastro chegou e reconcilie. O robô nunca reenvia.",
+    ),
+    "suhai.envio_recusado": _item(
+        "suhai",
+        "dado",
+        "Envio recusado",
+        "O formulário da Suhai respondeu com erro ao envio.",
+        "Confira com a Suhai se o cadastro chegou e reconcilie. O robô nunca reenvia.",
+    ),
+    "suhai.site_fora": _item(
+        "suhai",
+        "tecnico",
+        "Site fora",
+        "O formulário da Suhai não abriu ou não respondeu (em 3 tentativas).",
+        "Prepare de novo em alguns minutos.",
+    ),
+    "suhai.timeout": _item(
+        "suhai",
+        "tecnico",
+        "Site lento",
+        "O formulário da Suhai demorou demais para responder.",
+        "Prepare de novo em alguns minutos.",
+    ),
+    "suhai.seletor": _item(
+        "suhai",
+        "tecnico",
+        "Campo não encontrado",
+        "Um campo que o robô usa não apareceu no formulário da Suhai.",
+        "Rode o canário e peça a revisão do robô.",
+    ),
+    "suhai.tela": _item(
+        "suhai",
+        "tecnico",
+        "Falha na página",
+        "O robô parou numa situação não prevista do formulário.",
+        "Prepare de novo; se repetir, envie à mão pela prévia.",
+    ),
+    "suhai.hash_divergente": _item(
+        "suhai",
+        "bloqueio",
+        "Hash divergente",
+        "Os dados mudaram depois da prévia aprovada.",
+        "Prepare de novo e aprove a nova prévia.",
+    ),
+    "suhai.previa_expirada": _item(
+        "suhai",
+        "bloqueio",
+        "Prévia expirada",
+        "A prévia passou de 24 h.",
+        "Prepare de novo e aprove a nova prévia.",
+    ),
+    "suhai.envio_real_desligado": _item(
+        "suhai",
+        "bloqueio",
+        "Envio real desligado",
+        "O envio real da Suhai está desligado.",
+        "Confira com o gestor se o envio real está autorizado.",
+    ),
+    "suhai.canario_falhou": _item(
+        "suhai",
+        "bloqueio",
+        "Canário falhou",
+        "A verificação diária do formulário da Suhai falhou.",
+        "Siga pelo envio manual até o canário voltar.",
+    ),
+    "suhai.sem_aceite_seguradora": _item(
+        "suhai",
+        "bloqueio",
+        "Sem aceite",
+        "O pedido não tem aceite com a Ciência da Suhai.",
+        "Solicite o aceite da Ciência da Suhai.",
+    ),
+    "suhai.transicao_invalida": _item(
+        "suhai",
+        "bloqueio",
+        "Transição inválida",
+        'O par saiu de "Pronto para envio".',
+        "Confira a situação do par.",
+    ),
+    "suhai.lease_vencida": _item(
+        "suhai",
+        "tecnico",
+        "Robô parou no meio",
+        "O robô Suhai parou no meio da execução, antes de enviar.",
+        "Verifique se o serviço do robô Suhai está rodando e aprove de novo.",
+    ),
+    "suhai.lease_perdida": _item(
+        "suhai",
+        "tecnico",
+        "Robô perdeu a vez",
+        "Outro processo assumiu a execução antes do envio; nada foi enviado.",
+        "Verifique se há dois serviços do robô Suhai rodando.",
+    ),
+    "suhai.barreira_falhou": _item(
+        "suhai",
+        "tecnico",
+        "Barreira falhou",
+        "O banco não registrou a intenção de envio; o robô barrou o envio.",
+        "Aprove de novo em alguns minutos.",
+    ),
+    "suhai.tentativas": _item(
+        "suhai",
+        "tecnico",
+        "Tentativas esgotadas",
+        "O robô Suhai parou três vezes no meio do preparo.",
+        "Verifique se o serviço do robô Suhai está rodando antes de preparar de novo.",
+    ),
+    "suhai.erro_pos_clique": _item(
+        "suhai",
+        "tecnico",
+        "Erro depois do envio",
+        "O robô falhou depois de liberar o envio.",
+        "Confira com a Suhai se o cadastro chegou e reconcilie. O robô nunca reenvia.",
+    ),
+}
+CATALOGO.update(CATALOGO_SUHAI)

@@ -3091,8 +3091,11 @@ export interface components {
         };
         /** CampoPrevia */
         CampoPrevia: {
-            /** Etapa */
-            etapa: number;
+            /**
+             * Etapa
+             * @description Excelsior e MAPFRE: número; Suhai: seção da página
+             */
+            etapa: number | string;
             /** Campo */
             campo: string;
             /** Valor */
@@ -3112,6 +3115,11 @@ export interface components {
              * @description MAPFRE: bytes do anexo (etapa 4)
              */
             tamanho?: number | null;
+            /**
+             * Nome
+             * @description Suhai: nome enviado do anexo
+             */
+            nome?: string | null;
         };
         /** Canario */
         Canario: {
@@ -3168,7 +3176,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai";
             /**
              * Estado
              * @enum {string}
@@ -4409,7 +4417,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai";
             /**
              * Tipo
              * @enum {string}
@@ -4743,7 +4751,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai";
             /**
              * Tipo
              * @enum {string}
@@ -6026,7 +6034,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai";
             /**
              * Tipo
              * @enum {string}
@@ -11390,7 +11398,7 @@ export interface operations {
     erros_robos_erros_get: {
         parameters: {
             query?: {
-                robo?: ("excelsior" | "canario" | "bradesco" | "backup" | "mapfre") | null;
+                robo?: ("excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai") | null;
                 tipo?: ("tecnico" | "dado" | "bloqueio") | null;
                 dias?: number;
                 cursor?: string | null;

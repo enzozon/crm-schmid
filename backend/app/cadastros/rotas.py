@@ -1,5 +1,6 @@
 """Rotas internas de cadastro nas seguradoras, sob sessão e RLS."""
 
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
@@ -27,6 +28,7 @@ _interno = exige_papel("gestor", "administrativo", "comercial")
 InternoDep = Annotated[UsuarioAtual, Depends(_interno)]
 _edita_par = exige_papel("gestor", "administrativo")
 _gestor = exige_papel("gestor")
+EMAIL_SIMPLES = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 router = APIRouter(
     prefix="/cadastros",
     tags=["cadastros"],
@@ -266,6 +268,10 @@ def serializar_config(dados: dict[str, Any], campo: str) -> str:
 def salvar_config(
     seguradora: Annotated[str, Path(max_length=100)], dados: s.SalvarConfig, db: DbDep
 ) -> s.NovaVersao:
+    # spec 027, regra 4: o e-mail da assessoria vai no formulário da Suhai; vazio = não configurado
+    email = dados.valores_fixos.get("assessoria_email") if seguradora == "suhai" else None
+    if email not in (None, "") and not (isinstance(email, str) and EMAIL_SIMPLES.fullmatch(email)):
+        raise HTTPException(422, detail={"campo": "valores_fixos"})
     with erros_cadastro(campo="requisitos", config=True):
         versao = db.execute(
             text(

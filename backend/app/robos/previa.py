@@ -19,6 +19,9 @@ SENSIVEIS = frozenset(
     {"email", "telefone", "agencia", "conta", "digito", "pix_chave"}
     # MAPFRE (spec 025): dados de acesso da Hevelyn e o corpo do e-mail, que contém o CPF
     | {"acesso_cpf", "acesso_email", "acesso_telefone", "corpo"}
+    # Suhai (spec 027): celular da corretora, usuário master (sócio responsável) e o e-mail da
+    # assessoria, que é dos valores fixos (só o gestor vê a config)
+    | {"celular", "master_cpf", "master_email", "master_celular", "assessoria_email"}
 )
 # texto livre com vários dados (o corpo do e-mail): some inteiro, sem sobrar parte do valor
 INTEIROS = frozenset({"corpo"})
