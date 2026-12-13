@@ -111,7 +111,7 @@ Migração **0053** (`down_revision` 0052).
   `interno`). Ao fim confere composição e soma das quotas.
 - `publico_criar_pedido(jsonb, bytea, bytea)`: mesma assinatura da 0036 (`CREATE OR REPLACE`);
   depois de criar o pedido chama `cadastro_gravar_complemento(..., 'criar')`.
-- `publico_completar_situacao(bytea) → (socios int, faltam_dados bool)`: só contagem, nunca os
+- `publico_completar_situacao(bytea) → (socios int, faltam_dados bool, socios_susep int[])`: só contagem e as ordens dos sócios com SUSEP/RT, nunca os
   dados.
 - `publico_completar_dados(bytea, jsonb)`: token válido (mesma trava do complemento), pedido sem
   sócios (senão `DETAIL 'ja_preenchido'`); exige `socios`, `retem_inss` e `outra_corretora`;
@@ -136,7 +136,7 @@ Migração **0053** (`down_revision` 0052).
 | Método | Rota | Permissão | Request | Response | Erros |
 |---|---|---|---|---|---|
 | POST | `/publico/pedidos` | como hoje | `PedidoEntrada` + `socios[]`, `retem_inss`, `retem_inss_seguradora`, `retem_inss_cnpj`, `outra_corretora`, `outras_corretoras_cnpj[]` | 201 `{protocolo, token}` | 422 `{campo}` |
-| POST | `/publico/completar/ler` | token | `{token}` | `{expira_em, documentos[], socios, faltam_dados}` | 422 `token` |
+| POST | `/publico/completar/ler` | token | `{token}` | `{expira_em, documentos[], socios, faltam_dados, socios_susep[]}` | 422 `token` |
 | POST | `/publico/completar/dados` | token + Turnstile `completar` | `{token, socios[], retem_inss, …}` | 204 | 403, 422 (`ja_preenchido`, campos), 429 |
 | POST | `/publico/documentos?tipo=&extensao=&socio=` | token + Turnstile | arquivo | 201 `{id}` | 422 `socio`, `cota` |
 | GET | `/cadastros/pedidos/{id}` | interno | — | `Pedido` + campos novos; `socios` (resumo sem CPF/RG/nascimento) só para gestor/adm | 404 |
@@ -257,3 +257,12 @@ completos não cabem em 8 KB.
   ele todo envio do Bradesco pararia) e `agencia_digito` opcional nos bancários.
 - **Prévia pronta do robô:** `robo_snapshot` usa `to_jsonb` do pedido e dos bancários; as colunas
   novas mudam o hash, e uma prévia pronta antes do deploy precisa ser preparada de novo.
+
+- **`socios_susep` no link completar:** a leitura do link devolve as ordens dos sócios com SUSEP
+  ou RT (sem nome nem CPF), para o portal mostrar a vaga da habilitação SUSEP só desses sócios.
+- **Sócio `sem_susep` com SUSEP preenchida:** a SUSEP é descartada (fica nula), não é erro.
+- **Portal:** as regras dos sócios rodam na etapa 3 e no envio do link completar; o servidor
+  confere tudo de novo. O dígito da agência é opcional em todos os bancos; para 001, 237 e 041
+  o portal avisa que o Bradesco pede.
+- **Schema `SocioCompleto`** na leitura auditada do CRM, para não mudar o nome do `Socio` da
+  consulta de CNPJ no OpenAPI.
