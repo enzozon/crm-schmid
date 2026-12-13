@@ -49,7 +49,7 @@ from urllib.parse import urljoin, urlparse
 from zoneinfo import ZoneInfo
 
 from playwright.sync_api import Error as PlaywrightError
-from playwright.sync_api import Page, Route, sync_playwright
+from playwright.sync_api import Locator, Page, Route, sync_playwright
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session
@@ -118,7 +118,7 @@ BUNDLE = re.compile(r"main\.[0-9a-zA-Z]+\.js")
 
 # seletores do mapa (spec 028), lidos do bundle; a calibração confirma na tela
 CNPJ = "#cnpj"
-AVANCAR = "button[type=submit]"
+AVANCAR = "form:has(#cnpj) button[type=submit]"  # o portal tem outros forms
 CLIQUE_AQUI = "button.bs-button"
 SEGMENTO = "input[name=flagFiltraSegmento]"
 LISTA_SUCURSAL = "#listSucursal"
@@ -810,16 +810,18 @@ class Rede:
         if any(p in caminho for p in PROIBIDOS):
             return "barrar"
         if UPLOAD in caminho:
-            return "seguir" if self.upload and metodo == "POST" else "barrar"
+            return "seguir" if self.upload and metodo == "POST" and host_ok else "barrar"
         if ENVIO in caminho:
-            if self.envio and self.envios == 0 and metodo == "POST":
+            if self.envio and self.envios == 0 and metodo == "POST" and host_ok:
                 self.envios += 1
                 return "seguir"
             return "barrar"
         if metodo in ("GET", "HEAD"):
             return "seguir" if host_ok else "abortar"
         if metodo == "OPTIONS" and host_ok:
-            return "seguir"  # pré-voo de CORS para o BFF: não muda nada
+            # pré-voo de CORS para o BFF: não muda nada. No Chromium o context.route nem recebe o
+            # pré-voo (o Playwright responde sozinho; conferido em 13/12/2026)
+            return "seguir"
         if metodo == "POST" and host_ok and any(p in caminho for p in LEITURAS_POST):
             return "seguir"
         return "barrar"
@@ -898,21 +900,46 @@ def _marcar(page: Page, seletor: str) -> None:
     entrada.check(force=True)
 
 
-TEXTO_JS = "() => document.body.innerText.toLowerCase()"
-PASSO2_JS = """() => {
+# Mensagens do site: o portal (FAQ, rodapé) pode ter as mesmas frases. Só vale a frase que
+# aparece DEPOIS da ação: conta antes do clique e exige mais ocorrências depois.
+FRASES_PASSO2 = {
+    "falha na autenticação de dados": "receita_nao_localizada",
+    "susep inválida": "susep_invalida",
+    "susep indisponível": "susep_indisponivel",
+}
+FRASES_DOC = {
+    "cadastro em andamento": "cadastro_em_andamento",
+    "já possui cadastro": "ja_cadastrado",
+}
+CONTAGEM_JS = """(frases) => {
   const t = document.body.innerText.toLowerCase();
-  if (t.includes('falha na autenticação de dados')) return 'receita_nao_localizada';
-  if (t.includes('susep inválida')) return 'susep_invalida';
-  if (t.includes('susep indisponível')) return 'susep_indisponivel';
-  const b = document.querySelector('button[type=submit]');
+  return frases.map(f => t.split(f).length - 1);
+}"""
+_NOVA_FRASE = """
+  const t = document.body.innerText.toLowerCase();
+  const i = frases.findIndex((f, k) => t.split(f).length - 1 > antes[k]);
+  if (i >= 0) return codigos[i];"""
+PASSO2_JS = (
+    "([frases, codigos, antes, botao]) => {"
+    + _NOVA_FRASE
+    + """
+  const b = document.querySelector(botao);
   return b && !b.disabled ? 'ok' : null;
 }"""
-CONSULTA_DOC_JS = """(rota) => {
-  const t = document.body.innerText.toLowerCase();
-  if (t.includes('cadastro em andamento')) return 'cadastro_em_andamento';
-  if (t.includes('já possui cadastro')) return 'ja_cadastrado';
+)
+CONSULTA_DOC_JS = (
+    "([frases, codigos, antes, rota]) => {"
+    + _NOVA_FRASE
+    + """
   return location.hash.startsWith(rota) ? 'ok' : null;
 }"""
+)
+
+
+def _contagem(page: Page, frases: dict[str, str]) -> list[int]:
+    return list(page.evaluate(CONTAGEM_JS, list(frases)))
+
+
 LER_JS = """([sel, modo]) => {
   if (modo === 'produtos') return [...document.querySelectorAll('mat-checkbox[formcontrolname]')]
       .filter(m => m.getAttribute('formcontrolname').startsWith('produto')
@@ -987,15 +1014,21 @@ def abrir_e_documento(page: Page, rede: Rede, url: str, cnpj: str) -> None:
         CNPJ,
     )
     page.locator("mat-radio-button").filter(has_text="Jurídica").first.click()
+    antes = _contagem(page, FRASES_PASSO2)
     _digitar(page, CNPJ, cnpj, tab=True)
-    desfecho = _esperar(page, rede, PASSO2_JS, ESPERA_DOCUMENTO_MS)
+    arg = [list(FRASES_PASSO2), list(FRASES_PASSO2.values()), antes, AVANCAR]
+    desfecho = _esperar(page, rede, PASSO2_JS, ESPERA_DOCUMENTO_MS, arg=arg)
     if desfecho != "ok":
         raise base.Parada("revisao_manual", desfecho)
 
 
-def avancar(page: Page, rede: Rede, rota: str) -> None:
-    """Passo 3 (e o "Continuar" da sucursal): consulta-doc e a rota seguinte, ou o bloqueio."""
-    desfecho = _esperar(page, rede, CONSULTA_DOC_JS, ESPERA_CONSULTA_DOC_MS, arg=rota)
+def avancar(page: Page, rede: Rede, rota: str, botao: Locator) -> None:
+    """Passo 3 (e o "Continuar" da sucursal): clica, espera consulta-doc e a rota seguinte, ou a
+    mensagem de bloqueio que apareceu depois do clique."""
+    antes = _contagem(page, FRASES_DOC)
+    botao.click()
+    arg = [list(FRASES_DOC), list(FRASES_DOC.values()), antes, rota]
+    desfecho = _esperar(page, rede, CONSULTA_DOC_JS, ESPERA_CONSULTA_DOC_MS, arg=arg)
     if desfecho != "ok":
         raise base.Parada("bloqueado", desfecho)
 
@@ -1004,8 +1037,7 @@ def clicar_avancar(page: Page, rede: Rede) -> None:
     botao = page.locator(AVANCAR)
     if botao.inner_text().strip() != "Avançar":
         raise base.Parada("revisao_manual", "botao_inesperado")
-    botao.click()
-    avancar(page, rede, "#/lista-sucursal")
+    avancar(page, rede, "#/lista-sucursal", botao)
 
 
 def escolher_sucursal(page: Page, rede: Rede, fixos: dict[str, Any]) -> Previa:
@@ -1046,8 +1078,7 @@ def escolher_sucursal(page: Page, rede: Rede, fixos: dict[str, Any]) -> Previa:
     ]
     item.scroll_into_view_if_needed()
     base.guardar_print("sucursal", page.screenshot())
-    item.locator(CONTINUAR_SUCURSAL).click()
-    avancar(page, rede, "#/pessoa-juridica")
+    avancar(page, rede, "#/pessoa-juridica", item.locator(CONTINUAR_SUCURSAL))
     visivel = "() => (document.querySelector('#nome')?.getClientRects().length || 0) > 0"
     _esperar(page, rede, visivel, ESPERA_PAGINA_MS, "seletor")
     return previa
@@ -1073,8 +1104,9 @@ def esperar_susep(
     return str(_esperar(page, rede, SUSEP_JS, teto_ms, "susep_consulta_lenta", [campo, grupo]))
 
 
-CEP_JS = """(s) => {
-  if (document.body.innerText.toLowerCase().includes('cep inválido')) return 'cep_invalido';
+CEP_JS = """([s, antes]) => {
+  const n = document.body.innerText.toLowerCase().split('cep inválido').length - 1;
+  if (n > antes) return 'cep_invalido';
   return document.querySelector(s)?.value ? 'ok' : null;
 }"""
 
@@ -1083,8 +1115,9 @@ def preencher_cep(
     page: Page, rede: Rede, cep: str, sel: dict[str, str], cidade: str, uf: str
 ) -> None:
     """CEP, Tab e espera a rua ou "CEP inválido"; cidade e UF do CEP têm de bater com o pedido."""
+    antes = _contagem(page, {"cep inválido": "cep_invalido"})[0]
     _digitar(page, sel["cep"], cep, tab=True)
-    if _esperar(page, rede, CEP_JS, ESPERA_CEP_MS, arg=sel["rua"]) != "ok":
+    if _esperar(page, rede, CEP_JS, ESPERA_CEP_MS, arg=[sel["rua"], antes]) != "ok":
         raise base.Parada("revisao_manual", "cep_invalido")
     lida_cidade, lida_uf = page.input_value(sel["cidade"]), page.input_value(sel["uf"])
     if _chave(lida_cidade) != _chave(cidade) or _chave(lida_uf) != _chave(uf):
@@ -1174,10 +1207,10 @@ def preencher_banco_atuacao(page: Page, rede: Rede, v: Valores) -> None:
         _marcar(page, "#aceiteTermo")
 
 
-SOCIO_PRONTO_JS = """([tipo]) => {
+SOCIO_PRONTO_JS = """([tipo, antes]) => {
   const nome = document.querySelector('#nomeS');
-  if (document.body.innerText.toLowerCase().includes('susep indisponível'))
-    return 'susep_indisponivel';
+  const n = document.body.innerText.toLowerCase().split('susep indisponível').length - 1;
+  if (n > antes) return 'susep_indisponivel';
   if (!nome || nome.disabled) return null;
   if (tipo === '1') return 'ok';
   const s = (document.querySelector('#susepS')?.value || '').replace(/\\D/g, '');
@@ -1191,8 +1224,9 @@ def preencher_socio(page: Page, rede: Rede, s: dict[str, Any], n: int) -> Previa
     _esperar(page, rede, "(p) => document.querySelector(p)", ESPERA_LOCAL_MS, "seletor", PAINEL)
     _radio(page, f"{PAINEL} mat-radio-group#tipoPessoa", valor="f")
     _radio(page, f"{PAINEL} mat-radio-group#tipoSocio", valor=s["tipo"])
+    antes = _contagem(page, {"susep indisponível": "susep_indisponivel"})[0]
     _digitar(page, "#cpfCnpjS", s["cpf"], tab=True)
-    desfecho = _esperar(page, rede, SOCIO_PRONTO_JS, ESPERA_SOCIO_MS, arg=[s["tipo"]])
+    desfecho = _esperar(page, rede, SOCIO_PRONTO_JS, ESPERA_SOCIO_MS, arg=[s["tipo"], antes])
     if desfecho != "ok":
         raise base.Parada("revisao_manual", desfecho)
     if s["tipo"] != "1":
@@ -1268,7 +1302,9 @@ def ir_ao_formulario(page: Page, rede: Rede, url: str, v: Valores) -> Previa:
 
 
 def _novo_contexto(navegador: Any, rede: Rede) -> Any:
-    contexto = navegador.new_context(viewport=VIEWPORT)  # sem sessão salva, sem perfil
+    # sem sessão salva, sem perfil; Service Worker bloqueado: o tráfego dele não passa pelo
+    # context.route e furaria a trava de rede
+    contexto = navegador.new_context(viewport=VIEWPORT, service_workers="block")
     contexto.set_default_timeout(base.TIMEOUT_MS)
     contexto.route("**/*", rede.guarda)
     return contexto

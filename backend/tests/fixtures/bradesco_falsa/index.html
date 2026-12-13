@@ -23,7 +23,16 @@
 </style>
 </head>
 <body>
+<!-- busca do portal antes do app: um button[type=submit] genérico pegaria este -->
+<header><form onsubmit="return false"><input name="busca"><button type="submit">Buscar</button></form></header>
 <div id="app"></div>
+<!-- FAQ do portal, fora do app: as mesmas frases das mensagens do site; o robô não pode
+     confundir com a resposta da consulta (só vale a frase que aparece depois do clique) -->
+<footer id="faq">
+  <h2>Perguntas frequentes</h2>
+  <p>Meu CNPJ já possui cadastro: o que faço? Se o cadastro em andamento demorar, acompanhe.</p>
+  <p>Falha na autenticação de dados? Susep inválida? Susep indisponível? Fale conosco.</p>
+</footer>
 <script src="main.f4k3h4sh.js"></script>
 </body>
 </html>

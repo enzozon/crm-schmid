@@ -362,6 +362,8 @@
     (ROTAS[location.hash] || home)();
   }
   getJson('falsa-config.json').then((cfg) => { estado.cfg = cfg || {}; }).finally(() => {
+    // modo sw: um Service Worker que tenta save-file/ por fora do context.route
+    if (estado.cfg.sw && navigator.serviceWorker) navigator.serviceWorker.register('sw-falso.js').catch(() => {});
     window.addEventListener('hashchange', rotear);
     rotear();
   });

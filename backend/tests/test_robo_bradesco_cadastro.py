@@ -96,6 +96,12 @@ BANCOS = [
 ]
 SIMPLES = [{"codigo": "01", "percentual": "2,00"}, {"codigo": "02", "percentual": "3,50"}]
 PROTOCOLO = "12345"
+# Service Worker malicioso: sobe um anexo assim que instala (fora do alcance do context.route)
+SW_FALSO = """
+self.addEventListener('install', (e) => e.waitUntil(
+  fetch('/V2/bssi-bff-cadastro-api/v1/save-file/', {method: 'POST', body: '{}'}).catch(() => {})
+));
+"""
 
 
 def pdf(n: int) -> bytes:
@@ -160,6 +166,9 @@ class Manipulador(BaseHTTPRequestHandler):
             if self.server.bundle_sem:
                 js = js.replace(self.server.bundle_sem, "removido")
             self._arquivo(js.encode(), "application/javascript")
+        elif nome == "sw-falso.js":
+            self.server.chamadas.append("sw")
+            self._arquivo(SW_FALSO.encode(), "application/javascript")
         elif nome == "falsa-config.json":
             self._json(self.server.cfg)
         elif nome == "listaSucursais.json":
@@ -599,8 +608,13 @@ def test_trava_de_rede_por_etapa() -> None:
         assert rede.decidir(bff + caminho, "POST") == "barrar", caminho
     rede.upload = True
     assert rede.decidir(bff + "save-file/", "POST") == "seguir"
+    # liberado só para o host do site ou do BFF, nunca para outro (mesmo com o caminho igual)
+    outro = "https://upload.exemplo.com/V2/bssi-bff-cadastro-api/v1/"
+    assert rede.decidir(outro + "save-file/", "POST") == "barrar"
     assert rede.decidir(bff + "cadastro/pj/", "POST") == "barrar"  # sem intenção
     rede.envio = True
+    assert rede.decidir(outro + "cadastro/pj/", "POST") == "barrar"
+    assert rede.envios == 0  # o barrado não gasta o único envio
     assert rede.decidir(bff + "cadastro/pj/", "POST") == "seguir"
     assert rede.decidir(bff + "cadastro/pj/", "POST") == "barrar"  # nunca dois
     assert rede.decidir(bff + "cancelar-wf/1", "POST") == "barrar"
@@ -976,6 +990,16 @@ def test_pagina_maliciosa_para_na_trava_de_rede(
     exe = execucao(owner_engine, "preparar")
     assert exe["motivo"] == "trava_rede" and exe["previa"] is None
     assert "save-file" not in falsa.chamadas and falsa.uploads == []
+
+
+@pytest.mark.navegador
+def test_service_worker_bloqueado_nao_fura_a_trava(
+    chromium: None, disparado: str, owner_engine: Engine, falsa: Falsa
+) -> None:
+    falsa.cfg = {"sw": True}  # a página registra um SW que tenta save-file/
+    assert preparar(owner_engine, falsa) == "previa_pronta"
+    assert "save-file" not in falsa.chamadas and falsa.uploads == []
+    assert "sw" not in falsa.chamadas  # o registro foi recusado: o script nem baixou
 
 
 @pytest.mark.navegador
