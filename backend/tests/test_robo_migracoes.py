@@ -192,7 +192,13 @@ def test_0054_robo_suhai_sobe_e_desce(
 
 
 # 0055 (robô Bradesco de cadastro, spec 028): a descida devolve funções e restrições da 0054
-FUNCOES_0055 = ("seguradora_tem_robo(text)", "robos_eventos()")
+FUNCOES_0055 = (
+    "seguradora_tem_robo(text)",
+    "robos_eventos()",
+    "carteira_promover_pedido(uuid)",
+    "carteira_promover_pedido_como(uuid, uuid, uuid)",
+    "robo_bradesco_concluir_sondagem(uuid, uuid, text)",
+)
 RESTRICOES_0055 = (
     "SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint"
     " WHERE conname IN ('robo_batimentos_robo_check', 'robo_avisos_robo_check',"
@@ -225,9 +231,12 @@ def test_0055_robo_bradesco_cadastro_sobe_e_desce(
     assert "'bradesco'" in head[0][0] and "bradesco_cadastro" in head[0][1]
     assert "bradesco_cadastro" in head[1][0][1] and "<= 20" in head[1][2][1]
     assert head[2] == ("sondagem_em", "sondagem_resultado")
+    assert "carteira_promover_pedido_como" in head[0][2] and head[0][3] and head[0][4]
     try:
         assert _alembic("downgrade", "0054").returncode == 0
         desceu = _estado_0055(owner_engine)
+        assert "carteira_promover_pedido_como" not in desceu[0][2]  # o corpo voltou inteiro
+        assert desceu[0][3] is None and desceu[0][4] is None
         assert "'bradesco'" not in desceu[0][0] and "bradesco_cadastro" not in desceu[0][1]
         assert "bradesco_cadastro" not in desceu[1][0][1] and "<= 10" in desceu[1][2][1]
         assert desceu[2] == ()
@@ -239,3 +248,21 @@ def test_0055_robo_bradesco_cadastro_sobe_e_desce(
         sobe = _alembic("upgrade", "head")
         assert sobe.returncode == 0, sobe.stderr
     assert _estado_0055(owner_engine) == head
+
+
+def test_0055_recusa_descer_com_dados_sem_a_variavel(
+    owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", raising=False)
+    head = _estado_0055(owner_engine)
+    with owner_engine.begin() as conn:
+        conn.execute(text("SELECT robo_bater('bradesco_cadastro', 'ok', NULL, 'ciclo')"))
+    try:
+        desce = _alembic("downgrade", "0054")
+        assert desce.returncode != 0
+        assert "CRM_PERMITIR_DOWNGRADE_COM_DADOS" in desce.stderr
+        assert _estado_0055(owner_engine) == head  # nada mudou
+    finally:
+        with owner_engine.begin() as conn:
+            conn.execute(text("DELETE FROM robo_batimentos WHERE robo = 'bradesco_cadastro'"))
+        assert _alembic("upgrade", "head").returncode == 0

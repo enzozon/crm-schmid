@@ -8,6 +8,12 @@
 - pedido_seguradoras ganha sondagem_em e sondagem_resultado (acompanhamento sem captcha, regra 12):
   gravados pelo operador (worker); a leitura segue a RLS do par.
 - robo_snapshot já traz os sócios e o socio_id dos documentos (0054): nada muda aqui.
+- carteira_promover_pedido_como(tenant, par, usuario): o corpo da promoção para a carteira (o da
+  0038), sem depender da sessão; carteira_promover_pedido(par) vira o invólucro que confere a
+  permissão da sessão e chama a nova. Só o dono executa a nova.
+- robo_bradesco_concluir_sondagem(tenant, par, obs): a sondagem na fase automática conclui o par
+  enviado com a mesma trava do CNPJ de cadastro_mudar_status, histórico origem 'robo', auditoria
+  e promoção para a carteira. Só o operador (worker) executa.
 
 Downgrade: recusa apagar dados do robô (fila, batimentos, avisos, sondagens, prints acima de 10)
 sem CRM_PERMITIR_DOWNGRADE_COM_DADOS=1 e devolve funções e restrições da 0054 como eram.
@@ -31,6 +37,13 @@ depends_on = None
 _PASTA = str(Path(__file__).parent)
 _0052 = util.load_python_file(_PASTA, "0052_robo_mapfre.py")
 _0054 = util.load_python_file(_PASTA, "0054_robo_suhai.py")
+_0038 = util.load_python_file(_PASTA, "0038_metas_modelo_acesso.py")
+
+
+def _trocar(sql: str, antigo: str, novo: str) -> str:
+    assert sql.count(antigo) == 1, antigo
+    return sql.replace(antigo, novo)
+
 
 TEM_ROBO_0054: str = _0054.TEM_ROBO
 _ANTIGO_ROBOS = "('excelsior', 'mapfre', 'suhai')"
@@ -49,6 +62,91 @@ EVENTOS = EVENTOS_0052.replace(
     "(SELECT CASE s.seguradora WHEN 'bradesco' THEN 'bradesco_cadastro' ELSE s.seguradora END"
     " FROM pedido_seguradoras s",
 )
+
+PROMOVER_0038: str = _0038.PROMOVER_NOVO
+_SESSAO = (
+    "    v_tenant uuid := public.app_current_tenant();\n"
+    "    v_usuario uuid := public.app_current_usuario();\n"
+    "    v_papel public.papel_usuario := public.app_current_papel();\n"
+)
+_PERMISSAO = (
+    "    IF v_usuario IS NULL OR v_papel IS NULL OR v_papel NOT IN ('gestor', 'administrativo')"
+    " THEN\n        RAISE EXCEPTION 'sem permissão para promover pedido' USING ERRCODE = '42501';\n"
+    "    END IF;\n"
+)
+PROMOVER_COMO = _trocar(
+    _trocar(
+        _trocar(
+            _trocar(
+                PROMOVER_0038,
+                "CREATE OR REPLACE FUNCTION public.carteira_promover_pedido(p_par uuid)",
+                "CREATE FUNCTION public.carteira_promover_pedido_como(\n"
+                "    p_tenant uuid, p_par uuid, p_usuario uuid)",
+            ),
+            _SESSAO,
+            "    v_tenant uuid := p_tenant;\n"
+            "    v_usuario uuid := p_usuario;  -- NULL: o robô (spec 028), sem usuário\n",
+        ),
+        _PERMISSAO,
+        "    -- quem chama confere a permissão: o invólucro (sessão) ou o operador (robô)\n",
+    ),
+    "REVOKE ALL ON FUNCTION public.carteira_promover_pedido(uuid)",
+    "REVOKE ALL ON FUNCTION public.carteira_promover_pedido_como(uuid, uuid, uuid)",
+)
+PROMOVER = """
+CREATE OR REPLACE FUNCTION public.carteira_promover_pedido(p_par uuid) RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    v_usuario uuid := public.app_current_usuario();
+    v_papel public.papel_usuario := public.app_current_papel();
+BEGIN
+    IF v_usuario IS NULL OR v_papel IS NULL OR v_papel NOT IN ('gestor', 'administrativo') THEN
+        RAISE EXCEPTION 'sem permissão para promover pedido' USING ERRCODE = '42501';
+    END IF;
+    RETURN public.carteira_promover_pedido_como(public.app_current_tenant(), p_par, v_usuario);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.carteira_promover_pedido(uuid)
+    FROM PUBLIC, crm_app, crm_auth, crm_publico;
+"""
+# regra 12, fase automática: a única transição que a sondagem faz (enviado -> concluido), com a
+# trava do CNPJ de cadastro_mudar_status, o histórico, a auditoria e a promoção para a carteira
+CONCLUIR_SONDAGEM = """
+CREATE FUNCTION public.robo_bradesco_concluir_sondagem(p_tenant uuid, p_par uuid, p_obs text)
+RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    v_cnpj text;
+    v_de public.status_pedido_seguradora;
+    v_pedido uuid;
+BEGIN
+    SELECT s.cnpj INTO v_cnpj FROM public.pedido_seguradoras s
+     WHERE s.tenant_id = p_tenant AND s.id = p_par AND s.seguradora = 'bradesco';
+    IF NOT FOUND THEN
+        RETURN false;
+    END IF;
+    PERFORM pg_advisory_xact_lock(
+        hashtextextended(format('cadastro:%s:%s', p_tenant, v_cnpj), 0));
+    SELECT s.status, s.pedido_id INTO v_de, v_pedido FROM public.pedido_seguradoras s
+     WHERE s.tenant_id = p_tenant AND s.id = p_par FOR UPDATE;
+    IF v_de IS DISTINCT FROM 'enviado' THEN
+        RETURN false;  -- alguém mudou o par: o robô não insiste
+    END IF;
+    UPDATE public.pedido_seguradoras SET status = 'concluido', atualizado_em = now(),
+           motivo_recusa = NULL, motivo_recusa_texto = NULL
+     WHERE tenant_id = p_tenant AND id = p_par;
+    INSERT INTO public.pedido_historico
+        (tenant_id, par_id, de, para, usuario_id, origem, observacao)
+    VALUES (p_tenant, p_par, v_de, 'concluido', NULL, 'robo', p_obs);
+    INSERT INTO public.auditoria_cadastro (tenant_id, usuario_id, acao, pedido_id, par_id)
+    VALUES (p_tenant, NULL, 'mudar_status', v_pedido, p_par);
+    PERFORM public.carteira_promover_pedido_como(p_tenant, p_par, NULL);
+    RETURN true;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.robo_bradesco_concluir_sondagem(uuid, uuid, text)
+    FROM PUBLIC, crm_app, crm_auth, crm_publico;
+"""
 
 PRINTS = (
     "ALTER TABLE robo_execucoes DROP CONSTRAINT robo_execucoes_prints_check,"
@@ -69,6 +167,9 @@ def upgrade() -> None:
         " ADD COLUMN sondagem_resultado text CHECK (sondagem_resultado IN"
         " ('em_andamento', 'ja_cadastrado', 'livre', 'falhou'))"
     )
+    op.execute(PROMOVER_COMO)
+    op.execute(PROMOVER)
+    op.execute(CONCLUIR_SONDAGEM)
 
 
 def downgrade() -> None:
@@ -96,6 +197,9 @@ def downgrade() -> None:
         " WHERE (s.tenant_id, s.id) = (e.tenant_id, e.par_id) AND s.seguradora = 'bradesco'"
         " AND e.situacao IN ('pendente', 'rodando')"
     )
+    op.execute("DROP FUNCTION public.robo_bradesco_concluir_sondagem(uuid, uuid, text)")
+    op.execute(PROMOVER_0038)  # volta o corpo inteiro na função pública
+    op.execute("DROP FUNCTION public.carteira_promover_pedido_como(uuid, uuid, uuid)")
     op.execute(
         "ALTER TABLE pedido_seguradoras DROP COLUMN sondagem_resultado, DROP COLUMN sondagem_em"
     )

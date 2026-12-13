@@ -1831,25 +1831,17 @@ def registrar_sondagem(
             {"t": tenant, "p": par, "r": resultado, "agora": agora},
         )
         if resultado == "ja_cadastrado" and fixos.get("sondagem_conclui_sozinha") is True:
-            concluiu = (
+            # transição oficial do robô (0055): trava do CNPJ, histórico, auditoria e carteira
+            concluiu = bool(
                 s.execute(
-                    text(
-                        "UPDATE pedido_seguradoras SET status = 'concluido', atualizado_em = now()"
-                        " WHERE tenant_id = :t AND id = :p AND status = 'enviado' RETURNING 1"
-                    ),
-                    {"t": tenant, "p": par},
-                ).first()
-                is not None
+                    text("SELECT robo_bradesco_concluir_sondagem(:t, :p, :obs)"),
+                    {
+                        "t": tenant,
+                        "p": par,
+                        "obs": "bradesco_cadastro_encontrado: o Bradesco mostra o cadastro do CNPJ",
+                    },
+                ).scalar_one()
             )
-            if concluiu:
-                s.execute(
-                    text(
-                        "INSERT INTO pedido_historico (tenant_id, par_id, de, para, origem,"
-                        " observacao) VALUES (:t, :p, 'enviado', 'concluido', 'robo',"
-                        " 'bradesco_cadastro_encontrado: o Bradesco mostra o cadastro do CNPJ')"
-                    ),
-                    {"t": tenant, "p": par},
-                )
     log.info("robô bradesco_cadastro: sondagem do par %s: %s%s", par, resultado,
              " (concluído)" if concluiu else "")  # fmt: skip
     if resultado == "ja_cadastrado" and not concluiu:

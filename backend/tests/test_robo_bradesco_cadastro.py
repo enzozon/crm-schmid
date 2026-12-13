@@ -873,6 +873,18 @@ def test_sondagem_tres_estados_e_fase_assistida(par: str, owner_engine: Engine) 
         "SELECT origem, observacao FROM pedido_historico WHERE para = 'concluido'",
     ).one()
     assert historico.origem == "robo" and "bradesco_cadastro_encontrado" in historico.observacao
+    # a corretora entra na carteira com o vínculo Bradesco cadastrado, e a auditoria registra
+    carteira = _owner(
+        owner_engine,
+        "SELECT c.documento, v.seguradora, v.status_verificado::text, d.corretor_id = c.id"
+        " FROM corretores c JOIN vinculos_seguradora v ON v.corretor_id = c.id"
+        " JOIN pedidos_cadastro d ON d.cnpj = c.documento",
+    ).one()
+    assert tuple(carteira) == ("11222333000181", "bradesco", "cadastrado", True)
+    acoes = _owner(
+        owner_engine, "SELECT acao FROM auditoria_cadastro WHERE par_id = :p ORDER BY id", p=par
+    ).scalars()
+    assert {"mudar_status", "promover_carteira"} <= set(acoes)
     # já concluído: uma nova sondagem não muda nada
     robo.registrar_sondagem(owner_engine, *_ids(owner_engine), "livre", FIXOS)
     assert status_par(owner_engine, par)[0] == "concluido"
