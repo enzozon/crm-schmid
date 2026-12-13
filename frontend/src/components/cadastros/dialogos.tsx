@@ -428,6 +428,7 @@ export function AvisoDialog({
 const ROTULOS_BANCARIOS: [keyof Bancarios, string][] = [
   ['banco_codigo', 'Banco'],
   ['agencia', 'Agência'],
+  ['agencia_digito', 'Dígito da agência'],
   ['conta', 'Conta'],
   ['digito', 'Dígito'],
   ['pix_tipo', 'Tipo de chave PIX'],

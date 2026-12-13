@@ -142,7 +142,7 @@ class SocioResumo(BaseModel):
     susep: str | None
 
 
-class Socio(SocioResumo):
+class SocioCompleto(SocioResumo):
     """Leitura completa, só por cadastro_ler_socios (auditada)."""
 
     cpf: str

@@ -5728,7 +5728,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/app__cadastros__schemas__Socio"
+                    "$ref": "#/components/schemas/SocioCompleto"
                   },
                   "title": "Response Ler Socios Cadastros Pedidos  Id  Socios Get"
                 }
@@ -11856,7 +11856,7 @@
           },
           "socios": {
             "items": {
-              "$ref": "#/components/schemas/app__publico__cnpj__Socio"
+              "$ref": "#/components/schemas/Socio"
             },
             "type": "array",
             "title": "Socios"
@@ -24469,6 +24469,180 @@
         ],
         "title": "SnapshotSubstituidoInfo"
       },
+      "Socio": {
+        "properties": {
+          "qualificacao": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qualificacao"
+          }
+        },
+        "type": "object",
+        "required": [
+          "qualificacao"
+        ],
+        "title": "Socio",
+        "description": "Sem o nome (LGPD): a rota \u00e9 p\u00fablica; s\u00f3 a qualifica\u00e7\u00e3o, para contar e resumir."
+      },
+      "SocioCompleto": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "ordem": {
+            "type": "integer",
+            "title": "Ordem"
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "sem_susep",
+              "com_susep",
+              "responsavel_tecnico"
+            ],
+            "title": "Tipo"
+          },
+          "responsavel": {
+            "type": "boolean",
+            "title": "Responsavel"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "quota": {
+            "type": "string",
+            "title": "Quota"
+          },
+          "susep": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Susep"
+          },
+          "cpf": {
+            "type": "string",
+            "title": "Cpf"
+          },
+          "nascimento": {
+            "type": "string",
+            "format": "date",
+            "title": "Nascimento"
+          },
+          "rg": {
+            "type": "string",
+            "title": "Rg"
+          },
+          "rg_orgao": {
+            "type": "string",
+            "title": "Rg Orgao"
+          },
+          "rg_uf": {
+            "type": "string",
+            "title": "Rg Uf"
+          },
+          "rg_emissao": {
+            "type": "string",
+            "format": "date",
+            "title": "Rg Emissao"
+          },
+          "celular": {
+            "type": "string",
+            "title": "Celular"
+          },
+          "telefone_fixo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Telefone Fixo"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "cep": {
+            "type": "string",
+            "title": "Cep"
+          },
+          "logradouro": {
+            "type": "string",
+            "title": "Logradouro"
+          },
+          "numero": {
+            "type": "string",
+            "title": "Numero"
+          },
+          "complemento": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Complemento"
+          },
+          "bairro": {
+            "type": "string",
+            "title": "Bairro"
+          },
+          "cidade": {
+            "type": "string",
+            "title": "Cidade"
+          },
+          "uf": {
+            "type": "string",
+            "title": "Uf"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "ordem",
+          "tipo",
+          "responsavel",
+          "nome",
+          "quota",
+          "susep",
+          "cpf",
+          "nascimento",
+          "rg",
+          "rg_orgao",
+          "rg_uf",
+          "rg_emissao",
+          "celular",
+          "telefone_fixo",
+          "email",
+          "cep",
+          "logradouro",
+          "numero",
+          "complemento",
+          "bairro",
+          "cidade",
+          "uf"
+        ],
+        "title": "SocioCompleto",
+        "description": "Leitura completa, s\u00f3 por cadastro_ler_socios (auditada)."
+      },
       "SocioEditado": {
         "properties": {
           "tipo": {
@@ -26238,180 +26412,6 @@
           "alertas"
         ],
         "title": "VisaoGeralProducao"
-      },
-      "app__cadastros__schemas__Socio": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Id"
-          },
-          "ordem": {
-            "type": "integer",
-            "title": "Ordem"
-          },
-          "tipo": {
-            "type": "string",
-            "enum": [
-              "sem_susep",
-              "com_susep",
-              "responsavel_tecnico"
-            ],
-            "title": "Tipo"
-          },
-          "responsavel": {
-            "type": "boolean",
-            "title": "Responsavel"
-          },
-          "nome": {
-            "type": "string",
-            "title": "Nome"
-          },
-          "quota": {
-            "type": "string",
-            "title": "Quota"
-          },
-          "susep": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Susep"
-          },
-          "cpf": {
-            "type": "string",
-            "title": "Cpf"
-          },
-          "nascimento": {
-            "type": "string",
-            "format": "date",
-            "title": "Nascimento"
-          },
-          "rg": {
-            "type": "string",
-            "title": "Rg"
-          },
-          "rg_orgao": {
-            "type": "string",
-            "title": "Rg Orgao"
-          },
-          "rg_uf": {
-            "type": "string",
-            "title": "Rg Uf"
-          },
-          "rg_emissao": {
-            "type": "string",
-            "format": "date",
-            "title": "Rg Emissao"
-          },
-          "celular": {
-            "type": "string",
-            "title": "Celular"
-          },
-          "telefone_fixo": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Telefone Fixo"
-          },
-          "email": {
-            "type": "string",
-            "title": "Email"
-          },
-          "cep": {
-            "type": "string",
-            "title": "Cep"
-          },
-          "logradouro": {
-            "type": "string",
-            "title": "Logradouro"
-          },
-          "numero": {
-            "type": "string",
-            "title": "Numero"
-          },
-          "complemento": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Complemento"
-          },
-          "bairro": {
-            "type": "string",
-            "title": "Bairro"
-          },
-          "cidade": {
-            "type": "string",
-            "title": "Cidade"
-          },
-          "uf": {
-            "type": "string",
-            "title": "Uf"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "ordem",
-          "tipo",
-          "responsavel",
-          "nome",
-          "quota",
-          "susep",
-          "cpf",
-          "nascimento",
-          "rg",
-          "rg_orgao",
-          "rg_uf",
-          "rg_emissao",
-          "celular",
-          "telefone_fixo",
-          "email",
-          "cep",
-          "logradouro",
-          "numero",
-          "complemento",
-          "bairro",
-          "cidade",
-          "uf"
-        ],
-        "title": "Socio",
-        "description": "Leitura completa, s\u00f3 por cadastro_ler_socios (auditada)."
-      },
-      "app__publico__cnpj__Socio": {
-        "properties": {
-          "qualificacao": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Qualificacao"
-          }
-        },
-        "type": "object",
-        "required": [
-          "qualificacao"
-        ],
-        "title": "Socio",
-        "description": "Sem o nome (LGPD): a rota \u00e9 p\u00fablica; s\u00f3 a qualifica\u00e7\u00e3o, para contar e resumir."
       }
     }
   }

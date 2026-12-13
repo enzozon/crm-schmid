@@ -1,0 +1,370 @@
+import { useId, useState, type FormEvent } from 'react';
+import { ApiError } from '../../api/client';
+import {
+  editarComplemento,
+  lerSocios,
+  type EditarComplemento,
+  type Pedido,
+  type Socio,
+} from '../../pages/cadastros/api';
+import { IconAlert, IconShield } from '../Icons';
+import { ModalDialog } from '../ModalDialog';
+import { mensagemErro } from './dialogos';
+
+type Tipo = Socio['tipo'];
+
+export const TIPO_SOCIO: Record<Tipo, string> = {
+  com_susep: 'Sócio com SUSEP',
+  sem_susep: 'Sócio sem SUSEP',
+  responsavel_tecnico: 'Responsável técnico',
+};
+
+const CAMPOS = {
+  nome: 'Nome',
+  cpf: 'CPF',
+  nascimento: 'Nascimento',
+  rg: 'RG',
+  rg_orgao: 'Órgão do RG',
+  rg_uf: 'UF do RG',
+  rg_emissao: 'Emissão do RG',
+  quota: 'Quota (R$)',
+  susep: 'SUSEP',
+  celular: 'Celular',
+  telefone_fixo: 'Telefone fixo',
+  email: 'E-mail',
+  cep: 'CEP',
+  logradouro: 'Logradouro',
+  numero: 'Número',
+  complemento: 'Complemento',
+  bairro: 'Bairro',
+  cidade: 'Cidade',
+  uf: 'UF',
+} as const;
+type Campo = keyof typeof CAMPOS;
+const OPCIONAIS = new Set<Campo>(['telefone_fixo', 'complemento', 'susep']);
+const DATAS = new Set<Campo>(['nascimento', 'rg_emissao']);
+
+type Linha = { id: string | null; tipo: Tipo; responsavel: boolean } & Record<Campo, string>;
+
+const ROTULOS: Record<string, string> = {
+  socios: 'Sócios (composição ou soma das quotas)',
+  'socios.responsavel': 'Sócio responsável',
+  'socios.quota': 'Soma das quotas',
+  retem_inss_seguradora: 'Seguradora que retém o INSS',
+  retem_inss_cnpj: 'CNPJ da seguradora que retém',
+  outras_corretoras_cnpj: 'CNPJs das outras corretoras',
+  data_fundacao: 'Data de fundação',
+  capital_social: 'Capital social',
+  nome_fantasia: 'Nome fantasia',
+};
+
+/** Rótulo de um campo do 422 (`socios.<i>.<campo>` vira "Sócio i — Campo"). */
+function rotulo(campo: string): string | undefined {
+  const m = /^socios\.(\d+)\.(\w+)$/.exec(campo);
+  if (m) return `Sócio ${Number(m[1]) + 1} — ${CAMPOS[m[2] as Campo] ?? m[2]}`;
+  return ROTULOS[campo];
+}
+
+function linhaDe(s: Socio): Linha {
+  const linha = { id: s.id, tipo: s.tipo, responsavel: s.responsavel } as Linha;
+  for (const c of Object.keys(CAMPOS) as Campo[]) linha[c] = String(s[c] ?? '');
+  return linha;
+}
+
+function vazia(): Linha {
+  const linha = { id: null, tipo: 'sem_susep', responsavel: false } as Linha;
+  for (const c of Object.keys(CAMPOS) as Campo[]) linha[c] = '';
+  return linha;
+}
+
+const simNao = (v: boolean | null | undefined) => (v === null || v === undefined ? '' : v ? 'sim' : 'nao');
+
+/** Spec 026: sócios completos (leitura auditada) e edição de sócios, perguntas e dados da Receita. */
+export function SociosDialog({
+  pedido,
+  onClose,
+  onRecarregar,
+  onUnauthorized,
+}: {
+  pedido: Pedido;
+  onClose: () => void;
+  onRecarregar: () => void;
+  onUnauthorized: () => void;
+}) {
+  // Os dados ficam só neste estado: somem quando o diálogo fecha.
+  const [linhas, setLinhas] = useState<Linha[] | null>(null);
+  const [retem, setRetem] = useState(simNao(pedido.retem_inss));
+  const [seguradora, setSeguradora] = useState(pedido.retem_inss_seguradora ?? '');
+  const [cnpjInss, setCnpjInss] = useState(pedido.retem_inss_cnpj ?? '');
+  const [outra, setOutra] = useState(simNao(pedido.outra_corretora));
+  const [outras, setOutras] = useState((pedido.outras_corretoras_cnpj ?? []).join(', '));
+  const [fundacao, setFundacao] = useState(pedido.data_fundacao ?? '');
+  const [capital, setCapital] = useState(pedido.capital_social ?? '');
+  const [fantasia, setFantasia] = useState(pedido.nome_fantasia ?? '');
+  const [erro, setErro] = useState<string | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+  const formId = useId();
+  const prefixo = useId();
+
+  const falhar = (error: unknown, acao: string) => {
+    if (error instanceof ApiError && error.status === 401) {
+      onUnauthorized();
+      return;
+    }
+    if (error instanceof ApiError && error.status === 409) {
+      setErro('O robô está trabalhando neste pedido. Espere a execução terminar e tente de novo.');
+      return;
+    }
+    const campo = error instanceof ApiError && error.status === 422 ? error.campo : undefined;
+    const nome = campo ? rotulo(campo) : undefined;
+    setErro(mensagemErro(error, acao, campo && nome ? { [campo]: nome } : {}));
+  };
+
+  const ler = async () => {
+    setOcupado(true);
+    setErro(null);
+    try {
+      const socios = await lerSocios(pedido.id);
+      setLinhas(socios.length ? socios.map(linhaDe) : [{ ...vazia(), responsavel: true }]);
+    } catch (error: unknown) {
+      falhar(error, 'ler os sócios');
+    } finally {
+      setOcupado(false);
+    }
+  };
+
+  const mudar = (i: number, parte: Partial<Linha>) =>
+    setLinhas((atual) => atual && atual.map((l, j) => (j === i ? { ...l, ...parte } : l)));
+
+  const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!linhas) return;
+    const nulo = (v: string) => v.trim() || null;
+    const dados: EditarComplemento = {
+      socios: linhas.map((l) => ({
+        id: l.id,
+        tipo: l.tipo,
+        responsavel: l.responsavel,
+        nome: l.nome.trim(),
+        cpf: l.cpf.replace(/\D/g, ''),
+        nascimento: l.nascimento,
+        rg: l.rg.trim(),
+        rg_orgao: l.rg_orgao.trim(),
+        rg_uf: l.rg_uf.trim(),
+        rg_emissao: l.rg_emissao,
+        quota: Number(l.quota.replace(',', '.')),
+        celular: l.celular.trim(),
+        telefone_fixo: nulo(l.telefone_fixo),
+        email: l.email.trim(),
+        cep: l.cep.trim(),
+        logradouro: l.logradouro.trim(),
+        numero: l.numero.trim(),
+        complemento: nulo(l.complemento),
+        bairro: l.bairro.trim(),
+        cidade: l.cidade.trim(),
+        uf: l.uf.trim(),
+        susep: l.tipo === 'sem_susep' ? null : nulo(l.susep),
+      })),
+      retem_inss: retem === 'sim',
+      retem_inss_seguradora: retem === 'sim' ? nulo(seguradora) : null,
+      retem_inss_cnpj: retem === 'sim' ? nulo(cnpjInss.replace(/\D/g, '')) : null,
+      outra_corretora: outra === 'sim',
+      outras_corretoras_cnpj:
+        outra === 'sim' ? outras.split(/[,\s]+/).map((c) => c.replace(/\D/g, '')).filter(Boolean) : [],
+      data_fundacao: fundacao || null,
+      capital_social: String(capital).trim() ? Number(String(capital).replace(',', '.')) : null,
+      nome_fantasia: nulo(fantasia),
+    };
+    setOcupado(true);
+    setErro(null);
+    try {
+      await editarComplemento(pedido.id, dados);
+      onRecarregar();
+      onClose();
+    } catch (error: unknown) {
+      falhar(error, 'salvar os sócios');
+    } finally {
+      setOcupado(false);
+    }
+  };
+
+  const id = (i: number, campo: string) => `${prefixo}-${i}-${campo}`;
+
+  return (
+    <ModalDialog
+      open
+      size="wide"
+      title="Sócios e dados do cadastro"
+      description="Sócios, perguntas de INSS e de outra corretora, e os dados vindos da Receita."
+      onClose={onClose}
+      footer={
+        linhas ? (
+          <>
+            <button type="button" className="btn btn-secondary" onClick={onClose} disabled={ocupado}>
+              Cancelar
+            </button>
+            <button type="submit" form={formId} className="btn btn-primary" disabled={ocupado} aria-busy={ocupado}>
+              {ocupado ? 'Salvando…' : 'Salvar'}
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="button" className="btn btn-secondary" onClick={onClose} disabled={ocupado}>
+              Cancelar
+            </button>
+            <button type="button" className="btn btn-primary" onClick={ler} disabled={ocupado} aria-busy={ocupado}>
+              {ocupado ? 'Lendo…' : 'Ver sócios e registrar leitura'}
+            </button>
+          </>
+        )
+      }
+    >
+      {erro ? (
+        <div className="alert alert-error" role="alert">
+          {IconAlert}
+          <span>{erro}</span>
+        </div>
+      ) : null}
+      {!linhas ? (
+        <div className="alert alert-warn" role="note">
+          {IconShield}
+          <span>
+            CPF, RG, nascimento, contatos e endereço dos sócios são dados pessoais. Esta leitura fica
+            registrada na auditoria com seu nome, a data e o pedido.
+          </span>
+        </div>
+      ) : (
+        <form id={formId} onSubmit={onSubmit} className="form-stack">
+          {linhas.map((l, i) => (
+            <fieldset key={l.id ?? `novo-${i}`} className="form-fieldset">
+              <legend className="form-section-title">Sócio {i + 1}</legend>
+              <div className="form-grid-3">
+                <div className="field">
+                  <label htmlFor={id(i, 'tipo')} className="field-label">Tipo</label>
+                  <select
+                    id={id(i, 'tipo')}
+                    className="input"
+                    value={l.tipo}
+                    onChange={(e) => mudar(i, { tipo: e.target.value as Tipo })}
+                    disabled={ocupado}
+                  >
+                    {(Object.keys(TIPO_SOCIO) as Tipo[]).map((t) => (
+                      <option key={t} value={t}>{TIPO_SOCIO[t]}</option>
+                    ))}
+                  </select>
+                </div>
+                {(Object.keys(CAMPOS) as Campo[])
+                  .filter((c) => c !== 'susep' || l.tipo !== 'sem_susep')
+                  .map((c) => (
+                    <div className="field" key={c}>
+                      <label htmlFor={id(i, c)} className="field-label">
+                        {CAMPOS[c]}
+                        {OPCIONAIS.has(c) && c !== 'susep' ? ' (opcional)' : ''}
+                      </label>
+                      <input
+                        id={id(i, c)}
+                        type={DATAS.has(c) ? 'date' : 'text'}
+                        className="input"
+                        autoComplete="off"
+                        value={l[c]}
+                        onChange={(e) => mudar(i, { [c]: e.target.value })}
+                        disabled={ocupado}
+                      />
+                    </div>
+                  ))}
+              </div>
+              <div className="cad-socio-acoes">
+                <label className="cadastro-checkbox-label">
+                  <input
+                    type="radio"
+                    name={`${prefixo}-responsavel`}
+                    checked={l.responsavel}
+                    onChange={() =>
+                      setLinhas((atual) => atual && atual.map((x, j) => ({ ...x, responsavel: j === i })))
+                    }
+                    disabled={ocupado}
+                  />
+                  <span>Responsável pela corretora</span>
+                </label>
+                {linhas.length > 1 ? (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setLinhas((atual) => atual && atual.filter((_, j) => j !== i))}
+                    disabled={ocupado}
+                  >
+                    Remover sócio {i + 1}
+                  </button>
+                ) : null}
+              </div>
+            </fieldset>
+          ))}
+          {linhas.length < 10 ? (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setLinhas((atual) => atual && [...atual, vazia()])}
+              disabled={ocupado}
+            >
+              Adicionar sócio
+            </button>
+          ) : null}
+
+          <h3 className="form-section-title">Perguntas</h3>
+          <div className="form-grid-3">
+            <div className="field">
+              <label htmlFor={`${prefixo}-retem`} className="field-label">Seguradora retém INSS?</label>
+              <select id={`${prefixo}-retem`} className="input" required value={retem} onChange={(e) => setRetem(e.target.value)} disabled={ocupado}>
+                <option value="">Escolha</option>
+                <option value="sim">Sim</option>
+                <option value="nao">Não</option>
+              </select>
+            </div>
+            {retem === 'sim' ? (
+              <>
+                <div className="field">
+                  <label htmlFor={`${prefixo}-seg`} className="field-label">Seguradora que retém</label>
+                  <input id={`${prefixo}-seg`} className="input" value={seguradora} onChange={(e) => setSeguradora(e.target.value)} disabled={ocupado} />
+                </div>
+                <div className="field">
+                  <label htmlFor={`${prefixo}-cnpj-inss`} className="field-label">CNPJ da seguradora</label>
+                  <input id={`${prefixo}-cnpj-inss`} className="input mono" value={cnpjInss} onChange={(e) => setCnpjInss(e.target.value)} disabled={ocupado} />
+                </div>
+              </>
+            ) : null}
+            <div className="field">
+              <label htmlFor={`${prefixo}-outra`} className="field-label">Sócios em outra corretora?</label>
+              <select id={`${prefixo}-outra`} className="input" required value={outra} onChange={(e) => setOutra(e.target.value)} disabled={ocupado}>
+                <option value="">Escolha</option>
+                <option value="sim">Sim</option>
+                <option value="nao">Não</option>
+              </select>
+            </div>
+            {outra === 'sim' ? (
+              <div className="field">
+                <label htmlFor={`${prefixo}-outras`} className="field-label">CNPJs (até 3, separados por vírgula)</label>
+                <input id={`${prefixo}-outras`} className="input mono" value={outras} onChange={(e) => setOutras(e.target.value)} disabled={ocupado} />
+              </div>
+            ) : null}
+          </div>
+
+          <h3 className="form-section-title">Dados da Receita</h3>
+          <div className="form-grid-3">
+            <div className="field">
+              <label htmlFor={`${prefixo}-fundacao`} className="field-label">Data de fundação</label>
+              <input id={`${prefixo}-fundacao`} type="date" className="input" value={fundacao} onChange={(e) => setFundacao(e.target.value)} disabled={ocupado} />
+            </div>
+            <div className="field">
+              <label htmlFor={`${prefixo}-capital`} className="field-label">Capital social (R$)</label>
+              <input id={`${prefixo}-capital`} className="input" inputMode="decimal" value={capital} onChange={(e) => setCapital(e.target.value)} disabled={ocupado} />
+            </div>
+            <div className="field">
+              <label htmlFor={`${prefixo}-fantasia`} className="field-label">Nome fantasia</label>
+              <input id={`${prefixo}-fantasia`} className="input" value={fantasia} onChange={(e) => setFantasia(e.target.value)} disabled={ocupado} />
+            </div>
+          </div>
+        </form>
+      )}
+    </ModalDialog>
+  );
+}

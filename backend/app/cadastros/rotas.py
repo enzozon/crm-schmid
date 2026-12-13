@@ -139,13 +139,13 @@ def editar_bancarios(id: UUID, dados: Bancario, db: DbDep) -> s.PedidoEditado:
 
 
 @router.get("/pedidos/{id}/socios", dependencies=[Depends(_edita_par)], responses={404: {}})
-def ler_socios(id: UUID, db: DbDep) -> list[s.Socio]:
+def ler_socios(id: UUID, db: DbDep) -> list[s.SocioCompleto]:
     """Spec 026: sócios completos para o diálogo de edição; cada leitura vai à auditoria."""
     with erros_cadastro():
         linhas = (
             db.execute(text("SELECT * FROM cadastro_ler_socios(:id)"), {"id": id}).mappings().all()
         )
-    return [s.Socio.model_validate(linha) for linha in linhas]
+    return [s.SocioCompleto.model_validate(linha) for linha in linhas]
 
 
 @router.put(
