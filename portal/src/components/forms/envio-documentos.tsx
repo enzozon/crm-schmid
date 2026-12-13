@@ -5,19 +5,23 @@ import { Check, FileUp } from "lucide-react";
 import { Turnstile, type TurnstileHandle } from "@/components/forms/turnstile";
 import { Button } from "@/components/ui/button";
 import { ajudaDocumento, garantirComprovanteBancario, nomeDocumento, type Documento } from "@/lib/cadastro";
+import { vagasDeDocumento, type SocioDoc, type Vaga } from "@/lib/socios";
 import { ACEITA, AVISO_TALVEZ_RECEBIDO, conferirArquivo, enviarDocumento, formatarTamanho, listarDocumentos, mensagemDaRemocao, mensagemDoEnvio, removerDocumento } from "@/lib/documentos";
 import { ErroPublico } from "@/lib/publico";
 import { cn } from "@/lib/utils";
 
 type Estado = "fila" | "enviando" | "ok" | "erro";
-type Item = { id: number; tipo: string; arquivo: File; estado: Estado; pct: number; erro: string; docId?: string };
+type Item = { id: number; chave: string; tipo: string; socio?: number; nome: string; arquivo: File; estado: Estado; pct: number; erro: string; docId?: string };
+
+/** Nome do bloco: o documento e, se for de sócio, de quem (spec 026). */
+const nomeVaga = (v: Vaga) => (v.rotulo ? `${nomeDocumento(v.tipo)} de ${v.rotulo}` : nomeDocumento(v.tipo));
 
 const ESPERA_TOKEN_MS = 90_000;
 
 /** Passo de documentos (spec 017g): escolher não envia nada. Os arquivos ficam numa lista por
  * documento (nome, tamanho, "Remover") e só vão ao servidor no botão "Enviar documentos". O arquivo
  * só existe na memória da página (nada em storage do navegador). */
-export function EnvioDocumentos({ token, documentos }: { token: string; documentos: Documento[] }) {
+export function EnvioDocumentos({ token, documentos, socios = [] }: { token: string; documentos: Documento[]; socios?: SocioDoc[] }) {
   const captcha = useRef<TurnstileHandle>(null);
   const verificacao = useRef<string | null>(null);
   const proximoId = useRef(1);
@@ -30,36 +34,36 @@ export function EnvioDocumentos({ token, documentos }: { token: string; document
     setItens(a => a.map(i => (i.id === id ? { ...i, ...parte } : i)));
   const erroDoTipo = (tipo: string, erro: string) => setErros(a => ({ ...a, [tipo]: erro }));
 
-  function escolher(d: Documento, event: ChangeEvent<HTMLInputElement>) {
+  function escolher(d: Vaga, event: ChangeEvent<HTMLInputElement>) {
     const campo = event.currentTarget;
     const arquivo = campo.files?.[0];
     campo.value = ""; // solta a referência: o mesmo arquivo pode ser escolhido de novo
     if (!arquivo) return;
     const problema = conferirArquivo(arquivo);
-    if (problema) return erroDoTipo(d.tipo, problema);
-    const doTipo = itens.filter(i => i.tipo === d.tipo);
+    if (problema) return erroDoTipo(d.chave, problema);
+    const doTipo = itens.filter(i => i.chave === d.chave);
     const recebidos = doTipo.filter(i => i.estado === "ok").length;
     const pendentes = doTipo.filter(i => i.estado !== "ok");
     const trocar = d.max === 1 && recebidos === 0 && pendentes.length === 1; // um só arquivo: a escolha nova troca a antiga
     if (!trocar && doTipo.length >= d.max) {
-      return erroDoTipo(d.tipo, `Este documento aceita até ${d.max} ${d.max > 1 ? "arquivos" : "arquivo"}. Remova um para trocar.`);
+      return erroDoTipo(d.chave, `Este documento aceita até ${d.max} ${d.max > 1 ? "arquivos" : "arquivo"}. Remova um para trocar.`);
     }
-    erroDoTipo(d.tipo, "");
-    const novo: Item = { id: proximoId.current++, tipo: d.tipo, arquivo, estado: "fila", pct: 0, erro: "" };
-    setItens(a => [...(trocar ? a.filter(i => i.tipo !== d.tipo) : a), novo]);
-    setStatus(`${arquivo.name} adicionado a ${nomeDocumento(d.tipo)}. Ainda não enviado.`);
+    erroDoTipo(d.chave, "");
+    const novo: Item = { id: proximoId.current++, chave: d.chave, tipo: d.tipo, socio: d.socio, nome: nomeVaga(d), arquivo, estado: "fila", pct: 0, erro: "" };
+    setItens(a => [...(trocar ? a.filter(i => i.chave !== d.chave) : a), novo]);
+    setStatus(`${arquivo.name} adicionado a ${novo.nome}. Ainda não enviado.`);
   }
 
   async function remover(item: Item) {
     if (item.estado === "ok") return removerRecebido(item);
     setItens(a => a.filter(i => i.id !== item.id));
-    setStatus(`${item.arquivo.name} removido de ${nomeDocumento(item.tipo)}.`);
+    setStatus(`${item.arquivo.name} removido de ${item.nome}.`);
   }
 
   /** Arquivo já recebido pelo servidor: pede confirmação e apaga lá (DELETE com o mesmo token e Turnstile). */
   async function removerRecebido(item: Item) {
     if (!item.docId || enviando) return;
-    if (!globalThis.confirm?.(`Remover ${item.arquivo.name} de ${nomeDocumento(item.tipo)}? O arquivo enviado será apagado.`)) return;
+    if (!globalThis.confirm?.(`Remover ${item.arquivo.name} de ${item.nome}? O arquivo enviado será apagado.`)) return;
     setEnviando(true);
     mudar(item.id, { erro: "" });
     setStatus(`Removendo ${item.arquivo.name}…`);
@@ -69,7 +73,7 @@ export function EnvioDocumentos({ token, documentos }: { token: string; document
       verificacao.current = null;
       await removerDocumento(token, item.docId, turnstile);
       setItens(a => a.filter(i => i.id !== item.id));
-      setStatus(`${item.arquivo.name} removido de ${nomeDocumento(item.tipo)}.`);
+      setStatus(`${item.arquivo.name} removido de ${item.nome}.`);
     } catch (erro) {
       const msg = mensagemDaRemocao(erro);
       mudar(item.id, { erro: msg });
@@ -103,7 +107,7 @@ export function EnvioDocumentos({ token, documentos }: { token: string; document
     let ok = 0;
     const conhecidos = new Set(itens.flatMap(i => (i.docId ? [i.docId] : [])));
     for (const [n, item] of fila.entries()) {
-      setStatus(`Enviando ${nomeDocumento(item.tipo)}: arquivo ${n + 1} de ${fila.length}…`);
+      setStatus(`Enviando ${item.nome}: arquivo ${n + 1} de ${fila.length}…`);
       mudar(item.id, { estado: "enviando", pct: 0, erro: "" });
       const turnstile = await obterToken();
       if (!turnstile) {
@@ -111,7 +115,7 @@ export function EnvioDocumentos({ token, documentos }: { token: string; document
         continue;
       }
       try {
-        const docId = await enviarDocumento(token, item.tipo, item.arquivo, turnstile, pct => mudar(item.id, { pct }));
+        const docId = await enviarDocumento(token, item.tipo, item.arquivo, turnstile, pct => mudar(item.id, { pct }), item.socio);
         conhecidos.add(docId);
         mudar(item.id, { estado: "ok", pct: 100, docId });
         ok++;
@@ -140,9 +144,9 @@ export function EnvioDocumentos({ token, documentos }: { token: string; document
       : `${ok} de ${fila.length} arquivos recebidos. ${falhas} com erro: corrija ou remova e envie de novo.`);
   }
 
-  const lista = garantirComprovanteBancario(documentos);
+  const lista = vagasDeDocumento(garantirComprovanteBancario(documentos), socios);
   const naFila = itens.filter(i => i.estado !== "ok");
-  const tiposNaFila = new Set(naFila.map(i => i.tipo)).size;
+  const tiposNaFila = new Set(naFila.map(i => i.chave)).size;
 
   return (
     <section aria-labelledby="documentos-titulo" className="space-y-5">
@@ -155,16 +159,16 @@ export function EnvioDocumentos({ token, documentos }: { token: string; document
 
       <ul className="space-y-3.5">
         {lista.map(d => {
-          const id = `doc-${d.tipo}`;
+          const id = `doc-${d.chave.replace(":", "-")}`;
           const ajuda = ajudaDocumento(d.tipo);
-          const doTipo = itens.filter(i => i.tipo === d.tipo);
+          const doTipo = itens.filter(i => i.chave === d.chave);
           const recebidos = doTipo.filter(i => i.estado === "ok").length;
           const completo = recebidos >= d.max;
-          const erro = erros[d.tipo];
+          const erro = erros[d.chave];
           const describedBy = ["documentos-regras", ajuda && `${id}-hint`, `${id}-erro`].filter(Boolean).join(" ");
           return (
             <li
-              key={d.tipo}
+              key={d.chave}
               className={cn(
                 "space-y-2.5 rounded-xs border p-4 transition-colors",
                 completo ? "border-dourado/50 bg-fundo" : "border-linha bg-fundo",
@@ -172,7 +176,7 @@ export function EnvioDocumentos({ token, documentos }: { token: string; document
             >
               <div className="flex items-start justify-between gap-3">
                 <label htmlFor={id} className="block text-[0.9375rem] font-semibold text-tinta">
-                  {nomeDocumento(d.tipo)}
+                  {nomeVaga(d)}
                   {d.max > 1 && <span className="font-normal text-tinta-suave"> (até {d.max} arquivos)</span>}
                 </label>
                 <span
@@ -197,7 +201,7 @@ export function EnvioDocumentos({ token, documentos }: { token: string; document
                 className="block w-full text-sm text-tinta-2 file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-xs file:border file:border-dourado/60 file:bg-superficie file:px-4 file:font-semibold file:text-tinta hover:file:border-acao disabled:opacity-60"
               />
               {doTipo.length > 0 && (
-                <ul aria-label={`Arquivos de ${nomeDocumento(d.tipo)}`} className="space-y-2">
+                <ul aria-label={`Arquivos de ${nomeVaga(d)}`} className="space-y-2">
                   {doTipo.map(i => (
                     <li key={i.id} className="space-y-1 rounded-xs border border-linha bg-superficie px-3 py-2">
                       <div className="flex items-center justify-between gap-3">
@@ -210,7 +214,7 @@ export function EnvioDocumentos({ token, documentos }: { token: string; document
                           type="button"
                           variant="outline"
                           disabled={i.estado === "enviando" || enviando}
-                          aria-label={`Remover ${i.arquivo.name} de ${nomeDocumento(d.tipo)}`}
+                          aria-label={`Remover ${i.arquivo.name} de ${nomeVaga(d)}`}
                           onClick={() => void remover(i)}
                         >
                           Remover

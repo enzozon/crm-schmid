@@ -1,6 +1,7 @@
 // Regras do cadastro público (spec 017f) sem React: união dos requisitos, aceite e montagem do pedido.
 import { site } from "../data/site";
 import { API_PUBLICA, ErroPublico, type CnpjSaida, type SeguradoraPublica } from "./publico";
+import { campoDoComplemento, type montarComplemento } from "./socios";
 
 export const soDigitos = (valor: string) => valor.replace(/\D/g, "");
 
@@ -69,6 +70,10 @@ const AJUDAS_DOCUMENTO: Record<string, string> = {
   comprovante_bancario: AJUDA_COMPROVANTE_BANCARIO,
   inscricao_municipal: "Emitida há no máximo 180 dias.",
   contrato_social: "Original e todas as alterações, ou o contrato consolidado.",
+  declaracao_simples: "Declaração de optante pelo Simples Nacional, assinada.",
+  declaracao_isencoes: "Só se a corretora tiver isenção de algum tributo. Se não tiver, deixe em branco.",
+  socio_rg: "Frente e verso (até 2 arquivos).",
+  socio_susep: "Habilitação SUSEP de pessoa física do sócio.",
 };
 
 export function ajudaDocumento(tipo: string): string | null {
@@ -136,6 +141,11 @@ const NOMES_DOCUMENTO: Record<string, string> = {
   comprovante_bancario: "Comprovante de dados bancários",
   inscricao_municipal: "Inscrição municipal",
   documento_socios: "Documento do responsável técnico e dos sócios",
+  declaracao_simples: "Declaração do Simples Nacional",
+  declaracao_isencoes: "Declaração de isenções (se houver)",
+  socio_rg: "RG",
+  socio_cpf: "CPF",
+  socio_susep: "Habilitação SUSEP",
 };
 
 export function nomeDocumento(tipo: string) {
@@ -260,6 +270,7 @@ export function montarPedido(form: FormData, extras: {
   seguradoras: string[];
   autopreenchimentoFalhou: boolean;
   aceite: Awaited<ReturnType<typeof montarAceite>>;
+  complemento: ReturnType<typeof montarComplemento>;
 }) {
   const simples = form.get("simples") === "sim" ? true : form.get("simples") === "nao" ? false : null;
   const lista = (nome: string) => form.getAll(nome).filter((v): v is string => typeof v === "string" && !!v.trim()).map(v => v.trim());
@@ -275,8 +286,12 @@ export function montarPedido(form: FormData, extras: {
     aliquota_iss: simples ? numero(form.get("aliquota_iss")) : null,
     autopreenchimento_falhou: extras.autopreenchimentoFalhou,
     seguradoras: extras.seguradoras,
-    bancario: { banco_codigo: texto(form, "banco_codigo"), agencia: texto(form, "agencia"), conta: texto(form, "conta"), digito: texto(form, "digito") },
+    bancario: {
+      banco_codigo: texto(form, "banco_codigo"), agencia: texto(form, "agencia"), conta: texto(form, "conta"), digito: texto(form, "digito"),
+      agencia_digito: texto(form, "agencia_digito")?.toUpperCase() ?? null,
+    },
     aceite: extras.aceite,
+    ...extras.complemento,
   };
 }
 
@@ -287,7 +302,7 @@ export async function prepararPedido(
   escolhidas: Parameters<typeof montarAceite>[0],
 ) {
   const form = new FormData(root);
-  const snapshot = { ...extras, seguradoras: [...extras.seguradoras] };
+  const snapshot = { ...extras, seguradoras: [...extras.seguradoras], complemento: structuredClone(extras.complemento) };
   const aceite = await montarAceite(escolhidas);
   return montarPedido(form, { ...snapshot, aceite });
 }
@@ -314,6 +329,8 @@ export function bloqueioSusepDoErro(erro: ErroPublico): string {
 
 /** Campo do 422 do servidor -> nome do campo no formulário. */
 export function campoDoFormulario(campo: string) {
+  const doComplemento = campoDoComplemento(campo);
+  if (doComplemento) return doComplemento;
   if (campo === "bancario") return "pagamento";
   if (campo.startsWith("aceite")) return "aceite";
   return campo;
@@ -360,7 +377,7 @@ export type RascunhoLido = {
 };
 
 // Regra 3: chaves da etapa 5 nunca saem no `salvar` (o backend e o banco também recusam).
-const PROIBIDAS_RASCUNHO = new Set(["banco_codigo", "agencia", "conta", "digito", "pix_tipo", "pix_chave", "pagamento", "bancario", "aceite"]);
+const PROIBIDAS_RASCUNHO = new Set(["banco_codigo", "agencia", "agencia_digito", "conta", "digito", "pix_tipo", "pix_chave", "pagamento", "bancario", "aceite"]);
 export function semBancario(dados: DadosRascunho): DadosRascunho {
   return Object.fromEntries(Object.entries(dados).filter(([k]) => !PROIBIDAS_RASCUNHO.has(k)));
 }

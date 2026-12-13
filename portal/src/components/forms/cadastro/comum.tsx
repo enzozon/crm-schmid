@@ -30,6 +30,7 @@ export type CampoTextoNome =
   | "producao_ano"
   | "banco_codigo"
   | "agencia"
+  | "agencia_digito"
   | "conta"
   | "digito";
 
@@ -46,6 +47,7 @@ export const CAMPOS_TEXTO_INICIAL: CamposTextoEstado = {
   producao_ano: "",
   banco_codigo: "",
   agencia: "",
+  agencia_digito: "",
   conta: "",
   digito: "",
 };

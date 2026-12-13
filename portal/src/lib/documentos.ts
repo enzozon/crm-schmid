@@ -31,6 +31,7 @@ export function mensagemDoEnvio(erro: unknown): string {
     if (erro.campo === "arquivo" || erro.campo === "extensao") return "O conteúdo não é um PDF, JPG ou PNG válido, ou não combina com a extensão do nome. Exporte de novo e tente outra vez.";
     if (erro.campo === "cota") return "O limite de arquivos ou de tamanho total foi atingido. Se precisar enviar outro documento, fale com a equipe da Schmid.";
     if (erro.campo === "tipo") return "Este documento não é pedido pelas seguradoras do seu cadastro.";
+    if (erro.campo === "socio") return "Este documento não vale para este sócio (a habilitação SUSEP é só de sócio com SUSEP ou do responsável técnico).";
     if (erro.campo === "token") return "O link do cadastro não vale mais. Fale com a equipe da Schmid.";
     if (erro.status === 403) return "A verificação de segurança falhou. Faça a verificação de novo e tente outra vez.";
     if (erro.status === 429) return "Muitas tentativas seguidas. Aguarde um minuto e tente de novo.";
@@ -42,10 +43,12 @@ export function mensagemDoEnvio(erro: unknown): string {
 /** POST do arquivo bruto com progresso (0–100); devolve o id do documento recebido. Token do pedido em cabeçalho, nunca na URL. */
 export function enviarDocumento(
   token: string, tipo: string, arquivo: File, turnstile: string, progresso: (pct: number) => void,
+  socio?: number,
 ): Promise<string> {
   return new Promise((ok, falha) => {
     const xhr = new XMLHttpRequest();
     const query = new URLSearchParams({ tipo, extensao: extensaoDe(arquivo.name) });
+    if (socio) query.set("socio", String(socio)); // spec 026: documento do sócio pela ordem (1..10)
     xhr.open("POST", `${API_PUBLICA}/publico/documentos?${query}`);
     xhr.withCredentials = false;
     xhr.setRequestHeader("Content-Type", "application/octet-stream");

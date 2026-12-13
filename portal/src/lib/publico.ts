@@ -30,6 +30,15 @@ export type CnpjSaida = {
   mei?: boolean | null;
 };
 
+/** Link "completar": dos sócios, só a contagem e as ordens com SUSEP (spec 026). */
+export type CompletarLido = {
+  expira_em: string;
+  documentos: { tipo: string; max: number }[];
+  socios: number;
+  faltam_dados: boolean;
+  socios_susep: number[];
+};
+
 export type Cnae = { codigo: string; descricao: string | null };
 
 export type CepSaida = {
@@ -90,6 +99,8 @@ export const publico = {
   criarPedido: (dados: unknown, turnstile: string) =>
     postar<{ protocolo: string; token: string }>("/publico/pedidos", dados, turnstile),
   // token do link "completar" só no corpo (nunca no caminho nem na query)
-  lerCompletar: (token: string) => postar<{ expira_em: string; documentos: { tipo: string; max: number }[] }>("/publico/completar/ler", { token }),
+  lerCompletar: (token: string) => postar<CompletarLido>("/publico/completar/ler", { token }),
+  // spec 026: sócios e perguntas novas de pedido antigo, uma vez só
+  completarDados: (dados: unknown, turnstile: string) => postar<void>("/publico/completar/dados", dados, turnstile),
   completar: (dados: unknown, turnstile: string) => postar<void>("/publico/completar", dados, turnstile),
 };

@@ -187,6 +187,7 @@ vi.mock("lucide-react", () => {
   return {
     ArrowLeft: Icon,
     Trash2: Icon,
+    Plus: Icon,
     ArrowRight: Icon,
     Building2: Icon,
     Check: Icon,
@@ -507,12 +508,37 @@ describe("CompletarForm — falha de rede/503 permite tentar de novo", () => {
     expect(ehTokenInvalido(new ErroPublico(0))).toBe(false);
   });
 
+  it("spec 026: pedido antigo (faltam_dados) mostra sócios e perguntas; documentos por sócio", async () => {
+    stubBrowser("#tok-ficticio-socios");
+    vi.spyOn(publico, "lerCompletar").mockResolvedValueOnce({
+      expira_em: "2026-12-31",
+      documentos: [{ tipo: "socio_rg", max: 4 }, { tipo: "socio_susep", max: 1 }],
+      socios: 2,
+      faltam_dados: true,
+      socios_susep: [2],
+    });
+    vi.spyOn(publico, "requisitos").mockResolvedValueOnce(catalogoFicticio);
+
+    const tela = montar(<CompletarForm />);
+    await flush();
+
+    expect(tela.texto()).toContain("Enviar dados dos sócios");
+    expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "socio_0_cpf")).toHaveLength(1);
+    expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "retem_inss")).toHaveLength(2);
+    // RG por sócio; habilitação SUSEP só do sócio 2 (o que tem SUSEP)
+    expect(tela.texto()).toContain("RG de Sócio 1");
+    expect(tela.texto()).toContain("RG de Sócio 2");
+    expect(tela.texto()).toContain("Habilitação SUSEP de Sócio 2");
+    expect(tela.texto()).not.toContain("Habilitação SUSEP de Sócio 1");
+    tela.desmontar();
+  });
+
   it("em falha de rede (0) mostra volte em instantes e botão tentar de novo que repete as leituras", async () => {
     const { replaceState } = stubBrowser("#tok-ficticio-rede");
     const lerCompletar = vi
       .spyOn(publico, "lerCompletar")
       .mockRejectedValueOnce(new ErroPublico(0))
-      .mockResolvedValueOnce({ expira_em: "2026-12-31", documentos: [] });
+      .mockResolvedValueOnce({ expira_em: "2026-12-31", documentos: [], socios: 1, faltam_dados: false, socios_susep: [1] });
     const requisitos = vi
       .spyOn(publico, "requisitos")
       .mockResolvedValueOnce(catalogoFicticio)
@@ -543,8 +569,8 @@ describe("CompletarForm — falha de rede/503 permite tentar de novo", () => {
     stubBrowser("#tok-ficticio-503");
     const lerCompletar = vi
       .spyOn(publico, "lerCompletar")
-      .mockResolvedValueOnce({ expira_em: "2026-12-31", documentos: [] })
-      .mockResolvedValueOnce({ expira_em: "2026-12-31", documentos: [] });
+      .mockResolvedValueOnce({ expira_em: "2026-12-31", documentos: [], socios: 1, faltam_dados: false, socios_susep: [1] })
+      .mockResolvedValueOnce({ expira_em: "2026-12-31", documentos: [], socios: 1, faltam_dados: false, socios_susep: [1] });
     const requisitos = vi
       .spyOn(publico, "requisitos")
       .mockRejectedValueOnce(new ErroPublico(503))
