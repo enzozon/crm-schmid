@@ -905,8 +905,17 @@ CATALOGO_SUHAI = {
         "suhai",
         "tecnico",
         "Barreira falhou",
-        "O banco não registrou a intenção de envio; o robô barrou o envio.",
-        "Aprove de novo em alguns minutos.",
+        "O banco não registrou a intenção de envio, ou a conferência do envio falhou; o robô"
+        " barrou o envio.",
+        "Aprove de novo em alguns minutos; se repetir, peça a revisão do robô.",
+    ),
+    "suhai.requisicao_inesperada": _item(
+        "suhai",
+        "tecnico",
+        "Envio por caminho inesperado",
+        "A página tentou gravar dados por um endereço ou operação que o robô não conhece; o robô"
+        " barrou e nada foi enviado.",
+        "Siga pelo envio manual e peça a revisão do robô (o formulário pode ter mudado).",
     ),
     "suhai.tentativas": _item(
         "suhai",

@@ -56,6 +56,7 @@ from app.robos.diagnostico import Falha
 from app.robos.mapfre import _gravar_privado, limpar_anexos, pasta_anexos
 from app.robos.previa import (
     UrlRecusada,
+    _do_dominio,
     limpar_prints,
     pasta_prints,
     pode_requisitar,
@@ -88,7 +89,21 @@ LEITURAS = frozenset({SCHEMA, "getConditionalFields"})
 SUBMIT = "submitPublicForm"
 PLACEHOLDER_BR = "(99) 99999-9999"
 DESAFIO = 'iframe[src*="hcaptcha"][src*="frame=challenge"], iframe[title*="hCaptcha challenge" i]'
-MUTATION = re.compile(r"(?:^|\})\s*mutation\b")
+MUTATION = re.compile(r"(?:^|[\s\"'{}])mutation\b\s*\w*\s*[({]")
+ESCRITA = frozenset({"POST", "PUT", "PATCH"})
+# gatilhos dos campos condicionais: o único conteúdo que o getConditionalFields do preparo leva
+GATILHOS = frozenset(
+    {
+        "como_nos_conheceu",
+        "copy_of_possui_cadastro_ccm",
+        "retem_inss_com_outra_seguradora",
+        "possui_outra_corretora_cadastrada_na_suhai",
+    }
+)
+# depois do clique só saem a submitPublicForm (pela barreira) e o hCaptcha invisível
+HOSTS_CAPTCHA = ("hcaptcha.com",)
+TRACE = "trace-suhai.zip"  # tem a rede (dados do par): apagado em 24 h (limpar_traces)
+RETENCAO_TRACE_SEGUNDOS = 24 * 3600
 CAUSAS = {
     "formulario_mudou": "layout_mudou",
     "seletor": "layout_mudou",
@@ -99,6 +114,7 @@ CAUSAS = {
     "site_fora": "site_fora",
     "upload_falhou": "site_fora",
     "envio_sem_confirmacao": "site_fora",
+    "requisicao_inesperada": "layout_mudou",
 }
 UF_NOME = {
     "AC": "Acre",
@@ -467,39 +483,16 @@ def _numero_enviado(valor: Any) -> str | None:
     return None
 
 
-def zeros_perdidos(corpo: Any, valores: Valores) -> list[str]:
-    """Camada 1 (regra 7): rótulos dos campos numéricos que o getConditionalFields mandou sem o
-    zero à esquerda (ou como número JSON). Sem os campos no corpo, não conclui nada ([])."""
-    try:
-        atuais = {
-            str(i["fieldId"]): i.get("fieldValue") for i in corpo["variables"]["currentFieldValues"]
-        }
-    except (KeyError, TypeError):
-        return []
-    perdidos = []
-    for c in CAMPOS:
-        valor = valores.get(c.campo)
-        if c.schema != "number" or not valor or not valor.startswith("0"):
-            continue
-        if c.field_id not in atuais:
-            continue
-        enviado = atuais[c.field_id]
-        if not isinstance(enviado, str) or enviado != valor:
-            if (_numero_enviado(enviado) or "").lstrip("0") == valor.lstrip("0"):
-                perdidos.append(c.rotulo)
-    return perdidos
-
-
-def item_aviso(rotulos: list[str]) -> dict[str, Any]:
-    return {
-        "etapa": "aviso",
-        "campo": "zero_a_esquerda",
-        "valor": "o formulário da Suhai remove o zero à esquerda de: " + ", ".join(rotulos),
-    }
-
-
-def _grupos_data(valor: Any) -> list[int]:
-    return sorted(int(g) for g in re.findall(r"\d+", str(valor or ""))[:3])
+def _ano_mes_dia(valor: Any) -> tuple[int, int, int] | None:
+    """ISO (AAAA-MM-DD, com ou sem hora) ou o formato da página (MM/DD/AAAA)."""
+    texto = str(valor or "").strip()
+    if achado := re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})(?:[T ].*)?", texto):
+        ano, mes, dia = achado.groups()
+    elif achado := re.fullmatch(r"(\d{2})/(\d{2})/(\d{4})", texto):
+        mes, dia, ano = achado.groups()
+    else:
+        return None
+    return int(ano), int(mes), int(dia)
 
 
 def _confere(campo: Campo, previsto: str, enviado: Any) -> tuple[bool, bool]:
@@ -516,8 +509,8 @@ def _confere(campo: Campo, previsto: str, enviado: Any) -> tuple[bool, bool]:
         d = _digitos(previsto.split(" ", 1)[-1])
         return isinstance(enviado, str) and _digitos(enviado) in (d, "55" + d), False
     if campo.tipo == "Date":
-        grupos = _grupos_data(enviado)
-        return len(grupos) == 3 and grupos == _grupos_data(previsto), False
+        data = _ano_mes_dia(enviado)
+        return data is not None and data == _ano_mes_dia(previsto), False
     if isinstance(enviado, list) and len(enviado) == 1:
         enviado = enviado[0]  # select e radio podem ir como lista de um item
     return enviado == previsto, False
@@ -551,7 +544,11 @@ def divergencias(filled: Any, previa: Previa) -> tuple[list[str], bool]:
         if fid in previstos:
             continue
         if fid in ids_anexos:
-            if not isinstance(enviado, list) or len(enviado) != anexos[fid]:
+            if anexos[fid] == 0:
+                ok = enviado in (None, "", [])
+            else:
+                ok = isinstance(enviado, list) and len(enviado) == anexos[fid]
+            if not ok:
                 erradas.append(fid)
         elif enviado not in (None, "", []):
             erradas.append(fid)
@@ -698,20 +695,55 @@ def gravar_diagnostico(
 # --- página ---
 
 
-def _operacao(request: Request) -> str | None:
-    """Operação GraphQL de um POST ao public_api; '?' quando não dá para saber."""
-    if request.method != "POST" or not urlparse(request.url).path.endswith("/public_api"):
-        return None
+def _corpo(request: Request) -> tuple[str, Any]:
+    """(texto, JSON ou None) do corpo; nunca lança."""
     try:
-        corpo = request.post_data_json
-    except (PlaywrightError, ValueError):
-        return "?"
-    if not isinstance(corpo, dict):
-        return "?"
-    nome = corpo.get("operationName")
-    if MUTATION.search(str(corpo.get("query") or "")):
-        return SUBMIT if nome == SUBMIT else "mutation"
-    return nome if isinstance(nome, str) and nome in LEITURAS else "?"
+        texto = request.post_data or ""
+    except (PlaywrightError, UnicodeDecodeError):
+        return "?", None
+    try:
+        return texto, json.loads(texto)
+    except ValueError:
+        return texto, None
+
+
+def _operacao(request: Request, host: str | None) -> str | None:
+    """Classe de uma requisição pelo CORPO, em qualquer host e caminho (a barreira).
+
+    None = não escreve (GET, HEAD...); SCHEMA/getConditionalFields = leitura no public_api do
+    site; SUBMIT = a submitPublicForm no public_api do site; 'mutation' = qualquer outra mutation
+    GraphQL, em qualquer endereço; 'upload' = anexo (URL assinada e S3); '?' = outra operação no
+    public_api do site; 'outro' = outra escrita sem mutation (telemetria, captcha)."""
+    if request.method not in ESCRITA:
+        return None
+    if _upload(request):
+        return "upload"
+    partes = urlparse(request.url)
+    no_site = (partes.hostname or "") == (host or "") and partes.path.endswith("/public_api")
+    texto, corpo = _corpo(request)
+    if isinstance(corpo, list):  # lote GraphQL: só leitura conhecida passa
+        return "mutation" if MUTATION.search(texto) else "?"
+    query = str(corpo.get("query") or "") if isinstance(corpo, dict) else ""
+    nome = corpo.get("operationName") if isinstance(corpo, dict) else None
+    if MUTATION.search(query) or MUTATION.search(texto):
+        so_submit = re.findall(r"\bmutation\s+(\w+)", query) == [SUBMIT]
+        return SUBMIT if no_site and nome == SUBMIT and so_submit else "mutation"
+    if no_site:
+        return nome if isinstance(nome, str) and nome in LEITURAS else "?"
+    return "outro"
+
+
+def _so_gatilhos(texto: str) -> str | None:
+    """Corpo do getConditionalFields só com os gatilhos (sem CPF, e-mail, celular, bancários)."""
+    try:
+        corpo = json.loads(texto)
+        valores = corpo["variables"]["currentFieldValues"]
+        corpo["variables"]["currentFieldValues"] = [
+            v for v in valores if isinstance(v, dict) and v.get("fieldId") in GATILHOS
+        ]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return json.dumps(corpo)
 
 
 def _upload(request: Request) -> bool:
@@ -757,18 +789,15 @@ def _select(page: Page, campo: Campo, texto: str) -> None:
 def _documento(page: Page, campo: Campo, digitos: str) -> None:
     page.fill(campo.seletor, digitos)
     page.press(campo.seletor, "Tab")
-    # máscara aplicada (o valor ganha pontuação) ou a recusa do dígito verificador
-    _esperar(
-        page,
-        "s => /\\D/.test(document.querySelector(s)?.value || '')"
-        " || document.body.innerText.includes('Invalid document ID')",
-        campo.seletor,
-    )
-    try:  # a validação é no blur e pode vir logo depois da máscara
-        page.get_by_text("Invalid document ID").first.wait_for(state="visible", timeout=500)
+    # espera a validação do blur: aria-invalid (ou classe de erro) decidido, com teto
+    try:
+        veredito = page.wait_for_function(
+            DOCUMENTO_JS, arg=campo.seletor, timeout=ESPERA_CAMPO_MS
+        ).json_value()
     except PlaywrightTimeout:
-        return
-    raise base.Parada("revisao_manual", "documento_invalido")
+        raise base.Parada("revisao_manual", "formulario_mudou") from None
+    if veredito != "valido":
+        raise base.Parada("revisao_manual", "documento_invalido")
 
 
 def _telefone(page: Page, campo: Campo, digitos: str) -> None:
@@ -799,6 +828,13 @@ def _data(page: Page, mm_dd_aaaa: str) -> None:
     _esperar(page, f"p => ({LER_DATA_JS})() === p.join('/')", partes)
 
 
+DOCUMENTO_JS = """s => { const e = document.querySelector(s); if (!e) return null;
+    const erro = e.getAttribute('aria-invalid') === 'true'
+        || [...e.classList].some(c => /error|invalid/i.test(c))
+        || [...document.querySelectorAll('body *')].some(n => n.childElementCount === 0
+            && n.textContent.trim() === 'Invalid document ID' && n.offsetParent);
+    if (erro) return 'invalido';
+    return e.getAttribute('aria-invalid') === 'false' && /\\D/.test(e.value) ? 'valido' : null }"""
 LER_DATA_JS = """() => ['month', 'day', 'year'].map(n => (document.querySelector(
     `[data-testid=date-input-wrapper] [data-testid=${n}-input]`)?.textContent || '').trim())
     .join('/')"""
@@ -813,9 +849,9 @@ def preencher_pagina(
     fotografar: Callable[[str], None] | None = None,
 ) -> Previa:
     """Preenche na ordem da página e PARA antes de "Enviar Cadastro". Devolve a prévia lida de
-    volta da página (mais o aviso dos zeros, regra 7). Não anexa nada."""
+    volta da página. Não anexa nada. Zeros à esquerda: só a camada 2 (barreira, regra 7); o
+    getConditionalFields do preparo não leva os números (só os gatilhos)."""
     passo = (passos if passos is not None else []).append
-    corpo_condicional: Any = None
     etapa_atual = ""
     for campo in CAMPOS:
         valor = valores.get(campo.campo)
@@ -834,20 +870,6 @@ def preencher_pagina(
             _telefone(page, campo, valor)
         elif campo.tipo == "Date":
             _data(page, valor)
-        elif campo.tipo == "Radio" and campo.campo == "outra_corretora":
-            # último gatilho, depois de todos os números: o corpo do getConditionalFields
-            # mostra como o site guarda os números (camada 1 dos zeros, regra 7)
-            passo("zeros")
-            try:
-                with page.expect_request(
-                    lambda r: _operacao(r) == "getConditionalFields",
-                    timeout=ESPERA_CONDICIONAL_MS,
-                ) as pedido:
-                    _radio(page, campo, valor)
-                corpo_condicional = pedido.value.post_data_json
-            except (PlaywrightTimeout, ValueError):
-                corpo_condicional = None
-            passo(campo.etapa)
         elif campo.tipo == "Radio":
             _radio(page, campo, valor)
         else:
@@ -855,8 +877,6 @@ def preencher_pagina(
     passo("previa")
     previa = ler_previa(page, valores)
     conferir_leitura(previa, valores)
-    if rotulos := zeros_perdidos(corpo_condicional, valores):
-        previa.append(item_aviso(rotulos))
     if fotografar is not None:
         passo("prints")
         for nome, primeiro in PRINTS:
@@ -894,8 +914,9 @@ def ler_previa(page: Page, valores: Valores) -> Previa:
 
 def abrir(page: Page, url: str) -> Any:
     """Abre a página e devolve o schema que ela mesma pede (getPublicFormPublicAPI)."""
+    host = urlparse(url).hostname
     with page.expect_response(
-        lambda r: _operacao(r.request) == SCHEMA, timeout=ESPERA_SCHEMA_MS
+        lambda r: _operacao(r.request, host) == SCHEMA, timeout=ESPERA_SCHEMA_MS
     ) as resposta_schema:
         resposta = page.goto(url, timeout=ESPERA_PAGINA_MS)
         if resposta and resposta.status >= 400:  # o goto não lança erro em 4xx/5xx
@@ -908,9 +929,40 @@ def abrir(page: Page, url: str) -> Any:
 
 
 def _novo_contexto(navegador: Any) -> Any:
-    contexto = navegador.new_context(viewport=VIEWPORT)  # sem sessão salva
+    # sem sessão salva; service worker bloqueado: as requisições dele escapariam da rota
+    contexto = navegador.new_context(viewport=VIEWPORT, service_workers="block")
     contexto.set_default_timeout(base.TIMEOUT_MS)
     return contexto
+
+
+def _guardar_falha(page: Page, contexto: Any, passo: str, motivo: str | None) -> None:
+    """Tela + trace da falha final em robo-falhas/<execução>/; o trace (com a rede) vai com nome
+    próprio para limpar_traces apagar em 24 h. O log leva só o caminho, o passo e o motivo."""
+    execucao = base._EXECUCAO.get()
+    try:
+        pasta = base.pasta_da_falha(base.pasta_falhas(), str(execucao or uuid.uuid4()))
+        page.screenshot(path=str(pasta / "tela.png"), full_page=True)
+        contexto.tracing.stop(path=str(pasta / TRACE))
+    except (OSError, PlaywrightError) as erro:
+        log.warning("robô suhai %s: artefatos não salvos (%s)", execucao, type(erro).__name__)
+        return
+    log.warning(
+        "robô suhai %s: parou no passo %s (%s); artefatos em %s", execucao, passo, motivo, pasta
+    )
+
+
+def limpar_traces(agora: float | None = None) -> int:
+    """Apaga os traces da Suhai com mais de 24 h (os de outros robôs seguem a retenção deles)."""
+    limite = (agora if agora is not None else time.time()) - RETENCAO_TRACE_SEGUNDOS
+    apagados = 0
+    for trace in base.pasta_falhas().glob(f"*/{TRACE}"):
+        try:
+            if trace.stat().st_mtime < limite:
+                trace.unlink()
+                apagados += 1
+        except OSError:
+            continue
+    return apagados
 
 
 Preencher = Callable[[Valores], Previa]
@@ -925,18 +977,27 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
             navegador = pw.chromium.launch(headless=True)
             try:
                 contexto = _novo_contexto(navegador)
-                contexto.tracing.start(screenshots=True, snapshots=True)
+                # sem snapshots nem screenshots; a rede fica no trace, apagado em 24 h
+                contexto.tracing.start(screenshots=False, snapshots=False)
 
                 def guarda(route: Route) -> None:
                     pedido = route.request
+                    operacao = _operacao(pedido, host)
                     # preparar nunca envia nem anexa: mutation, upload e S3 morrem aqui
                     if (
                         not pode_requisitar(pedido.url, app_env)
                         or rastreador(pedido.url, host)
                         or _upload(pedido)
-                        or _operacao(pedido) not in (None, *LEITURAS)
+                        or operacao not in (None, "outro", *LEITURAS)
                     ):
                         route.abort()
+                    elif operacao == "getConditionalFields":
+                        # só os gatilhos saem; o resto do formulário fica na máquina
+                        corpo = _so_gatilhos(_corpo(pedido)[0])
+                        if corpo is None:
+                            route.abort()
+                        else:
+                            route.continue_(post_data=corpo)
                     else:
                         route.continue_()
 
@@ -964,7 +1025,7 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
                     if situacao == "revisao_manual" and (ultima or motivo not in TRANSITORIOS):
                         base._print_da_falha(page)
                         base.guardar_retrato(page, valores, passos[-1], motivo, erro)
-                        base._guardar_falha(page, contexto, passos[-1], motivo)
+                        _guardar_falha(page, contexto, passos[-1], motivo)
                     elif situacao == "revisao_manual":
                         base._print_local(page, f"tentativa-{n}-falha.png")
                     raise
@@ -1080,7 +1141,9 @@ def preparar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = N
 class Envio:
     """Estado do envio visto pela rota (a barreira). Nunca guarda valores de campo."""
 
-    visto: bool = False  # a página tentou a submitPublicForm
+    visto: bool = False  # a página tentou a submitPublicForm (ou outra mutation)
+    fechado: bool = False  # captcha ou erro: daqui em diante nada de escrita sai
+    clicou: bool = False  # depois do clique, só a submitPublicForm e o hCaptcha
     liberada: bool = False  # intenção gravada: a mutation saiu
     parada: base.Parada | None = None
     resposta: tuple[int, Any] | None = None
@@ -1088,7 +1151,7 @@ class Envio:
     subiu_anexo: bool = False
 
 
-Conferir = Callable[[Previa], None]  # hash da prévia refeita; Parada = não anexa nem clica
+Conferir = Callable[[Previa], None]  # campos lidos da página; Parada = não anexa nem clica
 Liberar = Callable[[Any], None]  # filledFields; Parada = a mutation não sai
 Enviar = Callable[[Valores, list[Anexo], Conferir, Liberar], str]
 
@@ -1126,12 +1189,17 @@ def anexar(page: Page, anexos: list[Anexo], envio: Envio) -> None:
 
 def clicar_e_esperar(page: Page, envio: Envio) -> str:
     """Regra 10.5/10.6: clica em "Enviar Cadastro" e espera a mutation, o desafio ou nada."""
+    if envio.visto:  # alguma mutation estranha já foi barrada no preenchimento
+        raise envio.parada or base.Parada("abortada", "requisicao_inesperada")
+    envio.clicou = True
     page.click(ENVIAR)
     fim = time.monotonic() + ESPERA_CAPTCHA_MS / 1000
     while not envio.visto:
         if page.locator(DESAFIO).first.is_visible():
+            envio.fechado = True  # antes de print, close ou raise: um submit atrasado morre
             raise base.Parada("abortada", "captcha_desafio")  # o robô nunca resolve captcha
         if time.monotonic() >= fim:
+            envio.fechado = True
             raise base.Parada("abortada", "captcha_sem_resposta")
         page.wait_for_timeout(200)
     if envio.parada is not None:
@@ -1162,7 +1230,7 @@ def enviar_no_navegador(url: str, app_env: str) -> Callable[[Envio], Enviar]:
 
                     def submeter(route: Route) -> None:
                         """A barreira: compara, grava a intenção e só então deixa sair."""
-                        if envio.visto:  # nunca duas mutations
+                        if envio.visto or envio.fechado:  # nunca duas; nada depois do captcha
                             route.abort()
                             return
                         envio.visto = True
@@ -1174,7 +1242,7 @@ def enviar_no_navegador(url: str, app_env: str) -> Callable[[Envio], Enviar]:
                             envio.parada = parada
                         except Exception as erro:  # noqa: BLE001 — na dúvida, não sai
                             log.warning("robô suhai: barreira falhou (%s)", type(erro).__name__)
-                            envio.parada = base.Parada("abortada", "valor_divergente")
+                            envio.parada = base.Parada("abortada", "barreira_falhou")
                         if envio.parada is not None:
                             route.abort()
                             return
@@ -1194,13 +1262,24 @@ def enviar_no_navegador(url: str, app_env: str) -> Callable[[Envio], Enviar]:
 
                     def guarda(route: Route) -> None:
                         pedido = route.request
-                        operacao = _operacao(pedido)
+                        operacao = _operacao(pedido, host)
+                        captcha = any(
+                            _do_dominio((urlparse(pedido.url).hostname or "").lower(), d)
+                            for d in HOSTS_CAPTCHA
+                        )
                         if not pode_requisitar(pedido.url, app_env) or rastreador(pedido.url, host):
                             route.abort()
                         elif operacao == SUBMIT:
                             submeter(route)
-                        elif operacao not in (None, *LEITURAS):
+                        elif operacao == "mutation":  # qualquer outra: barra e encerra o envio
+                            if not envio.visto:
+                                envio.visto = True
+                                envio.parada = base.Parada("abortada", "requisicao_inesperada")
                             route.abort()
+                        elif operacao is not None and (envio.fechado or operacao == "?"):
+                            route.abort()
+                        elif operacao is not None and envio.clicou and not captcha:
+                            route.abort()  # depois do clique: só a allowlist
                         else:
                             route.continue_()
 
@@ -1211,13 +1290,13 @@ def enviar_no_navegador(url: str, app_env: str) -> Callable[[Envio], Enviar]:
                         schema = abrir(page, url)
                         conferir_schema(schema, valores)
                         passos.append("preencher")
-                        previa = preencher_pagina(page, valores)
-                        conferir(previa + [a.item() for a in anexos])
+                        conferir(preencher_pagina(page, valores))
                         passos.append("anexos")
                         anexar(page, anexos, envio)
                         passos.append("enviar")
                         return clicar_e_esperar(page, envio)
                     except (base.Parada, PlaywrightError) as erro:
+                        envio.fechado = True  # antes do print e do close
                         if isinstance(erro, base.Parada) and erro.motivo == "captcha_desafio":
                             base._print_local(page, "captcha.png")  # só no disco
                         elif not envio.liberada:
@@ -1245,7 +1324,7 @@ def _gravar_intencao(
             raise base.Parada("abortada", "valor_divergente")
         fin.registrar_intencao(engine, execucao, dono, execucao.aprovada_hash)
         marcas["intencao"] = True  # daqui em diante, qualquer falha é envio_indeterminado
-        marcas["zeros"] = zeros and not any(i.get("etapa") == "aviso" for i in previa_aprovada)
+        marcas["zeros"] = zeros  # camada 2 da regra 7: envia e registra no diagnóstico
 
     return liberar, marcas
 
@@ -1289,7 +1368,8 @@ def enviar_um(
             execucao.id,
             None,
             extra,
-            "O formulário perdeu o zero à esquerda de um número sem o aviso na prévia.",
+            "O formulário perdeu o zero à esquerda de um número (confira CEP, agência e conta na"
+            " Suhai).",
         )
     return situacao
 
@@ -1311,14 +1391,17 @@ def _enviar(
     aprovada = _previa_aprovada(engine, execucao)
     liberar, marcas = _gravar_intencao(engine, execucao, dono, aprovada)
 
-    def conferir(previa: Previa) -> None:
+    anexos: list[Anexo] = []
+
+    def conferir(campos: Previa) -> None:
+        previa = campos + [a.item() for a in anexos]
         if previa_sha256(dados_sha256, previa) != execucao.aprovada_hash:
             raise base.Parada("abortada", "hash_divergente")
 
     try:
         conferir_antes(snap, status)
         valores = montar_valores(snap)
-        anexos = anexos_guardados(execucao.previa_execucao_id, aprovada)
+        anexos += anexos_guardados(execucao.previa_execucao_id, aprovada)
         protocolo = enviar(valores, anexos, conferir, liberar)
     except Indeterminado as erro:
         return fin._indeterminado(engine, execucao, erro.motivo), erro.motivo
@@ -1353,6 +1436,7 @@ Verificar = Callable[[], Any]  # devolve o schema
 
 def verificar_no_navegador(url: str, app_env: str) -> Verificar:
     validar_url(url, app_env)
+    host = urlparse(url).hostname
 
     def verificar() -> Any:
         with sync_playwright() as pw:
@@ -1362,7 +1446,7 @@ def verificar_no_navegador(url: str, app_env: str) -> Verificar:
 
                 def guarda(route: Route) -> None:
                     pedido = route.request
-                    leitura = pedido.method == "GET" or _operacao(pedido) in LEITURAS
+                    leitura = pedido.method == "GET" or _operacao(pedido, host) in LEITURAS
                     if leitura and not _upload(pedido) and pode_requisitar(pedido.url, app_env):
                         route.continue_()
                     else:
@@ -1437,6 +1521,7 @@ def main(argv: list[str] | None = None) -> int:
                     bater(engine, SEGURADORA, "ok")
                     limpar_anexos()
                     limpar_prints()
+                    limpar_traces()
                     base.limpar_falhas(base.pasta_falhas())
                     ultima_batida = time.monotonic()
                 if time.monotonic() - ultimo_canario >= 24 * 3600 and dia_util(date.today()):

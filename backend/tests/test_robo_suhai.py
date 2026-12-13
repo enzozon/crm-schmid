@@ -9,6 +9,7 @@ resolvido. Só dados fictícios (CPF e CNPJ com DV válido, `@exemplo.com`, PDFs
 import hashlib
 import json
 import logging
+import os
 import threading
 import time
 import uuid
@@ -29,7 +30,7 @@ from app.robos import finalizar as fin
 from app.robos import suhai as robo
 from app.robos.catalogo import CATALOGO
 from app.robos.mapfre import pasta_anexos
-from app.robos.previa import UrlRecusada, caminho_print
+from app.robos.previa import UrlRecusada, caminho_print, rastreador
 from tests.test_producao_db import Pessoa
 from tests.test_producao_db import equipe as equipe
 from tests.test_publico_documentos import interno
@@ -140,6 +141,14 @@ class Manipulador(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(dados)))
             self.end_headers()
             self.wfile.write(dados)
+        elif partes.path == "/sw.js":
+            self.server.chamadas.append("sw")
+            dados = b"self.addEventListener('fetch', () => {});"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/javascript")
+            self.send_header("Content-Length", str(len(dados)))
+            self.end_headers()
+            self.wfile.write(dados)
         elif partes.path == "/upload_attachments/new":
             self.server.chamadas.append("upload")
             if self.server.upload_falha:
@@ -160,6 +169,10 @@ class Manipulador(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         tamanho = int(self.headers.get("Content-Length") or 0)
         corpo = json.loads(self.rfile.read(tamanho) or b"{}")
+        if self.path != "/public_api":  # qualquer outro endereço: só registra
+            self.server.chamadas.append(f"outro:{self.path}:{corpo.get('operationName')}")
+            self._json({})
+            return
         operacao = corpo.get("operationName")
         self.server.chamadas.append(str(operacao))
         variaveis = corpo.get("variables") or {}
@@ -510,24 +523,6 @@ def test_schema_confere_campos_e_opcoes() -> None:
     assert robo.problemas_canario(_schema(mudou=True), FIXOS) == ["cnpj"]
 
 
-def test_zeros_camada_1() -> None:
-    v = robo.montar_valores(_snap())
-    corpo = {
-        "variables": {
-            "currentFieldValues": [
-                {"fieldId": "cep", "fieldValue": 1001000},
-                {"fieldId": "ag_ncia", "fieldValue": "123"},
-                {"fieldId": "conta", "fieldValue": 12345},
-            ]
-        }
-    }
-    assert robo.zeros_perdidos(corpo, v) == ["CEP", "Agência"]
-    guardados = [{"fieldId": "cep", "fieldValue": "01001000"}]
-    assert robo.zeros_perdidos({"variables": {"currentFieldValues": guardados}}, v) == []
-    assert robo.zeros_perdidos({"variables": {"currentFieldValues": []}}, v) == []
-    assert robo.zeros_perdidos(None, v) == []
-
-
 def test_barreira_compara_por_tipo() -> None:
     previa = [
         {"etapa": "empresa", "campo": "razao_social", "valor": "Corretora Ficticia Ltda"},
@@ -558,6 +553,58 @@ def test_barreira_compara_por_tipo() -> None:
     assert erradas == ["raz_o_social", "cep", robo.ANEXO_RG, "c_digo_ccm"]
     assert robo.divergencias(filled[1:], previa)[0] == ["raz_o_social"]
     assert robo.divergencias("lixo", previa)[0] == ["filledFields"]
+
+
+def test_barreira_data_por_ano_mes_dia() -> None:
+    previa = [{"etapa": "fundacao", "campo": "data_fundacao", "valor": "03/05/2010"}]
+
+    def data(valor: Any) -> list[str]:
+        filled = [{"fieldId": "informar_a_data_de_funda_o_da_corretora", "fieldValue": valor}]
+        return robo.divergencias(filled, previa)[0]
+
+    assert data("2010-03-05") == [] and data("03/05/2010") == []
+    assert data("2010-03-05T00:00:00.000Z") == []
+    assert data("2010-05-03") != []  # dia e mês trocados
+    assert data("05/03/2010") != [] and data("2010-03") != [] and data(None) != []
+
+
+def test_barreira_anexo_sem_arquivo_aceita_vazio() -> None:
+    previa = [{"etapa": "anexo", "campo": robo.ANEXO_RG, "valor": "ab", "nome": "rg_socio.pdf"}]
+    base_filled = [{"fieldId": robo.ANEXO_RG, "fieldValue": ["http://s3/rg_socio.pdf"]}]
+    vazios: tuple[Any, ...] = (None, "", [])
+    for vazio in vazios:
+        filled = [*base_filled, {"fieldId": robo.ANEXO_SIMPLES, "fieldValue": vazio}]
+        assert robo.divergencias(filled, previa)[0] == []
+    filled = [*base_filled, {"fieldId": robo.ANEXO_SIMPLES, "fieldValue": ["http://s3/x.pdf"]}]
+    assert robo.divergencias(filled, previa)[0] == [robo.ANEXO_SIMPLES]
+
+
+def test_rastreadores_bloqueados() -> None:
+    site = "app.pipefy.com"
+    for url in (
+        "https://api-js.mixpanel.com/track",
+        "https://faro-collector-prod-us-central-0.grafana.net/collect/x",
+        "https://faro.exemplo.invalid/collect",
+        "https://app.pipefy.com/analytics/track_event",
+    ):
+        assert rastreador(url, site), url
+    assert not rastreador("https://app.pipefy.com/public_api", site)
+
+
+def test_limpar_traces_so_os_da_suhai_com_mais_de_24h() -> None:
+    pasta = base.pasta_falhas()
+    velho, novo, outro = (pasta / str(uuid.uuid4()) for _ in range(3))
+    for d in (velho, novo, outro):
+        d.mkdir(parents=True)
+    (velho / robo.TRACE).write_bytes(b"x")
+    (novo / robo.TRACE).write_bytes(b"x")
+    (outro / "trace.zip").write_bytes(b"x")  # Excelsior: retenção dela
+    antigo = time.time() - 25 * 3600
+    for arquivo in (velho / robo.TRACE, outro / "trace.zip"):
+        os.utime(arquivo, (antigo, antigo))
+    assert robo.limpar_traces() == 1
+    assert not (velho / robo.TRACE).exists()
+    assert (novo / robo.TRACE).exists() and (outro / "trace.zip").exists()
 
 
 def test_url_fora_do_loopback_recusada_fora_de_producao() -> None:
@@ -782,7 +829,6 @@ def test_preparar_feliz_preenche_tudo_e_nao_envia_nada(
     )
     assert lido["retem_inss"] == "NÃO" and lido["outra_corretora"] == "Não"
     assert lido["data_fundacao"] == "03/15/2010"
-    assert not any(i["etapa"] == "aviso" for i in previa)  # zeros guardados
     anexos = [i for i in previa if i["etapa"] == "anexo"]
     assert len(anexos) == 4 and all(i["tamanho"] and len(i["valor"]) == 64 for i in anexos)
     for anexo in anexos:
@@ -797,10 +843,17 @@ def test_preparar_feliz_preenche_tudo_e_nao_envia_nada(
     ]
     assert caminho_print(exe["id"], 5).read_bytes().startswith(b"\x89PNG")
     passos = {p["passo"] for p in exe["tempos"][0]["passos"]}
-    assert {"abrir", "schema", "assessoria", "fundacao", "zeros", "previa", "prints"} <= passos
+    assert {"abrir", "schema", "assessoria", "fundacao", "previa", "prints"} <= passos
     # nada anexado, nada enviado: só o schema e as condicionais chegaram ao "Pipefy"
     assert set(falsa.chamadas) == {"pagina", "getPublicFormPublicAPI", "getConditionalFields"}
     assert falsa.submetidos == [] and falsa.s3 == []
+    # as condicionais só levam os gatilhos: nada de CPF, e-mail, celular ou bancários
+    saidos = json.dumps(falsa.condicionais)
+    for valor in (gerar_cpf("001456789"), "socio1@exemplo.com", "contato@exemplo.com", "12345"):
+        assert valor not in saidos
+    for corpo in falsa.condicionais:
+        ids = {v["fieldId"] for v in corpo["variables"]["currentFieldValues"]}
+        assert ids <= robo.GATILHOS
     adm = previa_de(equipe["administrativo"], disparado)
     assert adm["prints"] is None
     assert EMAIL_ASSESSORIA not in json.dumps(adm["previa"])
@@ -875,29 +928,14 @@ def test_condicional_lenta_e_refeita(
 
 
 @pytest.mark.navegador
-def test_zeros_perdidos_avisam_e_nao_bloqueiam(
+def test_zeros_perdidos_enviam_e_marcam_o_diagnostico(
     chromium: None, disparado: str, owner_engine: Engine, falsa: Falsa, equipe: dict[str, Pessoa]
 ) -> None:
+    """Regra 7, só a camada 2: o preparo não mede (as condicionais não levam os números)."""
     assert preparar(owner_engine, falsa, zeros="perde") == "previa_pronta"
-    previa = execucao(owner_engine, "preparar")["previa"]
-    aviso = [i for i in previa if i["etapa"] == "aviso"]
-    assert aviso == [robo.item_aviso(["CEP", "Agência"])]
-    assert "01001000" not in aviso[0]["valor"]  # rótulos, nunca valores
-    aprovar(owner_engine, equipe["gestor"], disparado)
-    assert enviar(owner_engine, falsa, zeros="perde") == "enviado"
-    exe = execucao(owner_engine, "finalizar")
-    assert exe["diagnostico"] is None  # o aviso estava na prévia
-
-
-@pytest.mark.navegador
-def test_zeros_sem_camada_1_marcam_o_diagnostico(
-    chromium: None, disparado: str, owner_engine: Engine, falsa: Falsa, equipe: dict[str, Pessoa]
-) -> None:
-    modos = {"zeros": "perde", "condicional": "sem_numericos"}
-    assert preparar(owner_engine, falsa, **modos) == "previa_pronta"
     assert not any(i["etapa"] == "aviso" for i in execucao(owner_engine, "preparar")["previa"])
     aprovar(owner_engine, equipe["gestor"], disparado)
-    assert enviar(owner_engine, falsa, **modos) == "enviado"
+    assert enviar(owner_engine, falsa, zeros="perde") == "enviado"
     assert execucao(owner_engine, "finalizar")["diagnostico"]["zeros_perdidos"] is True
 
 
@@ -1033,6 +1071,68 @@ def test_dados_mudaram_depois_da_aprovacao_nao_anexa(
     assert enviar(owner_engine, falsa) == "abortada"
     assert execucao(owner_engine, "finalizar")["motivo"] == "hash_divergente"
     assert "upload" not in falsa.chamadas and falsa.submetidos == []
+
+
+@pytest.mark.navegador
+def test_service_worker_bloqueado(
+    chromium: None, disparado: str, owner_engine: Engine, falsa: Falsa
+) -> None:
+    assert preparar(owner_engine, falsa, sw="1") == "previa_pronta"
+    assert not any(c.startswith("outro:/sw-ativo") for c in falsa.chamadas)
+
+
+@pytest.mark.navegador
+def test_mutation_por_outro_endpoint_e_barrada(
+    chromium: None, disparado: str, owner_engine: Engine, falsa: Falsa, equipe: dict[str, Pessoa]
+) -> None:
+    assert preparar(owner_engine, falsa) == "previa_pronta"
+    aprovar(owner_engine, equipe["gestor"], disparado)
+    assert enviar(owner_engine, falsa, outro_endpoint="1") == "abortada"
+    exe = execucao(owner_engine, "finalizar")
+    assert exe["motivo"] == "requisicao_inesperada" and exe["intencao_clique_em"] is None
+    assert not any(c.startswith("outro:/graphql") for c in falsa.chamadas)
+    assert falsa.submetidos == []
+
+
+@pytest.mark.navegador
+def test_submit_atrasado_depois_do_captcha_nao_sai(
+    chromium: None,
+    disparado: str,
+    owner_engine: Engine,
+    falsa: Falsa,
+    equipe: dict[str, Pessoa],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # o print do captcha demora: o submit atrasado da página chega enquanto o robô ainda está nela
+    monkeypatch.setattr(base, "_print_local", lambda page, _nome: page.wait_for_timeout(1500))
+    assert preparar(owner_engine, falsa) == "previa_pronta"
+    aprovar(owner_engine, equipe["gestor"], disparado)
+    assert enviar(owner_engine, falsa, captcha="atrasado") == "abortada"
+    exe = execucao(owner_engine, "finalizar")
+    assert exe["motivo"] == "captcha_desafio" and exe["intencao_clique_em"] is None
+    assert falsa.submetidos == [] and "submitPublicForm" not in falsa.chamadas
+
+
+@pytest.mark.navegador
+def test_erro_na_barreira_vira_barreira_falhou(
+    chromium: None,
+    disparado: str,
+    owner_engine: Engine,
+    falsa: Falsa,
+    equipe: dict[str, Pessoa],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert preparar(owner_engine, falsa) == "previa_pronta"
+    aprovar(owner_engine, equipe["gestor"], disparado)
+
+    def quebra(_filled: Any, _previa: Any) -> tuple[list[str], bool]:
+        raise RuntimeError("falha fictícia")
+
+    monkeypatch.setattr(robo, "divergencias", quebra)
+    assert enviar(owner_engine, falsa) == "abortada"
+    exe = execucao(owner_engine, "finalizar")
+    assert exe["motivo"] == "barreira_falhou" and exe["intencao_clique_em"] is None
+    assert falsa.submetidos == []
 
 
 @pytest.mark.navegador

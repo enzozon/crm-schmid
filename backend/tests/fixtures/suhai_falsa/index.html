@@ -9,8 +9,9 @@
   12/12/2026: schema pelo /public_api, campos condicionais, select pesquisável, radio escondido,
   documento com máscara e dígito verificador, telefone com bandeira +1 padrão, data em 3
   segmentos MM/DD/AAAA, upload ao escolher o arquivo e envio só depois do "captcha".
-  Modos pela query string: captcha=passa|desafio|mudo, zeros=perde|guarda,
-  condicional=sem_numericos, adultera=1. O resto (schema, upload, resposta, lentidão) é do
+  Modos pela query string: captcha=passa|desafio|mudo|atrasado, zeros=perde|guarda,
+  adultera=1, outro_endpoint=1 (a mutation vai para /graphql),
+  sw=1 (registra um service worker). O resto (schema, upload, resposta, lentidão) é do
   servidor do teste. Nada aqui sai do 127.0.0.1.
 -->
 <style>
@@ -215,8 +216,8 @@ const SUBMIT = 'mutation submitPublicForm($formId: ID!, $filledFields: [FilledFi
   + '$captchaToken: String) {\n  submitPublicForm(input: {formId: $formId, filledFields: '
   + '$filledFields, captchaToken: $captchaToken}) { repoItem { id } }\n}\n';
 
-async function gql(operationName, query, variables) {
-  const r = await fetch('/public_api', {
+async function gql(operationName, query, variables, caminho = '/public_api') {
+  const r = await fetch(caminho, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ operationName, variables, query }),
@@ -284,6 +285,7 @@ document.querySelectorAll('input[data-doc]').forEach((input) => {
     const cnpj = input.dataset.doc === 'cnpj';
     input.parentElement.querySelectorAll('.erro').forEach((e) => e.remove());
     const ok = d.length === (cnpj ? 14 : 11) && dvOk(d, cnpj ? P_CNPJ : P_CPF);
+    input.setAttribute('aria-invalid', ok ? 'false' : 'true');
     if (!ok) {
       const erro = document.createElement('span');
       erro.className = 'erro';
@@ -360,7 +362,6 @@ function valores(envio) {
       v = campo.querySelector('input').value;
       if (tipo === 'phone' && envio && v) v = '+55 ' + v;
       if (tipo === 'number') {
-        if (!envio && MODO.condicional === 'sem_numericos') continue;
         if (MODO.zeros === 'perde' && v !== '') v = Number(v);
       }
     }
@@ -413,16 +414,30 @@ document.getElementById('submit-form-button').addEventListener('click', async ()
     return;
   }
   if (captcha === 'mudo') return;
+  if (captcha === 'atrasado') {
+    // desafio na tela e, logo depois, o envio mesmo assim (como se alguém resolvesse)
+    document.getElementById('desafio').hidden = false;
+    await new Promise((ok) => setTimeout(ok, 400));
+  }
   await new Promise((ok) => setTimeout(ok, 300));
   const filledFields = valores(true);
   if (MODO.adultera) filledFields.find((f) => f.fieldId === 'raz_o_social').fieldValue = 'Outra Ltda';
   try {
-    const r = await gql('submitPublicForm', SUBMIT, { formId: FORM_ID, filledFields, captchaToken: 'token-ficticio' });
+    const caminho = MODO.outro_endpoint ? '/graphql' : '/public_api';
+    const r = await gql('submitPublicForm', SUBMIT, { formId: FORM_ID, filledFields, captchaToken: 'token-ficticio' }, caminho);
     if (r?.data?.submitPublicForm?.repoItem?.id) document.getElementById('enviado').hidden = false;
   } catch (e) {
     // sem resposta: a página fica como está
   }
 });
+
+if (MODO.sw && navigator.serviceWorker) {
+  navigator.serviceWorker
+    .register('/sw.js')
+    .then(() => navigator.serviceWorker.ready)
+    .then(() => fetch('/sw-ativo', { method: 'POST', body: '{}' }))
+    .catch(() => {});
+}
 
 gql('getPublicFormPublicAPI', SCHEMA, { formId: FORM_ID, initialValues: [], isPhaseForm: false }).then((r) => {
   for (const f of r.data.publicForm.formFields) if (Array.isArray(f.options)) opcoes[f.id] = f.options;
