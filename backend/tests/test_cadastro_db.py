@@ -1151,11 +1151,9 @@ def test_envio_manual_com_robo_so_com_envio_real_desligado(
     chamar(app_engine, cad.adm, MUDAR, p=par, s="enviado", o="cadastrado à mão")
 
 
-@pytest.mark.parametrize("seguradora", ["excelsior", "mapfre", "suhai"])
-def test_envio_manual_depois_da_revisao_manual_do_robo(
+def _par_com_envio_real(
     owner_engine: Engine, app_engine: Engine, publico_engine: Engine, cad: Cad, seguradora: str
-) -> None:
-    """Spec 027, regra 10.8: com o envio real ligado, o manual vale se o robô parou em revisão."""
+) -> str:
     with owner_engine.begin() as conn:
         conn.execute(
             text(
@@ -1169,22 +1167,116 @@ def test_envio_manual_depois_da_revisao_manual_do_robo(
     par = par_de(owner_engine, seguradora)
     for para in ("em_analise", "pronto_para_envio"):
         chamar(app_engine, cad.gestor, MUDAR, p=par, s=para, o=None)
+    return str(par)
 
-    def execucao(situacao: str) -> None:
+
+def _execucao(
+    owner_engine: Engine,
+    cad: Cad,
+    par: str,
+    etapa: str,
+    situacao: str,
+    motivo: str = "tela",
+    intencao: bool = False,
+) -> None:
+    """Execução do robô direto no banco; o finalizar aponta para um preparar e uma aprovação."""
+    previa = None
+    if etapa == "finalizar":  # transação própria: o finalizar fica depois (criado_em = now())
         with owner_engine.begin() as conn:
-            conn.execute(
+            previa = conn.execute(
                 text(
-                    "INSERT INTO robo_execucoes (tenant_id, par_id, situacao, motivo, concluido_em)"
-                    " VALUES (:t, :p, :s, 'tela', now())"
+                    "INSERT INTO robo_execucoes (tenant_id, par_id, etapa, situacao, motivo,"
+                    " concluido_em) VALUES (:t, :p, 'preparar', 'bloqueado', 'tela', now())"
+                    " RETURNING id"
                 ),
-                {"t": cad.tenant, "p": par, "s": situacao},
-            )
+                {"t": cad.tenant, "p": par},
+            ).scalar_one()
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO robo_execucoes (tenant_id, par_id, etapa, situacao, motivo,"
+                " concluido_em, previa_execucao_id, aprovada_por, aprovada_em, aprovada_hash,"
+                " intencao_clique_em) VALUES (:t, :p, :e, :s, :m, now(), :prev,"
+                " CASE WHEN CAST(:prev AS uuid) IS NULL THEN NULL ELSE CAST(:g AS uuid) END,"
+                " CASE WHEN CAST(:prev AS uuid) IS NULL THEN NULL ELSE now() END,"
+                " CASE WHEN CAST(:prev AS uuid) IS NULL THEN NULL ELSE sha256('x') END,"
+                " CASE WHEN CAST(:i AS boolean) THEN now() END)"
+            ),
+            {
+                "t": cad.tenant,
+                "p": par,
+                "e": etapa,
+                "s": situacao,
+                "m": motivo,
+                "prev": previa,
+                "g": cad.gestor.id,
+                "i": intencao,
+            },
+        )
 
+
+@pytest.mark.parametrize("seguradora", ["excelsior", "mapfre", "suhai"])
+def test_envio_manual_depois_da_revisao_manual_do_robo(
+    owner_engine: Engine, app_engine: Engine, publico_engine: Engine, cad: Cad, seguradora: str
+) -> None:
+    """Spec 027, regra 10.8: com o envio real ligado, o manual vale se o robô parou em revisão."""
+    par = _par_com_envio_real(owner_engine, app_engine, publico_engine, cad, seguradora)
     # sem execução, ou com a última sem revisão manual: o envio é do robô
     assert erro_chamar(app_engine, cad.gestor, MUDAR, p=par, s="enviado", o="à mão") == "22023"
-    execucao("revisao_manual")
-    execucao("bloqueado")
+    _execucao(owner_engine, cad, par, "preparar", "revisao_manual")
+    _execucao(owner_engine, cad, par, "preparar", "bloqueado")
     assert erro_chamar(app_engine, cad.gestor, MUDAR, p=par, s="enviado", o="à mão") == "22023"
-    execucao("revisao_manual")
+    _execucao(owner_engine, cad, par, "preparar", "revisao_manual")
     assert erro_chamar(app_engine, cad.gestor, MUDAR, p=par, s="enviado", o=" ") == "22023"
     chamar(app_engine, cad.adm, MUDAR, p=par, s="enviado", o="cadastrado à mão pela prévia")
+
+
+@pytest.mark.parametrize(
+    ("execucoes", "libera"),
+    [
+        ([("finalizar", "abortada", "captcha_desafio", False)], True),
+        ([("finalizar", "abortada", "captcha_sem_resposta", False)], True),
+        ([("finalizar", "abortada", "valor_divergente", False)], False),
+        ([("finalizar", "abortada", "upload_falhou", False)], False),
+        ([("preparar", "revisao_manual", "tela", False)], True),
+        (
+            [
+                ("finalizar", "envio_indeterminado", "envio_sem_confirmacao", True),
+                ("preparar", "revisao_manual", "tela", False),
+            ],
+            False,
+        ),
+        (
+            [
+                ("finalizar", "abortada", "barreira_falhou", True),
+                ("finalizar", "abortada", "captcha_desafio", False),
+            ],
+            False,
+        ),
+    ],
+    ids=[
+        "captcha_desafio",
+        "captcha_sem_resposta",
+        "finalizar_outro_motivo",
+        "upload_falhou",
+        "revisao_manual",
+        "intencao_pendente_depois_revisao",
+        "intencao_pendente_depois_captcha",
+    ],
+)
+def test_envio_manual_regra_10_8(
+    owner_engine: Engine,
+    app_engine: Engine,
+    publico_engine: Engine,
+    cad: Cad,
+    execucoes: list[tuple[str, str, str, bool]],
+    libera: bool,
+) -> None:
+    """Regra 10.8: libera só revisão manual ou captcha na última execução, sem intenção pendente."""
+    par = _par_com_envio_real(owner_engine, app_engine, publico_engine, cad, "suhai")
+    for etapa, situacao, motivo, intencao in execucoes:
+        _execucao(owner_engine, cad, par, etapa, situacao, motivo, intencao)
+    if libera:
+        chamar(app_engine, cad.adm, MUDAR, p=par, s="enviado", o="cadastrado à mão pela prévia")
+    else:
+        assert erro_chamar(app_engine, cad.adm, MUDAR, p=par, s="enviado", o="à mão") == "22023"

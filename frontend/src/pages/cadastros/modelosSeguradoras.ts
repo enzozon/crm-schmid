@@ -54,15 +54,12 @@ const MODELO_PADRAO: Omit<ModeloConfigSeguradora, 'codigo' | 'nome'> = {
 };
 
 /**
- * Modelo próprio de cada robô (spec 027: Suhai). O gestor preenche o nome da assessoria exatamente
- * como aparece na lista do site e o e-mail dela; o modelo não traz dado real. RG e CPF do sócio e a
- * declaração do Simples o portal já pede a todo pedido (spec 026).
+ * Valores fixos próprios de cada robô (spec 027: Suhai). O gestor preenche o nome da assessoria
+ * exatamente como aparece na lista do site e o e-mail dela; o modelo não traz dado real. Os
+ * requisitos são os mesmos para todas as seguradoras (decisão de 12/12/2026).
  */
-const MODELOS: Record<string, Partial<Omit<ModeloConfigSeguradora, 'codigo' | 'nome'>>> = {
-  suhai: {
-    requisitos: { ...MODELO_PADRAO.requisitos, documentos: [{ tipo: 'contrato_social', max: 2 }] },
-    valores_fixos: { como_conheceu: 'Assessoria', assessoria_nome: '', assessoria_email: '' },
-  },
+const VALORES_FIXOS: Record<string, Record<string, unknown>> = {
+  suhai: { como_conheceu: 'Assessoria', assessoria_nome: '', assessoria_email: '' },
 };
 
 /**
@@ -74,5 +71,5 @@ export const SEGURADORAS_DISPONIVEIS: readonly ModeloConfigSeguradora[] =
     codigo,
     nome,
     ...MODELO_PADRAO,
-    ...MODELOS[codigo],
+    valores_fixos: VALORES_FIXOS[codigo] ?? MODELO_PADRAO.valores_fixos,
   }));
