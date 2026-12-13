@@ -631,3 +631,58 @@ Validar, sem Salvar e sem anexar**.
 ## Itens em aberto
 Nenhum. As perguntas da primeira versão foram decididas em 12/12/2026 (seção acima). Dependem da
 spec 026 (t285): o tipo de documento `socio_susep` e o campo `agencia_digito`.
+
+## Decisões de implementação (13/12/2026, #287)
+Onde a spec diverge do código da 026/027, vale o código; as divergências e as escolhas da
+implementação ficam aqui. Tudo foi testado só com a página falsa local
+(`backend/tests/fixtures/bradesco_falsa`); o site real não foi aberto.
+
+- **Migração `0055`** (depois da `0054` da 027): `seguradora_tem_robo` com `'bradesco'`;
+  `CHECK` de `robo_batimentos`/`robo_avisos` com `'bradesco_cadastro'`; `prints` até 20;
+  `pedido_seguradoras.sondagem_em`/`sondagem_resultado`. `robos_eventos` rotula execuções de pares
+  `bradesco` como `bradesco_cadastro` (o robô `bradesco` é a coleta, que não se mistura). A descida
+  recusa com dados sem `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`, cancela a fila bradesco, corta os
+  prints em 10 e devolve funções e `CHECK` da `0054`. O `robo_snapshot` da `0054` já traz sócios
+  e `socio_id`: não mudou.
+- **Sócios:** o banco (026) limita `ordem` a 1..10, então `socios_demais` (> 15) só protege
+  contra mudança futura. O responsável técnico fica fora da soma das quotas e sem `#montanteS`.
+  Telefone fixo do sócio fora de 10 dígitos é ignorado (opcional no site).
+- **Filial:** `filial_nao_suportada` é conferido no CNPJ do pedido (`0001`) antes de abrir o site.
+- **Prévia:** etapas `documento`, `sucursal`, `empresa`, `contato`, `endereco`, `banco`,
+  `atuacao`, `simples`, `socio_<n>`, `declaracao` e `anexo`. Campos do sócio com prefixo
+  `socio_` (a máscara do administrativo cobre CPF, RG, nascimento, emissão, contato e endereço do
+  sócio e `agencia_digito`). Anexo: `campo` = tipo do Bradesco (`CNPJ`, `ESTTO_SCIAL`...),
+  `valor` = SHA-256, `nome` = `<tipo CRM>[_socio_<n>].<ext>` (o sócio vai no nome). Vários
+  arquivos do mesmo tipo (ex.: contrato social em 2) viram um PDF só.
+- **Trava de rede:** no preparo, além dos POSTs proibidos, todo POST fora das leituras
+  (`auth-fed/`, `consulta-rbrf`, `consulta-susep`, `consulta-doc/`) é barrado e vira
+  `trava_rede`. GET para outro host (fontes, CDN) é abortado em silêncio, sem `trava_rede`.
+  No finalizar, `save-file/` só abre depois da barreira 1 e `cadastro/pj/` só depois da
+  intenção gravada, e só uma vez.
+- **Barreira 2:** relê os campos da empresa na tela de validação (assume que os inputs continuam
+  no DOM, desabilitados) e compara com a prévia aprovada.
+- **Visibilidade:** modal e campos são conferidos por `getClientRects()`, não `offsetParent`
+  (que é `null` em `position: fixed`, como o overlay do Angular CDK).
+- **Sondagem (regra 12):** guardada no par (`sondagem_resultado`: `em_andamento`,
+  `ja_cadastrado`, `livre`, `falhou`), que é o que a spec chama de em análise/aprovado/encerrado.
+  A fase automática é a flag `sondagem_conclui_sozinha` que o **gestor** liga depois dos 5 acertos
+  seguidos (não há contador automático). Na fase assistida, `ja_cadastrado` avisa
+  (`robo_avisos.motivo = cadastro_encontrado`) e o gestor conclui pela transição normal do par;
+  `livre` avisa (`cadastro_livre`). HTTP 429 para as sondagens do dia.
+- **Reconciliação (regra 11):** reusa `robo_execucoes.reconciliacao_busca` da MAPFRE:
+  `achado = true` (em andamento ou cadastrado), `false` (livre), `null` (falhou).
+- **Canário:** dentro do worker, 1x por dia útil, como a Suhai (sem unit própria).
+- **Config:** `PUT /cadastros/config/bradesco` valida tipos da sucursal, `proposta_por_foco`
+  (só os 6 produtos), `bancos_duplicados`, `sondagem_hora` (HH:MM), `sondagem_max_dia` (1..500)
+  e `sondagem_conclui_sozinha` (bool) → 422 `{"campo": "valores_fixos"}`. O modelo do front traz
+  a sucursal 617 e a tabela da regra 6; `bancos_duplicados` só com `237` (os outros 6 códigos
+  repetidos saem da calibração).
+- **Telas:** prévia do Bradesco reusa a da Suhai (seções + "Sócio n" + anexos). Selo da sondagem
+  no par. A coluna na matriz de acompanhamento **não** foi feita (fica para depois).
+- **Suposições que só a calibração confirma:** caminhos dos JSONs (`listaSucursais.json`,
+  `bancos.json`, `simples.json`) e o formato dos itens; ids dos inputs de anexo
+  (`labelAnexoCNPJ`... `labelAnexoRgSocio`, `labelAnexoCpfSocio`, `labelAnexoSusepSocio`);
+  `#formSocio`, `#formPJ button[type=submit]`, `#listaSocios`, `.modal-erro`,
+  `.dialogo-anexando`; texto da opção do banco (`NNN - Nome`) e da alíquota (percentual);
+  resposta de `save-file/` (`zidP8`) e de `cadastro/pj/` (`ZNUM_PROTOC`); texto da tela de
+  validação ("Validação do Dados") e do protocolo (`PROTOCOLO - N.`); textos de erro do passo 2.
