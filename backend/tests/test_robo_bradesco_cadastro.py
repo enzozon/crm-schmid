@@ -1305,6 +1305,18 @@ def test_timeout_depois_do_salvar_fica_indeterminado(
 
 
 @pytest.mark.navegador
+def test_lista_de_sucursais_aos_poucos(
+    chromium: None, disparado: str, owner_engine: Engine, falsa: Falsa
+) -> None:
+    outra = {**SUCURSAIS[0], "codigo": "616", "nome": "VITORIA OUTRA", "endereco": "Rua X, 9"}
+    falsa.sucursais = [outra, *SUCURSAIS]  # a 617 chega depois de outra da mesma cidade
+    falsa.cfg = {"lista_lenta": True}
+    assert preparar(owner_engine, falsa) == "previa_pronta"
+    lido = {i["campo"]: i["valor"] for i in execucao(owner_engine, "preparar")["previa"]}
+    assert lido["sucursal"].startswith("617 - VITORIA MERCADO")
+
+
+@pytest.mark.navegador
 def test_falha_ao_gravar_o_envio_guarda_o_protocolo(
     chromium: None,
     disparado: str,

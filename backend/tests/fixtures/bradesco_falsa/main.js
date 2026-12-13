@@ -152,14 +152,20 @@
     });
     $('#cidade').addEventListener('change', () => {
       const itens = lista.filter((s) => s.segmento === segmento && s.uf === $('#estado').value && s.cidade === $('#cidade').value);
-      $('#listSucursal').innerHTML = itens.map((s, i) =>
+      const linha = (s, i) =>
         `<div class="sucursal">${s.codigo} - ${s.nome} - ${s.endereco} ` +
-        `<button type="button" class="bs-button__sucursal" data-i="${i}">Continuar</button></div>`).join('');
-      document.querySelectorAll('button.bs-button__sucursal').forEach((b) => {
+        `<button type="button" class="bs-button__sucursal" data-i="${i}">Continuar</button></div>`;
+      const ligar = () => document.querySelectorAll('button.bs-button__sucursal').forEach((b) => {
         b.onclick = async () => {
           if (await consultaDoc(estado.cnpj)) { estado.sucursal = itens[b.dataset.i]; location.hash = '#/pessoa-juridica'; }
         };
       });
+      if (!estado.cfg.lista_lenta) { $('#listSucursal').innerHTML = itens.map(linha).join(''); ligar(); return; }
+      // modo lista_lenta: um item a cada 400 ms (o robô não pode parar no primeiro)
+      $('#listSucursal').innerHTML = '';
+      itens.forEach((s, i) => setTimeout(() => {
+        $('#listSucursal').insertAdjacentHTML('beforeend', linha(s, i)); ligar();
+      }, 400 * (i + 1)));
     });
   }
 

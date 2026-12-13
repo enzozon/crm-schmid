@@ -1096,8 +1096,16 @@ def escolher_sucursal(page: Page, rede: Rede, fixos: dict[str, Any]) -> Previa:
         fixos["sucursal_cidade"],
     )
     page.select_option("select#cidade", value=fixos["sucursal_cidade"])
-    _esperar(page, rede, "(s) => document.querySelector(s)?.children.length", ESPERA_SUCURSAL_MS,
-             "sucursal_nao_encontrada", LISTA_SUCURSAL)  # fmt: skip
+    # a lista pode chegar aos poucos: espera o item com o nome, não o primeiro item
+    _esperar(
+        page,
+        rede,
+        "([s, nome]) => [...(document.querySelector(s)?.children || [])]"
+        ".some(c => c.innerText.toLowerCase().includes(nome.toLowerCase()))",
+        ESPERA_SUCURSAL_MS,
+        "sucursal_nao_encontrada",
+        [LISTA_SUCURSAL, fixos["sucursal_nome"]],
+    )
     itens = page.locator(f"{LISTA_SUCURSAL} > *").filter(has_text=fixos["sucursal_nome"])
     if itens.count() != 1:
         raise base.Parada("revisao_manual", "sucursal_nao_encontrada")
