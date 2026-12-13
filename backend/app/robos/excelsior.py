@@ -42,7 +42,7 @@ import time
 import uuid
 from collections.abc import Callable, Iterable
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -180,7 +180,7 @@ class Execucao:
 
 Preencher = Callable[[dict[str, Any]], list[dict[str, Any]]]
 Fotografar = Callable[[str], None]
-Recarregar = Callable[[], None]
+Recarregar = Callable[[float], None]  # recarregar(timeout_ms)
 
 # --- fila com lease ---
 
@@ -389,10 +389,12 @@ def _esperar_susep(page: Page) -> None:
         raise Parada("revisao_manual", "segunda_etapa_nao_abriu") from None
 
 
-def _digitar_documento(page: Page, cnpj: str, foto: Fotografar) -> None:
+def _digitar_documento(
+    page: Page, cnpj: str, foto: Fotografar, timeout: float = ESPERA_CONSULTA_MS
+) -> None:
     """Digita o documento e confere o modo pelo existe-cnpj (D2)."""
     with page.expect_response(
-        lambda r: urlparse(r.url).path.endswith("/api/existe-cnpj"), timeout=ESPERA_CONSULTA_MS
+        lambda r: urlparse(r.url).path.endswith("/api/existe-cnpj"), timeout=timeout
     ) as resposta:
         page.fill("#documento", cnpj)
         foto("documento")  # antes do Tab: com ele o site consulta e avança sozinho
@@ -415,13 +417,21 @@ def _resta_ms(fim: float) -> float:
     return max(1.0, (fim - time.monotonic()) * 1000)
 
 
+@dataclass
+class _Consultas:
+    """Consultas do site (api/... do próprio host) em andamento, para o vigia da etapa 1."""
+
+    no_ar: set[Request] = field(default_factory=set)
+    ultima: float = 0.0  # time.monotonic() do fim da última consulta
+
+
 def _esperar_etapa2(
-    page: Page, alvo: Locator, proximo: Locator, fim: float, no_ar: set[Request] | None
+    page: Page, alvo: Locator, proximo: Locator, fim: float, consultas: _Consultas | None
 ) -> bool:
     """Espera a etapa 2 (ou "Próximo") até `fim`; PlaywrightTimeout no fim do prazo.
 
-    Com `no_ar` (consultas do site em andamento), vigia a página: False = travada, sem consulta
-    no ar, etapa 2, "Próximo" nem SUSEP "Aguardando" por ESPERA_TRAVADA_MS.
+    Com `consultas`, vigia a página: False = travada, sem consulta no ar, etapa 2, "Próximo"
+    nem SUSEP "Aguardando" por ESPERA_TRAVADA_MS (contado do fim da última consulta).
     """
     parado_desde = time.monotonic()
     try:  # curta espera: se o site avançar sozinho, não há nada a clicar
@@ -432,14 +442,19 @@ def _esperar_etapa2(
     while True:
         # site lento: ainda pode avançar sozinho; só clica se "Próximo" vier antes da etapa 2
         try:
-            espera = _resta_ms(fim) if no_ar is None else min(VIGIA_MS, _resta_ms(fim))
+            espera = _resta_ms(fim) if consultas is None else min(VIGIA_MS, _resta_ms(fim))
             alvo.or_(proximo).first.wait_for(state="visible", timeout=espera)
             return True
         except PlaywrightTimeout:
             agora = time.monotonic()
-            if no_ar is None or agora >= fim:
+            if consultas is None or agora >= fim:
                 raise
-            if no_ar or page.evaluate(ESTADO_SUSEP_JS) == "susep":
+            parado_desde = max(parado_desde, consultas.ultima)
+            try:
+                aguardando = bool(consultas.no_ar) or page.evaluate(ESTADO_SUSEP_JS) == "susep"
+            except PlaywrightError:
+                aguardando = True  # contexto destruído (navegação): não é sinal de travamento
+            if aguardando:
                 parado_desde = agora  # consulta lenta não é travamento: vale o teto
             elif agora - parado_desde >= ESPERA_TRAVADA_MS / 1000:
                 return False
@@ -453,14 +468,18 @@ def _consultar_documento(
     Com `recarregar`, a página travada é recarregada (até RECARGAS_ETAPA2 vezes) e o documento
     redigitado, com o modo conferido de novo; travou depois disso = segunda_etapa_nao_abriu.
     """
-    no_ar: set[Request] = set()  # consultas do site (api/...) em andamento, para o vigia
+    consultas = _Consultas()
+    host = (urlparse(page.url).hostname or "").lower()
 
     def saiu(request: Request) -> None:
-        if "/api/" in urlparse(request.url).path:
-            no_ar.add(request)
+        destino = urlparse(request.url)
+        if (destino.hostname or "").lower() == host and "/api/" in destino.path:
+            consultas.no_ar.add(request)
 
     def volta(request: Request) -> None:
-        no_ar.discard(request)
+        if request in consultas.no_ar:
+            consultas.no_ar.discard(request)
+            consultas.ultima = time.monotonic()
 
     page.on("request", saiu)
     page.on("requestfinished", volta)
@@ -480,14 +499,18 @@ def _consultar_documento(
         fim = time.monotonic() + ESPERA_ETAPA2_MS / 1000
         try:
             recargas = 0
-            while not _esperar_etapa2(page, alvo, proximo, fim, no_ar if recarregar else None):
-                if recarregar is None or recargas == RECARGAS_ETAPA2:
+            vigia = consultas if recarregar else None
+            while not _esperar_etapa2(page, alvo, proximo, fim, vigia):
+                # a recarga cabe no teto: sem tempo para travar e esperar de novo, desiste já
+                sem_tempo = _resta_ms(fim) < ESPERA_TRAVADA_MS + ESPERA_GRACA_MS
+                if recarregar is None or recargas == RECARGAS_ETAPA2 or sem_tempo:
                     raise Parada("revisao_manual", "segunda_etapa_nao_abriu")
                 recargas += 1
                 log.info("robô %s: etapa 1 travada, recarregando a página", _EXECUCAO.get())
-                recarregar()
-                no_ar.clear()
-                _digitar_documento(page, cnpj, lambda _nome: None)  # o print já foi tirado
+                consultas.no_ar.clear()
+                recarregar(_resta_ms(fim))
+                # o print já foi tirado
+                _digitar_documento(page, cnpj, lambda _nome: None, _resta_ms(fim))
             if not alvo.first.is_visible():
                 if proximo.inner_text().strip().lower() != "próximo":
                     raise Parada("revisao_manual", "botao_inesperado") from None
@@ -947,11 +970,13 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
                 contexto.route("**/*", guarda)
                 page = contexto.new_page()
                 reiniciar_prints()  # nova tentativa: os prints da anterior não valem
-                falha_de_rede = False
+                falha_de_rede = recarregando = False
                 passos = Cronometro()
 
                 def registrar_falha(request: Request) -> None:
                     nonlocal falha_de_rede
+                    if recarregando and request.failure == "net::ERR_ABORTED":
+                        return  # requisição da página antiga, abortada pela recarga
                     if request.resource_type in {"document", "xhr", "fetch"} and (
                         urlparse(request.url).netloc == urlparse(url).netloc
                     ):
@@ -962,15 +987,28 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
                     "response", lambda r: registrar_falha(r.request) if r.status >= 500 else None
                 )
 
-                def recarregar() -> None:
-                    nonlocal falha_de_rede
+                def recarregar(timeout: float) -> None:
+                    nonlocal falha_de_rede, recarregando
                     _print_local(page, f"tentativa-{n}-recarga.png")
                     passos.append("recarregar")
-                    resposta = page.goto(url, timeout=ESPERA_PAGINA_MS)
+                    # sessão limpa: a página volta à etapa 1 como na abertura
+                    try:
+                        page.evaluate("() => { localStorage.clear(); sessionStorage.clear(); }")
+                    except PlaywrightError as erro:
+                        log.warning(
+                            "robô %s: armazenamento não limpo (%s)",
+                            _EXECUCAO.get(),
+                            type(erro).__name__,
+                        )
+                    contexto.clear_cookies()
+                    # falhas da página antiga não contam; as da nova (5xx inclusive), sim
+                    falha_de_rede, recarregando = False, True
+                    try:
+                        resposta = page.goto(url, timeout=min(ESPERA_PAGINA_MS, timeout))
+                    finally:
+                        recarregando = False
                     if resposta and resposta.status >= 500:
                         raise Parada("revisao_manual", "site_fora")
-                    # o que a recarga abortou (ou falhou antes dela) era da página antiga
-                    falha_de_rede = False
                     passos.append("documento")
 
                 try:

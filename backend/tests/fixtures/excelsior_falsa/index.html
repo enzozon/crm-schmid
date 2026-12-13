@@ -192,6 +192,7 @@ $("#documento").addEventListener("change", async () => {
   }
   const cartao = await api("cartao-cnpj", {cnpj});
   const susep = await api("susep-cnpj", {cnpj});
+  if (susep.quebra) api("quebrada").catch(() => {});  // requisição do site que falha (teste)
   if (susep.invalido) return;  // SUSEP recusou: fica na etapa 1, sem sessão
   // como o site real: documento validado abre sessão e mostra "Sair" também no cadastro novo
   $("#btnSair").classList.remove("oculto");

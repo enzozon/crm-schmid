@@ -88,6 +88,10 @@ class Falsa(ThreadingHTTPServer):
     travas: int
     cadastra_na_trava: bool  # a página travada recarrega e o existe-cnpj passa a dizer "sim"
     atraso_susep1: float  # segundos da consulta SUSEP da etapa 1 no ar (consulta lenta)
+    # requisição do site que falha (api/quebrada): na página travada ou só nas outras
+    quebra_na_trava: bool
+    quebra_depois: bool
+    quebrada_503: bool  # 503 em vez de conexão cortada
 
 
 class Manipulador(SimpleHTTPRequestHandler):
@@ -117,6 +121,12 @@ class Manipulador(SimpleHTTPRequestHandler):
         if rota == "existe-cnpj" and self.server.cenario == "consulta_503":
             self.send_error(503)
             return
+        if rota == "quebrada":
+            if self.server.quebrada_503:
+                self.send_error(503)
+            else:
+                self.close_connection = True  # sem resposta: o navegador vê net::ERR_*
+            return
         resposta: dict[str, Any] = {"ok": True}
         if rota == "existe-cnpj":
             resposta = {"exists": cnpj in self.server.cadastrados}
@@ -140,6 +150,7 @@ class Manipulador(SimpleHTTPRequestHandler):
             resposta = {
                 "susep": "FICT-0001",
                 "invalido": self.server.susep_invalida or travou,
+                "quebra": self.server.quebra_na_trava if travou else self.server.quebra_depois,
                 "manual": self.server.etapa1_manual,
                 "rotulo": self.server.rotulo_botao,
                 "avanca": self.server.avanca_sozinho,
@@ -168,6 +179,7 @@ def falsa() -> Iterator[Falsa]:
     servidor.susep_invalida = False
     servidor.etapa1_manual, servidor.rotulo_botao = False, ""
     servidor.travas, servidor.cadastra_na_trava, servidor.atraso_susep1 = 0, False, 0.0
+    servidor.quebra_na_trava = servidor.quebra_depois = servidor.quebrada_503 = False
     fio = threading.Thread(target=servidor.serve_forever, daemon=True)
     fio.start()
     yield servidor
@@ -563,7 +575,7 @@ def test_etapa1_com_consulta_lenta_no_ar_nao_recarrega(
     disparado: str, falsa: Falsa, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(robo, "ESPERA_TRAVADA_MS", 1000)
-    falsa.atraso_susep1 = 4.0  # consulta no ar bem além do tempo de travada
+    falsa.atraso_susep1 = 6.0  # consulta no ar 6x o tempo de travada
     assert rodar_navegador(owner_engine, falsa) == "previa_pronta"
     assert falsa.chamadas.count("existe-cnpj") == 1
     (tentativa,) = execucao(owner_engine)["tempos"]
@@ -608,6 +620,76 @@ def test_etapa1_travada_sempre_vai_para_revisao(
     assert linha["motivo"] == "segunda_etapa_nao_abriu"
     assert [_passos(t).count("recarregar") for t in linha["tempos"]] == [1, 1, 1]
     assert falsa.chamadas.count("existe-cnpj") == 6
+
+
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
+def test_etapa1_travada_sem_tempo_no_teto_nao_recarrega(
+    disparado: str, falsa: Falsa, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # trava percebida em ~4 s; sobram ~2 s, menos que travar (1 s) + graça (3 s): desiste já
+    monkeypatch.setattr(robo, "ESPERA_TRAVADA_MS", 1000)
+    monkeypatch.setattr(robo, "ESPERA_ETAPA2_MS", 6000)
+    falsa.travas = 99
+    assert rodar_navegador(owner_engine, falsa) == "revisao_manual"
+    linha = execucao(owner_engine)
+    assert linha["motivo"] == "segunda_etapa_nao_abriu"
+    assert all("recarregar" not in _passos(t) for t in linha["tempos"])
+    assert falsa.chamadas.count("existe-cnpj") == 3  # 1 por tentativa
+
+
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
+def test_etapa1_falha_de_rede_da_pagina_travada_nao_conta_apos_a_recarga(
+    disparado: str, falsa: Falsa, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(robo, "ESPERA_TRAVADA_MS", 1000)
+    falsa.travas, falsa.quebra_na_trava = 1, True
+    assert rodar_navegador(owner_engine, falsa) == "previa_pronta"
+    assert "quebrada" in falsa.chamadas
+    (tentativa,) = execucao(owner_engine)["tempos"]
+    assert "recarregar" in _passos(tentativa)
+
+
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
+def test_etapa1_5xx_da_pagina_recarregada_e_site_fora(
+    disparado: str, falsa: Falsa, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(robo, "ESPERA_TRAVADA_MS", 1000)
+    falsa.travas, falsa.quebra_depois, falsa.quebrada_503 = 1, True, True
+    assert rodar_navegador(owner_engine, falsa) == "revisao_manual"
+    linha = execucao(owner_engine)
+    assert linha["motivo"] == "site_fora"
+    assert "recarregar" in _passos(linha["tempos"][0])
+
+
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
+def test_sem_recarregar_o_vigia_nao_reabre_a_pagina(
+    falsa: Falsa, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # finalizar chama preencher_pagina sem recarregar: espera o teto, como antes
+    from playwright.sync_api import sync_playwright
+
+    monkeypatch.setattr(robo, "ESPERA_TRAVADA_MS", 1000)
+    monkeypatch.setattr(robo, "ESPERA_ETAPA2_MS", 6000)
+    falsa.travas = 99
+    snap = {"pedido": {"cnpj": pedido()["cnpj"]}, "config": {"valores_fixos": FIXOS}}
+    with sync_playwright() as pw:
+        navegador = pw.chromium.launch(headless=True)
+        try:
+            page = navegador.new_page()
+            navegacoes: list[str] = []
+            page.on("framenavigated", lambda f: navegacoes.append(f.url))
+            page.goto(url_da(falsa))
+            inicio = time.monotonic()
+            with pytest.raises(robo.Parada, match="segunda_etapa_nao_abriu"):
+                robo.preencher_pagina(page, snap)
+            assert time.monotonic() - inicio >= 5.5  # esperou o teto, não reagiu à trava
+        finally:
+            navegador.close()
+    assert len(navegacoes) == 1 and falsa.chamadas.count("existe-cnpj") == 1
 
 
 @pytest.mark.navegador
