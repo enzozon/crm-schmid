@@ -24,7 +24,9 @@ MIGRATION_DATABASE_URL), como a extração. Para cada execução 'preparar' na f
 
 O site faz consultas lentas (existe-cnpj, cartao-cnpj, susep-cnpj): o robô espera o estado
 final de cada uma (campo preenchido, "Aguardando consulta…" sumir), com teto, em vez de checar
-uma vez.
+uma vez. Na etapa 1 um vigia recarrega a página travada (sem consulta no ar, sem etapa 2 nem
+"Próximo" por ESPERA_TRAVADA_MS) e redigita o documento, no máximo RECARGAS_ETAPA2 vezes por
+tentativa; o print da recarga e o da falha de cada tentativa ficam só no disco (robo-falhas).
 
 O log leva só ids e situação: nunca dados do pedido.
 """
@@ -40,14 +42,14 @@ import time
 import uuid
 from collections.abc import Callable, Iterable
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
 from playwright.sync_api import Error as PlaywrightError
-from playwright.sync_api import Page, Request, Route, sync_playwright
+from playwright.sync_api import Locator, Page, Request, Route, sync_playwright
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session
@@ -87,6 +89,11 @@ ESPERA_NOME_TOTAL_MS = 120_000  # teto de todo o passo (1ª espera + redigitaç�
 # o site vai sozinho para a etapa 2. Espera por condição concreta, nunca por "networkidle"
 # (Clarity e GA mandam /collect sem parar e a rede nunca fica ociosa).
 ESPERA_ETAPA2_MS = 120_000
+# 12/12: a etapa 1 ficou 120 s parada sem consulta no ar e passou na tentativa seguinte (normal:
+# 11 a 17 s). Sem consulta, etapa 2, "Próximo" nem SUSEP "Aguardando" por esse tempo = travada.
+ESPERA_TRAVADA_MS = 15_000
+RECARGAS_ETAPA2 = 1  # recargas da página travada por tentativa; travou de novo = desiste
+VIGIA_MS = 1_000  # de quanto em quanto o vigia confere se a página travou
 ESPERA_GRACA_MS = 3_000  # quanto esperar o avanço automático antes de clicar em "Próximo"
 # etapa 2 aberta, o campo SUSEP mostra "Aguardando consulta SUSEP" até a consulta voltar (12/12)
 ESPERA_SUSEP_MS = 120_000
@@ -173,6 +180,7 @@ class Execucao:
 
 Preencher = Callable[[dict[str, Any]], list[dict[str, Any]]]
 Fotografar = Callable[[str], None]
+Recarregar = Callable[[float], None]  # recarregar(timeout_ms)
 
 # --- fila com lease ---
 
@@ -381,10 +389,12 @@ def _esperar_susep(page: Page) -> None:
         raise Parada("revisao_manual", "segunda_etapa_nao_abriu") from None
 
 
-def _consultar_documento(page: Page, cnpj: str, foto: Fotografar) -> None:
-    """Etapa 1: o documento decide o modo (D2); nada mais é preenchido antes disso."""
+def _digitar_documento(
+    page: Page, cnpj: str, foto: Fotografar, timeout: float = ESPERA_CONSULTA_MS
+) -> None:
+    """Digita o documento e confere o modo pelo existe-cnpj (D2)."""
     with page.expect_response(
-        lambda r: urlparse(r.url).path.endswith("/api/existe-cnpj"), timeout=ESPERA_CONSULTA_MS
+        lambda r: urlparse(r.url).path.endswith("/api/existe-cnpj"), timeout=timeout
     ) as resposta:
         page.fill("#documento", cnpj)
         foto("documento")  # antes do Tab: com ele o site consulta e avança sozinho
@@ -400,6 +410,80 @@ def _consultar_documento(page: Page, cnpj: str, foto: Fotografar) -> None:
         raise Parada("ja_cadastrado", "ja_cadastrado")
     if existe is not False:
         raise Parada("revisao_manual", "modo_incerto")
+
+
+def _resta_ms(fim: float) -> float:
+    # piso de 1 ms: timeout=0 no Playwright significa "sem limite"
+    return max(1.0, (fim - time.monotonic()) * 1000)
+
+
+@dataclass
+class _Consultas:
+    """Consultas do site (api/... do próprio host) em andamento, para o vigia da etapa 1."""
+
+    no_ar: set[Request] = field(default_factory=set)
+    ultima: float = 0.0  # time.monotonic() do fim da última consulta
+
+
+def _esperar_etapa2(
+    page: Page, alvo: Locator, proximo: Locator, fim: float, consultas: _Consultas | None
+) -> bool:
+    """Espera a etapa 2 (ou "Próximo") até `fim`; PlaywrightTimeout no fim do prazo.
+
+    Com `consultas`, vigia a página: False = travada, sem consulta no ar, etapa 2, "Próximo"
+    nem SUSEP "Aguardando" por ESPERA_TRAVADA_MS (contado do fim da última consulta).
+    """
+    parado_desde = time.monotonic()
+    try:  # curta espera: se o site avançar sozinho, não há nada a clicar
+        alvo.first.wait_for(state="visible", timeout=min(ESPERA_GRACA_MS, _resta_ms(fim)))
+        return True
+    except PlaywrightTimeout:
+        pass
+    while True:
+        # site lento: ainda pode avançar sozinho; só clica se "Próximo" vier antes da etapa 2
+        try:
+            espera = _resta_ms(fim) if consultas is None else min(VIGIA_MS, _resta_ms(fim))
+            alvo.or_(proximo).first.wait_for(state="visible", timeout=espera)
+            return True
+        except PlaywrightTimeout:
+            agora = time.monotonic()
+            if consultas is None or agora >= fim:
+                raise
+            parado_desde = max(parado_desde, consultas.ultima)
+            try:
+                aguardando = bool(consultas.no_ar) or page.evaluate(ESTADO_SUSEP_JS) == "susep"
+            except PlaywrightError:
+                aguardando = True  # contexto destruído (navegação): não é sinal de travamento
+            if aguardando:
+                parado_desde = agora  # consulta lenta não é travamento: vale o teto
+            elif agora - parado_desde >= ESPERA_TRAVADA_MS / 1000:
+                return False
+
+
+def _consultar_documento(
+    page: Page, cnpj: str, foto: Fotografar, recarregar: Recarregar | None = None
+) -> None:
+    """Etapa 1: o documento decide o modo (D2); nada mais é preenchido antes disso.
+
+    Com `recarregar`, a página travada é recarregada (até RECARGAS_ETAPA2 vezes) e o documento
+    redigitado, com o modo conferido de novo; travou depois disso = segunda_etapa_nao_abriu.
+    """
+    consultas = _Consultas()
+    host = (urlparse(page.url).hostname or "").lower()
+
+    def saiu(request: Request) -> None:
+        destino = urlparse(request.url)
+        if (destino.hostname or "").lower() == host and "/api/" in destino.path:
+            consultas.no_ar.add(request)
+
+    def volta(request: Request) -> None:
+        if request in consultas.no_ar:
+            consultas.no_ar.discard(request)
+            consultas.ultima = time.monotonic()
+
+    page.on("request", saiu)
+    page.on("requestfinished", volta)
+    page.on("requestfailed", volta)
     # etapa 2 aberta (ativa, mesmo com a SUSEP ainda em consulta) ou título do modo atualizar: o
     # que aparecer primeiro. :visible porque o .first pega o 1º do DOM, oculto ou não
     alvo = (
@@ -408,36 +492,45 @@ def _consultar_documento(page: Page, cnpj: str, foto: Fotografar) -> None:
         .or_(page.get_by_role("heading", name="Atualize seus dados"))
     )
     # layout de 10/12: o site pode parar na etapa 1 com "Próximo" liberado, sem avançar sozinho.
-    # Um prazo só para esperar, clicar e esperar a etapa 2.
-    fim = time.monotonic() + ESPERA_ETAPA2_MS / 1000
-
-    def resta() -> float:
-        # piso de 1 ms: timeout=0 no Playwright significa "sem limite"
-        return max(1.0, (fim - time.monotonic()) * 1000)
-
     proximo = page.locator("#btnProximo:enabled:visible")
     try:
-        try:  # curta espera: se o site avançar sozinho, não há nada a clicar
-            alvo.first.wait_for(state="visible", timeout=min(ESPERA_GRACA_MS, resta()))
-        except PlaywrightTimeout:
-            # site lento: ainda pode avançar sozinho; só clica se "Próximo" vier antes da etapa 2
-            alvo.or_(proximo).first.wait_for(state="visible", timeout=resta())
-        if not alvo.first.is_visible():
-            if proximo.inner_text().strip().lower() != "próximo":
-                raise Parada("revisao_manual", "botao_inesperado") from None
-            # logo antes do clique: se o site avançou sozinho nesse meio-tempo, não clica (o
-            # "Próximo" da etapa 2 levaria à etapa 3 sem preencher nada)
+        _digitar_documento(page, cnpj, foto)
+        # Um prazo só para esperar (com as recargas), clicar e esperar a etapa 2.
+        fim = time.monotonic() + ESPERA_ETAPA2_MS / 1000
+        try:
+            recargas = 0
+            vigia = consultas if recarregar else None
+            while not _esperar_etapa2(page, alvo, proximo, fim, vigia):
+                # a recarga cabe no teto: sem tempo para travar e esperar de novo, desiste já
+                sem_tempo = _resta_ms(fim) < ESPERA_TRAVADA_MS + ESPERA_GRACA_MS
+                if recarregar is None or recargas == RECARGAS_ETAPA2 or sem_tempo:
+                    raise Parada("revisao_manual", "segunda_etapa_nao_abriu")
+                recargas += 1
+                log.info("robô %s: etapa 1 travada, recarregando a página", _EXECUCAO.get())
+                consultas.no_ar.clear()
+                recarregar(_resta_ms(fim))
+                # o print já foi tirado
+                _digitar_documento(page, cnpj, lambda _nome: None, _resta_ms(fim))
             if not alvo.first.is_visible():
-                try:
-                    proximo.click(timeout=resta())
-                except PlaywrightTimeout:
-                    raise Parada("revisao_manual", "proximo_nao_clicou") from None
-                alvo.first.wait_for(state="visible", timeout=resta())
-    except PlaywrightTimeout:
-        # etapa 2 sem #step2 e com os campos ocultos até a SUSEP voltar: o motivo é a consulta
-        if page.evaluate(ESTADO_SUSEP_JS) == "susep":
-            raise Parada("revisao_manual", "susep_consulta_lenta") from None
-        raise Parada("revisao_manual", "segunda_etapa_nao_abriu") from None
+                if proximo.inner_text().strip().lower() != "próximo":
+                    raise Parada("revisao_manual", "botao_inesperado") from None
+                # logo antes do clique: se o site avançou sozinho nesse meio-tempo, não clica (o
+                # "Próximo" da etapa 2 levaria à etapa 3 sem preencher nada)
+                if not alvo.first.is_visible():
+                    try:
+                        proximo.click(timeout=_resta_ms(fim))
+                    except PlaywrightTimeout:
+                        raise Parada("revisao_manual", "proximo_nao_clicou") from None
+                    alvo.first.wait_for(state="visible", timeout=_resta_ms(fim))
+        except PlaywrightTimeout:
+            # etapa 2 sem #step2 e com os campos ocultos até a SUSEP voltar: o motivo é a consulta
+            if page.evaluate(ESTADO_SUSEP_JS) == "susep":
+                raise Parada("revisao_manual", "susep_consulta_lenta") from None
+            raise Parada("revisao_manual", "segunda_etapa_nao_abriu") from None
+    finally:
+        page.remove_listener("request", saiu)
+        page.remove_listener("requestfinished", volta)
+        page.remove_listener("requestfailed", volta)
     conferir_cadastro_novo(page)
 
 
@@ -502,10 +595,12 @@ def preencher_pagina(
     snap: dict[str, Any],
     passos: list[str] | None = None,
     fotografar: Fotografar | None = None,
+    recarregar: Recarregar | None = None,
 ) -> list[dict[str, Any]]:
     """passos recebe o nome de cada etapa ao começar (o último é onde parou; só para o log).
 
     fotografar(nome) é chamado com cada etapa preenchida, antes de avançar, e na tela final.
+    recarregar() reabre a página na etapa 1 travada (sem ele, o vigia não age: espera o teto).
     """
     foto = fotografar or (lambda _nome: None)
     p = snap["pedido"]
@@ -517,7 +612,7 @@ def preencher_pagina(
 
     # etapa 1: com o documento validado na SUSEP o site abre sessão e vai sozinho para a etapa 2
     # (goToStep(2) no cadastro.js); não há "Próximo" a clicar aqui
-    _consultar_documento(page, p["cnpj"], foto)
+    _consultar_documento(page, p["cnpj"], foto, recarregar)
     _esperar_susep(page)
     try:
         page.wait_for_selector("#razaoSocial", state="visible")
@@ -854,7 +949,7 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
     validar_url(url, app_env)
     host = urlparse(url).hostname
 
-    def tentar(snap: dict[str, Any], ultima: bool) -> list[dict[str, Any]]:
+    def tentar(snap: dict[str, Any], n: int, ultima: bool) -> list[dict[str, Any]]:
         with sync_playwright() as pw:
             navegador = pw.chromium.launch(headless=True)
             try:
@@ -875,11 +970,13 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
                 contexto.route("**/*", guarda)
                 page = contexto.new_page()
                 reiniciar_prints()  # nova tentativa: os prints da anterior não valem
-                falha_de_rede = False
+                falha_de_rede = recarregando = False
                 passos = Cronometro()
 
                 def registrar_falha(request: Request) -> None:
                     nonlocal falha_de_rede
+                    if recarregando and request.failure == "net::ERR_ABORTED":
+                        return  # requisição da página antiga, abortada pela recarga
                     if request.resource_type in {"document", "xhr", "fetch"} and (
                         urlparse(request.url).netloc == urlparse(url).netloc
                     ):
@@ -889,6 +986,31 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
                 page.on(
                     "response", lambda r: registrar_falha(r.request) if r.status >= 500 else None
                 )
+
+                def recarregar(timeout: float) -> None:
+                    nonlocal falha_de_rede, recarregando
+                    _print_local(page, f"tentativa-{n}-recarga.png")
+                    passos.append("recarregar")
+                    # sessão limpa: a página volta à etapa 1 como na abertura
+                    try:
+                        page.evaluate("() => { localStorage.clear(); sessionStorage.clear(); }")
+                    except PlaywrightError as erro:
+                        log.warning(
+                            "robô %s: armazenamento não limpo (%s)",
+                            _EXECUCAO.get(),
+                            type(erro).__name__,
+                        )
+                    contexto.clear_cookies()
+                    # falhas da página antiga não contam; as da nova (5xx inclusive), sim
+                    falha_de_rede, recarregando = False, True
+                    try:
+                        resposta = page.goto(url, timeout=min(ESPERA_PAGINA_MS, timeout))
+                    finally:
+                        recarregando = False
+                    if resposta and resposta.status >= 500:
+                        raise Parada("revisao_manual", "site_fora")
+                    passos.append("documento")
+
                 try:
                     passos.append("abrir")
                     resposta = page.goto(url, timeout=ESPERA_PAGINA_MS)
@@ -901,6 +1023,7 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
                             passos,
                             # viewport, não full_page: a página do site é longa
                             lambda nome: guardar_print(nome, page.screenshot()),
+                            recarregar,
                         )
                     except (Parada, PlaywrightError):
                         if falha_de_rede:
@@ -921,13 +1044,15 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
                         _print_da_falha(page)
                         guardar_retrato(page, snap, passos[-1], motivo, erro)
                         _guardar_falha(page, contexto, passos[-1], motivo)
+                    elif situacao == "revisao_manual":  # vai ser refeita: print só no disco
+                        _print_local(page, f"tentativa-{n}-falha.png")
                     raise
             finally:
                 navegador.close()
 
     def preencher(snap: dict[str, Any]) -> list[dict[str, Any]]:
         total = len(ESPERAS_RETENTATIVA) + 1
-        return com_retentativas(lambda n: tentar(snap, ultima=n == total), ESPERAS_RETENTATIVA)
+        return com_retentativas(lambda n: tentar(snap, n, ultima=n == total), ESPERAS_RETENTATIVA)
 
     return preencher
 
@@ -940,6 +1065,19 @@ def _print_da_falha(page: Page) -> None:
         log.warning("robô %s: print da falha não salvo (%s)", _EXECUCAO.get(), type(erro).__name__)
         return
     guardar_print("falha", png)
+
+
+def _print_local(page: Page, nome: str) -> None:
+    """Print (viewport) só no disco, em robo-falhas/<execução>/ (retenção de 7 dias): não vai ao
+    banco. Recarga da página travada e falha de tentativa que vai ser refeita."""
+    execucao = _EXECUCAO.get()
+    try:
+        pasta = pasta_da_falha(pasta_falhas(), str(execucao or uuid.uuid4()))
+        page.screenshot(path=str(pasta / nome))
+    except (OSError, PlaywrightError) as erro:
+        log.warning("robô %s: print %s não salvo (%s)", execucao, nome, type(erro).__name__)
+        return
+    log.info("robô %s: print %s em %s", execucao, nome, pasta)
 
 
 def _guardar_falha(page: Page, contexto: Any, passo: str, motivo: str | None) -> None:
