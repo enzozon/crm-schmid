@@ -6435,15 +6435,15 @@ export interface components {
         /** PedidoEntrada */
         PedidoEntrada: {
             /** Socios */
-            socios: components["schemas"]["SocioEntrada"][];
+            socios?: components["schemas"]["SocioEntrada"][] | null;
             /** Retem Inss */
-            retem_inss: boolean;
+            retem_inss?: boolean | null;
             /** Retem Inss Seguradora */
             retem_inss_seguradora?: string | null;
             /** Retem Inss Cnpj */
             retem_inss_cnpj?: string | null;
             /** Outra Corretora */
-            outra_corretora: boolean;
+            outra_corretora?: boolean | null;
             /**
              * Outras Corretoras Cnpj
              * @default []

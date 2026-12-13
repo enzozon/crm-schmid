@@ -69,7 +69,7 @@ INVENTARIO = _0049.INVENTARIO.replace(
 
 COLUNAS_NOVAS = (
     "data_fundacao, capital_social, nome_fantasia, retem_inss, retem_inss_seguradora,"
-    " retem_inss_cnpj, outra_corretora, outras_corretoras_cnpj"
+    " retem_inss_cnpj, outra_corretora, outras_corretoras_cnpj, socios_expurgados_em"
 )
 # o resumo que o crm_app lê; CPF, RG, nascimento, contatos e endereço só pela função auditada
 COLUNAS_SOCIO_APP = (
@@ -90,6 +90,8 @@ ALTER TABLE pedidos_cadastro
     ADD COLUMN outra_corretora boolean,
     ADD COLUMN outras_corretoras_cnpj text[] NOT NULL DEFAULT '{}'
         CHECK (cardinality(outras_corretoras_cnpj) <= 3),
+    -- sócios expurgados (LGPD): o link "completar" não pede de novo
+    ADD COLUMN socios_expurgados_em timestamptz,
     ADD CONSTRAINT pedidos_cadastro_retem_inss_check CHECK (
         retem_inss IS TRUE OR (retem_inss_seguradora IS NULL AND retem_inss_cnpj IS NULL)),
     ADD CONSTRAINT pedidos_cadastro_outra_corretora_check CHECK (
@@ -523,6 +525,9 @@ BEGIN
             RAISE EXCEPTION 'valor';
         END IF;
     EXCEPTION WHEN OTHERS THEN
+        IF SQLSTATE LIKE '40%' THEN
+            RAISE;  -- serialização/deadlock: quem chama repete (503 no portal)
+        END IF;
         -- nunca repassar a mensagem original: cast e constraint trazem o valor
         RAISE EXCEPTION 'pedido_invalido' USING ERRCODE = 'P0001', DETAIL = v_campo;
     END;
@@ -582,7 +587,7 @@ RETURNS TABLE (socios integer, faltam_dados boolean, socios_susep integer[])
 LANGUAGE plpgsql STABLE @SD@ AS $$
 BEGIN
     RETURN QUERY
-    SELECT count(s.id)::integer, count(s.id) = 0,
+    SELECT count(s.id)::integer, count(s.id) = 0 AND c.socios_expurgados_em IS NULL,
            coalesce(array_agg(s.ordem::integer ORDER BY s.ordem)
                     FILTER (WHERE s.tipo <> 'sem_susep'), '{}')
       FROM public.portal_inquilino p
@@ -590,7 +595,7 @@ BEGIN
       LEFT JOIN public.pedido_socios s ON s.tenant_id = c.tenant_id AND s.pedido_id = c.id
      WHERE c.token_hash = p_token_hash
        AND c.token_revogado_em IS NULL AND c.token_expira_em > now()
-     GROUP BY c.id;
+     GROUP BY c.id, c.socios_expurgados_em;
     IF NOT FOUND THEN
         RAISE EXCEPTION 'pedido_invalido' USING ERRCODE = 'P0001', DETAIL = 'token';
     END IF;
@@ -633,6 +638,13 @@ BEGIN
     IF EXISTS (SELECT 1 FROM public.pedido_socios s
                 WHERE s.tenant_id = v_tenant AND s.pedido_id = v_pedido) THEN
         RAISE EXCEPTION 'ja_preenchido';
+    END IF;
+    -- sócios expurgados (LGPD): não voltam pelo link
+    v_campo := 'expurgado';
+    IF EXISTS (SELECT 1 FROM public.pedidos_cadastro c
+                WHERE c.tenant_id = v_tenant AND c.id = v_pedido
+                  AND c.socios_expurgados_em IS NOT NULL) THEN
+        RAISE EXCEPTION 'expurgado';
     END IF;
     v_campo := 'dados';
     IF jsonb_typeof(p_dados) IS DISTINCT FROM 'object'
@@ -738,48 +750,48 @@ END;
 $$;
 
 -- Operador (crm_owner). Pedido abandonado (D9, como os documentos) ou com todos os pares
--- finais há p_meses_retencao (regra 16, como robo_expurgar_execucoes). Devolve os apagados.
+-- finais há p_meses_retencao (regra 16, como robo_expurgar_execucoes). Apaga os sócios, os
+-- documentos deles (socio_rg, socio_cpf, socio_susep) e marca o pedido; devolve as chaves
+-- dos arquivos para o expurgo apagar do disco (como cadastro_expurgar_documentos).
 CREATE FUNCTION public.cadastro_expurgar_socios(p_meses_abandono integer,
                                                 p_meses_retencao integer)
-RETURNS integer LANGUAGE plpgsql @SP@ AS $$
+RETURNS SETOF text LANGUAGE plpgsql @SP@ AS $$
 DECLARE
-    v_total integer;
+    v_alvo uuid[];
 BEGIN
     IF p_meses_abandono IS NULL OR p_meses_abandono < 1
        OR p_meses_retencao IS NULL OR p_meses_retencao < 1 THEN
         RAISE EXCEPTION 'meses inválido' USING ERRCODE = '22023';
     END IF;
-    WITH alvo AS (
-        SELECT c.tenant_id, c.id
-          FROM public.pedidos_cadastro c
-         WHERE EXISTS (SELECT 1 FROM public.pedido_socios x
-                        WHERE x.tenant_id = c.tenant_id AND x.pedido_id = c.id)
-           AND ((NOT EXISTS (SELECT 1 FROM public.pedido_seguradoras s
-                              WHERE s.tenant_id = c.tenant_id AND s.pedido_id = c.id
-                                AND s.status NOT IN ('solicitado', 'pendente',
-                                                     'documentacao_incompleta'))
-                 AND greatest(
-                       c.criado_em,
-                       (SELECT max(h.criado_em) FROM public.pedido_historico h
-                          JOIN public.pedido_seguradoras s
-                            ON s.tenant_id = h.tenant_id AND s.id = h.par_id
-                         WHERE s.tenant_id = c.tenant_id AND s.pedido_id = c.id),
-                       (SELECT max(d.criado_em) FROM public.pedido_documentos d
-                         WHERE d.tenant_id = c.tenant_id AND d.pedido_id = c.id),
-                       (SELECT max(x.atualizado_em) FROM public.pedido_socios x
-                         WHERE x.tenant_id = c.tenant_id AND x.pedido_id = c.id)
-                     ) < now() - make_interval(months => p_meses_abandono))
-             OR (SELECT bool_and(s.status IN ('concluido', 'recusado', 'cancelado'))
-                        AND max(s.atualizado_em) < now() - make_interval(months => p_meses_retencao)
-                   FROM public.pedido_seguradoras s
-                  WHERE s.tenant_id = c.tenant_id AND s.pedido_id = c.id))
-    ), apagados AS (
-        DELETE FROM public.pedido_socios x USING alvo a
-         WHERE x.tenant_id = a.tenant_id AND x.pedido_id = a.id
-        RETURNING 1
-    )
-    SELECT count(*) INTO v_total FROM apagados;
-    RETURN v_total;
+    SELECT coalesce(array_agg(c.id), '{}') INTO v_alvo
+      FROM public.pedidos_cadastro c
+     WHERE EXISTS (SELECT 1 FROM public.pedido_socios x
+                    WHERE x.tenant_id = c.tenant_id AND x.pedido_id = c.id)
+       AND ((NOT EXISTS (SELECT 1 FROM public.pedido_seguradoras s
+                          WHERE s.tenant_id = c.tenant_id AND s.pedido_id = c.id
+                            AND s.status NOT IN ('solicitado', 'pendente',
+                                                 'documentacao_incompleta'))
+             AND greatest(
+                   c.criado_em,
+                   (SELECT max(h.criado_em) FROM public.pedido_historico h
+                      JOIN public.pedido_seguradoras s
+                        ON s.tenant_id = h.tenant_id AND s.id = h.par_id
+                     WHERE s.tenant_id = c.tenant_id AND s.pedido_id = c.id),
+                   (SELECT max(d.criado_em) FROM public.pedido_documentos d
+                     WHERE d.tenant_id = c.tenant_id AND d.pedido_id = c.id),
+                   (SELECT max(x.atualizado_em) FROM public.pedido_socios x
+                     WHERE x.tenant_id = c.tenant_id AND x.pedido_id = c.id)
+                 ) < now() - make_interval(months => p_meses_abandono))
+         OR (SELECT bool_and(s.status IN ('concluido', 'recusado', 'cancelado'))
+                    AND max(s.atualizado_em) < now() - make_interval(months => p_meses_retencao)
+               FROM public.pedido_seguradoras s
+              WHERE s.tenant_id = c.tenant_id AND s.pedido_id = c.id));
+    RETURN QUERY
+        DELETE FROM public.pedido_documentos d
+         WHERE d.pedido_id = ANY (v_alvo) AND d.tipo IN ('socio_rg', 'socio_cpf', 'socio_susep')
+        RETURNING d.storage_chave;
+    DELETE FROM public.pedido_socios x WHERE x.pedido_id = ANY (v_alvo);
+    UPDATE public.pedidos_cadastro c SET socios_expurgados_em = now() WHERE c.id = ANY (v_alvo);
 END;
 $$;
 """
@@ -948,7 +960,7 @@ def downgrade() -> None:
             "SELECT EXISTS (SELECT 1 FROM pedido_socios) OR EXISTS (SELECT 1 FROM"
             " pedidos_cadastro WHERE data_fundacao IS NOT NULL OR capital_social IS NOT NULL"
             " OR nome_fantasia IS NOT NULL OR retem_inss IS NOT NULL"
-            " OR outra_corretora IS NOT NULL)"
+            " OR outra_corretora IS NOT NULL OR socios_expurgados_em IS NOT NULL)"
             " OR EXISTS (SELECT 1 FROM auditoria_cadastro"
             " WHERE acao IN ('ler_socios', 'editar_complemento'))"
             " OR EXISTS (SELECT 1 FROM pedido_dados_bancarios WHERE agencia_digito IS NOT NULL)"
@@ -981,6 +993,6 @@ def downgrade() -> None:
             DROP COLUMN data_fundacao, DROP COLUMN capital_social, DROP COLUMN nome_fantasia,
             DROP COLUMN retem_inss, DROP COLUMN retem_inss_seguradora,
             DROP COLUMN retem_inss_cnpj, DROP COLUMN outra_corretora,
-            DROP COLUMN outras_corretoras_cnpj;
+            DROP COLUMN outras_corretoras_cnpj, DROP COLUMN socios_expurgados_em;
     """)
     op.execute(_0049.INVENTARIO)

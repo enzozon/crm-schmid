@@ -5,7 +5,9 @@ Só dados fictícios (CPF/CNPJ gerados, e-mail @exemplo.com); nada sai para a re
 
 import json
 import os
+import time
 import uuid
+from collections import OrderedDict
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -25,13 +27,14 @@ from tests.test_logs import logs as logs
 from tests.test_producao_db import Pessoa
 from tests.test_publico_documentos import PDF, interno
 from tests.test_publico_documentos import raiz as raiz
-from tests.test_publico_pedido import CNPJ, CNPJ_B, CONTA, pedido, socio
+from tests.test_publico_pedido import CNPJ, CNPJ_B, COMPLEMENTO, CONTA, pedido, socio
 from tests.test_publico_pedido import portal as portal
 from tests.test_publico_pedido import siteverify as siteverify
 from tests.test_publico_pedido import tenant as tenant
 from tests.test_publico_pedido import zera_limites as zera_limites
 
 OUTRA = gerar_cnpj("556677880001")  # fictício
+RECEITA_DO_PEDIDO = consulta_cnpj.receita_do_pedido  # a original (o conftest troca no teste)
 
 
 def receita(capital: float | None, fantasia: str | None = None) -> consulta_cnpj.CnpjSaida:
@@ -302,43 +305,87 @@ def test_rascunho_nao_guarda_socios() -> None:
         DadosRascunho.model_validate({"retem_inss_cnpj": OUTRA})
 
 
-def test_expurgo_dos_socios(portal: TestClient, tenant: uuid.UUID, owner_engine: Engine) -> None:
-    criar(portal)
-    criar(portal, cnpj=CNPJ_B)
+def _envelhecer(owner_engine: Engine, cnpj: str, meses: int) -> None:
+    """Pedido, histórico, documentos e sócios com `meses` de idade (abandono)."""
+    idade = f"now() - interval '{meses} months'"
     with owner_engine.begin() as conn:
-        # o primeiro abandonado há 7 meses; o segundo recente
-        conn.execute(
-            text(
-                "UPDATE pedidos_cadastro SET criado_em = now() - interval '7 months'"
-                " WHERE cnpj = :c"
-            ),
-            {"c": CNPJ},
-        )
-        conn.execute(
-            text(
-                "UPDATE pedido_historico h SET criado_em = now() - interval '7 months'"
-                " FROM pedido_seguradoras s JOIN pedidos_cadastro c ON c.id = s.pedido_id"
-                " WHERE s.id = h.par_id AND c.cnpj = :c"
-            ),
-            {"c": CNPJ},
-        )
-        conn.execute(
-            text(
-                "UPDATE pedido_socios x SET atualizado_em = now() - interval '7 months'"
-                " FROM pedidos_cadastro c WHERE c.id = x.pedido_id AND c.cnpj = :c"
-            ),
-            {"c": CNPJ},
-        )
-        apagados = conn.execute(text("SELECT cadastro_expurgar_socios(6, 12)")).scalar_one()
-    assert apagados == 2
-    restantes = linha(
+        for sql in (
+            f"UPDATE pedidos_cadastro SET criado_em = {idade} WHERE cnpj = :c",
+            f"UPDATE pedido_historico h SET criado_em = {idade} FROM pedido_seguradoras s"
+            " JOIN pedidos_cadastro c ON c.id = s.pedido_id WHERE s.id = h.par_id AND c.cnpj = :c",
+            f"UPDATE pedido_documentos d SET criado_em = {idade} FROM pedidos_cadastro c"
+            " WHERE c.id = d.pedido_id AND c.cnpj = :c",
+            f"UPDATE pedido_socios x SET atualizado_em = {idade} FROM pedidos_cadastro c"
+            " WHERE c.id = x.pedido_id AND c.cnpj = :c",
+        ):
+            conn.execute(text(sql), {"c": cnpj})
+
+
+def _arquivos(raiz: Path) -> list[Path]:
+    return [p for p in raiz.rglob("*") if p.is_file()] if raiz.exists() else []
+
+
+def test_expurgo_do_abandonado_apaga_socios_e_documentos_deles(
+    portal: TestClient, tenant: uuid.UUID, owner_engine: Engine, raiz: Path
+) -> None:
+    velho = criar(portal)
+    criar(portal, cnpj=CNPJ_B)
+    for tipo, ordem in (("socio_rg", 1), ("socio_cpf", 2), ("socio_susep", 1)):
+        assert _enviar(portal, velho, tipo, ordem).status_code == 201
+    assert _enviar(portal, velho, "contrato_social").status_code == 201
+    _envelhecer(owner_engine, CNPJ, 7)
+    with owner_engine.begin() as conn:
+        chaves = list(conn.execute(text("SELECT cadastro_expurgar_socios(6, 12)")).scalars())
+    assert len(chaves) == 3
+    contagem = linha(
         owner_engine,
-        "SELECT count(*) FROM pedido_socios s JOIN pedidos_cadastro c ON c.id = s.pedido_id"
-        " WHERE c.cnpj = :c",
-        c=CNPJ_B,
+        "SELECT (SELECT count(*) FROM pedido_socios s JOIN pedidos_cadastro c"
+        "         ON c.id = s.pedido_id WHERE c.cnpj = :a),"
+        " (SELECT count(*) FROM pedido_socios s JOIN pedidos_cadastro c"
+        "   ON c.id = s.pedido_id WHERE c.cnpj = :b),"
+        " (SELECT array_agg(tipo) FROM pedido_documentos),"
+        " (SELECT socios_expurgados_em IS NOT NULL FROM pedidos_cadastro WHERE cnpj = :a),"
+        " (SELECT socios_expurgados_em IS NULL FROM pedidos_cadastro WHERE cnpj = :b)",
+        a=CNPJ,
+        b=CNPJ_B,
     )
-    assert restantes[0] == 2
-    assert linha(owner_engine, "SELECT count(*) FROM pedido_socios")[0] == 2
+    assert tuple(contagem) == (0, 2, ["contrato_social"], True, True)
+    # pedido expurgado: o link não pede os sócios de novo (decisão do orquestrador)
+    ler = portal.post("/publico/completar/ler", json={"token": velho}).json()
+    assert (ler["socios"], ler["faltam_dados"]) == (0, False)
+    corpo = {"token": velho, "socios": [socio(1)], "retem_inss": False, "outra_corretora": False}
+    assert portal.post("/publico/completar/dados", json=corpo).json() == {
+        "detail": {"campo": "expurgado"}
+    }
+
+
+def test_expurgo_12_meses_com_pares_finais_apaga_os_arquivos(
+    portal: TestClient, tenant: uuid.UUID, owner_engine: Engine, raiz: Path
+) -> None:
+    from app.cadastros import expurgo
+
+    token = criar(portal)
+    for tipo, ordem in (("socio_rg", 1), ("socio_susep", 1)):
+        assert _enviar(portal, token, tipo, ordem).status_code == 201
+    assert _enviar(portal, token, "contrato_social").status_code == 201
+    assert len(_arquivos(raiz)) == 3
+    with owner_engine.begin() as conn:
+        conn.execute(text("UPDATE pedido_seguradoras SET status = 'concluido'"))
+        conn.execute(
+            text("UPDATE pedido_seguradoras SET atualizado_em = now() - interval '11 months'")
+        )
+    with owner_engine.begin() as conn:  # 11 meses: ainda não
+        assert list(conn.execute(text("SELECT cadastro_expurgar_socios(6, 12)")).scalars()) == []
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE pedido_seguradoras SET atualizado_em = now() - interval '13 months'")
+        )
+    expurgo.expurgar_tudo(owner_engine)
+    assert linha(owner_engine, "SELECT count(*) FROM pedido_socios")[0] == 0
+    assert linha(owner_engine, "SELECT array_agg(tipo) FROM pedido_documentos")[0] == [
+        "contrato_social"
+    ]
+    assert len(_arquivos(raiz)) == 1  # só o contrato social ficou no disco
 
 
 def test_logs_omitem_documento_do_socio(logs: Captura) -> None:
@@ -352,3 +399,134 @@ def test_logs_omitem_documento_do_socio(logs: Captura) -> None:
     emitir(logs, "%(dados)s", {"dados": dados})
     for valor in ("1234567", "2000-01-10", "1980-05-20", "2733334444"):
         assert valor not in logs.texto
+
+
+def test_portal_antigo_sem_complemento_cria_e_o_link_pede_depois(
+    portal: TestClient, tenant: uuid.UUID, owner_engine: Engine
+) -> None:
+    """Portal (Pages) e API sobem separados: o corpo antigo, sem a spec 026, continua valendo."""
+    antigo = {k: v for k, v in pedido().items() if k not in COMPLEMENTO}
+    r = portal.post("/publico/pedidos", json=antigo)
+    assert r.status_code == 201, r.text
+    ler = portal.post("/publico/completar/ler", json={"token": r.json()["token"]}).json()
+    assert (ler["socios"], ler["faltam_dados"]) == (0, True)
+    assert tuple(
+        linha(
+            owner_engine,
+            "SELECT retem_inss, outra_corretora, outras_corretoras_cnpj FROM pedidos_cadastro",
+        )
+    ) == (None, None, [])
+    # veio uma parte: o resto é obrigatório
+    meio = antigo | {"cnpj": CNPJ_B, "socios": [socio(1)]}
+    assert portal.post("/publico/pedidos", json=meio).json() == {"detail": {"campo": "retem_inss"}}
+    # chave desconhecida continua recusada
+    extra = antigo | {"cnpj": CNPJ_B, "socio_extra": 1}
+    assert portal.post("/publico/pedidos", json=extra).status_code == 422
+
+
+def test_crm_sem_chave_da_receita_nao_apaga(
+    portal: TestClient,
+    tenant: uuid.UUID,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(consulta_cnpj, "receita_do_pedido", lambda _c: receita(10000, "Fantasia"))
+    criar(portal)
+    pedido_id = linha(owner_engine, "SELECT id FROM pedidos_cadastro")[0]
+    corpo = {"socios": [socio(1, quota=10000)], "retem_inss": False, "outra_corretora": False}
+    r = interno(equipe["gestor"]).put(f"/cadastros/pedidos/{pedido_id}/complemento", json=corpo)
+    assert r.status_code == 200, r.text
+    assert "capital_social" not in r.json()["campos_alterados"]
+    assert tuple(
+        linha(
+            owner_engine,
+            "SELECT data_fundacao, capital_social, nome_fantasia FROM pedidos_cadastro",
+        )
+    ) == (date(2010, 3, 4), 10000, "Fantasia")
+
+
+def test_receita_do_pedido_so_do_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    """O envio não faz consulta externa: sem cache, os campos ficam nulos."""
+
+    def nao_consultar(_cnpj: str) -> None:
+        raise AssertionError("consulta externa no envio")
+
+    monkeypatch.setattr(consulta_cnpj, "consultar", nao_consultar)
+    monkeypatch.setattr(consulta_cnpj, "_cache", OrderedDict())
+    assert RECEITA_DO_PEDIDO(CNPJ) is None
+    saida = receita(5000)
+    consulta_cnpj._cache[CNPJ] = (time.monotonic() + 60, saida, False)
+    assert RECEITA_DO_PEDIDO(CNPJ) is saida
+    consulta_cnpj._cache[CNPJ] = (time.monotonic() - 1, saida, False)  # vencido
+    assert RECEITA_DO_PEDIDO(CNPJ) is None
+
+
+def test_upload_de_socio_recusado_antes_de_receber(
+    portal: TestClient, tenant: uuid.UUID, monkeypatch: pytest.MonkeyPatch, raiz: Path
+) -> None:
+    from app.publico import documentos as docs
+
+    token = criar(portal)
+
+    async def nao_receber(*_a: Any, **_k: Any) -> None:
+        raise AssertionError("recebeu o arquivo")
+
+    monkeypatch.setattr(docs, "receber", nao_receber)
+    assert _enviar(portal, token, "socio_cpf").json() == {"detail": {"campo": "socio"}}
+    assert _enviar(portal, token, "contrato_social", 1).json() == {"detail": {"campo": "socio"}}
+    assert _arquivos(raiz) == []
+
+
+def test_completar_dados_token_turnstile_e_limite(
+    portal: TestClient, tenant: uuid.UUID, owner_engine: Engine
+) -> None:
+    from app.main import app
+    from tests.conftest import criar_inquilino
+    from tests.test_cadastro_db import portal_para
+
+    antigo = {k: v for k, v in pedido().items() if k not in COMPLEMENTO}
+    token = portal.post("/publico/pedidos", json=antigo).json()["token"]
+    corpo = {"token": token, "socios": [socio(1)], "retem_inss": False, "outra_corretora": False}
+    url = "/publico/completar/dados"
+    for ajuste in ("token_revogado_em = now()", "token_expira_em = now() - interval '1 s'"):
+        with owner_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "UPDATE pedidos_cadastro SET token_revogado_em = NULL,"
+                    " token_expira_em = now() + interval '1 day'"
+                )
+            )
+            conn.execute(text(f"UPDATE pedidos_cadastro SET {ajuste}"))
+        assert portal.post(url, json=corpo).json() == {"detail": {"campo": "token"}}
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE pedidos_cadastro SET token_revogado_em = NULL,"
+                " token_expira_em = now() + interval '1 day'"
+            )
+        )
+    # o portal agora é de outro tenant: o token do pedido não vale lá
+    portal_para(owner_engine, criar_inquilino(owner_engine, "Outra"))
+    assert portal.post(url, json=corpo).json() == {"detail": {"campo": "token"}}
+    portal_para(owner_engine, tenant)
+    # sem Turnstile
+    sem = TestClient(app, headers={"Origin": os.environ["PORTAL_ORIGIN"]})
+    assert sem.post(url, json=corpo).status_code == 403
+    assert linha(owner_engine, "SELECT count(*) FROM pedido_socios")[0] == 0
+    # limite de taxa por IP (5 por minuto)
+    status = [portal.post(url, json=corpo | {"token": "x" * 43}).status_code for _ in range(8)]
+    assert 429 in status
+    assert linha(owner_engine, "SELECT count(*) FROM pedido_socios")[0] == 0
+
+
+def test_downgrade_recusado_com_socios(
+    portal: TestClient, tenant: uuid.UUID, owner_engine: Engine
+) -> None:
+    from tests.test_cadastro_db import _alembic
+
+    criar(portal)
+    desce = _alembic("downgrade", "0052")
+    assert desce.returncode != 0
+    assert "RuntimeError" in desce.stderr  # a trava (o log não traz a mensagem)
+    assert linha(owner_engine, "SELECT count(*) FROM pedido_socios")[0] == 2

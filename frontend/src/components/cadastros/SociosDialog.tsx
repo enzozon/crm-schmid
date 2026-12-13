@@ -77,6 +77,21 @@ function vazia(): Linha {
   return linha;
 }
 
+const MILHAR_BR = /^\d{1,3}(\.\d{3})+$/;
+
+/** Valor em reais digitado ("50.000,00", "50000.5", "R$ 1.000"): número, null se vazio ou
+ * NaN se não der para ler (nunca vira null por erro de leitura). */
+export function valorBR(texto: string | number | null | undefined): number | null {
+  const t = String(texto ?? '').replace(/R\$|\s/g, '');
+  if (!t) return null;
+  const normal = t.includes(',')
+    ? t.replace(/\./g, '').replace(',', '.')
+    : MILHAR_BR.test(t)
+      ? t.replace(/\./g, '')
+      : t;
+  return /^\d+(\.\d+)?$/.test(normal) ? Number(normal) : Number.NaN;
+}
+
 const simNao = (v: boolean | null | undefined) => (v === null || v === undefined ? '' : v ? 'sim' : 'nao');
 
 /** Spec 026: sócios completos (leitura auditada) e edição de sócios, perguntas e dados da Receita. */
@@ -140,8 +155,16 @@ export function SociosDialog({
     event.preventDefault();
     if (!linhas) return;
     const nulo = (v: string) => v.trim() || null;
+    const quotas = linhas.map((l) => valorBR(l.quota));
+    const invalida = quotas.findIndex((q) => q === null || Number.isNaN(q));
+    const capitalNum = valorBR(capital);
+    if (invalida >= 0 || Number.isNaN(capitalNum)) {
+      const campo = invalida >= 0 ? `Sócio ${invalida + 1} — ${CAMPOS.quota}` : 'Capital social';
+      setErro(`O campo “${campo}” não é um valor em reais. Use, por exemplo, 50.000,00.`);
+      return;
+    }
     const dados: EditarComplemento = {
-      socios: linhas.map((l) => ({
+      socios: linhas.map((l, i) => ({
         id: l.id,
         tipo: l.tipo,
         responsavel: l.responsavel,
@@ -152,7 +175,7 @@ export function SociosDialog({
         rg_orgao: l.rg_orgao.trim(),
         rg_uf: l.rg_uf.trim(),
         rg_emissao: l.rg_emissao,
-        quota: Number(l.quota.replace(',', '.')),
+        quota: quotas[i] as number,
         celular: l.celular.trim(),
         telefone_fixo: nulo(l.telefone_fixo),
         email: l.email.trim(),
@@ -172,7 +195,7 @@ export function SociosDialog({
       outras_corretoras_cnpj:
         outra === 'sim' ? outras.split(/[,\s]+/).map((c) => c.replace(/\D/g, '')).filter(Boolean) : [],
       data_fundacao: fundacao || null,
-      capital_social: String(capital).trim() ? Number(String(capital).replace(',', '.')) : null,
+      capital_social: capitalNum,
       nome_fantasia: nulo(fantasia),
     };
     setOcupado(true);

@@ -30,6 +30,7 @@ from app.publico.aceite import TERMO_VERSAO, sha256_aceite
 from app.publico.config import get_publico_settings
 from app.publico.db import sessao_publico
 from app.publico.pedido import (
+    CHAVES_COMPLEMENTO,
     DOCUMENTOS_REMOVIDOS,
     Aceite,
     CompletarDados,
@@ -247,7 +248,7 @@ def criar_pedido(request: Request, db: SessaoPublico, pedido: PedidoEntrada) -> 
     campos, _documentos = uniao(linhas, pedido.seguradoras)
     if campo := campo_invalido(pedido, campos):
         raise HTTPException(422, detail={"campo": campo})
-    # spec 026, regra 2: Receita do cache da etapa 1 (ou consulta nova); sem dado = nulo
+    # spec 026, regra 2: Receita só do cache da etapa 1 (sem consulta nova); sem dado = nulo
     receita = consulta_cnpj.receita_do_pedido(pedido.cnpj)
     capital = receita.capital_social if receita else None
     if campo := campo_complemento(pedido, cnpj=pedido.cnpj, capital=capital):
@@ -257,7 +258,8 @@ def criar_pedido(request: Request, db: SessaoPublico, pedido: PedidoEntrada) -> 
     escolhidas = set(pedido.seguradoras)
     versoes = {str(r["seguradora"]): r["versao"] for r in linhas if r["seguradora"] in escolhidas}
     # spec 020, regra 7: o token do rascunho só vincula; nunca entra no jsonb do pedido
-    dados = pedido.model_dump(mode="json", exclude={"rascunho_token"}) | {
+    corpo = pedido.model_dump(mode="json", exclude={"rascunho_token"})
+    dados = {k: v for k, v in corpo.items() if v is not None or k not in CHAVES_COMPLEMENTO} | {
         "requisitos_versao": versoes,
         "data_fundacao": (
             receita.data_abertura.isoformat() if receita and receita.data_abertura else None
@@ -338,6 +340,7 @@ def completar_dados(request: Request, db: SessaoPublico, entrada: CompletarDados
 
 _log = logging.getLogger(__name__)
 PRAZO_UPLOAD = 120.0
+TIPOS_DO_SOCIO = frozenset({"socio_rg", "socio_cpf", "socio_susep"})
 CABECALHO_TOKEN = "x-completar-token"
 
 
@@ -399,6 +402,8 @@ async def enviar_documento(
         raise HTTPException(422, detail={"campo": "token"})
     if tipo in DOCUMENTOS_REMOVIDOS:
         raise HTTPException(422, detail={"campo": "tipo"})
+    if (tipo in TIPOS_DO_SOCIO) != (socio is not None):  # spec 026: antes de receber o arquivo
+        raise HTTPException(422, detail={"campo": "socio"})
     await run_in_threadpool(validar_turnstile, request, "documento", ip)
     exigir(LIMITES["documento_global"], "*")
     token_hash = hash_token(token)
