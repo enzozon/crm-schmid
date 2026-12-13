@@ -1,7 +1,7 @@
 # Spec 027 — Robô Suhai: cadastro pelo formulário público (Pipefy) no padrão Excelsior
 
-- **Status:** aprovada (pré-aprovada pelo Enzo em 12/12/2026; as decisões marcadas "decidido
-  aqui" são do executor e estão em "Perguntas abertas" quando pedem confirmação)
+- **Status:** aprovada (pré-aprovada pelo Enzo em 12/12/2026; as 5 perguntas da primeira versão
+  foram decididas pelo orquestrador em 12/12/2026, ver "Decisões do orquestrador")
 - **Issue:** #286
 - **Tamanho (/maestro):** crítica (integração externa com envio irreversível, dados pessoais de
   sócio e bancários, documentos, migração)
@@ -73,7 +73,7 @@ equipe envia à mão com a prévia.
       (`banco_nao_listado`, `assessoria_nao_listada`);
    4. preenche os campos na ordem da página (regra 5), esperando cada condicional aparecer;
    5. **não anexa nada** (regra 8): a prévia lista os anexos a partir do storage;
-   6. confere os zeros à esquerda (regra 7);
+   6. confere os zeros à esquerda e, se o site os perde, põe o aviso na prévia (regra 7);
    7. lê de volta cada campo da página e monta a prévia; tira os prints (regra 9);
    8. relê `robo_dados_sha256`; se mudou durante o preparo, `revisao_manual/dados_mudaram`.
    - **Travas do preparar:** o robô nunca clica em `#submit-form-button`; a rota do contexto
@@ -176,35 +176,48 @@ equipe envia à mão com a prévia.
    - `numero` que não é só dígitos depois de tirar espaços (ex.: "S/N", "12A", "km 5") →
      `revisao_manual/numero_nao_numerico`. O robô nunca inventa um número.
    - `digito` da conta que não é só dígitos (ex.: "X") → `revisao_manual/digito_conta_x`.
-   - **Zero à esquerda:** os campos `type=number` podem perder o zero no envio (CEP de São Paulo
-     começa com 0, agências e CNPJs também). O mapeamento não confirmou o comportamento, porque
-     só a mutation mostra o valor final. A confirmação, sem enviar, é em duas camadas:
-     1. **No preparar (sinal antecipado):** o robô responde o último gatilho ("Possui outra
+   - **Zero à esquerda (decisão do orquestrador: não bloqueia):** os campos `type=number` podem
+     perder o zero no envio (CEP de São Paulo começa com 0, agências e CNPJs também). Quem
+     preenche à mão sofre a mesma perda no mesmo formulário, então o robô segue e avisa. O
+     mapeamento não confirmou o comportamento, porque só a mutation mostra o valor final. A
+     verificação, sem enviar, é em duas camadas:
+     1. **No preparar (aviso na prévia):** o robô responde o último gatilho ("Possui outra
         corretora") **depois** de todos os campos numéricos e lê o corpo do
         `getConditionalFields` que o site manda (interceptado na rota, sem alterar). Se
-        `currentFieldValues` traz os campos numéricos, cada valor é comparado com o texto
-        esperado: vier sem o zero ou como número JSON → `revisao_manual/zero_a_esquerda`. Se
-        o Pipefy não mandar os campos numéricos nesse corpo, a camada 1 não conclui nada e só
-        vale a camada 2. A primeira tarefa da implementação é ver isso no site real, com dados
-        fictícios e **sem anexar nem enviar**, como no mapeamento.
-     2. **No finalizar (barreira definitiva, regra 10.4):** o corpo da `submitPublicForm` é
-        interceptado antes de sair e comparado campo a campo com a prévia. Zero perdido →
-        `abortada/zero_a_esquerda`, sem intenção e sem envio.
+        `currentFieldValues` traz os campos numéricos e algum veio sem o zero ou como número
+        JSON, a prévia ganha o item `{etapa: 'aviso', campo: 'zero_a_esquerda', valor: 'o
+        formulário da Suhai remove o zero à esquerda do <CEP/agência/...>'}`, com os
+        **rótulos** dos campos afetados, nunca os valores. O aviso entra no hash e aparece em
+        destaque no card. Se o Pipefy não mandar os campos numéricos nesse corpo, a camada 1
+        não conclui nada e vale a camada 2.
+     2. **No finalizar (barreira, regra 10.4):** o corpo da `submitPublicForm` é interceptado
+        antes de sair e comparado com a prévia. Nos campos numéricos, a comparação ignora os
+        zeros à esquerda: a perda do zero não aborta. Se a perda aparecer sem o aviso na prévia,
+        o diagnóstico da execução registra `zeros_perdidos = true` (sem valores), para corrigir
+        a camada 1.
+   - **Calibração antes do 1º envio:** a primeira tarefa da implementação é ver no site real,
+     com dados fictícios e **sem anexar nem enviar** (como no mapeamento), se a camada 1 traz os
+     campos numéricos e se o zero se perde. O primeiro envio supervisionado confirma pelo
+     `filledFields` (seção Estratégia de teste).
    - Valores sem zero à esquerda nunca são afetados.
 8. **Anexos (decidido aqui: só no finalizar):**
 
    | Campo do site (`Attachment-…`) | Obrigatório | Origem (`pedido_documentos` ok) | Nome enviado |
    |---|---|---|---|
    | `anexar_c_pia_rg` | sim | `socio_rg` do responsável (`socio_id`) | `rg_socio.<ext>` |
-   | `anexar_c_pia_cpf` | sim | `socio_cpf` do responsável | `cpf_socio.<ext>` |
+   | `anexar_c_pia_cpf` | sim | `socio_cpf` do responsável; sem ele, o mesmo arquivo do `socio_rg` (RG novo e CNH trazem o CPF) | `cpf_socio.<ext>` |
    | `cadastro_de_contribuintes_mobili_rios_ccm` | não | nenhum (o CRM não tem o documento do CCM); fica vazio | — |
    | `anexar_c_pia_contrato_social_e_ltima_altera_o` | sim | `contrato_social` (até 2 arquivos, os dois no mesmo campo) | `contrato_social_1.<ext>`, `contrato_social_2.<ext>` |
-   | `anexar_declara_o_de_optante_pelo_simples` | só para sediada em SP optante | `declaracao_simples` | `declaracao_simples.<ext>` |
+   | `anexar_declara_o_de_optante_pelo_simples` | só para optante sediada na cidade de São Paulo | `declaracao_simples`; nas demais, anexa se existir | `declaracao_simples.<ext>` |
    | `anexar_declara_o_de_isen_es_tribut_rias_se_houver` | não | `declaracao_isencoes`, se houver | `declaracao_isencoes.<ext>` |
 
-   - Falta `socio_rg`, `socio_cpf` ou `contrato_social`, ou falta `declaracao_simples` com
-     `simples = true` e corretora de São Paulo/SP → `revisao_manual/documento_ausente`, no
-     preparar, antes de abrir o site.
+   - Os anexos de RG e CPF são **sempre** do sócio `responsavel` (o mesmo do usuário master),
+     pelo `socio_id` do documento.
+   - Falta `socio_rg` e `socio_cpf` do responsável (os dois), falta `contrato_social`, ou falta
+     `declaracao_simples` com `simples = true` e corretora sediada no **município** de São Paulo
+     (`uf = 'SP'` e cidade "São Paulo", comparação da regra 6.3) →
+     `revisao_manual/documento_ausente`, no preparar, antes de abrir o site. Só um dos dois
+     (RG ou CPF): o arquivo que existe vai nos dois campos.
    - No preparar, o robô lê cada arquivo do storage e confere tamanho e SHA-256 contra
      `pedido_documentos` (`documento_alterado`), como na 025. A prévia lista os anexos com
      campo, nome enviado, mime, tamanho e SHA-256. O arquivo vai como está (PDF, JPG ou PNG):
@@ -228,9 +241,9 @@ equipe envia à mão com a prévia.
    - `previa` = lista de `{etapa, campo, valor}` lida **de volta da página** (`input_value`,
      `is_checked`, texto dos segmentos da data, bandeira e número dos telefones). `etapa` é a
      seção: `assessoria`, `empresa`, `endereco`, `ccm`, `contato`, `banco`, `master`,
-     `tributos`, `fundacao`; mais `anexo` (`campo` = campo do site, `valor` = SHA-256, com
-     `nome`, `mime` e `tamanho`). Ordem da página: a mesma tabela serve à equipe para enviar à
-     mão (regra 10.5).
+     `tributos`, `fundacao`; mais `aviso` (regra 7) e `anexo` (`campo` = campo do site,
+     `valor` = SHA-256, com `nome`, `mime` e `tamanho`). Ordem da página: a mesma tabela serve
+     à equipe para enviar à mão (regra 10.8).
    - `dados_sha256` = `robo_dados_sha256(tenant, par)`. O snapshot passa a incluir
      `pedido_socios` do pedido (se a 026 já não incluir) e os documentos ok com o SHA-256.
    - `previa_sha256` = `previa.previa_sha256(dados_sha256, previa)`, como na Excelsior.
@@ -261,10 +274,11 @@ equipe envia à mão com a prévia.
        - o robô clica em `#submit-form-button`;
        - a rota intercepta o `POST /public_api` com `submitPublicForm` e, **antes** de deixar
          sair: (a) compara `filledFields` com a prévia (textos iguais; números como texto, com
-         os zeros; CNPJ e CPF pelos dígitos; telefone e data pelos dígitos) e (b) chama
+         zeros à esquerda ignorados, regra 7; CNPJ e CPF pelos dígitos; telefone e data pelos
+         dígitos) e (b) chama
          `robo_registrar_intencao_clique(execução, dono, hash)` em `COMMIT` próprio;
        - só com as duas OK a rota faz `continue`. Divergência → `route.abort()` e
-         `abortada/valor_divergente` (ou `zero_a_esquerda`); recusa da função →
+         `abortada/valor_divergente`; recusa da função →
          `route.abort()` e `abortada` com o motivo dela. O diagnóstico de divergência leva só
          os `fieldId`, nunca valores;
        - formato exato de telefone, data e anexo no `filledFields` ainda não foi visto: a
@@ -340,8 +354,7 @@ equipe envia à mão com a prévia.
 | `celular_ausente` | dado | dado_invalido | preparar | nem whatsapp nem telefone com 11 dígitos |
 | `numero_nao_numerico` | dado | dado_invalido | preparar | número do endereço com letras ("S/N") |
 | `digito_conta_x` | dado | dado_invalido | preparar | dígito da conta não numérico ("X") |
-| `zero_a_esquerda` | dado | dado_invalido | ambas | o site perderia o zero à esquerda de um número |
-| `documento_ausente` | dado | dado_invalido | preparar | falta RG, CPF, contrato social ou declaração do Simples exigida |
+| `documento_ausente` | dado | dado_invalido | preparar | falta RG e CPF do responsável, contrato social ou declaração do Simples exigida |
 | `documento_alterado` | dado | dado_invalido | ambas | tamanho ou SHA-256 do arquivo diferente do banco |
 | `documento_invalido` | dado | dado_invalido | ambas | o site recusou CNPJ ou CPF ("Invalid document ID") |
 | `banco_nao_listado` | dado | dado_invalido | preparar | banco do pedido fora da lista da Suhai |
@@ -401,9 +414,12 @@ Sem rota nova: as da Excelsior servem a qualquer seguradora com robô.
 ## Casos de borda
 - Pedido importado do legado, sem sócios → `faltam_dados_socios`, sem abrir o site.
 - Corretora de Campinas/SP com inscrição municipal → CCM = Não.
-- CEP `01310100` e o Pipefy guarda como número → `zero_a_esquerda` (camada 1 ou 2), nada
-  enviado.
-- Agência `0123` idem.
+- CEP `01310100` e o Pipefy guarda como número → a prévia mostra o aviso "o formulário da
+  Suhai remove o zero à esquerda do CEP"; o gestor aprova e o envio segue.
+- Agência `0123` idem, com o aviso da agência.
+- Sócio responsável só com `socio_rg` (CNH) → o mesmo arquivo vai em RG e em CPF.
+- Corretora optante de Campinas/SP sem `declaracao_simples` → segue sem o anexo; com ela,
+  anexa.
 - Bandeira do telefone continua +1 → a leitura de volta mostra a bandeira errada; a prévia não
   fica pronta (`formulario_mudou`) em vez de enviar número americano.
 - Desafio do hCaptcha → `abortada/captcha_desafio`, par em `pronto_para_envio`, envio manual
@@ -461,7 +477,8 @@ Sem rota nova: as da Excelsior servem a qualquer seguradora com robô.
   - upload falso em `/upload_attachments/new` + `PUT` local, com o nome do arquivo na lista;
   - `submitPublicForm` local que guarda `filledFields` em memória e responde `repoItem.id`;
   - modos por query string: `captcha=passa|desafio|mudo`, `zeros=perde|guarda`,
-    `schema=mudou`, `upload=falha`, `resposta=erro|timeout`, `condicional=lenta`.
+    `schema=mudou`, `upload=falha`, `resposta=erro|timeout`,
+    `condicional=lenta|sem_numericos`.
 - **`backend/tests/test_robo_suhai.py`** (banco por worker, pytest-xdist):
   - preparo feliz: prévia na ordem da página, 5 prints, anexos listados; **nenhum** upload e
     nenhuma mutation no servidor falso;
@@ -470,8 +487,12 @@ Sem rota nova: as da Excelsior servem a qualquer seguradora com robô.
     inscrição → Não;
   - motivos da regra 6 e 7 sem abrir o navegador (o teste confere que a página falsa não
     recebeu requisição);
-  - `zeros=perde`: `zero_a_esquerda` no preparar (camada 1) e no finalizar (camada 2), sem
-    mutation liberada;
+  - `zeros=perde`: aviso na prévia (camada 1) e envio liberado no finalizar (camada 2, zeros
+    ignorados); `zeros=perde` com `condicional=sem_numericos` (a camada 1 não vê os números):
+    envio liberado e `zeros_perdidos = true` no diagnóstico;
+  - anexos: só `socio_rg` → o mesmo arquivo nos dois campos; sem os dois → `documento_ausente`;
+    optante do município de São Paulo sem declaração → `documento_ausente`; optante de outra
+    cidade → segue, e anexa se existir;
   - data `15/03/2010` vira `03`, `15`, `2010`; telefone com bandeira Brasil;
   - `schema=mudou` → `formulario_mudou`; `condicional=lenta` → retentativa;
   - hash: editar sócio, documento, pedido ou config invalida a prévia;
@@ -493,7 +514,8 @@ Sem rota nova: as da Excelsior servem a qualquer seguradora com robô.
   dado fictício criaria um cartão falso no pipe da Suhai. Por isso:
   1. preparar com um pedido real aprovado, no site real, sem anexar nem enviar (o preparar
      nunca faz os dois);
-  2. conferir a camada 1 dos zeros (regra 7) nesse preparo;
+  2. calibrar os zeros (regra 7) nesse preparo: a camada 1 traz os campos numéricos? o zero se
+     perde?
   3. o primeiro envio real é supervisionado pelo gestor (017j, regra 7), com o envio real
      ligado só para esse par e desligado logo depois, para ver o formato do `filledFields` e
      da resposta.
@@ -511,8 +533,9 @@ Sem rota nova: as da Excelsior servem a qualquer seguradora com robô.
   anexos com tamanho e SHA-256 e 5 prints, e nada foi anexado nem enviado ao Pipefy.
 - **Dado** um pedido antigo sem sócios **quando** prepara **então**
   `revisao_manual/faltam_dados_socios`, sem abrir o site.
-- **Dado** número "S/N", dígito "X" ou zero que seria perdido **então** revisão manual com o
-  motivo próprio.
+- **Dado** número "S/N" ou dígito "X" **então** revisão manual com o motivo próprio.
+- **Dado** um CEP ou agência com zero à esquerda que o site perde **então** a prévia mostra o
+  aviso e o envio não é bloqueado.
 - **Dado** a aprovação **quando** o worker envia **então** sai exatamente 1 mutation, com
   `filledFields` igual à prévia, e o par vai para `enviado` com o `repoItem.id`.
 - **Dado** um desafio de hCaptcha **então** nenhuma mutation sai, a execução fica
@@ -526,17 +549,16 @@ Sem rota nova: as da Excelsior servem a qualquer seguradora com robô.
 - Anexo do CCM (o CRM não tem o documento).
 - Disparo automático sem o clique de preparar.
 
-## Perguntas abertas
-1. **Zero à esquerda:** se o Pipefy de fato perder o zero, todo CEP da capital paulista (0xxxx)
-   cai em revisão manual. Quem preenche à mão sofre a mesma perda no mesmo formulário. Manter a
-   revisão manual (decisão atual) ou aceitar o que o site faz e só avisar na prévia?
-2. **Envio manual depois de revisão manual (regra 10.8):** a regra nova é genérica e passa a
-   valer também para Excelsior e MAPFRE. Ok?
-3. **CPF do sócio:** sem `socio_cpf`, a spec para com `documento_ausente`. Aceitar o mesmo
-   arquivo do `socio_rg` quando for CNH ou RG novo (que trazem o CPF)? Depende de como a 026
-   classifica o documento.
-4. **Sócio administrador:** a spec usa o sócio `responsavel` para o usuário master **e** para
-   os anexos de RG e CPF "do sócio administrador". Se a 026 tiver tipo "administrador" distinto
-   do responsável, qual vale para os anexos?
-5. **Declaração do Simples:** a spec exige o anexo só para optante sediada em São Paulo/SP (o
-   texto do form diz "sediado em SP"). É a cidade ou o estado?
+## Decisões do orquestrador (12/12/2026)
+Respostas às 5 perguntas da primeira versão, já aplicadas nas regras acima.
+
+1. **Zero à esquerda:** não bloqueia. Se a camada 1 mostrar que o Pipefy perde o zero, o robô
+   segue e põe o aviso na prévia; a calibração confirma o comportamento antes do 1º envio
+   (regra 7).
+2. **Envio manual depois de revisão manual:** liberado de forma genérica, Excelsior e MAPFRE
+   inclusive (regra 10.8).
+3. **CPF do sócio:** sem `socio_cpf` e com `socio_rg`, o arquivo do RG vai também no campo CPF;
+   sem nenhum dos dois, `documento_ausente` (regra 8).
+4. **Sócio dos anexos e do usuário master:** sempre o `responsavel` (regras 5 e 8).
+5. **Declaração do Simples:** obrigatória só para o município de São Paulo, como diz o
+   formulário; nos demais, anexa se existir (regra 8).
