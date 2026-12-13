@@ -795,6 +795,7 @@ describe('Cadastros — telas internas (spec 017d)', () => {
   it('Suhai (spec 027) vem com os valores fixos do robô, sem dado real', () => {
     const modelo = SEGURADORAS_DISPONIVEIS.find((s) => s.codigo === 'suhai')!;
     expect(modelo.valores_fixos).toEqual({ como_conheceu: 'Assessoria', assessoria_nome: '', assessoria_email: '' });
+    expect(modelo.requisitos.documentos).toEqual([{ tipo: 'contrato_social', max: 2 }]);
   });
 
   it('habilitar seguradora: erro 422 aparece na tela e marca o campo inválido', async () => {

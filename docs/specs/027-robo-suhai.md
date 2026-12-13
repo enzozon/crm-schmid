@@ -562,3 +562,53 @@ Respostas às 5 perguntas da primeira versão, já aplicadas nas regras acima.
 4. **Sócio dos anexos e do usuário master:** sempre o `responsavel` (regras 5 e 8).
 5. **Declaração do Simples:** obrigatória só para o município de São Paulo, como diz o
    formulário; nos demais, anexa se existir (regra 8).
+
+## Decisões de implementação (13/12/2026, #286)
+A spec foi escrita antes da 026. Onde nome ou tipo diverge, vale a 026; as divergências e as
+escolhas da implementação ficam aqui.
+
+- **Migração `0054`** (a próxima depois da `0053` da 026; a 028/Bradesco migra depois):
+  `seguradora_tem_robo` com `'suhai'`; `CHECK` de `robo_batimentos`/`robo_avisos`;
+  `robo_snapshot` ganha `socios` (todas as colunas de `pedido_socios` menos `tenant_id` e
+  `pedido_id`, na ordem) e `socio_id` em cada documento; o hash passa a mudar com edição de sócio.
+  A regra 10.8 ficou genérica: o envio manual para `enviado` vale quando a execução mais recente do
+  par é `preparar` em `revisao_manual` ou `finalizar` `abortada` por `captcha_desafio`/
+  `captcha_sem_resposta`, sem intenção de clique pendente. A descida devolve `0052`/`0032`.
+- **Campos da 026 usados:** `data_fundacao` (date), `nome_fantasia` (vazio = razão social),
+  `retem_inss`/`retem_inss_seguradora`/`retem_inss_cnpj`, `outra_corretora`/
+  `outras_corretoras_cnpj` (lista; até 3), `simples`, `inscricao_municipal`. O sócio é sempre o
+  `responsavel` do snapshot; RG e CPF são `socio_rg`/`socio_cpf` com `socio_id` do responsável
+  (o RG pode ter 2 arquivos: vão os 2, `rg_socio_1`, `rg_socio_2`). `declaracao_isencoes` não
+  existe na 026: o robô anexa se um dia aparecer, senão segue sem.
+- **Faltas de dado** (`faltam_dados_socios`) cobrem também data de fundação, retenção de INSS,
+  outra corretora e o básico do pedido (pedido antigo, de antes da 026). O diagnóstico lista só
+  os nomes dos campos que faltam, nunca valores.
+- **Celular:** WhatsApp com 11 dígitos, senão telefone com 11 (um `55` na frente sai); nenhum =
+  `celular_ausente`. O celular do master (sócio) é opcional, como no site.
+- **CCM:** "Sim" só com uf `SP`, cidade "São Paulo" (sem acento e caixa) e inscrição municipal
+  com dígitos; o código vai só com os dígitos.
+- **Prévia:** `CampoPrevia.etapa` passou a `int | str` (a Suhai usa a seção da página:
+  `assessoria`, `empresa`, `endereco`, `ccm`, `contato`, `banco`, `master`, `tributos`,
+  `fundacao`, mais `aviso` e `anexo`) e ganhou `nome` (nome canônico do anexo). A máscara do
+  administrativo também cobre `celular`, `master_cpf`, `master_email`, `master_celular` e
+  `assessoria_email`.
+- **Zero à esquerda, camada 1:** lida no corpo do `getConditionalFields` disparado pelo último
+  gatilho (radio "outra corretora"), quando todos os números já estão na página. Se o corpo não
+  trouxer os números, não conclui nada; a barreira do envio confere de novo e, sem o aviso na
+  prévia, marca `zeros_perdidos` no diagnóstico (envia mesmo assim, decisão 1).
+- **Barreira:** a rota da `submitPublicForm` compara `filledFields` com a prévia aprovada (texto
+  exato; números aceitam só a perda do zero à esquerda; CNPJ/CPF e telefone por dígitos, com `55`
+  opcional; data pelos 3 números; anexos pela quantidade por campo; campo fora da prévia precisa
+  estar vazio). Diverge = `valor_divergente`, abortada, nada sai. Confere = grava a intenção
+  (COMMIT próprio) e só então deixa a mutation sair (`route.fetch` + `fulfill`); uma só.
+- **Anexos órfãos:** upload feito e envio abortado antes da mutation marca `anexos_orfaos: true`
+  no diagnóstico (os arquivos ficam no S3 do Pipefy sem cartão; não há como apagar).
+- **Config:** `PUT /cadastros/config/suhai` recusa `assessoria_email` não vazio sem cara de e-mail
+  (422 `valores_fixos`); vazio é aceito e o preparo para com `config_incompleta`. O modelo de
+  "Habilitar seguradora" traz os 3 valores fixos vazios (só `como_conheceu = "Assessoria"`) e só
+  `contrato_social` nos documentos (RG/CPF/Simples o portal já pede, 026).
+- **Tela:** os botões seguem os da Excelsior ("Disparar (preparar)", "Confirmar envio"); o
+  interruptor de envio real aparece para Excelsior e Suhai.
+- **Worker:** `python -m app.robos.suhai --intervalo 30` (`SUHAI_URL`), unit
+  `deploy/local/crm-robo-suhai.service` desabilitada; o canário roda dentro do worker 1x por dia
+  útil (sem timer próprio).
