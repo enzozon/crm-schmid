@@ -761,6 +761,21 @@ bundle do site (`main.<hash>.js`, o mesmo hash do mapeamento de 12/12).
   `mat-radio-button`.
 - **Banco:** a opção do `select#banco` tem `value` = código, repetido em 7 códigos (237 = "Banco
   NEXT" e "Banco Bradesco"); o robô escolhe pelo índice da opção com o nome da config.
+- **Revisão do PR #294:**
+  - Trava de rede: `save-file/`, `cadastro/` e os proibidos são barrados antes de qualquer outra
+    regra (rastreador inclusive). O POST abortado em silêncio vale só para host fora de
+    `bradescoseguros.com.br`/`bradesco.com.br`; host do Bradesco fora da lista continua barrado.
+    Nas gravações de rede da calibração nenhum beacon (Dynatrace `/bf`, `rb_*`) foi para o host
+    do site: todos foram para hosts de terceiros.
+  - "Não foi localizado cadastro na CIA" contém a frase do já cadastrado: é a 1ª chave de
+    `FRASES_DOC`, com o código neutro `consulta_doc_inconclusiva` (revisão manual; na sondagem,
+    `falhou`).
+  - Banco: com rótulo na config o robô sempre filtra por ele e, depois do select, confere o
+    índice que ficou selecionado (diferente = `banco_ambiguo`).
+  - URL dos JSONs: o bundle do site pede `cmpntname=assets%2Fdados%2F<nome>&source=content&__SPNS__=...`
+    (com `%2F`, sem `subtype`), igual ao que `url_do_json` monta; conferido com GET no site.
+    O contrato do canário inclui `cmpntname=assets%2Fdados%2F`, os 3 nomes de JSON e "Inclua um
+    Sócio" (o bundle escapa o acento como `\xNN`, e o contrato aceita essa forma).
 - **Página falsa** atualizada para tudo acima (bundle e JSONs pelo `cmpntname`, componentes,
   textos e chaves do site).
 - **Ainda não visto na tela:** lista de sucursais, formulário PJ, painel do sócio, máscaras,

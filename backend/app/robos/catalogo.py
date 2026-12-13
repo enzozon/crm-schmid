@@ -952,6 +952,14 @@ CATALOGO_BRADESCO_CADASTRO = {
         "Acompanhe o processo existente (acompanhamento do Bradesco, pela equipe) antes de "
         "enviar outro.",
     ),
+    "bradesco_cadastro.consulta_doc_inconclusiva": _item(
+        "bradesco_cadastro",
+        "tecnico",
+        "Consulta do CNPJ inconclusiva",
+        "O site do Bradesco respondeu que não localizou cadastro, mas não abriu a lista de "
+        "sucursais; o robô não conclui se o CNPJ está livre.",
+        "Confira o CNPJ no site do Bradesco à mão e prepare de novo.",
+    ),
     "bradesco_cadastro.filial_nao_suportada": _item(
         "bradesco_cadastro",
         "dado",

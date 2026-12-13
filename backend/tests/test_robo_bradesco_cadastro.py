@@ -634,6 +634,13 @@ def test_trava_de_rede_por_etapa() -> None:
     assert rede.decidir("https://www.google-analytics.com/collect", "POST") == "abortar"
     assert rede.decidir("https://bf1.bf.dynatrace.com/bf", "POST") == "abortar"
     assert rede.decidir(site + "outro-post", "POST") == "barrar"
+    # host do Bradesco fora da lista: barrado, mesmo sendo POST "qualquer"
+    assert rede.decidir("https://api.bradescoseguros.com.br/x", "POST") == "barrar"
+    assert rede.decidir("https://www.bradesco.com.br/x", "POST") == "barrar"
+    # caminho que grava: barrado em qualquer host, rastreador inclusive
+    for host in ("https://www.google-analytics.com/", "https://bf1.bf.dynatrace.com/"):
+        for caminho in ("save-file/", "cadastro/pj/", "captcha-google/"):
+            assert rede.decidir(host + caminho, "POST") == "barrar", host + caminho
     for caminho in ("save-file/", "cadastro/pj/", "cadastro/pf/", "cancelar-wf/1",
                     "cadastro/detalhar/1", "captcha-google/", "outro-post"):  # fmt: skip
         assert rede.decidir(bff + caminho, "POST") == "barrar", caminho
@@ -653,10 +660,27 @@ def test_trava_de_rede_por_etapa() -> None:
     assert teste.decidir("https://susc.bradescoseguros.com.br/x", "GET") == "abortar"
 
 
+def test_url_dos_jsons_igual_a_do_app() -> None:
+    """Como o bundle do site pede os JSONs (calibração de 13/12/2026): %2F, sem subtype."""
+    base_wcm = (
+        "https://www.bradescoseguros.com.br/wcm/connect/cl_institucional_sal/"
+        "sta_cadastrodigital_prd/cnt_cadastro_digital_prd?SRV=cmpnt&cmpntname="
+    )
+    spns = "&__SPNS__=ns_Z7_MPD81G80POJQ606S95RD973GQ1_"
+    bundle = base_wcm + "main.f95ecda4a67763bd.js&source=content&subtype=javascript" + spns
+    assert robo.url_do_json(bundle, "listaSucursais.json") == (
+        base_wcm + "assets%2Fdados%2FlistaSucursais.json&source=content" + spns
+    )
+    assert robo.url_do_json("https://x.exemplo/main.f4k3h4sh.js", "bancos.json") is None
+
+
 def test_contrato_do_bundle_e_jsons() -> None:
     bundle = (PASTA / "main.js").read_text()
     assert robo.problemas_contrato(bundle) == []
     assert robo.problemas_contrato(bundle.replace("inscrMunicipal", "x")) == ["inscrMunicipal"]
+    # acento escapado como no bundle minificado do site
+    escapado = bundle.replace("Inclua um Sócio", "Inclua um S\\xf3cio")
+    assert "Inclua um Sócio" not in escapado and robo.problemas_contrato(escapado) == []
     assert robo.problemas_jsons(SUCURSAIS, BANCOS, SIMPLES, FIXOS) == []
     sem = [s for s in SUCURSAIS if s["codigoSucursal"] != "617"]
     assert robo.problemas_jsons(sem, [], None, FIXOS) == [
@@ -1209,6 +1233,8 @@ def test_service_worker_bloqueado_nao_fura_a_trava(
     [
         ({"doc": "ANDAMENTO"}, "bloqueado", "cadastro_em_andamento", 1),
         ({"doc": "CADASTRADO"}, "bloqueado", "ja_cadastrado", 1),
+        # "Não foi localizado cadastro na CIA" contém a frase do já cadastrado: não conclui
+        ({"doc": "NAO_LOCALIZADO"}, "revisao_manual", "consulta_doc_inconclusiva", 1),
         ({"receita": "falha"}, "revisao_manual", "receita_nao_localizada", 2),
         ({"susep_erro": "invalida"}, "revisao_manual", "susep_invalida", 1),
         ({"doc_status": 504}, "revisao_manual", "servico_indisponivel", 3),
@@ -1390,11 +1416,11 @@ def test_dados_mudaram_depois_da_aprovacao_nao_anexa(
 def test_sondagem_no_navegador_para_no_passo_3(chromium: None, falsa: Falsa) -> None:
     sondar = robo.sondar_no_navegador(url_da(falsa), "test")
     for doc, esperado in (("ANDAMENTO", "em_andamento"), ("CADASTRADO", "ja_cadastrado"),
-                          ("LIVRE", "livre")):  # fmt: skip
+                          ("LIVRE", "livre"), ("NAO_LOCALIZADO", "falhou")):  # fmt: skip
         falsa.doc = doc
         assert sondar("11222333000181") == esperado
     assert "consulta_cep" not in falsa.chamadas and "save-file" not in falsa.chamadas
-    assert falsa.chamadas.count("consulta-doc") == 3  # nunca o "Continuar" da sucursal
+    assert falsa.chamadas.count("consulta-doc") == 4  # nunca o "Continuar" da sucursal
     falsa.doc_status = 429
     with pytest.raises(robo.LimiteConsultas):
         sondar("11222333000181")

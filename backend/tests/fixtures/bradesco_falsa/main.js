@@ -8,8 +8,9 @@
   const BFF = '/V2/bssi-bff-cadastro-api/v1/';
   // os JSONs moram no mesmo componente do WCM que este bundle: só muda o cmpntname
   const COMPONENTE = document.currentScript.src;
-  const dados = (nome) => COMPONENTE.replace(/cmpntname=[^&]*/,
-    'cmpntname=' + encodeURIComponent('assets/dados/' + nome));
+  // literal como no bundle do site: cmpntname=assets%2Fdados%2F<nome>
+  const dados = (nome) => COMPONENTE.replace(/cmpntname=[^&]*/, 'cmpntname=assets%2Fdados%2F' + nome)
+    .replace(/&subtype=[^&]*/, '');
   const RECEITA_FALHOU = 'Tente novamente mais tarde, falha na autenticação de dados.';
   const app = document.getElementById('app');
   const estado = { cnpj: null, sucursal: null, socios: [], anexos: {}, etapa: 'form', cfg: {} };
@@ -142,6 +143,10 @@
     if (r.json.situacao === 'ANDAMENTO') {
       erro.textContent = 'Foi localizado cadastro em andamento na Cia para o CPF/CNPJ informado. ' +
         'Consulte com seu protocolo ou entrar em contato com uma sucursal da Bradesco Seguros.';
+      return false;
+    }
+    if (r.json.situacao === 'NAO_LOCALIZADO') {  // contém "localizado cadastro na CIA"
+      erro.textContent = 'Não foi localizado cadastro na CIA para o CPF/CNPJ informado.';
       return false;
     }
     if (r.json.situacao === 'CADASTRADO') {

@@ -66,6 +66,7 @@ from app.robos.mapfre_email import Recusa, _juntar, validar_pdf
 from app.robos.previa import (
     PRODUTOS_BRADESCO,
     UrlRecusada,
+    _do_dominio,
     limpar_prints,
     pasta_prints,
     pode_requisitar,
@@ -109,6 +110,7 @@ MAX_SOCIOS = MAX_PRINTS - 6  # 14
 
 # rede (regra 8): trechos do caminho, sem o host (o BFF fica em outro host)
 HOSTS_BFF = ("susc.bradescoseguros.com.br",)
+DOMINIOS_BRADESCO = ("bradescoseguros.com.br", "bradesco.com.br")
 LEITURAS_POST = ("auth-fed/", "consulta-rbrf", "consulta-susep", "consulta-doc/")
 UPLOAD = "save-file/"
 ENVIO = "cadastro/pj/"
@@ -266,6 +268,11 @@ CONTRATO = (
     "PROTOCOLO - ",
     "cadastro em andamento",
     "localizado cadastro na CIA",
+    "cmpntname=assets%2Fdados%2F",  # como o app pede os JSONs (url_do_json repete)
+    JSON_SUCURSAIS,
+    JSON_BANCOS,
+    JSON_SIMPLES,
+    "Inclua um Sócio",
     "app-socio",
     "app-modal",
     "app-anexando-arquivo-dialog",
@@ -615,7 +622,9 @@ def problemas_contrato(bundle: str) -> list[str]:
         if item in vistos:
             continue
         vistos.add(item)
-        if item not in bundle and json.dumps(item)[1:-1] not in bundle:
+        # o bundle minificado escapa o acento como \xNN ("S\xf3cio") ou \uNNNN
+        escapados = (json.dumps(item)[1:-1], item.encode("ascii", "backslashreplace").decode())
+        if item not in bundle and not any(e in bundle for e in escapados):
             falhos.append(item)
     return falhos
 
@@ -868,10 +877,7 @@ class Rede:
         host_ok = (partes.hostname or "") == self.host or (partes.hostname or "") in HOSTS_BFF
         if partes.scheme in {"data", "blob"}:
             return "seguir"
-        if not pode_requisitar(url, self.app_env):
-            return "abortar" if metodo in ("GET", "HEAD") else "barrar"
-        if rastreador(url, self.host):
-            return "abortar"
+        # caminhos que gravam: barrados em qualquer host, antes de rastreador e de host
         if any(p in caminho for p in PROIBIDOS):
             return "barrar"
         if UPLOAD in caminho:
@@ -881,9 +887,19 @@ class Rede:
                 self.envios += 1
                 return "seguir"
             return "barrar"
+        if not pode_requisitar(url, self.app_env):
+            return "abortar" if metodo in ("GET", "HEAD") else "barrar"
         if not host_ok:
-            # telemetria de terceiros (Dynatrace, goadopt, Google; o portal faz POSTs a cada
-            # página, visto em 13/12/2026): nada ali grava no Bradesco, aborta em silêncio
+            if metodo in ("GET", "HEAD"):
+                return "abortar"
+            # POST de telemetria de terceiros (Dynatrace, goadopt, Google: o portal faz a cada
+            # página, visto em 13/12/2026; nenhum beacon vai ao host do site) aborta em
+            # silêncio; host do Bradesco fora da lista continua barrado
+            dominio = (partes.hostname or "").lower()
+            if any(_do_dominio(dominio, d) for d in DOMINIOS_BRADESCO):
+                return "barrar"
+            return "abortar"
+        if rastreador(url, self.host):
             return "abortar"
         if metodo in ("GET", "HEAD"):
             return "seguir"
@@ -976,10 +992,14 @@ FRASES_PASSO2 = {
 }
 # consulta-doc/ devolve "CPF/CNPJ já possui cadastro no SAP"; a tela mostra "Foi localizado
 # cadastro na CIA para o CPF/CNPJ..." (ou "na Cia ... informado"); visto em 13/12/2026
+# a 1ª chave ganha quando várias aparecem: "não foi localizado cadastro na CIA" não pode virar
+# ja_cadastrado; o código neutro não conclui nada (revisão manual; na sondagem, "falhou")
 FRASES_DOC = {
+    "não foi localizado cadastro": "consulta_doc_inconclusiva",
     "cadastro em andamento": "cadastro_em_andamento",
     "localizado cadastro na cia": "ja_cadastrado",
 }
+BLOQUEIOS_DOC = frozenset({"cadastro_em_andamento", "ja_cadastrado"})
 CONTAGEM_JS = """(frases) => {
   const t = document.body.innerText.toLowerCase();
   return frases.map(f => t.split(f).length - 1);
@@ -1099,7 +1119,7 @@ def avancar(page: Page, rede: Rede, rota: str, botao: Locator) -> None:
     arg = [list(FRASES_DOC), list(FRASES_DOC.values()), antes, rota]
     desfecho = _esperar(page, rede, CONSULTA_DOC_JS, ESPERA_CONSULTA_DOC_MS, arg=arg)
     if desfecho != "ok":
-        raise base.Parada("bloqueado", desfecho)
+        raise base.Parada("bloqueado" if desfecho in BLOQUEIOS_DOC else "revisao_manual", desfecho)
 
 
 def clicar_avancar(page: Page, rede: Rede) -> None:
@@ -1237,7 +1257,7 @@ def _opcao_banco(page: Page, v: Valores) -> int:
         for i, (valor, rotulo) in enumerate(opcoes)
         if valor and _digitos(rotulo.split("-")[0]).zfill(3) == v["banco"]
     ]
-    if len(candidatas) > 1:
+    if len(candidatas) > 1 or v["banco_rotulo"]:
         rotulo = _chave(v["banco_rotulo"])
         candidatas = [c for c in candidatas if rotulo and _chave(c[1].split("-", 1)[-1]) == rotulo]
     if len(candidatas) != 1:
@@ -1259,7 +1279,11 @@ def _opcao_aliquota(page: Page, aliquota: Decimal) -> str:
 
 def preencher_banco_atuacao(page: Page, rede: Rede, v: Valores) -> None:
     """Passo 7: banco, proposta de atuação e Simples (com o termo de ISS, se optante)."""
-    page.select_option("select#banco", index=_opcao_banco(page, v))
+    indice = _opcao_banco(page, v)
+    page.select_option("select#banco", index=indice)
+    # confere a opção que ficou (o Angular pode reescrever a seleção pelo value repetido)
+    if page.evaluate("() => document.querySelector('select#banco').selectedIndex") != indice:
+        raise base.Parada("revisao_manual", "banco_ambiguo")
     _digitar(page, "#agencia", v["agencia"])
     if v["agencia_digito"]:
         _digitar(page, "#digitoAgencia", v["agencia_digito"])
