@@ -968,15 +968,20 @@ def test_disparo_duplicado_e_outra_seguradora(
 ) -> None:
     adm = interno(equipe["administrativo"])
     assert adm.post(f"/cadastros/pares/{disparado}/robo").json() == {"detail": "ja_na_fila"}
-    novo = portal.post(
-        "/publico/pedidos", json=pedido(cnpj="11444777000161", seguradoras=("bradesco",))
+    # seguradora sem robô (o Bradesco ganhou robô de cadastro na spec 028)
+    _owner(
+        owner_engine,
+        "INSERT INTO seguradora_config (tenant_id, seguradora, requisitos)"
+        " SELECT tenant_id, 'axa', '{\"campos\": [], \"documentos\": []}' FROM seguradora_config"
+        " WHERE seguradora = 'excelsior'",
     )
+    novo = portal.post("/publico/pedidos", json=pedido(cnpj="11444777000161", seguradoras=("axa",)))
     assert novo.status_code == 201, novo.text
-    bradesco = _owner(
-        owner_engine, "SELECT id FROM pedido_seguradoras WHERE seguradora = 'bradesco'"
+    sem_robo = _owner(
+        owner_engine, "SELECT id FROM pedido_seguradoras WHERE seguradora = 'axa'"
     ).scalar_one()
     _owner(owner_engine, "UPDATE pedido_seguradoras SET status = 'pronto_para_envio'")
-    resposta = adm.post(f"/cadastros/pares/{bradesco}/robo")
+    resposta = adm.post(f"/cadastros/pares/{sem_robo}/robo")
     assert resposta.json() == {"detail": "robo_indisponivel"}
     assert _auditoria(owner_engine, "disparar_robo") == 1
 
