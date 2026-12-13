@@ -1,6 +1,6 @@
 # Spec 028 — Robô Bradesco: pré-credenciamento de corretora PJ
 
-- **Status:** aprovada (decisões do Enzo de 12/12/2026; itens em aberto no fim). Implementação
+- **Status:** aprovada (decisões do Enzo e do orquestrador de 12/12/2026). Implementação
   só depois da spec 026 mesclada.
 - **Issue:** #287
 - **Tamanho (/maestro):** crítica (envio irreversível a site externo, dados pessoais de sócios,
@@ -100,7 +100,7 @@ idempotente. Depois ele acompanha o andamento sem captcha e guarda o protocolo n
    - limite de 15 sócios (prints, regra 9) → acima, `socios_demais`.
 6. **Proposta de atuação (≥ 1 obrigatório no site):** vem do `foco` do pedido pela tabela
    `valores_fixos.proposta_por_foco` (config, editável pelo gestor, dentro do hash). Proposta
-   inicial (a confirmar, item em aberto 5):
+   aprovada:
 
    | Foco no CRM | Checkbox no Bradesco (`formControlName`) |
    |---|---|
@@ -235,7 +235,7 @@ idempotente. Depois ele acompanha o andamento sem captcha e guarda o protocolo n
       motivos: a equipe abre "Acompanhe sua solicitação", resolve o captcha ela mesma e usa o
       protocolo guardado no par. O robô **nunca** abre essa tela nem resolve captcha;
     - a caixa da Schmid no e-mail de contato e a "Lista de vínculos" do Portal de Negócios ficam
-      como itens em aberto (fora desta spec).
+      para a fase 2 (fora desta spec).
 13. **Esperas e retentativas:**
     - toda espera é por condição concreta (elemento, rota, resposta de rede, texto), com teto;
       nada de pausa fixa, exceto a digitação com atraso por tecla;
@@ -270,7 +270,7 @@ idempotente. Depois ele acompanha o andamento sem captcha e guarda o protocolo n
     | `capital_ausente`, `capital_diferente_das_quotas` | dado | regra 5 |
     | `faltam_dados_socios`, `composicao_societaria_invalida`, `socio_susep_ausente`, `socio_susep_divergente`, `socios_demais` | dado | regra 5 |
     | `proposta_vazia` | dado | regra 6 |
-    | `banco_ambiguo`, `digito_agencia_ausente`, `aliquota_iss_sem_codigo` | dado | mapa de campos |
+    | `banco_ambiguo`, `agencia_digito_ausente`, `aliquota_iss_sem_codigo` | dado | mapa de campos |
     | `documento_ausente`, `documento_alterado`, `documento_ilegivel`, `anexo_grande` | dado | seção Anexos |
     | `config_incompleta` | técnico | falta chave de `valores_fixos` |
     | `trava_rede` | técnico | regra 8 |
@@ -326,14 +326,14 @@ Seletores do bundle (ids e `formControlName`); a confirmar na tela na calibraç�
 | Ramo SUSEP | site (consulta) | `mat-radio-group#ramoSusepe` | V ou T, conferido marcado |
 | Telefone fixo | pedido `telefone` (10 dígitos) | `#telefone` | opcional |
 | Celular | pedido `whatsapp` ou `telefone` (11) | `#celular` | |
-| E-mail | pedido `email` | `#email` | e-mail da corretora (item em aberto 1) |
+| E-mail | pedido `email` | `#email` | e-mail da corretora (caixa da Schmid é fase 2) |
 | CEP | pedido `cep` | `#cep` | Tab e espera |
 | Logradouro / Número / Complemento / Bairro | pedido | `#rua` / `#numeroCasa` / `#numeroCasa2` / `#bairro` | |
 | Cidade / UF / País | site (CEP) | `#cidade` / `select#estado` / `#pais` | conferidos |
 | Mesmo endereço comercial | fixo marcado | `mat-checkbox[formcontrolname=mesmoEndereco]` | já vem marcado |
 | Banco | `pedido_dados_bancarios.banco_codigo` | `select#banco` | por rótulo; código repetido usa `bancos_duplicados` (ex.: `237` → "Banco Bradesco"); sem entrada → `banco_ambiguo` |
 | Agência | `agencia` | `#agencia` | |
-| Dígito da agência | `agencia` no formato `NNNN-D` | `#digitoAgencia` | só bancos 001, 237, 041; sem dígito → `digito_agencia_ausente` (item em aberto 3) |
+| Dígito da agência | 026 `pedido_dados_bancarios.agencia_digito` (opcional) | `#digitoAgencia` | só bancos 001, 237, 041; sem dígito nesses bancos → `agencia_digito_ausente` |
 | Conta / Dígito | `conta` / `digito` | `#conta` / `#digitoConta` | conta da corretora (o site declara) |
 | Proposta de atuação | pedido `foco` + `proposta_por_foco` | `mat-checkbox` `produtoVida`, `produtoAuto`, `produtoPrevidencia`, `produtoRE`, `produtoSaude`, `produtoDental` | regra 6 |
 | Simples | pedido `simples` | `mat-radio-group#simples` (Optante `X` / Não optante) | |
@@ -385,8 +385,8 @@ chave obrigatória → `config_incompleta`.
 | `comprovante_susep` | `HBLTC_SUSEP_PSSOA_JURID` | `#labelAnexoSusep` | 2 MB | Habilitação SUSEP PJ |
 | `inscricao_municipal` | `ISS` | `#labelAnexoInscricaoMunicipal` | 2 MB | |
 | `socio_rg` (com `socio_id`) | `CART_ID_SOCIO` | mesmo `id` no painel | 2 MB | frente e verso no mesmo arquivo: 2 arquivos → 1 PDF |
-| `socio_cpf` (com `socio_id`) | `CPF_SOCIO` | mesmo `id` no painel | 2 MB | |
-| habilitação SUSEP PF do sócio | `HBLTC_SUSEP_PSSOA_FIS_SOCIO` | mesmo `id` no painel | 2 MB | só `com_susep` e `responsavel_tecnico`; **falta tipo na 026** (item em aberto 2) |
+| `socio_cpf` (com `socio_id`) | `CPF_SOCIO` | mesmo `id` no painel | 2 MB | sem `socio_cpf`, o robô reusa o arquivo de `socio_rg` (mesma regra da 027) |
+| `socio_susep` (com `socio_id`; tipo pedido à 026) | `HBLTC_SUSEP_PSSOA_FIS_SOCIO` | mesmo `id` no painel | 2 MB | obrigatório para `com_susep` e `responsavel_tecnico`; ausente → `documento_ausente` |
 
 - Formatos aceitos pelo site: PDF, PNG, JPG, JPEG. Os documentos `ok` do pedido são lidos do
   storage e conferidos por tamanho e SHA-256 (`documento_alterado`); PDF passa pela leitura
@@ -455,7 +455,7 @@ O schema do par ganha `sondagem_em` e `sondagem_resultado`. Escritas exigem
 - Capital 100.000,00 e quotas 99.999,99 → `capital_diferente_das_quotas`, antes de abrir o site.
 - Razão social com 41 caracteres depois da transformação → `razao_social_longa`.
 - Complemento "SALA 1001 BLOCO B" (17) → `formato_invalido` (complemento).
-- Banco 237 sem dígito na agência → `digito_agencia_ausente`.
+- Banco 237 sem `agencia_digito` → `agencia_digito_ausente`.
 - Foco só "Garantia" → `proposta_vazia`.
 - O site trocou o deploy (hash do bundle) → o canário confere o contrato; se faltar seletor,
   falha e bloqueia disparos antes de qualquer preparar.
@@ -535,7 +535,9 @@ O schema do par ganha `sondagem_em` e `sondagem_resultado`. Escritas exigem
 Objetivo: ver o passo 4 na tela pela primeira vez e ajustar seletores, máscaras e tetos **sem
 Validar, sem Salvar e sem anexar**.
 1. Pré-condição: a corretora de teste **não pode ter cadastro nem processo em andamento no
-   Bradesco** (senão o passo 2 barra e o formulário não abre). O robô confere isso no passo 3.
+   Bradesco** (senão o passo 2 barra e o formulário não abre). O robô confere isso no passo 3;
+   se o formulário não abrir (`ja_cadastrado` ou `cadastro_em_andamento`), a calibração para ali
+   e avisa o Enzo (risco listado em Riscos).
 2. O Enzo cadastra no CRM (produção) o pedido Bradesco dela com sócios (026); dados reais só no
    banco, nunca no repositório nem em prompt.
 3. Canário verde em produção.
@@ -574,8 +576,10 @@ Validar, sem Salvar e sem anexar**.
 - **Sondagem "já possui cadastro":** significado deduzido do código; fase assistida até 5 acertos.
 - **Complemento até 10 caracteres** pode mandar muitos pedidos para revisão; medir na calibração.
 - **E-mail de contato da corretora:** o status detalhado e o primeiro acesso vão para ela, não
-  para a Schmid (item em aberto 1).
+  para a Schmid (caixa da Schmid no `#email` fica para a fase 2).
 - **Sucursal fixa:** corretora de fora do ES fica na sucursal de Vitória (decisão do Enzo).
+- **Corretora de teste com processo no Bradesco:** o formulário não abre e a calibração para e
+  avisa; aí é preciso outra corretora autorizada.
 
 ## Critérios de aceite
 - **Dado** um par Bradesco pronto, com aceite, sócios válidos e documentos ok, **quando** o
@@ -598,7 +602,8 @@ Validar, sem Salvar e sem anexar**.
 - Ajustes de cadastro pendente (`#/ajuste-cadastro-pj`) e cancelamento (`cancelar-wf/`).
 - Pessoa física, filial e sócio pessoa jurídica.
 - Endereço comercial diferente do fiscal e sucursal REDE (foto 3x4).
-- Ler e-mails do Bradesco e a "Lista de vínculos" do Portal de Negócios (itens em aberto).
+- Fase 2: caixa da Schmid com subendereço (`cadastro+<id>@...`) no e-mail de contato e leitura
+  dos e-mails do Bradesco; "Lista de vínculos" do Portal de Negócios no coletor.
 - Compressão de anexos grandes.
 
 ## Decisões do Enzo (aprovadas em 12/12/2026)
@@ -609,27 +614,20 @@ Validar, sem Salvar e sem anexar**.
 - Razão social: robô tira acentos e caracteres não aceitos; acima de 40 → revisão manual. Outros
   valores fora do formato → revisão manual com motivo.
 - Soma das quotas ≠ capital → revisão manual. Pedido sem sócios → `faltam_dados_socios`.
-- Proposta de atuação mapeada do foco (tabela proposta na regra 6, a confirmar).
+- Proposta de atuação mapeada do foco pela tabela da regra 6 (aprovada).
 - Ramo SUSEP preenchido pelo site; o robô confere.
 - Calibração com a corretora de teste da Excelsior, sem Validar/Salvar e sem anexar.
 - Protocolo devolvido no envio guardado no par.
-- Acompanhamento: sondagem sem captcha (regra 12) + acompanhamento manual da equipe para
-  ajustes e recusas.
+- Acompanhamento: sondagem pelo `consulta-doc/` do passo 2, sem captcha (regra 12), assistida
+  até 5 acertos seguidos e depois automática; acompanhamento manual da equipe para ajustes e
+  recusas. Caixa "+" da Schmid e "Lista de vínculos" ficam para a fase 2.
+- Habilitação SUSEP PF do sócio: documento `socio_susep` (com `socio_id`), pedido à 026,
+  obrigatório para `com_susep` e `responsavel_tecnico`.
+- Dígito da agência: campo opcional `agencia_digito` pedido à 026; sem ele nos bancos 001, 237
+  e 041 → `agencia_digito_ausente`.
+- Sem `socio_cpf`, o robô reusa o arquivo do RG como `CPF_SOCIO` (mesma regra da 027).
+- Corretora de teste com processo no Bradesco: risco da calibração; ela para e avisa.
 
-## Itens em aberto (para o Enzo)
-1. **Acompanhamento:** confirmar a sondagem pelo passo 2 (recomendada). Opcional: e-mail de
-   contato da empresa numa caixa da Schmid (`cadastro+<id>@...`), que receberia todo status e o
-   primeiro acesso no lugar da corretora; e/ou "Lista de vínculos" no coletor do Portal de
-   Negócios (fase 2, mexe no robô de coleta). Detalhes em `bradesco-status.md`.
-2. **Bloqueante:** a 026 precisa de um tipo de documento para a habilitação SUSEP PF do sócio
-   (`socio_susep`, com `socio_id`). Todo pedido tem 1 sócio com SUSEP ou 1 responsável técnico,
-   e o site exige esse anexo para salvar o sócio. Sem ele, todo finalizar para em
-   `documento_ausente`.
-3. Dígito da agência (Banco do Brasil, Bradesco, Banrisul): o CRM tem só `agencia`. Aceitar
-   `NNNN-D` no campo (proposta desta spec) ou campo novo na 026?
-4. CPF do sócio quando o RG já traz o CPF: a 026 exige `socio_cpf` separado, ou o robô reusa o
-   arquivo do RG como `CPF_SOCIO`?
-5. Tabela foco → produtos da regra 6 (Empresarial e RD como "Residencial"/ramos elementares;
-   Saúde e benefícios como Saúde + Dental + Vida; Garantia e Consórcio sem equivalente).
-6. A corretora de teste da calibração não pode ter cadastro nem processo em andamento no
-   Bradesco; se tiver, é preciso outra.
+## Itens em aberto
+Nenhum. As perguntas da primeira versão foram decididas em 12/12/2026 (seção acima). Dependem da
+spec 026 (t285): o tipo de documento `socio_susep` e o campo `agencia_digito`.
