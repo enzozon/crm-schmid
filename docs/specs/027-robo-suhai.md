@@ -562,3 +562,85 @@ Respostas às 5 perguntas da primeira versão, já aplicadas nas regras acima.
 4. **Sócio dos anexos e do usuário master:** sempre o `responsavel` (regras 5 e 8).
 5. **Declaração do Simples:** obrigatória só para o município de São Paulo, como diz o
    formulário; nos demais, anexa se existir (regra 8).
+
+## Decisões de implementação (13/12/2026, #286)
+A spec foi escrita antes da 026. Onde nome ou tipo diverge, vale a 026; as divergências e as
+escolhas da implementação ficam aqui.
+
+- **Migração `0054`** (a próxima depois da `0053` da 026; a 028/Bradesco migra depois):
+  `seguradora_tem_robo` com `'suhai'`; `CHECK` de `robo_batimentos`/`robo_avisos`;
+  `robo_snapshot` ganha `socios` (todas as colunas de `pedido_socios` menos `tenant_id` e
+  `pedido_id`, na ordem) e `socio_id` em cada documento; o hash passa a mudar com edição de sócio.
+  A regra 10.8 ficou genérica: o envio manual para `enviado` vale quando a execução mais recente do
+  par é `preparar` em `revisao_manual` ou `finalizar` `abortada` por `captcha_desafio`/
+  `captcha_sem_resposta`, sem intenção de clique pendente. A descida devolve `0052`/`0032`.
+- **Snapshot com todos os sócios, fora da auditoria D4:** o `robo_snapshot` leva todos os sócios
+  com todos os campos (não só o responsável), porque o robô Bradesco (028) precisa deles. A
+  auditoria D4 da 026 (`cadastro_ler_socios`) vale para a leitura por uma **pessoa** na tela. O
+  snapshot é leitura do **servidor**: só o operador (`crm_owner`, processo do robô) chama, sempre
+  ligado a uma linha de `robo_execucoes` que já registra quem disparou, quem aprovou e quando; o
+  conteúdo não vai para a tela (a prévia mostra só o que o site recebe, com máscara por papel).
+  Auditar cada leitura do robô repetiria a execução sem dizer nada novo.
+- **Hash:** como o snapshot mudou, as prévias prontas de Excelsior e MAPFRE no momento do deploy
+  viram `hash_divergente` e precisam ser preparadas de novo (nota na PR).
+- **Campos da 026 usados:** `data_fundacao` (date), `nome_fantasia` (vazio = razão social),
+  `retem_inss`/`retem_inss_seguradora`/`retem_inss_cnpj`, `outra_corretora`/
+  `outras_corretoras_cnpj` (lista; até 3), `simples`, `inscricao_municipal`. O sócio é sempre o
+  `responsavel` do snapshot; RG e CPF são `socio_rg`/`socio_cpf` com `socio_id` do responsável
+  (o RG pode ter 2 arquivos: vão os 2, `rg_socio_1`, `rg_socio_2`). `declaracao_isencoes`
+  (026) é opcional: anexa se houver.
+- **Faltas de dado** (`faltam_dados_socios`) cobrem também data de fundação, retenção de INSS,
+  outra corretora e o básico do pedido (pedido antigo, de antes da 026). O diagnóstico lista só
+  os nomes dos campos que faltam, nunca valores.
+- **Celular:** WhatsApp com 11 dígitos, senão telefone com 11 (um `55` na frente sai); nenhum =
+  `celular_ausente`. O celular do master (sócio) é opcional, como no site.
+- **CCM:** "Sim" só com uf `SP`, cidade "São Paulo" (sem acento e caixa) e inscrição municipal
+  com dígitos; o código vai só com os dígitos.
+- **Prévia:** `CampoPrevia.etapa` passou a `int | str` (a Suhai usa a seção da página:
+  `assessoria`, `empresa`, `endereco`, `ccm`, `contato`, `banco`, `master`, `tributos`,
+  `fundacao`, mais `anexo`; `aviso` fica reservado) e ganhou `nome` (nome canônico do anexo). A
+  máscara do
+  administrativo também cobre `celular`, `master_cpf`, `master_email`, `master_celular` e
+  `assessoria_email`.
+- **Condicionais no preparo só com os gatilhos (decisão do orquestrador, revisão da #286):** a
+  rota reescreve o corpo do `getConditionalFields` (`route.continue_(post_data=...)`) e deixa só
+  `como_nos_conheceu`, `copy_of_possui_cadastro_ccm`, `retem_inss_com_outra_seguradora` e
+  `possui_outra_corretora_cadastrada_na_suhai`. CPF, e-mails, celulares e bancários não saem no
+  preparo. Corpo que não dá para reescrever = abortado (o campo condicional não aparece e o preparo
+  para). No finalizar o corpo segue inteiro: os mesmos dados saem no envio logo depois.
+- **Zero à esquerda: só a camada 2.** A camada 1 dependia dos números no corpo das condicionais,
+  que o preparo não manda mais. Fica a barreira do envio: números aceitam a perda do zero, o
+  envio segue (decisão 1) e o diagnóstico ganha `zeros_perdidos: true`. Sem aviso na prévia; a
+  calibração e o primeiro envio supervisionado dizem se o Pipefy perde o zero.
+- **Barreira:** toda escrita (POST, PUT, PATCH), em qualquer host e caminho, é classificada pelo
+  corpo. Mutation que não seja a `submitPublicForm` no `public_api` do próprio site é abortada e
+  encerra o envio (`requisicao_inesperada`, nada sai). Depois do clique, só saem a
+  `submitPublicForm` (pela barreira) e o hCaptcha (`hcaptcha.com`). A rota da `submitPublicForm`
+  compara `filledFields` com a prévia aprovada (texto exato; números aceitam só a perda do zero à
+  esquerda; CNPJ/CPF e telefone por dígitos, com `55` opcional; data como (ano, mês, dia), ISO ou
+  MM/DD/AAAA; anexos pela quantidade por campo, e campo de anexo sem arquivo aceita vazio; outro
+  campo fora da prévia precisa estar vazio). Diverge = `valor_divergente`; erro que não é de banco
+  na conferência = `barreira_falhou`; nos dois casos abortada e nada sai. Confere = grava a
+  intenção (COMMIT próprio) e só então deixa a mutation sair (`route.fetch` + `fulfill`); uma só.
+- **Captcha fecha o envio:** no desafio ou sem resposta, o envio é marcado como fechado antes do
+  print, do close e do raise; um submit atrasado da página é abortado na rota.
+- **Navegador:** contexto sem sessão e com `service_workers="block"` (requisição de service
+  worker escaparia da rota). Bloqueados também mixpanel, Faro (`grafana.net`, host `faro*`) e
+  `/analytics/track_event` (mesmo no host do site).
+- **Artefatos de falha:** o trace do preparo é gravado sem snapshots nem screenshots, mas ainda
+  leva a rede (com dados do par): vai como `trace-suhai.zip` e o worker apaga com mais de 24 h
+  (`limpar_traces`). A tela da falha segue a retenção de 7 dias de `robo-falhas`.
+- **Documento (CNPJ/CPF):** depois do blur, espera a validação (`aria-invalid` decidido, classe
+  de erro ou "Invalid document ID") com teto de 5 s; inválido = `documento_invalido`; nada
+  decidido no teto = `formulario_mudou` (a calibração confirma o `aria-invalid` do Pipefy).
+- **Anexos órfãos:** upload feito e envio abortado antes da mutation marca `anexos_orfaos: true`
+  no diagnóstico (os arquivos ficam no S3 do Pipefy sem cartão; não há como apagar).
+- **Config:** `PUT /cadastros/config/suhai` recusa `assessoria_email` não vazio sem cara de e-mail
+  (422 `valores_fixos`); vazio é aceito e o preparo para com `config_incompleta`. O modelo de
+  "Habilitar seguradora" traz os 3 valores fixos vazios (só `como_conheceu = "Assessoria"`) e os
+  mesmos requisitos de todas as seguradoras (decisão de 12/12/2026).
+- **Tela:** os botões seguem os da Excelsior ("Disparar (preparar)", "Confirmar envio"); o
+  interruptor de envio real aparece para Excelsior e Suhai.
+- **Worker:** `python -m app.robos.suhai --intervalo 30` (`SUHAI_URL`), unit
+  `deploy/local/crm-robo-suhai.service` desabilitada; o canário roda dentro do worker 1x por dia
+  útil (sem timer próprio).

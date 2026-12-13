@@ -54,12 +54,22 @@ const MODELO_PADRAO: Omit<ModeloConfigSeguradora, 'codigo' | 'nome'> = {
 };
 
 /**
- * Todas as seguradoras da tabela `seguradoras` (#232), na ordem dela. Só a Excelsior tem robô;
- * as outras ficam com disparo automático e envio real desligados e a equipe cadastra à mão.
+ * Valores fixos próprios de cada robô (spec 027: Suhai). O gestor preenche o nome da assessoria
+ * exatamente como aparece na lista do site e o e-mail dela; o modelo não traz dado real. Os
+ * requisitos são os mesmos para todas as seguradoras (decisão de 12/12/2026).
+ */
+const VALORES_FIXOS: Record<string, Record<string, unknown>> = {
+  suhai: { como_conheceu: 'Assessoria', assessoria_nome: '', assessoria_email: '' },
+};
+
+/**
+ * Todas as seguradoras da tabela `seguradoras` (#232), na ordem dela. Excelsior, MAPFRE e Suhai
+ * têm robô; as outras ficam com disparo automático e envio real desligados e a equipe cadastra à mão.
  */
 export const SEGURADORAS_DISPONIVEIS: readonly ModeloConfigSeguradora[] =
   Object.entries(SEGURADORA_MARCA).map(([codigo, { nome }]) => ({
     codigo,
     nome,
     ...MODELO_PADRAO,
+    valores_fixos: VALORES_FIXOS[codigo] ?? MODELO_PADRAO.valores_fixos,
   }));

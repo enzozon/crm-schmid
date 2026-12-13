@@ -1,0 +1,27 @@
+# Worker do robô Suhai (spec 027): fila no banco com lease (só pares suhai); prepara sem anexar nem
+# enviar; só envia execução confirmada pelo gestor, com envio_real_ativo e canário ok. Canário próprio
+# (1x por dia útil, dentro do worker). Captcha nunca é resolvido: desafio = abortada, envio manual.
+# DESABILITADA POR PADRÃO: o instalar.sh não instala nem habilita esta unit.
+# Sem APP_ENV=production no crm-robo.env, o robô só aceita a página falsa local (loopback).
+[Unit]
+Description=CRM Schmid robô Suhai (preparar, finalizar e canário)
+After=crm-postgres.service
+Wants=crm-postgres.service
+
+[Service]
+Type=simple
+WorkingDirectory=@RAIZ@/current/backend
+Environment=PYTHONDONTWRITEBYTECODE=1
+# MIGRATION_DATABASE_URL (crm_owner) e SUHAI_URL; nunca no repositório
+EnvironmentFile=%h/.config/secrets/crm-robo.env
+# no boot o Postgres pode levar minutos recuperando o WAL e o pg_isready recusa na hora: espera em laço (#217)
+ExecStartPre=/bin/sh -c 'until /usr/lib/postgresql/16/bin/pg_isready -q -h %h/.local/run/postgresql; do sleep 5; done'
+TimeoutStartSec=660
+ExecStart=@RAIZ@/current/backend/.venv/bin/python -m app.robos.suhai --intervalo 30
+Restart=on-failure
+RestartSec=30
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

@@ -5,6 +5,7 @@ import { mensagemErro } from '../../components/cadastros/dialogos';
 import { ModalDialog } from '../../components/ModalDialog';
 import { formatarDataHora } from '../../utils/documentos';
 import { PreviaMapfre } from './PreviaMapfre';
+import { PreviaSuhai } from './PreviaSuhai';
 import { PrintsPrevia } from './PrintsPrevia';
 import { useCatalogo, type Catalogo } from '../robos/api';
 import {
@@ -57,8 +58,16 @@ export const motivoTexto = (catalogo: Catalogo, codigo: string, robo?: string) =
   return guia ? `${guia.titulo} (${codigo})` : codigo;
 };
 
-export type SeguradoraRobo = 'excelsior' | 'mapfre';
-const NOME_ROBO: Record<SeguradoraRobo, string> = { excelsior: 'Excelsior', mapfre: 'MAPFRE' };
+export type SeguradoraRobo = 'excelsior' | 'mapfre' | 'suhai';
+const NOME_ROBO: Record<SeguradoraRobo, string> = {
+  excelsior: 'Excelsior',
+  mapfre: 'MAPFRE',
+  suhai: 'Suhai',
+};
+
+// Spec 027: sem envio pelo robô (revisão manual ou captcha), a equipe envia pelo formulário e marca
+// "Enviado" com observação; o banco só libera nesses casos.
+const MOTIVOS_CAPTCHA = new Set(['captcha_desafio', 'captcha_sem_resposta']);
 
 // Revisão manual: o porquê em português. Os prazos são os do robô (backend/app/robos/excelsior.py);
 // motivo fora do mapa usa a descrição do catálogo da API.
@@ -132,6 +141,7 @@ export function RoboExcelsior({
   const gestor = user?.papel === 'gestor';
   const nome = NOME_ROBO[seguradora];
   const mapfre = seguradora === 'mapfre';
+  const suhai = seguradora === 'suhai';
   const [execucao, setExecucao] = useState<ExecucaoRobo | null | undefined>(undefined);
   const [envio, setEnvio] = useState<Finalizacao | null>(null);
   const [canario, setCanario] = useState<Canario | null>(null);
@@ -301,6 +311,15 @@ export function RoboExcelsior({
           </button>
         ) : null}
       </div>
+      {suhai &&
+      status === 'pronto_para_envio' &&
+      (execucao?.situacao === 'revisao_manual' ||
+        (envio?.situacao === 'abortada' && MOTIVOS_CAPTCHA.has(envio.motivo ?? ''))) ? (
+        <p className="cad-sub" role="status">
+          Envio manual liberado: preencha o formulário da Suhai e marque o par como &quot;Enviado&quot;
+          com uma observação.
+        </p>
+      ) : null}
       {execucao?.situacao === 'revisao_manual' ? (
         <section className="cad-robo-falha" aria-label="Por que o robô parou">
           <p>{motivoFalha(catalogo, execucao.motivo, seguradora)}</p>
@@ -312,7 +331,7 @@ export function RoboExcelsior({
               key={execucao.id}
               execucaoId={execucao.id}
               prints={execucao.prints}
-              titulo="Prints do site da Excelsior até a falha (clique para ampliar)"
+              titulo={`Prints do site da ${nome} até a falha (clique para ampliar)`}
               rotuloSecao="Prints da falha"
             />
           ) : null}
@@ -331,7 +350,11 @@ export function RoboExcelsior({
           ) : (
             <p className="cad-sub">
               Válida até {execucao.expira_em ? formatarDataHora(execucao.expira_em) : '—'} ·{' '}
-              {mapfre ? 'nada foi enviado ainda' : 'parou antes de "Finalizar"'}
+              {mapfre
+                ? 'nada foi enviado ainda'
+                : suhai
+                  ? 'parou antes de "Enviar Cadastro", sem anexar nada'
+                  : 'parou antes de "Finalizar"'}
             </p>
           )}
           {execucao.prints?.length ? (
@@ -339,6 +362,8 @@ export function RoboExcelsior({
           ) : null}
           {mapfre ? (
             <PreviaMapfre previa={execucao.previa} />
+          ) : suhai ? (
+            <PreviaSuhai previa={execucao.previa} />
           ) : (
             <div className="table-scroll">
               <table className="data-table">
@@ -445,7 +470,9 @@ function ConfirmarDialog({
       description={
         seguradora === 'mapfre'
           ? 'O robô vai enviar o e-mail com os 4 anexos pela caixa configurada. Isso não pode ser desfeito.'
-          : 'O robô vai preencher o site de novo e clicar em Finalizar. Isso não pode ser desfeito.'
+          : seguradora === 'suhai'
+            ? 'O robô vai preencher o formulário de novo, anexar os documentos e clicar em Enviar Cadastro. Se aparecer desafio de captcha, nada é enviado e o envio fica manual. Isso não pode ser desfeito.'
+            : 'O robô vai preencher o site de novo e clicar em Finalizar. Isso não pode ser desfeito.'
       }
       onClose={onClose}
       footer={
@@ -528,7 +555,9 @@ function ReconciliarDialog({ seguradora, parId, onClose, onFeito, onUnauthorized
       description={
         seguradora === 'mapfre'
           ? 'O robô pediu o envio do e-mail sem confirmação. Confira a pasta Enviados da caixa antes de decidir.'
-          : 'O robô clicou em Finalizar sem confirmação do site. Confira na Excelsior antes de decidir.'
+          : seguradora === 'suhai'
+            ? 'O robô enviou o cadastro sem confirmação do formulário. Confirme com a Suhai antes de decidir.'
+            : 'O robô clicou em Finalizar sem confirmação do site. Confira na Excelsior antes de decidir.'
       }
       onClose={onClose}
       footer={

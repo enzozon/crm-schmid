@@ -14,6 +14,9 @@ import { obterMarcaSeguradora } from '../../utils/seguradoras';
 import { alterarEnvioReal, listarConfig, salvarConfig, type ConfigSeguradora } from './api';
 import { SEGURADORAS_DISPONIVEIS } from './modelosSeguradoras';
 
+// interruptor do envio real na tela: Excelsior (017j) e Suhai (027)
+const ROBOS_COM_ENVIO_REAL: ReadonlySet<string> = new Set(['excelsior', 'suhai']);
+
 interface Requisitos {
   campos: string[];
   documentos: { tipo: string; max?: number }[];
@@ -453,7 +456,7 @@ function ConfigCard({
         </div>
       ) : null}
 
-      {editavel && cfg.seguradora === 'excelsior' ? (
+      {editavel && ROBOS_COM_ENVIO_REAL.has(cfg.seguradora) ? (
         <EnvioReal cfg={cfg} onSalvo={onSalvo} onUnauthorized={onUnauthorized} />
       ) : null}
 

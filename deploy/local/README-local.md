@@ -340,3 +340,19 @@ Para trocar a produção por um backup, siga esta ordem:
 - O mesmo worker processa as execuções `finalizar` criadas pelo "Confirmar envio" do gestor. Antes de abrir o navegador e de novo antes do clique ele recheca hash, status do par, envio real e canário; grava a intenção de clique e só então clica. Sem protocolo claro, o par vai para `envio_indeterminado` e só o gestor reconcilia. O robô nunca reenvia sozinho.
 - `envio_real_ativo` começa desligado e só o gestor liga, em Cadastros → Configuração (versionado e auditado). Desligar vale na hora e cancela a fila que ainda não clicou.
 - Canário: `crm-robo-canario.service` + `crm-robo-canario.timer` (dias úteis 08:00). Confere os seletores sem digitar nem clicar. Em falha, cancela a fila e bloqueia preparar e finalizar até um canário verde. Rodada manual: `uv run python -m app.robos.canario`. Para instalar (com ok do gestor), o mesmo `sed` acima com os dois arquivos e `systemctl --user enable --now crm-robo-canario.timer`.
+
+## 12. Robô Suhai (spec 027) — desabilitado por padrão
+
+- Processo próprio (`app.robos.suhai`), Chromium headless, sem sessão salva. Abre o formulário público da Suhai (Pipefy), confere o schema da página com o esperado, preenche e **para antes de "Enviar Cadastro"**. No preparo não anexa nada: escolher o arquivo já sobe para o Pipefy. A prévia lista os anexos (nome, tamanho, SHA-256); os bytes ficam em `$CRM_RAIZ/robo-anexos/<execução>/` por 24 h.
+- O `instalar.sh` **não** instala nem habilita `crm-robo-suhai.service`.
+- Segredos em `~/.config/secrets/crm-robo.env` (o mesmo dos outros robôs): `SUHAI_URL` (endereço do formulário público). Fora de `APP_ENV=production` a URL só pode ser loopback (página falsa).
+- Antes de ligar: em Cadastros → Configuração → Suhai, preencha os valores fixos `como_conheceu` (`Assessoria`), `assessoria_nome` (exatamente como aparece na lista do site) e `assessoria_email`. Sem eles o preparo para com `config_incompleta`. O e-mail da assessoria fica só nessa config no banco.
+- Envio: só depois do "Confirmar envio" do gestor, com `envio_real_ativo` ligado e canário verde. O robô anexa os bytes guardados, clica em "Enviar Cadastro" e só deixa a gravação (`submitPublicForm`) sair depois de comparar os campos com a prévia e gravar a intenção. Desafio de captcha ou nenhuma resposta em 30 s: execução `abortada`, nada enviado, e o envio manual pela prévia fica liberado (o robô nunca resolve captcha). Sem protocolo claro depois da gravação: `envio_indeterminado`, nunca reenvia.
+- Canário: dentro do próprio worker, 1x por dia útil. Abre a página e compara o schema (campos, tipos, obrigatórios, "Assessoria" e o nome da assessoria da config); não digita nem clica.
+- Quando for a hora (com ok do gestor):
+  ```bash
+  sed -e "s|@RAIZ@|${CRM_RAIZ:-$HOME/.local/state/crm}|g" deploy/local/crm-robo-suhai.service > ~/.config/systemd/user/crm-robo-suhai.service
+  systemctl --user daemon-reload && systemctl --user start crm-robo-suhai.service
+  ```
+  Desligar: `systemctl --user stop crm-robo-suhai.service`. Log (só ids, situação e tempos): `journalctl --user -u crm-robo-suhai`.
+- Rodada única, para testar: `uv run python -m app.robos.suhai --uma-vez`.

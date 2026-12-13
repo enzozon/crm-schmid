@@ -19,6 +19,9 @@ SENSIVEIS = frozenset(
     {"email", "telefone", "agencia", "conta", "digito", "pix_chave"}
     # MAPFRE (spec 025): dados de acesso da Hevelyn e o corpo do e-mail, que contém o CPF
     | {"acesso_cpf", "acesso_email", "acesso_telefone", "corpo"}
+    # Suhai (spec 027): celular da corretora, usuário master (sócio responsável) e o e-mail da
+    # assessoria, que é dos valores fixos (só o gestor vê a config)
+    | {"celular", "master_cpf", "master_email", "master_celular", "assessoria_email"}
 )
 # texto livre com vários dados (o corpo do e-mail): some inteiro, sem sobrar parte do valor
 INTEIROS = frozenset({"corpo"})
@@ -56,8 +59,12 @@ RASTREADORES = (
     "doubleclick.net",
     "clarity.ms",
     "bing.com",
+    "mixpanel.com",
+    "grafana.net",  # coletor do Faro
 )
 GOOGLE_ANUNCIOS = ("/rmkt", "/pagead")
+# telemetria no próprio host do site (Pipefy): bloqueada mesmo sendo do mesmo host
+CAMINHOS_RASTREIO = ("/analytics/track_event",)
 
 
 def _do_dominio(host: str, dominio: str) -> bool:
@@ -65,12 +72,17 @@ def _do_dominio(host: str, dominio: str) -> bool:
 
 
 def rastreador(url: str, host_do_site: str | None) -> bool:
-    """Requisição de rastreador conhecido de outro host (o próprio host nunca é bloqueado)."""
+    """Requisição de rastreador conhecido de outro host (do próprio host, só os caminhos de
+    telemetria de CAMINHOS_RASTREIO)."""
     partes = urlsplit(url)
     host = (partes.hostname or "").lower()
+    if partes.path.rstrip("/").endswith(CAMINHOS_RASTREIO):
+        return True
     if not host or host == (host_do_site or "").lower():
         return False
     if any(_do_dominio(host, d) for d in RASTREADORES):
+        return True
+    if any(rotulo.startswith("faro") for rotulo in host.split(".")):
         return True
     google = host == "google.com" or host.startswith("www.google.")
     return google and partes.path.startswith(GOOGLE_ANUNCIOS)

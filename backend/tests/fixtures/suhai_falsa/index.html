@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Cadastro Corretor | Suhai Seguradora (página FALSA de teste)</title>
+<!--
+  Página FALSA do formulário público da Suhai no Pipefy (spec 027), só para os testes do robô.
+  Imita os ids publicForm-<Tipo>-<field_id>, os data-testid e o comportamento mapeado em
+  12/12/2026: schema pelo /public_api, campos condicionais, select pesquisável, radio escondido,
+  documento com máscara e dígito verificador, telefone com bandeira +1 padrão, data em 3
+  segmentos MM/DD/AAAA, upload ao escolher o arquivo e envio só depois do "captcha".
+  Modos pela query string: captcha=passa|desafio|mudo|atrasado, zeros=perde|guarda,
+  adultera=1, outro_endpoint=1 (a mutation vai para /graphql),
+  sw=1 (registra um service worker). O resto (schema, upload, resposta, lentidão) é do
+  servidor do teste. Nada aqui sai do 127.0.0.1.
+-->
+<style>
+  body { font-family: sans-serif; margin: 16px; }
+  .campo { margin: 10px 0; }
+  .campo label { display: block; font-weight: bold; }
+  [hidden] { display: none !important; }
+  .menu { border: 1px solid #888; max-height: 180px; overflow: auto; background: #fff; }
+  .menu [role=option] { padding: 2px 6px; cursor: pointer; }
+  .erro { color: #b00; }
+  .radio input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .iti { display: inline-flex; gap: 4px; align-items: center; }
+  .iti__country-list { list-style: none; border: 1px solid #888; padding: 0; margin: 0; }
+  [data-testid=date-input-wrapper] span { padding: 0 2px; border-bottom: 1px solid #888; }
+</style>
+</head>
+<body>
+<h1>Cadastro Corretor | Suhai Seguradora</h1>
+<p>Página falsa para testes do robô. Nada aqui chega à Suhai.</p>
+<form id="form" onsubmit="return false" hidden>
+  <div class="campo" data-field="como_nos_conheceu" data-tipo="select" data-gatilho="1">
+    <label>Como você conheceu a Suhai?</label>
+    <input id="publicForm-Select-como_nos_conheceu" class="select" autocomplete="off">
+  </div>
+  <div class="campo" data-field="lista_nome_assessoria" data-tipo="select" hidden>
+    <label>Lista Nome Assessoria</label>
+    <input id="publicForm-Select-lista_nome_assessoria" class="select" autocomplete="off">
+  </div>
+  <div class="campo" data-field="e_mail_da_assessoria" data-tipo="email" hidden>
+    <label>E-mail da assessoria</label><input id="publicForm-Email-e_mail_da_assessoria" type="email">
+  </div>
+  <div class="campo" data-field="raz_o_social" data-tipo="text">
+    <label>Razão Social</label><input id="publicForm-ShortText-raz_o_social">
+  </div>
+  <div class="campo" data-field="nome_corretor_a" data-tipo="text">
+    <label>Nome Fantasia</label><input id="publicForm-ShortText-nome_corretor_a">
+  </div>
+  <div class="campo" data-field="cnpj" data-tipo="document">
+    <label>CNPJ</label><input id="publicForm-Document-cnpj" data-doc="cnpj">
+  </div>
+  <div class="campo" data-field="susep" data-tipo="number">
+    <label>SUSEP</label><input id="publicForm-Numeric-susep" type="number">
+  </div>
+  <div class="campo" data-field="cep" data-tipo="number">
+    <label>CEP</label><input id="publicForm-Numeric-cep" type="number">
+  </div>
+  <div class="campo" data-field="endere_o" data-tipo="text">
+    <label>Endereço</label><input id="publicForm-ShortText-endere_o">
+  </div>
+  <div class="campo" data-field="n_mero_da_resid_ncia" data-tipo="number">
+    <label>Número</label><input id="publicForm-Numeric-n_mero_da_resid_ncia" type="number">
+  </div>
+  <div class="campo" data-field="complemento" data-tipo="text">
+    <label>Complemento</label><input id="publicForm-ShortText-complemento">
+  </div>
+  <div class="campo" data-field="copy_of_complemento" data-tipo="text">
+    <label>Bairro</label><input id="publicForm-ShortText-copy_of_complemento">
+  </div>
+  <div class="campo" data-field="copy_of_bairro" data-tipo="text">
+    <label>Cidade</label><input id="publicForm-ShortText-copy_of_bairro">
+  </div>
+  <div class="campo" data-field="estado" data-tipo="select">
+    <label>Estado</label><input id="publicForm-Select-estado" class="select" autocomplete="off">
+  </div>
+  <div class="campo" data-field="uf" data-tipo="select">
+    <label>UF</label><input id="publicForm-Select-uf" class="select" autocomplete="off">
+  </div>
+  <div class="campo radio" data-field="copy_of_possui_cadastro_ccm" data-tipo="radio" data-gatilho="1">
+    <label>Possui Cadastro CCM</label>
+    <span><input type="radio" name="ccm" value="Sim" id="publicForm-Radio-copy_of_possui_cadastro_ccm-0">Sim</span>
+    <span><input type="radio" name="ccm" value="Não" id="publicForm-Radio-copy_of_possui_cadastro_ccm-1">Não</span>
+  </div>
+  <div class="campo" data-field="c_digo_ccm" data-tipo="number" hidden>
+    <label>Código CCM</label><input id="publicForm-Numeric-c_digo_ccm" type="number">
+  </div>
+  <div class="campo" data-field="email" data-tipo="email">
+    <label>Email Principal da Corretora.</label><input id="publicForm-Email-email" type="email">
+  </div>
+  <div class="campo" data-field="n_mero_celular" data-tipo="phone">
+    <label>Número Celular</label>
+    <div class="iti" data-indice="0">
+      <button type="button" class="iti__selected-country"><div class="iti__flag iti__us"></div></button>
+      <ul class="iti__country-list" role="listbox" hidden>
+        <li id="iti-0__item-us" role="option">United States +1</li>
+        <li id="iti-0__item-br" role="option">Brasil +55</li>
+      </ul>
+      <input id="publicForm-Phone-n_mero_celular" type="tel" placeholder="(201) 555-0123">
+    </div>
+  </div>
+  <div class="campo" data-field="banco" data-tipo="select">
+    <label>Banco</label><input id="publicForm-Select-banco" class="select" autocomplete="off">
+  </div>
+  <div class="campo" data-field="ag_ncia" data-tipo="number">
+    <label>Agência</label><input id="publicForm-Numeric-ag_ncia" type="number">
+  </div>
+  <div class="campo" data-field="conta" data-tipo="number">
+    <label>Conta</label><input id="publicForm-Numeric-conta" type="number">
+  </div>
+  <div class="campo" data-field="d_gito_da_conta" data-tipo="number">
+    <label>Dígito da conta</label><input id="publicForm-Numeric-d_gito_da_conta" type="number">
+  </div>
+  <div class="campo" data-field="nome_cadastro_cotador_usu_rio_1" data-tipo="text">
+    <label>Nome Usuário Master</label><input id="publicForm-ShortText-nome_cadastro_cotador_usu_rio_1">
+  </div>
+  <div class="campo" data-field="cpf_cadastro_cotador_usu_rio_2" data-tipo="document">
+    <label>CPF para Usuário Master</label>
+    <input id="publicForm-Document-cpf_cadastro_cotador_usu_rio_2" data-doc="cpf">
+  </div>
+  <div class="campo" data-field="email_cadastro_cotador_usu_rio_1" data-tipo="email">
+    <label>E-mail do Usuário Master</label>
+    <input id="publicForm-Email-email_cadastro_cotador_usu_rio_1" type="email">
+  </div>
+  <div class="campo" data-field="celular_cadastro_cotador_usu_rio_1" data-tipo="phone">
+    <label>Celular do Usuário Master</label>
+    <div class="iti" data-indice="1">
+      <button type="button" class="iti__selected-country"><div class="iti__flag iti__us"></div></button>
+      <ul class="iti__country-list" role="listbox" hidden>
+        <li id="iti-1__item-us" role="option">United States +1</li>
+        <li id="iti-1__item-br" role="option">Brasil +55</li>
+      </ul>
+      <input id="publicForm-Phone-celular_cadastro_cotador_usu_rio_1" type="tel" placeholder="(201) 555-0123">
+    </div>
+  </div>
+  <div class="campo" data-field="retem_inss_com_outra_seguradora" data-tipo="select" data-gatilho="1">
+    <label>RETEM INSS COM OUTRA SEGURADORA?</label>
+    <input id="publicForm-Select-retem_inss_com_outra_seguradora" class="select" autocomplete="off">
+  </div>
+  <div class="campo" data-field="qual_seguradora_retem_o_inss" data-tipo="text" hidden>
+    <label>QUAL SEGURADORA RETEM O INSS?</label><input id="publicForm-ShortText-qual_seguradora_retem_o_inss">
+  </div>
+  <div class="campo" data-field="cnpj_da_seguradora_que_retem_o_inss" data-tipo="document" hidden>
+    <label>CNPJ DA SEGURADORA QUE RETEM O INSS</label>
+    <input id="publicForm-Document-cnpj_da_seguradora_que_retem_o_inss" data-doc="cnpj">
+  </div>
+  <div class="campo radio" data-field="possui_outra_corretora_cadastrada_na_suhai" data-tipo="radio" data-gatilho="1">
+    <label>Possui outra corretora cadastrada na Suhai?</label>
+    <span><input type="radio" name="outra" value="Sim" id="publicForm-Radio-possui_outra_corretora_cadastrada_na_suhai-0">Sim</span>
+    <span><input type="radio" name="outra" value="Não" id="publicForm-Radio-possui_outra_corretora_cadastrada_na_suhai-1">Não</span>
+  </div>
+  <div class="campo" data-field="caso_possua_outra_corretora_cadastrada_na_companhia_informe_o_outro_cnpj_ou_cpf" data-tipo="number" hidden>
+    <label>Informe o outro CNPJ</label>
+    <input id="publicForm-Numeric-caso_possua_outra_corretora_cadastrada_na_companhia_informe_o_outro_cnpj_ou_cpf" type="number">
+  </div>
+  <div class="campo" data-field="copy_of_caso_possua_outra_corretora_cadastrada_na_companhia_informe_o_outro_cnpj_ou_cpf" data-tipo="number" hidden>
+    <label>Informe o 2º CNPJ</label>
+    <input id="publicForm-Numeric-copy_of_caso_possua_outra_corretora_cadastrada_na_companhia_informe_o_outro_cnpj_ou_cpf" type="number">
+  </div>
+  <div class="campo" data-field="copy_of_informe_o_2_cnpj_ou_cpf_caso_tenha" data-tipo="number" hidden>
+    <label>Informe o 3º CNPJ</label>
+    <input id="publicForm-Numeric-copy_of_informe_o_2_cnpj_ou_cpf_caso_tenha" type="number">
+  </div>
+  <div class="campo" data-field="informar_a_data_de_funda_o_da_corretora" data-tipo="date">
+    <label>Informe a data de fundação da corretora.</label>
+    <div id="publicForm-Date-informar_a_data_de_funda_o_da_corretora">
+      <div data-testid="date-input-wrapper">
+        <span data-testid="month-input" role="spinbutton" tabindex="0" data-max="2">mm</span>/<span
+          data-testid="day-input" role="spinbutton" tabindex="0" data-max="2">dd</span>/<span
+          data-testid="year-input" role="spinbutton" tabindex="0" data-max="4">yyyy</span>
+      </div>
+    </div>
+  </div>
+  <div class="campo" data-field="anexar_c_pia_rg" data-tipo="attachment" id="publicForm-Attachment-anexar_c_pia_rg">
+    <label>Anexar RG do Sócio Administrador</label>
+    <input type="file" data-testid="attachments-input-file"><ul class="arquivos"></ul>
+  </div>
+  <div class="campo" data-field="anexar_c_pia_cpf" data-tipo="attachment" id="publicForm-Attachment-anexar_c_pia_cpf">
+    <label>Anexar CPF do Sócio Administrador</label>
+    <input type="file" data-testid="attachments-input-file"><ul class="arquivos"></ul>
+  </div>
+  <div class="campo" data-field="cadastro_de_contribuintes_mobili_rios_ccm" data-tipo="attachment" id="publicForm-Attachment-cadastro_de_contribuintes_mobili_rios_ccm">
+    <label>Cadastro de Contribuintes Mobiliários-CCM</label>
+    <input type="file" data-testid="attachments-input-file"><ul class="arquivos"></ul>
+  </div>
+  <div class="campo" data-field="anexar_c_pia_contrato_social_e_ltima_altera_o" data-tipo="attachment" id="publicForm-Attachment-anexar_c_pia_contrato_social_e_ltima_altera_o">
+    <label>Anexar Cópia Contrato Social e Última Alteração</label>
+    <input type="file" data-testid="attachments-input-file"><ul class="arquivos"></ul>
+  </div>
+  <div class="campo" data-field="anexar_declara_o_de_optante_pelo_simples" data-tipo="attachment" id="publicForm-Attachment-anexar_declara_o_de_optante_pelo_simples">
+    <label>Anexar Declaração de Optante pelo Simples</label>
+    <input type="file" data-testid="attachments-input-file"><ul class="arquivos"></ul>
+  </div>
+  <div class="campo" data-field="anexar_declara_o_de_isen_es_tribut_rias_se_houver" data-tipo="attachment" id="publicForm-Attachment-anexar_declara_o_de_isen_es_tribut_rias_se_houver">
+    <label>Anexar Declaração de isenções Tributárias (se houver)</label>
+    <input type="file" data-testid="attachments-input-file"><ul class="arquivos"></ul>
+  </div>
+  <div data-testid="captcha" id="hcaptcha-invisible"></div>
+  <iframe id="desafio" title="Main content of the hCaptcha challenge" srcdoc="<p>desafio</p>" hidden></iframe>
+  <button type="button" id="submit-form-button">Enviar Cadastro</button>
+  <p id="enviado" hidden>Pedido de cadastro enviado.</p>
+</form>
+<script>
+const FORM_ID = location.pathname.split('/').pop();
+const MODO = Object.fromEntries(new URLSearchParams(location.search));
+const opcoes = {};
+const enviados = {};
+const SCHEMA = 'fragment SettingsFragment on PublicFormSettings {\n  id\n}\n\n'
+  + 'query getPublicFormPublicAPI($formId: ID!) {\n  publicForm(formId: $formId) { id }\n}\n';
+const CONDICIONAIS = 'fragment FieldsFragment on PublicField {\n  id\n}\n\n'
+  + 'query getConditionalFields($formId: ID!, $currentFieldValues: [FilledField]) {\n'
+  + '  publicForm(formId: $formId) { formFields { ...FieldsFragment } }\n}\n';
+const SUBMIT = 'mutation submitPublicForm($formId: ID!, $filledFields: [FilledField]!, '
+  + '$captchaToken: String) {\n  submitPublicForm(input: {formId: $formId, filledFields: '
+  + '$filledFields, captchaToken: $captchaToken}) { repoItem { id } }\n}\n';
+
+async function gql(operationName, query, variables, caminho = '/public_api') {
+  const r = await fetch(caminho, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ operationName, variables, query }),
+  });
+  return r.json();
+}
+
+// --- select pesquisável ---
+function fecharMenus() {
+  document.querySelectorAll('.menu').forEach((m) => m.remove());
+}
+function abrirMenu(input) {
+  fecharMenus();
+  const id = input.closest('[data-field]').dataset.field;
+  const menu = document.createElement('div');
+  menu.className = 'menu';
+  menu.setAttribute('role', 'listbox');
+  const filtro = input.value === input.dataset.escolhido ? '' : input.value.toLowerCase();
+  for (const texto of opcoes[id] || []) {
+    if (filtro && !texto.toLowerCase().includes(filtro)) continue;
+    const item = document.createElement('div');
+    item.setAttribute('role', 'option');
+    item.textContent = texto;
+    item.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      input.value = texto;
+      input.dataset.escolhido = texto;
+      fecharMenus();
+      if (input.closest('[data-gatilho]')) condicionar();
+    });
+    menu.appendChild(item);
+  }
+  input.after(menu);
+}
+document.querySelectorAll('input.select').forEach((input) => {
+  input.addEventListener('focus', () => abrirMenu(input));
+  input.addEventListener('click', () => abrirMenu(input));
+  input.addEventListener('input', () => abrirMenu(input));
+  input.addEventListener('blur', () => {
+    setTimeout(() => {
+      if (document.activeElement === input) return;
+      input.parentElement.querySelectorAll('.menu').forEach((m) => m.remove());
+      input.value = input.dataset.escolhido || '';
+    }, 100);
+  });
+});
+
+// --- documento: máscara e dígito verificador no blur ---
+function dvOk(d, pesos) {
+  const n = d.length - 2;
+  for (let k = 0; k < 2; k++) {
+    let soma = 0;
+    for (let i = 0; i < n + k; i++) soma += Number(d[i]) * pesos[k][i];
+    const resto = soma % 11;
+    const dv = pesos.cnpj ? (resto < 2 ? 0 : 11 - resto) : ((soma * 10) % 11) % 10;
+    if (dv !== Number(d[n + k])) return false;
+  }
+  return !/^(\d)\1+$/.test(d);
+}
+const P_CNPJ = Object.assign([[5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2], [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]], { cnpj: true });
+const P_CPF = [[10, 9, 8, 7, 6, 5, 4, 3, 2], [11, 10, 9, 8, 7, 6, 5, 4, 3, 2]];
+document.querySelectorAll('input[data-doc]').forEach((input) => {
+  input.addEventListener('blur', () => {
+    const d = input.value.replace(/\D/g, '');
+    const cnpj = input.dataset.doc === 'cnpj';
+    input.parentElement.querySelectorAll('.erro').forEach((e) => e.remove());
+    const ok = d.length === (cnpj ? 14 : 11) && dvOk(d, cnpj ? P_CNPJ : P_CPF);
+    input.setAttribute('aria-invalid', ok ? 'false' : 'true');
+    if (!ok) {
+      const erro = document.createElement('span');
+      erro.className = 'erro';
+      erro.textContent = 'Invalid document ID';
+      input.after(erro);
+      return;
+    }
+    input.value = cnpj
+      ? d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5')
+      : d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
+  });
+});
+
+// --- telefone (intl-tel-input): Estados Unidos +1 por padrão ---
+document.querySelectorAll('.iti').forEach((caixa) => {
+  const lista = caixa.querySelector('.iti__country-list');
+  const flag = caixa.querySelector('.iti__flag');
+  const input = caixa.querySelector('input');
+  caixa.querySelector('.iti__selected-country').addEventListener('click', () => {
+    lista.hidden = !lista.hidden;
+  });
+  lista.querySelectorAll('li').forEach((li) => {
+    li.addEventListener('click', () => {
+      const pais = li.id.split('__item-')[1];
+      flag.className = `iti__flag iti__${pais}`;
+      input.placeholder = pais === 'br' ? '(99) 99999-9999' : '(201) 555-0123';
+      lista.hidden = true;
+    });
+  });
+  input.addEventListener('input', () => {
+    if (!flag.classList.contains('iti__br')) return;
+    const d = input.value.replace(/\D/g, '').slice(0, 11);
+    input.value = d.length > 2 ? `${d.slice(0, 2)} ${d.slice(2, 7)}${d.length > 7 ? '-' + d.slice(7) : ''}` : d;
+  });
+});
+
+// --- data em 3 segmentos (MM/DD/AAAA) ---
+const segmentos = [...document.querySelectorAll('[data-testid=date-input-wrapper] [role=spinbutton]')];
+segmentos.forEach((seg, i) => {
+  seg.addEventListener('keydown', (e) => {
+    if (!/^\d$/.test(e.key)) return;
+    e.preventDefault();
+    const max = Number(seg.dataset.max);
+    const atual = /^\d+$/.test(seg.textContent) && seg.dataset.cheio !== '1' ? seg.textContent : '';
+    const novo = (atual + e.key).slice(-max);
+    seg.textContent = novo;
+    if (novo.length === max) {
+      seg.dataset.cheio = '1';
+      if (segmentos[i + 1]) {
+        segmentos[i + 1].dataset.cheio = '';
+        segmentos[i + 1].focus();
+      }
+    } else {
+      seg.dataset.cheio = '';
+    }
+  });
+});
+function dataIso() {
+  const [m, d, a] = segmentos.map((s) => s.textContent);
+  return /^\d{2}$/.test(m) && /^\d{2}$/.test(d) && /^\d{4}$/.test(a) ? `${a}-${m}-${d}` : '';
+}
+
+// --- valores atuais (currentFieldValues e filledFields) ---
+function valores(envio) {
+  const lista = [];
+  for (const campo of document.querySelectorAll('[data-field]')) {
+    const id = campo.dataset.field;
+    const tipo = campo.dataset.tipo;
+    let v;
+    if (tipo === 'attachment') v = enviados[id] || [];
+    else if (tipo === 'radio') v = campo.querySelector('input:checked')?.value || '';
+    else if (tipo === 'date') v = dataIso();
+    else {
+      v = campo.querySelector('input').value;
+      if (tipo === 'phone' && envio && v) v = '+55 ' + v;
+      if (tipo === 'number') {
+        if (MODO.zeros === 'perde' && v !== '') v = Number(v);
+      }
+    }
+    lista.push({ fieldId: id, fieldValue: v });
+  }
+  return lista;
+}
+
+async function condicionar() {
+  const r = await gql('getConditionalFields', CONDICIONAIS, {
+    formId: FORM_ID,
+    currentFieldValues: valores(false),
+    isPhaseForm: false,
+  });
+  for (const f of r.data.publicForm.formFields) {
+    const bloco = document.querySelector(`[data-field="${f.id}"]`);
+    if (bloco) bloco.hidden = f.displayState === 'hidden';
+  }
+}
+document.querySelectorAll('[data-gatilho] input[type=radio]').forEach((r) => {
+  r.addEventListener('change', condicionar);
+});
+
+// --- anexo: escolher o arquivo já sobe (URL assinada + PUT) ---
+document.querySelectorAll('[data-testid=attachments-input-file]').forEach((input) => {
+  input.addEventListener('change', async () => {
+    const bloco = input.closest('[data-field]');
+    const id = bloco.dataset.field;
+    for (const f of input.files) {
+      const q = new URLSearchParams({ objectName: f.name, contentType: f.type, contentLength: f.size });
+      const r = await fetch(`/upload_attachments/new?${q}`);
+      if (!r.ok) continue;
+      const { url } = await r.json();
+      const p = await fetch(url, { method: 'PUT', body: f });
+      if (!p.ok) continue;
+      enviados[id] = [...(enviados[id] || []), url];
+      const li = document.createElement('li');
+      li.textContent = f.name;
+      bloco.querySelector('.arquivos').appendChild(li);
+    }
+    input.value = '';
+  });
+});
+
+// --- envio: o "hCaptcha invisível" vem antes da mutation ---
+document.getElementById('submit-form-button').addEventListener('click', async () => {
+  const captcha = MODO.captcha || 'passa';
+  if (captcha === 'desafio') {
+    document.getElementById('desafio').hidden = false;
+    return;
+  }
+  if (captcha === 'mudo') return;
+  if (captcha === 'atrasado') {
+    // desafio na tela e, logo depois, o envio mesmo assim (como se alguém resolvesse)
+    document.getElementById('desafio').hidden = false;
+    await new Promise((ok) => setTimeout(ok, 400));
+  }
+  await new Promise((ok) => setTimeout(ok, 300));
+  const filledFields = valores(true);
+  if (MODO.adultera) filledFields.find((f) => f.fieldId === 'raz_o_social').fieldValue = 'Outra Ltda';
+  try {
+    const caminho = MODO.outro_endpoint ? '/graphql' : '/public_api';
+    const r = await gql('submitPublicForm', SUBMIT, { formId: FORM_ID, filledFields, captchaToken: 'token-ficticio' }, caminho);
+    if (r?.data?.submitPublicForm?.repoItem?.id) document.getElementById('enviado').hidden = false;
+  } catch (e) {
+    // sem resposta: a página fica como está
+  }
+});
+
+if (MODO.sw && navigator.serviceWorker) {
+  navigator.serviceWorker
+    .register('/sw.js')
+    .then(() => navigator.serviceWorker.ready)
+    .then(() => fetch('/sw-ativo', { method: 'POST', body: '{}' }))
+    .catch(() => {});
+}
+
+gql('getPublicFormPublicAPI', SCHEMA, { formId: FORM_ID, initialValues: [], isPhaseForm: false }).then((r) => {
+  for (const f of r.data.publicForm.formFields) if (Array.isArray(f.options)) opcoes[f.id] = f.options;
+  document.getElementById('form').hidden = false;
+});
+</script>
+</body>
+</html>

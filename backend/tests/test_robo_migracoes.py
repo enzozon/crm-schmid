@@ -148,3 +148,44 @@ def test_0052_robo_mapfre_sobe_e_desce(
         sobe = _alembic("upgrade", "head")
         assert sobe.returncode == 0, sobe.stderr
     assert _estado_0052(owner_engine) == head
+
+
+# 0054 (robô Suhai, spec 027): a descida devolve as funções e restrições da 0053 sem mudança
+FUNCOES_0054 = (
+    "seguradora_tem_robo(text)",
+    "robo_snapshot(uuid, uuid)",
+    "cadastro_mudar_status(uuid, status_pedido_seguradora, text, text, text)",
+)
+
+
+def _estado_0054(owner_engine: Engine) -> tuple[Any, ...]:
+    with owner_engine.connect() as conn:
+        funcoes = tuple(
+            conn.execute(
+                text("SELECT pg_get_functiondef(to_regprocedure(:f))"), {"f": f}
+            ).scalar_one()
+            for f in FUNCOES_0054
+        )
+        return funcoes, tuple(tuple(r) for r in conn.execute(text(RESTRICOES_0052)))
+
+
+def test_0054_robo_suhai_sobe_e_desce(
+    owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")
+    head = _estado_0054(owner_engine)
+    assert "'suhai'" in head[0][0] and "pedido_socios" in head[0][1]
+    assert "captcha_desafio" in head[0][2] and "suhai" in head[1][0][1]
+    try:
+        assert _alembic("downgrade", "0053").returncode == 0
+        desceu = _estado_0054(owner_engine)
+        assert "suhai" not in desceu[0][0] and "pedido_socios" not in desceu[0][1]
+        assert "captcha" not in desceu[0][2] and "suhai" not in desceu[1][0][1]
+        # a 0053 recriada do zero define o mesmo que a descida da 0054 devolve
+        assert _alembic("downgrade", "0051").returncode == 0
+        assert _alembic("upgrade", "0053").returncode == 0
+        assert _estado_0054(owner_engine) == desceu
+    finally:
+        sobe = _alembic("upgrade", "head")
+        assert sobe.returncode == 0, sobe.stderr
+    assert _estado_0054(owner_engine) == head

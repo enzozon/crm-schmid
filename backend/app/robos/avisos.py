@@ -30,6 +30,7 @@ NOMES = {
     "bradesco": "Bradesco",
     "backup": "Backup",
     "mapfre": "MAPFRE",
+    "suhai": "Suhai",
 }
 MOTIVOS = {
     "falha_final": "falhou",

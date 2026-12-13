@@ -591,7 +591,7 @@ function ParCard({
         ) : null}
       </dl>
 
-      {podeEditar && (par.seguradora === 'excelsior' || par.seguradora === 'mapfre') ? (
+      {podeEditar && (par.seguradora === 'excelsior' || par.seguradora === 'mapfre' || par.seguradora === 'suhai') ? (
         <RoboExcelsior
           seguradora={par.seguradora}
           parId={par.id}
