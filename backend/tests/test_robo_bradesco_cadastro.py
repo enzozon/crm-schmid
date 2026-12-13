@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -80,19 +80,27 @@ PEDIDO_EXTRA: dict[str, Any] = {
     "inscricao_municipal": "12345",
     "foco": ["Automóvel Individual", "Saúde e benefícios"],
 }
+
+
+def sucursal(codigo: str, nome: str, canal: str, uf: str, cidade: str) -> dict[str, Any]:
+    """Item do listaSucursais.json com as chaves do site (calibração de 13/12/2026)."""
+    return {"codigoSucursal": codigo, "nomeSucursal": nome, "descricaoCanalVenda": canal,
+            "enderecoUf": uf, "enderecoCidade": cidade, "logradouro": "AV FICTICIA",
+            "enderecoNumero": "1"}  # fmt: skip
+
+
 SUCURSAIS = [
-    {"codigo": "617", "nome": "VITORIA MERCADO", "segmento": "CORPORATE_MERCADO", "uf": "ES",
-     "cidade": "VITORIA", "endereco": "Av. Ficticia, 1"},
-    {"codigo": "618", "nome": "VITORIA REDE", "segmento": "REDE", "uf": "ES", "cidade": "VITORIA",
-     "endereco": "Av. Ficticia, 2"},
-    {"codigo": "700", "nome": "BELO HORIZONTE MERCADO", "segmento": "CORPORATE_MERCADO",
-     "uf": "MG", "cidade": "BELO HORIZONTE", "endereco": "Rua Ficticia, 3"},
-]  # fmt: skip
+    sucursal("617", "VITORIA MERCADO", "MERCADO", "ES", "VITORIA"),
+    sucursal("618", "VITORIA REDE", "REDE", "ES", "VITORIA"),
+    sucursal("619", "VITORIA DA CONQUISTA MERCADO", "MERCADO", "BA", "V.DA CONQUISTA"),
+    sucursal("700", "BELO HORIZONTE CORPORATE", "CORPORATE", "MG", "BELO HORIZONTE"),
+]
+# como no site: o código se repete e a opção do select tem value = código
 BANCOS = [
-    {"codigo": "001", "nome": "Banco Ficticio Um"},
-    {"codigo": "237", "nome": "Banco Bradesco"},
-    {"codigo": "237", "nome": "Banco Bradesco Financiamentos"},
-    {"codigo": "341", "nome": "Banco Ficticio Itau"},
+    {"codigo": "001", "descricao": "Banco Ficticio Um"},
+    {"codigo": "237", "descricao": "Banco NEXT"},
+    {"codigo": "237", "descricao": "Banco Bradesco"},
+    {"codigo": "341", "descricao": "Banco Ficticio Itau"},
 ]
 SIMPLES = [{"codigo": "01", "percentual": "2,00"}, {"codigo": "02", "percentual": "3,50"}]
 PROTOCOLO = "12345"
@@ -155,8 +163,11 @@ class Manipulador(BaseHTTPRequestHandler):
         self.wfile.write(dados)
 
     def do_GET(self) -> None:
-        caminho = urlsplit(self.path).path
+        partes = urlsplit(self.path)
+        caminho = partes.path
         nome = caminho.rsplit("/", 1)[-1]
+        if caminho.startswith("/wcm/connect/"):  # como o site: o nome vem no cmpntname
+            nome = dict(parse_qsl(partes.query)).get("cmpntname", "").removeprefix("assets/dados/")
         if caminho.endswith("/seja-um-corretor"):
             self.server.chamadas.append("pagina")
             self._arquivo((PASTA / "index.html").read_bytes(), "text/html; charset=utf-8")
@@ -576,6 +587,20 @@ def test_proposta_pelo_foco() -> None:
         robo.conferir_fixos({**FIXOS, "sucursal_nome": ""})
 
 
+def test_banco_repetido_escolhido_pelo_nome() -> None:
+    """O select do site tem value = código, repetido (237 NEXT e Bradesco): vai pelo índice."""
+
+    class Pagina:
+        def evaluate(self, _js: str) -> list[list[str]]:
+            return [["", "SELECIONE"], ["237", " 237 - Banco NEXT "],
+                    ["237", " 237 - Banco Bradesco "]]  # fmt: skip
+
+    v = {"banco": "237", "banco_rotulo": "Banco Bradesco"}
+    assert robo._opcao_banco(Pagina(), v) == 2  # type: ignore[arg-type]
+    with pytest.raises(base.Parada, match="banco_ambiguo"):
+        robo._opcao_banco(Pagina(), v | {"banco_rotulo": None})  # type: ignore[arg-type]
+
+
 def test_protocolo_e_modal() -> None:
     assert robo.protocolo_de((200, {"ZNUM_PROTOC": "000012345"}), "12345") == "12345"
     assert robo.protocolo_de((200, {"ZNUM_PROTOC": "0042"}), None) == "42"
@@ -590,6 +615,9 @@ def test_protocolo_e_modal() -> None:
         "composicao_societaria_invalida"
     )
     assert robo.motivo_do_modal("Anexe todos os documentos.") == "documento_ausente"
+    # textos do bundle do site
+    real = "Total do capital da empresa, diferente da somatória do capital dos sócios."
+    assert robo.motivo_do_modal(real) == "capital_diferente_das_quotas"
     assert robo.motivo_do_modal("Outro erro.") == "validacao_recusada"
 
 
@@ -602,7 +630,10 @@ def test_trava_de_rede_por_etapa() -> None:
     assert rede.decidir(bff + "consulta-susep", "POST") == "seguir"
     assert rede.decidir(bff + "consulta_cep/29000000", "GET") == "seguir"
     assert rede.decidir("https://fonts.exemplo.com/a.woff", "GET") == "abortar"
-    assert rede.decidir("https://www.google-analytics.com/collect", "POST") == "barrar"
+    # telemetria de terceiros que o portal manda a cada página: aborta sem trava_rede
+    assert rede.decidir("https://www.google-analytics.com/collect", "POST") == "abortar"
+    assert rede.decidir("https://bf1.bf.dynatrace.com/bf", "POST") == "abortar"
+    assert rede.decidir(site + "outro-post", "POST") == "barrar"
     for caminho in ("save-file/", "cadastro/pj/", "cadastro/pf/", "cancelar-wf/1",
                     "cadastro/detalhar/1", "captcha-google/", "outro-post"):  # fmt: skip
         assert rede.decidir(bff + caminho, "POST") == "barrar", caminho
@@ -627,7 +658,7 @@ def test_contrato_do_bundle_e_jsons() -> None:
     assert robo.problemas_contrato(bundle) == []
     assert robo.problemas_contrato(bundle.replace("inscrMunicipal", "x")) == ["inscrMunicipal"]
     assert robo.problemas_jsons(SUCURSAIS, BANCOS, SIMPLES, FIXOS) == []
-    sem = [s for s in SUCURSAIS if s["codigo"] != "617"]
+    sem = [s for s in SUCURSAIS if s["codigoSucursal"] != "617"]
     assert robo.problemas_jsons(sem, [], None, FIXOS) == [
         robo.JSON_SUCURSAIS,
         robo.JSON_BANCOS,
@@ -1119,7 +1150,8 @@ def test_preparar_feliz_preenche_tudo_e_nao_anexa_nem_envia(
     ]  # fmt: skip
     lido = {(i["etapa"], i["campo"]): i["valor"] for i in previa if i["etapa"] != "anexo"}
     assert lido[("documento", "cnpj")] == "11.222.333/0001-81"
-    assert lido[("sucursal", "sucursal")].startswith("617 - VITORIA MERCADO")
+    assert lido[("sucursal", "sucursal")].startswith("VITORIA MERCADO (617)")
+    assert (lido[("sucursal", "uf")], lido[("sucursal", "cidade")]) == ("ES", "VITORIA")
     assert lido[("empresa", "razao_social")] == "Corretora Ficticia Ltda"
     assert lido[("empresa", "capital")] == "R$ 10.000,00"
     assert lido[("empresa", "susep")] == SUSEP_PJ and lido[("empresa", "ramo_susep")] == "T"
@@ -1223,7 +1255,7 @@ def test_conferencias_na_pagina(
 ) -> None:
     monkeypatch.setattr(robo, "ESPERA_SUCURSAL_MS", 3_000)
     if ajuste == "sucursal":
-        falsa.sucursais = [s for s in SUCURSAIS if s["codigo"] != "617"]
+        falsa.sucursais = [s for s in SUCURSAIS if s["codigoSucursal"] != "617"]
     elif ajuste == "cep":
         falsa.ceps = {"01001000": ("OUTRA CIDADE", "SP")}
     else:
@@ -1308,12 +1340,12 @@ def test_timeout_depois_do_salvar_fica_indeterminado(
 def test_lista_de_sucursais_aos_poucos(
     chromium: None, disparado: str, owner_engine: Engine, falsa: Falsa
 ) -> None:
-    outra = {**SUCURSAIS[0], "codigo": "616", "nome": "VITORIA OUTRA", "endereco": "Rua X, 9"}
+    outra = sucursal("616", "VITORIA OUTRA", "CORPORATE", "ES", "VITORIA")
     falsa.sucursais = [outra, *SUCURSAIS]  # a 617 chega depois de outra da mesma cidade
     falsa.cfg = {"lista_lenta": True}
     assert preparar(owner_engine, falsa) == "previa_pronta"
     lido = {i["campo"]: i["valor"] for i in execucao(owner_engine, "preparar")["previa"]}
-    assert lido["sucursal"].startswith("617 - VITORIA MERCADO")
+    assert lido["sucursal"].startswith("VITORIA MERCADO (617)")
 
 
 @pytest.mark.navegador

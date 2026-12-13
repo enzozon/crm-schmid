@@ -46,7 +46,7 @@ from datetime import date, datetime, timedelta
 from datetime import time as hora_do_dia
 from decimal import Decimal, InvalidOperation
 from typing import Any
-from urllib.parse import urljoin, urlparse
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 from zoneinfo import ZoneInfo
 
 from playwright.sync_api import Error as PlaywrightError
@@ -113,24 +113,34 @@ LEITURAS_POST = ("auth-fed/", "consulta-rbrf", "consulta-susep", "consulta-doc/"
 UPLOAD = "save-file/"
 ENVIO = "cadastro/pj/"
 PROIBIDOS = ("cadastro/pf/", "cancelar-wf/", "cadastro/detalhar/", "captcha-google/")
-# JSONs estáticos do site (canário), relativos à página; a calibração confirma os caminhos
+# O app vem do WCM do portal: bundle e JSONs no mesmo componente, com o nome no parâmetro
+# cmpntname (.../cnt_cadastro_digital_prd?SRV=cmpnt&cmpntname=main.<hash>.js&...; calibração
+# 13/12/2026). Os JSONs são o mesmo endereço com cmpntname=assets/dados/<nome>.
 JSON_SUCURSAIS = "listaSucursais.json"
 JSON_BANCOS = "bancos.json"
 JSON_SIMPLES = "simples.json"
-BUNDLE = re.compile(r"main\.[0-9a-zA-Z]+\.js")
+BUNDLE = re.compile(r"[?&]cmpntname=main\.[0-9a-zA-Z]+\.js(?:&|$)")
 
-# seletores do mapa (spec 028), lidos do bundle; a calibração confirma na tela
-CNPJ = "#cnpj"
-AVANCAR = "form:has(#cnpj) button[type=submit]"  # o portal tem outros forms
+# seletores confirmados na tela (passos 1 e 2) ou no bundle (o resto), calibração 13/12/2026
+CNPJ = "#cnpj"  # fica com o atributo hidden até escolher Jurídica
+JURIDICA = 'mat-radio-group#tipoPessoa mat-radio-button[value="j"]'  # o rótulo é "Juridica"
+AVANCAR = "form:has(#cnpj) button[type=submit]"  # "Voltar" é button sem atributo type
 CLIQUE_AQUI = "button.bs-button"
-SEGMENTO = "input[name=flagFiltraSegmento]"
-LISTA_SUCURSAL = "#listSucursal"
-CONTINUAR_SUCURSAL = "button.bs-button__sucursal"
+SEGMENTO = "mat-radio-button[name=flagFiltraSegmento]"  # o input leva o nome do grupo
+ITEM_SUCURSAL = "#listSucursal .bs-media__item"
+CONTINUAR_SUCURSAL = "button.bs-button__sucursal"  # "Ver no mapa" é um a.bs-button__sucursal
 RECARREGAR_SUSEP = "i.icon-nav-atualizar"
-BOTAO_FORM = "#formPJ button[type=submit]"
-PAINEL = "#formSocio"
-LISTA_SOCIOS = "#listaSocios"
-MODAL_ERRO = ".modal-erro"
+# "Validar" vira "Salvar" (outro elemento); o painel do sócio também tem um "Salvar"
+BOTAO_FORM = (
+    "xpath=//app-pessoa-juridica//button[contains(@class,'bs-button')][not(ancestor::app-socio)]"
+    "[normalize-space()='Validar' or normalize-space()='Salvar']"
+)
+ABRIR_PAINEL = "mat-expansion-panel-header"  # "Inclua um Sócio"; o painel fica sempre no DOM
+PAINEL = "mat-expansion-panel.mat-expanded app-socio"
+LISTA_SOCIOS = "app-pessoa-juridica table.table-header"
+LINHAS_SOCIOS = " tbody tr:not(.ln-totais)"  # a última linha é o "Total"
+MODAL_ERRO = "app-modal .bs-alert"
+ANEXANDO = "app-anexando-arquivo-dialog"
 PRODUTOS = PRODUTOS_BRADESCO
 TIPO_SOCIO = {"sem_susep": "1", "com_susep": "2", "responsavel_tecnico": "3"}
 BANCOS_COM_DIGITO = frozenset({"001", "237", "041"})
@@ -176,8 +186,8 @@ ANEXOS_EMPRESA = (
     TipoAnexo("inscricao_municipal", "ISS", "labelAnexoInscricaoMunicipal", 2 * MB),
 )
 ANEXOS_SOCIO = (
-    TipoAnexo("socio_rg", "CART_ID_SOCIO", "labelAnexoRgSocio", 2 * MB),
-    TipoAnexo("socio_cpf", "CPF_SOCIO", "labelAnexoCpfSocio", 2 * MB),
+    TipoAnexo("socio_rg", "CART_ID_SOCIO", "labelAnexoRGSocio", 2 * MB),
+    TipoAnexo("socio_cpf", "CPF_SOCIO", "labelAnexoCPFSocio", 2 * MB),
     TipoAnexo("socio_susep", "HBLTC_SUSEP_PSSOA_FIS_SOCIO", "labelAnexoSusepSocio", 2 * MB),
 )
 # (etapa, campo da prévia, seletor, como ler); o formulário PJ fora do painel do sócio
@@ -255,7 +265,12 @@ CONTRATO = (
     "Salvar",
     "PROTOCOLO - ",
     "cadastro em andamento",
-    "já possui cadastro",
+    "localizado cadastro na CIA",
+    "app-socio",
+    "app-modal",
+    "app-anexando-arquivo-dialog",
+    "bs-media__item",
+    "ln-totais",
 )
 
 Valores = dict[str, Any]
@@ -605,20 +620,36 @@ def problemas_contrato(bundle: str) -> list[str]:
     return falhos
 
 
+CANAIS = {"REDE": ("REDE",), "CORPORATE_MERCADO": ("MERCADO", "CORPORATE")}
+
+
+def url_do_json(bundle: str, nome: str) -> str | None:
+    """O JSON do app no mesmo componente do WCM que o bundle (troca só o cmpntname)."""
+    partes = urlparse(bundle)
+    query = parse_qsl(partes.query, keep_blank_values=True)
+    if not any(k == "cmpntname" for k, _ in query):
+        return None
+    nova = [(k, f"assets/dados/{nome}" if k == "cmpntname" else v) for k, v in query]
+    return urlunparse(partes._replace(query=urlencode([q for q in nova if q[0] != "subtype"])))
+
+
 def problemas_jsons(sucursais: Any, bancos: Any, simples: Any, fixos: dict[str, Any]) -> list[str]:
-    """Regra 15.2-3: a sucursal da config existe; os códigos de banco repetidos também."""
+    """Regra 15.2-3: a sucursal da config existe; os códigos de banco repetidos também. Chaves
+    como o site serve: sucursal com codigoSucursal/nomeSucursal/descricaoCanalVenda (REDE,
+    MERCADO, CORPORATE; o "Não" do site junta MERCADO e CORPORATE), banco com codigo/descricao."""
     falhos = []
     itens = sucursais if isinstance(sucursais, list) else []
+    canais = CANAIS.get(str(fixos.get("sucursal_segmento")), ())
     if not any(
         isinstance(s, dict)
-        and str(s.get("codigo")) == str(fixos.get("sucursal_codigo"))
-        and _chave(fixos.get("sucursal_nome")) in _chave(s.get("nome"))
-        and s.get("segmento") == fixos.get("sucursal_segmento")
+        and str(s.get("codigoSucursal")) == str(fixos.get("sucursal_codigo"))
+        and _chave(fixos.get("sucursal_nome")) in _chave(s.get("nomeSucursal"))
+        and s.get("descricaoCanalVenda") in canais
         for s in itens
     ):
         falhos.append(JSON_SUCURSAIS)
     nomes = {
-        (str(x.get("codigo")).zfill(3), _chave(x.get("nome")))
+        (str(x.get("codigo")).zfill(3), _chave(x.get("descricao")))
         for x in (bancos if isinstance(bancos, list) else [])
         if isinstance(x, dict)
     }
@@ -831,14 +862,16 @@ class Rede:
     uploads: list[tuple[int, Any]] = field(default_factory=list)
 
     def decidir(self, url: str, metodo: str) -> str:
-        """'seguir', 'abortar' (silencioso: rastreador, outro host em GET) ou 'barrar'."""
+        """'seguir', 'abortar' (silencioso: rastreador, outro host) ou 'barrar'."""
         partes = urlparse(url)
         caminho = partes.path
         host_ok = (partes.hostname or "") == self.host or (partes.hostname or "") in HOSTS_BFF
         if partes.scheme in {"data", "blob"}:
             return "seguir"
-        if not pode_requisitar(url, self.app_env) or rastreador(url, self.host):
+        if not pode_requisitar(url, self.app_env):
             return "abortar" if metodo in ("GET", "HEAD") else "barrar"
+        if rastreador(url, self.host):
+            return "abortar"
         if any(p in caminho for p in PROIBIDOS):
             return "barrar"
         if UPLOAD in caminho:
@@ -848,8 +881,12 @@ class Rede:
                 self.envios += 1
                 return "seguir"
             return "barrar"
+        if not host_ok:
+            # telemetria de terceiros (Dynatrace, goadopt, Google; o portal faz POSTs a cada
+            # página, visto em 13/12/2026): nada ali grava no Bradesco, aborta em silêncio
+            return "abortar"
         if metodo in ("GET", "HEAD"):
-            return "seguir" if host_ok else "abortar"
+            return "seguir"
         if metodo == "OPTIONS" and host_ok:
             # pré-voo de CORS para o BFF: não muda nada. No Chromium o context.route nem recebe o
             # pré-voo (o Playwright responde sozinho; conferido em 13/12/2026)
@@ -916,11 +953,9 @@ def _digitar(page: Page, seletor: str, texto: str, tab: bool = False) -> None:
         caixa.press("Tab")
 
 
-def _radio(page: Page, grupo: str, valor: str | None = None, rotulo: str | None = None) -> None:
-    botoes = page.locator(f"{grupo} mat-radio-button")
-    alvo = botoes.filter(has=page.locator(f'input[value="{valor}"]')) if valor else botoes
-    if rotulo:
-        alvo = alvo.filter(has_text=re.compile(rf"^\s*{re.escape(rotulo)}\s*$"))
+def _radio(page: Page, grupo: str, valor: str) -> None:
+    """Pelo atributo value do mat-radio-button (os rótulos do site variam: "Juridica")."""
+    alvo = page.locator(f'{grupo} mat-radio-button[value="{valor}"]')
     if alvo.count() != 1:
         raise base.Parada("revisao_manual", "seletor")
     alvo.click()
@@ -934,14 +969,16 @@ def _marcar(page: Page, seletor: str) -> None:
 
 # Mensagens do site: o portal (FAQ, rodapé) pode ter as mesmas frases. Só vale a frase que
 # aparece DEPOIS da ação: conta antes do clique e exige mais ocorrências depois.
+# Textos da tela (não os da API): SUSEP fora do ar mostra o mesmo texto da Receita.
 FRASES_PASSO2 = {
     "falha na autenticação de dados": "receita_nao_localizada",
     "susep inválida": "susep_invalida",
-    "susep indisponível": "susep_indisponivel",
 }
+# consulta-doc/ devolve "CPF/CNPJ já possui cadastro no SAP"; a tela mostra "Foi localizado
+# cadastro na CIA para o CPF/CNPJ..." (ou "na Cia ... informado"); visto em 13/12/2026
 FRASES_DOC = {
     "cadastro em andamento": "cadastro_em_andamento",
-    "já possui cadastro": "ja_cadastrado",
+    "localizado cadastro na cia": "ja_cadastrado",
 }
 CONTAGEM_JS = """(frases) => {
   const t = document.body.innerText.toLowerCase();
@@ -1045,7 +1082,7 @@ def abrir_e_documento(page: Page, rede: Rede, url: str, cnpj: str) -> None:
         "seletor",
         CNPJ,
     )
-    page.locator("mat-radio-button").filter(has_text="Jurídica").first.click()
+    page.locator(JURIDICA).click()
     antes = _contagem(page, FRASES_PASSO2)
     _digitar(page, CNPJ, cnpj, tab=True)
     arg = [list(FRASES_PASSO2), list(FRASES_PASSO2.values()), antes, AVANCAR]
@@ -1072,48 +1109,37 @@ def clicar_avancar(page: Page, rede: Rede) -> None:
     avancar(page, rede, "#/lista-sucursal", botao)
 
 
+OPCAO_JS = """([s, t]) => [...(document.querySelector(s)?.options || [])]
+    .some(o => o.text.trim() === t)"""
+
+
 def escolher_sucursal(page: Page, rede: Rede, fixos: dict[str, Any]) -> Previa:
-    """Passo 4: "Não" para agências, UF, cidade e o único item com o nome da sucursal."""
-    page.locator(f'{SEGMENTO}[value="{fixos["sucursal_segmento"]}"]').check(force=True)
-    # a UF só aparece no select se o segmento tiver sucursal nela
-    _esperar(
-        page,
-        rede,
-        "(u) => [...(document.querySelector('select#estado')?.options || [])]"
-        ".some(o => o.value === u)",
-        ESPERA_SUCURSAL_MS,
-        "sucursal_nao_encontrada",
-        fixos["sucursal_uf"],
-    )
-    page.select_option("select#estado", value=fixos["sucursal_uf"])
-    _esperar(
-        page,
-        rede,
-        "(c) => [...(document.querySelector('select#cidade')?.options || [])]"
-        ".some(o => o.value === c)",
-        ESPERA_SUCURSAL_MS,
-        "sucursal_nao_encontrada",
-        fixos["sucursal_cidade"],
-    )
-    page.select_option("select#cidade", value=fixos["sucursal_cidade"])
+    """Passo 4: "Não" para agências, UF, cidade e o único item com o nome da sucursal. UF e
+    cidade pelo texto da opção: o value da UF é do Angular ([ngValue] -> "1: ES")."""
+    page.locator(f'{SEGMENTO}[value="{fixos["sucursal_segmento"]}"]').click()
+    for select, valor in (("select#estado", "sucursal_uf"), ("select#cidade", "sucursal_cidade")):
+        # a UF só aparece no select se o segmento tiver sucursal nela
+        _esperar(page, rede, OPCAO_JS, ESPERA_SUCURSAL_MS, "sucursal_nao_encontrada",
+                 [select, fixos[valor]])  # fmt: skip
+        page.select_option(select, label=fixos[valor])
     # a lista pode chegar aos poucos: espera o item com o nome, não o primeiro item
     _esperar(
         page,
         rede,
-        "([s, nome]) => [...(document.querySelector(s)?.children || [])]"
+        "([s, nome]) => [...document.querySelectorAll(s)]"
         ".some(c => c.innerText.toLowerCase().includes(nome.toLowerCase()))",
         ESPERA_SUCURSAL_MS,
         "sucursal_nao_encontrada",
-        [LISTA_SUCURSAL, fixos["sucursal_nome"]],
+        [ITEM_SUCURSAL, fixos["sucursal_nome"]],
     )
-    itens = page.locator(f"{LISTA_SUCURSAL} > *").filter(has_text=fixos["sucursal_nome"])
+    itens = page.locator(ITEM_SUCURSAL).filter(has_text=fixos["sucursal_nome"])
     if itens.count() != 1:
         raise base.Parada("revisao_manual", "sucursal_nao_encontrada")
     item = itens.first
     previa = [
         {"etapa": "sucursal", "campo": "segmento", "valor": fixos["sucursal_segmento"]},
-        {"etapa": "sucursal", "campo": "uf", "valor": page.input_value("select#estado")},
-        {"etapa": "sucursal", "campo": "cidade", "valor": page.input_value("select#cidade")},
+        {"etapa": "sucursal", "campo": "uf", "valor": _ler(page, "select#estado", "opcao")},
+        {"etapa": "sucursal", "campo": "cidade", "valor": _ler(page, "select#cidade", "opcao")},
         {"etapa": "sucursal", "campo": "sucursal", "valor": " ".join(item.inner_text().split())},
     ]
     item.scroll_into_view_if_needed()
@@ -1200,13 +1226,15 @@ def preencher_empresa(page: Page, rede: Rede, v: Valores) -> None:
         _marcar(page, "mat-checkbox[formcontrolname=mesmoEndereco]")
 
 
-def _opcao_banco(page: Page, v: Valores) -> str:
+def _opcao_banco(page: Page, v: Valores) -> int:
+    """Índice da opção: o value é só o código e se repete (237 = "Banco NEXT" e "Banco
+    Bradesco"), então select por value pegaria a primeira."""
     opcoes = page.evaluate(
         "() => [...document.querySelectorAll('select#banco option')].map(o => [o.value, o.text])"
     )
     candidatas = [
-        (valor, rotulo)
-        for valor, rotulo in opcoes
+        (i, rotulo)
+        for i, (valor, rotulo) in enumerate(opcoes)
         if valor and _digitos(rotulo.split("-")[0]).zfill(3) == v["banco"]
     ]
     if len(candidatas) > 1:
@@ -1214,7 +1242,7 @@ def _opcao_banco(page: Page, v: Valores) -> str:
         candidatas = [c for c in candidatas if rotulo and _chave(c[1].split("-", 1)[-1]) == rotulo]
     if len(candidatas) != 1:
         raise base.Parada("revisao_manual", "banco_ambiguo")
-    return str(candidatas[0][0])
+    return int(candidatas[0][0])
 
 
 def _opcao_aliquota(page: Page, aliquota: Decimal) -> str:
@@ -1231,7 +1259,7 @@ def _opcao_aliquota(page: Page, aliquota: Decimal) -> str:
 
 def preencher_banco_atuacao(page: Page, rede: Rede, v: Valores) -> None:
     """Passo 7: banco, proposta de atuação e Simples (com o termo de ISS, se optante)."""
-    page.select_option("select#banco", value=_opcao_banco(page, v))
+    page.select_option("select#banco", index=_opcao_banco(page, v))
     _digitar(page, "#agencia", v["agencia"])
     if v["agencia_digito"]:
         _digitar(page, "#digitoAgencia", v["agencia_digito"])
@@ -1239,7 +1267,7 @@ def preencher_banco_atuacao(page: Page, rede: Rede, v: Valores) -> None:
     _digitar(page, "#digitoConta", v["digito"])
     for produto in v["produtos"]:
         _marcar(page, f"mat-checkbox[formcontrolname={produto}]")
-    _radio(page, "mat-radio-group#simples", rotulo="Optante" if v["simples"] else "Não optante")
+    _radio(page, "mat-radio-group#simples", "X" if v["simples"] else "")  # Optante / Não Optante
     if v["simples"]:
         _esperar(page, rede, "() => document.querySelector('select#alicotaISS')",
                  ESPERA_LOCAL_MS, "seletor")  # fmt: skip
@@ -1249,8 +1277,8 @@ def preencher_banco_atuacao(page: Page, rede: Rede, v: Valores) -> None:
 
 SOCIO_PRONTO_JS = """([tipo, antes]) => {
   const nome = document.querySelector('#nomeS');
-  const n = document.body.innerText.toLowerCase().split('susep indisponível').length - 1;
-  if (n > antes) return 'susep_indisponivel';
+  const n = document.body.innerText.toLowerCase().split('susep inválida').length - 1;
+  if (n > antes) return 'susep_invalida';
   if (!nome || nome.disabled) return null;
   if (tipo === '1') return 'ok';
   const s = (document.querySelector('#susepS')?.value || '').replace(/\\D/g, '');
@@ -1260,11 +1288,11 @@ SOCIO_PRONTO_JS = """([tipo, antes]) => {
 
 def preencher_socio(page: Page, rede: Rede, s: dict[str, Any], n: int) -> Previa:
     """Passo 8 (um sócio): abre o painel, preenche e devolve o que a página mostra."""
-    page.get_by_role("button", name="Incluir Sócio").click()
+    page.locator(ABRIR_PAINEL).filter(has_text="Inclua um Sócio").click()
     _esperar(page, rede, "(p) => document.querySelector(p)", ESPERA_LOCAL_MS, "seletor", PAINEL)
-    _radio(page, f"{PAINEL} mat-radio-group#tipoPessoa", valor="f")
-    _radio(page, f"{PAINEL} mat-radio-group#tipoSocio", valor=s["tipo"])
-    antes = _contagem(page, {"susep indisponível": "susep_indisponivel"})[0]
+    _radio(page, f"{PAINEL} mat-radio-group#tipoPessoa", "f")
+    _radio(page, f"{PAINEL} mat-radio-group#tipoSocio", s["tipo"])
+    antes = _contagem(page, {"susep inválida": "susep_invalida"})[0]
     _digitar(page, "#cpfCnpjS", s["cpf"], tab=True)
     desfecho = _esperar(page, rede, SOCIO_PRONTO_JS, ESPERA_SOCIO_MS, arg=[s["tipo"], antes])
     if desfecho != "ok":
@@ -1561,15 +1589,14 @@ def anexar(page: Page, rede: Rede, anexo: Anexo, envio: Envio) -> None:
     _esperar(
         page,
         rede,
-        "(n) => !document.querySelector('.dialogo-anexando')"
-        " && document.body.innerText.includes(n)",
+        "([d, n]) => !document.querySelector(d) && document.body.innerText.includes(n)",
         ESPERA_ANEXO_MS,
         "anexo_recusado",
-        anexo.nome,
+        [ANEXANDO, anexo.nome],
     )
 
 
-LINHA_SOCIO_JS = """([lista, n]) => document.querySelectorAll(lista + ' tbody tr').length >= n"""
+LINHA_SOCIO_JS = """([linhas, n]) => document.querySelectorAll(linhas).length >= n"""
 # CPF como a lista mostra: inteiro, com máscara (*, x, •) ou só parte dos dígitos
 CPF_NA_LINHA = re.compile(r"[0-9*xX•.\-]{11,14}")
 
@@ -1599,10 +1626,11 @@ def salvar_socios(
         for anexo in (a for a in anexos if a.socio == n):
             anexar(page, rede, anexo, envio)
         _botao_painel(page, rede, "Salvar")
-        _esperar(page, rede, LINHA_SOCIO_JS, ESPERA_LOCAL_MS, "seletor", [LISTA_SOCIOS, n])
+        _esperar(page, rede, LINHA_SOCIO_JS, ESPERA_LOCAL_MS, "seletor",
+                 [LISTA_SOCIOS + LINHAS_SOCIOS, n])  # fmt: skip
     linhas = page.evaluate(
-        "(l) => [...document.querySelectorAll(l + ' tbody tr')].map(r => r.innerText)",
-        LISTA_SOCIOS,
+        "(l) => [...document.querySelectorAll(l)].map(r => r.innerText)",
+        LISTA_SOCIOS + LINHAS_SOCIOS,
     )
     # a lista pode mascarar o CPF: confere linha a linha, na ordem, pelos dígitos visíveis
     if len(linhas) != len(v["socios"]) or not all(
@@ -2040,7 +2068,8 @@ class Agenda:
 
 
 def verificar_no_navegador(url: str, app_env: str) -> Callable[[], tuple[Any, ...]]:
-    """Só GET: a página em #/credenciamento, os 3 JSONs e o bundle main.<hash>.js."""
+    """Só GET: a página em #/credenciamento, o bundle main.<hash>.js e os 3 JSONs (no mesmo
+    componente do WCM que o bundle)."""
     validar_url(url, app_env)
     host = urlparse(url).hostname
 
@@ -2056,11 +2085,11 @@ def verificar_no_navegador(url: str, app_env: str) -> Callable[[], tuple[Any, ..
                 if resposta and resposta.status >= 400:
                     raise base.Parada("revisao_manual", "site_fora")
                 faltando = []
-                try:
-                    page.wait_for_selector(CNPJ, timeout=ESPERA_PAGINA_MS)
+                try:  # o #cnpj só fica visível depois de escolher Jurídica
+                    page.wait_for_selector(CNPJ, state="attached", timeout=ESPERA_PAGINA_MS)
                 except PlaywrightTimeout:
                     faltando.append(CNPJ)
-                if not page.locator("mat-radio-button").filter(has_text="Jurídica").count():
+                if not page.locator(JURIDICA).count():
                     faltando.append("Jurídica")
                 if not page.locator(AVANCAR).filter(has_text="Avançar").count():
                     faltando.append("Avançar")
@@ -2074,14 +2103,16 @@ def verificar_no_navegador(url: str, app_env: str) -> Callable[[], tuple[Any, ..
                     r = contexto.request.get(endereco, timeout=ESPERA_PAGINA_MS)
                     return r if r.ok else None
 
+                bundle = next((s for s in scripts if BUNDLE.search(s)), None)
+
                 def obter_json(nome: str) -> Any:
-                    r = obter(urljoin(page.url, nome))
+                    endereco = url_do_json(bundle, nome) if bundle else None
+                    r = obter(endereco) if endereco else None
                     try:
                         return r.json() if r else None
                     except (PlaywrightError, ValueError):
                         return None
 
-                bundle = next((s for s in scripts if BUNDLE.search(urlparse(s).path)), None)
                 corpo = obter(bundle) if bundle else None
                 return (
                     faltando,

@@ -1,8 +1,16 @@
-// Bundle FALSO do "Seja um corretor" do Bradesco (spec 028), servido como main.f4k3h4sh.js.
-// Só para os testes do robô: ids, formControlName, tipos de documento, caminhos e textos do mapa.
+// Bundle FALSO do "Seja um corretor" do Bradesco (spec 028), servido como o do site: pelo WCM,
+// com o nome no parâmetro (?SRV=cmpnt&cmpntname=main.f4k3h4sh.js). Só para os testes do robô:
+// ids, formControlName, componentes Angular (app-pessoa-juridica, app-socio, app-modal,
+// app-anexando-arquivo-dialog), tipos de documento, caminhos e textos como no site real
+// (calibração de 13/12/2026: passos 1 e 2 vistos na tela, o resto lido no bundle do site).
 (function () {
   'use strict';
   const BFF = '/V2/bssi-bff-cadastro-api/v1/';
+  // os JSONs moram no mesmo componente do WCM que este bundle: só muda o cmpntname
+  const COMPONENTE = document.currentScript.src;
+  const dados = (nome) => COMPONENTE.replace(/cmpntname=[^&]*/,
+    'cmpntname=' + encodeURIComponent('assets/dados/' + nome));
+  const RECEITA_FALHOU = 'Tente novamente mais tarde, falha na autenticação de dados.';
   const app = document.getElementById('app');
   const estado = { cnpj: null, sucursal: null, socios: [], anexos: {}, etapa: 'form', cfg: {} };
   const UFS = ['ES', 'MG', 'RJ', 'SP'];
@@ -14,9 +22,9 @@
     ['labelAnexoInscricaoMunicipal', 'ISS', 'Inscrição municipal'],
   ];
   const ANEXOS_SOCIO = [
-    ['labelAnexoRgSocio', 'CART_ID_SOCIO', 'RG do sócio'],
-    ['labelAnexoCpfSocio', 'CPF_SOCIO', 'CPF do sócio'],
-    ['labelAnexoSusepSocio', 'HBLTC_SUSEP_PSSOA_FIS_SOCIO', 'Habilitação SUSEP do sócio'],
+    ['labelAnexoRGSocio', 'CART_ID_SOCIO', 'RG Sócio Frente X Verso'],
+    ['labelAnexoCPFSocio', 'CPF_SOCIO', 'CPF Sócio'],
+    ['labelAnexoSusepSocio', 'HBLTC_SUSEP_PSSOA_FIS_SOCIO', 'Susep Sócio'],
   ];
   const PRODUTOS = [['produtoVida', 'Vida'], ['produtoAuto', 'Automóvel'],
     ['produtoPrevidencia', 'Previdência'], ['produtoRE', 'Residencial'],
@@ -49,9 +57,10 @@
       entrada.value = 'R$ ' + inteiro + ',' + n.slice(-2);
     });
   }
+  // como o Angular Material: value no mat-radio-button e no input; o input leva o nome do grupo
   function radios(id, nome, opcoes, desabilitado) {
     return `<mat-radio-group id="${id}">` + opcoes.map(([v, t]) =>
-      `<mat-radio-button><label><input type="radio" name="${nome}" value="${v}"` +
+      `<mat-radio-button value="${v}"><label><input type="radio" name="${nome}" value="${v}"` +
       `${desabilitado ? ' disabled' : ''}> ${t}</label></mat-radio-button>`).join('') +
       '</mat-radio-group>';
   }
@@ -67,9 +76,9 @@
       UFS.map((u) => `<option value="${u}">${u}</option>`).join('') + '</select></div>';
   }
   function modal(texto) {
-    const m = document.createElement('div');
-    m.className = 'modal-erro';
-    m.textContent = texto;
+    const m = document.createElement('app-modal');
+    m.innerHTML = '<div class="bs-alert" data-alert-type="error"></div>';
+    m.firstChild.textContent = texto;
     document.body.appendChild(m);
   }
   function snackbar(texto) {
@@ -82,7 +91,7 @@
   // --- rotas ---
   function home() {
     app.innerHTML = '<h1>Seja um corretor</h1>' +
-      '<div id="cookies">Usamos cookies. <button type="button">Recusar</button></div>' +
+      '<div id="cookies">Usamos cookies. <button type="button">Recusar cookies</button></div>' +
       '<p>Para se credenciar, <button class="bs-button" type="button">Clique aqui</button></p>' +
       '<p>Acompanhe sua solicitação: <button class="bs-button" type="button">Clique aqui</button></p>';
     $('#cookies button').onclick = () => $('#cookies').remove();
@@ -91,24 +100,32 @@
   }
 
   function credenciamento() {
-    app.innerHTML = '<h1>Credenciamento</h1><form id="formDoc" onsubmit="return false">' +
-      radios('tipoPessoaDoc', 'tipoDoc', [['F', 'Física'], ['J', 'Jurídica']]) +
-      campo('cnpj', 'CPF/CNPJ', 'autocomplete="off"') + '<div id="erroDoc" class="erro"></div>' +
-      '<button type="submit" class="bs-button--avancar" disabled>Avançar</button></form>';
+    // como o site: rótulo "Juridica" sem acento, #cnpj com hidden até escolher Jurídica,
+    // "Voltar" sem atributo type e "Avançar" type=submit
+    app.innerHTML = '<app-credenciamento><h2>Credenciamento</h2><div id="erroDoc" class="erro"></div>' +
+      '<form onsubmit="return false"><p>Olá! Digite seu CPF / CNPJ para continuar.</p>' +
+      radios('tipoPessoa', 'mat-radio-group-0', [['f', 'Física'], ['j', 'Juridica']]) +
+      '<input type="text" id="cpf" formcontrolname="cpf">' +
+      '<input type="text" id="cnpj" formcontrolname="cnpj" autocomplete="off" hidden>' +
+      '<button class="bs-button">Voltar</button>' +
+      '<button type="submit" class="bs-button" disabled>Avançar</button></form></app-credenciamento>';
     const cnpj = $('#cnpj');
-    const avancar = $('#formDoc button[type=submit]');
+    const avancar = $('form:has(#cnpj) button[type=submit]');
+    document.querySelectorAll('#tipoPessoa input').forEach((r) => r.addEventListener('change', () => {
+      $('#cpf').hidden = r.value === 'j'; cnpj.hidden = r.value !== 'j';
+    }));
     cnpj.addEventListener('input', () => { cnpj.value = mascaraDoc(cnpj.value); avancar.disabled = true; });
     cnpj.addEventListener('blur', async () => {
       const doc = digitos(cnpj.value);
-      const j = document.querySelector('input[name=tipoDoc]:checked');
-      if (doc.length !== 14 || !j || j.value !== 'J') return;
+      if (doc.length !== 14 || cnpj.hidden) return;
       $('#erroDoc').textContent = '';
       await post('auth-fed/', {});
       const receita = await post('consulta-rbrf', { documento: doc });
-      if (!receita.json || receita.json.erro) { $('#erroDoc').textContent = 'Falha na autenticação de dados.'; return; }
+      if (!receita.json || receita.json.erro) { $('#erroDoc').textContent = RECEITA_FALHOU; return; }
       const susep = await post('consulta-susep', { documento: doc });
       if (susep.json && susep.json.erro === 'invalida') { $('#erroDoc').textContent = 'Susep inválida.'; return; }
-      if (!susep.json || susep.json.erro) { $('#erroDoc').textContent = 'Serviço SUSEP indisponível.'; return; }
+      // SUSEP fora do ar: o site mostra o mesmo texto da Receita
+      if (!susep.json || susep.json.erro) { $('#erroDoc').textContent = RECEITA_FALHOU; return; }
       avancar.disabled = false;
     });
     avancar.onclick = async () => {
@@ -121,40 +138,61 @@
     const r = await post('consulta-doc/', { documento: doc });
     const erro = $('#erroDoc') || app;
     if (r.status !== 200) { erro.textContent = 'Serviço indisponível (' + r.status + ').'; return false; }
-    if (r.json.situacao === 'ANDAMENTO') { erro.textContent = 'Este CNPJ possui cadastro em andamento no SAP.'; return false; }
-    if (r.json.situacao === 'CADASTRADO') { erro.textContent = 'Este CNPJ já possui cadastro no SAP.'; return false; }
+    // a tela mostra estes textos, não o ZMSG_RETORNO da API ("CPF/CNPJ já possui cadastro no SAP")
+    if (r.json.situacao === 'ANDAMENTO') {
+      erro.textContent = 'Foi localizado cadastro em andamento na Cia para o CPF/CNPJ informado. ' +
+        'Consulte com seu protocolo ou entrar em contato com uma sucursal da Bradesco Seguros.';
+      return false;
+    }
+    if (r.json.situacao === 'CADASTRADO') {
+      erro.textContent = 'Foi localizado cadastro na CIA para o CPF/CNPJ. Favor entrar em contato ' +
+        'com uma sucursal da Bradesco Seguros.';
+      return false;
+    }
     return true;
   }
 
   async function listaSucursal() {
     if (!estado.cnpj) { location.hash = '#/'; return; }
-    const lista = await getJson('listaSucursais.json');
+    const lista = await getJson(dados('listaSucursais.json'));
+    // como o site: chaves do listaSucursais.json; o "Não" junta MERCADO e CORPORATE; o
+    // mat-radio-button tem name/value e o input leva o nome do grupo; a UF é [ngValue]
+    // (value "N: UF"), a cidade é [value]; cada item tem "Ver no mapa" (a) e "Continuar"
+    const CANAIS = { REDE: ['REDE'], CORPORATE_MERCADO: ['MERCADO', 'CORPORATE'] };
     app.innerHTML = '<h1>Escolha a sucursal</h1><div id="erroDoc" class="erro"></div>' +
-      '<p>Deseja ser atendido por uma agência? ' +
-      '<label><input type="radio" name="flagFiltraSegmento" value="REDE"> Sim</label> ' +
-      '<label><input type="radio" name="flagFiltraSegmento" value="CORPORATE_MERCADO"> Não</label></p>' +
-      '<select id="estado" disabled><option value=""></option></select> ' +
-      '<select id="cidade" disabled><option value=""></option></select>' +
-      '<div id="listSucursal"></div>';
+      '<h4>Deseja utilizar exclusivamente as agências como ponto de apoio às vendas?</h4>' +
+      '<mat-radio-group layout="row">' +
+      '<mat-radio-button name="flagFiltraSegmento" value="REDE"><label><input type="radio" name="mat-radio-group-1" value="REDE"> Sim</label></mat-radio-button> ' +
+      '<mat-radio-button name="flagFiltraSegmento" value="CORPORATE_MERCADO"><label><input type="radio" name="mat-radio-group-1" value="CORPORATE_MERCADO"> Não</label></mat-radio-button>' +
+      '</mat-radio-group>' +
+      '<select id="estado" disabled><option value="0">Selecione o Estado</option></select> ' +
+      '<select id="cidade" disabled><option value="0">Selecione a Cidade</option></select>' +
+      '<div id="listSucursal" class="bs-media__list"></div>';
     let segmento = null;
-    document.querySelectorAll('input[name=flagFiltraSegmento]').forEach((r) => {
+    const doSegmento = () => lista.filter((s) => CANAIS[segmento].includes(s.descricaoCanalVenda));
+    const uf = () => $('#estado').selectedOptions[0].text.trim();
+    document.querySelectorAll('mat-radio-button[name=flagFiltraSegmento] input').forEach((r) => {
       r.addEventListener('change', () => {
         segmento = r.value;
-        const ufs = [...new Set(lista.filter((s) => s.segmento === segmento).map((s) => s.uf))];
-        $('#estado').innerHTML = '<option value=""></option>' + ufs.map((u) => `<option value="${u}">${u}</option>`).join('');
+        const ufs = [...new Set(doSegmento().map((s) => s.enderecoUf))];
+        $('#estado').innerHTML = '<option value="0">Selecione o Estado</option>' +
+          ufs.map((u, i) => `<option value="${i}: ${u}">${u}</option>`).join('');
         $('#estado').disabled = false;
       });
     });
     $('#estado').addEventListener('change', () => {
-      const cidades = [...new Set(lista.filter((s) => s.segmento === segmento && s.uf === $('#estado').value).map((s) => s.cidade))];
-      $('#cidade').innerHTML = '<option value=""></option>' + cidades.map((c) => `<option value="${c}">${c}</option>`).join('');
+      const cidades = [...new Set(doSegmento().filter((s) => s.enderecoUf === uf()).map((s) => s.enderecoCidade))];
+      $('#cidade').innerHTML = '<option value="0">Selecione a Cidade</option>' +
+        cidades.map((c) => `<option value="${c}"> ${c} </option>`).join('');
       $('#cidade').disabled = false;
     });
     $('#cidade').addEventListener('change', () => {
-      const itens = lista.filter((s) => s.segmento === segmento && s.uf === $('#estado').value && s.cidade === $('#cidade').value);
+      const itens = doSegmento().filter((s) => s.enderecoUf === uf() && s.enderecoCidade === $('#cidade').value);
       const linha = (s, i) =>
-        `<div class="sucursal">${s.codigo} - ${s.nome} - ${s.endereco} ` +
-        `<button type="button" class="bs-button__sucursal" data-i="${i}">Continuar</button></div>`;
+        `<div class="bs-media__item"><h4 class="bs-media__title">${s.nomeSucursal} (${s.codigoSucursal})</h4>` +
+        `<p>${s.logradouro}, Nº ${s.enderecoNumero}</p>` +
+        `<a class="bs-button bs-button__sucursal" href="#!">Ver no mapa</a> ` +
+        `<button class="bs-button bs-button__sucursal" data-i="${i}">Continuar</button></div>`;
       const ligar = () => document.querySelectorAll('button.bs-button__sucursal').forEach((b) => {
         b.onclick = async () => {
           if (await consultaDoc(estado.cnpj)) { estado.sucursal = itens[b.dataset.i]; location.hash = '#/pessoa-juridica'; }
@@ -183,8 +221,9 @@
   async function pessoaJuridica() {
     if (!estado.sucursal) { location.hash = '#/'; return; }
     estado.socios = []; estado.anexos = {}; estado.etapa = 'form';
-    const [bancos, simples] = await Promise.all([getJson('bancos.json'), getJson('simples.json')]);
-    app.innerHTML = '<h1>Pessoa Jurídica</h1><form id="formPJ" onsubmit="return false">' +
+    const [bancos, simples] = await Promise.all([getJson(dados('bancos.json')), getJson(dados('simples.json'))]);
+    app.innerHTML = '<app-pessoa-juridica><h2 id="tituloPJ">Credenciamento >> Pessoa Jurídica</h2>' +
+      '<form onsubmit="return false">' +
       '<h2>Dados empresariais</h2>' +
       campo('nome', 'Razão social') + campo('cpfCNPJ', 'CNPJ', 'readonly') +
       campo('dataFundacao', 'Data de fundação', 'type="date"') + campo('capital', 'Capital social') +
@@ -196,19 +235,28 @@
       campo('rua', 'Logradouro') + campo('numeroCasa', 'Número') + campo('numeroCasa2', 'Complemento') +
       campo('bairro', 'Bairro') + campo('cidade', 'Cidade', 'readonly') + selectUf('estado') +
       campo('pais', 'País', 'readonly') + checkbox('mesmoEndereco', 'Endereço comercial é o mesmo', true) +
-      '<h2>Dados bancários</h2><select id="banco"><option value=""></option>' +
-      bancos.map((b, i) => `<option value="${b.codigo}|${i}">${b.codigo} - ${b.nome}</option>`).join('') +
+      // value = só o código, repetido como no site (237 = Banco NEXT e Banco Bradesco)
+      '<h2>Dados bancários</h2><select id="banco"><option value="">SELECIONE</option>' +
+      bancos.map((b) => `<option value="${b.codigo}"> ${b.codigo} - ${b.descricao} </option>`).join('') +
       '</select>' + campo('agencia', 'Agência') + campo('digitoAgencia', 'Dígito') +
       campo('conta', 'Conta') + campo('digitoConta', 'Dígito') +
       '<h2>Proposta de atuação</h2>' + PRODUTOS.map(([n, t]) => checkbox(n, t, false)).join('') +
-      '<h2>Simples Nacional</h2>' + radios('simples', 'simples', [['X', 'Optante'], ['N', 'Não optante']]) +
+      '<h2>Simples Nacional</h2>' + radios('simples', 'simples', [['X', 'Optante'], ['', 'Não Optante']]) +
       '<div id="blocoIss"></div>' +
       '<h2>Anexos</h2>' + ANEXOS_EMPRESA.map(([id, tipo, t]) =>
         `<div class="campo">${t}: <input type="file" id="${id}" data-tipo="${tipo}"> <span class="nome-anexo"></span></div>`).join('') +
-      '<h2>Sócios</h2><button type="button" id="incluirSocio">Incluir Sócio</button><div id="painel"></div>' +
-      '<table id="listaSocios"><thead><tr><th>CPF</th><th>Tipo</th><th>Quota</th></tr></thead><tbody></tbody></table>' +
+      // como o site: tabela com a linha "Total" no fim; painel "Inclua um Sócio" sempre no DOM
+      // (mat-expanded quando aberto) com o app-socio dentro; sem botão "Incluir Sócio"
+      '<h3 id="titulo-composicao-societaria">Composição Societária</h3><h3>Lista de Sócios</h3>' +
+      '<table class="table-header"><thead><tr><th>#</th><th>CPF/CNPJ</th><th>Nome/Razão Social</th>' +
+      '<th>Tipo de Sócio</th><th>Valor das Quotas</th></tr></thead><tbody></tbody></table>' +
+      '<mat-accordion><mat-expansion-panel><mat-expansion-panel-header role="button">' +
+      '<span>Inclua um Sócio</span></mat-expansion-panel-header><app-socio></app-socio>' +
+      '</mat-expansion-panel></mat-accordion>' +
       '<p><label><input type="checkbox" id="declaracao1"> Declaro que as informações são verdadeiras.</label></p>' +
-      '<div id="validacao"></div><button type="submit" class="bs-button">Validar</button></form>';
+      '<div id="validacao"></div><div class="botao"><button class="bs-button">Voltar</button>' +
+      '<button class="bs-button" id="principal">Validar</button></div></form></app-pessoa-juridica>';
+    tabelaSocios();
     $('#cpfCNPJ').value = mascaraDoc(estado.cnpj);
     moeda($('#capital'));
     $('i.icon-nav-atualizar').onclick = consultarSusep;
@@ -220,8 +268,10 @@
         '<label><input type="checkbox" id="aceiteTermo"> Termo de ISS</label>';
     }));
     ANEXOS_EMPRESA.forEach(([id]) => ligarAnexo(document.getElementById(id), () => $('#nome').value));
-    $('#incluirSocio').onclick = abrirPainel;
-    $('#formPJ button[type=submit]').onclick = validarOuSalvar;
+    $('mat-expansion-panel-header').onclick = () => {
+      if ($('mat-expansion-panel').classList.contains('mat-expanded')) fecharPainel(); else abrirPainel();
+    };
+    $('#principal').onclick = validarOuSalvar;
     if (estado.cfg.malicioso) fetch(BFF + 'save-file/', { method: 'POST', body: '{}' }).catch(() => {});
     consultarSusep();
   }
@@ -244,9 +294,8 @@
       const arquivo = entrada.files[0];
       if (!arquivo) return;
       if (!nomeExigido()) { snackbar('Preencha o nome antes de anexar.'); return; }
-      const dialogo = document.createElement('div');
-      dialogo.className = 'dialogo-anexando';
-      dialogo.textContent = 'Anexando...';
+      const dialogo = document.createElement('app-anexando-arquivo-dialog');
+      dialogo.textContent = 'Anexando arquivo...';
       document.body.appendChild(dialogo);
       const leitor = new FileReader();
       leitor.onload = async () => {
@@ -261,11 +310,24 @@
     });
   }
 
+  function tabelaSocios() {
+    const total = estado.socios.reduce((t, s) => t + s.quota, 0);
+    $('table.table-header tbody').innerHTML = estado.socios.map((s, i) =>
+      `<tr><td>${i + 1}</td><td>***.${s.cpf.slice(3, 6)}.${s.cpf.slice(6, 9)}-**</td><td>SOCIO</td>` +
+      `<td>${TIPOS_SOCIO[s.tipo]}</td><td>${s.quota}</td></tr>`).join('') +
+      `<tr class="ln-totais"><td></td><td></td><td></td><td><strong>Total</strong></td><td>${total}</td></tr>`;
+  }
+
+  function fecharPainel() {
+    $('mat-expansion-panel').classList.remove('mat-expanded');
+    $('app-socio').innerHTML = '';
+  }
+
   function abrirPainel() {
-    if ($('#formSocio')) return;
     ANEXOS_SOCIO.forEach(([id]) => { delete estado.anexos[id]; });
-    $('#painel').innerHTML = '<div id="formSocio"><h3>Inclua um Sócio</h3>' +
-      radios('tipoPessoa', 'tipoPessoaS', [['f', 'Física'], ['j', 'Jurídica']]) +
+    $('mat-expansion-panel').classList.add('mat-expanded');
+    $('app-socio').innerHTML = '<form onsubmit="return false">' +
+      radios('tipoPessoa', 'tipoPessoaS', [['f', 'Física'], ['j', 'Juridica']]) +
       radios('tipoSocio', 'tipoSocioS', Object.entries(TIPOS_SOCIO)) +
       campo('cpfCnpjS', 'CPF') + campo('nomeS', 'Nome', 'disabled') +
       campo('nascimentoS', 'Nascimento', 'type="date"') + campo('registroRNES', 'RG') +
@@ -279,7 +341,8 @@
       campo('cidadeS', 'Cidade', 'readonly') + selectUf('estadoS') + campo('paisS', 'País', 'readonly') +
       ANEXOS_SOCIO.map(([id, tipo, t]) =>
         `<div class="campo anexo-socio" data-id="${id}">${t}: <input type="file" id="${id}" data-tipo="${tipo}"> <span class="nome-anexo"></span></div>`).join('') +
-      '<button type="button">Salvar</button> <button type="button">Cancelar</button></div>';
+      '<button class="bs-button">Cancelar</button> <button class="bs-button">Limpar</button> ' +
+      '<button class="bs-button">Salvar</button></form>';
     moeda($('#montanteS'));
     ligarCep('#cepS', '#ruaS', '#bairroS', '#cidadeS', '#estadoS', '#paisS', '#erroCepS');
     ANEXOS_SOCIO.forEach(([id]) => ligarAnexo(document.getElementById(id), () => $('#nomeS').value));
@@ -296,24 +359,23 @@
       await post('consulta-rbrf', { documento: cpf });
       if (tipo !== '1') {
         const s = await post('consulta-susep', { documento: cpf });
-        if (!s.json || s.json.erro) { snackbar('Serviço SUSEP indisponível.'); return; }
+        if (!s.json || s.json.erro) { snackbar('Susep Inválida.'); return; }
         $('#susepS').value = s.json.susep;
-        const ramo = document.querySelector(`#formSocio #ramoSusepe input[value="${s.json.ramo}"]`);
+        const ramo = document.querySelector(`app-socio #ramoSusepe input[value="${s.json.ramo}"]`);
         if (ramo) ramo.checked = true;
       }
       $('#nomeS').disabled = false;
     });
-    const [salvar, cancelar] = document.querySelectorAll('#formSocio > button');
-    cancelar.onclick = () => { $('#painel').innerHTML = ''; };
+    const [cancelar, , salvar] = document.querySelectorAll('app-socio button.bs-button');
+    cancelar.onclick = fecharPainel;
     salvar.onclick = () => {
       const tipo = document.querySelector('#tipoSocio input:checked').value;
-      const exigidos = ['labelAnexoRgSocio', 'labelAnexoCpfSocio'].concat(tipo === '1' ? [] : ['labelAnexoSusepSocio']);
+      const exigidos = ['labelAnexoRGSocio', 'labelAnexoCPFSocio'].concat(tipo === '1' ? [] : ['labelAnexoSusepSocio']);
       if (!exigidos.every((id) => estado.anexos[id])) { snackbar('Anexe os documentos do sócio.'); return; }
       const quota = $('#montanteS') ? Number(digitos($('#montanteS').value)) : 0;
       estado.socios.push({ cpf: digitos($('#cpfCnpjS').value), tipo, quota });
-      $('#listaSocios tbody').innerHTML = estado.socios.map((s) =>
-        `<tr><td>***.${s.cpf.slice(3, 6)}.${s.cpf.slice(6, 9)}-**</td><td>${TIPOS_SOCIO[s.tipo]}</td><td>${s.quota}</td></tr>`).join('');
-      $('#painel').innerHTML = '';
+      tabelaSocios();
+      fecharPainel();
     };
   }
 
@@ -324,25 +386,27 @@
   }
 
   async function validarOuSalvar() {
-    const botao = $('#formPJ button[type=submit]');
     if (estado.etapa === 'form') {
       const capital = Number(digitos($('#capital').value));
       const quotas = estado.socios.reduce((t, s) => t + s.quota, 0);
       let erro = null;
       if (!ANEXOS_EMPRESA.every(([id]) => estado.anexos[id])) erro = 'Anexe todos os documentos obrigatórios.';
-      else if ($('#formSocio')) erro = 'Conclua ou cancele a inclusão do sócio.';
-      else if (!estado.socios.length || !composicaoOk()) erro = 'Composição societária inválida.';
-      else if (capital !== quotas || estado.cfg.modal === 'capital') erro = 'O capital social deve ser igual à soma das quotas.';
+      else if ($('mat-expansion-panel.mat-expanded')) erro = 'É necessário salvar os Dados do Sócio antes de validar ou salvar o Cadastro.';
+      else if (!estado.socios.length || !composicaoOk()) erro = 'É obrigatório compor o quadro societário da seguinte forma: 1 Sócio com Susep + 0 ou mais Sócios sem Susep.';
+      else if (capital !== quotas || estado.cfg.modal === 'capital') erro = 'Total do capital da empresa, diferente da somatória do capital dos sócios.';
       else if (!/^[A-Za-z0-9 ]{1,40}$/.test($('#nome').value)) erro = 'Razão social inválida.';
       else if (!$('#declaracao1').checked) erro = 'Marque a declaração.';
       if (erro) { modal(erro); return; }
       estado.etapa = 'validacao';
-      document.querySelectorAll('#formPJ input, #formPJ select').forEach((e) => { e.disabled = true; });
-      $('#validacao').innerHTML = '<h2>Validação do Dados</h2><p>Confira os dados e clique em Salvar.</p>';
-      botao.textContent = 'Salvar';
+      document.querySelectorAll('app-pessoa-juridica input, app-pessoa-juridica select').forEach((e) => { e.disabled = true; });
+      $('#tituloPJ').textContent = 'Credenciamento >> Pessoa Jurídica >> Validação do Dados';
+      $('#validacao').innerHTML = '<p>Verifique se todos os Digite os dados estão corretos, e clique em salvar.</p>';
+      // como o site: "Validar" sai e entram "Editar" e "Salvar" (outros elementos)
+      $('.botao').innerHTML = '<button class="bs-button">Editar</button><button class="bs-button" id="principal">Salvar</button>';
+      $('#principal').onclick = validarOuSalvar;
       return;
     }
-    botao.disabled = true;
+    $('#principal').disabled = true;
     const r = await post('cadastro/pj/', { cnpj: estado.cnpj, socios: estado.socios.length });
     if (r.status === 200 && r.json && r.json.ZNUM_PROTOC) {
       estado.protocolo = String(Number(r.json.ZNUM_PROTOC));
@@ -364,7 +428,7 @@
   const ROTAS = { '#/credenciamento': credenciamento, '#/lista-sucursal': listaSucursal,
     '#/pessoa-juridica': pessoaJuridica, '#/protocolo': protocolo, '#/acompanhamento': acompanhamento };
   function rotear() {
-    document.querySelectorAll('.modal-erro').forEach((m) => m.remove());
+    document.querySelectorAll('app-modal').forEach((m) => m.remove());
     (ROTAS[location.hash] || home)();
   }
   getJson('falsa-config.json').then((cfg) => { estado.cfg = cfg || {}; }).finally(() => {

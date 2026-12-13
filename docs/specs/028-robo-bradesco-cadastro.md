@@ -148,7 +148,7 @@ idempotente. Depois ele acompanha o andamento sem captcha e guarda o protocolo n
       fica marcado (padrão do site): o CRM tem um endereço só. **Print `empresa`**;
    7. preenche banco, proposta de atuação e Simples (com o termo de ISS, se optante).
       **Print `banco_atuacao`**;
-   8. para cada sócio, na ordem do pedido: clica "Incluir Sócio", espera o painel, marca
+   8. para cada sócio, na ordem do pedido: abre o painel "Inclua um Sócio", espera, marca
       Física e o tipo, digita o CPF e dá Tab, espera o fim das consultas (e `#susepS` com 9
       dígitos para tipos 2 e 3), preenche o resto, CEP com a mesma espera do passo 6. **Print
       `socio_<n>`**. Lê os campos para a prévia e clica em **"Cancelar"** do painel (local);
@@ -307,7 +307,7 @@ Seletores do bundle (ids e `formControlName`); a confirmar na tela na calibraç�
 
 | Campo | Origem | Seletor |
 |---|---|---|
-| Tipo de pessoa | fixo "Jurídica" | `mat-radio-button` com texto "Jurídica" |
+| Tipo de pessoa | fixo "Jurídica" | `mat-radio-button[value="j"]` (o rótulo do site é "Juridica"; calibração #293) |
 | CNPJ | pedido `cnpj` | `#cnpj` (digitar, Tab) |
 | Agências como apoio | fixo `sucursal_segmento` | radio `name=flagFiltraSegmento` value `CORPORATE_MERCADO` |
 | Estado / Cidade | fixo `sucursal_uf` / `sucursal_cidade` | `select#estado` / `select#cidade` |
@@ -336,7 +336,7 @@ Seletores do bundle (ids e `formControlName`); a confirmar na tela na calibraç�
 | Dígito da agência | 026 `pedido_dados_bancarios.agencia_digito` (opcional) | `#digitoAgencia` | só bancos 001, 237, 041; sem dígito nesses bancos → `agencia_digito_ausente` |
 | Conta / Dígito | `conta` / `digito` | `#conta` / `#digitoConta` | conta da corretora (o site declara) |
 | Proposta de atuação | pedido `foco` + `proposta_por_foco` | `mat-checkbox` `produtoVida`, `produtoAuto`, `produtoPrevidencia`, `produtoRE`, `produtoSaude`, `produtoDental` | regra 6 |
-| Simples | pedido `simples` | `mat-radio-group#simples` (Optante `X` / Não optante) | |
+| Simples | pedido `simples` | `mat-radio-group#simples` (Optante `X` / Não Optante vazio) | |
 | Alíquota ISS | pedido `aliquota_iss` | `select#alicotaISS` | percentual → código de `simples.json` (percentuais são únicos); sem código → `aliquota_iss_sem_codigo` |
 | Termo de ISS | 026 declaração do Simples | `#aceiteTermo` | só optante |
 | Declaração | aceite com Ciência do Bradesco | `#declaracao1` | |
@@ -355,7 +355,7 @@ Seletores do bundle (ids e `formControlName`); a confirmar na tela na calibraç�
 | Quota | `quota` (não para tipo 3) | `#montanteS` |
 | Telefone fixo / celular / e-mail | `telefone_fixo` / `celular` / `email` | `#telefoneS` / `#celularS` / `#emailS` |
 | Endereço | `cep`, `logradouro`, `numero`, `complemento`, `bairro`, `cidade`, `uf` | `#cepS #ruaS #numeroS #numero2S #bairroS #cidadeS select#estadoS #paisS` |
-| Botões | — | "Incluir Sócio"; no painel "Cancelar" (preparar) e "Salvar" (finalizar) |
+| Botões | — | cabeçalho "Inclua um Sócio" abre o painel; no painel "Cancelar" (preparar) e "Salvar" (finalizar) |
 
 Não usados: `contato_nome`, `multicalculo`, `producao_ano`, `pix_*`, `comprovante_bancario`,
 `nome_fantasia` (o formulário PJ não tem o campo), `retem_inss`, `outra_corretora` e o campo
@@ -705,10 +705,66 @@ implementação ficam aqui. Tudo foi testado só com a página falsa local
   repetidos saem da calibração).
 - **Telas:** prévia do Bradesco reusa a da Suhai (seções + "Sócio n" + anexos). Selo da sondagem
   no par. A coluna na matriz de acompanhamento **não** foi feita (fica para depois).
-- **Suposições que só a calibração confirma:** caminhos dos JSONs (`listaSucursais.json`,
+- **Suposições que só a calibração confirma** (revistas na calibração de 13/12, abaixo): caminhos dos JSONs (`listaSucursais.json`,
   `bancos.json`, `simples.json`) e o formato dos itens; ids dos inputs de anexo
   (`labelAnexoCNPJ`... `labelAnexoRgSocio`, `labelAnexoCpfSocio`, `labelAnexoSusepSocio`);
   `#formSocio`, `#formPJ button[type=submit]`, `#listaSocios`, `.modal-erro`,
   `.dialogo-anexando`; texto da opção do banco (`NNN - Nome`) e da alíquota (percentual);
   resposta de `save-file/` (`zidP8`) e de `cadastro/pj/` (`ZNUM_PROTOC`); texto da tela de
   validação ("Validação do Dados") e do protocolo (`PROTOCOLO - N.`); textos de erro do passo 2.
+
+## Calibração no site real (13/12/2026, #293)
+O canário de produção falhou em 13/12 (`#cnpj`, `Jurídica`, `bundle` e os 3 JSONs). O site foi
+aberto em Chromium headless (4 aberturas, 2 consultas do passo 2 com minutos de intervalo), sem
+clicar em Validar/Salvar, sem anexo e sem abrir o acompanhamento. Os passos 1 e 2 foram vistos na
+tela; lista de sucursais e formulário PJ **não** (ver o último item), e foram conferidos só no
+bundle do site (`main.<hash>.js`, o mesmo hash do mapeamento de 12/12).
+
+- **Bundle e JSONs:** vêm do WCM do portal, com o nome no parâmetro, não no caminho:
+  `.../wcm/connect/cl_institucional_sal/sta_cadastrodigital_prd/cnt_cadastro_digital_prd?SRV=cmpnt&cmpntname=main.<hash>.js&...`.
+  Os JSONs são o mesmo endereço com `cmpntname=assets/dados/<nome>` (sem `subtype`). O canário
+  acha o bundle pelo `cmpntname=main.<hash>.js` e deriva dele os JSONs (`url_do_json`).
+- **Formato dos JSONs:** sucursal com `codigoSucursal`, `nomeSucursal`, `descricaoCanalVenda`
+  (`REDE`, `MERCADO`, `CORPORATE`; o "Não" do site, `CORPORATE_MERCADO`, junta MERCADO e
+  CORPORATE), `enderecoUf`, `enderecoCidade`; banco com `codigo` e `descricao`.
+- **Passo 1:** o rótulo é "Juridica" (sem acento); o robô usa
+  `mat-radio-group#tipoPessoa mat-radio-button[value="j"]`. O `#cnpj` existe com `hidden` até
+  escolher Jurídica (o canário espera `attached`, não visível). "Voltar" é `button` sem atributo
+  `type`, então `form:has(#cnpj) button[type=submit]` é só o "Avançar". Abrir direto
+  `#/credenciamento` funciona.
+- **Passo 2:** Receita e SUSEP responderam em ~1 s. SUSEP fora do ar mostra o mesmo texto da
+  Receita ("Tente novamente mais tarde, falha na autenticação de dados."); "Susep inválida." é o
+  único texto próprio da SUSEP.
+- **Passo 3:** a tela **não** mostra o `ZMSG_RETORNO` da API. "já possui cadastro" vira "Foi
+  localizado cadastro na CIA para o CPF/CNPJ. Favor entrar em contato..." (frase do robô:
+  `localizado cadastro na cia`); "em andamento" vira "Foi localizado cadastro em andamento na
+  Cia..." (frase `cadastro em andamento`, igual). Visto na tela com a corretora de teste.
+- **Trava de rede:** o portal faz POST de telemetria a cada página (Dynatrace, goadopt, Google).
+  POST para host que não é do site nem do BFF passa a ser abortado em silêncio (antes virava
+  `trava_rede` e pararia toda execução real). `save-file/`, `cadastro/` e os proibidos continuam
+  barrados em qualquer host; POST não listado no host do site/BFF continua `trava_rede`.
+- **Lista de sucursais (do bundle):** radios `mat-radio-button[name=flagFiltraSegmento]` (o input
+  leva o nome do grupo; o robô clica no `mat-radio-button`); `select#estado` usa `[ngValue]` (o
+  `value` da opção é do Angular, "N: ES"), então UF e cidade são escolhidas pelo texto da opção;
+  itens `#listSucursal .bs-media__item` com "Ver no mapa" (`a.bs-button__sucursal`) e
+  "Continuar" (`button.bs-button__sucursal`).
+- **Formulário PJ (do bundle):** não existe `#formPJ`, `#formSocio`, `#listaSocios`,
+  `.modal-erro` nem `.dialogo-anexando`. "Validar" e depois "Salvar" são `button.bs-button` de
+  `app-pessoa-juridica` (fora do `app-socio`, que tem outro "Salvar"), trocados por outro
+  elemento na tela de validação (com "Editar"). O sócio abre pelo cabeçalho "Inclua um Sócio"
+  (`mat-expansion-panel-header`; não há botão "Incluir Sócio"); o painel fica sempre no DOM e
+  aberto tem `mat-expanded`. Lista de sócios: `table.table-header`, com a última linha
+  `tr.ln-totais` ("Total"). Modal: `app-modal .bs-alert`. Anexando: `app-anexando-arquivo-dialog`.
+  Anexos do sócio: `labelAnexoRGSocio`, `labelAnexoCPFSocio`, `labelAnexoSusepSocio`
+  (`labelAnexoCNPJSocio` e `labelAnexoFoto3x4Socio` existem, não usados). Simples: valores `X`
+  ("Optante") e vazio ("Não Optante"); os radios são escolhidos pelo `value` do
+  `mat-radio-button`.
+- **Banco:** a opção do `select#banco` tem `value` = código, repetido em 7 códigos (237 = "Banco
+  NEXT" e "Banco Bradesco"); o robô escolhe pelo índice da opção com o nome da config.
+- **Página falsa** atualizada para tudo acima (bundle e JSONs pelo `cmpntname`, componentes,
+  textos e chaves do site).
+- **Ainda não visto na tela:** lista de sucursais, formulário PJ, painel do sócio, máscaras,
+  modal, anexos, tela de validação e protocolo. A corretora de teste já tem cadastro no Bradesco:
+  o passo 3 para em `ja_cadastrado` (a sondagem confirma o estado "já cadastrado"). O pedido de
+  teste também não tem par Bradesco, data de fundação, capital social nem sócios. Para ver o
+  formulário é preciso uma corretora sem cadastro no Bradesco (calibração, regra 1).
