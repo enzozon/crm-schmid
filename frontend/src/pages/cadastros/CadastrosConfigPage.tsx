@@ -15,7 +15,7 @@ import { alterarEnvioReal, listarConfig, salvarConfig, type ConfigSeguradora } f
 import { SEGURADORAS_DISPONIVEIS } from './modelosSeguradoras';
 
 // interruptor do envio real na tela: Excelsior (017j) e Suhai (027)
-const ROBOS_COM_ENVIO_REAL: ReadonlySet<string> = new Set(['excelsior', 'suhai']);
+const ROBOS_COM_ENVIO_REAL: ReadonlySet<string> = new Set(['excelsior', 'suhai', 'bradesco']);
 
 interface Requisitos {
   campos: string[];

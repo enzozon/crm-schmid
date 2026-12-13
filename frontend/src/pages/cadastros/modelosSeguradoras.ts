@@ -60,11 +60,34 @@ const MODELO_PADRAO: Omit<ModeloConfigSeguradora, 'codigo' | 'nome'> = {
  */
 const VALORES_FIXOS: Record<string, Record<string, unknown>> = {
   suhai: { como_conheceu: 'Assessoria', assessoria_nome: '', assessoria_email: '' },
+  // spec 028: sucursal 617 para todas as corretoras; proposta de atuação pelo foco do pedido
+  bradesco: {
+    sucursal_codigo: '617',
+    sucursal_nome: 'VITORIA MERCADO',
+    sucursal_segmento: 'CORPORATE_MERCADO',
+    sucursal_uf: 'ES',
+    sucursal_cidade: 'VITORIA',
+    proposta_por_foco: {
+      'Automóvel Individual': ['produtoAuto'],
+      'Automóvel Frota': ['produtoAuto'],
+      Residencial: ['produtoRE'],
+      'Empresarial (abaixo de R$30MM de IS)': ['produtoRE'],
+      'Empresarial (acima de R$30MM de IS)': ['produtoRE'],
+      'RD Máquinas e Equipamentos': ['produtoRE'],
+      'Saúde e benefícios': ['produtoSaude', 'produtoDental', 'produtoVida'],
+      Garantia: [],
+      Consórcio: [],
+    },
+    bancos_duplicados: { '237': 'Banco Bradesco' },
+    sondagem_hora: '10:00',
+    sondagem_max_dia: 30,
+    sondagem_conclui_sozinha: false,
+  },
 };
 
 /**
- * Todas as seguradoras da tabela `seguradoras` (#232), na ordem dela. Excelsior, MAPFRE e Suhai
- * têm robô; as outras ficam com disparo automático e envio real desligados e a equipe cadastra à mão.
+ * Todas as seguradoras da tabela `seguradoras` (#232), na ordem dela. Excelsior, MAPFRE, Suhai e
+ * Bradesco têm robô; as outras ficam com disparo automático e envio real desligados e a equipe cadastra à mão.
  */
 export const SEGURADORAS_DISPONIVEIS: readonly ModeloConfigSeguradora[] =
   Object.entries(SEGURADORA_MARCA).map(([codigo, { nome }]) => ({

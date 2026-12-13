@@ -4139,7 +4139,8 @@
                     "bradesco",
                     "backup",
                     "mapfre",
-                    "suhai"
+                    "suhai",
+                    "bradesco_cadastro"
                   ],
                   "type": "string"
                 },
@@ -4410,7 +4411,7 @@
             "required": true,
             "schema": {
               "type": "integer",
-              "maximum": 10,
+              "maximum": 20,
               "minimum": 1,
               "title": "N"
             }
@@ -11513,7 +11514,8 @@
               "bradesco",
               "backup",
               "mapfre",
-              "suhai"
+              "suhai",
+              "bradesco_cadastro"
             ],
             "title": "Robo"
           },
@@ -15727,7 +15729,8 @@
               "bradesco",
               "backup",
               "mapfre",
-              "suhai"
+              "suhai",
+              "bradesco_cadastro"
             ],
             "title": "Robo"
           },
@@ -16833,7 +16836,8 @@
               "bradesco",
               "backup",
               "mapfre",
-              "suhai"
+              "suhai",
+              "bradesco_cadastro"
             ],
             "title": "Robo"
           },
@@ -20818,7 +20822,8 @@
               "bradesco",
               "backup",
               "mapfre",
-              "suhai"
+              "suhai",
+              "bradesco_cadastro"
             ],
             "title": "Robo"
           },
@@ -21155,6 +21160,36 @@
             "type": "string",
             "format": "date-time",
             "title": "Atualizado Em"
+          },
+          "sondagem_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sondagem Em",
+            "description": "Bradesco (spec 028): \u00faltima sondagem do cadastro no site"
+          },
+          "sondagem_resultado": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "em_andamento",
+                  "ja_cadastrado",
+                  "livre",
+                  "falhou"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sondagem Resultado"
           }
         },
         "type": "object",
@@ -21264,6 +21299,36 @@
             "type": "string",
             "format": "date-time",
             "title": "Atualizado Em"
+          },
+          "sondagem_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sondagem Em",
+            "description": "Bradesco (spec 028): \u00faltima sondagem do cadastro no site"
+          },
+          "sondagem_resultado": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "em_andamento",
+                  "ja_cadastrado",
+                  "livre",
+                  "falhou"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sondagem Resultado"
           },
           "motivo_recusa": {
             "anyOf": [
