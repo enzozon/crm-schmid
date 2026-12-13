@@ -1149,3 +1149,42 @@ def test_envio_manual_com_robo_so_com_envio_real_desligado(
     assert erro_chamar(app_engine, cad.gestor, MUDAR, p=par, s="enviado", o="à mão") == "22023"
     envio_real(False)
     chamar(app_engine, cad.adm, MUDAR, p=par, s="enviado", o="cadastrado à mão")
+
+
+@pytest.mark.parametrize("seguradora", ["excelsior", "mapfre", "suhai"])
+def test_envio_manual_depois_da_revisao_manual_do_robo(
+    owner_engine: Engine, app_engine: Engine, publico_engine: Engine, cad: Cad, seguradora: str
+) -> None:
+    """Spec 027, regra 10.8: com o envio real ligado, o manual vale se o robô parou em revisão."""
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO seguradora_config (tenant_id, seguradora, requisitos,"
+                " envio_real_ativo) VALUES (:t, :s, '{}', true)"
+                " ON CONFLICT (tenant_id, seguradora) DO UPDATE SET envio_real_ativo = true"
+            ),
+            {"t": cad.tenant, "s": seguradora},
+        )
+    criar(publico_engine, dados(seguradoras=(seguradora,)))
+    par = par_de(owner_engine, seguradora)
+    for para in ("em_analise", "pronto_para_envio"):
+        chamar(app_engine, cad.gestor, MUDAR, p=par, s=para, o=None)
+
+    def execucao(situacao: str) -> None:
+        with owner_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO robo_execucoes (tenant_id, par_id, situacao, motivo, concluido_em)"
+                    " VALUES (:t, :p, :s, 'tela', now())"
+                ),
+                {"t": cad.tenant, "p": par, "s": situacao},
+            )
+
+    # sem execução, ou com a última sem revisão manual: o envio é do robô
+    assert erro_chamar(app_engine, cad.gestor, MUDAR, p=par, s="enviado", o="à mão") == "22023"
+    execucao("revisao_manual")
+    execucao("bloqueado")
+    assert erro_chamar(app_engine, cad.gestor, MUDAR, p=par, s="enviado", o="à mão") == "22023"
+    execucao("revisao_manual")
+    assert erro_chamar(app_engine, cad.gestor, MUDAR, p=par, s="enviado", o=" ") == "22023"
+    chamar(app_engine, cad.adm, MUDAR, p=par, s="enviado", o="cadastrado à mão pela prévia")
