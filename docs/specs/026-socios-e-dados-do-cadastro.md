@@ -266,3 +266,15 @@ completos não cabem em 8 KB.
   o portal avisa que o Bradesco pede.
 - **Schema `SocioCompleto`** na leitura auditada do CRM, para não mudar o nome do `Socio` da
   consulta de CNPJ no OpenAPI.
+- **Revisão da PR #290:**
+  - O complemento é opcional no `POST /publico/pedidos`, porque o portal (Pages) e a API sobem
+    separados. Um corpo sem nenhuma das chaves cria o pedido com `faltam_dados`, e o link
+    "completar" pede os dados depois. Um corpo com só parte das chaves é recusado com 422. Uma
+    chave desconhecida continua sendo recusada.
+  - Data de fundação, capital e fantasia do pedido vêm só do cache da consulta da etapa 1. O
+    envio não faz consulta externa nova; sem cache, os campos ficam nulos.
+  - O expurgo dos sócios apaga também os documentos `socio_*` dos pedidos-alvo (banco e disco).
+    Ele marca `socios_expurgados_em`, e esse pedido não aceita completar de novo: o link
+    responde 422 `expurgado`.
+  - No CRM, o `PUT .../complemento` sem a chave de data de fundação, capital ou fantasia não
+    muda o valor gravado.

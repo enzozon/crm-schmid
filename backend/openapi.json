@@ -22137,16 +22137,30 @@
       "PedidoEntrada": {
         "properties": {
           "socios": {
-            "items": {
-              "$ref": "#/components/schemas/SocioEntrada"
-            },
-            "type": "array",
-            "maxItems": 10,
-            "minItems": 1,
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SocioEntrada"
+                },
+                "type": "array",
+                "maxItems": 10,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Socios"
           },
           "retem_inss": {
-            "type": "boolean",
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Retem Inss"
           },
           "retem_inss_seguradora": {
@@ -22174,7 +22188,14 @@
             "title": "Retem Inss Cnpj"
           },
           "outra_corretora": {
-            "type": "boolean",
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Outra Corretora"
           },
           "outras_corretoras_cnpj": {
@@ -22446,9 +22467,6 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "socios",
-          "retem_inss",
-          "outra_corretora",
           "cnpj",
           "razao_social",
           "seguradoras",

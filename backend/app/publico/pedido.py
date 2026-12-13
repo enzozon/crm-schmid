@@ -112,7 +112,15 @@ def _digitos(valor: str | None) -> str:
 def campo_complemento(
     c: Complemento, *, cnpj: str | None = None, capital: float | None = None
 ) -> str | None:
-    """Primeiro campo inválido das regras 3 a 5 da spec 026 (só o nome); None = ok."""
+    """Primeiro campo inválido das regras 3 a 5 da spec 026 (só o nome); None = ok.
+    No pedido do portal o complemento pode faltar inteiro (portal antigo): aí não há o que
+    conferir; veio uma parte, o resto é obrigatório."""
+    partes = {"socios": c.socios, "retem_inss": c.retem_inss, "outra_corretora": c.outra_corretora}
+    if all(v is None for v in partes.values()):
+        return None
+    for nome, valor in partes.items():
+        if valor is None:
+            return nome
     if c.retem_inss and not (c.retem_inss_seguradora or "").strip():
         return "retem_inss_seguradora"
     if c.retem_inss and not cnpj_valido(c.retem_inss_cnpj or ""):
@@ -155,7 +163,16 @@ def campo_complemento(
     return None
 
 
+# Chaves do complemento: no pedido, as que vierem nulas não vão ao banco (portal antigo).
+CHAVES_COMPLEMENTO = frozenset(Complemento.model_fields)
+
+
 class PedidoEntrada(Complemento):
+    # spec 026: opcional aqui porque o portal (Pages) e a API sobem separados; sem sócios o
+    # pedido fica com faltam_dados e o link "completar" pede depois
+    socios: Annotated[list[SocioEntrada], Field(min_length=1, max_length=10)] | None = None  # type: ignore[assignment]
+    retem_inss: bool | None = None  # type: ignore[assignment]
+    outra_corretora: bool | None = None  # type: ignore[assignment]
     cnpj: Annotated[str, StringConstraints(pattern=r"^\d{14}$")]
     razao_social: Annotated[str, StringConstraints(min_length=1, max_length=200)]
     susep: Texto | None = None

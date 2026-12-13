@@ -491,10 +491,10 @@ def consultar(cnpj: str) -> CnpjSaida | None:
 
 
 def receita_do_pedido(cnpj: str) -> CnpjSaida | None:
-    """Spec 026: data de abertura, capital e fantasia do pedido, da mesma consulta do portal
-    (o cache de 24 h da etapa 1). Falha, sem vaga ou sem dado = None (o pedido segue)."""
-    try:
-        saida = consultar(cnpj)
-    except Exception:  # sem log: a exceção pode trazer o CNPJ
+    """Spec 026: data de abertura, capital e fantasia do pedido, só do cache da consulta da
+    etapa 1 (o envio não faz consulta externa nova). Fora do cache ou sem dado = None."""
+    with _lock:
+        entrada = _cache.get(cnpj)
+    if entrada is None or entrada[0] <= time.monotonic() or entrada[1].receita != "ok":
         return None
-    return saida if saida is not None and saida.receita == "ok" else None
+    return entrada[1]

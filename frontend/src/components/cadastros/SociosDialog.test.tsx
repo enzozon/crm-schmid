@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Pedido, Socio } from '../../pages/cadastros/api';
-import { SociosDialog } from './SociosDialog';
+import { SociosDialog, valorBR } from './SociosDialog';
 
 // Só dados fictícios (CPF gerado, e-mail @exemplo.com).
 const PEDIDO_ID = 'aaaaaaaa-0000-4000-8000-000000000001';
@@ -130,5 +130,40 @@ describe('SociosDialog (spec 026)', () => {
     const alerta = await screen.findByRole('alert');
     expect(alerta).toHaveTextContent('Sócio 1 — CPF');
     expect(alerta).not.toHaveTextContent('00145678903');
+  });
+
+  it('lê valores em reais no formato brasileiro e recusa o que não é número', async () => {
+    expect(valorBR('50.000,00')).toBe(50000);
+    expect(valorBR('R$ 1.234,5')).toBe(1234.5);
+    expect(valorBR('1.000')).toBe(1000);
+    expect(valorBR('10000.00')).toBe(10000);
+    expect(valorBR('')).toBeNull();
+    expect(valorBR('abc')).toBeNaN();
+    expect(valorBR('1,2,3')).toBeNaN();
+
+    const chamadas = mockApi();
+    render(<SociosDialog pedido={PEDIDO} onClose={vi.fn()} onRecarregar={vi.fn()} onUnauthorized={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Ver sócios e registrar leitura' }));
+    await screen.findByDisplayValue('00145678903');
+    // formato BR no capital e na quota: vai como número, não como null
+    fireEvent.change(screen.getByLabelText('Capital social (R$)'), { target: { value: '50.000,00' } });
+    fireEvent.change(screen.getByDisplayValue('10000.00'), { target: { value: '50.000,00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(chamadas.some((c) => c.method === 'PUT')).toBe(true));
+    expect(chamadas.find((c) => c.method === 'PUT')?.body).toMatchObject({
+      capital_social: 50000,
+      socios: [{ quota: 50000 }],
+    });
+  });
+
+  it('capital ilegível não é enviado (nunca apaga o capital por erro de leitura)', async () => {
+    const chamadas = mockApi();
+    render(<SociosDialog pedido={PEDIDO} onClose={vi.fn()} onRecarregar={vi.fn()} onUnauthorized={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Ver sócios e registrar leitura' }));
+    await screen.findByDisplayValue('00145678903');
+    fireEvent.change(screen.getByLabelText('Capital social (R$)'), { target: { value: '50 mil' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Capital social');
+    expect(chamadas.some((c) => c.method === 'PUT')).toBe(false);
   });
 });

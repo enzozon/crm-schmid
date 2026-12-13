@@ -157,8 +157,9 @@ def editar_complemento(id: UUID, dados: s.EditarComplemento, db: DbDep) -> s.Ped
     """Spec 026: substitui sócios e perguntas e corrige os dados da Receita."""
     if campo := campo_complemento(dados, capital=dados.capital_social):
         raise HTTPException(422, detail={"campo": campo})
+    # chave ausente não muda (data de fundação, capital e fantasia ficam como estão)
     return _editar(
-        db, "cadastro_editar_complemento", id, dados.model_dump(mode="json", exclude_unset=False)
+        db, "cadastro_editar_complemento", id, dados.model_dump(mode="json", exclude_unset=True)
     )
 
 
