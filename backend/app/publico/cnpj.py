@@ -488,3 +488,13 @@ def consultar(cnpj: str) -> CnpjSaida | None:
             if len(_cache) > LIMITE_CACHE:
                 _cache.popitem(last=False)
     return saida
+
+
+def receita_do_pedido(cnpj: str) -> CnpjSaida | None:
+    """Spec 026: data de abertura, capital e fantasia do pedido, só do cache da consulta da
+    etapa 1 (o envio não faz consulta externa nova). Fora do cache ou sem dado = None."""
+    with _lock:
+        entrada = _cache.get(cnpj)
+    if entrada is None or entrada[0] <= time.monotonic() or entrada[1].receita != "ok":
+        return None
+    return entrada[1]

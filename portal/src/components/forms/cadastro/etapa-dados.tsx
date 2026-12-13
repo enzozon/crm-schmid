@@ -1,6 +1,6 @@
 "use client";
 
-import { useContext, type RefObject } from "react";
+import { useContext, type ReactNode, type RefObject } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -176,6 +176,8 @@ export interface EtapaDadosProps {
   aoMudarIss: (valor: string) => void;
   aoVoltar: () => void;
   aoAvancar: () => void;
+  /** spec 026: sócios e perguntas novas, antes dos botões */
+  extra?: ReactNode;
 }
 
 export function EtapaDados({
@@ -205,6 +207,7 @@ export function EtapaDados({
   aoMudarIss,
   aoVoltar,
   aoAvancar,
+  extra,
 }: EtapaDadosProps) {
   const errors = useContext(ErrorsContext);
   const receitaCompleta = enderecoReceitaCompleto(enderecoReceita);
@@ -552,6 +555,8 @@ export function EtapaDados({
           )}
         </fieldset>
       </div>
+
+      {extra}
 
       <div className="flex flex-col-reverse gap-3 border-t border-linha pt-6 sm:flex-row sm:items-center sm:justify-between">
         <Button type="button" variant="outline" onClick={aoVoltar} className="w-full sm:w-auto">

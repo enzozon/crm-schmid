@@ -41,6 +41,7 @@ const PEDIDO = {
   pares: [],
   aceite: null,
   documentos: [],
+  outras_corretoras_cnpj: [],
 } satisfies Pedido;
 
 function json(body: unknown, status = 200): Response {
@@ -143,6 +144,7 @@ describe('EditarPedidoDialog', () => {
     fireEvent.change(screen.getByLabelText('Agência'), { target: { value: '1234' } });
     fireEvent.change(screen.getByLabelText('Conta'), { target: { value: '98765' } });
     fireEvent.change(screen.getByLabelText('Dígito'), { target: { value: '0' } });
+    fireEvent.change(screen.getByLabelText('Dígito da agência'), { target: { value: 'x' } });
     fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(chamadas.some((c) => c.method === 'PATCH')).toBe(false);
@@ -151,6 +153,7 @@ describe('EditarPedidoDialog', () => {
       agencia: '1234',
       conta: '98765',
       digito: '0',
+      agencia_digito: 'x',
     });
   });
 

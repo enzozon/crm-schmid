@@ -11,6 +11,7 @@ import {
   MudarStatusDialog,
 } from '../../components/cadastros/dialogos';
 import { EditarPedidoDialog } from '../../components/cadastros/EditarPedidoDialog';
+import { SociosDialog, TIPO_SOCIO } from '../../components/cadastros/SociosDialog';
 import {
   DuplicadoBadge,
   STATUS_LABEL,
@@ -23,7 +24,27 @@ import { formatarCep, formatarCnpj, formatarData, formatarDataHora } from '../..
 import { obterMarcaSeguradora } from '../../utils/seguradoras';
 import { ConferenciaIA } from './ConferenciaIA';
 import { RoboExcelsior } from './RoboExcelsior';
-import { baixarDocumento, obterPedido, type Documento, type ParDetalhado, type Pedido } from './api';
+import {
+  baixarDocumento,
+  obterPedido,
+  type Documento,
+  type ParDetalhado,
+  type Pedido,
+  type SocioResumo,
+} from './api';
+
+// Spec 026: nomes dos documentos novos (os antigos seguem pelo código do tipo).
+const NOME_DOC: Record<string, string> = {
+  declaracao_simples: 'Declaração do Simples',
+  declaracao_isencoes: 'Declaração de isenções',
+  socio_rg: 'RG',
+  socio_cpf: 'CPF',
+  socio_susep: 'Habilitação SUSEP',
+};
+
+function simNao(valor: boolean | null | undefined): string {
+  return valor === null || valor === undefined ? '—' : valor ? 'Sim' : 'Não';
+}
 
 const ORIGEM_HIST: Record<string, string> = {
   interno: 'equipe',
@@ -70,7 +91,7 @@ function texto(valor: string | null | undefined): string {
 
 type Dialogo =
   | { tipo: 'status' | 'aviso'; parId: string }
-  | { tipo: 'bancarios' | 'editar' }
+  | { tipo: 'bancarios' | 'editar' | 'socios' }
   | null;
 
 export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
@@ -272,9 +293,43 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
                   <p className="surface-card-desc">Sem aceite registrado.</p>
                 )}
               </section>
+              <section className="surface-card" aria-labelledby="sec-socios">
+                <h2 id="sec-socios" className="surface-card-title">Sócios</h2>
+                {pedido.socios && pedido.socios.length > 0 ? (
+                  <ul className="cad-docs" aria-label="Sócios do pedido">
+                    {pedido.socios.map((s) => (
+                      <li key={s.id}>
+                        <span>
+                          {s.nome}
+                          <span className="cad-sub">
+                            {' '}
+                            · {TIPO_SOCIO[s.tipo]}
+                            {s.susep ? ` · SUSEP ${s.susep}` : ''} ·{' '}
+                            {numero(s.quota, (n) => MOEDA_BR.format(n))}
+                          </span>
+                        </span>
+                        {s.responsavel ? <span className="badge badge-success">Responsável</span> : null}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="surface-card-desc">
+                    Sem sócios informados (pedido de antes da spec 026: o link completar pede os dados).
+                  </p>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setDialogo({ tipo: 'socios' })}
+                >
+                  {IconShield}
+                  <span>Ver e editar sócios</span>
+                </button>
+              </section>
               <DocumentosPedido
                 key={pedido.id}
                 documentos={pedido.documentos ?? []}
+                socios={pedido.socios ?? []}
                 onUnauthorized={handleUnauthorized}
               />
             </>
@@ -329,6 +384,25 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
                 {numero(pedido.aliquota_iss, (n) => `${PERCENTUAL_BR.format(n)}\u00a0%`)}
               </Campo>
               <Campo rotulo="Inscrição municipal">{texto(pedido.inscricao_municipal)}</Campo>
+              <Campo rotulo="Nome fantasia">{texto(pedido.nome_fantasia)}</Campo>
+              <Campo rotulo="Data de fundação">
+                {pedido.data_fundacao ? formatarData(pedido.data_fundacao) : '—'}
+              </Campo>
+              <Campo rotulo="Capital social">
+                {numero(pedido.capital_social ?? null, (n) => MOEDA_BR.format(n))}
+              </Campo>
+              <Campo rotulo="Seguradora retém INSS">
+                {pedido.retem_inss
+                  ? `Sim · ${texto(pedido.retem_inss_seguradora)}${
+                      pedido.retem_inss_cnpj ? ` · ${formatarCnpj(pedido.retem_inss_cnpj)}` : ''
+                    }`
+                  : simNao(pedido.retem_inss)}
+              </Campo>
+              <Campo rotulo="Outra corretora">
+                {pedido.outra_corretora
+                  ? `Sim · ${pedido.outras_corretoras_cnpj.map(formatarCnpj).join(', ')}`
+                  : simNao(pedido.outra_corretora)}
+              </Campo>
             </dl>
           </section>
 
@@ -362,6 +436,14 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
           onUnauthorized={handleUnauthorized}
         />
       ) : null}
+      {dialogo?.tipo === 'socios' ? (
+        <SociosDialog
+          pedido={pedido}
+          onClose={() => setDialogo(null)}
+          onRecarregar={recarregar}
+          onUnauthorized={handleUnauthorized}
+        />
+      ) : null}
       {dialogo?.tipo === 'bancarios' ? (
         <BancariosDialog
           pedidoId={pedido.id}
@@ -375,11 +457,14 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
 
 function DocumentosPedido({
   documentos,
+  socios,
   onUnauthorized,
 }: {
   documentos: Documento[];
+  socios: SocioResumo[];
   onUnauthorized: () => void;
 }) {
+  const nomeSocio = new Map(socios.map((s) => [s.id, s.nome]));
   const [baixandoId, setBaixandoId] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
 
@@ -420,7 +505,8 @@ function DocumentosPedido({
           {documentos.map((doc) => (
             <li key={doc.id}>
               <span>
-                {doc.tipo}
+                {NOME_DOC[doc.tipo] ?? doc.tipo}
+                {doc.socio_id ? ` de ${nomeSocio.get(doc.socio_id) ?? 'sócio'}` : ''}
                 <span className="cad-sub">
                   {' '}
                   · {tamanho(doc.tamanho)} · {formatarData(doc.criado_em)}

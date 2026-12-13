@@ -1443,6 +1443,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cadastros/pedidos/{id}/socios": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ler Socios
+         * @description Spec 026: sócios completos para o diálogo de edição; cada leitura vai à auditoria.
+         */
+        get: operations["ler_socios_cadastros_pedidos__id__socios_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cadastros/pedidos/{id}/complemento": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Editar Complemento
+         * @description Spec 026: substitui sócios e perguntas e corrige os dados da Receita.
+         */
+        put: operations["editar_complemento_cadastros_pedidos__id__complemento_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/cadastros/pedidos/{id}/bancarios/mascarados": {
         parameters: {
             query?: never;
@@ -2500,6 +2540,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/publico/completar/dados": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Completar Dados
+         * @description Spec 026, regra 7: sócios e perguntas novas de pedido antigo, uma vez só (depois, só
+         *     a equipe corrige: 422 ja_preenchido). A soma das quotas o banco confere com o capital.
+         */
+        post: operations["completar_dados_publico_completar_dados_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/publico/documentos": {
         parameters: {
             query?: never;
@@ -2932,6 +2993,8 @@ export interface components {
             conta: string;
             /** Digito */
             digito: string;
+            /** Agencia Digito */
+            agencia_digito?: string | null;
         };
         /** Bancarios */
         Bancarios: {
@@ -2947,6 +3010,8 @@ export interface components {
             pix_tipo: string | null;
             /** Pix Chave */
             pix_chave: string | null;
+            /** Agencia Digito */
+            agencia_digito?: string | null;
         };
         /** Banco */
         Banco: {
@@ -3438,6 +3503,26 @@ export interface components {
              */
             competencia: string;
         };
+        /** CompletarDados */
+        CompletarDados: {
+            /** Socios */
+            socios: components["schemas"]["SocioEntrada"][];
+            /** Retem Inss */
+            retem_inss: boolean;
+            /** Retem Inss Seguradora */
+            retem_inss_seguradora?: string | null;
+            /** Retem Inss Cnpj */
+            retem_inss_cnpj?: string | null;
+            /** Outra Corretora */
+            outra_corretora: boolean;
+            /**
+             * Outras Corretoras Cnpj
+             * @default []
+             */
+            outras_corretoras_cnpj: string[];
+            /** Token */
+            token: string;
+        };
         /** CompletarEntrada */
         CompletarEntrada: {
             /** Token */
@@ -3453,13 +3538,20 @@ export interface components {
         };
         /**
          * CompletarValido
-         * @description Validade do link e documentos exigidos pelo pedido (regra 5).
+         * @description Validade do link e documentos exigidos pelo pedido (regra 5). Dos sócios, só a
+         *     contagem (spec 026): `faltam_dados` = pedido antigo, o link pede as perguntas novas.
          */
         CompletarValido: {
             /** Expira Em */
             expira_em: string;
             /** Documentos */
             documentos: components["schemas"]["DocumentoExigido"][];
+            /** Socios */
+            socios: number;
+            /** Faltam Dados */
+            faltam_dados: boolean;
+            /** Socios Susep */
+            socios_susep: number[];
         };
         /** Config */
         Config: {
@@ -4407,6 +4499,8 @@ export interface components {
              * Format: date-time
              */
             criado_em: string;
+            /** Socio Id */
+            socio_id?: string | null;
         };
         /** DocumentoEnviado */
         DocumentoEnviado: {
@@ -4457,6 +4551,33 @@ export interface components {
             p90_horas: number | null;
             /** Seguradora */
             seguradora: string;
+        };
+        /**
+         * EditarComplemento
+         * @description Spec 026: a equipe substitui sócios e perguntas e corrige os dados da Receita.
+         */
+        EditarComplemento: {
+            /** Socios */
+            socios: components["schemas"]["SocioEditado"][];
+            /** Retem Inss */
+            retem_inss: boolean;
+            /** Retem Inss Seguradora */
+            retem_inss_seguradora?: string | null;
+            /** Retem Inss Cnpj */
+            retem_inss_cnpj?: string | null;
+            /** Outra Corretora */
+            outra_corretora: boolean;
+            /**
+             * Outras Corretoras Cnpj
+             * @default []
+             */
+            outras_corretoras_cnpj: string[];
+            /** Data Fundacao */
+            data_fundacao?: string | null;
+            /** Capital Social */
+            capital_social?: number | null;
+            /** Nome Fantasia */
+            nome_fantasia?: string | null;
         };
         /**
          * EditarPedido
@@ -6258,11 +6379,32 @@ export interface components {
              * Format: date-time
              */
             criado_em: string;
+            /** Data Fundacao */
+            data_fundacao?: string | null;
+            /** Capital Social */
+            capital_social?: string | null;
+            /** Nome Fantasia */
+            nome_fantasia?: string | null;
+            /** Retem Inss */
+            retem_inss?: boolean | null;
+            /** Retem Inss Seguradora */
+            retem_inss_seguradora?: string | null;
+            /** Retem Inss Cnpj */
+            retem_inss_cnpj?: string | null;
+            /** Outra Corretora */
+            outra_corretora?: boolean | null;
+            /**
+             * Outras Corretoras Cnpj
+             * @default []
+             */
+            outras_corretoras_cnpj: string[];
             /** Pares */
             pares: components["schemas"]["ParDetalhado"][];
             aceite: components["schemas"]["Aceite-Output"] | null;
             /** Documentos */
             documentos: components["schemas"]["Documento"][] | null;
+            /** Socios */
+            socios?: components["schemas"]["SocioResumo"][] | null;
         };
         /**
          * PedidoCriado
@@ -6284,6 +6426,21 @@ export interface components {
         };
         /** PedidoEntrada */
         PedidoEntrada: {
+            /** Socios */
+            socios?: components["schemas"]["SocioEntrada"][] | null;
+            /** Retem Inss */
+            retem_inss?: boolean | null;
+            /** Retem Inss Seguradora */
+            retem_inss_seguradora?: string | null;
+            /** Retem Inss Cnpj */
+            retem_inss_cnpj?: string | null;
+            /** Outra Corretora */
+            outra_corretora?: boolean | null;
+            /**
+             * Outras Corretoras Cnpj
+             * @default []
+             */
+            outras_corretoras_cnpj: string[];
             /** Cnpj */
             cnpj: string;
             /** Razao Social */
@@ -7103,6 +7260,209 @@ export interface components {
         Socio: {
             /** Qualificacao */
             qualificacao: string | null;
+        };
+        /**
+         * SocioCompleto
+         * @description Leitura completa, só por cadastro_ler_socios (auditada).
+         */
+        SocioCompleto: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Ordem */
+            ordem: number;
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "sem_susep" | "com_susep" | "responsavel_tecnico";
+            /** Responsavel */
+            responsavel: boolean;
+            /** Nome */
+            nome: string;
+            /** Quota */
+            quota: string;
+            /** Susep */
+            susep: string | null;
+            /** Cpf */
+            cpf: string;
+            /**
+             * Nascimento
+             * Format: date
+             */
+            nascimento: string;
+            /** Rg */
+            rg: string;
+            /** Rg Orgao */
+            rg_orgao: string;
+            /** Rg Uf */
+            rg_uf: string;
+            /**
+             * Rg Emissao
+             * Format: date
+             */
+            rg_emissao: string;
+            /** Celular */
+            celular: string;
+            /** Telefone Fixo */
+            telefone_fixo: string | null;
+            /** Email */
+            email: string;
+            /** Cep */
+            cep: string;
+            /** Logradouro */
+            logradouro: string;
+            /** Numero */
+            numero: string;
+            /** Complemento */
+            complemento: string | null;
+            /** Bairro */
+            bairro: string;
+            /** Cidade */
+            cidade: string;
+            /** Uf */
+            uf: string;
+        };
+        /**
+         * SocioEditado
+         * @description Sem `id` = sócio novo; com `id`, mantém o sócio e os documentos dele.
+         */
+        SocioEditado: {
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "sem_susep" | "com_susep" | "responsavel_tecnico";
+            /** Responsavel */
+            responsavel: boolean;
+            /** Cpf */
+            cpf: string;
+            /** Nome */
+            nome: string;
+            /**
+             * Nascimento
+             * Format: date
+             */
+            nascimento: string;
+            /** Rg */
+            rg: string;
+            /** Rg Orgao */
+            rg_orgao: string;
+            /** Rg Uf */
+            rg_uf: string;
+            /**
+             * Rg Emissao
+             * Format: date
+             */
+            rg_emissao: string;
+            /** Quota */
+            quota: number;
+            /** Celular */
+            celular: string;
+            /** Telefone Fixo */
+            telefone_fixo?: string | null;
+            /** Email */
+            email: string;
+            /** Cep */
+            cep: string;
+            /** Logradouro */
+            logradouro: string;
+            /** Numero */
+            numero: string;
+            /** Complemento */
+            complemento?: string | null;
+            /** Bairro */
+            bairro: string;
+            /** Cidade */
+            cidade: string;
+            /** Uf */
+            uf: string;
+            /** Susep */
+            susep?: string | null;
+            /** Id */
+            id?: string | null;
+        };
+        /** SocioEntrada */
+        SocioEntrada: {
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "sem_susep" | "com_susep" | "responsavel_tecnico";
+            /** Responsavel */
+            responsavel: boolean;
+            /** Cpf */
+            cpf: string;
+            /** Nome */
+            nome: string;
+            /**
+             * Nascimento
+             * Format: date
+             */
+            nascimento: string;
+            /** Rg */
+            rg: string;
+            /** Rg Orgao */
+            rg_orgao: string;
+            /** Rg Uf */
+            rg_uf: string;
+            /**
+             * Rg Emissao
+             * Format: date
+             */
+            rg_emissao: string;
+            /** Quota */
+            quota: number;
+            /** Celular */
+            celular: string;
+            /** Telefone Fixo */
+            telefone_fixo?: string | null;
+            /** Email */
+            email: string;
+            /** Cep */
+            cep: string;
+            /** Logradouro */
+            logradouro: string;
+            /** Numero */
+            numero: string;
+            /** Complemento */
+            complemento?: string | null;
+            /** Bairro */
+            bairro: string;
+            /** Cidade */
+            cidade: string;
+            /** Uf */
+            uf: string;
+            /** Susep */
+            susep?: string | null;
+        };
+        /**
+         * SocioResumo
+         * @description Spec 026: o que o crm_app lê da tabela (sem CPF, RG, nascimento, contatos e endereço).
+         */
+        SocioResumo: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Ordem */
+            ordem: number;
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "sem_susep" | "com_susep" | "responsavel_tecnico";
+            /** Responsavel */
+            responsavel: boolean;
+            /** Nome */
+            nome: string;
+            /** Quota */
+            quota: string;
+            /** Susep */
+            susep: string | null;
         };
         /** StatusAlterado */
         StatusAlterado: {
@@ -12125,6 +12485,119 @@ export interface operations {
             };
         };
     };
+    ler_socios_cadastros_pedidos__id__socios_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SocioCompleto"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    editar_complemento_cadastros_pedidos__id__complemento_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditarComplemento"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PedidoEditado"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     bancarios_mascarados_cadastros_pedidos__id__bancarios_mascarados_get: {
         parameters: {
             query?: never;
@@ -15484,6 +15957,63 @@ export interface operations {
             };
         };
     };
+    completar_dados_publico_completar_dados_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompletarDados"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     listar_documentos_publico_documentos_get: {
         parameters: {
             query?: never;
@@ -15537,6 +16067,7 @@ export interface operations {
             query: {
                 tipo: string;
                 extensao: string;
+                socio?: number | null;
             };
             header?: never;
             path?: never;

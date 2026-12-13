@@ -147,6 +147,10 @@ async def validacao_sem_eco(request: Request, exc: RequestValidationError) -> JS
             if isinstance(p, str) and p in campos and primeiro.get("type") != "extra_forbidden"
         ]
         campo = nomes[-1] if nomes else "corpo"
+        loc = list(primeiro.get("loc", ()))[1:]
+        # spec 026: campo do sócio com o índice (socios.<i>.<campo>), para o portal achar o bloco
+        if loc[:1] == ["socios"] and len(loc) >= 3 and isinstance(loc[1], int) and nomes:
+            campo = f"socios.{loc[1]}.{campo}"
         return JSONResponse(status_code=422, content={"detail": {"campo": campo}})
     erros = []
     for erro in exc.errors():

@@ -37,9 +37,15 @@ _NOME = frozenset(
         "agencia",
         "digito",
         "pix_chave",
+        # spec 026: documento e nascimento do sócio
+        "rg",
+        "rg_orgao",
+        "rg_uf",
+        "rg_emissao",
+        "nascimento",
     }
 )
-_TELEFONE = frozenset({"telefone", "celular", "fone", "whatsapp"})
+_TELEFONE = frozenset({"telefone", "celular", "fone", "whatsapp", "telefone_fixo"})
 _DOCUMENTO = frozenset({"cpf", "cnpj", "documento", "cpf_cnpj", "documento_corretor"})
 _SEM_MASCARA = frozenset({"apolice", "numero_apolice", "proposta"})  # não é dado pessoal
 _NUMERICOS_OPERACIONAIS = frozenset({"status", "duracao_ms"})

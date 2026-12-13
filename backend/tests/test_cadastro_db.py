@@ -37,6 +37,7 @@ NOVAS = (
     "pedido_documentos",
     "eventos_portal",
     "auditoria_cadastro",
+    "pedido_socios",  # 0053 (spec 026)
 )
 # D4: o que o crm_app lê sob RLS (o resto só por função ou só o crm_owner)
 LEITURA_TODOS = (
@@ -90,6 +91,14 @@ FUNCOES = (
     "publico_rascunho_ler(bytea)",
     "publico_rascunho_descartar(bytea)",
     "publico_funil_evento(integer, text, text, integer)",
+    "publico_completar_situacao(bytea)",  # 0053 (spec 026)
+    "publico_completar_dados(bytea, jsonb)",
+    "publico_registrar_documento(bytea, text, text, text, bigint, bytea, integer)",
+    "cadastro_complemento_texto(jsonb, text, boolean, integer)",
+    "cadastro_gravar_complemento(uuid, uuid, jsonb, text)",
+    "cadastro_ler_socios(uuid)",
+    "cadastro_editar_complemento(uuid, jsonb)",
+    "cadastro_expurgar_socios(integer, integer)",
 )
 PROTOCOLO = re.compile(r"^[0-9A-F]{10}$")
 # regra 14: códigos dos itens obrigatórios do aceite (spec 017a)
@@ -584,9 +593,9 @@ def test_par_vencedor_finalizado_durante_a_espera_nao_deixa_pedido_orfao(
 
 
 def _migracao_inventario() -> Any:
-    """A última migração que redefine o inventário do crm_publico (0049)."""
-    caminho = BACKEND / "alembic" / "versions" / "0049_publico_remover_documento.py"
-    spec = importlib.util.spec_from_file_location("migracao_0049", caminho)
+    """A última migração que redefine o inventário do crm_publico (0053)."""
+    caminho = BACKEND / "alembic" / "versions" / "0053_socios_dados_cadastro.py"
+    spec = importlib.util.spec_from_file_location("migracao_0053", caminho)
     assert spec is not None and spec.loader is not None
     modulo = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(modulo)
@@ -746,9 +755,11 @@ def test_crm_publico_executa_so_as_publico(owner_engine: Engine, cad: Cad) -> No
         publico = list(conn.execute(text(sql), {"r": "crm_publico"}).scalars())
         app = set(conn.execute(text(sql), {"r": "crm_app"}).scalars())
     esperadas = [
+        "publico_completar_dados",  # 0053 (spec 026)
         "publico_completar_documentos",  # 0022 (spec 017g)
         "publico_completar_ler",  # 0021 (spec 017f)
         "publico_completar_pedido",
+        "publico_completar_situacao",  # 0053
         "publico_criar_pedido",
         "publico_documento_preparar",  # 0022 (spec 017g)
         "publico_evento",

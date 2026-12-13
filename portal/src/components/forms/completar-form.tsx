@@ -9,8 +9,19 @@ import { VOLTE_EM_INSTANTES } from "@/components/forms/cadastro-form";
 import { EnvioDocumentos } from "@/components/forms/envio-documentos";
 import { partnerLogos } from "@/data/partners";
 import { resolverSeguradoraId } from "@/data/seguradoras-ramos";
-import { ITENS_ACEITE, montarAceite, textoCiencia, type Documento } from "@/lib/cadastro";
-import { ErroPublico, publico, type SeguradoraPublica } from "@/lib/publico";
+import { ErrorsContext, type Errors } from "@/components/forms/cadastro/comum";
+import { PerguntasNovas, SecaoSocios } from "@/components/forms/cadastro/secao-socios";
+import { campoDoFormulario, ITENS_ACEITE, montarAceite, textoCiencia, type Documento } from "@/lib/cadastro";
+import { ErroPublico, publico, type CompletarLido, type SeguradoraPublica } from "@/lib/publico";
+import {
+  montarComplemento,
+  PERGUNTAS_INICIAL,
+  socioVazio,
+  validarComplemento,
+  type PerguntasForm,
+  type SocioDoc,
+  type SocioForm,
+} from "@/lib/socios";
 import { cn } from "@/lib/utils";
 
 type Estado = "lendo" | "invalido" | "fora" | "pronto" | "enviado";
@@ -18,6 +29,72 @@ type Estado = "lendo" | "invalido" | "fora" | "pronto" | "enviado";
 /** Só 422 no campo `token` significa link inválido; rede, 503 e outros erros permitem tentar de novo. */
 export function ehTokenInvalido(erro: unknown) {
   return erro instanceof ErroPublico && erro.status === 422 && erro.campo === "token";
+}
+
+/** Sócios do pedido para o upload: o link só sabe a ordem e quem tem SUSEP (spec 026). */
+export function sociosDoLink(r: Pick<CompletarLido, "socios" | "socios_susep">): SocioDoc[] {
+  return Array.from({ length: r.socios }, (_, i) => ({ ordem: i + 1, nome: `Sócio ${i + 1}`, comSusep: r.socios_susep.includes(i + 1) }));
+}
+
+/** Spec 026, regra 7: pedido de antes dos sócios; o link pede os dados novos uma vez só. */
+function CompletarSocios({ token, aoConcluir }: { token: string; aoConcluir: () => void }) {
+  const captcha = useRef<TurnstileHandle>(null);
+  const [socios, setSocios] = useState<SocioForm[]>(() => [socioVazio()]);
+  const [responsavel, setResponsavel] = useState<number | null>(0);
+  const [perguntas, setPerguntas] = useState<PerguntasForm>(PERGUNTAS_INICIAL);
+  const [errors, setErrors] = useState<Errors>({});
+  const [verificacao, setVerificacao] = useState<string | null>(null);
+  const [aviso, setAviso] = useState("");
+  const [enviando, setEnviando] = useState(false);
+
+  async function enviar(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setAviso("");
+    const found = validarComplemento(socios, responsavel, perguntas);
+    setErrors(found);
+    if (Object.keys(found).length) return setAviso("Confira os campos marcados.");
+    if (!verificacao) return setAviso("Faça a verificação de segurança antes de enviar.");
+    setEnviando(true);
+    try {
+      await publico.completarDados({ token, ...montarComplemento(socios, responsavel, perguntas) }, verificacao);
+      aoConcluir();
+    } catch (erro) {
+      if (erro instanceof ErroPublico && erro.status === 422 && erro.campo === "ja_preenchido") aoConcluir();
+      else if (erro instanceof ErroPublico && erro.status === 422 && erro.campo) {
+        setErrors({ [campoDoFormulario(erro.campo)]: "Confira este campo." });
+        setAviso("Confira os campos marcados.");
+      } else setAviso(erro instanceof ErroPublico && erro.foraDoAr ? VOLTE_EM_INSTANTES : "Não foi possível enviar agora. Tente de novo em instantes.");
+    } finally {
+      captcha.current?.reset();
+      setEnviando(false);
+    }
+  }
+
+  return (
+    <ErrorsContext.Provider value={errors}>
+      <form
+        method="dialog"
+        noValidate
+        onSubmit={enviar}
+        className="space-y-6 rounded-xs border border-linha bg-superficie/70 p-5 sm:p-8"
+      >
+        <p className="text-[0.9375rem] leading-7 text-tinta-2">
+          Seu cadastro é de antes destes campos. Informe os sócios e responda às perguntas abaixo para seguirmos com as seguradoras. Isso é feito uma vez só.
+        </p>
+        <SecaoSocios socios={socios} responsavel={responsavel} aoMudar={(l, r) => { setSocios(l); setResponsavel(r); }} />
+        <PerguntasNovas perguntas={perguntas} aoMudar={setPerguntas} />
+        <div className="space-y-4 border-t border-linha pt-6">
+          <Turnstile ref={captcha} action="completar" onToken={setVerificacao} />
+          <Button type="submit" size="lg" disabled={enviando}>
+            {enviando ? "Enviando…" : "Enviar dados dos sócios"}
+          </Button>
+          <div aria-live="assertive">
+            {aviso && <p role="alert" className="rounded-xs border border-perigo/60 bg-perigo/10 px-5 py-4 text-tinta">{aviso}</p>}
+          </div>
+        </div>
+      </form>
+    </ErrorsContext.Provider>
+  );
 }
 
 /** Link "completar" (regra 5): token só do fragmento, enviado no corpo; só adiciona seguradoras. */
@@ -34,6 +111,13 @@ export function CompletarForm() {
   const [enviando, setEnviando] = useState(false);
 
   const [documentos, setDocumentos] = useState<Documento[]>([]);
+  const [socios, setSocios] = useState<SocioDoc[]>([]);
+  const [faltamDados, setFaltamDados] = useState(false);
+  function aplicarLido(r: CompletarLido) {
+    setDocumentos(r.documentos);
+    setSocios(sociosDoLink(r));
+    setFaltamDados(r.faltam_dados);
+  }
   const [tokenDocumentos, setTokenDocumentos] = useState<string | null>(null);
 
   function tentarDeNovo() {
@@ -52,7 +136,7 @@ export function CompletarForm() {
       if (!vivo) return;
       setExpira(new Date(r.expira_em + "T12:00:00").toLocaleDateString("pt-BR"));
       setCatalogo(lista);
-      setDocumentos(r.documentos);
+      aplicarLido(r);
       setTokenDocumentos(token.current);
       setEstado("pronto");
     }, erro => {
@@ -76,7 +160,7 @@ export function CompletarForm() {
       await publico.completar({ token: tokenAtual, seguradoras: escolhidas, aceite }, verificacao);
       setEstado("enviado");
       void publico.lerCompletar(tokenAtual).then(
-        r => setDocumentos(r.documentos),
+        aplicarLido,
         () => setAviso("Não foi possível atualizar a lista de documentos. Reabra o link para consultar a lista atual."),
       );
     } catch (erro) {
@@ -113,13 +197,20 @@ export function CompletarForm() {
       Este link não vale mais (expirou, foi substituído ou está incompleto). Fale com a equipe da Schmid para receber um novo.
     </p>
   );
-  const envio = tokenDocumentos ? <EnvioDocumentos token={tokenDocumentos} documentos={documentos} /> : null;
+  const envio = tokenDocumentos ? <EnvioDocumentos token={tokenDocumentos} documentos={documentos} socios={socios} /> : null;
+  const dadosNovos = faltamDados && tokenDocumentos ? (
+    <CompletarSocios
+      token={tokenDocumentos}
+      aoConcluir={() => void publico.lerCompletar(tokenDocumentos).then(aplicarLido, () => setFaltamDados(false))}
+    />
+  ) : null;
   if (estado === "enviado") return (
     <div className="mx-auto max-w-3xl space-y-8">
       <p role="status" className="rounded-xs border border-dourado/50 bg-superficie px-5 py-4 text-tinta">
         Recebemos sua solicitação para completar o cadastro.
       </p>
       {aviso && <p role="alert" className="rounded-xs border border-perigo/60 bg-perigo/10 px-5 py-4 text-tinta">{aviso}</p>}
+      {dadosNovos}
       <div className="rounded-xs border border-linha bg-superficie/70 p-6 sm:p-8">
         {envio}
       </div>
@@ -129,6 +220,7 @@ export function CompletarForm() {
   const marcadas = catalogo.filter(s => escolhidas.includes(s.seguradora));
   return (
     <div className="mx-auto max-w-3xl space-y-10">
+      {dadosNovos}
       <form
         method="dialog"
         noValidate

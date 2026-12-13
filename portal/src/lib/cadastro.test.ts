@@ -6,6 +6,7 @@ import {
   mensagemErroCep, montarAceite, nomeDocumento, montarPedido, numero, prepararPedido, sha256Hex, textoAceite, uniao,
 } from "./cadastro";
 import { ErroPublico, publico, type SeguradoraPublica } from "./publico";
+import { montarComplemento, PERGUNTAS_INICIAL } from "./socios";
 
 // Só dados fictícios.
 const CNPJ = "11.222.333/0001-81";
@@ -54,8 +55,10 @@ function formulario(campos: [string, string][]) {
   return form;
 }
 
+const COMPLEMENTO = montarComplemento([], null, PERGUNTAS_INICIAL);
+
 describe("montarPedido", () => {
-  const extras = async () => ({ cnpj: CNPJ, seguradoras: ["excelsior"], autopreenchimentoFalhou: false, aceite: await montarAceite([{ seguradora: "excelsior", nome: "Excelsior" }]) });
+  const extras = async () => ({ cnpj: CNPJ, seguradoras: ["excelsior"], autopreenchimentoFalhou: false, aceite: await montarAceite([{ seguradora: "excelsior", nome: "Excelsior" }]), complemento: COMPLEMENTO });
 
   it("monta conta, números e listas", async () => {
     const pedido = montarPedido(formulario([
@@ -80,7 +83,7 @@ describe("montarPedido", () => {
     ]), await extras());
     expect(pedido.simples).toBe(false);
     expect(pedido.aliquota_iss).toBeNull();
-    expect(pedido.bancario).toEqual({ banco_codigo: "341", agencia: "0001", conta: "123", digito: "4" });
+    expect(pedido.bancario).toEqual({ banco_codigo: "341", agencia: "0001", conta: "123", digito: "4", agencia_digito: null });
   });
 });
 
@@ -98,7 +101,7 @@ it("captura os campos, o CNPJ e a seleção antes de o hash terminar", async () 
     }
   });
   const root = {} as HTMLFormElement;
-  const extras = { cnpj: CNPJ, seguradoras: ["excelsior"], autopreenchimentoFalhou: false };
+  const extras = { cnpj: CNPJ, seguradoras: ["excelsior"], autopreenchimentoFalhou: false, complemento: COMPLEMENTO };
   const escolhidas = [seguradoras[0]];
   try {
     const pendente = prepararPedido(root, extras, escolhidas);

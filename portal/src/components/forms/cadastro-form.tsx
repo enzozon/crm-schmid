@@ -55,6 +55,18 @@ import {
   type EtapaNumero,
 } from "./cadastro/comum";
 import { Progresso } from "./cadastro/progresso";
+import { PerguntasNovas, SecaoSocios } from "./cadastro/secao-socios";
+import {
+  documentosDoPedido,
+  montarComplemento,
+  PERGUNTAS_INICIAL,
+  sociosParaDocumentos,
+  socioVazio,
+  validarComplemento,
+  type PerguntasForm,
+  type SocioDoc,
+  type SocioForm,
+} from "@/lib/socios";
 import { EtapaCnpj } from "./cadastro/etapa-cnpj";
 import { EtapaSeguradoras } from "./cadastro/etapa-seguradoras";
 import { ENDERECO_MANUAL_CAMPOS, EtapaDados } from "./cadastro/etapa-dados";
@@ -85,7 +97,7 @@ function mensagemDoErro(erro: unknown) {
 }
 
 const CAMPOS_ETAPA_1 = new Set(["cnpj", "contato_nome", "email", "telefone", "whatsapp"]);
-const CAMPOS_ETAPA_5 = new Set(["banco_codigo", "agencia", "conta", "digito", "aceite", "verificacao"]);
+const CAMPOS_ETAPA_5 = new Set(["banco_codigo", "agencia", "agencia_digito", "conta", "digito", "aceite", "verificacao"]);
 
 function etapaDoCampo(nome: string): EtapaNumero {
   if (CAMPOS_ETAPA_1.has(nome)) return 1;
@@ -166,6 +178,10 @@ export function CadastroForm({ continuar = false }: { continuar?: boolean } = {}
     setSimples(valor);
   }
   const [iss, setIss] = useState("");
+  // spec 026: sócios e perguntas novas (só em memória; o rascunho não guarda)
+  const [socios, setSocios] = useState<SocioForm[]>(() => [socioVazio()]);
+  const [responsavel, setResponsavel] = useState<number | null>(0);
+  const [perguntas, setPerguntas] = useState<PerguntasForm>(PERGUNTAS_INICIAL);
 
   const [enderecoReceita, setEnderecoReceita] = useState<EnderecoNormalizado | null>(null);
   const [cepDigitado, setCepDigitado] = useState("");
@@ -215,6 +231,7 @@ export function CadastroForm({ continuar = false }: { continuar?: boolean } = {}
     link: string;
     token: string;
     documentos: Documento[];
+    socios: SocioDoc[];
   } | null>(null);
 
   const buscarCatalogo = () => publico.requisitos().then(setCatalogo, () => setErroCatalogo(true));
@@ -319,7 +336,7 @@ export function CadastroForm({ continuar = false }: { continuar?: boolean } = {}
 
   const escolhidasInfo = (catalogo ?? []).filter((s) => escolhidas.includes(s.seguradora));
   const { campos: exigidos, documentos } = uniao(catalogo ?? [], escolhidas);
-  const documentosObrigatorios = garantirComprovanteBancario(documentos);
+  const documentosObrigatorios = documentosDoPedido(garantirComprovanteBancario(documentos), simples === "sim", socios);
   const cnpjOk = cnpjValido(cnpj);
   const autopreenchimentoFalhou =
     consulta === "erro" ||
@@ -681,6 +698,13 @@ export function CadastroForm({ continuar = false }: { continuar?: boolean } = {}
       // Fallback para ambiente de teste sem DOM completo (ex.: vitest)
       if (!camposTexto.razao_social.trim()) found.razao_social = "Preencha este campo.";
     }
+    if (root && typeof root.querySelectorAll === "function") {
+      // spec 026: composição, CPF, quotas e perguntas (o servidor confere de novo)
+      const capital = typeof consulta === "object" ? consulta?.capital_social ?? null : null;
+      for (const [nome, msg] of Object.entries(validarComplemento(socios, responsavel, perguntas, { cnpj, capital }))) {
+        found[nome] ??= msg;
+      }
+    }
     if (!receitaCompleta && !enderecoCep && !modoManualEndereco && cepObrigatorio && !found.cep) {
       found.cep = cepDigitado.trim()
         ? "Busque o CEP para preencher o endereço."
@@ -934,7 +958,12 @@ export function CadastroForm({ continuar = false }: { continuar?: boolean } = {}
     try {
       const pedido = await prepararPedido(
         root,
-        { cnpj, seguradoras: escolhidas, autopreenchimentoFalhou },
+        {
+          cnpj,
+          seguradoras: escolhidas,
+          autopreenchimentoFalhou,
+          complemento: montarComplemento(socios, responsavel, perguntas),
+        },
         escolhidasInfo,
       );
       const token = tokenRascunho.current;
@@ -948,6 +977,7 @@ export function CadastroForm({ continuar = false }: { continuar?: boolean } = {}
         link: `${window.location.origin}/cadastro/completar#${r.token}`,
         token: r.token,
         documentos: documentosObrigatorios,
+        socios: sociosParaDocumentos(socios),
       });
     } catch (erro) {
       const recusa = erro instanceof ErroPublico ? bloqueioSusepDoErro(erro) : "";
@@ -1138,6 +1168,27 @@ export function CadastroForm({ continuar = false }: { continuar?: boolean } = {}
           }}
           aoVoltar={voltarEtapa}
           aoAvancar={avancarEtapa}
+          extra={
+            <>
+              <SecaoSocios
+                socios={socios}
+                responsavel={responsavel}
+                capital={typeof consulta === "object" ? consulta?.capital_social ?? null : null}
+                aoMudar={(lista, resp) => {
+                  sujo.current = true;
+                  setSocios(lista);
+                  setResponsavel(resp);
+                }}
+              />
+              <PerguntasNovas
+                perguntas={perguntas}
+                aoMudar={(p) => {
+                  sujo.current = true;
+                  setPerguntas(p);
+                }}
+              />
+            </>
+          }
         />
       )}
 
@@ -1291,6 +1342,7 @@ export function CadastroForm({ continuar = false }: { continuar?: boolean } = {}
               {simples === "sim" && <input type="hidden" name="aliquota_iss" value={iss} />}
               <input type="hidden" name="banco_codigo" value={camposTexto.banco_codigo} />
               <input type="hidden" name="agencia" value={camposTexto.agencia} />
+              <input type="hidden" name="agencia_digito" value={camposTexto.agencia_digito} />
               <input type="hidden" name="conta" value={camposTexto.conta} />
               <input type="hidden" name="digito" value={camposTexto.digito} />
             </div>
@@ -1327,12 +1379,14 @@ function CadastroEnviado({
   link,
   token,
   documentos,
+  socios,
   titulo,
 }: {
   protocolo: string;
   link: string;
   token: string;
   documentos: Documento[];
+  socios: SocioDoc[];
   titulo: RefObject<HTMLHeadingElement | null>;
 }) {
   const [copiado, setCopiado] = useState(false);
@@ -1390,7 +1444,7 @@ function CadastroEnviado({
       </div>
 
       <div className="rounded-xs border border-linha bg-superficie/70 p-6 sm:p-8 space-y-4">
-        <EnvioDocumentos token={token} documentos={documentos} />
+        <EnvioDocumentos token={token} documentos={documentos} socios={socios} />
         <p className={hintClass}>
           Você pode enviar os documentos depois pelo link que mandamos por e-mail. Se faltar algum arquivo, envie depois pelo mesmo link.
         </p>

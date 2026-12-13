@@ -122,6 +122,36 @@ async function preencherContato(page: Page) {
   await page.locator('input[name="whatsapp"]').fill(DADOS_FICTICIOS.whatsapp);
 }
 
+// Spec 026: um sócio fictício (CPF gerado) e as perguntas novas da etapa 3
+async function preencherSocios(page: Page) {
+  await page.locator('input[name="socio_0_tipo"][value="com_susep"]').check();
+  await page.locator('input[name="socio_responsavel"][value="0"]').check();
+  const campos: [string, string][] = [
+    ["nome", "Socio Ficticio"],
+    ["cpf", "529.982.247-25"],
+    ["nascimento", "1980-05-20"],
+    ["rg", "1234567"],
+    ["rg_orgao", "SSP"],
+    ["rg_uf", "ES"],
+    ["rg_emissao", "2000-01-10"],
+    ["quota", "10000"],
+    ["susep", "123456"],
+    ["celular", "27900000000"],
+    ["email", "socio@example.com"],
+    ["cep", "29050000"],
+    ["logradouro", "Rua Ficticia"],
+    ["numero", "1"],
+    ["bairro", "Centro"],
+    ["cidade", "Vitoria"],
+    ["uf", "ES"],
+  ];
+  for (const [campo, valor] of campos) {
+    await page.locator(`input[name="socio_0_${campo}"]`).fill(valor);
+  }
+  await page.locator('input[name="retem_inss"][value="nao"]').check();
+  await page.locator('input[name="outra_corretora"][value="nao"]').check();
+}
+
 async function preencherDadosBancarios(page: Page) {
   await page.locator('input[name="banco_codigo"]:visible').fill(DADOS_FICTICIOS.bancoCodigo);
   await page.locator('input[name="agencia"]:visible').fill(DADOS_FICTICIOS.agencia);
@@ -536,6 +566,7 @@ test.describe("Com JS e API simulada — todos os formulários e envio de docume
     await expect(page.locator('input[name="numero"][type="hidden"]')).toHaveValue("100");
     await expect(page.locator('input[name="complemento"]:not([type="hidden"])')).toBeVisible();
     await page.locator('input[name="complemento"]').fill("Sala 402");
+    await preencherSocios(page);
 
     await page.getByRole("button", { name: "Continuar" }).click();
 
@@ -888,6 +919,7 @@ test.describe("Com JS e API simulada — todos os formulários e envio de docume
     await expect(page.locator('input[name="numero"]')).toHaveValue("250");
     await expect(page.locator('input[name="complemento"]')).toHaveValue("Andar 3");
 
+    await preencherSocios(page);
     await page.getByRole("button", { name: "Continuar" }).click();
 
     // Etapa 4 -> voltar até Etapa 1 e retornar à Etapa 4 sem perder seleção nem dados digitados
@@ -990,6 +1022,7 @@ test.describe("Com JS e API simulada — todos os formulários e envio de docume
     await page.locator('input[name="numero"]').fill("320");
     await page.locator('input[name="complemento"]').fill("Sala 10");
 
+    await preencherSocios(page);
     await page.getByRole("button", { name: "Continuar" }).click();
 
     await expect(page.getByRole("heading", { name: /Etapa 4 de 5/i })).toBeVisible();
@@ -1042,6 +1075,7 @@ test.describe("Com JS e API simulada — todos os formulários e envio de docume
     await expect(page.locator('input[name="razao_social"]')).toHaveValue(DADOS_FICTICIOS.razaoSocial);
     await expect(page.locator('input[name="logradouro"][type="hidden"]')).toHaveValue("Rua Exemplo");
 
+    await preencherSocios(page);
     await page.getByRole("button", { name: "Continuar" }).click();
 
     await expect(page.getByRole("heading", { name: /Etapa 4 de 5/i })).toBeVisible();

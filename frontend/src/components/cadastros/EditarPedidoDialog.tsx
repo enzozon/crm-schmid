@@ -45,6 +45,7 @@ const CONTATO: CampoTexto[] = [
 const BANCO = {
   banco_codigo: 'Banco (código)',
   agencia: 'Agência',
+  agencia_digito: 'Dígito da agência',
   conta: 'Conta',
   digito: 'Dígito',
   pix_tipo: 'Tipo de chave PIX',
@@ -95,6 +96,7 @@ export function EditarPedidoDialog({
   const [banco, setBanco] = useState<Record<CampoBanco, string>>({
     banco_codigo: '',
     agencia: '',
+    agencia_digito: '',
     conta: '',
     digito: '',
     pix_tipo: '',
@@ -207,6 +209,7 @@ export function EditarPedidoDialog({
           agencia: banco.agencia.trim(),
           conta: banco.conta.trim(),
           digito: banco.digito.trim(),
+          agencia_digito: banco.agencia_digito.trim() || null,
         }
       : null;
 
@@ -421,7 +424,7 @@ export function EditarPedidoDialog({
               </p>
             ) : null}
             <div className="form-grid-3">
-              {(['banco_codigo', 'agencia', 'conta', 'digito'] as const).map(campoBanco)}
+              {(['banco_codigo', 'agencia', 'agencia_digito', 'conta', 'digito'] as const).map(campoBanco)}
             </div>
           </>
         ) : null}

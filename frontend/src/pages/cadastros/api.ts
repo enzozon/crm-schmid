@@ -242,6 +242,24 @@ export async function editarPedido(id: string, dados: EditarPedido): Promise<str
   return ((await response.json()) as Schemas['PedidoEditado']).campos_alterados;
 }
 
+// Spec 026: sócios (leitura completa auditada) e edição de sócios, perguntas e dados da Receita.
+export type SocioResumo = Schemas['SocioResumo'];
+export type Socio = Schemas['SocioCompleto'];
+export type EditarComplemento = Schemas['EditarComplemento'];
+
+export async function lerSocios(id: string): Promise<Socio[]> {
+  const response = await apiFetch(`/cadastros/pedidos/${encodeURIComponent(id)}/socios`);
+  return (await response.json()) as Socio[];
+}
+
+export async function editarComplemento(id: string, dados: EditarComplemento): Promise<string[]> {
+  const response = await apiFetch(`/cadastros/pedidos/${encodeURIComponent(id)}/complemento`, {
+    method: 'PUT',
+    body: dados,
+  });
+  return ((await response.json()) as Schemas['PedidoEditado']).campos_alterados;
+}
+
 export async function editarBancarios(id: string, dados: BancarioEntrada): Promise<string[]> {
   const response = await apiFetch(`/cadastros/pedidos/${encodeURIComponent(id)}/bancarios`, {
     method: 'PUT',
