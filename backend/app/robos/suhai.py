@@ -1269,12 +1269,14 @@ def enviar_um(
         return None
     falhas: list[Falha] = []
     marca = base._FALHAS.set(falhas)
+    marca_execucao = base._EXECUCAO.set(execucao.id)  # print do captcha em robo-falhas/<execução>
     envio = Envio()
     extra: dict[str, Any] = {}
     try:
         situacao, motivo = _enviar(engine, enviar(envio), dono, execucao, envio, extra)
     finally:
         base._FALHAS.reset(marca)
+        base._EXECUCAO.reset(marca_execucao)
     if envio.subiu_anexo and not envio.liberada:
         extra["anexos_orfaos"] = True  # já no S3 do Pipefy, sem cartão; não há como apagar
     if situacao not in ("enviado", "lease_perdida"):
