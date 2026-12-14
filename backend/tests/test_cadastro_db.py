@@ -1122,6 +1122,7 @@ def test_migracao_desce_remove_tudo_e_sobe(owner_engine: Engine, limpa_auth: Non
         assert sobe.returncode == 0, sobe.stderr
     objetos = _restos(owner_engine)
     objetos.remove("cadastro_registrar_documento_legado")  # função exclusiva do operador
+    objetos.remove("cadastro_fechar_vistoria")  # função exclusiva do operador
     assert len(objetos) == len(NOVAS) + 1 + len(FUNCOES)
 
 

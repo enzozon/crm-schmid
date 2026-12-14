@@ -21344,6 +21344,10 @@
                 ]
               },
               {
+                "type": "string",
+                "const": "outra_assessoria"
+              },
+              {
                 "type": "null"
               }
             ],
@@ -25404,7 +25408,10 @@
               },
               {
                 "type": "string",
-                "const": "nao_informado"
+                "enum": [
+                  "nao_informado",
+                  "outra_assessoria"
+                ]
               }
             ],
             "title": "Motivo"

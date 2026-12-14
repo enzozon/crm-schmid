@@ -6218,7 +6218,7 @@ export interface components {
             /** Sondagem Resultado */
             sondagem_resultado?: ("em_andamento" | "ja_cadastrado" | "livre" | "falhou") | null;
             /** Motivo Recusa */
-            motivo_recusa?: ("documentacao_incompleta" | "restricao_cadastral" | "susep_irregular" | "fora_do_perfil" | "ja_cadastrada" | "outro") | null;
+            motivo_recusa?: ("documentacao_incompleta" | "restricao_cadastral" | "susep_irregular" | "fora_do_perfil" | "ja_cadastrada" | "outro") | "outra_assessoria" | null;
             /** Motivo Recusa Texto */
             motivo_recusa_texto?: string | null;
             /** Historico */
@@ -7568,7 +7568,7 @@ export interface components {
             /** Seguradora */
             seguradora: string;
             /** Motivo */
-            motivo: ("documentacao_incompleta" | "restricao_cadastral" | "susep_irregular" | "fora_do_perfil" | "ja_cadastrada" | "outro") | "nao_informado";
+            motivo: ("documentacao_incompleta" | "restricao_cadastral" | "susep_irregular" | "fora_do_perfil" | "ja_cadastrada" | "outro") | ("nao_informado" | "outra_assessoria");
             /** Total */
             total: number;
         };
