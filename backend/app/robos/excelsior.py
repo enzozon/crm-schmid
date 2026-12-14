@@ -95,6 +95,7 @@ ESPERA_TRAVADA_MS = 15_000
 RECARGAS_ETAPA2 = 1  # recargas da página travada por tentativa; travou de novo = desiste
 VIGIA_MS = 1_000  # de quanto em quanto o vigia confere se a página travou
 ESPERA_GRACA_MS = 3_000  # quanto esperar o avanço automático antes de clicar em "Próximo"
+CLIQUE_PROXIMO_MS = 3_000  # cada tentativa de clique no "Próximo" da etapa 1
 # etapa 2 aberta, o campo SUSEP mostra "Aguardando consulta SUSEP" até a consulta voltar (12/12)
 ESPERA_SUSEP_MS = 120_000
 ESPERA_PROXIMO_MS = 30_000  # a validação do site pode segurar "Próximo" por alguns segundos
@@ -460,6 +461,20 @@ def _esperar_etapa2(
                 return False
 
 
+def _clicar_proximo(alvo: Locator, proximo: Locator, fim: float) -> None:
+    """Clica em prazos curtos: se o site avançar sozinho, o locator deixa de casar com o botão."""
+    while True:
+        # antes de cada tentativa: com a etapa 2 aberta, o "Próximo" levaria à etapa 3
+        if alvo.first.is_visible():
+            return
+        try:
+            proximo.click(timeout=min(CLIQUE_PROXIMO_MS, _resta_ms(fim)))
+            return
+        except PlaywrightTimeout:
+            if time.monotonic() >= fim:
+                raise Parada("revisao_manual", "proximo_nao_clicou") from None
+
+
 def _consultar_documento(
     page: Page, cnpj: str, foto: Fotografar, recarregar: Recarregar | None = None
 ) -> None:
@@ -517,10 +532,7 @@ def _consultar_documento(
                 # logo antes do clique: se o site avançou sozinho nesse meio-tempo, não clica (o
                 # "Próximo" da etapa 2 levaria à etapa 3 sem preencher nada)
                 if not alvo.first.is_visible():
-                    try:
-                        proximo.click(timeout=_resta_ms(fim))
-                    except PlaywrightTimeout:
-                        raise Parada("revisao_manual", "proximo_nao_clicou") from None
+                    _clicar_proximo(alvo, proximo, fim)
                     alvo.first.wait_for(state="visible", timeout=_resta_ms(fim))
         except PlaywrightTimeout:
             # etapa 2 sem #step2 e com os campos ocultos até a SUSEP voltar: o motivo é a consulta
