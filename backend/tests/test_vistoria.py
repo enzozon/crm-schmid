@@ -112,6 +112,7 @@ def test_vistoria_adaptador_paginas_e_consulta() -> None:
         consulta(available=False, reason="document_already_registered"),
         consulta(available=True),
         consulta(available=False, reason="document_not_found_or_invalid"),
+        consulta(available=False, reason="document_unavailable_on_susep"),
         consulta(available=False, reason="desconhecido"),
     )
     with asyncio.Runner() as runner:
@@ -119,16 +120,17 @@ def test_vistoria_adaptador_paginas_e_consulta() -> None:
         assert adaptador.nossas() == set(_CNPJS[:2])
         assert adaptador.consultar(primeiro) == "ja_existe"
         assert adaptador.consultar(primeiro) == "livre"
-        with pytest.raises(vistoria.FalhaVistoria, match="cnpj_invalido_susep"):
-            adaptador.consultar(primeiro)
+        for _ in range(2):
+            with pytest.raises(vistoria.FalhaVistoria, match="cnpj_invalido_susep"):
+                adaptador.consultar(primeiro)
         with pytest.raises(vistoria.FalhaVistoria, match="resposta_inesperada"):
             adaptador.consultar(primeiro)
     assert [url.rsplit("/", 1)[1] for url in pagina.visitas] == [
         "corretoras",
-        *["cadastro"] * 4,
+        *["cadastro"] * 5,
     ]
     assert pagina.cliques == ["02"]
-    assert pagina.campos == [primeiro] * 4
+    assert pagina.campos == [primeiro] * 5
 
 
 def test_vistoria_filtro_rejeita_numero_de_pagina_diferente() -> None:

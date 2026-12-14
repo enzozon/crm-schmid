@@ -192,7 +192,10 @@ class Youse:
         dados = await self._dados(await evento.value, "partnerDocumentAvailability")
         if dados.get("reason") == "document_already_registered":
             return "ja_existe"
-        if dados.get("reason") == "document_not_found_or_invalid":
+        if dados.get("reason") in (
+            "document_not_found_or_invalid",
+            "document_unavailable_on_susep",
+        ):
             raise FalhaVistoria("cnpj_invalido_susep")
         if dados.get("available") is True:
             return "livre"
