@@ -39,7 +39,7 @@ caddy=$("$mise_bin" -C "$DEPLOY" which caddy)
 cloudflared=$("$mise_bin" -C "$DEPLOY" which cloudflared)
 for unit in crm-postgres.service crm-api.service crm-caddy.service crm-cloudflared.service crm-backup.service crm-backup.timer \
   crm-bradesco.service crm-bradesco.timer crm-bradesco-pedidos.service crm-bradesco-pedidos.timer \
-  crm-bradesco-sessao.service crm-bradesco-sessao.timer; do
+  crm-bradesco-sessao.service crm-bradesco-sessao.timer crm-robo-mapfre.service; do
   sed -e "s|@RAIZ@|$RAIZ|g" -e "s|@MISE@|$mise_bin|g" -e "s|@CADDY@|$caddy|g" \
     -e "s|@CLOUDFLARED@|$cloudflared|g" -e "s|@PGDATA@|$PGDATA_LOCAL|g" \
     "$AQUI/$unit" > "$UNITS/$unit.novo"

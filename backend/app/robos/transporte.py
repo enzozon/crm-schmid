@@ -1,4 +1,4 @@
-"""Transporte de e-mail do robô MAPFRE (spec 025, regras 8, 9 e 12; D3).
+"""Transporte de e-mail do robô MAPFRE (spec 025, regras 8, 9 e 12; Emenda 1).
 
 O fluxo é sempre: criar rascunho (sem efeito externo) -> gravar a intenção no banco -> enviar o
 rascunho. A busca em Enviados pelo Message-ID serve à idempotência e à reconciliação.
@@ -7,23 +7,27 @@ rascunho. A busca em Enviados pelo Message-ID serve à idempotência e à reconc
   e fora de produção, e só aceita destinatário em domínio `.invalid`.
 - TransporteDesligado: recusa tudo com `transporte_desligado`. É o padrão em produção enquanto o
   envio real não é homologado (nunca envia nada).
-- TransporteGraph: Microsoft Graph na caixa da Hevelyn (permissões de aplicativo Mail.Send e
-  Mail.ReadWrite, restritas à caixa pelo RBAC for Applications). Só liga com APP_ENV=production
-  e MAPFRE_ENVIO_REAL=1, e com um provedor de token; nesta fase nenhum provedor existe, então
-  `transporte_do_ambiente` nunca o devolve.
+- TransporteSmtp: usa a caixa SMTP/IMAP da GoDaddy com TLS implícito. A seleção pelo ambiente
+  exige produção, envio real habilitado e credenciais presentes.
 
 Nenhum método loga endereço, corpo ou anexo: só o motivo.
 """
 
-import base64
+import imaplib
+import logging
 import os
-from collections.abc import Callable
+import re
+import smtplib
+import ssl
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from email import message_from_bytes
+from email.message import Message
 from email.utils import getaddresses
 from typing import Literal, Protocol
 
-import httpx
+log = logging.getLogger(__name__)
 
 Motivo = Literal[
     "transporte_desligado", "transporte_auth", "transporte_fora", "transporte_recusou"
@@ -128,96 +132,227 @@ class TransporteFalso:
             raise TimeoutError("sem resposta do provedor")
 
 
-GRAPH = "https://graph.microsoft.com/v1.0"
 TIMEOUT_S = 30.0
+_ERROS_IMAP = (OSError, imaplib.IMAP4.error)
+_LIST_IMAP = re.compile(rb'^\(([^)]*)\)\s+(?:"(?:[^"\\]|\\.)*"|NIL)\s+(.+)$', re.I)
 
 
-class TransporteGraph:
-    """Microsoft Graph (D3). Só liga em produção com MAPFRE_ENVIO_REAL=1; o token vem de fora
-    (certificado do app, na fase de envio real) e nunca é logado nem gravado."""
+def _aspas_imap(valor: str) -> str:
+    if not valor.isascii() or any(ord(c) < 32 or ord(c) == 127 for c in valor):
+        raise TransporteErro("transporte_recusou")
+    return '"' + valor.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
-    def __init__(
-        self,
-        caixa: str,
-        token: Callable[[], str],
-        app_env: str,
-        envio_real: bool,
-        cliente: httpx.Client | None = None,
-    ) -> None:
-        if app_env != "production" or not envio_real:
-            raise TransporteErro("transporte_desligado")
-        self.base = f"{GRAPH}/users/{caixa}"
-        self.token = token
-        self.cliente = cliente or httpx.Client(timeout=TIMEOUT_S)
 
-    def _pedir(
-        self,
-        metodo: str,
-        caminho: str,
-        params: dict[str, str] | None = None,
-        content: bytes | None = None,
-        tipo: str | None = None,
-    ) -> httpx.Response:
-        cabecalhos = {"Authorization": f"Bearer {self.token()}"}
-        if tipo:
-            cabecalhos["Content-Type"] = tipo
+def _ok_imap[T](resposta: tuple[str, T]) -> T:
+    status, dados = resposta
+    if status != "OK":
+        raise TransporteErro("transporte_fora")
+    return dados
+
+
+@dataclass
+class TransporteSmtp:
+    usuario: str = field(repr=False)
+    senha: str = field(repr=False)
+    smtp_host: str = "smtpout.secureserver.net"
+    smtp_porta: int = 465
+    imap_host: str = "imap.secureserver.net"
+    imap_porta: int = 993
+
+    @contextmanager
+    def _imap(self) -> Iterator[imaplib.IMAP4_SSL]:
         try:
-            resposta = self.cliente.request(
-                metodo, self.base + caminho, params=params, content=content, headers=cabecalhos
+            caixa = imaplib.IMAP4_SSL(
+                self.imap_host,
+                self.imap_porta,
+                ssl_context=ssl.create_default_context(),
+                timeout=TIMEOUT_S,
             )
-        except httpx.TransportError:
+            try:
+                try:
+                    status, _ = caixa.login(_aspas_imap(self.usuario), self.senha)
+                except imaplib.IMAP4.abort:
+                    raise
+                except imaplib.IMAP4.error:
+                    raise TransporteErro("transporte_auth") from None
+                if status != "OK":
+                    raise TransporteErro("transporte_auth")
+                dados = _ok_imap(caixa.capability())
+                if not dados or not isinstance(dados[-1], bytes):
+                    raise TransporteErro("transporte_fora")
+                caixa.capabilities = tuple(
+                    dados[-1].decode("ascii", errors="replace").upper().split()
+                )
+                yield caixa
+            finally:
+                with suppress(*_ERROS_IMAP):
+                    caixa.logout()
+        except _ERROS_IMAP:
             raise TransporteErro("transporte_fora") from None
-        if resposta.status_code in (401, 403):
-            raise TransporteErro("transporte_auth")
-        if resposta.status_code >= 500 or resposta.status_code == 429:
-            raise TransporteErro("transporte_fora")
-        if resposta.status_code >= 400:
-            raise TransporteErro("transporte_recusou")
-        return resposta
+
+    @contextmanager
+    def _smtp(self) -> Iterator[smtplib.SMTP_SSL]:
+        try:
+            smtp = smtplib.SMTP_SSL(
+                self.smtp_host,
+                self.smtp_porta,
+                context=ssl.create_default_context(),
+                timeout=TIMEOUT_S,
+            )
+            try:
+                try:
+                    smtp.login(self.usuario, self.senha)
+                except (smtplib.SMTPAuthenticationError, smtplib.SMTPNotSupportedError):
+                    raise TransporteErro("transporte_auth") from None
+                yield smtp
+            finally:
+                with suppress(OSError):
+                    smtp.close()
+        except smtplib.SMTPResponseException as erro:
+            definitivo = 500 <= erro.smtp_code < 600
+            raise TransporteErro(
+                "transporte_recusou" if definitivo else "transporte_fora"
+            ) from None
+        except OSError:
+            raise TransporteErro("transporte_fora") from None
 
     def autenticar(self) -> None:
-        self._pedir("GET", "/mailFolders/sentitems/messages", params={"$top": "1", "$select": "id"})
+        with self._imap(), self._smtp():
+            pass
+
+    def _pasta(self, caixa: imaplib.IMAP4_SSL, especial: bytes, padrao: str) -> str:
+        for linha in _ok_imap(caixa.list()):
+            if not isinstance(linha, bytes):
+                continue
+            partes = _LIST_IMAP.fullmatch(linha)
+            if partes and especial in partes[1].lower().split():
+                # LIST já devolve o nome no formato IMAP, inclusive as aspas quando necessárias.
+                nome = partes[2]
+                if not nome.isascii():
+                    raise TransporteErro("transporte_fora")
+                return nome.decode("ascii")
+        return padrao
+
+    def _buscar(self, caixa: imaplib.IMAP4_SSL, message_id: str) -> list[str]:
+        if not message_id:
+            raise TransporteErro("transporte_recusou")
+        dados = _ok_imap(
+            caixa.uid("SEARCH", "UNDELETED", "HEADER", "Message-ID", _aspas_imap(message_id))
+        )
+        if not dados or not isinstance(dados[0], bytes):
+            raise TransporteErro("transporte_fora")
+        uids = dados[0].split()
+        if any(not uid.isdigit() for uid in uids):
+            raise TransporteErro("transporte_fora")
+        return [uid.decode("ascii") for uid in uids]
 
     def buscar_enviado(self, message_id: str) -> bool | None:
         try:
-            resposta = self._pedir(
-                "GET",
-                "/mailFolders/sentitems/messages",
-                params={
-                    "$filter": f"internetMessageId eq '{message_id}'",
-                    "$select": "id",
-                },
-            )
+            with self._imap() as caixa:
+                _ok_imap(caixa.select(self._pasta(caixa, b"\\sent", "Sent"), readonly=True))
+                # A cópia em Enviados é gravada pelo robô após o aceite SMTP.
+                uids = self._buscar(caixa, message_id)
+                return True if uids else None
         except TransporteErro:
             return None
-        return bool(resposta.json().get("value"))
+
+    def _conferir_remetente(self, mensagem: Message) -> None:
+        remetentes = getaddresses(mensagem.get_all("From", []))
+        if len(remetentes) != 1 or remetentes[0][1].lower() != self.usuario.lower():
+            raise TransporteErro("transporte_recusou")
 
     def criar_rascunho(self, eml: bytes) -> str:
-        # MIME em base64 com Content-Type text/plain (Create message, formato MIME)
-        resposta = self._pedir(
-            "POST",
-            "/messages",
-            content=base64.b64encode(eml),
-            tipo="text/plain",
-        )
-        return str(resposta.json()["id"])
+        mensagem = message_from_bytes(eml)
+        self._conferir_remetente(mensagem)
+        ids = mensagem.get_all("Message-ID", [])
+        if len(ids) != 1 or not ids[0]:
+            raise TransporteErro("transporte_recusou")
+        _aspas_imap(ids[0])
+        with self._imap() as caixa:
+            pasta = self._pasta(caixa, b"\\drafts", "Drafts")
+            _ok_imap(caixa.append(pasta, r"(\Draft)", None, eml))
+        return ids[0]
+
+    def _buscar_rascunhos(self, caixa: imaplib.IMAP4_SSL, rascunho_id: str) -> list[str]:
+        _ok_imap(caixa.select(self._pasta(caixa, b"\\drafts", "Drafts")))
+        return self._buscar(caixa, rascunho_id)
+
+    def _apagar(self, caixa: imaplib.IMAP4_SSL, uids: list[str]) -> None:
+        grupo = ",".join(uids)
+        _ok_imap(caixa.uid("STORE", grupo, "+FLAGS.SILENT", r"(\Deleted)"))
+        # Um EXPUNGE sem UID removeria também rascunhos marcados por outros clientes.
+        if "UIDPLUS" in caixa.capabilities or "IMAP4REV2" in caixa.capabilities:
+            _ok_imap(caixa.uid("EXPUNGE", grupo))
 
     def apagar_rascunho(self, rascunho_id: str) -> None:
-        self._pedir("DELETE", f"/messages/{rascunho_id}")
+        with self._imap() as caixa:
+            uids = self._buscar_rascunhos(caixa, rascunho_id)
+            if uids:
+                self._apagar(caixa, uids)
 
     def enviar_rascunho(self, rascunho_id: str) -> None:
-        self._pedir("POST", f"/messages/{rascunho_id}/send")
+        with self._imap() as caixa:
+            uids = self._buscar_rascunhos(caixa, rascunho_id)
+            if not uids:
+                raise TransporteErro("transporte_fora")
+            dados = _ok_imap(caixa.uid("FETCH", uids[-1], "(BODY.PEEK[])"))
+            eml = next((item[1] for item in dados if isinstance(item, tuple)), None)
+            if not isinstance(eml, bytes):
+                raise TransporteErro("transporte_fora")
+            mensagem = message_from_bytes(eml)
+            self._conferir_remetente(mensagem)
+            if mensagem["Message-ID"] != rascunho_id:
+                raise TransporteErro("transporte_recusou")
+            destinos = getaddresses(mensagem.get_all("To", []) + mensagem.get_all("Cc", []))
+            if not destinos or any(not endereco for _, endereco in destinos):
+                raise TransporteErro("transporte_recusou")
+            with self._smtp() as smtp:
+                # Confirma todos os destinatários antes de DATA para evitar um envio parcial.
+                opcoes = [f"size={len(eml)}"] if smtp.has_extn("size") else []
+                codigo, resposta = smtp.mail(self.usuario, opcoes)
+                if codigo != 250:
+                    raise smtplib.SMTPResponseException(codigo, resposta)
+                for _, endereco in destinos:
+                    codigo, resposta = smtp.rcpt(endereco)
+                    if codigo not in (250, 251, 252):
+                        raise smtplib.SMTPResponseException(codigo, resposta)
+                codigo, resposta = smtp.data(eml)
+                if codigo != 250:
+                    raise smtplib.SMTPResponseException(codigo, resposta)
+
+            # O SMTP já aceitou a mensagem. Falhas no IMAP não podem levar a um novo envio.
+            try:
+                pasta = self._pasta(caixa, b"\\sent", "Sent")
+                _ok_imap(caixa.append(pasta, r"(\Seen)", None, eml))
+            except (TransporteErro, *_ERROS_IMAP):
+                log.warning("robô mapfre: falha ao copiar mensagem para Enviados")
+            try:
+                self._apagar(caixa, uids)
+            except (TransporteErro, *_ERROS_IMAP):
+                log.warning("robô mapfre: falha ao apagar rascunho após envio")
 
 
 def transporte_do_ambiente(app_env: str) -> Transporte:
-    """MAPFRE_TRANSPORTE = falso (padrão fora de produção) ou graph.
-
-    Em produção, sem o envio real homologado, devolve sempre o desligado: o worker prepara as
-    prévias, mas nenhum e-mail sai.
-    """
+    """Ativa SMTP somente em produção com habilitação explícita e credenciais."""
     escolha = os.environ.get("MAPFRE_TRANSPORTE", "falso")
     if app_env != "production":
         return TransporteFalso() if escolha == "falso" else TransporteDesligado()
-    # shortcut: sem provedor de token (certificado do app) ainda; a fase de envio real cria o
-    # provedor e devolve TransporteGraph aqui quando MAPFRE_ENVIO_REAL=1
-    return TransporteDesligado()
+    usuario = os.environ.get("MAPFRE_SMTP_USUARIO", "")
+    senha = os.environ.get("MAPFRE_SMTP_SENHA", "")
+    if escolha != "smtp" or os.environ.get("MAPFRE_ENVIO_REAL") != "1" or not usuario or not senha:
+        return TransporteDesligado()
+    try:
+        smtp_porta = int(os.environ.get("MAPFRE_SMTP_PORTA", "465"))
+        imap_porta = int(os.environ.get("MAPFRE_IMAP_PORTA", "993"))
+    except ValueError:
+        return TransporteDesligado()
+    if not (0 < smtp_porta <= 65535 and 0 < imap_porta <= 65535):
+        return TransporteDesligado()
+    return TransporteSmtp(
+        usuario,
+        senha,
+        smtp_host=os.environ.get("MAPFRE_SMTP_HOST", "smtpout.secureserver.net"),
+        smtp_porta=smtp_porta,
+        imap_host=os.environ.get("MAPFRE_IMAP_HOST", "imap.secureserver.net"),
+        imap_porta=imap_porta,
+    )

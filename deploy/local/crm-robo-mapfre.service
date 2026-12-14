@@ -1,0 +1,24 @@
+# Worker MAPFRE (spec 025): prepara prévias e processa envios confirmados.
+# A unit é instalada para ativação manual. O envio real exige habilitação explícita.
+[Unit]
+Description=CRM Schmid robô MAPFRE (preparar, finalizar e canário)
+After=crm-postgres.service
+Wants=crm-postgres.service
+
+[Service]
+Type=simple
+WorkingDirectory=@RAIZ@/current/backend
+Environment=PYTHONDONTWRITEBYTECODE=1
+# MIGRATION_DATABASE_URL (crm_owner) e credenciais SMTP/IMAP; nunca no repositório
+EnvironmentFile=%h/.config/secrets/crm-robo.env
+# no boot o Postgres pode levar minutos recuperando o WAL e o pg_isready recusa na hora: espera em laço (#217)
+ExecStartPre=/bin/sh -c 'until /usr/lib/postgresql/16/bin/pg_isready -q -h %h/.local/run/postgresql; do sleep 5; done'
+TimeoutStartSec=660
+ExecStart=@RAIZ@/current/backend/.venv/bin/python -m app.robos.mapfre --intervalo 30
+Restart=on-failure
+RestartSec=30
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target
