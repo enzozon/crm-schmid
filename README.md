@@ -8,7 +8,7 @@
   </a>
   <img src="https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.12">
   <img src="https://img.shields.io/badge/FastAPI-API-009688?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI">
-  <img src="https://img.shields.io/badge/PostgreSQL-16%20RLS%20%2B%20pgvector-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL 16">
+  <img src="https://img.shields.io/badge/PostgreSQL-16%20%2B%20RLS-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL 16">
   <img src="https://img.shields.io/badge/React-19%20%2B%20Vite-61DAFB?style=flat-square&logo=react&logoColor=1E2430" alt="React 19">
   <img src="https://img.shields.io/badge/Next.js-16%20Portal-000000?style=flat-square&logo=nextdotjs&logoColor=white" alt="Next.js 16">
   <img src="https://img.shields.io/badge/Playwright-1.65-2EAD33?style=flat-square&logo=playwright&logoColor=white" alt="Playwright">
@@ -65,7 +65,7 @@ flowchart LR
     subgraph Core["Núcleo da Plataforma"]
         ApiFastAPI["API FastAPI (Python 3.12 + Uvicorn)"]
         StoragePriv["Armazenamento Privado de Uploads (0700)"]
-        BancoPG["PostgreSQL 16 (pgvector + RLS Forçado)"]
+        BancoPG["PostgreSQL 16 (RLS Forçado)"]
     end
 
     subgraph Automacao["Workers e Coletores Desacoplados"]
@@ -179,12 +179,12 @@ flowchart TB
 | Camada | Tecnologias e Versões |
 | --- | --- |
 | **Backend & API** | Python 3.12 (`>=3.12,<3.13`), FastAPI, Uvicorn, SQLAlchemy 2.1+, Alembic, Pydantic / `pydantic-settings`, `psycopg` 3 |
-| **Banco de Dados** | PostgreSQL 16, `pgvector`, Row-Level Security (`ENABLE` + `FORCE RLS`) |
+| **Banco de Dados** | PostgreSQL 16, Row-Level Security (`ENABLE` + `FORCE RLS`) |
 | **Segurança & Cripto** | `argon2-cffi`, `cryptography`, `pyotp` (2FA TOTP), `gitleaks` |
 | **Documentos & IA** | `anthropic`, `pypdf`, `openpyxl`, `xlrd`, `rapidfuzz` |
 | **Frontend Interno** | React 19, TypeScript 5.8, Vite 8, ECharts 5, `qrcode.react`, `openapi-typescript` |
 | **Portal Público** | Next.js 16 (`output: "export"`), React 19, Tailwind CSS 4, Radix UI, Lucide |
-| **Automação & Bots** | Playwright `1.65.3` (workers headless e coletores), `bots/mapfre` (Python 3.12 + `pypdf`) |
+| **Automação & Bots** | Playwright `1.65.3` (Chromium headless nos workers de cadastro; coletores pelo Chrome via CDP), `bots/mapfre` (Python 3.12 + `pypdf`) |
 | **Tooling & Infra** | `mise`, `uv`, `pnpm`, Caddy, `systemd`, `age` (backup cifrado), `lefthook`, GitHub Actions |
 
 ---
@@ -209,8 +209,8 @@ flowchart TB
 ### Pré-requisitos
 
 - **Runtimes:** `mise`, `uv` e `pnpm` (gerenciados conforme [`mise.toml`](mise.toml)).
-- **Banco de dados:** PostgreSQL 16 com extensão `pgvector` e papéis segregados (`crm_owner`, `crm_app`, `crm_auth`, `crm_publico`).
-- **Segredos e configuração:** nunca são versionados no repositório. Em desenvolvimento, as variáveis locais ficam em `mise.local.toml` (gerado por `wt-db`) e em arquivo local de segredos fora do controle de versão.
+- **Banco de dados:** PostgreSQL 16 com papéis segregados (`crm_owner`, `crm_app`, `crm_auth`, `crm_publico`).
+- **Segredos e configuração:** nunca são versionados no repositório. Em desenvolvimento, as variáveis locais ficam em `mise.local.toml` (gerado pela ferramenta interna de banco por worktree) e em arquivo local de segredos fora do controle de versão.
 
 ### 1. Configurar hooks e banco do worktree
 
@@ -218,8 +218,9 @@ flowchart TB
 # Instalar hooks de pre-commit (gitleaks, ruff, mypy, eslint, tsc)
 lefthook install
 
-# Criar banco isolado para o worktree atual (a partir de backend/)
-cd backend && wt-db create crm_schmid_<identificador>
+# Criar um banco PostgreSQL 16 próprio e apontar DATABASE_URL (papel crm_app)
+# e MIGRATION_DATABASE_URL (papel crm_owner) para ele
+createdb crm_schmid_dev
 ```
 
 ### 2. Backend (FastAPI + Alembic)
@@ -307,6 +308,6 @@ gitleaks detect --no-git --source .
 ## Fluxo de contribuição
 
 1. **Especificação técnica:** novas funcionalidades e mudanças relevantes partem de uma spec em [`docs/specs/`](docs/specs/) seguindo o modelo [`docs/specs/_template.md`](docs/specs/_template.md) (incluindo regras de negócio, modelo de dados, permissões/RLS, LGPD e critérios de aceite).
-2. **Isolamento por tarefa:** cada tarefa é desenvolvida em worktree próprio na branch `feat/<issue>-<slug>`, com banco dedicado via `wt-db`.
+2. **Isolamento por tarefa:** cada tarefa é desenvolvida em worktree próprio na branch `feat/<issue>-<slug>`, com banco dedicado.
 3. **Validação antes do PR:** garantir que lint, typecheck, testes unitários/E2E, ida e volta das migrações Alembic e varredura do `gitleaks` passem integralmente sem dados pessoais reais em código, fixtures ou logs.
 4. **Pull Request:** abrir PR referenciando a issue (`Closes #<n>`) para validação automática pelo check obrigatório `ci`.
