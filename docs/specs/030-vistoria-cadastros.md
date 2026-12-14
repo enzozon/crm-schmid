@@ -27,8 +27,10 @@ ignorados para isso. Sucesso = fila menor e cada par com a situação real compr
 1. **Escopo:** pares da seguradora com status em `solicitado`, `em_analise`, `pendente` ou
    `pronto_para_envio`, de qualquer origem. Corretora identificada pelo `pedidos_cadastro.cnpj`.
 2. **Lista "nossas" (Youse):** o script lê todas as páginas de
-   `https://parcerias.youse.com.br/corretoras?page=N` (logado com a assessoria Schmid) e monta o
-   conjunto de CNPJs. A lista também atualiza `vinculos_seguradora` da Youse (fonte `portal`,
+   `https://parcerias.youse.com.br/corretoras` (logado com a assessoria Schmid) e monta o
+   conjunto de CNPJs. O script abre a lista e clica em sequência nos links da paginação
+   (`02`, `03`, etc.), conferindo o número da página na requisição GraphQL.
+   A lista também atualiza `vinculos_seguradora` da Youse (fonte `portal`,
    `status_verificado = cadastrado`, `verificado_em = agora`) pelo mesmo caminho da carga de portal da
    spec 011 (CSV `codigo;nome;cnpj;status_no_portal` + importador existente), sem regra nova.
 3. **Consulta (Youse):** abre `https://parcerias.youse.com.br/corretoras/cadastro`, digita o CNPJ e

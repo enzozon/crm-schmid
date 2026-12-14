@@ -70,7 +70,7 @@ def _operacao(resposta: Response, nome: str, pagina: int | None = None) -> bool:
     if pagina is None:
         return True
     variaveis = dados.get("variables")
-    return isinstance(variaveis, dict) and variaveis.get("number") == pagina - 1
+    return isinstance(variaveis, dict) and variaveis.get("number") == pagina
 
 
 class Youse:
@@ -122,7 +122,19 @@ class Youse:
         async with self.pagina.expect_response(
             lambda resposta: _operacao(resposta, "queryBrokers", numero), timeout=_TIMEOUT
         ) as evento:
-            await self._abrir(f"/corretoras?page={numero}")
+            if numero == 1:
+                await self._abrir("/corretoras")
+            else:
+                link = self.pagina.locator(f"a:text-is('{numero:02d}')").first
+                await link.click(timeout=_TIMEOUT)
+                self._conferir_login()
+                url = urlsplit(self.pagina.url)
+                if (
+                    url.scheme != "https"
+                    or url.netloc != urlsplit(_PORTAL).netloc
+                    or url.path.rstrip("/") != "/corretoras"
+                ):
+                    raise FalhaVistoria("tela_inesperada")
         return await self._dados(await evento.value, "adminBrokers")
 
     async def _nossas(self) -> set[str]:

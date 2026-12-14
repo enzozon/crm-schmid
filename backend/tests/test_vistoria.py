@@ -47,6 +47,7 @@ class Pagina:
         self.url = "about:blank"
         self.visitas: list[str] = []
         self.campos: list[str] = []
+        self.cliques: list[str] = []
 
     async def goto(self, url: str, **opcoes: object) -> None:
         assert opcoes["wait_until"] == "domcontentloaded"
@@ -68,11 +69,24 @@ class Pagina:
         yield SimpleNamespace(value=tarefa)
 
     def locator(self, seletor: str) -> "Pagina":
-        assert seletor == "input[name=documentNumber]"
+        assert seletor in {"input[name=documentNumber]", "a:text-is('02')"}
+        self.seletor = seletor
         return self
+
+    @property
+    def first(self) -> "Pagina":
+        return self
+
+    async def click(self, *, timeout: int) -> None:
+        assert timeout > 0
+        assert self.seletor == "a:text-is('02')"
+        assert self.url == vistoria._PORTAL + "/corretoras"
+        self.cliques.append("02")
+        self.url = vistoria._PORTAL + "/corretoras?page=2"
 
     async def fill(self, valor: str, *, timeout: int) -> None:
         assert timeout > 0
+        assert self.seletor == "input[name=documentNumber]"
         self.campos.append(valor)
 
 
@@ -82,7 +96,7 @@ def test_vistoria_adaptador_paginas_e_consulta() -> None:
             "queryBrokers",
             numero=numero,
             adminBrokers={
-                "pageInfo": {"totalPages": 2, "totalCount": 2, "hasNextPage": numero == 0},
+                "pageInfo": {"totalPages": 2, "totalCount": 2, "hasNextPage": numero == 1},
                 "nodes": [{"documentNumber": cnpj, "regulatoryCode": "F1", "name": "Fictícia"}],
             },
         )
@@ -93,8 +107,8 @@ def test_vistoria_adaptador_paginas_e_consulta() -> None:
     primeiro = _CNPJS[0]
     formatado = f"{primeiro[:2]}.{primeiro[2:5]}.{primeiro[5:8]}/{primeiro[8:12]}-{primeiro[12:]}"
     pagina = Pagina(
-        lista(formatado, 0),
-        lista(_CNPJS[1], 1),
+        lista(formatado, 1),
+        lista(_CNPJS[1], 2),
         consulta(available=False, reason="document_already_registered"),
         consulta(available=True),
         consulta(available=False, reason="document_not_found_or_invalid"),
@@ -110,11 +124,16 @@ def test_vistoria_adaptador_paginas_e_consulta() -> None:
         with pytest.raises(vistoria.FalhaVistoria, match="resposta_inesperada"):
             adaptador.consultar(primeiro)
     assert [url.rsplit("/", 1)[1] for url in pagina.visitas] == [
-        "corretoras?page=1",
-        "corretoras?page=2",
+        "corretoras",
         *["cadastro"] * 4,
     ]
+    assert pagina.cliques == ["02"]
     assert pagina.campos == [primeiro] * 4
+
+
+def test_vistoria_filtro_rejeita_numero_de_pagina_diferente() -> None:
+    resposta = cast(Response, Resposta("queryBrokers", numero=1))
+    assert not vistoria._operacao(resposta, "queryBrokers", pagina=2)
 
 
 @pytest.mark.parametrize("operacao", ["nossas", "consultar"])
