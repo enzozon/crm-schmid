@@ -1,6 +1,6 @@
 # Spec 030 — Vistoria dos cadastros pendentes nos sites das seguradoras (Youse primeiro)
 
-- **Status:** rascunho (aguardando aprovação do Enzo)
+- **Status:** aprovada (Enzo, 14/12/2026)
 - **Issue:** #314
 - **Tamanho (/maestro):** crítica (migração, dado de corretora, integração com portal logado, muda status de pedido em lote)
 - **Autor / data:** Claude (orquestrador) — 14/12/2026
