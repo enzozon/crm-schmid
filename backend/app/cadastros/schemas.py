@@ -108,7 +108,7 @@ class Par(BaseModel):
 
 
 class ParDetalhado(Par):
-    motivo_recusa: MotivoRecusa | None = None
+    motivo_recusa: MotivoRecusa | Literal["outra_assessoria"] | None = None
     motivo_recusa_texto: str | None = None
     historico: list[Historico]
 
@@ -627,7 +627,7 @@ class CorretorasSemProducao(BaseModel):
 
 class TotalMotivoRecusa(BaseModel):
     seguradora: str
-    motivo: MotivoRecusa | Literal["nao_informado"]
+    motivo: MotivoRecusa | Literal["nao_informado", "outra_assessoria"]
     total: int
 
 

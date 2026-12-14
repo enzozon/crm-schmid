@@ -213,6 +213,7 @@ function Indicadores({ dados, periodo, soParados, alternarParados }: {
 }
 
 function rotuloMotivo(motivo: string) {
+  if (motivo === 'outra_assessoria') return 'Outra assessoria';
   return MOTIVOS_RECUSA[motivo as keyof typeof MOTIVOS_RECUSA] ?? 'Motivo não informado';
 }
 

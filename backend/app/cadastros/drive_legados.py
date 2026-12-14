@@ -19,7 +19,7 @@ from uuid import UUID
 import httpx
 from google.auth import exceptions
 from google.oauth2 import service_account
-from playwright.async_api import APIRequestContext, async_playwright
+from playwright.async_api import APIRequestContext, BrowserContext, async_playwright
 from playwright.async_api import Error as PlaywrightError
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
@@ -164,7 +164,7 @@ def _garantir_chrome() -> None:
 
 
 @contextmanager
-def cliente_drive_navegador() -> Iterator[DriveNavegador]:
+def contexto_chrome() -> Iterator[tuple[BrowserContext, asyncio.Runner]]:
     # O loop do Playwright fica parado durante a gravação síncrona do lote.
     try:
         _garantir_chrome()
@@ -174,13 +174,19 @@ def cliente_drive_navegador() -> Iterator[DriveNavegador]:
                 browser = runner.run(pw.chromium.connect_over_cdp(_CDP, timeout=15000))
                 if not browser.contexts:
                     raise FalhaDrive("drive_fora")
-                drive = DriveNavegador(browser.contexts[0].request, runner)
-                drive.conferir_login()
-                yield drive
+                yield browser.contexts[0], runner
             finally:
                 runner.run(pw.stop())
     except (PlaywrightError, OSError, subprocess.SubprocessError):
         raise FalhaDrive("drive_fora") from None
+
+
+@contextmanager
+def cliente_drive_navegador() -> Iterator[DriveNavegador]:
+    with contexto_chrome() as (contexto, runner):
+        drive = DriveNavegador(contexto.request, runner)
+        drive.conferir_login()
+        yield drive
 
 
 @dataclass(frozen=True)

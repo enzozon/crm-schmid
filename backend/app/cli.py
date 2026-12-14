@@ -74,6 +74,7 @@ from app.base_corretores.susep import corrigir_susep_uuid, cruzar_susep
 from app.cadastros import drive_legados
 from app.cadastros.conciliar_base import conciliar_base
 from app.cadastros.importador import importar_historico
+from app.cadastros.vistoria import vistoria_cli
 from app.db import make_app_engine, sqlalchemy_url
 from app.logs import configurar_logs
 from app.metas import coleta
@@ -1447,6 +1448,12 @@ def main(argv: list[str] | None = None) -> int:
     baixar_legados.add_argument("--navegador", action="store_true", help="usa a sessão do Chrome")
     baixar_legados.add_argument("--limite", type=int, default=100)
     baixar_legados.add_argument("--pausa", type=float, default=1, help="segundos entre arquivos")
+    vistoria = comandos.add_parser("vistoria", help="confere cadastros pendentes no portal")
+    vistoria.add_argument("seguradora", choices=("youse",))
+    vistoria.add_argument("--tenant", required=True)
+    vistoria.add_argument("--dry-run", action="store_true")
+    vistoria.add_argument("--limite", type=int)
+    vistoria.add_argument("--pausa", type=float, default=2)
     cadastros = comandos.add_parser("cadastros")
     acoes_cadastro = cadastros.add_subparsers(dest="acao", required=True)
     historico = acoes_cadastro.add_parser("importar-historico")
@@ -1483,6 +1490,21 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             engine.dispose()
         return 0
+    if args.comando == "vistoria":
+        if (
+            (args.limite is not None and args.limite < 1)
+            or not math.isfinite(args.pausa)
+            or args.pausa < 0
+        ):
+            vistoria.error("--limite deve ser positivo e --pausa deve ser finita e não negativa")
+        return vistoria_cli(
+            get_settings().migration_database_url,
+            args.seguradora,
+            args.tenant,
+            args.dry_run,
+            args.limite,
+            args.pausa,
+        )
     if args.comando == "documentos-legados":
         if args.limite < 1 or not math.isfinite(args.pausa) or args.pausa < 0:
             parser.error("--limite deve ser positivo e --pausa deve ser finita e não negativa")
