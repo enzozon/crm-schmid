@@ -1147,7 +1147,20 @@ def test_canario(chromium: None, par: str, owner_engine: Engine, falsa: Falsa) -
         )
 
     verificar = robo.verificar_no_navegador(url_da(falsa), "test")
-    assert robo.verificar_canario(owner_engine, verificar) == 1 and ok()
+    assert robo.verificar_canario(owner_engine, verificar) == (1, True) and ok()
     falsa.schema_mudou = True
-    assert robo.verificar_canario(owner_engine, verificar) == 1 and not ok()
+    assert robo.verificar_canario(owner_engine, verificar) == (1, False) and not ok()
     assert "getConditionalFields" not in falsa.chamadas and falsa.submetidos == []
+
+
+def test_agenda_do_canario_retenta_em_15_min_no_maximo_3_por_dia() -> None:
+    agenda, hoje, t = robo.AgendaCanario(), date(2026, 12, 14), 0.0
+    assert agenda.devido(t)
+    for espera in (900, 900, 900, 86400):
+        agenda.registrar(False, t, hoje)
+        assert not agenda.devido(t + espera - 1) and agenda.devido(t + espera)
+        t += espera
+    agenda.registrar(False, t, date(2026, 12, 15))  # dia novo: conta de novo
+    assert agenda.devido(t + 900)
+    agenda.registrar(True, t + 900, date(2026, 12, 15))
+    assert not agenda.devido(t + 900 + 86399) and agenda.devido(t + 900 + 86400)
