@@ -270,7 +270,7 @@ def _fechar(
     cnpj: str,
     resultado: Literal["concluido", "outra_assessoria"],
     codigo: str | None,
-) -> Literal["fechado", "sem_corretor"] | None:
+) -> bool | None:
     _fixar(conn, tenant)
     par = conn.execute(
         text("SELECT * FROM cadastro_fechar_vistoria(:t, :par, :cnpj, :resultado)"),
@@ -279,9 +279,7 @@ def _fechar(
     if par is None:
         return None
     concluir = resultado == "concluido"
-    corretor = par.corretor_id if concluir else _corretor_recusado(conn, tenant, cnpj)
-    if corretor is None:
-        return "sem_corretor"
+    corretor = par.corretor_id
 
     params = {
         "t": tenant,
@@ -332,7 +330,7 @@ def _fechar(
                     "status_verificado": params["status"],
                 },
             )
-    return "fechado"
+    return bool(par.corretor_criado) and not concluir
 
 
 def vistoriar(
@@ -364,7 +362,7 @@ def vistoriar(
         concluido=0,
         outra_assessoria=0,
         sem_cadastro=0,
-        sem_corretor=0,
+        corretor_criado=0,
         divergente=0,
     )
     falhas: Counter[str] = Counter()
@@ -399,14 +397,16 @@ def vistoriar(
             if resultado == "outra_assessoria":
                 with engine.begin() as conn:
                     _fixar(conn, tenant)
-                    contagem["sem_corretor"] += int(_corretor_recusado(conn, tenant, cnpj) is None)
+                    contagem["corretor_criado"] += int(
+                        _corretor_recusado(conn, tenant, cnpj) is None
+                    )
             continue
         codigo = adaptador.registros[cnpj].codigo if cnpj in nossas else None
         with engine.begin() as conn:
-            fechado = _fechar(conn, tenant, par_id, cnpj, resultado, codigo)
-            if fechado is not None:
+            criado = _fechar(conn, tenant, par_id, cnpj, resultado, codigo)
+            if criado is not None:
                 contagem[resultado] += 1
-                contagem["sem_corretor"] += int(fechado == "sem_corretor")
+                contagem["corretor_criado"] += int(criado)
     if not dry_run:
         _carregar_portal(engine, tenant, adaptador.registros)
     return {**contagem, "falha": dict(sorted(falhas.items()))}

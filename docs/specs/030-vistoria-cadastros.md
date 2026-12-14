@@ -20,6 +20,7 @@ ignorados para isso. Sucesso = fila menor e cada par com a situação real compr
 | V2 | Começar pela **Youse**, um robô de consulta por seguradora, um de cada vez. |
 | V3 | Consulta em lote pelo navegador (como a carga da spec 029), não botão no pedido. |
 | V4 | Cruzar com a lista das corretoras que já são nossas no portal da seguradora. |
+| V5 | Na recusa por outra assessoria, marcar o vínculo na base e criar o corretor a partir do pedido se estiver ausente (Enzo, 14/12). |
 
 ## Regras
 
@@ -34,10 +35,13 @@ ignorados para isso. Sucesso = fila menor e cada par com a situação real compr
    lê a resposta. **Nunca** clica em "Continuar" nem envia nada. Resultado por par:
    - consulta válida e CNPJ na lista "nossas" → par `concluido` (regra 17 da carteira vale como hoje);
    - aviso "Já existe um cadastro com esse CNPJ" e fora da lista → par `recusado` com
-     `motivo_recusa = 'outra_assessoria'`. Para corretor existente na base, a vistoria grava
-     o vínculo com `status_verificado = outra_assessoria` e fonte `portal`. Se o corretor estiver
-     ausente, a recusa grava histórico e auditoria e conta em `sem_corretor`, sem criar corretor
-     ou vínculo;
+     `motivo_recusa = 'outra_assessoria'`, histórico com a observação
+     «já cadastrada em outra assessoria na Youse» e auditoria. Se o corretor estiver ausente,
+     a vistoria cria o registro com os mesmos campos e a mesma procedência da promoção da
+     carteira, atribui «A distribuir», audita com `criar_corretor_vistoria` e soma
+     `corretor_criado`. Para um corretor existente, somente o vínculo na base é atualizado.
+     Em ambos os casos o vínculo Youse recebe `status_verificado = outra_assessoria` e
+     fonte `portal`, respeitando a regra de vínculo manual abaixo;
    - sem aviso (formulário segue) → nada muda; o par segue para o cadastro;
    - qualquer outra coisa (erro do site, tela inesperada, timeout) → nada muda, conta como `falha`
      com motivo curto; o lote segue.
@@ -47,18 +51,19 @@ ignorados para isso. Sucesso = fila menor e cada par com a situação real compr
 4. Na lista "nossas" e consulta `livre` → par `concluido` (a lista manda,
    Q27 da spec 011) e a contagem `divergente` sobe para conferência. Erros de consulta contam em
    `falha` e mantêm o par aberto.
-5. **Gravação:** cada mudança de par grava `pedido_historico` (observação `vistoria:<seguradora>:<resultado>`)
+5. **Gravação:** cada mudança de par grava `pedido_historico` (observação da regra 3 na recusa,
+   `vistoria:<seguradora>:<resultado>` na conclusão)
    e `auditoria_cadastro` com ação nova `vistoria`. Idempotente: rodar de novo não muda par já fechado.
    `--dry-run` não grava nada.
 6. **Migração 0057:** `outra_assessoria` entra no CHECK de `motivo_recusa`; ação `vistoria` na auditoria
-   (se a ação for restrita por CHECK/enum). O downgrade falha se houver recusa com o motivo novo
-   ou registro de auditoria com ação `vistoria`.
+   e ação `criar_corretor_vistoria` entram no CHECK. O downgrade falha se houver recusa com
+   o motivo novo ou auditoria com uma dessas ações.
 7. **Navegador:** Chrome do Windows com o perfil dedicado da spec 029 (`chrome-drive`, CDP 9224),
    reaproveitando a abertura que já existe. Sem sessão na Youse (redireciona para login) → para com `navegador_sem_login`, nada gravado.
    Pausa de 2 s entre consultas (padrão; `--pausa`).
 8. **Dados:** nenhum CNPJ, nome ou print vai para log, saída, commit ou modelo. A saída é só JSON de
    contagens: `nossas_no_portal`, `consultados`, `concluido`, `outra_assessoria`, `sem_cadastro`,
-   `divergente`, `sem_corretor` (subconjunto de `outra_assessoria`, também previsto no `--dry-run`),
+   `divergente`, `corretor_criado` (subconjunto de `outra_assessoria`, também previsto no `--dry-run`),
    `falha` (por motivo). Lista "nossas" é lida em memória; o CSV temporário (se usado
    para o importador) fica fora do repositório com permissão 600 e é apagado no fim.
 9. **CLI:** `crm vistoria <seguradora> --tenant <nome|uuid> [--dry-run] [--limite N] [--pausa S]`,

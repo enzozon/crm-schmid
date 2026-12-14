@@ -1,6 +1,7 @@
 """Vistoria da Youse com respostas simuladas e pedidos fictícios."""
 
 import asyncio
+import hashlib
 import json
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
@@ -16,8 +17,9 @@ from sqlalchemy import Engine, text
 from app.base_corretores.importador import _Carga
 from app.cadastros import vistoria
 from app.cli import main
-from tests.conftest import criar_inquilino
-from tests.test_cadastro_db import _alembic, cnpj_ficticio
+from tests.conftest import criar_inquilino, criar_usuario
+from tests.test_cadastro_db import MUDAR, _alembic, chamar, cnpj_ficticio
+from tests.test_carteira_db import Pessoa
 
 _CNPJS = tuple(cnpj_ficticio(f"111222{i:02d}0001") for i in range(8))
 
@@ -218,7 +220,7 @@ def test_vistoria_lote_cli(
     assert main([*args, "--dry-run"]) == 1
     previa = json.loads(capsys.readouterr().out)
     assert previa["consultados"] == 4
-    assert previa["sem_corretor"] == 1
+    assert previa["corretor_criado"] == 1
     sem_gravacao()
     adaptador.expirar = True
     assert main(args) == 2
@@ -235,7 +237,7 @@ def test_vistoria_lote_cli(
         "concluido": 1,
         "outra_assessoria": 1,
         "sem_cadastro": 1,
-        "sem_corretor": 1,
+        "corretor_criado": 1,
         "divergente": 1,
         "falha": {"timeout": 1},
     }
@@ -257,12 +259,13 @@ def test_vistoria_lote_cli(
         assert status[par_outro] == status[par_outra_seg] == ("solicitado", None)
         assert set(conn.execute(text("SELECT par_id, observacao FROM pedido_historico"))) == {
             (pares[0], "vistoria:youse:concluido"),
-            (pares[1], "vistoria:youse:outra_assessoria"),
+            (pares[1], "já cadastrada em outra assessoria na Youse"),
         }
         assert set(conn.execute(text("SELECT par_id, acao FROM auditoria_cadastro"))) == {
             (pares[0], "vistoria"),
             (pares[1], "vistoria"),
             (pares[0], "promover_carteira"),
+            (pares[1], "criar_corretor_vistoria"),
         }
         assert set(
             conn.execute(
@@ -274,13 +277,14 @@ def test_vistoria_lote_cli(
         ) == {
             ("cadastrado", "F10", "portal", True),
             ("cadastrado", "F15", "portal", True),
+            ("outra_assessoria", None, "portal", True),
         }
         assert (
             conn.scalar(
                 text("SELECT count(*) FROM corretores WHERE tenant_id = :t AND documento = :cnpj"),
                 {"t": tenant, "cnpj": _CNPJS[1]},
             )
-            == 0
+            == 1
         )
     desce = _alembic("downgrade", "0056")
     assert desce.returncode != 0
@@ -300,6 +304,129 @@ def test_vistoria_lote_cli(
         )
     with pytest.raises(vistoria.FalhaVistoria, match="papel_invalido"):
         vistoria.vistoriar(app_engine, adaptador, tenant, pausa=0)
+
+
+def test_vistoria_cria_corretor_com_procedencia_da_promocao(
+    owner_engine: Engine, app_engine: Engine, tenant: UUID
+) -> None:
+    par = _pedido(owner_engine, tenant, 1, "solicitado")
+    comercial = criar_usuario(
+        owner_engine, tenant, "comercial@exemplo.com", codigo_comercial="ficticio"
+    )
+    gestor = Pessoa(owner_engine, tenant, "gestor@exemplo.com", "gestor")
+    campos = {
+        "nome": "Corretora Fictícia",
+        "susep": "FICTICIO",
+        "email": "contato@exemplo.com",
+        "telefone": "11900000000",
+        "whatsapp": "11900000001",
+        "cep": "01001000",
+        "logradouro": "Rua Fictícia",
+        "numero": "10",
+        "complemento": "Sala 2",
+        "bairro": "Centro",
+        "cidade": "São Paulo",
+        "uf": "SP",
+        "multicalculo": "Agger, Quiver",
+    }
+    with owner_engine.begin() as conn:
+        pedido = conn.execute(
+            text("""
+                UPDATE pedidos_cadastro SET susep = ' FICTICIO ', email = 'Contato@Exemplo.com',
+                    telefone = ' 11900000000 ', whatsapp = '11900000001', cep = '01001000',
+                    logradouro = 'Rua Fictícia', numero = '10', complemento = 'Sala 2',
+                    bairro = 'Centro', cidade = 'São Paulo', uf = 'SP',
+                    multicalculo = ARRAY[' Agger ', '', 'Quiver'], responsavel_id = :resp
+                WHERE id = (SELECT pedido_id FROM pedido_seguradoras WHERE id = :par)
+                RETURNING id
+            """),
+            {"par": par, "resp": comercial},
+        ).scalar_one()
+        outro_par = conn.execute(
+            text("""
+                INSERT INTO pedido_seguradoras (tenant_id, pedido_id, seguradora, cnpj, status)
+                VALUES (:t, :p, 'excelsior', :cnpj, 'enviado') RETURNING id
+            """),
+            {"t": tenant, "p": pedido, "cnpj": _CNPJS[1]},
+        ).scalar_one()
+
+    resumo = vistoria.vistoriar(owner_engine, AdaptadorFalso(), tenant, pausa=0)
+    assert resumo["corretor_criado"] == 1
+    with owner_engine.connect() as conn:
+        corretor = (
+            conn.execute(
+                text("""
+                SELECT c.*, u.nome AS responsavel, u.sistema
+                  FROM corretores c JOIN usuarios u ON u.id = c.responsavel_id
+                 WHERE c.tenant_id = :t AND c.documento = :cnpj
+            """),
+                {"t": tenant, "cnpj": _CNPJS[1]},
+            )
+            .mappings()
+            .one()
+        )
+        assert {campo: corretor[campo] for campo in campos} == campos
+        assert (corretor["origem"], corretor["etapa"]) == ("forms", "ativo")
+        assert (corretor["responsavel"], corretor["sistema"]) == ("A distribuir", True)
+        assert set(
+            conn.execute(
+                text("""
+                SELECT campo, valor_hash, fonte FROM procedencia_campos WHERE corretor_id = :c
+            """),
+                {"c": corretor["id"]},
+            )
+        ) == {
+            (
+                campo,
+                hashlib.sha256(json.dumps(valor, ensure_ascii=False).encode()).hexdigest(),
+                "cadastro",
+            )
+            for campo, valor in campos.items()
+        }
+
+    chamar(app_engine, gestor, MUDAR, p=outro_par, s="concluido", o=None)
+    with owner_engine.connect() as conn:
+        assert (
+            conn.scalar(
+                text("SELECT corretor_id FROM pedidos_cadastro WHERE id = :p"), {"p": pedido}
+            )
+            == corretor["id"]
+        )
+        assert (
+            conn.scalar(
+                text("SELECT count(*) FROM fila_revisao WHERE corretor_id = :c"),
+                {"c": corretor["id"]},
+            )
+            == 0
+        )
+
+
+def test_vistoria_recusa_com_corretor_existente(owner_engine: Engine, tenant: UUID) -> None:
+    par = _pedido(owner_engine, tenant, 1, "solicitado")
+    with owner_engine.begin() as conn:
+        carga = _Carga(conn, tenant, date.today())
+        corretor = carga.sql(
+            "INSERT INTO corretores (tenant_id, tipo, documento, nome, responsavel_id)"
+            " VALUES (:t, 'pj', :cnpj, 'Fictícia da base', :resp) RETURNING id",
+            cnpj=_CNPJS[1],
+            resp=carga.a_distribuir,
+        ).scalar_one()
+
+    resumo = vistoria.vistoriar(owner_engine, AdaptadorFalso(), tenant, pausa=0)
+    assert resumo["outra_assessoria"] == 1
+    assert resumo["corretor_criado"] == 0
+    with owner_engine.connect() as conn:
+        assert conn.execute(
+            text("""
+                SELECT c.nome, v.status_verificado, v.fonte FROM corretores c
+                  JOIN vinculos_seguradora v ON v.corretor_id = c.id
+                 WHERE c.id = :c AND v.seguradora = 'youse'
+            """),
+            {"c": corretor},
+        ).one() == ("Fictícia da base", "outra_assessoria", "portal")
+        assert conn.execute(
+            text("SELECT acao FROM auditoria_cadastro WHERE par_id = :par"), {"par": par}
+        ).scalars().all() == ["vistoria"]
 
 
 @pytest.mark.parametrize(
@@ -335,7 +462,7 @@ def test_vistoria_preserva_vinculo_manual(
 
     resumo = vistoria.vistoriar(owner_engine, AdaptadorFalso(), tenant, pausa=0)
     assert resumo["outra_assessoria" if indice == 1 else "concluido"] == 1
-    assert resumo["sem_corretor"] == 0
+    assert resumo["corretor_criado"] == 0
     with owner_engine.connect() as conn:
         assert conn.execute(
             text("""

@@ -14,13 +14,63 @@ _0028 = util.load_python_file(_PASTA, "0028_dashboard_cadastro.py")
 _0053 = util.load_python_file(_PASTA, "0053_socios_dados_cadastro.py")
 _0055 = util.load_python_file(_PASTA, "0055_robo_bradesco_cadastro.py")
 
-# Reaproveita a promoção da carteira. A vistoria grava o vínculo com sua própria fonte.
-_PROMOVER = "public.carteira_promover_vistoria(uuid, uuid, uuid)"
-_PROMOCAO = _0055.PROMOVER_COMO.replace(
-    "public.carteira_promover_pedido_como(", "public.carteira_promover_vistoria("
+# Reaproveita a normalização e a procedência da carteira. O vínculo é gravado pela vistoria.
+_PROMOVER = "public.carteira_promover_vistoria(uuid, uuid, uuid, boolean)"
+_trocar = _0055._trocar
+_PROMOCAO = _trocar(
+    _0055.PROMOVER_COMO,
+    "CREATE FUNCTION public.carteira_promover_pedido_como(",
+    "CREATE FUNCTION public.carteira_promover_vistoria(",
+)
+# A referência no REVOKE também faz parte da definição gerada.
+_PROMOCAO = _trocar(_PROMOCAO, "public.carteira_promover_pedido_como(uuid, uuid, uuid)", _PROMOVER)
+_PROMOCAO = _trocar(
+    _PROMOCAO,
+    "p_tenant uuid, p_par uuid, p_usuario uuid) RETURNS uuid",
+    "p_tenant uuid, p_par uuid, p_usuario uuid, p_recusa boolean)"
+    " RETURNS TABLE (corretor uuid, criado boolean)",
 )
 _ANTES_VINCULO, _VINCULO = _PROMOCAO.split("    -- vínculo: grava o conferido", 1)
 _DEPOIS_VINCULO = _VINCULO[_VINCULO.index("    UPDATE public.pedidos_cadastro") :]
+_ANTES_VINCULO = _trocar(
+    _ANTES_VINCULO,
+    "AND s.status = 'concluido';",
+    """AND (
+         (NOT p_recusa AND s.status = 'concluido')
+         OR (p_recusa AND s.status = 'recusado' AND s.motivo_recusa = 'outra_assessoria')
+       );""",
+)
+_ANTES_VINCULO = _trocar(
+    _ANTES_VINCULO,
+    "    IF NOT FOUND THEN\n        -- responsável:",
+    "    criado := NOT FOUND;\n    IF criado THEN\n        -- responsável:",
+)
+_ANTES_VINCULO = _trocar(
+    _ANTES_VINCULO,
+    "AND u.id = p.responsavel_id",
+    "AND u.id = p.responsavel_id AND NOT p_recusa",
+)
+_ANTES_VINCULO = _trocar(
+    _ANTES_VINCULO,
+    "    ELSE\n        -- não pisa na procedência",
+    "    ELSIF NOT p_recusa THEN\n        -- não pisa na procedência",
+)
+_DEPOIS_VINCULO = _trocar(
+    _DEPOIS_VINCULO, "    RETURN v_corretor;", "    RETURN QUERY SELECT v_corretor, criado;"
+)
+_DEPOIS_VINCULO = (
+    """    IF p_recusa THEN
+        IF criado THEN
+            INSERT INTO public.auditoria_cadastro (tenant_id, acao, pedido_id, par_id, seguradora)
+            VALUES (v_tenant, 'criar_corretor_vistoria', p.id, p_par, v_seg);
+        END IF;
+        RETURN QUERY SELECT v_corretor, criado;
+        RETURN;
+    END IF;
+
+"""
+    + _DEPOIS_VINCULO
+)
 _PROMOCAO = _ANTES_VINCULO + _DEPOIS_VINCULO
 
 
@@ -28,7 +78,7 @@ _TRANSICAO = "public.cadastro_fechar_vistoria(uuid, uuid, text, text)"
 _FECHAR = f"""
 CREATE FUNCTION public.cadastro_fechar_vistoria(
     p_tenant uuid, p_par uuid, p_cnpj text, p_resultado text
-) RETURNS TABLE (pedido_id uuid, corretor_id uuid)
+) RETURNS TABLE (pedido_id uuid, corretor_id uuid, corretor_criado boolean)
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
     v_de public.status_pedido_seguradora;
@@ -63,13 +113,14 @@ BEGIN
            atualizado_em = now()
      WHERE tenant_id = p_tenant AND id = p_par;
     INSERT INTO public.pedido_historico (tenant_id, par_id, de, para, origem, observacao)
-    VALUES (p_tenant, p_par, v_de, v_para, 'robo', 'vistoria:youse:' || p_resultado);
+    VALUES (p_tenant, p_par, v_de, v_para, 'robo',
+            CASE WHEN v_para = 'recusado' THEN 'já cadastrada em outra assessoria na Youse'
+                 ELSE 'vistoria:youse:' || p_resultado END);
     INSERT INTO public.auditoria_cadastro (tenant_id, acao, pedido_id, par_id, seguradora)
     VALUES (p_tenant, 'vistoria', pedido_id, p_par, 'youse');
 
-    IF v_para = 'concluido' THEN
-        corretor_id := public.carteira_promover_vistoria(p_tenant, p_par, NULL);
-    END IF;
+    SELECT p.corretor, p.criado INTO STRICT corretor_id, corretor_criado
+      FROM public.carteira_promover_vistoria(p_tenant, p_par, NULL, v_para = 'recusado') p;
     RETURN NEXT;
 END;
 $$;
@@ -93,7 +144,7 @@ def _recusa(motivos: str) -> None:
 
 def upgrade() -> None:
     _recusa(_0028._MOTIVOS + ", 'outra_assessoria'")
-    op.execute(_0053.check_auditoria(_0053.ACOES + ", 'vistoria'"))
+    op.execute(_0053.check_auditoria(_0053.ACOES + ", 'vistoria', 'criar_corretor_vistoria'"))
     op.execute(_PROMOCAO)
     op.execute(_FECHAR)
 
