@@ -11,7 +11,7 @@ import logging
 import re
 import uuid
 import zipfile
-from datetime import date, timedelta
+from datetime import timedelta
 from email import message_from_bytes, policy
 from io import BytesIO
 from pathlib import Path
@@ -50,11 +50,40 @@ FIXOS = {
     "assunto": "Solicitação de cadastro de corretora",
     "assessoria_nome": "Assessoria Ficticia",
     "assessoria_documento": "11444777000161",
-    "acesso_nome": "Pessoa Acesso Ficticia",
-    "acesso_cpf": CPF_ACESSO,
-    "acesso_email": "acesso.ficticio@exemplo.invalid",
-    "acesso_telefone": "27911112222",
+    "agencia_cadastro": "AG-FICT-1",
+    "descricao_solicitacao": "Cadastro de corretora ficticia",
+    "deseja_email_contato": "Sim",
 }
+SOCIO = {
+    "responsavel": True,
+    "nome": "Pessoa Acesso Ficticia",
+    "cpf": CPF_ACESSO,
+    "email": "acesso.ficticio@exemplo.invalid",
+    "celular": "27911112222",
+}
+NOMES_FICHA = [
+    "nomeCorretora",
+    "cnpjCorretora",
+    "susep",
+    "cep",
+    "endereco",
+    "numeroEndereco",
+    "bairroEndereco",
+    "cidadeEndereco",
+    "complementoEndereco",
+    "ufEndereco",
+    "telefone",
+    "email",
+    "agenciaCadastro",
+    "banco",
+    "agencia",
+    "numero_conta",
+    "cnpjAssessoria",
+    "nomeAssessoria",
+    "descricaoSolicitacao",
+    "desejaEmailContato",
+    "emailAdicionalContato",
+]
 PEDIDO_EXTRA = {
     "logradouro": "Rua Ficticia",
     "numero": "100",
@@ -133,6 +162,17 @@ def par(portal: TestClient, tenant: uuid.UUID, owner_engine: Engine) -> str:
     sets = ", ".join(f"{c} = :{c}" for c in PEDIDO_EXTRA)
     _owner(owner_engine, f"UPDATE pedidos_cadastro SET {sets}", **PEDIDO_EXTRA)
     config(owner_engine)
+    _owner(owner_engine, "DELETE FROM pedido_socios")
+    _owner(
+        owner_engine,
+        "INSERT INTO pedido_socios (tenant_id, pedido_id, ordem, tipo, responsavel, cpf, nome,"
+        " nascimento, rg, rg_orgao, rg_uf, rg_emissao, quota, celular, email, cep, logradouro,"
+        " numero, bairro, cidade, uf)"
+        " SELECT tenant_id, id, 1, 'sem_susep', :responsavel, :cpf, :nome, '1980-01-01',"
+        " 'RG-FICT', 'SSP', 'ES', '2000-01-01', 100, :celular, :email, '01001000',"
+        " 'Rua Ficticia', '1', 'Centro', 'Cidade Ficticia', 'ES' FROM pedidos_cadastro",
+        **SOCIO,
+    )
     _owner(owner_engine, "UPDATE pedido_seguradoras SET status = 'pronto_para_envio'")
     par_id = str(
         _owner(
@@ -244,7 +284,7 @@ def test_preparar_monta_previa_com_email_ficha_anexos_e_prints(
         assert anexo["tamanho"] == len(dados)
     assert len(PdfReader(BytesIO((pasta / "contrato_social.pdf").read_bytes())).pages) == 2
     ficha = load_workbook(BytesIO((pasta / me.FICHA).read_bytes()))[me.ABA_FICHA]
-    assert [ficha.cell(row=1, column=i).value for i in range(1, 22)] == [r for _, r in me.COLUNAS]
+    assert [ficha.cell(row=1, column=i).value for i in range(1, 22)] == NOMES_FICHA
     assert ficha.cell(row=2, column=1).value == "Corretora Ficticia Ltda"
     assert exe["prints"] == ["email", "ficha"]
     assert caminho_print(exe["id"], 1).read_bytes() == PNG_FALSO
@@ -254,21 +294,38 @@ def test_preparar_monta_previa_com_email_ficha_anexos_e_prints(
     assert gestor["situacao"] == "previa_pronta" and gestor["prints"] == ["email", "ficha"]
     adm = previa_de(equipe["administrativo"], pronta)
     mascarados = {c["campo"]: c["valor"] for c in adm["previa"]}
-    for valor in (CPF_ACESSO, "529.982.247-25", "27911112222", "acesso.ficticio"):
+    for valor in (CPF_ACESSO, "529.982.247-25", "27911112222", "acesso.ficticio", "2733334444"):
         assert valor not in json.dumps(adm["previa"], ensure_ascii=False)
     assert mascarados["corpo"] == "•••" and mascarados["acesso_cpf"].startswith("•••")
     assert adm["prints"] is None
 
 
+def _modelo(cabecalhos: list[str], aba_nome: str = "Formulário") -> Workbook:
+    livro = Workbook()
+    aba = livro.active
+    assert aba is not None
+    aba.title = aba_nome
+    aba.append(cabecalhos)
+    return livro
+
+
+def _bytes(livro: Workbook) -> bytes:
+    saida = BytesIO()
+    livro.save(saida)
+    return saida.getvalue()
+
+
+def test_colunas_da_ficha_sao_as_21_da_emenda_na_ordem() -> None:
+    assert [r for _, r in me.COLUNAS] == NOMES_FICHA
+    assert me.ABA_FICHA == "Formulário"
+
+
 def test_ficha_a_partir_do_modelo_ficticio(
     disparado: str, owner_engine: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    modelo = Workbook()
-    aba = modelo.active
-    assert aba is not None
-    aba.title = me.ABA_FICHA
-    aba.append([r for _, r in me.COLUNAS])
-    aba["A5"] = "rodapé do modelo fictício"
+    cabecalhos = [f"{nome} * (id{i})" for i, nome in enumerate(NOMES_FICHA)]
+    modelo = _modelo(cabecalhos)
+    modelo["Formulário"]["A5"] = "rodapé do modelo fictício"
     caminho = tmp_path / "modelo-ficticio.xlsx"
     modelo.save(caminho)
     monkeypatch.setenv("MAPFRE_FICHA_MODELO", str(caminho))
@@ -276,18 +333,77 @@ def test_ficha_a_partir_do_modelo_ficticio(
     gerada = robo.pasta_anexos(execucao(owner_engine, "preparar")["id"]) / me.FICHA
     ficha = load_workbook(BytesIO(gerada.read_bytes()))[me.ABA_FICHA]
     assert ficha["A5"].value == "rodapé do modelo fictício"
+    assert [ficha.cell(row=1, column=i).value for i in range(1, 22)] == cabecalhos
     assert re.fullmatch(r"\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}", str(ficha.cell(row=2, column=2).value))
-    assert re.fullmatch(r"\d{2}/\d{2}/\d{4}", str(ficha.cell(row=2, column=21).value))
+    valores = {r: ficha.cell(row=2, column=i).value for i, r in enumerate(NOMES_FICHA, start=1)}
+    assert valores["agenciaCadastro"] == "AG-FICT-1"
+    assert valores["descricaoSolicitacao"] == FIXOS["descricao_solicitacao"]
+    assert valores["desejaEmailContato"] == "Sim"
+    assert not valores["emailAdicionalContato"]
 
-    errado = Workbook()
-    assert errado.active is not None
-    errado.active.title = me.ABA_FICHA
-    errado.active.append(["Outra coluna"])
-    saida = BytesIO()
-    errado.save(saida)
-    linhas = me.linhas_ficha(robo.FICTICIO, date(2026, 12, 12))
+
+@pytest.mark.parametrize(
+    ("cabecalhos", "aba"),
+    [
+        (["Outra coluna"], "Formulário"),
+        (NOMES_FICHA, "Formulário 2"),
+        ([*NOMES_FICHA, "coluna a mais"], "Formulário"),
+    ],
+)
+def test_modelo_errado_e_config_incompleta(cabecalhos: list[str], aba: str) -> None:
+    linhas = me.linhas_ficha(robo.FICTICIO)
     with pytest.raises(me.Recusa, match="config_incompleta"):
-        me.gerar_ficha(linhas, saida.getvalue())
+        me.gerar_ficha(linhas, _bytes(_modelo(cabecalhos, aba)))
+
+
+def _pacote(socios: list[dict[str, Any]]) -> me.Pacote:
+    snap = {**robo.FICTICIO, "socios": socios, "config": {"valores_fixos": FIXOS}}
+    return me.montar_pacote(snap, {n: b"x" for n in me.ANEXOS[1:]}, b"ficha")
+
+
+def test_bloco_de_acesso_vem_do_socio_responsavel() -> None:
+    outro = {**SOCIO, "responsavel": False, "nome": "Outro Socio Ficticio"}
+    corpo = _pacote([outro, SOCIO]).corpo
+    assert "NOME: Pessoa Acesso Ficticia" in corpo and "Outro Socio" not in corpo
+    assert "CPF: 529.982.247-25" in corpo and "TELEFONE: 27911112222" in corpo
+    assert "E-MAIL: acesso.ficticio@exemplo.invalid" in corpo
+
+
+@pytest.mark.parametrize(
+    "socios",
+    [
+        [],
+        [{**SOCIO, "responsavel": False}],
+        [{**SOCIO, "nome": ""}],
+        [{**SOCIO, "cpf": None}],
+        [{**SOCIO, "cpf": "12345678900"}],
+        [{**SOCIO, "email": " "}],
+        [{**SOCIO, "celular": None}],
+        [{**SOCIO, "nome": "linha 1\nCPF: outra"}],
+    ],
+)
+def test_socio_responsavel_incompleto(socios: list[dict[str, Any]]) -> None:
+    with pytest.raises(me.Recusa, match="socio_responsavel_incompleto"):
+        _pacote(socios)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    ["DELETE FROM pedido_socios", "UPDATE pedido_socios SET celular = ''"],
+)
+def test_preparo_sem_socio_responsavel_vai_para_revisao(
+    disparado: str, owner_engine: Engine, sql: str
+) -> None:
+    _owner(owner_engine, sql)
+    assert robo.preparar_um(owner_engine, foto, converter=converter) == "revisao_manual"
+    exe = execucao(owner_engine, "preparar")
+    assert exe["motivo"] == "socio_responsavel_incompleto" and exe["previa"] is None
+    assert not robo.pasta_anexos(exe["id"]).exists()
+    assert "sócio responsável" in exe["diagnostico"]["explicacao_pt"]
+
+
+def test_chaves_antigas_de_acesso_na_config_sao_ignoradas() -> None:
+    me.conferir_fixos({**FIXOS, "acesso_cpf": "12345678900", "acesso_email": "x"})
 
 
 def test_documentos_juntados_convertidos_e_recusados() -> None:
@@ -310,8 +426,9 @@ def test_documentos_juntados_convertidos_e_recusados() -> None:
 @pytest.mark.parametrize(
     ("mudar", "motivo"),
     [
-        ({"acesso_cpf": None}, "config_incompleta"),
-        ({"acesso_cpf": "12345678900"}, "config_incompleta"),
+        ({"agencia_cadastro": None}, "config_incompleta"),
+        ({"descricao_solicitacao": " "}, "config_incompleta"),
+        ({"deseja_email_contato": None}, "config_incompleta"),
         ({"destinatario": "sem-arroba"}, "config_incompleta"),
         ({"saudacao": "linha 1\nlinha 2"}, "config_incompleta"),
     ],
@@ -352,7 +469,7 @@ def test_mudanca_depois_da_previa_invalida_e_recusa_aprovacao(
 ) -> None:
     ligar(owner_engine)
     previa = previa_de(equipe["gestor"], pronta)
-    config(owner_engine, acesso_nome="Outra Pessoa Ficticia")
+    _owner(owner_engine, "UPDATE pedido_socios SET nome = 'Outra Pessoa Ficticia'")
     assert previa_de(equipe["gestor"], pronta)["invalidada"] is True
     resposta = interno(equipe["gestor"]).post(
         f"/cadastros/pares/{pronta}/robo/confirmar",
@@ -592,12 +709,12 @@ def test_anexos_tem_teto_de_3_mb_mesmo_com_config_maior() -> None:
     snap = {**robo.FICTICIO, "config": {"valores_fixos": {**FIXOS, "anexos_max_mb": 50}}}
     grande = {n: b"x" * (1024 * 1024) for n in me.ANEXOS[1:]}
     with pytest.raises(me.Recusa, match="anexos_grandes"):
-        me.montar_pacote(snap, grande, b"ficha", date(2026, 12, 12))
+        me.montar_pacote(snap, grande, b"ficha")
     pequeno = {n: b"x" * 1024 for n in me.ANEXOS[1:]}
-    assert me.montar_pacote(snap, pequeno, b"ficha", date(2026, 12, 12)).anexos
+    assert me.montar_pacote(snap, pequeno, b"ficha").anexos
     with pytest.raises(me.Recusa, match="config_incompleta"):
         sem_numero = {"config": {"valores_fixos": {**FIXOS, "anexos_max_mb": "muito"}}}
-        me.montar_pacote({**robo.FICTICIO, **sem_numero}, pequeno, b"ficha", date(2026, 12, 12))
+        me.montar_pacote({**robo.FICTICIO, **sem_numero}, pequeno, b"ficha")
 
 
 def test_falha_ao_gravar_o_envio_fica_com_o_recuperador(
@@ -621,7 +738,7 @@ def test_falha_ao_gravar_o_envio_fica_com_o_recuperador(
 def test_lease_perdida_no_preparo_nao_apaga_os_anexos(
     disparado: str, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    config(owner_engine, acesso_cpf="12345678900")
+    config(owner_engine, assessoria_nome=None)
     exe = execucao(owner_engine, "preparar")
     pasta = robo.pasta_anexos(exe["id"])
     pasta.mkdir(parents=True)

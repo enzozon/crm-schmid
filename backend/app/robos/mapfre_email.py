@@ -13,7 +13,6 @@ import html
 import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from datetime import date
 from email import policy
 from email.message import EmailMessage
 from email.utils import formatdate
@@ -43,33 +42,33 @@ LIMITE_MB_PADRAO = LIMITE_MB_TETO
 # Message-ID fixo por execução (regra 8): domínio do CRM, não da caixa
 DOMINIO_MESSAGE_ID = "crm.tschmid.com.br"
 
-# shortcut: rótulos provisórios (spec 025, regra 6) até chegar o modelo vazio da Hevelyn (D1);
-# com ele, conferir os 21 cabeçalhos e a ordem aqui e no teste.
+# (chave na prévia, cabeçalho no modelo da MAPFRE), emenda 2 da spec 025; as chaves também
+# definem o que a prévia mascara (previa.SENSIVEIS)
 COLUNAS = (
-    ("razao_social", "Razão social"),
-    ("cnpj", "CNPJ"),
-    ("susep", "Código SUSEP"),
-    ("inscricao_municipal", "Inscrição municipal"),
-    ("simples", "Optante pelo Simples"),
-    ("cep", "CEP"),
-    ("logradouro", "Logradouro"),
-    ("numero", "Número"),
-    ("complemento", "Complemento"),
-    ("bairro", "Bairro"),
-    ("cidade", "Cidade"),
-    ("uf", "UF"),
-    ("contato_nome", "Nome do contato"),
-    ("email", "E-mail"),
-    ("telefone", "Telefone"),
-    ("banco_codigo", "Banco"),
-    ("agencia", "Agência"),
-    ("conta", "Conta com dígito"),
-    ("assessoria_nome", "Assessoria"),
-    ("assessoria_documento", "CNPJ da assessoria"),
-    ("data_solicitacao", "Data da solicitação"),
+    ("razao_social", "nomeCorretora"),
+    ("cnpj", "cnpjCorretora"),
+    ("susep", "susep"),
+    ("cep", "cep"),
+    ("logradouro", "endereco"),
+    ("numero", "numeroEndereco"),
+    ("bairro", "bairroEndereco"),
+    ("cidade", "cidadeEndereco"),
+    ("complemento", "complementoEndereco"),
+    ("uf", "ufEndereco"),
+    ("telefone", "telefone"),
+    ("email", "email"),
+    ("agencia_cadastro", "agenciaCadastro"),
+    ("banco_codigo", "banco"),
+    ("agencia", "agencia"),
+    ("conta", "numero_conta"),
+    ("assessoria_documento", "cnpjAssessoria"),
+    ("assessoria_nome", "nomeAssessoria"),
+    ("descricao_solicitacao", "descricaoSolicitacao"),
+    ("deseja_email_contato", "desejaEmailContato"),
+    ("email_adicional_contato", "emailAdicionalContato"),
 )
-OPCIONAIS = frozenset({"complemento"})
-# valores_fixos obrigatórios da config `mapfre` (D2, D4); o CPF tem DV conferido
+OPCIONAIS = frozenset({"complemento", "email_adicional_contato"})
+# valores_fixos obrigatórios da config `mapfre`
 FIXOS = (
     "remetente",
     "destinatario",
@@ -77,10 +76,9 @@ FIXOS = (
     "assunto",
     "assessoria_nome",
     "assessoria_documento",
-    "acesso_nome",
-    "acesso_cpf",
-    "acesso_email",
-    "acesso_telefone",
+    "agencia_cadastro",
+    "descricao_solicitacao",
+    "deseja_email_contato",
 )
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -165,9 +163,7 @@ def conferir_fixos(fixos: Mapping[str, Any]) -> None:
         valor = fixos.get(chave)
         if not isinstance(valor, str) or not valor.strip() or len(valor.splitlines()) != 1:
             raise Recusa("config_incompleta")
-    if not cpf_valido(_digitos(fixos["acesso_cpf"])):
-        raise Recusa("config_incompleta")
-    for chave in ("remetente", "destinatario", "acesso_email"):
+    for chave in ("remetente", "destinatario"):
         if not EMAIL.match(fixos[chave].strip()):
             raise Recusa("config_incompleta")
     cc = fixos.get("cc")
@@ -234,24 +230,30 @@ def montar_documentos(
 # --- ficha ---
 
 
-def linhas_ficha(snap: Mapping[str, Any], dia: date) -> tuple[tuple[str, str, str], ...]:
+def linhas_ficha(snap: Mapping[str, Any]) -> tuple[tuple[str, str, str], ...]:
     """As 21 colunas (campo, rótulo, valor); valor sem dado no CRM nunca é inventado."""
     pedido = snap.get("pedido") or {}
     bancario = snap.get("bancario") or {}
     fixos = (snap.get("config") or {}).get("valores_fixos") or {}
-    simples = pedido.get("simples")
     conta, digito = bancario.get("conta"), bancario.get("digito")
     valores: dict[str, Any] = {
         **{c: pedido.get(c) for c, _ in COLUNAS},
         "cnpj": formatar_cnpj(pedido.get("cnpj")),
-        "simples": None if simples is None else ("Sim" if simples else "Não"),
         "telefone": pedido.get("telefone") or pedido.get("whatsapp"),
         "banco_codigo": bancario.get("banco_codigo"),
         "agencia": bancario.get("agencia"),
         "conta": f"{conta}-{digito}" if conta and digito else conta,
-        "assessoria_nome": fixos.get("assessoria_nome"),
+        **{
+            c: fixos.get(c)
+            for c in (
+                "agencia_cadastro",
+                "assessoria_nome",
+                "descricao_solicitacao",
+                "deseja_email_contato",
+                "email_adicional_contato",
+            )
+        },
         "assessoria_documento": formatar_cnpj(fixos.get("assessoria_documento")),
-        "data_solicitacao": dia.strftime("%d/%m/%Y"),
     }
     linhas = []
     for campo, rotulo in COLUNAS:
@@ -263,8 +265,8 @@ def linhas_ficha(snap: Mapping[str, Any], dia: date) -> tuple[tuple[str, str, st
 
 
 def gerar_ficha(linhas: Iterable[tuple[str, str, str]], modelo: bytes | None = None) -> bytes:
-    """XLSX (D1): com o modelo, preenche a linha 2 da aba "Formulário" conferindo os 21
-    cabeçalhos da linha 1; sem modelo, gera a planilha com os mesmos cabeçalhos."""
+    """XLSX (D1): com o modelo, preenche a linha 2 da aba ABA_FICHA conferindo os 21
+    cabeçalhos da linha 1 (sem o sufixo " * (id)"); sem modelo, gera a planilha com os nomes."""
     linhas = list(linhas)
     rotulos = [r for _, r, _ in linhas]
     if modelo is None:
@@ -280,7 +282,8 @@ def gerar_ficha(linhas: Iterable[tuple[str, str, str]], modelo: bytes | None = N
         except Exception as erro:
             raise Recusa("config_incompleta") from erro
         cabecalhos = [
-            str(aba.cell(row=1, column=i).value or "").strip() for i in range(1, len(rotulos) + 1)
+            str(aba.cell(row=1, column=i).value or "").split(" *")[0].strip()
+            for i in range(1, len(rotulos) + 1)
         ]
         if cabecalhos != rotulos or aba.cell(row=1, column=len(rotulos) + 1).value:
             raise Recusa("config_incompleta")
@@ -297,25 +300,38 @@ def gerar_ficha(linhas: Iterable[tuple[str, str, str]], modelo: bytes | None = N
 # --- e-mail ---
 
 
+def _acesso(snap: Mapping[str, Any]) -> tuple[tuple[str, str, str], ...]:
+    """Bloco de acesso: sempre o sócio responsável do pedido, nunca outro."""
+    socios = snap.get("socios") or []
+    socio: Mapping[str, Any] = next((s for s in socios if s.get("responsavel")), {})
+    nome, cpf, email, celular = (
+        str(socio.get(c) or "").strip() for c in ("nome", "cpf", "email", "celular")
+    )
+    if any(not v or len(v.splitlines()) != 1 for v in (nome, cpf, email, celular)):
+        raise Recusa("socio_responsavel_incompleto")
+    if not cpf_valido(_digitos(cpf)):
+        raise Recusa("socio_responsavel_incompleto")
+    return (
+        ("acesso_nome", "NOME", nome),
+        ("acesso_cpf", "CPF", formatar_cpf(_digitos(cpf))),
+        ("acesso_email", "E-MAIL", email),
+        ("acesso_telefone", "TELEFONE", celular),
+    )
+
+
 def montar_pacote(
-    snap: Mapping[str, Any], documentos: Mapping[str, bytes], ficha_bytes: bytes, dia: date
+    snap: Mapping[str, Any], documentos: Mapping[str, bytes], ficha_bytes: bytes
 ) -> Pacote:
     pedido = snap.get("pedido") or {}
     fixos = (snap.get("config") or {}).get("valores_fixos") or {}
     conferir_fixos(fixos)
-    cpf = _digitos(fixos["acesso_cpf"])
     corretora = (
         ("razao_social", "RAZÃO SOCIAL", str(pedido.get("razao_social") or "")),
         ("cnpj", "CNPJ", formatar_cnpj(pedido.get("cnpj"))),
         ("susep", "SUSEP", str(pedido.get("susep") or "")),
     )
-    acesso = (
-        ("acesso_nome", "NOME", fixos["acesso_nome"]),
-        ("acesso_cpf", "CPF", formatar_cpf(cpf)),
-        ("acesso_email", "E-MAIL", fixos["acesso_email"]),
-        ("acesso_telefone", "TELEFONE", fixos["acesso_telefone"]),
-    )
-    for _, _, valor in (*corretora, *acesso):
+    acesso = _acesso(snap)
+    for _, _, valor in corretora:
         if not valor.strip() or len(valor.splitlines()) != 1:
             raise Recusa("ficha_campo_ausente")
     titulo = str(fixos.get("titulo_acesso") or TITULO_ACESSO).strip()
@@ -334,7 +350,7 @@ def montar_pacote(
             *(f"{rotulo}: {valor.strip()}" for _, rotulo, valor in acesso),
         ]
     )
-    linhas = linhas_ficha(snap, dia)
+    linhas = linhas_ficha(snap)
     anexos = ((FICHA, XLSX, ficha_bytes), *((n, PDF, documentos[n]) for n in ANEXOS[1:]))
     total = sum(len(dados) for _, _, dados in anexos)
     limite = fixos.get("anexos_max_mb") or LIMITE_MB_PADRAO
