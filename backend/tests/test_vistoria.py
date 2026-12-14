@@ -12,7 +12,7 @@ from uuid import UUID
 
 import pytest
 from playwright.async_api import Page, Response
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, text
 
 from app.base_corretores.importador import _Carga
 from app.cadastros import vistoria
@@ -150,9 +150,15 @@ class AdaptadorFalso:
 
 
 def _pedido(
-    owner: Engine, tenant: UUID, indice: int, status: str, seguradora: str = "youse"
+    owner: Engine,
+    tenant: UUID,
+    indice: int,
+    status: str,
+    seguradora: str = "youse",
+    *,
+    protocolo: str | None = None,
 ) -> UUID:
-    params = {"t": tenant, "cnpj": _CNPJS[indice], "protocolo": f"{indice:010X}"}
+    params = {"t": tenant, "cnpj": _CNPJS[indice], "protocolo": protocolo or f"{indice:010X}"}
     with owner.begin() as conn:
         pedido = conn.scalar(
             text("""
@@ -238,6 +244,7 @@ def test_vistoria_lote_cli(
         "outra_assessoria": 1,
         "sem_cadastro": 1,
         "corretor_criado": 1,
+        "corretor_anonimizado": 0,
         "divergente": 1,
         "falha": {"timeout": 1},
     }
@@ -427,6 +434,91 @@ def test_vistoria_recusa_com_corretor_existente(owner_engine: Engine, tenant: UU
         assert conn.execute(
             text("SELECT acao FROM auditoria_cadastro WHERE par_id = :par"), {"par": par}
         ).scalars().all() == ["vistoria"]
+
+
+@pytest.mark.parametrize(("indice", "estado"), [(1, "recusado"), (0, "concluido")])
+def test_vistoria_fecha_par_com_corretor_anonimizado_e_continua(
+    owner_engine: Engine, tenant: UUID, indice: int, estado: str
+) -> None:
+    par = _pedido(owner_engine, tenant, indice, "solicitado")
+    seguinte = _pedido(owner_engine, tenant, 1 - indice, "solicitado")
+    with owner_engine.begin() as conn:
+        carga = _Carga(conn, tenant, date.today())
+        corretor = carga.sql(
+            "INSERT INTO corretores"
+            " (tenant_id, tipo, documento, nome, responsavel_id, anonimizado_em)"
+            " VALUES (:t, 'pj', :cnpj, 'Anonimizado', :resp, now()) RETURNING id",
+            cnpj=_CNPJS[indice],
+            resp=carga.a_distribuir,
+        ).scalar_one()
+
+    previa = vistoria.vistoriar(owner_engine, AdaptadorFalso(), tenant, dry_run=True, pausa=0)
+    resumo = vistoria.vistoriar(owner_engine, AdaptadorFalso(), tenant, pausa=0)
+    assert previa == resumo
+    assert resumo["corretor_anonimizado"] == 1
+    assert resumo["corretor_criado"] == int(indice == 0)
+    assert resumo["concluido"] == resumo["outra_assessoria"] == 1
+    assert resumo["falha"] == {}
+    with owner_engine.connect() as conn:
+        assert set(conn.execute(text("SELECT id, status FROM pedido_seguradoras"))) == {
+            (par, estado),
+            (seguinte, "concluido" if estado == "recusado" else "recusado"),
+        }
+        assert conn.execute(
+            text("""
+                SELECT p.corretor_id, s.motivo_recusa, h.para, a.acao
+                  FROM pedido_seguradoras s
+                  JOIN pedidos_cadastro p ON p.id = s.pedido_id
+                  JOIN pedido_historico h ON h.par_id = s.id
+                  JOIN auditoria_cadastro a ON a.par_id = s.id
+                 WHERE s.id = :par
+            """),
+            {"par": par},
+        ).one() == (None, "outra_assessoria" if estado == "recusado" else None, estado, "vistoria")
+        assert (
+            conn.scalar(
+                text("SELECT count(*) FROM vinculos_seguradora WHERE corretor_id = :c"),
+                {"c": corretor},
+            )
+            == 0
+        )
+
+
+def test_vistoria_previa_deduplica_cnpj_e_revalida_elegibilidade(
+    owner_engine: Engine, tenant: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class AdaptadorComMudanca(AdaptadorFalso):
+        def nossas(self) -> set[str]:
+            with owner_engine.begin() as conn:
+                conn.execute(
+                    text("UPDATE pedido_seguradoras SET status = 'cancelado' WHERE id = :par"),
+                    {"par": inelegivel},
+                )
+            return super().nossas()
+
+    with owner_engine.connect() as conn:
+        # Simula pares abertos duplicados numa transação que também restaura o índice.
+        conn.execute(text("DROP INDEX pedido_seguradoras_ativo"))
+
+        @contextmanager
+        def transacao_teste() -> Iterator[Connection]:
+            with conn.begin_nested():
+                yield conn
+
+        with monkeypatch.context() as patch:
+            patch.setattr(owner_engine, "begin", transacao_teste)
+            inelegivel = _pedido(owner_engine, tenant, 1, "solicitado")
+            _pedido(owner_engine, tenant, 1, "em_analise", protocolo="0000000011")
+            _pedido(owner_engine, tenant, 1, "pendente", protocolo="0000000012")
+            previa = vistoria.vistoriar(
+                owner_engine, AdaptadorComMudanca(), tenant, dry_run=True, pausa=0
+            )
+            assert previa["consultados"] == 3
+            assert previa["outra_assessoria"] == 2
+            assert previa["corretor_criado"] == 1
+            resumo = vistoria.vistoriar(owner_engine, AdaptadorFalso(), tenant, pausa=0)
+            assert resumo["outra_assessoria"] == 2
+            assert resumo["corretor_criado"] == 1
 
 
 @pytest.mark.parametrize(

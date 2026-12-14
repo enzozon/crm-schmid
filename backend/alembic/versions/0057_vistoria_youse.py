@@ -42,8 +42,24 @@ _ANTES_VINCULO = _trocar(
 )
 _ANTES_VINCULO = _trocar(
     _ANTES_VINCULO,
-    "    IF NOT FOUND THEN\n        -- responsável:",
-    "    criado := NOT FOUND;\n    IF criado THEN\n        -- responsável:",
+    "    v_corretor uuid;",
+    "    v_corretor uuid;\n    v_anonimizado boolean;",
+)
+_ANTES_VINCULO = _trocar(
+    _ANTES_VINCULO,
+    """    SELECT c.id INTO v_corretor FROM public.corretores c
+     WHERE c.tenant_id = v_tenant AND c.documento = p.cnpj
+       AND c.anonimizado_em IS NULL FOR UPDATE;
+    IF NOT FOUND THEN""",
+    """    SELECT c.id, c.anonimizado_em IS NOT NULL INTO v_corretor, v_anonimizado
+      FROM public.corretores c
+     WHERE c.tenant_id = v_tenant AND c.documento = p.cnpj FOR UPDATE;
+    criado := NOT FOUND;
+    IF v_anonimizado THEN
+        RETURN QUERY SELECT NULL::uuid, false;
+        RETURN;
+    END IF;
+    IF criado THEN""",
 )
 _ANTES_VINCULO = _trocar(
     _ANTES_VINCULO,

@@ -41,20 +41,24 @@ ignorados para isso. Sucesso = fila menor e cada par com a situação real compr
      carteira, atribui «A distribuir», audita com `criar_corretor_vistoria` e soma
      `corretor_criado`. Para um corretor existente, somente o vínculo na base é atualizado.
      Em ambos os casos o vínculo Youse recebe `status_verificado = outra_assessoria` e
-     fonte `portal`, respeitando a regra de vínculo manual abaixo;
+     fonte `portal`, respeitando a regra de vínculo manual abaixo. Na recusa, o
+     `corretor_id` do pedido permanece como estava;
    - sem aviso (formulário segue) → nada muda; o par segue para o cadastro;
    - qualquer outra coisa (erro do site, tela inesperada, timeout) → nada muda, conta como `falha`
      com motivo curto; o lote segue.
 
    Ao concluir ou recusar um par, a vistoria preserva vínculos de fonte `manual` e envia
    discordâncias para a fila com o tipo `divergencia_status`, como na carga de portal.
+   Se já houver corretor anonimizado com o CNPJ, o par fecha com histórico e auditoria,
+   sem promoção, criação de corretor ou gravação de vínculo. Cada par desse caso soma
+   `corretor_anonimizado`.
 4. Na lista "nossas" e consulta `livre` → par `concluido` (a lista manda,
    Q27 da spec 011) e a contagem `divergente` sobe para conferência. Erros de consulta contam em
    `falha` e mantêm o par aberto.
 5. **Gravação:** cada mudança de par grava `pedido_historico` (observação da regra 3 na recusa,
    `vistoria:<seguradora>:<resultado>` na conclusão)
    e `auditoria_cadastro` com ação nova `vistoria`. Idempotente: rodar de novo não muda par já fechado.
-   `--dry-run` não grava nada.
+   `--dry-run` não grava nada e usa os mesmos estados elegíveis do fechamento.
 6. **Migração 0057:** `outra_assessoria` entra no CHECK de `motivo_recusa`; ação `vistoria` na auditoria
    e ação `criar_corretor_vistoria` entram no CHECK. O downgrade falha se houver recusa com
    o motivo novo ou auditoria com uma dessas ações.
@@ -63,8 +67,9 @@ ignorados para isso. Sucesso = fila menor e cada par com a situação real compr
    Pausa de 2 s entre consultas (padrão; `--pausa`).
 8. **Dados:** nenhum CNPJ, nome ou print vai para log, saída, commit ou modelo. A saída é só JSON de
    contagens: `nossas_no_portal`, `consultados`, `concluido`, `outra_assessoria`, `sem_cadastro`,
-   `divergente`, `corretor_criado` (subconjunto de `outra_assessoria`, também previsto no `--dry-run`),
-   `falha` (por motivo). Lista "nossas" é lida em memória; o CSV temporário (se usado
+   `divergente`, `corretor_criado` (criações na recusa, uma por CNPJ), `corretor_anonimizado`
+   (pares fechados com corretor anonimizado) e `falha` (por motivo). A prévia também calcula
+   essas contagens. Lista "nossas" é lida em memória; o CSV temporário (se usado
    para o importador) fica fora do repositório com permissão 600 e é apagado no fim.
 9. **CLI:** `crm vistoria <seguradora> --tenant <nome|uuid> [--dry-run] [--limite N] [--pausa S]`,
    operador (`crm_owner`). Cada seguradora é um adaptador com duas funções: `nossas() -> set[cnpj]` e

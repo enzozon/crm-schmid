@@ -30,7 +30,9 @@ from app.db import ROLE_CHECK_SQL, sqlalchemy_url
 _PORTAL = "https://parcerias.youse.com.br"
 _GRAPHQL = "https://partner-gw-api.youse.com.br/v1/portal/graphql"
 _TIMEOUT = 15000
+# Mesmos estados aceitos por cadastro_fechar_vistoria (migração 0057).
 _ABERTOS = "('solicitado', 'em_analise', 'pendente', 'pronto_para_envio')"
+_Fechamento = Literal["fechado", "corretor_criado", "corretor_anonimizado"]
 
 
 class FalhaVistoria(Exception):
@@ -256,11 +258,25 @@ def _carregar_portal(
         cruzar(conn, tenant, "youse", dados, parcial=False)
 
 
-def _corretor_recusado(conn: Connection, tenant: UUID, cnpj: str) -> UUID | None:
-    return conn.execute(
-        text("SELECT id FROM corretores WHERE tenant_id = :t AND documento = :cnpj"),
-        {"t": tenant, "cnpj": cnpj},
-    ).scalar_one_or_none()
+def _prever_fechamento(
+    conn: Connection, tenant: UUID, par_id: UUID, cnpj: str
+) -> _Fechamento | None:
+    _fixar(conn, tenant)
+    par = conn.execute(
+        text(f"""
+            SELECT c.id AS corretor_id, c.anonimizado_em IS NOT NULL AS anonimizado
+              FROM pedido_seguradoras s
+              LEFT JOIN corretores c ON c.tenant_id = s.tenant_id AND c.documento = s.cnpj
+             WHERE s.tenant_id = :t AND s.id = :par AND s.cnpj = :cnpj
+               AND s.seguradora = 'youse' AND s.status IN {_ABERTOS}
+        """),
+        {"t": tenant, "par": par_id, "cnpj": cnpj},
+    ).one_or_none()
+    if par is None:
+        return None
+    if par.anonimizado:
+        return "corretor_anonimizado"
+    return "corretor_criado" if par.corretor_id is None else "fechado"
 
 
 def _fechar(
@@ -270,7 +286,7 @@ def _fechar(
     cnpj: str,
     resultado: Literal["concluido", "outra_assessoria"],
     codigo: str | None,
-) -> bool | None:
+) -> _Fechamento | None:
     _fixar(conn, tenant)
     par = conn.execute(
         text("SELECT * FROM cadastro_fechar_vistoria(:t, :par, :cnpj, :resultado)"),
@@ -280,6 +296,8 @@ def _fechar(
         return None
     concluir = resultado == "concluido"
     corretor = par.corretor_id
+    if corretor is None:
+        return "corretor_anonimizado"
 
     params = {
         "t": tenant,
@@ -330,7 +348,7 @@ def _fechar(
                     "status_verificado": params["status"],
                 },
             )
-    return bool(par.corretor_criado) and not concluir
+    return "corretor_criado" if par.corretor_criado else "fechado"
 
 
 def vistoriar(
@@ -363,6 +381,7 @@ def vistoriar(
         outra_assessoria=0,
         sem_cadastro=0,
         corretor_criado=0,
+        corretor_anonimizado=0,
         divergente=0,
     )
     falhas: Counter[str] = Counter()
@@ -391,22 +410,24 @@ def vistoriar(
             contagem["sem_cadastro"] += 1
 
     # Completa as consultas antes de gravar: expiração da sessão cancela o lote inteiro.
+    cnpjs_previstos: set[str] = set()
     for par_id, cnpj, resultado in fechamentos:
-        if dry_run:
-            contagem[resultado] += 1
-            if resultado == "outra_assessoria":
-                with engine.begin() as conn:
-                    _fixar(conn, tenant)
-                    contagem["corretor_criado"] += int(
-                        _corretor_recusado(conn, tenant, cnpj) is None
-                    )
-            continue
-        codigo = adaptador.registros[cnpj].codigo if cnpj in nossas else None
         with engine.begin() as conn:
-            criado = _fechar(conn, tenant, par_id, cnpj, resultado, codigo)
-            if criado is not None:
-                contagem[resultado] += 1
-                contagem["corretor_criado"] += int(criado)
+            if dry_run:
+                fechamento = _prever_fechamento(conn, tenant, par_id, cnpj)
+                if fechamento == "corretor_criado":
+                    if cnpj in cnpjs_previstos:
+                        fechamento = "fechado"
+                    cnpjs_previstos.add(cnpj)
+            else:
+                codigo = adaptador.registros[cnpj].codigo if cnpj in nossas else None
+                fechamento = _fechar(conn, tenant, par_id, cnpj, resultado, codigo)
+        if fechamento is not None:
+            contagem[resultado] += 1
+            if fechamento == "corretor_anonimizado" or (
+                fechamento == "corretor_criado" and resultado == "outra_assessoria"
+            ):
+                contagem[fechamento] += 1
     if not dry_run:
         _carregar_portal(engine, tenant, adaptador.registros)
     return {**contagem, "falha": dict(sorted(falhas.items()))}
