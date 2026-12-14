@@ -477,9 +477,19 @@ CATALOGO_MAPFRE = {
         "mapfre",
         "tecnico",
         "Configuração incompleta",
-        "Falta destinatário, remetente, saudação, assunto, assessoria ou um dos 4 dados de acesso"
-        " na configuração da MAPFRE, ou o CPF de acesso é inválido.",
+        "Falta destinatário, remetente, saudação, assunto, assessoria, agência de cadastro,"
+        " descrição da solicitação ou a resposta sobre e-mail de contato na configuração da"
+        " MAPFRE, ou o modelo da ficha não confere.",
         "Complete a configuração da MAPFRE (gestor) e prepare de novo.",
+    ),
+    "mapfre.socio_responsavel_incompleto": _item(
+        "mapfre",
+        "dado",
+        "Sócio responsável incompleto",
+        "O acesso ao MAPFRE Negócios é do sócio responsável do pedido: não há um marcado, ou"
+        " falta nome, CPF válido, e-mail ou celular dele.",
+        "Marque o sócio responsável no pedido, complete nome, CPF, e-mail e celular e prepare"
+        " de novo.",
     ),
     "mapfre.documento_ausente": _item(
         "mapfre",

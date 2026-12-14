@@ -588,3 +588,50 @@ Aprovada pelo Enzo em 14/12/2026 (issue #297).
 - **Testes:** servidor SMTP/IMAP falso em memória (sem rede), cobrindo os modos do
   `TransporteFalso` (timeout antes e depois, login recusado, recusa definitiva, busca
   inconclusiva) e a recusa de remetente diferente.
+
+## Emenda 2 (14/12/2026) — ficha nova e acesso pelo sócio responsável (substitui a D4)
+Aprovada pelo Enzo em 14/12/2026 (issue #310).
+
+- **Acesso ao MAPFRE Negócios (substitui a regra 5 e a D4):** nome, CPF, e-mail e celular vêm do
+  **sócio responsável do pedido** (`pedido_socios.responsavel`, já no `robo_snapshot`), não da
+  config. Sem sócio responsável, ou sem algum dos 4 dados, ou com CPF inválido, o preparo para
+  com `socio_responsavel_incompleto` (revisão manual). O robô nunca escolhe outro sócio.
+- **Config `mapfre` (`valores_fixos`):** obrigatórios `remetente`, `destinatario`, `saudacao`,
+  `assunto`, `assessoria_nome`, `assessoria_documento`, `agencia_cadastro`,
+  `descricao_solicitacao` e `deseja_email_contato`; opcionais `email_adicional_contato` e `cc`.
+  Os 4 `acesso_*` saem da lista (chaves antigas na config são ignoradas).
+- **Ficha (substitui a regra 6 e a tabela da D1):** modelo novo da MAPFRE, aba `Formulário` (como hoje),
+  21 colunas nesta ordem. O cabeçalho do modelo traz um sufixo (`* (id)`); o robô confere só o
+  nome antes do sufixo. Sem modelo (`MAPFRE_FICHA_MODELO` vazio), gera a aba com os nomes.
+
+  | # | Coluna | Fonte |
+  |---|---|---|
+  | 1 | nomeCorretora | `razao_social` |
+  | 2 | cnpjCorretora | `cnpj` (00.000.000/0000-00) |
+  | 3 | susep | `susep` |
+  | 4 | cep | `cep` |
+  | 5 | endereco | `logradouro` |
+  | 6 | numeroEndereco | `numero` |
+  | 7 | bairroEndereco | `bairro` |
+  | 8 | cidadeEndereco | `cidade` |
+  | 9 | complementoEndereco | `complemento` (opcional) |
+  | 10 | ufEndereco | `uf` |
+  | 11 | telefone | `telefone` |
+  | 12 | email | `email` |
+  | 13 | agenciaCadastro | config `agencia_cadastro` |
+  | 14 | banco | código do banco (3 dígitos) |
+  | 15 | agencia | agência |
+  | 16 | numero_conta | conta com dígito |
+  | 17 | cnpjAssessoria | config `assessoria_documento` |
+  | 18 | nomeAssessoria | config `assessoria_nome` |
+  | 19 | descricaoSolicitacao | config `descricao_solicitacao` |
+  | 20 | desejaEmailContato | config `deseja_email_contato` |
+  | 21 | emailAdicionalContato | config `email_adicional_contato` (opcional) |
+
+  Inscrição municipal, Simples e data da solicitação saem da ficha. Campo obrigatório vazio
+  continua `ficha_campo_ausente`.
+- **Corpo do e-mail:** igual, com o bloco de acesso preenchido pelo sócio responsável.
+- **Dados pessoais:** CPF, e-mail e celular do sócio já são do pedido (mesma base legal do
+  cadastro). Nunca em log; prévia e e-mail só para o gestor e a MAPFRE.
+- **Testes:** fictícios; casos sem responsável, responsável sem celular, CPF inválido, cabeçalho
+  com sufixo, modelo com aba errada, e os 21 nomes na ordem.

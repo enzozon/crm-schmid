@@ -27,11 +27,10 @@ import sys
 import time
 import uuid
 from collections.abc import Callable
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from io import BytesIO
 from pathlib import Path
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from pypdf import PdfWriter
 from sqlalchemy import Engine, create_engine, text
@@ -54,7 +53,6 @@ LEASE_PREPARAR_SEGUNDOS = 600
 LEASE_ENVIO_SEGUNDOS = 600
 VALIDADE_ANEXOS_SEGUNDOS = 24 * 3600
 BUSCAS_MINUTOS = (1, 5, 15)
-FUSO = ZoneInfo("America/Sao_Paulo")
 CAUSAS = {
     "transporte_auth": "login",
     "transporte_fora": "site_fora",
@@ -213,16 +211,6 @@ def ler_documentos(engine: Engine, tenant: uuid.UUID, pedido: uuid.UUID) -> list
     return documentos
 
 
-def dia_do_preparo(engine: Engine, execucao_id: uuid.UUID) -> date:
-    """Data da solicitação na ficha: o disparo do preparo, no fuso de São Paulo (estável entre
-    o preparo e o envio, para o hash bater)."""
-    with Session(engine) as s:
-        criado: datetime = s.execute(
-            text("SELECT criado_em FROM robo_execucoes WHERE id = :id"), {"id": execucao_id}
-        ).scalar_one()
-    return criado.astimezone(FUSO).date()
-
-
 def dados_sha256_atual(engine: Engine, execucao: base.Execucao) -> bytes:
     with Session(engine) as s:
         return bytes(
@@ -260,13 +248,15 @@ def gravar_diagnostico(engine: Engine, execucao_id: uuid.UUID, motivo: str | Non
 def montar(
     snap: dict[str, Any],
     documentos: list[me.Documento],
-    dia: date,
     converter: Callable[[bytes, str], bytes] = imagem_para_pdf,
 ) -> me.Pacote:
     try:
+        # config e sócio antes da ficha: o motivo certo, não "ficha_campo_ausente"
+        me.conferir_fixos((snap.get("config") or {}).get("valores_fixos") or {})
+        me._acesso(snap)
         anexos = me.montar_documentos(documentos, converter)
-        ficha = me.gerar_ficha(me.linhas_ficha(snap, dia), modelo_ficha())
-        return me.montar_pacote(snap, anexos, ficha, dia)
+        ficha = me.gerar_ficha(me.linhas_ficha(snap), modelo_ficha())
+        return me.montar_pacote(snap, anexos, ficha)
     except me.Recusa as recusa:
         raise base.Parada("revisao_manual", recusa.motivo) from None
 
@@ -294,7 +284,7 @@ def preparar_um(
         passos.append("documentos")
         documentos = ler_documentos(engine, execucao.tenant_id, snap["pedido"]["id"])
         passos.append("email")
-        pacote = montar(snap, documentos, dia_do_preparo(engine, execucao.id), converter)
+        pacote = montar(snap, documentos, converter)
         guardar_anexos(execucao.id, pacote)
         passos.append("prints")
         prints = guardar_prints(execucao.id, pacote, fotografar)
@@ -356,7 +346,6 @@ def remontar(engine: Engine, execucao: fin.Finalizacao, snap: dict[str, Any]) ->
             snap,
             {n: guardados[n] for n in me.ANEXOS[1:]},
             guardados[me.FICHA],
-            dia_do_preparo(engine, execucao.previa_execucao_id),
         )
     except me.Recusa:
         raise base.Parada("abortada", "hash_divergente") from None
@@ -520,19 +509,25 @@ FICTICIO: dict[str, Any] = {
         "razao_social": "Corretora Canario Ficticia Ltda",
         "cnpj": "11444777000161",
         "susep": "CANARIO-0001",
-        "inscricao_municipal": "0000",
-        "simples": True,
         "cep": "01001000",
         "logradouro": "Rua Ficticia",
         "numero": "1",
         "bairro": "Centro",
         "cidade": "Cidade Ficticia",
         "uf": "ES",
-        "contato_nome": "Contato Ficticio",
         "email": "contato@exemplo.invalid",
         "telefone": "27900000000",
     },
     "bancario": {"banco_codigo": "341", "agencia": "0001", "conta": "12345", "digito": "6"},
+    "socios": [
+        {
+            "responsavel": True,
+            "nome": "Pessoa Ficticia",
+            "cpf": "52998224725",
+            "email": "pessoa@exemplo.invalid",
+            "celular": "27900000001",
+        }
+    ],
     "config": {
         "valores_fixos": {
             "remetente": "remetente@exemplo.invalid",
@@ -541,10 +536,9 @@ FICTICIO: dict[str, Any] = {
             "assunto": "Cadastro de corretora",
             "assessoria_nome": "Assessoria Ficticia",
             "assessoria_documento": "11444777000161",
-            "acesso_nome": "Pessoa Ficticia",
-            "acesso_cpf": "52998224725",
-            "acesso_email": "pessoa@exemplo.invalid",
-            "acesso_telefone": "27900000001",
+            "agencia_cadastro": "0001",
+            "descricao_solicitacao": "Cadastro de corretora",
+            "deseja_email_contato": "Sim",
         }
     },
 }
@@ -576,7 +570,7 @@ def verificar_canario(
     try:
         pdf = pdf_ficticio()
         docs = [me.Documento(t, me.PDF, pdf) for t in me.DOCUMENTOS]
-        pacote = montar(FICTICIO, docs, date.today())
+        pacote = montar(FICTICIO, docs)
         fotografar(me.html_email(pacote))
         fixtures = True
     except Exception as falha:  # noqa: BLE001
