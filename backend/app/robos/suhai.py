@@ -778,6 +778,8 @@ def _select(page: Page, campo: Campo, texto: str) -> None:
     try:
         if caixa.is_editable():
             caixa.fill(texto)  # a lista é pesquisável: digitar filtra
+        else:
+            page.keyboard.type(texto)  # Pipefy: combobox não editável filtra pelo teclado
     except PlaywrightError:
         pass  # o seletor não é um input: a opção é clicada sem filtrar
     # escopo no menu aberto: a lista de países dos telefones também tem [role=option]
