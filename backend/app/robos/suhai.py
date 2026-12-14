@@ -72,6 +72,9 @@ SEGURADORA = "suhai"
 LEASE_PREPARAR_SEGUNDOS = 900
 LEASE_ENVIO_SEGUNDOS = 900
 ESPERAS_RETENTATIVA = (10.0, 30.0)
+CANARIO_INTERVALO_S = 24 * 3600.0
+CANARIO_RETENTATIVA_S = 15 * 60.0
+CANARIO_MAX_RETENTATIVAS = 3  # por dia
 TRANSITORIOS = frozenset({"site_fora", "timeout", "campo_nao_apareceu"})
 # esperas por condição concreta (regra 11); nunca networkidle: o Pipefy manda analytics sem parar
 ESPERA_PAGINA_MS = 60_000
@@ -1460,7 +1463,28 @@ def verificar_no_navegador(url: str, app_env: str) -> Verificar:
     return verificar
 
 
-def verificar_canario(engine: Engine, verificar: Verificar) -> int:
+@dataclass
+class AgendaCanario:
+    """24 h entre canários; depois de falha, 15 min, até 3 extras por dia."""
+
+    proximo: float = float("-inf")
+    dia: date | None = None
+    extras: int = 0
+
+    def devido(self, relogio: float) -> bool:
+        return relogio >= self.proximo
+
+    def registrar(self, ok: bool, relogio: float, hoje: date) -> None:
+        if hoje != self.dia:
+            self.dia, self.extras = hoje, 0
+        espera = CANARIO_INTERVALO_S
+        if not ok and self.extras < CANARIO_MAX_RETENTATIVAS:
+            self.extras += 1
+            espera = CANARIO_RETENTATIVA_S
+        self.proximo = relogio + espera
+
+
+def verificar_canario(engine: Engine, verificar: Verificar) -> tuple[int, bool]:
     """Uma verificação da página; o resultado vai para cada tenant com a Suhai configurada."""
     erro: str | None = None
     try:
@@ -1473,9 +1497,11 @@ def verificar_canario(engine: Engine, verificar: Verificar) -> int:
             text("SELECT tenant_id, valores_fixos FROM seguradora_config WHERE seguradora = :s"),
             {"s": SEGURADORA},
         ).all()
+        todos_ok = True
         for linha in configs:
             falhos = problemas_canario(schema, linha.valores_fixos or {}) if abriu else []
             situacao = "ok" if abriu and not falhos else "falha"
+            todos_ok = todos_ok and situacao == "ok"
             s.execute(
                 text("SELECT robo_registrar_canario(:t, :s, :sit, :e1, :fx, :falhos, :erro)"),
                 {
@@ -1489,7 +1515,7 @@ def verificar_canario(engine: Engine, verificar: Verificar) -> int:
                 },
             )
     log.info("robô suhai: canário em %d tenant(s)%s", len(configs), f" ({erro})" if erro else "")
-    return len(configs)
+    return len(configs), todos_ok
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1514,7 +1540,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     engine = create_engine(sqlalchemy_url(settings.migration_database_url), hide_parameters=True)
     try:
-        ultima_batida = ultimo_canario = float("-inf")
+        ultima_batida = float("-inf")
+        canario = AgendaCanario()
         while True:
             try:
                 if time.monotonic() - ultima_batida >= 60:
@@ -1524,9 +1551,9 @@ def main(argv: list[str] | None = None) -> int:
                     limpar_traces()
                     base.limpar_falhas(base.pasta_falhas())
                     ultima_batida = time.monotonic()
-                if time.monotonic() - ultimo_canario >= 24 * 3600 and dia_util(date.today()):
-                    verificar_canario(engine, verificar)
-                    ultimo_canario = time.monotonic()
+                if canario.devido(time.monotonic()) and dia_util(date.today()):
+                    _, ok = verificar_canario(engine, verificar)
+                    canario.registrar(ok, time.monotonic(), date.today())
                 preparado = preparar_um(engine, preencher)
                 enviado = enviar_um(engine, enviar)
             except Exception as erro:  # noqa: BLE001 — banco ou rede fora: espera e tenta de novo

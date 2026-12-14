@@ -74,6 +74,7 @@ from app.robos.previa import (
     rastreador,
     validar_url,
 )
+from app.robos.suhai import AgendaCanario
 from app.settings import get_settings
 
 log = logging.getLogger(__name__)
@@ -2151,7 +2152,7 @@ def verificar_no_navegador(url: str, app_env: str) -> Callable[[], tuple[Any, ..
     return verificar
 
 
-def verificar_canario(engine: Engine, verificar: Callable[[], tuple[Any, ...]]) -> int:
+def verificar_canario(engine: Engine, verificar: Callable[[], tuple[Any, ...]]) -> tuple[int, bool]:
     """Uma verificação; o resultado vai para cada tenant com a config do Bradesco."""
     erro: str | None = None
     try:
@@ -2166,6 +2167,7 @@ def verificar_canario(engine: Engine, verificar: Callable[[], tuple[Any, ...]]) 
             text("SELECT tenant_id, valores_fixos FROM seguradora_config WHERE seguradora = :s"),
             {"s": SEGURADORA},
         ).all()
+        todos_ok = True
         for linha in configs:
             jsons = (
                 problemas_jsons(sucursais, bancos, simples, linha.valores_fixos or {})
@@ -2174,6 +2176,7 @@ def verificar_canario(engine: Engine, verificar: Callable[[], tuple[Any, ...]]) 
             )
             etapa1 = abriu and not faltando and not contrato
             situacao = "ok" if etapa1 and not jsons else "falha"
+            todos_ok = todos_ok and situacao == "ok"
             s.execute(
                 text("SELECT robo_registrar_canario(:t, :s, :sit, :e1, :fx, :falhos, :erro)"),
                 {
@@ -2188,7 +2191,7 @@ def verificar_canario(engine: Engine, verificar: Callable[[], tuple[Any, ...]]) 
             )
     log.info("robô bradesco_cadastro: canário em %d tenant(s)%s", len(configs),
              f" ({erro})" if erro else "")  # fmt: skip
-    return len(configs)
+    return len(configs), todos_ok
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -2214,7 +2217,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     engine = create_engine(sqlalchemy_url(settings.migration_database_url), hide_parameters=True)
     try:
-        ultima_batida = ultimo_canario = float("-inf")
+        ultima_batida = float("-inf")
+        canario = AgendaCanario()
         agenda = Agenda()
         while True:
             try:
@@ -2224,9 +2228,9 @@ def main(argv: list[str] | None = None) -> int:
                     limpar_prints()
                     base.limpar_falhas(base.pasta_falhas())
                     ultima_batida = time.monotonic()
-                if time.monotonic() - ultimo_canario >= 24 * 3600 and dia_util(date.today()):
-                    verificar_canario(engine, verificar)
-                    ultimo_canario = time.monotonic()
+                if canario.devido(time.monotonic()) and dia_util(date.today()):
+                    _, ok = verificar_canario(engine, verificar)
+                    canario.registrar(ok, time.monotonic(), date.today())
                 preparado = preparar_um(engine, preencher)
                 enviado = enviar_um(engine, enviar)
                 agenda.rodar(engine, sondar, time.monotonic(), datetime.now(FUSO).date())

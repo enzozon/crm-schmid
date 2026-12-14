@@ -1440,10 +1440,10 @@ def test_canario_confere_pagina_jsons_e_bundle(
         )
 
     verificar = robo.verificar_no_navegador(url_da(falsa), "test")
-    assert robo.verificar_canario(owner_engine, verificar) == 1 and ok()
+    assert robo.verificar_canario(owner_engine, verificar) == (1, True) and ok()
     assert "bundle" in falsa.chamadas
     falsa.bundle_sem = "inscrMunicipal"
-    assert robo.verificar_canario(owner_engine, verificar) == 1 and not ok()
+    assert robo.verificar_canario(owner_engine, verificar) == (1, False) and not ok()
     ultima = _owner(
         owner_engine,
         "SELECT seletores_falhos FROM robo_canario_execucoes ORDER BY executado_em DESC LIMIT 1",
