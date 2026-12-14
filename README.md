@@ -1,7 +1,6 @@
 # CRM Schmid
 
-CRM interno da Schmid. Backend **FastAPI** + **PostgreSQL 16** (com **RLS** e **pgvector**) + frontend **React**. Desenvolvido por Enzo e Lucas, com agentes de IA (Claude Code, OpenAI Codex e Antigravity) orquestrados pelo `/maestro`.
-
+CRM interno da Schmid. Backend **FastAPI** + **PostgreSQL 16** (com **RLS** e **pgvector**) + frontend **React**. 
 > Status: repositório recém-criado. A estrutura de `backend/` e `frontend/` nasce nas primeiras tarefas.
 
 ## Princípios
