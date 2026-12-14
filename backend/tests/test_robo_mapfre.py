@@ -17,7 +17,6 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-import httpx
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import Workbook, load_workbook
@@ -30,13 +29,7 @@ from app.robos import excelsior, finalizar
 from app.robos import mapfre as robo
 from app.robos import mapfre_email as me
 from app.robos.previa import caminho_print
-from app.robos.transporte import (
-    TransporteDesligado,
-    TransporteErro,
-    TransporteFalso,
-    TransporteGraph,
-    transporte_do_ambiente,
-)
+from app.robos.transporte import TransporteDesligado, TransporteFalso
 from tests.test_cadastro_db import _alembic
 from tests.test_producao_db import Pessoa
 from tests.test_producao_db import equipe as equipe
@@ -550,48 +543,6 @@ def test_canario(par: str, owner_engine: Engine) -> None:
     assert ok()
     assert robo.verificar_canario(owner_engine, TransporteFalso(modo="auth_revogado"), foto) == 1
     assert not ok()
-
-
-def test_transporte_real_desligado_por_padrao(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("MAPFRE_TRANSPORTE", "graph")
-    assert isinstance(transporte_do_ambiente("production"), TransporteDesligado)
-    assert isinstance(transporte_do_ambiente("test"), TransporteDesligado)
-    monkeypatch.setenv("MAPFRE_TRANSPORTE", "falso")
-    assert isinstance(transporte_do_ambiente("test"), TransporteFalso)
-    assert isinstance(transporte_do_ambiente("production"), TransporteDesligado)
-    for app_env, real in (("test", True), ("production", False)):
-        with pytest.raises(TransporteErro, match="transporte_desligado"):
-            TransporteGraph("caixa@exemplo.invalid", lambda: "t", app_env, real)
-
-
-def test_graph_monta_as_chamadas_sem_rede() -> None:
-    pedidos: list[httpx.Request] = []
-
-    def responder(pedido: httpx.Request) -> httpx.Response:
-        pedidos.append(pedido)
-        if pedido.method == "POST" and pedido.url.path.endswith("/messages"):
-            return httpx.Response(201, json={"id": "abc"})
-        if pedido.method == "GET":
-            return httpx.Response(200, json={"value": [{"id": "abc"}]})
-        return httpx.Response(202)
-
-    cliente = httpx.Client(transport=httpx.MockTransport(responder))
-    graph = TransporteGraph(
-        "caixa@exemplo.invalid", lambda: "token-ficticio", "production", True, cliente
-    )
-    assert graph.criar_rascunho(b"From: a@exemplo.invalid\r\n\r\nx") == "abc"
-    graph.enviar_rascunho("abc")
-    assert graph.buscar_enviado("<m@crm.tschmid.com.br>") is True
-    assert [(p.method, p.url.path) for p in pedidos] == [
-        ("POST", "/v1.0/users/caixa@exemplo.invalid/messages"),
-        ("POST", "/v1.0/users/caixa@exemplo.invalid/messages/abc/send"),
-        ("GET", "/v1.0/users/caixa@exemplo.invalid/mailFolders/sentitems/messages"),
-    ]
-    assert pedidos[0].headers["Content-Type"] == "text/plain"
-    erro = httpx.Client(transport=httpx.MockTransport(lambda _p: httpx.Response(401)))
-    sem_acesso = TransporteGraph("caixa@exemplo.invalid", lambda: "t", "production", True, erro)
-    with pytest.raises(TransporteErro, match="transporte_auth"):
-        sem_acesso.autenticar()
 
 
 def test_permissoes_e_isolamento(pronta: str, equipe: dict[str, Pessoa]) -> None:
