@@ -59,7 +59,8 @@ def servidor(monkeypatch: pytest.MonkeyPatch) -> CaixaFalsa:
         ) -> None:
             assert (host, porta, timeout) == ("imap.secureserver.net", 993, 30)
             assert ssl_context.check_hostname and ssl_context.verify_mode == ssl.CERT_REQUIRED
-            self.capabilities = ("IMAP4REV1", "UIDPLUS") if dados.uidplus else ("IMAP4REV1",)
+            self.capabilities = ("IMAP4REV1",)
+            self.autenticado = False
             self.pasta = ""
             self.readonly = False
 
@@ -67,7 +68,13 @@ def servidor(monkeypatch: pytest.MonkeyPatch) -> CaixaFalsa:
             assert (usuario, senha) == (f'"{USUARIO}"', SENHA)
             if dados.login_rejeitado == "imap":
                 raise imaplib.IMAP4.error("credencial recusada")
+            self.autenticado = True
             return "OK", [b"LOGIN"]
+
+        def capability(self) -> RespostaImap[bytes]:
+            return "OK", [
+                b"IMAP4rev1 UIDPLUS" if self.autenticado and dados.uidplus else b"IMAP4rev1"
+            ]
 
         def logout(self) -> None:
             pass
@@ -118,7 +125,7 @@ def servidor(monkeypatch: pytest.MonkeyPatch) -> CaixaFalsa:
                 for item in uid.split(b","):
                     mensagens[item] = r"(\Deleted)", mensagens[item][1]
                 return "OK", []
-            assert comando == "EXPUNGE"
+            assert comando == "EXPUNGE" and self.autenticado and dados.uidplus
             for item in uid.split(b","):
                 assert mensagens[item][0] == r"(\Deleted)"
                 del mensagens[item]
@@ -179,7 +186,7 @@ def test_envio_persiste_rascunho_e_copia(servidor: CaixaFalsa, especial: bool) -
         servidor.pastas = {rascunhos: {}, enviados: {}}
     transporte = TransporteSmtp(USUARIO, SENHA)
     transporte.autenticar()
-    assert transporte.buscar_enviado(MID) is False
+    assert transporte.buscar_enviado(MID) is None
     assert transporte.criar_rascunho(EML) == MID
     assert list(servidor.pastas[rascunhos].values()) == [(r"(\Draft)", EML)]
     assert servidor.enviados == []
@@ -240,7 +247,7 @@ def test_timeout_apos_aceite_sem_resposta(servidor: CaixaFalsa) -> None:
     with pytest.raises(TransporteErro, match="transporte_fora"):
         transporte.enviar_rascunho(MID)
     assert servidor.enviados == [EML]
-    assert transporte.buscar_enviado(MID) is False
+    assert transporte.buscar_enviado(MID) is None
 
 
 def test_timeout_no_rascunho(servidor: CaixaFalsa) -> None:
@@ -256,7 +263,7 @@ def test_falha_so_na_copia(servidor: CaixaFalsa, caplog: pytest.LogCaptureFixtur
     transporte.enviar_rascunho(MID)
     assert servidor.enviados == [EML]
     assert not servidor.pastas[RASCUNHOS]
-    assert transporte.buscar_enviado(MID) is False
+    assert transporte.buscar_enviado(MID) is None
     assert "falha ao copiar mensagem para Enviados" in caplog.text
     for dado in (USUARIO, SENHA, MID, "destino@", "Corpo ficticio"):
         assert dado not in caplog.text

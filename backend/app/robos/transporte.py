@@ -177,6 +177,12 @@ class TransporteSmtp:
                     raise TransporteErro("transporte_auth") from None
                 if status != "OK":
                     raise TransporteErro("transporte_auth")
+                dados = _ok_imap(caixa.capability())
+                if not dados or not isinstance(dados[-1], bytes):
+                    raise TransporteErro("transporte_fora")
+                caixa.capabilities = tuple(
+                    dados[-1].decode("ascii", errors="replace").upper().split()
+                )
                 yield caixa
             finally:
                 with suppress(*_ERROS_IMAP):
@@ -244,7 +250,9 @@ class TransporteSmtp:
         try:
             with self._imap() as caixa:
                 _ok_imap(caixa.select(self._pasta(caixa, b"\\sent", "Sent"), readonly=True))
-                return bool(self._buscar(caixa, message_id))
+                # A cópia em Enviados é gravada pelo robô após o aceite SMTP.
+                uids = self._buscar(caixa, message_id)
+                return True if uids else None
         except TransporteErro:
             return None
 
