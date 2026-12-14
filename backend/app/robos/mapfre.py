@@ -251,6 +251,9 @@ def montar(
     converter: Callable[[bytes, str], bytes] = imagem_para_pdf,
 ) -> me.Pacote:
     try:
+        # config e sócio antes da ficha: o motivo certo, não "ficha_campo_ausente"
+        me.conferir_fixos((snap.get("config") or {}).get("valores_fixos") or {})
+        me._acesso(snap)
         anexos = me.montar_documentos(documentos, converter)
         ficha = me.gerar_ficha(me.linhas_ficha(snap), modelo_ficha())
         return me.montar_pacote(snap, anexos, ficha)

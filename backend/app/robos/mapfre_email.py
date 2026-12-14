@@ -166,9 +166,12 @@ def conferir_fixos(fixos: Mapping[str, Any]) -> None:
     for chave in ("remetente", "destinatario"):
         if not EMAIL.match(fixos[chave].strip()):
             raise Recusa("config_incompleta")
-    cc = fixos.get("cc")
-    if cc is not None and (not isinstance(cc, str) or (cc and not EMAIL.match(cc.strip()))):
-        raise Recusa("config_incompleta")
+    for chave in ("cc", "email_adicional_contato"):
+        valor = fixos.get(chave)
+        if valor is not None and (
+            not isinstance(valor, str) or (valor and not EMAIL.match(valor.strip()))
+        ):
+            raise Recusa("config_incompleta")
 
 
 # --- documentos ---
@@ -309,7 +312,7 @@ def _acesso(snap: Mapping[str, Any]) -> tuple[tuple[str, str, str], ...]:
     )
     if any(not v or len(v.splitlines()) != 1 for v in (nome, cpf, email, celular)):
         raise Recusa("socio_responsavel_incompleto")
-    if not cpf_valido(_digitos(cpf)):
+    if not cpf_valido(_digitos(cpf)) or not EMAIL.match(email) or len(_digitos(celular)) < 10:
         raise Recusa("socio_responsavel_incompleto")
     return (
         ("acesso_nome", "NOME", nome),

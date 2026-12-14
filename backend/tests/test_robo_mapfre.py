@@ -380,6 +380,9 @@ def test_bloco_de_acesso_vem_do_socio_responsavel() -> None:
         [{**SOCIO, "email": " "}],
         [{**SOCIO, "celular": None}],
         [{**SOCIO, "nome": "linha 1\nCPF: outra"}],
+        [{**SOCIO, "email": "sem-arroba"}],
+        [{**SOCIO, "celular": "(27) 9111-222"}],
+        [{**SOCIO, "celular": "nao informado"}],
     ],
 )
 def test_socio_responsavel_incompleto(socios: list[dict[str, Any]]) -> None:
@@ -400,6 +403,37 @@ def test_preparo_sem_socio_responsavel_vai_para_revisao(
     assert exe["motivo"] == "socio_responsavel_incompleto" and exe["previa"] is None
     assert not robo.pasta_anexos(exe["id"]).exists()
     assert "sócio responsável" in exe["diagnostico"]["explicacao_pt"]
+
+
+@pytest.mark.parametrize(
+    ("fixos", "socios", "motivo"),
+    [
+        ({**FIXOS, "agencia_cadastro": ""}, [SOCIO], "config_incompleta"),
+        (FIXOS, [], "socio_responsavel_incompleto"),
+    ],
+)
+def test_montar_confere_config_e_socio_antes_da_ficha(
+    fixos: dict[str, Any], socios: list[dict[str, Any]], motivo: str
+) -> None:
+    pedido_sem_cep = {**robo.FICTICIO["pedido"], "cep": ""}
+    snap = {
+        **robo.FICTICIO,
+        "pedido": pedido_sem_cep,
+        "socios": socios,
+        "config": {"valores_fixos": fixos},
+    }
+    docs = [me.Documento(tipo, me.PDF, pdf()) for tipo in me.DOCUMENTOS]
+    with pytest.raises(excelsior.Parada) as parada:
+        robo.montar(snap, docs, converter)
+    assert parada.value.motivo == motivo
+
+
+@pytest.mark.parametrize("email", ["sem-arroba", "a@exemplo.invalid\nBcc: x", 1])
+def test_email_adicional_contato_invalido(email: Any) -> None:
+    with pytest.raises(me.Recusa, match="config_incompleta"):
+        me.conferir_fixos({**FIXOS, "email_adicional_contato": email})
+    me.conferir_fixos({**FIXOS, "email_adicional_contato": ""})
+    me.conferir_fixos({**FIXOS, "email_adicional_contato": "extra@exemplo.invalid"})
 
 
 def test_chaves_antigas_de_acesso_na_config_sao_ignoradas() -> None:
