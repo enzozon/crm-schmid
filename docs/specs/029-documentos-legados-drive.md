@@ -1,6 +1,6 @@
 # Spec 029 — Baixar do Google Drive os documentos dos pedidos importados
 
-- **Status:** rascunho
+- **Status:** aprovada (PORTÃO 1, Enzo, 14/12/2026)
 - **Issue:** #311
 - **Tamanho (/maestro):** crítica (integração externa, dados pessoais)
 - **Autor / data:** orquestrador — 2026-12-14
@@ -81,11 +81,10 @@ Migração: 3 colunas novas, reversível (drop columns). RLS da tabela não muda
   parar em `documento_ausente` por eles.
 - Sem credencial, nada muda e a tela diz por quê.
 
-## Decisões do Enzo (a aprovar)
-- **D1.** Conta de serviço com a pasta do Forms compartilhada em leitura (recomendado), ou
-  login OAuth de uma conta (a dona do Forms) com escopo só leitura?
-- **D2.** Botão por pedido **e** lote para todos os importados (recomendado), ou só um deles?
-- **D3.** `documento_socios` sem dizer de qual sócio: entra sem vínculo (recomendado; o robô
-  que exige RG por sócio continua pedindo), ou fica de fora?
-- **D4.** Quem é dono da pasta das respostas do Forms no Drive (para compartilhar com a conta
-  de serviço)?
+## Decisões do Enzo (14/12/2026)
+- **D1. Conta de serviço — APROVADO.** Só leitura, com a pasta das respostas do Forms
+  compartilhada com ela. O Enzo cria a conta e grava a chave em `~/.config/secrets/`.
+- **D2. Botão por pedido e lote — APROVADO.**
+- **D3. `documento_socios` sem vínculo com sócio — APROVADO.**
+- **D4.** A pasta é de uma conta da Schmid (Workspace/Gmail da empresa); o compartilhamento
+  com a conta de serviço é feito por essa conta.
