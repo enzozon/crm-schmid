@@ -69,7 +69,8 @@ idempotente. Depois ele acompanha o andamento sem captcha e guarda o protocolo n
      campo e de qual sócio (posição), nunca o valor.
 4. **Formatos (o robô transforma só o que é máscara; o resto vai para revisão):**
    - **Razão social:** tira acentos (NFKD), remove todo caractere fora de `[A-Za-z0-9 ]` e
-     junta espaços (`"Seguros & Cia. Ltda."` → `"Seguros Cia Ltda"`). Acima de 40 caracteres →
+     junta espaços (`"Seguros & Cia. Ltda."` → `"Seguros Cia Ltda"`). Acima de 40 caracteres, abrevia
+     palavras de uma lista fixa (`CORRETORA` → `CORR`, `SEGUROS` → `SEG`…) até caber; se não couber →
      `razao_social_longa`. A prévia mostra o valor transformado.
    - **Só máscara:** CNPJ, CPF, CEP, telefones, RG, inscrição municipal, agência e conta perdem
      `.`, `-`, `/` e espaços. Sobrou caractere fora do padrão do site → `formato_invalido`.

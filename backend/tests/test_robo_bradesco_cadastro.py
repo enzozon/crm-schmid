@@ -425,6 +425,9 @@ def nunca(_valores: robo.Valores) -> robo.Previa:
 
 # --- regras puras ---
 
+# não cabe em 40 nem abreviada
+LONGA = "Corretora de Seguros Ficticia & Associados do Vale Ltda"
+
 
 def _socio(n: int, **mudar: Any) -> dict[str, Any]:
     d: dict[str, Any] = {
@@ -496,9 +499,27 @@ def test_razao_social_transformada(entrada: str, saida: str) -> None:
     assert robo.razao_social(entrada) == saida
 
 
+@pytest.mark.parametrize(
+    ("entrada", "saida"),
+    [
+        # 48 caracteres: precisa das duas trocas
+        ("CORRETORA DE SEGUROS FICTICIA DO VALE VERDE LTDA",
+         "CORR DE SEG FICTICIA DO VALE VERDE LTDA"),
+        # 40: não mexe
+        ("Corretora de Seguros Ficticia Verde Ltda", "Corretora de Seguros Ficticia Verde Ltda"),
+        # 41: a primeira troca basta, "Seguros" fica
+        ("Corretora de Seguros Ficticia Verdes Ltda", "CORR de Seguros Ficticia Verdes Ltda"),
+        # palavra repetida: troca todas; "Segurosul" não é palavra inteira
+        ("Seguros e Seguros Segurosul Ficticia Verde", "SEG e SEG Segurosul Ficticia Verde"),
+    ],
+)  # fmt: skip
+def test_razao_social_abreviada(entrada: str, saida: str) -> None:
+    assert robo.razao_social(entrada) == saida
+
+
 def test_razao_social_longa_e_mascaras() -> None:
     with pytest.raises(base.Parada, match="razao_social_longa"):
-        robo.razao_social("Corretora de Seguros Ficticia & Associados Ltda")  # 41 depois
+        robo.razao_social(LONGA)
     v = robo.montar_valores(_snap(numero="S/N"))
     assert v["numero"] == "SN" and v["cnpj"] == "11222333000181" and v["cep"] == "01001000"
     assert v["inscricao_municipal"] == "12345" and v["capital"] == "1000000"
@@ -755,7 +776,7 @@ def test_preparar_para_antes_de_abrir_o_site(
     elif acao == "quotas":
         pedido_update(owner_engine, capital_social=9999.99)
     elif acao == "razao":
-        pedido_update(owner_engine, razao_social="Corretora de Seguros Ficticia & Associados Ltda")
+        pedido_update(owner_engine, razao_social=LONGA)
     elif acao == "banco_237":
         _owner(owner_engine, "UPDATE pedido_dados_bancarios SET banco_codigo = '237'")
     elif acao == "composicao":
