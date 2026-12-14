@@ -1206,6 +1206,16 @@ describe('Cadastros — confirmar envio e reconciliar (spec 017j)', () => {
     expect(await screen.findByText(/Envios cancelados na fila: 2/)).toBeInTheDocument();
   });
 
+  it('configuração: gestor vê o liga/desliga do envio real da MAPFRE (#306)', async () => {
+    window.history.replaceState(null, '', '/cadastros/configuracao');
+    mockApi({
+      papel: 'gestor',
+      config: () => json([{ ...CONFIG[0], seguradora: 'mapfre', valores_fixos: {} }]),
+    });
+    render(<App />);
+    expect(await screen.findByRole('button', { name: 'Ligar envio real' })).toBeInTheDocument();
+  });
+
   it('configuração: comercial não vê o liga/desliga', async () => {
     window.history.replaceState(null, '', '/cadastros/configuracao');
     mockApi({ papel: 'comercial' });
