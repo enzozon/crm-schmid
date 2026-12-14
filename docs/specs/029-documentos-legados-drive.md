@@ -41,7 +41,7 @@ arquivos do Drive para o armazenamento do CRM, sem o gestor baixar e subir à m�
 |---|---|---|---|---|
 | pedido_documentos_legados | baixado_em | timestamptz | sim | preenchido no sucesso |
 | pedido_documentos_legados | documento_id | uuid | sim | FK `pedido_documentos(tenant_id, id)` ON DELETE SET NULL |
-| pedido_documentos_legados | erro | text | sim | código curto (`nao_encontrado`, `sem_acesso`, `grande_demais`, `tipo_recusado`, `drive_fora`) |
+| pedido_documentos_legados | erro | text | sim | código curto (`nao_encontrado`, `sem_acesso`, `grande_demais`, `tipo_recusado`, `drive_fora`, `fora_da_retencao`) |
 
 Migração: 3 colunas novas, reversível (drop columns). RLS da tabela não muda.
 
@@ -58,7 +58,11 @@ Migração: 3 colunas novas, reversível (drop columns). RLS da tabela não muda
 - Link sem acesso para a conta de serviço → `sem_acesso`, os outros seguem.
 - Arquivo apagado no Drive → `nao_encontrado`.
 - Drive fora/timeout → `drive_fora`, pode tentar de novo depois.
-- Pedido apagado/expurgado → nada baixa.
+- Pedido fora da retenção → nada baixa (`fora_da_retencao`). Critério = a mesma elegibilidade
+  do expurgo na hora do download (o expurgo não deixa marca): pedido abandonado há 6 meses
+  (`MESES_ABANDONO`) ou com todos os pares finais há 12 meses (`MESES_RETENCAO`), as mesmas
+  condições de `cadastro_expurgar_documentos`/`cadastro_expurgar_socios`. O que fosse baixado
+  nesses pedidos seria apagado na rodada seguinte do expurgo.
 
 ## Permissões
 - Só gestor dispara (rota e botão). O lote roda como `crm_owner` pela CLI, no servidor.
