@@ -1,0 +1,185 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 430" width="1200" height="430" role="img" aria-labelledby="pipe-title pipe-desc">
+  <title id="pipe-title">Pipeline Seguro dos Robôs de Cadastro</title>
+  <desc id="pipe-desc">Fluxo em seis etapas com prévia auditável, assinatura por hash SHA-256, aprovação do gestor, barreira de intenção de clique e tratamento de falhas.</desc>
+
+  <defs>
+    <linearGradient id="p-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0F141E"/>
+      <stop offset="100%" stop-color="#192130"/>
+    </linearGradient>
+    <linearGradient id="p-node" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#222C3E"/>
+      <stop offset="100%" stop-color="#171E2C"/>
+    </linearGradient>
+    <marker id="arrow-gold" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#FCC400"/>
+    </marker>
+    <marker id="arrow-warn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#F59E0B"/>
+    </marker>
+    <marker id="arrow-ai" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#38BDF8"/>
+    </marker>
+  </defs>
+
+  <style>
+    .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+
+    @keyframes flow {
+      from { stroke-dashoffset: 32; }
+      to { stroke-dashoffset: 0; }
+    }
+    @keyframes gate-glow {
+      0%, 100% { stroke-opacity: 0.45; }
+      50% { stroke-opacity: 1; }
+    }
+    @keyframes step-dot {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+
+    .flow-gold {
+      stroke-dasharray: 6 5;
+      animation: flow 1.8s linear infinite;
+    }
+    .flow-branch {
+      stroke-dasharray: 5 5;
+      animation: flow 2.4s linear infinite;
+    }
+    .gate-box {
+      animation: gate-glow 2.8s ease-in-out infinite;
+    }
+    .pulse-step {
+      animation: step-dot 2s ease-in-out infinite;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .flow-gold, .flow-branch, .gate-box, .pulse-step {
+        animation: none !important;
+      }
+    }
+  </style>
+
+  <!-- Container -->
+  <rect x="2" y="2" width="1196" height="426" rx="14" fill="url(#p-bg)" stroke="#2D374B" stroke-width="2"/>
+
+  <!-- Header -->
+  <text x="36" y="42" class="sans" font-size="19" font-weight="800" fill="#F8FAFC">
+    Pipeline dos Robôs de Cadastro — Dupla Verificação por Hash
+  </text>
+  <text x="36" y="64" class="mono" font-size="12" fill="#94A3B8">
+    Separação estrita entre preparo (sem envio) e finalização (após aprovação explícita do gestor)
+  </text>
+
+  <!-- Legend -->
+  <g transform="translate(816, 28)">
+    <rect width="348" height="34" rx="8" fill="#151C28" stroke="#293448" stroke-width="1"/>
+    <circle cx="20" cy="17" r="4" fill="#FCC400"/>
+    <text x="31" y="21" class="mono" font-size="11" fill="#CBD5E1">Fluxo principal</text>
+    <circle cx="152" cy="17" r="4" fill="#F59E0B"/>
+    <text x="163" y="21" class="mono" font-size="11" fill="#CBD5E1">Reconciliação</text>
+    <circle cx="268" cy="17" r="4" fill="#38BDF8"/>
+    <text x="279" y="21" class="mono" font-size="11" fill="#CBD5E1">IA saneada</text>
+  </g>
+
+  <!-- Main Flow Connectors -->
+  <line x1="200" y1="158" x2="224" y2="158" stroke="#FCC400" stroke-width="2" class="flow-gold" marker-end="url(#arrow-gold)"/>
+  <line x1="392" y1="158" x2="414" y2="158" stroke="#FCC400" stroke-width="2" class="flow-gold" marker-end="url(#arrow-gold)"/>
+  <line x1="582" y1="158" x2="604" y2="158" stroke="#FCC400" stroke-width="2" class="flow-gold" marker-end="url(#arrow-gold)"/>
+  <line x1="772" y1="158" x2="794" y2="158" stroke="#FCC400" stroke-width="2" class="flow-gold" marker-end="url(#arrow-gold)"/>
+  <line x1="962" y1="158" x2="984" y2="158" stroke="#FCC400" stroke-width="2" class="flow-gold" marker-end="url(#arrow-gold)"/>
+
+  <!-- Step 1 -->
+  <g transform="translate(36, 98)">
+    <rect width="164" height="122" rx="10" fill="url(#p-node)" stroke="#334155" stroke-width="1.4"/>
+    <rect x="12" y="12" width="58" height="20" rx="4" fill="#1E293B"/>
+    <text x="20" y="26" class="mono" font-size="10.5" font-weight="700" fill="#94A3B8">ETAPA 1</text>
+    <text x="14" y="54" class="sans" font-size="14" font-weight="700" fill="#F8FAFC">Fila do Pedido</text>
+    <text x="14" y="75" class="sans" font-size="11.5" fill="#CBD5E1">Par validado no CRM</text>
+    <text x="14" y="92" class="mono" font-size="10.5" fill="#6EE7B7">pronto_para_envio</text>
+    <text x="14" y="109" class="mono" font-size="10" fill="#64748B">Disparo na fila systemd</text>
+  </g>
+
+  <!-- Step 2 -->
+  <g transform="translate(228, 98)">
+    <rect width="164" height="122" rx="10" fill="url(#p-node)" stroke="#334155" stroke-width="1.4"/>
+    <rect x="12" y="12" width="58" height="20" rx="4" fill="#1E293B"/>
+    <text x="20" y="26" class="mono" font-size="10.5" font-weight="700" fill="#38BDF8">ETAPA 2</text>
+    <text x="14" y="54" class="sans" font-size="14" font-weight="700" fill="#F8FAFC">Worker Prepara</text>
+    <text x="14" y="75" class="sans" font-size="11.5" fill="#CBD5E1">Chromium headless</text>
+    <text x="14" y="92" class="sans" font-size="11.5" fill="#CBD5E1">preenche até a prévia</text>
+    <text x="14" y="109" class="mono" font-size="10" fill="#FCD34D">Para antes de finalizar</text>
+  </g>
+
+  <!-- Step 3 -->
+  <g transform="translate(418, 98)">
+    <rect width="164" height="122" rx="10" fill="url(#p-node)" stroke="#334155" stroke-width="1.4"/>
+    <rect x="12" y="12" width="58" height="20" rx="4" fill="#1E293B"/>
+    <text x="20" y="26" class="mono" font-size="10.5" font-weight="700" fill="#38BDF8">ETAPA 3</text>
+    <text x="14" y="54" class="sans" font-size="14" font-weight="700" fill="#F8FAFC">Prévia + SHA-256</text>
+    <text x="14" y="75" class="sans" font-size="11.5" fill="#CBD5E1">Campos mascarados</text>
+    <text x="14" y="92" class="sans" font-size="11.5" fill="#CBD5E1">conforme o papel</text>
+    <text x="14" y="109" class="mono" font-size="10" fill="#94A3B8">Snapshot + hash imutável</text>
+  </g>
+
+  <!-- Step 4 (Human Gate) -->
+  <g transform="translate(608, 98)">
+    <rect width="164" height="122" rx="10" fill="url(#p-node)" stroke="#FCC400" stroke-width="1.8" class="gate-box"/>
+    <rect x="12" y="12" width="74" height="20" rx="4" fill="#3B2E06"/>
+    <circle cx="22" cy="22" r="3" fill="#FCC400" class="pulse-step"/>
+    <text x="30" y="26" class="mono" font-size="10.5" font-weight="700" fill="#FCC400">PORTÃO</text>
+    <text x="14" y="54" class="sans" font-size="14" font-weight="700" fill="#F8FAFC">Gestor Aprova</text>
+    <text x="14" y="75" class="sans" font-size="11.5" fill="#CBD5E1">Conferência humana</text>
+    <text x="14" y="92" class="sans" font-size="11.5" fill="#CBD5E1">vinculada ao hash</text>
+    <text x="14" y="109" class="mono" font-size="10" fill="#FCC400">Validade: 24h</text>
+  </g>
+
+  <!-- Step 5 (Barrier) -->
+  <g transform="translate(798, 98)">
+    <rect width="164" height="122" rx="10" fill="url(#p-node)" stroke="#10B981" stroke-width="1.6" class="gate-box"/>
+    <rect x="12" y="12" width="78" height="20" rx="4" fill="#0E2E24"/>
+    <text x="20" y="26" class="mono" font-size="10.5" font-weight="700" fill="#6EE7B7">BARREIRA</text>
+    <text x="14" y="54" class="sans" font-size="14" font-weight="700" fill="#F8FAFC">Recalcula &amp; Clica</text>
+    <text x="14" y="75" class="sans" font-size="11.5" fill="#CBD5E1">Confere hash + modo</text>
+    <text x="14" y="92" class="sans" font-size="11.5" fill="#CBD5E1">cadastro novo</text>
+    <text x="14" y="109" class="mono" font-size="10" fill="#6EE7B7">COMMIT intenção antes</text>
+  </g>
+
+  <!-- Step 6 -->
+  <g transform="translate(988, 98)">
+    <rect width="176" height="122" rx="10" fill="url(#p-node)" stroke="#334155" stroke-width="1.4"/>
+    <rect x="12" y="12" width="46" height="20" rx="4" fill="#0E2E24"/>
+    <text x="20" y="26" class="mono" font-size="10.5" font-weight="700" fill="#10B981">FIM</text>
+    <text x="14" y="54" class="sans" font-size="14" font-weight="700" fill="#F8FAFC">Protocolo Lido</text>
+    <text x="14" y="75" class="sans" font-size="11.5" fill="#CBD5E1">Captura evidência</text>
+    <text x="14" y="92" class="mono" font-size="10.5" fill="#6EE7B7">status: enviado</text>
+    <text x="14" y="109" class="mono" font-size="10" fill="#64748B">Auditoria append-only</text>
+  </g>
+
+  <!-- Safety Branch A: AI Diagnostics (from Step 2) -->
+  <path d="M 310 220 L 310 254" fill="none" stroke="#38BDF8" stroke-width="1.8" class="flow-branch" marker-end="url(#arrow-ai)"/>
+  <g transform="translate(36, 260)">
+    <rect width="546" height="142" rx="10" fill="#141C2B" stroke="#26435E" stroke-width="1.4"/>
+    <rect x="16" y="14" width="136" height="20" rx="4" fill="#132A3E"/>
+    <text x="24" y="28" class="mono" font-size="10.5" font-weight="700" fill="#38BDF8">DIAGNÓSTICO IA</text>
+    <text x="168" y="28" class="mono" font-size="10.5" fill="#64748B">Em falhas técnicas ou mudança de layout</text>
+    <text x="16" y="56" class="sans" font-size="14" font-weight="700" fill="#F8FAFC">Saneamento e sugestão supervisionada</text>
+    <text x="16" y="78" class="sans" font-size="12" fill="#CBD5E1">1. Saneador remove dados pessoais do HTML antes de qualquer envio externo.</text>
+    <text x="16" y="98" class="sans" font-size="12" fill="#CBD5E1">2. IA classifica a causa e propõe seletor CSS com nível de confiança.</text>
+    <text x="16" y="118" class="sans" font-size="12" fill="#CBD5E1">3. A sugestão vai ao painel do gestor: o robô nunca aplica seletores sozinho.</text>
+  </g>
+
+  <!-- Safety Branch B: Indeterminate Send (from Step 5) -->
+  <path d="M 880 220 L 880 254" fill="none" stroke="#F59E0B" stroke-width="1.8" class="flow-branch" marker-end="url(#arrow-warn)"/>
+  <g transform="translate(608, 260)">
+    <rect width="556" height="142" rx="10" fill="#1C1917" stroke="#574018" stroke-width="1.4"/>
+    <rect x="16" y="14" width="174" height="20" rx="4" fill="#36280B"/>
+    <text x="24" y="28" class="mono" font-size="10.5" font-weight="700" fill="#F59E0B">IDEMPOTÊNCIA CRÍTICA</text>
+    <text x="204" y="28" class="mono" font-size="10.5" fill="#A8A29E">Sem protocolo ou lease vencida</text>
+    <text x="16" y="56" class="sans" font-size="14" font-weight="700" fill="#F8FAFC">Bloqueio automático de reenvio duplicado</text>
+    <text x="16" y="78" class="sans" font-size="12" fill="#CBD5E1">• Intenção gravada em COMMIT próprio antes do clique impede repetição cega.</text>
+    <text x="16" y="98" class="sans" font-size="12" fill="#CBD5E1">• Sem confirmação clara do site, o par passa para envio_indeterminado.</text>
+    <text x="16" y="118" class="sans" font-size="12" fill="#CBD5E1">• Apenas reconciliação humana decide o próximo estado, com trilha auditável.</text>
+  </g>
+</svg>
