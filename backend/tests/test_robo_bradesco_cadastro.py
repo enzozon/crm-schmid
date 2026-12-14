@@ -511,6 +511,9 @@ def test_razao_social_transformada(entrada: str, saida: str) -> None:
         ("Corretora de Seguros Ficticia Verdes Ltda", "CORR de Seguros Ficticia Verdes Ltda"),
         # palavra repetida: troca todas; "Segurosul" não é palavra inteira
         ("Seguros e Seguros Segurosul Ficticia Verde", "SEG e SEG Segurosul Ficticia Verde"),
+        # acento sai antes de abreviar
+        ("Administração e Serviços Ficticios do Vale Verde Ltda",
+         "ADM e SERV Ficticios do Vale Verde Ltda"),
     ],
 )  # fmt: skip
 def test_razao_social_abreviada(entrada: str, saida: str) -> None:
