@@ -607,6 +607,35 @@ def test_limpar_traces_so_os_da_suhai_com_mais_de_24h() -> None:
     assert (novo / robo.TRACE).exists() and (outro / "trace.zip").exists()
 
 
+# Pipefy real: input readonly para fill() e lista virtualizada (a opção só existe após digitar)
+COMBOBOX_NAO_EDITAVEL = """<input id="c" role="combobox" readonly><ul role="listbox" hidden></ul>
+<script>
+const c = document.querySelector('#c'), lista = document.querySelector('ul');
+let digitado = '';
+c.addEventListener('click', () => { lista.hidden = false; lista.innerHTML = '<li role=option>A'; });
+c.addEventListener('keydown', (e) => {
+  digitado += e.key;
+  lista.innerHTML = digitado === 'Zeta' ? '<li role=option>Zeta</li>' : '';
+});
+lista.addEventListener('click', (e) => { c.value = e.target.textContent; });
+</script>"""
+
+
+@pytest.mark.usefixtures("chromium")
+def test_select_nao_editavel_filtra_pelo_teclado() -> None:
+    from playwright.sync_api import sync_playwright
+
+    campo = next(c for c in robo.CAMPOS if c.tipo == "Select")
+    with sync_playwright() as pw:
+        navegador = pw.chromium.launch(headless=True)
+        page = navegador.new_page()
+        page.set_content(COMBOBOX_NAO_EDITAVEL.replace('id="c"', f'id="{campo.seletor[1:]}"')
+                         .replace("#c", campo.seletor))  # fmt: skip
+        robo._select(page, campo, "Zeta")
+        assert page.input_value(campo.seletor) == "Zeta"
+        navegador.close()
+
+
 def test_url_fora_do_loopback_recusada_fora_de_producao() -> None:
     for construir in (
         robo.preencher_no_navegador,
