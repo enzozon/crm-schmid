@@ -8,6 +8,7 @@ from json import dumps
 from typing import Annotated, Any, get_args
 from uuid import UUID
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import text
@@ -15,7 +16,7 @@ from sqlalchemy.exc import DBAPIError
 
 from app.auth.deps import DbDep, UsuarioAtual, exige_papel, token_do_cookie
 from app.cadastros import consultas as q
-from app.cadastros import dashboard, funil
+from app.cadastros import dashboard, drive_legados, funil
 from app.cadastros import schemas as s
 from app.cadastros.documentos import LINKS
 from app.publico import cep as consulta_cep
@@ -76,7 +77,26 @@ def detalhe_pedido(id: UUID, db: DbDep, usuario: InternoDep) -> s.Pedido:
     pedido = q.detalhe(db, id, pode_ver_aceite=usuario.papel != "comercial")
     if pedido is None:
         raise indisponivel()
+    if usuario.papel == "gestor":
+        pedido.documentos_legados_pendentes = drive_legados.pendentes(db, id)
     return pedido
+
+
+@router.post(
+    "/pedidos/{id}/documentos-legados/baixar",
+    dependencies=[Depends(_gestor)],
+    responses={404: {}, 409: {}},
+)
+def baixar_documentos_legados(id: UUID, db: DbDep) -> s.ResultadoDriveLegados:
+    if not drive_legados.pedido_visivel(db, id):
+        raise indisponivel()
+    with httpx.Client(timeout=15) as http:
+        try:
+            drive = drive_legados.cliente_drive(http)
+        except drive_legados.DriveDesligado:
+            raise HTTPException(409, detail="drive_desligado") from None
+        with erros_cadastro():
+            return drive_legados.baixar_pedido(db, id, drive)
 
 
 @router.get("/pedidos/{id}/bancarios", dependencies=[Depends(_edita_par)], responses={404: {}})

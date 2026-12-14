@@ -42,6 +42,7 @@ import getpass
 import hashlib
 import json
 import logging
+import math
 import os
 import re
 import secrets
@@ -70,6 +71,7 @@ from app.base_corretores.regras import aplicar_regras, fechar_ausentes
 from app.base_corretores.resolver_nome import buscar_susep_nome, resolver_registros
 from app.base_corretores.revisao import aplicar_revisao_xlsx, gerar_revisao_xlsx
 from app.base_corretores.susep import corrigir_susep_uuid, cruzar_susep
+from app.cadastros import drive_legados
 from app.cadastros.conciliar_base import conciliar_base
 from app.cadastros.importador import importar_historico
 from app.db import make_app_engine, sqlalchemy_url
@@ -1272,6 +1274,32 @@ def _passo(valor: str) -> str:
     return valor
 
 
+def baixar_documentos_legados_cli(limite: int, pausa: float) -> int:
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        with httpx.Client(timeout=15) as http:
+            drive = drive_legados.cliente_drive(http)
+            with engine.connect() as conn:
+                if conn.scalar(text("SELECT current_user")) != "crm_owner":
+                    print("O lote exige conexão como crm_owner.", file=sys.stderr)
+                    return 2
+            resultado = drive_legados.baixar_lote(engine, drive, limite, pausa)
+    except drive_legados.DriveDesligado:
+        print("drive_desligado", file=sys.stderr)
+        return 2
+    finally:
+        engine.dispose()
+    print(
+        f"Baixados: {resultado.baixados}. Já existiam: {resultado.ja_existiam}. "
+        f"Falhas: {len(resultado.falhas)}."
+    )
+    return int(bool(resultado.falhas))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     comandos = parser.add_subparsers(dest="comando", required=True)
@@ -1406,6 +1434,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     corrigir.add_argument("--tenant", required=True, type=UUID)
     corrigir.add_argument("--aplicar", action="store_true", help="grava (sem isso, só conta)")
+    legados = comandos.add_parser("documentos-legados")
+    acoes_legados = legados.add_subparsers(dest="acao", required=True)
+    baixar_legados = acoes_legados.add_parser("baixar", help="baixa documentos pendentes do Drive")
+    baixar_legados.add_argument("--limite", type=int, default=100)
+    baixar_legados.add_argument("--pausa", type=float, default=1, help="segundos entre arquivos")
     cadastros = comandos.add_parser("cadastros")
     acoes_cadastro = cadastros.add_subparsers(dest="acao", required=True)
     historico = acoes_cadastro.add_parser("importar-historico")
@@ -1442,6 +1475,10 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             engine.dispose()
         return 0
+    if args.comando == "documentos-legados":
+        if args.limite < 1 or not math.isfinite(args.pausa) or args.pausa < 0:
+            parser.error("--limite deve ser positivo e --pausa deve ser finita e não negativa")
+        return baixar_documentos_legados_cli(args.limite, args.pausa)
     if args.comando == "cadastros" and args.acao == "conciliar-base":
         return conciliar_base(get_settings().migration_database_url, args.tenant, args.dry_run)
     if args.comando == "cadastros":

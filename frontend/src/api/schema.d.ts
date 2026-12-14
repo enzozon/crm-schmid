@@ -1422,6 +1422,23 @@ export interface paths {
         patch: operations["editar_pedido_cadastros_pedidos__id__patch"];
         trace?: never;
     };
+    "/cadastros/pedidos/{id}/documentos-legados/baixar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Baixar Documentos Legados */
+        post: operations["baixar_documentos_legados_cadastros_pedidos__id__documentos_legados_baixar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/cadastros/pedidos/{id}/bancarios": {
         parameters: {
             query?: never;
@@ -4997,6 +5014,13 @@ export interface components {
              */
             criado_em: string;
         };
+        /** FalhaDocumentoLegado */
+        FalhaDocumentoLegado: {
+            /** Tipo */
+            tipo: string;
+            /** Erro */
+            erro: string;
+        };
         /** Fechamento */
         Fechamento: {
             /**
@@ -6427,6 +6451,8 @@ export interface components {
             documentos: components["schemas"]["Documento"][] | null;
             /** Socios */
             socios?: components["schemas"]["SocioResumo"][] | null;
+            /** Documentos Legados Pendentes */
+            documentos_legados_pendentes?: number | null;
         };
         /**
          * PedidoCriado
@@ -7002,6 +7028,15 @@ export interface components {
             atualizados: number;
             /** Resolvidos */
             resolvidos: number;
+        };
+        /** ResultadoDriveLegados */
+        ResultadoDriveLegados: {
+            /** Baixados */
+            baixados: number;
+            /** Ja Existiam */
+            ja_existiam: number;
+            /** Falhas */
+            falhas: components["schemas"]["FalhaDocumentoLegado"][];
         };
         /** ResultadoSeguradora */
         ResultadoSeguradora: {
@@ -12391,6 +12426,65 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    baixar_documentos_legados_cadastros_pedidos__id__documentos_legados_baixar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultadoDriveLegados"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

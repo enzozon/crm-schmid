@@ -130,6 +130,7 @@ interface Opcoes {
   config?: () => Response;
   salvarConfig?: (url: string, body: unknown) => Response;
   linkDocumento?: () => Response;
+  baixarDrive?: () => Response | Promise<Response>;
   download?: () => Response;
   extracoes?: () => Response;
   revisar?: () => Response;
@@ -150,6 +151,7 @@ function mockApi({
   config,
   salvarConfig,
   linkDocumento,
+  baixarDrive,
   download,
   extracoes,
   revisar,
@@ -269,6 +271,9 @@ function mockApi({
     if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/bancarios`)) {
       return bancarios ? bancarios() : json({}, 500);
     }
+    if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/documentos-legados/baixar`) && method === 'POST') {
+      return baixarDrive ? baixarDrive() : json({}, 500);
+    }
     if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}`)) {
       return detalhe ? detalhe() : json(pedido(papel));
     }
@@ -345,6 +350,42 @@ describe('Cadastros — telas internas (spec 017d)', () => {
     expect(screen.queryByRole('button', { name: 'Mudar status' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Registrar aviso' })).not.toBeInTheDocument();
     expect(screen.getByText(/visíveis só para gestor e administrativo/)).toBeInTheDocument();
+  });
+
+  it('baixa documentos do Drive, exibe falhas e atualiza a contagem', async () => {
+    let pendentes = 2;
+    let responder!: (resposta: Response) => void;
+    const baixarDrive = vi.fn(() => new Promise<Response>((resolve) => { responder = resolve; }));
+    await abrirPedido({
+      papel: 'gestor',
+      detalhe: () => json({ ...pedido('gestor'), documentos_legados_pendentes: pendentes }),
+      baixarDrive,
+    });
+    const documentos = within(screen.getByRole('region', { name: 'Documentos' }));
+    fireEvent.click(documentos.getByRole('button', { name: 'Baixar do Drive (2)' }));
+    expect(documentos.getByRole('button', { name: 'Baixando do Drive…' })).toBeDisabled();
+    pendentes = 0;
+    responder(json({ baixados: 1, ja_existiam: 0, falhas: [{ tipo: 'cartao_cnpj', erro: 'indisponivel' }] }));
+    expect(await documentos.findByText(/Baixados: 1/)).toBeInTheDocument();
+    expect(documentos.getByText(/Arquivo indisponível ou sem acesso/)).toBeInTheDocument();
+    await waitFor(() => expect(documentos.queryByRole('button', { name: /Baixar do Drive/ })).toBeNull());
+    expect(baixarDrive).toHaveBeenCalledTimes(1);
+  });
+
+  it('explica quando a integração do Drive está desativada', async () => {
+    await abrirPedido({
+      papel: 'gestor',
+      detalhe: () => json({ ...pedido('gestor'), documentos_legados_pendentes: 1 }),
+      baixarDrive: () => json({ detail: 'drive_desligado' }, 409),
+    });
+    const documentos = within(screen.getByRole('region', { name: 'Documentos' }));
+    fireEvent.click(documentos.getByRole('button', { name: 'Baixar do Drive (1)' }));
+    expect(await documentos.findByRole('alert')).toHaveTextContent('A integração com o Google Drive está desativada.');
+  });
+
+  it.each(['administrativo', 'comercial'] as const)('oculta o botão do Drive para %s', async (papel) => {
+    await abrirPedido({ papel, detalhe: () => json({ ...pedido(papel), documentos_legados_pendentes: 1 }) });
+    expect(screen.queryByRole('button', { name: /Baixar do Drive/ })).toBeNull();
   });
 
   it('lista tipo, tamanho e data dos documentos', async () => {

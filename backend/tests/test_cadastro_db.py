@@ -99,6 +99,7 @@ FUNCOES = (
     "cadastro_ler_socios(uuid)",
     "cadastro_editar_complemento(uuid, jsonb)",
     "cadastro_expurgar_socios(integer, integer)",
+    "cadastro_registrar_documento_legado(uuid, text, text, text, bigint, bytea)",
 )
 PROTOCOLO = re.compile(r"^[0-9A-F]{10}$")
 # regra 14: códigos dos itens obrigatórios do aceite (spec 017a)
