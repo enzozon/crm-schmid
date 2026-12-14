@@ -276,7 +276,7 @@ testes. O protótipo fica no histórico do git.
       `envio_real_desligado`, `canario_falhou`, `sem_aceite_seguradora`,
       `transicao_invalida`) e `lease_vencida` ganham textos `mapfre.*`.
 12. **Isolamento de ambiente (017i, regra 8, adaptada ao e-mail):**
-    - `MAPFRE_TRANSPORTE` = `falso` (padrão) ou `graph` (D3);
+    - `MAPFRE_TRANSPORTE` = `falso` (padrão) ou `smtp` (Emenda 1; antes `graph`, D3);
     - fora de `APP_ENV=production`, um transporte real é recusado antes de qualquer chamada, e
       o destinatário precisa terminar em `.invalid`. O `TransporteFalso` também recusa outros
       domínios.
@@ -553,3 +553,38 @@ Decididas pelo Enzo em 12/12/2026 (PORTÃO 1). A D4 é uma interpretação a con
 - **D5. Envio manual com o robô desligado — APROVADO.**
   - Envio manual permitido quando a seguradora não tem robô **ou** está com
     `envio_real_ativo = false`, para a MAPFRE e a Excelsior (017j, regra 4).
+
+## Emenda 1 (14/12/2026) — transporte por SMTP/IMAP (substitui a D3)
+Aprovada pelo Enzo em 14/12/2026 (issue #297).
+
+- **Motivo:** o e-mail do domínio é da GoDaddy (MX `secureserver.net`), não do Microsoft 365.
+  A Graph, o Entra ID e o RBAC for Applications da D3 não se aplicam. O `TransporteGraph` sai
+  do código.
+- **Remetente:** a caixa de suporte do domínio (config `mapfre`, `valores_fixos.remetente`). A
+  D4 segue valendo para os dados de acesso (Hevelyn). O robô recusa (`transporte_recusou`)
+  quando o remetente da config difere do usuário SMTP: nunca manda em nome de outra caixa.
+- **Credenciais:** `MAPFRE_SMTP_USUARIO` e `MAPFRE_SMTP_SENHA` no env do robô (fora do repo),
+  como os outros segredos. Servidores com padrão no código e troca por env:
+  `MAPFRE_SMTP_HOST=smtpout.secureserver.net`, `MAPFRE_SMTP_PORTA=465` (TLS implícito),
+  `MAPFRE_IMAP_HOST=imap.secureserver.net`, `MAPFRE_IMAP_PORTA=993`. Sem TLS, recusa.
+- **`TransporteSmtp`** cumpre o mesmo contrato (`Transporte`) e o mesmo fluxo da regra 8:
+  - `autenticar`: login no IMAP e no SMTP;
+  - `criar_rascunho`: IMAP `APPEND` do `.eml` na pasta de rascunhos (flag `\Draft`); o id do
+    rascunho é o `Message-ID`, que o CRM já fixa (regra 8). Sobrevive a reinício do worker;
+  - `enviar_rascunho`: lê o rascunho pelo `Message-ID`, envia por SMTP, grava a cópia em
+    Enviados (IMAP `APPEND`, flag `\Seen`) e apaga o rascunho. Falha da cópia depois do SMTP
+    aceito não vira erro (o e-mail saiu): só um aviso sem dado pessoal;
+  - `buscar_enviado`: IMAP `SEARCH HEADER Message-ID` em Enviados; erro de rede = `None`;
+  - pastas achadas pelas flags `\Drafts` e `\Sent` do `LIST` (RFC 6154), com nome padrão de
+    reserva.
+  - Erros: login recusado = `transporte_auth`; rede, timeout e código 4xx do SMTP =
+    `transporte_fora`; 5xx definitivo (destinatário, tamanho) = `transporte_recusou`.
+- **Ligar:** `MAPFRE_TRANSPORTE=smtp` só vale com `APP_ENV=production` e
+  `MAPFRE_ENVIO_REAL=1`; fora disso continua o `TransporteDesligado` (ou o falso fora de
+  produção). O teto de 3 MB por anexo continua igual nesta fase.
+- **Serviço:** `crm-robo-mapfre` (systemd de usuário), no molde do `crm-robo-suhai`.
+- **Homologação:** antes do primeiro envio à MAPFRE, um envio com o destinatário trocado para
+  uma caixa nossa, conferindo a chegada, a cópia em Enviados e a busca pelo `Message-ID`.
+- **Testes:** servidor SMTP/IMAP falso em memória (sem rede), cobrindo os modos do
+  `TransporteFalso` (timeout antes e depois, login recusado, recusa definitiva, busca
+  inconclusiva) e a recusa de remetente diferente.
