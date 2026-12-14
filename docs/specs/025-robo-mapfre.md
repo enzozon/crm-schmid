@@ -600,7 +600,7 @@ Aprovada pelo Enzo em 14/12/2026 (issue #310).
   `assunto`, `assessoria_nome`, `assessoria_documento`, `agencia_cadastro`,
   `descricao_solicitacao` e `deseja_email_contato`; opcionais `email_adicional_contato` e `cc`.
   Os 4 `acesso_*` saem da lista (chaves antigas na config são ignoradas).
-- **Ficha (substitui a regra 6 e a tabela da D1):** modelo novo da MAPFRE, aba `Formulário 2`,
+- **Ficha (substitui a regra 6 e a tabela da D1):** modelo novo da MAPFRE, aba `Formulário` (como hoje),
   21 colunas nesta ordem. O cabeçalho do modelo traz um sufixo (`* (id)`); o robô confere só o
   nome antes do sufixo. Sem modelo (`MAPFRE_FICHA_MODELO` vazio), gera a aba com os nomes.
 
