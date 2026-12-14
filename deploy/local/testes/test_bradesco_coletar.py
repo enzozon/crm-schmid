@@ -530,6 +530,7 @@ class AbaDoMapa:
         self.fechada = False
         self.url = "about:blank"
         self.ouvintes: list[Any] = []
+        self.largura = 1600  # window.innerWidth: muda com o zoom do perfil
 
     def on(self, evento: str, ouvinte: Any) -> None:
         assert evento == "popup"
@@ -543,6 +544,10 @@ class AbaDoMapa:
 
     async def set_viewport_size(self, tamanho: dict[str, int]) -> None:
         self.viewport = tamanho
+
+    async def evaluate(self, js: str) -> list[int]:
+        assert "innerWidth" in js
+        return [self.largura, 1]
 
     async def content(self) -> str:
         return "<html>mapa</html>"
@@ -902,6 +907,32 @@ def test_na_aba_fecha_aba_e_popups_e_deixa_ancora(
     assert p.aba.fechada and all(a.fechada for a in popups)
     (ancora,) = p.ancoras
     assert not ancora.fechada
+
+
+@pytest.mark.parametrize("largura", [1600, 1200])
+def test_na_aba_recusa_chrome_com_zoom(
+    monkeypatch: pytest.MonkeyPatch, largura: int
+) -> None:
+    feitas: list[Any] = []
+
+    async def nada(_pg: Any) -> None:
+        pass
+
+    async def acao(pg: Any) -> None:
+        feitas.append(pg)
+
+    p = PlaywrightFalso()
+    p.aba.largura = largura
+    monkeypatch.setattr(bc, "garantir_chrome", lambda: None)
+    monkeypatch.setattr(bc, "garantir_login", nada)
+    if largura == 1600:
+        rodar(bc._na_aba(p, acao))
+        assert feitas == [p.aba]
+    else:
+        with pytest.raises(RuntimeError, match=r"largura visível 1200 .*Ctrl\+0"):
+            rodar(bc._na_aba(p, acao))
+        assert not feitas
+    assert p.aba.fechada
 
 
 @pytest.mark.parametrize("so_conferir", [False, True])

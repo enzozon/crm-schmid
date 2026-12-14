@@ -755,6 +755,15 @@ async def _na_aba[T](p: Playwright, acao: Callable[[Page], Awaitable[T]]) -> T:
         # só um coletor roda por vez (travar() no main): essas abas não estão em uso
         await faxina()
         await pg.set_viewport_size({"width": 1600, "height": 1000})
+        # zoom salvo no perfil encolhe a área visível e os cliques por coordenada erram
+        largura, _ = await pg.evaluate(
+            "()=>[window.innerWidth, window.devicePixelRatio]"
+        )
+        if largura != 1600:
+            raise RuntimeError(
+                "zoom do Chrome do Bradesco não está em 100% (largura visível "
+                f"{largura} em vez de 1600): abra o Chrome do Bradesco e aperte Ctrl+0"
+            )
         await garantir_login(pg)
         await faxina(sessao_ok=True)
         try:
