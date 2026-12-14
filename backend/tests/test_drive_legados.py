@@ -13,12 +13,13 @@ from google.oauth2.service_account import Credentials
 from playwright.async_api import APIRequestContext
 from playwright.async_api import Error as PlaywrightError
 from sqlalchemy import Engine, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.cadastros import drive_legados as drive
 from app.cli import main
 from app.publico import documentos as docs
-from tests.test_cadastro_db import Cad, _alembic, criar, dados, erro_chamar
+from tests.test_cadastro_db import Cad, _alembic, criar, dados, erro_chamar, sqlstate
 from tests.test_cadastro_db import cad as cad
 from tests.test_robo_migracoes import _estado
 
@@ -114,6 +115,38 @@ def test_drive_legados_armazenamento_deduplicacao_e_fk(
         ).one() == (None, True)
     assert baixar(owner_engine, pedido, falso) == {"baixados": 0, "ja_existiam": 0, "falhas": []}
     assert sorted(falso.chamadas) == ["copia", "pdf"]
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("""
+                INSERT INTO pedido_documentos_legados (tenant_id, pedido_id, tipo, url)
+                SELECT tenant_id, id, 'cartao_cnpj', :url FROM pedidos_cadastro WHERE id = :p
+            """),
+            {"p": pedido, "url": URL + "pdf"},
+        )
+    falso.chamadas.clear()
+    assert baixar(owner_engine, pedido, falso) == {"baixados": 1, "ja_existiam": 0, "falhas": []}
+    assert falso.chamadas == ["pdf"]
+
+
+def test_drive_legados_rejeita_registro_sem_documento_e_sem_chave(
+    cad: Cad, owner_engine: Engine, publico_engine: Engine
+) -> None:
+    pedido_legado(owner_engine, publico_engine, [("cartao_cnpj", URL + "pdf")])
+    with owner_engine.begin() as conn:
+        legado = conn.scalar(text("SELECT id FROM pedido_documentos_legados"))
+        with pytest.raises(DBAPIError, match="documento_legado_invalido") as falha:
+            with conn.begin_nested():
+                conn.execute(
+                    text("""
+                        SELECT cadastro_registrar_documento_legado(
+                            :id, NULL, NULL, NULL, NULL, :sha)
+                    """),
+                    {"id": legado, "sha": sha256(PDF).digest()},
+                )
+        assert sqlstate(falha.value) == "22023"
+        assert conn.execute(
+            text("SELECT baixado_em, documento_id, erro FROM pedido_documentos_legados")
+        ).one() == (None, None, None)
 
 
 def test_drive_legados_falhas_e_retentativa(
@@ -187,7 +220,7 @@ def test_drive_legados_rls_registro(
         ).one()
         assert legado.baixado_em is None and legado.erro is None
     sql = "SELECT cadastro_registrar_documento_legado(:id, 'indisponivel', NULL, NULL, NULL, NULL)"
-    for pessoa in (cad.adm, cad.gestor2):
+    for pessoa in (cad.gestor, cad.gestor2):
         assert erro_chamar(app_engine, pessoa, sql, id=legado.id) == "42501"
 
 
@@ -234,11 +267,14 @@ class RespostaNavegadorFalsa:
 class RequestNavegadorFalso:
     resposta: RespostaNavegadorFalsa
     chamadas: list[tuple[str, dict[str, str] | None]] = field(default_factory=list)
+    download: RespostaNavegadorFalsa | None = None
 
     async def get(
         self, url: str, *, timeout: int, params: dict[str, str] | None = None
     ) -> RespostaNavegadorFalsa:
         self.chamadas.append((url, params))
+        if params is not None and self.download is not None:
+            return self.download
         return self.resposta
 
 
@@ -283,19 +319,46 @@ def test_drive_navegador_erro_de_rede_sem_url() -> None:
     assert falha.value.__suppress_context__
 
 
-@pytest.mark.parametrize("logado", [True, False])
+@pytest.mark.parametrize(
+    ("host", "erro"),
+    [
+        ("drive.google.com", None),
+        ("drive.usercontent.google.com", None),
+        ("docs.google.com", None),
+        ("drive.google.com.invalid", "sem_acesso"),
+    ],
+)
+def test_drive_navegador_confere_host_final(host: str, erro: str | None) -> None:
+    resposta = RespostaNavegadorFalsa(url=f"https://{host}/ficticio")
+    with asyncio.Runner() as runner:
+        request = RequestNavegadorFalso(resposta)
+        cliente = drive.DriveNavegador(cast(APIRequestContext, request), runner)
+        if erro:
+            with pytest.raises(drive.FalhaDrive, match=f"^{erro}$"):
+                cliente.baixar("ficticio")
+        else:
+            assert cliente.baixar("ficticio") == PDF
+    assert resposta.descartada
+
+
+@pytest.mark.parametrize("sessao", ["ativa", "ausente", "expirada_no_download"])
 def test_drive_legados_cli_navegador(
     cad: Cad,
     owner_engine: Engine,
     publico_engine: Engine,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    logado: bool,
+    sessao: str,
 ) -> None:
-    pedido = pedido_legado(owner_engine, publico_engine, [("cartao_cnpj", URL + "pdf")])
-    url = "https://drive.google.com/drive/my-drive" if logado else "https://accounts.google.com/"
+    login = "https://accounts.google.com/"
+    links = [("cartao_cnpj", URL + "pdf")]
+    if sessao == "expirada_no_download":
+        links.append(("cartao_cnpj", URL + "pdf2"))
+    pedido = pedido_legado(owner_engine, publico_engine, links)
+    url = login if sessao == "ausente" else "https://drive.google.com/drive/my-drive"
     resposta = RespostaNavegadorFalsa(url=url)
-    request = RequestNavegadorFalso(resposta)
+    download = RespostaNavegadorFalsa(url=login) if sessao == "expirada_no_download" else None
+    request = RequestNavegadorFalso(resposta, download=download)
 
     conectar = AsyncMock(return_value=SimpleNamespace(contexts=[SimpleNamespace(request=request)]))
     parar = AsyncMock()
@@ -307,19 +370,23 @@ def test_drive_legados_cli_navegador(
     monkeypatch.setattr(drive, "_garantir_chrome", lambda: None)
     monkeypatch.setattr(drive, "async_playwright", lambda: SimpleNamespace(start=iniciar))
     monkeypatch.delenv("DRIVE_CREDENCIAIS", raising=False)
-    assert main(["documentos-legados", "baixar", "--navegador"]) == (0 if logado else 2)
-    assert capsys.readouterr().err == ("" if logado else "navegador_sem_login\n")
+    sucesso = sessao == "ativa"
+    assert main(["documentos-legados", "baixar", "--navegador"]) == (0 if sucesso else 2)
+    assert capsys.readouterr().err == ("" if sucesso else "navegador_sem_login\n")
     assert resposta.descartada
+    if download:
+        assert download.descartada
     assert request.chamadas[0] == ("https://drive.google.com/drive/my-drive", None)
-    assert len(request.chamadas) == (2 if logado else 1)
+    assert len(request.chamadas) == (1 if sessao == "ausente" else 2)
     conectar.assert_awaited_once_with("http://127.0.0.1:9224", timeout=15000)
     parar.assert_awaited_once()
     with owner_engine.connect() as conn:
-        registro = conn.execute(
+        registros = conn.execute(
             text("SELECT baixado_em, erro FROM pedido_documentos_legados WHERE pedido_id = :p"),
             {"p": pedido},
-        ).one()
-        assert (registro.baixado_em is not None) == logado and registro.erro is None
+        ).all()
+        assert len(registros) == len(links)
+        assert all((r.baixado_em is not None) == sucesso and r.erro is None for r in registros)
 
 
 class CredencialFalsa:

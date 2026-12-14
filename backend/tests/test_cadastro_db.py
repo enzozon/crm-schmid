@@ -99,7 +99,6 @@ FUNCOES = (
     "cadastro_ler_socios(uuid)",
     "cadastro_editar_complemento(uuid, jsonb)",
     "cadastro_expurgar_socios(integer, integer)",
-    "cadastro_registrar_documento_legado(uuid, text, text, text, bigint, bytea)",
 )
 PROTOCOLO = re.compile(r"^[0-9A-F]{10}$")
 # regra 14: códigos dos itens obrigatórios do aceite (spec 017a)
@@ -1121,7 +1120,9 @@ def test_migracao_desce_remove_tudo_e_sobe(owner_engine: Engine, limpa_auth: Non
     finally:
         sobe = _alembic("upgrade", "head")
         assert sobe.returncode == 0, sobe.stderr
-    assert len(_restos(owner_engine)) == len(NOVAS) + 1 + len(FUNCOES)
+    objetos = _restos(owner_engine)
+    objetos.remove("cadastro_registrar_documento_legado")  # função exclusiva do operador
+    assert len(objetos) == len(NOVAS) + 1 + len(FUNCOES)
 
 
 @pytest.mark.parametrize("seguradora", ["excelsior", "mapfre"])

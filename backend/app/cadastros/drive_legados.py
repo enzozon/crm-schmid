@@ -101,6 +101,11 @@ class DriveNavegador:
             timeout=15000,
         )
         try:
+            host = urlsplit(resposta.url).hostname
+            if host == "accounts.google.com":
+                raise FalhaDrive("navegador_sem_login")
+            if host not in {"drive.google.com", "drive.usercontent.google.com", "docs.google.com"}:
+                raise FalhaDrive("sem_acesso")
             if resposta.status == 404:
                 raise FalhaDrive("indisponivel")
             mime = resposta.headers.get("content-type", "").partition(";")[0].strip().lower()
@@ -403,7 +408,7 @@ def baixar_pedido(
         conhecidos: dict[str, tuple[str | None, bytes | None]] = {
             arquivo: (None, cast(bytes | None, linha.sha256))
             for arquivo, linha in arquivos
-            if arquivo and linha.baixado_em is not None
+            if arquivo and linha.baixado_em is not None and linha.sha256 is not None
         }
         for arquivo, linha in arquivos:
             if (
@@ -447,6 +452,8 @@ def baixar_pedido(
                         resultado.ja_existiam += 1
             except FalhaDrive as falha:
                 erro = str(falha)
+                if erro == "navegador_sem_login":
+                    raise
                 _registrar(db, linha.id, erro=erro)
                 resultado.falhas.append(FalhaDocumentoLegado(tipo=linha.tipo, erro=erro))
                 _LOG.warning("Documento legado %s: %s", linha.id, erro)

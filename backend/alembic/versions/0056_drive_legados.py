@@ -35,12 +35,7 @@ def upgrade() -> None:
             v_resultado text := 'ja_existiam';
         BEGIN
             SELECT * INTO legado FROM public.pedido_documentos_legados l
-             WHERE l.id = p_id AND (
-                session_user = 'crm_owner' OR (
-                    public.app_current_papel() = 'gestor'
-                    AND l.tenant_id = public.app_current_tenant()
-                )
-             ) FOR UPDATE;
+             WHERE l.id = p_id FOR UPDATE;
             IF NOT FOUND THEN
                 RAISE EXCEPTION 'legado_indisponivel' USING ERRCODE = '42501';
             END IF;
@@ -61,8 +56,9 @@ def upgrade() -> None:
                AND d.sha256 = p_sha256 AND d.situacao = 'ok'
                AND (d.excluir_em IS NULL OR d.excluir_em > now())
              ORDER BY d.criado_em, d.id LIMIT 1 FOR KEY SHARE;
-            IF NOT FOUND AND p_chave IS NOT NULL THEN
-                IF legado.tipo NOT IN ('cartao_cnpj', 'contrato_social', 'comprovante_bancario',
+            IF v_documento IS NULL THEN
+                IF p_chave IS NULL
+                   OR legado.tipo NOT IN ('cartao_cnpj', 'contrato_social', 'comprovante_bancario',
                        'comprovante_endereco', 'inscricao_municipal', 'documentos_adicionais',
                        'documento_socios')
                    OR p_mime IS NULL OR p_mime NOT IN ('application/pdf', 'image/jpeg', 'image/png')
@@ -87,7 +83,6 @@ def upgrade() -> None:
         $$;
     """)
     op.execute(f"REVOKE ALL ON FUNCTION {REGISTRAR} FROM PUBLIC")
-    op.execute(f"GRANT EXECUTE ON FUNCTION {REGISTRAR} TO crm_app")
 
 
 def downgrade() -> None:
