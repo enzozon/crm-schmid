@@ -1274,20 +1274,27 @@ def _passo(valor: str) -> str:
     return valor
 
 
-def baixar_documentos_legados_cli(limite: int, pausa: float) -> int:
+def baixar_documentos_legados_cli(limite: int, pausa: float, *, navegador: bool = False) -> int:
     url = get_settings().migration_database_url
     if not url:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
         return 2
     engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
     try:
-        with httpx.Client(timeout=15) as http:
-            drive = drive_legados.cliente_drive(http)
-            with engine.connect() as conn:
-                if conn.scalar(text("SELECT current_user")) != "crm_owner":
-                    print("O lote exige conexão como crm_owner.", file=sys.stderr)
-                    return 2
-            resultado = drive_legados.baixar_lote(engine, drive, limite, pausa)
+        with engine.connect() as conn:
+            if conn.scalar(text("SELECT current_user")) != "crm_owner":
+                print("O lote exige conexão como crm_owner.", file=sys.stderr)
+                return 2
+        if navegador:
+            with drive_legados.cliente_drive_navegador() as drive:
+                resultado = drive_legados.baixar_lote(engine, drive, limite, pausa)
+        else:
+            with httpx.Client(timeout=15) as http:
+                conta_servico = drive_legados.cliente_drive(http)
+                resultado = drive_legados.baixar_lote(engine, conta_servico, limite, pausa)
+    except drive_legados.FalhaDrive as falha:
+        print(falha, file=sys.stderr)
+        return 2
     except drive_legados.DriveDesligado:
         print("drive_desligado", file=sys.stderr)
         return 2
@@ -1437,6 +1444,7 @@ def main(argv: list[str] | None = None) -> int:
     legados = comandos.add_parser("documentos-legados")
     acoes_legados = legados.add_subparsers(dest="acao", required=True)
     baixar_legados = acoes_legados.add_parser("baixar", help="baixa documentos pendentes do Drive")
+    baixar_legados.add_argument("--navegador", action="store_true", help="usa a sessão do Chrome")
     baixar_legados.add_argument("--limite", type=int, default=100)
     baixar_legados.add_argument("--pausa", type=float, default=1, help="segundos entre arquivos")
     cadastros = comandos.add_parser("cadastros")
@@ -1478,7 +1486,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.comando == "documentos-legados":
         if args.limite < 1 or not math.isfinite(args.pausa) or args.pausa < 0:
             parser.error("--limite deve ser positivo e --pausa deve ser finita e não negativa")
-        return baixar_documentos_legados_cli(args.limite, args.pausa)
+        return baixar_documentos_legados_cli(args.limite, args.pausa, navegador=args.navegador)
     if args.comando == "cadastros" and args.acao == "conciliar-base":
         return conciliar_base(get_settings().migration_database_url, args.tenant, args.dry_run)
     if args.comando == "cadastros":

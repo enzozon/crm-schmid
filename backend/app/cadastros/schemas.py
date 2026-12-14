@@ -212,18 +212,6 @@ class Pedido(BaseModel):
     documentos: list[Documento] | None
     # spec 026: None para o comercial (como aceite e documentos)
     socios: list[SocioResumo] | None = None
-    documentos_legados_pendentes: int | None = None
-
-
-class FalhaDocumentoLegado(BaseModel):
-    tipo: str
-    erro: str
-
-
-class ResultadoDriveLegados(BaseModel):
-    baixados: int
-    ja_existiam: int
-    falhas: list[FalhaDocumentoLegado]
 
 
 class Bancarios(BaseModel):

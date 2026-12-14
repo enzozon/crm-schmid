@@ -35,12 +35,10 @@ const SONDAGEM: Record<'em_andamento' | 'ja_cadastrado' | 'livre' | 'falhou', st
 };
 import {
   baixarDocumento,
-  baixarDocumentosLegados,
   obterPedido,
   type Documento,
   type ParDetalhado,
   type Pedido,
-  type ResultadoDriveLegados,
   type SocioResumo,
 } from './api';
 
@@ -339,10 +337,6 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
               </section>
               <DocumentosPedido
                 key={pedido.id}
-                pedidoId={pedido.id}
-                pendentesDrive={user?.papel === 'gestor' ? pedido.documentos_legados_pendentes ?? 0 : 0}
-                onRecarregar={recarregar}
-                recarregando={estado === 'carregando'}
                 documentos={pedido.documentos ?? []}
                 socios={pedido.socios ?? []}
                 onUnauthorized={handleUnauthorized}
@@ -470,28 +464,11 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
   );
 }
 
-const ERROS_DRIVE: Record<string, string> = {
-  indisponivel: 'Arquivo indisponível ou sem acesso.',
-  sem_acesso: 'A conta do CRM não tem acesso ao arquivo.',
-  grande_demais: 'O arquivo excede o limite de 10 MB.',
-  tipo_recusado: 'Formato de arquivo não aceito.',
-  drive_fora: 'Não foi possível obter ou salvar o arquivo. Tente novamente.',
-  fora_da_retencao: 'Pedido fora do prazo de retenção.',
-};
-
 function DocumentosPedido({
-  pedidoId,
-  pendentesDrive,
-  onRecarregar,
-  recarregando,
   documentos,
   socios,
   onUnauthorized,
 }: {
-  pedidoId: string;
-  pendentesDrive: number;
-  onRecarregar: () => void;
-  recarregando: boolean;
   documentos: Documento[];
   socios: SocioResumo[];
   onUnauthorized: () => void;
@@ -499,30 +476,6 @@ function DocumentosPedido({
   const nomeSocio = new Map(socios.map((s) => [s.id, s.nome]));
   const [baixandoId, setBaixandoId] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
-
-  const [baixandoDrive, setBaixandoDrive] = useState(false);
-  const [resultadoDrive, setResultadoDrive] = useState<ResultadoDriveLegados | null>(null);
-  const [erroDrive, setErroDrive] = useState<string | null>(null);
-
-  async function baixarDoDrive() {
-    setBaixandoDrive(true);
-    setErroDrive(null);
-    setResultadoDrive(null);
-    try {
-      setResultadoDrive(await baixarDocumentosLegados(pedidoId));
-      onRecarregar();
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        onUnauthorized();
-      } else if (error instanceof ApiError && error.detail === 'drive_desligado') {
-        setErroDrive('A integração com o Google Drive está desativada. A credencial precisa ser configurada.');
-      } else {
-        setErroDrive('Não foi possível baixar os documentos do Drive.');
-      }
-    } finally {
-      setBaixandoDrive(false);
-    }
-  }
 
   async function baixar(doc: Documento) {
     setBaixandoId(doc.id);
@@ -556,33 +509,6 @@ function DocumentosPedido({
     <section className="surface-card" aria-labelledby="sec-documentos">
       <h2 id="sec-documentos" className="surface-card-title">Documentos</h2>
       {erro ? <p className="alert alert-error" role="alert">{erro}</p> : null}
-      {pendentesDrive > 0 && (
-        <button
-          className="btn btn-secondary btn-sm"
-          type="button"
-          disabled={baixandoDrive || recarregando}
-          aria-busy={baixandoDrive}
-          onClick={() => void baixarDoDrive()}
-        >
-          {baixandoDrive ? 'Baixando do Drive…' : `Baixar do Drive (${pendentesDrive})`}
-        </button>
-      )}
-      {erroDrive && <p className="alert alert-error" role="alert">{erroDrive}</p>}
-      {resultadoDrive && (
-        <div role="status">
-          <p>
-            Baixados: {resultadoDrive.baixados}. Já existiam: {resultadoDrive.ja_existiam}.
-            {' '}Falhas: {resultadoDrive.falhas.length}.
-          </p>
-          {resultadoDrive.falhas.length > 0 && (
-            <ul>
-              {resultadoDrive.falhas.map(({ tipo, erro }, indice) => (
-                <li key={indice}>{NOME_DOC[tipo] ?? tipo} · {ERROS_DRIVE[erro] ?? erro}</li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
       {documentos.length > 0 ? (
         <ul className="cad-docs" aria-label="Documentos enviados">
           {documentos.map((doc) => (

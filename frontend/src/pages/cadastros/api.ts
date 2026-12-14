@@ -7,7 +7,6 @@ export type StatusPar = Schemas['ItemPar']['status'];
 export type ItemPar = Schemas['ItemPar'];
 export type ListaPares = Schemas['ListaPares'];
 export type Pedido = Schemas['Pedido'];
-export type ResultadoDriveLegados = Schemas['ResultadoDriveLegados'];
 export type ParDetalhado = Schemas['ParDetalhado'];
 export type Historico = Schemas['Historico'];
 export type Bancarios = Schemas['Bancarios'];
@@ -68,12 +67,6 @@ export async function lerDashboardCadastro(
 export async function obterPedido(id: string, signal?: AbortSignal): Promise<Pedido> {
   const response = await apiFetch(`/cadastros/pedidos/${encodeURIComponent(id)}`, { signal });
   return (await response.json()) as Pedido;
-}
-
-export async function baixarDocumentosLegados(id: string): Promise<ResultadoDriveLegados> {
-  const url = `/cadastros/pedidos/${encodeURIComponent(id)}/documentos-legados/baixar`;
-  const response = await apiFetch(url, { method: 'POST' });
-  return (await response.json()) as ResultadoDriveLegados;
 }
 
 const EXTENSAO_DOCUMENTO: Record<string, string> = {

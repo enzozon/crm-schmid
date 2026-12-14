@@ -4,8 +4,11 @@ import asyncio
 import logging
 import os
 import re
+import subprocess
 import time
-from collections.abc import AsyncIterator, Mapping, Sequence
+import urllib.request
+from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from itertools import groupby
 from pathlib import Path
@@ -16,11 +19,12 @@ from uuid import UUID
 import httpx
 from google.auth import exceptions
 from google.oauth2 import service_account
+from playwright.async_api import APIRequestContext, async_playwright
+from playwright.async_api import Error as PlaywrightError
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
 from app.cadastros.expurgo import MESES_ABANDONO
-from app.cadastros.schemas import FalhaDocumentoLegado, ResultadoDriveLegados
 from app.publico import documentos as docs
 
 _LOG = logging.getLogger(__name__)
@@ -54,6 +58,124 @@ class DriveDesligado(Exception):
 
 class ClienteDrive(Protocol):
     def baixar(self, arquivo: str) -> bytes: ...
+
+
+@dataclass(frozen=True)
+class FalhaDocumentoLegado:
+    tipo: str
+    erro: str
+
+
+@dataclass
+class ResultadoDriveLegados:
+    baixados: int
+    ja_existiam: int
+    falhas: list[FalhaDocumentoLegado]
+
+
+class DriveNavegador:
+    def __init__(self, request: APIRequestContext, runner: asyncio.Runner):
+        self.request = request
+        self.runner = runner
+
+    async def _conferir_login(self) -> None:
+        resposta = await self.request.get("https://drive.google.com/drive/my-drive", timeout=15000)
+        try:
+            if urlsplit(resposta.url).hostname == "accounts.google.com" or resposta.status == 401:
+                raise FalhaDrive("navegador_sem_login")
+            if not resposta.ok:
+                raise FalhaDrive("drive_fora")
+        finally:
+            await resposta.dispose()
+
+    def conferir_login(self) -> None:
+        try:
+            self.runner.run(self._conferir_login())
+        except PlaywrightError:
+            raise FalhaDrive("drive_fora") from None
+
+    async def _baixar(self, arquivo: str) -> bytes:
+        resposta = await self.request.get(
+            "https://drive.google.com/uc",
+            params={"export": "download", "id": arquivo},
+            timeout=15000,
+        )
+        try:
+            if resposta.status == 404:
+                raise FalhaDrive("indisponivel")
+            mime = resposta.headers.get("content-type", "").partition(";")[0].strip().lower()
+            if resposta.status in {401, 403} or mime in {"text/html", "application/xhtml+xml"}:
+                raise FalhaDrive("sem_acesso")
+            if not resposta.ok:
+                raise FalhaDrive("drive_fora")
+            tamanho = resposta.headers.get("content-length", "")
+            if tamanho.isascii() and tamanho.isdecimal() and int(tamanho) > docs.MAX_ARQUIVO:
+                raise FalhaDrive("grande_demais")
+            corpo = await resposta.body()
+            if len(corpo) > docs.MAX_ARQUIVO:
+                raise FalhaDrive("grande_demais")
+            return corpo
+        finally:
+            await resposta.dispose()
+
+    def baixar(self, arquivo: str) -> bytes:
+        try:
+            return self.runner.run(self._baixar(arquivo))
+        except PlaywrightError:
+            raise FalhaDrive("drive_fora") from None
+
+
+_CDP = "http://127.0.0.1:9224"
+
+
+def _cdp_no_ar() -> bool:
+    try:
+        with urllib.request.urlopen(f"{_CDP}/json/version", timeout=3) as resposta:
+            return cast(int, resposta.status) == 200
+    except OSError:
+        return False
+
+
+def _garantir_chrome() -> None:
+    if _cdp_no_ar():
+        return
+    comando = (
+        '$perfil = Join-Path $env:LOCALAPPDATA "chrome-drive"; '
+        'Start-Process chrome -ArgumentList "--user-data-dir=`"$perfil`"",'
+        "'--remote-debugging-port=9224','--no-first-run',"
+        "'--disable-features=ChromeWhatsNewUI','about:blank'"
+    )
+    subprocess.run(
+        ["powershell.exe", "-NoProfile", "-Command", comando],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    for _ in range(30):
+        time.sleep(2)
+        if _cdp_no_ar():
+            return
+    raise FalhaDrive("drive_fora")
+
+
+@contextmanager
+def cliente_drive_navegador() -> Iterator[DriveNavegador]:
+    # O loop do Playwright fica parado durante a gravação síncrona do lote.
+    try:
+        _garantir_chrome()
+        with asyncio.Runner() as runner:
+            pw = runner.run(async_playwright().start())
+            try:
+                browser = runner.run(pw.chromium.connect_over_cdp(_CDP, timeout=15000))
+                if not browser.contexts:
+                    raise FalhaDrive("drive_fora")
+                drive = DriveNavegador(browser.contexts[0].request, runner)
+                drive.conferir_login()
+                yield drive
+            finally:
+                runner.run(pw.stop())
+    except (PlaywrightError, OSError, subprocess.SubprocessError):
+        raise FalhaDrive("drive_fora") from None
 
 
 @dataclass(frozen=True)
@@ -163,22 +285,6 @@ def _arquivo_id(url: str) -> str | None:
     caminho = re.search(r"/d/([A-Za-z0-9_-]+)(?:/|$)", partes.path)
     arquivo = caminho[1] if caminho else parse_qs(partes.query).get("id", [""])[0]
     return arquivo if re.fullmatch(r"[A-Za-z0-9_-]+", arquivo) else None
-
-
-def pendentes(db: Session, pedido: UUID) -> int:
-    total: int = db.execute(
-        text(
-            f"SELECT count(*) FROM pedido_documentos_legados WHERE pedido_id = :id AND {PENDENTE}"
-        ),
-        {"id": pedido},
-    ).scalar_one()
-    return total
-
-
-def pedido_visivel(db: Session, pedido: UUID) -> bool:
-    return (
-        db.scalar(text("SELECT true FROM pedidos_cadastro WHERE id = :id"), {"id": pedido}) is True
-    )
 
 
 def _fora_da_retencao(db: Session, pedido: UUID) -> bool:
