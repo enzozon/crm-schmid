@@ -8,6 +8,7 @@ dependencies = [
     "argon2-cffi>=25.1.0",
     "cryptography>=51.0.0",
     "fastapi",
+    "google-auth>=2.63.5",
     "httpx>=0.29.0",
     "openpyxl>=3.1.5",
     "playwright==1.65.3",
