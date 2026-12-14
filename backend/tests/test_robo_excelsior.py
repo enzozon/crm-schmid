@@ -11,7 +11,7 @@ import threading
 import time
 import uuid
 import warnings
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -486,6 +486,58 @@ def test_proximo_nao_e_clicado_se_o_site_avancou_sozinho(
     monkeypatch.setattr(Locator, "inner_text", site_avanca_durante_a_leitura)
     assert rodar_navegador(owner_engine, falsa) == "previa_pronta"
     assert "proximo-manual" not in falsa.chamadas  # nenhum clique no "Próximo" da etapa 1
+
+
+def _clique_no_proximo_da_timeout(
+    monkeypatch: pytest.MonkeyPatch, durante: Callable[[Any], None]
+) -> list[float]:
+    """Todo clique no "Próximo" da etapa 1 estoura o prazo; devolve os prazos pedidos."""
+    from playwright.sync_api import Locator
+
+    clicar = Locator.click
+    prazos: list[float] = []
+
+    def clique(self: Locator, **kwargs: Any) -> None:
+        if "#btnProximo" not in repr(self):
+            return clicar(self, **kwargs)
+        prazos.append(kwargs["timeout"])
+        durante(self.page)
+        self.page.wait_for_timeout(kwargs["timeout"])
+        raise PlaywrightTimeout("clique no Próximo")
+
+    monkeypatch.setattr(Locator, "click", clique)
+    return prazos
+
+
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
+def test_clique_no_proximo_com_timeout_e_etapa2_aberta_segue(
+    disparado: str, falsa: Falsa, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(robo, "ESPERA_GRACA_MS", 300)
+    monkeypatch.setattr(robo, "CLIQUE_PROXIMO_MS", 300)
+    falsa.etapa1_manual, falsa.avanca_sozinho = True, 1.0
+    prazos = _clique_no_proximo_da_timeout(
+        monkeypatch, lambda page: page.wait_for_selector("#step2", state="visible")
+    )
+    assert rodar_navegador(owner_engine, falsa) == "previa_pronta"
+    assert prazos == [300]
+    assert "proximo-manual" not in falsa.chamadas
+
+
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
+def test_clique_no_proximo_com_timeout_sem_etapa2_vai_para_revisao(
+    disparado: str, falsa: Falsa, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(robo, "ESPERA_GRACA_MS", 300)
+    monkeypatch.setattr(robo, "CLIQUE_PROXIMO_MS", 300)
+    monkeypatch.setattr(robo, "ESPERA_ETAPA2_MS", 2000)
+    falsa.etapa1_manual = True
+    prazos = _clique_no_proximo_da_timeout(monkeypatch, lambda _page: None)
+    assert rodar_navegador(owner_engine, falsa) == "revisao_manual"
+    assert execucao(owner_engine)["motivo"] == "proximo_nao_clicou"
+    assert len(prazos) > 1 and max(prazos) <= 300  # várias tentativas curtas, nunca o prazo todo
 
 
 @pytest.mark.navegador
