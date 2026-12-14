@@ -1,25 +1,8 @@
-<p align="center">
-  <img src="docs/assets/banner.svg" alt="CRM Schmid — Plataforma de Gestão para Assessoria de Seguros" width="100%">
-</p>
+<a href="#arquitetura"><img src="docs/assets/banner.svg" alt="CRM Schmid: gestão para assessorias de seguros" width="100%"></a>
 
-<p align="center">
-  <a href="https://github.com/enzozon/crm-schmid/actions/workflows/ci.yml">
-    <img src="https://github.com/enzozon/crm-schmid/actions/workflows/ci.yml/badge.svg" alt="CI">
-  </a>
-  <img src="https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.12">
-  <img src="https://img.shields.io/badge/FastAPI-API-009688?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI">
-  <img src="https://img.shields.io/badge/PostgreSQL-16%20%2B%20RLS-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL 16">
-  <img src="https://img.shields.io/badge/React-19%20%2B%20Vite-61DAFB?style=flat-square&logo=react&logoColor=1E2430" alt="React 19">
-  <img src="https://img.shields.io/badge/Next.js-16%20Portal-000000?style=flat-square&logo=nextdotjs&logoColor=white" alt="Next.js 16">
-  <img src="https://img.shields.io/badge/Playwright-1.65-2EAD33?style=flat-square&logo=playwright&logoColor=white" alt="Playwright">
-</p>
+<p><code>&gt;&gt;</code> <a href="#arquitetura">Arquitetura</a> &nbsp;/&nbsp; <a href="#pipeline-seguro-dos-robôs">Robôs</a> &nbsp;/&nbsp; <a href="#modelo-de-segurança-e-conformidade-lgpd">Segurança</a> &nbsp;/&nbsp; <a href="#como-rodar-localmente">Como rodar</a> &nbsp;/&nbsp; <a href="#testes-qualidade-e-ci">Testes</a></p>
 
-<p align="center">
-  <strong>Plataforma operacional multi-inquilino para assessorias de seguros.</strong><br>
-  Unifica gestão de carteira, acompanhamento de produção e metas, alertas, portal público e autenticado de corretores, fluxo de credenciamento em seguradoras e robôs auditáveis com aprovação por hash.
-</p>
-
----
+<a href="https://github.com/enzozon/crm-schmid/actions/workflows/ci.yml"><img src="https://github.com/enzozon/crm-schmid/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
 
 ## Visão geral
 
