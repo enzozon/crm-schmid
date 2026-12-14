@@ -91,3 +91,17 @@ Migração: 3 colunas novas, reversível (drop columns). RLS da tabela não muda
 - **D3. `documento_socios` sem vínculo com sócio — APROVADO.**
 - **D4.** A pasta é de uma conta da Schmid (Workspace/Gmail da empresa); o compartilhamento
   com a conta de serviço é feito por essa conta.
+
+## Emenda 1 (14/12/2026) — carga única pelo navegador
+
+Decisão do gestor: a carga dos legados é feita **uma vez**, pelo navegador logado na conta Google do
+gestor (que tem acesso às planilhas de respostas). Pedidos novos já chegam com arquivo pelo portal; não
+há download recorrente.
+- Novo cliente `DriveNavegador` (mesmo protocolo `ClienteDrive`): Playwright `connect_over_cdp` num Chrome
+  do Windows com perfil dedicado (`chrome-drive`, porta 9224, aberto como em `deploy/local/bradesco_coletar.py`).
+  Baixa com o cookie da sessão (`context.request`) de `https://drive.google.com/uc?export=download&id=<id>`;
+  resposta HTML (login, sem permissão, aviso) → `sem_acesso`; 404 → `indisponivel`.
+- CLI: `crm documentos-legados baixar --navegador`. Sem sessão logada no perfil → para com
+  `navegador_sem_login`, sem gravar nada.
+- Saem o botão "Baixar do Drive" e a rota `POST .../documentos-legados/baixar` (não há uso recorrente).
+  A conta de serviço fica como modo opcional do CLI; D1 e D2 substituídos por esta emenda.
