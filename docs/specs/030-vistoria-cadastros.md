@@ -32,26 +32,34 @@ ignorados para isso. Sucesso = fila menor e cada par com a situação real compr
    spec 011 (CSV `codigo;nome;cnpj;status_no_portal` + importador existente), sem regra nova.
 3. **Consulta (Youse):** abre `https://parcerias.youse.com.br/corretoras/cadastro`, digita o CNPJ e
    lê a resposta. **Nunca** clica em "Continuar" nem envia nada. Resultado por par:
-   - CNPJ na lista "nossas" → par `concluido` (regra 17 da carteira vale como hoje);
+   - consulta válida e CNPJ na lista "nossas" → par `concluido` (regra 17 da carteira vale como hoje);
    - aviso "Já existe um cadastro com esse CNPJ" e fora da lista → par `recusado` com
-     `motivo_recusa = 'outra_assessoria'` (motivo novo) e vínculo `status_verificado =
-     outra_assessoria` (fonte `portal`);
+     `motivo_recusa = 'outra_assessoria'`. Para corretor existente na base, a vistoria grava
+     o vínculo com `status_verificado = outra_assessoria` e fonte `portal`. Se o corretor estiver
+     ausente, a recusa grava histórico e auditoria e conta em `sem_corretor`, sem criar corretor
+     ou vínculo;
    - sem aviso (formulário segue) → nada muda; o par segue para o cadastro;
    - qualquer outra coisa (erro do site, tela inesperada, timeout) → nada muda, conta como `falha`
      com motivo curto; o lote segue.
-4. Na lista "nossas" e o site **não** avisa "já existe" → par `concluido` mesmo assim (a lista manda,
-   Q27 da spec 011) e a contagem `divergente` sobe para conferência.
+
+   Ao concluir ou recusar um par, a vistoria preserva vínculos de fonte `manual` e envia
+   discordâncias para a fila com o tipo `divergencia_status`, como na carga de portal.
+4. Na lista "nossas" e consulta `livre` → par `concluido` (a lista manda,
+   Q27 da spec 011) e a contagem `divergente` sobe para conferência. Erros de consulta contam em
+   `falha` e mantêm o par aberto.
 5. **Gravação:** cada mudança de par grava `pedido_historico` (observação `vistoria:<seguradora>:<resultado>`)
    e `auditoria_cadastro` com ação nova `vistoria`. Idempotente: rodar de novo não muda par já fechado.
    `--dry-run` não grava nada.
 6. **Migração 0057:** `outra_assessoria` entra no CHECK de `motivo_recusa`; ação `vistoria` na auditoria
-   (se a ação for restrita por CHECK/enum). Reversível; o downgrade falha se houver linha com o motivo novo.
+   (se a ação for restrita por CHECK/enum). O downgrade falha se houver recusa com o motivo novo
+   ou registro de auditoria com ação `vistoria`.
 7. **Navegador:** Chrome do Windows com o perfil dedicado da spec 029 (`chrome-drive`, CDP 9224),
    reaproveitando a abertura que já existe. Sem sessão na Youse (redireciona para login) → para com `navegador_sem_login`, nada gravado.
    Pausa de 2 s entre consultas (padrão; `--pausa`).
 8. **Dados:** nenhum CNPJ, nome ou print vai para log, saída, commit ou modelo. A saída é só JSON de
    contagens: `nossas_no_portal`, `consultados`, `concluido`, `outra_assessoria`, `sem_cadastro`,
-   `divergente`, `falha` (por motivo). Lista "nossas" é lida em memória; o CSV temporário (se usado
+   `divergente`, `sem_corretor` (subconjunto de `outra_assessoria`, também previsto no `--dry-run`),
+   `falha` (por motivo). Lista "nossas" é lida em memória; o CSV temporário (se usado
    para o importador) fica fora do repositório com permissão 600 e é apagado no fim.
 9. **CLI:** `crm vistoria <seguradora> --tenant <nome|uuid> [--dry-run] [--limite N] [--pausa S]`,
    operador (`crm_owner`). Cada seguradora é um adaptador com duas funções: `nossas() -> set[cnpj]` e

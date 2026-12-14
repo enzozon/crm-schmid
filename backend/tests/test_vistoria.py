@@ -80,7 +80,7 @@ def test_vistoria_adaptador_paginas_e_consulta() -> None:
             "queryBrokers",
             numero=numero,
             adminBrokers={
-                "pageInfo": {"totalPages": 2, "totalCount": 2},
+                "pageInfo": {"totalPages": 2, "totalCount": 2, "hasNextPage": numero == 0},
                 "nodes": [{"documentNumber": cnpj, "regulatoryCode": "F1", "name": "Fictícia"}],
             },
         )
@@ -129,6 +129,7 @@ def test_vistoria_adaptador_sem_login(operacao: str) -> None:
 class AdaptadorFalso:
     registros = {
         _CNPJS[0]: vistoria.CorretoraPortal("F10", "Corretora Fictícia"),
+        _CNPJS[3]: vistoria.CorretoraPortal("F13", "Nome fictício do portal"),
         _CNPJS[5]: vistoria.CorretoraPortal("F15", "Fictícia sem pedido"),
     }
 
@@ -214,6 +215,10 @@ def test_vistoria_lote_cli(
 
     assert main([*args, "--dry-run", "--limite", "1"]) == 0
     assert json.loads(capsys.readouterr().out)["consultados"] == 1
+    assert main([*args, "--dry-run"]) == 1
+    previa = json.loads(capsys.readouterr().out)
+    assert previa["consultados"] == 4
+    assert previa["sem_corretor"] == 1
     sem_gravacao()
     adaptador.expirar = True
     assert main(args) == 2
@@ -225,11 +230,12 @@ def test_vistoria_lote_cli(
     captura = capsys.readouterr()
     assert not captura.err
     assert json.loads(captura.out) == {
-        "nossas_no_portal": 2,
+        "nossas_no_portal": 3,
         "consultados": 4,
         "concluido": 1,
         "outra_assessoria": 1,
         "sem_cadastro": 1,
+        "sem_corretor": 1,
         "divergente": 1,
         "falha": {"timeout": 1},
     }
@@ -267,9 +273,15 @@ def test_vistoria_lote_cli(
             )
         ) == {
             ("cadastrado", "F10", "portal", True),
-            ("outra_assessoria", None, "portal", True),
             ("cadastrado", "F15", "portal", True),
         }
+        assert (
+            conn.scalar(
+                text("SELECT count(*) FROM corretores WHERE tenant_id = :t AND documento = :cnpj"),
+                {"t": tenant, "cnpj": _CNPJS[1]},
+            )
+            == 0
+        )
     desce = _alembic("downgrade", "0056")
     assert desce.returncode != 0
     assert "23514" in desce.stderr
@@ -288,3 +300,116 @@ def test_vistoria_lote_cli(
         )
     with pytest.raises(vistoria.FalhaVistoria, match="papel_invalido"):
         vistoria.vistoriar(app_engine, adaptador, tenant, pausa=0)
+
+
+@pytest.mark.parametrize(
+    ("indice", "status", "verificado", "resultado"),
+    [
+        (1, "cadastrado", "outra_assessoria", "recusado"),
+        (1, "outra_assessoria", "outra_assessoria", "recusado"),
+        (0, "outra_assessoria", "cadastrado", "concluido"),
+    ],
+)
+def test_vistoria_preserva_vinculo_manual(
+    owner_engine: Engine, tenant: UUID, indice: int, status: str, verificado: str, resultado: str
+) -> None:
+    par = _pedido(owner_engine, tenant, indice, "solicitado")
+    with owner_engine.begin() as conn:
+        carga = _Carga(conn, tenant, date.today())
+        corretor = carga.sql(
+            "INSERT INTO corretores (tenant_id, tipo, documento, nome, responsavel_id)"
+            " VALUES (:t, 'pj', :cnpj, 'Corretora fictícia manual', :resp) RETURNING id",
+            cnpj=_CNPJS[indice],
+            resp=carga.a_distribuir,
+        ).scalar_one()
+        carga.sql(
+            "INSERT INTO vinculos_seguradora (tenant_id, corretor_id, seguradora,"
+            " status_planilha, status_verificado, codigo_na_seguradora, fonte, verificado_por)"
+            " VALUES (:t, :c, 'youse', 'filial', CAST(:status AS status_vinculo),"
+            " 'FICTICIO', 'manual', :u)",
+            c=corretor,
+            status=status,
+            u=carga.importacao,
+        )
+        verificador = carga.importacao
+
+    resumo = vistoria.vistoriar(owner_engine, AdaptadorFalso(), tenant, pausa=0)
+    assert resumo["outra_assessoria" if indice == 1 else "concluido"] == 1
+    assert resumo["sem_corretor"] == 0
+    with owner_engine.connect() as conn:
+        assert conn.execute(
+            text("""
+                SELECT status_verificado, fonte, codigo_na_seguradora, verificado_por
+                  FROM vinculos_seguradora WHERE corretor_id = :c
+            """),
+            {"c": corretor},
+        ).one() == (status, "manual", "FICTICIO", verificador)
+        assert (
+            conn.scalar(text("SELECT status FROM pedido_seguradoras WHERE id = :par"), {"par": par})
+            == resultado
+        )
+        revisoes = (
+            conn.execute(
+                text(
+                    "SELECT payload FROM fila_revisao"
+                    " WHERE corretor_id = :c AND tipo = 'divergencia_status'"
+                ),
+                {"c": corretor},
+            )
+            .scalars()
+            .all()
+        )
+        if status != verificado:
+            nome = conn.scalar(text("SELECT nome FROM seguradoras WHERE codigo = 'youse'"))
+            assert revisoes == [
+                {
+                    "seguradora": nome,
+                    "motivo": "manual_diverge",
+                    "codigo": "F10" if indice == 0 else None,
+                    "status_planilha": "filial",
+                    "status_manual": status,
+                    "status_verificado": verificado,
+                }
+            ]
+        else:
+            assert revisoes == []
+
+
+def test_vistoria_downgrade_preserva_auditoria(owner_engine: Engine, tenant: UUID) -> None:
+    par = _pedido(owner_engine, tenant, 0, "solicitado")
+    vistoria.vistoriar(owner_engine, AdaptadorFalso(), tenant, pausa=0)
+
+    desce = _alembic("downgrade", "0056")
+    assert desce.returncode != 0
+    assert "23514" in desce.stderr
+    with owner_engine.connect() as conn:
+        assert (
+            conn.scalar(
+                text("SELECT count(*) FROM pedido_seguradoras WHERE motivo_recusa IS NOT NULL")
+            )
+            == 0
+        )
+        assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "0057"
+        assert (
+            conn.scalar(
+                text(
+                    "SELECT count(*) FROM auditoria_cadastro"
+                    " WHERE par_id = :par AND acao = 'vistoria'"
+                ),
+                {"par": par},
+            )
+            == 1
+        )
+
+
+def test_vistoria_cli_oculta_erro_inesperado(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def falhar(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("detalhe interno fictício")
+
+    monkeypatch.setattr(vistoria, "create_engine", falhar)
+    assert vistoria.vistoria_cli("postgresql://ficticio", "youse", "ficticio", True, None, 0) == 2
+    captura = capsys.readouterr()
+    assert captura.out == ""
+    assert captura.err == "erro_inesperado\n"

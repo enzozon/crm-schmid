@@ -8,7 +8,6 @@ import time
 from collections import Counter
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
-from datetime import date
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any, Literal, NamedTuple, Protocol
@@ -23,7 +22,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.base_corretores.adapters import youse_csv
 from app.base_corretores.cruzamento import cruzar
-from app.base_corretores.importador import _Carga
+from app.base_corretores.importador import inserir_revisao
 from app.base_corretores.normalizacao import normalizar_documento
 from app.cadastros.drive_legados import FalhaDrive, contexto_chrome
 from app.db import ROLE_CHECK_SQL, sqlalchemy_url
@@ -143,7 +142,12 @@ class Youse:
                 if numero > 1:
                     pagina = await self._pagina_nossas(numero)
                 itens = pagina["nodes"]
-                if pagina["pageInfo"] != info or not isinstance(itens, list):
+                info = pagina["pageInfo"]
+                if (
+                    info["totalCount"] != total
+                    or info["totalPages"] != paginas
+                    or not isinstance(itens, list)
+                ):
                     raise ValueError
                 coletados += len(itens)
                 for item in itens:
@@ -252,27 +256,11 @@ def _carregar_portal(
         cruzar(conn, tenant, "youse", dados, parcial=False)
 
 
-def _corretor_recusado(conn: Connection, tenant: UUID, cnpj: str, pedido: UUID) -> UUID:
-    params = {"t": tenant, "cnpj": cnpj}
-    corretor: UUID | None = conn.scalar(
-        text("SELECT id FROM corretores WHERE tenant_id = :t AND documento = :cnpj"), params
-    )
-    if corretor is not None:
-        return corretor
-    carga = _Carga(conn, tenant, date.today())
-    conn.execute(
-        text("""
-            INSERT INTO corretores (tenant_id, tipo, documento, nome, responsavel_id, origem)
-            SELECT :t, 'pj', :cnpj, razao_social, :resp, 'forms'
-              FROM pedidos_cadastro WHERE tenant_id = :t AND id = :pedido
-            ON CONFLICT (tenant_id, documento) DO NOTHING
-        """),
-        {**params, "pedido": pedido, "resp": carga.a_distribuir},
-    )
-    criado: UUID = conn.execute(
-        text("SELECT id FROM corretores WHERE tenant_id = :t AND documento = :cnpj"), params
-    ).scalar_one()
-    return criado
+def _corretor_recusado(conn: Connection, tenant: UUID, cnpj: str) -> UUID | None:
+    return conn.execute(
+        text("SELECT id FROM corretores WHERE tenant_id = :t AND documento = :cnpj"),
+        {"t": tenant, "cnpj": cnpj},
+    ).scalar_one_or_none()
 
 
 def _fechar(
@@ -282,19 +270,26 @@ def _fechar(
     cnpj: str,
     resultado: Literal["concluido", "outra_assessoria"],
     codigo: str | None,
-) -> bool:
+) -> Literal["fechado", "sem_corretor"] | None:
     _fixar(conn, tenant)
     par = conn.execute(
         text("SELECT * FROM cadastro_fechar_vistoria(:t, :par, :cnpj, :resultado)"),
         {"t": tenant, "par": par_id, "cnpj": cnpj, "resultado": resultado},
     ).one_or_none()
     if par is None:
-        return False
+        return None
     concluir = resultado == "concluido"
-    corretor = (
-        par.corretor_id if concluir else _corretor_recusado(conn, tenant, cnpj, par.pedido_id)
-    )
-    conn.execute(
+    corretor = par.corretor_id if concluir else _corretor_recusado(conn, tenant, cnpj)
+    if corretor is None:
+        return "sem_corretor"
+
+    params = {
+        "t": tenant,
+        "corretor": corretor,
+        "status": "cadastrado" if concluir else "outra_assessoria",
+        "codigo": codigo,
+    }
+    atualizado = conn.execute(
         text("""
             INSERT INTO vinculos_seguradora
                 (tenant_id, corretor_id, seguradora, status_verificado,
@@ -307,15 +302,37 @@ def _fechar(
                                                    vinculos_seguradora.codigo_na_seguradora),
                    fonte = EXCLUDED.fonte, verificado_em = EXCLUDED.verificado_em,
                    verificado_por = NULL
+             WHERE vinculos_seguradora.fonte <> 'manual'
+            RETURNING status_planilha
         """),
-        {
-            "t": tenant,
-            "corretor": corretor,
-            "status": "cadastrado" if concluir else "outra_assessoria",
-            "codigo": codigo,
-        },
-    )
-    return True
+        params,
+    ).scalar_one_or_none()
+    if atualizado is None:
+        manual = conn.execute(
+            text("""
+                SELECT s.nome, v.status_planilha, v.status_verificado
+                  FROM vinculos_seguradora v
+                  JOIN seguradoras s ON s.codigo = v.seguradora
+                 WHERE v.tenant_id = :t AND v.corretor_id = :corretor AND v.seguradora = 'youse'
+            """),
+            params,
+        ).one()
+        if manual.status_verificado != params["status"]:
+            inserir_revisao(
+                conn,
+                tenant,
+                "divergencia_status",
+                corretor,
+                {
+                    "seguradora": manual.nome,
+                    "motivo": "manual_diverge",
+                    "codigo": codigo,
+                    "status_planilha": manual.status_planilha,
+                    "status_manual": manual.status_verificado,
+                    "status_verificado": params["status"],
+                },
+            )
+    return "fechado"
 
 
 def vistoriar(
@@ -347,6 +364,7 @@ def vistoriar(
         concluido=0,
         outra_assessoria=0,
         sem_cadastro=0,
+        sem_corretor=0,
         divergente=0,
     )
     falhas: Counter[str] = Counter()
@@ -359,15 +377,15 @@ def vistoriar(
         if contagem["consultados"]:
             time.sleep(pausa)
         contagem["consultados"] += 1
-        consulta = None
         try:
             consulta = adaptador.consultar(cnpj)
         except FalhaVistoria as falha:
             if str(falha) == "navegador_sem_login":
                 raise
             falhas[str(falha)] += 1
+            continue
         if cnpj in nossas:
-            contagem["divergente"] += int(consulta != "ja_existe")
+            contagem["divergente"] += int(consulta == "livre")
             fechamentos.append((par_id, cnpj, "concluido"))
         elif consulta == "ja_existe":
             fechamentos.append((par_id, cnpj, "outra_assessoria"))
@@ -378,10 +396,17 @@ def vistoriar(
     for par_id, cnpj, resultado in fechamentos:
         if dry_run:
             contagem[resultado] += 1
+            if resultado == "outra_assessoria":
+                with engine.begin() as conn:
+                    _fixar(conn, tenant)
+                    contagem["sem_corretor"] += int(_corretor_recusado(conn, tenant, cnpj) is None)
             continue
         codigo = adaptador.registros[cnpj].codigo if cnpj in nossas else None
         with engine.begin() as conn:
-            contagem[resultado] += _fechar(conn, tenant, par_id, cnpj, resultado, codigo)
+            fechado = _fechar(conn, tenant, par_id, cnpj, resultado, codigo)
+            if fechado is not None:
+                contagem[resultado] += 1
+                contagem["sem_corretor"] += int(fechado == "sem_corretor")
     if not dry_run:
         _carregar_portal(engine, tenant, adaptador.registros)
     return {**contagem, "falha": dict(sorted(falhas.items()))}
@@ -393,8 +418,9 @@ def vistoria_cli(
     if not url or seguradora != "youse":
         print("configuracao_invalida", file=sys.stderr)
         return 2
-    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    engine = None
     try:
+        engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
         with engine.connect() as conn:
             tenant_id = _tenant(conn, tenant)
         with cliente_youse() as adaptador:
@@ -410,7 +436,11 @@ def vistoria_cli(
     except (OSError, ValueError):
         print("falha_carga_portal", file=sys.stderr)
         return 2
+    except Exception:
+        print("erro_inesperado", file=sys.stderr)
+        return 2
     finally:
-        engine.dispose()
+        if engine is not None:
+            engine.dispose()
     print(json.dumps(resultado))
     return int(bool(resultado["falha"]))

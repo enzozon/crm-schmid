@@ -12,6 +12,16 @@ depends_on = None
 _PASTA = str(Path(__file__).parent)
 _0028 = util.load_python_file(_PASTA, "0028_dashboard_cadastro.py")
 _0053 = util.load_python_file(_PASTA, "0053_socios_dados_cadastro.py")
+_0055 = util.load_python_file(_PASTA, "0055_robo_bradesco_cadastro.py")
+
+# Reaproveita a promoção da carteira. A vistoria grava o vínculo com sua própria fonte.
+_PROMOVER = "public.carteira_promover_vistoria(uuid, uuid, uuid)"
+_PROMOCAO = _0055.PROMOVER_COMO.replace(
+    "public.carteira_promover_pedido_como(", "public.carteira_promover_vistoria("
+)
+_ANTES_VINCULO, _VINCULO = _PROMOCAO.split("    -- vínculo: grava o conferido", 1)
+_DEPOIS_VINCULO = _VINCULO[_VINCULO.index("    UPDATE public.pedidos_cadastro") :]
+_PROMOCAO = _ANTES_VINCULO + _DEPOIS_VINCULO
 
 
 _TRANSICAO = "public.cadastro_fechar_vistoria(uuid, uuid, text, text)"
@@ -58,7 +68,7 @@ BEGIN
     VALUES (p_tenant, 'vistoria', pedido_id, p_par, 'youse');
 
     IF v_para = 'concluido' THEN
-        corretor_id := public.carteira_promover_pedido_como(p_tenant, p_par, NULL);
+        corretor_id := public.carteira_promover_vistoria(p_tenant, p_par, NULL);
     END IF;
     RETURN NEXT;
 END;
@@ -84,12 +94,13 @@ def _recusa(motivos: str) -> None:
 def upgrade() -> None:
     _recusa(_0028._MOTIVOS + ", 'outra_assessoria'")
     op.execute(_0053.check_auditoria(_0053.ACOES + ", 'vistoria'"))
+    op.execute(_PROMOCAO)
     op.execute(_FECHAR)
 
 
 def downgrade() -> None:
-    # O CHECK restaurado recusa a descida se ainda houver recusas de outra assessoria.
+    # Os CHECKs restaurados impedem a descida enquanto houver dados da vistoria.
     _recusa(_0028._MOTIVOS)
     op.execute(f"DROP FUNCTION {_TRANSICAO}")
-    op.execute("UPDATE auditoria_cadastro SET acao = 'mudar_status' WHERE acao = 'vistoria'")
+    op.execute(f"DROP FUNCTION {_PROMOVER}")
     op.execute(_0053.check_auditoria(_0053.ACOES))
