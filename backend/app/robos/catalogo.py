@@ -1036,8 +1036,8 @@ CATALOGO_BRADESCO_CADASTRO = {
         "bradesco_cadastro",
         "dado",
         "Razão social longa",
-        "A razão social, sem acentos e caracteres especiais, passa de 40 caracteres (limite do "
-        "site).",
+        "A razão social, sem acentos e caracteres especiais, passa de 40 caracteres mesmo "
+        "abreviada (limite do site).",
         "Abrevie a razão social com a corretora e envie à mão, ou corrija o pedido.",
     ),
     "bradesco_cadastro.formato_invalido": _item(

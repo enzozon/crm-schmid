@@ -337,10 +337,33 @@ def _chave(texto: Any) -> str:
     return " ".join(_sem_acento(texto).casefold().split())
 
 
+# A ordem importa: troca uma de cada vez até caber.
+ABREVIACOES = (
+    ("CORRETORA", "CORR"),
+    ("CORRETAGEM", "CORRET"),
+    ("CORRETORES", "CORRS"),
+    ("SEGUROS", "SEG"),
+    ("ADMINISTRACAO", "ADM"),
+    ("ADMINISTRADORA", "ADM"),
+    ("LIMITADA", "LTDA"),
+    ("ASSESSORIA", "ASSESS"),
+    ("CONSULTORIA", "CONSULT"),
+    ("SERVICOS", "SERV"),
+    ("EMPREENDIMENTOS", "EMPREEND"),
+    ("PARTICIPACOES", "PART"),
+    ("COMERCIO", "COM"),
+    ("REPRESENTACOES", "REPR"),
+)
+
+
 def razao_social(valor: Any) -> str:
-    """Regra 4: sem acento, só [A-Za-z0-9 ] e espaços juntados; acima de 40 = revisão."""
+    """Regra 4: sem acento, só [A-Za-z0-9 ]; acima de 40 abrevia; se não couber, revisão."""
     limpo = re.sub(r"[^A-Za-z0-9 ]", "", _sem_acento(valor))
     texto = " ".join(limpo.split())
+    for palavra, curta in ABREVIACOES:
+        if len(texto) <= 40:
+            break
+        texto = " ".join(curta if p.upper() == palavra else p for p in texto.split())
     if len(texto) > 40:
         raise Motivo("razao_social_longa", ["razao_social"])
     return texto
