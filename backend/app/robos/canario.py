@@ -123,8 +123,14 @@ def _verificar(db: Session, verificar: Verificar, tenant: uuid.UUID, seguradora:
     return situacao
 
 
-def registrar(engine: Engine, iniciada_em: datetime, resultados: list[str]) -> None:
-    """Rodada no histórico (spec 031), global e sem print; nenhum tenant verificado não é rodada."""
+def registrar(
+    engine: Engine,
+    iniciada_em: datetime,
+    resultados: list[str],
+    tenant: uuid.UUID | None = None,
+) -> None:
+    """Rodada no histórico (spec 031), sem print; tenant None é global (timer, todos os tenants).
+    Nenhum tenant verificado não é rodada."""
     if not resultados:
         return
     verdes = sum(v == "ok" for v in resultados)
@@ -136,7 +142,7 @@ def registrar(engine: Engine, iniciada_em: datetime, resultados: list[str]) -> N
         "ok" if motivo is None else "erro",
         f"canário: {verdes} de {len(resultados)} ok",
         motivo,
-        tenant=None,
+        tenant=tenant,
     )
 
 
@@ -180,7 +186,7 @@ def consumir_pedido(engine: Engine, verificar: Verificar) -> bool:
             (SELECT proxima_em FROM robo_batimentos WHERE robo='canario'))"""),
             {"resultado": "ok" if resultado == "ok" else "erro"},
         )
-    registrar(engine, inicio, [resultado])
+    registrar(engine, inicio, [resultado], pedido.tenant_id)
     return True
 
 

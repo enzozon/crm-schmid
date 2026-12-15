@@ -984,6 +984,14 @@ def test_envio_feliz_sai_uma_vez(
     assert enviar(owner_engine, falsa) == "enviado"
     assert enviar(owner_engine, falsa) is None
     assert len(falsa.submetidos) == 1
+    with owner_engine.connect() as conn:
+        (rodada,) = conn.execute(
+            text(
+                "SELECT tenant_id, resumo FROM robo_rodadas"
+                " WHERE robo = 'suhai' AND resumo LIKE 'envio:%'"
+            )
+        ).all()
+    assert rodada.tenant_id == equipe["gestor"].tenant
     exe = execucao(owner_engine, "finalizar")
     assert exe["protocolo_seguradora"] == PROTOCOLO and exe["intencao_clique_em"] is not None
     assert status_par(owner_engine, disparado) == ("enviado", PROTOCOLO)

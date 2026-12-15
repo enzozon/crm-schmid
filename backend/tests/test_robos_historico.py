@@ -374,7 +374,6 @@ def test_print_final(owner_engine: Engine, tenant: uuid.UUID) -> None:
 @pytest.mark.parametrize(("faltando", "resultado"), [([], "ok"), (["#documento"], "erro")])
 def test_canario_registra_rodada(
     owner_engine: Engine,
-    tenant: uuid.UUID,
     equipe: dict[str, Pessoa],
     faltando: list[str],
     resultado: str,
@@ -385,12 +384,15 @@ def test_canario_registra_rodada(
                 "INSERT INTO robo_pedidos (tenant_id, robo, pedido_por)"
                 " SELECT tenant_id, 'canario', id FROM usuarios WHERE tenant_id = :t LIMIT 1"
             ),
-            {"t": tenant},
+            {"t": equipe["gestor"].tenant},
         )
     assert canario.consumir_pedido(owner_engine, lambda: faltando)
     with owner_engine.connect() as conn:
         r = conn.execute(text("SELECT * FROM robo_rodadas")).one()
-    assert (r.tenant_id, r.robo, r.resultado, r.prints) == (None, "canario", resultado, [])
+    a, b = equipe["gestor"], equipe["gestor_t2"]
+    assert (r.tenant_id, r.robo, r.resultado, r.prints) == (a.tenant, "canario", resultado, [])
+    assert [x["id"] for x in interno(a).get("/robos/canario/rodadas").json()] == [str(r.id)]
+    assert interno(b).get("/robos/canario/rodadas").json() == []
 
 
 def test_cli_robo_rodada(owner_engine: Engine, tenant: uuid.UUID, png: Path) -> None:

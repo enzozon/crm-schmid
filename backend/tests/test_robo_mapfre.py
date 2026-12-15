@@ -515,10 +515,20 @@ def test_mudanca_depois_da_previa_invalida_e_recusa_aprovacao(
 # --- enviar ---
 
 
-def test_envio_feliz_sai_uma_vez_com_message_id_fixo(aprovada: str, owner_engine: Engine) -> None:
+def test_envio_feliz_sai_uma_vez_com_message_id_fixo(
+    aprovada: str, owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
     caixa = TransporteFalso()
     assert robo.enviar_um(owner_engine, caixa) == "enviado"
     assert robo.enviar_um(owner_engine, caixa) is None
+    with owner_engine.connect() as conn:
+        (rodada,) = conn.execute(
+            text(
+                "SELECT tenant_id, resumo FROM robo_rodadas"
+                " WHERE robo = 'mapfre' AND resumo LIKE 'envio:%'"
+            )
+        ).all()
+    assert rodada.tenant_id == equipe["gestor"].tenant
     assert len(caixa.enviados) == 1 and not caixa.rascunhos
     exe = execucao(owner_engine, "finalizar")
     mensagem = message_from_bytes(caixa.enviados[0], policy=policy.default)
