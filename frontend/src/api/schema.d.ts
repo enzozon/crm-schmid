@@ -1880,6 +1880,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cadastros/pedidos/{id}/documentos/tipos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Listar Tipos Documento */
+        get: operations["listar_tipos_documento_cadastros_pedidos__id__documentos_tipos_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cadastros/pedidos/{id}/documentos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Anexar Documento */
+        post: operations["anexar_documento_cadastros_pedidos__id__documentos_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/cadastros/documentos/{id}/link": {
         parameters: {
             query?: never;
@@ -2981,6 +3015,14 @@ export interface components {
             motivo_recusa?: ("documentacao_incompleta" | "restricao_cadastral" | "susep_irregular" | "fora_do_perfil" | "ja_cadastrada" | "outro") | null;
             /** Motivo Recusa Texto */
             motivo_recusa_texto?: string | null;
+        };
+        /** AnexoCriado */
+        AnexoCriado: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
         };
         /** Atividade */
         Atividade: {
@@ -7638,6 +7680,15 @@ export interface components {
             texto: string;
             /** Aceito */
             aceito: boolean;
+        };
+        /** TipoDocumento */
+        TipoDocumento: {
+            /** Tipo */
+            tipo: string;
+            /** Max */
+            max: number;
+            /** Usados */
+            usados: number;
         };
         /** TotaisFunil */
         TotaisFunil: {
@@ -13831,6 +13882,144 @@ export interface operations {
             };
             /** @description Unprocessable Entity */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listar_tipos_documento_cadastros_pedidos__id__documentos_tipos_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TipoDocumento"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    anexar_documento_cadastros_pedidos__id__documentos_post: {
+        parameters: {
+            query: {
+                tipo: string;
+                extensao: string;
+                socio?: number | null;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnexoCriado"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request Timeout */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

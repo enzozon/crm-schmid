@@ -27,7 +27,6 @@ from app.cadastros import documentos as links
 from app.cadastros.expurgo import _remover_velho, expurgar
 from app.main import app
 from app.publico import documentos as docs
-from app.publico import rotas
 from app.publico.db import get_publico_engine
 from tests.conftest import criar_sessao
 from tests.test_producao_api import entrar
@@ -197,7 +196,7 @@ def test_streaming_libera_conexao_e_respeita_prazo(
         return await receber(pausado(), destino)
 
     monkeypatch.setattr(docs, "receber", lento)
-    monkeypatch.setattr(rotas, "PRAZO_UPLOAD", 0.05)
+    monkeypatch.setattr(docs, "PRAZO_UPLOAD", 0.05)
     resposta = enviar(portal, token, PDF)
     assert resposta.status_code == 408
     assert arquivos(raiz) == []
@@ -755,3 +754,27 @@ def test_preflight_libera_o_cabecalho_do_token() -> None:
     assert resposta.status_code == 200
     assert "x-completar-token" in resposta.headers["access-control-allow-headers"].lower()
     assert "access-control-allow-credentials" not in resposta.headers
+
+
+def test_migracao_anexo_preserva_cota_link_e_documentos(
+    portal: TestClient, equipe: dict[str, Pessoa], owner_engine: Engine, raiz: Path
+) -> None:
+    from tests.test_cadastro_db import _alembic
+
+    token = criar(portal)
+    with owner_engine.connect() as conn:
+        pedido_id = conn.scalar(text("SELECT id FROM pedidos_cadastro"))
+    crm = interno(equipe["gestor"])
+    url = f"/cadastros/pedidos/{pedido_id}/documentos"
+    anexo = crm.post(url, params={"tipo": "comprovante_bancario", "extensao": "pdf"}, content=PDF)
+    assert anexo.status_code == 201
+    for comando, revisao, tipo in (
+        ("downgrade", "0058", "contrato_social"),
+        ("upgrade", "head", "declaracao_simples"),
+    ):
+        resultado = _alembic(comando, revisao)
+        assert resultado.returncode == 0, resultado.stderr
+        assert enviar(portal, token, PDF, tipo=tipo).status_code == 201
+        assert enviar(portal, token, PDF, tipo=tipo).status_code == 422
+        assert enviar(portal, token, PDF, tipo="comprovante_bancario").status_code == 422
+    assert len(linhas(owner_engine)) == len(arquivos(raiz)) == 3

@@ -1,17 +1,22 @@
 """Armazenamento dos documentos do cadastro (spec 017g): diretório privado, quarentena, MIME
 real pelos bytes. Nada daqui loga nome, conteúdo ou hash de arquivo."""
 
+import asyncio
 import errno
 import hashlib
 import os
 import shutil
 import uuid
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
 
+from fastapi import HTTPException, Request
+from starlette.concurrency import run_in_threadpool
+
+PRAZO_UPLOAD = 120.0
 MAX_ARQUIVO = 10 * 1024 * 1024  # igual à 0021
 RESERVA_DISCO = 1024 * 1024 * 1024  # sobra mínima depois do arquivo
 QUARENTENA = ".quarentena"
@@ -138,3 +143,31 @@ def publicar(recebido: Recebido, tenant: str) -> Path:
     with _erros_de_espaco():
         os.replace(recebido.quarentena, final)
     return final
+
+
+async def receber_e_registrar(
+    request: Request, tenant: str, extensao: str, registrar: Callable[[Recebido], str]
+) -> str:
+    """Publica o arquivo validado. O callback confirma a transação antes de devolver o id."""
+    try:
+        async with asyncio.timeout(PRAZO_UPLOAD):
+            recebido = await receber(request.stream(), tenant)
+    except TimeoutError:
+        raise HTTPException(408, detail="prazo_upload") from None
+    except ArquivoGrande:
+        raise HTTPException(413, detail="corpo_grande") from None
+    except SemEspaco:
+        raise HTTPException(503, detail="sem_espaco") from None
+    final = recebido.quarentena
+    try:
+        if recebido.tamanho == 0 or recebido.mime != MIME_DA_EXTENSAO[extensao]:
+            raise HTTPException(422, detail={"campo": "arquivo"})
+        final = publicar(recebido, tenant)
+        id_ = await run_in_threadpool(registrar, recebido)
+    except SemEspaco:
+        final.unlink(missing_ok=True)
+        raise HTTPException(503, detail="sem_espaco") from None
+    except BaseException:
+        final.unlink(missing_ok=True)  # banco e disco reconciliados: recusado = nada gravado
+        raise
+    return id_

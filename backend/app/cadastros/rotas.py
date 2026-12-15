@@ -12,13 +12,15 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
+from starlette.concurrency import run_in_threadpool
 
-from app.auth.deps import DbDep, UsuarioAtual, exige_papel, token_do_cookie
+from app.auth.deps import DbDep, UsuarioAtual, exige_papel, token_do_cookie, usuario_atual
 from app.cadastros import consultas as q
 from app.cadastros import dashboard, funil
 from app.cadastros import schemas as s
 from app.cadastros.documentos import LINKS
 from app.publico import cep as consulta_cep
+from app.publico import documentos as docs
 from app.publico.config import get_publico_settings
 from app.publico.documentos import EXTENSAO_DO_MIME, caminho_da_chave
 from app.publico.pedido import Bancario, campo_complemento, novo_token
@@ -103,6 +105,8 @@ def erros_edicao() -> Iterator[None]:
             codigo = getattr(diag, "message_primary", None)
             if getattr(erro.orig, "sqlstate", None) != "P0001":
                 raise
+            if codigo == "pedido_encerrado":
+                raise HTTPException(409, detail=codigo) from None
             if codigo == "robo_em_execucao":
                 raise HTTPException(409, detail="robo_em_execucao") from None
             if codigo == "pedido_invalido":
@@ -564,6 +568,73 @@ def envios_robo(db: DbDep, filtros: Annotated[s.FiltrosEnvios, Query()]) -> s.En
             raise HTTPException(422, detail="Cursor inválido") from None
     with erros_cadastro():
         return q.envios_robo(db, filtros, cursor)
+
+
+@router.get(
+    "/pedidos/{id}/documentos/tipos", dependencies=[Depends(_edita_par)], responses={404: {}}
+)
+def listar_tipos_documento(id: UUID, db: DbDep) -> list[s.TipoDocumento]:
+    with erros_cadastro():
+        tipos = db.execute(text("SELECT * FROM cadastro_documentos_oferecidos(:id)"), {"id": id})
+        return [s.TipoDocumento.model_validate(linha) for linha in tipos.mappings()]
+
+
+@router.post(
+    "/pedidos/{id}/documentos",
+    dependencies=[Depends(_edita_par)],
+    status_code=201,
+    responses={404: {}, 408: {}, 409: {}, 413: {}, 422: {}, 503: {}},
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
+            },
+        }
+    },
+)
+async def anexar_documento(
+    id: UUID,
+    request: Request,
+    db: DbDep,
+    usuario: InternoDep,
+    tipo: Annotated[str, Query(pattern=r"^[a-z0-9_]{1,60}$")],
+    extensao: Annotated[str, Query(pattern=r"^(pdf|jpg|jpeg|png)$")],
+    socio: Annotated[int | None, Query(ge=1, le=10)] = None,
+) -> s.AnexoCriado:
+    tamanho = request.headers.get("content-length", "")
+    if not tamanho.isdigit() or len(tamanho) > 16 or int(tamanho) > docs.MAX_ARQUIVO:
+        raise HTTPException(413, detail="corpo_grande")
+    parametros = {"id": id, "tipo": tipo, "socio": socio}
+    tenant = str(usuario.tenant_id)
+
+    def preparar() -> None:
+        with erros_edicao():
+            db.execute(
+                text("SELECT cadastro_preparar_anexo(:id,:tipo,:socio,:n)"),
+                {**parametros, "n": int(tamanho)},
+            )
+            db.rollback()  # libera a conexão durante o streaming
+
+    def registrar(recebido: docs.Recebido) -> str:
+        usuario_atual(request, db)  # revalida o cookie e refixa a identidade da transação
+        with erros_edicao():
+            documento = db.execute(
+                text("SELECT cadastro_anexar_documento(:id,:tipo,:chave,:mime,:n,:sha,:socio)"),
+                {
+                    **parametros,
+                    "chave": f"{tenant}/{recebido.nome}",
+                    "mime": recebido.mime,
+                    "n": recebido.tamanho,
+                    "sha": recebido.sha256,
+                },
+            ).scalar_one()
+            db.commit()
+        return str(documento)
+
+    await run_in_threadpool(preparar)
+    documento = await docs.receber_e_registrar(request, tenant, extensao, registrar)
+    return s.AnexoCriado(id=UUID(documento))
 
 
 @router.post("/documentos/{id}/link", dependencies=[Depends(_edita_par)], responses={404: {}})
