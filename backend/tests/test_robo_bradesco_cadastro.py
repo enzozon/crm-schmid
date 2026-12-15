@@ -14,7 +14,7 @@ import threading
 import time
 import uuid
 from collections.abc import Iterator
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from pathlib import Path
@@ -1488,18 +1488,16 @@ def test_historico_de_previa_e_envio_guarda_so_o_print_mascarado(
     assert preparar(owner_engine, falsa) == "previa_pronta"
     originais = [p.read_bytes() for p in raiz_prints().glob("*/*.png")]
     aprovar(owner_engine, equipe["gestor"], disparado)
-    inicio = datetime.now(UTC)
     assert enviar(owner_engine, falsa) == "enviado"
-    # o laço do worker é quem registra o envio
-    historico.registrar_execucao(owner_engine, robo.ROBO, inicio, "envio", "enviado")
     with owner_engine.connect() as conn:
         linhas = conn.execute(
             text(
-                "SELECT id, prints FROM robo_rodadas WHERE robo = 'bradesco_cadastro'"
+                "SELECT id, tenant_id, prints FROM robo_rodadas WHERE robo = 'bradesco_cadastro'"
                 " ORDER BY terminada_em"
             )
         ).all()
     assert [r.prints for r in linhas] == [["1.png"], ["1.png"]]
+    assert {r.tenant_id for r in linhas} == {equipe["gestor"].tenant}
     for r in linhas:
         guardado = (historico.pasta_rodada(robo.ROBO, r.id) / "1.png").read_bytes()
         assert originais and guardado not in originais

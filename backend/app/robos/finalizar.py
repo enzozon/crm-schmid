@@ -19,6 +19,7 @@ import re
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 from playwright.sync_api import Error as PlaywrightError
@@ -273,12 +274,14 @@ def processar_um(engine: Engine, finalizar: Finalizar, dono: uuid.UUID | None = 
     execucao = reivindicar(engine, dono)
     if execucao is None:
         return None
+    inicio = datetime.now(UTC)
     falhas: list[Falha] = []
     marca = base._FALHAS.set(falhas)
     try:
         situacao = _processar(engine, finalizar, dono, execucao)
     finally:
         base._FALHAS.reset(marca)
+    historico.registrar_execucao(engine, execucao.tenant_id, "excelsior", inicio, "envio", situacao)
     if situacao not in ("enviado", "lease_perdida"):
         base.diagnosticar_falhas(engine, execucao.id, falhas)
     return situacao

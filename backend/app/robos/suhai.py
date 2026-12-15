@@ -1132,6 +1132,7 @@ def preparar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = N
     )
     historico.registrar_execucao(
         engine,
+        execucao.tenant_id,
         SEGURADORA,
         inicio,
         "prévia",
@@ -1365,6 +1366,7 @@ def enviar_um(
     execucao = fin.reivindicar(engine, dono, LEASE_ENVIO_SEGUNDOS, seguradora=SEGURADORA)
     if execucao is None:
         return None
+    inicio = datetime.now(UTC)
     falhas: list[Falha] = []
     marca = base._FALHAS.set(falhas)
     marca_execucao = base._EXECUCAO.set(execucao.id)  # print do captcha em robo-falhas/<execução>
@@ -1377,6 +1379,7 @@ def enviar_um(
         base._EXECUCAO.reset(marca_execucao)
     if envio.subiu_anexo and not envio.liberada:
         extra["anexos_orfaos"] = True  # já no S3 do Pipefy, sem cartão; não há como apagar
+    historico.registrar_execucao(engine, execucao.tenant_id, SEGURADORA, inicio, "envio", situacao)
     if situacao not in ("enviado", "lease_perdida"):
         if motivo not in CAUSAS and motivo not in ("valor_divergente", "envio_recusado"):
             base.diagnosticar_falhas(engine, execucao.id, falhas)
@@ -1571,10 +1574,7 @@ def main(argv: list[str] | None = None) -> int:
                     _, ok = verificar_canario(engine, verificar)
                     canario.registrar(ok, time.monotonic(), date.today())
                 preparado = preparar_um(engine, preencher)
-                inicio = datetime.now(UTC)
                 enviado = enviar_um(engine, enviar)
-                if enviado is not None:
-                    historico.registrar_execucao(engine, SEGURADORA, inicio, "envio", enviado)
             except Exception as erro:  # noqa: BLE001 — banco ou rede fora: espera e tenta de novo
                 log.warning("robô suhai: volta do laço falhou (%s)", type(erro).__name__)
                 if args.uma_vez:

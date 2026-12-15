@@ -1226,7 +1226,7 @@ export interface paths {
         };
         /**
          * Print Da Rodada
-         * @description Spec 031: o n-ésimo print da rodada; só o gestor.
+         * @description Spec 031: o n-ésimo print da rodada; só o gestor, no tenant dele.
          */
         get: operations["print_da_rodada_robos__robo__rodadas__id__prints__n__get"];
         put?: never;

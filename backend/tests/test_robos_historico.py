@@ -3,12 +3,14 @@
 import os
 import time
 import uuid
+from collections import Counter
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 from sqlalchemy import Engine, text
+from sqlalchemy.exc import IntegrityError
 
 from app.cadastros.expurgo import expurgar_tudo
 from app.cli import main as cli
@@ -57,9 +59,13 @@ def _rodadas(owner_engine: Engine, robo: str) -> list[uuid.UUID]:
         )
 
 
-def test_poda_tres_por_robo_e_trinta_dias(owner_engine: Engine, png: Path) -> None:
+def test_poda_tres_por_robo_e_trinta_dias(
+    owner_engine: Engine, tenant: uuid.UUID, png: Path
+) -> None:
     agora = datetime.now(UTC)
-    velha = registrar_rodada(owner_engine, "mapfre", agora, "ok", "prévia: 1 par", prints=[png])
+    velha = registrar_rodada(
+        owner_engine, "mapfre", agora, "ok", "prévia: 1 par", prints=[png], tenant=tenant
+    )
     assert velha and (pasta_rodada("mapfre", velha) / "1.png").read_bytes() == PNG
     with owner_engine.begin() as conn:
         conn.execute(
@@ -68,7 +74,9 @@ def test_poda_tres_por_robo_e_trinta_dias(owner_engine: Engine, png: Path) -> No
             {"id": velha},
         )  # fmt: skip
     ids = [
-        registrar_rodada(owner_engine, "suhai", agora, "ok", f"rodada {n}", prints=[png] * 6)
+        registrar_rodada(
+            owner_engine, "suhai", agora, "ok", f"rodada {n}", prints=[png] * 6, tenant=tenant
+        )
         for n in range(4)
     ]
     assert all(ids)
@@ -83,11 +91,13 @@ def test_poda_tres_por_robo_e_trinta_dias(owner_engine: Engine, png: Path) -> No
     assert not pasta_rodada("mapfre", velha).exists()
 
 
-def test_nunca_levanta_e_resultado(owner_engine: Engine, tmp_path: Path) -> None:
-    assert registrar_rodada(owner_engine, "youse", datetime.now(UTC), "ok", "x") is None
+def test_nunca_levanta_e_resultado(owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path) -> None:
+    assert (
+        registrar_rodada(owner_engine, "youse", datetime.now(UTC), "ok", "x", tenant=None) is None
+    )
     sumido = tmp_path / "nao-existe.png"
     rodada = registrar_rodada(
-        owner_engine, "backup", datetime.now(UTC), "erro", "x", prints=[sumido]
+        owner_engine, "backup", datetime.now(UTC), "erro", "x", prints=[sumido], tenant=tenant
     )
     assert rodada and not pasta_rodada("backup", rodada).exists()
     assert resultado_de("excelsior", None) == "ok"
@@ -103,6 +113,7 @@ def test_resumo_sem_dado_pessoal(owner_engine: Engine) -> None:
         datetime.now(UTC),
         "erro",
         "falhou para fulano@exemplo.test doc 123.456.789-09 " + "x" * 400,
+        tenant=None,
     )
     with owner_engine.connect() as conn:
         resumo = conn.execute(text("SELECT resumo FROM robo_rodadas")).scalar_one()
@@ -115,10 +126,26 @@ def test_rotas_e_permissoes(
 ) -> None:
     inicio = datetime.now(UTC) - timedelta(seconds=40)
     falha = registrar_rodada(
-        owner_engine, "excelsior", inicio, "erro", "prévia: 1 par", "motivo_inventado", None, [png]
+        owner_engine,
+        "excelsior",
+        inicio,
+        "erro",
+        "prévia: 1 par",
+        "motivo_inventado",
+        None,
+        [png],
+        tenant=equipe["gestor"].tenant,
     )
     ok = registrar_rodada(
-        owner_engine, "excelsior", inicio, "ok", "prévia: 1 par", None, {"pares": 1}, [png, png]
+        owner_engine,
+        "excelsior",
+        inicio,
+        "ok",
+        "prévia: 1 par",
+        None,
+        {"pares": 1},
+        [png, png],
+        tenant=equipe["gestor"].tenant,
     )
     gestor = interno(equipe["gestor"])
     rodadas = gestor.get("/robos/excelsior/rodadas").json()
@@ -164,8 +191,8 @@ def test_rotas_e_permissoes(
         assert conn.execute(text("SELECT count(*) FROM robo_rodadas")).scalar_one() == 0
         assert not conn.execute(
             text(
-                "SELECT has_function_privilege('robo_registrar_rodada(uuid,text,timestamptz,"
-                "text,text,text,jsonb,text[])','EXECUTE') OR has_table_privilege("
+                "SELECT has_function_privilege('robo_registrar_rodada(uuid,uuid,text,"
+                "timestamptz,text,text,text,jsonb,text[])','EXECUTE') OR has_table_privilege("
                 "'robo_rodadas','INSERT')"
             )
         ).scalar_one()
@@ -178,26 +205,94 @@ def test_dias_sem_falha(owner_engine: Engine, equipe: dict[str, Pessoa]) -> None
         cartoes = interno(equipe["gestor"]).get("/robos").json()
         return int(next(c for c in cartoes if c["robo"] == "backup")["dias_sem_falha"])
 
-    registrar_rodada(owner_engine, "backup", agora - timedelta(days=9), "ok", "x")
+    registrar_rodada(owner_engine, "backup", agora - timedelta(days=9), "ok", "x", tenant=None)
     with owner_engine.begin() as conn:
         conn.execute(
             text("UPDATE robo_rodadas_resumo SET primeira_em=now()-interval '9 days 1 hour'")
         )
     assert dias() == 9  # sem falha nenhuma: desde a primeira rodada
-    registrar_rodada(owner_engine, "backup", agora, "erro", "x")
+    registrar_rodada(owner_engine, "backup", agora, "erro", "x", tenant=None)
     assert dias() == 0
     with owner_engine.begin() as conn:
         conn.execute(
             text("UPDATE robo_rodadas_resumo SET ultima_falha_em=now()-interval '5 days 1 hour'")
         )
     for resultado in ("parcial", "ok", "ok", "ok"):  # a falha é podada; parcial não conta
-        registrar_rodada(owner_engine, "backup", agora, resultado, "x")
+        registrar_rodada(owner_engine, "backup", agora, resultado, "x", tenant=None)
     assert len(_rodadas(owner_engine, "backup")) == 3 and dias() == 5
+
+
+def test_isolamento_por_tenant(
+    owner_engine: Engine, app_engine: Engine, equipe: dict[str, Pessoa], png: Path
+) -> None:
+    agora = datetime.now(UTC)
+    a, b = equipe["gestor"], equipe["gestor_t2"]
+    de_a = registrar_rodada(
+        owner_engine, "suhai", agora, "erro", "de A", prints=[png], tenant=a.tenant
+    )
+    de_b = registrar_rodada(
+        owner_engine, "suhai", agora, "ok", "de B", prints=[png], tenant=b.tenant
+    )
+    so_a = registrar_rodada(
+        owner_engine, "mapfre", agora, "ok", "de A", prints=[png], tenant=a.tenant
+    )
+    geral = registrar_rodada(owner_engine, "backup", agora, "ok", "x", prints=[png], tenant=None)
+    assert geral and not pasta_rodada("backup", geral).exists()
+
+    for pessoa, propria, alheia in ((a, de_a, de_b), (b, de_b, de_a)):
+        gestor = interno(pessoa)
+        assert [r["id"] for r in gestor.get("/robos/suhai/rodadas").json()] == [str(propria)]
+        assert gestor.get(f"/robos/suhai/rodadas/{propria}/prints/1").status_code == 200
+        assert gestor.get(f"/robos/suhai/rodadas/{alheia}/prints/1").status_code == 404
+        # a global aparece para os dois, sem print
+        rodadas = gestor.get("/robos/backup/rodadas").json()
+        assert [(r["id"], r["prints"]) for r in rodadas] == [(str(geral), 0)]
+        assert gestor.get(f"/robos/backup/rodadas/{geral}/prints/1").status_code == 404
+        # a RLS isola sozinha, sem o filtro da rota
+        with app_engine.begin() as conn:
+            entrar(conn, pessoa)
+            vistas = set(conn.execute(text("SELECT id FROM robo_rodadas")).scalars())
+            resumos = set(conn.execute(text("SELECT tenant_id FROM robo_rodadas_resumo")).scalars())
+        assert vistas == ({de_a, so_a, geral} if pessoa is a else {de_b, geral})
+        assert resumos == {pessoa.tenant, None}
+    cartoes = {c["robo"]: c for c in interno(b).get("/robos").json()}
+    assert cartoes["suhai"]["ultima_rodada"]["resultado"] == "ok"
+    assert cartoes["mapfre"]["ultima_rodada"] is None
+    assert cartoes["mapfre"]["dias_sem_falha"] is None
+    with pytest.raises(IntegrityError), owner_engine.begin() as conn:  # global nunca tem print
+        conn.execute(
+            text("UPDATE robo_rodadas SET prints = '{1.png}' WHERE id = :id"), {"id": geral}
+        )
+
+
+def test_poda_e_dias_sem_falha_por_tenant(owner_engine: Engine, equipe: dict[str, Pessoa]) -> None:
+    agora = datetime.now(UTC)
+    a, b = equipe["gestor"], equipe["gestor_t2"]
+    for resultado, pessoa in (("ok", a), ("erro", b)):
+        registrar_rodada(owner_engine, "suhai", agora, resultado, "x", tenant=pessoa.tenant)  # type: ignore[arg-type]
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE robo_rodadas_resumo SET primeira_em = now() - interval '9 days 1 hour',"
+                " ultima_falha_em = ultima_falha_em - interval '2 days 1 hour'"
+            )
+        )
+    for dono in [a.tenant] * 3 + [None] * 4:
+        registrar_rodada(owner_engine, "suhai", agora, "ok", "x", tenant=dono)
+    with owner_engine.connect() as conn:
+        donos = conn.execute(text("SELECT tenant_id FROM robo_rodadas")).scalars().all()
+    assert Counter(donos) == {a.tenant: 3, b.tenant: 1, None: 3}  # a poda de um não leva a do outro
+    for pessoa, dias in ((a, 9), (b, 2)):
+        cartoes = interno(pessoa).get("/robos").json()
+        assert next(c for c in cartoes if c["robo"] == "suhai")["dias_sem_falha"] == dias
 
 
 def test_desempate_por_id(owner_engine: Engine, equipe: dict[str, Pessoa]) -> None:
     agora = datetime.now(UTC)
-    ids = [registrar_rodada(owner_engine, "suhai", agora, "ok", "x") for _ in range(3)]
+    ids = [
+        registrar_rodada(owner_engine, "suhai", agora, "ok", "x", tenant=equipe["gestor"].tenant)
+        for _ in range(3)
+    ]
     with owner_engine.begin() as conn:
         conn.execute(text("UPDATE robo_rodadas SET terminada_em=date_trunc('minute', now())"
                           " + interval '1 minute'"))  # fmt: skip
@@ -206,20 +301,24 @@ def test_desempate_por_id(owner_engine: Engine, equipe: dict[str, Pessoa]) -> No
 
 
 def test_erro_na_copia_registra_sem_print(
-    owner_engine: Engine, png: Path, monkeypatch: pytest.MonkeyPatch
+    owner_engine: Engine, tenant: uuid.UUID, png: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def falha(*_a: object) -> None:
         raise OSError("disco cheio")
 
     monkeypatch.setattr("app.robos.historico.shutil.copyfile", falha)
-    rodada = registrar_rodada(owner_engine, "backup", datetime.now(UTC), "ok", "x", prints=[png])
+    rodada = registrar_rodada(
+        owner_engine, "backup", datetime.now(UTC), "ok", "x", prints=[png], tenant=tenant
+    )
     assert rodada and not pasta_rodada("backup", rodada).exists()
     with owner_engine.connect() as conn:
         assert conn.execute(text("SELECT prints FROM robo_rodadas")).scalar_one() == []
 
 
-def test_expurgo_de_pastas(owner_engine: Engine, png: Path) -> None:
-    viva = registrar_rodada(owner_engine, "suhai", datetime.now(UTC), "ok", "x", prints=[png])
+def test_expurgo_de_pastas(owner_engine: Engine, tenant: uuid.UUID, png: Path) -> None:
+    viva = registrar_rodada(
+        owner_engine, "suhai", datetime.now(UTC), "ok", "x", prints=[png], tenant=tenant
+    )
     assert viva
     orfa, nova, velha = (pasta_rodada("suhai", uuid.uuid4()) for _ in range(3))
     for pasta in (orfa, nova, velha):
@@ -237,7 +336,7 @@ def test_expurgo_de_pastas(owner_engine: Engine, png: Path) -> None:
 
 def test_expurgo_apaga_rodada_de_robo_parado(owner_engine: Engine) -> None:
     antiga = datetime.now(UTC) - timedelta(days=31)
-    assert registrar_rodada(owner_engine, "backup", antiga, "ok", "x")
+    assert registrar_rodada(owner_engine, "backup", antiga, "ok", "x", tenant=None)
     with owner_engine.begin() as conn:  # robô parado: nenhuma rodada nova dispara a poda
         conn.execute(text("UPDATE robo_rodadas SET terminada_em = :t"), {"t": antiga})
     expurgar_tudo(owner_engine)
@@ -256,15 +355,15 @@ class PaginaFalsa:
         return PNG + b"-mascarado"
 
 
-def test_print_final(owner_engine: Engine) -> None:
+def test_print_final(owner_engine: Engine, tenant: uuid.UUID) -> None:
     pagina = PaginaFalsa()
     inicio = datetime.now(UTC)
     fotografar_final(pagina)  # type: ignore[arg-type]
-    registrar_execucao(owner_engine, "suhai", inicio, "prévia", "previa_pronta")
+    registrar_execucao(owner_engine, tenant, "suhai", inicio, "prévia", "previa_pronta")
     assert pagina.mascara == ["input, textarea, select, img"]
     fotografar_final(pagina)  # type: ignore[arg-type]
     # sobra de uma execução anterior (tirado antes de iniciada_em) não entra
-    registrar_execucao(owner_engine, "mapfre", datetime.now(UTC), "envio", "enviado")
+    registrar_execucao(owner_engine, tenant, "mapfre", datetime.now(UTC), "envio", "enviado")
     with owner_engine.connect() as conn:
         linhas = {
             r.robo: r.prints for r in conn.execute(text("SELECT robo, prints FROM robo_rodadas"))
@@ -291,18 +390,18 @@ def test_canario_registra_rodada(
     assert canario.consumir_pedido(owner_engine, lambda: faltando)
     with owner_engine.connect() as conn:
         r = conn.execute(text("SELECT * FROM robo_rodadas")).one()
-    assert (r.robo, r.resultado, r.prints) == ("canario", resultado, [])
+    assert (r.tenant_id, r.robo, r.resultado, r.prints) == (None, "canario", resultado, [])
 
 
-def test_cli_robo_rodada(owner_engine: Engine, png: Path) -> None:
+def test_cli_robo_rodada(owner_engine: Engine, tenant: uuid.UUID, png: Path) -> None:
     inicio = int(datetime.now(UTC).timestamp()) - 60
     assert cli(["robo-rodada", "bradesco", "parcial", "--iniciada", str(inicio), "--resumo",
                 "coleta concluida: 1 arquivo(s)", "--motivo", "seletor", "--detalhe",
-                "arquivos=1", "--print", str(png)]) == 0  # fmt: skip
+                "arquivos=1", "--print", str(png), "--tenant", str(tenant)]) == 0  # fmt: skip
     with owner_engine.connect() as conn:
         r = conn.execute(text("SELECT * FROM robo_rodadas")).one()
-    assert (r.robo, r.resultado, r.motivo, r.detalhe, r.prints) == (
-        "bradesco", "parcial", "seletor", {"arquivos": 1}, ["1.png"]
+    assert (r.tenant_id, r.robo, r.resultado, r.motivo, r.detalhe, r.prints) == (
+        tenant, "bradesco", "parcial", "seletor", {"arquivos": 1}, ["1.png"]
     )  # fmt: skip
     assert r.iniciada_em.timestamp() == inicio
     with pytest.raises(SystemExit):
@@ -310,4 +409,7 @@ def test_cli_robo_rodada(owner_engine: Engine, png: Path) -> None:
             ["robo-rodada", "bradesco", "ok", "--iniciada", "1", "--resumo", "x", "--motivo", "A B"]
         )
     assert cli(["robo-rodada", "canario", "erro", "--iniciada", str(inicio), "--resumo", "x",
-                "--motivo", "erro_500"]) == 0  # fmt: skip
+                "--motivo", "erro_500", "--print", str(png)]) == 0  # fmt: skip
+    with owner_engine.connect() as conn:  # sem --tenant: global, sem print
+        r = conn.execute(text("SELECT * FROM robo_rodadas WHERE robo = 'canario'")).one()
+    assert (r.tenant_id, r.prints) == (None, [])

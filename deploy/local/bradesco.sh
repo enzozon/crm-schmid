@@ -130,7 +130,7 @@ rodada_bradesco() { # $1 = resultado do batimento (ok ou código)
     prints+=(--print "$png")
   done < <(find "$FALHAS" -path "$FALHAS/bradesco-*" -name '*.png' -newermt "@$inicio_rodada" \
     -printf '%T@ %p\n' 2> /dev/null | sort -n | tail -n 5 | cut -d' ' -f2-)
-  cli robo-rodada bradesco "$resultado" --iniciada "$inicio_rodada" \
+  cli robo-rodada bradesco "$resultado" --tenant "$tenant" --iniciada "$inicio_rodada" \
     --resumo "coleta ${final:-erro}: $n arquivo(s) baixado(s)" --detalhe "arquivos=$n" \
     ${codigo:+--motivo "$codigo"} "${prints[@]}" || info "histórico do Bradesco indisponível"
 }

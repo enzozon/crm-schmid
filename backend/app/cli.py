@@ -1399,6 +1399,7 @@ def main(argv: list[str] | None = None) -> int:
     rodada = comandos.add_parser("robo-rodada", help="registra uma rodada no histórico (spec 031)")
     rodada.add_argument("robo", choices=["bradesco", "backup", "canario"])
     rodada.add_argument("resultado", choices=["ok", "parcial", "erro"])
+    rodada.add_argument("--tenant", type=UUID, help="sem ele a rodada é global e vai sem print")
     rodada.add_argument("--iniciada", required=True, type=int, help="início (epoch em segundos)")
     rodada.add_argument("--resumo", required=True, help="contagens e passos, sem dado pessoal")
     rodada.add_argument("--motivo", type=_codigo_motivo, help="código do motivo (sem ok)")
@@ -1527,6 +1528,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.motivo,
                 detalhe,
                 args.prints,
+                tenant=args.tenant,
             )
         finally:
             engine.dispose()

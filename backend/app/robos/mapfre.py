@@ -316,6 +316,7 @@ def preparar_um(
     )
     historico.registrar_execucao(
         engine,
+        execucao.tenant_id,
         SEGURADORA,
         inicio,
         "prévia",
@@ -367,7 +368,9 @@ def enviar_um(engine: Engine, transporte: Transporte, dono: uuid.UUID | None = N
     execucao = fin.reivindicar(engine, dono, LEASE_ENVIO_SEGUNDOS, seguradora=SEGURADORA)
     if execucao is None:
         return None
+    inicio = datetime.now(UTC)
     situacao = _enviar(engine, transporte, dono, execucao)
+    historico.registrar_execucao(engine, execucao.tenant_id, SEGURADORA, inicio, "envio", situacao)
     if situacao not in ("enviado", "lease_perdida"):
         motivo = _motivo(engine, execucao.id)
         gravar_diagnostico(engine, execucao.id, motivo)
@@ -638,10 +641,7 @@ def main(argv: list[str] | None = None) -> int:
                     verificar_canario(engine, transporte)
                     ultimo_canario = time.monotonic()
                 preparado = preparar_um(engine)
-                inicio = datetime.now(UTC)
                 enviado = enviar_um(engine, transporte)
-                if enviado is not None:
-                    historico.registrar_execucao(engine, SEGURADORA, inicio, "envio", enviado)
             except Exception as erro:  # noqa: BLE001 — banco ou rede fora: o worker espera e tenta de novo
                 log.warning("robô mapfre: volta do laço falhou (%s)", type(erro).__name__)
                 if args.uma_vez:

@@ -1588,6 +1588,7 @@ def preparar_um(
     )
     historico.registrar_execucao(
         engine,
+        execucao.tenant_id,
         ROBO,
         inicio,
         "prévia",
@@ -1807,6 +1808,7 @@ def enviar_um(engine: Engine, enviar: Enviar, dono: uuid.UUID | None = None) -> 
     execucao = fin.reivindicar(engine, dono, LEASE_ENVIO_SEGUNDOS, seguradora=SEGURADORA)
     if execucao is None:
         return None
+    inicio = datetime.now(UTC)
     falhas: list[Falha] = []
     marca = base._FALHAS.set(falhas)
     marca_execucao = base._EXECUCAO.set(execucao.id)
@@ -1818,6 +1820,7 @@ def enviar_um(engine: Engine, enviar: Enviar, dono: uuid.UUID | None = None) -> 
         base._FALHAS.reset(marca)
         base._EXECUCAO.reset(marca_execucao)
         _RENOVAR.reset(marca_renovar)
+    historico.registrar_execucao(engine, execucao.tenant_id, ROBO, inicio, "envio", situacao)
     if situacao not in ("enviado", "lease_perdida"):
         extra: dict[str, Any] = {}
         if envio.subiu_anexo and not envio.intencao:
@@ -2269,10 +2272,7 @@ def main(argv: list[str] | None = None) -> int:
                     _, ok = verificar_canario(engine, verificar)
                     canario.registrar(ok, time.monotonic(), date.today())
                 preparado = preparar_um(engine, preencher)
-                inicio = datetime.now(UTC)
                 enviado = enviar_um(engine, enviar)
-                if enviado is not None:
-                    historico.registrar_execucao(engine, ROBO, inicio, "envio", enviado)
                 agenda.rodar(engine, sondar, time.monotonic(), datetime.now(FUSO).date())
             except Exception as erro:  # noqa: BLE001 — banco ou rede fora: espera e tenta de novo
                 log.warning("robô bradesco_cadastro: volta do laço falhou (%s)",

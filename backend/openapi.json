@@ -4539,7 +4539,7 @@
           "robos"
         ],
         "summary": "Print Da Rodada",
-        "description": "Spec 031: o n-\u00e9simo print da rodada; s\u00f3 o gestor.",
+        "description": "Spec 031: o n-\u00e9simo print da rodada; s\u00f3 o gestor, no tenant dele.",
         "operationId": "print_da_rodada_robos__robo__rodadas__id__prints__n__get",
         "parameters": [
           {

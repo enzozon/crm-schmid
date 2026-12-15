@@ -277,7 +277,7 @@ touch -d '-1 day' "$TMP_BASE/sucesso2/falhas/bradesco-2026-12-10/login-090000.pn
 printf 'printf "png" > "$CENARIO/falhas/bradesco-2026-12-10/final-100000.png"\n' \
   >> "$TMP_BASE/sucesso2/bin/mise-falso"
 executar_cenario "sucesso2"
-grep -qE "^robo-rodada bradesco ok --iniciada [0-9]+ --resumo coleta concluida: 1 arquivo\(s\) baixado\(s\) --detalhe arquivos=1 --print .*/final-100000\.png$" \
+grep -qE "^robo-rodada bradesco ok --tenant [0-9a-f-]{36} --iniciada [0-9]+ --resumo coleta concluida: 1 arquivo\(s\) baixado\(s\) --detalhe arquivos=1 --print .*/final-100000\.png$" \
   "$TMP_BASE/sucesso2/cli.log" || falhar "sucesso2: rodada inesperada: $(cat "$TMP_BASE/sucesso2/cli.log")"
 
 # 5. Tentativas do coletor (spec 022) vão para o journal

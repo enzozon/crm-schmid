@@ -181,17 +181,21 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
         for r in db.execute(
             text("""
         SELECT DISTINCT ON (robo) robo, terminada_em, resultado
-        FROM robo_rodadas ORDER BY robo, terminada_em DESC, id DESC
-    """)
+        FROM robo_rodadas WHERE tenant_id IS NULL OR tenant_id = :t
+        ORDER BY robo, terminada_em DESC, id DESC
+    """),
+            {"t": usuario.tenant_id},
         )
     }
     desde = {
         r.robo: r.desde
         for r in db.execute(
             text(
-                "SELECT robo, coalesce(ultima_falha_em, primeira_em) AS desde"
-                " FROM robo_rodadas_resumo"
-            )
+                "SELECT robo, coalesce(max(ultima_falha_em), min(primeira_em)) AS desde"
+                " FROM robo_rodadas_resumo WHERE tenant_id IS NULL OR tenant_id = :t"
+                " GROUP BY robo"
+            ),
+            {"t": usuario.tenant_id},
         )
     }
     cartoes = []
@@ -417,10 +421,11 @@ def rodadas(robo: str, db: DbDep, usuario: Leitor) -> list[Rodada]:
         SELECT id, iniciada_em, terminada_em, resultado, resumo, motivo, detalhe,
                cardinality(prints) AS prints
         FROM robo_rodadas
-        WHERE robo = :robo AND terminada_em > now() - interval '30 days'
+        WHERE robo = :robo AND (tenant_id IS NULL OR tenant_id = :t)
+          AND terminada_em > now() - interval '30 days'
         ORDER BY terminada_em DESC, id DESC LIMIT 3
     """),
-        {"robo": nome},
+        {"robo": nome, "t": usuario.tenant_id},
     )
     itens = []
     for r in rows:
@@ -453,13 +458,16 @@ def rodadas(robo: str, db: DbDep, usuario: Leitor) -> list[Rodada]:
     responses={200: {"content": {"image/png": {}}}, 404: {}},
 )
 def print_da_rodada(
-    robo: str, id: UUID, n: Annotated[int, Path(ge=1, le=5)], db: DbDep, _usuario: GestorDep
+    robo: str, id: UUID, n: Annotated[int, Path(ge=1, le=5)], db: DbDep, usuario: GestorDep
 ) -> Response:
-    """Spec 031: o n-ésimo print da rodada; só o gestor."""
+    """Spec 031: o n-ésimo print da rodada; só o gestor, no tenant dele."""
     nome = _robo(robo)
     prints = db.execute(
-        text("SELECT cardinality(prints) FROM robo_rodadas WHERE id = :id AND robo = :robo"),
-        {"id": id, "robo": nome},
+        text(
+            "SELECT cardinality(prints) FROM robo_rodadas"
+            " WHERE id = :id AND robo = :robo AND tenant_id = :t"
+        ),
+        {"id": id, "robo": nome, "t": usuario.tenant_id},
     ).scalar_one_or_none()
     if not prints or n > prints:
         raise HTTPException(404, "Print indisponível")

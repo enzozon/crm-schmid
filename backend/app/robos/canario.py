@@ -124,7 +124,7 @@ def _verificar(db: Session, verificar: Verificar, tenant: uuid.UUID, seguradora:
 
 
 def registrar(engine: Engine, iniciada_em: datetime, resultados: list[str]) -> None:
-    """Rodada no histórico (spec 031), sem print; nenhum tenant verificado não é rodada."""
+    """Rodada no histórico (spec 031), global e sem print; nenhum tenant verificado não é rodada."""
     if not resultados:
         return
     verdes = sum(v == "ok" for v in resultados)
@@ -136,6 +136,7 @@ def registrar(engine: Engine, iniciada_em: datetime, resultados: list[str]) -> N
         "ok" if motivo is None else "erro",
         f"canário: {verdes} de {len(resultados)} ok",
         motivo,
+        tenant=None,
     )
 
 

@@ -1,4 +1,4 @@
-"""Histórico dos robôs (spec 031): as 3 últimas rodadas por robô, com até 5 prints.
+"""Histórico dos robôs (spec 031): as 3 últimas rodadas por robô e tenant, com até 5 prints.
 
 Rodada é um ciclo que fez algo (processou, coletou, fez backup ou falhou); ciclo vazio não
 registra. Os prints vão para $CRM_RAIZ/robo-historico/<robo>/<id>/<n>.png; o banco só guarda os
@@ -122,8 +122,13 @@ def registrar_rodada(
     motivo: str | None = None,
     detalhe: dict[str, Any] | None = None,
     prints: Sequence[Path | bytes] = (),
+    *,
+    tenant: uuid.UUID | None,
 ) -> uuid.UUID | None:
-    """Copia os PNGs (arquivo ou bytes; os 5 últimos), grava e poda; nunca levanta."""
+    """Copia os PNGs (arquivo ou bytes; os 5 últimos), grava e poda; nunca levanta.
+    tenant None é rodada global (backup, canário): todos os tenants veem, então vai sem print."""
+    if tenant is None:
+        prints = ()
     rodada = uuid.uuid4()
     pasta = pasta_rodada(robo, rodada)
     nomes: list[str] = []
@@ -145,11 +150,12 @@ def registrar_rodada(
         with Session(engine) as db, db.begin():
             podadas = db.execute(
                 text(
-                    "SELECT robo, id FROM robo_registrar_rodada(:id, :robo, :ini, :res, :resumo,"
-                    " :motivo, CAST(:detalhe AS jsonb), :prints)"
+                    "SELECT robo, id FROM robo_registrar_rodada(:id, :tenant, :robo, :ini, :res,"
+                    " :resumo, :motivo, CAST(:detalhe AS jsonb), :prints)"
                 ),
                 {
                     "id": rodada,
+                    "tenant": tenant,
                     "robo": robo,
                     "ini": iniciada_em,
                     "res": resultado,
@@ -170,6 +176,7 @@ def registrar_rodada(
 
 def registrar_execucao(
     engine: Engine,
+    tenant: uuid.UUID,
     robo: str,
     iniciada_em: datetime,
     etapa: Literal["prévia", "envio"],
@@ -191,4 +198,5 @@ def registrar_execucao(
         motivo,
         {"pares": 1},
         [final[1]] if final and final[0] >= iniciada_em else [],
+        tenant=tenant,
     )

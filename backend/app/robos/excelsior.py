@@ -1162,6 +1162,7 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
     )
     historico.registrar_execucao(
         engine,
+        execucao.tenant_id,
         "excelsior",
         inicio,
         "prévia",
@@ -1212,10 +1213,7 @@ def main(argv: list[str] | None = None) -> int:
                 ultima_batida = time.monotonic()
             canario_processado = canario.consumir_pedido(engine, verificar)
             preparado = processar_um(engine, preencher)
-            inicio = datetime.now(UTC)
             finalizado = finalizar.processar_um(engine, finalizador)
-            if finalizado is not None:
-                historico.registrar_execucao(engine, "excelsior", inicio, "envio", finalizado)
             if canario_processado or preparado is not None or finalizado is not None:
                 continue
             if args.uma_vez:
