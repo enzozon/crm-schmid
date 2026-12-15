@@ -49,7 +49,7 @@ import re
 import secrets
 import sys
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -1003,22 +1003,29 @@ def cruzar_cli(
     parcial: bool,
     saida: Path | None,
     resolver: bool = True,
+    data_lista: date | None = None,
 ) -> int:
     """Cruza a lista da seguradora (spec 011, regras 10–12) numa transação e grava o xlsx;
-    imprime só a data da lista (a do arquivo) e o Counter (nada de dado de corretor)."""
+    imprime só a data da lista (a do arquivo, ou --data-lista) e o Counter (nada de dado de
+    corretor). A data sai antes de gravar."""
     url = get_settings().migration_database_url
     if not url:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
         return 2
     try:
         registros = ADAPTERS[seguradora](arquivo)
-        lista_em = datetime.fromtimestamp(arquivo.stat().st_mtime, UTC)
+        lista_em = (
+            datetime.combine(data_lista, time(12), UTC)
+            if data_lista
+            else datetime.fromtimestamp(arquivo.stat().st_mtime, UTC)
+        )
     except ValueError as erro:  # mensagem do adapter só cita o número da linha
         print(f"Arquivo inválido: {erro}", file=sys.stderr)
         return 2
     except OSError:
         print("Não foi possível ler o arquivo.", file=sys.stderr)
         return 2
+    print(f"data da lista: {lista_em:%Y-%m-%d %H:%M} UTC")
     parcial = parcial or seguradora in PARCIAIS
     extras: dict[str, dict[str, Any]] = {}
     saida = saida or RELATORIOS / f"cruzamento_{seguradora}_{date.today()}.xlsx"
@@ -1085,7 +1092,6 @@ def cruzar_cli(
         return 1
     finally:
         engine.dispose()
-    print(f"data da lista: {lista_em:%Y-%m-%d %H:%M} UTC")
     print(dict(resultado.contagem))
     return 0
 
@@ -1435,6 +1441,11 @@ def main(argv: list[str] | None = None) -> int:
     cru.add_argument("--parcial", action="store_true", help="ausência vira conferir no portal")
     cru.add_argument("--saida", type=Path)
     cru.add_argument("--sem-resolver", action="store_true", help="não resolve CNPJ pelo nome")
+    cru.add_argument(
+        "--data-lista",
+        type=date.fromisoformat,
+        help="AAAA-MM-DD: data da lista (padrão: data de modificação do arquivo)",
+    )
     rel = base_acoes.add_parser("relatorio", help="gera relatório xlsx a partir do banco")
     rel.add_argument("tipo", choices=sorted(RELATORIOS_TIPOS))
     rel.add_argument("--tenant", required=True, type=UUID)
@@ -1587,6 +1598,7 @@ def main(argv: list[str] | None = None) -> int:
             args.parcial,
             args.saida,
             not args.sem_resolver,
+            args.data_lista,
         )
     if args.comando == "base-corretores" and args.acao == "relatorio":
         return relatorio_cli(args.tipo, args.tenant, args.saida)

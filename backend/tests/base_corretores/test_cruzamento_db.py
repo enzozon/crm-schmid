@@ -299,6 +299,77 @@ def test_lista_nova_vence_manual_sem_cadastro_e_audita(
         assert cruzar(conn, tenant, "mapfre", regs, True, "csv").contagem["manual_substituido"] == 0
 
 
+def _cruzar_em(owner_engine: Engine, tenant: uuid.UUID, status: str, em: datetime) -> Counter[str]:
+    with owner_engine.begin() as conn:
+        regs = [RegistroFonte("100", "ALFA X", ALFA, status, None)]
+        return cruzar(conn, tenant, "mapfre", regs, True, "csv", lista_em=em).contagem
+
+
+def test_lista_mais_velha_nao_rebaixa_verificacao_mais_nova(
+    owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    carregar(owner_engine, tenant)
+    dia = datetime(2026, 12, 10, 12, tzinfo=UTC)
+    assert vinculo(owner_engine, ALFA).verificado_em is None  # sem data: a lista grava
+    _cruzar_em(owner_engine, tenant, "Em processo", dia)
+    velha = _cruzar_em(owner_engine, tenant, "Cadastrado", dia - timedelta(days=150))
+    assert (velha["lista_mais_antiga"], velha["divergencia_status"]) == (1, 0)
+    v = vinculo(owner_engine, ALFA)
+    assert (v.status_verificado, v.verificado_em) == ("em_processo", dia)
+    assert itens(owner_engine, "divergencia_status") == []
+
+
+def test_lista_mais_nova_ou_da_mesma_data_atualiza(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    carregar(owner_engine, tenant)
+    dia = datetime(2026, 12, 10, 12, tzinfo=UTC)
+    _cruzar_em(owner_engine, tenant, "Em processo", dia)
+    igual = _cruzar_em(owner_engine, tenant, "Cadastrado", dia)
+    assert igual["lista_mais_antiga"] == 0
+    assert vinculo(owner_engine, ALFA).status_verificado == "cadastrado"
+    nova = _cruzar_em(owner_engine, tenant, "Em processo", dia + timedelta(days=1))
+    assert nova["lista_mais_antiga"] == 0
+    v = vinculo(owner_engine, ALFA)
+    assert (v.status_verificado, v.verificado_em) == ("em_processo", dia + timedelta(days=1))
+
+
+def test_nova_rodada_igual_nao_muda_nada(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    carregar(owner_engine, tenant)
+    dia = datetime(2026, 12, 10, 12, tzinfo=UTC)
+    _cruzar_em(owner_engine, tenant, "Cadastrado", dia)
+    antes = vinculo(owner_engine, ALFA)
+    c = _cruzar_em(owner_engine, tenant, "Cadastrado", dia)
+    assert c["lista_mais_antiga"] == 0 and c["divergencia_status"] == 0
+    depois = vinculo(owner_engine, ALFA)
+    assert (depois.status_verificado, depois.verificado_em) == (
+        antes.status_verificado,
+        antes.verificado_em,
+    )
+
+
+def test_cli_data_lista_vale_no_lugar_da_do_arquivo(
+    owner_engine: Engine,
+    tenant: uuid.UUID,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    carregar(owner_engine, tenant)
+    lista = tmp_path / "youse.csv"
+    lista.write_text(
+        f"codigo;nome;cnpj;status_no_portal\n100;ALFA X;{ALFA};Cadastrado\n", encoding="utf-8"
+    )
+    argv = ["base-corretores", "cruzar", "youse", str(lista), "--tenant", str(tenant)]
+    argv += ["--data-lista", "2026-07-01", "--saida", str(tmp_path / "cruz.xlsx")]
+    assert cli.main(argv) == 0
+    assert "data da lista: 2026-07-01 12:00 UTC" in capsys.readouterr().out
+    v = consultar(
+        owner_engine,
+        "SELECT v.verificado_em FROM vinculos_seguradora v JOIN corretores c"
+        " ON c.id = v.corretor_id WHERE c.documento = :d AND v.seguradora = 'youse'",
+        d=ALFA,
+    )[0]
+    assert v.verificado_em == datetime(2026, 7, 1, 12, tzinfo=UTC)
+
+
 @pytest.mark.parametrize("por_alias", [False, True])
 def test_d5_com_cnpj_deduzido_pelo_nome_so_vale_com_alias_aprovado(
     owner_engine: Engine, tenant: uuid.UUID, por_alias: bool
