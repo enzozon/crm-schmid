@@ -1012,10 +1012,15 @@ def cruzar_cli(
     if not url:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
         return 2
+    agora = datetime.now(UTC)
+    if data_lista and data_lista > agora.date():
+        print("--data-lista não pode ser futura.", file=sys.stderr)
+        return 2
     try:
         registros = ADAPTERS[seguradora](arquivo)
         lista_em = (
-            datetime.combine(data_lista, time(12), UTC)
+            # fim do dia: verificação da mesma data não é mais nova que a lista
+            min(datetime.combine(data_lista, time(23, 59, 59), UTC), agora)
             if data_lista
             else datetime.fromtimestamp(arquivo.stat().st_mtime, UTC)
         )

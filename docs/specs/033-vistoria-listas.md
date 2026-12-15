@@ -58,7 +58,8 @@ interesse e 6 não aprovadas (67 no total).
    é a do arquivo (ou a de `--data-lista AAAA-MM-DD`); o comando a mostra antes de gravar e é ela
    que fica como data da verificação. **Lista mais velha não sobrescreve:** vínculo (não manual)
    com `verificado_em` mais novo que a data da lista não muda e não gera divergência; entra na
-   contagem `lista_mais_antiga`. Data igual ou vínculo sem data: a lista grava; marcação sem data
+   contagem `lista_mais_antiga`; faltar na lista mais velha também não gera divergência.
+   `--data-lista` vale até o fim do dia informado e não aceita data futura. Data igual ou vínculo sem data: a lista grava; marcação sem data
    não é dada como mais antiga. A lista só vence com CNPJ dela própria ou alias aprovado: CNPJ
    deduzido pelo nome, ou corretora repetida na lista com status diferentes, vai para revisão. A troca vira item resolvido
    (`decisao_lote: D5`) na fila de revisão, com o antes e o depois, e linha em `auditoria_revisao`.

@@ -332,6 +332,21 @@ def test_lista_mais_nova_ou_da_mesma_data_atualiza(owner_engine: Engine, tenant:
     assert (v.status_verificado, v.verificado_em) == ("em_processo", dia + timedelta(days=1))
 
 
+@pytest.mark.parametrize("parcial", [False, True])
+def test_ausente_de_lista_mais_velha_nao_vira_divergencia(
+    owner_engine: Engine, tenant: uuid.UUID, parcial: bool
+) -> None:
+    carregar(owner_engine, tenant)
+    dia = datetime(2026, 12, 10, 12, tzinfo=UTC)
+    _cruzar_em(owner_engine, tenant, "Cadastrado", dia)
+    for em, ausentes in [(dia - timedelta(days=150), 0), (dia + timedelta(days=1), 1)]:
+        with owner_engine.begin() as conn:
+            c = cruzar(conn, tenant, "mapfre", [], parcial, "csv", lista_em=em).contagem
+        assert c["ausentes"] == ausentes
+        motivos = [p["motivo"] for p in itens(owner_engine, "divergencia_status")]
+        assert motivos == ["ausente_na_fonte"] * (ausentes if not parcial else 0)
+
+
 def test_nova_rodada_igual_nao_muda_nada(owner_engine: Engine, tenant: uuid.UUID) -> None:
     carregar(owner_engine, tenant)
     dia = datetime(2026, 12, 10, 12, tzinfo=UTC)
@@ -360,14 +375,37 @@ def test_cli_data_lista_vale_no_lugar_da_do_arquivo(
     argv = ["base-corretores", "cruzar", "youse", str(lista), "--tenant", str(tenant)]
     argv += ["--data-lista", "2026-07-01", "--saida", str(tmp_path / "cruz.xlsx")]
     assert cli.main(argv) == 0
-    assert "data da lista: 2026-07-01 12:00 UTC" in capsys.readouterr().out
+    assert "data da lista: 2026-07-01 23:59 UTC" in capsys.readouterr().out
     v = consultar(
         owner_engine,
         "SELECT v.verificado_em FROM vinculos_seguradora v JOIN corretores c"
         " ON c.id = v.corretor_id WHERE c.documento = :d AND v.seguradora = 'youse'",
         d=ALFA,
     )[0]
-    assert v.verificado_em == datetime(2026, 7, 1, 12, tzinfo=UTC)
+    assert v.verificado_em == datetime(2026, 7, 1, 23, 59, 59, tzinfo=UTC)
+
+
+def test_cli_data_lista_de_hoje_nao_passa_de_agora_e_futura_e_recusada(
+    owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    carregar(owner_engine, tenant)
+    lista = tmp_path / "youse.csv"
+    lista.write_text(
+        f"codigo;nome;cnpj;status_no_portal\n100;ALFA X;{ALFA};Cadastrado\n", encoding="utf-8"
+    )
+    argv = ["base-corretores", "cruzar", "youse", str(lista), "--tenant", str(tenant)]
+    argv += ["--saida", str(tmp_path / "cruz.xlsx"), "--data-lista"]
+    hoje = datetime.now(UTC).date()
+    assert cli.main([*argv, str(hoje + timedelta(days=2))]) == 2
+    assert "não pode ser futura" in capsys.readouterr().err
+    sql = (
+        "SELECT verificado_em FROM vinculos_seguradora"
+        " WHERE seguradora = 'youse' AND fonte <> 'planilha'"
+    )
+    assert consultar(owner_engine, sql) == []
+    assert cli.main([*argv, str(hoje)]) == 0
+    (v,) = consultar(owner_engine, sql)
+    assert v.verificado_em <= datetime.now(UTC)
 
 
 @pytest.mark.parametrize("por_alias", [False, True])

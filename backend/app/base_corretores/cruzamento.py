@@ -55,8 +55,8 @@ def cruzar(
     Chaves da contagem: registros, auto, pendente, nao_encontrada, codigo_ambiguo,
     match_nome (itens novos), divergencia_status (itens novos), manual_substituido (D5),
     lista_mais_antiga (vínculo com verificação mais nova que a lista: não mexe),
-    ausentes (cadastrado/filial na planilha e fora da fonte), conferir_no_portal (ausentes
-    quando parcial)."""
+    ausentes (cadastrado/filial na planilha, fora da fonte e sem verificação mais nova),
+    conferir_no_portal (ausentes quando parcial)."""
     carga = _Carga(conn, tenant, date.today())  # fixa app.tenant e usuários de sistema
     seg = seguradora  # chave do CLI == seguradoras.codigo
     nome = carga.sql("SELECT nome FROM seguradoras WHERE codigo = :s", s=seg).scalar_one_or_none()
@@ -321,8 +321,11 @@ def cruzar(
         "SELECT v.corretor_id, v.status_planilha FROM vinculos_seguradora v"
         " JOIN corretores c ON c.tenant_id = v.tenant_id AND c.id = v.corretor_id"
         " WHERE v.tenant_id = :t AND v.seguradora = :s AND c.anonimizado_em IS NULL"
-        " AND v.status_planilha IN ('cadastrado', 'filial')",
+        " AND v.status_planilha IN ('cadastrado', 'filial')"
+        # faltar numa lista mais velha que a verificação não prova nada
+        " AND (v.verificado_em IS NULL OR v.verificado_em <= :em)",
         s=seg,
+        em=lista_em,
     ).all()
     por_nome.update(
         carga.sql(
