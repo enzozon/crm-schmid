@@ -6,12 +6,16 @@
 # shellcheck source=comum.sh source-path=SCRIPTDIR
 . "$(dirname "$0")/comum.sh"
 
+inicio_backup=$(date +%s)
 batimento_backup() (
-  local codigo=$1 resultado=ok
-  ((codigo == 0)) || resultado=erro
+  local codigo=$1 resultado=ok motivo=()
+  ((codigo == 0)) || resultado=erro motivo=(--motivo backup_falhou)
   carrega_env_migracao
   cd "$RAIZ/current/backend"
   .venv/bin/python -m app.cli robo-bater backup "$resultado"
+  # histórico (spec 031): robô sem tela, rodada sem print
+  .venv/bin/python -m app.cli robo-rodada backup "$resultado" --iniciada "$inicio_backup" \
+    --resumo "backup diário: $resultado" "${motivo[@]}"
 )
 trap 'batimento_backup "$?" || info "batimento do backup indisponível"' EXIT
 

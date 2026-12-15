@@ -78,6 +78,8 @@ def test_orientacoes_tecnicas_distinguem_robos() -> None:
 def test_estado_e_limites(
     owner_engine: Engine, equipe: dict[str, Pessoa], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    with owner_engine.begin() as conn:  # robo_rodadas não tem tenant: não sai no TRUNCATE
+        conn.execute(text("DELETE FROM robo_rodadas"))
     gestor = interno(equipe["gestor"])
     assert all(c["estado"] == "sem_dados" for c in gestor.get("/robos").json())
     monkeypatch.setenv("EXCELSIOR_URL", "http://127.0.0.1:8001/index.html")
@@ -100,6 +102,9 @@ def test_estado_e_limites(
         timedelta(minutes=1)
     )
     assert cards["excelsior"]["proxima_execucao"] is None
+    # spec 031: ciclo vazio (fila sem nada) bate, mas não vira rodada no histórico
+    assert cards["excelsior"]["ultima_rodada"] is None
+    assert cards["excelsior"]["dias_sem_falha"] is None
     assert cards["canario"]["estado"] == cards["bradesco"]["estado"] == "parado"
     assert cards["backup"]["estado"] == "com_erro"
     assert cards["backup"]["taxa_7d"] is None

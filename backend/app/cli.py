@@ -48,7 +48,7 @@ import re
 import secrets
 import sys
 from collections.abc import Callable
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -1275,6 +1275,12 @@ def _passo(valor: str) -> str:
     return valor
 
 
+def _codigo_motivo(valor: str) -> str:
+    if not re.fullmatch(r"[a-z_.]{1,60}", valor):
+        raise argparse.ArgumentTypeError("motivo inválido")
+    return valor
+
+
 def baixar_documentos_legados_cli(limite: int, pausa: float, *, navegador: bool = False) -> int:
     url = get_settings().migration_database_url
     if not url:
@@ -1390,6 +1396,16 @@ def main(argv: list[str] | None = None) -> int:
     batimento.add_argument(
         "resultado", choices=["ok", "erro", *(c for c in CATALOGO if "." not in c)]
     )
+    rodada = comandos.add_parser("robo-rodada", help="registra uma rodada no histórico (spec 031)")
+    rodada.add_argument("robo", choices=["bradesco", "backup"])
+    rodada.add_argument("resultado", choices=["ok", "parcial", "erro"])
+    rodada.add_argument("--iniciada", required=True, type=int, help="início (epoch em segundos)")
+    rodada.add_argument("--resumo", required=True, help="contagens e passos, sem dado pessoal")
+    rodada.add_argument("--motivo", type=_codigo_motivo, help="código do motivo (sem ok)")
+    rodada.add_argument("--print", dest="prints", action="append", type=Path, default=[])
+    rodada.add_argument(
+        "--detalhe", action="append", default=[], metavar="CHAVE=N", help="contagem (repetível)"
+    )
     finalizar.add_argument("--resumo", required=True, type=Path)
     for nome, (_, _, ajuda) in ROTINAS.items():
         comandos.add_parser(nome, help=ajuda)
@@ -1487,6 +1503,31 @@ def main(argv: list[str] | None = None) -> int:
             timer = f"crm-{args.robo}-{args.etapa}" if args.etapa else f"crm-{args.robo}"
             proxima = proxima_do_timer(f"{timer}.timer")
             bater(engine, args.robo, args.resultado, proxima, args.etapa or "ciclo")
+        finally:
+            engine.dispose()
+        return 0
+    if args.comando == "robo-rodada":
+        from app.robos.historico import registrar_rodada
+
+        try:
+            detalhe = {c: int(v) for c, v in (d.split("=", 1) for d in args.detalhe)}
+        except ValueError:
+            rodada.error("--detalhe espera CHAVE=N")
+        url = get_settings().migration_database_url
+        if not url:
+            return 2
+        engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+        try:
+            registrar_rodada(
+                engine,
+                args.robo,
+                datetime.fromtimestamp(args.iniciada, UTC),
+                args.resultado,
+                args.resumo,
+                args.motivo,
+                detalhe,
+                args.prints,
+            )
         finally:
             engine.dispose()
         return 0

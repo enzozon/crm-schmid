@@ -42,7 +42,7 @@ from collections import Counter
 from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from datetime import time as hora_do_dia
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -59,6 +59,7 @@ from app.db import sqlalchemy_url
 from app.publico.documentos import EXTENSAO_DO_MIME, caminho_da_chave
 from app.robos import excelsior as base
 from app.robos import finalizar as fin
+from app.robos import historico
 from app.robos.catalogo import CATALOGO
 from app.robos.diagnostico import Falha
 from app.robos.mapfre import _gravar_privado, imagem_para_pdf, limpar_anexos, pasta_anexos
@@ -1529,6 +1530,7 @@ def preparar_um(
     execucao = base.reivindicar(engine, dono, LEASE_PREPARAR_SEGUNDOS, seguradora=SEGURADORA)
     if execucao is None:
         return None
+    inicio = datetime.now(UTC)
     snap, dados_sha256, status = base.snapshot(engine, execucao)
     previa: Previa | None = None
     detalhe = ""
@@ -1581,6 +1583,16 @@ def preparar_um(
         snap["config"]["versao"] if previa else None,
         prints,
         tempos,
+    )
+    historico.registrar_execucao(
+        engine,
+        SEGURADORA,
+        inicio,
+        "prévia",
+        situacao if ok else "lease_perdida",
+        motivo if ok else None,
+        execucao.id,
+        len(prints),
     )
     if not ok:
         log.warning("robô bradesco_cadastro %s: lease perdida, resultado descartado", execucao.id)
@@ -2255,7 +2267,10 @@ def main(argv: list[str] | None = None) -> int:
                     _, ok = verificar_canario(engine, verificar)
                     canario.registrar(ok, time.monotonic(), date.today())
                 preparado = preparar_um(engine, preencher)
+                inicio = datetime.now(UTC)
                 enviado = enviar_um(engine, enviar)
+                if enviado is not None:
+                    historico.registrar_execucao(engine, SEGURADORA, inicio, "envio", enviado)
                 agenda.rodar(engine, sondar, time.monotonic(), datetime.now(FUSO).date())
             except Exception as erro:  # noqa: BLE001 — banco ou rede fora: espera e tenta de novo
                 log.warning("robô bradesco_cadastro: volta do laço falhou (%s)",

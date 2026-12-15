@@ -149,7 +149,7 @@ def limpar_prints(agora: float | None = None) -> None:
             shutil.rmtree(pasta, ignore_errors=True)
 
 
-async def guardar_print(pg: Page) -> None:
+async def guardar_print(pg: Page, prefixo: str = "login") -> None:
     try:
         FALHAS.mkdir(mode=0o700, parents=True, exist_ok=True)
         FALHAS.chmod(0o700)
@@ -157,7 +157,7 @@ async def guardar_print(pg: Page) -> None:
         pasta = FALHAS / f"bradesco-{date.today().isoformat()}"
         pasta.mkdir(mode=0o700, exist_ok=True)
         await pg.screenshot(  # CPF/CNPJ preenchido pelo Chrome não vai para o disco
-            path=str(pasta / f"login-{time.strftime('%H%M%S')}.png"),
+            path=str(pasta / f"{prefixo}-{time.strftime('%H%M%S')}.png"),
             mask=[pg.locator("input")],
         )
     except Exception:  # o print só ajuda a entender; nunca derruba a coleta
@@ -731,8 +731,11 @@ def competencias_padrao(hoje: date) -> list[date]:
     return [anterior, hoje.replace(day=1)]
 
 
-async def _na_aba[T](p: Playwright, acao: Callable[[Page], Awaitable[T]]) -> T:
-    """Conecta de novo a cada tentativa: aba ou conexão fechada não contamina a próxima."""
+async def _na_aba[T](
+    p: Playwright, acao: Callable[[Page], Awaitable[T]], final: bool = False
+) -> T:
+    """Conecta de novo a cada tentativa: aba ou conexão fechada não contamina a próxima.
+    final: print da tela ao terminar (histórico da coleta, spec 031; inputs mascarados)."""
     garantir_chrome()
     navegador = await p.chromium.connect_over_cdp(CDP)
     cdp = await navegador.new_browser_cdp_session()
@@ -772,6 +775,9 @@ async def _na_aba[T](p: Playwright, acao: Callable[[Page], Awaitable[T]]) -> T:
             if not getattr(erro, "pagina_do_mapa", False):  # o mapa guarda a aba dele
                 await guardar_pagina(pg)
             raise
+        finally:
+            if final:
+                await guardar_print(pg, "final")
     finally:
         await fechar_abas(contexto, abas)
 
@@ -785,7 +791,9 @@ async def coletar(fontes: set[str], tentativas: dict[str, int]) -> dict[str, obj
         if "mapa" in fontes:
             try:
                 arquivos.append(
-                    await com_tentativas(lambda: _na_aba(p, mapa), "mapa", tentativas)
+                    await com_tentativas(
+                        lambda: _na_aba(p, mapa, final=True), "mapa", tentativas
+                    )
                 )
             except PrecisaLogin:
                 raise
@@ -802,7 +810,9 @@ async def coletar(fontes: set[str], tentativas: dict[str, int]) -> dict[str, obj
             async def pa(pg: Page) -> list[dict[str, str]]:
                 return await premio_aceito(pg, competencias)
 
-            arquivos += await com_tentativas(lambda: _na_aba(p, pa), "pa", tentativas)
+            arquivos += await com_tentativas(
+                lambda: _na_aba(p, pa, final=True), "pa", tentativas
+            )
     return {"situacao": "ok", "arquivos": arquivos, "erro": None, **aviso}
 
 

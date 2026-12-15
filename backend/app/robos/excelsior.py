@@ -43,6 +43,7 @@ import uuid
 from collections.abc import Callable, Iterable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -55,6 +56,7 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session
 
 from app.db import sqlalchemy_url
+from app.robos import historico
 from app.robos.diagnostico import Falha, diagnosticar_execucao, seletor_do_erro
 from app.robos.previa import (
     UrlRecusada,
@@ -1114,6 +1116,7 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
     execucao = reivindicar(engine, dono)
     if execucao is None:
         return None
+    inicio = datetime.now(UTC)
     snap, dados_sha256, status = snapshot(engine, execucao)
     previa: list[dict[str, Any]] | None = None
     marca = _EXECUCAO.set(execucao.id)
@@ -1154,6 +1157,16 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
         snap["config"]["versao"] if previa else None,
         prints,
         tempos,
+    )
+    historico.registrar_execucao(
+        engine,
+        "excelsior",
+        inicio,
+        "prévia",
+        situacao if ok else "lease_perdida",
+        motivo if ok else None,
+        execucao.id,
+        len(prints),
     )
     if not ok:
         log.warning("robô %s: lease perdida, resultado descartado", execucao.id)
@@ -1199,7 +1212,10 @@ def main(argv: list[str] | None = None) -> int:
                 ultima_batida = time.monotonic()
             canario_processado = canario.consumir_pedido(engine, verificar)
             preparado = processar_um(engine, preencher)
+            inicio = datetime.now(UTC)
             finalizado = finalizar.processar_um(engine, finalizador)
+            if finalizado is not None:
+                historico.registrar_execucao(engine, "excelsior", inicio, "envio", finalizado)
             if canario_processado or preparado is not None or finalizado is not None:
                 continue
             if args.uma_vez:

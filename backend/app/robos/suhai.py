@@ -37,7 +37,7 @@ import uuid
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any
 from urllib.parse import urlparse
 
@@ -51,6 +51,7 @@ from app.db import sqlalchemy_url
 from app.publico.documentos import EXTENSAO_DO_MIME, caminho_da_chave
 from app.robos import excelsior as base
 from app.robos import finalizar as fin
+from app.robos import historico
 from app.robos.catalogo import CATALOGO
 from app.robos.diagnostico import Falha
 from app.robos.mapfre import _gravar_privado, limpar_anexos, pasta_anexos
@@ -1071,6 +1072,7 @@ def preparar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = N
     execucao = base.reivindicar(engine, dono, LEASE_PREPARAR_SEGUNDOS, seguradora=SEGURADORA)
     if execucao is None:
         return None
+    inicio = datetime.now(UTC)
     snap, dados_sha256, status = base.snapshot(engine, execucao)
     previa: Previa | None = None
     detalhe = ""
@@ -1125,6 +1127,16 @@ def preparar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = N
         snap["config"]["versao"] if previa else None,
         prints,
         tempos,
+    )
+    historico.registrar_execucao(
+        engine,
+        SEGURADORA,
+        inicio,
+        "prévia",
+        situacao if ok else "lease_perdida",
+        motivo if ok else None,
+        execucao.id,
+        len(prints),
     )
     if not ok:
         log.warning("robô suhai %s: lease perdida, resultado descartado", execucao.id)
@@ -1557,7 +1569,10 @@ def main(argv: list[str] | None = None) -> int:
                     _, ok = verificar_canario(engine, verificar)
                     canario.registrar(ok, time.monotonic(), date.today())
                 preparado = preparar_um(engine, preencher)
+                inicio = datetime.now(UTC)
                 enviado = enviar_um(engine, enviar)
+                if enviado is not None:
+                    historico.registrar_execucao(engine, SEGURADORA, inicio, "envio", enviado)
             except Exception as erro:  # noqa: BLE001 — banco ou rede fora: espera e tenta de novo
                 log.warning("robô suhai: volta do laço falhou (%s)", type(erro).__name__)
                 if args.uma_vez:

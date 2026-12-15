@@ -4446,6 +4446,162 @@
         }
       }
     },
+    "/robos/motivos": {
+      "get": {
+        "tags": [
+          "robos"
+        ],
+        "summary": "Motivos",
+        "operationId": "motivos_robos_motivos_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/MotivoInfo"
+                  },
+                  "type": "object",
+                  "title": "Response Motivos Robos Motivos Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/robos/{robo}/rodadas": {
+      "get": {
+        "tags": [
+          "robos"
+        ],
+        "summary": "Rodadas",
+        "description": "Spec 031: as 3 \u00faltimas rodadas, a mais nova primeiro; o administrativo n\u00e3o v\u00ea prints.",
+        "operationId": "rodadas_robos__robo__rodadas_get",
+        "parameters": [
+          {
+            "name": "robo",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Robo"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Rodada"
+                  },
+                  "title": "Response Rodadas Robos  Robo  Rodadas Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/robos/{robo}/rodadas/{id}/prints/{n}": {
+      "get": {
+        "tags": [
+          "robos"
+        ],
+        "summary": "Print Da Rodada",
+        "description": "Spec 031: o n-\u00e9simo print da rodada; s\u00f3 o gestor.",
+        "operationId": "print_da_rodada_robos__robo__rodadas__id__prints__n__get",
+        "parameters": [
+          {
+            "name": "robo",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Robo"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          },
+          {
+            "name": "n",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 5,
+              "minimum": 1,
+              "title": "N"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "image/png": {}
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/portal/termo": {
       "get": {
         "tags": [
@@ -11604,6 +11760,27 @@
           "pedido_pendente": {
             "type": "boolean",
             "title": "Pedido Pendente"
+          },
+          "dias_sem_falha": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dias Sem Falha"
+          },
+          "ultima_rodada": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UltimaRodada"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -11617,7 +11794,9 @@
           "taxa_30d",
           "ultimo_erro",
           "acionavel",
-          "pedido_pendente"
+          "pedido_pendente",
+          "dias_sem_falha",
+          "ultima_rodada"
         ],
         "title": "Cartao"
       },
@@ -20692,6 +20871,29 @@
         ],
         "title": "MixProdutoItem"
       },
+      "MotivoInfo": {
+        "properties": {
+          "titulo": {
+            "type": "string",
+            "title": "Titulo"
+          },
+          "explicacao": {
+            "type": "string",
+            "title": "Explicacao"
+          },
+          "acao": {
+            "type": "string",
+            "title": "Acao"
+          }
+        },
+        "type": "object",
+        "required": [
+          "titulo",
+          "explicacao",
+          "acao"
+        ],
+        "title": "MotivoInfo"
+      },
       "NaoVinculadoItem": {
         "properties": {
           "chave_origem": {
@@ -24241,6 +24443,100 @@
         ],
         "title": "RoboRecusado"
       },
+      "Rodada": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "robo": {
+            "type": "string",
+            "enum": [
+              "excelsior",
+              "canario",
+              "bradesco",
+              "backup",
+              "mapfre",
+              "suhai",
+              "bradesco_cadastro"
+            ],
+            "title": "Robo"
+          },
+          "iniciada_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Iniciada Em"
+          },
+          "terminada_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Terminada Em"
+          },
+          "duracao_s": {
+            "type": "number",
+            "title": "Duracao S"
+          },
+          "resultado": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "parcial",
+              "erro"
+            ],
+            "title": "Resultado"
+          },
+          "resumo": {
+            "type": "string",
+            "title": "Resumo"
+          },
+          "motivo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo"
+          },
+          "motivo_info": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MotivoInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "detalhe": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Detalhe"
+          },
+          "prints": {
+            "type": "integer",
+            "title": "Prints"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "robo",
+          "iniciada_em",
+          "terminada_em",
+          "duracao_s",
+          "resultado",
+          "resumo",
+          "motivo",
+          "motivo_info",
+          "detalhe",
+          "prints"
+        ],
+        "title": "Rodada"
+      },
       "SalvarConfig": {
         "properties": {
           "valores_fixos": {
@@ -25674,6 +25970,30 @@
           "expira_em"
         ],
         "title": "TrocaOut"
+      },
+      "UltimaRodada": {
+        "properties": {
+          "resultado": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "parcial",
+              "erro"
+            ],
+            "title": "Resultado"
+          },
+          "terminada_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Terminada Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "resultado",
+          "terminada_em"
+        ],
+        "title": "UltimaRodada"
       },
       "UltimoErro": {
         "properties": {
