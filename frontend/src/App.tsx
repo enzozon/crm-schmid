@@ -34,6 +34,7 @@ import { ProducaoNaoVinculadosPage } from './pages/producao/ProducaoNaoVinculado
 import { ProducaoRamosInternosPage } from './pages/producao/ProducaoRamosInternosPage';
 import { ProducaoVisaoGeralPage } from './pages/producao/ProducaoVisaoGeralPage';
 import { UsersPage } from './pages/UsersPage';
+import { RoboDetalhePage } from './pages/robos/RoboDetalhePage';
 import { RobosPage } from './pages/robos/RobosPage';
 import { RouterProvider, useRouter } from './router';
 
@@ -41,6 +42,7 @@ const CORRETOR_DETALHE_RE = /^\/corretores\/([^/]+)\/?$/;
 const BASE_CORRETOR_EDITAR_RE = /^\/base-corretores\/([^/]+)\/editar\/?$/;
 const CADASTRO_PEDIDO_RE = /^\/cadastros\/pedidos\/([^/]+)\/?$/;
 const PRODUCAO_FICHA_RE = /^\/producao\/corretoras\/([^/]+)\/?$/;
+const ROBO_DETALHE_RE = /^\/robos\/([^/]+)\/?$/;
 
 function Redirect({ to, from }: { to: string; from?: string }) {
   const { navigate } = useRouter();
@@ -110,6 +112,16 @@ function AppRoutes() {
   if (alertasPath === '/alertas/limiares') return <AlertasLimiaresPage />;
 
   if (alertasPath === '/robos') return <RobosPage />;
+  const roboDetalheMatch = ROBO_DETALHE_RE.exec(location.pathname);
+  if (roboDetalheMatch?.[1]) {
+    let decodedRobo = roboDetalheMatch[1];
+    try {
+      decodedRobo = decodeURIComponent(roboDetalheMatch[1]);
+    } catch {
+      // mantém o segmento bruto caso tenha escape inválido
+    }
+    return <RoboDetalhePage key={decodedRobo} robo={decodedRobo} />;
+  }
   if (alertasPath === '/ponto') return <PontoPage />;
   if (alertasPath === '/metas/configuracao') return <MetasConfigPage />;
   if (alertasPath === '/metas') return <MetasPage key="minhas" visao="minhas" />;
