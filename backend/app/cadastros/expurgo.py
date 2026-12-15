@@ -69,7 +69,11 @@ def expurgar_tudo(engine: Engine, agora: float | None = None) -> tuple[int, int,
     limpar_prints(agora)
     # histórico dos robôs (spec 031): pasta sem linha no banco; a idade protege a rodada que
     # está sendo gravada (copia antes de inserir)
-    with Session(engine) as session:
+    with Session(engine) as session, session.begin():
+        # teto de 30 dias também para robô parado (a poda da função só roda em rodada nova)
+        session.execute(
+            text("DELETE FROM robo_rodadas WHERE terminada_em < now() - interval '30 days'")
+        )
         rodadas = {str(i) for i in session.execute(text("SELECT id FROM robo_rodadas")).scalars()}
     for pasta in raiz_estado().glob("robo-historico/*/*"):
         try:  # a poda de outra rodada pode apagar a pasta entre o glob e o stat

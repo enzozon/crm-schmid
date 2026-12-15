@@ -235,6 +235,16 @@ def test_expurgo_de_pastas(owner_engine: Engine, png: Path) -> None:
     assert (pasta_rodada("suhai", viva) / "1.png").is_file()
 
 
+def test_expurgo_apaga_rodada_de_robo_parado(owner_engine: Engine) -> None:
+    antiga = datetime.now(UTC) - timedelta(days=31)
+    assert registrar_rodada(owner_engine, "backup", antiga, "ok", "x")
+    with owner_engine.begin() as conn:  # robô parado: nenhuma rodada nova dispara a poda
+        conn.execute(text("UPDATE robo_rodadas SET terminada_em = :t"), {"t": antiga})
+    expurgar_tudo(owner_engine)
+    with owner_engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM robo_rodadas")).scalar_one() == 0
+
+
 class PaginaFalsa:
     mascara: object = None
 
