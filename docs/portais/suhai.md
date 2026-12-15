@@ -15,5 +15,5 @@ Levantado em 2026-12-01 (sem dados reais neste documento).
 
 Com a lista de corretores aberta no Chrome dedicado, rode
 `crm listas suhai --tenant <nome-ou-uuid> [--dry-run]`. A coleta compara a quantidade obtida
-com o total exibido na tela. Só os campos `codigo;nome;cnpj;status_no_portal` saem da
+com o total exibido na tela, que no filtro padrão conta só pessoa jurídica. Só os campos `codigo;nome;cnpj;status_no_portal` saem da
 página e vão para o CSV. CPF não vai para o CSV.

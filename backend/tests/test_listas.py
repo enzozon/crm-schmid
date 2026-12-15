@@ -69,15 +69,27 @@ def test_ezze_le_resposta_inteira(pagina: MagicMock) -> None:
     assert [linha[3] for linha in linhas] == ["Ativo", "Inativo"]
 
 
-def test_suhai_confere_total_e_projeta_campos(pagina: MagicMock) -> None:
-    pagina.get_by_text.return_value.first.inner_text.return_value = "Total de Registros: 2"
-    pagina.evaluate.return_value = {"linhas": [["1", "Corretora A", "", 1]]}
+@pytest.mark.parametrize("tela", [1, 2])
+def test_suhai_confere_total_e_projeta_campos(pagina: MagicMock, tela: int) -> None:
+    """A tela pode contar só pessoa jurídica (filtro padrão) ou todas."""
+    pagina.get_by_text.return_value.first.inner_text.return_value = f"Total de Registros: {tela}"
+    pagina.evaluate.return_value = {
+        "linhas": [["1", "Corretora A", "", 1], ["2", "Pessoa Exemplo", "", 1]],
+        "juridicas": 1,
+    }
     linhas, total = listas.ler_suhai(pagina)
-    assert linhas == [("1", "Corretora A", "", "Ativo")]
+    assert [linha[3] for linha in linhas] == ["Ativo", "Ativo"]
     assert total == 2
     js = pagina.evaluate.call_args.args[0]
     assert "cd_TipoPessoa" in js
     assert "ClientSecret" not in js and "Banco" not in js
+
+
+def test_suhai_rejeita_total_diferente(pagina: MagicMock) -> None:
+    pagina.get_by_text.return_value.first.inner_text.return_value = "Total de Registros: 3"
+    pagina.evaluate.return_value = {"linhas": [["1", "Corretora A", "", 1]], "juridicas": 1}
+    with pytest.raises(listas.FalhaLista, match="total_incompleto"):
+        listas.ler_suhai(pagina)
 
 
 @pytest.mark.parametrize("rotulo", ["Total de corretoras: 2", "2 corretoras", "1–1 de 2"])

@@ -164,6 +164,7 @@ _SUHAI_LISTAR = """async () => {
     const inj = angular.element(el).injector() || angular.element(document.body).injector();
     const http = inj.get('$http');
     const linhas = [];
+    let juridicas = 0;
     for (const tipo of ['J', 'F']) {
         const ids = new Set();
         for (let pagina = 1; pagina <= 100; pagina++) {
@@ -196,8 +197,9 @@ _SUHAI_LISTAR = """async () => {
             if (!novos) break;
             if (pagina === 100) return {erro: 'paginacao_incompleta'};
         }
+        if (tipo === 'J') juridicas = linhas.length;
     }
-    return {linhas};
+    return {linhas, juridicas};
 }"""
 
 
@@ -212,7 +214,10 @@ def ler_suhai(pagina: Page) -> Coleta:
         _linha(codigo, nome, doc, "Ativo" if str(status) == "1" else str(status))
         for codigo, nome, doc, status in dados["linhas"]
     ]
-    return linhas, total
+    # a tela abre filtrada em pessoa jurídica: o total dela não conta as físicas
+    if total not in (dados["juridicas"], len(linhas)):
+        raise FalhaLista("total_incompleto")
+    return linhas, len(linhas)
 
 
 _JUSTOS_TABELA = r"""() => {
