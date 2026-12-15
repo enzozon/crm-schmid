@@ -1,5 +1,8 @@
 """Planilha consolidada de vínculos (AXA/Excelsior/Pottencial, Q30): uma aba, uma linha por
-corretora x seguradora. Colunas achadas pelo nome do cabeçalho, que pode se repetir no meio."""
+corretora x seguradora. Colunas achadas pelo nome do cabeçalho, que pode se repetir no meio.
+
+A Pottencial também manda o formato "Export": `Assessoria` e duas colunas `Corretora`
+(nome e CNPJ), sem coluna Seguradora."""
 
 import hashlib
 from pathlib import Path
@@ -38,7 +41,11 @@ def ler(
         for n, cels in enumerate(wb.worksheets[0].iter_rows(values_only=True), start=1):
             textos = [_txt(c) for c in cels]
             if pos is None:
-                if "Corretora" in textos and "CPF/CNPJ" in textos:
+                export = seguradora == "pottencial" and "Assessoria" in textos
+                if export and textos.count("Corretora") == 2:
+                    nome_i = textos.index("Corretora")
+                    pos = {"Corretora": nome_i, "CPF/CNPJ": textos.index("Corretora", nome_i + 1)}
+                elif "Corretora" in textos and "CPF/CNPJ" in textos:
                     pos = {c: textos.index(c) for c in _COLUNAS if c in textos}
                     for obrigatoria in _OBRIGATORIAS:
                         if obrigatoria not in pos:
@@ -48,7 +55,7 @@ def ler(
             nome = cols["Corretora"]
             if not nome or nome == "Corretora":  # linha em branco ou cabeçalho repetido
                 continue
-            nome_seg = cols["Seguradora"]
+            nome_seg = cols.get("Seguradora", seguradora)  # Export não tem a coluna
             if not nome_seg:
                 continue
             alvo = _SEGURADORAS.get(nome_seg.lower())
