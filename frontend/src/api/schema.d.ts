@@ -1180,6 +1180,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/robos/motivos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Motivos */
+        get: operations["motivos_robos_motivos_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/robos/{robo}/rodadas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Rodadas
+         * @description Spec 031: as 3 últimas rodadas, a mais nova primeiro; o administrativo não vê prints.
+         */
+        get: operations["rodadas_robos__robo__rodadas_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/robos/{robo}/rodadas/{id}/prints/{n}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Print Da Rodada
+         * @description Spec 031: o n-ésimo print da rodada; só o gestor.
+         */
+        get: operations["print_da_rodada_robos__robo__rodadas__id__prints__n__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/portal/termo": {
         parameters: {
             query?: never;
@@ -3197,6 +3254,9 @@ export interface components {
             acionavel: boolean;
             /** Pedido Pendente */
             pedido_pendente: boolean;
+            /** Dias Sem Falha */
+            dias_sem_falha: number | null;
+            ultima_rodada: components["schemas"]["UltimaRodada"] | null;
         };
         /** CelulaAcompanhamento */
         CelulaAcompanhamento: {
@@ -5993,6 +6053,15 @@ export interface components {
             /** Fonte */
             fonte: ("mapa_pdf" | "bi_xlsx" | "premio_aceito_xls" | "api_bradesco") | null;
         };
+        /** MotivoInfo */
+        MotivoInfo: {
+            /** Titulo */
+            titulo: string;
+            /** Explicacao */
+            explicacao: string;
+            /** Acao */
+            acao: string;
+        };
         /** NaoVinculadoItem */
         NaoVinculadoItem: {
             /** Chave Origem */
@@ -7144,6 +7213,47 @@ export interface components {
              */
             detail: "robo_indisponivel" | "status_invalido" | "sem_aceite" | "ja_na_fila";
         };
+        /** Rodada */
+        Rodada: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Robo
+             * @enum {string}
+             */
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro";
+            /**
+             * Iniciada Em
+             * Format: date-time
+             */
+            iniciada_em: string;
+            /**
+             * Terminada Em
+             * Format: date-time
+             */
+            terminada_em: string;
+            /** Duracao S */
+            duracao_s: number;
+            /**
+             * Resultado
+             * @enum {string}
+             */
+            resultado: "ok" | "parcial" | "erro";
+            /** Resumo */
+            resumo: string;
+            /** Motivo */
+            motivo: string | null;
+            motivo_info: components["schemas"]["MotivoInfo"] | null;
+            /** Detalhe */
+            detalhe: {
+                [key: string]: unknown;
+            };
+            /** Prints */
+            prints: number;
+        };
         /** SalvarConfig */
         SalvarConfig: {
             /** Valores Fixos */
@@ -7671,6 +7781,19 @@ export interface components {
              * Format: date-time
              */
             expira_em: string;
+        };
+        /** UltimaRodada */
+        UltimaRodada: {
+            /**
+             * Resultado
+             * @enum {string}
+             */
+            resultado: "ok" | "parcial" | "erro";
+            /**
+             * Terminada Em
+             * Format: date-time
+             */
+            terminada_em: string;
         };
         /** UltimoErro */
         UltimoErro: {
@@ -11615,6 +11738,148 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                id: string;
+                n: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": unknown;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    motivos_robos_motivos_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: components["schemas"]["MotivoInfo"];
+                    };
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    rodadas_robos__robo__rodadas_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                robo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rodada"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    print_da_rodada_robos__robo__rodadas__id__prints__n__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                robo: string;
                 id: string;
                 n: number;
             };
