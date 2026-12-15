@@ -2,6 +2,7 @@
 
 import ast
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -402,6 +403,171 @@ def test_previa_hash_expiracao_e_semana(
         )
     assert gestor.get(fila).json()[0]["situacao"] == "esperando"
     assert gestor.post("/robos/excelsior/disparar").json()["disparados"] == 1
+
+
+def _preparo(owner_engine: Engine, par: str, situacao: str, motivo: str | None = None) -> str:
+    """Uma execução 'preparar' já terminada; a prévia pronta vale e tem os dados atuais."""
+    with owner_engine.begin() as conn:
+        return str(
+            conn.execute(
+                text("""
+                INSERT INTO robo_execucoes (tenant_id,par_id,situacao,motivo,concluido_em,previa,
+                    dados_sha256,previa_sha256,config_versao,expira_em)
+                SELECT tenant_id,id,CAST(:s AS text),:m,now(),p.previa,
+                    CASE WHEN p.previa IS NOT NULL THEN robo_dados_sha256(tenant_id,id) END,
+                    CASE WHEN p.previa IS NOT NULL THEN sha256('previa') END,
+                    CASE WHEN p.previa IS NOT NULL THEN 1 END,
+                    CASE WHEN p.previa IS NOT NULL THEN now()+interval '1 hour' END
+                FROM pedido_seguradoras,
+                    (SELECT CASE WHEN :s='previa_pronta' THEN '[]'::jsonb END AS previa) p
+                WHERE id=:par RETURNING id
+            """),
+                {"par": par, "s": situacao, "m": motivo},
+            ).scalar_one()
+        )
+
+
+def _envio(owner_engine: Engine, previa: str, situacao: str) -> None:
+    """Uma execução 'finalizar' terminada depois do clique, sem reconciliação."""
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("""
+            INSERT INTO robo_execucoes (tenant_id,par_id,etapa,situacao,motivo,concluido_em,
+                previa_execucao_id,aprovada_por,aprovada_em,aprovada_hash,intencao_clique_em)
+            SELECT tenant_id,par_id,'finalizar',:s,'timeout',now(),id,
+                (SELECT u.id FROM usuarios u WHERE u.tenant_id=e.tenant_id LIMIT 1),now(),
+                previa_sha256,now()
+            FROM robo_execucoes e WHERE id=:previa
+        """),
+            {"previa": previa, "s": situacao},
+        )
+
+
+def test_so_a_ultima_preparacao_do_par_vale(
+    par: str, equipe: dict[str, Pessoa], owner_engine: Engine
+) -> None:
+    gestor = interno(equipe["gestor"])
+
+    def item() -> tuple[str, str | None, str | None]:
+        (i,) = gestor.get("/robos/excelsior/fila").json()
+        return i["situacao"], i["preparo_situacao"], i["preparo_motivo"]
+
+    assert item() == ("esperando", None, None)
+    _preparo(owner_engine, par, "previa_pronta")
+    assert item() == ("previa_pronta", "previa_pronta", None)
+    # a prévia antiga ainda não expirou, mas a tentativa mais nova falhou
+    _preparo(owner_engine, par, "ja_cadastrado", "ja_cadastrado")
+    assert item() == ("esperando", "ja_cadastrado", "ja_cadastrado")
+    _preparo(owner_engine, par, "previa_pronta")
+    _preparo(owner_engine, par, "revisao_manual", "banco_nao_encontrado")
+    assert item() == ("esperando", "revisao_manual", "banco_nao_encontrado")
+    assert gestor.get("/robos/semana").json()["preparados"] == 1
+    assert gestor.post("/robos/excelsior/disparar").json()["disparados"] == 1
+    # enquanto a nova roda, o desfecho antigo não é o da última preparação
+    assert item() == ("na_fila", "pendente", None)
+
+
+@pytest.mark.parametrize("desfecho", ["envio_indeterminado", "abortada"])
+def test_envio_sem_reconciliacao_bloqueia_o_par(
+    desfecho: str, par: str, equipe: dict[str, Pessoa], owner_engine: Engine
+) -> None:
+    gestor = interno(equipe["gestor"])
+    previa = _preparo(owner_engine, par, "previa_pronta")
+    _envio(owner_engine, previa, desfecho)
+    (item,) = gestor.get("/robos/excelsior/fila").json()
+    assert (item["situacao"], item["motivo"]) == ("bloqueado", "envio_sem_reconciliacao")
+    cartoes = {c["robo"]: c for c in gestor.get("/robos").json()}
+    assert cartoes["excelsior"]["esperando"] == 0
+    assert gestor.get("/robos/semana").json()["esperando"] == 0
+    assert gestor.post("/robos/excelsior/disparar").json() == {
+        "disparados": 0,
+        "ignorados": [{"par_id": par, "motivo": "envio_sem_reconciliacao"}],
+    }
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE robo_execucoes SET reconciliada_em=now(), reconciliada_por=aprovada_por"
+                " WHERE etapa='finalizar'"
+            )
+        )
+    assert gestor.get("/robos/excelsior/fila").json()[0]["situacao"] == "previa_pronta"
+
+
+def _tres_pares(portal: TestClient, owner_engine: Engine) -> list[str]:
+    """Pares da Excelsior prontos para envio; os mais antigos na fila têm o maior id."""
+    for i in range(3):
+        dados = pedido(cnpj=cnpj_ficticio(f"1234567800{i:02d}"), seguradoras=("excelsior",))
+        assert portal.post("/publico/pedidos", json=dados).status_code == 201
+    with owner_engine.begin() as conn:
+        ids = conn.execute(text("SELECT id::text FROM pedido_seguradoras ORDER BY id")).scalars()
+        pares = list(ids)
+        for horas, par_id in enumerate(pares):
+            conn.execute(
+                text(
+                    "UPDATE pedido_seguradoras SET status='pronto_para_envio',"
+                    " atualizado_em=now()-:h*interval '1 hour' WHERE id=:p"
+                ),
+                {"h": horas, "p": par_id},
+            )
+    return pares
+
+
+def test_lote_trava_os_pares_na_ordem_do_conciliar_base(
+    equipe: dict[str, Pessoa], portal: TestClient, owner_engine: Engine
+) -> None:
+    pares = _tres_pares(portal, owner_engine)
+    gestor = interno(equipe["gestor"])
+    fila = [i["par_id"] for i in gestor.get("/robos/excelsior/fila").json()]
+    assert fila == pares[::-1]  # a tela segue do mais antigo para o mais novo
+    with ThreadPoolExecutor(1) as pool, owner_engine.connect() as conn:
+        with conn.begin():  # como o conciliar-base: do menor id para o maior
+            travar = text("SELECT id FROM pedido_seguradoras WHERE id=:p FOR UPDATE NOWAIT")
+            conn.execute(travar, {"p": pares[0]})
+            lote = pool.submit(gestor.post, "/robos/excelsior/disparar")
+            esperando = text(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database()"
+                " AND pg_backend_pid() = ANY (pg_blocking_pids(pid))"
+            )
+            fim = time.monotonic() + 10
+            while not conn.scalar(esperando):
+                assert time.monotonic() < fim, "o lote não chegou à trava"
+                conn.execute(text("SELECT pg_stat_clear_snapshot(), pg_sleep(0.02)"))
+            for par_id in pares[1:]:
+                conn.execute(travar, {"p": par_id})
+        assert lote.result(timeout=10).json() == {"disparados": 3, "ignorados": []}
+
+
+def test_fila_le_cada_par_uma_vez(
+    equipe: dict[str, Pessoa], portal: TestClient, owner_engine: Engine
+) -> None:
+    pares = _tres_pares(portal, owner_engine)
+    for par_id in pares:
+        _preparo(owner_engine, par_id, "previa_pronta")
+    with owner_engine.connect() as conn, conn.begin() as tx:
+        indices = conn.execute(
+            text(
+                "SELECT indexdef FROM pg_indexes WHERE schemaname='public'"
+                " AND tablename IN ('pedido_aceites','pedido_documentos')"
+            )
+        ).scalars()
+        assert sum(i.endswith("btree (tenant_id, pedido_id)") for i in indices) == 2
+        # conta as leituras trocando robo_snapshot só dentro desta transação
+        conn.execute(text("CREATE SEQUENCE public.leituras"))
+        conn.execute(text("ALTER FUNCTION robo_snapshot(uuid,uuid) RENAME TO robo_snapshot_real"))
+        conn.execute(
+            text("""
+            CREATE FUNCTION public.robo_snapshot(p_tenant uuid, p_par uuid) RETURNS jsonb
+            LANGUAGE plpgsql STABLE AS $$ BEGIN
+                PERFORM nextval('public.leituras');
+                RETURN public.robo_snapshot_real(p_tenant, p_par);
+            END $$
+        """)
+        )
+        entrar(conn, equipe["gestor"])
+        fila = conn.execute(text("SELECT situacao FROM robos_fila(NULL)")).scalars().all()
+        assert fila == ["previa_pronta"] * 3
+        assert conn.scalar(text("SELECT last_value FROM public.leituras")) == 3
+        tx.rollback()
 
 
 def test_permissoes_v3(equipe: dict[str, Pessoa]) -> None:

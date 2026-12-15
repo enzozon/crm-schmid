@@ -27,6 +27,9 @@ class ItemFila(BaseModel):
     desde: datetime
     situacao: Literal["esperando", "na_fila", "rodando", "previa_pronta", "bloqueado"]
     motivo: str | None
+    # desfecho da última preparação do par; null se ele nunca foi preparado
+    preparo_situacao: str | None
+    preparo_motivo: str | None
 
 
 class Ignorado(BaseModel):
@@ -69,11 +72,16 @@ def preparar_lote(db: Session, seguradora: str) -> Disparo:
         {"seguradora": seguradora},
     )
     resultado = Disparo(disparados=0, ignorados=[])
-    for item in itens(db, seguradora):
+    # mesma ordem de trava do conciliar-base (par.id); na ordem da tela os dois se travariam
+    for item in sorted(itens(db, seguradora), key=lambda i: i.par_id):
         if item.situacao == "previa_pronta":
             continue
         if item.situacao in ("na_fila", "rodando"):
             resultado.ignorados.append(Ignorado(par_id=item.par_id, motivo="ja_na_fila"))
+            continue
+        # cadastro_disparar_robo não confere o envio sem reconciliação
+        if item.motivo == "envio_sem_reconciliacao":
+            resultado.ignorados.append(Ignorado(par_id=item.par_id, motivo=item.motivo))
             continue
         try:
             with db.begin_nested():

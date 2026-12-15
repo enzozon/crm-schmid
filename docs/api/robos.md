@@ -16,9 +16,9 @@ Gestor e administrativo consultam a orientação para um erro de execução, can
 
 Usuários internos autenticados consultam o dicionário de códigos com robô, tipo, título, descrição e orientação de correção. As chaves `excelsior.seletor` e `excelsior.timeout` distinguem as orientações da Excelsior das entradas históricas do Bradesco. Os eventos continuam usando os códigos `seletor` e `timeout`. O código `site_fora` indica falha de rede ou resposta HTTP 5xx da Excelsior.
 
-### POST /robos/{robo}/pedidos
+### POST /robos/{robo}/disparar
 
-O gestor pode pedir um canário ou uma coleta Bradesco. A resposta 202 contém o identificador e a situação. Um segundo pedido ativo recebe 409. Um robô sem acionamento manual recebe 404 e um canário sem configuração da Excelsior recebe 423. O canário expira após 15 minutos de espera.
+Nos robôs de seguradora (`excelsior`, `suhai`, `bradesco_cadastro`, `mapfre`), gestor e administrativo põem na fila de preparo todos os pedidos que esperam; nada é enviado à seguradora. Nas rotinas, só o gestor pede um canário ou uma coleta Bradesco. A resposta 202 traz `disparados` e `ignorados`, com o par e o motivo de cada recusa (`sem_aceite`, `envio_sem_reconciliacao`, `ja_na_fila`). Robô desconhecido recebe 404. O backup, que não é disparável, e uma rotina com pedido ativo recebem 409. Um canário sem configuração da Excelsior recebe 423. O canário expira após 15 minutos de espera.
 
 ### GET /robos/execucoes/{id}/prints/{n}
 

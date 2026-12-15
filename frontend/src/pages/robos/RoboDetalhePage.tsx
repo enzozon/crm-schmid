@@ -28,6 +28,7 @@ import { AcessoRestrito } from './RobosPage';
 import {
   contar,
   ehRobo,
+  falhaPreparo,
   formatarDuracao,
   fraseRodada,
   FUNCAO,
@@ -276,6 +277,12 @@ function ItemHistorico({ rodada, motivos }: { rodada: Rodada; motivos: Motivos }
   );
 }
 
+function porQue(item: ItemFila, robo: NomeRobo, catalogo: Catalogo): string {
+  if (item.motivo) return ` · Motivo: ${motivoFila(item.motivo, robo, catalogo)}`;
+  const falha = falhaPreparo(item, robo, catalogo);
+  return falha ? ` · Última tentativa: ${falha}` : '';
+}
+
 function PedidosDoRobo({
   robo,
   fila,
@@ -321,7 +328,7 @@ function PedidosDoRobo({
                 </strong>
                 <p className="robo-sub">
                   Desde {quando(item.desde).toLowerCase()}
-                  {item.motivo ? ` · Motivo: ${motivoFila(item.motivo, robo, catalogo)}` : ''}
+                  {porQue(item, robo, catalogo)}
                 </p>
               </div>
               <Link

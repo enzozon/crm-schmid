@@ -218,17 +218,51 @@ describe('Robôs (/robos)', () => {
     expect(within(suhai).getByText('Pronto')).toBeInTheDocument();
   });
 
-  it('rodada nova com falha depois do disparo vira "Precisa de você"', async () => {
-    api.rodadas.suhai = [rodada({ id: 'velha', resultado: 'erro' })];
+  it('rotina: rodada nova com falha depois do disparo vira "Precisa de você"', async () => {
+    api.rodadas.canario = [rodada({ id: 'velha', resultado: 'erro' })];
     api.disparar = () => {
-      api.rodadas.suhai = [rodada({ id: 'nova', resultado: 'parcial' }), ...(api.rodadas.suhai ?? [])];
+      api.rodadas.canario = [rodada({ id: 'nova', resultado: 'parcial' }), ...(api.rodadas.canario ?? [])];
+      return json({ disparados: 1, ignorados: [] }, 202);
+    };
+    api.montar('gestor');
+    const canario = await linha('Teste diário');
+    expect(within(canario).getByText('Em dia')).toBeInTheDocument();
+    fireEvent.click(within(canario).getByRole('button'));
+    expect(await within(canario).findByText('A rodada do disparo terminou com problema.')).toBeInTheDocument();
+  });
+
+  it('falha do lote que já saiu das 3 últimas rodadas não vira "Pronto"', async () => {
+    api.disparar = () => {
+      api.rodadas.suhai = ['r-5', 'r-4', 'r-3'].map((id) => rodada({ id }));
+      api.filas.suhai = [
+        itemFila({ par_id: 'p1', preparo_situacao: 'ja_cadastrado', preparo_motivo: 'banco_nao_encontrado' }),
+        itemFila({ par_id: 'p2', preparo_situacao: 'revisao_manual', preparo_motivo: 'banco_nao_encontrado' }),
+        itemFila({ par_id: 'p3', situacao: 'previa_pronta', preparo_situacao: 'previa_pronta' }),
+      ];
+      return json({ disparados: 5, ignorados: [{ par_id: 'p4', motivo: 'envio_sem_reconciliacao' }] }, 202);
+    };
+    api.montar('gestor');
+    const suhai = await linha('Suhai');
+    fireEvent.click(within(suhai).getByRole('button'));
+    expect(await within(suhai).findByText('Precisa de você')).toBeInTheDocument();
+    expect(within(suhai).queryByText('Pronto')).toBeNull();
+    await waitFor(() =>
+      expect(suhai).toHaveTextContent(
+        '1 pedido ficou de fora: há um envio sem confirmação; confira no site da seguradora e reconcilie no pedido. ' +
+          '2 pedidos não foram preparados: Banco fora da lista do site.',
+      ),
+    );
+  });
+
+  it('prévia que só ficou velha depois do disparo continua "Pronto"', async () => {
+    api.disparar = () => {
+      api.filas.suhai = [itemFila({ preparo_situacao: 'previa_pronta' }), itemFila({ par_id: 'novo' })];
       return json({ disparados: 1, ignorados: [] }, 202);
     };
     api.montar('gestor');
     const suhai = await linha('Suhai');
-    expect(within(suhai).getByText('Em dia')).toBeInTheDocument();
     fireEvent.click(within(suhai).getByRole('button'));
-    expect(await within(suhai).findByText('A rodada do disparo terminou com problema.')).toBeInTheDocument();
+    expect(await within(suhai).findByText('Pronto')).toBeInTheDocument();
   });
 
   describe('painel "Disparar robôs"', () => {

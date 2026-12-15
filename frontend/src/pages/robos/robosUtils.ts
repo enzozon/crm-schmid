@@ -1,4 +1,4 @@
-import type { Cartao, Catalogo, MotivoInfo, Motivos, NomeRobo, ResultadoRodada, Rodada, SituacaoFila } from './api';
+import type { Cartao, Catalogo, ItemFila, MotivoInfo, Motivos, NomeRobo, ResultadoRodada, Rodada, SituacaoFila } from './api';
 
 export const NOME: Record<NomeRobo, string> = {
   excelsior: 'Excelsior',
@@ -41,11 +41,19 @@ const MOTIVO_FILA: Record<string, string> = {
   robo_indisponivel: 'não há robô para esta seguradora',
   ja_na_fila: 'já estava na fila',
   par_nao_encontrado: 'o pedido não está mais disponível',
+  envio_sem_reconciliacao: 'há um envio sem confirmação; confira no site da seguradora e reconcilie no pedido',
 };
 
 /** Motivo da recusa em português; a API pode mandar o código ou a frase pronta. */
 export function motivoFila(motivo: string, robo: NomeRobo, catalogo: Catalogo): string {
   return MOTIVO_FILA[motivo] ?? (catalogo[`${robo}.${motivo}`] ?? catalogo[motivo])?.titulo ?? motivo;
+}
+
+/** Por que o pedido voltou a esperar; null se a última preparação dele não falhou. */
+export function falhaPreparo(item: ItemFila, robo: NomeRobo, catalogo: Catalogo): string | null {
+  // prévia pronta de quem espera só venceu ou ficou com dados antigos
+  if (item.situacao !== 'esperando' || !item.preparo_situacao || item.preparo_situacao === 'previa_pronta') return null;
+  return item.preparo_motivo ? motivoFila(item.preparo_motivo, robo, catalogo) : 'o robô não registrou o motivo';
 }
 
 export function ehRobo(robo: string): robo is NomeRobo {

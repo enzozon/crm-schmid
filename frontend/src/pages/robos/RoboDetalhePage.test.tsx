@@ -116,6 +116,24 @@ describe('Página do robô (/robos/:robo)', () => {
     expect(within(pedidos).getByRole('link', { name: 'Ver pedido CAD-0002' })).toHaveAttribute('href', '/cadastros/pedidos/ped-2');
   });
 
+  it('fila: pedido que voltou a esperar diz por que a última preparação não deu certo', async () => {
+    api.filas.excelsior = [
+      itemFila({ par_id: 'p2', protocolo: 'CAD-0002', preparo_situacao: 'revisao_manual', preparo_motivo: 'banco_nao_encontrado' }),
+      itemFila({ par_id: 'p3', protocolo: 'CAD-0003', preparo_situacao: 'erro', preparo_motivo: null }),
+      itemFila({ par_id: 'p4', protocolo: 'CAD-0004', preparo_situacao: 'previa_pronta', preparo_motivo: null }),
+      itemFila({ par_id: 'p5', protocolo: 'CAD-0005', situacao: 'na_fila', preparo_situacao: 'pendente' }),
+    ];
+    api.montar('gestor', '/robos/excelsior');
+    const pedidos = await screen.findByRole('region', { name: 'Pedidos deste robô' });
+    const item = (protocolo: string) => within(pedidos).getByText(new RegExp(protocolo)).closest('li') as HTMLElement;
+    await waitFor(() =>
+      expect(item('CAD-0002')).toHaveTextContent('Última tentativa: Banco fora da lista do site'),
+    );
+    expect(item('CAD-0003')).toHaveTextContent('Última tentativa: o robô não registrou o motivo');
+    expect(item('CAD-0004')).not.toHaveTextContent('Última tentativa');
+    expect(item('CAD-0005')).not.toHaveTextContent('Última tentativa');
+  });
+
   it('vazio: sem rodadas e sem pedidos; rotina explica que não usa fila', async () => {
     api.rodadas = {};
     api.montar('gestor', '/robos/excelsior');

@@ -19483,6 +19483,28 @@
               }
             ],
             "title": "Motivo"
+          },
+          "preparo_situacao": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preparo Situacao"
+          },
+          "preparo_motivo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preparo Motivo"
           }
         },
         "type": "object",
@@ -19493,7 +19515,9 @@
           "corretora",
           "desde",
           "situacao",
-          "motivo"
+          "motivo",
+          "preparo_situacao",
+          "preparo_motivo"
         ],
         "title": "ItemFila"
       },

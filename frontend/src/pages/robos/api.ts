@@ -37,6 +37,9 @@ export interface ItemFila {
   desde: string;
   situacao: SituacaoFila;
   motivo: string | null;
+  /** Desfecho da última preparação do par; null se nunca foi preparado. */
+  preparo_situacao: string | null;
+  preparo_motivo: string | null;
 }
 
 export interface Recusado {

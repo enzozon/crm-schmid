@@ -5616,6 +5616,10 @@ export interface components {
             situacao: "esperando" | "na_fila" | "rodando" | "previa_pronta" | "bloqueado";
             /** Motivo */
             motivo: string | null;
+            /** Preparo Situacao */
+            preparo_situacao: string | null;
+            /** Preparo Motivo */
+            preparo_motivo: string | null;
         };
         /** ItemLead */
         ItemLead: {

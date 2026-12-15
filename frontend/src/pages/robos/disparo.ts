@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
 import { dispararRobo, SEGURADORAS, type Cartao, type Catalogo, type LeituraRobo, type NomeRobo, type Recusado } from './api';
-import { contar, motivoFila } from './robosUtils';
+import { contar, falhaPreparo, motivoFila } from './robosUtils';
 
 export interface Envio {
   fase: 'esperando' | 'enviando' | 'aceito' | 'falhou';
@@ -87,7 +87,14 @@ export function useDisparo(onUnauthorized: () => void, aoResponder: () => void) 
   return { envios, disparar };
 }
 
-function rodadaNovaComProblema(leitura: LeituraRobo | undefined, envio: Envio): boolean {
+/** Motivo de cada pedido cuja última preparação falhou. */
+function falhasDaFila(robo: NomeRobo, leitura: LeituraRobo | undefined, catalogo: Catalogo): string[] {
+  return (leitura?.fila ?? []).flatMap((item) => falhaPreparo(item, robo, catalogo) ?? []);
+}
+
+/** Só para as rotinas, que fazem uma rodada por disparo: um lote passa das 3 rodadas guardadas. */
+function rodadaNovaComProblema(robo: NomeRobo, leitura: LeituraRobo | undefined, envio: Envio): boolean {
+  if (SEGURADORAS.includes(robo)) return false;
   const { conhecidas } = envio;
   if (!conhecidas) return false;
   return (leitura?.rodadas ?? []).some((r) => r.resultado !== 'ok' && !conhecidas.includes(r.id));
@@ -103,7 +110,11 @@ export function situacaoDe(cartao: Cartao, leitura?: LeituraRobo, envio?: Envio)
   if (envio?.fase === 'aceito' && (leitura?.lidaEm ?? 0) < envio.em) return 'na_fila';
   if (cartao.estado === 'parado' || cartao.estado === 'com_erro') return 'precisa';
   if (envio) {
-    const problema = envio.fase === 'falhou' || envio.recusados.length > 0 || rodadaNovaComProblema(leitura, envio);
+    const problema =
+      envio.fase === 'falhou' ||
+      envio.recusados.length > 0 ||
+      falhasDaFila(cartao.robo, leitura, {}).length > 0 ||
+      rodadaNovaComProblema(cartao.robo, leitura, envio);
     return problema ? 'precisa' : 'pronto';
   }
   return cartao.estado === 'sem_dados' ? 'sem_dados' : 'em_dia';
@@ -118,10 +129,23 @@ export function detalheSituacao(
   envio?: Envio,
 ): string | null {
   if (envio?.mensagem) return envio.mensagem;
-  if (envio?.recusados.length) {
-    const motivos = [...new Set(envio.recusados.map((r) => motivoFila(r.motivo, cartao.robo, catalogo)))];
-    return `${contar(envio.recusados.length, 'pedido ficou', 'pedidos ficaram')} de fora: ${motivos.join('; ')}.`;
-  }
+  const resumir = (motivos: string[], um: string, varios: string) =>
+    motivos.length ? [`${contar(motivos.length, um, varios)}: ${[...new Set(motivos)].join('; ')}.`] : [];
+  const problemas = [
+    ...resumir(
+      (envio?.recusados ?? []).map((r) => motivoFila(r.motivo, cartao.robo, catalogo)),
+      'pedido ficou de fora',
+      'pedidos ficaram de fora',
+    ),
+    ...(envio && situacao === 'precisa' && cartao.estado !== 'parado'
+      ? resumir(
+          falhasDaFila(cartao.robo, leitura, catalogo),
+          'pedido não foi preparado',
+          'pedidos não foram preparados',
+        )
+      : []),
+  ];
+  if (problemas.length) return problemas.join(' ');
   if (situacao === 'precisa') {
     if (cartao.estado === 'parado') return 'Parou de dar sinal.';
     if (cartao.estado === 'com_erro') {
@@ -129,7 +153,7 @@ export function detalheSituacao(
       const guia = codigo ? (catalogo[`${cartao.robo}.${codigo}`] ?? catalogo[codigo]) : undefined;
       return guia?.titulo ?? 'A última rodada falhou.';
     }
-    if (envio && rodadaNovaComProblema(leitura, envio)) return 'A rodada do disparo terminou com problema.';
+    if (envio && rodadaNovaComProblema(cartao.robo, leitura, envio)) return 'A rodada do disparo terminou com problema.';
   }
   if (situacao === 'pronto' && envio?.disparados === 0) return 'Nenhum pedido esperava disparo.';
   return null;

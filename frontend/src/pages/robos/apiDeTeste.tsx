@@ -66,6 +66,8 @@ export function itemFila(extra: Partial<ItemFila> = {}): ItemFila {
     desde: iso(90),
     situacao: 'esperando',
     motivo: null,
+    preparo_situacao: null,
+    preparo_motivo: null,
     ...extra,
   };
 }
