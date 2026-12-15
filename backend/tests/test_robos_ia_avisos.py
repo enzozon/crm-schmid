@@ -166,6 +166,30 @@ def test_diagnosticar_erro_devolve_none(
     assert diagnostico.diagnosticar(FALHA, _resposta(corpo, status)) is None
 
 
+def test_diagnosticar_loga_status_e_tipo_sem_expor_chave(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    chave = "chave-ficticia"
+    mensagem = f"Chave recusada: {chave}"
+    monkeypatch.setenv("ANTHROPIC_API_KEY", chave)
+    with _resposta(
+        {"type": "error", "error": {"type": "authentication_error", "message": mensagem}}, 401
+    ) as cliente:
+        assert diagnostico.diagnosticar(FALHA, cliente) is None
+    assert "HTTP 401, authentication_error" in caplog.text
+    assert "Chave recusada" not in caplog.text and chave not in caplog.text
+
+
+def test_diagnosticar_loga_status_quando_corpo_nao_e_json(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "chave-ficticia")
+    transporte = httpx.MockTransport(lambda _: httpx.Response(500, text="Falha interna"))
+    with httpx.Client(transport=transporte) as cliente:
+        assert diagnostico.diagnosticar(FALHA, cliente) is None
+    assert caplog.messages == ["diagnóstico IA: falha na API (HTTP 500)"]
+
+
 def test_seletor_do_erro() -> None:
     assert diagnostico.seletor_do_erro(Exception('waiting for locator("#btnProximo")')) == (
         "#btnProximo"

@@ -153,6 +153,18 @@ def diagnosticar(falha: Falha, cliente: httpx.Client | None = None) -> Diagnosti
         )
         resposta.raise_for_status()
         diagnostico = _interpretar(resposta.json())
+    except httpx.HTTPStatusError as erro:
+        try:
+            corpo = erro.response.json()
+        except (ValueError, RecursionError):
+            corpo = None
+        detalhe = corpo.get("error") if isinstance(corpo, dict) else None
+        tipo = detalhe.get("type") if isinstance(detalhe, dict) else None
+        sufixo = ""
+        if isinstance(tipo, str) and re.fullmatch(r"[a-z_]{1,40}", tipo) and chave not in tipo:
+            sufixo = f", {tipo}"
+        log.warning("diagnóstico IA: falha na API (HTTP %s%s)", erro.response.status_code, sufixo)
+        return None
     except (httpx.HTTPError, ValueError) as erro:
         log.warning("diagnóstico IA: falha na API (%s)", type(erro).__name__)
         return None
