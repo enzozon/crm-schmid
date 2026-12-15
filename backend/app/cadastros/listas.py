@@ -94,21 +94,26 @@ def ler_zurich(pagina: Page) -> Coleta:
             raise FalhaLista("total_indisponivel")
         return int(achou[1]), int(achou[2])
 
-    pagina.wait_for_function(
-        r"sel => /\b\d+\s+de\s+\d+/i.test(document.querySelector(sel)?.innerText ?? '')",
-        arg=paginador,
-    )
+    def esperar(numero: int | None = None) -> None:
+        # o número troca na hora; a tabela fica vazia até as linhas chegarem
+        pagina.wait_for_function(
+            r"""([nav, linhas, n]) => {
+                const texto = document.querySelector(nav)?.innerText ?? '';
+                const achou = /(\d+)\s+de\s+\d+/i.exec(texto);
+                return achou && (n === null || Number(achou[1]) === n)
+                    && document.querySelector(linhas);
+            }""",
+            arg=[paginador, seletor, numero],
+        )
+
+    esperar()
     # a aba pode ter ficado numa página adiante: volta à 1 antes de ler
     for _ in range(1000):
         atual, paginas = posicao()
         if atual <= 1:
             break
         pagina.locator("a.results-nav-pages__btn--prev").click()
-        pagina.wait_for_function(
-            r"([sel, n]) => Number((document.querySelector(sel)?.innerText ?? '')"
-            r".match(/(\d+)\s+de\s+\d+/i)?.[1]) === n",
-            arg=[paginador, atual - 1],
-        )
+        esperar(atual - 1)
     if not 1 <= paginas <= 1000:
         raise FalhaLista("total_indisponivel")
     for numero in range(1, paginas + 1):
@@ -123,11 +128,7 @@ def ler_zurich(pagina: Page) -> Coleta:
         linhas.extend(_linha(codigo, nome or "", None, "") for codigo, nome in dados)
         if numero < paginas:
             pagina.locator("a.results-nav-pages__btn--next").click()
-            pagina.wait_for_function(
-                r"([sel, n]) => Number((document.querySelector(sel)?.innerText ?? '')"
-                r".match(/(\d+)\s+de\s+\d+/i)?.[1]) === n",
-                arg=[paginador, numero + 1],
-            )
+            esperar(numero + 1)
     return linhas, len({linha[0] for linha in linhas})
 
 

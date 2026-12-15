@@ -277,8 +277,15 @@ function draw() {
   for (let i = ini; i < fim; i++) h.push(`<tr><td></td><td>${i}</td><td>Corretora ${i}</td></tr>`);
   document.getElementById('tb').innerHTML = h.join('');
 }
-document.querySelector('.results-nav-pages__btn--prev').onclick = e => { e.preventDefault(); pg--; draw(); };
-document.querySelector('.results-nav-pages__btn--next').onclick = e => { e.preventDefault(); pg++; draw(); };
+// como no site: o número troca na hora e as linhas chegam depois
+function ir(n) {
+  pg = n;
+  document.getElementById('pos').textContent = pg + ' de 2';
+  document.getElementById('tb').innerHTML = '';
+  setTimeout(draw, 200);
+}
+document.querySelector('.results-nav-pages__btn--prev').onclick = e => { e.preventDefault(); ir(pg - 1); };
+document.querySelector('.results-nav-pages__btn--next').onclick = e => { e.preventDefault(); ir(pg + 1); };
 draw();
 </script>"""  # noqa: E501
 
