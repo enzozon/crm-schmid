@@ -162,6 +162,7 @@ def previa_para(papel: str, previa: list[dict[str, Any]] | None) -> list[dict[st
 
 # prints da prévia (spec 024): valem o mesmo que a prévia (24 h; expira_em no banco)
 VALIDADE_PRINTS_SEGUNDOS = 24 * 3600
+VALIDADE_HISTORICO_SEGUNDOS = 30 * 24 * 3600  # robo-historico/ (spec 031)
 
 
 def raiz_estado() -> Path:
@@ -184,14 +185,16 @@ def caminho_print(execucao_id: uuid.UUID, n: int) -> Path:
 
 
 def limpar_prints(agora: float | None = None) -> int:
-    """Apaga as pastas com mais de 24 h (prévia expirada); devolve quantas saíram."""
-    raiz = raiz_prints()
-    if not raiz.is_dir():
-        return 0
-    limite = (agora if agora is not None else time.time()) - VALIDADE_PRINTS_SEGUNDOS
+    """Apaga os prints de prévia com mais de 24 h e os do histórico (spec 031) com mais de 30
+    dias; devolve quantas pastas saíram."""
+    agora = agora if agora is not None else time.time()
     apagadas = 0
-    for pasta in raiz.iterdir():
-        if pasta.is_dir() and pasta.stat().st_mtime < limite:
-            shutil.rmtree(pasta, ignore_errors=True)
-            apagadas += 1
+    for raiz, padrao, validade in (
+        (raiz_prints(), "*", VALIDADE_PRINTS_SEGUNDOS),
+        (raiz_estado() / "robo-historico", "*/*", VALIDADE_HISTORICO_SEGUNDOS),
+    ):
+        for pasta in raiz.glob(padrao) if raiz.is_dir() else []:
+            if pasta.is_dir() and pasta.stat().st_mtime < agora - validade:
+                shutil.rmtree(pasta, ignore_errors=True)
+                apagadas += 1
     return apagadas

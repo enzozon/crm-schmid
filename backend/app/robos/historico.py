@@ -2,7 +2,9 @@
 
 Rodada é um ciclo que fez algo (processou, coletou, fez backup ou falhou); ciclo vazio não
 registra. Os prints vão para $CRM_RAIZ/robo-historico/<robo>/<id>/<n>.png; o banco só guarda os
-nomes. registrar_rodada nunca derruba o robô: erro aqui vira log sem dado pessoal.
+nomes. Prévia e envio não copiam os prints da prévia (têm dado pessoal): só o print final
+mascarado (fotografar_final). registrar_rodada nunca derruba o robô: erro aqui vira log sem dado
+pessoal.
 """
 
 import json
@@ -11,20 +13,26 @@ import re
 import shutil
 import uuid
 from collections.abc import Sequence
-from datetime import datetime
+from contextvars import ContextVar
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
 from app.robos.catalogo import CATALOGO
-from app.robos.previa import caminho_print, raiz_estado
+from app.robos.previa import raiz_estado
+
+if TYPE_CHECKING:  # a API importa este módulo sem carregar o navegador
+    from playwright.sync_api import Page
 
 log = logging.getLogger(__name__)
 
 Resultado = Literal["ok", "parcial", "erro"]
 MAX_PRINTS = 5
+# (quando, PNG) do print final da execução em curso; registrar_execucao consome
+_PRINT_FINAL: ContextVar[tuple[datetime, bytes] | None] = ContextVar("print_final", default=None)
 
 # código -> (título, explicação "por quê", ação sugerida). O catálogo da tela de erros já cobre
 # os códigos de parada dos robôs; aqui entram os que só existem no histórico.
@@ -89,6 +97,17 @@ def pasta_rodada(robo: str, rodada: uuid.UUID) -> Path:
     return raiz_estado() / "robo-historico" / robo / str(rodada)
 
 
+def fotografar_final(page: "Page") -> None:
+    """Único print que a prévia e o envio levam ao histórico, com campos e imagens cobertos.
+    Chame com a página ainda aberta; nunca levanta."""
+    try:
+        png = page.screenshot(mask=[page.locator("input, textarea, select, img")])
+    except Exception as erro:  # noqa: BLE001 — histórico nunca derruba o robô
+        log.warning("histórico: print final não tirado (%s)", type(erro).__name__)
+        return
+    _PRINT_FINAL.set((datetime.now(UTC), png))
+
+
 def _sem_dado_pessoal(texto: str) -> str:
     texto = re.sub(r"[\w.%+-]+@[\w.-]+", "<e-mail>", texto)
     return re.sub(r"\d[\d ./()-]{4,}\d", "<número>", texto)[:300]
@@ -102,17 +121,20 @@ def registrar_rodada(
     resumo: str,
     motivo: str | None = None,
     detalhe: dict[str, Any] | None = None,
-    prints: Sequence[Path] = (),
+    prints: Sequence[Path | bytes] = (),
 ) -> uuid.UUID | None:
-    """Copia os PNGs (os 5 últimos: o último é a tela final), grava e poda; nunca levanta."""
+    """Copia os PNGs (arquivo ou bytes; os 5 últimos), grava e poda; nunca levanta."""
     rodada = uuid.uuid4()
     pasta = pasta_rodada(robo, rodada)
     nomes: list[str] = []
     try:
-        for origem in [p for p in prints if p.is_file()][-MAX_PRINTS:]:
+        for origem in [p for p in prints if isinstance(p, bytes) or p.is_file()][-MAX_PRINTS:]:
             pasta.mkdir(mode=0o700, parents=True, exist_ok=True)
             nome = f"{len(nomes) + 1}.png"
-            shutil.copyfile(origem, pasta / nome)
+            if isinstance(origem, bytes):
+                (pasta / nome).write_bytes(origem)
+            else:
+                shutil.copyfile(origem, pasta / nome)
             (pasta / nome).chmod(0o600)
             nomes.append(nome)
     except OSError as erro:  # falha no print: rodada sem print
@@ -153,14 +175,13 @@ def registrar_execucao(
     etapa: Literal["prévia", "envio"],
     situacao: str,
     motivo: str | None = None,
-    execucao_id: uuid.UUID | None = None,
-    n_prints: int = 0,
 ) -> None:
-    """Uma execução da fila (prévia ou envio) é uma rodada; os prints são os da prévia (o último é
-    a tela final). Chame antes de apagar a pasta de prints da execução."""
+    """Uma execução da fila (prévia ou envio) é uma rodada; o print é o de fotografar_final, se
+    tirado depois de iniciada_em (sobra de uma execução que estourou não entra)."""
     sucesso = situacao in ("previa_pronta", "enviado")
     motivo = None if sucesso else motivo or situacao
-    prints = [caminho_print(execucao_id, n) for n in range(1, n_prints + 1)] if execucao_id else []
+    final = _PRINT_FINAL.get()
+    _PRINT_FINAL.set(None)
     registrar_rodada(
         engine,
         robo,
@@ -169,5 +190,5 @@ def registrar_execucao(
         f"{etapa}: 1 par, {situacao}",
         motivo,
         {"pares": 1},
-        prints,
+        [final[1]] if final and final[0] >= iniciada_em else [],
     )

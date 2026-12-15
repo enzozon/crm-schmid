@@ -1276,7 +1276,7 @@ def _passo(valor: str) -> str:
 
 
 def _codigo_motivo(valor: str) -> str:
-    if not re.fullmatch(r"[a-z_.]{1,60}", valor):
+    if not re.fullmatch(r"[a-z0-9_.]{1,60}", valor):
         raise argparse.ArgumentTypeError("motivo inválido")
     return valor
 
@@ -1397,7 +1397,7 @@ def main(argv: list[str] | None = None) -> int:
         "resultado", choices=["ok", "erro", *(c for c in CATALOGO if "." not in c)]
     )
     rodada = comandos.add_parser("robo-rodada", help="registra uma rodada no histórico (spec 031)")
-    rodada.add_argument("robo", choices=["bradesco", "backup"])
+    rodada.add_argument("robo", choices=["bradesco", "backup", "canario"])
     rodada.add_argument("resultado", choices=["ok", "parcial", "erro"])
     rodada.add_argument("--iniciada", required=True, type=int, help="início (epoch em segundos)")
     rodada.add_argument("--resumo", required=True, help="contagens e passos, sem dado pessoal")

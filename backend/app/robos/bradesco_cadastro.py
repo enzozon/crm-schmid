@@ -1471,6 +1471,8 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
                     elif situacao == "revisao_manual":
                         base._print_local(page, f"tentativa-{n}-falha.png")
                     raise
+                finally:
+                    historico.fotografar_final(page)
             finally:
                 navegador.close()
 
@@ -1586,13 +1588,11 @@ def preparar_um(
     )
     historico.registrar_execucao(
         engine,
-        SEGURADORA,
+        ROBO,
         inicio,
         "prévia",
         situacao if ok else "lease_perdida",
         motivo if ok else None,
-        execucao.id,
-        len(prints),
     )
     if not ok:
         log.warning("robô bradesco_cadastro %s: lease perdida, resultado descartado", execucao.id)
@@ -1784,6 +1784,8 @@ def enviar_no_navegador(url: str, app_env: str) -> Enviar:
                     if not envio.intencao:
                         base.guardar_retrato(page, v, passo, base._motivo(erro), erro)
                     raise
+                finally:
+                    historico.fotografar_final(page)
             finally:
                 navegador.close()
 
@@ -2270,7 +2272,7 @@ def main(argv: list[str] | None = None) -> int:
                 inicio = datetime.now(UTC)
                 enviado = enviar_um(engine, enviar)
                 if enviado is not None:
-                    historico.registrar_execucao(engine, SEGURADORA, inicio, "envio", enviado)
+                    historico.registrar_execucao(engine, ROBO, inicio, "envio", enviado)
                 agenda.rodar(engine, sondar, time.monotonic(), datetime.now(FUSO).date())
             except Exception as erro:  # noqa: BLE001 — banco ou rede fora: espera e tenta de novo
                 log.warning("robô bradesco_cadastro: volta do laço falhou (%s)",

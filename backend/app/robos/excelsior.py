@@ -1061,6 +1061,8 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
                     elif situacao == "revisao_manual":  # vai ser refeita: print só no disco
                         _print_local(page, f"tentativa-{n}-falha.png")
                     raise
+                finally:
+                    historico.fotografar_final(page)
             finally:
                 navegador.close()
 
@@ -1165,8 +1167,6 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
         "prévia",
         situacao if ok else "lease_perdida",
         motivo if ok else None,
-        execucao.id,
-        len(prints),
     )
     if not ok:
         log.warning("robô %s: lease perdida, resultado descartado", execucao.id)

@@ -5,8 +5,11 @@
 - robo_registrar_rodada(...): SECURITY DEFINER, só o crm_owner (os robôs) executa. Insere, apaga
   o excedente (>3 por robô ou >30 dias) e devolve (robo, id) apagados, para o chamador apagar as
   pastas.
+- robo_rodadas_resumo: 1 linha por robô (primeira rodada e última falha), atualizada pela mesma
+  função; a poda das rodadas não mexe nela ("dias sem falha").
 
-Downgrade: apaga a função e a tabela; as pastas de prints ficam para o expurgo.
+Downgrade: apaga a função e as tabelas. As pastas de prints ficam: limpar_prints() apaga as de
+mais de 30 dias e o expurgo manual, as sem linha em robo_rodadas.
 """
 
 from alembic import op
@@ -25,7 +28,7 @@ CREATE TABLE robo_rodadas (
     terminada_em timestamptz NOT NULL,
     resultado text NOT NULL CHECK (resultado IN ('ok','parcial','erro')),
     resumo text NOT NULL CHECK (char_length(resumo) <= 300),
-    motivo text CHECK (motivo ~ '^[a-z_.]{1,60}$'),
+    motivo text CHECK (motivo ~ '^[a-z0-9_.]{1,60}$'),
     detalhe jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(detalhe) = 'object'),
     prints text[] NOT NULL DEFAULT '{}' CHECK (
         cardinality(prints) <= 5
@@ -42,6 +45,19 @@ CREATE POLICY rodadas_leitura ON robo_rodadas FOR SELECT TO crm_app
 REVOKE ALL ON robo_rodadas FROM PUBLIC, crm_app;
 GRANT SELECT ON robo_rodadas TO crm_app;
 
+CREATE TABLE robo_rodadas_resumo (
+    robo text PRIMARY KEY,
+    primeira_em timestamptz NOT NULL,
+    ultima_falha_em timestamptz
+);
+ALTER TABLE robo_rodadas_resumo ENABLE ROW LEVEL SECURITY;
+ALTER TABLE robo_rodadas_resumo FORCE ROW LEVEL SECURITY;
+CREATE POLICY resumo_owner ON robo_rodadas_resumo TO crm_owner USING (true);
+CREATE POLICY resumo_leitura ON robo_rodadas_resumo FOR SELECT TO crm_app
+    USING ((SELECT app_current_papel()) IN ('gestor','administrativo'));
+REVOKE ALL ON robo_rodadas_resumo FROM PUBLIC, crm_app;
+GRANT SELECT ON robo_rodadas_resumo TO crm_app;
+
 CREATE FUNCTION robo_registrar_rodada(
     p_id uuid, p_robo text, p_iniciada timestamptz, p_resultado text, p_resumo text,
     p_motivo text, p_detalhe jsonb, p_prints text[]
@@ -52,6 +68,11 @@ BEGIN
                               detalhe,prints)
     VALUES (p_id,p_robo,least(p_iniciada,now()),now(),p_resultado,p_resumo,p_motivo,
             coalesce(p_detalhe,'{}'),coalesce(p_prints,'{}'));
+    -- 'parcial' não conta como falha, de propósito
+    INSERT INTO robo_rodadas_resumo AS t (robo,primeira_em,ultima_falha_em)
+    VALUES (p_robo,least(p_iniciada,now()),CASE WHEN p_resultado='erro' THEN now() END)
+    ON CONFLICT ON CONSTRAINT robo_rodadas_resumo_pkey DO UPDATE
+    SET ultima_falha_em = coalesce(excluded.ultima_falha_em, t.ultima_falha_em);
     RETURN QUERY
     DELETE FROM robo_rodadas r
     WHERE r.terminada_em < now() - interval '30 days'
@@ -73,3 +94,4 @@ def downgrade() -> None:
         "DROP FUNCTION robo_registrar_rodada(uuid,text,timestamptz,text,text,text,jsonb,text[])"
     )
     op.execute("DROP TABLE robo_rodadas")
+    op.execute("DROP TABLE robo_rodadas_resumo")

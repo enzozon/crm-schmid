@@ -281,6 +281,7 @@ describe('Saúde dos robôs (/robos)', () => {
       cartao('excelsior', { taxa_7d: 100, dias_sem_falha: 7 }),
       cartao('canario', { taxa_7d: 100, dias_sem_falha: 10 }),
       cartao('bradesco', { taxa_7d: 100, dias_sem_falha: 8 }),
+      cartao('backup', { taxa_7d: 100, dias_sem_falha: null }), // sem histórico: ignorado
     ];
 
     mockMotion(false);

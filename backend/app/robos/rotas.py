@@ -180,12 +180,18 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
         r.robo: r
         for r in db.execute(
             text("""
-        SELECT robo, max(terminada_em) AS terminada_em,
-               (array_agg(resultado ORDER BY terminada_em DESC, id DESC))[1] AS resultado,
-               coalesce(max(terminada_em) FILTER (WHERE resultado = 'erro'), min(iniciada_em))
-                   AS desde
-        FROM robo_rodadas GROUP BY robo
+        SELECT DISTINCT ON (robo) robo, terminada_em, resultado
+        FROM robo_rodadas ORDER BY robo, terminada_em DESC, id DESC
     """)
+        )
+    }
+    desde = {
+        r.robo: r.desde
+        for r in db.execute(
+            text(
+                "SELECT robo, coalesce(ultima_falha_em, primeira_em) AS desde"
+                " FROM robo_rodadas_resumo"
+            )
         )
     }
     cartoes = []
@@ -222,7 +228,7 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
                 ultimo_erro=falhas.get(robo),
                 acionavel=usuario.papel == "gestor" and robo in ("canario", "bradesco"),
                 pedido_pendente=robo in pendentes,
-                dias_sem_falha=max((agora - rodada.desde).days, 0) if rodada else None,
+                dias_sem_falha=max((agora - desde[robo]).days, 0) if robo in desde else None,
                 ultima_rodada=UltimaRodada(
                     resultado=rodada.resultado, terminada_em=rodada.terminada_em
                 )

@@ -321,8 +321,6 @@ def preparar_um(
         "prévia",
         situacao if ok else "lease_perdida",
         motivo if ok else None,
-        execucao.id,
-        len(prints),
     )
     if not ok:
         log.warning("robô mapfre %s: lease perdida, resultado descartado", execucao.id)

@@ -1,5 +1,7 @@
 """Spec 031: histórico dos robôs. Dados e imagens fictícios."""
 
+import os
+import time
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -8,8 +10,17 @@ from pathlib import Path
 import pytest
 from sqlalchemy import Engine, text
 
+from app.cadastros.expurgo import expurgar_tudo
 from app.cli import main as cli
-from app.robos.historico import pasta_rodada, registrar_rodada, resultado_de
+from app.robos import canario
+from app.robos.historico import (
+    fotografar_final,
+    pasta_rodada,
+    registrar_execucao,
+    registrar_rodada,
+    resultado_de,
+)
+from app.robos.previa import limpar_prints
 from tests.test_producao_db import Pessoa, entrar
 from tests.test_producao_db import equipe as equipe
 from tests.test_publico_documentos import interno
@@ -22,9 +33,11 @@ PNG = b"\x89PNG\r\n\x1a\nficticio"
 def limpa_rodadas(owner_engine: Engine) -> Iterator[None]:
     with owner_engine.begin() as conn:
         conn.execute(text("DELETE FROM robo_rodadas"))
+        conn.execute(text("DELETE FROM robo_rodadas_resumo"))
     yield
     with owner_engine.begin() as conn:
         conn.execute(text("DELETE FROM robo_rodadas"))
+        conn.execute(text("DELETE FROM robo_rodadas_resumo"))
 
 
 @pytest.fixture
@@ -160,17 +173,115 @@ def test_rotas_e_permissoes(
 
 def test_dias_sem_falha(owner_engine: Engine, equipe: dict[str, Pessoa]) -> None:
     agora = datetime.now(UTC)
-    registrar_rodada(owner_engine, "backup", agora, "erro", "backup diário: erro")
-    registrar_rodada(owner_engine, "backup", agora, "ok", "backup diário: ok")
+
+    def dias() -> int:
+        cartoes = interno(equipe["gestor"]).get("/robos").json()
+        return int(next(c for c in cartoes if c["robo"] == "backup")["dias_sem_falha"])
+
+    registrar_rodada(owner_engine, "backup", agora - timedelta(days=9), "ok", "x")
     with owner_engine.begin() as conn:
         conn.execute(
-            text("UPDATE robo_rodadas SET terminada_em=now()-interval '5 days',"
-                 " iniciada_em=now()-interval '5 days' WHERE resultado='erro'")
-        )  # fmt: skip
-    cartao = next(
-        c for c in interno(equipe["gestor"]).get("/robos").json() if c["robo"] == "backup"
-    )
-    assert cartao["dias_sem_falha"] == 5 and cartao["ultima_rodada"]["resultado"] == "ok"
+            text("UPDATE robo_rodadas_resumo SET primeira_em=now()-interval '9 days 1 hour'")
+        )
+    assert dias() == 9  # sem falha nenhuma: desde a primeira rodada
+    registrar_rodada(owner_engine, "backup", agora, "erro", "x")
+    assert dias() == 0
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE robo_rodadas_resumo SET ultima_falha_em=now()-interval '5 days 1 hour'")
+        )
+    for resultado in ("parcial", "ok", "ok", "ok"):  # a falha é podada; parcial não conta
+        registrar_rodada(owner_engine, "backup", agora, resultado, "x")
+    assert len(_rodadas(owner_engine, "backup")) == 3 and dias() == 5
+
+
+def test_desempate_por_id(owner_engine: Engine, equipe: dict[str, Pessoa]) -> None:
+    agora = datetime.now(UTC)
+    ids = [registrar_rodada(owner_engine, "suhai", agora, "ok", "x") for _ in range(3)]
+    with owner_engine.begin() as conn:
+        conn.execute(text("UPDATE robo_rodadas SET terminada_em=date_trunc('minute', now())"
+                          " + interval '1 minute'"))  # fmt: skip
+    rodadas = interno(equipe["gestor"]).get("/robos/suhai/rodadas").json()
+    assert [r["id"] for r in rodadas] == sorted((str(i) for i in ids), reverse=True)
+
+
+def test_erro_na_copia_registra_sem_print(
+    owner_engine: Engine, png: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def falha(*_a: object) -> None:
+        raise OSError("disco cheio")
+
+    monkeypatch.setattr("app.robos.historico.shutil.copyfile", falha)
+    rodada = registrar_rodada(owner_engine, "backup", datetime.now(UTC), "ok", "x", prints=[png])
+    assert rodada and not pasta_rodada("backup", rodada).exists()
+    with owner_engine.connect() as conn:
+        assert conn.execute(text("SELECT prints FROM robo_rodadas")).scalar_one() == []
+
+
+def test_expurgo_de_pastas(owner_engine: Engine, png: Path) -> None:
+    viva = registrar_rodada(owner_engine, "suhai", datetime.now(UTC), "ok", "x", prints=[png])
+    assert viva
+    orfa, nova, velha = (pasta_rodada("suhai", uuid.uuid4()) for _ in range(3))
+    for pasta in (orfa, nova, velha):
+        pasta.mkdir(parents=True)
+    agora = time.time()
+    os.utime(orfa, (agora - 2 * 3600,) * 2)
+    os.utime(pasta_rodada("suhai", viva), (agora - 2 * 3600,) * 2)
+    os.utime(velha, (agora - 31 * 86400,) * 2)
+    limpar_prints()  # só idade: os workers chamam a cada minuto
+    assert not velha.exists() and orfa.exists()
+    expurgar_tudo(owner_engine)
+    assert not orfa.exists() and nova.exists()  # recém-criada pode estar sendo gravada
+    assert (pasta_rodada("suhai", viva) / "1.png").is_file()
+
+
+class PaginaFalsa:
+    mascara: object = None
+
+    def locator(self, seletor: str) -> str:
+        return seletor
+
+    def screenshot(self, mask: list[str]) -> bytes:
+        self.mascara = mask
+        return PNG + b"-mascarado"
+
+
+def test_print_final(owner_engine: Engine) -> None:
+    pagina = PaginaFalsa()
+    inicio = datetime.now(UTC)
+    fotografar_final(pagina)  # type: ignore[arg-type]
+    registrar_execucao(owner_engine, "suhai", inicio, "prévia", "previa_pronta")
+    assert pagina.mascara == ["input, textarea, select, img"]
+    fotografar_final(pagina)  # type: ignore[arg-type]
+    # sobra de uma execução anterior (tirado antes de iniciada_em) não entra
+    registrar_execucao(owner_engine, "mapfre", datetime.now(UTC), "envio", "enviado")
+    with owner_engine.connect() as conn:
+        linhas = {
+            r.robo: r.prints for r in conn.execute(text("SELECT robo, prints FROM robo_rodadas"))
+        }
+    assert linhas == {"suhai": ["1.png"], "mapfre": []}
+
+
+@pytest.mark.parametrize(("faltando", "resultado"), [([], "ok"), (["#documento"], "erro")])
+def test_canario_registra_rodada(
+    owner_engine: Engine,
+    tenant: uuid.UUID,
+    equipe: dict[str, Pessoa],
+    faltando: list[str],
+    resultado: str,
+) -> None:
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO robo_pedidos (tenant_id, robo, pedido_por)"
+                " SELECT tenant_id, 'canario', id FROM usuarios WHERE tenant_id = :t LIMIT 1"
+            ),
+            {"t": tenant},
+        )
+    assert canario.consumir_pedido(owner_engine, lambda: faltando)
+    with owner_engine.connect() as conn:
+        r = conn.execute(text("SELECT * FROM robo_rodadas")).one()
+    assert (r.robo, r.resultado, r.prints) == ("canario", resultado, [])
 
 
 def test_cli_robo_rodada(owner_engine: Engine, png: Path) -> None:
@@ -188,3 +299,5 @@ def test_cli_robo_rodada(owner_engine: Engine, png: Path) -> None:
         cli(
             ["robo-rodada", "bradesco", "ok", "--iniciada", "1", "--resumo", "x", "--motivo", "A B"]
         )
+    assert cli(["robo-rodada", "canario", "erro", "--iniciada", str(inicio), "--resumo", "x",
+                "--motivo", "erro_500"]) == 0  # fmt: skip

@@ -114,7 +114,9 @@ export function calcularSaudeFrota(cartoes: Cartao[]): SaudeFrota {
     parado === 0 &&
     semDados === 0 &&
     notas.every((n) => n >= 100) &&
-    cartoes.every((c) => (c.dias_sem_falha ?? 0) >= 7);
+    // robô sem histórico (null) não conta, mas alguém precisa ter histórico
+    cartoes.some((c) => c.dias_sem_falha !== null) &&
+    cartoes.every((c) => c.dias_sem_falha === null || c.dias_sem_falha >= 7);
 
   return {
     pontuacao,

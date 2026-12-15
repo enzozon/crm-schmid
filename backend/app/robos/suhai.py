@@ -1035,6 +1035,8 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
                     elif situacao == "revisao_manual":
                         base._print_local(page, f"tentativa-{n}-falha.png")
                     raise
+                finally:
+                    historico.fotografar_final(page)
             finally:
                 navegador.close()
 
@@ -1135,8 +1137,6 @@ def preparar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = N
         "prévia",
         situacao if ok else "lease_perdida",
         motivo if ok else None,
-        execucao.id,
-        len(prints),
     )
     if not ok:
         log.warning("robô suhai %s: lease perdida, resultado descartado", execucao.id)
@@ -1321,6 +1321,8 @@ def enviar_no_navegador(url: str, app_env: str) -> Callable[[Envio], Enviar]:
                                 page, valores, passos[-1], base._motivo(erro), erro
                             )
                         raise
+                    finally:
+                        historico.fotografar_final(page)
                 finally:
                     navegador.close()
 
