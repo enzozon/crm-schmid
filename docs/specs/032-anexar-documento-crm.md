@@ -1,6 +1,6 @@
 # Spec 032 — Anexar documento pelo CRM em pedido já criado
 
-- **Status:** rascunho (aguarda aprovação do Enzo)
+- **Status:** aprovada (Enzo, 2026-12-15)
 - **Issue:** #336
 - **Tamanho (/maestro):** crítica (documento pessoal + migração)
 - **Autor / data:** orquestrador — 2026-12-15
