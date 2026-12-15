@@ -1577,7 +1577,7 @@ describe('Cadastros — anexar documento pelo CRM (spec 032)', () => {
     const query = new URL(url, 'http://localhost').searchParams;
     expect(query.get('tipo')).toBe('socio_rg');
     expect(query.get('extensao')).toBe('pdf');
-    expect(query.get('socio')).toBe(String(SOCIO_SEM_SUSEP.ordem));
+    expect(query.get('socio')).toBe(SOCIO_SEM_SUSEP.id);
     expect(init?.body).toBe(arquivo);
   });
 
@@ -1719,6 +1719,9 @@ describe('Cadastros — anexar documento pelo CRM (spec 032)', () => {
 
     expect(await within(dialogo).findByRole('alert')).toHaveTextContent(padrao);
     expect(within(dialogo).getByText(/Selecionado: comprovante\.png/)).toBeInTheDocument();
+    if ('detail' in corpo && typeof corpo.detail === 'object' && corpo.detail.campo === 'arquivo') {
+      expect(within(dialogo).getByLabelText('Arquivo')).toHaveFocus();
+    }
 
     // Reenvia o mesmo arquivo sem escolher de novo
     falhar = false;

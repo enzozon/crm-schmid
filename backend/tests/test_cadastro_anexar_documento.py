@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Barrier
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -40,11 +40,11 @@ def enviar(
     corpo: bytes = PDF,
     tipo: str = "comprovante_susep",
     extensao: str = "pdf",
-    socio: int | None = None,
+    socio: str | None = None,
 ) -> Response:
     params = {"tipo": tipo, "extensao": extensao}
     if socio is not None:
-        params["socio"] = str(socio)
+        params["socio"] = socio
     return cliente.post(url, params=params, content=corpo)
 
 
@@ -127,7 +127,7 @@ def test_recusa_antes_do_corpo(
         cliente,
         url,
         tipo="inexistente" if motivo == "tipo" else "comprovante_susep",
-        socio=1 if motivo == "socio" else None,
+        socio=str(uuid4()) if motivo == "socio" else None,
     )
     assert resposta.status_code == {"csrf": 403, "final": 409, "expurgo": 409}.get(motivo, 422)
     assert not arquivos(raiz)
@@ -160,18 +160,26 @@ def test_ultima_vaga(
     assert len(arquivos(raiz)) == 1
 
 
-def test_por_socio(url: str, equipe: dict[str, Pessoa], raiz: Path) -> None:
+def test_por_socio(url: str, equipe: dict[str, Pessoa], raiz: Path, owner_engine: Engine) -> None:
     cliente = interno(equipe["gestor"])
     assert (
         cliente.put(url.removesuffix("documentos") + "complemento", json=COMPLEMENTO).status_code
         == 200
     )
+    pedido = url.removesuffix("/documentos")
+    um, dois = (x["id"] for x in cliente.get(pedido).json()["socios"])
     assert enviar(cliente, url, tipo="socio_cpf").status_code == 422
-    assert enviar(cliente, url, tipo="socio_susep", socio=2).status_code == 422
-    assert enviar(cliente, url, tipo="socio_rg", socio=9).status_code == 422
-    assert enviar(cliente, url, tipo="socio_cpf", socio=1).status_code == 201
-    assert enviar(cliente, url, tipo="socio_cpf", socio=1).status_code == 422
-    assert enviar(cliente, url, tipo="socio_cpf", socio=2).status_code == 201
+    assert enviar(cliente, url, tipo="socio_susep", socio=dois).status_code == 422
+    assert enviar(cliente, url, tipo="socio_rg", socio=str(uuid4())).status_code == 422
+    assert enviar(cliente, url, tipo="socio_cpf", socio=um).status_code == 201
+    assert enviar(cliente, url, tipo="socio_cpf", socio=um).status_code == 422
+    criado = enviar(cliente, url, tipo="socio_cpf", socio=dois)
+    assert criado.status_code == 201
+    with owner_engine.connect() as conn:
+        dono = conn.scalar(
+            text("SELECT socio_id FROM pedido_documentos WHERE id=:d"), {"d": criado.json()["id"]}
+        )
+    assert str(dono) == dois
     assert len(arquivos(raiz)) == 2
 
 

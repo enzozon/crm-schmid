@@ -18,7 +18,7 @@ Hoje só a corretora anexa documentos, pelo link que sai uma única vez no envio
 7. O pedido não ganha link público novo e o link existente continua valendo.
 
 ## Modelo de dados
-Sem tabela nova. Migração com a função `SECURITY DEFINER` `cadastro_anexar_documento(pedido, tipo, chave, mime, tamanho, sha256, socio)`, que confere papel e tenant da sessão, trava o pedido e aplica tipo e cota. A regra de cota sai de `cadastro_documento_vaga` para uma função interna usada pelos dois caminhos. Reversível: o downgrade apaga a função e restaura a anterior; os documentos anexados ficam.
+Sem tabela nova. Migração com a função `SECURITY DEFINER` `cadastro_anexar_documento(pedido, tipo, chave, mime, tamanho, sha256, socio)`, que confere papel e tenant da sessão, trava o pedido e aplica tipo e cota. A regra de cota sai de `cadastro_documento_vaga` para uma função interna usada pelos dois caminhos. Reversível: o downgrade apaga a função e restaura a anterior; os documentos anexados ficam. A coluna `pedidos_cadastro.documentos_expurgados_em` marca o expurgo (regra 6); com marca gravada, o downgrade é recusado sem `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`. `socio` é o `id` do sócio, porque a ordem muda quando a lista é editada.
 
 ## Contrato da API
 | Método | Rota | Permissão | Request | Response | Erros |

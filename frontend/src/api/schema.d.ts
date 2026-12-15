@@ -13946,7 +13946,7 @@ export interface operations {
             query: {
                 tipo: string;
                 extensao: string;
-                socio?: number | null;
+                socio?: string | null;
             };
             header?: never;
             path: {

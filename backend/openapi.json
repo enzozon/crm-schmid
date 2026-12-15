@@ -7231,9 +7231,8 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "integer",
-                  "maximum": 10,
-                  "minimum": 1
+                  "type": "string",
+                  "format": "uuid"
                 },
                 {
                   "type": "null"

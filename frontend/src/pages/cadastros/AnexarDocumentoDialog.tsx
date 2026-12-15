@@ -112,7 +112,7 @@ function mensagemErroAnexo(error: unknown): string {
           return 'O arquivo não é um PDF, JPG ou PNG válido, está vazio ou não combina com a extensão.';
         }
         if (error.campo === 'cota') {
-          return 'O limite de arquivos ou de tamanho deste pedido foi atingido.';
+          return 'Este documento já foi enviado para o sócio ou o pedido atingiu o limite de arquivos.';
         }
         if (error.campo === 'tipo') {
           return 'Este tipo de documento não é aceito para este pedido.';
@@ -156,6 +156,7 @@ export function AnexarDocumentoDialog({
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [erroCampo, setErroCampo] = useState<CampoErro>(null);
+  const [foco, setFoco] = useState<{ campo: CampoErro } | null>(null);
 
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const tipoRef = useRef<HTMLSelectElement | null>(null);
@@ -267,10 +268,16 @@ export function AnexarDocumentoDialog({
   const marcarErro = useCallback((campo: CampoErro, mensagem: string) => {
     setErro(mensagem);
     setErroCampo(campo);
-    if (campo === 'tipo') tipoRef.current?.focus();
-    if (campo === 'socio') socioRef.current?.focus();
-    if (campo === 'arquivo') arquivoRef.current?.focus();
+    setFoco({ campo });
   }, []);
+
+  // Só depois do envio: durante ele os campos estão desabilitados e não recebem foco.
+  useEffect(() => {
+    if (enviando) return;
+    if (foco?.campo === 'tipo') tipoRef.current?.focus();
+    if (foco?.campo === 'socio') socioRef.current?.focus();
+    if (foco?.campo === 'arquivo') arquivoRef.current?.focus();
+  }, [enviando, foco]);
 
   const aoMudarTipo = (novoTipo: string) => {
     setTipo(novoTipo);
@@ -329,7 +336,7 @@ export function AnexarDocumentoDialog({
         {
           tipo,
           extensao: extensaoArquivo(arquivo.name),
-          ...(precisaSocio ? { socio: socios.find((s) => s.id === socioId)?.ordem } : {}),
+          ...(precisaSocio ? { socio: socioId } : {}),
         },
         arquivo,
       );

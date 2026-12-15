@@ -1,6 +1,9 @@
 """Anexo pelo CRM, cota compartilhada com o portal e marca de expurgo."""
 
+import os
 from pathlib import Path
+
+import sqlalchemy as sa
 
 from alembic import op, util
 
@@ -28,8 +31,8 @@ MEDIR = VAGA[VAGA.index("    SELECT d.maximo") : VAGA.index("\nEND;")]
 SD = "SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp"
 COTA = "cadastro_documento_cota(uuid, uuid, text, bigint)"
 LISTAR = "cadastro_documentos_oferecidos(uuid)"
-PREPARAR = "cadastro_preparar_anexo(uuid, text, integer, bigint)"
-ANEXAR = "cadastro_anexar_documento(uuid, text, text, text, bigint, bytea, integer)"
+PREPARAR = "cadastro_preparar_anexo(uuid, text, uuid, bigint)"
+ANEXAR = "cadastro_anexar_documento(uuid, text, text, text, bigint, bytea, uuid)"
 
 FUNCOES = f"""
 CREATE FUNCTION public.cadastro_documento_cota(
@@ -66,7 +69,7 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION public.cadastro_preparar_anexo(p_pedido uuid, p_tipo text, p_socio integer,
+CREATE FUNCTION public.cadastro_preparar_anexo(p_pedido uuid, p_tipo text, p_socio uuid,
                                                 p_tamanho bigint)
 RETURNS uuid LANGUAGE plpgsql {SD} AS $$
 DECLARE
@@ -94,7 +97,7 @@ BEGIN
     END IF;
     IF p_socio IS NOT NULL THEN
         SELECT s.id INTO v_socio FROM public.pedido_socios s
-         WHERE s.tenant_id=t AND s.pedido_id=p_pedido AND s.ordem=p_socio
+         WHERE s.tenant_id=t AND s.pedido_id=p_pedido AND s.id=p_socio
            AND (p_tipo <> 'socio_susep' OR s.tipo <> 'sem_susep');
         IF NOT FOUND THEN RAISE EXCEPTION 'pedido_invalido' USING DETAIL='socio'; END IF;
         IF (SELECT count(*) FROM public.pedido_documentos
@@ -108,7 +111,7 @@ END;
 $$;
 
 CREATE FUNCTION public.cadastro_anexar_documento(p_pedido uuid, p_tipo text, p_chave text,
-    p_mime text, p_tamanho bigint, p_sha256 bytea, p_socio integer)
+    p_mime text, p_tamanho bigint, p_sha256 bytea, p_socio uuid)
 RETURNS uuid LANGUAGE plpgsql {SD} AS $$
 DECLARE
     t uuid := public.app_current_tenant();
@@ -171,6 +174,17 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    marcas = op.get_bind().scalar(
+        sa.text(
+            "SELECT EXISTS (SELECT FROM pedidos_cadastro"
+            " WHERE documentos_expurgados_em IS NOT NULL)"
+        )
+    )
+    if marcas and os.environ.get("CRM_PERMITIR_DOWNGRADE_COM_DADOS") != "1":
+        raise RuntimeError(
+            "Downgrade da 0059 recusado: apagaria a marca de documentos expurgados "
+            "(CRM_PERMITIR_DOWNGRADE_COM_DADOS=1 para confirmar)"
+        )
     op.execute(VAGA)
     op.execute(EXPURGO)
     for assinatura in (ANEXAR, PREPARAR, LISTAR, COTA):

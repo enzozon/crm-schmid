@@ -600,7 +600,7 @@ async def anexar_documento(
     usuario: InternoDep,
     tipo: Annotated[str, Query(pattern=r"^[a-z0-9_]{1,60}$")],
     extensao: Annotated[str, Query(pattern=r"^(pdf|jpg|jpeg|png)$")],
-    socio: Annotated[int | None, Query(ge=1, le=10)] = None,
+    socio: UUID | None = None,
 ) -> s.AnexoCriado:
     tamanho = request.headers.get("content-length", "")
     if not tamanho.isdigit() or len(tamanho) > 16 or int(tamanho) > docs.MAX_ARQUIVO:
