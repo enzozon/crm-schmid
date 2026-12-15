@@ -50,12 +50,13 @@ def cruzar(
     lista_em: datetime | None = None,
 ) -> ResultadoCruzamento:
     """lista_em: data da lista, gravada em verificado_em e comparada com a da marcação manual
-    (D5); None = agora.
+    (D5) e com a verificação já gravada (lista mais velha não sobrescreve); None = agora.
 
     Chaves da contagem: registros, auto, pendente, nao_encontrada, codigo_ambiguo,
     match_nome (itens novos), divergencia_status (itens novos), manual_substituido (D5),
-    ausentes (cadastrado/filial na planilha e fora da fonte), conferir_no_portal (ausentes
-    quando parcial)."""
+    lista_mais_antiga (vínculo com verificação mais nova que a lista: não mexe),
+    ausentes (cadastrado/filial na planilha, fora da fonte e sem verificação mais nova),
+    conferir_no_portal (ausentes quando parcial)."""
     carga = _Carga(conn, tenant, date.today())  # fixa app.tenant e usuários de sistema
     seg = seguradora  # chave do CLI == seguradoras.codigo
     nome = carga.sql("SELECT nome FROM seguradoras WHERE codigo = :s", s=seg).scalar_one_or_none()
@@ -257,6 +258,8 @@ def cruzar(
             " codigo_na_seguradora = EXCLUDED.codigo_na_seguradora, fonte = EXCLUDED.fonte,"
             " verificado_em = EXCLUDED.verificado_em, verificado_por = EXCLUDED.verificado_por"
             " WHERE vinculos_seguradora.fonte <> 'manual'"
+            " AND (vinculos_seguradora.verificado_em IS NULL"
+            " OR vinculos_seguradora.verificado_em <= EXCLUDED.verificado_em)"
             " RETURNING status_planilha",
             c=r.corretor_id,
             s=seg,
@@ -268,13 +271,15 @@ def cruzar(
         ).scalar_one_or_none()
         if planilha is None:  # vínculo manual: fora da D5, a discordância vai à revisão
             manual = carga.sql(
-                "SELECT status_planilha, status_verificado, verificado_em, verificado_por"
+                "SELECT fonte, status_planilha, status_verificado, verificado_em, verificado_por"
                 " FROM vinculos_seguradora"
                 " WHERE tenant_id = :t AND corretor_id = :c AND seguradora = :s FOR UPDATE",
                 c=r.corretor_id,
                 s=seg,
             ).one()
-            if (
+            if manual.fonte != "manual":  # verificação mais nova que a lista: não rebaixa
+                contagem["lista_mais_antiga"] += 1
+            elif (
                 (status, manual.status_verificado) == ("cadastrado", "sem_cadastro")
                 and manual.verificado_em is not None
                 and manual.verificado_em < lista_em
@@ -316,8 +321,11 @@ def cruzar(
         "SELECT v.corretor_id, v.status_planilha FROM vinculos_seguradora v"
         " JOIN corretores c ON c.tenant_id = v.tenant_id AND c.id = v.corretor_id"
         " WHERE v.tenant_id = :t AND v.seguradora = :s AND c.anonimizado_em IS NULL"
-        " AND v.status_planilha IN ('cadastrado', 'filial')",
+        " AND v.status_planilha IN ('cadastrado', 'filial')"
+        # faltar numa lista mais velha que a verificação não prova nada
+        " AND (v.verificado_em IS NULL OR v.verificado_em <= :em)",
         s=seg,
+        em=lista_em,
     ).all()
     por_nome.update(
         carga.sql(
