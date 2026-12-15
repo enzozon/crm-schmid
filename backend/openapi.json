@@ -7130,6 +7130,167 @@
         }
       }
     },
+    "/cadastros/pedidos/{id}/documentos/tipos": {
+      "get": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Listar Tipos Documento",
+        "operationId": "listar_tipos_documento_cadastros_pedidos__id__documentos_tipos_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TipoDocumento"
+                  },
+                  "title": "Response Listar Tipos Documento Cadastros Pedidos  Id  Documentos Tipos Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cadastros/pedidos/{id}/documentos": {
+      "post": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Anexar Documento",
+        "operationId": "anexar_documento_cadastros_pedidos__id__documentos_post",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          },
+          {
+            "name": "tipo",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9_]{1,60}$",
+              "title": "Tipo"
+            }
+          },
+          {
+            "name": "extensao",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(pdf|jpg|jpeg|png)$",
+              "title": "Extensao"
+            }
+          },
+          {
+            "name": "socio",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Socio"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnexoCriado"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "408": {
+            "description": "Request Timeout"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "413": {
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        }
+      }
+    },
     "/cadastros/documentos/{id}/link": {
       "post": {
         "tags": [
@@ -10928,6 +11089,20 @@
           "para"
         ],
         "title": "AlterarStatus"
+      },
+      "AnexoCriado": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "AnexoCriado"
       },
       "Atividade": {
         "properties": {
@@ -25611,6 +25786,29 @@
           "aceito"
         ],
         "title": "TermoOut"
+      },
+      "TipoDocumento": {
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "title": "Tipo"
+          },
+          "max": {
+            "type": "integer",
+            "title": "Max"
+          },
+          "usados": {
+            "type": "integer",
+            "title": "Usados"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tipo",
+          "max",
+          "usados"
+        ],
+        "title": "TipoDocumento"
       },
       "TotaisFunil": {
         "properties": {

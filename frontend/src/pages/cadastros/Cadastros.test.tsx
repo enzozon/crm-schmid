@@ -131,6 +131,8 @@ interface Opcoes {
   salvarConfig?: (url: string, body: unknown) => Response;
   linkDocumento?: () => Response;
   download?: () => Response;
+  tiposDocumento?: () => Response;
+  anexarDocumento?: (url: string, init?: RequestInit) => Response | Promise<Response>;
   extracoes?: () => Response;
   revisar?: () => Response;
   previa?: () => Response;
@@ -151,6 +153,8 @@ function mockApi({
   salvarConfig,
   linkDocumento,
   download,
+  tiposDocumento,
+  anexarDocumento,
   extracoes,
   revisar,
   previa,
@@ -265,6 +269,12 @@ function mockApi({
     }
     if (url.includes('/cadastros/extracoes/') && method === 'POST') {
       return revisar ? revisar() : json({}, 500);
+    }
+    if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/documentos/tipos`) && method === 'GET') {
+      return tiposDocumento ? tiposDocumento() : json([{ tipo: 'contrato_social', max: 1, usados: 0 }]);
+    }
+    if (url.includes(`/cadastros/pedidos/${PEDIDO_ID}/documentos?`) && method === 'POST') {
+      return anexarDocumento ? anexarDocumento(url, init) : json({ id: 'dddddddd-0000-4000-8000-000000000099' }, 201);
     }
     if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/bancarios`)) {
       return bancarios ? bancarios() : json({}, 500);
@@ -1440,5 +1450,317 @@ describe('Cadastros — robô Bradesco de cadastro (spec 028)', () => {
     expect(
       await screen.findByText(/Sondagens do CNPJ no Bradesco: em andamento ou cadastrado às .* · consulta falhou às/),
     ).toBeInTheDocument();
+  });
+});
+
+const SOCIO_COM_SUSEP = {
+  id: '11111111-0000-4000-8000-000000000001',
+  ordem: 1,
+  tipo: 'com_susep' as const,
+  responsavel: true,
+  nome: 'Maria Sócia Fictícia',
+  quota: '60000.00',
+  susep: '202099999',
+};
+
+const SOCIO_SEM_SUSEP = {
+  id: '11111111-0000-4000-8000-000000000002',
+  ordem: 2,
+  tipo: 'sem_susep' as const,
+  responsavel: false,
+  nome: 'João Sócio Fictício',
+  quota: '40000.00',
+  susep: null,
+};
+
+describe('Cadastros — anexar documento pelo CRM (spec 032)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('botão "Anexar documento" aparece para gestor e administrativo, mas não para comercial', async () => {
+    window.history.replaceState(null, '', `/cadastros/pedidos/${PEDIDO_ID}`);
+    mockApi({ papel: 'gestor' });
+    const { unmount } = render(<App />);
+    await screen.findByRole('heading', { name: 'CORRETORA FICTÍCIA DE TESTE LTDA' });
+    expect(
+      within(screen.getByRole('region', { name: 'Documentos' })).getByRole('button', {
+        name: 'Anexar documento',
+      }),
+    ).toBeInTheDocument();
+    unmount();
+    vi.restoreAllMocks();
+
+    await abrirPedido({ papel: 'comercial', detalhe: () => json(pedido('gestor')) });
+    expect(screen.queryByRole('button', { name: 'Anexar documento' })).not.toBeInTheDocument();
+  });
+
+  it('administrativo vê "Anexar documento" e pedido sem sócios omite tipos de sócio, ordenando faltantes antes e cheios desabilitados', async () => {
+    await abrirPedido({
+      papel: 'administrativo',
+      tiposDocumento: () =>
+        json([
+          { tipo: 'cartao_cnpj', max: 1, usados: 1 },
+          { tipo: 'contrato_social', max: 2, usados: 1 },
+          { tipo: 'comprovante_susep', max: 1, usados: 0 },
+          { tipo: 'socio_rg', max: 2, usados: 0 },
+          { tipo: 'socio_cpf', max: 1, usados: 0 },
+          { tipo: 'socio_susep', max: 1, usados: 0 },
+        ]),
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Anexar documento' }));
+    const dialogo = await screen.findByRole('dialog', { name: 'Anexar documento' });
+    const selectTipo = await within(dialogo).findByLabelText('Tipo de documento');
+    const opcoes = within(selectTipo).getAllByRole('option') as HTMLOptionElement[];
+
+    expect(opcoes.map((o) => o.value)).toEqual(['comprovante_susep', 'contrato_social', 'cartao_cnpj']);
+    expect(opcoes[0]).toBeEnabled();
+    expect(opcoes[1]).toBeEnabled();
+    expect(opcoes[2]).toBeDisabled();
+    expect(opcoes[2]!.textContent).toContain('já enviado');
+    expect((selectTipo as HTMLSelectElement).value).toBe('comprovante_susep');
+    expect(within(dialogo).queryByLabelText('Sócio')).not.toBeInTheDocument();
+  });
+
+  it('exige sócio só para socio_rg, socio_cpf e socio_susep (filtrando sem_susep em socio_susep) e envia sócio na query', async () => {
+    const anexarDocumento = vi.fn<(url: string, init?: RequestInit) => Response>(() =>
+      json({ id: 'dddddddd-0000-4000-8000-000000000099' }, 201),
+    );
+    await abrirPedido({
+      papel: 'gestor',
+      detalhe: () => json({ ...pedido('gestor'), socios: [SOCIO_COM_SUSEP, SOCIO_SEM_SUSEP] }),
+      tiposDocumento: () =>
+        json([
+          { tipo: 'contrato_social', max: 1, usados: 0 },
+          { tipo: 'socio_rg', max: 4, usados: 0 },
+          { tipo: 'socio_cpf', max: 2, usados: 0 },
+          { tipo: 'socio_susep', max: 1, usados: 0 },
+        ]),
+      anexarDocumento,
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Anexar documento' }));
+    const dialogo = await screen.findByRole('dialog', { name: 'Anexar documento' });
+    const selectTipo = await within(dialogo).findByLabelText('Tipo de documento');
+
+    // Tipo sem sócio
+    expect(within(dialogo).queryByLabelText('Sócio')).not.toBeInTheDocument();
+
+    // socio_susep filtra sócio sem_susep
+    fireEvent.change(selectTipo, { target: { value: 'socio_susep' } });
+    let selectSocio = within(dialogo).getByLabelText('Sócio');
+    expect(within(selectSocio).queryByText(/João Sócio Fictício/)).not.toBeInTheDocument();
+    expect(within(selectSocio).getByText(/Maria Sócia Fictícia/)).toBeInTheDocument();
+
+    // socio_rg e socio_cpf exibem todos os sócios
+    fireEvent.change(selectTipo, { target: { value: 'socio_cpf' } });
+    selectSocio = within(dialogo).getByLabelText('Sócio');
+    expect(within(selectSocio).getByText(/João Sócio Fictício/)).toBeInTheDocument();
+
+    fireEvent.change(selectTipo, { target: { value: 'socio_rg' } });
+    selectSocio = within(dialogo).getByLabelText('Sócio');
+    expect(within(selectSocio).getByText(/João Sócio Fictício/)).toBeInTheDocument();
+
+    const arquivo = new File(['%PDF-1.4'], 'rg.pdf', { type: 'application/pdf' });
+    fireEvent.change(within(dialogo).getByLabelText('Arquivo'), { target: { files: [arquivo] } });
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Anexar' }));
+    expect(await within(dialogo).findByRole('alert')).toHaveTextContent('Escolha o sócio.');
+    expect(anexarDocumento).not.toHaveBeenCalled();
+
+    fireEvent.change(selectSocio, { target: { value: SOCIO_SEM_SUSEP.id } });
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Anexar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    expect(anexarDocumento).toHaveBeenCalledTimes(1);
+    const [url, init] = anexarDocumento.mock.calls[0]!;
+    const query = new URL(url, 'http://localhost').searchParams;
+    expect(query.get('tipo')).toBe('socio_rg');
+    expect(query.get('extensao')).toBe('pdf');
+    expect(query.get('socio')).toBe(SOCIO_SEM_SUSEP.id);
+    expect(init?.body).toBe(arquivo);
+  });
+
+  it('valida extensão, arquivo vazio e limite de 10 MB antes de chamar a API', async () => {
+    const anexarDocumento = vi.fn(() => json({ id: 'x' }, 201));
+    await abrirPedido({ papel: 'gestor', anexarDocumento });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Anexar documento' }));
+    const dialogo = await screen.findByRole('dialog', { name: 'Anexar documento' });
+    await within(dialogo).findByLabelText('Tipo de documento');
+    const inputArquivo = within(dialogo).getByLabelText('Arquivo');
+
+    // Extensão inválida
+    fireEvent.change(inputArquivo, {
+      target: { files: [new File(['conteudo'], 'contrato.txt', { type: 'text/plain' })] },
+    });
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Anexar' }));
+    expect(await within(dialogo).findByRole('alert')).toHaveTextContent(/PDF, JPG ou PNG/);
+    expect(anexarDocumento).not.toHaveBeenCalled();
+
+    // Arquivo vazio
+    fireEvent.change(inputArquivo, {
+      target: { files: [new File([], 'vazio.pdf', { type: 'application/pdf' })] },
+    });
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Anexar' }));
+    expect(await within(dialogo).findByRole('alert')).toHaveTextContent(/vazio/);
+    expect(anexarDocumento).not.toHaveBeenCalled();
+
+    // Maior que 10 MB
+    const grande = new File(['a'], 'grande.jpg', { type: 'image/jpeg' });
+    Object.defineProperty(grande, 'size', { value: 10 * 1024 * 1024 + 1 });
+    fireEvent.change(inputArquivo, { target: { files: [grande] } });
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Anexar' }));
+    expect(await within(dialogo).findByRole('alert')).toHaveTextContent(/10 MB/);
+    expect(anexarDocumento).not.toHaveBeenCalled();
+  });
+
+  it('envia corpo bruto sem multipart, trava com "Enviando…", atualiza lista, anuncia em aria-live e devolve foco', async () => {
+    let docsAtuais = pedido('gestor').documentos!;
+    let resolverPost!: (res: Response) => void;
+    const anexarDocumento = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(
+      () =>
+        new Promise((resolve) => {
+          resolverPost = resolve;
+        }),
+    );
+
+    const spy = await abrirPedido({
+      papel: 'gestor',
+      detalhe: () => json({ ...pedido('gestor'), documentos: docsAtuais }),
+      tiposDocumento: () => json([{ tipo: 'declaracao_simples', max: 1, usados: 0 }]),
+      anexarDocumento,
+    });
+
+    const botaoAbrir = screen.getByRole('button', { name: 'Anexar documento' });
+    botaoAbrir.focus();
+    fireEvent.click(botaoAbrir);
+
+    const dialogo = await screen.findByRole('dialog', { name: 'Anexar documento' });
+    await within(dialogo).findByLabelText('Tipo de documento');
+
+    const arquivo = new File(['%PDF-1.4 ficticio'], 'simples.PDF', { type: 'application/pdf' });
+    fireEvent.change(within(dialogo).getByLabelText('Arquivo'), { target: { files: [arquivo] } });
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Anexar' }));
+
+    const botaoEnviando = await within(dialogo).findByRole('button', { name: 'Enviando…' });
+    expect(botaoEnviando).toBeDisabled();
+    expect(within(dialogo).getByRole('button', { name: 'Cancelar' })).toBeDisabled();
+
+    // Esc não fecha enquanto envia
+    fireEvent.keyDown(dialogo, { key: 'Escape' });
+    expect(screen.getByRole('dialog', { name: 'Anexar documento' })).toBeInTheDocument();
+
+    expect(anexarDocumento).toHaveBeenCalledTimes(1);
+    const [url, init] = anexarDocumento.mock.calls[0]!;
+    expect(url).toContain(`/cadastros/pedidos/${PEDIDO_ID}/documentos?`);
+    const query = new URL(url, 'http://localhost').searchParams;
+    expect(query.get('tipo')).toBe('declaracao_simples');
+    expect(query.get('extensao')).toBe('pdf');
+    expect(query.has('socio')).toBe(false);
+    expect(init?.body).toBe(arquivo);
+    expect(init?.body).not.toBeInstanceOf(FormData);
+    expect(init?.headers).toMatchObject({ 'X-Requested-With': 'crm' });
+
+    docsAtuais = [
+      ...docsAtuais,
+      {
+        id: 'dddddddd-0000-4000-8000-000000000099',
+        tipo: 'declaracao_simples',
+        mime: 'application/pdf',
+        tamanho: 2048,
+        sha256: 'z'.repeat(64),
+        situacao: 'quarentena',
+        excluir_em: null,
+        criado_em: '2026-12-15T12:00:00Z',
+      },
+    ];
+    resolverPost(json({ id: 'dddddddd-0000-4000-8000-000000000099' }, 201));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(botaoAbrir).toHaveFocus();
+
+    const secaoDocs = screen.getByRole('region', { name: 'Documentos' });
+    expect(await within(secaoDocs).findByText('Declaração do Simples')).toBeInTheDocument();
+    const live = secaoDocs.querySelector('[aria-live="polite"]');
+    expect(live).toHaveTextContent('Documento Declaração do Simples anexado.');
+    expect(
+      spy.mock.calls.filter(([u]) => String(u).endsWith(`/cadastros/pedidos/${PEDIDO_ID}`)).length,
+    ).toBeGreaterThanOrEqual(2);
+  });
+
+  it.each([
+    [403, {}, /permissão/],
+    [404, {}, /não encontrado/i],
+    [408, {}, /demorou/],
+    [409, { detail: 'pedido_encerrado' }, /encerrado/],
+    [413, {}, /10 MB/],
+    [422, { detail: { campo: 'arquivo' } }, /PDF, JPG ou PNG válido/],
+    [422, { detail: { campo: 'cota' } }, /limite de arquivos/],
+    [503, {}, /indisponível/],
+  ])('erro %i exibe mensagem em português no diálogo e preserva o arquivo escolhido', async (status, corpo, padrao) => {
+    let falhar = true;
+    const anexarDocumento = vi.fn<(url: string, init?: RequestInit) => Response>(() =>
+      falhar ? json(corpo, status) : json({ id: 'dddddddd-0000-4000-8000-000000000099' }, 201),
+    );
+    await abrirPedido({
+      papel: 'gestor',
+      tiposDocumento: () => json([{ tipo: 'contrato_social', max: 1, usados: 0 }]),
+      anexarDocumento,
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Anexar documento' }));
+    const dialogo = await screen.findByRole('dialog', { name: 'Anexar documento' });
+    await within(dialogo).findByLabelText('Tipo de documento');
+
+    const arquivo = new File(['conteudo-png'], 'comprovante.png', { type: 'image/png' });
+    fireEvent.change(within(dialogo).getByLabelText('Arquivo'), { target: { files: [arquivo] } });
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Anexar' }));
+
+    expect(await within(dialogo).findByRole('alert')).toHaveTextContent(padrao);
+    expect(within(dialogo).getByText(/Selecionado: comprovante\.png/)).toBeInTheDocument();
+    if ('detail' in corpo && typeof corpo.detail === 'object' && corpo.detail.campo === 'arquivo') {
+      expect(within(dialogo).getByLabelText('Arquivo')).toHaveFocus();
+    }
+
+    // Reenvia o mesmo arquivo sem escolher de novo
+    falhar = false;
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Anexar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(anexarDocumento).toHaveBeenCalledTimes(2);
+    expect(anexarDocumento.mock.calls[1]![1]?.body).toBe(arquivo);
+  });
+
+  it('prende foco no diálogo com Tab/Shift+Tab, fecha com Esc e devolve o foco ao botão', async () => {
+    await abrirPedido({
+      papel: 'administrativo',
+      tiposDocumento: () => json([{ tipo: 'contrato_social', max: 1, usados: 0 }]),
+    });
+
+    const botao = screen.getByRole('button', { name: 'Anexar documento' });
+    botao.focus();
+    fireEvent.click(botao);
+
+    const dialogo = await screen.findByRole('dialog', { name: 'Anexar documento' });
+    await within(dialogo).findByLabelText('Tipo de documento');
+
+    const fechar = within(dialogo).getByRole('button', { name: 'Fechar diálogo' });
+    const enviar = within(dialogo).getByRole('button', { name: 'Anexar' });
+
+    expect(dialogo.contains(document.activeElement)).toBe(true);
+
+    // Tab no último elemento volta ao primeiro dentro do diálogo
+    enviar.focus();
+    fireEvent.keyDown(enviar, { key: 'Tab' });
+    expect(fechar).toHaveFocus();
+
+    // Shift+Tab no primeiro elemento vai ao último dentro do diálogo
+    fireEvent.keyDown(fechar, { key: 'Tab', shiftKey: true });
+    expect(enviar).toHaveFocus();
+
+    // Esc fecha e devolve o foco ao botão
+    fireEvent.keyDown(enviar, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(botao).toHaveFocus();
   });
 });

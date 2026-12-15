@@ -134,6 +134,16 @@ class Documento(BaseModel):
     socio_id: UUID | None = None
 
 
+class TipoDocumento(BaseModel):
+    tipo: str
+    max: int
+    usados: int
+
+
+class AnexoCriado(BaseModel):
+    id: UUID
+
+
 class SocioResumo(BaseModel):
     """Spec 026: o que o crm_app lê da tabela (sem CPF, RG, nascimento, contatos e endereço)."""
 

@@ -4,7 +4,6 @@ Chega pelo host hero-api (Caddy encaminha só /api/publico/*). CORS restrito à 
 sem credenciais (no main). Nenhuma resposta ecoa dado enviado.
 """
 
-import asyncio
 import json
 import logging
 import uuid
@@ -339,7 +338,6 @@ def completar_dados(request: Request, db: SessaoPublico, entrada: CompletarDados
 
 
 _log = logging.getLogger(__name__)
-PRAZO_UPLOAD = 120.0
 TIPOS_DO_SOCIO = frozenset({"socio_rg", "socio_cpf", "socio_susep"})
 CABECALHO_TOKEN = "x-completar-token"
 
@@ -408,27 +406,12 @@ async def enviar_documento(
     exigir(LIMITES["documento_global"], "*")
     token_hash = hash_token(token)
     tenant = await run_in_threadpool(_preparar, db, token_hash, tipo)
-    try:
-        async with asyncio.timeout(PRAZO_UPLOAD):
-            recebido = await docs.receber(request.stream(), tenant)
-    except TimeoutError:
-        raise HTTPException(408, detail="prazo_upload") from None
-    except docs.ArquivoGrande:
-        raise HTTPException(413, detail="corpo_grande") from None
-    except docs.SemEspaco:
-        raise HTTPException(503, detail="sem_espaco") from None
-    final = recebido.quarentena
-    try:
-        if recebido.tamanho == 0 or recebido.mime != docs.MIME_DA_EXTENSAO[extensao]:
-            raise HTTPException(422, detail={"campo": "arquivo"})
-        final = docs.publicar(recebido, tenant)
-        id_ = await run_in_threadpool(_registrar, db, token_hash, tipo, tenant, recebido, socio)
-    except docs.SemEspaco:
-        final.unlink(missing_ok=True)
-        raise HTTPException(503, detail="sem_espaco") from None
-    except BaseException:
-        final.unlink(missing_ok=True)  # banco e disco reconciliados: recusado = nada gravado
-        raise
+    id_ = await docs.receber_e_registrar(
+        request,
+        tenant,
+        extensao,
+        lambda recebido: _registrar(db, token_hash, tipo, tenant, recebido, socio),
+    )
     return DocumentoEnviado(id=id_)
 
 
