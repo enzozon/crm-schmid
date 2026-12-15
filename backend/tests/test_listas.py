@@ -208,3 +208,34 @@ def test_compara_total_mesmo_depois_do_expurgo(tmp_path: Path, coletar: MagicMoc
         listas.processar("ezze", _TENANT, False, cruzar, pasta=tmp_path)
     assert not list(tmp_path.glob("*.csv"))
     cruzar.assert_not_called()
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_rejeita_lista_vazia_na_primeira_coleta(
+    tmp_path: Path, coletar: MagicMock, dry_run: bool
+) -> None:
+    pasta = tmp_path / "listas"
+    coletar.return_value = ([], 0)
+    cruzar = MagicMock()
+    with pytest.raises(listas.FalhaLista, match="lista_vazia"):
+        listas.processar("ezze", _TENANT, dry_run, cruzar, pasta=pasta)
+    cruzar.assert_not_called()
+    assert pasta.exists() is not dry_run
+    assert not list(tmp_path.rglob("*.csv")) and not list(tmp_path.rglob("*total"))
+
+
+@pytest.mark.parametrize("falha", [{"return_value": 1}, {"side_effect": RuntimeError}])
+def test_lista_nao_cruzada_nao_vira_base_da_proxima(
+    tmp_path: Path, coletar: MagicMock, falha: dict[str, object]
+) -> None:
+    marcador = tmp_path / f"ezze_{_TENANT}_total"
+    marcador.write_text("100\n")
+    coletar.return_value = (_linhas(85), 85)
+    cruzar = MagicMock(**falha)
+    try:
+        assert listas.processar("ezze", _TENANT, False, cruzar, pasta=tmp_path) == 1
+    except RuntimeError:
+        pass
+    cruzar.assert_called_once()
+    assert list(tmp_path.iterdir()) == [marcador]
+    assert marcador.read_text() == "100\n"

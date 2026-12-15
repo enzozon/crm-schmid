@@ -344,6 +344,8 @@ def processar(
         print(f"coletadas={len(linhas)} esperadas={esperado} anteriores={anterior}")
         if len(linhas) != esperado:
             raise FalhaLista("total_incompleto")
+        if not linhas:
+            raise FalhaLista("lista_vazia")
         if 5 * len(linhas) < 4 * anterior:
             raise FalhaLista("total_abaixo_de_80_por_cento")
         if dry_run:
@@ -362,6 +364,15 @@ def processar(
                 rascunho.replace(destino)
             finally:
                 rascunho.unlink(missing_ok=True)
+        # lista que não chegou a ser cruzada não pode virar a base dos 80% da próxima
+        codigo = 1
+        try:
+            codigo = cruzar_arquivo(seguradora, destino, tenant)
+        finally:
+            if codigo != 0:
+                destino.unlink(missing_ok=True)
+        if codigo != 0:
+            return codigo
         with NamedTemporaryFile(mode="w", encoding="ascii", dir=pasta, delete=False) as total:
             rascunho = Path(total.name)
             try:
@@ -370,7 +381,7 @@ def processar(
                 rascunho.replace(marcador)
             finally:
                 rascunho.unlink(missing_ok=True)
-        return cruzar_arquivo(seguradora, destino, tenant)
+        return 0
     finally:
         if descritor is not None:
             os.close(descritor)
