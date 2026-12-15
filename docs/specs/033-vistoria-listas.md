@@ -1,6 +1,6 @@
 # Spec 033 — Vistoria pelas listas das seguradoras
 
-- **Status:** rascunho
+- **Status:** aprovada por Enzo em 15/12/2026 (D1 a D5: sim)
 - **Issue:** #337
 - **Tamanho (/maestro):** crítica (muda status de pedido em lote, lê portal logado)
 - **Autor / data:** Claude (orquestrador) — 15/12/2026
@@ -59,9 +59,9 @@ interesse e 6 não aprovadas (67 no total).
 9. **Prévia primeiro:** `--dry-run` mostra as contagens por seguradora e situação. Cada mudança grava
    histórico e auditoria. Rodar de novo não muda nada.
 
-## Decisões pendentes do Enzo
+## Decisões do Enzo (15/12/2026)
 
-| # | Pergunta | Recomendação |
+| # | Pergunta | Decisão |
 |---|---|---|
 | D1 | Outra assessoria fecha nas outras seguradoras como já fecha na Youse? | Sim |
 | D2 | Filial conta como já cadastrada? | Sim |
