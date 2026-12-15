@@ -2,12 +2,14 @@
 """CLI cadastros conciliar-base (017l, spec 033): pares abertos x base. Dados fictícios."""
 
 import json
+import re
 from typing import Any
 from uuid import UUID
 
 import pytest
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, event, text
 
+from app.cadastros.conciliar_base import conciliar
 from app.cli import main
 from tests.test_cadastro_db import CNPJ_A, CNPJ_B, Cad, cnpj_ficticio, criar, dados, portal_para
 from tests.test_cadastro_db import cad as fixture_cad  # noqa: F401
@@ -284,13 +286,13 @@ def test_cada_situacao_da_regra_5(
             .scalars()
             .all()
         )
-    # só o concluído é promovido: liga o pedido ao corretor da carteira, como na vistoria
+        assert conn.scalar(text("SELECT count(*) FROM fila_revisao")) == 0
+    # só o concluído liga o pedido ao corretor, que já existe: nada vai para a revisão
     assert tuple(par) == (para or de, motivo, texto, para == "concluido")
     assert [tuple(h) for h in historico] == (
         [(de, para, "importacao", f"conciliar_base:{situacao}")] if para else []
     )
-    promovido = ["promover_carteira"] if para == "concluido" else []
-    assert acoes == (["conciliar_base", *promovido] if para else [])
+    assert acoes == (["conciliar_base"] if para else [])
 
     segunda = _rodar(fixture_cad.tenant, capsys)
     assert {k: segunda[k] for k in NADA} == NADA
@@ -359,6 +361,90 @@ def test_regra_8_par_importado_usa_a_data_do_forms(
     resumo = _rodar(t, capsys)
     assert resumo["mudou"] == {"excelsior": {"nao_tem_interesse": 1}}
     assert resumo["sem_mudanca"] == {"bradesco": {"nao_tem_interesse_pedido_mais_novo": 1}}
+
+
+@pytest.mark.parametrize("situacao", ["nao_tem_interesse", "nao_aprovado"])
+@pytest.mark.parametrize(
+    ("origem", "dias", "fecha"),
+    [
+        ("portal", 0, False),  # recadastro no portal depois da informação
+        ("importado", 5, False),  # Forms enviado depois da informação
+        ("importado", 20, True),  # importado agora, mas o Forms é anterior
+    ],
+)
+def test_regra_8_recadastro_sem_par_novo_mantem_aberto(
+    fixture_cad: Cad,
+    owner_engine: Engine,
+    publico_engine: Engine,
+    capsys: pytest.CaptureFixture[str],
+    situacao: str,
+    origem: str,
+    dias: int,
+    fecha: bool,
+) -> None:
+    """O recadastro com par aberto vira pedido `duplicado_de` sem par (0017, regra 4)."""
+    t = fixture_cad.tenant
+    _pedido(owner_engine, publico_engine, CNPJ_A, ("excelsior",), "portal", "pendente")
+    antigo = "now() - interval '30 days'"
+    _executar(owner_engine, f"UPDATE pedidos_cadastro SET criado_em = {antigo}")
+    _executar(owner_engine, f"UPDATE pedido_seguradoras SET criado_em = {antigo}")
+    _corretor(owner_engine, t, fixture_cad.com.id, CNPJ_A, {"excelsior": (situacao, None)})
+    _executar(
+        owner_engine,
+        "UPDATE vinculos_seguradora SET verificado_em = now() - interval '10 days'",
+    )
+    protocolo = criar(publico_engine, dados(cnpj=CNPJ_A, seguradoras=("excelsior",)))
+    _executar(
+        owner_engine,
+        "UPDATE pedidos_cadastro SET origem = :o, criado_em = now() - make_interval(days => :d)"
+        " WHERE protocolo = :p AND duplicado_de IS NOT NULL",
+        o=origem,
+        d=dias,
+        p=protocolo,
+    )
+    assert len(_estado(owner_engine)) == 1
+    resumo = _rodar(t, capsys)
+    if fecha:
+        assert resumo["mudou"] == {"excelsior": {situacao: 1}}
+    else:
+        assert resumo["sem_mudanca"] == {"excelsior": {f"{situacao}_pedido_mais_novo": 1}}
+
+
+def test_regra_8_recadastro_em_outro_tenant_nao_conta(
+    fixture_cad: Cad,
+    owner_engine: Engine,
+    publico_engine: Engine,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    t = fixture_cad.tenant
+    _pedido(owner_engine, publico_engine, CNPJ_A, ("excelsior",), "portal", "pendente")
+    _corretor(
+        owner_engine, t, fixture_cad.com.id, CNPJ_A, {"excelsior": ("nao_tem_interesse", None)}
+    )
+    _executar(owner_engine, "UPDATE vinculos_seguradora SET verificado_em = now()")
+    portal_para(owner_engine, fixture_cad.tenant2)
+    _pedido(owner_engine, publico_engine, CNPJ_A, ("excelsior",), "portal", "pendente")
+    assert _rodar(t, capsys)["cancelados"] == 1
+
+
+def test_trava_pedidos_antes_dos_pares(
+    fixture_cad: Cad, owner_engine: Engine, publico_engine: Engine
+) -> None:
+    """Mesma ordem de cadastro_travar_pedido (0033); invertida, os dois se bloqueiam."""
+    _pedido(owner_engine, publico_engine, CNPJ_A, ("excelsior",))
+    travadas: list[str] = []
+
+    def anotar(_c: Any, _cur: Any, sql: str, *_: Any) -> None:
+        if "FOR UPDATE" in sql and (tabela := re.search(r"FROM (\w+)", sql)):
+            travadas.append(tabela[1])
+
+    event.listen(owner_engine, "before_cursor_execute", anotar)
+    try:
+        with owner_engine.begin() as conn:
+            conciliar(conn, str(fixture_cad.tenant), True)
+    finally:
+        event.remove(owner_engine, "before_cursor_execute", anotar)
+    assert travadas == ["pedidos_cadastro", "pedido_seguradoras"]
 
 
 @pytest.mark.parametrize(

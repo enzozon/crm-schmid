@@ -1,5 +1,6 @@
 """Cruzamento com seguradora no banco (spec 011, regras 10–12). Só dados fictícios."""
 
+import os
 import uuid
 from collections import Counter
 from datetime import UTC, datetime, timedelta
@@ -296,6 +297,91 @@ def test_lista_nova_vence_manual_sem_cadastro_e_audita(
 
     with owner_engine.begin() as conn:
         assert cruzar(conn, tenant, "mapfre", regs, True, "csv").contagem["manual_substituido"] == 0
+
+
+@pytest.mark.parametrize("por_alias", [False, True])
+def test_d5_com_cnpj_deduzido_pelo_nome_so_vale_com_alias_aprovado(
+    owner_engine: Engine, tenant: uuid.UUID, por_alias: bool
+) -> None:
+    carregar(owner_engine, tenant)
+    _marcar_manual(owner_engine, tenant, "sem_cadastro")
+    if por_alias:
+        executar(
+            owner_engine, tenant,
+            "INSERT INTO aliases_seguradora (tenant_id, seguradora, codigo, corretor_id,"
+            " status_revisao) SELECT tenant_id, 'mapfre', '100', id, 'aprovado' FROM corretores"
+            " WHERE documento = :d",
+            d=ALFA,
+        )  # fmt: skip
+    regs = [RegistroFonte("100", "ALFA X", ALFA, None, None, origem_cnpj="susep")]
+    with owner_engine.begin() as conn:
+        contagem = cruzar(conn, tenant, "mapfre", regs, True, "csv").contagem
+    assert contagem["manual_substituido"] == int(por_alias)
+    v = vinculo(owner_engine, ALFA)
+    assert (v.fonte, v.status_verificado) == (
+        ("csv", "cadastrado") if por_alias else ("manual", "sem_cadastro")
+    )
+    assert [p["motivo"] for p in itens(owner_engine, "divergencia_status")] == ["manual_diverge"]
+
+
+@pytest.mark.parametrize("status", [(None, "Inativo"), ("Inativo", None)])
+def test_d5_nao_vale_com_cnpj_repetido_em_status_diferentes(
+    owner_engine: Engine, tenant: uuid.UUID, status: tuple[str | None, str | None]
+) -> None:
+    carregar(owner_engine, tenant)
+    _marcar_manual(owner_engine, tenant, "sem_cadastro")
+    regs = [RegistroFonte(f"10{i}", "ALFA X", ALFA, s, None) for i, s in enumerate(status)]
+    with owner_engine.begin() as conn:
+        contagem = cruzar(conn, tenant, "mapfre", regs, True, "csv").contagem
+    assert contagem["manual_substituido"] == 0
+    v = vinculo(owner_engine, ALFA)
+    assert (v.fonte, v.status_verificado) == ("manual", "sem_cadastro")
+    abertos = consultar(
+        owner_engine,
+        "SELECT 1 FROM fila_revisao WHERE payload->>'motivo' = 'manual_diverge'"
+        " AND decisao IS NULL",
+    )
+    assert len(abertos) == 1
+
+
+@pytest.mark.parametrize("manual", [False, True])
+def test_cli_data_do_arquivo_vira_verificado_em(
+    owner_engine: Engine,
+    tenant: uuid.UUID,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    manual: bool,
+) -> None:
+    carregar(owner_engine, tenant)
+    lista = tmp_path / "youse.csv"
+    lista.write_text(
+        f"codigo;nome;cnpj;status_no_portal\n100;ALFA X;{ALFA};Cadastrado\n", encoding="utf-8"
+    )
+    quando = datetime(2026, 2, 3, 12, 30, tzinfo=UTC)
+    os.utime(lista, (quando.timestamp(), quando.timestamp()))
+    if manual:
+        executar(
+            owner_engine, tenant,
+            "UPDATE vinculos_seguradora v SET fonte = 'manual', status_verificado = 'sem_cadastro',"
+            " verificado_em = '2026-01-01Z' FROM corretores c WHERE c.id = v.corretor_id"
+            " AND c.documento = :d AND v.seguradora = 'youse'",
+            d=ALFA,
+        )  # fmt: skip
+    argv = ["base-corretores", "cruzar", "youse", str(lista), "--tenant", str(tenant)]
+    assert cli.main([*argv, "--saida", str(tmp_path / "cruz.xlsx")]) == 0
+    saida = capsys.readouterr().out
+    assert "data da lista: 2026-02-03 12:30 UTC" in saida
+    assert ("'manual_substituido': 1" in saida) is manual
+    assert [
+        (v.status_verificado, v.verificado_em)
+        for v in consultar(
+            owner_engine,
+            "SELECT v.status_verificado, v.verificado_em FROM vinculos_seguradora v"
+            " JOIN corretores c ON c.id = v.corretor_id"
+            " WHERE c.documento = :d AND v.seguradora = 'youse'",
+            d=ALFA,
+        )
+    ] == [("cadastrado", quando)]
 
 
 @pytest.mark.parametrize(

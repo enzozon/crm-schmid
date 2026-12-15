@@ -18,7 +18,7 @@ class Destino(NamedTuple):
     de: tuple[str, ...] = ("solicitado", "pendente", "em_analise", "pronto_para_envio")
     motivo: str | None = None
     texto: str | None = None
-    so_anterior: bool = False  # regra 8: pedido mais novo que a informação é novo interesse
+    so_anterior: bool = False  # regra 8: pedido do CNPJ mais novo que a informação segura o par
 
 
 # situação do vínculo (coalesce(status_verificado, status_planilha)) -> destino do par (spec 033,
@@ -43,6 +43,12 @@ TRAVAR_CNPJS = text(f"""
       FROM (SELECT DISTINCT s.tenant_id, s.cnpj FROM pedido_seguradoras s
              WHERE s.tenant_id = :t AND {_ABERTOS} ORDER BY s.cnpj) x
 """)
+# Pedidos antes dos pares, como cadastro_travar_pedido (0033).
+TRAVAR_PEDIDOS = text("""
+    SELECT p.id FROM pedidos_cadastro p
+     WHERE p.tenant_id = :t AND p.cnpj = ANY(:cnpjs)
+     ORDER BY p.id FOR UPDATE
+""")
 TRAVAR_PARES = text(f"""
     SELECT s.id FROM pedido_seguradoras s
      WHERE s.tenant_id = :t AND s.cnpj = ANY(:cnpjs) AND {_ABERTOS}
@@ -52,11 +58,17 @@ TRAVAR_PARES = text(f"""
 CANDIDATOS = text("""
     SELECT s.id, s.pedido_id, s.seguradora, s.status::text AS status,
            coalesce(v.status_verificado, v.status_planilha)::text AS situacao,
-           -- o par importado nasce na importação; o pedido guarda a data do Forms
-           CASE WHEN EXISTS (SELECT 1 FROM pedido_historico h
-                              WHERE h.tenant_id = s.tenant_id AND h.par_id = s.id
-                                AND h.de IS NULL AND h.origem = 'importacao')
-                THEN p.criado_em ELSE s.criado_em END AS pedido_em,
+           CASE WHEN c.anonimizado_em IS NULL THEN c.id END AS corretor_id,
+           -- último interesse: o recadastro com par aberto cria pedido sem par (0017, regra 4):
+           -- vale qualquer pedido do CNPJ. O par conta se entrou depois ("completar"), menos o da
+           -- importação, que nasce nela: o pedido guarda a data do Forms
+           greatest(
+               (SELECT max(o.criado_em) FROM pedidos_cadastro o
+                 WHERE o.tenant_id = s.tenant_id AND o.cnpj = s.cnpj),
+               CASE WHEN NOT EXISTS (SELECT 1 FROM pedido_historico h
+                                      WHERE h.tenant_id = s.tenant_id AND h.par_id = s.id
+                                        AND h.de IS NULL AND h.origem = 'importacao')
+                    THEN s.criado_em END) AS interesse_em,
            -- sem verificação vale a carga da planilha: a última que gravou este corretor
            coalesce(v.verificado_em,
                     (SELECT max(pc.gravado_em) FROM procedencia_campos pc
@@ -86,7 +98,7 @@ def _decidir(par: Any) -> tuple[Destino | None, str]:
         return None, "robo_em_andamento"
     if destino is None or par.status not in destino.de:
         return None, situacao
-    if destino.so_anterior and (par.informado_em is None or par.pedido_em >= par.informado_em):
+    if destino.so_anterior and (par.informado_em is None or par.interesse_em >= par.informado_em):
         return None, f"{situacao}_pedido_mais_novo"
     return destino, situacao
 
@@ -108,6 +120,7 @@ def conciliar(conn: Connection, tenant: str, dry_run: bool) -> dict[str, object]
     mudou_por: defaultdict[str, Counter[str]] = defaultdict(Counter)
     aberto_por: defaultdict[str, Counter[str]] = defaultdict(Counter)
     cnpjs = [linha.cnpj for linha in conn.execute(TRAVAR_CNPJS, {"t": tenant_id})]
+    conn.execute(TRAVAR_PEDIDOS, {"t": tenant_id, "cnpjs": cnpjs})
     pares = conn.execute(TRAVAR_PARES, {"t": tenant_id, "cnpjs": cnpjs}).scalars().all()
     for par in conn.execute(CANDIDATOS, {"t": tenant_id, "pares": pares}).all():
         destino, situacao = _decidir(par)
@@ -154,9 +167,15 @@ def conciliar(conn: Connection, tenant: str, dry_run: bool) -> dict[str, object]
         """),
             params,
         )
-        if destino.status == "concluido":  # nos recusados a promoção só criaria o corretor
+        # o corretor já existe na base: só liga o pedido, sem a promoção, que abriria um item de
+        # revisão por campo diferente
+        if destino.status == "concluido" and par.corretor_id:
             conn.execute(
-                text("SELECT * FROM carteira_promover_vistoria(:t, :par, NULL, false)"), params
+                text("""
+                UPDATE pedidos_cadastro SET corretor_id = :corretor
+                 WHERE tenant_id = :t AND id = :pedido
+            """),
+                {**params, "corretor": par.corretor_id},
             )
     return {
         "dry_run": dry_run,

@@ -38,7 +38,8 @@ interesse e 6 não aprovadas (67 no total).
 5. **Fechamento:** `cadastros conciliar-base` passa a valer para pedidos de qualquer origem em
    `solicitado`, `pendente`, `em_analise` e `pronto_para_envio` (hoje só importado e `solicitado`).
    Pedido com execução de robô em andamento fica de fora, inclusive com envio clicado e ainda não
-   reconciliado. O concluído é promovido para a carteira, como na vistoria da Youse (spec 030).
+   reconciliado. O concluído liga o pedido ao corretor, que já existe na base, sem abrir itens na
+   fila de revisão.
 
    | Situação na base | Pedido vira |
    |---|---|
@@ -54,12 +55,15 @@ interesse e 6 não aprovadas (67 no total).
 7. **Marcação manual antiga × lista nova:** se a lista traz a corretora como cadastrada e a base tem
    uma marcação manual mais antiga de "sem cadastro", a lista vence e a troca fica na auditoria (**D5**).
    Nos outros casos a marcação manual continua valendo e vai para a fila de revisão. A data da lista
-   é a do arquivo; marcação sem data não é dada como mais antiga. A troca vira item resolvido
+   é a do arquivo (o comando a mostra) e é ela que fica como data da verificação; marcação sem data
+   não é dada como mais antiga. A lista só vence com CNPJ dela própria ou alias aprovado: CNPJ
+   deduzido pelo nome, ou corretora repetida na lista com status diferentes, vai para revisão. A troca vira item resolvido
    (`decisao_lote: D5`) na fila de revisão, com o antes e o depois, e linha em `auditoria_revisao`.
 8. **Só pedidos anteriores à informação:** "não tem interesse" e "não aprovado" só fecham pedido
-   criado antes da data dessa informação; pedido mais novo é um novo interesse e fica aberto.
+   criado antes da data dessa informação. Qualquer pedido do mesmo CNPJ posterior a ela, mesmo o
+   duplicado que não gerou par, é um novo interesse e mantém o par aberto.
    Sem data de verificação, vale a data da carga da planilha: a última que gravou o corretor
-   (`procedencia_campos`); sem nenhuma das duas, o pedido fica aberto. No par importado, a data do
+   (`procedencia_campos`); sem nenhuma das duas, o pedido fica aberto. No importado, a data do
    pedido é a do Forms, não a da importação.
 9. **Prévia primeiro:** `--dry-run` mostra as contagens por seguradora e situação (`mudou` e
    `sem_mudanca`). Cada mudança grava histórico e auditoria. Rodar de novo não muda nada.

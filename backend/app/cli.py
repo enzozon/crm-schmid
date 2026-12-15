@@ -1005,7 +1005,7 @@ def cruzar_cli(
     resolver: bool = True,
 ) -> int:
     """Cruza a lista da seguradora (spec 011, regras 10–12) numa transação e grava o xlsx;
-    imprime só o Counter (nada de dado de corretor)."""
+    imprime só a data da lista (a do arquivo) e o Counter (nada de dado de corretor)."""
     url = get_settings().migration_database_url
     if not url:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
@@ -1085,6 +1085,7 @@ def cruzar_cli(
         return 1
     finally:
         engine.dispose()
+    print(f"data da lista: {lista_em:%Y-%m-%d %H:%M} UTC")
     print(dict(resultado.contagem))
     return 0
 

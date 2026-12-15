@@ -4,7 +4,8 @@ Roda como crm_owner na transação do chamador (uma só por arquivo). Só CNPJ o
 gravam vínculo verificado; casamento por nome vira alias pendente + item match_nome, nunca
 vínculo. Ausência numa fonte parcial vira "conferir no portal", nunca divergência. Vínculo
 manual só é sobrescrito quando diz "sem cadastro" e a lista, mais nova, traz a corretora como
-cadastrada (spec 033, D5); código com dois CNPJs no arquivo não liga alias.
+cadastrada, por CNPJ da própria lista ou alias aprovado e sem status conflitante (spec 033, D5);
+código com dois CNPJs no arquivo não liga alias.
 """
 
 import json
@@ -29,6 +30,15 @@ class ResultadoCruzamento(NamedTuple):
     ausentes: list[UUID]  # cadastrado/filial na planilha e não casados nesta execução
 
 
+def _status(reg: RegistroFonte) -> tuple[str | None, str | None]:
+    """(status bruto, status mapeado ou None se desconhecido). Bruto None = fonte sem coluna de
+    status (presença = cadastrado); "" = status em branco."""
+    if reg.status_no_portal is None:
+        return None, "cadastrado"
+    bruto = reg.status_no_portal.strip()
+    return bruto, mapear_status_portal(bruto)
+
+
 def cruzar(
     conn: Connection,
     tenant: UUID,
@@ -39,7 +49,8 @@ def cruzar(
     extras: dict[str, dict[str, Any]] | None = None,
     lista_em: datetime | None = None,
 ) -> ResultadoCruzamento:
-    """lista_em: data da lista, comparada com a da marcação manual (D5); None = agora.
+    """lista_em: data da lista, gravada em verificado_em e comparada com a da marcação manual
+    (D5); None = agora.
 
     Chaves da contagem: registros, auto, pendente, nao_encontrada, codigo_ambiguo,
     match_nome (itens novos), divergencia_status (itens novos), manual_substituido (D5),
@@ -142,10 +153,11 @@ def cruzar(
         carga.sql(
             "UPDATE vinculos_seguradora SET status_verificado = 'cadastrado',"
             " codigo_na_seguradora = :cod, fonte = CAST(:f AS fonte_vinculo),"
-            " verificado_em = now(), verificado_por = :u"
+            " verificado_em = :em, verificado_por = :u"
             " WHERE tenant_id = :t AND corretor_id = :c AND seguradora = :s",
             cod=reg.codigo,
             f=fonte,
+            em=lista_em,
             u=carga.importacao,
             c=corretor,
             s=seg,
@@ -182,7 +194,12 @@ def cruzar(
     casados: set[UUID] = set()
     por_nome: set[UUID] = set()  # candidatos de match_nome: achados só pelo nome, não ausentes
     ambiguos_regs: dict[str, tuple[RegistroFonte, list[Candidato]]] = {}
-    for r in casar(registros, base, aprovados):
+    resultados = casar(registros, base, aprovados)
+    status_na_lista: dict[UUID, set[str]] = defaultdict(set)
+    for r in resultados:
+        if r.status == "auto" and r.corretor_id:
+            status_na_lista[r.corretor_id].add(_status(r.registro)[1] or "nao_verificado")
+    for r in resultados:
         reg = r.registro
         contagem[r.status] += 1
         if r.status != "auto":
@@ -228,15 +245,13 @@ def cruzar(
                 n=nome,
                 cod=reg.codigo,
             )
-        # None = fonte sem coluna de status (presença = cadastrado); "" = status em branco
-        bruto = None if reg.status_no_portal is None else reg.status_no_portal.strip()
-        mapeado = "cadastrado" if bruto is None else mapear_status_portal(bruto)
+        bruto, mapeado = _status(reg)
         status = mapeado or "nao_verificado"  # desconhecido nunca vira cadastrado
         planilha = carga.sql(
             "INSERT INTO vinculos_seguradora (tenant_id, corretor_id, seguradora,"
             " status_verificado, codigo_na_seguradora, fonte, verificado_em, verificado_por)"
             " VALUES (:t, :c, :s, CAST(:v AS status_vinculo), :cod,"
-            " CAST(:f AS fonte_vinculo), now(), :u)"
+            " CAST(:f AS fonte_vinculo), :em, :u)"
             " ON CONFLICT (tenant_id, corretor_id, seguradora) DO UPDATE"
             " SET status_verificado = EXCLUDED.status_verificado,"
             " codigo_na_seguradora = EXCLUDED.codigo_na_seguradora, fonte = EXCLUDED.fonte,"
@@ -248,6 +263,7 @@ def cruzar(
             v=status,
             cod=reg.codigo,
             f=fonte,
+            em=lista_em,
             u=carga.importacao,
         ).scalar_one_or_none()
         if planilha is None:  # vínculo manual: fora da D5, a discordância vai à revisão
@@ -262,6 +278,8 @@ def cruzar(
                 (status, manual.status_verificado) == ("cadastrado", "sem_cadastro")
                 and manual.verificado_em is not None
                 and manual.verificado_em < lista_em
+                and (r.metodo == "alias" or reg.origem_cnpj is None)  # nome não é prova
+                and len(status_na_lista[r.corretor_id]) == 1
             ):
                 substituir_manual(r.corretor_id, reg, manual)
             elif manual.status_verificado != status:
