@@ -69,13 +69,10 @@ def test_ezze_le_resposta_inteira(pagina: MagicMock) -> None:
     assert [linha[3] for linha in linhas] == ["Ativo", "Inativo"]
 
 
-@pytest.mark.parametrize("tela", [1, 2])
-def test_suhai_confere_total_e_projeta_campos(pagina: MagicMock, tela: int) -> None:
-    """A tela pode contar só pessoa jurídica (filtro padrão) ou todas."""
-    pagina.get_by_text.return_value.first.inner_text.return_value = f"Total de Registros: {tela}"
+def test_suhai_confere_total_e_projeta_campos(pagina: MagicMock) -> None:
     pagina.evaluate.return_value = {
         "linhas": [["1", "Corretora A", "", 1], ["2", "Pessoa Exemplo", "", 1]],
-        "juridicas": 1,
+        "total": 2,
     }
     linhas, total = listas.ler_suhai(pagina)
     assert [linha[3] for linha in linhas] == ["Ativo", "Ativo"]
@@ -86,8 +83,7 @@ def test_suhai_confere_total_e_projeta_campos(pagina: MagicMock, tela: int) -> N
 
 
 def test_suhai_rejeita_total_diferente(pagina: MagicMock) -> None:
-    pagina.get_by_text.return_value.first.inner_text.return_value = "Total de Registros: 3"
-    pagina.evaluate.return_value = {"linhas": [["1", "Corretora A", "", 1]], "juridicas": 1}
+    pagina.evaluate.return_value = {"linhas": [["1", "Corretora A", "", 1]], "total": 3}
     with pytest.raises(listas.FalhaLista, match="total_incompleto"):
         listas.ler_suhai(pagina)
 
@@ -360,3 +356,16 @@ def test_ativar_aba_ativa_so_aba_do_host(monkeypatch: pytest.MonkeyPatch) -> Non
         "http://127.0.0.1:9224/json/list",
         "http://127.0.0.1:9224/json/activate/z3",
     ]
+
+
+def test_suhai_soma_o_total_do_servidor(navegador) -> None:  # type: ignore[no-untyped-def]
+    """O total vem da resposta, por tipo de pessoa; a tela aberta não importa."""
+    pg = navegador.new_page()
+    pg.set_content("""<p>Total de Registros: 9</p><script>
+const L = {J: [...Array(101).keys()].map(i => ({id_Corretor: i + 1, ds_NomeRazaoSocial: 'Corretora ' + i,
+    cd_Status: 1, count: 101})), F: [{id_Corretor: 900, ds_NomeRazaoSocial: 'Pessoa Fictícia', count: 1}]};
+const http = {post: async (u, c) => ({data: L[c.cd_TipoPessoa].slice((c.PageNumber - 1) * 100, c.PageNumber * 100)})};
+window.angular = {element: () => ({injector: () => ({get: () => http})})};
+</script>""")  # noqa: E501
+    linhas, total = listas.ler_suhai(pg)
+    assert len(linhas) == total == 102

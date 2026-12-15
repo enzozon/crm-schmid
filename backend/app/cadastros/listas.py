@@ -177,7 +177,7 @@ _SUHAI_LISTAR = """async () => {
     const inj = angular.element(el).injector() || angular.element(document.body).injector();
     const http = inj.get('$http');
     const linhas = [];
-    let juridicas = 0;
+    let total = 0;
     for (const tipo of ['J', 'F']) {
         const ids = new Set();
         for (let pagina = 1; pagina <= 100; pagina++) {
@@ -198,6 +198,7 @@ _SUHAI_LISTAR = """async () => {
                 itens = Object.values(dados || {}).find(Array.isArray);
             }
             if (!itens) return {erro: 'resposta_invalida'};
+            if (pagina === 1 && itens.length) total += Number(itens[0].count);
             let novos = 0;
             for (const c of itens) {
                 if (ids.has(c.id_Corretor)) continue;
@@ -210,15 +211,13 @@ _SUHAI_LISTAR = """async () => {
             if (!novos) break;
             if (pagina === 100) return {erro: 'paginacao_incompleta'};
         }
-        if (tipo === 'J') juridicas = linhas.length;
     }
-    return {linhas, juridicas};
+    return {linhas, total};
 }"""
 
 
 def ler_suhai(pagina: Page) -> Coleta:
     _sessao(pagina)
-    total = _total_texto(pagina, re.compile(r"Total de Registros:\s*([\d.]+)", re.I))
     dados = pagina.evaluate(_SUHAI_LISTAR)
     _sessao(pagina)
     if "erro" in dados:
@@ -227,8 +226,8 @@ def ler_suhai(pagina: Page) -> Coleta:
         _linha(codigo, nome, doc, "Ativo" if str(status) == "1" else str(status))
         for codigo, nome, doc, status in dados["linhas"]
     ]
-    # a tela abre filtrada em pessoa jurídica: o total dela não conta as físicas
-    if total not in (dados["juridicas"], len(linhas)):
+    # total do servidor; o da tela depende do filtro e de qual lista está aberta
+    if dados["total"] != len(linhas):
         raise FalhaLista("total_incompleto")
     return linhas, len(linhas)
 
