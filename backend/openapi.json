@@ -4329,13 +4329,95 @@
         }
       }
     },
-    "/robos/{robo}/pedidos": {
+    "/robos/semana": {
+      "get": {
+        "tags": [
+          "robos"
+        ],
+        "summary": "Semana",
+        "operationId": "semana_robos_semana_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SemanaRobos"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/robos/{robo}/fila": {
+      "get": {
+        "tags": [
+          "robos"
+        ],
+        "summary": "Fila",
+        "operationId": "fila_robos__robo__fila_get",
+        "parameters": [
+          {
+            "name": "robo",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Robo"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ItemFila"
+                  },
+                  "title": "Response Fila Robos  Robo  Fila Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/robos/{robo}/disparar": {
       "post": {
         "tags": [
           "robos"
         ],
-        "summary": "Pedir",
-        "operationId": "pedir_robos__robo__pedidos_post",
+        "summary": "Disparar",
+        "operationId": "disparar_robos__robo__disparar_post",
         "parameters": [
           {
             "name": "robo",
@@ -4353,7 +4435,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PedidoRobo"
+                  "$ref": "#/components/schemas/Disparo"
                 }
               }
             }
@@ -11928,6 +12010,21 @@
               }
             ]
           },
+          "esperando": {
+            "type": "integer",
+            "title": "Esperando"
+          },
+          "bloqueio": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bloqueio"
+          },
           "acionavel": {
             "type": "boolean",
             "title": "Acionavel"
@@ -11968,6 +12065,8 @@
           "taxa_7d",
           "taxa_30d",
           "ultimo_erro",
+          "esperando",
+          "bloqueio",
           "acionavel",
           "pedido_pendente",
           "dias_sem_falha",
@@ -16214,6 +16313,25 @@
         ],
         "title": "Dia"
       },
+      "DiaRobos": {
+        "properties": {
+          "data": {
+            "type": "string",
+            "format": "date",
+            "title": "Data"
+          },
+          "preparados": {
+            "type": "integer",
+            "title": "Preparados"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data",
+          "preparados"
+        ],
+        "title": "DiaRobos"
+      },
       "Diagnostico": {
         "properties": {
           "causa": {
@@ -16258,6 +16376,27 @@
           "confianca"
         ],
         "title": "Diagnostico"
+      },
+      "Disparo": {
+        "properties": {
+          "disparados": {
+            "type": "integer",
+            "title": "Disparados"
+          },
+          "ignorados": {
+            "items": {
+              "$ref": "#/components/schemas/Ignorado"
+            },
+            "type": "array",
+            "title": "Ignorados"
+          }
+        },
+        "type": "object",
+        "required": [
+          "disparados",
+          "ignorados"
+        ],
+        "title": "Disparo"
       },
       "DivergenciaIA": {
         "properties": {
@@ -18954,6 +19093,25 @@
         ],
         "title": "Identificador"
       },
+      "Ignorado": {
+        "properties": {
+          "par_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Par Id"
+          },
+          "motivo": {
+            "type": "string",
+            "title": "Motivo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "par_id",
+          "motivo"
+        ],
+        "title": "Ignorado"
+      },
       "ImportacaoItem": {
         "properties": {
           "id": {
@@ -19278,6 +19436,66 @@
           "resumo"
         ],
         "title": "InteracaoIn"
+      },
+      "ItemFila": {
+        "properties": {
+          "par_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Par Id"
+          },
+          "pedido_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Pedido Id"
+          },
+          "protocolo": {
+            "type": "string",
+            "title": "Protocolo"
+          },
+          "corretora": {
+            "type": "string",
+            "title": "Corretora"
+          },
+          "desde": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Desde"
+          },
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "esperando",
+              "na_fila",
+              "rodando",
+              "previa_pronta",
+              "bloqueado"
+            ],
+            "title": "Situacao"
+          },
+          "motivo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "par_id",
+          "pedido_id",
+          "protocolo",
+          "corretora",
+          "desde",
+          "situacao",
+          "motivo"
+        ],
+        "title": "ItemFila"
       },
       "ItemLead": {
         "properties": {
@@ -22967,29 +23185,6 @@
         ],
         "title": "PedidoFechamento"
       },
-      "PedidoRobo": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Id"
-          },
-          "situacao": {
-            "type": "string",
-            "enum": [
-              "pendente",
-              "rodando"
-            ],
-            "title": "Situacao"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "situacao"
-        ],
-        "title": "PedidoRobo"
-      },
       "PendenciaDocumento": {
         "properties": {
           "seguradora": {
@@ -24966,6 +25161,38 @@
           "dias"
         ],
         "title": "Semana"
+      },
+      "SemanaRobos": {
+        "properties": {
+          "inicio": {
+            "type": "string",
+            "format": "date",
+            "title": "Inicio"
+          },
+          "preparados": {
+            "type": "integer",
+            "title": "Preparados"
+          },
+          "esperando": {
+            "type": "integer",
+            "title": "Esperando"
+          },
+          "dias": {
+            "items": {
+              "$ref": "#/components/schemas/DiaRobos"
+            },
+            "type": "array",
+            "title": "Dias"
+          }
+        },
+        "type": "object",
+        "required": [
+          "inicio",
+          "preparados",
+          "esperando",
+          "dias"
+        ],
+        "title": "SemanaRobos"
       },
       "SituacaoFicha": {
         "properties": {

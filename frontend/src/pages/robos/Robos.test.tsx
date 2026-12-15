@@ -150,7 +150,7 @@ describe('Robôs (/robos)', () => {
     api.montar('comercial');
     expect(await screen.findByRole('heading', { name: 'Acesso restrito' })).toBeInTheDocument();
     expect(api.chamadas.some((c) => c.includes('/robos'))).toBe(false);
-    expect(screen.queryByRole('link', { name: 'Saúde dos robôs' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Robôs' })).toBeNull();
   });
 
   it('dispara pela linha uma vez só, mesmo com clique duplo, e passa para "Na fila"', async () => {
