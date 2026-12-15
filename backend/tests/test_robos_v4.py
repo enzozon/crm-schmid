@@ -1,5 +1,8 @@
 """Spec 035. Dados fictícios do portal e dos dois tenants."""
 
+import os
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -7,6 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, Row, text
 from sqlalchemy.exc import DBAPIError
 
+from app.robos import batimento
 from tests.test_producao_db import Pessoa, entrar
 from tests.test_producao_db import equipe as equipe
 from tests.test_publico_documentos import interno
@@ -196,3 +200,35 @@ def test_link_rotacao(
         assert all(t not in str(audit) and t not in caplog.text for t in tokens)
         db.execute(text("UPDATE pedido_seguradoras SET status='cancelado'"))
     assert interno(equipe["gestor"]).post(url).status_code == 422
+
+
+def test_versao_do_release(tmp_path: Path) -> None:
+    sha = "abcdef0123456789" * 2 + "abcdef01"
+    release = tmp_path / "releases" / sha
+    arquivo = release / "backend" / "app" / "robos" / "batimento.py"
+    arquivo.parent.mkdir(parents=True)
+    arquivo.touch()
+    horario = datetime(2026, 12, 16, 1, tzinfo=UTC).timestamp()
+    os.utime(release, (horario, horario))
+    atual = tmp_path / "current"
+    atual.symlink_to(release, target_is_directory=True)
+    assert batimento.versao_do_release(atual / arquivo.relative_to(release)) == "2026-12-15 abcdef0"
+    assert batimento.versao_do_release(tmp_path / "backend" / "app.py") is None
+
+
+def test_versao_da_api_e_worker_antigo(
+    owner_engine: Engine, equipe: dict[str, Pessoa], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(batimento, "VERSAO", "2026-12-15 abcdef0")
+    batimento.bater(owner_engine, "mapfre", "ok")
+    gestor = interno(equipe["gestor"])
+
+    def cartao() -> dict[str, Any]:
+        return next(c for c in gestor.get("/robos").json() if c["robo"] == "mapfre")
+
+    assert cartao()["versao"] == {"data": "2026-12-15", "codigo": "abcdef0", "atual": True}
+    monkeypatch.setattr(batimento, "VERSAO", "2026-12-15 0123456")
+    assert cartao()["versao"]["atual"] is False
+    with owner_engine.begin() as db:
+        db.execute(text("SELECT robo_bater('mapfre','ok',NULL,'ciclo')"))
+    assert cartao()["versao"] is None

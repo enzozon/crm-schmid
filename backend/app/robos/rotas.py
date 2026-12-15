@@ -1,3 +1,4 @@
+import re
 from datetime import date, datetime, timedelta
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -10,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.auth.deps import DbDep, UsuarioAtual, exige_papel
 from app.producao.coletas import GestorDep, pedir_coleta
+from app.robos import batimento
 from app.robos.canario import ETAPA1, ETAPAS_2_3
 from app.robos.catalogo import CATALOGO, Orientacao, Robo, Tipo
 from app.robos.diagnostico import CONFIANCA_SELETOR, Diagnostico
@@ -87,6 +89,17 @@ class Versao(BaseModel):
     codigo: str
     data: date
     atual: bool
+
+
+def versao_batimento(valor: str | None) -> Versao | None:
+    if not valor or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [a-f0-9]{7}", valor):
+        return None
+    dia, codigo = valor.split()
+    try:
+        data = date.fromisoformat(dia)
+    except ValueError:
+        return None
+    return Versao(codigo=codigo, data=data, atual=valor == batimento.VERSAO)
 
 
 class Pausa(BaseModel):
@@ -298,7 +311,7 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
                 sete_dias=totais.get(robo, SeteDias()) if seguradora else None,
                 envio_real=bool(config and config.envio_real_ativo) if seguradora else None,
                 pausado_motivo=config.robo_pausado_motivo if config else None,
-                versao=None,
+                versao=versao_batimento(b.versao) if b else None,
                 pedido_pendente=robo in pendentes,
                 ultima_rodada=UltimaRodada(
                     resultado=rodada.resultado, terminada_em=rodada.terminada_em

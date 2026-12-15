@@ -1,11 +1,35 @@
 """Batimento dos processos de operação. A consulta ao timer só ocorre no próprio serviço."""
 
 import os
+import re
 import subprocess
 from datetime import UTC, datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
+
+
+def versao_do_release(arquivo: Path) -> str | None:
+    """Identifica o release que forneceu o módulo, inclusive ao iniciar pelo link current."""
+    for pasta in arquivo.resolve().parents:
+        release = pasta.parent
+        if (
+            pasta.name == "backend"
+            and release.parent.name == "releases"
+            and re.fullmatch(r"[a-f0-9]{40}", release.name)
+        ):
+            try:
+                modificado = release.stat().st_mtime
+            except OSError:
+                return None
+            dia = datetime.fromtimestamp(modificado, ZoneInfo("America/Sao_Paulo")).date()
+            return f"{dia.isoformat()} {release.name[:7]}"
+    return None
+
+
+VERSAO = versao_do_release(Path(__file__))
 
 
 def proxima_do_timer(timer: str) -> datetime | None:
@@ -34,6 +58,12 @@ def bater(
 ) -> None:
     with Session(engine) as db, db.begin():
         db.execute(
-            text("SELECT robo_bater(:robo,:resultado,:proxima,:etapa)"),
-            {"robo": robo, "resultado": resultado, "proxima": proxima, "etapa": etapa},
+            text("SELECT robo_bater(:robo,:resultado,:proxima,:etapa,:versao)"),
+            {
+                "robo": robo,
+                "resultado": resultado,
+                "proxima": proxima,
+                "etapa": etapa,
+                "versao": VERSAO,
+            },
         )
