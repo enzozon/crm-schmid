@@ -344,6 +344,15 @@ def test_worker_chave_explicita_sem_retries_nem_corpo_no_log(
 
     monkeypatch.setattr(anthropic, "Anthropic", sdk)
     monkeypatch.setattr(ia, "processar", processar)
+
+    def guardar_loggers() -> None:
+        for nome in list(logging.Logger.manager.loggerDict):
+            logger = logging.Logger.manager.loggerDict[nome]
+            if isinstance(logger, logging.Logger):
+                for atributo in ("disabled", "propagate", "level"):
+                    monkeypatch.setattr(logger, atributo, getattr(logger, atributo))
+
+    guardar_loggers()  # antes do DEBUG abaixo, senão ele vaza para os testes seguintes
     # Ativa DEBUG também nos descendentes que emitem o corpo efetivo do SDK.
     for nome in ("anthropic", "anthropic._base_client", "httpx", "httpx2", "httpcore"):
         caplog.set_level(logging.DEBUG, logger=nome)
@@ -351,11 +360,7 @@ def test_worker_chave_explicita_sem_retries_nem_corpo_no_log(
     silenciar = ia.silenciar_logs_sdk
 
     def silenciar_com_restauracao() -> None:
-        for nome in list(logging.Logger.manager.loggerDict):
-            logger = logging.Logger.manager.loggerDict[nome]
-            if isinstance(logger, logging.Logger):
-                for atributo in ("disabled", "propagate", "level"):
-                    monkeypatch.setattr(logger, atributo, getattr(logger, atributo))
+        guardar_loggers()
         silenciar()
 
     monkeypatch.setattr(ia, "silenciar_logs_sdk", silenciar_com_restauracao)
