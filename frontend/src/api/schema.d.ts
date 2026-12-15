@@ -1142,7 +1142,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/robos/{robo}/pedidos": {
+    "/robos/semana": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Semana */
+        get: operations["semana_robos_semana_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/robos/{robo}/fila": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fila */
+        get: operations["fila_robos__robo__fila_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/robos/{robo}/disparar": {
         parameters: {
             query?: never;
             header?: never;
@@ -1151,8 +1185,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Pedir */
-        post: operations["pedir_robos__robo__pedidos_post"];
+        /** Disparar */
+        post: operations["disparar_robos__robo__disparar_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3292,6 +3326,10 @@ export interface components {
             /** Taxa 30D */
             taxa_30d: number | null;
             ultimo_erro: components["schemas"]["UltimoErro"] | null;
+            /** Esperando */
+            esperando: number;
+            /** Bloqueio */
+            bloqueio: string | null;
             /** Acionavel */
             acionavel: boolean;
             /** Pedido Pendente */
@@ -4555,6 +4593,16 @@ export interface components {
             /** Segundos */
             segundos: number;
         };
+        /** DiaRobos */
+        DiaRobos: {
+            /**
+             * Data
+             * Format: date
+             */
+            data: string;
+            /** Preparados */
+            preparados: number;
+        };
         /** Diagnostico */
         Diagnostico: {
             /**
@@ -4568,6 +4616,13 @@ export interface components {
             seletor_sugerido?: string | null;
             /** Confianca */
             confianca: number;
+        };
+        /** Disparo */
+        Disparo: {
+            /** Disparados */
+            disparados: number;
+            /** Ignorados */
+            ignorados: components["schemas"]["Ignorado"][];
         };
         /**
          * DivergenciaIA
@@ -5431,6 +5486,16 @@ export interface components {
              */
             id: string;
         };
+        /** Ignorado */
+        Ignorado: {
+            /**
+             * Par Id
+             * Format: uuid
+             */
+            par_id: string;
+            /** Motivo */
+            motivo: string;
+        };
         /** ImportacaoItem */
         ImportacaoItem: {
             /**
@@ -5522,6 +5587,35 @@ export interface components {
             em?: string | null;
             /** Resumo */
             resumo: string;
+        };
+        /** ItemFila */
+        ItemFila: {
+            /**
+             * Par Id
+             * Format: uuid
+             */
+            par_id: string;
+            /**
+             * Pedido Id
+             * Format: uuid
+             */
+            pedido_id: string;
+            /** Protocolo */
+            protocolo: string;
+            /** Corretora */
+            corretora: string;
+            /**
+             * Desde
+             * Format: date-time
+             */
+            desde: string;
+            /**
+             * Situacao
+             * @enum {string}
+             */
+            situacao: "esperando" | "na_fila" | "rodando" | "previa_pronta" | "bloqueado";
+            /** Motivo */
+            motivo: string | null;
         };
         /** ItemLead */
         ItemLead: {
@@ -6642,19 +6736,6 @@ export interface components {
             /** Competencia */
             competencia: string;
         };
-        /** PedidoRobo */
-        PedidoRobo: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /**
-             * Situacao
-             * @enum {string}
-             */
-            situacao: "pendente" | "rodando";
-        };
         /** PendenciaDocumento */
         PendenciaDocumento: {
             /** Seguradora */
@@ -7397,6 +7478,20 @@ export interface components {
             saldo_final: number;
             /** Dias */
             dias: components["schemas"]["Dia"][];
+        };
+        /** SemanaRobos */
+        SemanaRobos: {
+            /**
+             * Inicio
+             * Format: date
+             */
+            inicio: string;
+            /** Preparados */
+            preparados: number;
+            /** Esperando */
+            esperando: number;
+            /** Dias */
+            dias: components["schemas"]["DiaRobos"][];
         };
         /** SituacaoFicha */
         SituacaoFicha: {
@@ -11718,7 +11813,93 @@ export interface operations {
             };
         };
     };
-    pedir_robos__robo__pedidos_post: {
+    semana_robos_semana_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SemanaRobos"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    fila_robos__robo__fila_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                robo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemFila"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    disparar_robos__robo__disparar_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -11735,7 +11916,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PedidoRobo"];
+                    "application/json": components["schemas"]["Disparo"];
                 };
             };
             /** @description Unauthorized */
