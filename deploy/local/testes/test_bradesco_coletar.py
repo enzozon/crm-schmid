@@ -432,7 +432,12 @@ def _entrar_meia(monkeypatch: pytest.MonkeyPatch, pg: PaginaMeiaLogada) -> None:
 
 
 @pytest.mark.parametrize(
-    "texto", ["NOME NÃO ENCONTRADO Nenhum conteúdo localizado", "Acesso Proibido!"]
+    "texto",
+    [
+        "NOME NÃO ENCONTRADO Nenhum conteúdo localizado",
+        "Acesso Proibido!",
+        "Error 403: AuthorizationFailed",
+    ],
 )
 def test_sem_sair_visivel_vai_ao_logout_e_depois_a_home(
     monkeypatch: pytest.MonkeyPatch, texto: str
@@ -504,6 +509,9 @@ def test_meio_logado_que_nao_loga_avisa_sessao_meia(
         ("o aviso: acesso proibido a menores de idade", False),
         ("acesso proibido!\ncaptcha", False),
         ("acesso proibido!\ntoken de verificação", False),
+        ("error 403: authorizationfailed", True),
+        ("error  403 :authorizationfailed\n", True),
+        ("error 403: authorizationfailed\ncaptcha", False),
     ],
 )
 def test_acesso_proibido_casa_so_a_linha_inteira(texto: str, casa: bool) -> None:

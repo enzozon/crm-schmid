@@ -107,11 +107,14 @@ def meio_logado(t: str) -> bool:
 
 
 def acesso_proibido(t: str) -> bool:
-    """Página "Acesso Proibido" do gateway (cookies de sessão inválidos): também pede o logout."""
+    """Página "Acesso Proibido" do gateway ou "Error 403: AuthorizationFailed" do portal (cookies de
+    sessão inválidos): também pede o logout."""
     if CAPTCHA.search(t) or TOKEN.search(t):
         return False
-    return "não tem permissão para acessar o diretório" in t or any(
-        l.strip().rstrip("!") == "acesso proibido" for l in t.splitlines()
+    return (
+        "não tem permissão para acessar o diretório" in t
+        or re.search(r"error\s*403\s*:\s*authorizationfailed", t) is not None
+        or any(l.strip().rstrip("!") == "acesso proibido" for l in t.splitlines())
     )
 
 
