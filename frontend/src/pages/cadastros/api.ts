@@ -96,12 +96,8 @@ export async function baixarDocumento(doc: Documento): Promise<void> {
   }
 }
 
-// Spec 032: anexar documento pelo CRM (tipos da spec à mão enquanto o schema não é regenerado).
-export interface TipoDocumentoPedido {
-  tipo: string;
-  max: number;
-  usados: number;
-}
+// Spec 032: anexar documento pelo CRM.
+export type TipoDocumentoPedido = Schemas['TipoDocumento'];
 
 export interface DocumentoAnexado {
   id: string;
