@@ -251,3 +251,106 @@ def test_lista_nao_cruzada_nao_vira_base_da_proxima(
     cruzar.assert_called_once()
     assert list(tmp_path.iterdir()) == [marcador]
     assert marcador.read_text() == "100\n"
+
+
+# --- páginas locais fictícias (Chromium real, sem rede) ---
+
+
+@pytest.fixture(scope="module")
+def navegador():  # type: ignore[no-untyped-def]
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as pw:
+        try:
+            nav = pw.chromium.launch(headless=True)
+        except Exception:
+            pytest.skip("chromium indisponível")
+        yield nav
+        nav.close()
+
+
+_ZURICH = """<select name="perpage"><option>15</option><option>30</option><option>50</option></select>
+<div class="results-nav-pages"><a class="results-nav-pages__btn--prev" href="#">&lt;</a>
+<span id="pos"></span><a class="results-nav-pages__btn--next" href="#">&gt;</a></div>
+<table class="results-table table-sorter"><tbody id="tb"></tbody></table>
+<script>
+let pg = 2; const N = 51;
+function draw() {
+  document.getElementById('pos').textContent = pg + ' de 2';
+  const ini = (pg - 1) * 50, fim = Math.min(N, ini + 50), h = [];
+  for (let i = ini; i < fim; i++) h.push(`<tr><td></td><td>${i}</td><td>Corretora ${i}</td></tr>`);
+  document.getElementById('tb').innerHTML = h.join('');
+}
+document.querySelector('.results-nav-pages__btn--prev').onclick = e => { e.preventDefault(); pg--; draw(); };
+document.querySelector('.results-nav-pages__btn--next').onclick = e => { e.preventDefault(); pg++; draw(); };
+draw();
+</script>"""  # noqa: E501
+
+
+def test_zurich_volta_a_pagina_1_antes_de_ler(navegador) -> None:  # type: ignore[no-untyped-def]
+    pg = navegador.new_page()
+    pg.set_default_timeout(3000)
+    pg.set_content(_ZURICH)
+    linhas, total = listas.ler_zurich(pg)
+    assert len(linhas) == total == 51
+    assert linhas[0][:2] == ("0", "Corretora 0")
+
+
+_JUSTOS = """<p aria-live="polite">Ver 3 itens</p>
+<table><thead><tr><th>Nome</th><th>CNPJ/CPF</th><th>Cotações</th></tr></thead><tbody id="tb"></tbody></table>
+<nav aria-label="Paginação"><button id="p1" aria-label="Página 1">1</button>
+<button id="p2" aria-label="Página 2">2</button>
+<button id="nx" aria-label="Próxima página">&gt;</button></nav>
+<script>
+const D = [['Corretora A','11.222.333/0001-81','4'],['Corretora B','11.444.777/0001-61','0'],['Pessoa Fictícia','529.982.247-25','1']];
+let pg = 2;
+function draw() {
+  document.querySelectorAll('nav button').forEach(b => b.removeAttribute('aria-current'));
+  document.getElementById('p' + pg).setAttribute('aria-current', 'page');
+  document.getElementById('tb').innerHTML = D.slice((pg-1)*2, pg*2)
+    .map(d => `<tr><th scope="row">${d[0]}</th><td>${d[1]}</td><td>${d[2]}</td></tr>`).join('');
+}
+document.getElementById('p1').onclick = () => { pg = 1; draw(); };
+document.getElementById('nx').onclick = () => { pg = Math.min(2, pg + 1); draw(); };
+draw();
+</script>"""  # noqa: E501
+
+
+def test_justos_total_ver_n_itens_th_na_linha_e_volta_a_pagina_1(navegador) -> None:  # type: ignore[no-untyped-def]
+    pg = navegador.new_page()
+    pg.set_default_timeout(3000)
+    pg.set_content(_JUSTOS)
+    linhas, total = listas.ler_justos(pg)
+    assert total == 3
+    assert [linha[1] for linha in linhas] == ["Corretora A", "Corretora B", "Pessoa Fictícia"]
+    assert [linha[0] for linha in linhas[:2]] == ["11222333000181", "11444777000161"]
+    assert linhas[2][0].startswith("pf-") and linhas[2][2] == ""
+
+
+def test_host_ok_so_https_do_host() -> None:
+    assert listas._host_ok("https://a.zurich.com.br/x", "zurich.com.br")
+    assert not listas._host_ok("http://zurich.com.br/", "zurich.com.br")
+    assert not listas._host_ok("https://zurich.com.br.evil.test/", "zurich.com.br")
+
+
+def test_ativar_aba_ativa_so_aba_do_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+    import json
+
+    chamadas: list[str] = []
+
+    def falso(url: str, timeout: int):  # type: ignore[no-untyped-def]
+        chamadas.append(url)
+        corpo = [
+            {"id": "x1", "type": "page", "url": "https://outro.test/"},
+            {"id": "k2", "type": "service_worker", "url": "https://zurich.com.br/"},
+            {"id": "z3", "type": "page", "url": "https://zurich.com.br/lista"},
+        ]
+        return io.BytesIO(json.dumps(corpo).encode())
+
+    monkeypatch.setattr(listas, "urlopen", falso)
+    listas._ativar_aba("zurich.com.br")
+    assert chamadas == [
+        "http://127.0.0.1:9224/json/list",
+        "http://127.0.0.1:9224/json/activate/z3",
+    ]
