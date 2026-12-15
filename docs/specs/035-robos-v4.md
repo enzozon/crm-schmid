@@ -23,7 +23,7 @@ A equipe abre `/robos` e sabe em segundos o que está parado, por quê e o que c
    - `concluido`, `recusado` e `cancelado` ficam fora.
 3. **O que falta** (só em `falta_dado`), códigos na ordem: `aceite`; `socios` (pedido sem sócios e não expurgado); `documento:<tipo>` para cada tipo exigido **daquela seguradora** e de cada sócio sem arquivo válido; `conferencia` quando nada disso falta: "Está completo. Confira e marque como pronto para envio". A tela não inventa falta: o que o sistema não sabe medir fica em `conferencia`. Documentos opcionais (`comprovante_bancario`, `declaracao_isencoes`, `declaracao_simples`) não contam. Verso do RG também não.
 4. **Disparo com seleção:** `POST /robos/{robo}/disparar` das seguradoras exige `par_ids` (1 a 100). Só dispara ids que estão na fila daquela seguradora, do tenant; id de fora volta em `ignorados` com `par_nao_encontrado`, sem dizer se existe. Rotinas continuam sem corpo.
-5. **Pausa:** o gestor pausa o disparo de um robô de seguradora com um motivo (3 a 200 caracteres) e volta a ligar. Pausado, `cadastro_disparar_robo` recusa com `robo_pausado`, também pelo botão da página do pedido e pelo disparo automático. Não mexe em `envio_real_ativo` nem em execução já na fila. Fica na auditoria.
+5. **Pausa:** o gestor pausa o disparo de um robô de seguradora com um motivo (3 a 200 caracteres) e volta a ligar. Pausado, `cadastro_disparar_robo` recusa com `robo_pausado`, inclusive pelo botão da página do pedido (hoje todo disparo passa por essa função). Não mexe em `envio_real_ativo` nem em execução já na fila. Fica na auditoria.
 6. **Link de completar:** gestor ou administrativo gera um link novo para o pedido. O anterior deixa de valer, e a tela avisa isso antes de gerar. Vale 7 dias, sai só na resposta, o banco guarda só o hash, e a geração fica na auditoria. Pedido sem par aberto → recusado.
 7. **Falha resolvida:** o mesmo par teve depois uma execução `previa_pronta` ou `enviado`. Falha sem par (rotina) está resolvida se o mesmo robô teve sucesso depois.
 8. **Últimos 7 dias** por robô de seguradora: preparados (`preparar` com `previa_pronta`), enviados (`finalizar` com `enviado`) e falhas (execução terminada sem sucesso), no tenant.
@@ -73,7 +73,7 @@ Referência de desenho e comportamento: protótipo v4 (`.orq/prototipos-robos/v4
 - Cada par aberto cai em uma só etapa, e a soma das etapas é igual ao total de abertos.
 - Disparar com ids nunca cria execução fora da lista nem execução de envio.
 - Link novo invalida o anterior; o token não aparece em log nem auditoria.
-- Pausado: nenhuma das três vias (tela, pedido, automático) cria execução.
+- Pausado: nem a tela `/robos` nem a página do pedido criam execução.
 - Migração sobe, desce e sobe de novo.
 
 ## Fora do escopo
