@@ -254,14 +254,14 @@ class TransporteSmtp:
         dados = _ok_imap(caixa.uid("SEARCH", "UNDELETED"))
         if not dados or not isinstance(dados[0], bytes):
             raise TransporteErro("transporte_fora")
-        achados = []
         # shortcut: só as RECENTES últimas; aumentar se a caixa passar a ter mais tráfego
-        for uid in dados[0].decode("ascii").split()[-RECENTES:]:
+        for uid in sorted(dados[0].decode("ascii").split(), key=int, reverse=True)[:RECENTES]:
             partes = _ok_imap(caixa.uid("FETCH", uid, "(BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])"))
             cabecalho = next((p[1] for p in partes if isinstance(p, tuple)), b"")
-            if (message_from_bytes(cabecalho)["Message-ID"] or "").strip() == message_id:
-                achados.append(uid)
-        return achados
+            # str(): com byte fora do ASCII o valor vem como Header
+            if str(message_from_bytes(cabecalho)["Message-ID"] or "").strip() == message_id:
+                return [uid]
+        return []
 
     def buscar_enviado(self, message_id: str) -> bool | None:
         try:

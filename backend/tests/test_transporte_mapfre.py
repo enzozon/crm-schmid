@@ -125,8 +125,9 @@ def servidor(monkeypatch: pytest.MonkeyPatch) -> CaixaFalsa:
             uid = args[0].encode()
             if comando == "FETCH":
                 if args[1:] == ("(BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])",):
-                    mid = message_from_bytes(mensagens[uid][1])["Message-ID"]
-                    return "OK", [(b"1 (BODY[] {1}", f"Message-ID: {mid}\r\n\r\n".encode()), b")"]
+                    linhas = mensagens[uid][1].split(b"\r\n")
+                    mid = next(x for x in linhas if x.startswith(b"Message-ID:"))
+                    return "OK", [(b"1 (BODY[] {1}", mid + b"\r\n\r\n"), b")"]
                 assert args[1:] == ("(BODY.PEEK[])",)
                 return "OK", [(b"1 (BODY[] {1}", mensagens[uid][1]), b")"]
             assert not self.readonly
@@ -217,6 +218,7 @@ def test_envio_quando_o_servidor_nao_busca_por_cabecalho(servidor: CaixaFalsa) -
     transporte.enviar_rascunho(transporte.criar_rascunho(EML))
     assert servidor.enviados == [EML]
     assert list(servidor.pastas[RASCUNHOS].values()) == [(r"(\Draft)", outra)]
+    servidor.pastas[ENVIADOS][b"10"] = "", EML.replace(MID.encode(), "<não@ascii>".encode())
     assert transporte.buscar_enviado(MID) is True
     assert transporte.buscar_enviado("<nunca@example.invalid>") is None
 
