@@ -311,3 +311,35 @@ def test_consolidada_duplicata_funde_observacao_e_nao_confirmado(tmp_path: Path)
     (reg,) = consolidada_xlsx.ler(f, "axa")  # sem Observação: o motivo vira a observação
     assert reg.cnpj is None and reg.observacao == "Não confirmado"
     assert reg.cnpj_sugerido == "11222333000181"
+
+
+_CAB_EXPORT = ["Produtor", "RAMOS", "Assessoria", "Corretora", "Corretora"]
+
+
+def test_pottencial_export(tmp_path: Path) -> None:
+    lin = ["P", "R", "SCHMID FICTICIA"]
+    f = _consolidada(
+        tmp_path,
+        [
+            [*lin, "ALFA FICTICIA", "11.222.333/0001-81"],
+            [*lin, "ALFA FICTICIA", "11.222.333/0001-81"],  # outro ramo: funde
+            [*lin, None, "44.555.666/0001-81"],  # sem nome: pulada
+        ],
+        cab=_CAB_EXPORT,
+    )
+    assert ADAPTERS["pottencial"](f) == [RegistroFonte(C1, "ALFA FICTICIA", C1, None, None)]
+    with pytest.raises(ValueError, match="sem coluna"):  # formato é só da Pottencial
+        ADAPTERS["axa"](f)
+
+
+def test_pottencial_export_documento_invalido_cita_linha(tmp_path: Path) -> None:
+    f = _consolidada(tmp_path, [["P", "R", "S", "ALFA", "11.222.333/0001-99"]], cab=_CAB_EXPORT)
+    with pytest.raises(ValueError, match="linha 2") as exc:
+        ADAPTERS["pottencial"](f)
+    assert "11222333" not in str(exc.value) and "11.222" not in str(exc.value)
+
+
+def test_pottencial_cabecalho_desconhecido(tmp_path: Path) -> None:
+    f = _consolidada(tmp_path, [], cab=["Produtor", "Assessoria", "Corretora", "CNPJ"])
+    with pytest.raises(ValueError, match="sem coluna"):
+        ADAPTERS["pottencial"](f)
