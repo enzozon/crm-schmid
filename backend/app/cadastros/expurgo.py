@@ -72,7 +72,11 @@ def expurgar_tudo(engine: Engine, agora: float | None = None) -> tuple[int, int,
     with Session(engine) as session:
         rodadas = {str(i) for i in session.execute(text("SELECT id FROM robo_rodadas")).scalars()}
     for pasta in raiz_estado().glob("robo-historico/*/*"):
-        if pasta.name not in rodadas and pasta.stat().st_mtime < corte:
+        try:  # a poda de outra rodada pode apagar a pasta entre o glob e o stat
+            orfa = pasta.name not in rodadas and pasta.stat().st_mtime < corte
+        except FileNotFoundError:
+            continue
+        if orfa:
             shutil.rmtree(pasta, ignore_errors=True)
     return len(chaves), orfaos, leads
 

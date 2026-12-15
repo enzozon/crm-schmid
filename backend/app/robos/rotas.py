@@ -416,7 +416,9 @@ def rodadas(robo: str, db: DbDep, usuario: Leitor) -> list[Rodada]:
         text("""
         SELECT id, iniciada_em, terminada_em, resultado, resumo, motivo, detalhe,
                cardinality(prints) AS prints
-        FROM robo_rodadas WHERE robo = :robo ORDER BY terminada_em DESC, id DESC LIMIT 3
+        FROM robo_rodadas
+        WHERE robo = :robo AND terminada_em > now() - interval '30 days'
+        ORDER BY terminada_em DESC, id DESC LIMIT 3
     """),
         {"robo": nome},
     )

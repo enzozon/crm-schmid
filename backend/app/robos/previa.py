@@ -194,7 +194,11 @@ def limpar_prints(agora: float | None = None) -> int:
         (raiz_estado() / "robo-historico", "*/*", VALIDADE_HISTORICO_SEGUNDOS),
     ):
         for pasta in raiz.glob(padrao) if raiz.is_dir() else []:
-            if pasta.is_dir() and pasta.stat().st_mtime < agora - validade:
+            try:  # outro processo pode apagar a pasta entre o glob e o stat
+                velha = pasta.is_dir() and pasta.stat().st_mtime < agora - validade
+            except FileNotFoundError:
+                continue
+            if velha:
                 shutil.rmtree(pasta, ignore_errors=True)
                 apagadas += 1
     return apagadas
