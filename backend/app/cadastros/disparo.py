@@ -1,6 +1,6 @@
 from sqlalchemy.exc import DBAPIError
 
-RECUSAS_ROBO = {"robo_indisponivel", "status_invalido", "sem_aceite", "ja_na_fila"}
+RECUSAS_ROBO = {"robo_indisponivel", "status_invalido", "sem_aceite", "ja_na_fila", "robo_pausado"}
 
 
 def recusa_robo(erro: DBAPIError) -> str | None:

@@ -2,11 +2,11 @@
 
 ### GET /robos
 
-Gestor e administrativo consultam os quatro robôs. Cada cartão informa estado, último batimento, última e próxima execução, taxas percentuais em 7 e 30 dias, último erro, permissão de acionamento e existência de pedido ativo. Uma taxa nula indica ausência de execuções que entrem no cálculo. O backup exibe estado e horários.
+Gestor e administrativo consultam os robôs de seguradora e as rotinas. Cada cartão informa estado, último batimento, última e próxima execução, taxas percentuais em 7 e 30 dias, último erro, permissão de acionamento e existência de pedido ativo. Uma taxa nula indica ausência de execuções que entrem no cálculo. Para as seguradoras, `etapas` conta os pedidos em `falta_dado`, `pronto`, `previa` e `esperando`. O cartão também informa `sete_dias` (preparados, enviados e falhas), `envio_real` e `pausado_motivo`. Esses campos são nulos nas rotinas. Quando há batimento com versão, `versao` traz código, data e se ela é atual.
 
 ### GET /robos/erros
 
-Gestor e administrativo consultam até 50 registros por página. Aceita filtros `robo`, `tipo` e `dias` (1 a 30, padrão 7). Sem tipo, inclui falhas técnicas e bloqueios. Passe o valor de `proximo` em `cursor` para continuar com os mesmos filtros.
+Gestor e administrativo consultam até 50 registros por página. Aceita filtros `robo`, `tipo` e `dias` (1 a 30, padrão 7). Sem tipo, inclui falhas técnicas e bloqueios. Com `todos=true`, inclui também falhas de dado. Cada falha informa `resolvida`, `pedido_id`, `protocolo` e `corretora`; os dados do pedido são nulos nas rotinas. Passe o valor de `proximo` em `cursor` para continuar com os mesmos filtros.
 
 ### GET /robos/erros/{origem}/{id}
 
@@ -18,8 +18,21 @@ Usuários internos autenticados consultam o dicionário de códigos com robô, t
 
 ### POST /robos/{robo}/disparar
 
-Nos robôs de seguradora (`excelsior`, `suhai`, `bradesco_cadastro`, `mapfre`), gestor e administrativo põem na fila de preparo todos os pedidos que esperam; nada é enviado à seguradora. Nas rotinas, só o gestor pede um canário ou uma coleta Bradesco. A resposta 202 traz `disparados` e `ignorados`, com o par e o motivo de cada recusa (`sem_aceite`, `envio_sem_reconciliacao`, `ja_na_fila`). Robô desconhecido recebe 404. O backup, que não é disparável, e uma rotina com pedido ativo recebem 409. Um canário sem configuração da Excelsior recebe 423. O canário expira após 15 minutos de espera.
+Nos robôs de seguradora (`excelsior`, `suhai`, `bradesco_cadastro`, `mapfre`), gestor e administrativo selecionam de 1 a 100 pares em `{"par_ids": ["uuid"]}`. O disparo prepara a prévia. Um ID fora da fila retorna em `ignorados` com `par_nao_encontrado`. Sem seleção, a API retorna 422. Durante a pausa, retorna 409 (`robo_pausado`). Nas rotinas, só o gestor pede um canário ou uma coleta Bradesco. A resposta 202 traz `disparados` e `ignorados`, com o par e o motivo de cada recusa (`sem_aceite`, `envio_sem_reconciliacao`, `ja_na_fila`). Robô desconhecido recebe 404. O backup, que não é disparável, e uma rotina com pedido ativo recebem 409. Um canário sem configuração da Excelsior recebe 423. O canário expira após 15 minutos de espera.
 
 ### GET /robos/execucoes/{id}/prints/{n}
 
 Devolve o print n (a partir de 1) da prévia do robô Excelsior (spec 024), em `image/png` com `Cache-Control: no-store`. Só o gestor, no próprio tenant, e só da última preparação do par com a prévia pronta e não expirada. Outro tenant, execução inexistente, prévia expirada ou substituída e n além da lista recebem 404; n fora de 1 a 10 ou id que não é uuid recebem 422.
+
+
+### GET /robos/{robo}/fila
+
+Gestor e administrativo consultam os pares abertos da seguradora do tenant. Cada item informa etapa, identificação do pedido, data, situação, motivo, última preparação e os códigos em `faltas`.
+
+### PUT /robos/{robo}/pausa
+
+O gestor envia `motivo` com 3 a 200 caracteres para pausar ou nulo para retomar. Retorna 204.
+
+### POST /cadastros/pedidos/{id}/link
+
+Gestor e administrativo podem renovar o link de completar se houver par aberto. A resposta 201 traz `link` e `expira_em`. O link anterior perde a validade. O novo vale sete dias.

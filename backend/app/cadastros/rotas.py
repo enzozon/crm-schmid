@@ -751,13 +751,26 @@ def atualizar_lead(id: UUID, dados: s.AtualizarLead, db: DbDep) -> s.Lead:
 )
 def gerar_link(id: UUID, db: DbDep) -> s.LinkContinuar:
     """Troca o token do lead (o anterior deixa de valer); o link sai só nesta resposta."""
+    return _link_do_portal(db, id, "SELECT funil_lead_gerar_link(:id,:h)", "continuar")
+
+
+@router.post(
+    "/pedidos/{id}/link",
+    status_code=201,
+    dependencies=[Depends(_edita_par)],
+    responses={404: {}, 422: {}, 503: {}},
+)
+def gerar_link_pedido(id: UUID, db: DbDep) -> s.LinkContinuar:
+    """Troca o token do pedido (o anterior deixa de valer); o link sai só nesta resposta."""
+    return _link_do_portal(db, id, "SELECT cadastro_pedido_gerar_link(:id,:h)", "completar")
+
+
+def _link_do_portal(db: DbDep, id: UUID, consulta: str, pagina: str) -> s.LinkContinuar:
     origem = get_publico_settings().origem
     if not origem:
         raise HTTPException(503, detail="portal_indisponivel")
     token, token_hash = novo_token()
     with erros_lead():
-        expira = db.execute(
-            text("SELECT funil_lead_gerar_link(:id, :h)"), {"id": id, "h": token_hash}
-        ).scalar_one()
+        expira = db.execute(text(consulta), {"id": id, "h": token_hash}).scalar_one()
         db.commit()  # antes de devolver o link
-    return s.LinkContinuar(link=f"{origem}/cadastro/continuar#{token}", expira_em=expira)
+    return s.LinkContinuar(link=f"{origem}/cadastro/{pagina}#{token}", expira_em=expira)

@@ -1,9 +1,9 @@
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, StringConstraints
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
@@ -17,9 +17,8 @@ from app.robos.fila import (
     SEGURADORAS,
     Disparo,
     ItemFila,
-    SemanaRobos,
+    Selecao,
     itens,
-    meta_semanal,
     preparar_lote,
 )
 from app.robos.historico import MOTIVOS, motivo_info, pasta_rodada
@@ -41,6 +40,7 @@ LIMITES: dict[Robo, timedelta] = {
 
 
 class UltimoErro(BaseModel):
+    resolvida: bool
     codigo: str
     em: datetime
 
@@ -70,6 +70,32 @@ class Rodada(BaseModel):
     prints: int
 
 
+class Etapas(BaseModel):
+    falta_dado: int = 0
+    pronto: int = 0
+    previa: int = 0
+    esperando: int = 0
+
+
+class SeteDias(BaseModel):
+    preparados: int = 0
+    enviados: int = 0
+    falhas: int = 0
+
+
+class Versao(BaseModel):
+    codigo: str
+    data: date
+    atual: bool
+
+
+class Pausa(BaseModel):
+    motivo: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=200)]
+        | None
+    )
+
+
 class Cartao(BaseModel):
     robo: Robo
     estado: Estado
@@ -79,11 +105,14 @@ class Cartao(BaseModel):
     taxa_7d: float | None
     taxa_30d: float | None
     ultimo_erro: UltimoErro | None
-    esperando: int
+    etapas: Etapas | None
+    sete_dias: SeteDias | None
+    envio_real: bool | None
+    pausado_motivo: str | None
+    versao: Versao | None
     bloqueio: str | None
     acionavel: bool
     pedido_pendente: bool
-    dias_sem_falha: int | None
     ultima_rodada: UltimaRodada | None
 
 
@@ -94,6 +123,9 @@ class ErroRobo(UltimoErro):
     tipo: Tipo
     titulo: str
     par_id: UUID | None
+    pedido_id: UUID | None
+    protocolo: str | None
+    corretora: str | None
 
 
 class DetalheErro(ErroRobo):
@@ -166,10 +198,11 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
         )
     }
     falhas = {
-        r.robo: UltimoErro(codigo=r.codigo, em=r.em)
+        r.robo: UltimoErro(codigo=r.codigo, em=r.em, resolvida=r.resolvida)
         for r in db.execute(
             text("""
-        SELECT DISTINCT ON (robo) robo,em,codigo FROM robos_erros(30) ORDER BY robo,em DESC,id DESC
+        SELECT DISTINCT ON (robo) robo,em,codigo,resolvida FROM robos_erros(30)
+        ORDER BY robo,em DESC,id DESC
     """)
         )
     }
@@ -193,35 +226,31 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
             {"t": usuario.tenant_id},
         )
     }
-    desde = {
-        r.robo: r.desde
+    etapas: dict[str, dict[str, int]] = {}
+    for r in db.execute(
+        text(
+            "SELECT seguradora,etapa,count(*) n FROM robos_pedidos(NULL) GROUP BY seguradora,etapa"
+        )
+    ):
+        etapas.setdefault(r.seguradora, {})[r.etapa] = r.n
+    totais = {
+        r["robo"]: SeteDias.model_validate(r)
+        for r in db.execute(text("SELECT * FROM robos_sete_dias()")).mappings()
+    }
+    configs = {
+        r.seguradora: r
         for r in db.execute(
             text(
-                "SELECT robo, coalesce(max(ultima_falha_em), min(primeira_em)) AS desde"
-                " FROM robo_rodadas_resumo WHERE tenant_id IS NULL OR tenant_id = :t"
-                " GROUP BY robo"
+                "SELECT seguradora,envio_real_ativo,robo_pausado_motivo FROM seguradora_config "
+                "WHERE tenant_id=:t"
             ),
             {"t": usuario.tenant_id},
         )
     }
-    esperando = {
-        r.seguradora: r.n
-        for r in db.execute(
-            text(
-                "SELECT seguradora, count(*) n FROM robos_fila(NULL)"
-                " WHERE situacao='esperando' GROUP BY seguradora"
-            )
-        )
-    }
-    tem_config = db.scalar(
-        text(
-            "SELECT EXISTS (SELECT FROM seguradora_config"
-            " WHERE seguradora='excelsior' AND tenant_id=:t)"
-        ),
-        {"t": usuario.tenant_id},
-    )
     cartoes = []
     for robo, limite in LIMITES.items():
+        seguradora = SEGURADORAS.get(robo)
+        config = configs.get(seguradora or "")
         b = batidas.get(robo)
         rodada = rodadas.get(robo)
         ultima = ultimas.get(robo)
@@ -246,7 +275,7 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
                 bloqueio = "Somente o gestor pode disparar esta rotina"
             elif robo in pendentes:
                 bloqueio = "Pedido em andamento"
-            elif robo == "canario" and not tem_config:
+            elif robo == "canario" and "excelsior" not in configs:
                 bloqueio = "Seguradora sem configuração"
         cartoes.append(
             Cartao(
@@ -265,9 +294,12 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
                 acionavel=robo in SEGURADORAS
                 or (usuario.papel == "gestor" and robo in ("canario", "bradesco")),
                 bloqueio=bloqueio,
-                esperando=esperando.get(SEGURADORAS.get(robo, ""), 0),
+                etapas=Etapas.model_validate(etapas.get(seguradora, {})) if seguradora else None,
+                sete_dias=totais.get(robo, SeteDias()) if seguradora else None,
+                envio_real=bool(config and config.envio_real_ativo) if seguradora else None,
+                pausado_motivo=config.robo_pausado_motivo if config else None,
+                versao=None,
                 pedido_pendente=robo in pendentes,
-                dias_sem_falha=max((agora - desde[robo]).days, 0) if robo in desde else None,
                 ultima_rodada=UltimaRodada(
                     resultado=rodada.resultado, terminada_em=rodada.terminada_em
                 )
@@ -284,11 +316,12 @@ def erros(
     _usuario: Leitor,
     robo: Robo | None = None,
     tipo: Tipo | None = None,
+    todos: bool = False,
     dias: Annotated[int, Query(ge=1, le=30)] = 7,
     cursor: Annotated[str | None, Query(max_length=160)] = None,
 ) -> Erros:
     db.execute(text("SELECT robo_expirar()"))
-    filtros = []
+    filtros = ["true"]
     params: dict[str, object] = {"dias": dias}
     if robo:
         filtros.append("robo=:robo")
@@ -299,7 +332,7 @@ def erros(
     elif tipo:
         filtros.append("codigo = ANY(:codigos)")
         params["codigos"] = [c for c, v in CATALOGO.items() if v.tipo == tipo]
-    else:
+    elif not todos:
         filtros.append("codigo <> ALL(:codigos)")
         params["codigos"] = [c for c, v in CATALOGO.items() if v.tipo == "dado"]
     if cursor:
@@ -395,9 +428,13 @@ def seletores_propostos(db: DbDep) -> list[SeletorProposto]:
 BLOQUEIO_BACKUP = "Só roda de madrugada, fora do expediente"
 
 
-@router.get("/semana")
-def semana(db: DbDep, _usuario: Leitor) -> SemanaRobos:
-    return meta_semanal(db)
+@router.put("/{robo}/pausa", status_code=204, responses={404: {}})
+def pausar(robo: str, pausa: Pausa, db: DbDep, _usuario: GestorDep) -> Response:
+    seguradora = SEGURADORAS.get(_robo(robo))
+    if not seguradora:
+        raise HTTPException(404, "Robô sem pausa")
+    db.execute(text("SELECT robo_pausar(:s,:m)"), {"s": seguradora, "m": pausa.motivo})
+    return Response(status_code=204)
 
 
 @router.get("/{robo}/fila", responses={404: {}})
@@ -407,10 +444,14 @@ def fila(robo: str, db: DbDep, _usuario: Leitor) -> list[ItemFila]:
 
 
 @router.post("/{robo}/disparar", status_code=202, responses={404: {}, 409: {}, 423: {}})
-def disparar(robo: str, db: DbDep, usuario: Leitor, response: Response) -> Disparo:
+def disparar(
+    robo: str, db: DbDep, usuario: Leitor, response: Response, selecao: Selecao | None = None
+) -> Disparo:
     nome = _robo(robo)
     if nome in SEGURADORAS:
-        return preparar_lote(db, SEGURADORAS[nome])
+        if selecao is None:
+            raise HTTPException(422, "par_ids")
+        return preparar_lote(db, SEGURADORAS[nome], selecao.par_ids)
     if usuario.papel != "gestor":
         raise HTTPException(403, "Somente o gestor pode disparar esta rotina")
     if nome == "backup":
