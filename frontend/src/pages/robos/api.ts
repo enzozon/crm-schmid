@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ApiError, apiFetch } from '../../api/client';
 import type { components } from '../../api/schema';
 
@@ -14,7 +14,43 @@ export interface UltimaRodadaResumo {
 export type Cartao = Schemas['Cartao'] & {
   dias_sem_falha?: number | null;
   ultima_rodada?: UltimaRodadaResumo | null;
+  /** Pedidos esperando disparo (spec 034); 0 nas rotinas. */
+  esperando: number;
+  /** Por que o robô não pode ser disparado, em português. */
+  bloqueio: string | null;
 };
+
+export interface Semana {
+  inicio: string;
+  preparados: number;
+  esperando: number;
+  dias: { data: string; preparados: number }[];
+}
+
+export type SituacaoFila = 'esperando' | 'na_fila' | 'rodando' | 'previa_pronta' | 'bloqueado';
+
+export interface ItemFila {
+  par_id: string;
+  pedido_id: string;
+  protocolo: string;
+  corretora: string;
+  desde: string;
+  situacao: SituacaoFila;
+  motivo: string | null;
+  /** Desfecho da última preparação do par; null se nunca foi preparado. */
+  preparo_situacao: string | null;
+  preparo_motivo: string | null;
+}
+
+export interface Recusado {
+  par_id: string;
+  motivo: string;
+}
+
+export interface RespostaDisparo {
+  disparados: number;
+  ignorados: Recusado[];
+}
 
 export type ErroRobo = Schemas['ErroRobo'];
 export type DetalheErro = Schemas['DetalheErro'];
@@ -47,16 +83,17 @@ export interface Rodada {
 }
 
 export const REFETCH_ROBOS_MS = 30_000;
+export const REFETCH_DISPARO_MS = 5_000;
+
+export const SEGURADORAS: readonly NomeRobo[] = ['excelsior', 'suhai', 'bradesco_cadastro', 'mapfre'];
+export const ROTINAS: readonly NomeRobo[] = ['bradesco', 'canario', 'backup'];
+export const ROBOS: readonly NomeRobo[] = [...SEGURADORAS, ...ROTINAS];
 
 export interface FiltrosErros {
   robo?: NomeRobo;
   tipo?: TipoErro;
   dias: 7 | 30;
   cursor?: string;
-}
-
-function abortado(error: unknown): boolean {
-  return error instanceof DOMException && error.name === 'AbortError';
 }
 
 export async function listarRobos(signal?: AbortSignal): Promise<Cartao[]> {
@@ -126,131 +163,114 @@ export async function lerCatalogo(signal?: AbortSignal): Promise<Catalogo> {
   return (await response.json()) as Catalogo;
 }
 
-export async function acionarRobo(robo: NomeRobo): Promise<void> {
-  await apiFetch(`/robos/${robo}/pedidos`, { method: 'POST' });
+export async function lerSemana(signal?: AbortSignal): Promise<Semana> {
+  const response = await apiFetch('/robos/semana', { signal });
+  return (await response.json()) as Semana;
 }
 
-export function useRobos(
-  onUnauthorized: () => void,
-  recarga = 0,
-  intervaloMs = REFETCH_ROBOS_MS,
-): { cartoes: Cartao[] | null; erro: boolean } {
-  const [estado, setEstado] = useState<{ cartoes: Cartao[] | null; erro: boolean }>({
-    cartoes: null,
-    erro: false,
-  });
+export async function listarFila(robo: NomeRobo, signal?: AbortSignal): Promise<ItemFila[]> {
+  const response = await apiFetch(`/robos/${robo}/fila`, { signal });
+  return (await response.json()) as ItemFila[];
+}
+
+/** Só prepara a prévia: o envio à seguradora continua pedindo a aprovação do gestor. */
+export async function dispararRobo(robo: NomeRobo): Promise<RespostaDisparo> {
+  const response = await apiFetch(`/robos/${robo}/disparar`, { method: 'POST' });
+  return (await response.json()) as RespostaDisparo;
+}
+
+export interface LeituraRobo {
+  /** null: nunca foi lida com sucesso. */
+  fila: ItemFila[] | null;
+  rodadas: Rodada[] | null;
+  /** Início da última leitura boa do estado e da fila; diz se ela já enxerga um disparo. */
+  lidaEm: number;
+}
+
+export interface Visao {
+  cartoes: Cartao[] | null;
+  robos: Partial<Record<NomeRobo, LeituraRobo>>;
+}
+
+/** Estado, fila e rodadas dos robôs. A parte que falha mantém a leitura anterior e não derruba as outras. */
+export async function lerVisao(
+  robos: readonly NomeRobo[],
+  signal: AbortSignal,
+  anterior: Visao | null,
+): Promise<Visao> {
+  const lidaEm = Date.now();
+  const tentar = async <T>(leitura: Promise<T>): Promise<T | null> => {
+    try {
+      return await leitura;
+    } catch (error: unknown) {
+      if (signal.aborted || (error instanceof ApiError && error.status === 401)) throw error;
+      return null;
+    }
+  };
+  const [cartoes, leituras] = await Promise.all([
+    tentar(listarRobos(signal)),
+    Promise.all(
+      robos.map(async (robo): Promise<[NomeRobo, ItemFila[] | null, Rodada[] | null]> => {
+        const [fila, rodadas] = await Promise.all([
+          SEGURADORAS.includes(robo) ? tentar(listarFila(robo, signal)) : [],
+          tentar(listarRodadas(robo, signal)),
+        ]);
+        return [robo, fila, rodadas];
+      }),
+    ),
+  ]);
+  const visao: Visao = { cartoes: cartoes ?? anterior?.cartoes ?? null, robos: {} };
+  for (const [robo, fila, rodadas] of leituras) {
+    const antes = anterior?.robos[robo];
+    visao.robos[robo] = {
+      fila: fila ?? antes?.fila ?? null,
+      rodadas: rodadas ?? antes?.rodadas ?? null,
+      lidaEm: cartoes && fila ? lidaEm : (antes?.lidaEm ?? 0),
+    };
+  }
+  return visao;
+}
+
+/** Lê agora, a cada `intervaloMs` e quando `recarga` muda. Falha mantém o último dado. `ler` precisa ser estável. */
+export function useConsulta<T>(
+  ler: (signal: AbortSignal, anterior: T | null) => Promise<T>,
+  {
+    onUnauthorized,
+    recarga,
+    intervaloMs = REFETCH_ROBOS_MS,
+  }: { onUnauthorized: () => void; recarga: number; intervaloMs?: number },
+): { dados: T | null; erro: boolean } {
+  const [estado, setEstado] = useState<{ dados: T | null; erro: boolean }>({ dados: null, erro: false });
+  const ultimo = useRef<T | null>(null);
 
   useEffect(() => {
-    let controller = new AbortController();
-    const carregar = () => {
-      controller.abort();
-      controller = new AbortController();
-      listarRobos(controller.signal)
-        .then((lista) => {
-          setEstado({ cartoes: lista, erro: false });
-        })
-        .catch((error: unknown) => {
-          if (abortado(error)) return;
-          if (error instanceof ApiError && error.status === 401) {
-            onUnauthorized();
-            return;
-          }
-          setEstado((atual) => ({
-            cartoes: atual.cartoes,
-            erro: atual.cartoes === null,
-          }));
-        });
+    const controller = new AbortController();
+    let ocupado = false;
+    const carregar = async () => {
+      if (ocupado) return;
+      ocupado = true;
+      try {
+        const dados = await ler(controller.signal, ultimo.current);
+        if (controller.signal.aborted) return;
+        ultimo.current = dados;
+        setEstado({ dados, erro: false });
+      } catch (error: unknown) {
+        if (controller.signal.aborted) return;
+        if (error instanceof ApiError && error.status === 401) onUnauthorized();
+        else setEstado({ dados: ultimo.current, erro: true });
+      } finally {
+        ocupado = false;
+      }
     };
-
-    carregar();
-    const timer = intervaloMs > 0 ? window.setInterval(carregar, intervaloMs) : null;
+    void carregar();
+    const timer = window.setInterval(() => void carregar(), intervaloMs);
     return () => {
-      if (timer !== null) window.clearInterval(timer);
+      window.clearInterval(timer);
       controller.abort();
     };
-  }, [recarga, intervaloMs, onUnauthorized]);
+  }, [ler, recarga, intervaloMs, onUnauthorized]);
 
   return estado;
-}
-
-export function useRodadas(
-  robo: string,
-  options?: {
-    onUnauthorized?: () => void;
-    recarga?: number;
-    intervaloMs?: number;
-  },
-): {
-  rodadas: Rodada[] | null;
-  carregando: boolean;
-  erro: boolean;
-  naoEncontrado: boolean;
-} {
-  const onUnauthorized = options?.onUnauthorized;
-  const recarga = options?.recarga ?? 0;
-  const intervaloMs = options?.intervaloMs ?? REFETCH_ROBOS_MS;
-  const chave = `${robo}|${recarga}`;
-
-  const [estado, setEstado] = useState<{
-    chave: string;
-    rodadas: Rodada[] | null;
-    erro: boolean;
-    naoEncontrado: boolean;
-  }>({
-    chave: '',
-    rodadas: null,
-    erro: false,
-    naoEncontrado: false,
-  });
-
-  useEffect(() => {
-    let controller = new AbortController();
-    const carregar = () => {
-      controller.abort();
-      controller = new AbortController();
-      listarRodadas(robo, controller.signal)
-        .then((lista) => {
-          setEstado({
-            chave,
-            rodadas: Array.isArray(lista) ? lista : [],
-            erro: false,
-            naoEncontrado: false,
-          });
-        })
-        .catch((error: unknown) => {
-          if (abortado(error)) return;
-          if (error instanceof ApiError && error.status === 401) {
-            onUnauthorized?.();
-            return;
-          }
-          if (error instanceof ApiError && error.status === 404) {
-            setEstado({ chave, rodadas: null, erro: false, naoEncontrado: true });
-            return;
-          }
-          setEstado((atual) => ({
-            chave,
-            rodadas: atual.chave === chave ? atual.rodadas : null,
-            erro: atual.chave === chave && atual.rodadas !== null ? false : true,
-            naoEncontrado: false,
-          }));
-        });
-    };
-
-    carregar();
-    const timer = intervaloMs > 0 ? window.setInterval(carregar, intervaloMs) : null;
-    return () => {
-      if (timer !== null) window.clearInterval(timer);
-      controller.abort();
-    };
-  }, [robo, chave, intervaloMs, onUnauthorized]);
-
-  const resolvido = estado.chave === chave;
-  return {
-    rodadas: resolvido ? estado.rodadas : null,
-    carregando: !resolvido,
-    erro: resolvido ? estado.erro : false,
-    naoEncontrado: resolvido ? estado.naoEncontrado : false,
-  };
 }
 
 let catalogoEmMemoria: Promise<Catalogo> | null = null;

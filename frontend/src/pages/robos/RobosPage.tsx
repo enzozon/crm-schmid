@@ -1,559 +1,304 @@
-import { useCallback, useEffect, useId, useState, type CSSProperties } from 'react';
-import { ApiError } from '../../api/client';
+import { useCallback, useState } from 'react';
 import { podeGerirCarteira } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
-import '../../components/cadastros/cadastros.css';
-import { ModalDialog } from '../../components/ModalDialog';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { Link, useRouter } from '../../router';
-import { formatarDataHora } from '../../utils/documentos';
 import {
-  acionarRobo,
-  lerDetalheErro,
-  listarErros,
-  listarSeletoresPropostos,
+  lerSemana,
+  lerVisao,
+  REFETCH_DISPARO_MS,
+  REFETCH_ROBOS_MS,
+  ROBOS,
+  ROTINAS,
+  SEGURADORAS,
   useCatalogo,
-  useRobos,
-  useRodadas,
+  useConsulta,
   type Cartao,
   type Catalogo,
-  type DetalheErro,
-  type ErroRobo,
   type NomeRobo,
-  type ResultadoRodada,
-  type SeletorProposto,
-  type TipoErro,
+  type Semana,
+  type Visao,
 } from './api';
+import { ChipSituacao, Icone, UltimasRodadas } from './Chips';
 import {
-  abortado,
-  animar,
-  calcularSaudeFrota,
-  ESTADO,
+  detalheSituacao,
+  emAndamento,
+  motivoIndisponivel,
+  situacaoDe,
+  useDisparo,
+  type Envios,
+  type Situacao,
+} from './disparo';
+import { ErrosRecentes, SeletoresPropostos } from './ErrosRobos';
+import { PainelDisparo } from './PainelDisparo';
+import {
+  contar,
+  diaEmSaoPaulo,
+  FUNCAO,
   haQuanto,
-  HORA,
   NOME,
-  RESULTADO_RODADA,
-  textoDiasSemFalha,
+  proximaVez,
+  quando,
+  textoEsperando,
+  textoSequencia,
 } from './robosUtils';
 import './robos.css';
 
-export { haQuanto } from './robosUtils';
+const lerTodos = (signal: AbortSignal, anterior: Visao | null) => lerVisao(ROBOS, signal, anterior);
 
-const TIPO: Record<TipoErro, string> = { tecnico: 'Falha técnica', dado: 'Dado do pedido', bloqueio: 'Bloqueio' };
+interface Linha {
+  cartao: Cartao;
+  situacao: Situacao;
+  detalhe: string | null;
+}
 
-const DURACAO_MS = 900;
-const FESTA_MS = 1800;
-const CONFETES = Array.from({ length: 14 }, (_, i) => i);
-const RAIO_ANEL = 50;
-const CIRC_ANEL = 2 * Math.PI * RAIO_ANEL;
+function FraseDoTopo({ linhas, catalogo }: { linhas: Linha[]; catalogo: Catalogo }) {
+  const com = (...situacoes: Situacao[]) => linhas.filter((l) => situacoes.includes(l.situacao));
+  const precisam = com('precisa');
+  const correndo = com('na_fila', 'rodando');
+  const emDia = com('em_dia', 'pronto').length;
+  const semDados = com('sem_dados').length;
+  const esperando = linhas.reduce((soma, l) => soma + l.cartao.esperando, 0);
+  const fraseEspera =
+    esperando > 0 ? `Há ${textoEsperando(esperando)} disparo.` : 'Nenhum pedido esperando.';
+  const andamento = `Disparo em andamento: ${com('rodando').length} rodando e ${com('na_fila').length} na fila.`;
 
-function Contador({ valor }: { valor: number }) {
-  const [t, setT] = useState(() => (animar() ? 0 : 1));
-  useEffect(() => {
-    if (!animar()) return;
-    let raf = 0;
-    let t0: number | null = null;
-    const passo = (agora: number) => {
-      t0 ??= agora;
-      const x = Math.min(1, (agora - t0) / DURACAO_MS);
-      setT(1 - (1 - x) ** 4);
-      if (x < 1) raf = requestAnimationFrame(passo);
-    };
-    raf = requestAnimationFrame(passo);
-    return () => cancelAnimationFrame(raf);
-  }, [valor]);
+  const primeiro = precisam[0];
+  if (primeiro) {
+    const { robo, estado, ultimo_erro: erro } = primeiro.cartao;
+    const nome = NOME[robo];
+    const guia =
+      estado === 'com_erro' && erro ? (catalogo[`${robo}.${erro.codigo}`] ?? catalogo[erro.codigo]) : undefined;
+    const quem =
+      precisam.length === 1
+        ? `${nome} precisa de você.`
+        : `${precisam.length} robôs precisam de você: ${precisam.map((l) => NOME[l.cartao.robo]).join(', ')}.`;
+    return (
+      <section className="robo-faixa robo-tom-erro" aria-label="Situação geral dos robôs">
+        <Icone forma="erro" tamanho={24} />
+        <div>
+          <p className="robo-faixa-frase">
+            {quem} {correndo.length > 0 ? andamento : `${contar(emDia, 'robô está', 'robôs estão')} em dia.`} {fraseEspera}
+          </p>
+          <p className="robo-faixa-nota">
+            {nome}: {(primeiro.detalhe ?? 'veja o que aconteceu na página dele').replace(/\.$/, '')}. {guia?.como_corrigir}
+          </p>
+        </div>
+        <Link to={`/robos/${robo}`} className="btn btn-primary">
+          Resolver {nome}
+        </Link>
+      </section>
+    );
+  }
+  if (correndo.length > 0) {
+    return (
+      <section className="robo-faixa robo-tom-andamento" aria-label="Situação geral dos robôs">
+        <Icone forma="rodando" tamanho={24} />
+        <div>
+          <p className="robo-faixa-frase">{andamento}</p>
+          <p className="robo-faixa-nota">Acompanhe cada robô nas linhas abaixo. Só as prévias estão sendo preparadas.</p>
+        </div>
+      </section>
+    );
+  }
+  return (
+    <section className="robo-faixa robo-tom-ok" aria-label="Situação geral dos robôs">
+      <Icone forma="ok" tamanho={24} />
+      <div>
+        <p className="robo-faixa-frase">
+          {semDados > 0
+            ? `Nenhum robô com problema: ${emDia} em dia e ${semDados} ainda sem dados. `
+            : `Tudo em dia com os ${linhas.length} robôs. `}
+          {fraseEspera}
+        </p>
+        <p className="robo-faixa-nota">
+          {esperando > 0 ? 'Dispare os robôs para preparar as prévias.' : 'Você não precisa fazer nada agora.'}
+        </p>
+      </div>
+    </section>
+  );
+}
+
+const NOMES_DIAS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex'];
+
+function MetaSemana({ semana, erro, onTentar }: { semana: Semana | null; erro: boolean; onTentar: () => void }) {
+  if (!semana) {
+    return erro ? (
+      <div className="alert alert-error" role="alert">
+        Não foi possível carregar a meta da semana.
+        <button type="button" className="btn btn-secondary" onClick={onTentar}>
+          Tentar de novo
+        </button>
+      </div>
+    ) : (
+      <div className="skeleton-block" style={{ height: 96 }} role="status" aria-label="Carregando a meta da semana" />
+    );
+  }
+  const total = semana.preparados + semana.esperando;
+  if (total === 0) return <p className="robo-vazio">Nenhum pedido nesta semana</p>;
+  const hoje = diaEmSaoPaulo();
+  const maior = Math.max(1, ...semana.dias.map((d) => d.preparados));
   return (
     <>
-      <span aria-hidden="true">{Math.round(valor * t)}%</span>
-      <span className="sr-only">{Math.round(valor)}%</span>
+      <div className="robo-meta-numeros">
+        <p className="robo-meta-total">
+          {semana.preparados} <span>de {contar(total, 'pedido', 'pedidos')}</span>
+        </p>
+        <p className="robo-sub">
+          {semana.esperando === 0
+            ? 'Todos preparados'
+            : contar(semana.esperando, 'ainda espera', 'ainda esperam')}
+        </p>
+      </div>
+      <ol className="robo-semana" aria-label="Pedidos preparados por dia">
+        {semana.dias.map((d, i) => (
+          <li key={d.data} className={d.data === hoje ? 'robo-dia robo-dia-hoje' : 'robo-dia'}>
+            <span className="robo-dia-barra" aria-hidden="true">
+              <span style={{ width: `${(d.preparados / maior) * 100}%` }} />
+            </span>
+            <strong>
+              {NOMES_DIAS[i]}
+              {d.data === hoje ? ' · hoje' : ''}
+            </strong>
+            <span className="robo-sub">{d.data > hoje ? 'A seguir' : contar(d.preparados, 'pedido', 'pedidos')}</span>
+          </li>
+        ))}
+      </ol>
     </>
   );
 }
 
-function useFesta(ativa: boolean): boolean {
-  const [festa, setFesta] = useState(false);
-  useEffect(() => {
-    if (!ativa || !animar()) return;
-    const chave = 'robos-festa:100';
-    try {
-      if (sessionStorage.getItem(chave)) return;
-      sessionStorage.setItem(chave, '1');
-    } catch {
-      return;
-    }
-    const mostra = setTimeout(() => setFesta(true), DURACAO_MS);
-    const some = setTimeout(() => setFesta(false), DURACAO_MS + FESTA_MS);
-    return () => {
-      clearTimeout(mostra);
-      clearTimeout(some);
-      setFesta(false);
-    };
-  }, [ativa]);
-  return festa;
-}
-
-function SaudeFrotaHero({ cartoes }: { cartoes: Cartao[] }) {
-  const saude = calcularSaudeFrota(cartoes);
-  const festa = useFesta(saude.todosPerfeitos);
-  const pct = saude.pontuacao ?? 0;
-  const offset = CIRC_ANEL * (1 - pct / 100);
-  const tom =
-    saude.pontuacao === null ? 'neutro' : pct >= 90 ? 'bom' : pct >= 60 ? 'medio' : 'critico';
-
-  const resumoStatus = saude.todosPerfeitos
-    ? '100% operacional · 7+ dias sem falha'
-    : saude.comErro > 0
-      ? `${saude.comErro} ${saude.comErro === 1 ? 'robô com erro' : 'robôs com erro'}`
-      : saude.parado > 0
-        ? `${saude.parado} ${saude.parado === 1 ? 'robô parado' : 'robôs parados'}`
-        : saude.pontuacao !== null
-          ? 'Frota operacional'
-          : 'Sem execuções recentes';
-
-  const statusBadgeCls = saude.todosPerfeitos
-    ? 'badge badge-success'
-    : saude.comErro > 0
-      ? 'badge badge-error'
-      : saude.parado > 0
-        ? 'badge badge-warn'
-        : 'badge badge-neutral';
-
+function Sequencias({ cartoes }: { cartoes: Cartao[] }) {
+  const ordenados = [...cartoes].sort((a, b) => (b.dias_sem_falha ?? -1) - (a.dias_sem_falha ?? -1));
+  const mantendo = cartoes.filter((c) => (c.dias_sem_falha ?? 0) > 0).length;
   return (
-    <section
-      className={`surface-card robo-hero${saude.todosPerfeitos ? ' robo-hero-perfeita' : ''}`}
-      aria-labelledby="saude-frota-titulo"
-    >
-      {festa ? (
-        <div className="robo-confete" aria-hidden="true">
-          {CONFETES.map((i) => (
-            <i key={i} style={{ '--i': i } as CSSProperties} />
-          ))}
-        </div>
-      ) : null}
-
-      <div
-        className={`robo-anel-wrap robo-anel-${tom}`}
-        role="progressbar"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={pct}
-        aria-label="Pontuação de saúde da frota"
-      >
-        <svg className="robo-anel-svg" viewBox="0 0 120 120" width="120" height="120" aria-hidden="true">
-          <circle className="robo-anel-trilho" cx="60" cy="60" r={RAIO_ANEL} />
-          <circle
-            className="robo-anel-progresso"
-            cx="60"
-            cy="60"
-            r={RAIO_ANEL}
-            strokeDasharray={CIRC_ANEL}
-            strokeDashoffset={offset}
-            style={{ '--robo-circ': CIRC_ANEL } as CSSProperties}
-          />
-        </svg>
-        <div className="robo-anel-valor">
-          {saude.pontuacao === null ? <span>—</span> : <Contador valor={pct} />}
-          <small>saúde</small>
-        </div>
-      </div>
-
-      <div className="robo-hero-corpo">
-        <div className="robo-hero-topo">
-          <div>
-            <h2 id="saude-frota-titulo" className="robo-hero-titulo">
-              Saúde da frota
-            </h2>
-            <p className="cad-sub">
-              Média da taxa em 7 dias dos robôs no ar; parado ou com erro zera a nota.
-            </p>
-          </div>
-          <span className={statusBadgeCls}>{resumoStatus}</span>
-        </div>
-
-        <dl className="robo-hero-metricas">
-          <div className="robo-hero-metrica">
-            <dt>No ar</dt>
-            <dd>
-              {saude.noAr}/{saude.total}
-            </dd>
-          </div>
-          <div className={`robo-hero-metrica${saude.comErro > 0 ? ' robo-hero-metrica-erro' : ''}`}>
-            <dt>Com erro</dt>
-            <dd>{saude.comErro}</dd>
-          </div>
-          <div className={`robo-hero-metrica${saude.parado > 0 ? ' robo-hero-metrica-warn' : ''}`}>
-            <dt>Parados</dt>
-            <dd>{saude.parado}</dd>
-          </div>
-          {saude.semDados > 0 ? (
-            <div className="robo-hero-metrica">
-              <dt>Sem dados</dt>
-              <dd>{saude.semDados}</dd>
-            </div>
-          ) : null}
-        </dl>
-      </div>
-    </section>
-  );
-}
-
-function Taxa({ rotulo, valor }: { rotulo: string; valor: number | null }) {
-  return (
-    <div>
-      <div className="kpi-label">{rotulo}</div>
-      <div className="robo-taxa-valor">{valor === null ? '—' : `${Math.round(valor)} %`}</div>
-      {valor === null ? (
-        <div className="kpi-sub">sem execuções</div>
-      ) : (
-        <div className="robo-barra" aria-hidden="true">
-          <div className="robo-barra-preenchida" style={{ width: `${Math.min(100, Math.max(0, valor))}%` }} />
-        </div>
-      )}
-    </div>
-  );
-}
-
-function mensagemAcionar(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.status === 409) return 'Já existe um pedido na fila para este robô. Aguarde o resultado.';
-    if (error.status === 423) return 'O canário não está configurado na Excelsior.';
-    if (error.status === 403) return 'Só o gestor pode acionar os robôs.';
-    if (error.status === 404) return 'Este robô não aceita acionamento manual.';
-  }
-  return 'Não foi possível acionar o robô.';
-}
-
-interface BolinhaRodada {
-  id: string;
-  resultado: ResultadoRodada;
-  terminada_em: string;
-}
-
-function MiniRodadas({
-  nome,
-  bolinhas,
-  carregando,
-}: {
-  nome: string;
-  bolinhas: BolinhaRodada[];
-  carregando: boolean;
-}) {
-  if (carregando && bolinhas.length === 0) {
-    return (
-      <div className="robo-rodadas-mini" aria-hidden="true">
-        <span className="cad-sub">Últimas rodadas</span>
-        <span className="robo-dot robo-dot-vazio" />
-        <span className="robo-dot robo-dot-vazio" />
-        <span className="robo-dot robo-dot-vazio" />
-      </div>
-    );
-  }
-  if (bolinhas.length === 0) {
-    return (
-      <div className="robo-rodadas-mini">
-        <span className="cad-sub">sem histórico</span>
-      </div>
-    );
-  }
-  return (
-    <div className="robo-rodadas-mini">
-      <span className="cad-sub">Últimas rodadas</span>
-      <ul className="robo-dots" aria-label={`Últimas rodadas de ${nome}`}>
-        {bolinhas.map((b) => {
-          const info = RESULTADO_RODADA[b.resultado] ?? RESULTADO_RODADA.erro;
-          const rotulo = `${info.label} · ${formatarDataHora(b.terminada_em)}`;
-          return (
-            <li key={b.id}>
-              <span
-                className={`robo-dot robo-dot-${b.resultado}`}
-                title={rotulo}
-                aria-label={rotulo}
-                role="img"
-              />
-            </li>
-          );
-        })}
-      </ul>
-    </div>
-  );
-}
-
-function CartaoRobo({
-  cartao,
-  gestor,
-  catalogo,
-  recarga,
-  onFeito,
-  onUnauthorized,
-}: {
-  cartao: Cartao;
-  gestor: boolean;
-  catalogo: Catalogo;
-  recarga: number;
-  onFeito: () => void;
-  onUnauthorized: () => void;
-}) {
-  const [dialogo, setDialogo] = useState(false);
-  const [enviando, setEnviando] = useState(false);
-  const [erro, setErro] = useState<string | null>(null);
-  const { rodadas, carregando: carregandoRodadas } = useRodadas(cartao.robo, {
-    onUnauthorized,
-    recarga,
-  });
-
-  const nome = NOME[cartao.robo];
-  const estado = ESTADO[cartao.estado];
-  const mostraTaxas = cartao.robo !== 'backup';
-
-  const bolinhas: BolinhaRodada[] =
-    rodadas && rodadas.length > 0
-      ? [...rodadas].slice(0, 3).reverse()
-      : !carregandoRodadas && cartao.ultima_rodada
-        ? [
-            {
-              id: 'ultima',
-              resultado: cartao.ultima_rodada.resultado,
-              terminada_em: cartao.ultima_rodada.terminada_em,
-            },
-          ]
-        : [];
-
-  async function acionar() {
-    setEnviando(true);
-    setErro(null);
-    try {
-      await acionarRobo(cartao.robo);
-      setDialogo(false);
-      onFeito();
-    } catch (error: unknown) {
-      setDialogo(false);
-      if (error instanceof ApiError && error.status === 401) {
-        onUnauthorized();
-        return;
-      }
-      setErro(mensagemAcionar(error));
-      if (error instanceof ApiError && error.status === 409) onFeito();
-    } finally {
-      setEnviando(false);
-    }
-  }
-
-  return (
-    <article className="robo-card" aria-label={`Robô ${nome}`}>
-      <div className="robo-card-topo">
-        <h2>
-          <Link to={`/robos/${cartao.robo}`} className="robo-nome-link">
-            {nome}
-          </Link>
-        </h2>
-        <span className={estado.cls}>
-          <span className={`robo-pulso robo-pulso-${cartao.estado}`} aria-hidden="true" />
-          {estado.label}
+    <div className="robo-sequencia">
+      <div className="robo-cabecalho">
+        <h2 className="robo-titulo">Dias seguidos sem falha</h2>
+        <span className="robo-sub">
+          {mantendo} de {cartoes.length} mantendo a sequência
         </span>
       </div>
-
-      <div className="robo-card-faixa">
-        {cartao.dias_sem_falha !== undefined && cartao.dias_sem_falha !== null ? (
-          <span
-            className={`robo-selo-dias${
-              cartao.dias_sem_falha >= 7
-                ? ' robo-selo-ouro'
-                : cartao.dias_sem_falha === 0
-                  ? ' robo-selo-zero'
-                  : ''
-            }`}
-          >
-            {textoDiasSemFalha(cartao.dias_sem_falha)}
-          </span>
-        ) : null}
-        <MiniRodadas nome={nome} bolinhas={bolinhas} carregando={carregandoRodadas} />
-      </div>
-
-      <dl className="robo-dl">
-        <dt>Último batimento</dt>
-        <dd>{cartao.ultimo_batimento ? `às ${HORA.format(new Date(cartao.ultimo_batimento))}` : '—'}</dd>
-        <dt>Última execução</dt>
-        <dd>{cartao.ultima_execucao ? haQuanto(cartao.ultima_execucao) : '—'}</dd>
-        <dt>Próxima execução</dt>
-        <dd>{cartao.proxima_execucao ? `às ${HORA.format(new Date(cartao.proxima_execucao))}` : '—'}</dd>
-      </dl>
-      {mostraTaxas ? (
-        <div className="robo-taxas">
-          <Taxa rotulo="Sucesso em 7 dias" valor={cartao.taxa_7d} />
-          <Taxa rotulo="Sucesso em 30 dias" valor={cartao.taxa_30d} />
-        </div>
-      ) : null}
-      {cartao.ultimo_erro ? (
-        <p className="cad-sub">
-          Último erro: {catalogo[cartao.ultimo_erro.codigo]?.titulo ?? cartao.ultimo_erro.codigo} (
-          {cartao.ultimo_erro.codigo}) · {formatarDataHora(cartao.ultimo_erro.em)}
-        </p>
-      ) : null}
-      {erro ? (
-        <div className="alert alert-error" role="alert">
-          {erro}
-        </div>
-      ) : null}
-      <div className="robo-card-acoes">
-        <Link to={`/robos/${cartao.robo}`} className="btn btn-secondary btn-sm">
-          Ver histórico
-        </Link>
-        {gestor && cartao.acionavel ? (
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            disabled={cartao.pedido_pendente}
-            onClick={() => setDialogo(true)}
-          >
-            {cartao.pedido_pendente ? 'Pedido na fila' : 'Acionar agora'}
-          </button>
-        ) : null}
-      </div>
-      {dialogo ? (
-        <ModalDialog
-          open
-          title={`Acionar ${nome} agora?`}
-          description="O robô roda assim que o worker pegar o pedido, em até 1 minuto."
-          onClose={() => setDialogo(false)}
-          footer={
-            <>
-              <button type="button" className="btn btn-secondary" onClick={() => setDialogo(false)} disabled={enviando}>
-                Cancelar
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={enviando}
-                aria-busy={enviando}
-                onClick={() => void acionar()}
-              >
-                {enviando ? 'Enviando…' : 'Acionar agora'}
-              </button>
-            </>
-          }
-        >
-          <p>O pedido fica auditado em seu nome.</p>
-        </ModalDialog>
-      ) : null}
-    </article>
-  );
-}
-
-const CAUSA: Record<string, string> = {
-  layout_mudou: 'O site mudou de layout',
-  lentidao: 'Site lento',
-  login: 'Problema de login',
-  captcha: 'Captcha',
-  site_fora: 'Site fora do ar',
-  dado_invalido: 'Dado inválido',
-  outro: 'Outra causa',
-};
-
-function percentual(valor: number) {
-  return `${Math.round(valor * 100)}%`;
-}
-
-function SeletoresPropostos() {
-  const [itens, setItens] = useState<SeletorProposto[]>([]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    listarSeletoresPropostos(controller.signal)
-      .then(setItens)
-      .catch(() => undefined); // lista opcional: sem ela a tela segue igual
-    return () => controller.abort();
-  }, []);
-
-  if (!itens.length) return null;
-  return (
-    <section className="surface-card robo-detalhe-bloco" aria-label="Seletores propostos">
-      <h2 className="robo-secao-titulo">Seletores propostos</h2>
-      <p className="cad-sub">Sugestões da IA para conferir. O robô nunca aplica sozinho: a correção entra por PR.</p>
-      <ul>
-        {itens.map((item) => (
-          <li key={item.execucao_id}>
-            <span className="mono">{item.seletor_sugerido}</span> · {percentual(item.confianca)} de confiança
-            {item.passo ? ` · passo ${item.passo}` : ''} · {formatarDataHora(item.em)}
-            <br />
-            <span className="cad-sub">{item.explicacao_pt}</span>
+      <ul className="robo-sequencia-lista">
+        {ordenados.map(({ robo, dias_sem_falha: dias }) => (
+          <li key={robo}>
+            <span className="robo-sequencia-nome">{NOME[robo]}</span>
+            {dias ? (
+              // 30 dias é o que o histórico guarda
+              <span className="robo-trilho" aria-hidden="true">
+                <span style={{ width: `${Math.min(100, (dias / 30) * 100)}%` }} />
+              </span>
+            ) : null}
+            <span className={dias === 0 ? 'robo-sequencia-zero' : 'robo-sub'}>{textoSequencia(dias)}</span>
           </li>
         ))}
       </ul>
-    </section>
+    </div>
   );
 }
 
-function DetalheDialog({ erro, onClose }: { erro: ErroRobo; onClose: () => void }) {
-  const [detalhe, setDetalhe] = useState<DetalheErro | null>(null);
-  const [falhou, setFalhou] = useState(false);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    lerDetalheErro(erro, controller.signal)
-      .then(setDetalhe)
-      .catch((e: unknown) => {
-        if (!abortado(e)) setFalhou(true);
-      });
-    return () => controller.abort();
-  }, [erro]);
-
+function TabelaRobos({
+  titulo,
+  linhas,
+  visao,
+  envios,
+  gestor,
+  onDisparar,
+}: {
+  titulo: string;
+  linhas: Linha[];
+  visao: Visao;
+  envios: Envios;
+  gestor: boolean;
+  onDisparar: (robo: NomeRobo) => void;
+}) {
   return (
-    <ModalDialog open title={erro.titulo} description={`${NOME[erro.robo]} · ${formatarDataHora(erro.em)}`} onClose={onClose}>
-      {falhou ? (
-        <div className="alert alert-error" role="alert">
-          Não foi possível carregar o detalhe.
+    <section className="robo-grupo" aria-label={titulo}>
+      <div className="robo-cabecalho">
+        <h2 className="robo-titulo robo-titulo-grupo">{titulo}</h2>
+        <span className="robo-sub">{contar(linhas.length, 'robô', 'robôs')}</span>
+      </div>
+      {linhas.length === 0 ? (
+        <p className="robo-bloco robo-vazio">Nenhum robô neste grupo.</p>
+      ) : (
+        <div className="robo-tabela-caixa">
+          <table className="robo-tabela">
+            <thead>
+              <tr>
+                <th scope="col">Robô</th>
+                <th scope="col">Estado</th>
+                <th scope="col">Última vez</th>
+                <th scope="col">Próxima vez</th>
+                <th scope="col">Últimas rodadas</th>
+                <th scope="col">Ação</th>
+              </tr>
+            </thead>
+            <tbody>
+              {linhas.map(({ cartao, situacao, detalhe }) => {
+                const { robo, esperando, ultima_execucao: ultima } = cartao;
+                const impedimento = motivoIndisponivel(cartao, situacao, gestor);
+                const idMotivo = `motivo-${robo}`;
+                return (
+                  <tr key={robo} className={situacao === 'precisa' ? 'robo-linha-atencao' : undefined}>
+                    <th scope="row" className="robo-cel-nome">
+                      <Link to={`/robos/${robo}`} className="robo-link">
+                        {NOME[robo]}
+                      </Link>
+                      <p className="robo-sub">{FUNCAO[robo]}</p>
+                      {SEGURADORAS.includes(robo) ? (
+                        <p className={esperando > 0 ? 'robo-espera' : 'robo-sub'}>
+                          {esperando > 0 ? textoEsperando(esperando) : 'Nenhum pedido esperando'}
+                        </p>
+                      ) : null}
+                    </th>
+                    <td className="robo-cel-estado">
+                      <span className="robo-rotulo">Estado</span>
+                      <ChipSituacao situacao={situacao} />
+                      {detalhe ? (
+                        <p className="robo-sub robo-detalhe" role={envios[robo]?.mensagem ? 'alert' : undefined}>
+                          {detalhe}
+                        </p>
+                      ) : null}
+                    </td>
+                    <td>
+                      <span className="robo-rotulo">Última vez</span>
+                      <p className="robo-tempo">{ultima ? quando(ultima) : 'Ainda não rodou'}</p>
+                      {ultima ? <p className="robo-sub">{haQuanto(ultima)}</p> : null}
+                    </td>
+                    <td>
+                      <span className="robo-rotulo">Próxima vez</span>
+                      <p className="robo-tempo">{proximaVez(cartao)}</p>
+                    </td>
+                    <td className="robo-cel-rodadas">
+                      <span className="robo-rotulo">Últimas rodadas</span>
+                      <UltimasRodadas rodadas={visao.robos[robo]?.rodadas ?? null} />
+                    </td>
+                    <td className="robo-cel-acao">
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        aria-label={`Disparar ${NOME[robo]}`}
+                        aria-describedby={impedimento ? idMotivo : undefined}
+                        disabled={Boolean(impedimento)}
+                        onClick={() => onDisparar(robo)}
+                      >
+                        Disparar
+                      </button>
+                      {impedimento ? (
+                        <p id={idMotivo} className="robo-sub">
+                          {impedimento}
+                        </p>
+                      ) : null}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
-      ) : null}
-      {!detalhe && !falhou ? (
-        <p className="cad-sub" role="status">
-          Carregando…
-        </p>
-      ) : null}
-      {detalhe ? (
-        <>
-          <section className="robo-detalhe-bloco">
-            <h3>O que aconteceu</h3>
-            <p>{detalhe.o_que_aconteceu}</p>
-          </section>
-          <section className="robo-detalhe-bloco">
-            <h3>Como corrigir</h3>
-            <p>{detalhe.como_corrigir}</p>
-          </section>
-          <p className="cad-sub">
-            Código: <span className="mono">{detalhe.codigo}</span>
-            {detalhe.tentativas !== null ? ` · ${detalhe.tentativas} tentativas` : ''}
-            {detalhe.par_id ? (
-              <>
-                {' '}
-                · Par: <span className="mono">{detalhe.par_id}</span>
-              </>
-            ) : null}
-          </p>
-          {detalhe.seletores_falhos?.length ? (
-            <p className="cad-sub">
-              Seletores: <span className="mono">{detalhe.seletores_falhos.join(', ')}</span>
-            </p>
-          ) : null}
-          {detalhe.diagnostico ? (
-            <section className="robo-detalhe-bloco">
-              <h3>O que a IA viu</h3>
-              <p>
-                <strong>{CAUSA[detalhe.diagnostico.causa] ?? detalhe.diagnostico.causa}</strong>
-                {detalhe.passo ? ` · parou no passo ${detalhe.passo}` : ''} ·{' '}
-                {percentual(detalhe.diagnostico.confianca)} de confiança
-              </p>
-              <p>{detalhe.diagnostico.explicacao_pt}</p>
-              {detalhe.diagnostico.seletor_sugerido ? (
-                <p className="cad-sub">
-                  Seletor sugerido (não aplicado): <span className="mono">{detalhe.diagnostico.seletor_sugerido}</span>
-                </p>
-              ) : null}
-            </section>
-          ) : null}
-        </>
-      ) : null}
-    </ModalDialog>
+      )}
+    </section>
   );
 }
 
@@ -564,219 +309,154 @@ function RobosConteudo() {
   const catalogo = useCatalogo();
 
   const [recarga, setRecarga] = useState(0);
+  const [painel, setPainel] = useState(false);
+  const [lote, setLote] = useState<NomeRobo[] | null>(null);
+  const [rapido, setRapido] = useState(false);
 
-  const [robo, setRobo] = useState<NomeRobo | ''>('');
-  const [tipo, setTipo] = useState<TipoErro | ''>('');
-  const [dias, setDias] = useState<7 | 30>(7);
-  const [itens, setItens] = useState<ErroRobo[]>([]);
-  const [proximo, setProximo] = useState<string | null>(null);
-  const [resolvida, setResolvida] = useState<string | null>(null);
-  const [erroErros, setErroErros] = useState(false);
-  const [tentar, setTentar] = useState(0);
-  const chaveErros = `${robo}|${tipo}|${dias}|${tentar}`;
-  const carregandoErros = resolvida !== chaveErros;
-  const [aberto, setAberto] = useState<ErroRobo | null>(null);
-
-  const roboId = useId();
-  const tipoId = useId();
-  const diasId = useId();
-
+  const recarregar = useCallback(() => setRecarga((n) => n + 1), []);
   const onUnauthorized = useCallback(() => {
     clearSession();
     navigate('/entrar', { replace: true });
   }, [clearSession, navigate]);
 
-  const { cartoes, erro: erroCartoes } = useRobos(onUnauthorized, recarga);
+  const consulta = { onUnauthorized, recarga, intervaloMs: rapido ? REFETCH_DISPARO_MS : REFETCH_ROBOS_MS };
+  const { dados: visao } = useConsulta(lerTodos, consulta);
+  const { dados: semana, erro: erroSemana } = useConsulta(lerSemana, consulta);
+  const { envios, disparar } = useDisparo(onUnauthorized, recarregar);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    listarErros({ robo: robo || undefined, tipo: tipo || undefined, dias }, controller.signal)
-      .then((pagina) => {
-        setItens(pagina.itens);
-        setProximo(pagina.proximo);
-        setErroErros(false);
-        setResolvida(chaveErros);
-      })
-      .catch((error: unknown) => {
-        if (abortado(error)) return;
-        if (error instanceof ApiError && error.status === 401) return onUnauthorized();
-        setErroErros(true);
-        setResolvida(chaveErros);
-      });
-    return () => controller.abort();
-  }, [robo, tipo, dias, tentar, chaveErros, onUnauthorized]);
+  const cartoes = visao?.cartoes ?? null;
+  const linhas: Linha[] = (cartoes ?? []).map((cartao) => {
+    const leitura = visao?.robos[cartao.robo];
+    const situacao = situacaoDe(cartao, leitura, envios[cartao.robo]);
+    return {
+      cartao,
+      situacao,
+      detalhe: detalheSituacao(situacao, cartao, catalogo, leitura, envios[cartao.robo]),
+    };
+  });
+  const correndo = linhas.filter((l) => emAndamento(l.situacao));
+  if (rapido !== correndo.length > 0) setRapido(correndo.length > 0);
+  const loteCorrendo = correndo.some((l) => lote?.includes(l.cartao.robo));
+  const esperando = linhas.reduce((soma, l) => soma + l.cartao.esperando, 0);
+  const doGrupo = (grupo: readonly NomeRobo[]) =>
+    grupo.flatMap((robo) => linhas.find((l) => l.cartao.robo === robo) ?? []);
 
-  async function maisErros() {
-    if (!proximo) return;
-    try {
-      const pagina = await listarErros({ robo: robo || undefined, tipo: tipo || undefined, dias, cursor: proximo });
-      setItens((atual) => [...atual, ...pagina.itens]);
-      setProximo(pagina.proximo);
-    } catch {
-      setErroErros(true);
-    }
+  function abrirPainel() {
+    if (!loteCorrendo) setLote(null);
+    setPainel(true);
   }
 
   return (
-    <AppShell sectionTitle="Saúde dos robôs" wide>
-      <div className="page-header">
-        <div>
-          <h1 className="page-title">Saúde dos robôs</h1>
-          <p className="page-desc">
-            Estado, execuções e erros dos robôs.{gestor ? '' : ' Visão somente leitura.'}
-          </p>
-        </div>
-      </div>
-
-      {erroCartoes ? (
-        <div className="alert alert-error" role="alert">
-          Não foi possível carregar os robôs.{' '}
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setRecarga((n) => n + 1)}>
-            Tentar de novo
-          </button>
-        </div>
-      ) : cartoes === null ? (
-        <div className="skeleton-stack" role="status" aria-label="Carregando robôs">
-          <div className="skeleton-block" style={{ height: 152 }} />
-          <div className="skeleton-kpis">
-            <div className="skeleton-block" style={{ height: 180 }} />
-            <div className="skeleton-block" style={{ height: 180 }} />
-            <div className="skeleton-block" style={{ height: 180 }} />
+    <AppShell sectionTitle="Robôs" wide>
+      <div className="robos-tela">
+        <div className="robos-conteudo">
+          <div className="robo-cabecalho">
+            <div>
+              <h1 className="page-title">Robôs</h1>
+              {cartoes ? (
+                <p className="robo-sub">
+                  {contar(cartoes.length, 'robô', 'robôs')} · {textoEsperando(esperando)}
+                </p>
+              ) : null}
+            </div>
+            {cartoes ? (
+              <button
+                type="button"
+                className={`btn ${linhas.some((l) => l.situacao === 'precisa') ? 'btn-secondary' : 'btn-primary'}`}
+                onClick={abrirPainel}
+              >
+                <Icone forma="disparar" />
+                {loteCorrendo ? 'Ver andamento do disparo' : 'Disparar todos'}
+              </button>
+            ) : null}
           </div>
-        </div>
-      ) : (
-        <>
-          <SaudeFrotaHero cartoes={cartoes} />
-          <section className="robo-grid" aria-label="Robôs">
-            {cartoes.map((c) => (
-              <CartaoRobo
-                key={c.robo}
-                cartao={c}
-                gestor={gestor}
-                catalogo={catalogo}
-                recarga={recarga}
-                onFeito={() => setRecarga((n) => n + 1)}
-                onUnauthorized={onUnauthorized}
-              />
-            ))}
-          </section>
-        </>
-      )}
 
-      {gestor ? <SeletoresPropostos /> : null}
-
-      <h2 className="robo-secao-titulo">Erros recentes</h2>
-      <section className="cad-filtros" aria-label="Filtros de erros">
-        <div className="cad-filtro">
-          <label htmlFor={roboId} className="cad-filtro-label">
-            Robô
-          </label>
-          <select id={roboId} className="select filter-select" value={robo} onChange={(e) => setRobo(e.target.value as NomeRobo | '')}>
-            <option value="">Todos</option>
-            {(Object.keys(NOME) as NomeRobo[]).map((r) => (
-              <option key={r} value={r}>
-                {NOME[r]}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="cad-filtro">
-          <label htmlFor={tipoId} className="cad-filtro-label">
-            Tipo
-          </label>
-          <select id={tipoId} className="select filter-select" value={tipo} onChange={(e) => setTipo(e.target.value as TipoErro | '')}>
-            <option value="">Todos</option>
-            {(Object.keys(TIPO) as TipoErro[]).map((t) => (
-              <option key={t} value={t}>
-                {TIPO[t]}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="cad-filtro">
-          <label htmlFor={diasId} className="cad-filtro-label">
-            Período
-          </label>
-          <select id={diasId} className="select filter-select" value={dias} onChange={(e) => setDias(Number(e.target.value) as 7 | 30)}>
-            <option value={7}>Últimos 7 dias</option>
-            <option value={30}>Últimos 30 dias</option>
-          </select>
-        </div>
-      </section>
-
-      {erroErros ? (
-        <div className="alert alert-error" role="alert">
-          Não foi possível carregar os erros.{' '}
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setTentar((n) => n + 1)}>
-            Tentar de novo
-          </button>
-        </div>
-      ) : carregandoErros ? (
-        <div className="skeleton-stack" role="status" aria-label="Carregando erros">
-          <div className="skeleton-block" style={{ height: 40 }} />
-          <div className="skeleton-block" style={{ height: 40 }} />
-        </div>
-      ) : itens.length === 0 ? (
-        <p className="cad-sub" role="status">
-          Nenhum erro nos últimos {dias} dias.
-        </p>
-      ) : (
-        <div className="table-scroll">
-          <table className="data-table">
-            <caption className="sr-only">Erros recentes dos robôs</caption>
-            <thead>
-              <tr>
-                <th scope="col">Quando</th>
-                <th scope="col">Robô</th>
-                <th scope="col">Tipo</th>
-                <th scope="col">Erro</th>
-              </tr>
-            </thead>
-            <tbody>
-              {itens.map((e) => (
-                <tr key={`${e.origem}-${e.id}`}>
-                  <td>{formatarDataHora(e.em)}</td>
-                  <td>{NOME[e.robo]}</td>
-                  <td>{TIPO[e.tipo]}</td>
-                  <td>
-                    <button type="button" className="btn btn-link" onClick={() => setAberto(e)}>
-                      {e.titulo} <span className="mono">({e.codigo})</span>
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {proximo ? (
-            <div className="pagination-bar">
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => void maisErros()}>
-                Carregar mais
+          {!visao ? (
+            <div className="skeleton-stack" role="status" aria-label="Carregando robôs">
+              <div className="skeleton-block" style={{ height: 76 }} />
+              <div className="skeleton-block" style={{ height: 210 }} />
+              <div className="skeleton-block" style={{ height: 380 }} />
+            </div>
+          ) : !cartoes ? (
+            <div className="alert alert-error" role="alert">
+              Não foi possível carregar os robôs.
+              <button type="button" className="btn btn-secondary" onClick={recarregar}>
+                Tentar de novo
               </button>
             </div>
-          ) : null}
-        </div>
-      )}
+          ) : (
+            <>
+              <FraseDoTopo linhas={linhas} catalogo={catalogo} />
+              <section className="robo-bloco robo-ritmo" aria-label="Meta da semana e sequência sem falha">
+                <div className="robo-meta">
+                  <div>
+                    <h2 className="robo-titulo">Meta da semana</h2>
+                    <p className="robo-sub">Pedidos com a prévia preparada, de segunda a sexta</p>
+                  </div>
+                  <MetaSemana semana={semana} erro={erroSemana} onTentar={recarregar} />
+                </div>
+                <Sequencias cartoes={cartoes} />
+              </section>
+              {(
+                [
+                  ['Cadastro nas seguradoras', SEGURADORAS],
+                  ['Rotinas', ROTINAS],
+                ] as const
+              ).map(([titulo, grupo]) => (
+                <TabelaRobos
+                  key={titulo}
+                  titulo={titulo}
+                  linhas={doGrupo(grupo)}
+                  visao={visao}
+                  envios={envios}
+                  gestor={gestor}
+                  onDisparar={(robo) => void disparar([robo], visao.robos)}
+                />
+              ))}
+            </>
+          )}
 
-      {aberto ? <DetalheDialog erro={aberto} onClose={() => setAberto(null)} /> : null}
+          {gestor ? <SeletoresPropostos /> : null}
+          <ErrosRecentes onUnauthorized={onUnauthorized} />
+        </div>
+
+        {painel && visao && cartoes ? (
+          <PainelDisparo
+            cartoes={cartoes}
+            visao={visao}
+            envios={envios}
+            catalogo={catalogo}
+            gestor={gestor}
+            lote={lote}
+            onConfirmar={(robos) => {
+              setLote(robos);
+              void disparar(robos, visao.robos);
+            }}
+            onClose={() => setPainel(false)}
+          />
+        ) : null}
+      </div>
     </AppShell>
   );
 }
 
 export function RobosPage() {
-  useDocumentTitle('Saúde dos robôs');
+  useDocumentTitle('Robôs');
   const { user } = useAuth();
-  if (!podeGerirCarteira(user?.papel)) {
-    return (
-      <AppShell sectionTitle="Acesso restrito">
-        <section className="surface-card">
-          <h1 className="page-title">Acesso restrito</h1>
-          <p className="surface-card-desc">403 — Esta área é exclusiva para gestor e administrativo.</p>
-          <Link to="/" className="btn btn-secondary">
-            Voltar ao início
-          </Link>
-        </section>
-      </AppShell>
-    );
-  }
+  if (!podeGerirCarteira(user?.papel)) return <AcessoRestrito />;
   return <RobosConteudo />;
+}
+
+export function AcessoRestrito() {
+  return (
+    <AppShell sectionTitle="Acesso restrito">
+      <section className="surface-card">
+        <h1 className="page-title">Acesso restrito</h1>
+        <p className="surface-card-desc">Esta área é exclusiva para gestor e administrativo.</p>
+        <Link to="/" className="btn btn-secondary">
+          Voltar ao início
+        </Link>
+      </section>
+    </AppShell>
+  );
 }

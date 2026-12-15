@@ -440,7 +440,7 @@ export function AppShell({ sectionTitle, wide = false, children }: AppShellProps
                         onClick={() => setMobileMenuOpen(false)}
                       >
                         {IconRobos}
-                        <span className="nav-label">Saúde dos robôs</span>
+                        <span className="nav-label">Robôs</span>
                       </Link>
                     </li>
                   ) : null}

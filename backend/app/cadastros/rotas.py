@@ -18,6 +18,7 @@ from app.auth.deps import DbDep, UsuarioAtual, exige_papel, token_do_cookie, usu
 from app.cadastros import consultas as q
 from app.cadastros import dashboard, funil
 from app.cadastros import schemas as s
+from app.cadastros.disparo import recusa_robo
 from app.cadastros.documentos import LINKS
 from app.publico import cep as consulta_cep
 from app.publico import documentos as docs
@@ -379,9 +380,6 @@ def revisar_extracao(id: UUID, db: DbDep) -> s.ExtracaoIA:
     return s.ExtracaoIA.model_validate(linhas)
 
 
-RECUSAS_ROBO = {"robo_indisponivel", "status_invalido", "sem_aceite", "ja_na_fila"}
-
-
 @router.post(
     "/pares/{id}/robo",
     dependencies=[Depends(_edita_par)],
@@ -395,9 +393,8 @@ def disparar_robo(id: UUID, db: DbDep) -> s.RoboDisparado | JSONResponse:
         try:
             execucao = db.execute(text("SELECT cadastro_disparar_robo(:id)"), {"id": id})
         except DBAPIError as erro:
-            diag = getattr(erro.orig, "diag", None)
-            codigo = getattr(diag, "message_primary", None)
-            if getattr(erro.orig, "sqlstate", None) != "P0001" or codigo not in RECUSAS_ROBO:
+            codigo = recusa_robo(erro)
+            if codigo is None:
                 raise
             db.rollback()
             return JSONResponse(status_code=409, content={"detail": codigo})

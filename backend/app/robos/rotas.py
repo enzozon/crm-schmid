@@ -13,6 +13,15 @@ from app.producao.coletas import GestorDep, pedir_coleta
 from app.robos.canario import ETAPA1, ETAPAS_2_3
 from app.robos.catalogo import CATALOGO, Orientacao, Robo, Tipo
 from app.robos.diagnostico import CONFIANCA_SELETOR, Diagnostico
+from app.robos.fila import (
+    SEGURADORAS,
+    Disparo,
+    ItemFila,
+    SemanaRobos,
+    itens,
+    meta_semanal,
+    preparar_lote,
+)
 from app.robos.historico import MOTIVOS, motivo_info, pasta_rodada
 from app.robos.previa import caminho_print
 
@@ -70,6 +79,8 @@ class Cartao(BaseModel):
     taxa_7d: float | None
     taxa_30d: float | None
     ultimo_erro: UltimoErro | None
+    esperando: int
+    bloqueio: str | None
     acionavel: bool
     pedido_pendente: bool
     dias_sem_falha: int | None
@@ -108,11 +119,6 @@ class SeletorProposto(BaseModel):
 class Erros(BaseModel):
     itens: list[ErroRobo]
     proximo: str | None
-
-
-class PedidoRobo(BaseModel):
-    id: UUID
-    situacao: Literal["pendente", "rodando"]
 
 
 def orientacao(codigo: str, robo: Robo) -> Orientacao:
@@ -198,6 +204,22 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
             {"t": usuario.tenant_id},
         )
     }
+    esperando = {
+        r.seguradora: r.n
+        for r in db.execute(
+            text(
+                "SELECT seguradora, count(*) n FROM robos_fila(NULL)"
+                " WHERE situacao='esperando' GROUP BY seguradora"
+            )
+        )
+    }
+    tem_config = db.scalar(
+        text(
+            "SELECT EXISTS (SELECT FROM seguradora_config"
+            " WHERE seguradora='excelsior' AND tenant_id=:t)"
+        ),
+        {"t": usuario.tenant_id},
+    )
     cartoes = []
     for robo, limite in LIMITES.items():
         b = batidas.get(robo)
@@ -216,6 +238,16 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
                 estado = "com_erro"
             else:
                 estado = "no_ar"
+        bloqueio = None
+        if robo == "backup":
+            bloqueio = BLOQUEIO_BACKUP
+        elif robo not in SEGURADORAS:
+            if usuario.papel != "gestor":
+                bloqueio = "Somente o gestor pode disparar esta rotina"
+            elif robo in pendentes:
+                bloqueio = "Pedido em andamento"
+            elif robo == "canario" and not tem_config:
+                bloqueio = "Seguradora sem configuração"
         cartoes.append(
             Cartao(
                 robo=robo,
@@ -230,7 +262,10 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
                 taxa_7d=sete.get(robo),
                 taxa_30d=trinta.get(robo),
                 ultimo_erro=falhas.get(robo),
-                acionavel=usuario.papel == "gestor" and robo in ("canario", "bradesco"),
+                acionavel=robo in SEGURADORAS
+                or (usuario.papel == "gestor" and robo in ("canario", "bradesco")),
+                bloqueio=bloqueio,
+                esperando=esperando.get(SEGURADORAS.get(robo, ""), 0),
                 pedido_pendente=robo in pendentes,
                 dias_sem_falha=max((agora - desde[robo]).days, 0) if robo in desde else None,
                 ultima_rodada=UltimaRodada(
@@ -357,13 +392,36 @@ def seletores_propostos(db: DbDep) -> list[SeletorProposto]:
     ]
 
 
-@router.post("/{robo}/pedidos", status_code=202, responses={404: {}, 409: {}, 423: {}})
-def pedir(robo: str, db: DbDep, usuario: GestorDep, response: Response) -> PedidoRobo:
-    if robo == "bradesco":
-        coleta = pedir_coleta(db, usuario, response)
-        return PedidoRobo.model_validate(coleta.model_dump())
+BLOQUEIO_BACKUP = "Só roda de madrugada, fora do expediente"
+
+
+@router.get("/semana")
+def semana(db: DbDep, _usuario: Leitor) -> SemanaRobos:
+    return meta_semanal(db)
+
+
+@router.get("/{robo}/fila", responses={404: {}})
+def fila(robo: str, db: DbDep, _usuario: Leitor) -> list[ItemFila]:
+    seguradora = SEGURADORAS.get(_robo(robo))
+    return itens(db, seguradora) if seguradora else []
+
+
+@router.post("/{robo}/disparar", status_code=202, responses={404: {}, 409: {}, 423: {}})
+def disparar(robo: str, db: DbDep, usuario: Leitor, response: Response) -> Disparo:
+    nome = _robo(robo)
+    if nome in SEGURADORAS:
+        return preparar_lote(db, SEGURADORAS[nome])
+    if usuario.papel != "gestor":
+        raise HTTPException(403, "Somente o gestor pode disparar esta rotina")
+    if nome == "backup":
+        raise HTTPException(409, BLOQUEIO_BACKUP)
+    if nome == "bradesco":
+        pedir_coleta(db, usuario, response)
+        if response.status_code == 409:
+            raise HTTPException(409, "Pedido em andamento")
+        return Disparo(disparados=1, ignorados=[])
     try:
-        pedido = db.execute(text("SELECT robo_pedir(:robo)"), {"robo": robo}).scalar_one()
+        db.execute(text("SELECT robo_pedir(:robo)"), {"robo": nome})
     except DBAPIError as exc:
         codigo = getattr(exc.orig, "sqlstate", None)
         mensagens = {
@@ -375,7 +433,7 @@ def pedir(robo: str, db: DbDep, usuario: GestorDep, response: Response) -> Pedid
         if codigo in mensagens:
             raise HTTPException(int(codigo[2:]), mensagens[codigo]) from exc
         raise
-    return PedidoRobo(id=pedido, situacao="pendente")
+    return Disparo(disparados=1, ignorados=[])
 
 
 @router.get(

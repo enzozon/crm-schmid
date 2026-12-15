@@ -2,11 +2,13 @@
 
 import ast
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import IntegrityError
 
@@ -15,9 +17,11 @@ from app.robos import canario, excelsior
 from app.robos.batimento import bater
 from app.robos.catalogo import CATALOGO
 from app.robos.rotas import orientacao
+from tests.test_cadastro_db import cnpj_ficticio
 from tests.test_producao_db import Pessoa, entrar
 from tests.test_producao_db import equipe as equipe
 from tests.test_publico_documentos import interno
+from tests.test_publico_pedido import pedido
 from tests.test_publico_pedido import portal as portal
 from tests.test_publico_pedido import siteverify as siteverify
 from tests.test_publico_pedido import tenant as tenant
@@ -179,12 +183,16 @@ def test_pedidos_consumo_expiracao_rls(
 ) -> None:
     gestor = interno(equipe["gestor"])
     outro = interno(equipe["gestor_t2"])
-    url = "/robos/canario/pedidos"
+    url = "/robos/canario/disparar"
     assert outro.post(url).status_code == 423
     assert gestor.post("/robos/excelsior/pedidos").status_code == 404
     with ThreadPoolExecutor(2) as pool:
         respostas = list(pool.map(lambda _: interno(equipe["gestor"]).post(url), range(2)))
     assert sorted(r.status_code for r in respostas) == [202, 409]
+    assert next(r.json() for r in respostas if r.status_code == 202) == {
+        "disparados": 1,
+        "ignorados": [],
+    }
     with app_engine.begin() as conn:
         entrar(conn, equipe["gestor_t2"])
         assert conn.execute(text("SELECT id FROM robo_pedidos")).first() is None
@@ -217,9 +225,9 @@ def test_bradesco_paginacao_sem_texto_livre(
     owner_engine: Engine, equipe: dict[str, Pessoa]
 ) -> None:
     gestor = interno(equipe["gestor"])
-    assert gestor.post("/robos/bradesco/pedidos").status_code == 202
+    assert gestor.post("/robos/bradesco/disparar").status_code == 202
     assert gestor.post("/producao/coletas").status_code == 409
-    assert gestor.post("/robos/bradesco/pedidos").status_code == 409
+    assert gestor.post("/robos/bradesco/disparar").status_code == 409
     with owner_engine.begin() as conn:
         conn.execute(
             text("""
@@ -263,7 +271,7 @@ def test_permissoes(equipe: dict[str, Pessoa], app_engine: Engine) -> None:
             assert client.get(caminho).status_code == (200 if papel == "administrativo" else 403)
         assert client.get("/robos/catalogo").status_code == 200
         for robo in ("bradesco", "canario"):
-            assert client.post(f"/robos/{robo}/pedidos").status_code == 403
+            assert client.post(f"/robos/{robo}/disparar").status_code == 403
     with app_engine.begin() as conn:
         entrar(conn, equipe["comercial"])
         assert conn.execute(text("SELECT * FROM robos_saude()")).first() is None
@@ -274,3 +282,300 @@ def test_permissoes(equipe: dict[str, Pessoa], app_engine: Engine) -> None:
                 "'EXECUTE')"
             )
         ).scalar_one()
+
+
+def test_lote_com_recusa_e_clique_duplo(
+    equipe: dict[str, Pessoa], portal: TestClient, owner_engine: Engine
+) -> None:
+    adm = interno(equipe["administrativo"])
+    outro = interno(equipe["gestor_t2"])
+    for i in range(3):
+        dados = pedido(cnpj=cnpj_ficticio(f"1234567800{i:02d}"), seguradoras=("bradesco",))
+        resposta = portal.post("/publico/pedidos", json=dados)
+        assert resposta.status_code == 201, resposta.text
+    with owner_engine.begin() as conn:
+        conn.execute(text("UPDATE pedido_seguradoras SET status='pronto_para_envio'"))
+        conn.execute(
+            text("""
+            DELETE FROM pedido_aceites WHERE pedido_id =
+            (SELECT pedido_id FROM pedido_seguradoras ORDER BY atualizado_em,id OFFSET 1 LIMIT 1)
+        """)
+        )
+    url = "/robos/bradesco_cadastro"
+    fila = adm.get(url + "/fila").json()
+    assert [p["situacao"] for p in fila] == ["esperando", "bloqueado", "esperando"]
+    assert fila[1]["motivo"] == "sem_aceite"
+    assert all(p["corretora"] == "Corretora Ficticia Ltda" and p["protocolo"] for p in fila)
+    assert adm.get("/robos/bradesco/fila").json() == []
+    assert outro.get(url + "/fila").json() == []
+    assert outro.post(url + "/disparar").json() == {"disparados": 0, "ignorados": []}
+    assert adm.get("/robos/semana").json()["esperando"] == 2
+    cartas = {c["robo"]: c for c in adm.get("/robos").json()}
+    assert (
+        cartas["bradesco_cadastro"]["esperando"] == 2 and cartas["bradesco_cadastro"]["acionavel"]
+    )
+    assert cartas["bradesco"]["esperando"] == 0 and cartas["bradesco"]["bloqueio"]
+    with ThreadPoolExecutor(2) as pool:
+        respostas = list(
+            pool.map(lambda _: interno(equipe["administrativo"]).post(url + "/disparar"), range(2))
+        )
+    assert [r.status_code for r in respostas] == [202, 202]
+    segundo, primeiro = sorted([r.json() for r in respostas], key=lambda r: r["disparados"])
+    assert primeiro == {
+        "disparados": 2,
+        "ignorados": [{"par_id": fila[1]["par_id"], "motivo": "sem_aceite"}],
+    }
+    assert segundo["disparados"] == 0
+    assert sorted(i["motivo"] for i in segundo["ignorados"]) == [
+        "ja_na_fila",
+        "ja_na_fila",
+        "sem_aceite",
+    ]
+    with owner_engine.begin() as conn:
+        assert (
+            conn.execute(text("SELECT etapa FROM robo_execucoes")).scalars().all()
+            == ["preparar"] * 2
+        )
+        conn.execute(
+            text(
+                "UPDATE robo_execucoes SET situacao='rodando', trava_dono=gen_random_uuid(),"
+                " trava_ate=now() WHERE par_id=:p"
+            ),
+            {"p": fila[0]["par_id"]},
+        )
+    assert [p["situacao"] for p in adm.get(url + "/fila").json()] == [
+        "rodando",
+        "bloqueado",
+        "na_fila",
+    ]
+
+
+def test_previa_hash_expiracao_e_semana(
+    par: str, equipe: dict[str, Pessoa], owner_engine: Engine, app_engine: Engine
+) -> None:
+    gestor = interno(equipe["gestor"])
+    fila = "/robos/excelsior/fila"
+    with owner_engine.begin() as conn:
+        inicio = conn.execute(
+            text("SELECT date_trunc('week', now() AT TIME ZONE 'America/Sao_Paulo')::date")
+        ).scalar_one()
+    # Segunda 02h UTC ainda é domingo local. Sábado 02h UTC ainda é sexta.
+    for horas, esperado in ((2, []), (123, []), (122, [4]), (27, [1]), (3, [0])):
+        with owner_engine.begin() as conn:
+            conn.execute(
+                text("""
+                INSERT INTO robo_execucoes (tenant_id,par_id,situacao,previa,dados_sha256,
+                    previa_sha256,config_versao,expira_em,concluido_em)
+                SELECT tenant_id,id,'previa_pronta','[]',robo_dados_sha256(tenant_id,id),
+                    sha256('previa'),1,now()+interval '1 hour',
+                    (cast(:inicio as date) + :horas * interval '1 hour') AT TIME ZONE 'UTC'
+                FROM pedido_seguradoras WHERE id=:par
+            """),
+                {"par": par, "inicio": inicio, "horas": horas},
+            )
+        dias = gestor.get("/robos/semana").json()["dias"]
+        assert [i for i, d in enumerate(dias) if d["preparados"]] == esperado
+    with app_engine.begin() as conn:
+        entrar(conn, equipe["comercial"])
+        assert not conn.scalar(text("SELECT has_table_privilege('robo_execucoes','SELECT')"))
+        assert conn.execute(text("SELECT * FROM robos_fila(NULL)")).first() is None
+        assert (
+            conn.execute(text("SELECT * FROM robos_preparados_semana(:i)"), {"i": inicio}).first()
+            is None
+        )
+    assert gestor.get(fila).json()[0]["situacao"] == "previa_pronta"
+    assert gestor.post("/robos/excelsior/disparar").json()["disparados"] == 0
+    semana = gestor.get("/robos/semana").json()
+    assert semana["inicio"] == inicio.isoformat() and semana["preparados"] == 1
+    assert [d["preparados"] for d in semana["dias"]] == [1, 0, 0, 0, 0]
+    assert interno(equipe["gestor_t2"]).get("/robos/semana").json()["preparados"] == 0
+    with owner_engine.begin() as conn:
+        conn.execute(text("UPDATE pedidos_cadastro SET contato_nome='Outro Ficticio'"))
+    assert gestor.get(fila).json()[0]["situacao"] == "esperando"
+    assert gestor.get("/robos/semana").json()["esperando"] == 0  # já contado entre os preparados
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("""
+            INSERT INTO robo_execucoes (tenant_id,par_id,situacao,previa,dados_sha256,previa_sha256,
+                config_versao,expira_em) SELECT tenant_id,id,'previa_pronta','[]',
+                robo_dados_sha256(tenant_id,id),sha256('previa'),1,now() FROM pedido_seguradoras
+        """)
+        )
+    assert gestor.get(fila).json()[0]["situacao"] == "esperando"
+    assert gestor.post("/robos/excelsior/disparar").json()["disparados"] == 1
+
+
+def _preparo(owner_engine: Engine, par: str, situacao: str, motivo: str | None = None) -> str:
+    """Uma execução 'preparar' já terminada; a prévia pronta vale e tem os dados atuais."""
+    with owner_engine.begin() as conn:
+        return str(
+            conn.execute(
+                text("""
+                INSERT INTO robo_execucoes (tenant_id,par_id,situacao,motivo,concluido_em,previa,
+                    dados_sha256,previa_sha256,config_versao,expira_em)
+                SELECT tenant_id,id,CAST(:s AS text),:m,now(),p.previa,
+                    CASE WHEN p.previa IS NOT NULL THEN robo_dados_sha256(tenant_id,id) END,
+                    CASE WHEN p.previa IS NOT NULL THEN sha256('previa') END,
+                    CASE WHEN p.previa IS NOT NULL THEN 1 END,
+                    CASE WHEN p.previa IS NOT NULL THEN now()+interval '1 hour' END
+                FROM pedido_seguradoras,
+                    (SELECT CASE WHEN :s='previa_pronta' THEN '[]'::jsonb END AS previa) p
+                WHERE id=:par RETURNING id
+            """),
+                {"par": par, "s": situacao, "m": motivo},
+            ).scalar_one()
+        )
+
+
+def _envio(owner_engine: Engine, previa: str, situacao: str) -> None:
+    """Uma execução 'finalizar' terminada depois do clique, sem reconciliação."""
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("""
+            INSERT INTO robo_execucoes (tenant_id,par_id,etapa,situacao,motivo,concluido_em,
+                previa_execucao_id,aprovada_por,aprovada_em,aprovada_hash,intencao_clique_em)
+            SELECT tenant_id,par_id,'finalizar',:s,'timeout',now(),id,
+                (SELECT u.id FROM usuarios u WHERE u.tenant_id=e.tenant_id LIMIT 1),now(),
+                previa_sha256,now()
+            FROM robo_execucoes e WHERE id=:previa
+        """),
+            {"previa": previa, "s": situacao},
+        )
+
+
+def test_so_a_ultima_preparacao_do_par_vale(
+    par: str, equipe: dict[str, Pessoa], owner_engine: Engine
+) -> None:
+    gestor = interno(equipe["gestor"])
+
+    def item() -> tuple[str, str | None, str | None]:
+        (i,) = gestor.get("/robos/excelsior/fila").json()
+        return i["situacao"], i["preparo_situacao"], i["preparo_motivo"]
+
+    assert item() == ("esperando", None, None)
+    _preparo(owner_engine, par, "previa_pronta")
+    assert item() == ("previa_pronta", "previa_pronta", None)
+    # a prévia antiga ainda não expirou, mas a tentativa mais nova falhou
+    _preparo(owner_engine, par, "ja_cadastrado", "ja_cadastrado")
+    assert item() == ("esperando", "ja_cadastrado", "ja_cadastrado")
+    _preparo(owner_engine, par, "previa_pronta")
+    _preparo(owner_engine, par, "revisao_manual", "banco_nao_encontrado")
+    assert item() == ("esperando", "revisao_manual", "banco_nao_encontrado")
+    assert gestor.get("/robos/semana").json()["preparados"] == 1
+    assert gestor.post("/robos/excelsior/disparar").json()["disparados"] == 1
+    # enquanto a nova roda, o desfecho antigo não é o da última preparação
+    assert item() == ("na_fila", "pendente", None)
+
+
+@pytest.mark.parametrize("desfecho", ["envio_indeterminado", "abortada"])
+def test_envio_sem_reconciliacao_bloqueia_o_par(
+    desfecho: str, par: str, equipe: dict[str, Pessoa], owner_engine: Engine
+) -> None:
+    gestor = interno(equipe["gestor"])
+    previa = _preparo(owner_engine, par, "previa_pronta")
+    _envio(owner_engine, previa, desfecho)
+    (item,) = gestor.get("/robos/excelsior/fila").json()
+    assert (item["situacao"], item["motivo"]) == ("bloqueado", "envio_sem_reconciliacao")
+    cartoes = {c["robo"]: c for c in gestor.get("/robos").json()}
+    assert cartoes["excelsior"]["esperando"] == 0
+    assert gestor.get("/robos/semana").json()["esperando"] == 0
+    assert gestor.post("/robos/excelsior/disparar").json() == {
+        "disparados": 0,
+        "ignorados": [{"par_id": par, "motivo": "envio_sem_reconciliacao"}],
+    }
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE robo_execucoes SET reconciliada_em=now(), reconciliada_por=aprovada_por"
+                " WHERE etapa='finalizar'"
+            )
+        )
+    assert gestor.get("/robos/excelsior/fila").json()[0]["situacao"] == "previa_pronta"
+
+
+def _tres_pares(portal: TestClient, owner_engine: Engine) -> list[str]:
+    """Pares da Excelsior prontos para envio; os mais antigos na fila têm o maior id."""
+    for i in range(3):
+        dados = pedido(cnpj=cnpj_ficticio(f"1234567800{i:02d}"), seguradoras=("excelsior",))
+        assert portal.post("/publico/pedidos", json=dados).status_code == 201
+    with owner_engine.begin() as conn:
+        ids = conn.execute(text("SELECT id::text FROM pedido_seguradoras ORDER BY id")).scalars()
+        pares = list(ids)
+        for horas, par_id in enumerate(pares):
+            conn.execute(
+                text(
+                    "UPDATE pedido_seguradoras SET status='pronto_para_envio',"
+                    " atualizado_em=now()-:h*interval '1 hour' WHERE id=:p"
+                ),
+                {"h": horas, "p": par_id},
+            )
+    return pares
+
+
+def test_lote_trava_os_pares_na_ordem_do_conciliar_base(
+    equipe: dict[str, Pessoa], portal: TestClient, owner_engine: Engine
+) -> None:
+    pares = _tres_pares(portal, owner_engine)
+    gestor = interno(equipe["gestor"])
+    fila = [i["par_id"] for i in gestor.get("/robos/excelsior/fila").json()]
+    assert fila == pares[::-1]  # a tela segue do mais antigo para o mais novo
+    with ThreadPoolExecutor(1) as pool, owner_engine.connect() as conn:
+        with conn.begin():  # como o conciliar-base: do menor id para o maior
+            travar = text("SELECT id FROM pedido_seguradoras WHERE id=:p FOR UPDATE NOWAIT")
+            conn.execute(travar, {"p": pares[0]})
+            lote = pool.submit(gestor.post, "/robos/excelsior/disparar")
+            esperando = text(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database()"
+                " AND pg_backend_pid() = ANY (pg_blocking_pids(pid))"
+            )
+            fim = time.monotonic() + 10
+            while not conn.scalar(esperando):
+                assert time.monotonic() < fim, "o lote não chegou à trava"
+                conn.execute(text("SELECT pg_stat_clear_snapshot(), pg_sleep(0.02)"))
+            for par_id in pares[1:]:
+                conn.execute(travar, {"p": par_id})
+        assert lote.result(timeout=10).json() == {"disparados": 3, "ignorados": []}
+
+
+def test_fila_le_cada_par_uma_vez(
+    equipe: dict[str, Pessoa], portal: TestClient, owner_engine: Engine
+) -> None:
+    pares = _tres_pares(portal, owner_engine)
+    for par_id in pares:
+        _preparo(owner_engine, par_id, "previa_pronta")
+    with owner_engine.connect() as conn, conn.begin() as tx:
+        indices = conn.execute(
+            text(
+                "SELECT indexdef FROM pg_indexes WHERE schemaname='public'"
+                " AND tablename IN ('pedido_aceites','pedido_documentos')"
+            )
+        ).scalars()
+        assert sum(i.endswith("btree (tenant_id, pedido_id)") for i in indices) == 2
+        # conta as leituras trocando robo_snapshot só dentro desta transação
+        conn.execute(text("CREATE SEQUENCE public.leituras"))
+        conn.execute(text("ALTER FUNCTION robo_snapshot(uuid,uuid) RENAME TO robo_snapshot_real"))
+        conn.execute(
+            text("""
+            CREATE FUNCTION public.robo_snapshot(p_tenant uuid, p_par uuid) RETURNS jsonb
+            LANGUAGE plpgsql STABLE AS $$ BEGIN
+                PERFORM nextval('public.leituras');
+                RETURN public.robo_snapshot_real(p_tenant, p_par);
+            END $$
+        """)
+        )
+        entrar(conn, equipe["gestor"])
+        fila = conn.execute(text("SELECT situacao FROM robos_fila(NULL)")).scalars().all()
+        assert fila == ["previa_pronta"] * 3
+        assert conn.scalar(text("SELECT last_value FROM public.leituras")) == 3
+        tx.rollback()
+
+
+def test_permissoes_v3(equipe: dict[str, Pessoa]) -> None:
+    gestor = interno(equipe["gestor"])
+    assert gestor.post("/robos/backup/disparar").status_code == 409
+    assert gestor.post("/robos/desconhecido/disparar").status_code == 404
+    assert gestor.get("/robos/desconhecido/fila").status_code == 404
+    comercial = interno(equipe["comercial"])
+    assert comercial.post("/robos/mapfre/disparar").status_code == 403
+    assert comercial.get("/robos/mapfre/fila").status_code == 403
+    assert comercial.get("/robos/semana").status_code == 403
