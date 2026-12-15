@@ -44,6 +44,7 @@ class CaixaFalsa:
     erro_smtp: Exception | None = None
     codigo_recusa_cc: int = 0
     busca_falha: bool = False
+    busca_sem_cabecalho: bool = False  # como a GoDaddy: SEARCH HEADER responde OK e vazio
     timeout_rascunho: bool = False
     falha_copia: bool = False
     smtp_aceitou_antes_do_timeout: bool = False
@@ -104,9 +105,15 @@ def servidor(monkeypatch: pytest.MonkeyPatch) -> CaixaFalsa:
         def uid(self, comando: str, *args: str) -> RespostaImap[object]:
             mensagens = dados.pastas[self.pasta]
             if comando == "SEARCH":
-                assert args[:3] == ("UNDELETED", "HEADER", "Message-ID")
                 if dados.busca_falha:
                     raise TimeoutError("timeout IMAP")
+                if args == ("UNDELETED",):
+                    return "OK", [
+                        b" ".join(u for u, (f, _) in mensagens.items() if r"\Deleted" not in f)
+                    ]
+                assert args[:3] == ("UNDELETED", "HEADER", "Message-ID")
+                if dados.busca_sem_cabecalho:
+                    return "OK", [b""]
                 return "OK", [
                     b" ".join(
                         uid
@@ -117,6 +124,10 @@ def servidor(monkeypatch: pytest.MonkeyPatch) -> CaixaFalsa:
                 ]
             uid = args[0].encode()
             if comando == "FETCH":
+                if args[1:] == ("(BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])",):
+                    linhas = mensagens[uid][1].split(b"\r\n")
+                    mid = next(x for x in linhas if x.startswith(b"Message-ID:"))
+                    return "OK", [(b"1 (BODY[] {1}", mid + b"\r\n\r\n"), b")"]
                 assert args[1:] == ("(BODY.PEEK[])",)
                 return "OK", [(b"1 (BODY[] {1}", mensagens[uid][1]), b")"]
             assert not self.readonly
@@ -197,6 +208,19 @@ def test_envio_persiste_rascunho_e_copia(servidor: CaixaFalsa, especial: bool) -
     assert transporte.buscar_enviado(MID) is True
     servidor.busca_falha = True
     assert transporte.buscar_enviado(MID) is None
+
+
+def test_envio_quando_o_servidor_nao_busca_por_cabecalho(servidor: CaixaFalsa) -> None:
+    servidor.busca_sem_cabecalho = True
+    outra = EML.replace(MID.encode(), b"<outra@example.invalid>")
+    servidor.pastas[RASCUNHOS][b"1"] = r"(\Draft)", outra
+    transporte = TransporteSmtp(USUARIO, SENHA)
+    transporte.enviar_rascunho(transporte.criar_rascunho(EML))
+    assert servidor.enviados == [EML]
+    assert list(servidor.pastas[RASCUNHOS].values()) == [(r"(\Draft)", outra)]
+    servidor.pastas[ENVIADOS][b"10"] = "", EML.replace(MID.encode(), "<não@ascii>".encode())
+    assert transporte.buscar_enviado(MID) is True
+    assert transporte.buscar_enviado("<nunca@example.invalid>") is None
 
 
 @pytest.mark.parametrize("protocolo", ["smtp", "imap"])
