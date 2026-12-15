@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
-import { limparCatalogoEmMemoria } from './api';
+import { limparCatalogoEmMemoria, limparMotivosEmMemoria } from './api';
 
 // Só dados fictícios.
 type Papel = 'gestor' | 'administrativo' | 'comercial';
@@ -25,8 +25,22 @@ function cartao(robo: string, extra: Record<string, unknown> = {}) {
     ultimo_erro: null,
     acionavel: robo === 'canario' || robo === 'bradesco',
     pedido_pendente: false,
+    dias_sem_falha: 5,
+    ultima_rodada: null,
     ...extra,
   };
+}
+
+function mockMotion(reduzir: boolean) {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn((q: string) => ({
+      matches: reduzir && q.includes('reduce'),
+      media: q,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })),
+  );
 }
 
 const CATALOGO = {
@@ -54,6 +68,7 @@ let cartoes: unknown[];
 let pedido: () => Response;
 let chamadas: string[];
 let diagnostico: Record<string, unknown> | null;
+let rodadasPorRobo: Record<string, unknown[]>;
 const PROPOSTO = {
   execucao_id: 'e-9',
   em: new Date().toISOString(),
@@ -73,6 +88,9 @@ function montar(papel: Papel) {
       return json({ id: 'u-1', nome: 'Usuária Teste', email: 'teste@exemplo.com', papel });
     }
     if (url.endsWith('/robos')) return json(cartoes);
+    const rodadaMatch = /\/robos\/([^/]+)\/rodadas$/.exec(url);
+    if (rodadaMatch?.[1]) return json(rodadasPorRobo[rodadaMatch[1]] ?? []);
+    if (url.endsWith('/robos/motivos')) return json({});
     if (url.includes('/robos/erros/execucao/')) {
       return json({
         ...ERRO,
@@ -95,18 +113,23 @@ function montar(papel: Papel) {
 describe('Saúde dos robôs (/robos)', () => {
   beforeEach(() => {
     limparCatalogoEmMemoria();
+    limparMotivosEmMemoria();
     chamadas = [];
     diagnostico = null;
+    rodadasPorRobo = {};
     pedido = () => json({ id: 'p-1', situacao: 'pendente' }, 202);
     cartoes = [
       cartao('excelsior'),
-      cartao('canario', { estado: 'com_erro', ultimo_erro: { codigo: 'banco_nao_encontrado', em: iso(30) } }),
-      cartao('bradesco', { estado: 'parado' }),
-      cartao('backup', { estado: 'sem_dados', ultima_execucao: null, proxima_execucao: null, taxa_7d: null }),
+      cartao('canario', { estado: 'com_erro', dias_sem_falha: 0, ultimo_erro: { codigo: 'banco_nao_encontrado', em: iso(30) } }),
+      cartao('bradesco', { estado: 'parado', dias_sem_falha: 1 }),
+      cartao('backup', { estado: 'sem_dados', dias_sem_falha: null, ultima_execucao: null, proxima_execucao: null, taxa_7d: null }),
     ];
   });
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    sessionStorage.clear();
     window.history.replaceState(null, '', '/');
   });
 
@@ -225,5 +248,83 @@ describe('Saúde dos robôs (/robos)', () => {
     montar('comercial');
     await screen.findByRole('navigation', { name: 'Seções do sistema' });
     expect(screen.queryByRole('link', { name: 'Saúde dos robôs' })).toBeNull();
+  });
+
+  it('mostra o card Saúde da frota zerando parado/com erro, selo de dias, 3 bolinhas e link para o robô', async () => {
+    mockMotion(true);
+    rodadasPorRobo = {
+      excelsior: [
+        { id: 'r-3', robo: 'excelsior', iniciada_em: iso(12), terminada_em: iso(10), duracao_s: 45, resultado: 'ok', resumo: '3 pares enviados', motivo: null, motivo_info: null, detalhe: {}, prints: 0 },
+        { id: 'r-2', robo: 'excelsior', iniciada_em: iso(42), terminada_em: iso(40), duracao_s: 30, resultado: 'parcial', resumo: '2 ok, 1 pendente', motivo: null, motivo_info: null, detalhe: {}, prints: 0 },
+        { id: 'r-1', robo: 'excelsior', iniciada_em: iso(72), terminada_em: iso(70), duracao_s: 20, resultado: 'erro', resumo: 'Timeout', motivo: 'site_lento', motivo_info: null, detalhe: {}, prints: 0 },
+      ],
+    };
+    montar('gestor');
+    const hero = await screen.findByRole('region', { name: 'Saúde da frota' });
+    // (75 + 0 + 0) / 3 = 25%
+    expect(within(hero).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '25');
+    expect(within(hero).getByText('25%', { selector: '.sr-only' })).toBeInTheDocument();
+
+    const excelsior = await screen.findByRole('article', { name: 'Robô Excelsior' });
+    expect(within(excelsior).getByText('5 dias sem falha')).toBeInTheDocument();
+    const listaDots = await within(excelsior).findByRole('list', { name: 'Últimas rodadas de Excelsior' });
+    expect(within(listaDots).getAllByRole('img')).toHaveLength(3);
+    expect(within(excelsior).getByRole('link', { name: 'Ver histórico' })).toHaveAttribute('href', '/robos/excelsior');
+
+    const bradesco = screen.getByRole('article', { name: 'Robô Bradesco' });
+    expect(within(bradesco).getByText('1 dia sem falha')).toBeInTheDocument();
+    await waitFor(() => expect(within(bradesco).getByText('sem histórico')).toBeInTheDocument());
+  });
+
+  it('solta confete quando todos estão no ar com 100% e 7+ dias sem falha, respeitando reduced-motion', async () => {
+    cartoes = [
+      cartao('excelsior', { taxa_7d: 100, dias_sem_falha: 7 }),
+      cartao('canario', { taxa_7d: 100, dias_sem_falha: 10 }),
+      cartao('bradesco', { taxa_7d: 100, dias_sem_falha: 8 }),
+    ];
+
+    mockMotion(false);
+    vi.useFakeTimers();
+    montar('gestor');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(screen.getByText(/100% operacional/)).toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(950);
+    });
+    expect(document.querySelector('.robo-confete')).not.toBeNull();
+  });
+
+  it('não solta confete com prefers-reduced-motion ativo', async () => {
+    cartoes = [
+      cartao('excelsior', { taxa_7d: 100, dias_sem_falha: 7 }),
+      cartao('canario', { taxa_7d: 100, dias_sem_falha: 10 }),
+    ];
+
+    mockMotion(true);
+    vi.useFakeTimers();
+    montar('gestor');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(screen.getByText(/100% operacional/)).toBeInTheDocument();
+    expect(document.querySelector('.robo-confete')).toBeNull();
+  });
+
+  it('atualiza o estado dos robôs automaticamente a cada 30 s', async () => {
+    mockMotion(true);
+    vi.useFakeTimers();
+    montar('gestor');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    const antes = chamadas.filter((c) => c.endsWith('/robos')).length;
+    expect(antes).toBe(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    const depois = chamadas.filter((c) => c.endsWith('/robos')).length;
+    expect(depois).toBe(2);
   });
 });

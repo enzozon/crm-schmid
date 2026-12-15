@@ -1,3 +1,196 @@
+/* Hero "Saúde da frota" */
+.robo-hero {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 20px 24px;
+  margin-bottom: 16px;
+  background: var(--bg-hero, var(--bg-surface));
+}
+
+.robo-hero-perfeita {
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 1px var(--accent-border), 0 12px 32px -18px var(--accent);
+}
+
+.robo-anel-wrap {
+  position: relative;
+  width: 120px;
+  height: 120px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+}
+
+.robo-anel-svg {
+  display: block;
+  width: 120px;
+  height: 120px;
+  transform: rotate(-90deg);
+}
+
+.robo-anel-trilho {
+  fill: none;
+  stroke: var(--bg-surface-subtle);
+  stroke-width: 10;
+}
+
+.robo-anel-progresso {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 10;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 500ms var(--ease-out);
+  animation: robo-anel-entra 900ms var(--ease-out) both;
+}
+
+.robo-anel-bom {
+  color: var(--success-text);
+}
+
+.robo-anel-medio {
+  color: var(--accent);
+}
+
+.robo-anel-critico {
+  color: var(--error-text);
+}
+
+.robo-anel-neutro {
+  color: var(--text-muted);
+}
+
+.robo-anel-valor {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.robo-anel-valor small {
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.robo-hero-corpo {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.robo-hero-topo {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.robo-hero-titulo {
+  margin: 0 0 4px;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.robo-hero-metricas {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+
+.robo-hero-metrica {
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+}
+
+.robo-hero-metrica dt {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-bottom: 2px;
+}
+
+.robo-hero-metrica dd {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.robo-hero-metrica-erro {
+  border-color: var(--error-border);
+  background: var(--error-bg);
+}
+
+.robo-hero-metrica-erro dd {
+  color: var(--error-text);
+}
+
+.robo-hero-metrica-warn {
+  border-color: var(--warn-border);
+  background: var(--warn-bg);
+}
+
+.robo-hero-metrica-warn dd {
+  color: var(--warn-text);
+}
+
+/* Confete quando 100% e todos 7+ dias sem falha */
+.robo-confete {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.robo-confete i {
+  --x: calc(6% + var(--i) * 6.6%);
+  position: absolute;
+  top: -12px;
+  left: var(--x);
+  width: 7px;
+  height: 11px;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0;
+  animation: robo-confete 1.6s var(--ease-out) calc(var(--i) * 45ms) forwards;
+}
+
+.robo-confete i:nth-child(3n) {
+  background: var(--success-text);
+}
+
+.robo-confete i:nth-child(4n) {
+  background: var(--s-auto);
+}
+
+.robo-confete i:nth-child(5n) {
+  background: var(--s-res);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+/* Grade de cartões dos robôs */
 .robo-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
@@ -9,11 +202,16 @@
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
-  padding: 14px 16px;
+  padding: 16px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
+  transition: border-color 160ms var(--ease-out), box-shadow 160ms var(--ease-out);
+}
+
+.robo-card:hover {
+  border-color: var(--border-strong);
 }
 
 .robo-card-topo {
@@ -24,9 +222,108 @@
 }
 
 .robo-card h2 {
-  font-size: 15px;
-  font-weight: 700;
+  font-size: 15.5px;
+  font-weight: 750;
   margin: 0;
+}
+
+.robo-nome-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.robo-nome-link:hover {
+  text-decoration: underline;
+}
+
+/* Pulso de estado */
+.robo-pulso {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.robo-pulso-no_ar {
+  animation: robo-pulso-suave 2.4s ease-out infinite;
+}
+
+.robo-pulso-com_erro {
+  animation: robo-pulso-suave 1.4s ease-out infinite;
+}
+
+.robo-card-faixa {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.robo-selo-dias {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-hairline);
+  color: var(--text-secondary);
+}
+
+.robo-selo-ouro {
+  background: var(--success-bg);
+  border-color: var(--success-border);
+  color: var(--success-text);
+}
+
+.robo-selo-zero {
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+  color: var(--warn-text);
+}
+
+.robo-rodadas-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.robo-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.robo-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.robo-dot-ok {
+  background: var(--success-text);
+}
+
+.robo-dot-parcial {
+  background: var(--warn-text);
+}
+
+.robo-dot-erro {
+  background: var(--error-text);
+}
+
+.robo-dot-vazio {
+  background: var(--border-subtle);
+  opacity: 0.5;
 }
 
 .robo-dl {
@@ -70,6 +367,15 @@
   background: var(--accent, currentColor);
 }
 
+.robo-card-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
 .robo-secao-titulo {
   font-size: 16px;
   font-weight: 700;
@@ -95,4 +401,327 @@
   cursor: pointer;
   text-align: left;
   font: inherit;
+}
+
+/* Página de detalhe (/robos/:robo) */
+.robo-detalhe-header {
+  margin-bottom: 16px;
+}
+
+.robo-detalhe-titulo-linha {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.robo-detalhe-status-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 10px 0 0;
+  font-size: 13px;
+}
+
+.robo-detalhe-status-meta > div {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.robo-detalhe-status-meta dt {
+  color: var(--text-muted);
+}
+
+.robo-detalhe-status-meta dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.robo-destaque {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px 22px;
+  margin-bottom: 24px;
+}
+
+.robo-destaque-ok {
+  border-left: 4px solid var(--success-text);
+}
+
+.robo-destaque-parcial {
+  border-left: 4px solid var(--warn-text);
+}
+
+.robo-destaque-erro {
+  border-left: 4px solid var(--error-text);
+}
+
+.robo-destaque-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.robo-destaque-titulo-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.robo-destaque-titulo-wrap .robo-secao-titulo {
+  margin: 0;
+}
+
+.robo-destaque-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.robo-rodada-resumo {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+
+.robo-detalhe-kv {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
+
+.robo-detalhe-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-hairline);
+  font-size: 12.5px;
+}
+
+.robo-detalhe-chip dt {
+  color: var(--text-muted);
+}
+
+.robo-detalhe-chip dd {
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.robo-motivo-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.robo-motivo-card {
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+}
+
+.robo-motivo-card h3 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.robo-motivo-card p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.robo-motivo-codigo {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* Galeria de prints e lightbox */
+.robo-galeria {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.robo-galeria-compacta {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.robo-prints-destaque,
+.robo-prints-mini {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.robo-prints-destaque {
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+}
+
+.robo-prints-mini {
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 8px;
+}
+
+.robo-print-card {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-subtle);
+  cursor: zoom-in;
+  text-align: left;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.robo-print-card:hover {
+  border-color: var(--accent-border);
+}
+
+.robo-print-card img {
+  width: 100%;
+  height: 150px;
+  object-fit: cover;
+  object-position: top;
+  border-radius: var(--radius-xs);
+}
+
+.robo-print-card-mini img {
+  height: 76px;
+}
+
+.robo-print-estado {
+  padding: 14px 12px;
+  border: 1px dashed var(--border-subtle);
+  border-radius: var(--radius-md);
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.robo-print-grande {
+  display: block;
+  max-width: 100%;
+  max-height: 75vh;
+  margin: 0 auto;
+  height: auto;
+  border-radius: var(--radius-sm);
+}
+
+.robo-lightbox-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 12px;
+}
+
+/* Linha do tempo das rodadas anteriores */
+.robo-anteriores {
+  margin-bottom: 24px;
+}
+
+.robo-timeline {
+  position: relative;
+  margin: 12px 0 0;
+  padding: 0 0 0 22px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.robo-timeline::before {
+  content: '';
+  position: absolute;
+  left: 5px;
+  top: 10px;
+  bottom: 10px;
+  width: 2px;
+  background: var(--border-subtle);
+}
+
+.robo-timeline-item {
+  position: relative;
+}
+
+.robo-timeline-ponto {
+  position: absolute;
+  left: -21px;
+  top: 16px;
+  width: 10px;
+  height: 10px;
+  box-shadow: 0 0 0 3px var(--bg-canvas);
+}
+
+.robo-timeline-card {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.robo-timeline-topo {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.robo-timeline-resumo {
+  margin: 0;
+  font-size: 14px;
+}
+
+.robo-timeline-motivo {
+  margin: 0;
+}
+
+@media (max-width: 720px) {
+  .robo-motivo-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .robo-hero {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 16px;
+    gap: 16px;
+  }
+  .robo-hero-metricas {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .robo-destaque {
+    padding: 16px;
+  }
 }
