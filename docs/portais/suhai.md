@@ -10,3 +10,10 @@ Levantado em 2026-12-01 (sem dados reais neste documento).
 - Coleta 2026-12-01: J = 124 (= total do servidor), F = 0; todos com status `Ativo`.
 - Mapeamento proposto: `Ativo` → `cadastrado`; demais → desconhecido (revisão).
 - Pendência: confirmar se a lista inclui corretores inativos (o filtro de Status vazio parece trazer só ativos).
+
+## Coleta pelo CRM
+
+Com a lista de corretores aberta no Chrome dedicado, rode
+`crm listas suhai --tenant <nome-ou-uuid> [--dry-run]`. A coleta compara a quantidade obtida
+com o total exibido na tela. Só os campos `codigo;nome;cnpj;status_no_portal` saem da
+página e vão para o CSV. CPF não vai para o CSV.
