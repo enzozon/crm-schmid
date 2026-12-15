@@ -69,13 +69,10 @@ def test_ezze_le_resposta_inteira(pagina: MagicMock) -> None:
     assert [linha[3] for linha in linhas] == ["Ativo", "Inativo"]
 
 
-@pytest.mark.parametrize("tela", [1, 2])
-def test_suhai_confere_total_e_projeta_campos(pagina: MagicMock, tela: int) -> None:
-    """A tela pode contar só pessoa jurídica (filtro padrão) ou todas."""
-    pagina.get_by_text.return_value.first.inner_text.return_value = f"Total de Registros: {tela}"
+def test_suhai_confere_total_e_projeta_campos(pagina: MagicMock) -> None:
     pagina.evaluate.return_value = {
         "linhas": [["1", "Corretora A", "", 1], ["2", "Pessoa Exemplo", "", 1]],
-        "juridicas": 1,
+        "total": 2,
     }
     linhas, total = listas.ler_suhai(pagina)
     assert [linha[3] for linha in linhas] == ["Ativo", "Ativo"]
@@ -86,8 +83,7 @@ def test_suhai_confere_total_e_projeta_campos(pagina: MagicMock, tela: int) -> N
 
 
 def test_suhai_rejeita_total_diferente(pagina: MagicMock) -> None:
-    pagina.get_by_text.return_value.first.inner_text.return_value = "Total de Registros: 3"
-    pagina.evaluate.return_value = {"linhas": [["1", "Corretora A", "", 1]], "juridicas": 1}
+    pagina.evaluate.return_value = {"linhas": [["1", "Corretora A", "", 1]], "total": 3}
     with pytest.raises(listas.FalhaLista, match="total_incompleto"):
         listas.ler_suhai(pagina)
 
@@ -251,3 +247,132 @@ def test_lista_nao_cruzada_nao_vira_base_da_proxima(
     cruzar.assert_called_once()
     assert list(tmp_path.iterdir()) == [marcador]
     assert marcador.read_text() == "100\n"
+
+
+# --- páginas locais fictícias (Chromium real, sem rede) ---
+
+
+@pytest.fixture(scope="module")
+def navegador():  # type: ignore[no-untyped-def]
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as pw:
+        try:
+            nav = pw.chromium.launch(headless=True)
+        except Exception:
+            pytest.skip("chromium indisponível")
+        yield nav
+        nav.close()
+
+
+_ZURICH = """<select name="perpage"><option>15</option><option>30</option><option>50</option></select>
+<div class="results-nav-pages"><a class="results-nav-pages__btn--prev" href="#">&lt;</a>
+<span id="pos"></span><a class="results-nav-pages__btn--next" href="#">&gt;</a></div>
+<table class="results-table table-sorter"><tbody id="tb"></tbody></table>
+<script>
+let pg = 2; const N = 51;
+function draw() {
+  document.getElementById('pos').textContent = pg + ' de 2';
+  const ini = (pg - 1) * 50, fim = Math.min(N, ini + 50), h = [];
+  for (let i = ini; i < fim; i++) h.push(`<tr><td></td><td>${i}</td><td>Corretora ${i}</td></tr>`);
+  document.getElementById('tb').innerHTML = h.join('');
+}
+// como no site: o número troca na hora e as linhas chegam depois
+function ir(n) {
+  pg = n;
+  document.getElementById('pos').textContent = pg + ' de 2';
+  document.getElementById('tb').innerHTML = '';
+  setTimeout(draw, 200);
+}
+document.querySelector('.results-nav-pages__btn--prev').onclick = e => { e.preventDefault(); ir(pg - 1); };
+document.querySelector('.results-nav-pages__btn--next').onclick = e => { e.preventDefault(); ir(pg + 1); };
+draw();
+</script>"""  # noqa: E501
+
+
+def test_zurich_volta_a_pagina_1_antes_de_ler(navegador) -> None:  # type: ignore[no-untyped-def]
+    pg = navegador.new_page()
+    pg.set_default_timeout(3000)
+    pg.set_content(_ZURICH)
+    linhas, total = listas.ler_zurich(pg)
+    assert len(linhas) == total == 51
+    assert linhas[0][:2] == ("0", "Corretora 0")
+
+
+_JUSTOS = """<p aria-live="polite">Ver 3 itens</p>
+<table><thead><tr><th>Nome</th><th>CNPJ/CPF</th><th>Cotações</th></tr></thead><tbody id="tb"></tbody></table>
+<nav aria-label="Paginação"><button id="p1" aria-label="Página 1">1</button>
+<button id="p2" aria-label="Página 2">2</button>
+<button id="nx" aria-label="Próxima página">&gt;</button></nav>
+<script>
+const D = [['Corretora A','11.222.333/0001-81','4'],['Corretora B','11.444.777/0001-61','0'],['Pessoa Fictícia','529.982.247-25','1']];
+let pg = 2;
+function draw() {
+  document.querySelectorAll('nav button').forEach(b => b.removeAttribute('aria-current'));
+  document.getElementById('p' + pg).setAttribute('aria-current', 'page');
+  document.getElementById('tb').innerHTML = D.slice((pg-1)*2, pg*2)
+    .map(d => `<tr><th scope="row">${d[0]}</th><td>${d[1]}</td><td>${d[2]}</td></tr>`).join('');
+}
+// como no site: linhas vazias enquanto a página seguinte carrega
+function ir(n) {
+  pg = n;
+  document.getElementById('tb').innerHTML = '<tr><th scope="row"></th><td></td><td></td></tr>';
+  setTimeout(draw, 200);
+}
+document.getElementById('p1').onclick = () => ir(1);
+document.getElementById('nx').onclick = () => ir(Math.min(2, pg + 1));
+draw();
+</script>"""  # noqa: E501
+
+
+def test_justos_total_ver_n_itens_th_na_linha_e_volta_a_pagina_1(navegador) -> None:  # type: ignore[no-untyped-def]
+    pg = navegador.new_page()
+    pg.set_default_timeout(3000)
+    pg.set_content(_JUSTOS)
+    linhas, total = listas.ler_justos(pg)
+    assert total == 3
+    assert [linha[1] for linha in linhas] == ["Corretora A", "Corretora B", "Pessoa Fictícia"]
+    assert [linha[0] for linha in linhas[:2]] == ["11222333000181", "11444777000161"]
+    assert linhas[2][0].startswith("pf-") and linhas[2][2] == ""
+
+
+def test_host_ok_so_https_do_host() -> None:
+    assert listas._host_ok("https://a.zurich.com.br/x", "zurich.com.br")
+    assert not listas._host_ok("http://zurich.com.br/", "zurich.com.br")
+    assert not listas._host_ok("https://zurich.com.br.evil.test/", "zurich.com.br")
+
+
+def test_ativar_aba_ativa_so_aba_do_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+    import json
+
+    chamadas: list[str] = []
+
+    def falso(url: str, timeout: int):  # type: ignore[no-untyped-def]
+        chamadas.append(url)
+        corpo = [
+            {"id": "x1", "type": "page", "url": "https://outro.test/"},
+            {"id": "k2", "type": "service_worker", "url": "https://zurich.com.br/"},
+            {"id": "z3", "type": "page", "url": "https://zurich.com.br/lista"},
+        ]
+        return io.BytesIO(json.dumps(corpo).encode())
+
+    monkeypatch.setattr(listas, "urlopen", falso)
+    listas._ativar_aba("zurich.com.br")
+    assert chamadas == [
+        "http://127.0.0.1:9224/json/list",
+        "http://127.0.0.1:9224/json/activate/z3",
+    ]
+
+
+def test_suhai_soma_o_total_do_servidor(navegador) -> None:  # type: ignore[no-untyped-def]
+    """O total vem da resposta, por tipo de pessoa; a tela aberta não importa."""
+    pg = navegador.new_page()
+    pg.set_content("""<p>Total de Registros: 9</p><script>
+const L = {J: [...Array(101).keys()].map(i => ({id_Corretor: i + 1, ds_NomeRazaoSocial: 'Corretora ' + i,
+    cd_Status: 1, count: 101})), F: [{id_Corretor: 900, ds_NomeRazaoSocial: 'Pessoa Fictícia', count: 1}]};
+const http = {post: async (u, c) => ({data: L[c.cd_TipoPessoa].slice((c.PageNumber - 1) * 100, c.PageNumber * 100)})};
+window.angular = {element: () => ({injector: () => ({get: () => http})})};
+</script>""")  # noqa: E501
+    linhas, total = listas.ler_suhai(pg)
+    assert len(linhas) == total == 102

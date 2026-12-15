@@ -2,15 +2,18 @@
 
 import csv
 import hashlib
+import json
 import os
 import re
 import sys
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from fcntl import LOCK_EX, flock
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
+from urllib.request import urlopen
 from uuid import UUID
 
 from playwright.sync_api import Error as PlaywrightError
@@ -91,11 +94,26 @@ def ler_zurich(pagina: Page) -> Coleta:
             raise FalhaLista("total_indisponivel")
         return int(achou[1]), int(achou[2])
 
-    pagina.wait_for_function(
-        r"sel => /\b1\s+de\s+\d+/i.test(document.querySelector(sel)?.innerText ?? '')",
-        arg=paginador,
-    )
-    _, paginas = posicao()
+    def esperar(numero: int | None = None) -> None:
+        # o número troca na hora; a tabela fica vazia até as linhas chegarem
+        pagina.wait_for_function(
+            r"""([nav, linhas, n]) => {
+                const texto = document.querySelector(nav)?.innerText ?? '';
+                const achou = /(\d+)\s+de\s+\d+/i.exec(texto);
+                return achou && (n === null || Number(achou[1]) === n)
+                    && document.querySelector(linhas);
+            }""",
+            arg=[paginador, seletor, numero],
+        )
+
+    esperar()
+    # a aba pode ter ficado numa página adiante: volta à 1 antes de ler
+    for _ in range(1000):
+        atual, paginas = posicao()
+        if atual <= 1:
+            break
+        pagina.locator("a.results-nav-pages__btn--prev").click()
+        esperar(atual - 1)
     if not 1 <= paginas <= 1000:
         raise FalhaLista("total_indisponivel")
     for numero in range(1, paginas + 1):
@@ -110,11 +128,7 @@ def ler_zurich(pagina: Page) -> Coleta:
         linhas.extend(_linha(codigo, nome or "", None, "") for codigo, nome in dados)
         if numero < paginas:
             pagina.locator("a.results-nav-pages__btn--next").click()
-            pagina.wait_for_function(
-                r"([sel, n]) => Number((document.querySelector(sel)?.innerText ?? '')"
-                r".match(/(\d+)\s+de\s+\d+/i)?.[1]) === n",
-                arg=[paginador, numero + 1],
-            )
+            esperar(numero + 1)
     return linhas, len({linha[0] for linha in linhas})
 
 
@@ -164,7 +178,7 @@ _SUHAI_LISTAR = """async () => {
     const inj = angular.element(el).injector() || angular.element(document.body).injector();
     const http = inj.get('$http');
     const linhas = [];
-    let juridicas = 0;
+    let total = 0;
     for (const tipo of ['J', 'F']) {
         const ids = new Set();
         for (let pagina = 1; pagina <= 100; pagina++) {
@@ -185,6 +199,7 @@ _SUHAI_LISTAR = """async () => {
                 itens = Object.values(dados || {}).find(Array.isArray);
             }
             if (!itens) return {erro: 'resposta_invalida'};
+            if (pagina === 1 && itens.length) total += Number(itens[0].count);
             let novos = 0;
             for (const c of itens) {
                 if (ids.has(c.id_Corretor)) continue;
@@ -197,15 +212,13 @@ _SUHAI_LISTAR = """async () => {
             if (!novos) break;
             if (pagina === 100) return {erro: 'paginacao_incompleta'};
         }
-        if (tipo === 'J') juridicas = linhas.length;
     }
-    return {linhas, juridicas};
+    return {linhas, total};
 }"""
 
 
 def ler_suhai(pagina: Page) -> Coleta:
     _sessao(pagina)
-    total = _total_texto(pagina, re.compile(r"Total de Registros:\s*([\d.]+)", re.I))
     dados = pagina.evaluate(_SUHAI_LISTAR)
     _sessao(pagina)
     if "erro" in dados:
@@ -214,8 +227,8 @@ def ler_suhai(pagina: Page) -> Coleta:
         _linha(codigo, nome, doc, "Ativo" if str(status) == "1" else str(status))
         for codigo, nome, doc, status in dados["linhas"]
     ]
-    # a tela abre filtrada em pessoa jurídica: o total dela não conta as físicas
-    if total not in (dados["juridicas"], len(linhas)):
+    # total do servidor; o da tela depende do filtro e de qual lista está aberta
+    if dados["total"] != len(linhas):
         raise FalhaLista("total_incompleto")
     return linhas, len(linhas)
 
@@ -230,14 +243,24 @@ _JUSTOS_TABELA = r"""() => {
         if (nome < 0 || doc < 0) continue;
         const resultado = [];
         for (const linha of tabela.querySelectorAll('tbody tr, [role="row"]')) {
-            const cel = linha.querySelectorAll('td, [role="cell"], [role="gridcell"]');
+            const cel = linha.querySelectorAll(
+                'th, td, [role="rowheader"], [role="cell"], [role="gridcell"]');
             if (!cel.length) continue;
-            resultado.push([cel[nome]?.innerText, cel[doc]?.innerText, cel[susep]?.innerText]);
+            resultado.push([cel[nome]?.innerText, cel[doc]?.innerText,
+                susep < 0 ? '' : cel[susep]?.innerText]);
         }
         return resultado;
     }
     return null;
 }"""
+
+
+# a tabela mostra linhas vazias enquanto a página seguinte carrega
+_JUSTOS_TROCOU = f"""anterior => {{
+    const atual = ({_JUSTOS_TABELA})();
+    return atual?.length && atual.every(([nome, doc]) => (nome || doc || '').trim())
+        && JSON.stringify(atual) !== JSON.stringify(anterior);
+}}"""
 
 
 def ler_justos(pagina: Page) -> Coleta:
@@ -246,10 +269,15 @@ def ler_justos(pagina: Page) -> Coleta:
         pagina,
         re.compile(
             r"(?:\b\d+\s*[–-]\s*\d+\s+de|\btotal(?: de corretor(?:es|as))?:?)\s*([\d.]+)"
-            r"|([\d.]+)\s+corretor(?:es|as)\b",
+            r"|([\d.]+)\s+corretor(?:es|as)\b|\bver\s+([\d.]+)\s+itens\b",
             re.I,
         ),
     )
+    atual = pagina.locator('nav[aria-label="Paginação"] [aria-current="page"]')
+    if atual.count() and atual.first.get_attribute("aria-label") != "Página 1":
+        anterior = pagina.evaluate(_JUSTOS_TABELA)
+        pagina.get_by_role("button", name="Página 1", exact=True).click()
+        pagina.wait_for_function(_JUSTOS_TROCOU, arg=anterior)
     linhas: list[Linha] = []
     paginas_vistas: set[tuple[tuple[str | None, ...], ...]] = set()
     while len(linhas) < total:
@@ -264,13 +292,7 @@ def ler_justos(pagina: Page) -> Coleta:
             linhas.append(_linha(codigo, nome or "", doc, ""))
         if len(linhas) < total:
             pagina.get_by_role("button", name=re.compile(r"próxim[ao]|next", re.I)).click()
-            pagina.wait_for_function(
-                f"""anterior => {{
-                    const atual = ({_JUSTOS_TABELA})();
-                    return atual?.length && JSON.stringify(atual) !== JSON.stringify(anterior);
-                }}""",
-                arg=dados,
-            )
+            pagina.wait_for_function(_JUSTOS_TROCOU, arg=dados)
     return linhas, total
 
 
@@ -282,24 +304,49 @@ LEITORES: dict[str, Callable[[Page], Coleta]] = {
 }
 
 
+def _host_ok(url: str, host: str) -> bool:
+    partes = urlsplit(url)
+    dominio = partes.hostname or ""
+    return partes.scheme == "https" and (dominio == host or dominio.endswith(f".{host}"))
+
+
+def _ativar_aba(host: str) -> None:
+    """Chrome congela abas em segundo plano; ativar a do host a devolve ao Playwright."""
+    try:
+        with urlopen(f"{_CDP}/json/list", timeout=3) as resp:  # noqa: S310 — só 127.0.0.1
+            abas = json.load(resp)
+        for aba in abas:
+            if aba.get("type") == "page" and _host_ok(str(aba.get("url", "")), host):
+                aba_id = quote(str(aba["id"]), safe="")
+                with urlopen(f"{_CDP}/json/activate/{aba_id}", timeout=3):  # noqa: S310
+                    pass
+                return
+    except (OSError, ValueError, KeyError, TypeError):
+        return
+
+
 def coletar(seguradora: str) -> Coleta:
     host = _HOSTS[seguradora]
+    _ativar_aba(host)
     with sync_playwright() as pw:
         try:
             browser = pw.chromium.connect_over_cdp(_CDP, timeout=15000)
         except PlaywrightError:
             raise FalhaLista("navegador_indisponivel") from None
-        for contexto in browser.contexts:
-            for pagina in contexto.pages:
-                url = urlsplit(pagina.url)
-                dominio = url.hostname or ""
-                if url.scheme == "https" and (dominio == host or dominio.endswith(f".{host}")):
+        for tentativa in range(5):
+            for contexto in browser.contexts:
+                for pagina in contexto.pages:
+                    if not _host_ok(pagina.url, host):
+                        continue
                     pagina.set_default_timeout(15000)
                     try:
+                        pagina.wait_for_function("document.readyState !== 'loading'")
                         return LEITORES[seguradora](pagina)
                     except PlaywrightError:
                         _sessao(pagina)
                         raise FalhaLista("tela_inesperada_ou_incompleta") from None
+            if tentativa < 4:
+                time.sleep(0.5)
     raise FalhaLista("navegador_sem_login")
 
 
