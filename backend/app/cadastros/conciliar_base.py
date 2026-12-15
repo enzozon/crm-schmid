@@ -1,8 +1,9 @@
-"""Concilia os pares importados (017l) com a situação já conhecida na base de corretores."""
+"""Concilia os pares abertos com a situação já conhecida na base de corretores (017l, spec 033)."""
 
 import json
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
+from typing import Any, NamedTuple
 from uuid import UUID
 
 from sqlalchemy import Connection, create_engine, text
@@ -11,21 +12,83 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.cadastros.importador_planilha import EntradaInvalida
 from app.db import ROLE_CHECK_SQL, sqlalchemy_url
 
-# situação do vínculo (coalesce(status_verificado, status_planilha)) -> status do par
-MAPA = {"cadastrado": "concluido", "em_processo": "em_analise"}
 
+class Destino(NamedTuple):
+    status: str
+    de: tuple[str, ...] = ("solicitado", "pendente", "em_analise", "pronto_para_envio")
+    motivo: str | None = None
+    texto: str | None = None
+    so_anterior: bool = False  # regra 8: pedido mais novo que a informação é novo interesse
+
+
+# situação do vínculo (coalesce(status_verificado, status_planilha)) -> destino do par (spec 033,
+# regra 5); situação fora do mapa deixa o par aberto
+MAPA = {
+    "cadastrado": Destino("concluido"),
+    "filial": Destino("concluido"),
+    "em_processo": Destino("em_analise", de=("solicitado",)),
+    "outra_assessoria": Destino("recusado", motivo="outra_assessoria"),
+    "nao_tem_interesse": Destino("cancelado", so_anterior=True),
+    "nao_aprovado": Destino(
+        "recusado", motivo="outro", texto="não aprovada pela seguradora", so_anterior=True
+    ),
+}
+
+_ABERTOS = "s.status IN ('solicitado', 'pendente', 'em_analise', 'pronto_para_envio')"
+
+# A mesma trava de cadastro_mudar_status, antes da trava da linha; em ordem, para não cruzar.
+TRAVAR_CNPJS = text(f"""
+    SELECT x.cnpj, pg_advisory_xact_lock(
+               hashtextextended(format('cadastro:%s:%s', x.tenant_id, x.cnpj), 0))
+      FROM (SELECT DISTINCT s.tenant_id, s.cnpj FROM pedido_seguradoras s
+             WHERE s.tenant_id = :t AND {_ABERTOS} ORDER BY s.cnpj) x
+""")
+TRAVAR_PARES = text(f"""
+    SELECT s.id FROM pedido_seguradoras s
+     WHERE s.tenant_id = :t AND s.cnpj = ANY(:cnpjs) AND {_ABERTOS}
+     ORDER BY s.id FOR UPDATE
+""")
+# Comando à parte: só depois das travas a leitura enxerga o robô disparado enquanto se esperava.
 CANDIDATOS = text("""
-    SELECT s.id, s.pedido_id, s.seguradora,
-           coalesce(v.status_verificado, v.status_planilha)::text AS situacao
+    SELECT s.id, s.pedido_id, s.seguradora, s.status::text AS status,
+           coalesce(v.status_verificado, v.status_planilha)::text AS situacao,
+           -- o par importado nasce na importação; o pedido guarda a data do Forms
+           CASE WHEN EXISTS (SELECT 1 FROM pedido_historico h
+                              WHERE h.tenant_id = s.tenant_id AND h.par_id = s.id
+                                AND h.de IS NULL AND h.origem = 'importacao')
+                THEN p.criado_em ELSE s.criado_em END AS pedido_em,
+           -- sem verificação vale a carga da planilha: a última que gravou este corretor
+           coalesce(v.verificado_em,
+                    (SELECT max(pc.gravado_em) FROM procedencia_campos pc
+                      WHERE pc.tenant_id = s.tenant_id AND pc.corretor_id = c.id
+                        AND pc.fonte = 'planilha')) AS informado_em,
+           -- mesmo critério de robo_confirmar_envio: inclui clique de envio sem reconciliação
+           EXISTS (SELECT 1 FROM robo_execucoes e
+                    WHERE e.tenant_id = s.tenant_id AND e.par_id = s.id
+                      AND (e.situacao IN ('pendente', 'rodando')
+                           OR (e.intencao_clique_em IS NOT NULL AND e.reconciliada_em IS NULL
+                               AND e.situacao <> 'enviado'))) AS robo
       FROM pedido_seguradoras s
       JOIN pedidos_cadastro p ON p.tenant_id = s.tenant_id AND p.id = s.pedido_id
       LEFT JOIN corretores c ON c.tenant_id = s.tenant_id AND c.documento = p.cnpj
       LEFT JOIN vinculos_seguradora v
              ON v.tenant_id = s.tenant_id AND v.corretor_id = c.id AND v.seguradora = s.seguradora
-     WHERE s.tenant_id = :t AND s.status = 'solicitado' AND p.origem = 'importado'
+     WHERE s.tenant_id = :t AND s.id = ANY(:pares)
      ORDER BY s.id
-       FOR UPDATE OF s
 """)
+
+
+def _decidir(par: Any) -> tuple[Destino | None, str]:
+    """(destino, situação para a contagem); sem destino, o par continua aberto."""
+    situacao: str = par.situacao or "sem_vinculo"
+    destino = MAPA.get(situacao)
+    if par.robo:
+        return None, "robo_em_andamento"
+    if destino is None or par.status not in destino.de:
+        return None, situacao
+    if destino.so_anterior and (par.informado_em is None or par.pedido_em >= par.informado_em):
+        return None, f"{situacao}_pedido_mais_novo"
+    return destino, situacao
 
 
 def conciliar(conn: Connection, tenant: str, dry_run: bool) -> dict[str, object] | None:
@@ -42,14 +105,17 @@ def conciliar(conn: Connection, tenant: str, dry_run: bool) -> dict[str, object]
         return None
     conn.execute(text("SELECT set_config('app.tenant', :t, true)"), {"t": str(tenant_id)})
     mudou: Counter[str] = Counter()
-    sem_mudanca: Counter[str] = Counter()
-    for par in conn.execute(CANDIDATOS, {"t": tenant_id}).all():
-        situacao = par.situacao or "sem_vinculo"
-        para = MAPA.get(situacao)
-        if para is None:
-            sem_mudanca[situacao] += 1
+    mudou_por: defaultdict[str, Counter[str]] = defaultdict(Counter)
+    aberto_por: defaultdict[str, Counter[str]] = defaultdict(Counter)
+    cnpjs = [linha.cnpj for linha in conn.execute(TRAVAR_CNPJS, {"t": tenant_id})]
+    pares = conn.execute(TRAVAR_PARES, {"t": tenant_id, "cnpjs": cnpjs}).scalars().all()
+    for par in conn.execute(CANDIDATOS, {"t": tenant_id, "pares": pares}).all():
+        destino, situacao = _decidir(par)
+        if destino is None:
+            aberto_por[par.seguradora][situacao] += 1
             continue
-        mudou[para] += 1
+        mudou[destino.status] += 1
+        mudou_por[par.seguradora][situacao] += 1
         if dry_run:
             continue
         params = {
@@ -57,23 +123,27 @@ def conciliar(conn: Connection, tenant: str, dry_run: bool) -> dict[str, object]
             "par": par.id,
             "pedido": par.pedido_id,
             "seg": par.seguradora,
-            "para": para,
+            "de": par.status,
+            "para": destino.status,
+            "motivo": destino.motivo,
+            "texto": destino.texto,
             "obs": f"conciliar_base:{situacao}",
         }
         conn.execute(
             text("""
             UPDATE pedido_seguradoras
                SET status = CAST(:para AS status_pedido_seguradora),
+                   motivo_recusa = :motivo, motivo_recusa_texto = :texto,
                    atualizado_em = clock_timestamp()
-             WHERE tenant_id = :t AND id = :par AND status = 'solicitado'
+             WHERE tenant_id = :t AND id = :par
         """),
             params,
         )
         conn.execute(
             text("""
             INSERT INTO pedido_historico (tenant_id, par_id, de, para, origem, observacao)
-            VALUES (:t, :par, 'solicitado', CAST(:para AS status_pedido_seguradora),
-                    'importacao', :obs)
+            VALUES (:t, :par, CAST(:de AS status_pedido_seguradora),
+                    CAST(:para AS status_pedido_seguradora), 'importacao', :obs)
         """),
             params,
         )
@@ -84,11 +154,18 @@ def conciliar(conn: Connection, tenant: str, dry_run: bool) -> dict[str, object]
         """),
             params,
         )
+        if destino.status == "concluido":  # nos recusados a promoção só criaria o corretor
+            conn.execute(
+                text("SELECT * FROM carteira_promover_vistoria(:t, :par, NULL, false)"), params
+            )
     return {
         "dry_run": dry_run,
         "concluidos": mudou["concluido"],
         "em_analise": mudou["em_analise"],
-        "sem_mudanca": dict(sorted(sem_mudanca.items())),
+        "recusados": mudou["recusado"],
+        "cancelados": mudou["cancelado"],
+        "mudou": {seg: dict(sorted(n.items())) for seg, n in sorted(mudou_por.items())},
+        "sem_mudanca": {seg: dict(sorted(n.items())) for seg, n in sorted(aberto_por.items())},
     }
 
 

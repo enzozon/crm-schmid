@@ -2,6 +2,7 @@
 
 import uuid
 from collections import Counter
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -236,6 +237,81 @@ def test_vinculo_manual_nao_e_sobrescrito(owner_engine: Engine, tenant: uuid.UUI
         "sem_cadastro",
         None,
     )
+    assert [p["motivo"] for p in itens(owner_engine, "divergencia_status")] == ["manual_diverge"]
+
+
+def _marcar_manual(owner_engine: Engine, tenant: uuid.UUID, status: str) -> None:
+    """Marcação manual de ontem na Mapfre da ALFA."""
+    executar(
+        owner_engine, tenant,
+        "UPDATE vinculos_seguradora v SET fonte = 'manual',"
+        " status_verificado = CAST(:v AS status_vinculo), verificado_em = now() - interval '1 day'"
+        " FROM corretores c WHERE c.id = v.corretor_id AND v.seguradora = 'mapfre'"
+        " AND c.documento = :d",
+        d=ALFA, v=status,
+    )  # fmt: skip
+
+
+def test_lista_nova_vence_manual_sem_cadastro_e_audita(
+    owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    """Spec 033, regra 7 (D5): fecha também o manual_diverge que já estava aberto."""
+    carregar(owner_engine, tenant)
+    _marcar_manual(owner_engine, tenant, "sem_cadastro")
+    regs = [RegistroFonte("100", "ALFA X", ALFA, None, None)]
+    antiga = datetime.now(UTC) - timedelta(days=2)
+    with owner_engine.begin() as conn:  # lista mais velha que a marcação: revisão
+        velha = cruzar(conn, tenant, "mapfre", regs, True, "csv", lista_em=antiga)
+    assert velha.contagem["manual_substituido"] == 0
+    v = vinculo(owner_engine, ALFA)
+    assert (v.fonte, v.status_verificado) == ("manual", "sem_cadastro")
+
+    with owner_engine.begin() as conn:
+        nova = cruzar(conn, tenant, "mapfre", regs, True, "csv")
+    assert nova.contagem["manual_substituido"] == 1
+    v = vinculo(owner_engine, ALFA)
+    assert (v.fonte, v.status_verificado, v.codigo_na_seguradora) == ("csv", "cadastrado", "100")
+    with owner_engine.connect() as conn:
+        fila = conn.execute(
+            text(
+                "SELECT f.id, f.decisao, f.payload FROM fila_revisao f"
+                " WHERE f.tenant_id = :t AND f.payload->>'motivo' = 'manual_diverge' ORDER BY f.id"
+            ),
+            {"t": tenant},
+        ).all()
+        auditados = conn.execute(
+            text(
+                "SELECT fila_id, acao, decisao FROM auditoria_revisao"
+                " WHERE tenant_id = :t ORDER BY fila_id"
+            ),
+            {"t": tenant},
+        ).all()
+    assert [(f.decisao, f.payload["decisao_lote"]) for f in fila] == [("aprovar", "D5")] * 2
+    assert (fila[1].payload["status_manual"], fila[1].payload["status_verificado"]) == (
+        "sem_cadastro",
+        "cadastrado",
+    )
+    assert fila[1].payload["manual_em"]
+    assert [tuple(a) for a in auditados] == [(f.id, "lote", "aprovar") for f in fila]
+
+    with owner_engine.begin() as conn:
+        assert cruzar(conn, tenant, "mapfre", regs, True, "csv").contagem["manual_substituido"] == 0
+
+
+@pytest.mark.parametrize(
+    ("manual", "no_portal"), [("nao_tem_interesse", None), ("sem_cadastro", "Em processo")]
+)
+def test_manual_continua_valendo_fora_da_d5(
+    owner_engine: Engine, tenant: uuid.UUID, manual: str, no_portal: str | None
+) -> None:
+    carregar(owner_engine, tenant)
+    _marcar_manual(owner_engine, tenant, manual)
+    with owner_engine.begin() as conn:
+        regs = [RegistroFonte("100", "ALFA X", ALFA, no_portal, None)]
+        contagem = cruzar(conn, tenant, "mapfre", regs, True, "csv").contagem
+    assert contagem["manual_substituido"] == 0
+    v = vinculo(owner_engine, ALFA)
+    assert (v.fonte, v.status_verificado) == ("manual", manual)
     assert [p["motivo"] for p in itens(owner_engine, "divergencia_status")] == ["manual_diverge"]
 
 

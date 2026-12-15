@@ -17,7 +17,8 @@ uv run python -m app.cli base-corretores aplicar-revisao <xlsx> --tenant <id> --
 uv run python -m app.cli base-corretores adotar-receita --tenant <id>  (Q26, em lote)
 uv run python -m app.cli base-corretores aplicar-regras --tenant <id>  (Q14, Q27, Q31)
 uv run python -m app.cli base-corretores fechar-ausentes --seguradoras a,b --tenant <id>  (Q38)
-uv run python -m app.cli cadastros conciliar-base --tenant <slug|id> [--dry-run]  (017l)
+uv run python -m app.cli cadastros conciliar-base --tenant <slug|id> [--dry-run]
+    (017l e spec 033)
 uv run python -m app.cli metas-vincular-usuario --email ... [--codigo c] [--comercial on|off]
     [--editor on|off]  (spec 021a; revoga as sessões do alvo)
 uv run python -m app.cli metas-importar-legado <dump> --tenant <id> [--aplicar] [--detalhar]
@@ -1011,6 +1012,7 @@ def cruzar_cli(
         return 2
     try:
         registros = ADAPTERS[seguradora](arquivo)
+        lista_em = datetime.fromtimestamp(arquivo.stat().st_mtime, UTC)
     except ValueError as erro:  # mensagem do adapter só cita o número da linha
         print(f"Arquivo inválido: {erro}", file=sys.stderr)
         return 2
@@ -1070,6 +1072,7 @@ def cruzar_cli(
                 parcial,
                 FONTES.get(seguradora, "portal"),
                 extras,
+                lista_em,
             )
             relatorios.gerar_cruzamento_xlsx(
                 conn, tenant, seguradora, saida, resultado, {r.codigo for r in registros}, parcial
@@ -1480,7 +1483,7 @@ def main(argv: list[str] | None = None) -> int:
     historico.add_argument("--relatorio", required=True, type=Path)
     historico.add_argument("--dry-run", action="store_true")
     conciliar = acoes_cadastro.add_parser(
-        "conciliar-base", help="status dos pares importados a partir da base de corretores"
+        "conciliar-base", help="fecha os pares abertos que a base de corretores já resolve"
     )
     conciliar.add_argument("--tenant", required=True)
     conciliar.add_argument("--dry-run", action="store_true")

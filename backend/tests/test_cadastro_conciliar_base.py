@@ -1,5 +1,5 @@
 # ruff: noqa: F811  (fixture de integração importada de test_cadastro_db)
-"""CLI cadastros conciliar-base (017l): pares importados x base de corretores. Dados fictícios."""
+"""CLI cadastros conciliar-base (017l, spec 033): pares abertos x base. Dados fictícios."""
 
 import json
 from typing import Any
@@ -14,6 +14,7 @@ from tests.test_cadastro_db import cad as fixture_cad  # noqa: F401
 
 CNPJ_C = cnpj_ficticio("111222330001")
 CNPJ_D = cnpj_ficticio("444555660001")
+NADA = {"concluidos": 0, "em_analise": 0, "recusados": 0, "cancelados": 0, "mudou": {}}
 
 
 def _pedido(
@@ -101,18 +102,24 @@ def test_mapeamento_filtro_historico_idempotencia_e_dry_run(
         {"excelsior": ("em_processo", "cadastrado"), "bradesco": ("em_processo", None)},
     )
     _pedido(owner_engine, publico_engine, CNPJ_B, ("excelsior", "bradesco"))
-    _corretor(owner_engine, t, r, CNPJ_B, {"excelsior": ("outra_assessoria", None)})
-    # fora do escopo: pedido do portal e par importado que já saiu de solicitado
-    _pedido(owner_engine, publico_engine, CNPJ_C, ("excelsior",), origem="portal")
-    _corretor(owner_engine, t, r, CNPJ_C, {"excelsior": ("cadastrado", None)})
-    _pedido(owner_engine, publico_engine, CNPJ_D, ("excelsior",), status="em_analise")
+    _corretor(owner_engine, t, r, CNPJ_B, {"excelsior": ("sem_cadastro", None)})
+    # fora do escopo: em_processo só vale a partir de solicitado; documentação incompleta
+    _pedido(owner_engine, publico_engine, CNPJ_C, ("excelsior",), "portal", "pendente")
+    _corretor(owner_engine, t, r, CNPJ_C, {"excelsior": ("em_processo", None)})
+    _pedido(owner_engine, publico_engine, CNPJ_D, ("excelsior",), status="documentacao_incompleta")
     _corretor(owner_engine, t, r, CNPJ_D, {"excelsior": ("cadastrado", None)})
     antes = _estado(owner_engine)
 
     esperado = {
         "concluidos": 1,
         "em_analise": 1,
-        "sem_mudanca": {"outra_assessoria": 1, "sem_vinculo": 1},
+        "recusados": 0,
+        "cancelados": 0,
+        "mudou": {"bradesco": {"em_processo": 1}, "excelsior": {"cadastrado": 1}},
+        "sem_mudanca": {
+            "bradesco": {"sem_vinculo": 1},
+            "excelsior": {"em_processo": 1, "sem_cadastro": 1},
+        },
     }
     simulado = _rodar(t, capsys, "--dry-run")
     assert simulado == {"dry_run": True, **esperado}
@@ -125,8 +132,8 @@ def test_mapeamento_filtro_historico_idempotencia_e_dry_run(
             (CNPJ_A, "excelsior", "concluido"),
             (CNPJ_B, "bradesco", "solicitado"),
             (CNPJ_B, "excelsior", "solicitado"),
-            (CNPJ_C, "excelsior", "solicitado"),
-            (CNPJ_D, "excelsior", "em_analise"),
+            (CNPJ_C, "excelsior", "pendente"),
+            (CNPJ_D, "excelsior", "documentacao_incompleta"),
         ]
     )
     with owner_engine.connect() as conn:
@@ -157,9 +164,11 @@ def test_mapeamento_filtro_historico_idempotencia_e_dry_run(
     depois = _estado(owner_engine)
     assert _rodar(t, capsys) == {
         "dry_run": False,
-        "concluidos": 0,
-        "em_analise": 0,
-        "sem_mudanca": {"outra_assessoria": 1, "sem_vinculo": 1},
+        **NADA,
+        "sem_mudanca": {
+            "bradesco": {"em_processo": 1, "sem_vinculo": 1},
+            "excelsior": {"em_processo": 1, "sem_cadastro": 1},
+        },
     }
     assert _estado(owner_engine) == depois
     with owner_engine.connect() as conn:
@@ -192,9 +201,8 @@ def test_isolamento_por_tenant(
     # o corretor do tenant 1 não serve para o par do tenant 2
     assert _rodar(fixture_cad.tenant2, capsys) == {
         "dry_run": False,
-        "concluidos": 0,
-        "em_analise": 0,
-        "sem_mudanca": {"sem_vinculo": 1},
+        **NADA,
+        "sem_mudanca": {"excelsior": {"sem_vinculo": 1}},
     }
     assert _estado(owner_engine) == antes
 
@@ -205,6 +213,185 @@ def test_isolamento_por_tenant(
         assert conn.scalar(
             text("SELECT array_agg(DISTINCT tenant_id) FROM auditoria_cadastro")
         ) == [fixture_cad.tenant]
+
+
+def _executar(owner: Engine, sql: str, **p: Any) -> None:
+    with owner.begin() as conn:
+        conn.execute(text(sql), p)
+
+
+@pytest.mark.parametrize(
+    ("situacao", "de", "para", "motivo", "texto"),
+    [
+        ("cadastrado", "pendente", "concluido", None, None),
+        ("em_processo", "solicitado", "em_analise", None, None),
+        ("outra_assessoria", "em_analise", "recusado", "outra_assessoria", None),
+        ("filial", "pronto_para_envio", "concluido", None, None),
+        ("nao_tem_interesse", "pendente", "cancelado", None, None),
+        ("nao_aprovado", "solicitado", "recusado", "outro", "não aprovada pela seguradora"),
+        ("sem_cadastro", "pendente", None, None, None),  # inclui a inativa da Ezze (regra 6)
+        ("nao_verificado", "pendente", None, None, None),
+    ],
+)
+def test_cada_situacao_da_regra_5(
+    fixture_cad: Cad,
+    owner_engine: Engine,
+    publico_engine: Engine,
+    capsys: pytest.CaptureFixture[str],
+    situacao: str,
+    de: str,
+    para: str | None,
+    motivo: str | None,
+    texto: str | None,
+) -> None:
+    pedido = _pedido(owner_engine, publico_engine, CNPJ_A, ("excelsior",), "portal", de)
+    _corretor(
+        owner_engine,
+        fixture_cad.tenant,
+        fixture_cad.com.id,
+        CNPJ_A,
+        {"excelsior": ("nao_verificado", situacao)},
+    )
+    _executar(owner_engine, "UPDATE vinculos_seguradora SET verificado_em = now()")
+
+    simulado = _rodar(fixture_cad.tenant, capsys, "--dry-run")
+    assert _estado(owner_engine)[0][2] == de
+    real = _rodar(fixture_cad.tenant, capsys)
+    assert simulado == {**real, "dry_run": True}
+    lado = "mudou" if para else "sem_mudanca"
+    assert real[lado] == {"excelsior": {situacao: 1}}
+
+    with owner_engine.connect() as conn:
+        par = conn.execute(
+            text(
+                "SELECT s.status::text, s.motivo_recusa, s.motivo_recusa_texto,"
+                " p.corretor_id IS NOT NULL FROM pedido_seguradoras s"
+                " JOIN pedidos_cadastro p ON p.id = s.pedido_id WHERE p.id = :p"
+            ),
+            {"p": pedido},
+        ).one()
+        historico = conn.execute(
+            text(
+                "SELECT de::text, para::text, origem, observacao FROM pedido_historico"
+                " WHERE observacao LIKE 'conciliar_base:%'"
+            )
+        ).all()
+        acoes = (
+            conn.execute(
+                text("SELECT acao FROM auditoria_cadastro WHERE pedido_id = :p ORDER BY id"),
+                {"p": pedido},
+            )
+            .scalars()
+            .all()
+        )
+    # só o concluído é promovido: liga o pedido ao corretor da carteira, como na vistoria
+    assert tuple(par) == (para or de, motivo, texto, para == "concluido")
+    assert [tuple(h) for h in historico] == (
+        [(de, para, "importacao", f"conciliar_base:{situacao}")] if para else []
+    )
+    promovido = ["promover_carteira"] if para == "concluido" else []
+    assert acoes == (["conciliar_base", *promovido] if para else [])
+
+    segunda = _rodar(fixture_cad.tenant, capsys)
+    assert {k: segunda[k] for k in NADA} == NADA
+
+
+@pytest.mark.parametrize("situacao", ["nao_tem_interesse", "nao_aprovado"])
+def test_regra_8_so_fecha_pedido_anterior_a_informacao(
+    fixture_cad: Cad,
+    owner_engine: Engine,
+    publico_engine: Engine,
+    capsys: pytest.CaptureFixture[str],
+    situacao: str,
+) -> None:
+    t = fixture_cad.tenant
+    _pedido(owner_engine, publico_engine, CNPJ_A, ("excelsior",), "portal", "pendente")
+    _corretor(owner_engine, t, fixture_cad.com.id, CNPJ_A, {"excelsior": (situacao, None)})
+    aberto = {"excelsior": {f"{situacao}_pedido_mais_novo": 1}}
+
+    # sem data nenhuma não há como provar que o pedido é anterior
+    assert _rodar(t, capsys, "--dry-run")["sem_mudanca"] == aberto
+    # informação verificada antes do pedido: novo interesse, mesmo com carga posterior
+    _executar(
+        owner_engine,
+        "UPDATE vinculos_seguradora SET verificado_em = now() - interval '1 day'",
+    )
+    _executar(
+        owner_engine,
+        "INSERT INTO procedencia_campos (tenant_id, corretor_id, campo, valor_hash, fonte)"
+        " SELECT tenant_id, id, 'nome', 'hash-ficticio', 'planilha' FROM corretores"
+        " WHERE documento = :d",
+        d=CNPJ_A,
+    )
+    assert _rodar(t, capsys)["sem_mudanca"] == aberto
+    # sem data de verificação vale a carga da planilha, posterior ao pedido
+    _executar(owner_engine, "UPDATE vinculos_seguradora SET verificado_em = NULL")
+    assert _rodar(t, capsys)["mudou"] == {"excelsior": {situacao: 1}}
+
+
+def test_regra_8_par_importado_usa_a_data_do_forms(
+    fixture_cad: Cad,
+    owner_engine: Engine,
+    publico_engine: Engine,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Os dois pares nasceram depois da informação; só o da importação herda a data do pedido."""
+    t = fixture_cad.tenant
+    pedido = _pedido(owner_engine, publico_engine, CNPJ_A, ("excelsior", "bradesco"))
+    _executar(
+        owner_engine,
+        "UPDATE pedidos_cadastro SET criado_em = now() - interval '30 days' WHERE id = :p",
+        p=pedido,
+    )
+    _executar(
+        owner_engine,
+        "UPDATE pedido_historico h SET origem = 'importacao' FROM pedido_seguradoras s"
+        " WHERE s.id = h.par_id AND s.seguradora = 'excelsior' AND h.de IS NULL",
+    )
+    recusa = ("nao_tem_interesse", None)
+    _corretor(
+        owner_engine, t, fixture_cad.com.id, CNPJ_A, {"excelsior": recusa, "bradesco": recusa}
+    )
+    _executar(
+        owner_engine,
+        "UPDATE vinculos_seguradora SET verificado_em = now() - interval '10 days'",
+    )
+    resumo = _rodar(t, capsys)
+    assert resumo["mudou"] == {"excelsior": {"nao_tem_interesse": 1}}
+    assert resumo["sem_mudanca"] == {"bradesco": {"nao_tem_interesse_pedido_mais_novo": 1}}
+
+
+@pytest.mark.parametrize(
+    ("execucao", "fecha"),
+    [
+        ("'pendente', NULL, NULL, NULL", False),
+        ("'rodando', gen_random_uuid(), now(), NULL", False),
+        ("'erro', NULL, NULL, now()", False),  # clicou em enviar e ninguém reconciliou
+        ("'erro', NULL, NULL, NULL", True),
+    ],
+)
+def test_par_com_robo_em_andamento_fica_de_fora(
+    fixture_cad: Cad,
+    owner_engine: Engine,
+    publico_engine: Engine,
+    capsys: pytest.CaptureFixture[str],
+    execucao: str,
+    fecha: bool,
+) -> None:
+    t = fixture_cad.tenant
+    _pedido(owner_engine, publico_engine, CNPJ_A, ("excelsior",), "portal", "pronto_para_envio")
+    _corretor(owner_engine, t, fixture_cad.com.id, CNPJ_A, {"excelsior": ("cadastrado", None)})
+    _executar(
+        owner_engine,
+        "INSERT INTO robo_execucoes (tenant_id, par_id, situacao, trava_dono, trava_ate,"
+        f" intencao_clique_em) SELECT tenant_id, id, {execucao} FROM pedido_seguradoras",
+    )
+    simulado = _rodar(t, capsys, "--dry-run")
+    real = _rodar(t, capsys)
+    assert simulado == {**real, "dry_run": True}
+    assert real["concluidos"] == int(fecha)
+    assert real["sem_mudanca"] == ({} if fecha else {"excelsior": {"robo_em_andamento": 1}})
+    assert _estado(owner_engine)[0][2] == ("concluido" if fecha else "pronto_para_envio")
 
 
 def test_tenant_inexistente(fixture_cad: Cad, capsys: pytest.CaptureFixture[str]) -> None:

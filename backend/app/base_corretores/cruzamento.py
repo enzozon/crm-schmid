@@ -3,12 +3,13 @@
 Roda como crm_owner na transação do chamador (uma só por arquivo). Só CNPJ ou alias aprovado
 gravam vínculo verificado; casamento por nome vira alias pendente + item match_nome, nunca
 vínculo. Ausência numa fonte parcial vira "conferir no portal", nunca divergência. Vínculo
-manual nunca é sobrescrito; código com dois CNPJs no arquivo não liga alias.
+manual só é sobrescrito quando diz "sem cadastro" e a lista, mais nova, traz a corretora como
+cadastrada (spec 033, D5); código com dois CNPJs no arquivo não liga alias.
 """
 
 import json
 from collections import Counter, defaultdict
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any, NamedTuple
 from uuid import UUID
 
@@ -36,10 +37,14 @@ def cruzar(
     parcial: bool,
     fonte: str = "portal",
     extras: dict[str, dict[str, Any]] | None = None,
+    lista_em: datetime | None = None,
 ) -> ResultadoCruzamento:
-    """Chaves da contagem: registros, auto, pendente, nao_encontrada, codigo_ambiguo,
-    match_nome (itens novos), divergencia_status (itens novos), ausentes (cadastrado/filial
-    na planilha e fora da fonte), conferir_no_portal (ausentes quando parcial)."""
+    """lista_em: data da lista, comparada com a da marcação manual (D5); None = agora.
+
+    Chaves da contagem: registros, auto, pendente, nao_encontrada, codigo_ambiguo,
+    match_nome (itens novos), divergencia_status (itens novos), manual_substituido (D5),
+    ausentes (cadastrado/filial na planilha e fora da fonte), conferir_no_portal (ausentes
+    quando parcial)."""
     carga = _Carga(conn, tenant, date.today())  # fixa app.tenant e usuários de sistema
     seg = seguradora  # chave do CLI == seguradoras.codigo
     nome = carga.sql("SELECT nome FROM seguradoras WHERE codigo = :s", s=seg).scalar_one_or_none()
@@ -70,6 +75,7 @@ def cruzar(
             cnpjs[reg.codigo].add(reg.cnpj)
     ambiguos = {codigo for codigo, docs in cnpjs.items() if len(docs) > 1}
     contagem: Counter[str] = Counter(registros=len(registros))
+    lista_em = lista_em or datetime.now(UTC)
 
     def revisar_match(
         reg: RegistroFonte, pre: bool, cands: list[Candidato], motivo: str | None
@@ -129,6 +135,49 @@ def cruzar(
         contagem["divergencia_status"] += inserir_revisao(
             conn, tenant, "divergencia_status", corretor, {"seguradora": nome, **campos}
         )
+
+    def substituir_manual(corretor: UUID, reg: RegistroFonte, manual: Any) -> None:
+        """D5: a lista vence. O item novo guarda o antes e o depois; resolvê-lo por UPDATE, junto
+        com os manual_diverge ainda abertos do par, grava auditoria_revisao (0010)."""
+        carga.sql(
+            "UPDATE vinculos_seguradora SET status_verificado = 'cadastrado',"
+            " codigo_na_seguradora = :cod, fonte = CAST(:f AS fonte_vinculo),"
+            " verificado_em = now(), verificado_por = :u"
+            " WHERE tenant_id = :t AND corretor_id = :c AND seguradora = :s",
+            cod=reg.codigo,
+            f=fonte,
+            u=carga.importacao,
+            c=corretor,
+            s=seg,
+        )
+        inserir_revisao(
+            conn,
+            tenant,
+            "divergencia_status",
+            corretor,
+            {
+                "seguradora": nome,
+                "motivo": "manual_diverge",
+                "codigo": reg.codigo,
+                "status_planilha": manual.status_planilha,
+                "status_manual": manual.status_verificado,
+                "status_verificado": "cadastrado",
+                # distinguem cada troca na chave da fila
+                "manual_em": manual.verificado_em,
+                "manual_por": manual.verificado_por,
+            },
+        )
+        carga.sql(
+            "UPDATE fila_revisao SET decisao = 'aprovar', resolvido_por = :u, resolvido_em = now(),"
+            " payload = payload || jsonb_build_object('decisao_lote', 'D5')"
+            " WHERE tenant_id = :t AND corretor_id = :c AND tipo = 'divergencia_status'"
+            " AND decisao IS NULL AND payload->>'motivo' = 'manual_diverge'"
+            " AND payload->>'seguradora' = :n",
+            u=carga.importacao,
+            c=corretor,
+            n=nome,
+        )
+        contagem["manual_substituido"] += 1
 
     casados: set[UUID] = set()
     por_nome: set[UUID] = set()  # candidatos de match_nome: achados só pelo nome, não ausentes
@@ -201,14 +250,21 @@ def cruzar(
             f=fonte,
             u=carga.importacao,
         ).scalar_one_or_none()
-        if planilha is None:  # vínculo manual: não sobrescreve; discordância vai à revisão
+        if planilha is None:  # vínculo manual: fora da D5, a discordância vai à revisão
             manual = carga.sql(
-                "SELECT status_planilha, status_verificado FROM vinculos_seguradora"
-                " WHERE tenant_id = :t AND corretor_id = :c AND seguradora = :s",
+                "SELECT status_planilha, status_verificado, verificado_em, verificado_por"
+                " FROM vinculos_seguradora"
+                " WHERE tenant_id = :t AND corretor_id = :c AND seguradora = :s FOR UPDATE",
                 c=r.corretor_id,
                 s=seg,
             ).one()
-            if manual.status_verificado != status:
+            if (
+                (status, manual.status_verificado) == ("cadastrado", "sem_cadastro")
+                and manual.verificado_em is not None
+                and manual.verificado_em < lista_em
+            ):
+                substituir_manual(r.corretor_id, reg, manual)
+            elif manual.status_verificado != status:
                 divergencia(
                     r.corretor_id,
                     motivo="manual_diverge",
