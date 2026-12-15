@@ -255,6 +255,14 @@ _JUSTOS_TABELA = r"""() => {
 }"""
 
 
+# a tabela mostra linhas vazias enquanto a página seguinte carrega
+_JUSTOS_TROCOU = f"""anterior => {{
+    const atual = ({_JUSTOS_TABELA})();
+    return atual?.length && atual.every(([nome, doc]) => (nome || doc || '').trim())
+        && JSON.stringify(atual) !== JSON.stringify(anterior);
+}}"""
+
+
 def ler_justos(pagina: Page) -> Coleta:
     _sessao(pagina)
     total = _total_texto(
@@ -267,12 +275,9 @@ def ler_justos(pagina: Page) -> Coleta:
     )
     atual = pagina.locator('nav[aria-label="Paginação"] [aria-current="page"]')
     if atual.count() and atual.first.get_attribute("aria-label") != "Página 1":
+        anterior = pagina.evaluate(_JUSTOS_TABELA)
         pagina.get_by_role("button", name="Página 1", exact=True).click()
-        pagina.wait_for_function(
-            """() => document.querySelector(
-                'nav[aria-label="Paginação"] [aria-current="page"]'
-            )?.getAttribute('aria-label') === 'Página 1'"""
-        )
+        pagina.wait_for_function(_JUSTOS_TROCOU, arg=anterior)
     linhas: list[Linha] = []
     paginas_vistas: set[tuple[tuple[str | None, ...], ...]] = set()
     while len(linhas) < total:
@@ -287,13 +292,7 @@ def ler_justos(pagina: Page) -> Coleta:
             linhas.append(_linha(codigo, nome or "", doc, ""))
         if len(linhas) < total:
             pagina.get_by_role("button", name=re.compile(r"próxim[ao]|next", re.I)).click()
-            pagina.wait_for_function(
-                f"""anterior => {{
-                    const atual = ({_JUSTOS_TABELA})();
-                    return atual?.length && JSON.stringify(atual) !== JSON.stringify(anterior);
-                }}""",
-                arg=dados,
-            )
+            pagina.wait_for_function(_JUSTOS_TROCOU, arg=dados)
     return linhas, total
 
 

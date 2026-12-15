@@ -310,8 +310,14 @@ function draw() {
   document.getElementById('tb').innerHTML = D.slice((pg-1)*2, pg*2)
     .map(d => `<tr><th scope="row">${d[0]}</th><td>${d[1]}</td><td>${d[2]}</td></tr>`).join('');
 }
-document.getElementById('p1').onclick = () => { pg = 1; draw(); };
-document.getElementById('nx').onclick = () => { pg = Math.min(2, pg + 1); draw(); };
+// como no site: linhas vazias enquanto a página seguinte carrega
+function ir(n) {
+  pg = n;
+  document.getElementById('tb').innerHTML = '<tr><th scope="row"></th><td></td><td></td></tr>';
+  setTimeout(draw, 200);
+}
+document.getElementById('p1').onclick = () => ir(1);
+document.getElementById('nx').onclick = () => ir(Math.min(2, pg + 1));
 draw();
 </script>"""  # noqa: E501
 
