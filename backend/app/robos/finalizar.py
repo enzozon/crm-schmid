@@ -28,6 +28,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.robos import excelsior as base
+from app.robos import historico
 from app.robos.diagnostico import Falha
 from app.robos.previa import pode_requisitar, previa_sha256, validar_url
 
@@ -255,6 +256,8 @@ def finalizar_no_navegador(url: str, app_env: str) -> Finalizar:
                     )
                     base.guardar_retrato(page, snap, passos[-1], motivo, erro)
                     raise
+                finally:  # print mascarado do fim do envio para o histórico (spec 031)
+                    historico.fotografar_final(page)
             finally:
                 navegador.close()
 
