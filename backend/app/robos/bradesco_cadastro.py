@@ -42,7 +42,7 @@ from collections import Counter
 from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from datetime import time as hora_do_dia
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -59,6 +59,7 @@ from app.db import sqlalchemy_url
 from app.publico.documentos import EXTENSAO_DO_MIME, caminho_da_chave
 from app.robos import excelsior as base
 from app.robos import finalizar as fin
+from app.robos import historico
 from app.robos.catalogo import CATALOGO
 from app.robos.diagnostico import Falha
 from app.robos.mapfre import _gravar_privado, imagem_para_pdf, limpar_anexos, pasta_anexos
@@ -1470,6 +1471,8 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
                     elif situacao == "revisao_manual":
                         base._print_local(page, f"tentativa-{n}-falha.png")
                     raise
+                finally:
+                    historico.fotografar_final(page)
             finally:
                 navegador.close()
 
@@ -1529,6 +1532,7 @@ def preparar_um(
     execucao = base.reivindicar(engine, dono, LEASE_PREPARAR_SEGUNDOS, seguradora=SEGURADORA)
     if execucao is None:
         return None
+    inicio = datetime.now(UTC)
     snap, dados_sha256, status = base.snapshot(engine, execucao)
     previa: Previa | None = None
     detalhe = ""
@@ -1581,6 +1585,15 @@ def preparar_um(
         snap["config"]["versao"] if previa else None,
         prints,
         tempos,
+    )
+    historico.registrar_execucao(
+        engine,
+        execucao.tenant_id,
+        ROBO,
+        inicio,
+        "prévia",
+        situacao if ok else "lease_perdida",
+        motivo if ok else None,
     )
     if not ok:
         log.warning("robô bradesco_cadastro %s: lease perdida, resultado descartado", execucao.id)
@@ -1772,6 +1785,8 @@ def enviar_no_navegador(url: str, app_env: str) -> Enviar:
                     if not envio.intencao:
                         base.guardar_retrato(page, v, passo, base._motivo(erro), erro)
                     raise
+                finally:
+                    historico.fotografar_final(page)
             finally:
                 navegador.close()
 
@@ -1793,6 +1808,7 @@ def enviar_um(engine: Engine, enviar: Enviar, dono: uuid.UUID | None = None) -> 
     execucao = fin.reivindicar(engine, dono, LEASE_ENVIO_SEGUNDOS, seguradora=SEGURADORA)
     if execucao is None:
         return None
+    inicio = datetime.now(UTC)
     falhas: list[Falha] = []
     marca = base._FALHAS.set(falhas)
     marca_execucao = base._EXECUCAO.set(execucao.id)
@@ -1804,6 +1820,7 @@ def enviar_um(engine: Engine, enviar: Enviar, dono: uuid.UUID | None = None) -> 
         base._FALHAS.reset(marca)
         base._EXECUCAO.reset(marca_execucao)
         _RENOVAR.reset(marca_renovar)
+    historico.registrar_execucao(engine, execucao.tenant_id, ROBO, inicio, "envio", situacao)
     if situacao not in ("enviado", "lease_perdida"):
         extra: dict[str, Any] = {}
         if envio.subiu_anexo and not envio.intencao:

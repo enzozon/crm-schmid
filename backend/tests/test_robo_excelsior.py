@@ -25,6 +25,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError, ProgrammingError
 
 from app.robos import excelsior as robo
+from app.robos.historico import pasta_rodada
 from app.robos.previa import (
     UrlRecusada,
     limpar_prints,
@@ -33,6 +34,7 @@ from app.robos.previa import (
     pode_requisitar,
     previa_para,
     previa_sha256,
+    raiz_prints,
     rastreador,
     validar_url,
 )
@@ -1370,3 +1372,28 @@ def test_limpar_prints_apaga_so_os_de_mais_de_24h(tmp_path: Path) -> None:
     os.utime(velha, (vinte_cinco_horas, vinte_cinco_horas))
     assert limpar_prints() == 1
     assert not velha.exists() and recente.exists()
+
+
+def _historico(owner_engine: Engine) -> list[tuple[str, list[str]]]:
+    with owner_engine.connect() as conn:
+        linhas = conn.execute(
+            text(
+                "SELECT resumo, prints FROM robo_rodadas WHERE robo = 'excelsior'"
+                " ORDER BY terminada_em"
+            )
+        ).all()
+    return [(r.resumo, r.prints) for r in linhas]
+
+
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
+def test_historico_da_previa_guarda_so_o_print_mascarado(
+    disparado: str, falsa: Falsa, owner_engine: Engine
+) -> None:
+    assert rodar_navegador(owner_engine, falsa) == "previa_pronta"
+    assert _historico(owner_engine) == [("prévia: 1 par, previa_pronta", ["1.png"])]
+    with owner_engine.connect() as conn:
+        rodada = conn.execute(text("SELECT id FROM robo_rodadas")).scalar_one()
+    guardado = (pasta_rodada("excelsior", rodada) / "1.png").read_bytes()
+    originais = list(raiz_prints().glob("*/*.png"))
+    assert originais and guardado not in [p.read_bytes() for p in originais]

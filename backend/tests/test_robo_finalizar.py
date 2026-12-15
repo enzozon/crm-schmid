@@ -161,6 +161,14 @@ def test_fluxo_feliz_finaliza_com_protocolo(
     ).scalar_one()
     assert origem == "robo"
     assert finalizar.processar_um(owner_engine, site) is None
+    with owner_engine.connect() as conn:
+        (rodada,) = conn.execute(
+            text(
+                "SELECT tenant_id, resumo FROM robo_rodadas"
+                " WHERE robo = 'excelsior' AND resumo LIKE 'envio:%'"
+            )
+        ).all()
+    assert rodada.tenant_id == equipe["gestor"].tenant
 
 
 @pytest.mark.navegador

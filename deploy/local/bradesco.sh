@@ -111,6 +111,29 @@ cli() (
 
 motivo=ok
 adiada=0
+rodou=0 # coleta que fez algo (spec 031): vira rodada no histórico; keep-alive e fila vazia não
+inicio_rodada=0
+login_detalhe=""
+# histórico (spec 031): só contagens no resumo; prints = os PNG desta rodada (login-*, final-*)
+rodada_bradesco() { # $1 = resultado do batimento (ok ou código)
+  local resultado=erro codigo=$1 s=${saida:-} n png prints=()
+  [[ -n "$s" ]] || s='{}'
+  n=$(jq -r '(.arquivos // []) | length' <<< "$s" 2> /dev/null) || n=0
+  [[ "$n" =~ ^[0-9]+$ ]] || n=0
+  if [[ "$codigo" == ok ]]; then
+    resultado=ok codigo=""
+  elif [[ "${final:-}" == concluida ]]; then
+    resultado=parcial # Mapa falhou, o resto foi importado
+  fi
+  [[ "$codigo" != login || -z "$login_detalhe" ]] || codigo=$login_detalhe
+  while IFS= read -r png; do
+    prints+=(--print "$png")
+  done < <(find "$FALHAS" -path "$FALHAS/bradesco-*" -name '*.png' -newermt "@$inicio_rodada" \
+    -printf '%T@ %p\n' 2> /dev/null | sort -n | tail -n 5 | cut -d' ' -f2-)
+  cli robo-rodada bradesco "$resultado" --tenant "$tenant" --iniciada "$inicio_rodada" \
+    --resumo "coleta ${final:-erro}: $n arquivo(s) baixado(s)" --detalhe "arquivos=$n" \
+    ${codigo:+--motivo "$codigo"} "${prints[@]}" || info "histórico do Bradesco indisponível"
+}
 batimento_bradesco() {
   ((!adiada)) || return 0 # não rodou: não há batimento
   local resultado=$motivo
@@ -118,6 +141,7 @@ batimento_bradesco() {
   local etapa=()
   [[ "$modo" != manter ]] || etapa=(--etapa sessao) # keep-alive não conta como ciclo da coleta
   cli robo-bater bradesco "$resultado" "${etapa[@]}" || info "batimento do Bradesco indisponível"
+  ((!rodou)) || rodada_bradesco "$resultado"
 }
 trap 'batimento_bradesco "$?"' EXIT
 
@@ -223,15 +247,16 @@ case $modo in
     ;;
 esac
 
+inicio_rodada=$(date +%s)
 set +e
 coleta=$(cli coleta-iniciar --tenant "$tenant" "${argumentos[@]}")
 codigo=$?
 set -e
 case $codigo in
-  0) ;;
+  0) rodou=1 ;;
   3) info "coleta já rodando"; exit 0 ;;
   4) exit 0 ;; # nenhum pedido pendente
-  *) motivo=iniciar; abrir_issue iniciar "código $codigo" || true; falha "coleta-iniciar falhou ($codigo)" ;;
+  *) rodou=1; motivo=iniciar; abrir_issue iniciar "código $codigo" || true; falha "coleta-iniciar falhou ($codigo)" ;;
 esac
 
 finalizada=0
@@ -346,7 +371,8 @@ if [[ "$situacao" == ok ]]; then
   final=$([[ "$final" == erro ]] && echo erro || echo concluida)
 elif [[ "$situacao" == precisa_login ]]; then
   motivo=login
-  marcar_queda "$(motivo_login "$saida")" || true
+  login_detalhe=$(motivo_login "$saida")
+  marcar_queda "$login_detalhe" || true
   touch "$marca_login"
   # login que não se resolve em 3 h (várias tentativas de 15 min) vira issue, uma vez por queda
   [[ -e "$marca_login.desde" ]] || touch "$marca_login.desde"

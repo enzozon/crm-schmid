@@ -14,6 +14,7 @@ Operador (crm_owner, MIGRATION_DATABASE_URL). Idempotente:
 Rodar de novo depois de restaurar um backup (a exclusão é refeita).
 """
 
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -23,7 +24,7 @@ from sqlalchemy.orm import Session
 
 from app.db import sqlalchemy_url
 from app.publico.documentos import QUARENTENA, caminho_da_chave, raiz_uploads
-from app.robos.previa import limpar_prints
+from app.robos.previa import limpar_prints, raiz_estado
 from app.settings import get_settings
 
 MESES_ABANDONO = 6  # D9
@@ -66,6 +67,21 @@ def expurgar_tudo(engine: Engine, agora: float | None = None) -> tuple[int, int,
     for arquivo in raiz.glob(f"*/{QUARENTENA}/*") if raiz.is_dir() else []:
         orfaos += _remover_velho(arquivo, corte)
     limpar_prints(agora)
+    # histórico dos robôs (spec 031): pasta sem linha no banco; a idade protege a rodada que
+    # está sendo gravada (copia antes de inserir)
+    with Session(engine) as session, session.begin():
+        # teto de 30 dias também para robô parado (a poda da função só roda em rodada nova)
+        session.execute(
+            text("DELETE FROM robo_rodadas WHERE terminada_em < now() - interval '30 days'")
+        )
+        rodadas = {str(i) for i in session.execute(text("SELECT id FROM robo_rodadas")).scalars()}
+    for pasta in raiz_estado().glob("robo-historico/*/*"):
+        try:  # a poda de outra rodada pode apagar a pasta entre o glob e o stat
+            orfa = pasta.name not in rodadas and pasta.stat().st_mtime < corte
+        except FileNotFoundError:
+            continue
+        if orfa:
+            shutil.rmtree(pasta, ignore_errors=True)
     return len(chaves), orfaos, leads
 
 

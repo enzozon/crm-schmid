@@ -1,5 +1,5 @@
 from datetime import datetime, timedelta
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
@@ -13,6 +13,7 @@ from app.producao.coletas import GestorDep, pedir_coleta
 from app.robos.canario import ETAPA1, ETAPAS_2_3
 from app.robos.catalogo import CATALOGO, Orientacao, Robo, Tipo
 from app.robos.diagnostico import CONFIANCA_SELETOR, Diagnostico
+from app.robos.historico import MOTIVOS, motivo_info, pasta_rodada
 from app.robos.previa import caminho_print
 
 router = APIRouter(prefix="/robos", tags=["robos"], responses={401: {}, 403: {}})
@@ -35,6 +36,31 @@ class UltimoErro(BaseModel):
     em: datetime
 
 
+class UltimaRodada(BaseModel):
+    resultado: Literal["ok", "parcial", "erro"]
+    terminada_em: datetime
+
+
+class MotivoInfo(BaseModel):
+    titulo: str
+    explicacao: str
+    acao: str
+
+
+class Rodada(BaseModel):
+    id: UUID
+    robo: Robo
+    iniciada_em: datetime
+    terminada_em: datetime
+    duracao_s: float
+    resultado: Literal["ok", "parcial", "erro"]
+    resumo: str
+    motivo: str | None
+    motivo_info: MotivoInfo | None
+    detalhe: dict[str, Any]
+    prints: int
+
+
 class Cartao(BaseModel):
     robo: Robo
     estado: Estado
@@ -46,6 +72,8 @@ class Cartao(BaseModel):
     ultimo_erro: UltimoErro | None
     acionavel: bool
     pedido_pendente: bool
+    dias_sem_falha: int | None
+    ultima_rodada: UltimaRodada | None
 
 
 class ErroRobo(UltimoErro):
@@ -148,9 +176,32 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
         ).scalars()
     )
     sete, trinta = taxas(db, 7), taxas(db, 30)
+    rodadas = {
+        r.robo: r
+        for r in db.execute(
+            text("""
+        SELECT DISTINCT ON (robo) robo, terminada_em, resultado
+        FROM robo_rodadas WHERE tenant_id IS NULL OR tenant_id = :t
+        ORDER BY robo, terminada_em DESC, id DESC
+    """),
+            {"t": usuario.tenant_id},
+        )
+    }
+    desde = {
+        r.robo: r.desde
+        for r in db.execute(
+            text(
+                "SELECT robo, coalesce(max(ultima_falha_em), min(primeira_em)) AS desde"
+                " FROM robo_rodadas_resumo WHERE tenant_id IS NULL OR tenant_id = :t"
+                " GROUP BY robo"
+            ),
+            {"t": usuario.tenant_id},
+        )
+    }
     cartoes = []
     for robo, limite in LIMITES.items():
         b = batidas.get(robo)
+        rodada = rodadas.get(robo)
         ultima = ultimas.get(robo)
         estado: Estado = "sem_dados"
         if b:
@@ -181,6 +232,12 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
                 ultimo_erro=falhas.get(robo),
                 acionavel=usuario.papel == "gestor" and robo in ("canario", "bradesco"),
                 pedido_pendente=robo in pendentes,
+                dias_sem_falha=max((agora - desde[robo]).days, 0) if robo in desde else None,
+                ultima_rodada=UltimaRodada(
+                    resultado=rodada.resultado, terminada_em=rodada.terminada_em
+                )
+                if rodada
+                else None,
             )
         )
     return cartoes
@@ -336,6 +393,86 @@ def print_da_previa(
         raise HTTPException(404, "Print indisponível")
     try:
         png = caminho_print(id, n).read_bytes()
+    except FileNotFoundError:
+        raise HTTPException(404, "Print indisponível") from None
+    return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+@router.get("/motivos")
+def motivos(_usuario: Leitor) -> dict[str, MotivoInfo]:
+    return {
+        codigo: MotivoInfo(titulo=titulo, explicacao=explicacao, acao=acao)
+        for codigo, (titulo, explicacao, acao) in MOTIVOS.items()
+    }
+
+
+def _robo(robo: str) -> Robo:
+    if robo not in LIMITES:
+        raise HTTPException(404, "Robô desconhecido")
+    return robo
+
+
+@router.get("/{robo}/rodadas", responses={404: {}})
+def rodadas(robo: str, db: DbDep, usuario: Leitor) -> list[Rodada]:
+    """Spec 031: as 3 últimas rodadas, a mais nova primeiro; o administrativo não vê prints."""
+    nome = _robo(robo)
+    rows = db.execute(
+        text("""
+        SELECT id, iniciada_em, terminada_em, resultado, resumo, motivo, detalhe,
+               cardinality(prints) AS prints
+        FROM robo_rodadas
+        WHERE robo = :robo AND (tenant_id IS NULL OR tenant_id = :t)
+          AND terminada_em > now() - interval '30 days'
+        ORDER BY terminada_em DESC, id DESC LIMIT 3
+    """),
+        {"robo": nome, "t": usuario.tenant_id},
+    )
+    itens = []
+    for r in rows:
+        info = motivo_info(nome, r.motivo)
+        if r.motivo and info is None:
+            info = (r.motivo, "Sem explicação cadastrada.", "Sem explicação cadastrada.")
+        itens.append(
+            Rodada(
+                id=r.id,
+                robo=nome,
+                iniciada_em=r.iniciada_em,
+                terminada_em=r.terminada_em,
+                duracao_s=(r.terminada_em - r.iniciada_em).total_seconds(),
+                resultado=r.resultado,
+                resumo=r.resumo,
+                motivo=r.motivo,
+                motivo_info=MotivoInfo(titulo=info[0], explicacao=info[1], acao=info[2])
+                if info
+                else None,
+                detalhe=r.detalhe,
+                prints=r.prints if usuario.papel == "gestor" else 0,
+            )
+        )
+    return itens
+
+
+@router.get(
+    "/{robo}/rodadas/{id}/prints/{n}",
+    response_class=Response,
+    responses={200: {"content": {"image/png": {}}}, 404: {}},
+)
+def print_da_rodada(
+    robo: str, id: UUID, n: Annotated[int, Path(ge=1, le=5)], db: DbDep, usuario: GestorDep
+) -> Response:
+    """Spec 031: o n-ésimo print da rodada; só o gestor, no tenant dele."""
+    nome = _robo(robo)
+    prints = db.execute(
+        text(
+            "SELECT cardinality(prints) FROM robo_rodadas"
+            " WHERE id = :id AND robo = :robo AND tenant_id = :t"
+        ),
+        {"id": id, "robo": nome, "t": usuario.tenant_id},
+    ).scalar_one_or_none()
+    if not prints or n > prints:
+        raise HTTPException(404, "Print indisponível")
+    try:
+        png = (pasta_rodada(nome, id) / f"{n}.png").read_bytes()
     except FileNotFoundError:
         raise HTTPException(404, "Print indisponível") from None
     return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})

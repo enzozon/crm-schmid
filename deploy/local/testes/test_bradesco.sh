@@ -83,7 +83,7 @@ case "$cmd" in
   coleta-iniciar)
     printf '%s\n' "$COLETA_ID_TESTE"
     ;;
-  robo-bater)
+  robo-bater | robo-rodada)
     ;;
   importar-producao)
     printf '{"corretoras": 2, "linhas": 4, "parcelas": 0, "pendencias": 0}\n'
@@ -257,6 +257,8 @@ grep -q -- "--codigo seletor" "$TMP_BASE/mapa_erro/cli.log" || falhar "mapa_erro
 grep -q -- "--passo mapa" "$TMP_BASE/mapa_erro/ia.log" || falhar "mapa_erro: sem diagnóstico"
 grep -q "^catalogo seletor" "$TMP_BASE/mapa_erro/cli.log" || falhar "mapa_erro: não tentou abrir a issue"
 [[ ! -e "$pagina_ia" ]] || falhar "mapa_erro: o HTML bruto não foi apagado"
+grep -qE "^robo-rodada bradesco parcial .*--motivo seletor" "$TMP_BASE/mapa_erro/cli.log" \
+  || falhar "mapa_erro: rodada parcial não registrada: $(cat "$TMP_BASE/mapa_erro/cli.log")"
 
 # 4. Caminho feliz: situacao ok com arquivo válido
 preparar_cenario "sucesso" \
@@ -267,6 +269,16 @@ assert_finalizou_com "$TMP_BASE/sucesso" concluida
 jq -e '.bi_xlsx[0].situacao == "publicada" and .bi_xlsx[0].corretoras == 2' \
   "$TMP_BASE/sucesso/resumo_final.json" > /dev/null \
   || falhar "sucesso: resumo inesperado: $(cat "$TMP_BASE/sucesso/resumo_final.json")"
+# histórico (spec 031): rodada ok com o print final desta coleta, sem o de antes
+mkdir -p "$TMP_BASE/sucesso2/falhas/bradesco-2026-12-10"
+preparar_cenario "sucesso2" \
+  '{"situacao": "ok", "arquivos": [{"fonte": "bi_xlsx", "caminho": "/tmp/falso.xlsx", "referencia": "2026-12-07"}], "erro": null}' 0
+touch -d '-1 day' "$TMP_BASE/sucesso2/falhas/bradesco-2026-12-10/login-090000.png"
+printf 'printf "png" > "$CENARIO/falhas/bradesco-2026-12-10/final-100000.png"\n' \
+  >> "$TMP_BASE/sucesso2/bin/mise-falso"
+executar_cenario "sucesso2"
+grep -qE "^robo-rodada bradesco ok --tenant [0-9a-f-]{36} --iniciada [0-9]+ --resumo coleta concluida: 1 arquivo\(s\) baixado\(s\) --detalhe arquivos=1 --print .*/final-100000\.png$" \
+  "$TMP_BASE/sucesso2/cli.log" || falhar "sucesso2: rodada inesperada: $(cat "$TMP_BASE/sucesso2/cli.log")"
 
 # 5. Tentativas do coletor (spec 022) vão para o journal
 preparar_cenario "tentativas" \
@@ -314,6 +326,7 @@ grep -qxF 'robo-bater ia=chave-falsa outra= chat=1;OUTRA_DO_ROBO=$(echo INJETOU 
 grep -qx "robo-bater bradesco ok --etapa sessao" "$TMP_BASE/manter_ok/cli.log" \
   || falhar "manter_ok: batimento inesperado: $(cat "$TMP_BASE/manter_ok/cli.log")"
 ! grep -q "coleta-" "$TMP_BASE/manter_ok/cli.log" || falhar "manter_ok: abriu coleta"
+! grep -q "robo-rodada" "$TMP_BASE/manter_ok/cli.log" || falhar "manter_ok: keep-alive virou rodada"
 
 # 9. Keep-alive com relogin barrado por token: batimento login e um único aviso por queda
 preparar_cenario "manter_login" \

@@ -100,6 +100,9 @@ def test_estado_e_limites(
         timedelta(minutes=1)
     )
     assert cards["excelsior"]["proxima_execucao"] is None
+    # spec 031: ciclo vazio (fila sem nada) bate, mas não vira rodada no histórico
+    assert cards["excelsior"]["ultima_rodada"] is None
+    assert cards["excelsior"]["dias_sem_falha"] is None
     assert cards["canario"]["estado"] == cards["bradesco"]["estado"] == "parado"
     assert cards["backup"]["estado"] == "com_erro"
     assert cards["backup"]["taxa_7d"] is None

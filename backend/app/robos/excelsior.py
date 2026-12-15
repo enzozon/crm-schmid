@@ -43,6 +43,7 @@ import uuid
 from collections.abc import Callable, Iterable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -55,6 +56,7 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session
 
 from app.db import sqlalchemy_url
+from app.robos import historico
 from app.robos.diagnostico import Falha, diagnosticar_execucao, seletor_do_erro
 from app.robos.previa import (
     UrlRecusada,
@@ -1059,6 +1061,8 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
                     elif situacao == "revisao_manual":  # vai ser refeita: print só no disco
                         _print_local(page, f"tentativa-{n}-falha.png")
                     raise
+                finally:
+                    historico.fotografar_final(page)
             finally:
                 navegador.close()
 
@@ -1114,6 +1118,7 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
     execucao = reivindicar(engine, dono)
     if execucao is None:
         return None
+    inicio = datetime.now(UTC)
     snap, dados_sha256, status = snapshot(engine, execucao)
     previa: list[dict[str, Any]] | None = None
     marca = _EXECUCAO.set(execucao.id)
@@ -1154,6 +1159,15 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
         snap["config"]["versao"] if previa else None,
         prints,
         tempos,
+    )
+    historico.registrar_execucao(
+        engine,
+        execucao.tenant_id,
+        "excelsior",
+        inicio,
+        "prévia",
+        situacao if ok else "lease_perdida",
+        motivo if ok else None,
     )
     if not ok:
         log.warning("robô %s: lease perdida, resultado descartado", execucao.id)

@@ -17,7 +17,7 @@ import os
 import sys
 import uuid
 from collections.abc import Callable
-from datetime import date
+from datetime import UTC, date, datetime
 
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page, Route, sync_playwright
@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 
 from app.base_corretores.dias_uteis import feriados
 from app.db import sqlalchemy_url
+from app.robos import historico
 from app.robos.batimento import bater, proxima_do_timer
 from app.robos.excelsior import DINAMICOS, TEXTOS, TIMEOUT_MS
 from app.robos.previa import UrlRecusada, pode_requisitar, validar_url
@@ -122,7 +123,31 @@ def _verificar(db: Session, verificar: Verificar, tenant: uuid.UUID, seguradora:
     return situacao
 
 
+def registrar(
+    engine: Engine,
+    iniciada_em: datetime,
+    resultados: list[str],
+    tenant: uuid.UUID | None = None,
+) -> None:
+    """Rodada no histórico (spec 031), sem print; tenant None é global (timer, todos os tenants).
+    Nenhum tenant verificado não é rodada."""
+    if not resultados:
+        return
+    verdes = sum(v == "ok" for v in resultados)
+    motivo = None if verdes == len(resultados) else "canario_falhou"
+    historico.registrar_rodada(
+        engine,
+        "canario",
+        iniciada_em,
+        "ok" if motivo is None else "erro",
+        f"canário: {verdes} de {len(resultados)} ok",
+        motivo,
+        tenant=tenant,
+    )
+
+
 def consumir_pedido(engine: Engine, verificar: Verificar) -> bool:
+    inicio = datetime.now(UTC)
     # O lock cobre a verificação de leitura. Se o processo cair, o pedido volta à fila.
     with Session(engine) as db, db.begin():
         db.execute(
@@ -161,7 +186,8 @@ def consumir_pedido(engine: Engine, verificar: Verificar) -> bool:
             (SELECT proxima_em FROM robo_batimentos WHERE robo='canario'))"""),
             {"resultado": "ok" if resultado == "ok" else "erro"},
         )
-        return True
+    registrar(engine, inicio, [resultado], pedido.tenant_id)
+    return True
 
 
 def tenants_habilitados(engine: Engine, seguradora: str = "excelsior") -> list[uuid.UUID]:
@@ -202,7 +228,10 @@ def main() -> int:
         return 0
     engine = create_engine(sqlalchemy_url(settings.migration_database_url), hide_parameters=True)
     try:
-        ok = all(v == "ok" for v in rodar_todos(engine, verificar).values())
+        inicio = datetime.now(UTC)
+        resultados = list(rodar_todos(engine, verificar).values())
+        registrar(engine, inicio, resultados)
+        ok = all(v == "ok" for v in resultados)
         bater(engine, "canario", "ok" if ok else "erro", proxima_do_timer("crm-robo-canario.timer"))
         return 0 if ok else 1
     finally:

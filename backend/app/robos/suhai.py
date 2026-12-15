@@ -37,7 +37,7 @@ import uuid
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any
 from urllib.parse import urlparse
 
@@ -51,6 +51,7 @@ from app.db import sqlalchemy_url
 from app.publico.documentos import EXTENSAO_DO_MIME, caminho_da_chave
 from app.robos import excelsior as base
 from app.robos import finalizar as fin
+from app.robos import historico
 from app.robos.catalogo import CATALOGO
 from app.robos.diagnostico import Falha
 from app.robos.mapfre import _gravar_privado, limpar_anexos, pasta_anexos
@@ -1034,6 +1035,8 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
                     elif situacao == "revisao_manual":
                         base._print_local(page, f"tentativa-{n}-falha.png")
                     raise
+                finally:
+                    historico.fotografar_final(page)
             finally:
                 navegador.close()
 
@@ -1071,6 +1074,7 @@ def preparar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = N
     execucao = base.reivindicar(engine, dono, LEASE_PREPARAR_SEGUNDOS, seguradora=SEGURADORA)
     if execucao is None:
         return None
+    inicio = datetime.now(UTC)
     snap, dados_sha256, status = base.snapshot(engine, execucao)
     previa: Previa | None = None
     detalhe = ""
@@ -1125,6 +1129,15 @@ def preparar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = N
         snap["config"]["versao"] if previa else None,
         prints,
         tempos,
+    )
+    historico.registrar_execucao(
+        engine,
+        execucao.tenant_id,
+        SEGURADORA,
+        inicio,
+        "prévia",
+        situacao if ok else "lease_perdida",
+        motivo if ok else None,
     )
     if not ok:
         log.warning("robô suhai %s: lease perdida, resultado descartado", execucao.id)
@@ -1309,6 +1322,8 @@ def enviar_no_navegador(url: str, app_env: str) -> Callable[[Envio], Enviar]:
                                 page, valores, passos[-1], base._motivo(erro), erro
                             )
                         raise
+                    finally:
+                        historico.fotografar_final(page)
                 finally:
                     navegador.close()
 
@@ -1351,6 +1366,7 @@ def enviar_um(
     execucao = fin.reivindicar(engine, dono, LEASE_ENVIO_SEGUNDOS, seguradora=SEGURADORA)
     if execucao is None:
         return None
+    inicio = datetime.now(UTC)
     falhas: list[Falha] = []
     marca = base._FALHAS.set(falhas)
     marca_execucao = base._EXECUCAO.set(execucao.id)  # print do captcha em robo-falhas/<execução>
@@ -1363,6 +1379,7 @@ def enviar_um(
         base._EXECUCAO.reset(marca_execucao)
     if envio.subiu_anexo and not envio.liberada:
         extra["anexos_orfaos"] = True  # já no S3 do Pipefy, sem cartão; não há como apagar
+    historico.registrar_execucao(engine, execucao.tenant_id, SEGURADORA, inicio, "envio", situacao)
     if situacao not in ("enviado", "lease_perdida"):
         if motivo not in CAUSAS and motivo not in ("valor_divergente", "envio_recusado"):
             base.diagnosticar_falhas(engine, execucao.id, falhas)

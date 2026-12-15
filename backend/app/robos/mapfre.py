@@ -27,7 +27,7 @@ import sys
 import time
 import uuid
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -40,6 +40,7 @@ from app.db import sqlalchemy_url
 from app.publico.documentos import caminho_da_chave
 from app.robos import excelsior as base
 from app.robos import finalizar as fin
+from app.robos import historico
 from app.robos import mapfre_email as me
 from app.robos.catalogo import CATALOGO
 from app.robos.previa import caminho_print, pasta_prints, previa_sha256, raiz_estado
@@ -272,6 +273,7 @@ def preparar_um(
     execucao = base.reivindicar(engine, dono, LEASE_PREPARAR_SEGUNDOS, seguradora=SEGURADORA)
     if execucao is None:
         return None
+    inicio = datetime.now(UTC)
     passos = base.Cronometro()
     passos.append("snapshot")
     snap, dados_sha256, status = base.snapshot(engine, execucao)
@@ -311,6 +313,15 @@ def preparar_um(
         snap["config"]["versao"] if previa else None,
         prints,
         tempos,
+    )
+    historico.registrar_execucao(
+        engine,
+        execucao.tenant_id,
+        SEGURADORA,
+        inicio,
+        "prévia",
+        situacao if ok else "lease_perdida",
+        motivo if ok else None,
     )
     if not ok:
         log.warning("robô mapfre %s: lease perdida, resultado descartado", execucao.id)
@@ -357,7 +368,9 @@ def enviar_um(engine: Engine, transporte: Transporte, dono: uuid.UUID | None = N
     execucao = fin.reivindicar(engine, dono, LEASE_ENVIO_SEGUNDOS, seguradora=SEGURADORA)
     if execucao is None:
         return None
+    inicio = datetime.now(UTC)
     situacao = _enviar(engine, transporte, dono, execucao)
+    historico.registrar_execucao(engine, execucao.tenant_id, SEGURADORA, inicio, "envio", situacao)
     if situacao not in ("enviado", "lease_perdida"):
         motivo = _motivo(engine, execucao.id)
         gravar_diagnostico(engine, execucao.id, motivo)

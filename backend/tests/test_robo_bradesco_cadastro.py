@@ -30,9 +30,10 @@ from sqlalchemy import Engine, text
 from app.publico.documentos import raiz_uploads
 from app.robos import bradesco_cadastro as robo
 from app.robos import excelsior as base
+from app.robos import historico
 from app.robos.catalogo import CATALOGO
 from app.robos.mapfre import pasta_anexos
-from app.robos.previa import UrlRecusada, caminho_print
+from app.robos.previa import UrlRecusada, caminho_print, raiz_prints
 from tests.test_producao_db import Pessoa
 from tests.test_producao_db import equipe as equipe
 from tests.test_publico_documentos import interno
@@ -1478,3 +1479,25 @@ def test_canario_confere_pagina_jsons_e_bundle(
     assert interno(equipe["gestor"]).post(f"/cadastros/pares/{par}/robo").status_code == 201
     assert robo.preparar_um(owner_engine, nunca) == "bloqueado"
     assert execucao(owner_engine, "preparar")["motivo"] == "canario_falhou"
+
+
+@pytest.mark.navegador
+def test_historico_de_previa_e_envio_guarda_so_o_print_mascarado(
+    chromium: None, disparado: str, owner_engine: Engine, falsa: Falsa, equipe: dict[str, Pessoa]
+) -> None:
+    assert preparar(owner_engine, falsa) == "previa_pronta"
+    originais = [p.read_bytes() for p in raiz_prints().glob("*/*.png")]
+    aprovar(owner_engine, equipe["gestor"], disparado)
+    assert enviar(owner_engine, falsa) == "enviado"
+    with owner_engine.connect() as conn:
+        linhas = conn.execute(
+            text(
+                "SELECT id, tenant_id, prints FROM robo_rodadas WHERE robo = 'bradesco_cadastro'"
+                " ORDER BY terminada_em"
+            )
+        ).all()
+    assert [r.prints for r in linhas] == [["1.png"], ["1.png"]]
+    assert {r.tenant_id for r in linhas} == {equipe["gestor"].tenant}
+    for r in linhas:
+        guardado = (historico.pasta_rodada(robo.ROBO, r.id) / "1.png").read_bytes()
+        assert originais and guardado not in originais

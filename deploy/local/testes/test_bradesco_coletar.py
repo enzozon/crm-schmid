@@ -798,7 +798,9 @@ def test_falha_do_mapa_nao_descarta_o_premio_aceito(
 ) -> None:
     premio = {"fonte": "premio_aceito_xls", "caminho": "x", "referencia": "2026-12-01"}
 
-    async def na_aba(_p: Any, acao: Any, login_aberto: bool = True) -> Any:
+    async def na_aba(
+        _p: Any, acao: Any, login_aberto: bool = True, final: bool = False
+    ) -> Any:
         if acao is bc.mapa:
             raise falha
         return [premio]
@@ -826,7 +828,9 @@ def test_falha_do_mapa_nao_descarta_o_premio_aceito(
 def test_so_o_mapa_sem_dados_conclui_com_aviso_e_sem_arquivos(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    async def na_aba(_p: Any, _acao: Any, login_aberto: bool = True) -> Any:
+    async def na_aba(
+        _p: Any, _acao: Any, login_aberto: bool = True, final: bool = False
+    ) -> Any:
         raise bc.MapaSemDados
 
     class SemPlaywright:
@@ -915,6 +919,35 @@ def test_na_aba_fecha_aba_e_popups_e_deixa_ancora(
     assert p.aba.fechada and all(a.fechada for a in popups)
     (ancora,) = p.ancoras
     assert not ancora.fechada
+
+
+@pytest.mark.parametrize("falha", [False, True])
+def test_na_aba_tira_print_final_so_na_coleta(
+    monkeypatch: pytest.MonkeyPatch, falha: bool
+) -> None:
+    """Spec 031: print da tela final no histórico, no sucesso e na falha; keep-alive não tira."""
+    prints: list[str] = []
+
+    async def nada(*_a: Any) -> None:
+        pass
+
+    async def acao(_pg: Any) -> None:
+        if falha:
+            raise RuntimeError("tela inesperada")
+
+    async def guardar_print(_pg: Any, prefixo: str = "login") -> None:
+        prints.append(prefixo)
+
+    monkeypatch.setattr(bc, "garantir_chrome", lambda: None)
+    monkeypatch.setattr(bc, "garantir_login", nada)
+    monkeypatch.setattr(bc, "guardar_pagina", nada)
+    monkeypatch.setattr(bc, "guardar_print", guardar_print)
+    for final in (False, True):
+        try:
+            rodar(bc._na_aba(PlaywrightFalso(), acao, final=final))
+        except RuntimeError:
+            assert falha
+    assert prints == ["final"]
 
 
 @pytest.mark.parametrize("largura", [1600, 1200])
