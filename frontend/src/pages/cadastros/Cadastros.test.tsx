@@ -1577,7 +1577,7 @@ describe('Cadastros — anexar documento pelo CRM (spec 032)', () => {
     const query = new URL(url, 'http://localhost').searchParams;
     expect(query.get('tipo')).toBe('socio_rg');
     expect(query.get('extensao')).toBe('pdf');
-    expect(query.get('socio')).toBe(SOCIO_SEM_SUSEP.id);
+    expect(query.get('socio')).toBe(String(SOCIO_SEM_SUSEP.ordem));
     expect(init?.body).toBe(arquivo);
   });
 

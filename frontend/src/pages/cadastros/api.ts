@@ -156,12 +156,12 @@ function extrairDetalheErro(parsed: unknown): { detail?: string; campo?: string 
 
 export async function anexarDocumento(
   pedidoId: string,
-  params: { tipo: string; extensao: string; socio?: string },
+  params: { tipo: string; extensao: string; socio?: number },
   arquivo: Blob,
   signal?: AbortSignal,
 ): Promise<DocumentoAnexado> {
   const query = new URLSearchParams({ tipo: params.tipo, extensao: params.extensao });
-  if (params.socio) query.set('socio', params.socio);
+  if (params.socio) query.set('socio', String(params.socio));
   const response = await fetch(
     `${getApiBaseUrl()}/cadastros/pedidos/${encodeURIComponent(pedidoId)}/documentos?${query}`,
     {

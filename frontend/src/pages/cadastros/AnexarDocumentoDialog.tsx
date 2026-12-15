@@ -329,7 +329,7 @@ export function AnexarDocumentoDialog({
         {
           tipo,
           extensao: extensaoArquivo(arquivo.name),
-          ...(precisaSocio ? { socio: socioId } : {}),
+          ...(precisaSocio ? { socio: socios.find((s) => s.id === socioId)?.ordem } : {}),
         },
         arquivo,
       );
