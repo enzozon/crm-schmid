@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ApiError } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
@@ -22,10 +22,16 @@ import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { Link, useRouter } from '../../router';
 import { formatarCep, formatarCnpj, formatarData, formatarDataHora } from '../../utils/documentos';
 import { obterMarcaSeguradora } from '../../utils/seguradoras';
+import {
+  AnexarDocumentoDialog,
+  NOME_DOC,
+  formatarTamanhoDocumento,
+} from './AnexarDocumentoDialog';
 import { ConferenciaIA } from './ConferenciaIA';
 import { RoboExcelsior, type SeguradoraRobo } from './RoboExcelsior';
 
 const ROBOS: ReadonlySet<string> = new Set(['excelsior', 'mapfre', 'suhai', 'bradesco']);
+const SEM_SOCIOS: SocioResumo[] = [];
 // spec 028, regra 12: o que a sondagem diária viu no "Seja um corretor" (na fase assistida, só o selo)
 const SONDAGEM: Record<'em_andamento' | 'ja_cadastrado' | 'livre' | 'falhou', string> = {
   em_andamento: 'cadastro em andamento',
@@ -41,15 +47,6 @@ import {
   type Pedido,
   type SocioResumo,
 } from './api';
-
-// Spec 026: nomes dos documentos novos (os antigos seguem pelo código do tipo).
-const NOME_DOC: Record<string, string> = {
-  declaracao_simples: 'Declaração do Simples',
-  declaracao_isencoes: 'Declaração de isenções',
-  socio_rg: 'RG',
-  socio_cpf: 'CPF',
-  socio_susep: 'Habilitação SUSEP',
-};
 
 function simNao(valor: boolean | null | undefined): string {
   return valor === null || valor === undefined ? '—' : valor ? 'Sim' : 'Não';
@@ -68,7 +65,6 @@ const SITUACAO_DOC: Record<Documento['situacao'], { label: string; cls: string }
   recusado: { label: 'Recusado', cls: 'badge badge-error' },
 };
 
-const NUM_BR = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
 const MOEDA_BR = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const PERCENTUAL_BR = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
 
@@ -77,12 +73,6 @@ function numero(valor: string | null, formatar: (n: number) => string): string {
   if (!valor?.trim()) return '—';
   const n = Number(valor);
   return Number.isFinite(n) ? formatar(n) : valor;
-}
-
-function tamanho(bytes: number): string {
-  if (bytes < 1024) return `${bytes}\u00a0B`;
-  if (bytes < 1024 * 1024) return `${NUM_BR.format(Math.round(bytes / 1024))}\u00a0KB`;
-  return `${NUM_BR.format(bytes / (1024 * 1024))}\u00a0MB`;
 }
 
 function Campo({ rotulo, children }: { rotulo: string; children: ReactNode }) {
@@ -337,8 +327,11 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
               </section>
               <DocumentosPedido
                 key={pedido.id}
+                pedidoId={pedido.id}
+                podeEditar={podeEditar}
                 documentos={pedido.documentos ?? []}
-                socios={pedido.socios ?? []}
+                socios={pedido.socios ?? SEM_SOCIOS}
+                onRecarregar={recarregar}
                 onUnauthorized={handleUnauthorized}
               />
             </>
@@ -465,17 +458,34 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
 }
 
 function DocumentosPedido({
+  pedidoId,
+  podeEditar,
   documentos,
   socios,
+  onRecarregar,
   onUnauthorized,
 }: {
+  pedidoId: string;
+  podeEditar: boolean;
   documentos: Documento[];
   socios: SocioResumo[];
+  onRecarregar: () => void;
   onUnauthorized: () => void;
 }) {
   const nomeSocio = new Map(socios.map((s) => [s.id, s.nome]));
   const [baixandoId, setBaixandoId] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
+  const [anexando, setAnexando] = useState(false);
+  const [anuncio, setAnuncio] = useState('');
+  const anexarBtnRef = useRef<HTMLButtonElement | null>(null);
+  const estavaAnexandoRef = useRef(false);
+
+  useLayoutEffect(() => {
+    if (estavaAnexandoRef.current && !anexando && anexarBtnRef.current?.isConnected) {
+      anexarBtnRef.current.focus();
+    }
+    estavaAnexandoRef.current = anexando;
+  }, [anexando]);
 
   async function baixar(doc: Documento) {
     setBaixandoId(doc.id);
@@ -507,7 +517,29 @@ function DocumentosPedido({
 
   return (
     <section className="surface-card" aria-labelledby="sec-documentos">
-      <h2 id="sec-documentos" className="surface-card-title">Documentos</h2>
+      <div className="cad-par-head">
+        <div className="cad-par-titulo">
+          <h2 id="sec-documentos" className="surface-card-title">Documentos</h2>
+        </div>
+        {podeEditar ? (
+          <div className="cad-par-acoes">
+            <button
+              ref={anexarBtnRef}
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                setAnuncio('');
+                setAnexando(true);
+              }}
+            >
+              Anexar documento
+            </button>
+          </div>
+        ) : null}
+      </div>
+      <p className="sr-only" aria-live="polite" role="status">
+        {anuncio}
+      </p>
       {erro ? <p className="alert alert-error" role="alert">{erro}</p> : null}
       {documentos.length > 0 ? (
         <ul className="cad-docs" aria-label="Documentos enviados">
@@ -518,7 +550,7 @@ function DocumentosPedido({
                 {doc.socio_id ? ` de ${nomeSocio.get(doc.socio_id) ?? 'sócio'}` : ''}
                 <span className="cad-sub">
                   {' '}
-                  · {tamanho(doc.tamanho)} · {formatarData(doc.criado_em)}
+                  · {formatarTamanhoDocumento(doc.tamanho)} · {formatarData(doc.criado_em)}
                 </span>
               </span>
               <span className={SITUACAO_DOC[doc.situacao].cls}>
@@ -538,6 +570,19 @@ function DocumentosPedido({
       ) : (
         <p className="surface-card-desc">Nenhum documento enviado.</p>
       )}
+      {anexando ? (
+        <AnexarDocumentoDialog
+          pedidoId={pedidoId}
+          socios={socios}
+          onClose={() => setAnexando(false)}
+          onConcluido={(rotuloTipo) => {
+            setAnexando(false);
+            setAnuncio(`Documento ${rotuloTipo} anexado.`);
+            onRecarregar();
+          }}
+          onUnauthorized={onUnauthorized}
+        />
+      ) : null}
     </section>
   );
 }

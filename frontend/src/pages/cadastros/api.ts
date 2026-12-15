@@ -1,4 +1,5 @@
-import { apiFetch } from '../../api/client';
+import { ApiError, apiFetch, getApiBaseUrl } from '../../api/client';
+import { clearQueryCache } from '../../api/queryCache';
 import type { components, paths } from '../../api/schema';
 
 type Schemas = components['schemas'];
@@ -93,6 +94,105 @@ export async function baixarDocumento(doc: Documento): Promise<void> {
     anchor.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
+}
+
+// Spec 032: anexar documento pelo CRM (tipos da spec à mão enquanto o schema não é regenerado).
+export interface TipoDocumentoPedido {
+  tipo: string;
+  max: number;
+  usados: number;
+}
+
+export interface DocumentoAnexado {
+  id: string;
+}
+
+export async function listarTiposDocumentoPedido(
+  pedidoId: string,
+  signal?: AbortSignal,
+): Promise<TipoDocumentoPedido[]> {
+  const response = await apiFetch(
+    `/cadastros/pedidos/${encodeURIComponent(pedidoId)}/documentos/tipos`,
+    { signal },
+  );
+  return (await response.json()) as TipoDocumentoPedido[];
+}
+
+function extrairDetalheErro(parsed: unknown): { detail?: string; campo?: string } {
+  if (typeof parsed !== 'object' || parsed === null || !('detail' in parsed)) {
+    return {};
+  }
+  const raw = (parsed as { detail: unknown }).detail;
+  if (typeof raw === 'string') {
+    return { detail: raw };
+  }
+  if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
+    const obj = raw as Record<string, unknown>;
+    const detail =
+      typeof obj.codigo === 'string'
+        ? obj.codigo
+        : typeof obj.code === 'string'
+          ? obj.code
+          : typeof obj.message === 'string'
+            ? obj.message
+            : undefined;
+    const campo = typeof obj.campo === 'string' ? obj.campo : undefined;
+    return { detail, campo };
+  }
+  if (Array.isArray(raw) && typeof raw[0] === 'object' && raw[0] !== null) {
+    const first = raw[0] as { msg?: unknown; loc?: unknown };
+    const detail =
+      typeof first.msg === 'string' && first.msg.trim()
+        ? first.msg.replace(/^Value error,\s*/i, '')
+        : undefined;
+    const loc = Array.isArray(first.loc)
+      ? first.loc.filter((p): p is string => typeof p === 'string')
+      : [];
+    const campo = loc.length > 1 ? loc[loc.length - 1] : undefined;
+    return { detail, campo };
+  }
+  return {};
+}
+
+export async function anexarDocumento(
+  pedidoId: string,
+  params: { tipo: string; extensao: string; socio?: number },
+  arquivo: Blob,
+  signal?: AbortSignal,
+): Promise<DocumentoAnexado> {
+  const query = new URLSearchParams({ tipo: params.tipo, extensao: params.extensao });
+  if (params.socio) query.set('socio', String(params.socio));
+  const response = await fetch(
+    `${getApiBaseUrl()}/cadastros/pedidos/${encodeURIComponent(pedidoId)}/documentos?${query}`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'X-Requested-With': 'crm',
+        'Content-Type': 'application/octet-stream',
+      },
+      body: arquivo,
+      signal,
+    },
+  );
+  if (!response.ok) {
+    if (response.status === 401) {
+      clearQueryCache();
+    }
+    let parsed: unknown;
+    try {
+      const text = await response.text();
+      parsed = text ? (JSON.parse(text) as unknown) : undefined;
+    } catch {
+      parsed = undefined;
+    }
+    const { detail, campo } = extrairDetalheErro(parsed);
+    throw new ApiError(response.status, detail ?? `Erro HTTP ${response.status}`, {
+      detail,
+      campo: response.status === 422 ? campo : undefined,
+    });
+  }
+  return (await response.json()) as DocumentoAnexado;
 }
 
 export async function lerBancarios(pedidoId: string): Promise<Bancarios> {
