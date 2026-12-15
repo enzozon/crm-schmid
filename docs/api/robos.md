@@ -2,7 +2,7 @@
 
 ### GET /robos
 
-Gestor e administrativo consultam os robôs de seguradora e as rotinas. Cada cartão informa estado, último batimento, última e próxima execução, taxas percentuais em 7 e 30 dias, último erro, permissão de acionamento e existência de pedido ativo. Uma taxa nula indica ausência de execuções que entrem no cálculo. Para as seguradoras, `etapas` conta os pedidos em `falta_dado`, `pronto`, `previa` e `esperando`. O cartão também informa `sete_dias` (preparados, enviados e falhas), `envio_real` e `pausado_motivo`. Esses campos são nulos nas rotinas. Quando há batimento com versão, `versao` traz código, data e se ela é atual.
+Gestor e administrativo consultam os robôs de seguradora e as rotinas. Cada cartão informa estado, último batimento, última e próxima execução, taxas percentuais em 7 e 30 dias, último erro, permissão de acionamento e existência de pedido ativo. Uma taxa nula indica ausência de execuções que entrem no cálculo. Para as seguradoras, `etapas` conta os pedidos em `falta_dado`, `pronto`, `previa` e `esperando`. O cartão também informa `sete_dias` (preparados, enviados e falhas), `envio_real` e `pausado_motivo`. Quando há batimento com versão, `versao` traz código, data e se ela é atual. Todos esses campos são nulos nas rotinas.
 
 ### GET /robos/erros
 
@@ -31,7 +31,7 @@ Gestor e administrativo consultam os pares abertos da seguradora do tenant. Cada
 
 ### PUT /robos/{robo}/pausa
 
-O gestor envia `motivo` com 3 a 200 caracteres para pausar ou nulo para retomar. Retorna 204.
+O gestor envia `motivo` com 3 a 200 caracteres para pausar ou nulo para retomar. Retorna 204. A pausa recusa novos disparos e a aprovação do envio (409, `robo_pausado`). Robô desconhecido, rotina ou seguradora sem configuração no tenant recebem 404.
 
 ### POST /cadastros/pedidos/{id}/link
 

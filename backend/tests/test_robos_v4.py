@@ -1,7 +1,7 @@
 """Spec 035. Dados fictícios do portal e dos dois tenants."""
 
 import os
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -10,7 +10,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, Row, text
 from sqlalchemy.exc import DBAPIError
 
-from app.robos import batimento
+from app.robos import batimento, excelsior
+from tests.test_cadastro_db import _alembic
 from tests.test_producao_db import Pessoa, entrar
 from tests.test_producao_db import equipe as equipe
 from tests.test_publico_documentos import interno
@@ -18,6 +19,8 @@ from tests.test_publico_pedido import portal as portal
 from tests.test_publico_pedido import siteverify as siteverify
 from tests.test_publico_pedido import tenant as tenant
 from tests.test_publico_pedido import zera_limites as zera_limites
+from tests.test_robo_aceite_legado import IMPORTADO, LEGADO
+from tests.test_robo_excelsior import _owner, falso
 from tests.test_robo_excelsior import par as par
 
 
@@ -157,6 +160,11 @@ def test_selecao_e_pausa(par: str, equipe: dict[str, Pessoa], owner_engine: Engi
     )
     assert gestor.put(pausa, json={"motivo": None}).status_code == 204
     with owner_engine.begin() as db:
+        assert (
+            db.scalar(text("SELECT count(*) FROM auditoria_cadastro WHERE acao='robo_retomar'"))
+            == 1
+        )
+    with owner_engine.begin() as db:
         db.execute(text("UPDATE pedido_seguradoras SET status='pendente'"))
     assert adm.post(disparo, json=selecionado).json()["ignorados"][0]["motivo"] == "status_invalido"
     with owner_engine.begin() as db:
@@ -179,8 +187,19 @@ def test_link_rotacao(
     assert interno(equipe["gestor_t2"]).post(url).status_code == 404
     tokens = []
     for papel in ("gestor", "administrativo"):
+        inicio = datetime.now(UTC)
         resposta = interno(equipe[papel]).post(url)
         assert resposta.status_code == 201
+        expira = datetime.fromisoformat(resposta.json()["expira_em"])
+        assert inicio <= expira - timedelta(days=7) <= datetime.now(UTC)
+        with owner_engine.begin() as db:
+            assert (
+                db.scalar(
+                    text("SELECT token_expira_em FROM pedidos_cadastro WHERE id=:id"),
+                    {"id": pedido},
+                )
+                == expira
+            )
         token = resposta.json()["link"].split("/cadastro/completar#")[1]
         assert portal.post("/publico/completar/ler", json={"token": token}).status_code == 200
         tokens.append(token)
@@ -232,3 +251,123 @@ def test_versao_da_api_e_worker_antigo(
     with owner_engine.begin() as db:
         db.execute(text("SELECT robo_bater('mapfre','ok',NULL,'ciclo')"))
     assert cartao()["versao"] is None
+
+
+def test_forms_legado_da_fila_ate_a_previa(
+    par: str, equipe: dict[str, Pessoa], owner_engine: Engine
+) -> None:
+    _owner(owner_engine, IMPORTADO)
+    _owner(owner_engine, LEGADO + ", itens='{termo}'")
+    gestor = interno(equipe["gestor"])
+    fila = "/robos/excelsior/fila"
+    assert gestor.get(fila).json()[0]["etapa"] == "pronto"
+    disparo = gestor.post("/robos/excelsior/disparar", json={"par_ids": [par]})
+    assert disparo.status_code == 202 and disparo.json() == {"disparados": 1, "ignorados": []}
+    assert excelsior.processar_um(owner_engine, falso) == "previa_pronta"
+    assert gestor.get(fila).json()[0]["etapa"] == "previa"
+
+
+def test_rotinas_sem_versao(
+    equipe: dict[str, Pessoa], owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(batimento, "VERSAO", "2026-12-15 abcdef0")
+    rotinas = ("backup", "canario", "bradesco")
+    for rotina in rotinas:
+        batimento.bater(owner_engine, rotina, "ok")
+    cartoes = {c["robo"]: c for c in interno(equipe["gestor"]).get("/robos").json()}
+    assert all(cartoes[r]["versao"] is None for r in rotinas)
+
+
+def test_pausa_sem_config(
+    equipe: dict[str, Pessoa], owner_engine: Engine, app_engine: Engine
+) -> None:
+    pessoa = equipe["gestor_t2"]
+    with pytest.raises(DBAPIError) as erro, app_engine.begin() as db:
+        entrar(db, pessoa)
+        db.execute(text("SELECT robo_pausar('excelsior','teste')"))
+    assert getattr(erro.value.orig, "sqlstate", None) == "P0002"
+    assert (
+        interno(pessoa).put("/robos/excelsior/pausa", json={"motivo": "teste"}).status_code == 404
+    )
+    with owner_engine.begin() as db:
+        assert not db.scalar(
+            text("SELECT count(*) FROM seguradora_config WHERE tenant_id=:t"), {"t": pessoa.tenant}
+        )
+        assert not db.scalar(
+            text("SELECT count(*) FROM auditoria_cadastro WHERE acao='robo_pausar'")
+        )
+
+
+def test_etapas_simultaneas_e_selecao_de_outro_robo(
+    par: str, equipe: dict[str, Pessoa], owner_engine: Engine
+) -> None:
+    gestor = interno(equipe["gestor"])
+    with owner_engine.begin() as db:
+        outros = db.execute(
+            text("""INSERT INTO pedido_seguradoras(tenant_id,pedido_id,cnpj,seguradora,status)
+          SELECT tenant_id,pedido_id,cnpj,v.seg,v.st::status_pedido_seguradora
+          FROM pedido_seguradoras
+          CROSS JOIN (VALUES ('bradesco','solicitado'), ('mapfre','enviado'),
+            ('suhai','cancelado')) v(seg,st)
+          WHERE id=:p RETURNING id,seguradora"""),
+            {"p": par},
+        ).all()
+        abertos = db.scalar(
+            text(
+                "SELECT count(*) FROM pedido_seguradoras "
+                "WHERE status NOT IN ('concluido','recusado','cancelado')"
+            )
+        )
+    cartoes = gestor.get("/robos").json()
+    etapas = [c["etapas"] for c in cartoes if c["etapas"] is not None]
+    assert sum(sum(e.values()) for e in etapas) == abertos == 3
+    assert [sum(e[k] for e in etapas) for k in ("pronto", "falta_dado", "esperando")] == [1, 1, 1]
+    outro = str(next(r.id for r in outros if r.seguradora == "mapfre"))
+    r = gestor.post("/robos/excelsior/disparar", json={"par_ids": [outro, par]})
+    assert r.json() == {
+        "disparados": 1,
+        "ignorados": [{"par_id": outro, "motivo": "par_nao_encontrado"}],
+    }
+    assert str(_owner(owner_engine, "SELECT par_id FROM robo_execucoes").scalar_one()) == par
+
+
+def test_0061_pausa_e_auditoria_no_downgrade(
+    equipe: dict[str, Pessoa], owner_engine: Engine, app_engine: Engine
+) -> None:
+    def migrar(acao: str, revisao: str) -> None:
+        resultado = _alembic(acao, revisao)
+        assert resultado.returncode == 0, resultado.stderr
+
+    def confirmacao() -> str:
+        return str(
+            _owner(
+                owner_engine,
+                "SELECT pg_get_functiondef('robo_confirmar_envio(uuid,uuid,bytea)'::regprocedure)",
+            ).scalar_one()
+        )
+
+    migrar("downgrade", "0060")
+    anterior = confirmacao()
+    migrar("upgrade", "0061")
+    with app_engine.begin() as db:
+        entrar(db, equipe["gestor"])
+        db.execute(text("SELECT * FROM robos_fila('excelsior')"))
+        db.execute(text("SELECT par_id,dia FROM robos_preparados_semana(current_date)"))
+        db.execute(
+            text(
+                "SELECT origem,id,robo,em,codigo,par_id,tentativas,seletores_falhos "
+                "FROM robos_erros(30)"
+            )
+        )
+        db.execute(text("SELECT robo_pausar('excelsior','manutenção')"))
+    assert "robo_pausado" in confirmacao()
+    for acao, revisao in (("downgrade", "0060"), ("upgrade", "0061")):
+        migrar(acao, revisao)
+        assert (
+            _owner(
+                owner_engine, "SELECT count(*) FROM auditoria_cadastro WHERE acao='robo_pausar'"
+            ).scalar_one()
+            == 1
+        )
+        if revisao == "0060":
+            assert confirmacao() == anterior

@@ -10,6 +10,8 @@ branch_labels = None
 depends_on = None
 
 _pasta = str(Path(__file__).parent)
+_m30 = util.load_python_file(_pasta, "0030_robo_finalizar.py")
+_m32 = util.load_python_file(_pasta, "0032_aceite_forms_legado.py")
 _m52 = util.load_python_file(_pasta, "0052_robo_mapfre.py")
 _m53 = util.load_python_file(_pasta, "0053_socios_dados_cadastro.py")
 _ACOES = _m53.ACOES + ", 'vistoria', 'criar_corretor_vistoria'"
@@ -27,6 +29,11 @@ _PAUSA = """
         RAISE EXCEPTION 'robo_pausado';
     END IF;
 """
+_CONFIRMAR = _m30.FUNCOES[
+    _m30.FUNCOES.index("CREATE FUNCTION public.robo_confirmar_envio") : _m30.FUNCOES.index(
+        "CREATE FUNCTION public.robo_alterar_ativacao"
+    )
+].replace("CREATE FUNCTION", "CREATE OR REPLACE FUNCTION", 1)
 
 _PEDIDOS = """
 CREATE FUNCTION robos_pedidos(p_seguradora text)
@@ -36,17 +43,17 @@ RETURNS TABLE (seguradora text, par_id uuid, pedido_id uuid, protocolo text, cor
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
  WITH pares AS MATERIALIZED (
    SELECT s.*, c.protocolo, c.razao_social, c.socios_expurgados_em,
-     (SELECT s.seguradora=ANY(a.seguradoras_ciencia) FROM pedido_aceites a
+     (SELECT s.seguradora=ANY(a.seguradoras_ciencia) OR __LEGADO__ FROM pedido_aceites a
       WHERE (a.tenant_id,a.pedido_id)=(s.tenant_id,s.pedido_id)
       ORDER BY a.aceito_em DESC,a.id DESC LIMIT 1) AS aceite,
      CASE WHEN ativa.etapa='preparar' THEN ativa.situacao ELSE e.situacao END AS preparo_situacao,
      CASE WHEN ativa.etapa='preparar' THEN ativa.motivo ELSE e.motivo END AS preparo_motivo,
      CASE WHEN s.status <> 'pronto_para_envio' THEN NULL
+          WHEN ativa.situacao='pendente' THEN 'na_fila'
+          WHEN ativa.situacao='rodando' THEN 'rodando'
           WHEN EXISTS (SELECT FROM robo_execucoes x WHERE (x.tenant_id,x.par_id)=(s.tenant_id,s.id)
                        AND x.intencao_clique_em IS NOT NULL AND x.reconciliada_em IS NULL
                        AND x.situacao <> 'enviado') THEN 'envio_sem_reconciliacao'
-          WHEN ativa.situacao='pendente' THEN 'na_fila'
-          WHEN ativa.situacao='rodando' THEN 'rodando'
           WHEN e.situacao='previa_pronta' AND e.expira_em > now()
             AND e.dados_sha256=robo_dados_sha256(s.tenant_id,s.id) THEN 'previa_pronta'
           ELSE 'esperando' END AS estado
@@ -108,7 +115,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
    ) AS codigos WHERE p.etapa='falta_dado' OFFSET 0
  ) f ON true
 $$;
-"""
+""".replace("__LEGADO__", _m32.LEGADO)
 
 _DDL = """
 CREATE FUNCTION robos_travar_selecao(p_seguradora text, p_ids uuid[]) RETURNS void
@@ -160,9 +167,11 @@ BEGIN
  IF NOT coalesce(seguradora_tem_robo(p_seguradora),false) THEN
    RAISE EXCEPTION 'robô desconhecido' USING ERRCODE='P0002';
  END IF;
- INSERT INTO seguradora_config(tenant_id,seguradora,robo_pausado_motivo)
- VALUES(app_current_tenant(),p_seguradora,btrim(p_motivo))
- ON CONFLICT (tenant_id,seguradora) DO UPDATE SET robo_pausado_motivo=excluded.robo_pausado_motivo;
+ UPDATE seguradora_config SET robo_pausado_motivo=btrim(p_motivo)
+ WHERE tenant_id=app_current_tenant() AND seguradora=p_seguradora;
+ IF NOT FOUND THEN
+   RAISE EXCEPTION 'configuração não encontrada' USING ERRCODE='P0002';
+ END IF;
  INSERT INTO auditoria_cadastro(tenant_id,usuario_id,acao,seguradora)
  VALUES(app_current_tenant(),app_current_usuario(),
         CASE WHEN p_motivo IS NULL THEN 'robo_retomar' ELSE 'robo_pausar' END,p_seguradora);
@@ -207,13 +216,15 @@ def upgrade() -> None:
         "CHECK (length(robo_pausado_motivo) <= 200 AND length(btrim(robo_pausado_motivo)) >= 3)"
     )
     op.execute(_m53.check_auditoria(_ACOES + ", 'robo_pausar','robo_retomar','pedido_gerar_link'"))
-    op.execute(
-        "DROP FUNCTION robos_fila(text),robos_preparados_semana(date),robos_erros(integer),"
-        "robo_bater(text,text,timestamptz,text)"
-    )
+    # robos_fila e robos_preparados_semana saem numa migração posterior: a API da 0060 ainda as usa.
+    op.execute("DROP FUNCTION robos_erros(integer),robo_bater(text,text,timestamptz,text)")
     marcador = "    IF v_par.status <> 'pronto_para_envio'"
     assert _m52.DISPARAR.count(marcador) == 1
     op.execute(_m52.DISPARAR.replace(marcador, _PAUSA + marcador))
+    # Antes da trava do par: robo_alterar_ativacao também trava a config primeiro.
+    marcador = "    -- mesma trava de cadastro_mudar_status"
+    assert _CONFIRMAR.count(marcador) == 1
+    op.execute(_CONFIRMAR.replace(marcador, _PAUSA + marcador))
     op.execute(_PEDIDOS)
     op.execute(_DDL)
     for assinatura in _PUBLICAS:
@@ -226,6 +237,7 @@ def downgrade() -> None:
         op.execute(f"DROP FUNCTION {assinatura}")
     op.execute("DROP FUNCTION robo_bater(text,text,timestamptz,text,text)")
     op.execute(_m52.DISPARAR)
+    op.execute(_CONFIRMAR)
     op.execute("ALTER TABLE seguradora_config DROP COLUMN robo_pausado_motivo")
     # Preserva a trilha ao voltar com ações v4 já auditadas.
     op.execute(_m53.check_auditoria(_ACOES) + " NOT VALID")
@@ -241,74 +253,6 @@ def downgrade() -> None:
 
 
 _ANTERIORES = """
-CREATE FUNCTION robos_fila(p_seguradora text)
-RETURNS TABLE (seguradora text, par_id uuid, pedido_id uuid, protocolo text,
-               corretora text, desde timestamptz, situacao text, motivo text,
-               preparo_situacao text, preparo_motivo text)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-  WITH pares AS MATERIALIZED (
-    SELECT s.seguradora, s.id, s.pedido_id, c.protocolo, c.razao_social, s.atualizado_em,
-        CASE
-          WHEN ativa.situacao = 'pendente' THEN 'na_fila'
-          WHEN ativa.situacao = 'rodando' THEN 'rodando'
-          -- mesmo critério de robo_confirmar_envio e do conciliar-base
-          WHEN EXISTS (
-            SELECT 1 FROM robo_execucoes e
-            WHERE e.tenant_id=s.tenant_id AND e.par_id=s.id
-              AND e.intencao_clique_em IS NOT NULL AND e.reconciliada_em IS NULL
-              AND e.situacao <> 'enviado'
-          ) THEN 'envio_sem_reconciliacao'
-          WHEN NOT coalesce((atual.dados -> 'aceite' ->> 'ciencia')::boolean, false)
-            THEN 'sem_aceite'
-          -- sha256 do snapshot: a mesma conta de robo_dados_sha256, sem ler tudo de novo
-          WHEN preparo.situacao='previa_pronta' AND preparo.expira_em > now()
-            AND preparo.dados_sha256 = sha256(convert_to(atual.dados::text, 'UTF8'))
-            THEN 'previa_pronta'
-          ELSE 'esperando'
-        END AS situacao,
-        preparo.situacao AS preparo_situacao, preparo.motivo AS preparo_motivo
-    FROM pedido_seguradoras s
-    JOIN pedidos_cadastro c ON (c.tenant_id,c.id)=(s.tenant_id,s.pedido_id)
-    LEFT JOIN robo_execucoes ativa ON (ativa.tenant_id,ativa.par_id)=(s.tenant_id,s.id)
-                                  AND ativa.situacao IN ('pendente','rodando')
-    -- como em cadastro_ler_previa: só a última preparação do par vale
-    LEFT JOIN LATERAL (
-      SELECT e.situacao, e.motivo, e.expira_em, e.dados_sha256 FROM robo_execucoes e
-      WHERE e.tenant_id=s.tenant_id AND e.par_id=s.id AND e.etapa='preparar'
-      ORDER BY e.criado_em DESC, e.id DESC LIMIT 1
-    ) preparo ON true
-    -- OFFSET 0: o planejador não repete o snapshot em cada uso de "dados"
-    CROSS JOIN LATERAL (SELECT robo_snapshot(s.tenant_id,s.id) AS dados OFFSET 0) atual
-    WHERE s.tenant_id=app_current_tenant()
-      AND app_current_papel() IN ('gestor','administrativo')
-      AND s.status='pronto_para_envio' AND seguradora_tem_robo(s.seguradora)
-      AND (p_seguradora IS NULL OR s.seguradora=p_seguradora)
-  )
-  SELECT seguradora, id, pedido_id, protocolo, razao_social, atualizado_em,
-         CASE WHEN bloqueado THEN 'bloqueado' ELSE situacao END,
-         CASE WHEN bloqueado THEN situacao END,
-         preparo_situacao, preparo_motivo
-  FROM pares, LATERAL (
-    SELECT situacao IN ('sem_aceite','envio_sem_reconciliacao') AS bloqueado) b
-$$;
-REVOKE ALL ON FUNCTION robos_fila(text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION robos_fila(text) TO crm_app;
-
-CREATE FUNCTION robos_preparados_semana(p_inicio date)
-RETURNS TABLE (par_id uuid, dia date)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-  SELECT e.par_id, (min(e.concluido_em) AT TIME ZONE 'America/Sao_Paulo')::date
-  FROM robo_execucoes e
-  WHERE e.tenant_id=app_current_tenant()
-    AND app_current_papel() IN ('gestor','administrativo')
-    AND e.etapa='preparar' AND e.situacao='previa_pronta'
-    AND e.concluido_em >= (p_inicio::timestamp AT TIME ZONE 'America/Sao_Paulo')
-    AND e.concluido_em < ((p_inicio+5)::timestamp AT TIME ZONE 'America/Sao_Paulo')
-  GROUP BY e.par_id
-$$;
-REVOKE ALL ON FUNCTION robos_preparados_semana(date) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION robos_preparados_semana(date) TO crm_app;
-
 CREATE FUNCTION robo_bater(text,text,timestamptz,text DEFAULT 'ciclo') RETURNS void
 LANGUAGE sql SET search_path=pg_catalog,public,pg_temp AS $$
     INSERT INTO robo_batimentos (robo,resultado,proxima_em,etapa) VALUES ($1,$2,$3,$4)

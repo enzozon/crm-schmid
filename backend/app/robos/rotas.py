@@ -311,7 +311,7 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
                 sete_dias=totais.get(robo, SeteDias()) if seguradora else None,
                 envio_real=bool(config and config.envio_real_ativo) if seguradora else None,
                 pausado_motivo=config.robo_pausado_motivo if config else None,
-                versao=versao_batimento(b.versao) if b else None,
+                versao=versao_batimento(b.versao) if b and seguradora else None,
                 pedido_pendente=robo in pendentes,
                 ultima_rodada=UltimaRodada(
                     resultado=rodada.resultado, terminada_em=rodada.terminada_em
@@ -446,7 +446,12 @@ def pausar(robo: str, pausa: Pausa, db: DbDep, _usuario: GestorDep) -> Response:
     seguradora = SEGURADORAS.get(_robo(robo))
     if not seguradora:
         raise HTTPException(404, "Robô sem pausa")
-    db.execute(text("SELECT robo_pausar(:s,:m)"), {"s": seguradora, "m": pausa.motivo})
+    try:
+        db.execute(text("SELECT robo_pausar(:s,:m)"), {"s": seguradora, "m": pausa.motivo})
+    except DBAPIError as erro:
+        if getattr(erro.orig, "sqlstate", None) != "P0002":
+            raise
+        raise HTTPException(404, "Seguradora sem configuração") from erro
     return Response(status_code=204)
 
 

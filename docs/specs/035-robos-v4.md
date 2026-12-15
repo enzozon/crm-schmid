@@ -23,21 +23,21 @@ A equipe abre `/robos` e sabe em segundos o que está parado, por quê e o que c
    - `concluido`, `recusado` e `cancelado` ficam fora.
 3. **O que falta** (só em `falta_dado`), códigos na ordem: `aceite`; `socios` (pedido sem sócios e não expurgado); `documento:<tipo>` para cada tipo exigido **daquela seguradora** e de cada sócio sem arquivo válido; `conferencia` quando nada disso falta: "Está completo. Confira e marque como pronto para envio". A tela não inventa falta: o que o sistema não sabe medir fica em `conferencia`. Documentos opcionais (`comprovante_bancario`, `declaracao_isencoes`, `declaracao_simples`) não contam. Verso do RG também não.
 4. **Disparo com seleção:** `POST /robos/{robo}/disparar` das seguradoras exige `par_ids` (1 a 100). Só dispara ids que estão na fila daquela seguradora, do tenant; id de fora volta em `ignorados` com `par_nao_encontrado`, sem dizer se existe. Rotinas continuam sem corpo.
-5. **Pausa:** o gestor pausa o disparo de um robô de seguradora com um motivo (3 a 200 caracteres) e volta a ligar. Pausado, `cadastro_disparar_robo` recusa com `robo_pausado`, inclusive pelo botão da página do pedido (hoje todo disparo passa por essa função). Não mexe em `envio_real_ativo` nem em execução já na fila. Fica na auditoria.
+5. **Pausa:** o gestor pausa o disparo de um robô de seguradora com um motivo (3 a 200 caracteres) e volta a ligar. Pausado, `cadastro_disparar_robo` recusa com `robo_pausado`, inclusive pelo botão da página do pedido (hoje todo disparo passa por essa função). Pausado, `robo_confirmar_envio` também recusa. Não mexe em `envio_real_ativo` nem em execução já na fila. Fica na auditoria.
 6. **Link de completar:** gestor ou administrativo gera um link novo para o pedido. O anterior deixa de valer, e a tela avisa isso antes de gerar. Vale 7 dias, sai só na resposta, o banco guarda só o hash, e a geração fica na auditoria. Pedido sem par aberto → recusado.
 7. **Falha resolvida:** o mesmo par teve depois uma execução `previa_pronta` ou `enviado`. Falha sem par (rotina) está resolvida se o mesmo robô teve sucesso depois.
 8. **Últimos 7 dias** por robô de seguradora: preparados (`preparar` com `previa_pronta`), enviados (`finalizar` com `enviado`) e falhas (execução terminada sem sucesso), no tenant.
-9. **Versão do robô:** cada processo grava em `robo_batimentos.versao` (coluna que já existe) a versão com que **iniciou**: `AAAA-MM-DD <7 do sha>`, lida uma vez, da pasta real do release. Fora de um release, grava nulo. A tela mostra "Versão bb65b70, de 15/12". Se for diferente da versão da API, mostra "Versão antiga: precisa reiniciar". Sem versão: "Versão não informada".
+9. **Versão do robô:** cada processo grava em `robo_batimentos.versao` (coluna que já existe) a versão com que **iniciou**: `AAAA-MM-DD <7 do sha>`, lida uma vez, da pasta real do release. Fora de um release, grava nulo. A tela mostra "Versão bb65b70, de 15/12". Se for diferente da versão da API, mostra "Versão antiga: precisa reiniciar". Sem versão: "Versão não informada". Nas rotinas (canário, backup e coleta), `versao` é nula: são processos de timer, não robôs contínuos.
 10. Saem a meta da semana, a sequência sem falha, `/robos/semana`, `dias_sem_falha` e `robos_preparados_semana`.
 
 ## Modelo de dados
 Migração 0061, reversível:
 - `seguradora_config.robo_pausado_motivo text NULL`, com CHECK de 3 a 200 caracteres;
 - `robo_bater` recebe `versao` (as chamadas atuais continuam válidas);
-- `robos_fila` é substituída por `robos_pedidos(p_seguradora text)`, com todos os pares abertos, etapa e faltas; mesmas travas (`SECURITY DEFINER`, `search_path` fixo, tenant e papel, `REVOKE` de PUBLIC);
+- `robos_fila` é substituída (o DROP fica para uma migração posterior: a API da 0060 ainda a usa) por `robos_pedidos(p_seguradora text)`, com todos os pares abertos, etapa e faltas; mesmas travas (`SECURITY DEFINER`, `search_path` fixo, tenant e papel, `REVOKE` de PUBLIC);
 - `robo_pausar(p_seguradora, p_motivo)` (só gestor) e `cadastro_pedido_gerar_link(p_id, p_hash)` (gestor e administrativo), nos moldes de `funil_lead_gerar_link`;
 - `cadastro_disparar_robo` recusa robô pausado;
-- sai `robos_preparados_semana`.
+- `robos_preparados_semana` sai do código agora e do banco numa migração posterior (spec 014, decisão 6).
 
 ## Contrato da API
 | Método | Rota | Permissão | Corpo → resposta | Erros |

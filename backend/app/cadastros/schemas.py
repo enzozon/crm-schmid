@@ -425,6 +425,7 @@ CodigoRecusaEnvio = Literal[
     "sem_aceite_seguradora",
     "execucao_em_andamento",
     "transicao_invalida",
+    "robo_pausado",
 ]
 
 

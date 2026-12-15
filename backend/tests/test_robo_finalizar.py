@@ -308,7 +308,10 @@ def test_canario_na_pagina_falsa_nao_envia_nada(
 
 
 def test_falha_entre_clique_e_gravacao(
-    confirmada: str, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+    confirmada: str,
+    owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    equipe: dict[str, Pessoa],
 ) -> None:
     site = Site(owner_engine)
 
@@ -320,6 +323,8 @@ def test_falha_entre_clique_e_gravacao(
         finalizar.processar_um(owner_engine, site)
     assert site.cliques == 1
     assert exec_final(owner_engine)["intencao_clique_em"] is not None
+    item = interno(equipe["gestor"]).get("/robos/excelsior/fila").json()[0]
+    assert (item["etapa"], item["situacao"]) == ("pronto", "rodando")
     monkeypatch.undo()
     vencer_lease(owner_engine)
     assert finalizar.processar_um(owner_engine, site) is None  # recupera, não reenvia
@@ -844,3 +849,20 @@ def test_par_mudou_de_status_depois_da_confirmacao(
     assert (linha["motivo"], linha["intencao_clique_em"]) == ("transicao_invalida", None)
     assert site.cliques == 0
     assert status_par(owner_engine, confirmada)[0] == para
+
+
+def test_pausa_recusa_confirmacao(
+    pronta: str, owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    ligar(owner_engine)
+    pessoa = equipe["gestor"]
+    previa = previa_de(pessoa, pronta)
+    assert (
+        interno(pessoa).put("/robos/excelsior/pausa", json={"motivo": "teste"}).status_code == 204
+    )
+    r = confirmar(pessoa, pronta, previa)
+    assert (r.status_code, r.json()) == (409, {"detail": "robo_pausado"})
+    assert _auditoria(owner_engine, "confirmar_envio") == 0
+    assert not _owner(
+        owner_engine, "SELECT count(*) FROM robo_execucoes WHERE etapa='finalizar'"
+    ).scalar_one()
