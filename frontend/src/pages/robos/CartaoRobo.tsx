@@ -1,0 +1,244 @@
+import { useId, type ReactNode } from 'react';
+import { Link } from '../../router';
+import {
+  ETAPAS_PEDIDO,
+  SEGURADORAS,
+  type Cartao,
+  type Catalogo,
+  type EtapaPedido,
+  type LeituraRobo,
+  type NomeRobo,
+} from './api';
+import { ChipSituacao, SeloEstado } from './Chips';
+import { detalheSituacao, motivoIndisponivel, situacaoDe, type Envio } from './disparo';
+import {
+  contar,
+  ehEtapasValidas,
+  ehSeteDiasValido,
+  formatarVersaoRobo,
+  fraseRodada,
+  FUNCAO,
+  NOME,
+  orientacaoDoCodigo,
+  proximaVez,
+  quando,
+  RESULTADO_RODADA,
+  ROTULO_ETAPA,
+} from './robosUtils';
+
+export interface CartaoRoboProps {
+  cartao: Cartao;
+  onAbrirEtapa: (robo: NomeRobo, etapa: EtapaPedido) => void;
+  onDisparar: (robo: NomeRobo) => void;
+  leitura?: LeituraRobo;
+  envio?: Envio;
+  catalogo?: Catalogo;
+  gestor?: boolean;
+  modo?: 'lista' | 'detalhe';
+  acoesExtras?: ReactNode;
+}
+
+function classeTomCartao(cartao: Cartao): string {
+  if (cartao.estado === 'parado' || cartao.estado === 'com_erro') return 'robot-card-erro';
+  if (cartao.pausado_motivo) return 'robot-card-pausado';
+  if (cartao.estado === 'sem_dados') return '';
+  return 'robot-card-ok';
+}
+
+function classeBotaoEtapa(etapa: EtapaPedido, quantidade: number): string {
+  if (quantidade <= 0) return 'stage-btn';
+  if (etapa === 'pronto') return 'stage-btn stage-btn-ok';
+  if (etapa === 'falta_dado' || etapa === 'previa') return 'stage-btn stage-btn-warn';
+  return 'stage-btn';
+}
+
+function resumoUltimaRodada(cartao: Cartao, leitura?: LeituraRobo): string {
+  const ultimaLista = leitura?.rodadas?.[0];
+  if (leitura && leitura.rodadas === null && !cartao.ultima_rodada) {
+    return 'Não foi possível carregar as rodadas';
+  }
+  if (ultimaLista) {
+    return `${quando(ultimaLista.terminada_em)} — ${RESULTADO_RODADA[ultimaLista.resultado]} (${fraseRodada(ultimaLista)})`;
+  }
+  if (cartao.ultima_rodada) {
+    return `${quando(cartao.ultima_rodada.terminada_em)} — ${RESULTADO_RODADA[cartao.ultima_rodada.resultado]}`;
+  }
+  if (cartao.ultima_execucao) {
+    return quando(cartao.ultima_execucao);
+  }
+  return 'Ainda não rodou';
+}
+
+export function CartaoRobo({
+  cartao,
+  onAbrirEtapa,
+  onDisparar,
+  leitura,
+  envio,
+  catalogo = {},
+  gestor = false,
+  modo = 'lista',
+  acoesExtras,
+}: CartaoRoboProps) {
+  const nome = NOME[cartao.robo];
+  const ehSeguradora = SEGURADORAS.includes(cartao.robo);
+  const situacao = situacaoDe(cartao, leitura, envio);
+  const detalhe = detalheSituacao(situacao, cartao, catalogo, leitura, envio);
+  const impedimento = motivoIndisponivel(cartao, situacao, gestor);
+  const versao = formatarVersaoRobo(cartao.versao);
+  const idMotivo = useId();
+
+  const etapasValidas = ehEtapasValidas(cartao.etapas) ? cartao.etapas : null;
+  const seteDias = ehSeteDiasValido(cartao.sete_dias) ? cartao.sete_dias : null;
+  const ultimoErro = cartao.ultimo_erro;
+  const erroResolvido = Boolean(ultimoErro?.resolvida);
+  const guiaErro = ultimoErro ? orientacaoDoCodigo(ultimoErro.codigo, cartao.robo, catalogo) : null;
+
+  return (
+    <article
+      className={`robot-card ${classeTomCartao(cartao)}`}
+      aria-label={modo === 'detalhe' ? nome : undefined}
+    >
+      <div className="robot-top">
+        <div className="robot-name-wrap">
+          {modo === 'detalhe' ? (
+            <h1 id="robo-titulo" className="page-title">
+              {nome}
+            </h1>
+          ) : (
+            <h3 className="robot-name">{nome}</h3>
+          )}
+          <ChipSituacao situacao={situacao} estado={cartao.estado} />
+          {cartao.pausado_motivo && situacao !== 'pausado' ? (
+            <SeloEstado tom="warn" forma="aviso">
+              Disparo pausado
+            </SeloEstado>
+          ) : null}
+        </div>
+
+        <div className="robot-badges-wrap">
+          {ehSeguradora ? (
+            cartao.envio_real === false ? (
+              <SeloEstado tom="warn">Envio real desligado</SeloEstado>
+            ) : cartao.envio_real === true ? (
+              <SeloEstado tom="success">Envio real ativo</SeloEstado>
+            ) : (
+              <SeloEstado tom="neutral">Envio real não informado</SeloEstado>
+            )
+          ) : null}
+          <SeloEstado tom={versao.tom}>{versao.texto}</SeloEstado>
+        </div>
+      </div>
+
+      <p className="robot-desc">{FUNCAO[cartao.robo]}</p>
+
+      {cartao.pausado_motivo ? (
+        <div className="robo-pausa-box">
+          <strong>Disparo pausado:</strong> {cartao.pausado_motivo}
+        </div>
+      ) : null}
+
+      {ehSeguradora ? (
+        etapasValidas ? (
+          <div className="stages-grid" role="group" aria-label={`Pedidos por etapa em ${nome}`}>
+            {ETAPAS_PEDIDO.map((etapa) => {
+              const total = etapasValidas[etapa];
+              return (
+                <button
+                  key={etapa}
+                  type="button"
+                  className={classeBotaoEtapa(etapa, total)}
+                  onClick={() => onAbrirEtapa(cartao.robo, etapa)}
+                >
+                  <span className="stage-num">{total}</span>
+                  <span className="stage-lbl">{ROTULO_ETAPA[etapa]}</span>
+                  <span className="stage-hint">Ver pedidos</span>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="alert alert-error" role="alert">
+            Não foi possível carregar as etapas dos pedidos deste robô.
+          </div>
+        )
+      ) : null}
+
+      <div className="robot-info-box">
+        <div className="robot-info-row">
+          <strong>Última rodada:</strong> {resumoUltimaRodada(cartao, leitura)}
+        </div>
+        {ehSeguradora ? (
+          <div className="robot-info-row">
+            <strong>Últimos 7 dias:</strong>{' '}
+            {seteDias
+              ? `${contar(seteDias.preparados, 'preparado', 'preparados')} · ${contar(seteDias.enviados, 'enviado', 'enviados')} · ${contar(seteDias.falhas, 'falha', 'falhas')}`
+              : 'dados indisponíveis no momento'}
+          </div>
+        ) : (
+          <div className="robot-info-row">
+            <strong>Próxima vez:</strong> {proximaVez(cartao)}
+          </div>
+        )}
+      </div>
+
+      {ehSeguradora || ultimoErro ? (
+        ultimoErro && guiaErro ? (
+          <div className={`robot-fail-box${!erroResolvido ? ' fail-active' : ''}`}>
+            <div className="robot-fail-title">
+              Última falha: {quando(ultimoErro.em)}
+              {erroResolvido ? ' (resolvida)' : ''}
+            </div>
+            <div className="robot-info-row">
+              <strong>Por quê:</strong> {guiaErro.porque}
+            </div>
+            <div className="robot-info-row">
+              <strong>O que fazer:</strong>{' '}
+              {erroResolvido ? 'Nada agora. O pedido já avançou depois.' : guiaErro.oQueFazer}
+            </div>
+          </div>
+        ) : (
+          <div className="robot-fail-box">
+            <div className="robot-info-row">Sem falha registrada nos últimos 30 dias.</div>
+          </div>
+        )
+      ) : null}
+
+      {detalhe && (envio?.mensagem || (envio?.recusados.length ?? 0) > 0) ? (
+        <p className="robo-feedback-disparo" role={envio?.mensagem ? 'alert' : 'status'}>
+          {detalhe}
+        </p>
+      ) : null}
+
+      <div className="robot-actions">
+        <div className="robot-actions-btns">
+          <button
+            type="button"
+            className="btn btn-primary"
+            aria-label={modo === 'lista' ? `Disparar ${nome}` : undefined}
+            aria-describedby={impedimento ? idMotivo : undefined}
+            disabled={Boolean(impedimento)}
+            onClick={() => onDisparar(cartao.robo)}
+          >
+            Disparar
+          </button>
+          {modo === 'lista' ? (
+            <Link
+              to={`/robos/${cartao.robo}`}
+              className="btn btn-secondary"
+              aria-label={`Ver robô ${nome}`}
+            >
+              Ver robô
+            </Link>
+          ) : null}
+          {acoesExtras}
+        </div>
+        {impedimento ? (
+          <span id={idMotivo} className="disabled-reason">
+            {impedimento}
+          </span>
+        ) : null}
+      </div>
+    </article>
+  );
+}

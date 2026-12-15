@@ -38,7 +38,7 @@ import {
   proximaVez,
   quando,
   resolverMotivo,
-  textoSequencia,
+  formatarVersaoRobo,
 } from './robosUtils';
 import './robos.css';
 
@@ -384,7 +384,14 @@ function RoboDetalheConteudo({ robo }: { robo: NomeRobo }) {
   const impedimento = cartao && situacao ? motivoIndisponivel(cartao, situacao, user?.papel === 'gestor') : null;
   const rodadas = leitura?.rodadas ?? null;
   const ultima = rodadas?.[0];
-  const dispararEste = () => void disparar([robo], visao?.robos ?? {});
+  const dispararEste = () =>
+    void disparar(
+      robo,
+      SEGURADORAS.includes(robo)
+        ? (leitura?.fila ?? []).filter((i) => i.etapa === 'pronto').map((i) => i.par_id)
+        : undefined,
+      leitura,
+    );
 
   return (
     <AppShell sectionTitle={nome} wide>
@@ -438,8 +445,8 @@ function RoboDetalheConteudo({ robo }: { robo: NomeRobo }) {
                   <dd>{rotuloSituacao(situacao)}</dd>
                 </div>
                 <div>
-                  <dt>Sequência sem falha</dt>
-                  <dd>{textoSequencia(cartao.dias_sem_falha)}</dd>
+                  <dt>Versão</dt>
+                  <dd>{formatarVersaoRobo(cartao.versao).texto}</dd>
                 </div>
                 <div>
                   <dt>Última vez</dt>

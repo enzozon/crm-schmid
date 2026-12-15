@@ -1,4 +1,19 @@
-import type { Cartao, Catalogo, ItemFila, MotivoInfo, Motivos, NomeRobo, ResultadoRodada, Rodada, SituacaoFila } from './api';
+import { useEffect, useRef, type RefObject } from 'react';
+import type {
+  Cartao,
+  Catalogo,
+  EtapaPedido,
+  EtapasRobo,
+  ItemFila,
+  MotivoInfo,
+  Motivos,
+  NomeRobo,
+  ResultadoRodada,
+  Rodada,
+  SeteDiasRobo,
+  SituacaoFila,
+  VersaoRobo,
+} from './api';
 
 export const NOME: Record<NomeRobo, string> = {
   excelsior: 'Excelsior',
@@ -10,19 +25,70 @@ export const NOME: Record<NomeRobo, string> = {
   backup: 'Cópia de segurança',
 };
 
-/** O que o robô faz; é também o que o disparo vai fazer. */
 export const FUNCAO: Record<NomeRobo, string> = {
-  excelsior: 'Prepara a prévia no site da Excelsior',
-  suhai: 'Prepara a prévia no site da Suhai',
-  bradesco_cadastro: 'Prepara a prévia no site do Bradesco',
-  mapfre: 'Prepara a prévia do e-mail à MAPFRE',
-  bradesco: 'Busca os relatórios no site do Bradesco',
-  canario: 'Confere se o site da Excelsior mudou',
-  backup: 'Guarda a cópia dos dados e documentos',
+  excelsior: 'Preenche a ficha e anexa documentos das corretoras no portal da Excelsior.',
+  suhai: 'Preenche o formulário de cadastro no site da Suhai.',
+  bradesco_cadastro: 'Preenche a ficha cadastral e anexa documentos no portal do Bradesco.',
+  mapfre: 'Prepara dados e documentos de cadastro de corretoras para a MAPFRE.',
+  bradesco: 'Baixa relatórios diários de produção no portal do Bradesco.',
+  canario: 'Faz um teste rápido sem envio real para checar se o site mudou.',
+  backup: 'Salva uma cópia automática dos dados e documentos do sistema.',
+};
+
+export const PASSOS_ROBO: Record<NomeRobo, readonly string[]> = {
+  excelsior: [
+    'Pega os pedidos marcados em Pronto para disparar.',
+    'Abre o site da Excelsior e preenche dados da corretora e dos sócios.',
+    'Anexa os documentos e avança até a tela de conferência.',
+    'Para na prévia e avisa você. Nada é enviado sem aprovação na página do pedido.',
+  ],
+  suhai: [
+    'Pega os pedidos marcados em Pronto para disparar.',
+    'Acessa o formulário de cadastro no site da Suhai.',
+    'Preenche os dados cadastrais e anexa os documentos exigidos.',
+    'Para na tela de prévia para você revisar e aprovar no pedido.',
+  ],
+  bradesco_cadastro: [
+    'Pega os pedidos marcados em Pronto para disparar.',
+    'Entra no portal do Bradesco e confere se o CNPJ já possui cadastro.',
+    'Preenche a ficha cadastral e anexa os documentos da corretora.',
+    'Para na prévia antes de finalizar para você conferir no pedido.',
+  ],
+  mapfre: [
+    'Pega os pedidos marcados em Pronto para disparar.',
+    'Monta a ficha e reúne a documentação exigida pela MAPFRE.',
+    'Confere os anexos e prepara o resumo do envio.',
+    'Para na prévia para você conferir no pedido antes de qualquer envio.',
+  ],
+  bradesco: [
+    'Acessa o portal do Bradesco com a credencial configurada.',
+    'Consulta os relatórios diários de produção disponíveis.',
+    'Baixa e registra os arquivos novos na área de produção.',
+    'Encerra a rodada e informa se algum relatório ficou indisponível.',
+  ],
+  canario: [
+    'Abre o site da seguradora em modo de verificação.',
+    'Checa se os campos e botões principais continuam no mesmo lugar.',
+    'Fecha a sessão sem enviar nem gravar nenhum cadastro.',
+    'Registra se o portal mudou para avisar a equipe cedo.',
+  ],
+  backup: [
+    'Inicia automaticamente de madrugada, fora do expediente.',
+    'Gera uma cópia criptografada do banco de dados e dos documentos.',
+    'Confere a integridade do arquivo salvo.',
+    'Registra o horário de conclusão no painel dos robôs.',
+  ],
+};
+
+export const ROTULO_ETAPA: Record<EtapaPedido, string> = {
+  falta_dado: 'Falta dado ou documento',
+  pronto: 'Pronto para disparar',
+  previa: 'Prévia para aprovar',
+  esperando: 'Esperando a seguradora',
 };
 
 export const RESULTADO_RODADA: Record<ResultadoRodada, string> = {
-  ok: 'Concluída',
+  ok: 'Tudo certo',
   parcial: 'Com ressalva',
   erro: 'Falhou',
 };
@@ -37,23 +103,167 @@ export const SITUACAO_FILA: Record<SituacaoFila, string> = {
 
 const MOTIVO_FILA: Record<string, string> = {
   sem_aceite: 'falta o corretor aceitar o termo da seguradora',
-  status_invalido: 'o pedido não está pronto para envio',
+  status_invalido: 'o pedido saiu de pronto para envio',
   robo_indisponivel: 'não há robô para esta seguradora',
+  robo_pausado: 'o disparo deste robô está pausado',
   ja_na_fila: 'já estava na fila',
-  par_nao_encontrado: 'o pedido não está mais disponível',
-  envio_sem_reconciliacao: 'há um envio sem confirmação; confira no site da seguradora e reconcilie no pedido',
+  par_nao_encontrado: 'o pedido mudou de etapa ou não está mais disponível',
+  envio_sem_reconciliacao: 'Confirme com a seguradora se o envio chegou',
 };
 
-/** Motivo da recusa em português; a API pode mandar o código ou a frase pronta. */
+const NOME_DOCUMENTO_FALTA: Record<string, string> = {
+  cartao_cnpj: 'Cartão CNPJ',
+  comprovante_susep: 'Comprovante SUSEP',
+  contrato_social: 'Contrato social',
+  comprovante_endereco: 'Comprovante de endereço',
+  inscricao_municipal: 'Inscrição municipal',
+  documento_socios: 'Documento dos sócios',
+  socio_rg: 'RG de sócio',
+  socio_cpf: 'CPF de sócio',
+  socio_susep: 'Habilitação SUSEP de sócio',
+  comprovante_bancario: 'Comprovante bancário',
+  declaracao_simples: 'Declaração do Simples',
+  declaracao_isencoes: 'Declaração de isenções',
+  documentos_adicionais: 'Documentos adicionais',
+};
+
+function pareceCodigoTecnico(texto: string): boolean {
+  return /^[a-z0-9_.:-]+$/i.test(texto.trim());
+}
+
+/** Traduz os códigos de `faltas` (regra 3 da spec 035) para português simples, sem código técnico. */
+export function descreverFaltas(faltas: readonly string[]): string {
+  if (faltas.length === 0 || (faltas.length === 1 && faltas[0] === 'conferencia')) {
+    return 'Está completo. Confira e marque como pronto para envio.';
+  }
+  const itens: string[] = [];
+  for (const codigo of faltas) {
+    let texto: string;
+    if (codigo === 'aceite') {
+      texto = 'Aceite do termo da seguradora';
+    } else if (codigo === 'socios') {
+      texto = 'Cadastro dos sócios';
+    } else if (codigo === 'conferencia') {
+      texto = 'Está completo. Confira e marque como pronto para envio';
+    } else if (codigo.startsWith('documento:')) {
+      const tipo = codigo.slice('documento:'.length);
+      const nomeDoc =
+        NOME_DOCUMENTO_FALTA[tipo] ??
+        `Documento (${tipo.replaceAll('_', ' ').trim() || 'obrigatório'})`;
+      texto = nomeDoc;
+    } else if (pareceCodigoTecnico(codigo)) {
+      const limpo = codigo.replaceAll('_', ' ').trim();
+      texto = limpo ? limpo[0]!.toUpperCase() + limpo.slice(1) : 'Pendência para conferir no pedido';
+    } else {
+      texto = codigo;
+    }
+    if (!itens.includes(texto)) {
+      itens.push(texto);
+    }
+  }
+  if (itens.length === 1) return `${itens[0]}.`;
+  return `${itens.slice(0, -1).join(', ')} e ${itens[itens.length - 1]}.`;
+}
+
+/** Motivo da recusa em português; nunca exibe código técnico cru. */
 export function motivoFila(motivo: string, robo: NomeRobo, catalogo: Catalogo): string {
-  return MOTIVO_FILA[motivo] ?? (catalogo[`${robo}.${motivo}`] ?? catalogo[motivo])?.titulo ?? motivo;
+  const direto = MOTIVO_FILA[motivo];
+  if (direto) return direto;
+  const guia = catalogo[`${robo}.${motivo}`] ?? catalogo[motivo];
+  if (guia) return guia.titulo;
+  if (pareceCodigoTecnico(motivo)) {
+    return 'motivo ainda não catalogado; confira o pedido';
+  }
+  return motivo;
+}
+
+/** Orientação amigável do catálogo para um código de falha, sem expor código técnico. */
+export function orientacaoDoCodigo(
+  codigo: string | null | undefined,
+  robo: NomeRobo,
+  catalogo: Catalogo,
+  tituloFallback?: string | null,
+): { titulo: string; porque: string; oQueFazer: string } {
+  if (codigo) {
+    const guia = catalogo[`${robo}.${codigo}`] ?? catalogo[codigo];
+    if (guia) {
+      return {
+        titulo: guia.titulo,
+        porque: guia.o_que_aconteceu,
+        oQueFazer: guia.como_corrigir,
+      };
+    }
+    const conhecido = MOTIVO_FILA[codigo];
+    if (conhecido) {
+      return {
+        titulo: conhecido,
+        porque: `${conhecido}.`,
+        oQueFazer: 'Confira o pedido e tente novamente quando estiver pronto.',
+      };
+    }
+  }
+  const tituloLimpo =
+    tituloFallback && !pareceCodigoTecnico(tituloFallback)
+      ? tituloFallback
+      : 'Falha registrada pelo robô';
+  return {
+    titulo: tituloLimpo,
+    porque: `${tituloLimpo}.`,
+    oQueFazer: 'Confira os prints da rodada ou avise o suporte.',
+  };
 }
 
 /** Por que o pedido voltou a esperar; null se a última preparação dele não falhou. */
 export function falhaPreparo(item: ItemFila, robo: NomeRobo, catalogo: Catalogo): string | null {
-  // prévia pronta de quem espera só venceu ou ficou com dados antigos
-  if (item.situacao !== 'esperando' || !item.preparo_situacao || item.preparo_situacao === 'previa_pronta') return null;
+  if (item.situacao !== 'esperando' || !item.preparo_situacao || item.preparo_situacao === 'previa_pronta') {
+    return null;
+  }
   return item.preparo_motivo ? motivoFila(item.preparo_motivo, robo, catalogo) : 'o robô não registrou o motivo';
+}
+
+export function ehEtapasValidas(etapas: EtapasRobo | null | undefined): etapas is EtapasRobo {
+  return (
+    typeof etapas === 'object' &&
+    etapas !== null &&
+    Number.isFinite(etapas.falta_dado) &&
+    Number.isFinite(etapas.pronto) &&
+    Number.isFinite(etapas.previa) &&
+    Number.isFinite(etapas.esperando)
+  );
+}
+
+export function ehSeteDiasValido(seteDias: SeteDiasRobo | null | undefined): seteDias is SeteDiasRobo {
+  return (
+    typeof seteDias === 'object' &&
+    seteDias !== null &&
+    Number.isFinite(seteDias.preparados) &&
+    Number.isFinite(seteDias.enviados) &&
+    Number.isFinite(seteDias.falhas)
+  );
+}
+
+/** Formata a versão do robô exatamente como na regra 9 da spec 035. */
+export function formatarVersaoRobo(versao: VersaoRobo | null | undefined): {
+  texto: string;
+  tom: 'neutral' | 'warn';
+} {
+  if (
+    !versao ||
+    typeof versao.codigo !== 'string' ||
+    typeof versao.data !== 'string' ||
+    typeof versao.atual !== 'boolean'
+  ) {
+    return { texto: 'Versão não informada', tom: 'neutral' };
+  }
+  const codigo = versao.codigo.trim();
+  const dataMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(versao.data);
+  if (!codigo || !dataMatch) {
+    return { texto: 'Versão não informada', tom: 'neutral' };
+  }
+  if (!versao.atual) {
+    return { texto: 'Versão antiga: precisa reiniciar', tom: 'warn' };
+  }
+  return { texto: `Versão ${codigo}, de ${dataMatch[3]}/${dataMatch[2]}`, tom: 'neutral' };
 }
 
 export function ehRobo(robo: string): robo is NomeRobo {
@@ -68,21 +278,20 @@ export function contar(n: number, um: string, varios: string): string {
   return `${n} ${n === 1 ? um : varios}`;
 }
 
-export const textoEsperando = (n: number) => contar(n, 'pedido esperando', 'pedidos esperando');
-
 const FUSO = 'America/Sao_Paulo';
 const DIA = new Intl.DateTimeFormat('en-CA', { timeZone: FUSO, year: 'numeric', month: '2-digit', day: '2-digit' });
 const HORA = new Intl.DateTimeFormat('pt-BR', { timeZone: FUSO, hour: '2-digit', minute: '2-digit' });
 const DIA_MES = new Intl.DateTimeFormat('pt-BR', { timeZone: FUSO, day: '2-digit', month: '2-digit' });
 
 /** AAAA-MM-DD em São Paulo. */
-export function diaEmSaoPaulo(quando = new Date()): string {
-  return DIA.format(quando);
+export function diaEmSaoPaulo(quandoData = new Date()): string {
+  return DIA.format(quandoData);
 }
 
 /** "Hoje, 11:06", "Ontem, 06:00", "Amanhã, 07:30" ou "13/12, 06:00". */
 export function quando(iso: string, agora = new Date()): string {
   const data = new Date(iso);
+  if (Number.isNaN(data.getTime())) return 'Sem registro de data';
   const diferenca = Math.round(
     (Date.parse(diaEmSaoPaulo(data)) - Date.parse(diaEmSaoPaulo(agora))) / 86_400_000,
   );
@@ -91,7 +300,9 @@ export function quando(iso: string, agora = new Date()): string {
 }
 
 export function haQuanto(iso: string, agora = Date.now()): string {
-  const min = Math.max(0, Math.round((agora - new Date(iso).getTime()) / 60000));
+  const instante = new Date(iso).getTime();
+  if (Number.isNaN(instante)) return 'sem horário';
+  const min = Math.max(0, Math.round((agora - instante) / 60000));
   if (min < 1) return 'há menos de 1 min';
   if (min < 60) return `há ${min} min`;
   if (min < 1440) return `há ${Math.floor(min / 60)} h`;
@@ -111,16 +322,11 @@ export function formatarDuracao(segundos: number): string {
 }
 
 export function proximaVez(cartao: Cartao): string {
-  if (cartao.estado === 'parado') return 'Quando voltar';
-  return cartao.proxima_execucao ? quando(cartao.proxima_execucao) : 'Sem horário marcado';
+  if (cartao.estado === 'parado') return 'Quando voltar ao ar';
+  return cartao.proxima_execucao ? quando(cartao.proxima_execucao) : 'Automática sem horário fixo';
 }
 
-export function textoSequencia(dias: number | null | undefined): string {
-  if (dias === null || dias === undefined) return 'Sem histórico';
-  return dias === 0 ? 'Falhou há pouco' : contar(dias, 'dia', 'dias');
-}
-
-/** Os robôs gravam resumos curtos e técnicos ("prévia: 1 par, previa_pronta"); aqui viram frase. */
+/** Os robôs gravam resumos curtos e técnicos; aqui viram frase simples. */
 export function fraseRodada({ resumo, resultado }: Pick<Rodada, 'resumo' | 'resultado'>): string {
   const ok = resultado === 'ok';
   if (/^prévia: 1 par\b/.test(resumo)) {
@@ -137,25 +343,114 @@ export function fraseRodada({ resumo, resultado }: Pick<Rodada, 'resumo' | 'resu
   const teste = /^canário: (\d+) de (\d+) ok/.exec(resumo);
   if (teste) return ok ? 'O site abriu e continua igual.' : 'O site não passou no teste.';
   if (/^backup diário:/.test(resumo)) return ok ? 'Guardou a cópia do dia.' : 'Não terminou a cópia do dia.';
+  if (pareceCodigoTecnico(resumo)) {
+    return ok ? 'Rodada concluída.' : 'A rodada terminou com falha.';
+  }
   return resumo;
 }
 
-export function resolverMotivo(rodada: Rodada, motivos: Motivos): MotivoInfo | null {
+export function resolverMotivo(rodada: Rodada, motivos: Motivos, catalogo: Catalogo = {}): MotivoInfo | null {
   if (rodada.motivo) {
     const info = rodada.motivo_info ?? motivos[rodada.motivo];
     if (info) return info;
+    const guia = catalogo[`${rodada.robo}.${rodada.motivo}`] ?? catalogo[rodada.motivo];
+    if (guia) {
+      return {
+        titulo: guia.titulo,
+        explicacao: guia.o_que_aconteceu,
+        acao: guia.como_corrigir,
+      };
+    }
     return {
-      titulo: rodada.motivo,
-      explicacao: 'Sem explicação cadastrada.',
-      acao: 'Consulte os prints da rodada e os erros recentes.',
+      titulo: 'Motivo ainda não catalogado',
+      explicacao: 'O robô registrou uma falha ainda sem explicação simples cadastrada.',
+      acao: 'Consulte os prints da rodada e as falhas de 30 dias.',
     };
   }
   if (rodada.resultado !== 'ok') {
     return {
       titulo: rodada.resultado === 'parcial' ? 'A rodada terminou com ressalva.' : 'A rodada falhou.',
       explicacao: 'O robô não registrou o motivo.',
-      acao: 'Consulte os prints da rodada e os erros recentes.',
+      acao: 'Consulte os prints da rodada e as falhas de 30 dias.',
     };
   }
   return null;
+}
+
+const SELETOR_FOCAVEL = [
+  'a[href]',
+  'button:not([disabled])',
+  'input:not([disabled])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(', ');
+
+/** Garante foco inicial dentro do <dialog>, armadilha de Tab e fechamento por Esc (inclusive no jsdom). */
+export function useFocoDialogo(
+  conteudoRef: RefObject<HTMLElement | null>,
+  onClose: () => void,
+  bloqueado = false,
+) {
+  const onCloseRef = useRef(onClose);
+  const bloqueadoRef = useRef(bloqueado);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+    bloqueadoRef.current = bloqueado;
+  });
+
+  useEffect(() => {
+    const dialog = conteudoRef.current?.closest('dialog');
+    if (!dialog) return;
+
+    let cancelado = false;
+    queueMicrotask(() => {
+      if (cancelado || !dialog.isConnected) return;
+      if (!dialog.contains(document.activeElement)) {
+        const primeiro =
+          dialog.querySelector<HTMLElement>(`.crm-dialog-body ${SELETOR_FOCAVEL}`) ??
+          dialog.querySelector<HTMLElement>(SELETOR_FOCAVEL);
+        primeiro?.focus();
+      }
+    });
+
+    const ehDialogoDoTopo = () => {
+      const abertos = Array.from(document.querySelectorAll('dialog[open]'));
+      return abertos.length === 0 || abertos[abertos.length - 1] === dialog;
+    };
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!ehDialogoDoTopo()) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!bloqueadoRef.current) onCloseRef.current();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const focaveis = Array.from(dialog.querySelectorAll<HTMLElement>(SELETOR_FOCAVEL));
+      if (focaveis.length === 0) {
+        event.preventDefault();
+        return;
+      }
+      const primeiro = focaveis[0]!;
+      const ultimo = focaveis[focaveis.length - 1]!;
+      const ativo = document.activeElement;
+      if (event.shiftKey) {
+        if (ativo === primeiro || !dialog.contains(ativo)) {
+          event.preventDefault();
+          ultimo.focus();
+        }
+      } else if (ativo === ultimo || !dialog.contains(ativo)) {
+        event.preventDefault();
+        primeiro.focus();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      cancelado = true;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [conteudoRef]);
 }

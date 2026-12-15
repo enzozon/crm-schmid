@@ -12,7 +12,7 @@ const CAPTCHA = {
 
 beforeEach(() => {
   api = new ApiDeTeste();
-  api.cartoes = [cartao('excelsior', { dias_sem_falha: 8 }), cartao('canario'), cartao('backup')];
+  api.cartoes = [cartao('excelsior'), cartao('canario'), cartao('backup')];
   api.rodadas.excelsior = [
     rodada({ id: 'r-3', resultado: 'erro', resumo: 'prévia: 1 par, erro', motivo: 'captcha', motivo_info: CAPTCHA, prints: 2 }),
     rodada({ id: 'r-2', terminada_em: iso(60), resultado: 'parcial', resumo: 'envio: 1 par, erro', prints: 1 }),

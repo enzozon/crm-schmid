@@ -1,33 +1,73 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, apiFetch } from '../../api/client';
-import type { components } from '../../api/schema';
 
-type Schemas = components['schemas'];
+export type NomeRobo =
+  | 'excelsior'
+  | 'canario'
+  | 'bradesco'
+  | 'backup'
+  | 'mapfre'
+  | 'suhai'
+  | 'bradesco_cadastro';
 
+export type EstadoRobo = 'no_ar' | 'parado' | 'sem_dados' | 'com_erro';
 export type ResultadoRodada = 'ok' | 'parcial' | 'erro';
+export type EtapaPedido = 'falta_dado' | 'pronto' | 'previa' | 'esperando';
+export type SituacaoFila = 'esperando' | 'na_fila' | 'rodando' | 'previa_pronta' | 'bloqueado';
+export type OrigemErro = 'canario' | 'execucao' | 'pedido' | 'coleta';
+export type TipoErro = 'tecnico' | 'dado' | 'bloqueio';
+
+export const ETAPAS_PEDIDO: readonly EtapaPedido[] = ['falta_dado', 'pronto', 'previa', 'esperando'];
+
+export interface EtapasRobo {
+  falta_dado: number;
+  pronto: number;
+  previa: number;
+  esperando: number;
+}
+
+export interface SeteDiasRobo {
+  preparados: number;
+  enviados: number;
+  falhas: number;
+}
+
+export interface VersaoRobo {
+  codigo: string;
+  data: string;
+  atual: boolean;
+}
+
+export interface UltimoErro {
+  codigo: string;
+  em: string;
+  resolvida: boolean;
+}
 
 export interface UltimaRodadaResumo {
   resultado: ResultadoRodada;
   terminada_em: string;
 }
 
-export type Cartao = Schemas['Cartao'] & {
-  dias_sem_falha?: number | null;
-  ultima_rodada?: UltimaRodadaResumo | null;
-  /** Pedidos esperando disparo (spec 034); 0 nas rotinas. */
-  esperando: number;
-  /** Por que o robô não pode ser disparado, em português. */
+export interface Cartao {
+  robo: NomeRobo;
+  estado: EstadoRobo;
+  ultimo_batimento: string | null;
+  ultima_execucao: string | null;
+  proxima_execucao: string | null;
+  taxa_7d: number | null;
+  taxa_30d: number | null;
+  ultimo_erro: UltimoErro | null;
   bloqueio: string | null;
-};
-
-export interface Semana {
-  inicio: string;
-  preparados: number;
-  esperando: number;
-  dias: { data: string; preparados: number }[];
+  acionavel: boolean;
+  pedido_pendente: boolean;
+  ultima_rodada?: UltimaRodadaResumo | null;
+  etapas: EtapasRobo | null;
+  sete_dias: SeteDiasRobo | null;
+  envio_real: boolean | null;
+  pausado_motivo: string | null;
+  versao: VersaoRobo | null;
 }
-
-export type SituacaoFila = 'esperando' | 'na_fila' | 'rodando' | 'previa_pronta' | 'bloqueado';
 
 export interface ItemFila {
   par_id: string;
@@ -35,8 +75,10 @@ export interface ItemFila {
   protocolo: string;
   corretora: string;
   desde: string;
-  situacao: SituacaoFila;
+  etapa: EtapaPedido;
+  situacao: SituacaoFila | null;
   motivo: string | null;
+  faltas: string[];
   /** Desfecho da última preparação do par; null se nunca foi preparado. */
   preparo_situacao: string | null;
   preparo_motivo: string | null;
@@ -52,13 +94,65 @@ export interface RespostaDisparo {
   ignorados: Recusado[];
 }
 
-export type ErroRobo = Schemas['ErroRobo'];
-export type DetalheErro = Schemas['DetalheErro'];
-export type Orientacao = Schemas['Orientacao'];
-export type SeletorProposto = Schemas['SeletorProposto'];
-export type NomeRobo = Cartao['robo'];
-export type TipoErro = ErroRobo['tipo'];
+export interface LinkCompletar {
+  link: string;
+  expira_em: string;
+}
+
+export interface Orientacao {
+  robo: NomeRobo;
+  tipo: TipoErro;
+  titulo: string;
+  o_que_aconteceu: string;
+  como_corrigir: string;
+}
+
 export type Catalogo = Record<string, Orientacao>;
+
+export interface ErroRobo {
+  codigo: string;
+  em: string;
+  origem: OrigemErro;
+  id: string;
+  robo: NomeRobo;
+  tipo: TipoErro;
+  titulo: string;
+  par_id: string | null;
+  resolvida: boolean;
+  pedido_id: string | null;
+  protocolo: string | null;
+  corretora: string | null;
+}
+
+export interface PaginaErros {
+  itens: ErroRobo[];
+  proximo: string | null;
+}
+
+export interface DiagnosticoIA {
+  causa: string;
+  explicacao_pt: string;
+  seletor_sugerido?: string | null;
+  confianca: number;
+}
+
+export interface DetalheErro extends ErroRobo {
+  o_que_aconteceu: string;
+  como_corrigir: string;
+  tentativas: number | null;
+  seletores_falhos: string[] | null;
+  passo?: string | null;
+  diagnostico?: DiagnosticoIA | null;
+}
+
+export interface SeletorProposto {
+  execucao_id: string;
+  em: string;
+  passo?: string | null;
+  seletor_sugerido: string;
+  confianca: number;
+  explicacao_pt: string;
+}
 
 export interface MotivoInfo {
   titulo: string;
@@ -93,12 +187,17 @@ export interface FiltrosErros {
   robo?: NomeRobo;
   tipo?: TipoErro;
   dias: 7 | 30;
+  todos?: boolean;
   cursor?: string;
 }
 
 export async function listarRobos(signal?: AbortSignal): Promise<Cartao[]> {
   const response = await apiFetch('/robos', { signal });
-  return (await response.json()) as Cartao[];
+  const data = (await response.json()) as unknown;
+  if (!Array.isArray(data)) {
+    throw new Error('Resposta inválida em /robos');
+  }
+  return data as Cartao[];
 }
 
 function ehRodadaValida(item: unknown): item is Rodada {
@@ -114,7 +213,10 @@ function ehRodadaValida(item: unknown): item is Rodada {
 export async function listarRodadas(robo: string, signal?: AbortSignal): Promise<Rodada[]> {
   const response = await apiFetch(`/robos/${encodeURIComponent(robo)}/rodadas`, { signal });
   const data = (await response.json()) as unknown;
-  return Array.isArray(data) ? data.filter(ehRodadaValida) : [];
+  if (!Array.isArray(data)) {
+    throw new Error('Resposta inválida em /rodadas');
+  }
+  return data.filter(ehRodadaValida);
 }
 
 export async function lerMotivos(signal?: AbortSignal): Promise<Motivos> {
@@ -135,13 +237,43 @@ export async function lerPrintRodada(
   return response.blob();
 }
 
-export async function listarErros(filtros: FiltrosErros, signal?: AbortSignal): Promise<Schemas['Erros']> {
+function ehErroRoboValido(item: unknown): item is ErroRobo {
+  if (typeof item !== 'object' || item === null) return false;
+  const e = item as Partial<ErroRobo>;
+  return (
+    typeof e.id === 'string' &&
+    typeof e.codigo === 'string' &&
+    typeof e.em === 'string' &&
+    typeof e.robo === 'string' &&
+    typeof e.resolvida === 'boolean'
+  );
+}
+
+export async function listarErros(filtros: FiltrosErros, signal?: AbortSignal): Promise<PaginaErros> {
   const params = new URLSearchParams({ dias: String(filtros.dias) });
   if (filtros.robo) params.set('robo', filtros.robo);
   if (filtros.tipo) params.set('tipo', filtros.tipo);
+  if (filtros.todos) params.set('todos', 'true');
   if (filtros.cursor) params.set('cursor', filtros.cursor);
   const response = await apiFetch(`/robos/erros?${params}`, { signal });
-  return (await response.json()) as Schemas['Erros'];
+  const data = (await response.json()) as unknown;
+  if (
+    typeof data !== 'object' ||
+    data === null ||
+    !('itens' in data) ||
+    !Array.isArray((data as { itens: unknown }).itens)
+  ) {
+    throw new Error('Resposta inválida em /robos/erros');
+  }
+  const bruto = (data as { itens: unknown[]; proximo?: unknown }).itens;
+  if (bruto.some((item) => !ehErroRoboValido(item))) {
+    throw new Error('Itens de /robos/erros sem campos da spec 035');
+  }
+  const proximo = (data as { proximo?: unknown }).proximo;
+  return {
+    itens: bruto as ErroRobo[],
+    proximo: typeof proximo === 'string' ? proximo : null,
+  };
 }
 
 export async function lerDetalheErro(erro: Pick<ErroRobo, 'origem' | 'id'>, signal?: AbortSignal) {
@@ -163,24 +295,61 @@ export async function lerCatalogo(signal?: AbortSignal): Promise<Catalogo> {
   return (await response.json()) as Catalogo;
 }
 
-export async function lerSemana(signal?: AbortSignal): Promise<Semana> {
-  const response = await apiFetch('/robos/semana', { signal });
-  return (await response.json()) as Semana;
+function ehItemFilaValido(item: unknown): item is ItemFila {
+  if (typeof item !== 'object' || item === null) return false;
+  const i = item as Partial<ItemFila>;
+  return (
+    typeof i.par_id === 'string' &&
+    typeof i.pedido_id === 'string' &&
+    typeof i.protocolo === 'string' &&
+    typeof i.corretora === 'string' &&
+    typeof i.desde === 'string' &&
+    typeof i.etapa === 'string' &&
+    (ETAPAS_PEDIDO as readonly string[]).includes(i.etapa) &&
+    Array.isArray(i.faltas)
+  );
 }
 
 export async function listarFila(robo: NomeRobo, signal?: AbortSignal): Promise<ItemFila[]> {
-  const response = await apiFetch(`/robos/${robo}/fila`, { signal });
-  return (await response.json()) as ItemFila[];
+  const response = await apiFetch(`/robos/${encodeURIComponent(robo)}/fila`, { signal });
+  const data = (await response.json()) as unknown;
+  if (!Array.isArray(data) || data.some((item) => !ehItemFilaValido(item))) {
+    throw new Error('Resposta inválida em /fila');
+  }
+  return data;
 }
 
-/** Só prepara a prévia: o envio à seguradora continua pedindo a aprovação do gestor. */
-export async function dispararRobo(robo: NomeRobo): Promise<RespostaDisparo> {
-  const response = await apiFetch(`/robos/${robo}/disparar`, { method: 'POST' });
+/** Só prepara a prévia: nada é enviado à seguradora. Rotinas continuam sem corpo. */
+export async function dispararRobo(
+  robo: NomeRobo,
+  parIds?: readonly string[],
+): Promise<RespostaDisparo> {
+  const ehSeguradora = SEGURADORAS.includes(robo);
+  const response = await apiFetch(`/robos/${encodeURIComponent(robo)}/disparar`, {
+    method: 'POST',
+    body: ehSeguradora ? { par_ids: [...(parIds ?? [])] } : undefined,
+  });
   return (await response.json()) as RespostaDisparo;
 }
 
+/** Pausa (motivo 3..200) ou volta a ligar (null) um robô de seguradora; apenas gestor. */
+export async function pausarRobo(robo: NomeRobo, motivo: string | null): Promise<void> {
+  await apiFetch(`/robos/${encodeURIComponent(robo)}/pausa`, {
+    method: 'PUT',
+    body: { motivo },
+  });
+}
+
+/** Gera novo link de completar (invalida o anterior); nunca gravar em storage ou log. */
+export async function gerarLinkPedido(pedidoId: string): Promise<LinkCompletar> {
+  const response = await apiFetch(`/cadastros/pedidos/${encodeURIComponent(pedidoId)}/link`, {
+    method: 'POST',
+  });
+  return (await response.json()) as LinkCompletar;
+}
+
 export interface LeituraRobo {
-  /** null: nunca foi lida com sucesso. */
+  /** null: falhou ao carregar ou ainda sem resposta válida. */
   fila: ItemFila[] | null;
   rodadas: Rodada[] | null;
   /** Início da última leitura boa do estado e da fila; diz se ela já enxerga um disparo. */
@@ -192,7 +361,7 @@ export interface Visao {
   robos: Partial<Record<NomeRobo, LeituraRobo>>;
 }
 
-/** Estado, fila e rodadas dos robôs. A parte que falha mantém a leitura anterior e não derruba as outras. */
+/** Estado, fila e rodadas dos robôs. A parte que falha não derruba as outras. */
 export async function lerVisao(
   robos: readonly NomeRobo[],
   signal: AbortSignal,
@@ -231,7 +400,7 @@ export async function lerVisao(
   return visao;
 }
 
-/** Lê agora, a cada `intervaloMs` e quando `recarga` muda. Falha mantém o último dado. `ler` precisa ser estável. */
+/** Lê agora, a cada `intervaloMs` e quando `recarga` muda. Falha mantém o último dado. */
 export function useConsulta<T>(
   ler: (signal: AbortSignal, anterior: T | null) => Promise<T>,
   {
@@ -276,7 +445,7 @@ export function useConsulta<T>(
 let catalogoEmMemoria: Promise<Catalogo> | null = null;
 let motivosEmMemoria: Promise<Motivos> | null = null;
 
-/** Catálogo de códigos, lido uma vez por sessão; falha vira catálogo vazio (a tela mostra o código cru). */
+/** Catálogo de códigos, lido uma vez por sessão; falha vira catálogo vazio. */
 export function useCatalogo(): Catalogo {
   const [catalogo, setCatalogo] = useState<Catalogo>({});
   useEffect(() => {
