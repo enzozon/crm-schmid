@@ -10,3 +10,11 @@ Levantado em 2026-12-02 (sem dados reais neste documento).
 - "Dados cadastrais" mostra o CNPJ de um corretor (o campo rotulado "CPF" guarda o CNPJ), mas só trocando o contexto para cada corretor. **Não usado** na coleta em massa.
 - Coleta 2026-12-02: 198 linhas.
 - Arquivo em `dados-reais/portais/zurich_<data>.csv` (nunca commitado). Depois: `python -m app.cli base-corretores cruzar zurich <arquivo> --tenant <id>` (resolvedor de nomes ligado por padrão; `--sem-resolver` desliga).
+
+## Coleta pelo CRM
+
+Com a lista da assessoria aberta na primeira página do Chrome dedicado, rode
+`crm listas zurich --tenant <nome-ou-uuid> [--dry-run]`. A coleta usa 50 itens por página e
+confere o paginador, o tamanho das páginas intermediárias e a unicidade dos códigos.
+O CSV da coleta tem `codigo;nome;cnpj;status_no_portal`. A última página pode ter de 1 a 50
+registros, conforme a paginação do portal.

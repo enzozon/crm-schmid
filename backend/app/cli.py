@@ -63,6 +63,7 @@ from sqlalchemy.orm import Session
 from app.auth.seguranca import EMAIL_PADRAO, canonizar_email, email_historico, gerar_hash_senha
 from app.base_corretores import relatorios
 from app.base_corretores.adapters import ADAPTERS, FONTES, PARCIAIS
+from app.base_corretores.adapters._portal_csv import ler_coletado
 from app.base_corretores.cruzamento import cruzar
 from app.base_corretores.exportar_prototipo import exportar
 from app.base_corretores.importador import importar as importar_planilha
@@ -72,7 +73,7 @@ from app.base_corretores.regras import aplicar_regras, fechar_ausentes
 from app.base_corretores.resolver_nome import buscar_susep_nome, resolver_registros
 from app.base_corretores.revisao import aplicar_revisao_xlsx, gerar_revisao_xlsx
 from app.base_corretores.susep import corrigir_susep_uuid, cruzar_susep
-from app.cadastros import drive_legados
+from app.cadastros import drive_legados, listas
 from app.cadastros.conciliar_base import conciliar_base
 from app.cadastros.importador import importar_historico
 from app.cadastros.vistoria import vistoria_cli
@@ -1004,10 +1005,14 @@ def cruzar_cli(
     saida: Path | None,
     resolver: bool = True,
     data_lista: date | None = None,
+    *,
+    coleta_portal: bool = False,
 ) -> int:
-    """Cruza a lista da seguradora (spec 011, regras 10–12) numa transação e grava o xlsx;
-    imprime só a data da lista (a do arquivo, ou --data-lista) e o Counter (nada de dado de
-    corretor). A data sai antes de gravar."""
+    """Cruza a lista numa transação e imprime as contagens (spec 011, regras 10–12).
+
+    O comando avulso também imprime, antes de gravar, a data da lista (a do arquivo, ou
+    --data-lista) e gera o relatório XLSX.
+    """
     url = get_settings().migration_database_url
     if not url:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
@@ -1017,7 +1022,10 @@ def cruzar_cli(
         print("--data-lista não pode ser futura.", file=sys.stderr)
         return 2
     try:
-        registros = ADAPTERS[seguradora](arquivo)
+        if coleta_portal:
+            registros = ler_coletado(arquivo, sem_status=seguradora in {"justos", "zurich"})
+        else:
+            registros = ADAPTERS[seguradora](arquivo)
         lista_em = (
             # fim do dia: verificação da mesma data não é mais nova que a lista
             min(datetime.combine(data_lista, time(23, 59, 59), UTC), agora)
@@ -1030,7 +1038,8 @@ def cruzar_cli(
     except OSError:
         print("Não foi possível ler o arquivo.", file=sys.stderr)
         return 2
-    print(f"data da lista: {lista_em:%Y-%m-%d %H:%M} UTC")
+    if not coleta_portal:
+        print(f"data da lista: {lista_em:%Y-%m-%d %H:%M} UTC")
     parcial = parcial or seguradora in PARCIAIS
     extras: dict[str, dict[str, Any]] = {}
     saida = saida or RELATORIOS / f"cruzamento_{seguradora}_{date.today()}.xlsx"
@@ -1086,9 +1095,16 @@ def cruzar_cli(
                 extras,
                 lista_em,
             )
-            relatorios.gerar_cruzamento_xlsx(
-                conn, tenant, seguradora, saida, resultado, {r.codigo for r in registros}, parcial
-            )
+            if not coleta_portal:
+                relatorios.gerar_cruzamento_xlsx(
+                    conn,
+                    tenant,
+                    seguradora,
+                    saida,
+                    resultado,
+                    {r.codigo for r in registros},
+                    parcial,
+                )
     except DBAPIError:
         print("Falha de banco no cruzamento; nada foi gravado.", file=sys.stderr)
         return 1
@@ -1485,6 +1501,11 @@ def main(argv: list[str] | None = None) -> int:
     baixar_legados.add_argument("--navegador", action="store_true", help="usa a sessão do Chrome")
     baixar_legados.add_argument("--limite", type=int, default=100)
     baixar_legados.add_argument("--pausa", type=float, default=1, help="segundos entre arquivos")
+    listas_parser = comandos.add_parser("listas", help="coleta e cruza listas dos portais")
+    listas_parser.add_argument("seguradora", choices=listas.LEITORES)
+    listas_parser.add_argument("--tenant", required=True)
+    listas_parser.add_argument("--dry-run", action="store_true")
+
     vistoria = comandos.add_parser("vistoria", help="confere cadastros pendentes no portal")
     vistoria.add_argument("seguradora", choices=("youse",))
     vistoria.add_argument("--tenant", required=True)
@@ -1553,6 +1574,16 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             engine.dispose()
         return 0
+    if args.comando == "listas":
+        return listas.listas_cli(
+            get_settings().migration_database_url,
+            args.seguradora,
+            args.tenant,
+            args.dry_run,
+            lambda seg, arq, tenant: cruzar_cli(
+                seg, arq, tenant, parcial=False, saida=None, coleta_portal=True
+            ),
+        )
     if args.comando == "vistoria":
         if (
             (args.limite is not None and args.limite < 1)

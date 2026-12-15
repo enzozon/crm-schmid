@@ -133,6 +133,7 @@ class TransporteFalso:
 
 
 TIMEOUT_S = 30.0
+RECENTES = 50
 _ERROS_IMAP = (OSError, imaplib.IMAP4.error)
 _LIST_IMAP = re.compile(rb'^\(([^)]*)\)\s+(?:"(?:[^"\\]|\\.)*"|NIL)\s+(.+)$', re.I)
 
@@ -244,7 +245,23 @@ class TransporteSmtp:
         uids = dados[0].split()
         if any(not uid.isdigit() for uid in uids):
             raise TransporteErro("transporte_fora")
+        if not uids:
+            return self._buscar_nos_cabecalhos(caixa, message_id)
         return [uid.decode("ascii") for uid in uids]
+
+    def _buscar_nos_cabecalhos(self, caixa: imaplib.IMAP4_SSL, message_id: str) -> list[str]:
+        """A GoDaddy responde OK e vazio ao SEARCH HEADER mesmo com a mensagem na pasta (#342)."""
+        dados = _ok_imap(caixa.uid("SEARCH", "UNDELETED"))
+        if not dados or not isinstance(dados[0], bytes):
+            raise TransporteErro("transporte_fora")
+        # shortcut: só as RECENTES últimas; aumentar se a caixa passar a ter mais tráfego
+        for uid in sorted(dados[0].decode("ascii").split(), key=int, reverse=True)[:RECENTES]:
+            partes = _ok_imap(caixa.uid("FETCH", uid, "(BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])"))
+            cabecalho = next((p[1] for p in partes if isinstance(p, tuple)), b"")
+            # str(): com byte fora do ASCII o valor vem como Header
+            if str(message_from_bytes(cabecalho)["Message-ID"] or "").strip() == message_id:
+                return [uid]
+        return []
 
     def buscar_enviado(self, message_id: str) -> bool | None:
         try:

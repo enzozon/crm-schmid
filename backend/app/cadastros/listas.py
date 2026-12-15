@@ -1,0 +1,419 @@
+"""Coleta somente leitura dos portais já autenticados no Chrome dedicado."""
+
+import csv
+import hashlib
+import os
+import re
+import sys
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from fcntl import LOCK_EX, flock
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from urllib.parse import urlsplit
+from uuid import UUID
+
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import Page, sync_playwright
+from sqlalchemy import create_engine
+from sqlalchemy.exc import SQLAlchemyError
+
+from app.base_corretores.adapters._portal_csv import ler_coletado
+from app.base_corretores.normalizacao import normalizar_documento
+from app.cadastros.vistoria import FalhaVistoria, _tenant
+from app.db import sqlalchemy_url
+
+_CDP = "http://127.0.0.1:9224"
+_PASTA = Path.home() / ".local/state/crm/listas"
+_CAB = ("codigo", "nome", "cnpj", "status_no_portal")
+_ARQUIVO = re.compile(r"(ezze|zurich|suhai|justos)_[\w-]+\.csv")
+_HOSTS = {
+    "zurich": "zurich.com.br",
+    "ezze": "portal.ezzeseguros.com.br",
+    "suhai": "suhaiseguradoracotacao.com.br",
+    "justos": "assessorias.justos.com.br",
+}
+Linha = tuple[str, str, str, str]
+Coleta = tuple[list[Linha], int]
+
+
+class FalhaLista(RuntimeError):
+    pass
+
+
+def _sessao(pagina: Page) -> None:
+    captcha = pagina.locator(
+        'iframe[title*="challenge" i]:visible, iframe[src*="/bframe"]:visible,'
+        ' input[name*="captcha" i]:visible'
+    )
+    if captcha.count():
+        raise FalhaLista("captcha_no_portal")
+    url = urlsplit(pagina.url)
+    rota = re.split(r"[^a-z-]+", f"{url.path}/{url.fragment}".lower())
+    if {"login", "signin", "sign-in", "entrar", "authorize", "auth"}.intersection(rota) or (
+        pagina.locator('input[type="password"]:visible').count()
+    ):
+        raise FalhaLista("navegador_sem_login")
+
+
+def _linha(codigo: object, nome: str, documento: object, status: str) -> Linha:
+    doc = normalizar_documento(documento)
+    codigo = str(codigo or "").strip()
+    if doc.tipo == "pf" and doc.digitos:
+        codigo = "pf-" + hashlib.sha256(doc.digitos.encode()).hexdigest()[:12]
+    if not codigo or not nome.strip():
+        raise FalhaLista("registro_invalido")
+    if doc.motivo in {"invalido", "ambiguo"}:
+        raise FalhaLista("documento_invalido")
+    return codigo, nome.strip(), (doc.digitos or "") if doc.tipo == "pj" else "", status
+
+
+def _total_texto(pagina: Page, padrao: re.Pattern[str]) -> int:
+    texto = pagina.get_by_text(padrao).first.inner_text()
+    achou = padrao.search(texto)
+    if achou is None:
+        raise FalhaLista("total_indisponivel")
+    return int(re.sub(r"\D", "", next(g for g in achou.groups() if g is not None)))
+
+
+def ler_zurich(pagina: Page) -> Coleta:
+    _sessao(pagina)
+    seletor = "table.results-table.table-sorter tbody tr"
+    paginador = ".results-nav-pages"
+    tamanho = pagina.locator("select[name=perpage], select:has(option:text-is('50'))").last
+    tamanho.select_option("50")
+    linhas: list[Linha] = []
+    padrao = re.compile(r"(\d+)\s+de\s+(\d+)", re.I)
+
+    def posicao() -> tuple[int, int]:
+        achou = padrao.search(pagina.locator(paginador).inner_text())
+        if achou is None:
+            raise FalhaLista("total_indisponivel")
+        return int(achou[1]), int(achou[2])
+
+    pagina.wait_for_function(
+        r"sel => /\b1\s+de\s+\d+/i.test(document.querySelector(sel)?.innerText ?? '')",
+        arg=paginador,
+    )
+    _, paginas = posicao()
+    if not 1 <= paginas <= 1000:
+        raise FalhaLista("total_indisponivel")
+    for numero in range(1, paginas + 1):
+        _sessao(pagina)
+        if posicao() != (numero, paginas):
+            raise FalhaLista("paginacao_incompleta")
+        dados = pagina.locator(seletor).evaluate_all(
+            "rows => rows.map(r => [r.cells[1]?.innerText, r.cells[2]?.innerText])"
+        )
+        if not 1 <= len(dados) <= 50 or (numero < paginas and len(dados) != 50):
+            raise FalhaLista("paginacao_incompleta")
+        linhas.extend(_linha(codigo, nome or "", None, "") for codigo, nome in dados)
+        if numero < paginas:
+            pagina.locator("a.results-nav-pages__btn--next").click()
+            pagina.wait_for_function(
+                r"([sel, n]) => Number((document.querySelector(sel)?.innerText ?? '')"
+                r".match(/(\d+)\s+de\s+\d+/i)?.[1]) === n",
+                arg=[paginador, numero + 1],
+            )
+    return linhas, len({linha[0] for linha in linhas})
+
+
+def ler_ezze(pagina: Page) -> Coleta:
+    _sessao(pagina)
+    if urlsplit(pagina.url).fragment != "/home":
+        pagina.evaluate("location.hash='#/home'")
+        pagina.wait_for_function("location.hash === '#/home'")
+        pagina.get_by_text("Nome corretor(a)", exact=True).first.wait_for(state="hidden")
+        _sessao(pagina)
+    with pagina.expect_response(
+        lambda r: (
+            urlsplit(r.url).hostname == "bus.ezzeseguros.com.br"
+            and urlsplit(r.url).path.endswith("/obter-corretores-assessoria")
+            and r.request.method != "OPTIONS"
+        ),
+        timeout=30000,
+    ) as evento:
+        pagina.evaluate("location.hash='#/apolices'")
+    resposta = evento.value
+    _sessao(pagina)
+    if resposta.status in (401, 403):
+        raise FalhaLista("navegador_sem_login")
+    if not resposta.ok:
+        raise FalhaLista("erro_portal")
+    itens = resposta.json()["objetoRetorno"]["ConsultaCorretoresAssessoria"]
+    if not isinstance(itens, list):
+        raise FalhaLista("total_indisponivel")
+    linhas = []
+    for item in itens:
+        ativo = str(item["Ativo"]).lower()
+        if ativo not in {"true", "false"}:
+            raise FalhaLista("registro_invalido")
+        linhas.append(
+            _linha(
+                item["CodigoPessoa"],
+                item["NomePessoa"],
+                item["NumeroCpfCnpj"],
+                "Ativo" if ativo == "true" else "Inativo",
+            )
+        )
+    return linhas, len(itens)
+
+
+_SUHAI_LISTAR = """async () => {
+    const el = document.querySelector('[ng-app],[data-ng-app]') || document.documentElement;
+    const inj = angular.element(el).injector() || angular.element(document.body).injector();
+    const http = inj.get('$http');
+    const linhas = [];
+    let juridicas = 0;
+    for (const tipo of ['J', 'F']) {
+        const ids = new Set();
+        for (let pagina = 1; pagina <= 100; pagina++) {
+            let dados;
+            try {
+                dados = (await http.post('api/corretor/getAll', {
+                    RowsPage: 100, PageNumber: pagina, cd_TipoPessoa: tipo
+                })).data;
+            } catch (erro) {
+                return {erro: erro.status === 401 || erro.status === 403
+                    ? 'navegador_sem_login' : 'erro_portal'};
+            }
+            let itens = dados;
+            for (const chave of ['data', 'Data', 'result', 'Result', 'lista', 'Items', 'items']) {
+                if (itens && !Array.isArray(itens) && itens[chave]) itens = itens[chave];
+            }
+            if (!Array.isArray(itens)) {
+                itens = Object.values(dados || {}).find(Array.isArray);
+            }
+            if (!itens) return {erro: 'resposta_invalida'};
+            let novos = 0;
+            for (const c of itens) {
+                if (ids.has(c.id_Corretor)) continue;
+                ids.add(c.id_Corretor);
+                novos++;
+                linhas.push([c.id_Corretor, c.ds_NomeRazaoSocial, c.cd_Cnpj || c.cd_Cpf,
+                    c.ds_StatusCorretor || c.ds_Status || c.id_StatusCorretor
+                        || c.cd_Status || '']);
+            }
+            if (!novos) break;
+            if (pagina === 100) return {erro: 'paginacao_incompleta'};
+        }
+        if (tipo === 'J') juridicas = linhas.length;
+    }
+    return {linhas, juridicas};
+}"""
+
+
+def ler_suhai(pagina: Page) -> Coleta:
+    _sessao(pagina)
+    total = _total_texto(pagina, re.compile(r"Total de Registros:\s*([\d.]+)", re.I))
+    dados = pagina.evaluate(_SUHAI_LISTAR)
+    _sessao(pagina)
+    if "erro" in dados:
+        raise FalhaLista(dados["erro"])
+    linhas = [
+        _linha(codigo, nome, doc, "Ativo" if str(status) == "1" else str(status))
+        for codigo, nome, doc, status in dados["linhas"]
+    ]
+    # a tela abre filtrada em pessoa jurídica: o total dela não conta as físicas
+    if total not in (dados["juridicas"], len(linhas)):
+        raise FalhaLista("total_incompleto")
+    return linhas, len(linhas)
+
+
+_JUSTOS_TABELA = r"""() => {
+    for (const tabela of document.querySelectorAll('table, [role="table"], [role="grid"]')) {
+        const cab = [...tabela.querySelectorAll('thead th, [role="columnheader"]')];
+        const col = rotulo => cab.findIndex(c => rotulo.test(c.innerText.trim()));
+        const nome = col(/^nome(?: da corretora)?$/i);
+        const doc = col(/^(?:cnpj\s*\/\s*cpf|cpf\s*\/\s*cnpj|cnpj)$/i);
+        const susep = col(/^susep$/i);
+        if (nome < 0 || doc < 0) continue;
+        const resultado = [];
+        for (const linha of tabela.querySelectorAll('tbody tr, [role="row"]')) {
+            const cel = linha.querySelectorAll('td, [role="cell"], [role="gridcell"]');
+            if (!cel.length) continue;
+            resultado.push([cel[nome]?.innerText, cel[doc]?.innerText, cel[susep]?.innerText]);
+        }
+        return resultado;
+    }
+    return null;
+}"""
+
+
+def ler_justos(pagina: Page) -> Coleta:
+    _sessao(pagina)
+    total = _total_texto(
+        pagina,
+        re.compile(
+            r"(?:\b\d+\s*[–-]\s*\d+\s+de|\btotal(?: de corretor(?:es|as))?:?)\s*([\d.]+)"
+            r"|([\d.]+)\s+corretor(?:es|as)\b",
+            re.I,
+        ),
+    )
+    linhas: list[Linha] = []
+    paginas_vistas: set[tuple[tuple[str | None, ...], ...]] = set()
+    while len(linhas) < total:
+        _sessao(pagina)
+        dados = pagina.evaluate(_JUSTOS_TABELA)
+        assinatura = tuple(tuple(linha) for linha in dados or ())
+        if not assinatura or assinatura in paginas_vistas:
+            raise FalhaLista("paginacao_incompleta")
+        paginas_vistas.add(assinatura)
+        for nome, doc, susep in dados:
+            codigo = re.sub(r"\D", "", susep or doc or "")
+            linhas.append(_linha(codigo, nome or "", doc, ""))
+        if len(linhas) < total:
+            pagina.get_by_role("button", name=re.compile(r"próxim[ao]|next", re.I)).click()
+            pagina.wait_for_function(
+                f"""anterior => {{
+                    const atual = ({_JUSTOS_TABELA})();
+                    return atual?.length && JSON.stringify(atual) !== JSON.stringify(anterior);
+                }}""",
+                arg=dados,
+            )
+    return linhas, total
+
+
+LEITORES: dict[str, Callable[[Page], Coleta]] = {
+    "zurich": ler_zurich,
+    "ezze": ler_ezze,
+    "suhai": ler_suhai,
+    "justos": ler_justos,
+}
+
+
+def coletar(seguradora: str) -> Coleta:
+    host = _HOSTS[seguradora]
+    with sync_playwright() as pw:
+        try:
+            browser = pw.chromium.connect_over_cdp(_CDP, timeout=15000)
+        except PlaywrightError:
+            raise FalhaLista("navegador_indisponivel") from None
+        for contexto in browser.contexts:
+            for pagina in contexto.pages:
+                url = urlsplit(pagina.url)
+                dominio = url.hostname or ""
+                if url.scheme == "https" and (dominio == host or dominio.endswith(f".{host}")):
+                    pagina.set_default_timeout(15000)
+                    try:
+                        return LEITORES[seguradora](pagina)
+                    except PlaywrightError:
+                        _sessao(pagina)
+                        raise FalhaLista("tela_inesperada_ou_incompleta") from None
+    raise FalhaLista("navegador_sem_login")
+
+
+def _arquivos(pasta: Path, agora: datetime, *, expurgar: bool) -> list[Path]:
+    corte = (agora - timedelta(days=30)).timestamp()
+    recentes = []
+    for arquivo in pasta.glob("*.csv"):
+        if not _ARQUIVO.fullmatch(arquivo.name) or arquivo.is_symlink() or not arquivo.is_file():
+            continue
+        if arquivo.stat().st_mtime < corte:
+            if expurgar:
+                arquivo.unlink()
+        else:
+            recentes.append(arquivo)
+    return recentes
+
+
+def processar(
+    seguradora: str,
+    tenant: UUID,
+    dry_run: bool,
+    cruzar_arquivo: Callable[[str, Path, UUID], int],
+    *,
+    pasta: Path = _PASTA,
+) -> int:
+    if not dry_run:
+        pasta.mkdir(parents=True, mode=0o700, exist_ok=True)
+    descritor = os.open(pasta, os.O_DIRECTORY | os.O_NOFOLLOW) if pasta.exists() else None
+    try:
+        if descritor is not None:
+            flock(descritor, LOCK_EX)
+            if not dry_run:
+                os.fchmod(descritor, 0o700)
+        agora = datetime.now(UTC)
+        arquivos = _arquivos(pasta, agora, expurgar=not dry_run)
+        prefixo = f"{seguradora}_{tenant}_"
+        marcador = pasta / f"{prefixo}total"
+        anteriores = [arq for arq in arquivos if arq.name.startswith(prefixo)]
+        anterior = 0
+        if anteriores:
+            ultimo = max(anteriores, key=lambda arq: arq.stat().st_mtime)
+            with ultimo.open(encoding="utf-8", newline="") as fonte:
+                anterior = sum(1 for _ in csv.reader(fonte, delimiter=";")) - 1
+        elif marcador.is_file():
+            anterior = int(marcador.read_text(encoding="ascii"))
+        linhas, esperado = coletar(seguradora)
+        print(f"coletadas={len(linhas)} esperadas={esperado} anteriores={anterior}")
+        if len(linhas) != esperado:
+            raise FalhaLista("total_incompleto")
+        if not linhas:
+            raise FalhaLista("lista_vazia")
+        if 5 * len(linhas) < 4 * anterior:
+            raise FalhaLista("total_abaixo_de_80_por_cento")
+        if dry_run:
+            return 0
+        destino = pasta / f"{prefixo}{agora:%Y%m%dT%H%M%S%f}.csv"
+        with NamedTemporaryFile(
+            mode="w", encoding="utf-8", newline="", dir=pasta, delete=False
+        ) as temporario:
+            rascunho = Path(temporario.name)
+            try:
+                escritor = csv.writer(temporario, delimiter=";")
+                escritor.writerow(_CAB)
+                escritor.writerows(linhas)
+                temporario.close()
+                ler_coletado(rascunho, sem_status=seguradora in {"zurich", "justos"})
+                rascunho.replace(destino)
+            finally:
+                rascunho.unlink(missing_ok=True)
+        # lista que não chegou a ser cruzada não pode virar a base dos 80% da próxima
+        codigo = 1
+        try:
+            codigo = cruzar_arquivo(seguradora, destino, tenant)
+        finally:
+            if codigo != 0:
+                destino.unlink(missing_ok=True)
+        if codigo != 0:
+            return codigo
+        with NamedTemporaryFile(mode="w", encoding="ascii", dir=pasta, delete=False) as total:
+            rascunho = Path(total.name)
+            try:
+                total.write(f"{len(linhas)}\n")
+                total.close()
+                rascunho.replace(marcador)
+            finally:
+                rascunho.unlink(missing_ok=True)
+        return 0
+    finally:
+        if descritor is not None:
+            os.close(descritor)
+
+
+def listas_cli(
+    url: str | None,
+    seguradora: str,
+    tenant: str,
+    dry_run: bool,
+    cruzar_arquivo: Callable[[str, Path, UUID], int],
+) -> int:
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    try:
+        engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+        try:
+            with engine.begin() as conn:
+                tenant_id = _tenant(conn, tenant)
+        finally:
+            engine.dispose()
+        return processar(seguradora, tenant_id, dry_run, cruzar_arquivo)
+    except (FalhaLista, FalhaVistoria) as erro:
+        print(str(erro), file=sys.stderr)
+    except SQLAlchemyError:
+        print("falha_banco", file=sys.stderr)
+    except (KeyError, ValueError, TypeError, AttributeError, OSError, csv.Error, PlaywrightError):
+        print("falha_na_coleta_ou_no_arquivo", file=sys.stderr)
+    return 1
