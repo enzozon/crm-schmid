@@ -350,3 +350,68 @@ def test_cep_reaproveita_consulta_do_portal(
         assert cliente.get("/cadastros/cep/99999999").status_code == 404
         assert cliente.get("/cadastros/cep/88888888").status_code == 503
         assert cliente.get("/cadastros/cep/123").status_code == 422
+
+
+def test_foco_multicalculo_e_producao(
+    cadastro: tuple[UUID, UUID], owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    rota = f"{BASE}/{cadastro[0]}"
+    perfil = {"foco": ["Auto", "Frota"], "multicalculo": ["Sim"], "producao_ano": 1234.5}
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["administrativo"])
+        ok = cliente.patch(rota, json=perfil)
+        assert ok.status_code == 200, ok.text
+        assert ok.json() == {"campos_alterados": ["foco", "multicalculo", "producao_ano"]}
+        linha = pedido_db(owner_engine, cadastro[0])
+        assert linha["foco"] == ["Auto", "Frota"]
+        assert linha["multicalculo"] == ["Sim"]
+        assert float(linha["producao_ano"]) == 1234.5
+        # igual: nada muda; ausente não mexe
+        assert cliente.patch(rota, json=perfil).json() == {"campos_alterados": []}
+        assert cliente.patch(rota, json={"numero": "9"}).json() == {"campos_alterados": ["numero"]}
+        assert pedido_db(owner_engine, cadastro[0])["foco"] == ["Auto", "Frota"]
+        # lista vazia e null apagam
+        apaga = cliente.patch(rota, json={"foco": [], "multicalculo": [], "producao_ano": None})
+        assert apaga.json() == {"campos_alterados": ["foco", "multicalculo", "producao_ano"]}
+    linha = pedido_db(owner_engine, cadastro[0])
+    assert (linha["foco"], linha["multicalculo"], linha["producao_ano"]) == ([], [], None)
+    registros = auditoria(owner_engine, cadastro[0])
+    assert all("Frota" not in str(r) and "1234" not in str(r) for r in registros)
+
+
+@pytest.mark.parametrize(
+    ("campo", "valor"),
+    [
+        ("foco", ["x"] * 21),
+        ("foco", ["y" * 101]),
+        ("multicalculo", ["x"] * 21),
+        ("producao_ano", -1),
+        ("foco", "Auto"),
+    ],
+)
+def test_perfil_invalido(
+    cadastro: tuple[UUID, UUID],
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    campo: str,
+    valor: Any,
+) -> None:
+    antes = pedido_db(owner_engine, cadastro[0])
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["gestor"])
+        resposta = cliente.patch(f"{BASE}/{cadastro[0]}", json={campo: valor})
+    assert resposta.status_code == 422
+    assert pedido_db(owner_engine, cadastro[0]) == antes
+
+
+def test_perfil_papel_e_tenant(
+    cadastro: tuple[UUID, UUID], owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    antes = pedido_db(owner_engine, cadastro[0])
+    corpo = {"foco": ["Auto"], "multicalculo": ["Sim"], "producao_ano": 10}
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["comercial"])
+        assert cliente.patch(f"{BASE}/{cadastro[0]}", json=corpo).status_code == 403
+        entrar(cliente, equipe["gestor_t2"])
+        assert cliente.patch(f"{BASE}/{cadastro[0]}", json=corpo).status_code == 404
+    assert pedido_db(owner_engine, cadastro[0]) == antes

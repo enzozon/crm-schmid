@@ -172,4 +172,42 @@ describe('EditarPedidoDialog', () => {
     expect(await screen.findByText(/robô está trabalhando/)).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
   });
+
+  it('edita foco, multicálculo e produção; valor gravado fora da lista continua e não se perde', async () => {
+    const chamadas = mockApi();
+    const { onClose } = (() => {
+      const onClose = vi.fn();
+      render(
+        <EditarPedidoDialog
+          pedido={{ ...PEDIDO, foco: ['Segmento antigo'], multicalculo: ['Quiver'] }}
+          onClose={onClose}
+          onRecarregar={vi.fn()}
+          onUnauthorized={vi.fn()}
+        />,
+      );
+      return { onClose };
+    })();
+    expect(screen.getByRole('checkbox', { name: 'Segmento antigo' })).toBeChecked();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Garantia' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Quiver' }));
+    fireEvent.change(screen.getByLabelText('Produção do último ano (R$)'), {
+      target: { value: '1.500.000,50' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(chamadas.find((c) => c.method === 'PATCH')?.body).toEqual({
+      foco: ['Segmento antigo', 'Garantia'],
+      multicalculo: [],
+      producao_ano: 1500000.5,
+    });
+  });
+
+  it('recusa produção que não é número, sem chamar a API', async () => {
+    const chamadas = mockApi();
+    abrir();
+    fireEvent.change(screen.getByLabelText('Produção do último ano (R$)'), { target: { value: 'abc' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+    expect(await screen.findByText(/Informe um valor em reais/)).toBeInTheDocument();
+    expect(chamadas.some((c) => c.method === 'PATCH')).toBe(false);
+  });
 });
