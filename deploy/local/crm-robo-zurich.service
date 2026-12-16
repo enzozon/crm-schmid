@@ -10,6 +10,9 @@ Type=simple
 WorkingDirectory=@RAIZ@/current/backend
 Environment=PYTHONDONTWRITEBYTECODE=1
 EnvironmentFile=%h/.config/secrets/crm-robo.env
+# no boot o Postgres pode levar minutos recuperando o WAL e o pg_isready recusa na hora: espera em laço (#217)
+ExecStartPre=/bin/sh -c 'until /usr/lib/postgresql/16/bin/pg_isready -q -h %h/.local/run/postgresql; do sleep 5; done'
+TimeoutStartSec=660
 ExecStart=@RAIZ@/current/backend/.venv/bin/python -m app.robos.zurich --habilitar-ia --intervalo 30
 Restart=on-failure
 RestartSec=30
