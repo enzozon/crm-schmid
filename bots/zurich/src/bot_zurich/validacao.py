@@ -184,10 +184,13 @@ def validar(c: Cadastro, docs: list[Documento], hoje: date) -> list[Pendencia]:
         for campo in EVIDENCIAS[doc.tipo]:
             e = doc.evidencias.get(campo)
             informado = dados.get(campo, "").strip()
-            if campo == "agencia_digito" and not informado and campo not in obrigatorios(c):
-                continue
+            vazio = e is None or not e.valor.strip()
+            # Banco sem dígito na agência: só há o que comparar quando os dois lados trazem um.
+            if campo == "agencia_digito" and campo not in obrigatorios(c):
+                if vazio or not informado:
+                    continue
             # O patrimônio informado no pedido vale; o contrato só pesa se trouxer um valor.
-            if campo == "patrimonio_liquido" and informado and (e is None or not e.valor.strip()):
+            if campo == "patrimonio_liquido" and informado and vazio:
                 continue
             if e is None or not e.valor.strip():
                 erro("evidencia_ausente", f"{doc.tipo}.{campo}")

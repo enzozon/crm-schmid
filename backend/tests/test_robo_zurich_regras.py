@@ -107,8 +107,14 @@ def test_digito_da_agencia_so_e_exigido_nos_bancos_que_usam() -> None:
         ("evidencia_ausente", f"{COMPROVANTE}.agencia_digito"),
     ]
 
+    # o pedido traz o dígito e o comprovante não: só é falta onde o banco usa dígito
+    pedido["bancario"]["agencia_digito"] = "1"
+    assert CRMFicticio(pedido, leitura).preparar() == [
+        ("evidencia_ausente", f"{COMPROVANTE}.agencia_digito")
+    ]
     pedido, leitura = pedido_ficticio(), leitura_ficticia()
     pedido["bancario"]["agencia_digito"] = "1"
+    assert CRMFicticio(pedido, leitura).preparar() == []
     leitura[COMPROVANTE]["agencia_digito"] = "2"
     assert CRMFicticio(pedido, leitura).preparar() == [
         ("documento_divergente", f"{COMPROVANTE}.agencia_digito")
