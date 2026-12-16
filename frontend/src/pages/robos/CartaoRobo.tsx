@@ -132,12 +132,6 @@ export function CartaoRobo({
 
       <p className="robot-desc">{FUNCAO[cartao.robo]}</p>
 
-      {cartao.pausado_motivo ? (
-        <div className="robo-pausa-box">
-          <strong>Disparo pausado:</strong> {cartao.pausado_motivo}
-        </div>
-      ) : null}
-
       {ehSeguradora ? (
         etapasValidas ? (
           <div className="stages-grid" role="group" aria-label={`Pedidos por etapa em ${nome}`}>

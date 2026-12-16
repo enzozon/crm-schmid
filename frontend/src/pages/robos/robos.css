@@ -270,17 +270,6 @@ dialog.crm-dialog.crm-dialog-drawer {
   color: var(--text-secondary);
 }
 
-.robo-pausa-box {
-  background: var(--warn-bg);
-  border: 1px solid var(--warn-border);
-  color: var(--warn-text);
-  border-radius: var(--radius-md);
-  padding: 9px 12px;
-  font-size: 13px;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-
 /* 4 números clicáveis por etapa */
 .stages-grid {
   display: grid;
@@ -999,64 +988,15 @@ details[open] > summary .robo-icone-seta {
   font-weight: 700;
 }
 
-/* Auxiliares de compatibilidade durante transição do detalhe */
-.robo-detalhe-topo {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-.robo-detalhe-nome {
-  display: flex;
-  align-items: center;
-  gap: 8px 12px;
-  flex-wrap: wrap;
-}
-
-.robo-detalhe-acao {
+.robo-pausa-form {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
+  gap: 8px;
 }
 
-.robo-fatos {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-  padding-top: 14px;
-  border-top: 1px solid var(--border-hairline);
-}
-
-.robo-fatos dt {
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-.robo-fatos dd {
-  font-size: 15px;
-  font-weight: 700;
-}
-
-.robo-diagnostico > div {
-  display: grid;
-  grid-template-columns: 8.5rem minmax(0, 1fr);
-  gap: 4px 12px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--border-hairline);
-}
-
-.robo-diagnostico dt {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--text-secondary);
-}
-
-.robo-diagnostico dd {
-  font-size: 14px;
-  overflow-wrap: anywhere;
+.robo-pausa-label {
+  font-size: 13.5px;
+  font-weight: 600;
 }
 
 /* Responsividade de 320 a 1440 px sem rolagem lateral */
@@ -1074,9 +1014,7 @@ details[open] > summary .robo-icone-seta {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .fail-grid,
-  .robo-fatos,
-  .robo-diagnostico > div {
+  .fail-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 

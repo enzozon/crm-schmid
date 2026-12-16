@@ -1,192 +1,340 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiDeTeste, cartao, iso, itemFila, json, rodada } from './apiDeTeste';
+import type { Cartao, NomeRobo } from './api';
+import { ApiDeTeste, cartao, erroRobo, iso, itemFila, rodada } from './apiDeTeste';
 
 let api: ApiDeTeste;
 
 const CAPTCHA = {
-  titulo: 'Bloqueio por captcha',
-  explicacao: 'O portal pediu confirmação visual.',
+  titulo: 'Bloqueio por confirmação visual',
+  explicacao: 'O portal pediu confirmação humana antes de avançar.',
   acao: 'Conclua o acesso manual e dispare de novo.',
 };
 
+function mudar(robo: NomeRobo, extra: Partial<Cartao>) {
+  api.cartoes = api.cartoes.map((c) =>
+    typeof c === 'object' && c !== null && (c as Cartao).robo === robo
+      ? { ...(c as Cartao), ...extra }
+      : c,
+  );
+}
+
 beforeEach(() => {
   api = new ApiDeTeste();
-  api.cartoes = [cartao('excelsior'), cartao('canario'), cartao('backup')];
-  api.rodadas.excelsior = [
-    rodada({ id: 'r-3', resultado: 'erro', resumo: 'prévia: 1 par, erro', motivo: 'captcha', motivo_info: CAPTCHA, prints: 2 }),
-    rodada({ id: 'r-2', terminada_em: iso(60), resultado: 'parcial', resumo: 'envio: 1 par, erro', prints: 1 }),
-    rodada({ id: 'r-1', terminada_em: iso(120) }),
+  api.cartoes = [
+    cartao('excelsior', {
+      etapas: { falta_dado: 2, pronto: 1, previa: 1, esperando: 3 },
+      sete_dias: { preparados: 5, enviados: 2, falhas: 1 },
+    }),
+    cartao('canario'),
+    cartao('backup'),
   ];
-  vi.spyOn(URL, 'createObjectURL').mockImplementation(() => 'blob:http://localhost/print-fake');
+  api.filas.excelsior = [
+    itemFila({ par_id: 'p-1', pedido_id: 'ped-1', protocolo: 'EX-0001', corretora: 'Corretora Alfa', etapa: 'pronto' }),
+    itemFila({ par_id: 'p-2', pedido_id: 'ped-2', protocolo: 'EX-0002', corretora: 'Corretora Beta', etapa: 'falta_dado', faltas: ['aceite'] }),
+  ];
+  api.rodadas.excelsior = [
+    rodada({
+      id: 'r-1',
+      resultado: 'erro',
+      resumo: 'prévia: 1 par, erro',
+      motivo: 'captcha',
+      motivo_info: CAPTCHA,
+      prints: 2,
+    }),
+    rodada({
+      id: 'r-2',
+      terminada_em: iso(60),
+      resultado: 'parcial',
+      resumo: 'envio: 1 par, erro',
+      prints: 1,
+    }),
+    rodada({
+      id: 'r-3',
+      terminada_em: iso(120),
+      resultado: 'ok',
+      prints: 0,
+    }),
+    rodada({
+      id: 'r-4',
+      terminada_em: iso(240),
+      resultado: 'ok',
+      // Mesmo se vier prints > 0, a 4ª rodada não busca nem mostra prints
+      prints: 2,
+    }),
+  ];
+  api.erros = [
+    erroRobo({
+      id: 'f-1',
+      robo: 'excelsior',
+      codigo: 'banco_nao_encontrado',
+      tipo: 'dado',
+      resolvida: false,
+      pedido_id: 'ped-1',
+      protocolo: 'EX-0001',
+      corretora: 'Corretora Alfa',
+      em: iso(25),
+    }),
+    erroRobo({
+      id: 'f-2',
+      robo: 'excelsior',
+      codigo: 'segunda_etapa_nao_abriu',
+      tipo: 'tecnico',
+      resolvida: true,
+      pedido_id: 'ped-2',
+      protocolo: 'EX-0002',
+      corretora: 'Corretora Beta',
+      em: iso(180),
+    }),
+  ];
+  vi.spyOn(URL, 'createObjectURL').mockImplementation(() => 'blob:http://localhost/print-ficticio');
   vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
 });
+
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   window.history.replaceState(null, '', '/');
 });
 
-describe('Página do robô (/robos/:robo)', () => {
-  it('mostra carregando, estado, fatos e o diagnóstico da última rodada', async () => {
+describe('Página do robô (/robos/:robo — spec 035 tarefa 5)', () => {
+  it.each([
+    [
+      'atual',
+      { codigo: 'bb65b70', data: '2026-12-15', atual: true },
+      'Versão bb65b70, de 15/12',
+    ],
+    [
+      'antiga',
+      { codigo: '1234abc', data: '2026-12-01', atual: false },
+      'Versão antiga: precisa reiniciar',
+    ],
+    ['não informada', null, 'Versão não informada'],
+  ] as const)('exibe versão %s exatamente como na spec', async (_caso, versao, textoEsperado) => {
+    mudar('excelsior', { versao });
     api.montar('gestor', '/robos/excelsior');
-    expect(await screen.findByRole('status', { name: 'Carregando o robô' })).toBeInTheDocument();
-    const topo = await screen.findByRole('region', { name: 'Excelsior' });
-    expect(await within(topo).findByText('8 dias')).toBeInTheDocument();
-    expect(within(topo).getAllByText('Em dia')).toHaveLength(2);
 
-    const destaque = screen.getByRole('region', { name: 'Última rodada' });
-    for (const texto of [
-      'Falhou',
-      'Não concluiu a prévia de 1 pedido.',
-      'O que aconteceu',
-      CAPTCHA.titulo,
-      'Por quê',
-      CAPTCHA.explicacao,
-      'O que fazer',
-      CAPTCHA.acao,
-    ]) {
-      expect(within(destaque).getByText(texto)).toBeInTheDocument();
-    }
-    expect(screen.getByRole('link', { name: 'Todos os robôs' })).toHaveAttribute('href', '/robos');
+    expect(await screen.findByRole('status', { name: 'Carregando o robô' })).toBeInTheDocument();
+    const resumo = await screen.findByRole('article', { name: 'Excelsior' });
+    expect(within(resumo).getByText(textoEsperado)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Passo a passo do robô' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Voltar para robôs' })).toHaveAttribute('href', '/robos');
   });
 
-  it('amplia o print e navega pelo teclado', async () => {
+  it('filtra Falhas de 30 dias entre Todas, Abertas e Resolvidas incluindo tipo dado (todos=true) sem expor código técnico', async () => {
+    api.diagnostico = {
+      causa: 'layout_mudou',
+      explicacao_pt: 'O botão Próximo mudou de seletor.',
+      seletor_sugerido: '#btnAvancar',
+      confianca: 0.88,
+    };
     api.montar('gestor', '/robos/excelsior');
-    const destaque = await screen.findByRole('region', { name: 'Última rodada' });
-    fireEvent.click(await within(destaque).findByRole('button', { name: 'Ampliar print 1 de 2' }));
-    const dialogo = await screen.findByRole('dialog');
+
+    const secao = await screen.findByRole('region', { name: 'Falhas de 30 dias' });
+    await waitFor(() =>
+      expect(api.chamadas.some((c) => c.includes('/robos/erros?') && c.includes('todos=true'))).toBe(
+        true,
+      ),
+    );
+
+    const btnTodas = within(secao).getByRole('button', { name: 'Todas (2)' });
+    const btnAbertas = within(secao).getByRole('button', { name: 'Abertas (1)' });
+    const btnResolvidas = within(secao).getByRole('button', { name: 'Resolvidas (1)' });
+    expect(btnTodas).toHaveAttribute('aria-pressed', 'true');
+
+    expect(within(secao).getByText('Corretora Alfa · EX-0001')).toHaveAttribute(
+      'href',
+      '/cadastros/pedidos/ped-1',
+    );
+    expect(within(secao).getByText('Corretora Beta · EX-0002')).toBeInTheDocument();
+    expect(within(secao).queryByText('banco_nao_encontrado')).toBeNull();
+    expect(within(secao).queryByText('segunda_etapa_nao_abriu')).toBeNull();
+
+    // Filtra apenas Abertas
+    fireEvent.click(btnAbertas);
+    expect(btnAbertas).toHaveAttribute('aria-pressed', 'true');
+    expect(within(secao).getByText('Corretora Alfa · EX-0001')).toBeInTheDocument();
+    expect(within(secao).queryByText('Corretora Beta · EX-0002')).toBeNull();
+
+    // Filtra apenas Resolvidas
+    fireEvent.click(btnResolvidas);
+    expect(btnResolvidas).toHaveAttribute('aria-pressed', 'true');
+    expect(within(secao).queryByText('Corretora Alfa · EX-0001')).toBeNull();
+    expect(within(secao).getByText('Corretora Beta · EX-0002')).toBeInTheDocument();
+    expect(within(secao).getByText('Nada agora. O pedido já avançou depois.')).toBeInTheDocument();
+
+    // Abre diagnóstico da IA sem expor código técnico
+    fireEvent.click(within(secao).getByRole('button', { name: 'Diagnóstico' }));
+    const diag = await screen.findByRole('dialog');
+    expect(await within(diag).findByText('O botão Próximo mudou de seletor.')).toBeInTheDocument();
+    expect(within(diag).queryByText('banco_nao_encontrado')).toBeNull();
+  });
+
+  it('pausar e voltar a ligar funcionam para gestor e não aparecem para administrativo', async () => {
+    api.montar('gestor', '/robos/excelsior');
+
+    const btnPausar = await screen.findByRole('button', { name: 'Pausar disparo' });
+    fireEvent.click(btnPausar);
+
+    const dialogo = await screen.findByRole('dialog', { name: 'Pausar disparo de Excelsior' });
+    const campo = within(dialogo).getByLabelText(/Motivo da pausa/i);
+    const confirmar = within(dialogo).getByRole('button', { name: 'Confirmar pausa' });
+    expect(confirmar).toBeDisabled();
+
+    // Menos de 3 caracteres mantém desabilitado
+    fireEvent.change(campo, { target: { value: 'oi' } });
+    expect(confirmar).toBeDisabled();
+
+    fireEvent.change(campo, {
+      target: { value: 'Portal da seguradora em manutenção até amanhã.' },
+    });
+    expect(confirmar).toBeEnabled();
+    fireEvent.click(confirmar);
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(
+      await screen.findByText(/Portal da seguradora em manutenção até amanhã\./),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Disparar' })).toBeDisabled();
+
+    // Voltar a ligar envia { motivo: null }
+    const btnReligar = await screen.findByRole('button', { name: 'Voltar a ligar' });
+    fireEvent.click(btnReligar);
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Pausar disparo' })).toBeInTheDocument(),
+    );
+    expect(screen.getByRole('button', { name: 'Disparar' })).toBeEnabled();
+  });
+
+  it('administrativo não vê botão de pausar/voltar a ligar nem seletores propostos pela IA', async () => {
+    mudar('excelsior', { pausado_motivo: 'Pausado pela gestão.' });
+    api.rodadas.excelsior = [rodada({ prints: 0 })];
+
+    api.montar('administrativo', '/robos/excelsior');
+    const resumo = await screen.findByRole('article', { name: 'Excelsior' });
+    expect(within(resumo).getByText(/Pausado pela gestão\./)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Pausar disparo|Voltar a ligar/i })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Seletores propostos pela IA' })).toBeNull();
+    expect(api.total('/robos/seletores-propostos')).toBe(0);
+  });
+
+  it('gestor vê os seletores propostos pela IA recolhidos na página do robô', async () => {
+    api.montar('gestor', '/robos/excelsior');
+    const titulo = await screen.findByRole('heading', { name: 'Seletores propostos pela IA' });
+    const details = titulo.closest('details')!;
+    expect(details.open).toBe(false);
+    details.open = true;
+    fireEvent(details, new Event('toggle'));
+    expect(await within(details).findByText('#btnAvancar')).toBeInTheDocument();
+  });
+
+  it('mostra e busca prints apenas nas 3 últimas rodadas e navega no lightbox pelo teclado', async () => {
+    api.montar('gestor', '/robos/excelsior');
+
+    const secaoRodadas = await screen.findByRole('region', { name: 'Histórico das rodadas' });
+    const cartoesRodadas = within(secaoRodadas).getAllByRole('article');
+    expect(cartoesRodadas).toHaveLength(4);
+
+    // 1ª e 2ª rodadas buscaram prints; 3ª tem 0 prints; 4ª (r-4) NÃO busca prints mesmo tendo prints=2
+    expect(await within(cartoesRodadas[0]!).findByRole('button', { name: 'Ampliar print 1 de 2' })).toBeInTheDocument();
+    expect(await within(cartoesRodadas[1]!).findByRole('button', { name: 'Ampliar print 1 de 1' })).toBeInTheDocument();
+    expect(within(cartoesRodadas[2]!).getByText('Sem print nesta rodada.')).toBeInTheDocument();
+    expect(
+      within(cartoesRodadas[3]!).getByText('Print guardado somente nas 3 últimas rodadas.'),
+    ).toBeInTheDocument();
+    expect(api.chamadas.some((c) => c.includes('/rodadas/r-4/prints/'))).toBe(false);
+
+    // Abre lightbox e navega com setas e Esc
+    fireEvent.click(within(cartoesRodadas[0]!).getByRole('button', { name: 'Ampliar print 1 de 2' }));
+    const lightbox = await screen.findByRole('dialog');
+    expect(within(lightbox).getByRole('heading', { name: 'Print 1 de 2' })).toBeInTheDocument();
+
     fireEvent.keyDown(window, { key: 'ArrowRight' });
-    expect(await within(dialogo).findByRole('heading', { name: 'Print 2 de 2' })).toBeInTheDocument();
+    expect(await within(lightbox).findByRole('heading', { name: 'Print 2 de 2' })).toBeInTheDocument();
+
     fireEvent.keyDown(window, { key: 'ArrowLeft' });
-    expect(await within(dialogo).findByRole('heading', { name: 'Print 1 de 2' })).toBeInTheDocument();
+    expect(await within(lightbox).findByRole('heading', { name: 'Print 1 de 2' })).toBeInTheDocument();
+
     fireEvent.keyDown(window, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
-  it('histórico traz as 3 rodadas e só busca o print ao abrir', async () => {
+  it('consome ListaPedidos e PainelDisparo a partir do cartão na página do robô', async () => {
     api.montar('gestor', '/robos/excelsior');
-    const historico = await screen.findByRole('region', { name: 'Histórico' });
-    const itens = within(historico).getAllByRole('listitem');
-    expect(itens).toHaveLength(3);
-    expect(itens[1]).toHaveTextContent('Com ressalva');
-    expect(api.total('/rodadas/r-2/prints/1')).toBe(0);
-    const bloco = itens[1]?.querySelector('details');
-    if (!bloco) throw new Error('rodada sem detalhes');
-    bloco.open = true;
-    fireEvent(bloco, new Event('toggle'));
-    expect(await within(bloco).findByText('O robô não registrou o motivo.')).toBeInTheDocument();
-    await waitFor(() => expect(api.total('/rodadas/r-2/prints/1')).toBe(1));
-  });
+    const resumo = await screen.findByRole('article', { name: 'Excelsior' });
 
-  it('administrativo não vê nem busca print (a API manda 0)', async () => {
-    api.rodadas.excelsior = [rodada({ prints: 0 })];
-    api.montar('administrativo', '/robos/excelsior');
-    const destaque = await screen.findByRole('region', { name: 'Última rodada' });
-    expect(within(destaque).queryByRole('list', { name: 'Prints da rodada' })).toBeNull();
-    expect(api.chamadas.some((c) => c.includes('/prints/'))).toBe(false);
-  });
+    fireEvent.click(within(resumo).getByRole('button', { name: /2\s*Falta dado ou documento/i }));
+    const gaveta = await screen.findByRole('dialog', {
+      name: 'Excelsior · Falta dado ou documento',
+    });
+    expect(within(gaveta).getByText('EX-0002')).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
-  it('print que não carrega avisa no lugar dele', async () => {
-    api.print = (n) => (n === 2 ? new Response(null, { status: 404 }) : new Response(new Blob(['png'])));
-    api.montar('gestor', '/robos/excelsior');
-    const destaque = await screen.findByRole('region', { name: 'Última rodada' });
-    expect(await within(destaque).findByRole('alert')).toHaveTextContent('indisponível');
-    expect(await within(destaque).findByRole('button', { name: 'Ampliar print 1 de 2' })).toBeInTheDocument();
-  });
-
-  it('motivo sem cadastro mostra o código e o que consultar', async () => {
-    api.rodadas.excelsior = [rodada({ resultado: 'erro', motivo: 'codigo_novo' })];
-    api.montar('gestor', '/robos/excelsior');
-    const destaque = await screen.findByRole('region', { name: 'Última rodada' });
-    expect(within(destaque).getByText('codigo_novo')).toBeInTheDocument();
-    expect(within(destaque).getByText('Sem explicação cadastrada.')).toBeInTheDocument();
-  });
-
-  it('fila: situação, motivo em português e link para o pedido', async () => {
-    api.filas.excelsior = [
-      itemFila(),
-      itemFila({ par_id: 'p2', pedido_id: 'ped-2', protocolo: 'CAD-0002', situacao: 'bloqueado', motivo: 'sem_aceite' }),
-    ];
-    api.montar('gestor', '/robos/excelsior');
-    const pedidos = await screen.findByRole('region', { name: 'Pedidos deste robô' });
-    expect(within(pedidos).getByText('1 pedido espera disparo')).toBeInTheDocument();
-    expect(within(pedidos).getByText('Esperando disparo')).toBeInTheDocument();
-    expect(within(pedidos).getByText(/Motivo: falta o corretor aceitar o termo da seguradora/)).toBeInTheDocument();
-    expect(within(pedidos).getByRole('link', { name: 'Ver pedido CAD-0002' })).toHaveAttribute('href', '/cadastros/pedidos/ped-2');
-  });
-
-  it('fila: pedido que voltou a esperar diz por que a última preparação não deu certo', async () => {
-    api.filas.excelsior = [
-      itemFila({ par_id: 'p2', protocolo: 'CAD-0002', preparo_situacao: 'revisao_manual', preparo_motivo: 'banco_nao_encontrado' }),
-      itemFila({ par_id: 'p3', protocolo: 'CAD-0003', preparo_situacao: 'erro', preparo_motivo: null }),
-      itemFila({ par_id: 'p4', protocolo: 'CAD-0004', preparo_situacao: 'previa_pronta', preparo_motivo: null }),
-      itemFila({ par_id: 'p5', protocolo: 'CAD-0005', situacao: 'na_fila', preparo_situacao: 'pendente' }),
-    ];
-    api.montar('gestor', '/robos/excelsior');
-    const pedidos = await screen.findByRole('region', { name: 'Pedidos deste robô' });
-    const item = (protocolo: string) => within(pedidos).getByText(new RegExp(protocolo)).closest('li') as HTMLElement;
+    fireEvent.click(within(resumo).getByRole('button', { name: 'Disparar' }));
+    const janela = await screen.findByRole('dialog', { name: 'Disparar Excelsior' });
+    fireEvent.click(within(janela).getByRole('button', { name: 'Confirmar disparo (1)' }));
     await waitFor(() =>
-      expect(item('CAD-0002')).toHaveTextContent('Última tentativa: Banco fora da lista do site'),
+      expect(api.disparos()).toEqual([{ robo: 'excelsior', parIds: ['p-1'] }]),
     );
-    expect(item('CAD-0003')).toHaveTextContent('Última tentativa: o robô não registrou o motivo');
-    expect(item('CAD-0004')).not.toHaveTextContent('Última tentativa');
-    expect(item('CAD-0005')).not.toHaveTextContent('Última tentativa');
   });
 
-  it('vazio: sem rodadas e sem pedidos; rotina explica que não usa fila', async () => {
-    api.rodadas = {};
-    api.montar('gestor', '/robos/excelsior');
-    expect(await screen.findByRole('heading', { name: 'Ainda sem rodadas' })).toBeInTheDocument();
-    expect(screen.getByText('Nenhum pedido esperando por este robô.')).toBeInTheDocument();
+  it('rotinas mantêm o Disparar sem corpo só para gestor e sem botão de pausa nem consulta à fila', async () => {
+    api.montar('gestor', '/robos/canario');
+    const btnDisparar = await screen.findByRole('button', { name: 'Disparar' });
+    expect(btnDisparar).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /Pausar disparo/i })).toBeNull();
+    expect(api.total('/robos/canario/fila')).toBe(0);
+
+    fireEvent.click(btnDisparar);
+    await waitFor(() =>
+      expect(api.disparos()).toEqual([{ robo: 'canario', parIds: null }]),
+    );
   });
 
-  it('cópia de segurança não é disparável e não consulta a fila', async () => {
+  it('rotinas bloqueiam Disparar para administrativo e para cópia de segurança', async () => {
+    api.montar('administrativo', '/robos/canario');
+    const btnAdmin = await screen.findByRole('button', { name: 'Disparar' });
+    expect(btnAdmin).toBeDisabled();
+    expect(btnAdmin).toHaveAccessibleDescription('Só o gestor dispara as rotinas.');
+  });
+
+  it('cópia de segurança explica que só roda de madrugada', async () => {
     api.montar('gestor', '/robos/backup');
-    const botao = await screen.findByRole('button', { name: 'Disparar' });
-    expect(botao).toBeDisabled();
-    expect(botao).toHaveAccessibleDescription('Só roda de madrugada, fora do expediente');
-    expect(screen.getByText('Este robô é uma rotina e não trabalha com pedidos.')).toBeInTheDocument();
-    expect(api.total('/robos/backup/fila')).toBe(0);
+    const btnBackup = await screen.findByRole('button', { name: 'Disparar' });
+    expect(btnBackup).toBeDisabled();
+    expect(btnBackup).toHaveAccessibleDescription('Só roda de madrugada, fora do expediente.');
   });
 
-  it('erro em cada bloco, com "Tentar de novo"', async () => {
-    api.falhas = { '/robos': 500, '/excelsior/rodadas': 500, '/excelsior/fila': 500 };
-    api.montar('gestor', '/robos/excelsior');
-    expect(await screen.findByText(/Não foi possível carregar o estado deste robô/)).toBeInTheDocument();
-    expect(screen.getByText(/Não foi possível carregar as rodadas/)).toBeInTheDocument();
-    expect(screen.getByText(/Não foi possível carregar os pedidos/)).toBeInTheDocument();
-    api.falhas = {};
-    fireEvent.click(screen.getAllByRole('button', { name: 'Tentar de novo' })[0] as HTMLElement);
-    expect(await screen.findByRole('region', { name: 'Última rodada' })).toBeInTheDocument();
-    expect(screen.queryByRole('alert')).toBeNull();
-  });
-
-  it('robô com problema oferece disparar de novo e acompanha a cada 5 s', async () => {
-    vi.useFakeTimers();
-    api.cartoes = [cartao('excelsior', { estado: 'com_erro' })];
-    api.disparar = () => {
-      api.filas.excelsior = [itemFila({ situacao: 'na_fila' })];
-      return json({ disparados: 1, ignorados: [] }, 202);
+  it('mostra erro isolado em cada bloco com Tentar de novo; robô inexistente e comercial protegidos', async () => {
+    api.falhas = {
+      '/robos': 500,
+      '/robos/excelsior/rodadas': 500,
+      '/robos/erros': 500,
     };
     api.montar('gestor', '/robos/excelsior');
-    await act(async () => void (await vi.advanceTimersByTimeAsync(50)));
-    fireEvent.click(screen.getByRole('button', { name: 'Já resolvi, disparar agora' }));
-    await act(async () => void (await vi.advanceTimersByTimeAsync(50)));
-    expect(api.disparos()).toEqual(['excelsior']);
-    expect(screen.getByRole('button', { name: 'Disparar' })).toBeDisabled();
-    const antes = api.total('/robos');
-    await act(async () => void (await vi.advanceTimersByTimeAsync(5_000)));
-    expect(api.total('/robos')).toBe(antes + 1);
+
+    expect(
+      await screen.findByText('Não foi possível carregar o estado deste robô.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Não foi possível carregar as rodadas.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Não foi possível carregar as falhas de 30 dias.'),
+    ).toBeInTheDocument();
+
+    api.falhas = {};
+    fireEvent.click(screen.getAllByRole('button', { name: 'Tentar de novo' })[0]!);
+    expect(await screen.findByRole('article', { name: 'Excelsior' })).toBeInTheDocument();
   });
 
-  it('robô desconhecido e papel comercial não consultam a API de robôs', async () => {
+  it('robô desconhecido e papel comercial não consultam /robos', async () => {
     api.montar('gestor', '/robos/inexistente');
     expect(await screen.findByRole('heading', { name: 'Robô não encontrado' })).toBeInTheDocument();
     expect(api.chamadas.some((c) => c.includes('/robos'))).toBe(false);
   });
 
-  it('comercial vê acesso restrito', async () => {
+  it('comercial vê acesso restrito em /robos/:robo', async () => {
     api.montar('comercial', '/robos/excelsior');
     expect(await screen.findByRole('heading', { name: 'Acesso restrito' })).toBeInTheDocument();
     expect(api.chamadas.some((c) => c.includes('/robos'))).toBe(false);
