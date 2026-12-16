@@ -11,15 +11,18 @@ migração falha em vez de desfazer o trabalho de outra.
 """
 
 import os
+from pathlib import Path
 
 from sqlalchemy import Connection, text
 
-from alembic import op
+from alembic import op, util
 
 revision = "0063"
 down_revision = "0062"
 branch_labels = None
 depends_on = None
+
+_0053 = util.load_python_file(str(Path(__file__).parent), "0053_socios_dados_cadastro.py")
 
 _VALIDAR = """        -- Perguntas da spec 039: chave nula ou ausente = não mudou
         v_campo := 'relacao_youse';
@@ -309,6 +312,12 @@ NOVAS = (
     "publico_completar_perguntas_faltando(bytea)",
     "publico_completar_perguntas(bytea, jsonb)",
 )
+# o inventário do crm_publico passa a listar as duas funções novas (a lista da 0053 + elas)
+_ITEM = "'public.publico_completar_dados(bytea, jsonb)'::regprocedure::text"
+assert _0053.INVENTARIO.count(_ITEM) == 1, "inventário da 0053 mudou: ajuste a 0063"
+INVENTARIO = _0053.INVENTARIO.replace(
+    _ITEM, _ITEM + "".join(f", 'public.{f}'::regprocedure::text" for f in NOVAS)
+)
 COLUNAS = (
     "relacao_youse",
     "relacao_youse_tipo",
@@ -344,6 +353,7 @@ def upgrade() -> None:
     for funcao in NOVAS:
         op.execute(f"REVOKE ALL ON FUNCTION public.{funcao} FROM PUBLIC")
         op.execute(f"GRANT EXECUTE ON FUNCTION public.{funcao} TO crm_publico")
+    op.execute(INVENTARIO)
 
 
 def downgrade() -> None:
@@ -360,6 +370,7 @@ def downgrade() -> None:
         )
     for funcao in NOVAS:
         op.execute(f"DROP FUNCTION public.{funcao}")
+    op.execute(_0053.INVENTARIO)
     _aplicar(conn, descer=True)
     op.execute("ALTER TABLE pedidos_cadastro DROP CONSTRAINT pedidos_cadastro_relacao_youse")
     op.execute("ALTER TABLE pedidos_cadastro " + ", ".join(f"DROP COLUMN {c}" for c in COLUNAS))
