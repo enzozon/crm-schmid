@@ -346,15 +346,19 @@ def erros(
     if robo:
         filtros.append("robo=:robo")
         params["robo"] = robo
+    # o mesmo código que orientacao() mostra: "<robo>.<codigo>" quando existe no catálogo
+    efetivo = "CASE WHEN robo||'.'||codigo = ANY(:catalogo) THEN robo||'.'||codigo ELSE codigo END"
     if tipo == "tecnico":
-        filtros.append("codigo <> ALL(:codigos)")
+        filtros.append(f"{efetivo} <> ALL(:codigos)")
         params["codigos"] = [c for c, v in CATALOGO.items() if v.tipo != "tecnico"]
     elif tipo:
-        filtros.append("codigo = ANY(:codigos)")
+        filtros.append(f"{efetivo} = ANY(:codigos)")
         params["codigos"] = [c for c, v in CATALOGO.items() if v.tipo == tipo]
     elif not todos:
-        filtros.append("codigo <> ALL(:codigos)")
+        filtros.append(f"{efetivo} <> ALL(:codigos)")
         params["codigos"] = [c for c, v in CATALOGO.items() if v.tipo == "dado"]
+    if "codigos" in params:
+        params["catalogo"] = list(CATALOGO)
     if cursor:
         try:
             hora, origem, ident = cursor.split("|")
