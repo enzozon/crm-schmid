@@ -8,7 +8,7 @@
     "src/bot_zurich/__init__.py": "76cb7f4da7e52f3cbfde181738dffbb195261c8ed2b7189e8c4be61369b8d8d9",
     "src/bot_zurich/__main__.py": "b3809ff6a85378be8e8fe19543363c0dadaf60fb0ace8be4d9d94f3650802c12",
     "src/bot_zurich/crm.py": "dabda7df622fd11bd432e048824f38a5a74f0595ef116ca350228b9842282852",
-    "src/bot_zurich/extracao.py": "84e77f65cafc7814d576c09f8ebebf678983d5a90950adabf5bcc917069d24e3",
+    "src/bot_zurich/extracao.py": "7252ea1cfdea07674ddcdce862e618994136f3447618b5ff540fe09344be8b6d",
     "src/bot_zurich/integracao.py": "e29d742cfdb8b3c5b34f9caa17a109c4b743147b868e159c78f098efd2474e72",
     "src/bot_zurich/journal.py": "eb55fd48495e055a9cd5c76800def716787b97784cd18ab734fc5b6d2e81548c",
     "src/bot_zurich/leitura_sql.py": "8503e2b51792516d1077a9467cd5e87eb5db89c83cf9c441f1913f226a8fa75b",
@@ -16,10 +16,10 @@
     "src/bot_zurich/orcamento_crm.py": "c1f15a414bc293e1fd1f2d86b18a2fa00f429e7d3042092e0520a40c0845bc13",
     "src/bot_zurich/portal.py": "b918922241ce0675c308cf0ec108c75b1ade44768031b1e021312ae0d6e095f8",
     "src/bot_zurich/preparar_schmid.py": "1e32a2c5569b5570d2f7743915e29bf74a5bc3944e145fd0ac6a675c277783fd",
-    "src/bot_zurich/preparo_crm.py": "a777eaceff2e6a7e1b987262e20421c996a7670a837ed02d4b51cbf797adfd54",
+    "src/bot_zurich/preparo_crm.py": "288062332a44a16017b0e7bf80fe8725654928ffa60cee639463bc958bc0f7d3",
     "src/bot_zurich/runtime_schmid.py": "e8dc497e326de172d4a0fd98c791b2ad5f76e376d282b9543e6f916a12508d83",
     "src/bot_zurich/sonda.py": "d51a3ed9ae63b9c158485f05fd981c5f59b24f47248c79967bdc417e194c9cae",
-    "src/bot_zurich/validacao.py": "b363f2eae18ab6afb317668857745068a2755aed9f381248466146b930ce5be2",
+    "src/bot_zurich/validacao.py": "1f179dadbc9643f813dc66be24555efb260aaf3ad8856a1637e682b2d54f5152",
     "src/bot_zurich/worker.py": "bbcf8ad126bc1a9cc9f1c7ed0d9ce331bdee23fb923ccd9bf2f65091b7326984"
   },
   "divergentes_da_origem": [
