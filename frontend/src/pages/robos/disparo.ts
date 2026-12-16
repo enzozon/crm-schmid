@@ -37,6 +37,7 @@ export function mensagemFalhaDisparo(error: unknown): string {
     if (error.status === 404) return 'Robô não encontrado.';
     if (error.status === 409) {
       if (error.detail === 'robo_pausado') return 'Este robô está com o disparo pausado.';
+      if (error.detail === 'robo_parado') return 'O serviço deste robô está desligado. Nada entrou na fila.';
       return 'Já está em andamento ou com o disparo pausado.';
     }
     if (error.status === 422) return 'Marque entre 1 e 100 pedidos prontos para disparar.';
@@ -210,6 +211,7 @@ export function motivoIndisponivel(
 ): string | null {
   if (SEGURADORAS.includes(cartao.robo)) {
     if (cartao.pausado_motivo) return `Disparo pausado: ${cartao.pausado_motivo}`;
+    if (cartao.bloqueio) return cartao.bloqueio;
     // Sem a fila, a contagem por etapa do cartão serve de segunda opção.
     const temPronto = fila
       ? fila.some((i) => i.etapa === 'pronto' && i.situacao === 'esperando')

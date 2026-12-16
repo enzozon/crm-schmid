@@ -7094,6 +7094,16 @@
           "404": {
             "description": "Not Found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AtivacaoRecusada"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -11289,6 +11299,20 @@
           "id"
         ],
         "title": "AnexoCriado"
+      },
+      "AtivacaoRecusada": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "const": "homologacao_zurich_pendente",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "AtivacaoRecusada"
       },
       "Atividade": {
         "properties": {
@@ -25116,7 +25140,8 @@
               "status_invalido",
               "sem_aceite",
               "ja_na_fila",
-              "robo_pausado"
+              "robo_pausado",
+              "robo_parado"
             ],
             "title": "Detail"
           }

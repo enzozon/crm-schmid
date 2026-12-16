@@ -30,3 +30,18 @@ it('disparo Zurich explica que não preenche o portal e prévia não pede aprova
   expect(screen.queryByText('1 prévia para aprovar')).toBeNull();
 });
 
+it('serviço Zurich desligado bloqueia o disparo e diz por quê', async () => {
+  const api = new ApiDeTeste();
+  api.cartoes = [
+    cartao('zurich', {
+      estado: 'sem_dados',
+      bloqueio: 'Serviço da Zurich desligado',
+      etapas: { pronto: 1, previa: 0, falta_dado: 0, esperando: 0 },
+    }),
+  ];
+  api.filas.zurich = [itemFila()];
+  api.montar('gestor');
+  const card = (await screen.findByRole('heading', { name: 'Zurich', level: 3 })).closest('article')!;
+  expect(within(card).getByRole('button', { name: 'Disparar Zurich' })).toBeDisabled();
+  expect(within(card).getByText('Serviço da Zurich desligado')).toBeInTheDocument();
+});

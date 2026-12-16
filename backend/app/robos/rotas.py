@@ -284,6 +284,8 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
         bloqueio = None
         if robo == "backup":
             bloqueio = BLOQUEIO_BACKUP
+        elif robo == "zurich" and estado in ("sem_dados", "parado"):
+            bloqueio = "Serviço da Zurich desligado"
         elif robo not in SEGURADORAS:
             if usuario.papel != "gestor":
                 bloqueio = "Somente o gestor pode disparar esta rotina"

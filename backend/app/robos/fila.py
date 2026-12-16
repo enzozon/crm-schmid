@@ -95,7 +95,7 @@ def preparar_lote(db: Session, seguradora: str, par_ids: list[UUID]) -> Disparo:
                 db.execute(text("SELECT cadastro_disparar_robo(:id)"), {"id": par_id})
         except DBAPIError as erro:
             motivo = recusa_robo(erro)
-            if motivo == "robo_pausado":
+            if motivo in ("robo_pausado", "robo_parado"):
                 raise HTTPException(409, motivo) from erro
             if motivo is None:
                 if getattr(erro.orig, "sqlstate", None) != "P0002":

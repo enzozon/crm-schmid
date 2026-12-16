@@ -105,6 +105,7 @@ const MOTIVO_FILA: Record<string, string> = {
   status_invalido: 'o pedido saiu de pronto para envio',
   robo_indisponivel: 'não há robô para esta seguradora',
   robo_pausado: 'o disparo deste robô está pausado',
+  robo_parado: 'o serviço deste robô está desligado',
   ja_na_fila: 'já estava na fila',
   previa_pronta: 'a prévia já está pronta',
   par_nao_encontrado: 'o pedido mudou de etapa ou não está mais disponível',

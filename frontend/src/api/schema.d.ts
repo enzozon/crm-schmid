@@ -3078,6 +3078,14 @@ export interface components {
              */
             id: string;
         };
+        /** AtivacaoRecusada */
+        AtivacaoRecusada: {
+            /**
+             * Detail
+             * @constant
+             */
+            detail: "homologacao_zurich_pendente";
+        };
         /** Atividade */
         Atividade: {
             /**
@@ -7399,7 +7407,7 @@ export interface components {
              * Detail
              * @enum {string}
              */
-            detail: "robo_indisponivel" | "status_invalido" | "sem_aceite" | "ja_na_fila" | "robo_pausado";
+            detail: "robo_indisponivel" | "status_invalido" | "sem_aceite" | "ja_na_fila" | "robo_pausado" | "robo_parado";
         };
         /** Rodada */
         Rodada: {
@@ -14080,6 +14088,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AtivacaoRecusada"];
+                };
             };
             /** @description Validation Error */
             422: {

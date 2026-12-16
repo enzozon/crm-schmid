@@ -1,6 +1,7 @@
 """Spec 036 / #352: registro Zurich e bloqueio do envio não homologado.
 
-Não ativa envio_real_ativo, disparo_automatico nem o serviço.
+Não ativa envio_real_ativo, disparo_automatico nem o serviço. Sem o serviço batendo, o disparo
+Zurich é recusado (robo_parado).
 A descida recusa remover o robô se houver execuções ou telemetria dele.
 """
 
@@ -62,6 +63,29 @@ CREATE TRIGGER zurich_bloquear_finalizacao
 BEFORE INSERT OR UPDATE ON public.robo_execucoes
 FOR EACH ROW EXECUTE FUNCTION public.zurich_bloquear_finalizacao_pendente();
 
+-- O serviço Zurich é opcional e nasce desligado: sem batimento nos últimos 5 minutos (o mesmo
+-- limite do painel), o preparo é recusado em vez de ficar pendente sem prazo. Só Zurich.
+CREATE OR REPLACE FUNCTION public.zurich_exigir_servico_no_ar()
+RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public,pg_temp AS $function$
+BEGIN
+    IF NEW.etapa='preparar' AND EXISTS (
+        SELECT 1 FROM public.pedido_seguradoras
+         WHERE tenant_id=NEW.tenant_id AND id=NEW.par_id AND seguradora='zurich'
+    ) AND NOT EXISTS (
+        SELECT 1 FROM public.robo_batimentos
+         WHERE robo='zurich' AND etapa='ciclo' AND ultimo_em > now() - interval '5 minutes'
+    ) THEN
+        RAISE EXCEPTION 'robo_parado' USING ERRCODE='P0001';
+    END IF;
+    RETURN NEW;
+END
+$function$;
+REVOKE ALL ON FUNCTION public.zurich_exigir_servico_no_ar() FROM PUBLIC;
+DROP TRIGGER IF EXISTS zurich_exigir_servico ON public.robo_execucoes;
+CREATE TRIGGER zurich_exigir_servico
+BEFORE INSERT ON public.robo_execucoes
+FOR EACH ROW EXECUTE FUNCTION public.zurich_exigir_servico_no_ar();
+
 -- Preserva as regras atuais e acrescenta Zurich aos identificadores operacionais.
 DO $constraints$
 DECLARE tabela text; nome text; definicao text; expressao text;
@@ -109,6 +133,8 @@ def downgrade() -> None:
         raise RuntimeError("há dados do robô Zurich; preserve-os antes de descer a migração")
     op.execute("DROP TRIGGER zurich_bloquear_finalizacao ON robo_execucoes")
     op.execute("DROP FUNCTION zurich_bloquear_finalizacao_pendente()")
+    op.execute("DROP TRIGGER zurich_exigir_servico ON robo_execucoes")
+    op.execute("DROP FUNCTION zurich_exigir_servico_no_ar()")
     op.execute(_m55.TEM_ROBO)
     for tabela in ("robo_batimentos", "robo_avisos"):
         op.execute(_m55._check_robos(tabela, _m55.ROBOS))

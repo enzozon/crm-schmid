@@ -519,11 +519,19 @@ def reconciliar(id: UUID, dados: s.Reconciliar, db: DbDep) -> s.StatusAlterado |
     )
 
 
-@router.put("/config/{seguradora}/robo", dependencies=[Depends(_gestor)], responses={404: {}})
+@router.put(
+    "/config/{seguradora}/robo",
+    dependencies=[Depends(_gestor)],
+    response_model=s.RoboAtivacao,
+    responses={404: {}, 409: {"model": s.AtivacaoRecusada}},
+)
 def alterar_robo(
     seguradora: Annotated[str, Path(max_length=100)], dados: s.AlterarRobo, db: DbDep
-) -> s.RoboAtivacao:
+) -> s.RoboAtivacao | JSONResponse:
     """Liga/desliga o envio real; desligar cancela na hora a fila sem intenção de clique."""
+    # spec 036: sem homologação não há envio para ligar; desligar continua possível
+    if seguradora == "zurich" and dados.envio_real_ativo:
+        return JSONResponse(status_code=409, content={"detail": "homologacao_zurich_pendente"})
     with erros_cadastro():
         linha = db.execute(
             text("SELECT * FROM robo_alterar_ativacao(:seguradora, :ativo)"),
