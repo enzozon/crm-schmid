@@ -248,7 +248,7 @@ describe('Lista de pedidos (revisão)', () => {
     const gaveta = await screen.findByRole('dialog', { name: /Excelsior · Pronto/ });
     expect(within(gaveta).getAllByText('Envio aprovado em andamento')).toHaveLength(2);
     fireEvent.click(within(gaveta).getByRole('tab', { name: /Prévia para aprovar/ }));
-    expect(within(gaveta).getByText(/Atualizado em/)).toBeInTheDocument();
+    expect(within(gaveta).getByText(/Atualizado: /)).toBeInTheDocument();
     expect(within(gaveta).queryByText(/Prévia pronta desde/)).toBeNull();
     fireEvent.click(within(gaveta).getByRole('tab', { name: /Esperando a seguradora/ }));
     expect(

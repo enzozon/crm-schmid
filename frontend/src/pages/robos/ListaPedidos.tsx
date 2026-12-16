@@ -407,7 +407,7 @@ export function ListaPedidos({
                       {abaAtiva === 'previa' ? (
                         <>
                           <p className="order-detail">
-                            <strong>Situação:</strong> Prévia pronta. Atualizado em{' '}
+                            <strong>Situação:</strong> Prévia pronta. Atualizado:{' '}
                             {quando(item.desde).toLowerCase()}. Nada foi enviado para a seguradora.
                           </p>
                           <div className="order-actions">
@@ -435,7 +435,7 @@ export function ListaPedidos({
                               <strong>Confirme com a seguradora se o envio chegou.</strong>
                             ) : (
                               <>
-                                Atualizado em {quando(item.desde).toLowerCase()} · Aguardando resposta da
+                                Atualizado: {quando(item.desde).toLowerCase()} · Aguardando resposta da
                                 seguradora.
                               </>
                             )}

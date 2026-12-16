@@ -1447,7 +1447,7 @@ describe('Cadastros — robô Bradesco de cadastro (spec 028)', () => {
       previa: () => json(PREVIA_BRADESCO),
     });
     const painel = await screen.findByLabelText('Robô Bradesco');
-    const campos = within(painel).getByRole('table', { name: 'Formulário do Bradesco como será enviado' });
+    const campos = await within(painel).findByRole('table', { name: 'Formulário do Bradesco como será enviado' });
     expect(within(campos).getByText('Sócio 1')).toBeInTheDocument();
     expect(within(painel).getByText(/parou antes de "Validar"/)).toBeInTheDocument();
     expect(within(painel).getByRole('button', { name: 'Aprovar e enviar ao Bradesco' })).toBeInTheDocument();
