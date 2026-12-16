@@ -1,18 +1,4 @@
-/* /robos e /robos/:robo (spec 035 v4). Usa tokens, botões, badges e diálogos do CRM. */
-
-dialog.crm-dialog.crm-dialog-drawer {
-  inset: 0 0 0 auto;
-  margin: 0;
-  width: min(520px, 100vw);
-  max-width: 100vw;
-  height: 100dvh;
-  max-height: 100dvh;
-  border-radius: 0;
-}
-
-.crm-dialog-drawer .crm-dialog-body {
-  flex: 1;
-}
+/* /robos, /robos/estudio, /robos/pedidos e /robos/:robo (specs 035 e 037). Usa tokens, botões, badges e diálogos do CRM. */
 
 .robos-tela,
 .crm-dialog {
@@ -39,8 +25,6 @@ dialog.crm-dialog.crm-dialog-drawer {
 }
 
 .robos-tela .btn,
-.robo-drawer-conteudo .btn,
-.robo-drawer-foot .btn,
 .robo-painel-corpo .btn,
 .crm-dialog-foot .btn {
   min-height: 44px;
@@ -54,14 +38,12 @@ dialog.crm-dialog.crm-dialog-drawer {
 }
 
 .robos-tela .badge,
-.robo-drawer-conteudo .badge,
 .robo-painel-corpo .badge {
   white-space: normal;
   max-width: 100%;
 }
 
 .robos-tela .alert,
-.robo-drawer-conteudo .alert,
 .robo-painel-corpo .alert {
   align-items: center;
   flex-wrap: wrap;
@@ -464,8 +446,7 @@ dialog.crm-dialog.crm-dialog-drawer {
   display: flex;
 }
 
-/* 4. Gaveta de pedidos e janela de disparo */
-.robo-drawer-conteudo,
+/* 4. Janela de disparo e cartão do pedido */
 .robo-painel-corpo {
   display: flex;
   flex-direction: column;
@@ -473,16 +454,6 @@ dialog.crm-dialog.crm-dialog-drawer {
   min-width: 0;
 }
 
-.robo-drawer-foot {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  flex-wrap: wrap;
-  width: 100%;
-}
-
-.drawer-tabs,
 .filter-bar {
   display: flex;
   flex-wrap: wrap;
