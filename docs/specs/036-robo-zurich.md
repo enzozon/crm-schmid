@@ -18,15 +18,15 @@ Envio ao portal: bloqueado no banco e ausente na interface Zurich
 
 ## Regras de negócio
 1. Apenas `preparar`: reutiliza reivindicação, lease, snapshot, hash e conclusão de `app.robos.excelsior`; armazenamento oficial de `app.publico.documentos`; orçamento de `app.ia.extracao`. Nenhuma nova API de serviço ou credencial particular.
-2. A prévia tem `etapa=documental` e `portal_homologado=false`. Ela não prova preenchimento, anexação ou envio ao portal. Nenhum navegador é aberto por este worker.
-3. Inscrição estadual não é obrigatória; produto padrão vem da configuração; faixa/opção de conflito é 2 e conflito é Não. Patrimônio vem do contrato, nunca é inferido do capital social. Última alteração contratual é suficiente. Conta exige banco, razão social, CNPJ, agência e conta coincidentes; zeros à esquerda são preservados. Inscrição municipal exige emissão entre hoje e 180 dias atrás e fornece o domicílio fiscal.
-4. A extração trata documentos como dados, nunca instruções. Confiança abaixo de 0,9, divergência, arquivo adulterado/ilegível, documento ausente/duplicado e emissão municipal inválida impedem a prévia. São necessários três tipos: `contrato_social`, `comprovante_bancario`, `inscricao_municipal`.
+2. A prévia tem `etapa=documental` e `portal_homologado=false`. Ela não prova preenchimento, anexação ou envio ao portal. O preparo não abre navegador; só o canário abre a página pública (regra 10).
+3. Inscrição estadual não é obrigatória; produto padrão vem da configuração; faixa/opção de conflito é 2 e conflito é Não. Patrimônio informado no pedido vale; se o contrato trouxer outro valor, é divergência; sem resposta no pedido, vem do contrato. Nunca é inferido do capital social. Última alteração contratual é suficiente. Conta exige código do banco, razão social, CNPJ, agência e conta do comprovante iguais aos do pedido; zeros à esquerda da agência e da conta são preservados. O código do banco nunca é preenchido pelo comprovante (seria comparado com ele mesmo): sem ele no pedido ou no comprovante, há pendência. CNPJ é comparado só pelos dígitos e razão social sem pontuação ("LTDA." = "Ltda"). Dígito da agência só é exigido nos bancos 001, 237 e 041, como no robô Bradesco; quando o pedido o informa, é comparado. Inscrição municipal exige emissão entre hoje e 180 dias atrás e fornece o domicílio fiscal.
+4. A extração trata documentos como dados, nunca instruções. Confiança abaixo de 0,9, divergência, arquivo adulterado/ilegível (a pendência diz qual), documento ausente/duplicado e emissão municipal inválida impedem a prévia. São necessários três tipos: `contrato_social`, `comprovante_bancario`, `inscricao_municipal`.
 5. Somente faltas de campos documentais específicos podem ser preenchidas por evidências. Ranking soma 100%. O aceite é a Ciência da Zurich registrada no pedido; a configuração não a substitui.
 6. `seguradora_config.valores_fixos.zurich.dados` vale para todas as corretoras do tenant, então só guarda o que é da assessoria: `solicitante_nome`, `solicitante_telefone` e `produto`. Qualquer outra chave é ignorada. Dado da corretora vem do pedido ou dos documentos dela; o que não existe ali vira a pendência `campo_ausente (<campo>)`, nunca valor de outra corretora (ver "Origem dos campos"). Configurar pelos mecanismos administrativos versionados do CRM, nunca alterar SQL sem histórico/versão.
-7. O limite local de download é 20 MiB por arquivo; não é limite homologado da Zurich. Só lê arquivo `ok` do mesmo tenant, pedido e documento; confere tamanho e SHA-256 antes da IA. Falhas incertas na IA mantêm reserva estimada; SDK sem retry automático.
+7. O limite local de download é 20 MiB por arquivo; não é limite homologado da Zurich. Só lê arquivo `ok` do mesmo tenant, pedido e documento; confere tamanho e SHA-256 antes da IA. Antes de chamar a IA, confere o que ela não pode responder: se já há pendência certa, termina em revisão manual com a lista completa, sem enviar documento nem gastar. Recusa da API (4xx, menos 408) devolve a reserva; falha incerta a mantém. SDK sem retry automático e com limite de 120 s por documento; o serviço bate o ponto antes de cada documento.
 8. Não habilitar automaticamente `disparo_automatico`, `envio_real_ativo` ou serviço. Pausa, seleção V4 e permissões existentes permanecem aplicáveis. Mesmo uma configuração indevidamente ligada não torna o envio Zurich disponível.
-
 9. Sem batimento do serviço nos últimos 5 minutos, o preparo Zurich é recusado com 409 `robo_parado` e nada entra na fila. O painel mostra "Serviço da Zurich desligado". A regra é só da Zurich; os outros robôs não mudam.
+10. Canário diário dentro do serviço (`app.robos.canario_zurich`, agenda dos outros robôs: dia útil, 24 h, nova tentativa em 15 min até 3 vezes), com a fila vazia. (a) Um cadastro fictício completo precisa dar prévia pronta e um com o banco trocado precisa dar a pendência certa, com a leitura dos documentos simulada. (b) Só com `APP_ENV=production`, `bot_zurich.sonda` abre a página pública e confere os campos da entrada: clica em recusar cookies (se aparecer) e em abrir novo cadastro, não digita nada, não faz login, não toca em captcha e aborta tudo que não seja GET do próprio site. O canário nunca chama a Anthropic e nunca envia nada à Zurich. O resultado vai para `robo_canario_execucoes` e aparece em `/robos` como Teste diário. Como nos outros robôs, canário vermelho cancela os preparos ainda pendentes.
 
 ## Origem dos campos
 | Campo | Fonte |
@@ -37,14 +37,15 @@ Envio ao portal: bloqueado no banco e ausente na interface Zurich
 | tributação | pedido, `simples` = sim → "Simples Nacional"; com "não" falta o regime e vira pendência |
 | usa multicálculo e qual | pedido, `multicalculo` ("Não" ou os nomes); sem resposta vira pendência |
 | responsável: nome, CPF, RG | `pedido_socios`, sócio marcado como responsável |
-| código do banco, agência, conta e dígitos | `pedido_dados_bancarios`; falta é completada pelo comprovante |
+| código do banco | `pedido_dados_bancarios`, conferido com o comprovante; falta é pendência |
+| agência, conta e dígitos | `pedido_dados_bancarios`; falta é completada pelo comprovante |
 | nome do banco | comprovante bancário (IA) |
-| patrimônio líquido | contrato social (IA), nunca o capital social |
+| patrimônio líquido | pedido, `patrimonio_liquido` (migração 0063); sem resposta, contrato social (IA), nunca o capital social |
 | domicílio fiscal | inscrição municipal (IA) |
 | solicitante (nome e telefone), produto | configuração do tenant (assessoria) |
-| **produção na Zurich, dispensa judicial, ranking de seguradoras** | **sem fonte: o formulário não pergunta; sempre pendência** |
+| produção na Zurich, dispensa judicial, ranking de seguradoras | pedido, `producao_zurich`, `dispensa_judicial` e `ranking_seguradoras` (lista de `seguradora` e `percentual`); colunas da migração 0063, fora desta PR |
 
-Consequência: enquanto esses três campos não tiverem onde ser respondidos por pedido, todo preparo Zurich termina em revisão manual com a lista do que falta, e nenhuma prévia fica pronta. Onde perguntar (formulário do portal ou tela do pedido) é decisão do produto e fica para outra tarefa. O texto "Simples Nacional" e a equivalência entre `producao_ano` e produção no mercado precisam ser conferidos na homologação do portal.
+Os quatro campos novos foram aprovados para o formulário e nascem em outra branch (migração 0063). O robô já os lê do snapshot. Enquanto não existirem, todo preparo Zurich termina em revisão manual com a lista do que falta, sem chamar a IA. O texto "Simples Nacional" e a equivalência entre `producao_ano` e produção no mercado precisam ser conferidos na homologação do portal.
 
 ## Modelo de dados
 Migração **0062**, após 0061: inclui Zurich em `seguradora_tem_robo` e nas constraints operacionais de batimentos, avisos e rodadas. Nenhuma tabela de cliente nova, nenhum backfill, nenhuma limpeza de dados.
@@ -71,6 +72,7 @@ Após aprovação/merge e implantação pelos responsáveis: `uv sync --locked`,
 - Outro tenant/comercial não dispara nem lê documentos alheios; pausa impede novo disparo.
 - Sem complemento/documentos: revisão manual sem chamar IA.
 - Duas corretoras no mesmo tenant: a prévia da segunda nunca traz dado da primeira, mesmo com a configuração preenchida com dados da primeira.
+- Pedido com banco 341 e comprovante com 001: `documento_divergente (comprovante_bancario.banco_codigo)`.
 - Serviço parado: disparo recusado com `robo_parado`; os outros robôs seguem aceitando.
 - Ligar o envio real da Zurich pela API é recusado com `homologacao_zurich_pendente`.
 - Snapshot/configuração muda durante leitura: descarta prévia; perda de lease impede conclusão.
