@@ -29,6 +29,9 @@ SENSIVEIS = frozenset(
     | {"socio_numero", "socio_complemento", "socio_bairro"}
     # Zurich (spec 036): contato do solicitante na prévia documental.
     | {"solicitante_telefone"}
+    # Youse (spec 038): contatos da corretora e do sócio, e o nome do funcionário da Youse
+    | {"administrador_email", "administrador_telefone", "responsavel_email"}
+    | {"responsavel_telefone", "relacionamento_nome"}
 )
 # texto livre com vários dados (o corpo do e-mail): some inteiro, sem sobrar parte do valor
 INTEIROS = frozenset({"corpo"})

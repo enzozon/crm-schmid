@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="pt-BR">
+<!-- Página FALSA, escrita a partir do código público do portal (docs/portais/youse.md): mesmos
+     nomes de campo, operações GraphQL e ordem de telas. Nenhum dado real. -->
+<head><meta charset="utf-8"><title>Youse falsa</title></head>
+<body>
+<div id="raiz"></div>
+<script>
+const MODOS = /*MODOS*/{};
+const raiz = document.getElementById("raiz");
+const $ = (nome) => document.querySelector(`[name="${nome}"]`);
+const valor = (nome) => $(nome).value;
+const marcado = (nome) => document.querySelector(`[name="${nome}"]:checked`)?.value;
+const soDigitos = (t) => t.replace(/\D/g, "");
+
+async function gql(operationName, query, variables) {
+  const r = await fetch("/v1/portal/graphql", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ operationName, variables, query }),
+  });
+  const corpo = await r.json();
+  if (corpo.errors) throw new Error("graphql");
+  return corpo.data;
+}
+
+const CNPJ = `query queryCnpjValidator($document: String!) {
+  partnerDocumentAvailability(document: $document) { available reason data { name documentNumber regulatoryCode } } }`;
+const BANCOS = `query queryBanks { banks { name code digit internalCode } }`;
+const CEP = `query GetZipcodeAddress($zipcode: String!) {
+  zipcodeAddress(zipcode: $zipcode) { street complement neighborhood city state } }`;
+const CRIAR = `mutation createBrokerEmployee($documentNumber: String!, $address: PartnerBrokerAddressInput!) {
+  indicateBroker(
+    input: { attributes: { documentNumber: $documentNumber address: $address } }
+  ) { success broker { id errors { attribute messages { code description } } } } }`;
+const LISTA = `query queryBrokers { adminBrokers { nodes { id documentNumber } } }`;
+const ABAS = `query GetDocumentTabs($partnerBrokerId: String) {
+  partnerActivities(partnerBrokerId: $partnerBrokerId) { id origin data childrenActivities { data } } }`;
+const SUBIR = `mutation brokerDocumentUpload($activityId: String!, $contentType: String!, $metadata: JSON!) {
+  createBrokerDocumentUpload(
+    input: { attributes: { activityId: $activityId contentType: $contentType metadata: $metadata } }
+  ) { success uploadUrl } }`;
+
+const caixa = (nome, extra = "") => `<p><label>${nome}<input name="${nome}" ${extra}></label></p>`;
+const radio = (nome, opcoes) => opcoes.map((o) =>
+  `<label>${o}<input type="radio" name="${nome}" value="${o}" style="opacity:0"></label>`).join("");
+const endereco = (p, uf) => ["Cep", "Street", "Number", "Complement", "Neighborhood", "City"]
+  .map((c) => caixa(p + c)).join("") +
+  `<select name="${uf}"><option value=""></option><option value="ES">ES</option><option value="SP">SP</option></select>`;
+
+function formulario() {
+  raiz.innerHTML = `<h1>Cadastro de corretoras</h1><form>
+    ${caixa("documentNumber")}<div id="dados"></div><div id="resto"></div>
+    <button type="button" id="continuar" disabled>CONTINUAR</button></form>`;
+  $("documentNumber").addEventListener("input", async (e) => {
+    const documento = soDigitos(e.target.value);
+    if (documento.length !== 14) return;
+    const { partnerDocumentAvailability: r } = await gql("queryCnpjValidator", CNPJ, { document: documento });
+    if (!r.available) return;
+    document.getElementById("dados").innerHTML =
+      caixa("regulatoryCode", `disabled value="${r.data.regulatoryCode}"`) +
+      caixa("name", `disabled value="${r.data.name}"`) +
+      ["commercialEmail", "stateTaxId", "municipalTaxId"].map((n) => caixa(n)).join("") +
+      radio("optedNationalSimple", ["true", "false"]) + '<div id="simples"></div>';
+    document.getElementById("dados").addEventListener("input", () => {
+      if (marcado("optedNationalSimple") === "true" && !$("companyType"))
+        document.getElementById("simples").innerHTML =
+          radio("companyType", ["mei", "me"]) + caixa("nationalSimpleTaxRate", 'type="number" step="0.01"');
+      document.getElementById("continuar").disabled =
+        !["commercialEmail", "stateTaxId", "municipalTaxId"].every(valor);
+    });
+  });
+  document.getElementById("continuar").addEventListener("click", completo);
+}
+
+async function completo() {
+  document.getElementById("continuar").remove();
+  const resto = document.getElementById("resto");
+  resto.innerHTML =
+    ["responsible.name", "responsible.email", "responsible.phone1", "basic.legalResponsible.name",
+      "basic.legalResponsible.email", "basic.legalResponsible.phone"].map((n) => caixa(n)).join("") +
+    '<select name="bank"><option value=""></option></select>' +
+    ["bankAgency", "bankAgencyDigit", "bankAccount", "bankAccountDigit"].map((n) => caixa(n)).join("") +
+    '<select name="bank.operation"><option value=""></option></select>' +
+    endereco("commercialAddress", "commercalAddressState") + endereco("address", "addressState") +
+    radio("hasRelationship", ["true", "false"]) + '<div id="relacao"></div>' +
+    '<label>Política<input type="checkbox" name="policy"></label>' +
+    '<label>Li e aceito<input type="checkbox" name="term"></label>' +
+    (MODOS.outro_termo ? '<label>Outro termo<input type="checkbox" name="other_term"></label>' : "") +
+    '<button type="submit">PRÓXIMO</button>';
+  if (MODOS.trava_termo) {
+    $("term").addEventListener("change", (e) => { e.target.checked = false; });
+  }
+  for (const [p, uf] of [["commercialAddress", "commercalAddressState"], ["address", "addressState"]]) {
+    $(p + "Cep").addEventListener("input", async (e) => {
+      const zipcode = soDigitos(e.target.value);
+      if (zipcode.length !== 8) return;
+      const { zipcodeAddress: r } = await gql("GetZipcodeAddress", CEP, { zipcode });
+      if (!r) return;
+      $(p + "Number").value = $(p + "Complement").value = "";
+      for (const [campo, v] of [[p + "Street", r.street], [p + "Neighborhood", r.neighborhood],
+        [p + "City", r.city], [uf, r.state]]) {
+        $(campo).value = v || "";
+        $(campo).disabled = Boolean(v);
+      }
+    });
+  }
+  $("bank").addEventListener("change", () => {
+    const operacoes = valor("bank") === "104" ? ["003", "022"] : ["001"];
+    $("bank.operation").innerHTML = '<option value=""></option>' +
+      operacoes.map((o) => `<option value="${o}">${o}</option>`).join("");
+  });
+  resto.addEventListener("change", (e) => {
+    if (e.target.name !== "hasRelationship") return;
+    document.getElementById("relacao").innerHTML = e.target.value === "true"
+      ? ["type", "name", "jobPosition"].map((n) => caixa(`relationships.0.${n}`)).join("") : "";
+  });
+  document.querySelector("form").addEventListener("submit", (e) => { e.preventDefault(); criar(); });
+  const { banks } = await gql("queryBanks", BANCOS, {});
+  $("bank").innerHTML += banks.map((b) => `<option value="${b.code}">${b.name}</option>`).join("");
+  if (MODOS.indiscreta) {  // o preparo não pode deixar nada disto sair
+    gql("rascunho", "mutation rascunho($x: Int) { salvarRascunho(input: $x) { ok } }", { x: 1 }).catch(() => {});
+    fetch("/upload", { method: "PUT", body: "x" }).catch(() => {});
+    const dados = new FormData();
+    dados.append("arquivo", new Blob(["x"]), "x.pdf");
+    fetch("/upload", { method: "POST", body: dados }).catch(() => {});
+    criar();
+  }
+}
+
+const enderecoDe = (p, uf) => ({
+  zipCode: valor(p + "Cep"), street: valor(p + "Street"), number: valor(p + "Number"),
+  complement: valor(p + "Complement"), neighborhood: valor(p + "Neighborhood"),
+  city: valor(p + "City"), state: valor(uf),
+});
+
+async function criar() {
+  if (($("term") && !$("term").checked) || ($("policy") && !$("policy").checked)) return;
+  const relacao = marcado("hasRelationship") === "true";
+  const variables = {
+    documentNumber: valor("documentNumber"), name: valor("name"), regulatoryCode: valor("regulatoryCode"),
+    documentType: "CNPJ", enable: false, principalBroker: false,
+    commercialEmail: MODOS.adultera ? "outro@exemplo.com" : valor("commercialEmail"),
+    stateTaxId: valor("stateTaxId"), municipalTaxId: valor("municipalTaxId"),
+    address: enderecoDe("address", "addressState"),
+    bank: { bank: valor("bank"), agency: valor("bankAgency"), agencyDigit: valor("bankAgencyDigit"),
+      account: valor("bankAccount"), accountDigit: valor("bankAccountDigit"), operation: valor("bank.operation") },
+    basic: {
+      // o site real faz Boolean("false"), que dá true
+      optedNationalSimple: MODOS.simples_errado
+        ? Boolean(marcado("optedNationalSimple")) : marcado("optedNationalSimple") === "true",
+      nationalSimpleTaxRate: $("nationalSimpleTaxRate")?.value || "0",
+      commercialAddress: enderecoDe("commercialAddress", "commercalAddressState"),
+      relationships: relacao ? [{ type: valor("relationships.0.type"), name: valor("relationships.0.name"),
+        jobPosition: valor("relationships.0.jobPosition") }] : [],
+      legalResponsible: { name: valor("basic.legalResponsible.name"), email: valor("basic.legalResponsible.email"),
+        phone: "55 " + valor("basic.legalResponsible.phone") },
+    },
+    responsible: { name: valor("responsible.name"), email: valor("responsible.email"),
+      phone1: "55 " + valor("responsible.phone1") },
+  };
+  const { indicateBroker: r } = await gql("createBrokerEmployee", CRIAR, variables);
+  if (!r.success) return;
+  history.pushState({}, "", "/corretoras/cadastro/" + r.broker.id);
+  documentos(r.broker.id);
+}
+
+async function documentos(id) {
+  const { partnerActivities: atividades } = await gql("GetDocumentTabs", ABAS, { partnerBrokerId: id });
+  const arquivos = {};
+  raiz.innerHTML = "<p>Para finalizar envie os documentos da corretora.</p>" +
+    atividades.map((a) => `<p>${a.data.fileName}<input type="file" name="file" multiple></p>`).join("") +
+    '<button type="button" disabled>Enviar Documentos</button>';
+  const botao = raiz.querySelector("button");
+  const jaTem = atividades.some((a) => a.childrenActivities.length);
+  raiz.querySelectorAll("input").forEach((e, i) => e.addEventListener("change", () => {
+    arquivos[i] = [...e.files];
+    botao.disabled = !jaTem && !atividades.every((_, n) => arquivos[n]?.length);
+  }));
+  botao.addEventListener("click", async () => {
+    botao.disabled = true;
+    const urls = await Promise.all(atividades.flatMap((a, i) => (arquivos[i] || []).map(async (f) => {
+      const r = await gql("brokerDocumentUpload", SUBIR, {
+        activityId: a.id, contentType: f.type, origin: a.origin, partnerBrokerId: id,
+        metadata: JSON.stringify({ metadata: { "x-amz-meta-broker-document-group-type": f.name }, content_size: f.size }),
+      });
+      return [r.createBrokerDocumentUpload.uploadUrl, f];
+    })));
+    const respostas = await Promise.all(urls.map(([url, f]) => fetch(url, { method: "PUT", body: f })));
+    if (respostas.every((r) => r.ok)) raiz.innerHTML = "<p>Documentos enviados</p>";
+  });
+}
+
+const id = location.pathname.match(/^\/corretoras\/cadastro\/(.+)/)?.[1];
+if (id) documentos(id);
+else if (location.pathname === "/corretoras/cadastro") formulario();
+else if (location.pathname === "/corretoras") gql("queryBrokers", LISTA, {});
+else raiz.textContent = "Entrar";
+</script>
+</body>
+</html>

@@ -651,7 +651,7 @@ Solicita ao robô a preparação do cadastro de um par.
 - `409` · O estado atual do recurso impede a operação. Corpo de tipo [`RoboRecusado`](#roborecusado).
 - `422` · Campo ou combinação de valores fora das regras.
 
-**Efeitos.** Enfileira a preparação para o worker.
+**Efeitos.** Enfileira a preparação para o worker. Na Youse, quando há execução em `faltam_documentos`, reenfileira a mesma finalização para anexar só os documentos pendentes.
 
 **Exemplo fictício de requisição.**
 
@@ -792,7 +792,7 @@ null
 
 ### POST /cadastros/pares/{id}/reconciliar
 
-Informa o que o gestor verificou na seguradora após um envio indeterminado.
+Informa o que o gestor verificou na seguradora após um envio indeterminado ou com documentos pendentes (`faltam_documentos`, caso em que só `enviado` é aceito).
 
 **Acesso.** `gestor`.
 
@@ -851,7 +851,7 @@ Liga ou desliga o envio real do robô para a seguradora.
 - `401` · Sessão ausente, expirada ou prova de identidade recusada.
 - `403` · O papel, o escopo ou a verificação exigida não permite a operação.
 - `404` · Registro, convite ou recurso inexistente ou indisponível para esta conta.
-- `409` · A Zurich ainda não foi homologada e o envio real não pode ser ligado (`homologacao_zurich_pendente`). Corpo de tipo [`AtivacaoRecusada`](#ativacaorecusada).
+- `409` · O envio real aguarda homologação da Zurich ou da Youse (`homologacao_zurich_pendente` ou `homologacao_youse_pendente`). Corpo de tipo [`AtivacaoRecusada`](#ativacaorecusada).
 - `422` · Campo ou combinação de valores fora das regras.
 
 **Efeitos.** Grava a configuração e, ao desligar, cancela execuções enfileiradas sem intenção de clique.
@@ -885,7 +885,7 @@ Lista os cadastros feitos pelo robô (execuções de envio confirmadas pelo gest
 **Acesso.** `gestor` e `administrativo`, dentro do escopo da conta; o `comercial` recebe `403`.
 
 **Parâmetros e corpo.**
-- `situacao` no consulta · texto (`pendente` ou `rodando` ou `enviado` ou `envio_indeterminado` ou `abortada` ou `cancelada` ou `ja_cadastrado` ou `revisao_manual`) · opcional.
+- `situacao` no consulta · texto (`pendente` ou `rodando` ou `enviado` ou `envio_indeterminado` ou `abortada` ou `cancelada` ou `ja_cadastrado` ou `revisao_manual` ou `faltam_documentos`) · opcional.
 - `de` no consulta · texto (date) · opcional; dia de criação no fuso de São Paulo.
 - `ate` no consulta · texto (date) · opcional.
 - `cursor` no consulta · texto · máx. caracteres `100` · opcional; o `proximo` da página anterior.
@@ -1042,7 +1042,7 @@ Em respostas, “obrigatório” indica um campo definido como sempre presente n
 
 #### AtivacaoRecusada
 
-- `detail` (texto (`homologacao_zurich_pendente`); obrigatório).
+- `detail` (texto (`homologacao_zurich_pendente` ou `homologacao_youse_pendente`); obrigatório).
 
 #### AlterarStatus
 
@@ -1171,7 +1171,7 @@ Em respostas, “obrigatório” indica um campo definido como sempre presente n
 - `enviando` (inteiro; obrigatório). Situação `rodando`.
 - `concluidos` (inteiro; obrigatório). `enviado` com protocolo.
 - `indeterminados` (inteiro; obrigatório). `envio_indeterminado` ainda sem reconciliar.
-- `em_revisao` (inteiro; obrigatório). `ja_cadastrado`, `revisao_manual` ou `abortada`.
+- `em_revisao` (inteiro; obrigatório). `ja_cadastrado`, `revisao_manual`, `abortada` ou `faltam_documentos` sem reconciliação.
 
 #### EnvioRobo
 
@@ -1249,7 +1249,7 @@ Em respostas, “obrigatório” indica um campo definido como sempre presente n
 #### Finalizacao
 
 - `id` (texto (uuid); obrigatório).
-- `situacao` (texto (`pendente` ou `rodando` ou `enviado` ou `envio_indeterminado` ou `abortada` ou `cancelada` ou `ja_cadastrado` ou `revisao_manual`); obrigatório).
+- `situacao` (texto (`pendente` ou `rodando` ou `enviado` ou `envio_indeterminado` ou `abortada` ou `cancelada` ou `ja_cadastrado` ou `revisao_manual` ou `faltam_documentos`); obrigatório).
 - `motivo` (texto ou nulo; obrigatório).
 - `aprovada_em` (texto (date-time); obrigatório).
 - `aprovada_por_nome` (texto ou nulo; obrigatório).

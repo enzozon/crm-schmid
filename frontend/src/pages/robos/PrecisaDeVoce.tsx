@@ -54,7 +54,7 @@ function montarAvisos(cartoes: readonly Cartao[], catalogo: Catalogo): AvisoTria
   }
 
   // 2. Prévias para aprovar
-  const comPrevia = seguradoras.filter((c) => c.robo !== 'zurich' && ehEtapasValidas(c.etapas) && c.etapas.previa > 0);
+  const comPrevia = seguradoras.filter((c) => c.robo !== 'zurich' && c.robo !== 'youse' && ehEtapasValidas(c.etapas) && c.etapas.previa > 0);
   const totalPrevias = comPrevia.reduce((s, c) => s + (c.etapas?.previa ?? 0), 0);
   if (totalPrevias > 0) {
     const resumo = comPrevia.map((c) => `${NOME[c.robo]} (${c.etapas?.previa ?? 0})`).join(', ');

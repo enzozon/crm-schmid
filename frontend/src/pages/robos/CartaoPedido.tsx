@@ -19,7 +19,7 @@ function AbrirPedido({ item }: { item: PedidoDoRobo }) {
         ? 'Abrir pedido'
         : item.robo === 'zurich'
           ? 'Conferir prévia documental'
-          : 'Abrir o pedido para aprovar'}
+          : item.robo === 'youse' ? 'Conferir prévia' : 'Abrir o pedido para aprovar'}
     </Link>
   );
 }
@@ -132,6 +132,7 @@ function textoPronto(item: PedidoDoRobo, catalogo: Catalogo): string {
 }
 
 function textoEsperando(item: ItemFila): ReactNode {
+  if (item.motivo === 'faltam_documentos') return <strong>Cadastrada, faltam documentos.</strong>;
   if (item.motivo === 'envio_indeterminado') {
     return (
       <strong>

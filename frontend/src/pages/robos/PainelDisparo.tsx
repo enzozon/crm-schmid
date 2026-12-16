@@ -182,7 +182,7 @@ export function PainelDisparo({
             </span>
             {temPreviaPronta ? (
               <button type="button" className="btn btn-secondary" onClick={onVerPrevias}>
-                {robo === 'zurich' ? 'Ver prévias documentais' : 'Ver prévias para aprovar'}
+                {robo === 'zurich' ? 'Ver prévias documentais' : robo === 'youse' ? 'Conferir prévias' : 'Ver prévias para aprovar'}
               </button>
             ) : null}
             <button

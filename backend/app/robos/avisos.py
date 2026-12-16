@@ -33,6 +33,7 @@ NOMES = {
     "suhai": "Suhai",
     "bradesco_cadastro": "Bradesco (cadastro)",
     "zurich": "Zurich",
+    "youse": "Youse",
 }
 MOTIVOS = {
     "falha_final": "falhou",
@@ -53,7 +54,8 @@ RECENTES = text("""
            coalesce(e.motivo, 'tela') AS codigo
       FROM robo_execucoes e
       JOIN pedido_seguradoras s ON (s.tenant_id, s.id) = (e.tenant_id, e.par_id)
-     WHERE e.situacao IN ('revisao_manual', 'erro', 'abortada', 'envio_indeterminado')
+     WHERE e.situacao IN ('revisao_manual', 'erro', 'abortada', 'envio_indeterminado',
+                          'faltam_documentos')
        AND e.concluido_em > now() - interval '30 minutes'
     UNION ALL
     SELECT tenant_id, 'canario', 'canario_falhando',
