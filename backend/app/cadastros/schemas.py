@@ -471,6 +471,7 @@ SituacaoEnvio = Literal[
     "cancelada",
     "ja_cadastrado",
     "revisao_manual",
+    "faltam_documentos",  # spec 038: o cadastro existe na Youse; a nova tentativa só anexa
 ]
 
 

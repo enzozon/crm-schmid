@@ -305,7 +305,8 @@ SELECT count(*) FILTER (WHERE situacao = 'pendente') AS na_fila,
            AS concluidos,
        count(*) FILTER (WHERE situacao = 'envio_indeterminado' AND reconciliada_em IS NULL)
            AS indeterminados,
-       count(*) FILTER (WHERE situacao IN ('ja_cadastrado', 'revisao_manual', 'abortada'))
+       count(*) FILTER (WHERE situacao IN ('ja_cadastrado', 'revisao_manual', 'abortada')
+                          OR situacao = 'faltam_documentos' AND reconciliada_em IS NULL)
            AS em_revisao
   FROM cadastro_envios_robo()
 """
