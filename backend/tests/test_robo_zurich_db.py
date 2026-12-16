@@ -2,6 +2,7 @@
 
 import json
 import uuid
+from collections.abc import Callable
 from datetime import date
 from typing import Any
 
@@ -18,6 +19,7 @@ from sqlalchemy.exc import DBAPIError
 from app.robos import zurich
 from app.robos.batimento import bater
 from app.robos.canario_zurich import verificar_canario
+from app.settings import get_settings
 from tests.test_cadastro_db import _alembic
 from tests.test_producao_db import Pessoa
 from tests.test_producao_db import equipe as equipe
@@ -149,7 +151,10 @@ def _sem_site_real() -> None:
 
 
 def _rodar_worker(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], dia_util: bool = False
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    dia_util: bool = False,
+    pagina: Callable[[], None] = _sem_site_real,
 ) -> list[str]:
     """`main --uma-vez` de verdade contra o banco, com o cliente da Anthropic falso."""
 
@@ -167,7 +172,7 @@ def _rodar_worker(
             raise AssertionError("sem os três anexos não pode chamar IA")
 
     monkeypatch.setattr("anthropic.Anthropic", ClienteFalso)
-    monkeypatch.setattr("app.robos.canario_zurich.conferir_pagina", _sem_site_real)
+    monkeypatch.setattr("app.robos.canario_zurich.conferir_pagina", pagina)
     monkeypatch.setattr("app.robos.canario.dia_util", lambda _dia: dia_util)
     monkeypatch.setattr("sys.argv", ["zurich", "--uma-vez", "--habilitar-ia"])
     codigo = main()
@@ -228,8 +233,17 @@ def test_canario_diario_roda_no_servico_em_dia_util_e_aparece_na_tela(
     def mudou() -> None:
         raise AssertionError("campo sumiu: texto que não pode ir para o banco")
 
+    def preparo() -> Any:
+        with owner_engine.connect() as conn:
+            return conn.execute(
+                text("SELECT situacao, motivo FROM robo_execucoes WHERE par_id=:p"),
+                {"p": par_zurich},
+            ).one()
+
     assert verificar_canario(owner_engine, lambda: None) is True
+    assert gestor.post(f"/cadastros/pares/{par_zurich}/robo").status_code == 201
     assert verificar_canario(owner_engine, mudou) is False
+    assert preparo() == ("pendente", None)  # o site fora do ar só avisa
     falha = _canarios(owner_engine)[-1]
     assert (falha.situacao, falha.etapa1_ok, falha.fixtures_ok) == ("falha", False, True)
     assert falha.erro_resumo == "entrada da Zurich não confere (AssertionError)"
@@ -238,6 +252,62 @@ def test_canario_diario_roda_no_servico_em_dia_util_e_aparece_na_tela(
     monkeypatch.setattr("bot_zurich.validacao.coincide", lambda *_: True)  # regra quebrada
     assert verificar_canario(owner_engine, lambda: None) is False
     assert _canarios(owner_engine)[-1].seletores_falhos == ["cadastro_divergente"]
+    assert preparo() == ("cancelada", "canario_falhou")
+
+
+@pytest.mark.parametrize("ambiente", ["development", "staging", "production"])
+def test_pagina_publica_so_e_aberta_em_producao(
+    ambiente: str,
+    par_zurich: uuid.UUID,
+    owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configuracao = get_settings().model_copy(update={"app_env": ambiente})
+    monkeypatch.setattr("app.settings.get_settings", lambda: configuracao)
+    aberturas: list[str] = []
+    _rodar_worker(monkeypatch, capsys, dia_util=True, pagina=lambda: aberturas.append(ambiente))
+    em_producao = ambiente == "production"
+    assert aberturas == (["production"] if em_producao else [])
+    (verificacao,) = _canarios(owner_engine)
+    assert verificacao.situacao == "ok"
+    assert (verificacao.erro_resumo is None) is em_producao
+
+
+def test_falha_de_regra_no_canario_bloqueia_o_preparo_e_o_teste_verde_libera(
+    par_zurich: uuid.UUID,
+    tenant: uuid.UUID,
+    equipe: dict[str, Pessoa],
+    owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    gestor = interno(equipe["gestor"])
+
+    def registrar(etapa1: bool, regras: bool) -> None:
+        situacao = "ok" if etapa1 and regras else "falha"
+        with owner_engine.begin() as conn:
+            conn.execute(
+                text("SELECT robo_registrar_canario(:t,'zurich',:s,:e,:r,NULL,NULL)"),
+                {"t": tenant, "s": situacao, "e": etapa1, "r": regras},
+            )
+
+    def disparar() -> None:
+        assert gestor.post(f"/cadastros/pares/{par_zurich}/robo").status_code == 201
+
+    registrar(True, False)
+    disparar()
+    assert _rodar_worker(monkeypatch, capsys) == ["bloqueado"]
+    assert gestor.get(f"/cadastros/pares/{par_zurich}/previa").json()["motivo"] == "canario_falhou"
+    guia = gestor.get("/robos/erros?robo=zurich").json()["itens"][0]
+    assert guia["titulo"] == "Teste diário das regras falhou"
+
+    disparar()  # o teste do dia roda antes da fila e passa
+    assert _rodar_worker(monkeypatch, capsys, dia_util=True) == ["revisao_manual"]
+
+    registrar(False, True)  # só o site caiu: o preparo não usa o site
+    disparar()
+    assert _rodar_worker(monkeypatch, capsys) == ["revisao_manual"]
 
 
 def test_preparo_longo_bate_o_ponto_a_cada_documento(
@@ -281,9 +351,24 @@ def test_preparo_longo_bate_o_ponto_a_cada_documento(
 
 
 def test_filtro_de_erros_usa_o_tipo_que_a_tela_mostra(
-    par_zurich: uuid.UUID, equipe: dict[str, Pessoa], owner_engine: Engine, tenant: uuid.UUID
+    par_zurich: uuid.UUID,
+    portal: TestClient,
+    equipe: dict[str, Pessoa],
+    owner_engine: Engine,
+    tenant: uuid.UUID,
 ) -> None:
+    outros = portal.post("/publico/pedidos", json=pedido(CNPJ_B, ("excelsior", "mapfre")))
+    assert outros.status_code == 201, outros.text
     with owner_engine.begin() as conn:
+        # o mesmo código é bloqueio na Excelsior e técnico na MAPFRE
+        conn.execute(
+            text(
+                "INSERT INTO robo_execucoes (tenant_id,par_id,situacao,motivo,concluido_em) "
+                "SELECT tenant_id,id,'revisao_manual','status_mudou',now() FROM pedido_seguradoras "
+                "WHERE tenant_id=:t AND seguradora IN ('excelsior','mapfre')"
+            ),
+            {"t": tenant},
+        )
         for motivo in ("validacao_documental", "extracao_indisponivel"):
             conn.execute(
                 text(
@@ -294,8 +379,8 @@ def test_filtro_de_erros_usa_o_tipo_que_a_tela_mostra(
             )
     gestor = interno(equipe["gestor"])
 
-    def codigos(filtro: str) -> set[str]:
-        itens = gestor.get(f"/robos/erros?robo=zurich{filtro}").json()["itens"]
+    def codigos(filtro: str, robo: str = "zurich") -> set[str]:
+        itens = gestor.get(f"/robos/erros?robo={robo}{filtro}").json()["itens"]
         return {i["codigo"] for i in itens}
 
     assert codigos("&tipo=dado") == {"validacao_documental"}
@@ -303,6 +388,12 @@ def test_filtro_de_erros_usa_o_tipo_que_a_tela_mostra(
     assert codigos("&tipo=bloqueio") == set()
     assert codigos("") == {"extracao_indisponivel"}
     assert codigos("&todos=true") == {"validacao_documental", "extracao_indisponivel"}
+    for robo, tem, nao_tem in (
+        ("excelsior", "bloqueio", "tecnico"),
+        ("mapfre", "tecnico", "bloqueio"),
+    ):
+        assert codigos(f"&tipo={tem}", robo) == {"status_mudou"}
+        assert codigos(f"&tipo={nao_tem}", robo) == set()
 
 
 def test_worker_sem_complemento_registra_revisao_sem_chamar_ia(
@@ -323,6 +414,34 @@ def test_worker_sem_complemento_registra_revisao_sem_chamar_ia(
         ).one()
     assert linha.situacao == "revisao_manual"
     assert linha.intencao_clique_em is None
+
+
+def test_anexo_sumido_ou_grande_demais_aparece_no_diagnostico(
+    par_zurich: uuid.UUID,
+    tenant: uuid.UUID,
+    equipe: dict[str, Pessoa],
+    owner_engine: Engine,
+) -> None:
+    caminhos = {t: documento(owner_engine, str(par_zurich), t, pdf()) for t in EVIDENCIAS}
+    caminhos["contrato_social"].unlink()
+    grande = pdf() + b"\n" * 5000
+    caminhos["comprovante_bancario"].write_bytes(grande)  # trocado depois do envio
+    gestor = interno(equipe["gestor"])
+    assert gestor.post(f"/cadastros/pares/{par_zurich}/robo").status_code == 201
+
+    def proibido(*args: Any) -> Any:
+        raise AssertionError("anexo sem integridade não pode chamar IA")
+
+    assert zurich.preparar_um(owner_engine, proibido) == "revisao_manual"
+    with owner_engine.connect() as conn:
+        pendencias = conn.execute(
+            text("SELECT diagnostico->'pendencias' FROM robo_execucoes WHERE par_id=:p"),
+            {"p": par_zurich},
+        ).scalar_one()
+    assert {p["campo"] for p in pendencias if p["codigo"] == "integridade"} == {
+        "contrato_social",
+        "comprovante_bancario",
+    }
 
 
 def test_banco_recusa_finalizar_zurich_mesmo_pelo_operador(

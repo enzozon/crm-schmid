@@ -48,6 +48,15 @@ class RuntimeSchmid:
             return None
         return Trabalho(id=item.id, tenant_id=item.tenant_id, par_id=item.par_id, dono=dono)
 
+    def canario_falhou(self, trabalho: Trabalho) -> bool:
+        """Só a falha de regra bloqueia: o preparo documental não usa o site da Zurich."""
+        with self.engine.connect() as conn:
+            return bool(conn.execute(text(
+                "SELECT coalesce((SELECT NOT fixtures_ok FROM robo_canario_execucoes "
+                "WHERE tenant_id=:t AND seguradora='zurich' "
+                "ORDER BY executado_em DESC, id DESC LIMIT 1), false)"
+            ), {"t": trabalho.tenant_id}).scalar_one())
+
     def ler(self, trabalho: Trabalho) -> tuple[dict[str, Any], str]:
         return self.leitor.ler(trabalho.tenant_id, trabalho.par_id)
 

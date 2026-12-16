@@ -38,7 +38,7 @@ def test_etapas_e_isolamento(
         ("solicitado", "falta_dado"),
         ("pendente", "falta_dado"),
         ("documentacao_incompleta", "falta_dado"),
-        ("em_analise", "esperando"),
+        ("em_analise", "falta_dado"),
         ("enviado", "esperando"),
         ("envio_indeterminado", "esperando"),
         ("concluido", None),
@@ -331,6 +331,71 @@ def test_etapas_simultaneas_e_selecao_de_outro_robo(
         "ignorados": [{"par_id": outro, "motivo": "par_nao_encontrado"}],
     }
     assert str(_owner(owner_engine, "SELECT par_id FROM robo_execucoes").scalar_one()) == par
+
+
+def test_em_analise_e_confirmar_planilha(
+    par: str, equipe: dict[str, Pessoa], owner_engine: Engine, app_engine: Engine
+) -> None:
+    def hist(obs: str, origem: str) -> None:
+        with owner_engine.begin() as db:
+            db.execute(
+                text("""INSERT INTO pedido_historico(tenant_id,par_id,de,para,origem,observacao)
+                SELECT tenant_id,id,status,'em_analise',:o,:obs FROM pedido_seguradoras
+                WHERE id=:id"""),
+                {"o": origem, "obs": obs, "id": par},
+            )
+            db.execute(
+                text("UPDATE pedido_seguradoras SET status='em_analise' WHERE id=:id"), {"id": par}
+            )
+
+    def linha() -> Row[Any]:
+        with app_engine.begin() as db:
+            entrar(db, equipe["gestor"])
+            return db.execute(text("SELECT * FROM robos_pedidos('excelsior')")).one()
+
+    def cartao() -> dict[str, int]:
+        with app_engine.begin() as db:
+            entrar(db, equipe["gestor"])
+            rows = db.execute(
+                text("SELECT etapa,count(*) n FROM robos_pedidos(NULL) GROUP BY etapa")
+            )
+            return {r.etapa: r.n for r in rows}
+
+    with owner_engine.begin() as db:
+        db.execute(text("DELETE FROM pedido_socios"))
+        db.execute(text("UPDATE pedidos_cadastro SET socios_expurgados_em=now()"))
+        db.execute(text("UPDATE seguradora_config SET requisitos='{}'"))
+    hist("mudança manual", "interno")
+    r = linha()
+    assert (r.etapa, list(r.faltas)) == ("falta_dado", ["conferencia"])
+    hist("conciliar_base:em_processo", "importacao")
+    r = linha()
+    assert (r.etapa, list(r.faltas)) == ("falta_dado", ["confirmar_planilha"])
+    assert cartao() == {"falta_dado": 1}
+    # a transição mais recente manda: volta a uma entrada comum
+    hist("mudança manual", "interno")
+    assert list(linha().faltas) == ["conferencia"]
+    for status, esperado in (("enviado", "esperando"), ("envio_indeterminado", "esperando")):
+        with owner_engine.begin() as db:
+            db.execute(
+                text("UPDATE pedido_seguradoras SET status=:s WHERE id=:id"),
+                {"s": status, "id": par},
+            )
+        assert linha().etapa == esperado
+        assert cartao() == {"esperando": 1}
+
+
+def test_0061c_migracao_sobe_desce_sobe(owner_engine: Engine) -> None:
+    for acao, revisao in (("downgrade", "0061b"), ("upgrade", "0061c")):
+        resultado = _alembic(acao, revisao)
+        assert resultado.returncode == 0, resultado.stderr
+        corpo = str(
+            _owner(
+                owner_engine,
+                "SELECT pg_get_functiondef('robos_pedidos(text)'::regprocedure)",
+            ).scalar_one()
+        )
+        assert ("confirmar_planilha" in corpo) == (revisao == "0061c")
 
 
 def test_0061_pausa_e_auditoria_no_downgrade(

@@ -107,8 +107,14 @@ def test_digito_da_agencia_so_e_exigido_nos_bancos_que_usam() -> None:
         ("evidencia_ausente", f"{COMPROVANTE}.agencia_digito"),
     ]
 
+    # o pedido traz o dígito e o comprovante não: só é falta onde o banco usa dígito
+    pedido["bancario"]["agencia_digito"] = "1"
+    assert CRMFicticio(pedido, leitura).preparar() == [
+        ("evidencia_ausente", f"{COMPROVANTE}.agencia_digito")
+    ]
     pedido, leitura = pedido_ficticio(), leitura_ficticia()
     pedido["bancario"]["agencia_digito"] = "1"
+    assert CRMFicticio(pedido, leitura).preparar() == []
     leitura[COMPROVANTE]["agencia_digito"] = "2"
     assert CRMFicticio(pedido, leitura).preparar() == [
         ("documento_divergente", f"{COMPROVANTE}.agencia_digito")
@@ -186,6 +192,27 @@ def test_pdf_fora_do_padrao_abre_e_ilegivel_diz_qual() -> None:
         ("arquivo_invalido", COMPROVANTE),
     ]
     assert crm.lidos == []
+
+
+@pytest.mark.parametrize("problema", ["sha", "sumiu", "grande", "quarentena"])
+def test_anexo_sem_integridade_vira_pendencia_com_o_tipo(problema: str) -> None:
+    class CRM(CRMFicticio):
+        def baixar(self, tenant: UUID, pedido: UUID, documento: UUID) -> bytes:
+            if self.ids[documento] == "contrato_social":
+                if problema == "sumiu":
+                    raise FileNotFoundError
+                if problema == "grande":
+                    raise ValueError("tamanho_documento_invalido")
+            return super().baixar(tenant, pedido, documento)
+
+    crm = CRM(pedido_ficticio(), leitura_ficticia())
+    contrato = crm.snapshot["documentos"][0]
+    if problema == "sha":
+        contrato["sha256"] = "0" * 64
+    if problema == "quarentena":
+        contrato["situacao"] = "quarentena"
+    assert crm.preparar() == [("integridade", "contrato_social")]
+    assert crm.lidos == [] and crm.motivo == "validacao_documental"
 
 
 def test_explicacao_mostra_divergencias_primeiro_e_conta_o_que_cortou() -> None:

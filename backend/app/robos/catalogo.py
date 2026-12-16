@@ -1431,6 +1431,13 @@ ORIENTACOES_ZURICH: tuple[tuple[str, Tipo, str, str, str], ...] = (
         "Prepare uma nova prévia com os dados atuais.",
     ),
     (
+        "canario_falhou",
+        "bloqueio",
+        "Teste diário das regras falhou",
+        "A conferência de documentos errou no cadastro fictício do teste diário.",
+        "Não prepare de novo até o teste diário passar; avise quem cuida do robô.",
+    ),
+    (
         "homologacao_zurich_pendente",
         "bloqueio",
         "Envio Zurich em homologação",

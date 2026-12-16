@@ -14,6 +14,7 @@ import { formatarCep, formatarCnpj, soDigitos } from '../../utils/documentos';
 import { IconAlert, IconShield } from '../Icons';
 import { ModalDialog } from '../ModalDialog';
 import { mensagemErro } from './dialogos';
+import { valorBR } from './SociosDialog';
 
 // Spec 017m: endereço, contato/empresa e banco. CNPJ e razão social ficam só para leitura.
 const TEXTOS = {
@@ -42,6 +43,36 @@ const CONTATO: CampoTexto[] = [
   'inscricao_municipal',
 ];
 
+// Mesmas opções do portal (portal/src/components/forms/cadastro/etapa-dados.tsx).
+const MULTI_QUOTES = [
+  'Não',
+  'Agger/Aggilizador',
+  'Quiver',
+  'TEX/Teleport',
+  'Segfy',
+  'Segurolink',
+  'Corretagem Fácil',
+  'Infocap',
+];
+const SEGMENTS = [
+  'Automóvel Individual',
+  'Residencial',
+  'Empresarial (abaixo de R$30MM de IS)',
+  'Empresarial (acima de R$30MM de IS)',
+  'RD Máquinas e Equipamentos',
+  'Garantia',
+  'Automóvel Frota',
+  'Saúde e benefícios',
+  'Consórcio',
+];
+
+/** Opções da lista mais os valores já gravados fora dela (não se perdem ao salvar). */
+function opcoesCom(base: string[], gravados: string[]): string[] {
+  return [...new Set([...base, ...gravados])];
+}
+
+const mesmaLista = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+
 const BANCO = {
   banco_codigo: 'Banco (código)',
   agencia: 'Agência',
@@ -56,6 +87,9 @@ type CampoBanco = keyof typeof BANCO;
 const ROTULOS: Record<string, string> = {
   ...TEXTOS,
   ...BANCO,
+  foco: 'Foco de negócio',
+  multicalculo: 'Multicálculo',
+  producao_ano: 'Produção do último ano',
   simples: 'Simples Nacional',
   aliquota_iss: 'Alíquota do ISS',
   bancario: 'Dados bancários',
@@ -91,6 +125,11 @@ export function EditarPedidoDialog({
   const [textos, setTextos] = useState(() => inicial(pedido));
   const [simples, setSimples] = useState<Simples>(() => simplesDe(pedido));
   const [aliquota, setAliquota] = useState(pedido.aliquota_iss ?? '');
+  const [foco, setFoco] = useState<string[]>(() => pedido.foco ?? []);
+  const [multi, setMulti] = useState<string[]>(() => pedido.multicalculo ?? []);
+  const [producao, setProducao] = useState(() =>
+    String(pedido.producao_ano ?? '').replace('.', ','),
+  );
   const [mascarados, setMascarados] = useState<Bancarios | null | undefined>(undefined);
   const [trocarBanco, setTrocarBanco] = useState(false);
   const [banco, setBanco] = useState<Record<CampoBanco, string>>({
@@ -109,7 +148,14 @@ export function EditarPedidoDialog({
   const formId = useId();
   const prefixo = useId();
   const ultimoCep = useRef(soDigitos(pedido.cep ?? ''));
-  const original = useRef({ textos: inicial(pedido), simples: simplesDe(pedido), aliquota });
+  const original = useRef({
+    textos: inicial(pedido),
+    simples: simplesDe(pedido),
+    aliquota,
+    foco: pedido.foco ?? [],
+    multi: pedido.multicalculo ?? [],
+    producao: producao,
+  });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -177,7 +223,7 @@ export function EditarPedidoDialog({
     const campo = error instanceof ApiError && error.status === 422 ? error.campo : undefined;
     if (campo && ROTULOS[campo]) {
       setErros({ [campo]: `Revise o campo “${ROTULOS[campo]}”.` });
-      document.getElementById(idDe(campo === 'bancario' ? 'banco_codigo' : campo))?.focus();
+      setTimeout(() => document.getElementById(idDe(campo === 'bancario' ? 'banco_codigo' : campo))?.focus(), 0);
     }
     setErro(mensagemErro(error, acao, ROTULOS));
   };
@@ -203,6 +249,18 @@ export function EditarPedidoDialog({
       }
       mudancas.aliquota_iss = iss ? Number(iss) : null;
     }
+    if (!mesmaLista(foco, original.current.foco)) mudancas.foco = foco;
+    if (!mesmaLista(multi, original.current.multi)) mudancas.multicalculo = multi;
+    if (producao.trim() !== original.current.producao.trim()) {
+      const valor = valorBR(producao);
+      if (valor !== null && !Number.isFinite(valor)) {
+        setErros({ producao_ano: 'Informe um valor em reais, por exemplo 50.000,00.' });
+        setErro(null);
+        document.getElementById(idDe('producao_ano'))?.focus();
+        return;
+      }
+      mudancas.producao_ano = valor;
+    }
     const entradaBanco: BancarioEntrada | null = trocarBanco
       ? {
           banco_codigo: banco.banco_codigo.trim(),
@@ -226,7 +284,7 @@ export function EditarPedidoDialog({
         } catch (error: unknown) {
           // O PATCH já valeu: recarrega e mostra o erro do banco.
           if (Object.keys(mudancas).length > 0) {
-            original.current = { textos, simples, aliquota };
+            original.current = { textos, simples, aliquota, foco, multi, producao };
             onRecarregar();
           }
           falhar(error, 'salvar os dados bancários');
@@ -384,6 +442,63 @@ export function EditarPedidoDialog({
                 </p>
               ) : null}
             </div>
+          ) : null}
+        </div>
+
+        <h3 className="form-section-title">Perfil comercial</h3>
+        {(
+          [
+            ['foco', 'Foco de negócio', opcoesCom(SEGMENTS, pedido.foco ?? []), foco, setFoco],
+            ['multicalculo', 'Multicálculo', opcoesCom(MULTI_QUOTES, pedido.multicalculo ?? []), multi, setMulti],
+          ] as const
+        ).map(([campo, titulo, opcoes, valores, mudar]) => (
+          <fieldset
+            id={idDe(campo)}
+            className="form-fieldset"
+            key={campo}
+            tabIndex={-1}
+            aria-invalid={erros[campo] ? 'true' : undefined}
+            aria-describedby={erros[campo] ? `${idDe(campo)}-erro` : undefined}
+            disabled={enviando}
+          >
+            <legend className="field-label">{titulo}</legend>
+            {opcoes.map((opcao) => (
+              <label className="cadastro-checkbox-label" key={opcao}>
+                <input
+                  type="checkbox"
+                  checked={valores.includes(opcao)}
+                  onChange={(e) =>
+                    mudar(e.target.checked ? [...valores, opcao] : valores.filter((v) => v !== opcao))
+                  }
+                />
+                <span>{opcao}</span>
+              </label>
+            ))}
+            {erros[campo] ? (
+              <p id={`${idDe(campo)}-erro`} className="field-error">{erros[campo]}</p>
+            ) : null}
+          </fieldset>
+        ))}
+        <div className="field">
+          <label htmlFor={idDe('producao_ano')} className="field-label">
+            Produção do último ano (R$)
+          </label>
+          <input
+            id={idDe('producao_ano')}
+            type="text"
+            inputMode="decimal"
+            className="input"
+            value={producao}
+            onChange={(e) => setProducao(e.target.value)}
+            aria-invalid={erros.producao_ano ? 'true' : undefined}
+            aria-describedby={erros.producao_ano ? `${idDe('producao_ano')}-erro` : undefined}
+            disabled={enviando}
+          />
+          {erros.producao_ano ? (
+            <p id={`${idDe('producao_ano')}-erro`} className="field-error">
+              {IconAlert}
+              <span>{erros.producao_ano}</span>
+            </p>
           ) : null}
         </div>
 

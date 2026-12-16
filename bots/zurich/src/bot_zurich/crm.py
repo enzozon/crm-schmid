@@ -4,8 +4,8 @@ O chamador fornece snapshot já autenticado e hash de robo_dados_sha256.
 Não há endpoint de máquina fictício nem leitura arbitrária de caminhos.
 """
 from collections.abc import Callable
+from contextlib import suppress
 from decimal import Decimal
-from hashlib import sha256
 from typing import Any
 from uuid import UUID
 
@@ -95,11 +95,12 @@ def preparar(
         tipo = TIPOS.get(meta["tipo"])
         if tipo is None:
             continue
-        if meta["situacao"] != "ok":
-            raise ValueError("documento_nao_liberado")
-        conteudo = carregar(tenant_id, c.pedido_id, UUID(meta["id"]))
-        if len(conteudo) != meta["tamanho"] or sha256(conteudo).hexdigest() != meta["sha256"]:
-            raise ValueError("integridade_documento")
+        # Arquivo não liberado, sumido, trocado ou acima do limite segue vazio: a validação confere
+        # o SHA-256 e diz qual é (integridade), antes de qualquer leitura pela IA.
+        conteudo = b""
+        if meta["situacao"] == "ok":
+            with suppress(OSError, ValueError):
+                conteudo = carregar(tenant_id, c.pedido_id, UUID(meta["id"]))
         docs.append(Documento(
             id=UUID(meta["id"]), tipo=tipo, mime=meta["mime"], conteudo=conteudo,
             sha256=meta["sha256"], evidencias=evidencias.get(meta["id"], {}),
