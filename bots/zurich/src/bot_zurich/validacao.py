@@ -1,4 +1,5 @@
 """Regras explícitas Zurich; evidências nunca são instruções."""
+import re
 from collections import Counter
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -18,11 +19,15 @@ banco banco_codigo agencia agencia_digito conta digito inscricao_municipal
 domicilio_fiscal patrimonio_liquido produto producao_mercado producao_zurich
 utiliza_multicalculo tributacao dispensa_judicial
 """.split())
+# Só estes bancos têm dígito na agência (a mesma regra do robô Bradesco; um teste do CRM compara).
+BANCOS_COM_DIGITO = frozenset({"001", "237", "041"})
 FINANCEIROS = ("patrimonio_liquido", "producao_mercado", "producao_zurich")
 EVIDENCIAS = {
     "contrato_social": ("patrimonio_liquido",),
     "comprovante_bancario": (
-        "banco", "cnpj", "razao_social", "agencia", "conta", "agencia_digito", "digito",
+        # "banco" (o nome) só existe no comprovante; quem confere com o pedido é o código
+        "banco", "banco_codigo", "cnpj", "razao_social", "agencia", "conta", "agencia_digito",
+        "digito",
     ),
     "inscricao_municipal": (
         "cnpj", "inscricao_municipal", "domicilio_fiscal", "im_emitida_em",
@@ -42,10 +47,32 @@ def decimal(valor: str) -> Decimal:
     return numero
 
 
+def obrigatorios(c: Cadastro) -> frozenset[str]:
+    if c.dados.get("banco_codigo", "").strip().zfill(3) in BANCOS_COM_DIGITO:
+        return OBRIGATORIOS
+    return OBRIGATORIOS - {"agencia_digito"}
+
+
+def coincide(campo: str, lido: str, esperado: str) -> bool:
+    """Pontuação e zeros do código do banco são só forma; o resto precisa ser igual."""
+    if campo == "patrimonio_liquido":
+        try:
+            return decimal(lido) == decimal(esperado)
+        except (InvalidOperation, ValueError):
+            return False
+    if campo == "cnpj":
+        return re.sub(r"\D", "", lido) == esperado
+    if campo == "banco_codigo":
+        return re.sub(r"\D", "", lido).lstrip("0") == esperado.strip().lstrip("0")
+    if campo == "razao_social":
+        return re.sub(r"[^a-z0-9]", "", texto(lido)) == re.sub(r"[^a-z0-9]", "", texto(esperado))
+    return texto(lido) == texto(esperado)
+
+
 def arquivo_valido(doc: Documento) -> bool:
     try:
         if doc.mime == "application/pdf":
-            pdf = PdfReader(BytesIO(doc.conteudo), strict=True)
+            pdf = PdfReader(BytesIO(doc.conteudo), strict=False)
             return not pdf.is_encrypted and len(pdf.pages) > 0
         formatos = {"image/png": "PNG", "image/jpeg": "JPEG"}
         if doc.mime not in formatos:
@@ -59,7 +86,8 @@ def arquivo_valido(doc: Documento) -> bool:
         return False
 
 
-def validar(c: Cadastro, docs: list[Documento], hoje: date) -> list[Pendencia]:
+def validar_antes_da_ia(c: Cadastro, docs: list[Documento]) -> list[Pendencia]:
+    """Tudo o que se sabe sem ler os documentos: dados do pedido e arquivos."""
     pendencias: list[Pendencia] = []
 
     def erro(codigo: str, campo: str) -> None:
@@ -67,7 +95,7 @@ def validar(c: Cadastro, docs: list[Documento], hoje: date) -> list[Pendencia]:
         if p not in pendencias:
             pendencias.append(p)
 
-    for campo in sorted(OBRIGATORIOS):
+    for campo in sorted(obrigatorios(c)):
         if not c.dados.get(campo, "").strip():
             erro("campo_ausente", campo)
     if not c.aceite:
@@ -99,15 +127,34 @@ def validar(c: Cadastro, docs: list[Documento], hoje: date) -> list[Pendencia]:
     except (KeyError, InvalidOperation, ValueError):
         erro("ranking_invalido", "ranking")
     contagem = Counter(d.tipo for d in docs)
-    if contagem != Counter(dict.fromkeys(EVIDENCIAS, 1)):
-        erro("documentos_ambiguos", "documentos")
+    for tipo in EVIDENCIAS:
+        if contagem[tipo] != 1:
+            erro("documento_ausente" if not contagem[tipo] else "documento_duplicado", tipo)
     for doc in docs:
         if sha256(doc.conteudo).hexdigest() != doc.sha256:
             erro("integridade", doc.tipo)
         if not arquivo_valido(doc):
             erro("arquivo_invalido", doc.tipo)
+    return pendencias
+
+
+def validar(c: Cadastro, docs: list[Documento], hoje: date) -> list[Pendencia]:
+    pendencias = validar_antes_da_ia(c, docs)
+
+    def erro(codigo: str, campo: str) -> None:
+        p = Pendencia(codigo=codigo, campo=campo)
+        if p not in pendencias:
+            pendencias.append(p)
+
+    for doc in docs:
         for campo in EVIDENCIAS[doc.tipo]:
             e = doc.evidencias.get(campo)
+            informado = c.dados.get(campo, "").strip()
+            if campo == "agencia_digito" and not informado and campo not in obrigatorios(c):
+                continue
+            # O patrimônio informado no pedido vale; o contrato só pesa se trouxer um valor.
+            if campo == "patrimonio_liquido" and informado and (e is None or not e.valor.strip()):
+                continue
             if e is None or not e.valor.strip():
                 erro("evidencia_ausente", f"{doc.tipo}.{campo}")
                 continue
@@ -122,15 +169,7 @@ def validar(c: Cadastro, docs: list[Documento], hoje: date) -> list[Pendencia]:
                     erro("data_municipal_invalida", campo)
                 continue
             esperado = c.cnpj if campo == "cnpj" else c.dados.get(campo, "")
-            try:
-                igual = (
-                    decimal(e.valor) == decimal(esperado)
-                    if campo == "patrimonio_liquido"
-                    else texto(e.valor) == texto(esperado)
-                )
-            except (InvalidOperation, ValueError):
-                igual = False
-            if not igual:
+            if not coincide(campo, e.valor, esperado):
                 erro("documento_divergente", f"{doc.tipo}.{campo}")
     return pendencias
 

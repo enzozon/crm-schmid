@@ -38,9 +38,12 @@ class ExtracaoOrcada:
             raise ValueError("orcamento_indisponivel")
         try:
             campos, tokens = self.provedor(documento)
-        except Exception:
-            # Falha sem uso confirmado não devolve cobrança potencial ao saldo.
-            self.orcamento.acertar(reserva, None)
+        except Exception as erro:
+            # Recusa da API (4xx) não gera cobrança e devolve a reserva, como app/ia/extracao.py.
+            # Falha sem uso confirmado (408, 5xx, rede) não devolve cobrança potencial ao saldo.
+            status = getattr(erro, "status_code", None)
+            recusada = isinstance(status, int) and 400 <= status < 500 and status != 408
+            self.orcamento.acertar(reserva, {"entrada": 0, "saida": 0} if recusada else None)
             raise
         self.orcamento.acertar(reserva, tokens)
         return campos

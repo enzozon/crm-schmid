@@ -7,7 +7,7 @@ from uuid import UUID
 
 from .crm import preparar
 from .modelos import Cadastro, Documento, Evidencia, Pendencia
-from .validacao import EVIDENCIAS, OBRIGATORIOS, arquivo_valido, validar
+from .validacao import OBRIGATORIOS, validar, validar_antes_da_ia
 from .worker import fingerprint
 
 
@@ -32,14 +32,16 @@ class CRM(Protocol):
 
 
 Extrair = Callable[[UUID, Documento], dict[str, Evidencia]]
-# Somente evidências documentais com fonte própria; nunca capital_social.
+# Somente evidências documentais com fonte própria; nunca capital_social. O código do banco fica
+# fora: preenchido pelo comprovante, seria comparado com ele mesmo.
 AUTO = {
     "contrato_social": {"patrimonio_liquido"},
     "comprovante_bancario": {
-        "banco", "banco_codigo", "agencia", "agencia_digito", "conta", "digito",
+        "banco", "agencia", "agencia_digito", "conta", "digito",
     },
     "inscricao_municipal": {"inscricao_municipal", "domicilio_fiscal"},
 }
+DA_IA = frozenset().union(*AUTO.values())
 MASCARAS_CRM = {"responsavel_cpf": "socio_cpf", "responsavel_rg": "socio_rg"}
 
 
@@ -76,22 +78,25 @@ def preparar_um(crm: CRM, extrair: Extrair, hoje: date) -> str | None:
         snap, hash_ = crm.ler(trabalho)
         config = snap["config"]
         config_versao = int(config["versao"])
-        complemento = config["valores_fixos"]["zurich"]
+        complemento = (config["valores_fixos"] or {}).get("zurich") or {}
         c, docs = preparar(
             trabalho.tenant_id, trabalho.par_id, snap, hash_, complemento, crm.baixar, {},
         )
-        tipos = [d.tipo for d in docs]
-        if sorted(tipos) != sorted(EVIDENCIAS) or any(not arquivo_valido(d) for d in docs):
-            raise ValueError("documentos_invalidos")
-        for d in docs:
+        # O que a leitura não resolve encerra aqui: sem enviar documento nem gastar com a IA.
+        pendencias = [
+            p for p in validar_antes_da_ia(c, docs)
+            if p.codigo != "campo_ausente" or p.campo not in DA_IA
+        ]
+        if not pendencias:
             motivo = "extracao_indisponivel"
-            d.evidencias = extrair(trabalho.tenant_id, d)
-            for campo in AUTO[d.tipo]:
-                e = d.evidencias.get(campo)
-                if e and e.confianca >= 0.9 and not c.dados.get(campo, "").strip():
-                    c.dados[campo] = e.valor
+            for d in docs:
+                d.evidencias = extrair(trabalho.tenant_id, d)
+                for campo in AUTO[d.tipo]:
+                    e = d.evidencias.get(campo)
+                    if e and e.confianca >= 0.9 and not c.dados.get(campo, "").strip():
+                        c.dados[campo] = e.valor
+            pendencias = validar(c, docs, hoje)
         motivo = "validacao_documental"
-        pendencias = validar(c, docs, hoje)
         if not pendencias:
             motivo = "dados_mudaram"
             if crm.versao(trabalho) == hash_:

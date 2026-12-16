@@ -18,6 +18,18 @@ from .modelos import Pendencia
 from .preparo_crm import Trabalho
 
 
+def explicar(pendencias: list[Pendencia]) -> str:
+    """Texto da tela (até 300 caracteres), divergências primeiro; a lista inteira vai à parte."""
+    ordem = sorted(pendencias, key=lambda p: p.codigo != "documento_divergente")
+    itens = [f"{p.codigo} ({p.campo})" for p in ordem]
+    frase = "Pendências: " + "; ".join(itens)
+    cabem = len(itens)
+    while len(frase) > 300:
+        cabem -= 1
+        frase = f"Pendências: {'; '.join(itens[:cabem])}; e mais {len(itens) - cabem}"
+    return frase
+
+
 class RuntimeSchmid:
     def __init__(
         self, engine: Engine, *, base: Any = None,
@@ -69,9 +81,7 @@ class RuntimeSchmid:
     ) -> bool:
         diagnostico = {
             "causa": "dado_invalido",
-            "explicacao_pt": ("Pendencias: " + "; ".join(
-                f"{p.codigo} ({p.campo})" for p in pendencias
-            ))[:300],
+            "explicacao_pt": explicar(pendencias),
             "seletor_sugerido": None, "confianca": 1,
             "pendencias": [p.model_dump() for p in pendencias],
         } if pendencias else None
