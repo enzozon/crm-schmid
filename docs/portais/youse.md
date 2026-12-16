@@ -10,3 +10,9 @@ Levantado em 2026-12-01 (sem dados reais neste documento).
 - Mapeamento proposto: `Ativo` → `cadastrado`; `Aguardando de acordo` → `em_processo`; outro → desconhecido (vai para revisão).
 - Extração (só leitura): script na página clica página a página (espera a tabela mudar, pausa 1,2 s), deduplica por CNPJ e baixa `youse_<data>.csv` com `codigo;nome;cnpj;status_no_portal;data_coleta;susep;responsavel` (`codigo` = SUSEP). Devolve ao modelo só contagens.
 - Coleta 2026-12-01: 17 páginas, 163 registros, 0 falhas.
+
+## Cadastro de corretoras
+
+O preparo abre `/corretoras/cadastro` numa aba da sessão da vistoria. O CNPJ consulta a disponibilidade. O robô preenche os campos, lê os valores de volta e guarda as imagens da prévia. A guarda de rede bloqueia mutações e uploads nessa etapa. Uma caixa de aceite (`term` ou `policy`) exige revisão manual com o motivo `termo_na_tela`. A equipe cuida do login e de desafios de captcha.
+
+O botão PRÓXIMO cria o cadastro. O envio real aguarda homologação. Na página simulada, a finalização cria o cadastro uma vez e anexa cartão CNPJ, certificado SUSEP e contrato social. Em caso de falha parcial, o robô guarda o identificador da corretora e os arquivos confirmados. Uma nova tentativa de anexar usa o mesmo cadastro. Um resultado incerto requer consulta ao portal antes da reconciliação.
