@@ -1798,6 +1798,13 @@ ORIENTACOES_YOUSE: tuple[tuple[str, Tipo, str, str, str], ...] = (
         "Dispare de novo: o robô só anexa o que falta e nunca cria outro cadastro.",
     ),
     (
+        "faltam_documentos",
+        "tecnico",
+        "Cadastrada, faltam documentos",
+        "O cadastro existe na Youse, mas algum documento não subiu.",
+        "Dispare de novo: o robô só anexa o que falta e nunca cria outro cadastro.",
+    ),
+    (
         "documento_parcial",
         "tecnico",
         "Confira os documentos na Youse",
