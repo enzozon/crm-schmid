@@ -548,6 +548,9 @@ describe('Utilitários da spec 035', () => {
     expect(descreverFaltas(['confirmar_planilha'])).toBe(
       "A planilha dizia 'em processo'. Confirme se o cadastro já foi iniciado na seguradora.",
     );
+    expect(descreverFaltas(['aceite', 'socios', 'confirmar_planilha'])).toBe(
+      "Aceite do termo da seguradora e Cadastro dos sócios. A planilha dizia 'em processo'. Confirme se o cadastro já foi iniciado na seguradora.",
+    );
     expect(descreverFaltas(['aceite', 'documento:comprovante_susep'])).toBe(
       'Aceite do termo da seguradora e Comprovante SUSEP.',
     );
