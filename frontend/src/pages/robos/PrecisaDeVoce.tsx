@@ -34,9 +34,12 @@ function montarAvisos(cartoes: readonly Cartao[], catalogo: Catalogo): AvisoTria
     if (cartao.estado !== 'parado' && cartao.estado !== 'com_erro') continue;
     const nome = NOME[cartao.robo];
     const parado = cartao.estado === 'parado';
+    const camposErro = cartao.ultimo_erro?.campos;
     const porque = parado
       ? 'Parou de enviar sinal de funcionamento ao sistema.'
-      : orientacaoDoCodigo(cartao.ultimo_erro?.codigo, cartao.robo, catalogo).porque;
+      : camposErro && camposErro.length > 0
+        ? camposErro.map((c) => `${c.rotulo}: ${c.problema}`).join('; ')
+        : orientacaoDoCodigo(cartao.ultimo_erro?.codigo, cartao.robo, catalogo).porque;
     avisos.push({
       id: `estado-${cartao.robo}`,
       tom: 'erro',

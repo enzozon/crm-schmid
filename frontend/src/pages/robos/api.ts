@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, apiFetch } from '../../api/client';
+import type { CampoComErro } from '../cadastros/api';
 
 export type NomeRobo =
   | 'excelsior'
@@ -43,6 +44,7 @@ export interface UltimoErro {
   codigo: string;
   em: string;
   resolvida: boolean;
+  campos?: CampoComErro[];
 }
 
 export interface UltimaRodadaResumo {
@@ -83,6 +85,7 @@ export interface ItemFila {
   /** Desfecho da última preparação do par; null se nunca foi preparado. */
   preparo_situacao: string | null;
   preparo_motivo: string | null;
+  campos?: CampoComErro[];
 }
 
 export interface Recusado {
@@ -123,6 +126,7 @@ export interface ErroRobo {
   pedido_id: string | null;
   protocolo: string | null;
   corretora: string | null;
+  campos?: CampoComErro[];
 }
 
 export interface PaginaErros {
@@ -175,6 +179,7 @@ export interface Rodada {
   motivo_info: MotivoInfo | null;
   detalhe: Record<string, unknown>;
   prints: number;
+  campos?: CampoComErro[];
 }
 
 export const REFETCH_ROBOS_MS = 30_000;

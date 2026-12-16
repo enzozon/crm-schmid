@@ -18,11 +18,15 @@ export function PrintsPrevia({
   prints,
   titulo = 'Prints da página da Excelsior já preenchida (clique para ampliar)',
   rotuloSecao = 'Prints da prévia',
+  roboNome,
+  situacao,
 }: {
   execucaoId: string;
   prints: string[];
   titulo?: string;
   rotuloSecao?: string;
+  roboNome?: string;
+  situacao?: string;
 }) {
   const [urls, setUrls] = useState<(string | null | undefined)[]>([]);
   const [aberto, setAberto] = useState<number | null>(null);
@@ -69,7 +73,14 @@ export function PrintsPrevia({
           <li key={`${i}-${nome}`}>
             {urls[i] ? (
               <button type="button" className="cad-print" onClick={() => setAberto(i)}>
-                <img src={urls[i] ?? undefined} alt={`Etapa ${i + 1}`} />
+                <img
+                  src={urls[i] ?? undefined}
+                  alt={
+                    roboNome
+                      ? `Print da etapa ${i + 1} do robô ${roboNome}${situacao ? ` (${situacao})` : ''}`
+                      : `Etapa ${i + 1}`
+                  }
+                />
                 <span className="cad-sub">{rotulo(i)}</span>
               </button>
             ) : (
