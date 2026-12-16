@@ -140,6 +140,13 @@ export function descreverFaltas(faltas: readonly string[]): string {
   if (faltas.length === 0 || (faltas.length === 1 && faltas[0] === 'conferencia')) {
     return 'Está completo. Confira e marque como pronto para envio.';
   }
+  // Frase própria no fim: não entra na enumeração "a, b e c".
+  if (faltas.includes('confirmar_planilha')) {
+    const outras = faltas.filter((f) => f !== 'confirmar_planilha');
+    const aviso =
+      "A planilha dizia 'em processo'. Confirme se o cadastro já foi iniciado na seguradora.";
+    return outras.length > 0 ? `${descreverFaltas(outras)} ${aviso}` : aviso;
+  }
   const itens: string[] = [];
   for (const codigo of faltas) {
     let texto: string;
