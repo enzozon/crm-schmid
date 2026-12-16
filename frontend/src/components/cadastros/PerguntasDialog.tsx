@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError } from '../../api/client';
 import { editarComplemento, type EditarComplemento, type Pedido } from '../../pages/cadastros/api';
 import { IconAlert } from '../Icons';
@@ -68,11 +68,19 @@ export function PerguntasDialog({
   const [ocupado, setOcupado] = useState(false);
   const formId = useId();
   const prefixo = useId();
+  const focarCampoRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (ocupado || !focarCampoRef.current) return;
+    const alvo = focarCampoRef.current;
+    focarCampoRef.current = null;
+    document.getElementById(`${prefixo}-${alvo}`)?.focus();
+  }, [ocupado, erros, prefixo]);
 
   const marcar = (campos: string[]) => {
     setErros(Object.fromEntries(campos.map((c) => [c, mensagemDoCampo(c) ?? ''])));
     setErro(campos.length === 1 ? 'Confira o campo marcado.' : 'Confira os campos marcados.');
-    document.getElementById(`${prefixo}-${campos[0]}`)?.focus();
+    focarCampoRef.current = campos[0] ?? null;
   };
 
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -162,10 +170,16 @@ export function PerguntasDialog({
         onChange={(e) => setTextos((t) => ({ ...t, [nome]: e.target.value }))}
       />
     ), dica);
-  const escolha = (nome: string, rotulo: string, valor: SimNao, mudar: (v: SimNao) => void, nao = 'Não') =>
+  const escolha = (
+    nome: string,
+    rotulo: string,
+    valor: SimNao,
+    mudar: (v: SimNao) => void,
+    { nao = 'Não', respondida = false }: { nao?: string; respondida?: boolean } = {},
+  ) =>
     campo(nome, rotulo, (props) => (
       <select {...props} value={valor} onChange={(e) => mudar(e.target.value as SimNao)}>
-        <option value="">Não respondida</option>
+        {respondida ? null : <option value="">Não respondida</option>}
         <option value="sim">Sim</option>
         <option value="nao">{nao}</option>
       </select>
@@ -199,7 +213,9 @@ export function PerguntasDialog({
       ) : null}
       <form id={formId} onSubmit={onSubmit} className="form-stack" noValidate>
         <div className="form-grid-3">
-          {escolha('relacao_youse', 'Relacionamento com funcionário da Youse ou da CNP?', relacao, setRelacao)}
+          {escolha('relacao_youse', 'Relacionamento com funcionário da Youse ou da CNP?', relacao, setRelacao, {
+            respondida: pedido.relacao_youse !== null && pedido.relacao_youse !== undefined,
+          })}
         </div>
         {relacao === 'sim' ? (
           <div className="form-grid-3">
@@ -211,10 +227,15 @@ export function PerguntasDialog({
         <div className="form-grid-3">
           {texto('producao_zurich', 'Produção na Zurich (R$)', 'Ainda não produz: informe 0.')}
           {texto('patrimonio_liquido', 'Patrimônio líquido (R$)', 'Não é o capital social.')}
-          {escolha('dispensa_judicial', 'Dispensa judicial?', dispensa, setDispensa)}
+          {escolha('dispensa_judicial', 'Dispensa judicial?', dispensa, setDispensa, {
+            respondida: pedido.dispensa_judicial !== null && pedido.dispensa_judicial !== undefined,
+          })}
         </div>
         <div className="form-grid-3">
-          {escolha('ranking_seguradoras', 'Tem ranking de seguradoras?', temRanking, setTemRanking, 'Ainda não tem')}
+          {escolha('ranking_seguradoras', 'Tem ranking de seguradoras?', temRanking, setTemRanking, {
+            nao: 'Ainda não tem',
+            respondida: ranking !== null && ranking !== undefined,
+          })}
         </div>
         {temRanking === 'sim' ? (
           <fieldset className="form-fieldset">
