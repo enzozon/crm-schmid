@@ -1,172 +1,310 @@
-import { useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { ModalDialog } from '../../components/ModalDialog';
-import { Link } from '../../router';
-import { ROBOS, SEGURADORAS, type Cartao, type Catalogo, type NomeRobo, type Visao } from './api';
-import { ChipSituacao, Icone } from './Chips';
-import { detalheSituacao, emAndamento, motivoIndisponivel, situacaoDe, type Envios } from './disparo';
-import { contar, FUNCAO, NOME, textoEsperando } from './robosUtils';
+import type { Catalogo, ItemFila, NomeRobo, RespostaDisparo } from './api';
+import { SeloEstado } from './Chips';
+import type { Envio } from './disparo';
+import { contar, falhaPreparo, motivoFila, NOME, useFocoDialogo } from './robosUtils';
 
-interface Props {
-  cartoes: Cartao[];
-  visao: Visao;
-  envios: Envios;
+const LIMITE_SELECAO = 100;
+
+export interface PainelDisparoProps {
+  robo: NomeRobo;
+  fila: ItemFila[] | null;
+  lidaEm: number;
+  envio?: Envio;
   catalogo: Catalogo;
-  gestor: boolean;
-  /** Robôs do disparo em curso; null enquanto a pessoa ainda escolhe. */
-  lote: readonly NomeRobo[] | null;
-  onConfirmar: (robos: NomeRobo[]) => void;
+  onConfirmar: (parIds: string[]) => Promise<RespostaDisparo | null>;
+  onRecarregar: () => void;
+  onVerPrevias: () => void;
   onClose: () => void;
 }
 
-export function PainelDisparo({ cartoes, visao, envios, catalogo, gestor, lote, onConfirmar, onClose }: Props) {
-  const linhas = ROBOS.flatMap((robo) => {
-    const cartao = cartoes.find((c) => c.robo === robo);
-    if (!cartao) return [];
-    const leitura = visao.robos[robo];
-    const envio = envios[robo];
-    const situacao = situacaoDe(cartao, leitura, envio);
-    return [
-      {
-        robo,
-        cartao,
-        situacao,
-        rotina: !SEGURADORAS.includes(robo),
-        impedimento: motivoIndisponivel(cartao, situacao, gestor),
-        detalhe: detalheSituacao(situacao, cartao, catalogo, leitura, envio),
-      },
-    ];
-  });
+interface PedidoLote {
+  par_id: string;
+  pedido_id: string;
+  protocolo: string;
+  corretora: string;
+}
 
-  const [marcados, setMarcados] = useState<ReadonlySet<NomeRobo>>(
-    () => new Set(linhas.filter((l) => !l.impedimento && (l.rotina || l.cartao.esperando > 0)).map((l) => l.robo)),
+function estadoPedidoNoLote(
+  pedido: PedidoLote,
+  fila: ItemFila[] | null,
+  lidaEm: number,
+  envio: Envio | undefined,
+  robo: NomeRobo,
+  catalogo: Catalogo,
+): {
+  tom: 'success' | 'warn' | 'error' | 'neutral';
+  rotulo: string;
+  detalhe: string | null;
+} {
+  if (!envio || envio.fase === 'enviando') {
+    return { tom: 'warn', rotulo: 'Enviando para a fila…', detalhe: null };
+  }
+  if (envio.fase === 'falhou') {
+    return { tom: 'error', rotulo: 'Não disparado', detalhe: envio.mensagem };
+  }
+
+  const ignorado = envio.ignorados.find((i) => i.par_id === pedido.par_id);
+  if (ignorado && ignorado.motivo !== 'ja_na_fila') {
+    return {
+      tom: 'error',
+      rotulo: 'Ignorado',
+      detalhe: motivoFila(ignorado.motivo, robo, catalogo),
+    };
+  }
+
+  const leituraNova = lidaEm >= envio.em;
+  const atual = fila?.find((i) => i.par_id === pedido.par_id);
+  if (!leituraNova) {
+    return {
+      tom: 'warn',
+      rotulo: ignorado?.motivo === 'ja_na_fila' ? 'Já estava na fila' : 'Na fila',
+      detalhe: null,
+    };
+  }
+
+  if (!atual) {
+    return { tom: 'neutral', rotulo: 'Saiu da fila', detalhe: null };
+  }
+  if (atual.etapa === 'previa' || atual.situacao === 'previa_pronta') {
+    return { tom: 'success', rotulo: 'Prévia pronta', detalhe: 'Pronta para conferir no pedido.' };
+  }
+  if (atual.situacao === 'rodando') {
+    return { tom: 'warn', rotulo: 'Rodando', detalhe: 'Preenchendo o site da seguradora…' };
+  }
+  if (atual.situacao === 'na_fila') {
+    return { tom: 'warn', rotulo: 'Na fila', detalhe: null };
+  }
+  if (atual.etapa === 'pronto' && atual.situacao === 'esperando') {
+    const falha = falhaPreparo(atual, robo, catalogo);
+    if (falha) {
+      return { tom: 'error', rotulo: 'Falhou', detalhe: falha };
+    }
+  }
+  return { tom: 'neutral', rotulo: 'Atualizado', detalhe: null };
+}
+
+export function PainelDisparo({
+  robo,
+  fila,
+  lidaEm,
+  envio,
+  catalogo,
+  onConfirmar,
+  onRecarregar,
+  onVerPrevias,
+  onClose,
+}: PainelDisparoProps) {
+  const nome = NOME[robo];
+  const disponiveis = useMemo(
+    () =>
+      (fila ?? []).filter(
+        (item) =>
+          item.etapa === 'pronto' && item.situacao !== 'na_fila' && item.situacao !== 'rodando',
+      ),
+    [fila],
   );
-  const escolhidos = linhas.filter((l) => marcados.has(l.robo) && !l.impedimento);
-  const doLote = lote ? linhas.filter((l) => lote.includes(l.robo)) : [];
-  const correndo = doLote.filter((l) => emAndamento(l.situacao)).length;
-  const precisam = doLote.filter((l) => l.situacao === 'precisa');
-  const prontos = doLote.length - correndo - precisam.length;
 
-  const alternar = (robo: NomeRobo) =>
+  // Marca tudo só na primeira fila válida; depois a escolha da pessoa vale, mesmo após falha de carga.
+  const [marcados, setMarcados] = useState<ReadonlySet<string> | null>(null);
+  if (marcados === null && fila !== null) {
+    setMarcados(new Set(disponiveis.slice(0, LIMITE_SELECAO).map((p) => p.par_id)));
+  }
+  const [loteEnviado, setLoteEnviado] = useState<PedidoLote[] | null>(null);
+
+  const enviando = envio?.fase === 'enviando';
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  useFocoDialogo(wrapRef, onClose, enviando);
+
+  // Só conta quem ainda está na fila: ids de pedidos que saíram não ocupam vaga.
+  const escolhidos = disponiveis.filter((p) => marcados?.has(p.par_id)).slice(0, LIMITE_SELECAO);
+  const atingiuLimite = escolhidos.length >= LIMITE_SELECAO;
+
+  function alternar(parId: string) {
     setMarcados((atual) => {
       const novo = new Set(atual);
-      if (!novo.delete(robo)) novo.add(robo);
+      if (novo.has(parId)) {
+        novo.delete(parId);
+      } else if (disponiveis.filter((p) => novo.has(p.par_id)).length < LIMITE_SELECAO) {
+        novo.add(parId);
+      }
       return novo;
     });
+  }
 
-  const resumo = lote
-    ? [
-        correndo > 0 ? `${correndo} em andamento` : null,
-        contar(prontos, 'pronto', 'prontos'),
-        precisam.length > 0 ? contar(precisam.length, 'precisa de você', 'precisam de você') : null,
-      ]
-        .filter(Boolean)
-        .join(' · ')
-    : escolhidos.length === 0
-      ? 'Marque pelo menos 1 robô'
-      : `${contar(escolhidos.length, 'robô marcado', 'robôs marcados')} · ${textoEsperando(
-          escolhidos.reduce((soma, l) => soma + l.cartao.esperando, 0),
-        )}`;
+  async function confirmar() {
+    if (escolhidos.length === 0 || enviando) return;
+    const snapshot: PedidoLote[] = escolhidos.map((p) => ({
+      par_id: p.par_id,
+      pedido_id: p.pedido_id,
+      protocolo: p.protocolo,
+      corretora: p.corretora,
+    }));
+    setLoteEnviado(snapshot);
+    await onConfirmar(snapshot.map((p) => p.par_id));
+  }
+
+  const estadosLote = loteEnviado?.map((pedido) => ({
+    pedido,
+    estado: estadoPedidoNoLote(pedido, fila, lidaEm, envio, robo, catalogo),
+  }));
+
+  const temPreviaPronta = Boolean(
+    estadosLote?.some((e) => e.estado.rotulo === 'Prévia pronta') ||
+      (fila ?? []).some((i) => i.etapa === 'previa'),
+  );
 
   return (
     <ModalDialog
       open
       size="wide"
-      title="Disparar robôs"
+      title={`Disparar ${nome}`}
       description={
-        !lote
-          ? 'Desmarque os robôs que não devem rodar agora.'
-          : correndo > 0
-            ? 'Acompanhe cada robô na linha dele. Fechar não interrompe o disparo.'
-            : 'O disparo terminou. Confira o resultado de cada robô.'
+        loteEnviado
+          ? 'Acompanhe o andamento de cada pedido marcado.'
+          : 'Marque os pedidos prontos que o robô deve preencher agora.'
       }
       onClose={onClose}
       footer={
-        <>
-          <span className="robo-painel-resumo" role="status">
-            {resumo}
-          </span>
-          {lote ? (
-            <>
-              {correndo === 0 && precisam[0] ? (
-                <Link to={`/robos/${precisam[0].robo}`} className="btn btn-secondary">
-                  Ver {NOME[precisam[0].robo]}
-                </Link>
-              ) : null}
-              {/* o botão de confirmar sumiu: o foco segue para cá */}
-              <button key="fechar" type="button" className="btn btn-primary" autoFocus onClick={onClose}>
-                {correndo > 0 ? 'Fechar e acompanhar na lista' : 'Concluir'}
+        loteEnviado ? (
+          <>
+            <span className="robo-painel-resumo" role="status">
+              {enviando
+                ? 'Enviando pedidos selecionados…'
+                : envio?.fase === 'falhou'
+                  ? envio.mensagem
+                  : `${contar(envio?.disparados ?? 0, 'pedido na fila', 'pedidos na fila')}${
+                      (envio?.recusados.length ?? 0) > 0
+                        ? ` · ${contar(envio?.recusados.length ?? 0, 'ignorado', 'ignorados')}`
+                        : ''
+                    }`}
+            </span>
+            {temPreviaPronta ? (
+              <button type="button" className="btn btn-secondary" onClick={onVerPrevias}>
+                Ver prévias para aprovar
               </button>
-            </>
-          ) : (
-            <>
-              <button type="button" className="btn btn-secondary" onClick={onClose}>
-                Cancelar
-              </button>
-              <button
-                key="confirmar"
-                type="button"
-                className="btn btn-primary"
-                disabled={escolhidos.length === 0}
-                onClick={() => onConfirmar(escolhidos.map((l) => l.robo))}
-              >
-                Confirmar disparo
-              </button>
-            </>
-          )}
-        </>
+            ) : null}
+            <button
+              key="fechar-disparo"
+              type="button"
+              className="btn btn-primary"
+              autoFocus
+              disabled={enviando}
+              onClick={onClose}
+            >
+              Fechar
+            </button>
+          </>
+        ) : (
+          <>
+            <span className="robo-painel-resumo" role="status">
+              {escolhidos.length === 0
+                ? 'Marque pelo menos 1 pedido'
+                : contar(escolhidos.length, 'pedido marcado', 'pedidos marcados')}
+            </span>
+            <button type="button" className="btn btn-secondary" onClick={onClose}>
+              Cancelar
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={escolhidos.length === 0 || fila === null}
+              onClick={() => void confirmar()}
+            >
+              Confirmar disparo ({escolhidos.length})
+            </button>
+          </>
+        )
       }
     >
-      <p className="robo-aviso">
-        <Icone forma="ok" tamanho={20} />
-        <span>
-          <strong>O disparo só prepara a prévia.</strong> O envio à seguradora continua pedindo a aprovação do gestor.
-        </span>
-      </p>
-      <ul className="robo-disparos" aria-label="Robôs">
-        {linhas.map(({ robo, cartao, situacao, rotina, impedimento, detalhe }) => {
-          const noLote = lote?.includes(robo) ?? false;
-          const info = (
-            <span className="robo-disparo-info">
-              <span className="robo-disparo-nome">
-                <strong>{NOME[robo]}</strong>{' '}
-                <span className={cartao.esperando > 0 ? 'robo-espera' : 'robo-sub'}>
-                  {rotina ? 'Rotina' : textoEsperando(cartao.esperando)}
-                </span>
-              </span>
-              <span className="robo-sub">{FUNCAO[robo]}</span>
-              {lote ? (
-                noLote && detalhe ? (
-                  <span className="robo-disparo-nota">{detalhe}</span>
-                ) : null
-              ) : impedimento ? (
-                <span className="robo-disparo-nota">{impedimento}</span>
-              ) : null}
-            </span>
-          );
-          return (
-            <li key={robo}>
-              {lote ? (
-                <div className="robo-disparo-linha">
-                  {info}
-                  {noLote ? <ChipSituacao situacao={situacao} /> : <span className="robo-sub">Não incluído</span>}
-                </div>
-              ) : (
-                <label className={`robo-disparo-linha robo-disparo-escolha${impedimento ? ' robo-disparo-off' : ''}`}>
-                  <span className="robo-caixa">
+      <div ref={wrapRef} className="robo-painel-corpo">
+        <div className="notice-box">
+          O robô vai preencher o site da seguradora e parar na prévia. Nada é enviado.
+        </div>
+
+        {fila === null ? (
+          <div className="alert alert-error" role="alert">
+            <span>Não foi possível carregar os pedidos prontos deste robô.</span>
+            <button type="button" className="btn btn-secondary" onClick={onRecarregar}>
+              Tentar de novo
+            </button>
+          </div>
+        ) : loteEnviado && estadosLote ? (
+          <>
+            {envio?.fase === 'falhou' && envio.mensagem ? (
+              <div className="alert alert-error" role="alert">
+                {envio.mensagem}
+              </div>
+            ) : null}
+            <ul className="sim-steps" aria-label="Andamento por pedido" aria-live="polite">
+              {estadosLote.map(({ pedido, estado }) => (
+                <li
+                  key={pedido.par_id}
+                  className={`sim-step${
+                    estado.tom === 'success'
+                      ? ' sim-step-done'
+                      : estado.tom === 'warn'
+                        ? ' sim-step-active'
+                        : ''
+                  }`}
+                >
+                  <div className="sim-step-info">
+                    <div className="order-top">
+                      <strong>{pedido.corretora}</strong>
+                      <span className="order-proto">{pedido.protocolo}</span>
+                    </div>
+                    {estado.detalhe ? <p className="robo-sub">{estado.detalhe}</p> : null}
+                  </div>
+                  <SeloEstado tom={estado.tom}>{estado.rotulo}</SeloEstado>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : disponiveis.length === 0 ? (
+          <p className="robo-vazio">Nenhum pedido pronto para disparar neste momento.</p>
+        ) : (
+          <>
+            {disponiveis.length > LIMITE_SELECAO ? (
+              <p className="robo-sub">
+                Mostrando {disponiveis.length} pedidos prontos (máximo de {LIMITE_SELECAO} por
+                disparo).
+              </p>
+            ) : null}
+            <div className="check-list" role="group" aria-label="Pedidos prontos para disparar">
+              {disponiveis.map((pedido) => {
+                const marcado = Boolean(marcados?.has(pedido.par_id));
+                const desabilitado = !marcado && atingiuLimite;
+                const falha = falhaPreparo(pedido, robo, catalogo);
+                return (
+                  <label
+                    key={pedido.par_id}
+                    className={`check-row${desabilitado ? ' check-row-disabled' : ''}`}
+                  >
                     <input
                       type="checkbox"
-                      checked={!impedimento && marcados.has(robo)}
-                      disabled={Boolean(impedimento)}
-                      onChange={() => alternar(robo)}
+                      checked={marcado}
+                      disabled={desabilitado}
+                      onChange={() => alternar(pedido.par_id)}
                     />
-                  </span>
-                  {info}
-                </label>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+                    <div className="check-row-info">
+                      <div className="order-top">
+                        <strong>{pedido.corretora}</strong>
+                        <span className="order-proto">{pedido.protocolo}</span>
+                      </div>
+                      <span className="robo-sub">
+                        {falha
+                          ? `Última tentativa: ${falha}`
+                          : 'Dados e documentos conferidos. Pronto para preencher a prévia.'}
+                      </span>
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </div>
     </ModalDialog>
   );
 }

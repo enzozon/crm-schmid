@@ -1,98 +1,141 @@
 import { useCallback, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
-import { dispararRobo, SEGURADORAS, type Cartao, type Catalogo, type LeituraRobo, type NomeRobo, type Recusado } from './api';
-import { contar, falhaPreparo, motivoFila } from './robosUtils';
+import {
+  dispararRobo,
+  SEGURADORAS,
+  type Cartao,
+  type Catalogo,
+  type ItemFila,
+  type LeituraRobo,
+  type NomeRobo,
+  type Recusado,
+  type RespostaDisparo,
+} from './api';
+import { contar, ehEtapasValidas, falhaPreparo, motivoFila, orientacaoDoCodigo } from './robosUtils';
 
 export interface Envio {
-  fase: 'esperando' | 'enviando' | 'aceito' | 'falhou';
+  fase: 'enviando' | 'aceito' | 'falhou';
   /** Quando a API respondeu; só vale a leitura que começou depois. */
   em: number;
-  /** Rodadas que já existiam antes do disparo; null se não dava para saber. */
+  parIds: string[];
   conhecidas: string[] | null;
   disparados: number;
+  ignorados: Recusado[];
   recusados: Recusado[];
   mensagem: string | null;
 }
 
 export type Envios = Partial<Record<NomeRobo, Envio>>;
 
-export type Situacao = 'na_fila' | 'rodando' | 'pronto' | 'precisa' | 'em_dia' | 'sem_dados';
+export type Situacao = 'na_fila' | 'rodando' | 'pausado' | 'pronto' | 'precisa' | 'em_dia' | 'sem_dados';
 
 export const emAndamento = (s: Situacao) => s === 'na_fila' || s === 'rodando';
 
-function mensagemFalha(error: unknown): string {
+export function mensagemFalhaDisparo(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 403) return 'Seu perfil não pode disparar este robô.';
     if (error.status === 404) return 'Robô não encontrado.';
-    if (error.status === 409) return 'Já está em andamento ou não pode rodar agora.';
+    if (error.status === 409) {
+      if (error.detail === 'robo_pausado') return 'Este robô está com o disparo pausado.';
+      return 'Já está em andamento ou com o disparo pausado.';
+    }
+    if (error.status === 422) return 'Marque entre 1 e 100 pedidos prontos para disparar.';
     if (error.status === 423) return 'Este robô está desligado na configuração.';
   }
   return 'Não foi possível disparar. Tente de novo.';
 }
 
-/** Um POST por robô, em sequência: a falha de um fica na linha dele e não para os outros. */
+/** Dispara um robô (com `parIds` nas seguradoras; sem corpo nas rotinas) sem duplicar clique duplo. */
 export function useDisparo(onUnauthorized: () => void, aoResponder: () => void) {
   const [envios, setEnvios] = useState<Envios>({});
   const ocupados = useRef(new Set<NomeRobo>());
 
   const disparar = useCallback(
-    async (pedidos: readonly NomeRobo[], leituras: Partial<Record<NomeRobo, LeituraRobo>>) => {
-      const robos = pedidos.filter((r) => !ocupados.current.has(r));
-      const anotar = (robo: NomeRobo, mudanca: Partial<Envio>) =>
-        setEnvios((atual) => {
-          const antes: Envio = atual[robo] ?? {
-            fase: 'esperando',
-            em: 0,
-            conhecidas: null,
-            disparados: 0,
-            recusados: [],
-            mensagem: null,
-          };
-          return { ...atual, [robo]: { ...antes, ...mudanca } };
-        });
-      for (const robo of robos) {
-        ocupados.current.add(robo);
-        anotar(robo, {
-          fase: 'esperando',
-          conhecidas: leituras[robo]?.rodadas?.map((r) => r.id) ?? null,
+    async (
+      robo: NomeRobo,
+      parIds?: readonly string[],
+      leitura?: LeituraRobo,
+    ): Promise<RespostaDisparo | null> => {
+      if (ocupados.current.has(robo)) return null;
+      ocupados.current.add(robo);
+      const ids = parIds ? [...parIds] : [];
+      const conhecidas = leitura?.rodadas?.map((r) => r.id) ?? null;
+
+      setEnvios((atual) => ({
+        ...atual,
+        [robo]: {
+          fase: 'enviando',
+          em: 0,
+          parIds: ids,
+          conhecidas,
           disparados: 0,
+          ignorados: [],
           recusados: [],
           mensagem: null,
-        });
-      }
+        },
+      }));
+
       try {
-        for (const robo of robos) {
-          anotar(robo, { fase: 'enviando' });
-          try {
-            const { disparados, ignorados } = await dispararRobo(robo);
-            const recusados = ignorados.filter((i) => i.motivo !== 'ja_na_fila');
-            anotar(robo, { fase: 'aceito', em: Date.now(), disparados, recusados });
-          } catch (error: unknown) {
-            if (error instanceof ApiError && error.status === 401) {
-              onUnauthorized();
-              return;
-            }
-            anotar(robo, { fase: 'falhou', em: Date.now(), mensagem: mensagemFalha(error) });
-          }
-          ocupados.current.delete(robo);
-          aoResponder();
+        const resposta = await dispararRobo(robo, parIds);
+        const recusados = resposta.ignorados.filter((i) => i.motivo !== 'ja_na_fila');
+        setEnvios((atual) => ({
+          ...atual,
+          [robo]: {
+            fase: 'aceito',
+            em: Date.now(),
+            parIds: ids,
+            conhecidas,
+            disparados: resposta.disparados,
+            ignorados: resposta.ignorados,
+            recusados,
+            mensagem: null,
+          },
+        }));
+        aoResponder();
+        return resposta;
+      } catch (error: unknown) {
+        if (error instanceof ApiError && error.status === 401) {
+          onUnauthorized();
+          return null;
         }
+        setEnvios((atual) => ({
+          ...atual,
+          [robo]: {
+            fase: 'falhou',
+            em: Date.now(),
+            parIds: ids,
+            conhecidas,
+            disparados: 0,
+            ignorados: [],
+            recusados: [],
+            mensagem: mensagemFalhaDisparo(error),
+          },
+        }));
+        aoResponder();
+        return null;
       } finally {
-        robos.forEach((r) => ocupados.current.delete(r));
+        ocupados.current.delete(robo);
       }
     },
     [onUnauthorized, aoResponder],
   );
 
-  return { envios, disparar };
+  const limparEnvio = useCallback((robo: NomeRobo) => {
+    setEnvios((atual) => {
+      if (!atual[robo]) return atual;
+      const copia = { ...atual };
+      delete copia[robo];
+      return copia;
+    });
+  }, []);
+
+  return { envios, disparar, limparEnvio };
 }
 
-/** Motivo de cada pedido cuja última preparação falhou. */
 function falhasDaFila(robo: NomeRobo, leitura: LeituraRobo | undefined, catalogo: Catalogo): string[] {
   return (leitura?.fila ?? []).flatMap((item) => falhaPreparo(item, robo, catalogo) ?? []);
 }
 
-/** Só para as rotinas, que fazem uma rodada por disparo: um lote passa das 3 rodadas guardadas. */
 function rodadaNovaComProblema(robo: NomeRobo, leitura: LeituraRobo | undefined, envio: Envio): boolean {
   if (SEGURADORAS.includes(robo)) return false;
   const { conhecidas } = envio;
@@ -101,26 +144,23 @@ function rodadaNovaComProblema(robo: NomeRobo, leitura: LeituraRobo | undefined,
 }
 
 export function situacaoDe(cartao: Cartao, leitura?: LeituraRobo, envio?: Envio): Situacao {
-  if (envio?.fase === 'esperando' || envio?.fase === 'enviando') return 'na_fila';
+  if (envio?.fase === 'enviando') return 'na_fila';
   const fila = leitura?.fila ?? [];
   if (fila.some((i) => i.situacao === 'rodando')) return 'rodando';
-  // seguradora parada não anda a fila sozinha: alguém precisa olhar
   if (cartao.estado === 'parado' && SEGURADORAS.includes(cartao.robo)) return 'precisa';
   if (cartao.pedido_pendente || fila.some((i) => i.situacao === 'na_fila')) return 'na_fila';
-  if (envio?.fase === 'aceito' && (leitura?.lidaEm ?? 0) < envio.em) return 'na_fila';
+  if (envio?.fase === 'aceito' && envio.disparados > 0 && (leitura?.lidaEm ?? 0) < envio.em) {
+    return 'na_fila';
+  }
   if (cartao.estado === 'parado' || cartao.estado === 'com_erro') return 'precisa';
-  if (envio) {
-    const problema =
-      envio.fase === 'falhou' ||
-      envio.recusados.length > 0 ||
-      falhasDaFila(cartao.robo, leitura, {}).length > 0 ||
-      rodadaNovaComProblema(cartao.robo, leitura, envio);
-    return problema ? 'precisa' : 'pronto';
+  if (cartao.pausado_motivo) return 'pausado';
+  // Pedido ignorado ou erro de rede aparece como mensagem; o selo só muda por problema do robô.
+  if (envio?.fase === 'aceito') {
+    return rodadaNovaComProblema(cartao.robo, leitura, envio) ? 'precisa' : 'pronto';
   }
   return cartao.estado === 'sem_dados' ? 'sem_dados' : 'em_dia';
 }
 
-/** A linha de apoio do estado: o que houve com o disparo ou por que o robô precisa de alguém. */
 export function detalheSituacao(
   situacao: Situacao,
   cartao: Cartao,
@@ -134,8 +174,8 @@ export function detalheSituacao(
   const problemas = [
     ...resumir(
       (envio?.recusados ?? []).map((r) => motivoFila(r.motivo, cartao.robo, catalogo)),
-      'pedido ficou de fora',
-      'pedidos ficaram de fora',
+      'pedido ignorado',
+      'pedidos ignorados',
     ),
     ...(envio && situacao === 'precisa' && cartao.estado !== 'parado'
       ? resumir(
@@ -146,29 +186,41 @@ export function detalheSituacao(
       : []),
   ];
   if (problemas.length) return problemas.join(' ');
+  if (situacao === 'pausado' && cartao.pausado_motivo) {
+    return cartao.pausado_motivo;
+  }
   if (situacao === 'precisa') {
     if (cartao.estado === 'parado') return 'Parou de dar sinal.';
     if (cartao.estado === 'com_erro') {
-      const codigo = cartao.ultimo_erro?.codigo;
-      const guia = codigo ? (catalogo[`${cartao.robo}.${codigo}`] ?? catalogo[codigo]) : undefined;
-      return guia?.titulo ?? 'A última rodada falhou.';
+      return orientacaoDoCodigo(cartao.ultimo_erro?.codigo, cartao.robo, catalogo).titulo;
     }
-    if (envio && rodadaNovaComProblema(cartao.robo, leitura, envio)) return 'A rodada do disparo terminou com problema.';
+    if (envio && rodadaNovaComProblema(cartao.robo, leitura, envio)) {
+      return 'A rodada do disparo terminou com problema.';
+    }
   }
-  if (situacao === 'pronto' && envio?.disparados === 0) return 'Nenhum pedido esperava disparo.';
   return null;
 }
 
 /** Por que o botão Disparar está desligado; null quando dá para disparar. */
-export function motivoIndisponivel(cartao: Cartao, situacao: Situacao, gestor: boolean): string | null {
-  if (cartao.bloqueio) return cartao.bloqueio;
-  if (cartao.robo === 'backup') return 'Só roda de madrugada, fora do expediente';
-  if (!cartao.acionavel) {
-    return !gestor && !SEGURADORAS.includes(cartao.robo)
-      ? 'Só o gestor dispara as rotinas'
-      : 'Não pode ser disparado agora';
+export function motivoIndisponivel(
+  cartao: Cartao,
+  situacao: Situacao,
+  gestor: boolean,
+  fila: ItemFila[] | null = null,
+): string | null {
+  if (SEGURADORAS.includes(cartao.robo)) {
+    if (cartao.pausado_motivo) return `Disparo pausado: ${cartao.pausado_motivo}`;
+    // Sem a fila, a contagem por etapa do cartão serve de segunda opção.
+    const temPronto = fila
+      ? fila.some((i) => i.etapa === 'pronto' && i.situacao === 'esperando')
+      : ehEtapasValidas(cartao.etapas) && cartao.etapas.pronto > 0;
+    return temPronto ? null : 'Sem pedido pronto para disparar.';
   }
-  if (situacao === 'rodando') return 'Rodando agora';
-  if (situacao === 'na_fila') return 'Já está na fila';
+  if (cartao.robo === 'backup') return 'Só roda de madrugada, fora do expediente.';
+  if (!gestor) return 'Só o gestor dispara as rotinas.';
+  if (cartao.bloqueio) return cartao.bloqueio;
+  if (!cartao.acionavel) return 'Não pode ser disparado agora.';
+  if (situacao === 'rodando') return 'Rodando agora.';
+  if (situacao === 'na_fila') return 'Já está na fila.';
   return null;
 }
