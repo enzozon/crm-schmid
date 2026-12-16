@@ -3,6 +3,7 @@ name = "crm-schmid-backend"
 version = "0.1.0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "bot-zurich==0.1.0",
     "alembic>=1.20.1",
     "anthropic>=2.18.0",
     "argon2-cffi>=25.1.0",
@@ -23,6 +24,9 @@ dependencies = [
     "uvicorn",
     "xlrd>=2.0.2",
 ]
+
+[tool.uv.sources]
+bot-zurich = { path = "../bots/zurich", editable = true }
 
 [dependency-groups]
 dev = [

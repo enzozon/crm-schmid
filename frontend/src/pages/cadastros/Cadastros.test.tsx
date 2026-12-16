@@ -1093,6 +1093,16 @@ describe('Cadastros — robô Excelsior (spec 017i)', () => {
     expect(await screen.findByText(/disparo deste robô está pausado/)).toBeInTheDocument();
   });
 
+  it('409 robo_parado no disparo explica que o serviço está desligado', async () => {
+    await abrirPedido({
+      papel: 'gestor',
+      detalhe: pronto('gestor'),
+      robo: () => json({ detail: 'robo_parado' }, 409),
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Disparar (preparar)' }));
+    expect(await screen.findByText(/serviço deste robô está desligado/)).toBeInTheDocument();
+  });
+
   it('comercial não vê o robô nem chama a prévia', async () => {
     const spy = await abrirPedido({ papel: 'comercial', detalhe: pronto('comercial'), previa: () => json(EXECUCAO) });
     expect(screen.queryByText('Robô Excelsior')).toBeNull();
@@ -1116,6 +1126,18 @@ const FINALIZACAO = {
 describe('Cadastros — confirmar envio e reconciliar (spec 017j)', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('Zurich mostra prévia documental sem liberar envio mesmo com canário saudável', async () => {
+    const spy = await abrirPedido({
+      papel: 'gestor',
+      detalhe: () => json({ ...pedido('gestor'), pares: [par(PAR_ANALISE, 'zurich', 'pronto_para_envio')] }),
+      previa: () => json({ ...EXECUCAO, previa: [{ etapa: 'documental', campo: 'portal_homologado', valor: false }] }),
+      canario: { seguradora: 'zurich', saudavel: true, ultima_execucao: null },
+    });
+    expect(await screen.findByText(/preparação documental/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Confirmar envio' })).toBeNull();
+    expect(spy.mock.calls.some(([url, init]) => String(url).endsWith('/robo/confirmar') && init?.method === 'POST')).toBe(false);
   });
 
   it('gestor confirma o envio preso ao hash da prévia', async () => {

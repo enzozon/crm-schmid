@@ -254,6 +254,10 @@ def test_0055_recusa_descer_com_dados_sem_a_variavel(
     owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", raising=False)
+    # A transação é por revisão: testar a recusa da 0055 partindo da própria 0055,
+    # sem incluir a descida (válida) de revisões posteriores, como a 0062.
+    prepara = _alembic("downgrade", "0055")
+    assert prepara.returncode == 0, prepara.stderr
     head = _estado_0055(owner_engine)
     with owner_engine.begin() as conn:
         conn.execute(text("SELECT robo_bater('bradesco_cadastro', 'ok', NULL, 'ciclo')"))

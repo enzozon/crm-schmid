@@ -1,0 +1,100 @@
+"""Adaptador de leitura: mesma identidade tenant/par dos workers do CRM.
+
+O chamador fornece snapshot já autenticado e hash de robo_dados_sha256.
+Não há endpoint de máquina fictício nem leitura arbitrária de caminhos.
+"""
+from collections.abc import Callable
+from decimal import Decimal
+from hashlib import sha256
+from typing import Any
+from uuid import UUID
+
+from .modelos import Cadastro, Documento, Evidencia, TipoDocumento
+
+Carregar = Callable[[UUID, UUID, UUID], bytes]
+TIPOS: dict[str, TipoDocumento] = {
+    "contrato_social": "contrato_social",
+    "comprovante_bancario": "comprovante_bancario",
+    "inscricao_municipal": "inscricao_municipal",
+}
+# A configuração vale para todas as corretoras do tenant: dela só sai o que é da assessoria.
+# Qualquer outra chave é ignorada; dado da corretora vem do pedido ou vira pendência.
+DADOS_ASSESSORIA = ("solicitante_nome", "solicitante_telefone", "produto")
+
+
+def dados_do_formulario(pedido: dict[str, Any]) -> dict[str, str]:
+    """Respostas do portal que não são texto no snapshot (número, sim/não e lista)."""
+    dados: dict[str, str] = {}
+    if pedido.get("producao_ano") is not None:
+        dados["producao_mercado"] = format(Decimal(str(pedido["producao_ano"])), "f")
+    # simples=false não diz qual é o regime (presumido ou real): fica como pendência.
+    if pedido.get("simples") is True:
+        dados["tributacao"] = "Simples Nacional"
+    respostas = [str(r).strip() for r in pedido.get("multicalculo") or [] if str(r).strip()]
+    nomes = [r for r in respostas if r.casefold() not in {"não", "nao"}]
+    if respostas:
+        dados["utiliza_multicalculo"] = "Sim" if nomes else "Não"
+    if nomes:
+        dados["multicalculo"] = ", ".join(nomes)
+    return dados
+
+
+def preparar(
+    tenant_id: UUID,
+    par_id: UUID,
+    snapshot: dict[str, Any],
+    versao: str,
+    complemento: dict[str, Any],
+    carregar: Carregar,
+    evidencias: dict[str, dict[str, Evidencia]],
+) -> tuple[Cadastro, list[Documento]]:
+    par, pedido = snapshot["par"], snapshot["pedido"]
+    if (snapshot.get("aceite") or {}).get("ciencia") is not True:
+        raise ValueError("sem_aceite_crm")
+    if par["seguradora"] != "zurich" or UUID(par["id"]) != par_id:
+        raise ValueError("identidade_divergente")
+    # Alguns snapshots incluem tenant; quando presente, deve coincidir.
+    for item in (par, pedido):
+        if "tenant_id" in item and UUID(item["tenant_id"]) != tenant_id:
+            raise ValueError("tenant_divergente")
+    dados = {k: str(v) for k, v in pedido.items() if v is not None and isinstance(v, str)}
+    bancario = snapshot.get("bancario") or {}
+    dados.update({k: str(v) for k, v in bancario.items() if v is not None})
+    dados.update(dados_do_formulario(pedido))
+    dados["celular"] = pedido.get("whatsapp") or pedido.get("celular") or ""
+    socios = snapshot.get("socios", [])
+    # O CRM marca o responsável por booleano; ele também pode ser sócio com SUSEP.
+    responsaveis = [s for s in socios if s.get("responsavel") is True]
+    if socios and all("responsavel" not in s for s in socios):
+        # Compatibilidade com snapshots anteriores ao campo explícito.
+        responsaveis = [s for s in socios if s["tipo"] == "responsavel_tecnico"]
+    if len(responsaveis) == 1:
+        for campo in ("nome", "cpf", "rg"):
+            valor = responsaveis[0].get(campo)
+            if valor:
+                dados[f"responsavel_{campo}"] = str(valor)
+    assessoria = complemento.get("dados") or {}
+    dados.update({k: str(assessoria[k]) for k in DADOS_ASSESSORIA if assessoria.get(k)})
+    c = Cadastro(
+        tenant_id=tenant_id, par_id=par_id, pedido_id=UUID(pedido["id"]), versao=versao,
+        cnpj=pedido["cnpj"], dados=dados,
+        # O pedido ainda não pergunta o ranking de seguradoras: sai como pendência na validação.
+        ranking=[],
+        aceite=True,  # a Ciência da Zurich no pedido, conferida acima
+    )
+    docs = []
+    for meta in snapshot.get("documentos", []):
+        tipo = TIPOS.get(meta["tipo"])
+        if tipo is None:
+            continue
+        if meta["situacao"] != "ok":
+            raise ValueError("documento_nao_liberado")
+        conteudo = carregar(tenant_id, c.pedido_id, UUID(meta["id"]))
+        if len(conteudo) != meta["tamanho"] or sha256(conteudo).hexdigest() != meta["sha256"]:
+            raise ValueError("integridade_documento")
+        docs.append(Documento(
+            id=UUID(meta["id"]), tipo=tipo, mime=meta["mime"], conteudo=conteudo,
+            sha256=meta["sha256"], evidencias=evidencias.get(meta["id"], {}),
+        ))
+    return c, docs
+

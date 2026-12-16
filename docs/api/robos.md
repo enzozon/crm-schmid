@@ -18,7 +18,7 @@ Usuários internos autenticados consultam o dicionário de códigos com robô, t
 
 ### POST /robos/{robo}/disparar
 
-Nos robôs de seguradora (`excelsior`, `suhai`, `bradesco_cadastro`, `mapfre`), gestor e administrativo selecionam de 1 a 100 pares em `{"par_ids": ["uuid"]}`. O disparo prepara a prévia. Um ID fora da fila retorna em `ignorados` com `par_nao_encontrado`. Sem seleção, a API retorna 422. Durante a pausa, retorna 409 (`robo_pausado`). Nas rotinas, só o gestor pede um canário ou uma coleta Bradesco. A resposta 202 traz `disparados` e `ignorados`, com o par e o motivo de cada recusa (`sem_aceite`, `envio_sem_reconciliacao`, `ja_na_fila`). Robô desconhecido recebe 404. O backup, que não é disparável, e uma rotina com pedido ativo recebem 409. Um canário sem configuração da Excelsior recebe 423. O canário expira após 15 minutos de espera.
+Nos robôs de seguradora (`excelsior`, `suhai`, `bradesco_cadastro`, `mapfre`, `zurich`), gestor e administrativo selecionam de 1 a 100 pares em `{"par_ids": ["uuid"]}`. O disparo prepara a prévia. Um ID fora da fila retorna em `ignorados` com `par_nao_encontrado`. Sem seleção, a API retorna 422. Durante a pausa, retorna 409 (`robo_pausado`). A Zurich sem batimento nos últimos 5 minutos retorna 409 (`robo_parado`) e nada entra na fila. Nas rotinas, só o gestor pede um canário ou uma coleta Bradesco. A resposta 202 traz `disparados` e `ignorados`, com o par e o motivo de cada recusa (`sem_aceite`, `envio_sem_reconciliacao`, `ja_na_fila`). Robô desconhecido recebe 404. O backup, que não é disparável, e uma rotina com pedido ativo recebem 409. Um canário sem configuração da Excelsior recebe 423. O canário expira após 15 minutos de espera.
 
 ### GET /robos/execucoes/{id}/prints/{n}
 

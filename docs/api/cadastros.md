@@ -839,6 +839,7 @@ Liga ou desliga o envio real do robô para a seguradora.
 - `401` · Sessão ausente, expirada ou prova de identidade recusada.
 - `403` · O papel, o escopo ou a verificação exigida não permite a operação.
 - `404` · Registro, convite ou recurso inexistente ou indisponível para esta conta.
+- `409` · A Zurich ainda não foi homologada e o envio real não pode ser ligado (`homologacao_zurich_pendente`). Corpo de tipo [`AtivacaoRecusada`](#ativacaorecusada).
 - `422` · Campo ou combinação de valores fora das regras.
 
 **Efeitos.** Grava a configuração e, ao desligar, cancela execuções enfileiradas sem intenção de clique.
@@ -1027,6 +1028,10 @@ Em respostas, “obrigatório” indica um campo definido como sempre presente n
 
 - `envio_real_ativo` (booleano; obrigatório).
 
+#### AtivacaoRecusada
+
+- `detail` (texto (`homologacao_zurich_pendente`); obrigatório).
+
 #### AlterarStatus
 
 - `para` (texto (`pendente` ou `solicitado` ou `documentacao_incompleta` ou `em_analise` ou `pronto_para_envio` ou `enviado` ou `envio_indeterminado` ou `concluido` ou `recusado` ou `cancelado`); obrigatório).
@@ -1146,7 +1151,7 @@ Em respostas, “obrigatório” indica um campo definido como sempre presente n
 
 #### EnvioRecusado
 
-- `detail` (texto (`hash_divergente` ou `previa_expirada` ou `envio_real_desligado` ou `canario_falhou` ou `sem_aceite_seguradora` ou `execucao_em_andamento` ou `transicao_invalida` ou `robo_pausado`); obrigatório).
+- `detail` (texto (`hash_divergente` ou `previa_expirada` ou `envio_real_desligado` ou `canario_falhou` ou `sem_aceite_seguradora` ou `execucao_em_andamento` ou `transicao_invalida` ou `robo_pausado` ou `homologacao_zurich_pendente`); obrigatório).
 
 #### ContadoresEnvios
 
@@ -1428,7 +1433,7 @@ Em respostas, “obrigatório” indica um campo definido como sempre presente n
 
 #### RoboRecusado
 
-- `detail` (texto (`robo_indisponivel` ou `status_invalido` ou `sem_aceite` ou `ja_na_fila`); obrigatório).
+- `detail` (texto (`robo_indisponivel` ou `status_invalido` ou `sem_aceite` ou `ja_na_fila` ou `robo_pausado` ou `robo_parado`); obrigatório).
 
 #### SalvarConfig
 

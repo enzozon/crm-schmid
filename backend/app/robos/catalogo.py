@@ -5,7 +5,16 @@ from typing import Literal
 from pydantic import BaseModel
 
 Tipo = Literal["tecnico", "dado", "bloqueio"]
-Robo = Literal["excelsior", "canario", "bradesco", "backup", "mapfre", "suhai", "bradesco_cadastro"]
+Robo = Literal[
+    "excelsior",
+    "canario",
+    "bradesco",
+    "backup",
+    "mapfre",
+    "suhai",
+    "bradesco_cadastro",
+    "zurich",
+]
 
 
 class Orientacao(BaseModel):
@@ -1390,3 +1399,48 @@ CATALOGO_BRADESCO_CADASTRO = {
     ),
 }
 CATALOGO.update(CATALOGO_BRADESCO_CADASTRO)
+
+# Zurich: a prévia é documental, sem navegação/envio ao portal (spec 036).
+ORIENTACOES_ZURICH: tuple[tuple[str, Tipo, str, str, str], ...] = (
+    (
+        "dados_invalidos",
+        "dado",
+        "Configuração ou documentos incompletos",
+        "O preparo documental não encontrou os dados e anexos exigidos para a Zurich.",
+        "Confira pedido, três anexos e valores_fixos.zurich; prepare de novo.",
+    ),
+    (
+        "extracao_indisponivel",
+        "tecnico",
+        "Leitura documental indisponível",
+        "Não foi possível extrair evidências dos anexos. Nenhum cadastro foi enviado.",
+        "Confira orçamento, configuração da IA e legibilidade dos documentos.",
+    ),
+    (
+        "validacao_documental",
+        "dado",
+        "Documentos precisam de revisão",
+        "Há campos ausentes, divergentes ou sem evidência suficiente nos documentos.",
+        "Confira códigos e campos do diagnóstico; corrija a origem e prepare de novo.",
+    ),
+    (
+        "dados_mudaram",
+        "bloqueio",
+        "Dados alterados durante o preparo",
+        "O pedido ou sua configuração mudou enquanto os documentos eram conferidos.",
+        "Prepare uma nova prévia com os dados atuais.",
+    ),
+    (
+        "homologacao_zurich_pendente",
+        "bloqueio",
+        "Envio Zurich em homologação",
+        "A prévia é documental. O envio ao portal ainda não foi homologado.",
+        "Aguarde homologação com corretora autorizada; não remova a trava do banco.",
+    ),
+)
+CATALOGO.update(
+    {
+        f"zurich.{codigo}": _item("zurich", tipo, titulo, descricao, correcao)
+        for codigo, tipo, titulo, descricao, correcao in ORIENTACOES_ZURICH
+    }
+)

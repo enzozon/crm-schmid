@@ -154,6 +154,34 @@ wheels = [
 ]
 
 [[package]]
+name = "bot-zurich"
+version = "0.1.0"
+source = { editable = "../bots/zurich" }
+dependencies = [
+    { name = "pillow" },
+    { name = "playwright" },
+    { name = "pydantic" },
+    { name = "pypdf" },
+    { name = "sqlalchemy" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "anthropic", marker = "extra == 'ia'", specifier = ">=0.40" },
+    { name = "build", marker = "extra == 'dev'", specifier = ">=1.2" },
+    { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.14" },
+    { name = "pillow", specifier = ">=11,<14" },
+    { name = "playwright", specifier = ">=1.49,<2" },
+    { name = "psycopg", extras = ["binary"], marker = "extra == 'postgres'", specifier = ">=3.2,<4" },
+    { name = "pydantic", specifier = ">=2.10,<3" },
+    { name = "pypdf", specifier = ">=5,<8" },
+    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8,<10" },
+    { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.9" },
+    { name = "sqlalchemy", specifier = ">=2.0,<3" },
+]
+provides-extras = ["postgres", "ia", "dev"]
+
+[[package]]
 name = "certifi"
 version = "2026.11.20"
 source = { registry = "https://pypi.org/simple" }
@@ -252,6 +280,7 @@ dependencies = [
     { name = "alembic" },
     { name = "anthropic" },
     { name = "argon2-cffi" },
+    { name = "bot-zurich" },
     { name = "cryptography" },
     { name = "fastapi" },
     { name = "google-auth" },
@@ -288,6 +317,7 @@ requires-dist = [
     { name = "alembic", specifier = ">=1.20.1" },
     { name = "anthropic", specifier = ">=2.18.0" },
     { name = "argon2-cffi", specifier = ">=25.1.0" },
+    { name = "bot-zurich", editable = "../bots/zurich" },
     { name = "cryptography", specifier = ">=51.0.0" },
     { name = "fastapi" },
     { name = "google-auth", specifier = ">=2.63.5" },

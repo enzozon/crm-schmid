@@ -4140,7 +4140,8 @@
                     "backup",
                     "mapfre",
                     "suhai",
-                    "bradesco_cadastro"
+                    "bradesco_cadastro",
+                    "zurich"
                   ],
                   "type": "string"
                 },
@@ -7092,6 +7093,16 @@
           },
           "404": {
             "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AtivacaoRecusada"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "422": {
             "description": "Validation Error",
@@ -11289,6 +11300,20 @@
         ],
         "title": "AnexoCriado"
       },
+      "AtivacaoRecusada": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "const": "homologacao_zurich_pendente",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "AtivacaoRecusada"
+      },
       "Atividade": {
         "properties": {
           "tipo": {
@@ -12031,7 +12056,8 @@
               "backup",
               "mapfre",
               "suhai",
-              "bradesco_cadastro"
+              "bradesco_cadastro",
+              "zurich"
             ],
             "title": "Robo"
           },
@@ -16330,7 +16356,8 @@
               "backup",
               "mapfre",
               "suhai",
-              "bradesco_cadastro"
+              "bradesco_cadastro",
+              "zurich"
             ],
             "title": "Robo"
           },
@@ -17243,7 +17270,8 @@
               "sem_aceite_seguradora",
               "execucao_em_andamento",
               "transicao_invalida",
-              "robo_pausado"
+              "robo_pausado",
+              "homologacao_zurich_pendente"
             ],
             "title": "Detail"
           }
@@ -17501,7 +17529,8 @@
               "backup",
               "mapfre",
               "suhai",
-              "bradesco_cadastro"
+              "bradesco_cadastro",
+              "zurich"
             ],
             "title": "Robo"
           },
@@ -21703,7 +21732,8 @@
               "backup",
               "mapfre",
               "suhai",
-              "bradesco_cadastro"
+              "bradesco_cadastro",
+              "zurich"
             ],
             "title": "Robo"
           },
@@ -25110,7 +25140,8 @@
               "status_invalido",
               "sem_aceite",
               "ja_na_fila",
-              "robo_pausado"
+              "robo_pausado",
+              "robo_parado"
             ],
             "title": "Detail"
           }
@@ -25137,7 +25168,8 @@
               "backup",
               "mapfre",
               "suhai",
-              "bradesco_cadastro"
+              "bradesco_cadastro",
+              "zurich"
             ],
             "title": "Robo"
           },

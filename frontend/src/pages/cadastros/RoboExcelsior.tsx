@@ -58,8 +58,9 @@ export const motivoTexto = (catalogo: Catalogo, codigo: string, robo?: string) =
   return guia ? `${guia.titulo} (${codigo})` : codigo;
 };
 
-export type SeguradoraRobo = 'excelsior' | 'mapfre' | 'suhai' | 'bradesco';
+export type SeguradoraRobo = 'excelsior' | 'mapfre' | 'suhai' | 'bradesco' | 'zurich';
 const NOME_ROBO: Record<SeguradoraRobo, string> = {
+  zurich: 'Zurich',
   excelsior: 'Excelsior',
   mapfre: 'MAPFRE',
   suhai: 'Suhai',
@@ -104,9 +105,11 @@ const RECUSA: Record<RecusaRobo, string> = {
   sem_aceite: 'Bloqueado: o pedido não tem aceite com a Ciência da Excelsior.',
   ja_na_fila: 'O robô já está com este par na fila.',
   robo_pausado: 'O disparo deste robô está pausado. Um gestor pode voltar a ligar na página do robô.',
+  robo_parado: 'O serviço deste robô está desligado. Nada entrou na fila.',
 };
 
 const RECUSA_ENVIO: Record<RecusaEnvio, string> = {
+  homologacao_zurich_pendente: 'O envio Zurich aguarda homologação com uma corretora autorizada.',
   hash_divergente: 'Os dados mudaram depois da prévia. Dispare o preparo de novo.',
   previa_expirada: 'A prévia expirou (24 h). Dispare o preparo de novo.',
   envio_real_desligado: 'O envio real da Excelsior está desligado na configuração.',
@@ -150,6 +153,7 @@ export function RoboExcelsior({
   const mapfre = seguradora === 'mapfre';
   const suhai = seguradora === 'suhai';
   const bradesco = seguradora === 'bradesco';
+  const zurich = seguradora === 'zurich';
   const [execucao, setExecucao] = useState<ExecucaoRobo | null | undefined>(undefined);
   const [envio, setEnvio] = useState<Finalizacao | null>(null);
   const [canario, setCanario] = useState<Canario | null>(null);
@@ -243,7 +247,7 @@ export function RoboExcelsior({
   const previaValida =
     execucao?.situacao === 'previa_pronta' && !execucao.invalidada && !execucao.expirada;
   const podeConfirmar =
-    gestor && status === 'pronto_para_envio' && previaValida && !enviando && canario?.saudavel === true;
+    !zurich && gestor && status === 'pronto_para_envio' && previaValida && !enviando && canario?.saudavel === true;
   return (
     <div className="cad-robo" aria-label={`Robô ${nome}`}>
       <p>
@@ -255,7 +259,12 @@ export function RoboExcelsior({
           <span className="cad-sub"> · {motivoTexto(catalogo, execucao.motivo, roboDoCatalogo(seguradora))}</span>
         ) : null}
       </p>
-      {canario && !canario.saudavel ? (
+      {zurich ? (
+        <p className="cad-sub" role="status">
+          Preparação documental. O envio ao portal aguarda a homologação com uma corretora autorizada.
+        </p>
+      ) : null}
+      {!zurich && canario && !canario.saudavel ? (
         <div className="alert alert-error" role="alert">
           {canario.ultima_execucao
             ? `Robô bloqueado: o canário falhou em ${formatarDataHora(canario.ultima_execucao.executado_em)}.`
