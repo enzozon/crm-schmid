@@ -195,7 +195,9 @@ def detalhe(db: Session, id: UUID, *, pode_ver_aceite: bool) -> s.Pedido | None:
                    origem, duplicado_de, autopreenchimento_falhou, requisitos_versao, corretor_id,
                    responsavel_id, token_expira_em, token_revogado_em, criado_em,
                    data_fundacao, capital_social, nome_fantasia, retem_inss,
-                   retem_inss_seguradora, retem_inss_cnpj, outra_corretora, outras_corretoras_cnpj
+                   retem_inss_seguradora, retem_inss_cnpj, outra_corretora, outras_corretoras_cnpj,
+                   relacao_youse, relacao_youse_tipo, relacao_youse_nome, relacao_youse_area,
+                   producao_zurich, dispensa_judicial, ranking_seguradoras, patrimonio_liquido
             FROM pedidos_cadastro WHERE id = :id
         """),
             {"id": id},

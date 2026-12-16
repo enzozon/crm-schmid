@@ -388,7 +388,14 @@ def test_completar_ler_validade_e_documentos(portal: TestClient, tenant: uuid.UU
     token = _criar(portal)
     r = portal.post("/publico/completar/ler", json={"token": token})
     assert r.status_code == 200
-    assert set(r.json()) == {"expira_em", "documentos", "socios", "faltam_dados", "socios_susep"}
+    assert set(r.json()) == {
+        "expira_em",
+        "documentos",
+        "socios",
+        "faltam_dados",
+        "socios_susep",
+        "perguntas",
+    }
     assert (r.json()["socios"], r.json()["faltam_dados"], r.json()["socios_susep"]) == (
         2,
         False,

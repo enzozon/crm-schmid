@@ -10,6 +10,7 @@ import secrets
 from collections.abc import Iterable, Mapping
 from datetime import date
 from typing import Annotated, Any, Literal
+from unicodedata import combining, normalize
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
@@ -94,7 +95,54 @@ class SocioEntrada(Fechado):
     susep: Annotated[str, StringConstraints(strip_whitespace=True, max_length=30)] | None = None
 
 
-class Complemento(Fechado):
+# --- spec 039: perguntas para todas as corretoras ---
+Reais = Annotated[float, Field(ge=0, lt=1e13, allow_inf_nan=False)]
+
+
+class ItemRanking(Fechado):
+    seguradora: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
+    ]
+    percentual: Annotated[float, Field(gt=0, le=100, allow_inf_nan=False)]
+
+
+class Perguntas(Fechado):
+    """Opcionais porque o portal e a API sobem separados. None = não respondida (nunca "não")."""
+
+    relacao_youse: bool | None = None
+    relacao_youse_tipo: Texto | None = None
+    relacao_youse_nome: Texto | None = None
+    relacao_youse_area: Texto | None = None
+    producao_zurich: Reais | None = None
+    dispensa_judicial: bool | None = None
+    # [] = a corretora declarou que ainda não tem ranking
+    ranking_seguradoras: Annotated[list[ItemRanking], Field(max_length=10)] | None = None
+    patrimonio_liquido: Reais | None = None
+
+
+def campo_perguntas(p: Perguntas) -> str | None:
+    """Primeiro campo inválido das perguntas da spec 039 (só o nome); None = ok."""
+    for nome in ("relacao_youse_tipo", "relacao_youse_nome", "relacao_youse_area"):
+        if p.relacao_youse and not (getattr(p, nome) or "").strip():
+            return nome
+    nomes: set[str] = set()
+    for i, item in enumerate(p.ranking_seguradoras or []):
+        # mesmo nome com outra caixa, acento ou espaço é repetição
+        sem_acento = "".join(c for c in normalize("NFKD", item.seguradora) if not combining(c))
+        nome = " ".join(sem_acento.lower().split())
+        if nome in nomes:
+            return f"ranking_seguradoras.{i}.seguradora"
+        nomes.add(nome)
+        if round(item.percentual, 2) == 0:
+            return f"ranking_seguradoras.{i}.percentual"
+    if p.ranking_seguradoras:
+        soma = sum(round(item.percentual, 2) for item in p.ranking_seguradoras)
+        if round(soma, 2) != 100:
+            return "ranking_seguradoras"
+    return None
+
+
+class Complemento(Perguntas):
     """Perguntas novas e sócios: obrigatórios no pedido novo e no link "completar"."""
 
     socios: Annotated[list[SocioEntrada], Field(min_length=1, max_length=10)]
@@ -115,6 +163,8 @@ def campo_complemento(
     """Primeiro campo inválido das regras 3 a 5 da spec 026 (só o nome); None = ok.
     No pedido do portal o complemento pode faltar inteiro (portal antigo): aí não há o que
     conferir; veio uma parte, o resto é obrigatório."""
+    if campo := campo_perguntas(c):
+        return campo
     partes = {"socios": c.socios, "retem_inss": c.retem_inss, "outra_corretora": c.outra_corretora}
     if all(v is None for v in partes.values()):
         return None
@@ -232,9 +282,14 @@ class CompletarValido(BaseModel):
     socios: int
     faltam_dados: bool
     socios_susep: list[int]  # ordens dos sócios com SUSEP ou RT (pedem a habilitação)
+    perguntas: list[str]  # spec 039: nomes das perguntas em aberto (nunca as respostas)
 
 
 class CompletarDados(Complemento):
+    token: TokenCompletar
+
+
+class CompletarPerguntas(Perguntas):
     token: TokenCompletar
 
 
