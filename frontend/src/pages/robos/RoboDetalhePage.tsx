@@ -119,13 +119,21 @@ function LightboxPrint({
   );
 }
 
+const SITUACAO_PRINT: Record<Rodada['resultado'], string> = {
+  ok: 'sucesso',
+  parcial: 'bloqueio',
+  erro: 'erro',
+};
+
 function GaleriaPrints({
   robo,
   rodadaId,
+  resultado,
   total,
 }: {
-  robo: string;
+  robo: NomeRobo;
   rodadaId: string;
+  resultado: Rodada['resultado'];
   total: number;
 }) {
   const [urls, setUrls] = useState<(string | null | undefined)[]>([]);
@@ -193,7 +201,10 @@ function GaleriaPrints({
                   onClick={() => setAberto(i)}
                   aria-label={`Ampliar print ${i + 1} de ${total}`}
                 >
-                  <img src={url} alt={`Print ${i + 1} da rodada`} />
+                  <img
+                    src={url}
+                    alt={`Print ${i + 1} do robô ${NOME[robo]} (${SITUACAO_PRINT[resultado]})`}
+                  />
                   <span>Print {i + 1}</span>
                 </button>
               ) : (
@@ -360,7 +371,29 @@ function ItemRodada({
 
       <p className="robo-sub">{fraseRodada(rodada)}</p>
 
-      {motivo ? (
+      {rodada.campos && rodada.campos.length > 0 ? (
+        <div className="fail-grid">
+          <div className="fail-cell">
+            <strong>Por quê:</strong>
+            <ul>
+              {rodada.campos.map((c) => (
+                <li key={`${c.campo}-${c.rotulo}`}>
+                  {c.rotulo}: {c.problema}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="fail-cell">
+            <strong>O que fazer:</strong>{' '}
+            {Array.from(
+              new Set(rodada.campos.map((c) => c.como_corrigir.trim()).filter(Boolean)),
+            ).join(' ')}{' '}
+            {typeof rodada.detalhe?.pedido_id === 'string' && rodada.detalhe.pedido_id ? (
+              <Link to={`/cadastros/pedidos/${rodada.detalhe.pedido_id}`}>Abrir pedido</Link>
+            ) : null}
+          </div>
+        </div>
+      ) : motivo ? (
         <div className="fail-grid">
           <div className="fail-cell">
             <strong>Por quê:</strong> {motivo.titulo}. {motivo.explicacao}
@@ -379,6 +412,7 @@ function ItemRodada({
             key={`${rodada.id}-${rodada.prints}`}
             robo={rodada.robo}
             rodadaId={rodada.id}
+            resultado={rodada.resultado}
             total={rodada.prints}
           />
         ) : (

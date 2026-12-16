@@ -1073,6 +1073,19 @@ describe('Cadastros — robô Excelsior (spec 017i)', () => {
     expect(falha.queryByRole('region', { name: 'Prints da falha' })).toBeNull();
   });
 
+  it('revisão manual com campos diz qual campo corrigir e qual é o problema (#362)', async () => {
+    const campo = { campo: 'inscricao', rotulo: 'Inscrição municipal', problema: 'só letras e números.', como_corrigir: 'Corrija em Editar dados.' };
+    await abrirPedido({
+      papel: 'administrativo',
+      previa: () =>
+        json({ ...EXECUCAO, situacao: 'revisao_manual', motivo: 'formato_invalido', previa: null, previa_sha256: null, campos: [campo] }),
+    });
+    const falha = within(await screen.findByRole('region', { name: 'Por que o robô parou' }));
+    expect(falha.getByRole('listitem')).toHaveTextContent(
+      'Inscrição municipal: só letras e números. Corrija em Editar dados.',
+    );
+  });
+
   it('409 sem aceite explica o bloqueio', async () => {
     await abrirPedido({
       papel: 'gestor',
