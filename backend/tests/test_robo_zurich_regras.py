@@ -58,6 +58,41 @@ def test_pontuacao_nao_e_divergencia(campo: str, lido: str, pendencias: int) -> 
 
 def test_prompt_pede_o_codigo_do_banco_e_a_razao_social_como_no_documento() -> None:
     assert "banco_codigo" in SISTEMA and "razao_social" in SISTEMA
+    assert "sem o dígito verificador e sem pontuação" in SISTEMA
+
+
+@pytest.mark.parametrize(
+    ("pedido_tem", "papel", "divergentes"),
+    [
+        ({}, {"conta": "12345-6"}, []),
+        ({}, {"conta": "12.345-6", "digito": ""}, []),
+        ({}, {"conta": "12.345"}, []),
+        ({}, {"conta": "12345 – 6", "digito": "-6"}, []),
+        ({}, {"agencia": "0001-9"}, []),
+        ({"agencia_digito": "9"}, {"agencia": "0001-9"}, []),
+        ({}, {"banco_codigo": "341-7"}, []),
+        ({"conta": "12345-6"}, {}, []),
+        ({"conta": "0012345"}, {"conta": "00.12345-6"}, []),
+        # diferença real, inclusive a que só aparece no dígito ou nos zeros
+        ({}, {"conta": "12346-6"}, ["conta"]),
+        ({}, {"conta": "12345-7", "digito": ""}, ["digito"]),
+        ({}, {"conta": "12345-7", "digito": "6"}, ["conta"]),
+        ({"conta": "0012345"}, {"conta": "12345"}, ["conta"]),
+        ({}, {"agencia": "1-9"}, ["agencia"]),
+        ({"agencia_digito": "8"}, {"agencia": "0001-9"}, ["agencia_digito"]),
+        ({}, {"banco_codigo": "001-9"}, ["banco_codigo"]),
+        ({}, {"banco_codigo": "3417"}, ["banco_codigo"]),
+    ],
+)
+def test_formato_da_conta_nao_e_divergencia_mas_conta_diferente_e(
+    pedido_tem: dict[str, str], papel: dict[str, str], divergentes: list[str]
+) -> None:
+    pedido, leitura = pedido_ficticio(), leitura_ficticia()
+    pedido["bancario"] |= pedido_tem
+    leitura[COMPROVANTE] |= papel
+    assert CRMFicticio(pedido, leitura).preparar() == [
+        ("documento_divergente", f"{COMPROVANTE}.{campo}") for campo in divergentes
+    ]
 
 
 def test_digito_da_agencia_so_e_exigido_nos_bancos_que_usam() -> None:

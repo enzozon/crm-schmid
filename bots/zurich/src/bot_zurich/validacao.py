@@ -10,7 +10,7 @@ from unicodedata import normalize
 from PIL import Image
 from pypdf import PdfReader
 
-from .modelos import Cadastro, Documento, Pendencia
+from .modelos import Cadastro, Documento, Evidencia, Pendencia
 
 OBRIGATORIOS = frozenset("""
 razao_social susep solicitante_nome solicitante_telefone celular email
@@ -35,6 +35,11 @@ EVIDENCIAS = {
 }
 
 
+# "12345-6": o número e, depois do traço, um único dígito verificador
+COM_DIGITO = re.compile(r"(.*\d)\s*[-–—]\s*([0-9xX])")
+DIGITO_DE = {"conta": "digito", "agencia": "agencia_digito"}
+
+
 def texto(valor: str) -> str:
     return " ".join(normalize("NFKD", valor).encode("ascii", "ignore").decode().casefold().split())
 
@@ -45,6 +50,33 @@ def decimal(valor: str) -> Decimal:
     if not numero.is_finite() or numero < 0:
         raise ValueError("valor_financeiro_invalido")
     return numero
+
+
+def codigo_puro(valor: str) -> str:
+    """Só letras e números; zeros à esquerda ficam."""
+    return re.sub(r"[^a-z0-9]", "", texto(valor))
+
+
+def separar_digitos(valores: dict[str, str]) -> dict[str, str]:
+    """Passa o dígito escrito junto ("12345-6") para o campo dele.
+
+    Se o campo do dígito já diz outra coisa, nada muda: o número inteiro vai divergir.
+    """
+    saida = dict(valores)
+    for numero, digito in DIGITO_DE.items():
+        junto = COM_DIGITO.fullmatch(valores.get(numero, "").strip())
+        if junto and codigo_puro(valores.get(digito, "")) in {"", junto[2].lower()}:
+            saida[numero], saida[digito] = junto[1], junto[2]
+    return saida
+
+
+def separar_evidencias(lidas: dict[str, Evidencia]) -> dict[str, Evidencia]:
+    origem = {digito: numero for numero, digito in DIGITO_DE.items()}
+    valores = separar_digitos({campo: e.valor for campo, e in lidas.items()})
+    return {
+        campo: (lidas.get(campo) or lidas[origem[campo]]).model_copy(update={"valor": valor})
+        for campo, valor in valores.items()
+    }
 
 
 def obrigatorios(c: Cadastro) -> frozenset[str]:
@@ -63,9 +95,10 @@ def coincide(campo: str, lido: str, esperado: str) -> bool:
     if campo == "cnpj":
         return re.sub(r"\D", "", lido) == esperado
     if campo == "banco_codigo":
-        return re.sub(r"\D", "", lido).lstrip("0") == esperado.strip().lstrip("0")
-    if campo == "razao_social":
-        return re.sub(r"[^a-z0-9]", "", texto(lido)) == re.sub(r"[^a-z0-9]", "", texto(esperado))
+        sem_digito = re.sub(r"(?<=\d)\s*[-–—]\s*\d\s*$", "", lido)  # 341-7 é o banco 341
+        return re.sub(r"\D", "", sem_digito).lstrip("0") == esperado.strip().lstrip("0")
+    if campo in {"razao_social", *DIGITO_DE, *DIGITO_DE.values()}:
+        return codigo_puro(lido) == codigo_puro(esperado)
     return texto(lido) == texto(esperado)
 
 
@@ -146,10 +179,11 @@ def validar(c: Cadastro, docs: list[Documento], hoje: date) -> list[Pendencia]:
         if p not in pendencias:
             pendencias.append(p)
 
+    dados = separar_digitos(c.dados)
     for doc in docs:
         for campo in EVIDENCIAS[doc.tipo]:
             e = doc.evidencias.get(campo)
-            informado = c.dados.get(campo, "").strip()
+            informado = dados.get(campo, "").strip()
             if campo == "agencia_digito" and not informado and campo not in obrigatorios(c):
                 continue
             # O patrimônio informado no pedido vale; o contrato só pesa se trouxer um valor.
@@ -168,7 +202,7 @@ def validar(c: Cadastro, docs: list[Documento], hoje: date) -> list[Pendencia]:
                 except ValueError:
                     erro("data_municipal_invalida", campo)
                 continue
-            esperado = c.cnpj if campo == "cnpj" else c.dados.get(campo, "")
+            esperado = c.cnpj if campo == "cnpj" else dados.get(campo, "")
             if not coincide(campo, e.valor, esperado):
                 erro("documento_divergente", f"{doc.tipo}.{campo}")
     return pendencias

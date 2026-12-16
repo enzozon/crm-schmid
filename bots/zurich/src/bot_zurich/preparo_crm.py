@@ -7,7 +7,7 @@ from uuid import UUID
 
 from .crm import preparar
 from .modelos import Cadastro, Documento, Evidencia, Pendencia
-from .validacao import OBRIGATORIOS, validar, validar_antes_da_ia
+from .validacao import OBRIGATORIOS, separar_evidencias, validar, validar_antes_da_ia
 from .worker import fingerprint
 
 
@@ -90,7 +90,7 @@ def preparar_um(crm: CRM, extrair: Extrair, hoje: date) -> str | None:
         if not pendencias:
             motivo = "extracao_indisponivel"
             for d in docs:
-                d.evidencias = extrair(trabalho.tenant_id, d)
+                d.evidencias = separar_evidencias(extrair(trabalho.tenant_id, d))
                 for campo in AUTO[d.tipo]:
                     e = d.evidencias.get(campo)
                     if e and e.confianca >= 0.9 and not c.dados.get(campo, "").strip():
