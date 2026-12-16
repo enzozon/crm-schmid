@@ -37,6 +37,7 @@ export type CompletarLido = {
   socios: number;
   faltam_dados: boolean;
   socios_susep: number[];
+  perguntas?: string[]; // spec 039: nomes das perguntas em aberto; ausente na API anterior
 };
 
 export type Cnae = { codigo: string; descricao: string | null };
@@ -102,5 +103,6 @@ export const publico = {
   lerCompletar: (token: string) => postar<CompletarLido>("/publico/completar/ler", { token }),
   // spec 026: sócios e perguntas novas de pedido antigo, uma vez só
   completarDados: (dados: unknown, turnstile: string) => postar<void>("/publico/completar/dados", dados, turnstile),
+  completarPerguntas: (dados: unknown, turnstile: string) => postar<void>("/publico/completar/perguntas", dados, turnstile),
   completar: (dados: unknown, turnstile: string) => postar<void>("/publico/completar", dados, turnstile),
 };

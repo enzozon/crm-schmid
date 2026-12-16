@@ -10117,6 +10117,46 @@
         }
       }
     },
+    "/publico/completar/perguntas": {
+      "post": {
+        "tags": [
+          "publico"
+        ],
+        "summary": "Completar Perguntas",
+        "description": "Spec 039: s\u00f3 as perguntas em aberto, sem reabrir os s\u00f3cios. Todas de uma vez; resposta j\u00e1\ndada n\u00e3o \u00e9 trocada pelo link (422 ja_preenchido quando nada falta).",
+        "operationId": "completar_perguntas_publico_completar_perguntas_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompletarPerguntas"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "429": {
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
     "/publico/documentos": {
       "post": {
         "tags": [
@@ -13362,6 +13402,94 @@
       },
       "CompletarDados": {
         "properties": {
+          "relacao_youse": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relacao Youse"
+          },
+          "relacao_youse_tipo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relacao Youse Tipo"
+          },
+          "relacao_youse_nome": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relacao Youse Nome"
+          },
+          "relacao_youse_area": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relacao Youse Area"
+          },
+          "producao_zurich": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMaximum": 10000000000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Producao Zurich"
+          },
+          "ranking_seguradoras": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ItemRanking"
+                },
+                "type": "array",
+                "maxItems": 10
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ranking Seguradoras"
+          },
+          "patrimonio_liquido": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMaximum": 10000000000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Patrimonio Liquido"
+          },
           "socios": {
             "items": {
               "$ref": "#/components/schemas/SocioEntrada"
@@ -13474,6 +13602,109 @@
         ],
         "title": "CompletarLer"
       },
+      "CompletarPerguntas": {
+        "properties": {
+          "relacao_youse": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relacao Youse"
+          },
+          "relacao_youse_tipo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relacao Youse Tipo"
+          },
+          "relacao_youse_nome": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relacao Youse Nome"
+          },
+          "relacao_youse_area": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relacao Youse Area"
+          },
+          "producao_zurich": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMaximum": 10000000000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Producao Zurich"
+          },
+          "ranking_seguradoras": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ItemRanking"
+                },
+                "type": "array",
+                "maxItems": 10
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ranking Seguradoras"
+          },
+          "patrimonio_liquido": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMaximum": 10000000000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Patrimonio Liquido"
+          },
+          "token": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "title": "Token"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "title": "CompletarPerguntas"
+      },
       "CompletarValido": {
         "properties": {
           "expira_em": {
@@ -13501,6 +13732,13 @@
             },
             "type": "array",
             "title": "Socios Susep"
+          },
+          "perguntas": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Perguntas"
           }
         },
         "type": "object",
@@ -13509,7 +13747,8 @@
           "documentos",
           "socios",
           "faltam_dados",
-          "socios_susep"
+          "socios_susep",
+          "perguntas"
         ],
         "title": "CompletarValido",
         "description": "Validade do link e documentos exigidos pelo pedido (regra 5). Dos s\u00f3cios, s\u00f3 a\ncontagem (spec 026): `faltam_dados` = pedido antigo, o link pede as perguntas novas."
@@ -16865,17 +17104,119 @@
       },
       "EditarComplemento": {
         "properties": {
+          "relacao_youse": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relacao Youse"
+          },
+          "relacao_youse_tipo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relacao Youse Tipo"
+          },
+          "relacao_youse_nome": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relacao Youse Nome"
+          },
+          "relacao_youse_area": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relacao Youse Area"
+          },
+          "producao_zurich": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMaximum": 10000000000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Producao Zurich"
+          },
+          "ranking_seguradoras": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ItemRanking"
+                },
+                "type": "array",
+                "maxItems": 10
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ranking Seguradoras"
+          },
+          "patrimonio_liquido": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMaximum": 10000000000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Patrimonio Liquido"
+          },
           "socios": {
-            "items": {
-              "$ref": "#/components/schemas/SocioEditado"
-            },
-            "type": "array",
-            "maxItems": 10,
-            "minItems": 1,
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SocioEditado"
+                },
+                "type": "array",
+                "maxItems": 10,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Socios"
           },
           "retem_inss": {
-            "type": "boolean",
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Retem Inss"
           },
           "retem_inss_seguradora": {
@@ -16903,7 +17244,14 @@
             "title": "Retem Inss Cnpj"
           },
           "outra_corretora": {
-            "type": "boolean",
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Outra Corretora"
           },
           "outras_corretoras_cnpj": {
@@ -16956,13 +17304,8 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": [
-          "socios",
-          "retem_inss",
-          "outra_corretora"
-        ],
         "title": "EditarComplemento",
-        "description": "Spec 026: a equipe substitui s\u00f3cios e perguntas e corrige os dados da Receita."
+        "description": "Spec 026: a equipe substitui s\u00f3cios e perguntas e corrige os dados da Receita.\nSpec 039: sem s\u00f3cios, `retem_inss` e `outra_corretora`, s\u00f3 as perguntas novas mudam."
       },
       "EditarPedido": {
         "properties": {
@@ -20065,6 +20408,29 @@
         ],
         "title": "ItemPar"
       },
+      "ItemRanking": {
+        "properties": {
+          "seguradora": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Seguradora"
+          },
+          "percentual": {
+            "type": "number",
+            "maximum": 100.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Percentual"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "seguradora",
+          "percentual"
+        ],
+        "title": "ItemRanking"
+      },
       "ItemRevisao": {
         "properties": {
           "id": {
@@ -23083,6 +23449,86 @@
             "title": "Outras Corretoras Cnpj",
             "default": []
           },
+          "relacao_youse": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relacao Youse"
+          },
+          "relacao_youse_tipo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relacao Youse Tipo"
+          },
+          "relacao_youse_nome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relacao Youse Nome"
+          },
+          "relacao_youse_area": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relacao Youse Area"
+          },
+          "producao_zurich": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Producao Zurich"
+          },
+          "ranking_seguradoras": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ItemRanking"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ranking Seguradoras"
+          },
+          "patrimonio_liquido": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Patrimonio Liquido"
+          },
           "pares": {
             "items": {
               "$ref": "#/components/schemas/ParDetalhado"
@@ -23206,6 +23652,94 @@
       },
       "PedidoEntrada": {
         "properties": {
+          "relacao_youse": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relacao Youse"
+          },
+          "relacao_youse_tipo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relacao Youse Tipo"
+          },
+          "relacao_youse_nome": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relacao Youse Nome"
+          },
+          "relacao_youse_area": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relacao Youse Area"
+          },
+          "producao_zurich": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMaximum": 10000000000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Producao Zurich"
+          },
+          "ranking_seguradoras": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ItemRanking"
+                },
+                "type": "array",
+                "maxItems": 10
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ranking Seguradoras"
+          },
+          "patrimonio_liquido": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMaximum": 10000000000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Patrimonio Liquido"
+          },
           "socios": {
             "anyOf": [
               {

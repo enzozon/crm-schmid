@@ -235,7 +235,7 @@ Content-Type: application/json
 HTTP/1.1 200
 Content-Type: application/json
 
-{"expira_em": "2026-12-31", "documentos": []}
+{"expira_em": "2026-12-31", "documentos": [], "socios": 1, "faltam_dados": false, "socios_susep": [1], "perguntas": ["producao_zurich"]}
 ```
 
 ### POST /publico/completar
@@ -273,6 +273,47 @@ X-Turnstile-Token: <token da verificação>
 Content-Type: application/json
 
 {"token": "exemplo_token_ficticio_00000000000000000000", "seguradoras": ["excelsior"], "aceite": {"termo_versao": "2026-12-08", "itens": ["termo", "ia_anthropic", "envio_seguradoras", "exclusao_12_meses"], "texto_sha256": "5a9ee4ff3d10951e260f9cf594978652f315252c6887379508420875d3351261", "seguradoras_ciencia": ["excelsior"]}}
+```
+
+**Exemplo fictício de resposta.**
+
+```http
+HTTP/1.1 204
+```
+
+### POST /publico/completar/perguntas
+
+Responde as perguntas da spec 039 que estão em aberto no pedido, sem reabrir os sócios.
+
+**Acesso.** Sem sessão do CRM.
+
+**Parâmetros e corpo.**
+- Cabeçalho `Origin` (texto obrigatório) com a origem do portal.
+- Corpo `application/json` · [`CompletarPerguntas`](#completarperguntas). Todas as que `POST /publico/completar/ler` devolve em `perguntas` são obrigatórias; resposta já gravada não é trocada.
+- Cabeçalho `X-Turnstile-Token` (texto obrigatório) com a ação `completar`.
+
+**Resposta.**
+- `204` · sem corpo.
+
+**Erros.**
+- `403` · Origem recusada ou verificação Turnstile recusada.
+- `413` · Corpo ou arquivo acima do tamanho aceito.
+- `422` · `{"detail": {"campo": "<nome>"}}`: `token`, `ja_preenchido` (nada em aberto) ou o campo inválido, como `ranking_seguradoras.0.percentual`.
+- `429` · Limite de requisições ou tentativas atingido. Respeite `Retry-After`.
+- `503` · Serviço temporariamente indisponível.
+
+**Efeitos.** Grava as respostas e uma linha no histórico de cada par.
+
+**Exemplo fictício de requisição.**
+
+```http
+POST /api/publico/completar/perguntas HTTP/1.1
+Host: hero-api.tschmid.com.br
+Origin: https://hero.tschmid.com.br
+X-Turnstile-Token: <token da verificação>
+Content-Type: application/json
+
+{"token": "exemplo_token_ficticio_00000000000000000000", "relacao_youse": false, "producao_zurich": 0, "ranking_seguradoras": [{"seguradora": "Seguradora Exemplo", "percentual": 100}], "patrimonio_liquido": 10000}
 ```
 
 **Exemplo fictício de resposta.**
@@ -574,6 +615,17 @@ Em respostas, “obrigatório” indica um campo definido como sempre presente n
 
 - `expira_em` (texto; obrigatório).
 - `documentos` (lista de [`DocumentoExigido`](#documentoexigido); obrigatório).
+- `socios` (inteiro; obrigatório), `faltam_dados` (booleano; obrigatório) e `socios_susep` (lista de inteiro; obrigatório).
+- `perguntas` (lista de texto; obrigatório): nomes das perguntas da spec 039 em aberto, nunca as respostas.
+
+#### CompletarPerguntas
+
+- `token` (texto · formato `^[A-Za-z0-9_-]{43}$`; obrigatório).
+- `relacao_youse` (booleano ou nulo; opcional); com `true`, `relacao_youse_tipo`, `relacao_youse_nome` e `relacao_youse_area` (texto · máx. caracteres `200`).
+- `producao_zurich`, `patrimonio_liquido` (número ≥ 0 ou nulo; opcionais): produção anual na Zurich e patrimônio líquido.
+- `ranking_seguradoras` (lista de até 10 `{seguradora, percentual}` ou nulo; opcional): sem repetir e somando 100; lista vazia = ainda não tem ranking.
+
+O pedido do portal e o complemento aceitam os mesmos campos, sempre opcionais.
 
 #### DocumentoEnviado
 

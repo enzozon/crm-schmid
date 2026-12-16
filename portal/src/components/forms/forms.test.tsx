@@ -533,6 +533,129 @@ describe("CompletarForm — falha de rede/503 permite tentar de novo", () => {
     tela.desmontar();
   });
 
+  it("spec 039: pedido aberto mostra só as perguntas em aberto, sem reabrir os sócios", async () => {
+    stubBrowser("#tok-ficticio-perguntas");
+    vi.spyOn(publico, "lerCompletar").mockResolvedValueOnce({
+      expira_em: "2026-12-31", documentos: [], socios: 1, faltam_dados: false, socios_susep: [1],
+      perguntas: ["producao_zurich", "ranking_seguradoras"],
+    });
+    vi.spyOn(publico, "requisitos").mockResolvedValueOnce(catalogoFicticio);
+
+    const tela = montar(<CompletarForm />);
+    await flush();
+
+    const campos = (nome: string) => tela.buscarTodos((n) => n.type === "input" && n.props.name === nome).length;
+    expect(tela.texto()).toContain("Enviar respostas");
+    expect([campos("producao_zurich"), campos("ranking_0_percentual"), campos("sem_ranking")]).toEqual([1, 1, 1]);
+    expect([campos("socio_0_cpf"), campos("retem_inss"), campos("relacao_youse"), campos("patrimonio_liquido")]).toEqual([0, 0, 0, 0]);
+    tela.desmontar();
+  });
+
+  it("spec 039: quando faltam sócios, mostra e envia só as perguntas da spec 039 ainda em aberto", async () => {
+    stubBrowser("#tok-ficticio-socios-parcial");
+    vi.spyOn(publico, "lerCompletar")
+      .mockResolvedValueOnce({
+        expira_em: "2026-12-31", documentos: [], socios: 1, faltam_dados: true, socios_susep: [1],
+        perguntas: ["producao_zurich", "patrimonio_liquido"],
+      })
+      .mockResolvedValueOnce({
+        expira_em: "2026-12-31", documentos: [], socios: 1, faltam_dados: false, socios_susep: [1],
+        perguntas: [],
+      });
+    vi.spyOn(publico, "requisitos").mockResolvedValueOnce(catalogoFicticio);
+    const enviarDados = vi.spyOn(publico, "completarDados").mockResolvedValueOnce(undefined);
+
+    const tela = montar(<CompletarForm />);
+    await flush();
+
+    const campos = (nome: string) => tela.buscarTodos((n) => n.type === "input" && n.props.name === nome).length;
+    expect(tela.texto()).toContain("Enviar dados dos sócios");
+    expect([campos("socio_0_cpf"), campos("retem_inss"), campos("producao_zurich"), campos("patrimonio_liquido")]).toEqual([1, 2, 1, 1]);
+    expect([campos("relacao_youse"), campos("ranking_0_percentual"), campos("sem_ranking")]).toEqual([0, 0, 0]);
+
+    const marcarRadio = (name: string, value: string) => {
+      const radio = tela.buscarTodos((n) => n.type === "input" && n.props.name === name && n.props.value === value)[0];
+      expect(radio).toBeDefined();
+      (radio.props.onChange as () => void)();
+    };
+    marcarRadio("socio_0_tipo", "com_susep");
+    for (const [k, v] of [
+      ["socio_0_nome", "Socio Ficticio"], ["socio_0_cpf", "00145678903"], ["socio_0_nascimento", "1980-05-20"],
+      ["socio_0_rg", "1234567"], ["socio_0_rg_orgao", "SSP"], ["socio_0_rg_uf", "ES"], ["socio_0_rg_emissao", "2000-01-10"],
+      ["socio_0_quota", "5000"], ["socio_0_susep", "SUSEP-PF"], ["socio_0_celular", "(27) 90000-0000"],
+      ["socio_0_email", "socio@exemplo.com"], ["socio_0_cep", "29000-000"], ["socio_0_logradouro", "Rua Ficticia"],
+      ["socio_0_numero", "10"], ["socio_0_bairro", "Centro"], ["socio_0_cidade", "Vitoria"], ["socio_0_uf", "ES"],
+      ["producao_zurich", "0"], ["patrimonio_liquido", "1000"],
+    ]) {
+      preencherInput(tela, k, v);
+    }
+    marcarRadio("retem_inss", "nao");
+    marcarRadio("outra_corretora", "nao");
+
+    const formDados = tela.buscarTodos((n) => n.type === "form")[0];
+    await (formDados.props.onSubmit as (e: { preventDefault: () => void }) => Promise<void>)({ preventDefault: vi.fn() });
+    await flush();
+
+    expect(enviarDados).toHaveBeenCalledTimes(1);
+    const [corpo] = enviarDados.mock.calls[0];
+    expect(corpo).toMatchObject({ token: "tok-ficticio-socios-parcial", producao_zurich: 0, patrimonio_liquido: 1000 });
+    expect(corpo).not.toHaveProperty("relacao_youse");
+    expect(corpo).not.toHaveProperty("ranking_seguradoras");
+    tela.desmontar();
+  });
+
+  it("spec 039: ranking traz aria-label com o rótulo visível e remover linha limpa os erros", async () => {
+    stubBrowser("#tok-ficticio-ranking-erro");
+    vi.spyOn(publico, "lerCompletar").mockResolvedValueOnce({
+      expira_em: "2026-12-31", documentos: [], socios: 1, faltam_dados: false, socios_susep: [1],
+      perguntas: ["ranking_seguradoras"],
+    });
+    vi.spyOn(publico, "requisitos").mockResolvedValueOnce(catalogoFicticio);
+
+    const tela = montar(<CompletarForm />);
+    await flush();
+
+    clicarBotao(tela, /Adicionar seguradora/i);
+    await flush();
+
+    const pct1 = tela.buscarTodos((n) => n.type === "input" && n.props.name === "ranking_0_percentual")[0];
+    const pct2 = tela.buscarTodos((n) => n.type === "input" && n.props.name === "ranking_1_percentual")[0];
+    expect(pct1.props["aria-label"]).toContain("Percentual (%)");
+    expect(pct1.props["aria-label"]).toContain("1");
+    expect(pct2.props["aria-label"]).toContain("Percentual (%)");
+    expect(pct2.props["aria-label"]).toContain("2");
+
+    // Erro na linha 1 (percentual inválido), linha 2 válida
+    preencherInput(tela, "ranking_0_seguradora", "Seguradora A");
+    preencherInput(tela, "ranking_0_percentual", "0");
+    preencherInput(tela, "ranking_1_seguradora", "Seguradora B");
+    preencherInput(tela, "ranking_1_percentual", "100");
+
+    const formPerguntas = tela.buscarTodos((n) => n.type === "form")[0];
+    await (formPerguntas.props.onSubmit as (e: { preventDefault: () => void }) => Promise<void>)({ preventDefault: vi.fn() });
+    await flush();
+
+    expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "ranking_0_percentual")[0].props["aria-invalid"]).toBe(true);
+
+    // Ao remover a linha 1, a linha 2 vira linha 1 sem herdar o erro da anterior
+    const btnRemover1 = tela.buscarTodos((n) => n.type === "button" && n.props["aria-label"] === "Remover seguradora 1 do ranking")[0];
+    expect(btnRemover1).toBeDefined();
+    (btnRemover1.props.onClick as () => void)();
+    await flush();
+
+    const pctRestante = tela.buscarTodos((n) => n.type === "input" && n.props.name === "ranking_0_percentual")[0];
+    expect(pctRestante.props.value).toBe("100");
+    expect(pctRestante.props["aria-invalid"]).toBeUndefined();
+    expect(tela.buscarTodos((n) => n.type === "p" && n.props.id === "ranking_0_percentual-erro")).toHaveLength(0);
+
+    // Novo envio volta a validar normalmente (agora 100% em Seguradora B passa)
+    const enviarPerguntas = vi.spyOn(publico, "completarPerguntas").mockResolvedValueOnce(undefined);
+    await (tela.buscarTodos((n) => n.type === "form")[0].props.onSubmit as (e: { preventDefault: () => void }) => Promise<void>)({ preventDefault: vi.fn() });
+    await flush();
+    expect(enviarPerguntas).toHaveBeenCalledTimes(1);
+    tela.desmontar();
+  });
+
   it("em falha de rede (0) mostra volte em instantes e botão tentar de novo que repete as leituras", async () => {
     const { replaceState } = stubBrowser("#tok-ficticio-rede");
     const lerCompletar = vi

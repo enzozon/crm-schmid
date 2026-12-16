@@ -96,7 +96,7 @@ class PortalPlaywright:
         if campo.startswith("ranking."):
             if indice is None:
                 raise ValueError("ranking_sem_indice")
-            return c.ranking[indice][campo.split(".", 1)[1]]
+            return (c.ranking or [])[indice][campo.split(".", 1)[1]]
         if campo not in c.dados:
             raise ValueError("campo_sem_fonte")
         return c.dados[campo]
@@ -164,7 +164,7 @@ class PortalPlaywright:
         self._conferir_protocolo(protocolo)
         for passo in self.mapa.dados:
             if passo.repetir_ranking:
-                for indice in range(len(cadastro.ranking)):
+                for indice in range(len(cadastro.ranking or [])):
                     self._passo(passo, cadastro, indice)
             else:
                 self._passo(passo, cadastro)

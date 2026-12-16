@@ -185,6 +185,18 @@ Content-Type: application/json
 {"campos_alterados": ["cep", "numero", "uf"]}
 ```
 
+### PUT /cadastros/pedidos/{id}/complemento
+
+Grava sócios, perguntas e dados da Receita. Chave ausente não muda o que está gravado.
+
+**Acesso.** Gestor e administrativo.
+
+**Corpo.** `socios`, `retem_inss` e `outra_corretora` andam juntos: veio um, os outros são obrigatórios. Sem os três, dá para responder só as perguntas da spec 039, com os campos e regras de [`CompletarPerguntas`](publico.md#completarperguntas), em parte ou tudo.
+
+**Resposta.** `200` · `{"campos_alterados": ["<nome>"]}`, os mesmos nomes gravados na auditoria, sem valores.
+
+**Erros.** `403`, `404`, `409` (robô em andamento) e `422` com o nome do campo, como `socios.1.cpf`.
+
 ### PUT /cadastros/pedidos/{id}/bancarios
 
 Substitui os dados bancários do pedido: conta completa (banco, agência, conta e dígito) ou PIX completo (tipo e chave), como no portal.
@@ -1351,6 +1363,7 @@ Em respostas, “obrigatório” indica um campo definido como sempre presente n
 - `pares` (lista de [`ParDetalhado`](#pardetalhado); obrigatório).
 - `aceite` ([`Aceite-Output`](#aceite-output) ou nulo; obrigatório).
 - `documentos` (lista de [`Documento`](#documento) ou nulo; obrigatório).
+- `relacao_youse` (booleano ou nulo), `relacao_youse_tipo`, `relacao_youse_nome`, `relacao_youse_area` (texto ou nulo), `producao_zurich`, `patrimonio_liquido` (texto ou nulo) e `ranking_seguradoras` (lista de `{seguradora, percentual}` ou nulo): perguntas da spec 039. Nulo = não respondida; ranking vazio = ainda não tem.
 
 #### Aceite-Output
 

@@ -88,4 +88,11 @@ describe('api/client', () => {
       dominio: undefined,
     });
   });
+
+  it('422 em item de lista traz a linha, não só o nome do campo', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      jsonResponse({ detail: [{ loc: ['body', 'socios', 1, 'cpf'], msg: 'inválido' }] }, 422),
+    );
+    await expect(apiFetch('/teste', { method: 'PUT' })).rejects.toMatchObject({ campo: 'socios.1.cpf' });
+  });
 });

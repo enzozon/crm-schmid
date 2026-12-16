@@ -35,11 +35,13 @@ from app.publico.pedido import (
     CompletarDados,
     CompletarEntrada,
     CompletarLer,
+    CompletarPerguntas,
     CompletarValido,
     PedidoCriado,
     PedidoEntrada,
     campo_complemento,
     campo_invalido,
+    campo_perguntas,
     hash_token,
     novo_token,
     uniao,
@@ -291,12 +293,16 @@ def ler_completar(request: Request, db: SessaoPublico, entrada: CompletarLer) ->
         socios = db.execute(
             text("SELECT * FROM publico_completar_situacao(:h)"), {"h": token_hash}
         ).one()
+        perguntas = db.execute(
+            text("SELECT publico_completar_perguntas_faltando(:h)"), {"h": token_hash}
+        ).scalar_one()
     return CompletarValido(
         expira_em=linha.expira_em.date().isoformat(),
         documentos=[d for d in linha.documentos if d["tipo"] not in DOCUMENTOS_REMOVIDOS],
         socios=socios.socios,
         faltam_dados=socios.faltam_dados,
         socios_susep=socios.socios_susep,
+        perguntas=perguntas,
     )
 
 
@@ -332,6 +338,25 @@ def completar_dados(request: Request, db: SessaoPublico, entrada: CompletarDados
     with erros_publico():
         db.execute(
             text("SELECT publico_completar_dados(:h, CAST(:d AS jsonb))"),
+            {"h": hash_token(entrada.token), "d": json.dumps(dados)},
+        )
+        db.commit()
+
+
+@router.post("/completar/perguntas", status_code=204, responses={403: {}, 413: {}, 422: {}})
+def completar_perguntas(request: Request, db: SessaoPublico, entrada: CompletarPerguntas) -> None:
+    """Spec 039: só as perguntas em aberto, sem reabrir os sócios. Todas de uma vez; resposta já
+    dada não é trocada pelo link (422 ja_preenchido quando nada falta)."""
+    ip = ip_publico(request)
+    exigir(LIMITES["completar_ip"], ip)
+    validar_turnstile(request, "completar", ip)
+    exigir(LIMITES["completar_global"], "*")
+    if campo := campo_perguntas(entrada):
+        raise HTTPException(422, detail={"campo": campo})
+    dados = entrada.model_dump(mode="json", exclude={"token"})
+    with erros_publico():
+        db.execute(
+            text("SELECT publico_completar_perguntas(:h, CAST(:d AS jsonb))"),
             {"h": hash_token(entrada.token), "d": json.dumps(dados)},
         )
         db.commit()

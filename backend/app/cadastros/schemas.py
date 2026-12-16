@@ -7,7 +7,7 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
-from app.publico.pedido import Complemento, SocioEntrada
+from app.publico.pedido import Complemento, ItemRanking, SocioEntrada
 from app.robos.diagnostico import Diagnostico
 
 StatusCadastro = Literal[
@@ -217,6 +217,14 @@ class Pedido(BaseModel):
     retem_inss_cnpj: str | None = None
     outra_corretora: bool | None = None
     outras_corretoras_cnpj: list[str] = []
+    # spec 039: None = não respondida; ranking [] = declarou que ainda não tem
+    relacao_youse: bool | None = None
+    relacao_youse_tipo: str | None = None
+    relacao_youse_nome: str | None = None
+    relacao_youse_area: str | None = None
+    producao_zurich: Decimal | None = None
+    ranking_seguradoras: list[ItemRanking] | None = None
+    patrimonio_liquido: Decimal | None = None
     pares: list[ParDetalhado]
     aceite: Aceite | None
     documentos: list[Documento] | None
@@ -741,9 +749,12 @@ class SocioEditado(SocioEntrada):
 
 
 class EditarComplemento(Complemento):
-    """Spec 026: a equipe substitui sócios e perguntas e corrige os dados da Receita."""
+    """Spec 026: a equipe substitui sócios e perguntas e corrige os dados da Receita.
+    Spec 039: sem sócios, `retem_inss` e `outra_corretora`, só as perguntas novas mudam."""
 
-    socios: Annotated[list[SocioEditado], Field(min_length=1, max_length=10)]  # type: ignore[assignment]
+    socios: Annotated[list[SocioEditado], Field(min_length=1, max_length=10)] | None = None  # type: ignore[assignment]
+    retem_inss: bool | None = None  # type: ignore[assignment]
+    outra_corretora: bool | None = None  # type: ignore[assignment]
     data_fundacao: date | None = None
     capital_social: Annotated[float, Field(ge=0, lt=1e13, allow_inf_nan=False)] | None = None
     nome_fantasia: (
