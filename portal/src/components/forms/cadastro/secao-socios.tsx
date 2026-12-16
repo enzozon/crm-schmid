@@ -1,6 +1,6 @@
 "use client";
 
-import { useContext, type ComponentProps } from "react";
+import { useContext, useMemo, useState, type ComponentProps } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,7 +19,7 @@ import {
   type PerguntasForm,
   type SocioForm,
 } from "@/lib/socios";
-import { choiceClass, describedBy, ErrorsContext, FieldError, hintClass, optionClass, TextField } from "./comum";
+import { choiceClass, describedBy, ErrorsContext, FieldError, hintClass, optionClass, TextField, type Errors } from "./comum";
 
 type Campo = { campo: CampoSocio; label: string; span?: boolean } & Omit<ComponentProps<typeof Input>, "name">;
 
@@ -216,6 +216,15 @@ export function PerguntasDaCorretora({ perguntas, aoMudar, so = PERGUNTAS_039 }:
   perguntas: PerguntasForm; aoMudar: (p: PerguntasForm) => void; so?: readonly string[];
 }) {
   const errors = useContext(ErrorsContext);
+  const [errosSuprimidos, setErrosSuprimidos] = useState<Errors | null>(null);
+  const ocultarRanking = errosSuprimidos === errors;
+  const errorsVisiveis = useMemo(
+    () =>
+      ocultarRanking
+        ? Object.fromEntries(Object.entries(errors).filter(([k]) => !k.startsWith("ranking_")))
+        : errors,
+    [errors, ocultarRanking],
+  );
   const mudar = (parte: Partial<PerguntasForm>) => aoMudar({ ...perguntas, ...parte });
   const itens = perguntas.ranking_seguradoras;
   const mudarItem = (i: number, parte: Partial<ItemRanking>) =>
@@ -256,11 +265,12 @@ export function PerguntasDaCorretora({ perguntas, aoMudar, so = PERGUNTAS_039 }:
         />
       )}
       {so.includes("ranking_seguradoras") && (
-        <fieldset
-          id="ranking_seguradoras"
-          className="min-w-0 space-y-4"
-          aria-describedby={describedBy("ranking_seguradoras-hint", errors.ranking_seguradoras && "ranking_seguradoras-erro")}
-        >
+        <ErrorsContext.Provider value={errorsVisiveis}>
+          <fieldset
+            id="ranking_seguradoras"
+            className="min-w-0 space-y-4"
+            aria-describedby={describedBy("ranking_seguradoras-hint", errorsVisiveis.ranking_seguradoras && "ranking_seguradoras-erro")}
+          >
           <legend className="text-[0.9375rem] font-medium text-tinta">Em quais seguradoras a corretora mais produz?</legend>
           <p id="ranking_seguradoras-hint" className={hintClass}>
             Informe de 1 a {MAX_RANKING} seguradoras e o percentual de cada uma na sua produção. A soma precisa dar 100%.
@@ -280,9 +290,17 @@ export function PerguntasDaCorretora({ perguntas, aoMudar, so = PERGUNTAS_039 }:
               {itens.map((r, i) => (
                 <div key={i} className="grid items-end gap-3 sm:grid-cols-[2fr_1fr_auto]">
                   <TextField name={`ranking_${i}_seguradora`} label={`Seguradora ${i + 1}`} required maxLength={100} value={r.seguradora} onChange={e => mudarItem(i, { seguradora: e.target.value })} />
-                  <TextField name={`ranking_${i}_percentual`} label="Percentual (%)" aria-label={`Percentual da seguradora ${i + 1}`} required inputMode="decimal" value={r.percentual} onChange={e => mudarItem(i, { percentual: e.target.value })} />
+                  <TextField name={`ranking_${i}_percentual`} label="Percentual (%)" aria-label={`Percentual (%) da seguradora ${i + 1}`} required inputMode="decimal" value={r.percentual} onChange={e => mudarItem(i, { percentual: e.target.value })} />
                   {itens.length > 1 && (
-                    <Button type="button" variant="outline" onClick={() => mudar({ ranking_seguradoras: itens.filter((_, j) => j !== i) })} aria-label={`Remover seguradora ${i + 1} do ranking`}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        setErrosSuprimidos(errors);
+                        mudar({ ranking_seguradoras: itens.filter((_, j) => j !== i) });
+                      }}
+                      aria-label={`Remover seguradora ${i + 1} do ranking`}
+                    >
                       <Trash2 aria-hidden="true" className="size-4" />
                       Remover
                     </Button>
@@ -302,6 +320,7 @@ export function PerguntasDaCorretora({ perguntas, aoMudar, so = PERGUNTAS_039 }:
           )}
           <FieldError name="ranking_seguradoras" />
         </fieldset>
+        </ErrorsContext.Provider>
       )}
     </>
   );
