@@ -34,7 +34,8 @@ class Cadastro(Modelo):
     versao: str = Field(min_length=1)
     cnpj: str = Field(pattern=r"^\d{14}$")
     dados: dict[str, str] = Field(repr=False)
-    ranking: list[dict[str, str]]
+    # None: sem resposta; lista vazia: a corretora respondeu que ainda não tem ranking.
+    ranking: list[dict[str, str]] | None
     aceite: bool
 
     @property

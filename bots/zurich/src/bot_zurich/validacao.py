@@ -146,10 +146,10 @@ def validar_antes_da_ia(c: Cadastro, docs: list[Documento]) -> list[Pendencia]:
             erro("opcao_invalida", campo)
     if c.dados.get("utiliza_multicalculo") == "Sim" and not c.dados.get("multicalculo"):
         erro("campo_ausente", "multicalculo")
-    if not c.ranking:
+    if c.ranking is None:
         erro("campo_ausente", "ranking")
     try:
-        percentuais = [decimal(r["percentual"]) for r in c.ranking]
+        percentuais = [decimal(r["percentual"]) for r in c.ranking or []]
         if c.ranking and (
             sum(percentuais) != 100
             or any(p <= 0 for p in percentuais)

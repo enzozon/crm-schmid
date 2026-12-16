@@ -175,7 +175,11 @@ def test_respostas_novas_do_formulario_sao_lidas_do_pedido(resposta: Any) -> Non
     previa = {c["campo"]: c["valor"] for c in crm.previa}
     assert (previa["producao_zurich"], previa["dispensa_judicial"]) == ("100", "Não")
 
-    pedido["pedido"]["ranking_seguradoras"][0]["percentual"] = 70
+    pedido["pedido"]["ranking_seguradoras"] = []  # respondeu que ainda não tem
+    assert CRMFicticio(pedido, leitura_ficticia()).preparar() == []
+    pedido["pedido"]["ranking_seguradoras"] = [
+        {"seguradora": "Seguradora Fictícia", "percentual": 70}
+    ]
     assert CRMFicticio(pedido, leitura_ficticia()).preparar() == [("ranking_invalido", "ranking")]
 
 
