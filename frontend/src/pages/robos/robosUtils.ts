@@ -15,6 +15,7 @@ import type {
 } from './api';
 
 export const NOME: Record<NomeRobo, string> = {
+  youse: 'Youse',
   zurich: 'Zurich',
   excelsior: 'Excelsior',
   suhai: 'Suhai',
@@ -26,6 +27,7 @@ export const NOME: Record<NomeRobo, string> = {
 };
 
 export const FUNCAO: Record<NomeRobo, string> = {
+  youse: 'Preenche o cadastro da corretora no portal da Youse para conferência.',
   zurich: 'Confere dados e documentos para cadastro na Zurich, sem envio ao portal.',
   excelsior: 'Preenche a ficha e anexa documentos das corretoras no portal da Excelsior.',
   suhai: 'Preenche o formulário de cadastro no site da Suhai.',
@@ -37,6 +39,11 @@ export const FUNCAO: Record<NomeRobo, string> = {
 };
 
 export const PASSOS_ROBO: Record<NomeRobo, readonly string[]> = {
+  youse: [
+    'Consulta a disponibilidade do CNPJ na Youse.',
+    'Preenche os dados do pedido e confere os campos na página.',
+    'Para na prévia. O envio ao portal aguarda homologação.',
+  ],
   zurich: [
     'Pega os pedidos selecionados em Pronto para disparar.',
     'Confere os documentos, os dados bancários e a inscrição municipal.',
@@ -93,6 +100,14 @@ export const ROTULO_ETAPA: Record<EtapaPedido, string> = {
   previa: 'Prévia para aprovar',
   esperando: 'Esperando a seguradora',
 };
+
+export function rotuloEtapa(robo: NomeRobo | 'todos', etapa: EtapaPedido): string {
+  if (etapa === 'previa') {
+    if (robo === 'zurich') return 'Prévia documental';
+    if (robo === 'youse') return 'Prévia para conferir';
+  }
+  return ROTULO_ETAPA[etapa];
+}
 
 /** Para abas e lugares estreitos. */
 export const ROTULO_CURTO: Record<EtapaPedido, string> = {
@@ -154,6 +169,8 @@ export function descreverFaltas(faltas: readonly string[]): string {
     let texto: string;
     if (codigo === 'aceite') {
       texto = 'Aceite do termo da seguradora';
+    } else if (codigo === 'relacionamento') {
+      texto = 'Declaração de relacionamento com funcionário da Youse ou da CNP';
     } else if (codigo === 'socios') {
       texto = 'Cadastro dos sócios';
     } else if (codigo === 'conferencia') {
