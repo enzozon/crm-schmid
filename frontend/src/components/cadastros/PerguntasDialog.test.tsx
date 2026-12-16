@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Pedido } from '../../pages/cadastros/api';
 import { PerguntasDialog } from './PerguntasDialog';
@@ -99,5 +99,26 @@ describe('PerguntasDialog (spec 039)', () => {
     expect(campo).toHaveAttribute('aria-invalid', 'true');
     expect(campo).toHaveAccessibleDescription(/exatamente 100%/);
     expect(campo).toHaveFocus();
+  });
+
+  it('omite "Não respondida" nas perguntas que já têm resposta gravada', () => {
+    abrir({
+      ...PEDIDO,
+      relacao_youse: false,
+      dispensa_judicial: null,
+      ranking_seguradoras: [],
+    });
+
+    const relacao = screen.getByLabelText('Relacionamento com funcionário da Youse ou da CNP?');
+    const dispensa = screen.getByLabelText('Dispensa judicial?');
+    const ranking = screen.getByLabelText('Tem ranking de seguradoras?');
+
+    expect(within(relacao).queryByRole('option', { name: 'Não respondida' })).not.toBeInTheDocument();
+    expect(within(relacao).getAllByRole('option').map((o) => (o as HTMLOptionElement).value)).toEqual(['sim', 'nao']);
+
+    expect(within(dispensa).getByRole('option', { name: 'Não respondida' })).toBeInTheDocument();
+
+    expect(within(ranking).queryByRole('option', { name: 'Não respondida' })).not.toBeInTheDocument();
+    expect(within(ranking).getAllByRole('option').map((o) => (o as HTMLOptionElement).value)).toEqual(['sim', 'nao']);
   });
 });
