@@ -267,7 +267,11 @@ def test_robo_em_execucao_bloqueia(
 
 @pytest.mark.parametrize(
     ("rota", "metodo", "corpo"),
-    [("", "patch", {"numero": "200"}), ("/bancarios", "put", BANCO)],
+    [
+        ("", "patch", {"numero": "200"}),
+        ("", "patch", {"foco": ["Automóvel Individual"]}),
+        ("/bancarios", "put", BANCO),
+    ],
 )
 def test_edicao_invalida_previa_pronta(
     cadastro: tuple[UUID, UUID],
@@ -275,7 +279,7 @@ def test_edicao_invalida_previa_pronta(
     equipe: dict[str, Pessoa],
     rota: str,
     metodo: str,
-    corpo: dict[str, str],
+    corpo: dict[str, str | list[str]],
 ) -> None:
     pedido, par = cadastro
     tenant = equipe["gestor"].tenant
