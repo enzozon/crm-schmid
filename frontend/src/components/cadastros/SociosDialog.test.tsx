@@ -132,8 +132,10 @@ describe('SociosDialog (spec 026)', () => {
     expect(alerta).not.toHaveTextContent('00145678903');
   });
 
-  it('422 mostra a mensagem no próprio campo e foca nele', async () => {
-    mockApi(new Response(JSON.stringify({ detail: { campo: 'socios.0.cpf' } }), { status: 422 }));
+  it('422 de validação com índice mostra a mensagem no campo e foca nele', async () => {
+    mockApi(new Response(JSON.stringify({
+      detail: [{ loc: ['body', 'socios', 0, 'cpf'], type: 'string_too_short' }],
+    }), { status: 422 }));
     render(<SociosDialog pedido={PEDIDO} onClose={vi.fn()} onRecarregar={vi.fn()} onUnauthorized={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Ver sócios e registrar leitura' }));
     const cpf = await screen.findByDisplayValue('00145678903');
