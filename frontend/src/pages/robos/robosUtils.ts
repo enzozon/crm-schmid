@@ -135,6 +135,8 @@ export function descreverFaltas(faltas: readonly string[]): string {
       texto = 'Aceite do termo da seguradora';
     } else if (codigo === 'socios') {
       texto = 'Cadastro dos sócios';
+    } else if (codigo === 'confirmar_planilha') {
+      texto = "A planilha dizia 'em processo'. Confirme se o cadastro já foi iniciado na seguradora";
     } else if (codigo === 'conferencia') {
       texto = 'Está completo. Confira e marque como pronto para envio';
     } else if (codigo.startsWith('documento:')) {
