@@ -11,14 +11,14 @@ Os robôs da Youse (spec 038) e da Zurich (spec 036) precisam de respostas que o
 ## Regras de negócio
 1. Perguntas, todas obrigatórias no formulário do portal:
    - relacionamento com funcionário da Youse ou da CNP; com "sim", tipo, nome e área do funcionário;
-   - produção na Zurich, em reais (0 = ainda não produz);
-   - dispensa judicial, sim ou não;
+   - produção anual na Zurich, em reais (0 = ainda não produz) — rótulo "Quanto a corretora produz por ano na Zurich (R$)" no portal e "Produção anual na Zurich" no CRM; a coluna segue `producao_zurich`;
    - ranking de seguradoras: de 1 a 10 linhas com seguradora e percentual, sem repetir (caixa, acento e espaço não diferenciam), somando 100%; ou a declaração de que ainda não tem produção para informar;
    - patrimônio líquido, em reais, zero ou maior (a validação da Zurich recusa valor negativo).
+   - *(Decisão do produto: dispensa judicial é sempre "Não", não é perguntada no portal nem no CRM e não tem coluna no banco; o robô da Zurich preenche `"Não"` fixo.)*
 2. Na API são opcionais, porque portal e API sobem separados. Sem resposta é "não respondida", nunca "não". "Ainda não tem ranking" é uma resposta e é gravada como lista vazia.
 3. Nos pedidos abertos, a equipe responde na página do pedido, em parte ou tudo, sem abrir os dados dos sócios.
 4. O link "completar" pede só as perguntas em aberto, todas de uma vez, sem reabrir os sócios. Resposta já dada não é trocada pelo link. Pedido com todos os pares encerrados não pede nada.
-5. Cada resposta entra só no snapshot da seguradora que usa: relacionamento na Youse, as outras quatro na Zurich. Assim as prévias prontas das demais não caem.
+5. Cada resposta entra só no snapshot da seguradora que usa: relacionamento na Youse, as outras três na Zurich. Assim as prévias prontas das demais não caem.
 6. Erro de validação diz qual campo está errado, com a linha quando é item de lista (`socios.1.cpf`, `ranking_seguradoras.0.percentual`), e nunca repete o valor digitado. A mensagem em cada campo da tela "Sócios e dados do cadastro" é da #357.
 
 ## Modelo de dados
@@ -27,7 +27,6 @@ Os robôs da Youse (spec 038) e da Zurich (spec 036) precisam de respostas que o
 | pedidos_cadastro | `relacao_youse` | boolean | sim | nulo = não respondida |
 | pedidos_cadastro | `relacao_youse_tipo`, `_nome`, `_area` | text (até 200) | sim | só com `relacao_youse` verdadeiro |
 | pedidos_cadastro | `producao_zurich`, `patrimonio_liquido` | numeric(15,2) ≥ 0 | sim | |
-| pedidos_cadastro | `dispensa_judicial` | boolean | sim | |
 | pedidos_cadastro | `ranking_seguradoras` | jsonb (lista) | sim | `[{seguradora, percentual}]`; `[]` = ainda não tem |
 
 Migração 0063, reversível. Com respostas gravadas, o downgrade é recusado sem `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`. `crm_app` só lê as colunas; a gravação passa pelas funções `SECURITY DEFINER`. Funções novas, só para `crm_publico`: `publico_completar_perguntas_faltando` e `publico_completar_perguntas`.
@@ -49,7 +48,7 @@ Campo de item de lista sai com o índice: `socios.1.cpf`, `ranking_seguradoras.0
 - **Página do pedido:** cartão "Perguntas do cadastro" ("Não respondida" quando em aberto) e o diálogo "Responder perguntas".
 
 ## Dados pessoais envolvidos
-- Nome do funcionário da Youse ou da CNP: dado de terceiro. Finalidade: declaração exigida pela Youse. Fica fora de log e auditoria (a auditoria só guarda nomes de campos) e é apagado no expurgo dos sócios, mesmo em pedido sem sócios.
+- Nome do funcionário da Youse ou da CNP: dado de terceiro. Finalidade: declaração exigida pela Youse. Fica fora de log e auditoria (a auditoria só guarda nomes de campos) e é apagado no expurgo dos sócios, mesmo em pedido sem sócios. Na leitura do pedido (`GET /cadastros/pedidos/{id}`), pode ser visto pelo papel `comercial` (decisão registrada após implementação).
 - As respostas não vão para o rascunho da spec 020.
 
 ## Critérios de aceite
