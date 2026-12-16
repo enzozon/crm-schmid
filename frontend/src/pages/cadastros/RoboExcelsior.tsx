@@ -98,8 +98,7 @@ function motivoFalha(catalogo: Catalogo, codigo: string | null, robo: Seguradora
   return proprio ?? guiaDe(catalogo, codigo, roboDoCatalogo(robo))?.o_que_aconteceu ?? `O robô parou (${codigo}).`;
 }
 
-// robo_pausado ainda não está no schema gerado (spec 035).
-const RECUSA: Record<RecusaRobo | 'robo_pausado', string> = {
+const RECUSA: Record<RecusaRobo, string> = {
   robo_indisponivel: 'Não há robô para esta seguradora.',
   status_invalido: 'O par precisa estar em "Pronto para envio".',
   sem_aceite: 'Bloqueado: o pedido não tem aceite com a Ciência da Excelsior.',
@@ -107,7 +106,7 @@ const RECUSA: Record<RecusaRobo | 'robo_pausado', string> = {
   robo_pausado: 'O disparo deste robô está pausado. Um gestor pode voltar a ligar na página do robô.',
 };
 
-const RECUSA_ENVIO: Record<RecusaEnvio | 'robo_pausado', string> = {
+const RECUSA_ENVIO: Record<RecusaEnvio, string> = {
   hash_divergente: 'Os dados mudaram depois da prévia. Dispare o preparo de novo.',
   previa_expirada: 'A prévia expirou (24 h). Dispare o preparo de novo.',
   envio_real_desligado: 'O envio real da Excelsior está desligado na configuração.',
