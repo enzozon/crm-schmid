@@ -61,7 +61,8 @@ export class ApiError extends Error {
   }
 }
 
-/** Campo do 422: `detail.campo` (rotas de cadastro) ou o último nome em `detail[0].loc`. */
+/** Campo do 422: `detail.campo` (rotas de cadastro) ou o último nome em `detail[0].loc`; campo de
+ * item de lista sai com o caminho (`socios.1.cpf`), para a tela achar a linha. */
 function campoDoErro(parsed: unknown): string | undefined {
   if (typeof parsed !== 'object' || parsed === null || !('detail' in parsed)) {
     return undefined;
@@ -74,6 +75,7 @@ function campoDoErro(parsed: unknown): string | undefined {
   if (Array.isArray(detail) && typeof detail[0] === 'object' && detail[0] !== null) {
     const loc = (detail[0] as { loc?: unknown }).loc;
     if (Array.isArray(loc)) {
+      if (typeof loc[2] === 'number' && typeof loc[3] === 'string') return loc.slice(1).join('.');
       const nomes = loc.filter((parte): parte is string => typeof parte === 'string');
       return nomes.length > 1 ? nomes[nomes.length - 1] : undefined;
     }

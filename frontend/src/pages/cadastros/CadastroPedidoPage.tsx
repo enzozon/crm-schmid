@@ -11,6 +11,7 @@ import {
   MudarStatusDialog,
 } from '../../components/cadastros/dialogos';
 import { EditarPedidoDialog } from '../../components/cadastros/EditarPedidoDialog';
+import { PerguntasDialog } from '../../components/cadastros/PerguntasDialog';
 import { SociosDialog, TIPO_SOCIO } from '../../components/cadastros/SociosDialog';
 import {
   DuplicadoBadge,
@@ -75,6 +76,15 @@ function numero(valor: string | null, formatar: (n: number) => string): string {
   return Number.isFinite(n) ? formatar(n) : valor;
 }
 
+const EM_ABERTO = 'Não respondida';
+
+/** Ranking da spec 039: nulo é pergunta em aberto; lista vazia é "ainda não tem". */
+function ranking(itens: Pedido['ranking_seguradoras']): string {
+  if (!itens) return EM_ABERTO;
+  if (itens.length === 0) return 'Ainda não tem';
+  return itens.map((r) => `${r.seguradora} ${PERCENTUAL_BR.format(r.percentual)}\u00a0%`).join(', ');
+}
+
 function Campo({ rotulo, children }: { rotulo: string; children: ReactNode }) {
   return (
     <div className="detail-field">
@@ -90,7 +100,7 @@ function texto(valor: string | null | undefined): string {
 
 type Dialogo =
   | { tipo: 'status' | 'aviso'; parId: string }
-  | { tipo: 'bancarios' | 'editar' | 'socios' }
+  | { tipo: 'bancarios' | 'editar' | 'perguntas' | 'socios' }
   | null;
 
 export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
@@ -408,6 +418,42 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
             </dl>
           </section>
 
+          <section className="surface-card" aria-labelledby="sec-perguntas">
+            <h2 id="sec-perguntas" className="surface-card-title">
+              Perguntas do cadastro
+            </h2>
+            <dl className="detail-grid">
+              <Campo rotulo="Relacionamento com funcionário da Youse ou da CNP">
+                {pedido.relacao_youse
+                  ? `Sim · ${[pedido.relacao_youse_tipo, pedido.relacao_youse_nome, pedido.relacao_youse_area]
+                      .filter(Boolean)
+                      .join(' · ')}`
+                  : pedido.relacao_youse === false ? 'Não' : EM_ABERTO}
+              </Campo>
+              <Campo rotulo="Produção na Zurich">
+                {pedido.producao_zurich ? numero(pedido.producao_zurich, (n) => MOEDA_BR.format(n)) : EM_ABERTO}
+              </Campo>
+              <Campo rotulo="Dispensa judicial">
+                {pedido.dispensa_judicial === null || pedido.dispensa_judicial === undefined
+                  ? EM_ABERTO
+                  : simNao(pedido.dispensa_judicial)}
+              </Campo>
+              <Campo rotulo="Ranking de seguradoras">{ranking(pedido.ranking_seguradoras)}</Campo>
+              <Campo rotulo="Patrimônio líquido">
+                {pedido.patrimonio_liquido ? numero(pedido.patrimonio_liquido, (n) => MOEDA_BR.format(n)) : EM_ABERTO}
+              </Campo>
+            </dl>
+            {podeEditar ? (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setDialogo({ tipo: 'perguntas' })}
+              >
+                Responder perguntas
+              </button>
+            ) : null}
+          </section>
+
         </div>
 
       </div>
@@ -432,6 +478,14 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
       ) : null}
       {dialogo?.tipo === 'editar' ? (
         <EditarPedidoDialog
+          pedido={pedido}
+          onClose={() => setDialogo(null)}
+          onRecarregar={recarregar}
+          onUnauthorized={handleUnauthorized}
+        />
+      ) : null}
+      {dialogo?.tipo === 'perguntas' ? (
+        <PerguntasDialog
           pedido={pedido}
           onClose={() => setDialogo(null)}
           onRecarregar={recarregar}
