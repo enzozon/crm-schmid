@@ -103,6 +103,7 @@ FUNCOES = (
     "cadastro_documentos_oferecidos(uuid)",
     "cadastro_preparar_anexo(uuid, text, uuid, bigint)",
     "cadastro_anexar_documento(uuid, text, text, text, bigint, bytea, uuid)",
+    "cadastro_pedido_gerar_link(uuid, bytea)",  # 0061 (spec 035)
 )
 PROTOCOLO = re.compile(r"^[0-9A-F]{10}$")
 # regra 14: códigos dos itens obrigatórios do aceite (spec 017a)

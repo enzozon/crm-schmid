@@ -106,7 +106,7 @@ def test_estado_e_limites(
     assert cards["excelsior"]["proxima_execucao"] is None
     # spec 031: ciclo vazio (fila sem nada) bate, mas não vira rodada no histórico
     assert cards["excelsior"]["ultima_rodada"] is None
-    assert cards["excelsior"]["dias_sem_falha"] is None
+    assert "dias_sem_falha" not in cards["excelsior"]
     assert cards["canario"]["estado"] == cards["bradesco"]["estado"] == "parado"
     assert cards["backup"]["estado"] == "com_erro"
     assert cards["backup"]["taxa_7d"] is None
@@ -149,6 +149,14 @@ def test_taxas_detalhe_e_isolamento(
     assert len(gestor.get("/robos/erros").json()["itens"]) == 1
     assert outro.get("/robos/erros?tipo=dado").json()["itens"] == []
     assert outro.get(caminho).status_code == 404
+    todos = gestor.get("/robos/erros?todos=true").json()["itens"]
+    assert len(todos) == 4 and all(not e["resolvida"] for e in todos)
+    assert banco["pedido_id"] and banco["protocolo"] and banco["corretora"]
+    _preparo(owner_engine, par, "previa_pronta")
+    assert all(e["resolvida"] for e in gestor.get("/robos/erros?todos=true").json()["itens"])
+    assert next(c for c in gestor.get("/robos").json() if c["robo"] == "excelsior")["ultimo_erro"][
+        "resolvida"
+    ]
 
 
 def test_erros_de_pagina_contam_como_falha_tecnica(
@@ -219,6 +227,11 @@ def test_pedidos_consumo_expiracao_rls(
     assert {e["codigo"] for e in erros} == {"pedido_expirado", "canario_etapa1"}
     assert outro.get("/robos/erros").json()["itens"] == []
     assert gestor.post(url).status_code == 202
+    assert canario.consumir_pedido(owner_engine, lambda: [])
+    assert all(
+        e["resolvida"] and e["pedido_id"] is None
+        for e in gestor.get("/robos/erros?robo=canario").json()["itens"]
+    )
 
 
 def test_bradesco_paginacao_sem_texto_livre(
@@ -278,7 +291,7 @@ def test_permissoes(equipe: dict[str, Pessoa], app_engine: Engine) -> None:
         assert not conn.execute(
             text(
                 "SELECT has_table_privilege('robo_batimentos','SELECT') "
-                "OR has_function_privilege('robo_bater(text,text,timestamptz,text)',"
+                "OR has_function_privilege('robo_bater(text,text,timestamptz,text,text)',"
                 "'EXECUTE')"
             )
         ).scalar_one()
@@ -308,16 +321,25 @@ def test_lote_com_recusa_e_clique_duplo(
     assert all(p["corretora"] == "Corretora Ficticia Ltda" and p["protocolo"] for p in fila)
     assert adm.get("/robos/bradesco/fila").json() == []
     assert outro.get(url + "/fila").json() == []
-    assert outro.post(url + "/disparar").json() == {"disparados": 0, "ignorados": []}
-    assert adm.get("/robos/semana").json()["esperando"] == 2
+    selecao = {"par_ids": [p["par_id"] for p in fila]}
+    assert outro.post(url + "/disparar", json=selecao).json() == {
+        "disparados": 0,
+        "ignorados": [
+            {"par_id": p, "motivo": "par_nao_encontrado"} for p in sorted(selecao["par_ids"])
+        ],
+    }
     cartas = {c["robo"]: c for c in adm.get("/robos").json()}
     assert (
-        cartas["bradesco_cadastro"]["esperando"] == 2 and cartas["bradesco_cadastro"]["acionavel"]
+        cartas["bradesco_cadastro"]["etapas"]["pronto"] == 2
+        and cartas["bradesco_cadastro"]["acionavel"]
     )
-    assert cartas["bradesco"]["esperando"] == 0 and cartas["bradesco"]["bloqueio"]
+    assert cartas["bradesco"]["etapas"] is None and cartas["bradesco"]["bloqueio"]
     with ThreadPoolExecutor(2) as pool:
         respostas = list(
-            pool.map(lambda _: interno(equipe["administrativo"]).post(url + "/disparar"), range(2))
+            pool.map(
+                lambda _: interno(equipe["administrativo"]).post(url + "/disparar", json=selecao),
+                range(2),
+            )
         )
     assert [r.status_code for r in respostas] == [202, 202]
     segundo, primeiro = sorted([r.json() for r in respostas], key=lambda r: r["disparados"])
@@ -350,49 +372,24 @@ def test_lote_com_recusa_e_clique_duplo(
     ]
 
 
-def test_previa_hash_expiracao_e_semana(
+def test_previa_hash_e_expiracao(
     par: str, equipe: dict[str, Pessoa], owner_engine: Engine, app_engine: Engine
 ) -> None:
     gestor = interno(equipe["gestor"])
     fila = "/robos/excelsior/fila"
-    with owner_engine.begin() as conn:
-        inicio = conn.execute(
-            text("SELECT date_trunc('week', now() AT TIME ZONE 'America/Sao_Paulo')::date")
-        ).scalar_one()
-    # Segunda 02h UTC ainda é domingo local. Sábado 02h UTC ainda é sexta.
-    for horas, esperado in ((2, []), (123, []), (122, [4]), (27, [1]), (3, [0])):
-        with owner_engine.begin() as conn:
-            conn.execute(
-                text("""
-                INSERT INTO robo_execucoes (tenant_id,par_id,situacao,previa,dados_sha256,
-                    previa_sha256,config_versao,expira_em,concluido_em)
-                SELECT tenant_id,id,'previa_pronta','[]',robo_dados_sha256(tenant_id,id),
-                    sha256('previa'),1,now()+interval '1 hour',
-                    (cast(:inicio as date) + :horas * interval '1 hour') AT TIME ZONE 'UTC'
-                FROM pedido_seguradoras WHERE id=:par
-            """),
-                {"par": par, "inicio": inicio, "horas": horas},
-            )
-        dias = gestor.get("/robos/semana").json()["dias"]
-        assert [i for i, d in enumerate(dias) if d["preparados"]] == esperado
+    _preparo(owner_engine, par, "previa_pronta")
     with app_engine.begin() as conn:
         entrar(conn, equipe["comercial"])
         assert not conn.scalar(text("SELECT has_table_privilege('robo_execucoes','SELECT')"))
-        assert conn.execute(text("SELECT * FROM robos_fila(NULL)")).first() is None
-        assert (
-            conn.execute(text("SELECT * FROM robos_preparados_semana(:i)"), {"i": inicio}).first()
-            is None
-        )
+        assert conn.execute(text("SELECT * FROM robos_pedidos(NULL)")).first() is None
+        assert conn.execute(text("SELECT * FROM robos_sete_dias()")).first() is None
     assert gestor.get(fila).json()[0]["situacao"] == "previa_pronta"
-    assert gestor.post("/robos/excelsior/disparar").json()["disparados"] == 0
-    semana = gestor.get("/robos/semana").json()
-    assert semana["inicio"] == inicio.isoformat() and semana["preparados"] == 1
-    assert [d["preparados"] for d in semana["dias"]] == [1, 0, 0, 0, 0]
-    assert interno(equipe["gestor_t2"]).get("/robos/semana").json()["preparados"] == 0
+    assert (
+        gestor.post("/robos/excelsior/disparar", json={"par_ids": [par]}).json()["disparados"] == 0
+    )
     with owner_engine.begin() as conn:
         conn.execute(text("UPDATE pedidos_cadastro SET contato_nome='Outro Ficticio'"))
     assert gestor.get(fila).json()[0]["situacao"] == "esperando"
-    assert gestor.get("/robos/semana").json()["esperando"] == 0  # já contado entre os preparados
     with owner_engine.begin() as conn:
         conn.execute(
             text("""
@@ -402,7 +399,9 @@ def test_previa_hash_expiracao_e_semana(
         """)
         )
     assert gestor.get(fila).json()[0]["situacao"] == "esperando"
-    assert gestor.post("/robos/excelsior/disparar").json()["disparados"] == 1
+    assert (
+        gestor.post("/robos/excelsior/disparar", json={"par_ids": [par]}).json()["disparados"] == 1
+    )
 
 
 def _preparo(owner_engine: Engine, par: str, situacao: str, motivo: str | None = None) -> str:
@@ -461,8 +460,11 @@ def test_so_a_ultima_preparacao_do_par_vale(
     _preparo(owner_engine, par, "previa_pronta")
     _preparo(owner_engine, par, "revisao_manual", "banco_nao_encontrado")
     assert item() == ("esperando", "revisao_manual", "banco_nao_encontrado")
-    assert gestor.get("/robos/semana").json()["preparados"] == 1
-    assert gestor.post("/robos/excelsior/disparar").json()["disparados"] == 1
+    cartoes = {c["robo"]: c for c in gestor.get("/robos").json()}
+    assert cartoes["excelsior"]["sete_dias"] == {"preparados": 2, "enviados": 0, "falhas": 2}
+    assert (
+        gestor.post("/robos/excelsior/disparar", json={"par_ids": [par]}).json()["disparados"] == 1
+    )
     # enquanto a nova roda, o desfecho antigo não é o da última preparação
     assert item() == ("na_fila", "pendente", None)
 
@@ -477,9 +479,8 @@ def test_envio_sem_reconciliacao_bloqueia_o_par(
     (item,) = gestor.get("/robos/excelsior/fila").json()
     assert (item["situacao"], item["motivo"]) == ("bloqueado", "envio_sem_reconciliacao")
     cartoes = {c["robo"]: c for c in gestor.get("/robos").json()}
-    assert cartoes["excelsior"]["esperando"] == 0
-    assert gestor.get("/robos/semana").json()["esperando"] == 0
-    assert gestor.post("/robos/excelsior/disparar").json() == {
+    assert cartoes["excelsior"]["etapas"]["esperando"] == 1
+    assert gestor.post("/robos/excelsior/disparar", json={"par_ids": [par]}).json() == {
         "disparados": 0,
         "ignorados": [{"par_id": par, "motivo": "envio_sem_reconciliacao"}],
     }
@@ -523,7 +524,7 @@ def test_lote_trava_os_pares_na_ordem_do_conciliar_base(
         with conn.begin():  # como o conciliar-base: do menor id para o maior
             travar = text("SELECT id FROM pedido_seguradoras WHERE id=:p FOR UPDATE NOWAIT")
             conn.execute(travar, {"p": pares[0]})
-            lote = pool.submit(gestor.post, "/robos/excelsior/disparar")
+            lote = pool.submit(gestor.post, "/robos/excelsior/disparar", json={"par_ids": pares})
             esperando = text(
                 "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database()"
                 " AND pg_backend_pid() = ANY (pg_blocking_pids(pid))"
@@ -564,8 +565,14 @@ def test_fila_le_cada_par_uma_vez(
         """)
         )
         entrar(conn, equipe["gestor"])
-        fila = conn.execute(text("SELECT situacao FROM robos_fila(NULL)")).scalars().all()
+        fila = conn.execute(text("SELECT situacao FROM robos_pedidos(NULL)")).scalars().all()
         assert fila == ["previa_pronta"] * 3
+        assert conn.scalar(text("SELECT last_value FROM public.leituras")) == 3
+        conn.execute(text("UPDATE pedido_seguradoras SET status='solicitado'"))
+        assert (
+            conn.execute(text("SELECT etapa FROM robos_pedidos(NULL)")).scalars().all()
+            == ["falta_dado"] * 3
+        )
         assert conn.scalar(text("SELECT last_value FROM public.leituras")) == 3
         tx.rollback()
 
@@ -578,4 +585,36 @@ def test_permissoes_v3(equipe: dict[str, Pessoa]) -> None:
     comercial = interno(equipe["comercial"])
     assert comercial.post("/robos/mapfre/disparar").status_code == 403
     assert comercial.get("/robos/mapfre/fila").status_code == 403
-    assert comercial.get("/robos/semana").status_code == 403
+    assert gestor.get("/robos/semana").status_code == 404
+
+
+def test_preparar_apenas_selecao(
+    equipe: dict[str, Pessoa], portal: TestClient, owner_engine: Engine
+) -> None:
+    a, _, _ = _tres_pares(portal, owner_engine)
+    gestor = interno(equipe["gestor"])
+    resposta = gestor.post("/robos/excelsior/disparar", json={"par_ids": [a, a]})
+    assert resposta.status_code == 202 and resposta.json() == {"disparados": 1, "ignorados": []}
+    with owner_engine.begin() as db:
+        assert db.execute(text("SELECT par_id::text,etapa FROM robo_execucoes")).all() == [
+            (a, "preparar")
+        ]
+
+
+def test_sete_dias_conta_envios_e_respeita_periodo_e_tenant(
+    par: str, equipe: dict[str, Pessoa], owner_engine: Engine, app_engine: Engine
+) -> None:
+    previa = _preparo(owner_engine, par, "previa_pronta")
+    _envio(owner_engine, previa, "enviado")
+    expirado = _preparo(owner_engine, par, "erro", "timeout")
+    with owner_engine.begin() as db:
+        db.execute(
+            text("UPDATE robo_execucoes SET concluido_em=now()-interval '8 days' WHERE id=:p"),
+            {"p": expirado},
+        )
+    for papel in ("gestor", "administrativo", "gestor_t2", "comercial"):
+        with app_engine.begin() as db:
+            entrar(db, equipe[papel])
+            linhas = db.execute(text("SELECT * FROM robos_sete_dias()")).all()
+            visivel = papel in ("gestor", "administrativo")
+            assert linhas == ([("excelsior", 1, 1, 0)] if visivel else [])

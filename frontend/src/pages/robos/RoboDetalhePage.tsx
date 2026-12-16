@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import { ApiError } from '../../api/client';
 import { podeGerirCarteira } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
@@ -9,6 +10,7 @@ import { Link, useRouter } from '../../router';
 import {
   lerPrintRodada,
   lerVisao,
+  pausarRobo,
   REFETCH_DISPARO_MS,
   REFETCH_ROBOS_MS,
   SEGURADORAS,
@@ -16,31 +18,107 @@ import {
   useConsulta,
   useMotivos,
   type Catalogo,
-  type ItemFila,
+  type EtapaPedido,
   type Motivos,
   type NomeRobo,
   type Rodada,
   type Visao,
 } from './api';
-import { ChipFila, ChipResultado, ChipSituacao, Icone, rotuloSituacao } from './Chips';
-import { detalheSituacao, emAndamento, motivoIndisponivel, situacaoDe, useDisparo } from './disparo';
+import { CartaoRobo } from './CartaoRobo';
+import { AvisoSemAtualizacao, ChipResultado, SeloEstado } from './Chips';
+import { emAndamento, situacaoDe, useDisparo } from './disparo';
+import { FalhasRobo30Dias, SeletoresPropostos } from './ErrosRobos';
+import { ListaPedidos } from './ListaPedidos';
+import { PainelDisparo } from './PainelDisparo';
 import { AcessoRestrito } from './RobosPage';
 import {
   contar,
   ehRobo,
-  falhaPreparo,
   formatarDuracao,
   fraseRodada,
-  FUNCAO,
-  haQuanto,
-  motivoFila,
   NOME,
-  proximaVez,
+  PASSOS_ROBO,
   quando,
   resolverMotivo,
-  textoSequencia,
+  useFocoDialogo,
 } from './robosUtils';
 import './robos.css';
+
+function LightboxPrint({
+  indice,
+  total,
+  url,
+  disponiveis,
+  onMover,
+  onFechar,
+}: {
+  indice: number;
+  total: number;
+  url: string;
+  disponiveis: number;
+  onMover: (delta: -1 | 1) => void;
+  onFechar: () => void;
+}) {
+  const lightboxRef = useRef<HTMLDivElement | null>(null);
+  useFocoDialogo(lightboxRef, onFechar);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        onMover(1);
+      } else if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        onMover(-1);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onMover]);
+
+  return (
+    <ModalDialog
+      open
+      title={`Print ${indice + 1} de ${total}`}
+      description={
+        total > 1
+          ? 'Use as setas do teclado ou os botões abaixo para navegar; Esc fecha.'
+          : undefined
+      }
+      size="wide"
+      onClose={onFechar}
+      footer={
+        total > 1 ? (
+          <div className="robo-lightbox-nav">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={disponiveis <= 1}
+              onClick={() => onMover(-1)}
+            >
+              Anterior
+            </button>
+            <span className="robo-sub">
+              {indice + 1} / {total}
+            </span>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={disponiveis <= 1}
+              onClick={() => onMover(1)}
+            >
+              Próximo
+            </button>
+          </div>
+        ) : undefined
+      }
+    >
+      <div ref={lightboxRef}>
+        <img className="robo-print-grande" src={url} alt={`Print ${indice + 1} ampliado`} />
+      </div>
+    </ModalDialog>
+  );
+}
 
 function GaleriaPrints({
   robo,
@@ -53,6 +131,7 @@ function GaleriaPrints({
 }) {
   const [urls, setUrls] = useState<(string | null | undefined)[]>([]);
   const [aberto, setAberto] = useState<number | null>(null);
+  const fecharLightbox = useCallback(() => setAberto(null), []);
 
   useEffect(() => {
     if (total <= 0) return;
@@ -96,24 +175,6 @@ function GaleriaPrints({
     [total, urls],
   );
 
-  useEffect(() => {
-    if (aberto === null) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'ArrowRight') {
-        event.preventDefault();
-        mover(1);
-      } else if (event.key === 'ArrowLeft') {
-        event.preventDefault();
-        mover(-1);
-      } else if (event.key === 'Escape') {
-        event.preventDefault();
-        setAberto(null);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [aberto, mover]);
-
   if (total <= 0) return null;
 
   const urlAberta = aberto === null ? null : urls[aberto];
@@ -137,10 +198,7 @@ function GaleriaPrints({
                   <span>Print {i + 1}</span>
                 </button>
               ) : (
-                <div
-                  className="robo-print-estado"
-                  role={url === null ? 'alert' : 'status'}
-                >
+                <div className="robo-print-estado" role={url === null ? 'alert' : 'status'}>
                   <span>Print {i + 1}: </span>
                   <span>{url === null ? 'indisponível' : 'carregando…'}</span>
                 </div>
@@ -151,211 +209,209 @@ function GaleriaPrints({
       </ul>
       <p className="robo-sub">{contar(total, 'print', 'prints')} da rodada. Clique para ampliar.</p>
 
-      <ModalDialog
-        open={aberto !== null && Boolean(urlAberta)}
-        title={aberto === null ? '' : `Print ${aberto + 1} de ${total}`}
-        description={total > 1 ? 'Use as setas do teclado ou os botões abaixo para navegar; Esc fecha.' : undefined}
-        size="wide"
-        onClose={() => setAberto(null)}
-        footer={
-          total > 1 ? (
-            <div className="robo-lightbox-nav">
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled={disponiveis <= 1}
-                onClick={() => mover(-1)}
-              >
-                Anterior
-              </button>
-              <span className="robo-sub">
-                {(aberto ?? 0) + 1} / {total}
-              </span>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled={disponiveis <= 1}
-                onClick={() => mover(1)}
-              >
-                Próximo
-              </button>
-            </div>
-          ) : undefined
-        }
-      >
-        {aberto !== null && urlAberta ? (
-          <img className="robo-print-grande" src={urlAberta} alt={`Print ${aberto + 1} ampliado`} />
-        ) : null}
-      </ModalDialog>
+      {aberto !== null && urlAberta ? (
+        <LightboxPrint
+          indice={aberto}
+          total={total}
+          url={urlAberta}
+          disponiveis={disponiveis}
+          onMover={mover}
+          onFechar={fecharLightbox}
+        />
+      ) : null}
     </div>
   );
 }
 
-function CorpoRodada({
-  rodada,
-  motivos,
-  noHistorico = false,
-  onTentarDeNovo,
-}: {
-  rodada: Rodada;
-  motivos: Motivos;
-  /** No histórico, a linha clicada já traz a frase, o horário e a duração. */
-  noHistorico?: boolean;
-  /** Só na última rodada, quando o robô espera alguém resolver algo. */
-  onTentarDeNovo?: () => void;
-}) {
-  const motivo = resolverMotivo(rodada, motivos);
-  return (
-    <div className={rodada.prints > 0 ? 'robo-rodada robo-rodada-com-print' : 'robo-rodada'}>
-      <div className="robo-rodada-texto">
-        {noHistorico ? (
-          motivo ? null : <p className="robo-sub">Nenhum problema nesta rodada.</p>
-        ) : (
-          <>
-            <p className="robo-rodada-frase">{fraseRodada(rodada)}</p>
-            <p className="robo-sub">
-              Terminou {quando(rodada.terminada_em).toLowerCase()} ({haQuanto(rodada.terminada_em)}) · Duração:{' '}
-              {formatarDuracao(rodada.duracao_s)}
-            </p>
-          </>
-        )}
-        {motivo ? (
-          <dl className="robo-diagnostico">
-            <div>
-              <dt>O que aconteceu</dt>
-              <dd>{motivo.titulo}</dd>
-            </div>
-            <div>
-              <dt>Por quê</dt>
-              <dd>{motivo.explicacao}</dd>
-            </div>
-            <div>
-              <dt>O que fazer</dt>
-              <dd>
-                {motivo.acao}
-                {onTentarDeNovo ? (
-                  <button type="button" className="btn btn-primary" onClick={onTentarDeNovo}>
-                    Já resolvi, disparar agora
-                  </button>
-                ) : null}
-              </dd>
-            </div>
-          </dl>
-        ) : null}
-      </div>
-      <GaleriaPrints
-        key={`${rodada.id}-${rodada.prints}`}
-        robo={rodada.robo}
-        rodadaId={rodada.id}
-        total={rodada.prints}
-      />
-    </div>
-  );
-}
+const MENSAGEM_SEM_CONFIGURACAO =
+  'Esta seguradora ainda não tem configuração no CRM, então não dá para pausar nem ligar o disparo.';
 
-function ItemHistorico({ rodada, motivos }: { rodada: Rodada; motivos: Motivos }) {
-  // os prints só são buscados quando a pessoa abre a rodada
-  const [aberto, setAberto] = useState(false);
-  return (
-    <li>
-      <details className="robo-historico-item" onToggle={(e) => setAberto(e.currentTarget.open)}>
-        <summary>
-          <ChipResultado resultado={rodada.resultado} />
-          <span className="robo-historico-meio">
-            <strong>
-              {quando(rodada.terminada_em)} · Duração: {formatarDuracao(rodada.duracao_s)}
-            </strong>
-            <span className="robo-sub">{fraseRodada(rodada)}</span>
-          </span>
-          <span className="robo-historico-abrir">
-            Detalhes <Icone forma="seta" tamanho={18} />
-          </span>
-        </summary>
-        {aberto ? <CorpoRodada rodada={rodada} motivos={motivos} noHistorico /> : null}
-      </details>
-    </li>
-  );
-}
-
-function porQue(item: ItemFila, robo: NomeRobo, catalogo: Catalogo): string {
-  if (item.motivo) return ` · Motivo: ${motivoFila(item.motivo, robo, catalogo)}`;
-  const falha = falhaPreparo(item, robo, catalogo);
-  return falha ? ` · Última tentativa: ${falha}` : '';
-}
-
-function PedidosDoRobo({
+function DialogoPausarRobo({
   robo,
-  fila,
-  catalogo,
-  onTentar,
+  onConfirmado,
+  onUnauthorized,
+  onClose,
 }: {
   robo: NomeRobo;
-  fila: ItemFila[] | null;
-  catalogo: Catalogo;
-  onTentar: () => void;
+  onConfirmado: () => void;
+  onUnauthorized: () => void;
+  onClose: () => void;
 }) {
-  const rotina = !SEGURADORAS.includes(robo);
-  const esperando = fila?.filter((i) => i.situacao === 'esperando').length ?? 0;
+  const nome = NOME[robo];
+  const [motivo, setMotivo] = useState('');
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const campoId = useId();
+  const wrapRef = useRef<HTMLFormElement | null>(null);
+  useFocoDialogo(wrapRef, onClose, salvando);
+
+  const motivoLimpo = motivo.trim();
+  const valido = motivoLimpo.length >= 3 && motivoLimpo.length <= 200;
+
+  async function submeter(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!valido || salvando) return;
+    setSalvando(true);
+    setErro(null);
+    try {
+      await pausarRobo(robo, motivoLimpo);
+      onConfirmado();
+    } catch (error: unknown) {
+      if (error instanceof ApiError && error.status === 401) {
+        onUnauthorized();
+        return;
+      }
+      if (error instanceof ApiError && error.status === 403) {
+        setErro('Apenas o gestor pode pausar o disparo.');
+      } else if (error instanceof ApiError && error.status === 422) {
+        setErro('Informe um motivo entre 3 e 200 caracteres.');
+      } else if (error instanceof ApiError && error.status === 404) {
+        setErro(MENSAGEM_SEM_CONFIGURACAO);
+      } else {
+        setErro('Não foi possível pausar o disparo agora. Tente de novo.');
+      }
+    } finally {
+      setSalvando(false);
+    }
+  }
+
   return (
-    <section className="robo-bloco" aria-labelledby="pedidos-titulo">
-      <div>
-        <h2 id="pedidos-titulo" className="robo-titulo">
-          Pedidos deste robô
-        </h2>
-        {!rotina && fila && fila.length > 0 ? (
-          <p className="robo-sub">{contar(esperando, 'pedido espera', 'pedidos esperam')} disparo</p>
-        ) : null}
-      </div>
-      {rotina ? (
-        <p className="robo-vazio">Este robô é uma rotina e não trabalha com pedidos.</p>
-      ) : fila === null ? (
-        <div className="alert alert-error" role="alert">
-          Não foi possível carregar os pedidos.
-          <button type="button" className="btn btn-secondary" onClick={onTentar}>
-            Tentar de novo
+    <ModalDialog
+      open
+      title={`Pausar disparo de ${nome}`}
+      description="Novos disparos ficarão bloqueados com este motivo até você voltar a ligar. Execuções já na fila terminam normalmente."
+      onClose={onClose}
+      footer={
+        <>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={salvando}
+            onClick={onClose}
+          >
+            Cancelar
           </button>
+          <button
+            type="submit"
+            form={`${campoId}-form`}
+            className="btn btn-primary"
+            disabled={!valido || salvando}
+          >
+            {salvando ? 'Pausando…' : 'Confirmar pausa'}
+          </button>
+        </>
+      }
+    >
+      <form id={`${campoId}-form`} ref={wrapRef} className="robo-pausa-form" onSubmit={(e) => void submeter(e)}>
+        {erro ? (
+          <div className="alert alert-error" role="alert">
+            {erro}
+          </div>
+        ) : null}
+        <label htmlFor={campoId} className="robo-pausa-label">
+          Motivo da pausa (3 a 200 caracteres)
+        </label>
+        <textarea
+          id={campoId}
+          className="input"
+          rows={3}
+          minLength={3}
+          maxLength={200}
+          value={motivo}
+          placeholder="Ex.: Seguradora suspendeu novos cadastros hoje."
+          onChange={(e) => setMotivo(e.target.value)}
+        />
+      </form>
+    </ModalDialog>
+  );
+}
+
+function ItemRodada({
+  rodada,
+  indice,
+  motivos,
+  catalogo,
+  gestor,
+}: {
+  rodada: Rodada;
+  indice: number;
+  motivos: Motivos;
+  catalogo: Catalogo;
+  gestor: boolean;
+}) {
+  const tom =
+    rodada.resultado === 'ok'
+      ? 'run-card-ok'
+      : rodada.resultado === 'erro'
+        ? 'run-card-erro'
+        : 'run-card-warn';
+  const motivo = resolverMotivo(rodada, motivos, catalogo);
+  const permitePrints = indice < 3;
+
+  return (
+    <article className={`run-card ${tom}`}>
+      <div className="run-top">
+        <div className="run-top-meta">
+          {indice === 0 ? <SeloEstado tom="neutral">Mais recente</SeloEstado> : null}
+          <ChipResultado resultado={rodada.resultado} />
+          <strong>{quando(rodada.terminada_em)}</strong>
+          <span className="robo-sub">Duração: {formatarDuracao(rodada.duracao_s)}</span>
         </div>
-      ) : fila.length === 0 ? (
-        <p className="robo-vazio">Nenhum pedido esperando por este robô.</p>
+      </div>
+
+      <p className="robo-sub">{fraseRodada(rodada)}</p>
+
+      {motivo ? (
+        <div className="fail-grid">
+          <div className="fail-cell">
+            <strong>Por quê:</strong> {motivo.titulo}. {motivo.explicacao}
+          </div>
+          <div className="fail-cell">
+            <strong>O que fazer:</strong> {motivo.acao}
+          </div>
+        </div>
+      ) : null}
+
+      {!gestor ? (
+        <span className="print-none">Prints só para o gestor</span>
+      ) : permitePrints ? (
+        rodada.prints > 0 ? (
+          <GaleriaPrints
+            key={`${rodada.id}-${rodada.prints}`}
+            robo={rodada.robo}
+            rodadaId={rodada.id}
+            total={rodada.prints}
+          />
+        ) : (
+          <span className="print-none">Sem print nesta rodada.</span>
+        )
       ) : (
-        <ul className="robo-pedidos">
-          {fila.map((item) => (
-            <li key={item.par_id}>
-              <ChipFila situacao={item.situacao} />
-              <div className="robo-pedido-texto">
-                <strong>
-                  {item.protocolo} · {item.corretora}
-                </strong>
-                <p className="robo-sub">
-                  Desde {quando(item.desde).toLowerCase()}
-                  {porQue(item, robo, catalogo)}
-                </p>
-              </div>
-              <Link
-                to={`/cadastros/pedidos/${item.pedido_id}`}
-                className="btn btn-secondary"
-                aria-label={`Ver pedido ${item.protocolo}`}
-              >
-                Ver pedido
-              </Link>
-            </li>
-          ))}
-        </ul>
+        <span className="print-none">Print guardado somente nas 3 últimas rodadas.</span>
       )}
-    </section>
+    </article>
   );
 }
 
 function RoboDetalheConteudo({ robo }: { robo: NomeRobo }) {
   const nome = NOME[robo];
+  const ehSeguradora = SEGURADORAS.includes(robo);
   useDocumentTitle(`${nome} · Robôs`);
 
   const { user, clearSession } = useAuth();
   const { navigate } = useRouter();
+  const gestor = user?.papel === 'gestor';
   const motivos = useMotivos();
   const catalogo = useCatalogo();
+
   const [recarga, setRecarga] = useState(0);
   const [rapido, setRapido] = useState(false);
+  const [gaveta, setGaveta] = useState<{ etapa: EtapaPedido; abertura: number } | null>(null);
+  const aberturas = useRef(0);
+  const abrirGaveta = (etapa: EtapaPedido) => setGaveta({ etapa, abertura: ++aberturas.current });
+  const [painelDisparo, setPainelDisparo] = useState(false);
+  const [dialogoPausa, setDialogoPausa] = useState(false);
+  const [religando, setReligando] = useState(false);
+  const [erroPausa, setErroPausa] = useState<string | null>(null);
 
   const recarregar = useCallback(() => setRecarga((n) => n + 1), []);
   const onUnauthorized = useCallback(() => {
@@ -367,12 +423,12 @@ function RoboDetalheConteudo({ robo }: { robo: NomeRobo }) {
     () => (signal: AbortSignal, anterior: Visao | null) => lerVisao([robo], signal, anterior),
     [robo],
   );
-  const { dados: visao } = useConsulta(ler, {
+  const { dados: visao, erro: erroLeitura, ciclo } = useConsulta(ler, {
     onUnauthorized,
     recarga,
     intervaloMs: rapido ? REFETCH_DISPARO_MS : REFETCH_ROBOS_MS,
   });
-  const { envios, disparar } = useDisparo(onUnauthorized, recarregar);
+  const { envios, disparar, limparEnvio } = useDisparo(onUnauthorized, recarregar);
 
   const leitura = visao?.robos[robo];
   const envio = envios[robo];
@@ -380,11 +436,64 @@ function RoboDetalheConteudo({ robo }: { robo: NomeRobo }) {
   const situacao = cartao ? situacaoDe(cartao, leitura, envio) : null;
   const correndo = situacao !== null && emAndamento(situacao);
   if (rapido !== correndo) setRapido(correndo);
-  const detalhe = cartao && situacao ? detalheSituacao(situacao, cartao, catalogo, leitura, envio) : null;
-  const impedimento = cartao && situacao ? motivoIndisponivel(cartao, situacao, user?.papel === 'gestor') : null;
+
   const rodadas = leitura?.rodadas ?? null;
-  const ultima = rodadas?.[0];
-  const dispararEste = () => void disparar([robo], visao?.robos ?? {});
+
+  function acionarDisparo() {
+    if (ehSeguradora) {
+      limparEnvio(robo);
+      setPainelDisparo(true);
+      return;
+    }
+    void disparar(robo, undefined, leitura);
+  }
+
+  async function voltarALigar() {
+    if (religando) return;
+    setReligando(true);
+    setErroPausa(null);
+    try {
+      await pausarRobo(robo, null);
+      recarregar();
+    } catch (error: unknown) {
+      if (error instanceof ApiError && error.status === 401) {
+        onUnauthorized();
+        return;
+      }
+      setErroPausa(
+        error instanceof ApiError && error.status === 404
+          ? MENSAGEM_SEM_CONFIGURACAO
+          : 'Não foi possível voltar a ligar o disparo agora. Tente de novo.',
+      );
+    } finally {
+      setReligando(false);
+    }
+  }
+
+  const botaoPausa =
+    gestor && ehSeguradora && cartao ? (
+      cartao.pausado_motivo ? (
+        <button
+          type="button"
+          className="btn btn-secondary"
+          disabled={religando}
+          onClick={() => void voltarALigar()}
+        >
+          {religando ? 'Ligando…' : 'Voltar a ligar'}
+        </button>
+      ) : (
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={() => {
+            setErroPausa(null);
+            setDialogoPausa(true);
+          }}
+        >
+          Pausar disparo
+        </button>
+      )
+    ) : null;
 
   return (
     <AppShell sectionTitle={nome} wide>
@@ -392,128 +501,168 @@ function RoboDetalheConteudo({ robo }: { robo: NomeRobo }) {
         <div className="robos-conteudo">
           <Link to="/robos" className="back-link robo-voltar">
             {IconArrowLeft}
-            <span>Todos os robôs</span>
+            <span>Voltar para robôs</span>
           </Link>
 
-          <section className="robo-bloco" aria-labelledby="robo-titulo">
-            <div className="robo-detalhe-topo">
-              <div>
-                <div className="robo-detalhe-nome">
-                  <h1 id="robo-titulo" className="page-title">
-                    {nome}
-                  </h1>
-                  {situacao ? <ChipSituacao situacao={situacao} /> : null}
-                </div>
-                <p className="robo-sub">{FUNCAO[robo]}</p>
-                {detalhe ? (
-                  <p className="robo-detalhe" role={envio?.mensagem ? 'alert' : 'status'}>
-                    {detalhe}
-                  </p>
-                ) : null}
-              </div>
-              {cartao ? (
-                <div className="robo-detalhe-acao">
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    disabled={Boolean(impedimento)}
-                    aria-describedby="robo-acao-nota"
-                    onClick={dispararEste}
-                  >
-                    <Icone forma="disparar" /> Disparar
-                  </button>
-                  <p id="robo-acao-nota" className="robo-sub">
-                    {impedimento ??
-                      (SEGURADORAS.includes(robo)
-                        ? 'Só prepara a prévia. O envio à seguradora pede a aprovação do gestor.'
-                        : 'Roda a rotina uma vez, agora.')}
-                  </p>
-                </div>
-              ) : null}
-            </div>
-            {cartao && situacao ? (
-              <dl className="robo-fatos">
-                <div>
-                  <dt>Estado</dt>
-                  <dd>{rotuloSituacao(situacao)}</dd>
-                </div>
-                <div>
-                  <dt>Sequência sem falha</dt>
-                  <dd>{textoSequencia(cartao.dias_sem_falha)}</dd>
-                </div>
-                <div>
-                  <dt>Última vez</dt>
-                  <dd>{cartao.ultima_execucao ? quando(cartao.ultima_execucao) : 'Ainda não rodou'}</dd>
-                </div>
-                <div>
-                  <dt>Próxima vez</dt>
-                  <dd>{proximaVez(cartao)}</dd>
-                </div>
-              </dl>
-            ) : visao ? (
-              <div className="alert alert-error" role="alert">
-                Não foi possível carregar o estado deste robô.
-                <button type="button" className="btn btn-secondary" onClick={recarregar}>
-                  Tentar de novo
-                </button>
-              </div>
-            ) : null}
-          </section>
+          {visao && (erroLeitura || visao.semAtualizacao) ? (
+            <AvisoSemAtualizacao boaEm={visao.boaEm} />
+          ) : null}
 
           {!visao ? (
             <div className="skeleton-stack" role="status" aria-label="Carregando o robô">
-              <div className="skeleton-block" style={{ height: 260 }} />
-              <div className="skeleton-block" style={{ height: 200 }} />
-              <div className="skeleton-block" style={{ height: 120 }} />
+              <div className="skeleton-block" style={{ height: 240 }} />
+              <div className="skeleton-block" style={{ height: 180 }} />
+              <div className="skeleton-block" style={{ height: 160 }} />
             </div>
           ) : (
             <>
-              {rodadas === null ? (
+              {erroPausa ? (
                 <div className="alert alert-error" role="alert">
-                  Não foi possível carregar as rodadas.
-                  <button type="button" className="btn btn-secondary" onClick={recarregar}>
-                    Tentar de novo
-                  </button>
+                  {erroPausa}
                 </div>
-              ) : !ultima ? (
-                <section className="robo-bloco" aria-label="Rodadas">
-                  <h2 className="robo-titulo">Ainda sem rodadas</h2>
-                  <p className="robo-vazio">Quando este robô rodar, as 3 últimas rodadas aparecem aqui.</p>
+              ) : null}
+
+              <div className="det-grid">
+                {cartao ? (
+                  <CartaoRobo
+                    cartao={cartao}
+                    leitura={leitura}
+                    envio={envio}
+                    catalogo={catalogo}
+                    gestor={gestor}
+                    modo="detalhe"
+                    acoesExtras={botaoPausa}
+                    onAbrirEtapa={(_r, etapa) => abrirGaveta(etapa)}
+                    onDisparar={acionarDisparo}
+                  />
+                ) : (
+                  <div className="alert alert-error" role="alert">
+                    <span>Não foi possível carregar o estado deste robô.</span>
+                    <button type="button" className="btn btn-secondary" onClick={recarregar}>
+                      Tentar de novo
+                    </button>
+                  </div>
+                )}
+
+                <section className="robo-bloco" aria-labelledby="det-passos">
+                  <div>
+                    <h2 id="det-passos" className="robo-titulo-secao">
+                      Passo a passo do robô
+                    </h2>
+                    <p className="robo-sub">
+                      {ehSeguradora
+                        ? 'O que acontece quando você dispara os pedidos prontos.'
+                        : 'Como esta rotina automática funciona.'}
+                    </p>
+                  </div>
+                  <ol className="steps-list">
+                    {PASSOS_ROBO[robo].map((passo, idx) => (
+                      <li key={idx} className="step-item">
+                        <span className="step-num" aria-hidden="true">
+                          {idx + 1}
+                        </span>
+                        <span>{passo}</span>
+                      </li>
+                    ))}
+                  </ol>
                 </section>
-              ) : (
-                <>
-                  <section className="robo-bloco" aria-labelledby="ultima-rodada-titulo">
-                    <div className="robo-cabecalho">
-                      <h2 id="ultima-rodada-titulo" className="robo-titulo">
-                        Última rodada
-                      </h2>
-                      <ChipResultado resultado={ultima.resultado} />
-                    </div>
-                    <CorpoRodada
-                      rodada={ultima}
-                      motivos={motivos}
-                      onTentarDeNovo={situacao === 'precisa' && !impedimento ? dispararEste : undefined}
-                    />
-                  </section>
-                  <section className="robo-bloco" aria-labelledby="historico-titulo">
-                    <div>
-                      <h2 id="historico-titulo" className="robo-titulo">
-                        Histórico
-                      </h2>
-                      <p className="robo-sub">As 3 rodadas mais recentes. Clique em uma para ver os detalhes.</p>
-                    </div>
-                    <ol className="robo-historico">
-                      {rodadas.slice(0, 3).map((r) => (
-                        <ItemHistorico key={r.id} rodada={r} motivos={motivos} />
-                      ))}
-                    </ol>
-                  </section>
-                </>
-              )}
-              <PedidosDoRobo robo={robo} fila={leitura?.fila ?? null} catalogo={catalogo} onTentar={recarregar} />
+              </div>
+
+              <section className="robo-secao" aria-labelledby="det-rodadas">
+                <div className="robo-secao-topo">
+                  <h2 id="det-rodadas" className="robo-titulo-secao">
+                    Histórico das rodadas
+                  </h2>
+                  <span className="robo-sub">
+                    Prints disponíveis apenas nas 3 últimas rodadas (clique para ampliar)
+                  </span>
+                </div>
+
+                {rodadas === null ? (
+                  <div className="alert alert-error" role="alert">
+                    <span>Não foi possível carregar as rodadas.</span>
+                    <button type="button" className="btn btn-secondary" onClick={recarregar}>
+                      Tentar de novo
+                    </button>
+                  </div>
+                ) : rodadas.length === 0 ? (
+                  <p className="robo-bloco robo-vazio">
+                    Ainda sem rodadas. Quando este robô rodar, o histórico aparece aqui.
+                  </p>
+                ) : (
+                  <div className="runs-list">
+                    {rodadas.map((rod, idx) => (
+                      <ItemRodada
+                        key={rod.id}
+                        rodada={rod}
+                        indice={idx}
+                        motivos={motivos}
+                        catalogo={catalogo}
+                        gestor={gestor}
+                      />
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              <FalhasRobo30Dias
+                robo={robo}
+                catalogo={catalogo}
+                recarga={ciclo}
+                onUnauthorized={onUnauthorized}
+              />
+
+              {gestor ? <SeletoresPropostos /> : null}
             </>
           )}
         </div>
+
+        {gaveta ? (
+          <ListaPedidos
+            key={gaveta.abertura}
+            robo={robo}
+            etapa={gaveta.etapa}
+            visao={visao}
+            catalogo={catalogo}
+            onDisparar={() => {
+              limparEnvio(robo);
+              setPainelDisparo(true);
+            }}
+            onRecarregar={recarregar}
+            onUnauthorized={onUnauthorized}
+            onFechar={() => setGaveta(null)}
+          />
+        ) : null}
+
+        {painelDisparo && ehSeguradora && visao ? (
+          <PainelDisparo
+            key={robo}
+            robo={robo}
+            fila={leitura?.fila ?? null}
+            lidaEm={leitura?.lidaEm ?? 0}
+            envio={envio}
+            catalogo={catalogo}
+            onConfirmar={(parIds) => disparar(robo, parIds, leitura)}
+            onRecarregar={recarregar}
+            onVerPrevias={() => {
+              setPainelDisparo(false);
+              abrirGaveta('previa');
+            }}
+            onClose={() => setPainelDisparo(false)}
+          />
+        ) : null}
+
+        {dialogoPausa ? (
+          <DialogoPausarRobo
+            robo={robo}
+            onConfirmado={() => {
+              setDialogoPausa(false);
+              recarregar();
+            }}
+            onUnauthorized={onUnauthorized}
+            onClose={() => setDialogoPausa(false)}
+          />
+        ) : null}
       </div>
     </AppShell>
   );

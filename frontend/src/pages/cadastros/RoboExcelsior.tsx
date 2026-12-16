@@ -103,6 +103,7 @@ const RECUSA: Record<RecusaRobo, string> = {
   status_invalido: 'O par precisa estar em "Pronto para envio".',
   sem_aceite: 'Bloqueado: o pedido não tem aceite com a Ciência da Excelsior.',
   ja_na_fila: 'O robô já está com este par na fila.',
+  robo_pausado: 'O disparo deste robô está pausado. Um gestor pode voltar a ligar na página do robô.',
 };
 
 const RECUSA_ENVIO: Record<RecusaEnvio, string> = {
@@ -113,6 +114,7 @@ const RECUSA_ENVIO: Record<RecusaEnvio, string> = {
   sem_aceite_seguradora: 'O pedido não tem aceite com a Ciência da Excelsior.',
   execucao_em_andamento: 'Já há um envio em andamento ou sem reconciliar neste par.',
   transicao_invalida: 'O par precisa estar em "Pronto para envio".',
+  robo_pausado: 'O disparo deste robô está pausado. Um gestor pode voltar a ligar na página do robô.',
 };
 
 const BUSCA: Record<string, string> = { true: 'achado', false: 'não achado', null: 'sem resposta' };

@@ -1,10 +1,11 @@
-"""Fila de preparo dos cadastros nas seguradoras e meta semanal da equipe."""
+"""Fila de preparo dos cadastros nas seguradoras."""
 
-from datetime import date, datetime
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from fastapi import HTTPException
+from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
@@ -25,7 +26,9 @@ class ItemFila(BaseModel):
     protocolo: str
     corretora: str
     desde: datetime
-    situacao: Literal["esperando", "na_fila", "rodando", "previa_pronta", "bloqueado"]
+    etapa: Literal["falta_dado", "pronto", "previa", "esperando"]
+    faltas: list[str]
+    situacao: Literal["esperando", "na_fila", "rodando", "previa_pronta", "bloqueado"] | None
     motivo: str | None
     # desfecho da última preparação do par; null se ele nunca foi preparado
     preparo_situacao: str | None
@@ -42,26 +45,18 @@ class Disparo(BaseModel):
     ignorados: list[Ignorado]
 
 
-class DiaRobos(BaseModel):
-    data: date
-    preparados: int
-
-
-class SemanaRobos(BaseModel):
-    inicio: date
-    preparados: int
-    esperando: int
-    dias: list[DiaRobos]
+class Selecao(BaseModel):
+    par_ids: list[UUID] = Field(min_length=1, max_length=100)
 
 
 def itens(db: Session, seguradora: str) -> list[ItemFila]:
     rows = db.execute(
-        text("SELECT * FROM robos_fila(:s) ORDER BY desde, par_id"), {"s": seguradora}
+        text("SELECT * FROM robos_pedidos(:s) ORDER BY desde, par_id"), {"s": seguradora}
     ).mappings()
     return [ItemFila.model_validate(row) for row in rows]
 
 
-def preparar_lote(db: Session, seguradora: str) -> Disparo:
+def preparar_lote(db: Session, seguradora: str, par_ids: list[UUID]) -> Disparo:
     # Cliques simultâneos do mesmo tenant leem a fila em sequência, inclusive se o
     # worker já concluiu o preparo entre os dois pedidos.
     db.execute(
@@ -72,53 +67,40 @@ def preparar_lote(db: Session, seguradora: str) -> Disparo:
         {"seguradora": seguradora},
     )
     resultado = Disparo(disparados=0, ignorados=[])
-    # mesma ordem de trava do conciliar-base (par.id); na ordem da tela os dois se travariam
-    for item in sorted(itens(db, seguradora), key=lambda i: i.par_id):
-        if item.situacao == "previa_pronta":
-            continue
-        if item.situacao in ("na_fila", "rodando"):
-            resultado.ignorados.append(Ignorado(par_id=item.par_id, motivo="ja_na_fila"))
-            continue
-        # cadastro_disparar_robo não confere o envio sem reconciliação
-        if item.motivo == "envio_sem_reconciliacao":
-            resultado.ignorados.append(Ignorado(par_id=item.par_id, motivo=item.motivo))
+    if db.scalar(
+        text(
+            "SELECT robo_pausado_motivo FROM seguradora_config "
+            "WHERE tenant_id=app_current_tenant() AND seguradora=:s"
+        ),
+        {"s": seguradora},
+    ):
+        raise HTTPException(409, "robo_pausado")
+    db.execute(text("SELECT robos_travar_selecao(:s,:ids)"), {"s": seguradora, "ids": par_ids})
+    fila = {item.par_id: item for item in itens(db, seguradora)}
+    for par_id in sorted(set(par_ids)):
+        item = fila.get(par_id)
+        motivo: str | None = None
+        if item is None:
+            motivo = "par_nao_encontrado"
+        elif item.situacao in ("na_fila", "rodando"):
+            motivo = "ja_na_fila"
+        elif item.situacao != "esperando":
+            motivo = item.motivo or item.situacao or "status_invalido"
+        if motivo:
+            resultado.ignorados.append(Ignorado(par_id=par_id, motivo=motivo))
             continue
         try:
             with db.begin_nested():
-                db.execute(text("SELECT cadastro_disparar_robo(:id)"), {"id": item.par_id})
+                db.execute(text("SELECT cadastro_disparar_robo(:id)"), {"id": par_id})
         except DBAPIError as erro:
             motivo = recusa_robo(erro)
+            if motivo == "robo_pausado":
+                raise HTTPException(409, motivo) from erro
             if motivo is None:
                 if getattr(erro.orig, "sqlstate", None) != "P0002":
                     raise
                 motivo = "par_nao_encontrado"
-            resultado.ignorados.append(Ignorado(par_id=item.par_id, motivo=motivo))
+            resultado.ignorados.append(Ignorado(par_id=par_id, motivo=motivo))
         else:
             resultado.disparados += 1
     return resultado
-
-
-def meta_semanal(db: Session) -> SemanaRobos:
-    rows = db.execute(
-        text("""
-        WITH semana AS (
-            SELECT date_trunc('week', now() AT TIME ZONE 'America/Sao_Paulo')::date AS inicio
-        ), preparados AS (
-            SELECT p.* FROM semana, LATERAL robos_preparados_semana(inicio) p
-        ), esperando AS (
-            SELECT count(*) AS total FROM robos_fila(NULL) f WHERE situacao='esperando'
-              AND NOT EXISTS (SELECT FROM preparados p WHERE p.par_id=f.par_id)
-        )
-        SELECT inicio, inicio+i AS dia, esperando.total, count(p.par_id) AS preparados
-        FROM semana CROSS JOIN generate_series(0,4) i CROSS JOIN esperando
-        LEFT JOIN preparados p ON p.dia=inicio+i
-        GROUP BY inicio,i,esperando.total ORDER BY i
-    """)
-    ).all()
-    dias = [DiaRobos(data=r.dia, preparados=r.preparados) for r in rows]
-    return SemanaRobos(
-        inicio=rows[0].inicio,
-        esperando=rows[0].total,
-        preparados=sum(d.preparados for d in dias),
-        dias=dias,
-    )

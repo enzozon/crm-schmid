@@ -1146,7 +1146,7 @@ Em respostas, “obrigatório” indica um campo definido como sempre presente n
 
 #### EnvioRecusado
 
-- `detail` (texto (`hash_divergente` ou `previa_expirada` ou `envio_real_desligado` ou `canario_falhou` ou `sem_aceite_seguradora` ou `execucao_em_andamento` ou `transicao_invalida`); obrigatório).
+- `detail` (texto (`hash_divergente` ou `previa_expirada` ou `envio_real_desligado` ou `canario_falhou` ou `sem_aceite_seguradora` ou `execucao_em_andamento` ou `transicao_invalida` ou `robo_pausado`); obrigatório).
 
 #### ContadoresEnvios
 

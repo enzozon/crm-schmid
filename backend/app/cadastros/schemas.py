@@ -412,7 +412,9 @@ class RoboDisparado(BaseModel):
 
 
 class RoboRecusado(BaseModel):
-    detail: Literal["robo_indisponivel", "status_invalido", "sem_aceite", "ja_na_fila"]
+    detail: Literal[
+        "robo_indisponivel", "status_invalido", "sem_aceite", "ja_na_fila", "robo_pausado"
+    ]
 
 
 # --- spec 017j (F4b): confirmar, finalizar, reconciliar e canário ---
@@ -425,6 +427,7 @@ CodigoRecusaEnvio = Literal[
     "sem_aceite_seguradora",
     "execucao_em_andamento",
     "transicao_invalida",
+    "robo_pausado",
 ]
 
 

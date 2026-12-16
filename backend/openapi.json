@@ -4173,6 +4173,16 @@
             }
           },
           {
+            "name": "todos",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Todos"
+            }
+          },
+          {
             "name": "dias",
             "in": "query",
             "required": false,
@@ -4329,29 +4339,56 @@
         }
       }
     },
-    "/robos/semana": {
-      "get": {
+    "/robos/{robo}/pausa": {
+      "put": {
         "tags": [
           "robos"
         ],
-        "summary": "Semana",
-        "operationId": "semana_robos_semana_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SemanaRobos"
-                }
+        "summary": "Pausar",
+        "operationId": "pausar_robos__robo__pausa_put",
+        "parameters": [
+          {
+            "name": "robo",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Robo"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Pausa"
               }
             }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
         }
       }
@@ -4429,6 +4466,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Selecao"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Selecao"
+              }
+            }
+          }
+        },
         "responses": {
           "202": {
             "description": "Successful Response",
@@ -7757,6 +7811,55 @@
         "summary": "Gerar Link",
         "description": "Troca o token do lead (o anterior deixa de valer); o link sai s\u00f3 nesta resposta.",
         "operationId": "gerar_link_cadastros_leads__id__link_post",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkContinuar"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
+    "/cadastros/pedidos/{id}/link": {
+      "post": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Gerar Link Pedido",
+        "description": "Troca o token do pedido (o anterior deixa de valer); o link sai s\u00f3 nesta resposta.",
+        "operationId": "gerar_link_pedido_cadastros_pedidos__id__link_post",
         "parameters": [
           {
             "name": "id",
@@ -12010,9 +12113,57 @@
               }
             ]
           },
-          "esperando": {
-            "type": "integer",
-            "title": "Esperando"
+          "etapas": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Etapas"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sete_dias": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SeteDias"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "envio_real": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Envio Real"
+          },
+          "pausado_motivo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pausado Motivo"
+          },
+          "versao": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Versao"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "bloqueio": {
             "anyOf": [
@@ -12032,17 +12183,6 @@
           "pedido_pendente": {
             "type": "boolean",
             "title": "Pedido Pendente"
-          },
-          "dias_sem_falha": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Dias Sem Falha"
           },
           "ultima_rodada": {
             "anyOf": [
@@ -12065,11 +12205,14 @@
           "taxa_7d",
           "taxa_30d",
           "ultimo_erro",
-          "esperando",
+          "etapas",
+          "sete_dias",
+          "envio_real",
+          "pausado_motivo",
+          "versao",
           "bloqueio",
           "acionavel",
           "pedido_pendente",
-          "dias_sem_falha",
           "ultima_rodada"
         ],
         "title": "Cartao"
@@ -16151,6 +16294,10 @@
       },
       "DetalheErro": {
         "properties": {
+          "resolvida": {
+            "type": "boolean",
+            "title": "Resolvida"
+          },
           "codigo": {
             "type": "string",
             "title": "Codigo"
@@ -16212,6 +16359,40 @@
             ],
             "title": "Par Id"
           },
+          "pedido_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pedido Id"
+          },
+          "protocolo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Protocolo"
+          },
+          "corretora": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corretora"
+          },
           "o_que_aconteceu": {
             "type": "string",
             "title": "O Que Aconteceu"
@@ -16269,6 +16450,7 @@
         },
         "type": "object",
         "required": [
+          "resolvida",
           "codigo",
           "em",
           "origem",
@@ -16277,6 +16459,9 @@
           "tipo",
           "titulo",
           "par_id",
+          "pedido_id",
+          "protocolo",
+          "corretora",
           "o_que_aconteceu",
           "como_corrigir",
           "tentativas",
@@ -16312,25 +16497,6 @@
           "segundos"
         ],
         "title": "Dia"
-      },
-      "DiaRobos": {
-        "properties": {
-          "data": {
-            "type": "string",
-            "format": "date",
-            "title": "Data"
-          },
-          "preparados": {
-            "type": "integer",
-            "title": "Preparados"
-          }
-        },
-        "type": "object",
-        "required": [
-          "data",
-          "preparados"
-        ],
-        "title": "DiaRobos"
       },
       "Diagnostico": {
         "properties": {
@@ -17076,7 +17242,8 @@
               "canario_falhou",
               "sem_aceite_seguradora",
               "execucao_em_andamento",
-              "transicao_invalida"
+              "transicao_invalida",
+              "robo_pausado"
             ],
             "title": "Detail"
           }
@@ -17298,6 +17465,10 @@
       },
       "ErroRobo": {
         "properties": {
+          "resolvida": {
+            "type": "boolean",
+            "title": "Resolvida"
+          },
           "codigo": {
             "type": "string",
             "title": "Codigo"
@@ -17358,10 +17529,45 @@
               }
             ],
             "title": "Par Id"
+          },
+          "pedido_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pedido Id"
+          },
+          "protocolo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Protocolo"
+          },
+          "corretora": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corretora"
           }
         },
         "type": "object",
         "required": [
+          "resolvida",
           "codigo",
           "em",
           "origem",
@@ -17369,7 +17575,10 @@
           "robo",
           "tipo",
           "titulo",
-          "par_id"
+          "par_id",
+          "pedido_id",
+          "protocolo",
+          "corretora"
         ],
         "title": "ErroRobo"
       },
@@ -17529,6 +17738,32 @@
         ],
         "title": "EtapaOut",
         "description": "Primeiro passo aceito (spec 013): segue para o segundo fator ou para o cadastro."
+      },
+      "Etapas": {
+        "properties": {
+          "falta_dado": {
+            "type": "integer",
+            "title": "Falta Dado",
+            "default": 0
+          },
+          "pronto": {
+            "type": "integer",
+            "title": "Pronto",
+            "default": 0
+          },
+          "previa": {
+            "type": "integer",
+            "title": "Previa",
+            "default": 0
+          },
+          "esperando": {
+            "type": "integer",
+            "title": "Esperando",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "Etapas"
       },
       "Evento-Input": {
         "properties": {
@@ -19462,14 +19697,38 @@
             "format": "date-time",
             "title": "Desde"
           },
-          "situacao": {
+          "etapa": {
             "type": "string",
             "enum": [
-              "esperando",
-              "na_fila",
-              "rodando",
-              "previa_pronta",
-              "bloqueado"
+              "falta_dado",
+              "pronto",
+              "previa",
+              "esperando"
+            ],
+            "title": "Etapa"
+          },
+          "faltas": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Faltas"
+          },
+          "situacao": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "esperando",
+                  "na_fila",
+                  "rodando",
+                  "previa_pronta",
+                  "bloqueado"
+                ]
+              },
+              {
+                "type": "null"
+              }
             ],
             "title": "Situacao"
           },
@@ -19514,6 +19773,8 @@
           "protocolo",
           "corretora",
           "desde",
+          "etapa",
+          "faltas",
           "situacao",
           "motivo",
           "preparo_situacao",
@@ -22349,6 +22610,28 @@
         ],
         "title": "Participante"
       },
+      "Pausa": {
+        "properties": {
+          "motivo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "motivo"
+        ],
+        "title": "Pausa"
+      },
       "Pedido": {
         "properties": {
           "id": {
@@ -24826,7 +25109,8 @@
               "robo_indisponivel",
               "status_invalido",
               "sem_aceite",
-              "ja_na_fila"
+              "ja_na_fila",
+              "robo_pausado"
             ],
             "title": "Detail"
           }
@@ -25086,6 +25370,25 @@
         ],
         "title": "SeguradoraReferencias"
       },
+      "Selecao": {
+        "properties": {
+          "par_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Par Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "par_ids"
+        ],
+        "title": "Selecao"
+      },
       "SeletorProposto": {
         "properties": {
           "execucao_id": {
@@ -25186,37 +25489,26 @@
         ],
         "title": "Semana"
       },
-      "SemanaRobos": {
+      "SeteDias": {
         "properties": {
-          "inicio": {
-            "type": "string",
-            "format": "date",
-            "title": "Inicio"
-          },
           "preparados": {
             "type": "integer",
-            "title": "Preparados"
+            "title": "Preparados",
+            "default": 0
           },
-          "esperando": {
+          "enviados": {
             "type": "integer",
-            "title": "Esperando"
+            "title": "Enviados",
+            "default": 0
           },
-          "dias": {
-            "items": {
-              "$ref": "#/components/schemas/DiaRobos"
-            },
-            "type": "array",
-            "title": "Dias"
+          "falhas": {
+            "type": "integer",
+            "title": "Falhas",
+            "default": 0
           }
         },
         "type": "object",
-        "required": [
-          "inicio",
-          "preparados",
-          "esperando",
-          "dias"
-        ],
-        "title": "SemanaRobos"
+        "title": "SeteDias"
       },
       "SituacaoFicha": {
         "properties": {
@@ -26446,6 +26738,10 @@
       },
       "UltimoErro": {
         "properties": {
+          "resolvida": {
+            "type": "boolean",
+            "title": "Resolvida"
+          },
           "codigo": {
             "type": "string",
             "title": "Codigo"
@@ -26458,6 +26754,7 @@
         },
         "type": "object",
         "required": [
+          "resolvida",
           "codigo",
           "em"
         ],
@@ -26685,6 +26982,30 @@
           "codigo"
         ],
         "title": "VerificarIn"
+      },
+      "Versao": {
+        "properties": {
+          "codigo": {
+            "type": "string",
+            "title": "Codigo"
+          },
+          "data": {
+            "type": "string",
+            "format": "date",
+            "title": "Data"
+          },
+          "atual": {
+            "type": "boolean",
+            "title": "Atual"
+          }
+        },
+        "type": "object",
+        "required": [
+          "codigo",
+          "data",
+          "atual"
+        ],
+        "title": "Versao"
       },
       "Vigencia": {
         "properties": {

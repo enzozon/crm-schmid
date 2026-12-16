@@ -170,9 +170,7 @@ def test_rotas_e_permissoes(
     assert motivos["captcha"]["acao"] and motivos["ja_cadastrado"]["titulo"]
     cartoes = {c["robo"]: c for c in gestor.get("/robos").json()}
     assert cartoes["excelsior"]["ultima_rodada"]["resultado"] == "ok"
-    assert cartoes["excelsior"]["dias_sem_falha"] == 0
     assert cartoes["canario"]["ultima_rodada"] is None
-    assert cartoes["canario"]["dias_sem_falha"] is None
 
     adm = interno(equipe["administrativo"])
     assert [r["prints"] for r in adm.get("/robos/excelsior/rodadas").json()] == [0, 0]
@@ -196,30 +194,6 @@ def test_rotas_e_permissoes(
                 "'robo_rodadas','INSERT')"
             )
         ).scalar_one()
-
-
-def test_dias_sem_falha(owner_engine: Engine, equipe: dict[str, Pessoa]) -> None:
-    agora = datetime.now(UTC)
-
-    def dias() -> int:
-        cartoes = interno(equipe["gestor"]).get("/robos").json()
-        return int(next(c for c in cartoes if c["robo"] == "backup")["dias_sem_falha"])
-
-    registrar_rodada(owner_engine, "backup", agora - timedelta(days=9), "ok", "x", tenant=None)
-    with owner_engine.begin() as conn:
-        conn.execute(
-            text("UPDATE robo_rodadas_resumo SET primeira_em=now()-interval '9 days 1 hour'")
-        )
-    assert dias() == 9  # sem falha nenhuma: desde a primeira rodada
-    registrar_rodada(owner_engine, "backup", agora, "erro", "x", tenant=None)
-    assert dias() == 0
-    with owner_engine.begin() as conn:
-        conn.execute(
-            text("UPDATE robo_rodadas_resumo SET ultima_falha_em=now()-interval '5 days 1 hour'")
-        )
-    for resultado in ("parcial", "ok", "ok", "ok"):  # a falha é podada; parcial não conta
-        registrar_rodada(owner_engine, "backup", agora, resultado, "x", tenant=None)
-    assert len(_rodadas(owner_engine, "backup")) == 3 and dias() == 5
 
 
 def test_isolamento_por_tenant(
@@ -258,33 +232,22 @@ def test_isolamento_por_tenant(
     cartoes = {c["robo"]: c for c in interno(b).get("/robos").json()}
     assert cartoes["suhai"]["ultima_rodada"]["resultado"] == "ok"
     assert cartoes["mapfre"]["ultima_rodada"] is None
-    assert cartoes["mapfre"]["dias_sem_falha"] is None
     with pytest.raises(IntegrityError), owner_engine.begin() as conn:  # global nunca tem print
         conn.execute(
             text("UPDATE robo_rodadas SET prints = '{1.png}' WHERE id = :id"), {"id": geral}
         )
 
 
-def test_poda_e_dias_sem_falha_por_tenant(owner_engine: Engine, equipe: dict[str, Pessoa]) -> None:
+def test_poda_por_tenant(owner_engine: Engine, equipe: dict[str, Pessoa]) -> None:
     agora = datetime.now(UTC)
     a, b = equipe["gestor"], equipe["gestor_t2"]
     for resultado, pessoa in (("ok", a), ("erro", b)):
         registrar_rodada(owner_engine, "suhai", agora, resultado, "x", tenant=pessoa.tenant)  # type: ignore[arg-type]
-    with owner_engine.begin() as conn:
-        conn.execute(
-            text(
-                "UPDATE robo_rodadas_resumo SET primeira_em = now() - interval '9 days 1 hour',"
-                " ultima_falha_em = ultima_falha_em - interval '2 days 1 hour'"
-            )
-        )
     for dono in [a.tenant] * 3 + [None] * 4:
         registrar_rodada(owner_engine, "suhai", agora, "ok", "x", tenant=dono)
     with owner_engine.connect() as conn:
         donos = conn.execute(text("SELECT tenant_id FROM robo_rodadas")).scalars().all()
     assert Counter(donos) == {a.tenant: 3, b.tenant: 1, None: 3}  # a poda de um não leva a do outro
-    for pessoa, dias in ((a, 9), (b, 2)):
-        cartoes = interno(pessoa).get("/robos").json()
-        assert next(c for c in cartoes if c["robo"] == "suhai")["dias_sem_falha"] == dias
 
 
 def test_desempate_por_id(owner_engine: Engine, equipe: dict[str, Pessoa]) -> None:

@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session
 from app.base_corretores.dias_uteis import feriados
 from app.db import sqlalchemy_url
 from app.robos import historico
-from app.robos.batimento import bater, proxima_do_timer
+from app.robos.batimento import VERSAO, bater, proxima_do_timer
 from app.robos.excelsior import DINAMICOS, TEXTOS, TIMEOUT_MS
 from app.robos.previa import UrlRecusada, pode_requisitar, validar_url
 from app.settings import get_settings
@@ -183,8 +183,8 @@ def consumir_pedido(engine: Engine, verificar: Verificar) -> bool:
         )
         db.execute(
             text("""SELECT robo_bater('canario',:resultado,
-            (SELECT proxima_em FROM robo_batimentos WHERE robo='canario'))"""),
-            {"resultado": "ok" if resultado == "ok" else "erro"},
+            (SELECT proxima_em FROM robo_batimentos WHERE robo='canario'), 'ciclo', :versao)"""),
+            {"resultado": "ok" if resultado == "ok" else "erro", "versao": VERSAO},
         )
     registrar(engine, inicio, [resultado], pedido.tenant_id)
     return True

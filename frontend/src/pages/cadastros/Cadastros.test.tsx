@@ -1083,6 +1083,16 @@ describe('Cadastros — robô Excelsior (spec 017i)', () => {
     expect(await screen.findByText(/não tem aceite com a Ciência da Excelsior/)).toBeInTheDocument();
   });
 
+  it('409 robo_pausado no disparo explica a pausa', async () => {
+    await abrirPedido({
+      papel: 'gestor',
+      detalhe: pronto('gestor'),
+      robo: () => json({ detail: 'robo_pausado' }, 409),
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Disparar (preparar)' }));
+    expect(await screen.findByText(/disparo deste robô está pausado/)).toBeInTheDocument();
+  });
+
   it('comercial não vê o robô nem chama a prévia', async () => {
     const spy = await abrirPedido({ papel: 'comercial', detalhe: pronto('comercial'), previa: () => json(EXECUCAO) });
     expect(screen.queryByText('Robô Excelsior')).toBeNull();
@@ -1142,6 +1152,19 @@ describe('Cadastros — confirmar envio e reconciliar (spec 017j)', () => {
     const dialogo = await screen.findByRole('dialog');
     fireEvent.click(within(dialogo).getByRole('button', { name: 'Confirmar envio' }));
     expect(await within(dialogo).findByText(/envio real da Excelsior está desligado/)).toBeInTheDocument();
+  });
+
+  it('409 robo_pausado na confirmação explica a pausa', async () => {
+    await abrirPedido({
+      papel: 'gestor',
+      detalhe: pronto('gestor'),
+      previa: () => json(EXECUCAO),
+      confirmar: () => json({ detail: 'robo_pausado' }, 409),
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirmar envio' }));
+    const dialogo = await screen.findByRole('dialog');
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Confirmar envio' }));
+    expect(await within(dialogo).findByText(/disparo deste robô está pausado/)).toBeInTheDocument();
   });
 
   it('administrativo não vê "Confirmar envio"', async () => {
@@ -1354,7 +1377,7 @@ describe('Cadastros — robô MAPFRE (spec 025)', () => {
   it('mostra o e-mail, a ficha e os anexos da prévia e consulta o canário da MAPFRE', async () => {
     const spy = await abrirPedido({ papel: 'gestor', detalhe: prontoMapfre('gestor'), previa: () => json(PREVIA_MAPFRE) });
     const painel = await screen.findByLabelText('Robô MAPFRE');
-    const email = within(painel).getByLabelText('E-mail para a MAPFRE');
+    const email = await within(painel).findByLabelText('E-mail para a MAPFRE');
     expect(within(email).getByText('cadastro@exemplo.invalid')).toBeInTheDocument();
     expect(within(email).getByText(/Texto fictício do e-mail/)).toBeInTheDocument();
     const anexos = within(painel).getByRole('table', { name: 'Anexos do e-mail' });
@@ -1424,7 +1447,7 @@ describe('Cadastros — robô Bradesco de cadastro (spec 028)', () => {
       previa: () => json(PREVIA_BRADESCO),
     });
     const painel = await screen.findByLabelText('Robô Bradesco');
-    const campos = within(painel).getByRole('table', { name: 'Formulário do Bradesco como será enviado' });
+    const campos = await within(painel).findByRole('table', { name: 'Formulário do Bradesco como será enviado' });
     expect(within(campos).getByText('Sócio 1')).toBeInTheDocument();
     expect(within(painel).getByText(/parou antes de "Validar"/)).toBeInTheDocument();
     expect(within(painel).getByRole('button', { name: 'Aprovar e enviar ao Bradesco' })).toBeInTheDocument();

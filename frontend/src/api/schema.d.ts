@@ -1142,16 +1142,16 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/robos/semana": {
+    "/robos/{robo}/pausa": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Semana */
-        get: operations["semana_robos_semana_get"];
-        put?: never;
+        get?: never;
+        /** Pausar */
+        put: operations["pausar_robos__robo__pausa_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2058,6 +2058,26 @@ export interface paths {
          * @description Troca o token do lead (o anterior deixa de valer); o link sai só nesta resposta.
          */
         post: operations["gerar_link_cadastros_leads__id__link_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cadastros/pedidos/{id}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Gerar Link Pedido
+         * @description Troca o token do pedido (o anterior deixa de valer); o link sai só nesta resposta.
+         */
+        post: operations["gerar_link_pedido_cadastros_pedidos__id__link_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3326,16 +3346,19 @@ export interface components {
             /** Taxa 30D */
             taxa_30d: number | null;
             ultimo_erro: components["schemas"]["UltimoErro"] | null;
-            /** Esperando */
-            esperando: number;
+            etapas: components["schemas"]["Etapas"] | null;
+            sete_dias: components["schemas"]["SeteDias"] | null;
+            /** Envio Real */
+            envio_real: boolean | null;
+            /** Pausado Motivo */
+            pausado_motivo: string | null;
+            versao: components["schemas"]["Versao"] | null;
             /** Bloqueio */
             bloqueio: string | null;
             /** Acionavel */
             acionavel: boolean;
             /** Pedido Pendente */
             pedido_pendente: boolean;
-            /** Dias Sem Falha */
-            dias_sem_falha: number | null;
             ultima_rodada: components["schemas"]["UltimaRodada"] | null;
         };
         /** CelulaAcompanhamento */
@@ -4539,6 +4562,8 @@ export interface components {
         };
         /** DetalheErro */
         DetalheErro: {
+            /** Resolvida */
+            resolvida: boolean;
             /** Codigo */
             codigo: string;
             /**
@@ -4567,6 +4592,12 @@ export interface components {
             titulo: string;
             /** Par Id */
             par_id: string | null;
+            /** Pedido Id */
+            pedido_id: string | null;
+            /** Protocolo */
+            protocolo: string | null;
+            /** Corretora */
+            corretora: string | null;
             /** O Que Aconteceu */
             o_que_aconteceu: string;
             /** Como Corrigir */
@@ -4592,16 +4623,6 @@ export interface components {
             vigente: boolean;
             /** Segundos */
             segundos: number;
-        };
-        /** DiaRobos */
-        DiaRobos: {
-            /**
-             * Data
-             * Format: date
-             */
-            data: string;
-            /** Preparados */
-            preparados: number;
         };
         /** Diagnostico */
         Diagnostico: {
@@ -4812,7 +4833,7 @@ export interface components {
              * Detail
              * @enum {string}
              */
-            detail: "hash_divergente" | "previa_expirada" | "envio_real_desligado" | "canario_falhou" | "sem_aceite_seguradora" | "execucao_em_andamento" | "transicao_invalida";
+            detail: "hash_divergente" | "previa_expirada" | "envio_real_desligado" | "canario_falhou" | "sem_aceite_seguradora" | "execucao_em_andamento" | "transicao_invalida" | "robo_pausado";
         };
         /**
          * EnvioRobo
@@ -4890,6 +4911,8 @@ export interface components {
         };
         /** ErroRobo */
         ErroRobo: {
+            /** Resolvida */
+            resolvida: boolean;
             /** Codigo */
             codigo: string;
             /**
@@ -4918,6 +4941,12 @@ export interface components {
             titulo: string;
             /** Par Id */
             par_id: string | null;
+            /** Pedido Id */
+            pedido_id: string | null;
+            /** Protocolo */
+            protocolo: string | null;
+            /** Corretora */
+            corretora: string | null;
         };
         /** Erros */
         Erros: {
@@ -4980,6 +5009,29 @@ export interface components {
             expira_em: string;
             /** Carencia Ate */
             carencia_ate?: string | null;
+        };
+        /** Etapas */
+        Etapas: {
+            /**
+             * Falta Dado
+             * @default 0
+             */
+            falta_dado: number;
+            /**
+             * Pronto
+             * @default 0
+             */
+            pronto: number;
+            /**
+             * Previa
+             * @default 0
+             */
+            previa: number;
+            /**
+             * Esperando
+             * @default 0
+             */
+            esperando: number;
         };
         /** Evento */
         "Evento-Input": {
@@ -5610,10 +5662,14 @@ export interface components {
              */
             desde: string;
             /**
-             * Situacao
+             * Etapa
              * @enum {string}
              */
-            situacao: "esperando" | "na_fila" | "rodando" | "previa_pronta" | "bloqueado";
+            etapa: "falta_dado" | "pronto" | "previa" | "esperando";
+            /** Faltas */
+            faltas: string[];
+            /** Situacao */
+            situacao: ("esperando" | "na_fila" | "rodando" | "previa_pronta" | "bloqueado") | null;
             /** Motivo */
             motivo: string | null;
             /** Preparo Situacao */
@@ -6535,6 +6591,11 @@ export interface components {
             /** Pendentes */
             pendentes: number;
         };
+        /** Pausa */
+        Pausa: {
+            /** Motivo */
+            motivo: string | null;
+        };
         /** Pedido */
         Pedido: {
             /**
@@ -7338,7 +7399,7 @@ export interface components {
              * Detail
              * @enum {string}
              */
-            detail: "robo_indisponivel" | "status_invalido" | "sem_aceite" | "ja_na_fila";
+            detail: "robo_indisponivel" | "status_invalido" | "sem_aceite" | "ja_na_fila" | "robo_pausado";
         };
         /** Rodada */
         Rodada: {
@@ -7437,6 +7498,11 @@ export interface components {
             /** Premio */
             premio: components["schemas"]["CompetenciaPortal"][];
         };
+        /** Selecao */
+        Selecao: {
+            /** Par Ids */
+            par_ids: string[];
+        };
         /**
          * SeletorProposto
          * @description Sugestão da IA para o gestor conferir; nunca aplicada pelo robô (spec 022, regra 5).
@@ -7483,19 +7549,23 @@ export interface components {
             /** Dias */
             dias: components["schemas"]["Dia"][];
         };
-        /** SemanaRobos */
-        SemanaRobos: {
+        /** SeteDias */
+        SeteDias: {
             /**
-             * Inicio
-             * Format: date
+             * Preparados
+             * @default 0
              */
-            inicio: string;
-            /** Preparados */
             preparados: number;
-            /** Esperando */
-            esperando: number;
-            /** Dias */
-            dias: components["schemas"]["DiaRobos"][];
+            /**
+             * Enviados
+             * @default 0
+             */
+            enviados: number;
+            /**
+             * Falhas
+             * @default 0
+             */
+            falhas: number;
         };
         /** SituacaoFicha */
         SituacaoFicha: {
@@ -7947,6 +8017,8 @@ export interface components {
         };
         /** UltimoErro */
         UltimoErro: {
+            /** Resolvida */
+            resolvida: boolean;
             /** Codigo */
             codigo: string;
             /**
@@ -8025,6 +8097,18 @@ export interface components {
             tipo: "totp" | "recuperacao";
             /** Codigo */
             codigo: string;
+        };
+        /** Versao */
+        Versao: {
+            /** Codigo */
+            codigo: string;
+            /**
+             * Data
+             * Format: date
+             */
+            data: string;
+            /** Atual */
+            atual: boolean;
         };
         /** Vigencia */
         Vigencia: {
@@ -11687,6 +11771,7 @@ export interface operations {
             query?: {
                 robo?: ("excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro") | null;
                 tipo?: ("tecnico" | "dado" | "bloqueio") | null;
+                todos?: boolean;
                 dias?: number;
                 cursor?: string | null;
             };
@@ -11817,23 +11902,27 @@ export interface operations {
             };
         };
     };
-    semana_robos_semana_get: {
+    pausar_robos__robo__pausa_put: {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                robo: string;
+            };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Pausa"];
+            };
+        };
         responses: {
             /** @description Successful Response */
-            200: {
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["SemanaRobos"];
-                };
+                content?: never;
             };
             /** @description Unauthorized */
             401: {
@@ -11848,6 +11937,22 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };
@@ -11912,7 +12017,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["Selecao"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             202: {
@@ -14514,6 +14623,63 @@ export interface operations {
         };
     };
     gerar_link_cadastros_leads__id__link_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkContinuar"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    gerar_link_pedido_cadastros_pedidos__id__link_post: {
         parameters: {
             query?: never;
             header?: never;

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
-import type { ResultadoRodada, Rodada, SituacaoFila } from './api';
+import type { ResultadoRodada } from './api';
 import type { Situacao } from './disparo';
-import { contar, quando, RESULTADO_RODADA, SITUACAO_FILA } from './robosUtils';
+import { horaEmSaoPaulo, RESULTADO_RODADA } from './robosUtils';
 
 type Forma = 'ok' | 'erro' | 'aviso' | 'fila' | 'rodando' | 'neutro' | 'disparar' | 'seta';
 
@@ -43,7 +43,7 @@ const TRACOS: Record<Forma, ReactNode> = {
   seta: <path d="m6 9 6 6 6-6" />,
 };
 
-export function Icone({ forma, tamanho = 17 }: { forma: Forma; tamanho?: number }) {
+export function Icone({ forma, tamanho = 16 }: { forma: Forma; tamanho?: number }) {
   return (
     <svg
       className={`robo-icone robo-icone-${forma}`}
@@ -62,89 +62,69 @@ export function Icone({ forma, tamanho = 17 }: { forma: Forma; tamanho?: number 
   );
 }
 
-type Tom = 'ok' | 'erro' | 'aviso' | 'andamento' | 'neutro';
+type TomBadge = 'success' | 'warn' | 'error' | 'neutral';
 
-function Chip({ forma, tom, children }: { forma: Forma; tom: Tom; children: ReactNode }) {
+export function SeloEstado({
+  tom,
+  forma,
+  children,
+}: {
+  tom: TomBadge;
+  forma?: Forma;
+  children: ReactNode;
+}) {
   return (
-    <span className={`robo-chip robo-tom-${tom}`}>
-      <Icone forma={forma} />
+    <span className={`badge badge-${tom}`}>
+      {forma ? <Icone forma={forma} tamanho={14} /> : <span className="badge-dot" aria-hidden="true" />}
       <span>{children}</span>
     </span>
   );
 }
 
-const SITUACAO: Record<Situacao, { forma: Forma; tom: Tom; label: string }> = {
-  na_fila: { forma: 'fila', tom: 'aviso', label: 'Na fila' },
-  rodando: { forma: 'rodando', tom: 'andamento', label: 'Rodando' },
-  pronto: { forma: 'ok', tom: 'ok', label: 'Pronto' },
-  precisa: { forma: 'erro', tom: 'erro', label: 'Precisa de você' },
-  em_dia: { forma: 'ok', tom: 'ok', label: 'Em dia' },
-  sem_dados: { forma: 'neutro', tom: 'neutro', label: 'Sem dados' },
+const SITUACAO: Record<Situacao, { forma: Forma; tom: TomBadge; label: string }> = {
+  na_fila: { forma: 'fila', tom: 'warn', label: 'Na fila' },
+  rodando: { forma: 'rodando', tom: 'warn', label: 'Rodando' },
+  pausado: { forma: 'aviso', tom: 'warn', label: 'Disparo pausado' },
+  pronto: { forma: 'ok', tom: 'success', label: 'No ar' },
+  precisa: { forma: 'erro', tom: 'error', label: 'Falhou' },
+  em_dia: { forma: 'ok', tom: 'success', label: 'No ar' },
+  sem_dados: { forma: 'neutro', tom: 'neutral', label: 'Sem dados' },
 };
 
-export const rotuloSituacao = (s: Situacao) => SITUACAO[s].label;
+export function rotuloSituacao(s: Situacao, estado?: string): string {
+  if (s === 'precisa' && estado === 'parado') return 'Parado';
+  return SITUACAO[s].label;
+}
 
-export function ChipSituacao({ situacao }: { situacao: Situacao }) {
-  const { forma, tom, label } = SITUACAO[situacao];
+export function ChipSituacao({ situacao, estado }: { situacao: Situacao; estado?: string }) {
+  const { forma, tom } = SITUACAO[situacao];
   return (
-    <Chip forma={forma} tom={tom}>
-      {label}
-    </Chip>
+    <SeloEstado tom={tom} forma={forma}>
+      {rotuloSituacao(situacao, estado)}
+    </SeloEstado>
   );
 }
 
-const RESULTADO: Record<ResultadoRodada, { forma: Forma; tom: Tom }> = {
-  ok: { forma: 'ok', tom: 'ok' },
-  parcial: { forma: 'aviso', tom: 'aviso' },
-  erro: { forma: 'erro', tom: 'erro' },
+const RESULTADO: Record<ResultadoRodada, { forma: Forma; tom: TomBadge }> = {
+  ok: { forma: 'ok', tom: 'success' },
+  parcial: { forma: 'aviso', tom: 'warn' },
+  erro: { forma: 'erro', tom: 'error' },
 };
 
 export function ChipResultado({ resultado }: { resultado: ResultadoRodada }) {
-  return <Chip {...RESULTADO[resultado]}>{RESULTADO_RODADA[resultado]}</Chip>;
-}
-
-const FILA: Record<SituacaoFila, { forma: Forma; tom: Tom }> = {
-  esperando: { forma: 'neutro', tom: 'neutro' },
-  na_fila: { forma: 'fila', tom: 'aviso' },
-  rodando: { forma: 'rodando', tom: 'andamento' },
-  previa_pronta: { forma: 'ok', tom: 'ok' },
-  bloqueado: { forma: 'erro', tom: 'erro' },
-};
-
-export function ChipFila({ situacao }: { situacao: SituacaoFila }) {
-  return <Chip {...FILA[situacao]}>{SITUACAO_FILA[situacao]}</Chip>;
-}
-
-/** Da mais antiga para a mais nova, uma forma por resultado, com o resumo em palavras. */
-export function UltimasRodadas({ rodadas }: { rodadas: Rodada[] | null }) {
-  if (rodadas === null) return <span className="robo-sub">Não foi possível carregar</span>;
-  const ultima = rodadas[0];
-  if (!ultima) return <span className="robo-sub">Sem histórico</span>;
-  const texto =
-    ultima.resultado === 'erro'
-      ? 'A última falhou'
-      : ultima.resultado === 'parcial'
-        ? 'A última teve ressalva'
-        : rodadas.every((r) => r.resultado === 'ok')
-          ? contar(rodadas.length, 'sem falha', 'sem falha')
-          : 'A última deu certo';
+  const { forma, tom } = RESULTADO[resultado];
   return (
-    <div className="robo-rodadas">
-      <ul className="robo-formas" aria-label="Últimas rodadas, da mais antiga para a mais nova">
-        {rodadas
-          .slice(0, 3)
-          .reverse()
-          .map((r) => {
-            const rotulo = `${RESULTADO_RODADA[r.resultado]}: ${quando(r.terminada_em)}`;
-            return (
-              <li key={r.id} className={`robo-forma-${RESULTADO[r.resultado].tom}`} title={rotulo}>
-                <Icone forma={RESULTADO[r.resultado].forma} />
-                <span className="sr-only">{rotulo}</span>
-              </li>
-            );
-          })}
-      </ul>
-      <span className="robo-sub">{texto}</span>
-    </div>
+    <SeloEstado tom={tom} forma={forma}>
+      {RESULTADO_RODADA[resultado]}
+    </SeloEstado>
+  );
+}
+
+/** Avisa que a leitura mais recente falhou e a tela mostra dados guardados. */
+export function AvisoSemAtualizacao({ boaEm }: { boaEm: number }) {
+  return (
+    <p className="alert alert-warn" role="status">
+      Dados de {horaEmSaoPaulo(boaEm)}, sem atualização.
+    </p>
   );
 }
