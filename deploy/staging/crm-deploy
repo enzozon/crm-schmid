@@ -59,7 +59,10 @@ prepara_release() {
   # a .venv grava caminhos absolutos: monta direto no destino final e marca com .pronto
   rm -rf "$dir"
   mkdir -p "$dir/www"
-  git --git-dir="$REPO" archive "$sha" backend | tar -x -C "$dir"
+  local extras=()
+  # dependência Python local do backend (spec 036); commits antigos (rollback) não têm a pasta
+  git --git-dir="$REPO" cat-file -e "$sha:bots/zurich" 2>/dev/null && extras+=(bots/zurich)
+  git --git-dir="$REPO" archive "$sha" backend "${extras[@]}" | tar -x -C "$dir"
   tar -xzf "$artefato" --no-same-owner --no-same-permissions -C "$dir/www"
   [[ -f "$dir/www/index.html" ]] || falha "artefato sem index.html na raiz"
   (cd "$dir/backend" && uv sync --locked --no-dev)

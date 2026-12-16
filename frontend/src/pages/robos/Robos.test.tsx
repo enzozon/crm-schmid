@@ -36,7 +36,7 @@ afterEach(() => {
 });
 
 describe('Tela /robos v4 (spec 035 — tarefa 4)', () => {
-  it('mostra carregando, cartões das 4 seguradoras, rotinas menores, versões, 7 dias e última falha sem meta semanal nem sequência', async () => {
+  it('mostra carregando, cartões das 5 seguradoras, rotinas menores, versões, 7 dias e última falha sem meta semanal nem sequência', async () => {
     mudar('excelsior', {
       etapas: { falta_dado: 4, pronto: 2, previa: 1, esperando: 5 },
       sete_dias: { preparados: 9, enviados: 3, falhas: 2 },

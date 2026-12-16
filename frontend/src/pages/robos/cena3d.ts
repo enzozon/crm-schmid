@@ -37,8 +37,8 @@ export const VISUAL: Record<string, Visual> = {
   bradesco: { cor: '#7c8796', sigla: '↓', enfeite: 'antena' },
   canario: { cor: '#7c8796', sigla: '✓', enfeite: 'duas_antenas' },
   backup: { cor: '#7c8796', sigla: '≡', enfeite: 'fones' },
-  // Prontos para as próximas seguradoras (ainda fora de SEGURADORAS).
   zurich: { cor: '#1b3a8c', sigla: 'ZUR', enfeite: 'duas_antenas' },
+  // Pronto para a próxima seguradora (ainda fora de SEGURADORAS).
   youse: { cor: '#7e3fd0', sigla: 'YOU', enfeite: 'crista' },
 };
 

@@ -1,0 +1,36 @@
+{
+  "repositorio": "lucas-favero027/bot-zurich",
+  "revisao": "4923ddc71ec4dfa3ad13bd70c2d374a5dd240ae7",
+  "finalidade": "Preparacao documental; envio real nao homologado",
+  "sha256": {
+    "pyproject.toml": "fbee2c2ef72b5dea90061896270bf10270df72e7011c91c97cf7d5dbcd85e66c",
+    "src/bot_zurich/py.typed": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+    "src/bot_zurich/__init__.py": "76cb7f4da7e52f3cbfde181738dffbb195261c8ed2b7189e8c4be61369b8d8d9",
+    "src/bot_zurich/__main__.py": "b3809ff6a85378be8e8fe19543363c0dadaf60fb0ace8be4d9d94f3650802c12",
+    "src/bot_zurich/crm.py": "6e50f114e6f600d37d85890905da183b1cf0bcab45fe7abea93c32c66da376db",
+    "src/bot_zurich/extracao.py": "7252ea1cfdea07674ddcdce862e618994136f3447618b5ff540fe09344be8b6d",
+    "src/bot_zurich/integracao.py": "e29d742cfdb8b3c5b34f9caa17a109c4b743147b868e159c78f098efd2474e72",
+    "src/bot_zurich/journal.py": "eb55fd48495e055a9cd5c76800def716787b97784cd18ab734fc5b6d2e81548c",
+    "src/bot_zurich/leitura_sql.py": "8503e2b51792516d1077a9467cd5e87eb5db89c83cf9c441f1913f226a8fa75b",
+    "src/bot_zurich/modelos.py": "f4f077483bbb14d8a03f334328fc170daec653d4a135e3e5fb10d1130b6bd1f1",
+    "src/bot_zurich/orcamento_crm.py": "c1f15a414bc293e1fd1f2d86b18a2fa00f429e7d3042092e0520a40c0845bc13",
+    "src/bot_zurich/portal.py": "b918922241ce0675c308cf0ec108c75b1ade44768031b1e021312ae0d6e095f8",
+    "src/bot_zurich/preparar_schmid.py": "0bc182d33b49badfcf487c75c619f047979e2e0764385c205be18445c061e38f",
+    "src/bot_zurich/preparo_crm.py": "5959aefea65f14ac2d2c1a0123a0204a9bf1c536c5e61cdee2ca987e7bc8427d",
+    "src/bot_zurich/runtime_schmid.py": "adc73d27a7f65bc3d99ed5fe3f17ff6fcb400d9aadfc07ce82ed5a6cdaea53f1",
+    "src/bot_zurich/sonda.py": "4fa30285e586bcc59c9e285fe679dbf6f269e850cfd57e3b5ed99602b8158416",
+    "src/bot_zurich/validacao.py": "c20f236e123f62efe10feaebdbceb15d07fd15b3ba7a32e3ac00b1c4c8bca115",
+    "src/bot_zurich/worker.py": "bbcf8ad126bc1a9cc9f1c7ed0d9ce331bdee23fb923ccd9bf2f65091b7326984"
+  },
+  "divergentes_da_origem": [
+    "pyproject.toml",
+    "src/bot_zurich/crm.py",
+    "src/bot_zurich/extracao.py",
+    "src/bot_zurich/orcamento_crm.py",
+    "src/bot_zurich/preparar_schmid.py",
+    "src/bot_zurich/preparo_crm.py",
+    "src/bot_zurich/runtime_schmid.py",
+    "src/bot_zurich/sonda.py",
+    "src/bot_zurich/validacao.py"
+  ]
+}

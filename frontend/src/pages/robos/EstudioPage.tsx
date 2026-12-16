@@ -35,7 +35,7 @@ function agoraDe(
   if (situacao === 'rodando') {
     const item = fila.find((i) => i.situacao === 'rodando')!;
     return item.etapa === 'pronto'
-      ? `Preenchendo a prévia de ${item.corretora}.`
+      ? `${cartao.robo === 'zurich' ? 'Conferindo os documentos' : 'Preenchendo a prévia'} de ${item.corretora}.`
       : `Trabalhando no pedido de ${item.corretora}.`;
   }
   if (situacao === 'na_fila') {

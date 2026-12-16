@@ -15,6 +15,7 @@ import type {
 } from './api';
 
 export const NOME: Record<NomeRobo, string> = {
+  zurich: 'Zurich',
   excelsior: 'Excelsior',
   suhai: 'Suhai',
   bradesco_cadastro: 'Bradesco',
@@ -25,6 +26,7 @@ export const NOME: Record<NomeRobo, string> = {
 };
 
 export const FUNCAO: Record<NomeRobo, string> = {
+  zurich: 'Confere dados e documentos para cadastro na Zurich, sem envio ao portal.',
   excelsior: 'Preenche a ficha e anexa documentos das corretoras no portal da Excelsior.',
   suhai: 'Preenche o formulário de cadastro no site da Suhai.',
   bradesco_cadastro: 'Preenche a ficha cadastral e anexa documentos no portal do Bradesco.',
@@ -35,6 +37,12 @@ export const FUNCAO: Record<NomeRobo, string> = {
 };
 
 export const PASSOS_ROBO: Record<NomeRobo, readonly string[]> = {
+  zurich: [
+    'Pega os pedidos selecionados em Pronto para disparar.',
+    'Confere os documentos, os dados bancários e a inscrição municipal.',
+    'Prepara a prévia documental e indica os campos que precisam de correção.',
+    'O envio ao portal aguarda a homologação com uma corretora autorizada.',
+  ],
   excelsior: [
     'Pega os pedidos marcados em Pronto para disparar.',
     'Abre o site da Excelsior e preenche dados da corretora e dos sócios.',
@@ -109,6 +117,7 @@ const MOTIVO_FILA: Record<string, string> = {
   status_invalido: 'o pedido saiu de pronto para envio',
   robo_indisponivel: 'não há robô para esta seguradora',
   robo_pausado: 'o disparo deste robô está pausado',
+  robo_parado: 'o serviço deste robô está desligado',
   ja_na_fila: 'já estava na fila',
   previa_pronta: 'a prévia já está pronta',
   par_nao_encontrado: 'o pedido mudou de etapa ou não está mais disponível',

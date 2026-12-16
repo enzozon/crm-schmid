@@ -413,7 +413,12 @@ class RoboDisparado(BaseModel):
 
 class RoboRecusado(BaseModel):
     detail: Literal[
-        "robo_indisponivel", "status_invalido", "sem_aceite", "ja_na_fila", "robo_pausado"
+        "robo_indisponivel",
+        "status_invalido",
+        "sem_aceite",
+        "ja_na_fila",
+        "robo_pausado",
+        "robo_parado",
     ]
 
 
@@ -428,6 +433,7 @@ CodigoRecusaEnvio = Literal[
     "execucao_em_andamento",
     "transicao_invalida",
     "robo_pausado",
+    "homologacao_zurich_pendente",
 ]
 
 
@@ -522,6 +528,10 @@ class Reconciliar(BaseModel):
     para: Literal["enviado", "pronto_para_envio"]
     observacao: str = Field(min_length=5, max_length=2000, pattern=r"^[^\u0000]*\S[^\u0000]*$")
     protocolo_seguradora: str | None = Field(default=None, max_length=100, pattern=r"^[^\u0000]*$")
+
+
+class AtivacaoRecusada(BaseModel):
+    detail: Literal["homologacao_zurich_pendente"]
 
 
 class AlterarRobo(BaseModel):

@@ -152,7 +152,7 @@ export function CartaoRobo({
                   className={classeBotaoEtapa(etapa, total)}
                 >
                   <span className="stage-num">{total}</span>
-                  <span className="stage-lbl">{ROTULO_ETAPA[etapa]}</span>
+                  <span className="stage-lbl">{cartao.robo === 'zurich' && etapa === 'previa' ? 'Prévia documental' : ROTULO_ETAPA[etapa]}</span>
                   <span className="stage-hint">Ver pedidos</span>
                 </LinkPipeline>
               );

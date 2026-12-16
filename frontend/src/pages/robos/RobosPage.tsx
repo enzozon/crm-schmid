@@ -107,8 +107,7 @@ function RobosConteudo() {
             <div>
               <h1 className="page-title">Robôs de cadastro</h1>
               <p className="robo-sub">
-                Os robôs preenchem o site da seguradora e param na prévia. Nada é enviado sem você
-                aprovar.
+                Os robôs preparam os cadastros e param na prévia. A Zurich faz a conferência documental e aguarda homologação do envio.
               </p>
             </div>
             <AlternadorVisao />

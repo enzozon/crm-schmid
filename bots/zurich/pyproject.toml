@@ -1,0 +1,28 @@
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+[project]
+name = "bot-zurich"
+version = "0.1.0"
+description = "Executor Zurich para CRM Schmid"
+requires-python = ">=3.12,<3.13"
+dependencies = ["pydantic>=2.10,<3", "sqlalchemy>=2.0,<3", "playwright>=1.49,<2", "pypdf>=5,<8", "pillow>=11,<14"]
+[project.optional-dependencies]
+postgres = ["psycopg[binary]>=3.2,<4"]
+ia = ["anthropic>=0.40"]
+dev = ["pytest>=8,<10", "ruff>=0.9", "mypy>=1.14", "build>=1.2"]
+[tool.hatch.build.targets.wheel]
+packages = ["src/bot_zurich"]
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+markers = ["browser: Chromium local", "postgres: PostgreSQL de teste"]
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+[tool.mypy]
+python_version = "3.12"
+strict = true
+

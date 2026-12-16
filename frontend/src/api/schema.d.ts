@@ -3078,6 +3078,14 @@ export interface components {
              */
             id: string;
         };
+        /** AtivacaoRecusada */
+        AtivacaoRecusada: {
+            /**
+             * Detail
+             * @constant
+             */
+            detail: "homologacao_zurich_pendente";
+        };
         /** Atividade */
         Atividade: {
             /**
@@ -3329,7 +3337,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich";
             /**
              * Estado
              * @enum {string}
@@ -4582,7 +4590,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich";
             /**
              * Tipo
              * @enum {string}
@@ -4839,7 +4847,7 @@ export interface components {
              * Detail
              * @enum {string}
              */
-            detail: "hash_divergente" | "previa_expirada" | "envio_real_desligado" | "canario_falhou" | "sem_aceite_seguradora" | "execucao_em_andamento" | "transicao_invalida" | "robo_pausado";
+            detail: "hash_divergente" | "previa_expirada" | "envio_real_desligado" | "canario_falhou" | "sem_aceite_seguradora" | "execucao_em_andamento" | "transicao_invalida" | "robo_pausado" | "homologacao_zurich_pendente";
         };
         /**
          * EnvioRobo
@@ -4937,7 +4945,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich";
             /**
              * Tipo
              * @enum {string}
@@ -6305,7 +6313,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich";
             /**
              * Tipo
              * @enum {string}
@@ -7405,7 +7413,7 @@ export interface components {
              * Detail
              * @enum {string}
              */
-            detail: "robo_indisponivel" | "status_invalido" | "sem_aceite" | "ja_na_fila" | "robo_pausado";
+            detail: "robo_indisponivel" | "status_invalido" | "sem_aceite" | "ja_na_fila" | "robo_pausado" | "robo_parado";
         };
         /** Rodada */
         Rodada: {
@@ -7418,7 +7426,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich";
             /**
              * Iniciada Em
              * Format: date-time
@@ -11775,7 +11783,7 @@ export interface operations {
     erros_robos_erros_get: {
         parameters: {
             query?: {
-                robo?: ("excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro") | null;
+                robo?: ("excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich") | null;
                 tipo?: ("tecnico" | "dado" | "bloqueio") | null;
                 todos?: boolean;
                 dias?: number;
@@ -14086,6 +14094,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AtivacaoRecusada"];
+                };
             };
             /** @description Validation Error */
             422: {

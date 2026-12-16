@@ -239,6 +239,10 @@ anterior; ele reaproveita o release, se ainda existir, e pula a migração com a
 está numa revisão que esse release não conhece. Se mudar algo em `deploy/local`, rode o
 `instalar.sh` de novo e depois `systemctl --user restart crm-caddy crm-api`.
 
+**Primeiro deploy com o pacote Zurich (spec 036):** rode o `instalar.sh` **antes** do
+`atualizar.sh`. A cópia antiga do `atualizar.sh` não leva `bots/zurich` para o release e o
+`uv sync --locked` falha (a versão no ar não é afetada).
+
 ## 8. Backup e restauração
 
 - O `crm-backup.timer` roda o `backup.sh` todo dia às 12:30. Se o notebook estiver desligado
@@ -374,3 +378,11 @@ Para trocar a produção por um backup, siga esta ordem:
   ```
   Desligar: `systemctl --user stop crm-robo-bradesco-cadastro.service`. Log (só ids, situação, motivo e tempos): `journalctl --user -u crm-robo-bradesco-cadastro`.
 - Rodada única, para testar: `uv run python -m app.robos.bradesco_cadastro --uma-vez`.
+
+## 14. Robô Zurich (spec 036) — só preparação documental, desabilitado por padrão
+
+- Processo próprio (`app.robos.zurich`). O preparo não usa navegador; o canário diário abre só a página pública da Zurich, com `APP_ENV=production`, sem preencher nada. Confere pedido e documentos com a IA e gera prévia documental ou pendências. O envio à Zurich é impossível até a homologação: trava no banco, na API e na tela.
+- O `instalar.sh` **não** instala nem habilita `crm-robo-zurich.service`. Com o serviço parado, o disparo é recusado (`robo_parado`).
+- Segredos em `~/.config/secrets/crm-robo.env` (o mesmo dos outros robôs): `MIGRATION_DATABASE_URL` e `ANTHROPIC_API_KEY`.
+- Antes de ligar: em Cadastros → Configuração → Zurich, preencha `zurich.dados` com `solicitante_nome`, `solicitante_telefone` e `produto`. Só dados da assessoria; dado de corretora ali é ignorado.
+- Rodada única: `uv run python -m app.robos.zurich --uma-vez --habilitar-ia`.

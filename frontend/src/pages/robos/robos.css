@@ -756,11 +756,11 @@
   --cor-robo: #0f8a7e;
 }
 
-/* Próximas seguradoras: cores prontas, distintas das atuais. */
 .robo-cor-zurich {
   --cor-robo: #1b3a8c;
 }
 
+/* Próxima seguradora: cor pronta, distinta das atuais. */
 .robo-cor-youse {
   --cor-robo: #7e3fd0;
 }

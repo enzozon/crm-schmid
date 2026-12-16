@@ -8,19 +8,23 @@ export interface PedidoDoRobo extends ItemFila {
   robo: NomeRobo;
 }
 
-function AbrirPedido({ item }: { item: ItemFila }) {
+function AbrirPedido({ item }: { item: PedidoDoRobo }) {
   const previa = item.etapa === 'previa';
   return (
     <Link
       to={`/cadastros/pedidos/${item.pedido_id}`}
       className={previa ? 'btn btn-primary' : 'order-abrir'}
     >
-      {previa ? 'Abrir o pedido para aprovar' : 'Abrir pedido'}
+      {!previa
+        ? 'Abrir pedido'
+        : item.robo === 'zurich'
+          ? 'Conferir prévia documental'
+          : 'Abrir o pedido para aprovar'}
     </Link>
   );
 }
 
-function FaltaDado({ item, links }: { item: ItemFila; links: LinksPedido }) {
+function FaltaDado({ item, links }: { item: PedidoDoRobo; links: LinksPedido }) {
   const [confirmando, setConfirmando] = useState(false);
   // Função estável: o foco vai para a confirmação só quando ela aparece.
   const focar = useCallback((el: HTMLDivElement | null) => el?.focus(), []);
@@ -115,7 +119,11 @@ function FaltaDado({ item, links }: { item: ItemFila; links: LinksPedido }) {
 function textoPronto(item: PedidoDoRobo, catalogo: Catalogo): string {
   const correndo = item.situacao === 'rodando' || item.situacao === 'na_fila';
   if (correndo && item.preparo_situacao === 'previa_pronta') return 'Envio aprovado em andamento';
-  if (item.situacao === 'rodando') return 'Preenchendo o site da seguradora agora.';
+  if (item.situacao === 'rodando') {
+    return item.robo === 'zurich'
+      ? 'Conferindo os documentos agora.'
+      : 'Preenchendo o site da seguradora agora.';
+  }
   if (item.situacao === 'na_fila') return 'Na fila do robô para preencher a prévia.';
   const falha = falhaPreparo(item, item.robo, catalogo);
   return falha

@@ -193,7 +193,9 @@ function PipelineConteudo() {
                     <div className="pipe-topo">
                       <div>
                         <h2 id={idTitulo(chave)} className="pipe-titulo">
-                          {ROTULO_ETAPA[chave]}
+                          {robo === 'zurich' && chave === 'previa'
+                            ? 'Prévia documental'
+                            : ROTULO_ETAPA[chave]}
                         </h2>
                         <p className="pipe-dica">{DICA_ETAPA[chave]}</p>
                       </div>

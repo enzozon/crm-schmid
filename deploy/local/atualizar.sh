@@ -23,6 +23,9 @@ prepara_release() {
   local extras=()
   # commits antigos (rollback) não têm docs/api
   git --git-dir="$REPO" cat-file -e "$sha:docs/api" 2>/dev/null && extras+=(docs/api)
+  # Dependência Python local: precisa acompanhar backend inclusive com o serviço parado.
+  # Commits anteriores à integração Zurich continuam válidos para rollback.
+  git --git-dir="$REPO" cat-file -e "$sha:bots/zurich" 2>/dev/null && extras+=(bots/zurich)
   git --git-dir="$REPO" archive "$sha" backend frontend "${extras[@]}" | tar -x -C "$dir"
   (cd "$dir/backend" && uv sync --locked --no-dev --quiet)
   (cd "$dir/frontend" && pnpm install --frozen-lockfile --silent && VITE_API_URL=/api pnpm build)
