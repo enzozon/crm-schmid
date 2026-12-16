@@ -132,6 +132,33 @@ describe('SociosDialog (spec 026)', () => {
     expect(alerta).not.toHaveTextContent('00145678903');
   });
 
+  it('422 de validação com índice mostra a mensagem no campo e foca nele', async () => {
+    mockApi(new Response(JSON.stringify({
+      detail: [{ loc: ['body', 'socios', 0, 'cpf'], type: 'string_too_short' }],
+    }), { status: 422 }));
+    render(<SociosDialog pedido={PEDIDO} onClose={vi.fn()} onRecarregar={vi.fn()} onUnauthorized={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Ver sócios e registrar leitura' }));
+    const cpf = await screen.findByDisplayValue('00145678903');
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+    expect(await screen.findByText(/CPF precisa ter 11 dígitos válidos/)).toBeInTheDocument();
+    await waitFor(() => expect(cpf).toHaveFocus());
+    expect(cpf).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('422 de regra do conjunto (SUSEP e soma das cotas) aparece no campo certo', async () => {
+    mockApi(new Response(JSON.stringify({ detail: { campo: 'socios.quota' } }), { status: 422 }));
+    render(<SociosDialog pedido={PEDIDO} onClose={vi.fn()} onRecarregar={vi.fn()} onUnauthorized={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Ver sócios e registrar leitura' }));
+    await screen.findByDisplayValue('00145678903');
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+    expect(
+      await screen.findByText('A soma das cotas precisa ser igual ao capital social'),
+    ).toBeInTheDocument();
+    const capital = screen.getByLabelText('Capital social (R$)');
+    await waitFor(() => expect(capital).toHaveFocus());
+    expect(capital).toHaveAccessibleDescription('A soma das cotas precisa ser igual ao capital social');
+  });
+
   it('lê valores em reais no formato brasileiro e recusa o que não é número', async () => {
     expect(valorBR('50.000,00')).toBe(50000);
     expect(valorBR('R$ 1.234,5')).toBe(1234.5);

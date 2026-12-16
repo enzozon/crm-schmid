@@ -65,6 +65,44 @@ function rotulo(campo: string): string | undefined {
   return ROTULOS[campo];
 }
 
+const MSG_SOCIO: Record<string, string> = {
+  cpf: 'CPF precisa ter 11 dígitos válidos e não pode repetir outro sócio',
+  nascimento: 'Data de nascimento inválida',
+  rg_emissao: 'A emissão do RG precisa ser depois do nascimento e não pode ser futura',
+  quota: 'A quota precisa ser maior que zero (só o responsável técnico pode ter zero)',
+  celular: 'O celular precisa ter de 10 a 13 dígitos',
+  telefone_fixo: 'O telefone fixo precisa ter de 10 a 13 dígitos',
+  cep: 'CEP precisa ter 8 dígitos',
+  susep: 'Informe a SUSEP deste sócio',
+};
+
+/** Onde mostrar o erro do 422: id do campo (sufixo) e mensagem em português. Só o nome do campo
+ * chega da API, nunca o valor. */
+function localizar(campo: string, id: (i: number, c: string) => string, p: string) {
+  const m = /^socios\.(\d+)\.(\w+)$/.exec(campo);
+  if (m?.[1] && m[2]) {
+    return { alvo: id(Number(m[1]), m[2]), msg: MSG_SOCIO[m[2]] ?? 'Revise este campo' };
+  }
+  const fixos: Record<string, { alvo: string; msg: string }> = {
+    socios: { alvo: id(0, 'tipo'), msg: 'Ao menos um sócio precisa ter SUSEP' },
+    'socios.responsavel': { alvo: id(0, 'responsavel'), msg: 'Marque exatamente um sócio como responsável' },
+    'socios.quota': {
+      alvo: `${p}-capital`,
+      msg: 'A soma das cotas precisa ser igual ao capital social',
+    },
+    retem_inss_seguradora: { alvo: `${p}-seg`, msg: 'Informe a seguradora que retém o INSS' },
+    retem_inss_cnpj: { alvo: `${p}-cnpj-inss`, msg: 'CNPJ da seguradora inválido' },
+    outras_corretoras_cnpj: {
+      alvo: `${p}-outras`,
+      msg: 'Informe de 1 a 3 CNPJs válidos, diferentes entre si e do desta corretora',
+    },
+    data_fundacao: { alvo: `${p}-fundacao`, msg: 'Data de fundação inválida' },
+    capital_social: { alvo: `${p}-capital`, msg: 'Capital social inválido' },
+    nome_fantasia: { alvo: `${p}-fantasia`, msg: 'Nome fantasia inválido' },
+  };
+  return fixos[campo] ?? null;
+}
+
 function linhaDe(s: Socio): Linha {
   const linha = { id: s.id, tipo: s.tipo, responsavel: s.responsavel } as Linha;
   for (const c of Object.keys(CAMPOS) as Campo[]) linha[c] = String(s[c] ?? '');
@@ -118,8 +156,20 @@ export function SociosDialog({
   const [fantasia, setFantasia] = useState(pedido.nome_fantasia ?? '');
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
+  const [errosCampo, setErrosCampo] = useState<Record<string, string>>({});
   const formId = useId();
   const prefixo = useId();
+
+  const id = (i: number, campo: string) => `${prefixo}-${i}-${campo}`;
+  const falha = (alvo: string) =>
+    errosCampo[alvo] ? (
+      <p id={`${alvo}-erro`} className="field-error">
+        {IconAlert}
+        <span>{errosCampo[alvo]}</span>
+      </p>
+    ) : null;
+  const invalido = (alvo: string) => (errosCampo[alvo] ? 'true' : undefined);
+  const descricaoErro = (alvo: string) => (errosCampo[alvo] ? `${alvo}-erro` : undefined);
 
   const falhar = (error: unknown, acao: string) => {
     if (error instanceof ApiError && error.status === 401) {
@@ -132,6 +182,12 @@ export function SociosDialog({
     }
     const campo = error instanceof ApiError && error.status === 422 ? error.campo : undefined;
     const nome = campo ? rotulo(campo) : undefined;
+    const lugar = campo ? localizar(campo, id, prefixo) : null;
+    if (lugar) {
+      setErrosCampo({ [lugar.alvo]: lugar.msg });
+      // Espera o formulário repintar com o erro antes de focar.
+      setTimeout(() => document.getElementById(lugar.alvo)?.focus(), 0);
+    }
     setErro(mensagemErro(error, acao, campo && nome ? { [campo]: nome } : {}));
   };
 
@@ -200,6 +256,7 @@ export function SociosDialog({
     };
     setOcupado(true);
     setErro(null);
+    setErrosCampo({});
     try {
       await editarComplemento(pedido.id, dados);
       onRecarregar();
@@ -210,8 +267,6 @@ export function SociosDialog({
       setOcupado(false);
     }
   };
-
-  const id = (i: number, campo: string) => `${prefixo}-${i}-${campo}`;
 
   return (
     <ModalDialog
@@ -269,12 +324,15 @@ export function SociosDialog({
                     className="input"
                     value={l.tipo}
                     onChange={(e) => mudar(i, { tipo: e.target.value as Tipo })}
+                    aria-invalid={invalido(id(i, 'tipo'))}
+                    aria-describedby={errosCampo[id(i, 'tipo')] ? `${id(i, 'tipo')}-erro` : undefined}
                     disabled={ocupado}
                   >
                     {(Object.keys(TIPO_SOCIO) as Tipo[]).map((t) => (
                       <option key={t} value={t}>{TIPO_SOCIO[t]}</option>
                     ))}
                   </select>
+                  {falha(id(i, 'tipo'))}
                 </div>
                 {(Object.keys(CAMPOS) as Campo[])
                   .filter((c) => c !== 'susep' || l.tipo !== 'sem_susep')
@@ -291,8 +349,11 @@ export function SociosDialog({
                         autoComplete="off"
                         value={l[c]}
                         onChange={(e) => mudar(i, { [c]: e.target.value })}
+                        aria-invalid={invalido(id(i, c))}
+                        aria-describedby={errosCampo[id(i, c)] ? `${id(i, c)}-erro` : undefined}
                         disabled={ocupado}
                       />
+                      {falha(id(i, c))}
                     </div>
                   ))}
               </div>
@@ -300,7 +361,10 @@ export function SociosDialog({
                 <label className="cadastro-checkbox-label">
                   <input
                     type="radio"
+                    id={id(i, 'responsavel')}
                     name={`${prefixo}-responsavel`}
+                    aria-invalid={invalido(id(i, 'responsavel'))}
+                    aria-describedby={descricaoErro(id(i, 'responsavel'))}
                     checked={l.responsavel}
                     onChange={() =>
                       setLinhas((atual) => atual && atual.map((x, j) => ({ ...x, responsavel: j === i })))
@@ -309,6 +373,7 @@ export function SociosDialog({
                   />
                   <span>Responsável pela corretora</span>
                 </label>
+                {falha(id(i, 'responsavel'))}
                 {linhas.length > 1 ? (
                   <button
                     type="button"
@@ -347,11 +412,13 @@ export function SociosDialog({
               <>
                 <div className="field">
                   <label htmlFor={`${prefixo}-seg`} className="field-label">Seguradora que retém</label>
-                  <input id={`${prefixo}-seg`} className="input" value={seguradora} onChange={(e) => setSeguradora(e.target.value)} disabled={ocupado} />
+                  <input id={`${prefixo}-seg`} className="input" value={seguradora} onChange={(e) => setSeguradora(e.target.value)} aria-invalid={invalido(`${prefixo}-seg`)} aria-describedby={descricaoErro(`${prefixo}-seg`)} disabled={ocupado} />
+                  {falha(`${prefixo}-seg`)}
                 </div>
                 <div className="field">
                   <label htmlFor={`${prefixo}-cnpj-inss`} className="field-label">CNPJ da seguradora</label>
-                  <input id={`${prefixo}-cnpj-inss`} className="input mono" value={cnpjInss} onChange={(e) => setCnpjInss(e.target.value)} disabled={ocupado} />
+                  <input id={`${prefixo}-cnpj-inss`} className="input mono" value={cnpjInss} onChange={(e) => setCnpjInss(e.target.value)} aria-invalid={invalido(`${prefixo}-cnpj-inss`)} aria-describedby={descricaoErro(`${prefixo}-cnpj-inss`)} disabled={ocupado} />
+                  {falha(`${prefixo}-cnpj-inss`)}
                 </div>
               </>
             ) : null}
@@ -366,7 +433,8 @@ export function SociosDialog({
             {outra === 'sim' ? (
               <div className="field">
                 <label htmlFor={`${prefixo}-outras`} className="field-label">CNPJs (até 3, separados por vírgula)</label>
-                <input id={`${prefixo}-outras`} className="input mono" value={outras} onChange={(e) => setOutras(e.target.value)} disabled={ocupado} />
+                <input id={`${prefixo}-outras`} className="input mono" value={outras} onChange={(e) => setOutras(e.target.value)} aria-invalid={invalido(`${prefixo}-outras`)} aria-describedby={descricaoErro(`${prefixo}-outras`)} disabled={ocupado} />
+                  {falha(`${prefixo}-outras`)}
               </div>
             ) : null}
           </div>
@@ -375,15 +443,18 @@ export function SociosDialog({
           <div className="form-grid-3">
             <div className="field">
               <label htmlFor={`${prefixo}-fundacao`} className="field-label">Data de fundação</label>
-              <input id={`${prefixo}-fundacao`} type="date" className="input" value={fundacao} onChange={(e) => setFundacao(e.target.value)} disabled={ocupado} />
+              <input id={`${prefixo}-fundacao`} type="date" className="input" value={fundacao} onChange={(e) => setFundacao(e.target.value)} aria-invalid={invalido(`${prefixo}-fundacao`)} aria-describedby={descricaoErro(`${prefixo}-fundacao`)} disabled={ocupado} />
+              {falha(`${prefixo}-fundacao`)}
             </div>
             <div className="field">
               <label htmlFor={`${prefixo}-capital`} className="field-label">Capital social (R$)</label>
-              <input id={`${prefixo}-capital`} className="input" inputMode="decimal" value={capital} onChange={(e) => setCapital(e.target.value)} disabled={ocupado} />
+              <input id={`${prefixo}-capital`} className="input" inputMode="decimal" value={capital} onChange={(e) => setCapital(e.target.value)} aria-invalid={invalido(`${prefixo}-capital`)} aria-describedby={descricaoErro(`${prefixo}-capital`)} disabled={ocupado} />
+              {falha(`${prefixo}-capital`)}
             </div>
             <div className="field">
               <label htmlFor={`${prefixo}-fantasia`} className="field-label">Nome fantasia</label>
-              <input id={`${prefixo}-fantasia`} className="input" value={fantasia} onChange={(e) => setFantasia(e.target.value)} disabled={ocupado} />
+              <input id={`${prefixo}-fantasia`} className="input" value={fantasia} onChange={(e) => setFantasia(e.target.value)} aria-invalid={invalido(`${prefixo}-fantasia`)} aria-describedby={descricaoErro(`${prefixo}-fantasia`)} disabled={ocupado} />
+              {falha(`${prefixo}-fantasia`)}
             </div>
           </div>
         </form>
