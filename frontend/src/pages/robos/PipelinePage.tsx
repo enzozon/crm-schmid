@@ -3,7 +3,6 @@ import {
   useId,
   useRef,
   useState,
-  useSyncExternalStore,
   type KeyboardEvent,
 } from 'react';
 import { podeGerirCarteira } from '../../api/types';
@@ -17,7 +16,7 @@ import { CartaoPedido, type PedidoDoRobo } from './CartaoPedido';
 import { AvisoSemAtualizacao } from './Chips';
 import { AvisoFalhaParcial } from './NavegacaoRobos';
 import { AcessoRestrito } from './RobosPage';
-import { caminhoPipeline, contar, NOME, ROTULO_CURTO, ROTULO_ETAPA } from './robosUtils';
+import { caminhoPipeline, contar, NOME, ROTULO_CURTO, ROTULO_ETAPA, useMidia } from './robosUtils';
 import { useLinksPedido } from './useLinksPedido';
 import { useTelaRobos } from './useTelaRobos';
 import './robos.css';
@@ -42,24 +41,10 @@ export function lerParametrosPipeline(search: string): {
 }
 
 const TELA_ESTREITA = '(max-width: 720px)';
-const temMatchMedia = () => typeof window.matchMedia === 'function';
-
-function useTelaEstreita(): boolean {
-  return useSyncExternalStore(
-    (avisar) => {
-      if (!temMatchMedia()) return () => undefined;
-      const consulta = window.matchMedia(TELA_ESTREITA);
-      consulta.addEventListener('change', avisar);
-      return () => consulta.removeEventListener('change', avisar);
-    },
-    () => temMatchMedia() && window.matchMedia(TELA_ESTREITA).matches,
-  );
-}
-
 function PipelineConteudo() {
   const { location, navigate } = useRouter();
   const { robo, etapa } = lerParametrosPipeline(location.search);
-  const estreita = useTelaEstreita();
+  const estreita = useMidia(TELA_ESTREITA);
   const baseId = useId();
   const idAba = (chave: EtapaPedido) => `${baseId}-aba-${chave}`;
   const idTitulo = (chave: EtapaPedido) => `${baseId}-titulo-${chave}`;

@@ -7,6 +7,7 @@ import { ROTINAS, SEGURADORAS, type Cartao, type LeituraRobo, type NomeRobo } fr
 import { CartaoRobo } from './CartaoRobo';
 import { AvisoSemAtualizacao, ChipSituacao, SeloEstado } from './Chips';
 import { situacaoDe } from './disparo';
+import { AlternadorVisao } from './NavegacaoRobos';
 import { PrecisaDeVoce } from './PrecisaDeVoce';
 import {
   formatarVersaoRobo,
@@ -110,6 +111,7 @@ function RobosConteudo() {
                 aprovar.
               </p>
             </div>
+            <AlternadorVisao />
           </div>
 
           {visao && semAtualizacao ? (

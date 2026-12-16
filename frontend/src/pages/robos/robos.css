@@ -1066,7 +1066,419 @@ dialog.crm-dialog.crm-dialog-drawer {
   }
 }
 
-/* 6. Página de detalhe do robô (/robos/:robo) */
+/* 6. Alternador Painel | Estúdio 3D */
+.visao-robos {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-hairline);
+}
+
+.visao-robos a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: var(--radius-md);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.visao-robos a:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.visao-robos a[aria-current] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+/* 7. Estúdio 3D (/robos/estudio, spec 037). Sem 3D ou em tela estreita, a lista vira grade. */
+.robos-conteudo.est {
+  gap: 14px;
+}
+
+.est-esqueleto {
+  height: 520px;
+}
+
+.est-cena {
+  display: none;
+}
+
+.est-com-3d .est-cena {
+  display: block;
+  position: relative;
+  height: 200px;
+  margin-bottom: 14px;
+  border-radius: 14px;
+  overflow: hidden;
+  background: radial-gradient(
+    120% 90% at 50% 18%,
+    var(--est-luz),
+    var(--est-fundo) 72%
+  );
+}
+
+.robos-tela {
+  --est-luz: #3a4453;
+  --est-fundo: #1a1f27;
+}
+
+[data-theme='light'] .robos-tela {
+  --est-luz: #ffffff;
+  --est-fundo: #d9dbd6;
+}
+
+.est-cena canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  touch-action: pan-y;
+  opacity: 0;
+  transition: opacity 500ms var(--ease-out);
+}
+
+.est-cena-pronta canvas {
+  opacity: 1;
+}
+
+.est-grupo {
+  font-size: 17px;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+}
+
+.est-lista + .est-grupo {
+  margin-top: 22px;
+}
+
+.robos-tela .est-lista {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.est-robo {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 12px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.est-robo-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 8px;
+  flex-wrap: wrap;
+}
+
+.est-robo-nome {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+  text-align: left;
+}
+
+.est-robo-nome::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--cor-robo, var(--s-base));
+}
+
+/* A etiqueta inteira abre a ficha; as etapas ficam por cima. */
+.est-robo-nome::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.est-robo:hover {
+  border-color: var(--border-strong);
+}
+
+.est-agora {
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.est-etapas {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  gap: 3px;
+  margin-top: 4px;
+}
+
+.est-etapas a {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  border-radius: var(--radius-md);
+  border-top: 3px solid var(--cor-etapa);
+  background: color-mix(in srgb, var(--cor-etapa) 10%, transparent);
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  transition: background-color 140ms var(--ease-out);
+}
+
+.est-etapas a:hover {
+  background: color-mix(in srgb, var(--cor-etapa) 26%, transparent);
+}
+
+.est-etapas strong {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.est-totais {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-radius: 14px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+
+.est-totais a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 60px;
+  padding: 8px 16px;
+  font-size: 13.5px;
+  line-height: 1.25;
+  color: var(--text-secondary);
+  box-shadow: inset 0 3px 0 var(--cor-etapa);
+  transition: background-color 140ms var(--ease-out);
+}
+
+.est-totais a:hover {
+  background: color-mix(in srgb, var(--cor-etapa) 14%, transparent);
+  color: var(--text-primary);
+}
+
+.est-totais a:focus-visible {
+  outline-offset: -3px;
+}
+
+.est-totais strong {
+  font-size: 26px;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+/* Tela larga com 3D: a lista pousa sobre o desenho, cada item junto do seu robô. */
+@container (min-width: 560px) {
+  .est-com-3d .est-cena {
+    height: 320px;
+  }
+
+  .est-totais {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 1070px) {
+  .est-com-3d {
+    position: relative;
+    height: clamp(590px, calc(100dvh - var(--topbar-h) - var(--statusbar-h) - 204px), 780px);
+    border-radius: 16px;
+    border: 1px solid var(--border-hairline);
+    overflow: clip;
+  }
+
+  .est-com-3d .est-cena {
+    position: absolute;
+    inset: 0;
+    height: auto;
+    margin: 0;
+    border-radius: 0;
+  }
+
+  .est-com-3d .est-grupo {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .est-com-3d .est-robo {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 23%;
+    padding: 8px 10px 10px;
+    transform: translate(var(--x, 12%), var(--y, 62%)) translateX(-50%);
+    background: color-mix(in srgb, var(--bg-surface) 88%, transparent);
+    box-shadow: var(--shadow-md);
+  }
+
+  .est-com-3d .est-rotinas .est-robo {
+    width: 23%;
+    gap: 0;
+    padding: 2px 10px 8px;
+    transform: translate(var(--x, 12%), var(--y, 10%)) translate(-50%, -100%);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .est-com-3d .est-rotinas .est-robo-nome {
+    font-size: 14px;
+  }
+
+  /* A ficha aberta traz tudo do robô; as etiquetas voltam ao fechar. */
+  .est-com-3d.est-com-ficha .est-robo {
+    visibility: hidden;
+  }
+
+  .est-com-3d .est-agora {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+}
+
+/* Ficha do robô: painel ao lado no computador, folha de baixo no celular */
+.est-ficha {
+  position: fixed;
+  z-index: 40;
+  top: calc(var(--topbar-h) + 12px);
+  right: 16px;
+  bottom: calc(var(--statusbar-h) + 12px);
+  width: min(440px, calc(100vw - 32px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  border-radius: 18px;
+  border: 1px solid var(--border-subtle);
+  border-top: 4px solid var(--cor-robo, var(--s-base));
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-modal);
+  animation: est-entra 260ms var(--ease-out);
+}
+
+.robos-tela .est-ficha:focus {
+  outline: none;
+}
+
+@keyframes est-entra {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+
+.robos-tela .est-fechar {
+  position: sticky;
+  top: 12px;
+  z-index: 1;
+  display: flex;
+  margin: 12px 12px -56px auto;
+  background: var(--bg-elevated);
+}
+
+.est-ficha .robot-card {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.est-ficha .robot-top {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.est-ficha .robot-name-wrap {
+  padding-right: 84px;
+}
+
+.est-ficha .robot-name {
+  font-size: 24px;
+  letter-spacing: -0.02em;
+}
+
+.est-rodadas {
+  padding: 4px 20px 22px;
+}
+
+.est-rodadas h3 {
+  font-size: 15px;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+.est-rodadas li {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.est-rodada-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+@media (max-width: 820px) {
+  .est-ficha {
+    top: auto;
+    left: 8px;
+    right: 8px;
+    bottom: calc(var(--statusbar-h) + 8px);
+    width: auto;
+    max-height: 56dvh;
+    animation-name: est-sobe;
+  }
+
+  .est-ficha .stages-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  @keyframes est-sobe {
+    from {
+      opacity: 0;
+      transform: translateY(24px);
+    }
+  }
+}
+
+/* 8. Página de detalhe do robô (/robos/:robo) */
 .robos-tela .robo-voltar {
   align-self: flex-start;
   min-height: 44px;

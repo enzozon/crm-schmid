@@ -8,11 +8,13 @@ export function LinkPipeline({
   robo,
   etapa,
   className,
+  rotulo,
   children,
 }: {
   robo: NomeRobo | 'todos';
   etapa: EtapaPedido;
   className?: string;
+  rotulo?: string;
   children: ReactNode;
 }) {
   const { location } = useRouter();
@@ -21,9 +23,26 @@ export function LinkPipeline({
       to={caminhoPipeline(robo, etapa)}
       state={{ from: location.pathname }}
       className={className}
+      aria-label={rotulo}
     >
       {children}
     </Link>
+  );
+}
+
+/** Troca entre as duas visões da mesma leitura. */
+export function AlternadorVisao() {
+  const { location } = useRouter();
+  const noEstudio = location.pathname.startsWith('/robos/estudio');
+  return (
+    <nav className="visao-robos" aria-label="Visão dos robôs">
+      <Link to="/robos" aria-current={noEstudio ? undefined : 'page'}>
+        Painel
+      </Link>
+      <Link to="/robos/estudio" aria-current={noEstudio ? 'page' : undefined}>
+        Estúdio 3D
+      </Link>
+    </nav>
   );
 }
 

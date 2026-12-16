@@ -34,7 +34,8 @@ export interface CartaoRoboProps {
   envio?: Envio;
   catalogo?: Catalogo;
   gestor?: boolean;
-  modo?: 'lista' | 'detalhe';
+  modo?: 'lista' | 'detalhe' | 'ficha';
+  idTitulo?: string;
   acoesExtras?: ReactNode;
 }
 
@@ -77,6 +78,7 @@ export function CartaoRobo({
   catalogo = {},
   gestor = false,
   modo = 'lista',
+  idTitulo,
   acoesExtras,
 }: CartaoRoboProps) {
   const nome = NOME[cartao.robo];
@@ -104,6 +106,10 @@ export function CartaoRobo({
             <h1 id="robo-titulo" className="page-title">
               {nome}
             </h1>
+          ) : modo === 'ficha' ? (
+            <h2 id={idTitulo} className="robot-name">
+              {nome}
+            </h2>
           ) : (
             <h3 className="robot-name">{nome}</h3>
           )}
@@ -214,14 +220,14 @@ export function CartaoRobo({
           <button
             type="button"
             className="btn btn-primary"
-            aria-label={modo === 'lista' ? `Disparar ${nome}` : undefined}
+            aria-label={modo !== 'detalhe' ? `Disparar ${nome}` : undefined}
             aria-describedby={impedimento ? idMotivo : undefined}
             disabled={Boolean(impedimento)}
             onClick={() => onDisparar(cartao.robo)}
           >
             Disparar
           </button>
-          {modo === 'lista' ? (
+          {modo !== 'detalhe' ? (
             <Link
               to={`/robos/${cartao.robo}`}
               className="btn btn-secondary"

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useRef, useSyncExternalStore, type RefObject } from 'react';
 import type {
   Cartao,
   Catalogo,
@@ -376,6 +376,20 @@ export function resolverMotivo(rodada: Rodada, motivos: Motivos, catalogo: Catal
     };
   }
   return null;
+}
+
+const temMatchMedia = () => typeof window.matchMedia === 'function';
+
+export function useMidia(consulta: string): boolean {
+  return useSyncExternalStore(
+    (avisar) => {
+      if (!temMatchMedia()) return () => undefined;
+      const lista = window.matchMedia(consulta);
+      lista.addEventListener('change', avisar);
+      return () => lista.removeEventListener('change', avisar);
+    },
+    () => temMatchMedia() && window.matchMedia(consulta).matches,
+  );
 }
 
 const SELETOR_FOCAVEL = [
