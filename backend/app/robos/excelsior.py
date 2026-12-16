@@ -57,7 +57,7 @@ from sqlalchemy.orm import Session
 
 from app.db import sqlalchemy_url
 from app.robos import historico
-from app.robos.campos import CampoComErro, descrever, diagnostico_campos
+from app.robos.campos import CampoComErro, descrever, diagnostico_campos, ler_campos
 from app.robos.diagnostico import Falha, diagnosticar_execucao, seletor_do_erro
 from app.robos.previa import (
     UrlRecusada,
@@ -239,6 +239,29 @@ def reivindicar(
     return Execucao(linha.id, linha.tenant_id, linha.par_id) if linha else None
 
 
+_LEASE_ATIVA = """
+    id = :id AND tenant_id = :tenant AND par_id = :par
+    AND trava_dono = :dono AND situacao = 'rodando' AND trava_ate > clock_timestamp()
+"""
+
+
+def _fotografar_parada(
+    seguradora: str, situacao: str, motivo: str | None, diagnostico: str | None
+) -> bytes | None:
+    robo = "bradesco_cadastro" if seguradora == "bradesco" else seguradora
+    sucesso = situacao == "previa_pronta"
+    info = historico.motivo_info(robo, motivo or situacao)
+    explicacao = (
+        info[1] if info else ("Etapa concluída." if sucesso else "A etapa foi interrompida.")
+    )
+    campos = ler_campos(json.loads(diagnostico)) if diagnostico else []
+    return historico.capturar_png(
+        lambda: historico.fotografar_rodada(
+            robo, "prévia", sucesso, historico.abriu_site(), explicacao, campos
+        )
+    )
+
+
 def concluir(
     engine: Engine,
     execucao: Execucao,
@@ -253,12 +276,24 @@ def concluir(
     *,
     diagnostico: str | None = None,
 ) -> bool:
-    """Grava o fim só se a lease ainda é deste worker; False = lease perdida (descarta).
-
-    prints ficam com a prévia ou com a revisão manual (o porquê da falha); nas outras, não.
-    """
+    """Grava o resultado e os prints enquanto a lease ainda pertence ao worker."""
     hash_previa = previa_sha256(dados_sha256, previa) if previa and dados_sha256 else None
-    com_prints = hash_previa is not None or situacao == "revisao_manual"
+    lease = {"id": execucao.id, "tenant": execucao.tenant_id, "par": execucao.par_id, "dono": dono}
+    png = None
+    if not prints:
+        with Session(engine) as s:
+            seguradora = s.scalar(
+                text(
+                    "SELECT p.seguradora FROM pedido_seguradoras p JOIN"
+                    f" (SELECT tenant_id, par_id FROM robo_execucoes WHERE {_LEASE_ATIVA}) e"
+                    " ON (p.tenant_id, p.id) = (e.tenant_id, e.par_id)"
+                ),
+                lease,
+            )
+        if seguradora is None:
+            return False
+        png = _fotografar_parada(seguradora, situacao, motivo, diagnostico)
+
     with Session(engine) as s, s.begin():
         linha = s.execute(
             text(
@@ -269,26 +304,29 @@ def concluir(
                 " diagnostico = coalesce(CAST(:diag AS jsonb), diagnostico),"
                 " expira_em = CASE WHEN CAST(:ph AS bytea) IS NULL THEN NULL"
                 f"   ELSE now() + interval '{VALIDADE_PREVIA}' END"
-                " WHERE id = :id AND tenant_id = :tenant AND par_id = :par"
-                " AND trava_dono = :dono AND situacao = 'rodando'"
-                " RETURNING 1"
+                f" WHERE {_LEASE_ATIVA} RETURNING 1"
             ),
             {
-                "id": execucao.id,
-                "tenant": execucao.tenant_id,
-                "par": execucao.par_id,
-                "dono": dono,
+                **lease,
                 "s": situacao,
                 "m": motivo,
                 "previa": json.dumps(previa) if hash_previa else None,
                 "dh": dados_sha256 if hash_previa else None,
                 "ph": hash_previa,
                 "cv": config_versao if hash_previa else None,
-                "pr": (prints or None) if com_prints else None,
+                "pr": prints or None,
                 "tempos": json.dumps(tempos) if tempos else None,
                 "diag": diagnostico,
             },
         ).first()
+        if linha is not None and png is not None and _salvar_png(execucao.id, 1, png):
+            # O UPDATE mantém a trava da linha até o commit; outro worker não grava aqui.
+            s.execute(
+                text("UPDATE robo_execucoes SET prints = ARRAY['parada'] WHERE id = :id"),
+                {"id": execucao.id},
+            )
+    if not prints:
+        historico.guardar_print_final(png if linha is not None else None, local=True)
     return linha is not None
 
 
@@ -913,8 +951,13 @@ def guardar_print(nome: str, png: bytes) -> None:
     execucao, prints = _EXECUCAO.get(), _PRINTS.get()
     if execucao is None or prints is None:
         return
-    destino = caminho_print(execucao, len(prints) + 1)
+    if _salvar_png(execucao, len(prints) + 1, png):
+        prints.append(nome)
+
+
+def _salvar_png(execucao: uuid.UUID, n: int, png: bytes) -> bool:
     try:
+        destino = caminho_print(execucao, n)
         destino.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         for nivel in (destino.parent.parent, destino.parent):
             nivel.chmod(0o700)
@@ -922,8 +965,8 @@ def guardar_print(nome: str, png: bytes) -> None:
         destino.write_bytes(png)
     except OSError as erro:
         log.warning("robô %s: print não salvo (%s)", execucao, type(erro).__name__)
-        return
-    prints.append(nome)
+        return False
+    return True
 
 
 def reiniciar_prints() -> None:
@@ -1167,10 +1210,6 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
         _FALHAS.reset(marca_falhas)
         _PRINTS.reset(marca_prints)
         _TEMPOS.reset(marca_tempos)
-    # sem prévia (None ou []) os prints só ficam na revisão manual, para o gestor ver o porquê
-    if not previa and situacao != "revisao_manual":
-        prints.clear()
-        shutil.rmtree(pasta_prints(execucao.id), ignore_errors=True)
     ok = concluir(
         engine,
         execucao,
@@ -1193,6 +1232,7 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
         situacao if ok else "lease_perdida",
         motivo if ok else None,
         campos_erro if ok else [],
+        par_id=execucao.par_id,
     )
     if not ok:
         log.warning("robô %s: lease perdida, resultado descartado", execucao.id)

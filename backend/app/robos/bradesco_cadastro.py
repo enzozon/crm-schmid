@@ -70,7 +70,6 @@ from app.robos.previa import (
     UrlRecusada,
     _do_dominio,
     limpar_prints,
-    pasta_prints,
     pode_requisitar,
     previa_sha256,
     rastreador,
@@ -1575,9 +1574,6 @@ def preparar_um(
         base._FALHAS.reset(marca_falhas)
         base._PRINTS.reset(marca_prints)
         base._TEMPOS.reset(marca_tempos)
-    if previa is None and situacao != "revisao_manual":
-        prints.clear()  # bloqueio (já cadastrado, em andamento): sem prints parciais
-        shutil.rmtree(pasta_prints(execucao.id), ignore_errors=True)
     ok = base.concluir(
         engine,
         execucao,
@@ -1600,6 +1596,7 @@ def preparar_um(
         situacao if ok else "lease_perdida",
         motivo if ok else None,
         campos_erro if ok else [],
+        par_id=execucao.par_id,
     )
     if not ok:
         log.warning("robô bradesco_cadastro %s: lease perdida, resultado descartado", execucao.id)

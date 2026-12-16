@@ -33,8 +33,8 @@ log = logging.getLogger(__name__)
 
 Resultado = Literal["ok", "parcial", "erro"]
 MAX_PRINTS = 5
-# (quando, PNG) do print final da execução em curso; registrar_execucao consome
-_PRINT_FINAL: ContextVar[tuple[datetime, bytes | None] | None] = ContextVar(
+# (quando, PNG, tentativa de imagem local); registrar_execucao consome.
+_PRINT_FINAL: ContextVar[tuple[datetime, bytes | None, bool] | None] = ContextVar(
     "print_final", default=None
 )
 
@@ -109,10 +109,19 @@ def capturar_png(capturar: Callable[[], bytes]) -> bytes | None:
         return None
 
 
+def abriu_site() -> bool:
+    final = _PRINT_FINAL.get()
+    return final is not None and not final[2]
+
+
+def guardar_print_final(png: bytes | None, *, local: bool = False) -> None:
+    _PRINT_FINAL.set((datetime.now(UTC), png, local))
+
+
 def fotografar_final(page: "Page") -> None:
     """Capture a página no ponto da parada, com campos e imagens cobertos."""
     png = capturar_png(lambda: page.screenshot(mask=[page.locator("input, textarea, select, img")]))
-    _PRINT_FINAL.set((datetime.now(UTC), png))
+    guardar_print_final(png)
 
 
 def _sem_dado_pessoal(texto: str) -> str:
@@ -190,6 +199,8 @@ def registrar_execucao(
     situacao: str,
     motivo: str | None = None,
     campos: Sequence[CampoComErro] = (),
+    *,
+    par_id: uuid.UUID | None = None,
 ) -> None:
     """Registra a página final ou gera uma imagem com a situação da rodada."""
     sucesso = situacao in ("previa_pronta", "enviado")
@@ -200,12 +211,32 @@ def registrar_execucao(
     )
     final = _PRINT_FINAL.get()
     _PRINT_FINAL.set(None)
-    abriu_site = final is not None and final[0] >= iniciada_em
-    png = final[1] if final and abriu_site else None
-    if png is None:
+    png = None
+    if final is not None and final[0] >= iniciada_em:
+        _, png, imagem_local_tentada = final
+        abriu_site = not imagem_local_tentada
+    else:
+        imagem_local_tentada = abriu_site = False
+    if png is None and not imagem_local_tentada:
         png = capturar_png(
             lambda: fotografar_rodada(robo, etapa, sucesso, abriu_site, explicacao, campos)
         )
+    detalhe: dict[str, Any] = {
+        "pares": 1,
+        "campos": [campo.model_dump() for campo in campos],
+        "o_que_aconteceu": citar_campos(explicacao, campos),
+    }
+    if par_id is not None:
+        try:
+            with Session(engine) as db:
+                pedido_id = db.scalar(
+                    text("SELECT pedido_id FROM pedido_seguradoras WHERE tenant_id=:t AND id=:p"),
+                    {"t": tenant, "p": par_id},
+                )
+            if pedido_id is not None:
+                detalhe["pedido_id"] = str(pedido_id)
+        except Exception as erro:  # noqa: BLE001 — histórico não altera a execução
+            log.warning("histórico %s: pedido não localizado (%s)", robo, type(erro).__name__)
     registrar_rodada(
         engine,
         robo,
@@ -213,11 +244,7 @@ def registrar_execucao(
         resultado_de(robo, motivo),
         f"{etapa}: 1 par, {situacao}",
         motivo,
-        {
-            "pares": 1,
-            "campos": [campo.model_dump() for campo in campos],
-            "o_que_aconteceu": citar_campos(explicacao, campos),
-        },
+        detalhe,
         [png] if png is not None else [],
         tenant=tenant,
     )

@@ -47,6 +47,7 @@ class UltimoErro(BaseModel):
     resolvida: bool
     codigo: str
     em: datetime
+    campos: list[CampoComErro]
 
 
 class UltimaRodada(BaseModel):
@@ -143,7 +144,6 @@ class ErroRobo(UltimoErro):
     pedido_id: UUID | None
     protocolo: str | None
     corretora: str | None
-    campos: list[CampoComErro]
     o_que_aconteceu: str
 
 
@@ -216,11 +216,18 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
         )
     }
     falhas = {
-        r.robo: UltimoErro(codigo=r.codigo, em=r.em, resolvida=r.resolvida)
+        r.robo: UltimoErro(
+            codigo=r.codigo, em=r.em, resolvida=r.resolvida, campos=ler_campos(r.diagnostico)
+        )
         for r in db.execute(
             text("""
-        SELECT DISTINCT ON (robo) robo,em,codigo,resolvida FROM robos_erros(30)
-        ORDER BY robo,em DESC,id DESC
+        WITH ultimos AS (
+            SELECT DISTINCT ON (robo) robo, em, codigo, resolvida, origem, id
+            FROM robos_erros(30)
+            ORDER BY robo, em DESC, id DESC
+        )
+        SELECT u.*, d.diagnostico FROM ultimos u
+        LEFT JOIN robos_diagnosticos() d ON (d.origem, d.id) = (u.origem, u.id)
     """)
         )
     }

@@ -495,7 +495,7 @@ def test_config_incompleta_para_antes_dos_arquivos(
     config(owner_engine, **mudar)
     assert robo.preparar_um(owner_engine, foto, converter=converter) == "revisao_manual"
     exe = execucao(owner_engine, "preparar")
-    assert exe["motivo"] == motivo and exe["previa"] is None and exe["prints"] is None
+    assert exe["motivo"] == motivo and exe["previa"] is None and exe["prints"] == ["parada"]
     assert not robo.pasta_anexos(exe["id"]).exists()
     assert exe["diagnostico"]["explicacao_pt"].startswith("Falta destinatário")
 

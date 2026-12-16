@@ -379,5 +379,13 @@ def registrar_rodada_envio(
         except Exception as erro:  # noqa: BLE001 — histórico não altera o envio
             log.warning("histórico %s: diagnóstico não lido (%s)", robo, type(erro).__name__)
     historico.registrar_execucao(
-        engine, execucao.tenant_id, robo, inicio, "envio", situacao, motivo, campos
+        engine,
+        execucao.tenant_id,
+        robo,
+        inicio,
+        "envio",
+        situacao,
+        motivo,
+        campos,
+        par_id=execucao.par_id,
     )

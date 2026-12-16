@@ -10,6 +10,7 @@ const ROTULO: Record<string, string> = {
   fiscal_bancario: 'Fiscal e bancário',
   final: 'Tela final, antes de "Finalizar"',
   falha: 'Tela no momento da falha',
+  parada: 'Motivo da parada',
 };
 
 // Montado com key={execucaoId}: outra execução recomeça do zero.
@@ -61,7 +62,8 @@ export function PrintsPrevia({
 
   const rotulo = (i: number) => {
     const nome = prints[i] ?? '';
-    return `Etapa ${i + 1} · ${ROTULO[nome] ?? nome}`;
+    const titulo = ROTULO[nome] ?? nome;
+    return nome === 'parada' ? titulo : `Etapa ${i + 1} · ${titulo}`;
   };
   const urlAberta = aberto === null ? null : urls[aberto];
 

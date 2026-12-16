@@ -799,7 +799,7 @@ def test_preparar_para_antes_de_abrir_o_site(
         documento(owner_engine, "cartao_cnpj", pdf(1) + b"\n%" + b"0" * (2 * 1024 * 1024))
     assert robo.preparar_um(owner_engine, nunca) in ("revisao_manual", "bloqueado")
     exe = execucao(owner_engine, "preparar")
-    assert exe["motivo"] == motivo and exe["previa"] is None and exe["prints"] is None
+    assert exe["motivo"] == motivo and exe["previa"] is None and exe["prints"] == ["parada"]
     assert exe["diagnostico"]["explicacao_pt"]
     assert "Socio Ficticio" not in json.dumps(exe["diagnostico"])
     if motivo == "faltam_dados_socios":
@@ -821,12 +821,23 @@ def test_inscricao_invalida_aparece_na_pendencia_e_no_historico(
     detalhe = gestor.get(f"/robos/erros/execucao/{exe['id']}").json()
     pendencias = gestor.get("/robos/erros?robo=bradesco_cadastro&todos=true").json()["itens"]
     rodada = gestor.get("/robos/bradesco_cadastro/rodadas").json()[0]
+    previa = gestor.get(f"/cadastros/pares/{disparado}/previa").json()
+    assert previa["campos"] == campos and previa["prints"] == ["parada"]
+    assert invalido not in json.dumps(previa)
+    fila = gestor.get("/robos/bradesco_cadastro/fila").json()
+    [item] = [item for item in fila if item["par_id"] == disparado]
+    assert item["campos"] == campos
+    [cartao] = [cartao for cartao in gestor.get("/robos").json() if cartao["robo"] == robo.ROBO]
+    assert cartao["ultimo_erro"]["campos"] == campos
+    assert rodada["detalhe"]["pedido_id"] == item["pedido_id"]
     for item in (detalhe, pendencias[0], rodada):
         assert item["campos"] == campos
         assert "Inscrição municipal" in item["o_que_aconteceu"]
         assert invalido not in json.dumps(item)
     png = gestor.get(f"/robos/bradesco_cadastro/rodadas/{rodada['id']}/prints/1")
     assert png.status_code == 200 and png.content.startswith(b"\x89PNG")
+    png_previa = gestor.get(f"/robos/execucoes/{exe['id']}/prints/1")
+    assert png_previa.status_code == 200 and png_previa.content == png.content
 
 
 def test_anexos_planejados(disparado: str, owner_engine: Engine) -> None:
@@ -1305,7 +1316,7 @@ def test_desfechos_do_passo_2(
     assert exe["motivo"] == motivo and exe["previa"] is None
     assert falsa.chamadas.count("consulta-rbrf") == consultas  # tentativas do preparo
     if situacao == "bloqueado":
-        assert exe["prints"] is None  # os prints da prévia mantêm as permissões da spec 024
+        assert exe["prints"]  # mantém a imagem já capturada ou gera a parada
         rodada = _owner(
             owner_engine, "SELECT id, prints FROM robo_rodadas WHERE robo = 'bradesco_cadastro'"
         ).one()

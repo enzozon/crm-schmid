@@ -1254,14 +1254,34 @@ def test_prints_somem_com_a_previa_expirada_ou_substituida(
     assert gestor.get(url).status_code == 404
 
 
-def test_ja_cadastrado_os_prints_parciais_saem(disparado: str, owner_engine: Engine) -> None:
+def test_bloqueado_mantem_os_prints_parciais(disparado: str, owner_engine: Engine) -> None:
     def para_no_meio(snap: dict[str, Any]) -> list[dict[str, Any]]:
         robo.guardar_print("documento", PNG_MAGICO)
-        raise robo.Parada("ja_cadastrado", "ja_cadastrado")
+        raise robo.Parada("bloqueado", "status_invalido")
 
-    assert robo.processar_um(owner_engine, para_no_meio) == "ja_cadastrado"
+    assert robo.processar_um(owner_engine, para_no_meio) == "bloqueado"
     linha = execucao(owner_engine)
-    assert linha["prints"] is None and not pasta_prints(linha["id"]).exists()
+    assert linha["prints"] == ["documento"]
+    assert (pasta_prints(linha["id"]) / "1.png").read_bytes() == PNG_MAGICO
+
+
+def test_lease_perdida_durante_foto_da_parada(
+    disparado: str, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dono = uuid.uuid4()
+    item = robo.reivindicar(owner_engine, dono)
+    assert item is not None
+
+    def fotografar(*_args: Any) -> bytes:
+        _owner(owner_engine, "UPDATE robo_execucoes SET trava_ate = now() - interval '1 second'")
+        assert robo.reivindicar(owner_engine, uuid.uuid4()) == item
+        return PNG_MAGICO
+
+    monkeypatch.setattr("app.robos.historico.fotografar_rodada", fotografar)
+    assert not robo.concluir(owner_engine, item, dono, "bloqueado", "status_invalido")
+    linha = execucao(owner_engine)
+    assert linha["situacao"] == "rodando" and linha["prints"] is None
+    assert not pasta_prints(item.id).exists()
 
 
 def test_revisao_manual_guarda_os_prints_por_24h_so_para_o_gestor(

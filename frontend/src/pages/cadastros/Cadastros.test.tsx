@@ -1062,6 +1062,23 @@ describe('Cadastros — robô Excelsior (spec 017i)', () => {
     expect(screen.queryByRole('button', { name: 'Confirmar envio' })).toBeNull();
   });
 
+  it.each(['bloqueado', 'erro'])('mostra o print do motivo da parada em %s', async (situacao) => {
+    await abrirPedido({
+      papel: 'gestor',
+      previa: () =>
+        json({
+          ...EXECUCAO,
+          situacao,
+          motivo: 'status_invalido',
+          previa: null,
+          prints: ['parada'],
+        }),
+    });
+
+    const falha = within(await screen.findByRole('region', { name: 'Por que o robô parou' }));
+    expect(await falha.findByText(/Motivo da parada/)).toBeInTheDocument();
+  });
+
   it('revisão manual sem prints nem diagnóstico ainda explica o motivo', async () => {
     await abrirPedido({
       papel: 'administrativo',

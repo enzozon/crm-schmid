@@ -110,5 +110,6 @@ class RuntimeSchmid:
         historico.registrar_execucao(
             self.engine, trabalho.tenant_id, "zurich", trabalho.inicio, "prévia",
             situacao if ok else "lease_perdida", motivo if ok else None, campos if ok else [],
+            par_id=trabalho.par_id,
         )
         return ok

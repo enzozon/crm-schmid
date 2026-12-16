@@ -25,6 +25,7 @@ from app.publico import documentos as docs
 from app.publico.config import get_publico_settings
 from app.publico.documentos import EXTENSAO_DO_MIME, caminho_da_chave
 from app.publico.pedido import Bancario, campo_complemento, novo_token
+from app.robos.campos import ler_campos
 from app.robos.previa import fixos_bradesco_validos, previa_para
 
 _interno = exige_papel("gestor", "administrativo", "comercial")
@@ -413,11 +414,16 @@ def previa_robo(id: UUID, db: DbDep, usuario: InternoDep) -> s.ExecucaoRobo | No
     if linha is None:
         return None
     prints = diagnostico = None
-    # prints (sem máscara) só para o gestor: da prévia ou do momento da falha (revisão manual)
-    if usuario.papel == "gestor" and linha["situacao"] in ("previa_pronta", "revisao_manual"):
+    if usuario.papel == "gestor" and linha["situacao"] in (
+        "previa_pronta",
+        "revisao_manual",
+        "bloqueado",
+        "erro",
+        "ja_cadastrado",
+    ):
         ler = text("SELECT cadastro_ler_prints(:id)")
         prints = db.execute(ler, {"id": linha["id"]}).scalar_one()
-    if linha["situacao"] == "revisao_manual":
+    if linha["situacao"] in ("revisao_manual", "bloqueado", "erro", "ja_cadastrado"):
         diagnostico = db.execute(
             text(
                 "SELECT diagnostico FROM robos_diagnosticos()"
@@ -430,6 +436,7 @@ def previa_robo(id: UUID, db: DbDep, usuario: InternoDep) -> s.ExecucaoRobo | No
         | {
             "previa": previa_para(usuario.papel, linha["previa"]),
             "prints": prints,
+            "campos": ler_campos(diagnostico),
             "diagnostico": diagnostico,
         }
     )

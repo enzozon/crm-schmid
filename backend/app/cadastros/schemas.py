@@ -8,6 +8,7 @@ from uuid import UUID
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
 from app.publico.pedido import Complemento, SocioEntrada
+from app.robos.campos import CampoComErro
 from app.robos.diagnostico import Diagnostico
 
 StatusCadastro = Literal[
@@ -396,6 +397,7 @@ class ExecucaoRobo(BaseModel):
     pedido_por_nome: str | None
     criado_em: AwareDatetime
     concluido_em: AwareDatetime | None
+    campos: list[CampoComErro] = Field(default_factory=list)
     prints: list[str] | None = Field(
         default=None,
         description="Etapas fotografadas (spec 024), só para o gestor, da prévia ou da revisão"
