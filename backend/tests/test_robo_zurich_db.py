@@ -240,6 +240,42 @@ def test_canario_diario_roda_no_servico_em_dia_util_e_aparece_na_tela(
     assert _canarios(owner_engine)[-1].seletores_falhos == ["cadastro_divergente"]
 
 
+def test_falha_de_regra_no_canario_bloqueia_o_preparo_e_o_teste_verde_libera(
+    par_zurich: uuid.UUID,
+    tenant: uuid.UUID,
+    equipe: dict[str, Pessoa],
+    owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    gestor = interno(equipe["gestor"])
+
+    def registrar(etapa1: bool, regras: bool) -> None:
+        situacao = "ok" if etapa1 and regras else "falha"
+        with owner_engine.begin() as conn:
+            conn.execute(
+                text("SELECT robo_registrar_canario(:t,'zurich',:s,:e,:r,NULL,NULL)"),
+                {"t": tenant, "s": situacao, "e": etapa1, "r": regras},
+            )
+
+    def disparar() -> None:
+        assert gestor.post(f"/cadastros/pares/{par_zurich}/robo").status_code == 201
+
+    registrar(True, False)
+    disparar()
+    assert _rodar_worker(monkeypatch, capsys) == ["bloqueado"]
+    assert gestor.get(f"/cadastros/pares/{par_zurich}/previa").json()["motivo"] == "canario_falhou"
+    guia = gestor.get("/robos/erros?robo=zurich").json()["itens"][0]
+    assert guia["titulo"] == "Teste diário das regras falhou"
+
+    disparar()  # o teste do dia roda antes da fila e passa
+    assert _rodar_worker(monkeypatch, capsys, dia_util=True) == ["revisao_manual"]
+
+    registrar(False, True)  # só o site caiu: o preparo não usa o site
+    disparar()
+    assert _rodar_worker(monkeypatch, capsys) == ["revisao_manual"]
+
+
 def test_preparo_longo_bate_o_ponto_a_cada_documento(
     par_zurich: uuid.UUID,
     tenant: uuid.UUID,
