@@ -137,9 +137,9 @@ export function validarComplemento(
   return { ...erros, ...validarPerguntas(p, contexto.so) };
 }
 
-/** Soma dos percentuais do ranking, com 2 casas; linha sem número conta zero. */
+/** Soma dos percentuais do ranking arredondados a 2 casas (igual à API); linha sem número conta zero. */
 export function somaRanking(itens: ItemRanking[]) {
-  return Math.round(itens.reduce((t, r) => t + (numero(r.percentual) ?? 0), 0) * 100) / 100;
+  return itens.reduce((t, r) => t + Math.round((numero(r.percentual) ?? 0) * 100), 0) / 100;
 }
 
 const nomeRanking = (v: string) =>
@@ -169,7 +169,11 @@ export function validarPerguntas(
       const valor = numero(r.percentual);
       if (!nomes[i]) erros[`ranking_${i}_seguradora`] = "Informe a seguradora.";
       else if (nomes.indexOf(nomes[i]) < i) erros[`ranking_${i}_seguradora`] = "Esta seguradora já está na lista.";
-      if (valor === null || valor < 0.01 || valor > 100) erros[`ranking_${i}_percentual`] = "Informe um percentual entre 0,01 e 100.";
+      if (valor === null || valor < 0.01 || valor > 100) {
+        erros[`ranking_${i}_percentual`] = "Informe um percentual entre 0,01 e 100.";
+      } else if (Math.round(valor * 100) / 100 !== valor) {
+        erros[`ranking_${i}_percentual`] = "Informe no máximo 2 casas decimais.";
+      }
     });
     const soma = somaRanking(p.ranking_seguradoras);
     if (!Object.keys(erros).some(c => c.startsWith("ranking_")) && soma !== 100) {
