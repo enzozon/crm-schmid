@@ -68,7 +68,7 @@ const SEGMENTS = [
 
 /** Opções da lista mais os valores já gravados fora dela (não se perdem ao salvar). */
 function opcoesCom(base: string[], gravados: string[]): string[] {
-  return [...base, ...gravados.filter((g) => !base.includes(g))];
+  return [...new Set([...base, ...gravados])];
 }
 
 const mesmaLista = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
@@ -448,10 +448,10 @@ export function EditarPedidoDialog({
         <h3 className="form-section-title">Perfil comercial</h3>
         {(
           [
-            ['foco', 'Foco de negócio', SEGMENTS, foco, setFoco],
-            ['multicalculo', 'Multicálculo', MULTI_QUOTES, multi, setMulti],
+            ['foco', 'Foco de negócio', opcoesCom(SEGMENTS, pedido.foco ?? []), foco, setFoco],
+            ['multicalculo', 'Multicálculo', opcoesCom(MULTI_QUOTES, pedido.multicalculo ?? []), multi, setMulti],
           ] as const
-        ).map(([campo, titulo, base, valores, mudar]) => (
+        ).map(([campo, titulo, opcoes, valores, mudar]) => (
           <fieldset
             id={idDe(campo)}
             className="form-fieldset"
@@ -462,7 +462,7 @@ export function EditarPedidoDialog({
             disabled={enviando}
           >
             <legend className="field-label">{titulo}</legend>
-            {opcoesCom(base, valores).map((opcao) => (
+            {opcoes.map((opcao) => (
               <label className="cadastro-checkbox-label" key={opcao}>
                 <input
                   type="checkbox"
