@@ -152,7 +152,9 @@ describe('SociosDialog (spec 026)', () => {
     expect(
       await screen.findByText('A soma das cotas precisa ser igual ao capital social'),
     ).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByLabelText('Capital social (R$)')).toHaveFocus());
+    const capital = screen.getByLabelText('Capital social (R$)');
+    await waitFor(() => expect(capital).toHaveFocus());
+    expect(capital).toHaveAccessibleDescription('A soma das cotas precisa ser igual ao capital social');
   });
 
   it('lê valores em reais no formato brasileiro e recusa o que não é número', async () => {
