@@ -361,6 +361,34 @@ def test_worker_sem_complemento_registra_revisao_sem_chamar_ia(
     assert linha.intencao_clique_em is None
 
 
+def test_anexo_sumido_ou_grande_demais_aparece_no_diagnostico(
+    par_zurich: uuid.UUID,
+    tenant: uuid.UUID,
+    equipe: dict[str, Pessoa],
+    owner_engine: Engine,
+) -> None:
+    caminhos = {t: documento(owner_engine, str(par_zurich), t, pdf()) for t in EVIDENCIAS}
+    caminhos["contrato_social"].unlink()
+    grande = pdf() + b"\n" * 5000
+    caminhos["comprovante_bancario"].write_bytes(grande)  # trocado depois do envio
+    gestor = interno(equipe["gestor"])
+    assert gestor.post(f"/cadastros/pares/{par_zurich}/robo").status_code == 201
+
+    def proibido(*args: Any) -> Any:
+        raise AssertionError("anexo sem integridade não pode chamar IA")
+
+    assert zurich.preparar_um(owner_engine, proibido) == "revisao_manual"
+    with owner_engine.connect() as conn:
+        pendencias = conn.execute(
+            text("SELECT diagnostico->'pendencias' FROM robo_execucoes WHERE par_id=:p"),
+            {"p": par_zurich},
+        ).scalar_one()
+    assert {p["campo"] for p in pendencias if p["codigo"] == "integridade"} == {
+        "contrato_social",
+        "comprovante_bancario",
+    }
+
+
 def test_banco_recusa_finalizar_zurich_mesmo_pelo_operador(
     par_zurich: uuid.UUID,
     tenant: uuid.UUID,

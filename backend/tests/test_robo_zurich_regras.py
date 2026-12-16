@@ -188,6 +188,27 @@ def test_pdf_fora_do_padrao_abre_e_ilegivel_diz_qual() -> None:
     assert crm.lidos == []
 
 
+@pytest.mark.parametrize("problema", ["sha", "sumiu", "grande", "quarentena"])
+def test_anexo_sem_integridade_vira_pendencia_com_o_tipo(problema: str) -> None:
+    class CRM(CRMFicticio):
+        def baixar(self, tenant: UUID, pedido: UUID, documento: UUID) -> bytes:
+            if self.ids[documento] == "contrato_social":
+                if problema == "sumiu":
+                    raise FileNotFoundError
+                if problema == "grande":
+                    raise ValueError("tamanho_documento_invalido")
+            return super().baixar(tenant, pedido, documento)
+
+    crm = CRM(pedido_ficticio(), leitura_ficticia())
+    contrato = crm.snapshot["documentos"][0]
+    if problema == "sha":
+        contrato["sha256"] = "0" * 64
+    if problema == "quarentena":
+        contrato["situacao"] = "quarentena"
+    assert crm.preparar() == [("integridade", "contrato_social")]
+    assert crm.lidos == [] and crm.motivo == "validacao_documental"
+
+
 def test_explicacao_mostra_divergencias_primeiro_e_conta_o_que_cortou() -> None:
     faltas = [Pendencia(codigo="campo_ausente", campo=f"campo_{n:02}") for n in range(20)]
     divergente = Pendencia(codigo="documento_divergente", campo="comprovante_bancario.conta")
