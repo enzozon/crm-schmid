@@ -128,7 +128,7 @@ export function EditarPedidoDialog({
   const [foco, setFoco] = useState<string[]>(() => pedido.foco ?? []);
   const [multi, setMulti] = useState<string[]>(() => pedido.multicalculo ?? []);
   const [producao, setProducao] = useState(() =>
-    pedido.producao_ano === null || pedido.producao_ano === undefined ? '' : String(pedido.producao_ano),
+    String(pedido.producao_ano ?? '').replace('.', ','),
   );
   const [mascarados, setMascarados] = useState<Bancarios | null | undefined>(undefined);
   const [trocarBanco, setTrocarBanco] = useState(false);
@@ -253,7 +253,7 @@ export function EditarPedidoDialog({
     if (!mesmaLista(multi, original.current.multi)) mudancas.multicalculo = multi;
     if (producao.trim() !== original.current.producao.trim()) {
       const valor = valorBR(producao);
-      if (valor !== null && Number.isNaN(valor)) {
+      if (valor !== null && !Number.isFinite(valor)) {
         setErros({ producao_ano: 'Informe um valor em reais, por exemplo 50.000,00.' });
         setErro(null);
         document.getElementById(idDe('producao_ano'))?.focus();

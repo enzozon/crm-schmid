@@ -179,7 +179,7 @@ describe('EditarPedidoDialog', () => {
       const onClose = vi.fn();
       render(
         <EditarPedidoDialog
-          pedido={{ ...PEDIDO, foco: ['Segmento antigo'], multicalculo: ['Quiver'] }}
+          pedido={{ ...PEDIDO, foco: ['Segmento antigo'], multicalculo: ['Quiver'], producao_ano: '123.456' }}
           onClose={onClose}
           onRecarregar={vi.fn()}
           onUnauthorized={vi.fn()}
@@ -187,6 +187,7 @@ describe('EditarPedidoDialog', () => {
       );
       return { onClose };
     })();
+    expect(screen.getByLabelText('Produção do último ano (R$)')).toHaveValue('123,456');
     expect(screen.getByRole('checkbox', { name: 'Segmento antigo' })).toBeChecked();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Garantia' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Quiver' }));
