@@ -25,7 +25,7 @@ import {
   type Visao,
 } from './api';
 import { CartaoRobo } from './CartaoRobo';
-import { ChipResultado, SeloEstado } from './Chips';
+import { AvisoSemAtualizacao, ChipResultado, SeloEstado } from './Chips';
 import { emAndamento, situacaoDe, useDisparo } from './disparo';
 import { FalhasRobo30Dias, SeletoresPropostos } from './ErrosRobos';
 import { ListaPedidos } from './ListaPedidos';
@@ -223,6 +223,9 @@ function GaleriaPrints({
   );
 }
 
+const MENSAGEM_SEM_CONFIGURACAO =
+  'Esta seguradora ainda não tem configuração no CRM, então não dá para pausar nem ligar o disparo.';
+
 function DialogoPausarRobo({
   robo,
   onConfirmado,
@@ -262,6 +265,8 @@ function DialogoPausarRobo({
         setErro('Apenas o gestor pode pausar o disparo.');
       } else if (error instanceof ApiError && error.status === 422) {
         setErro('Informe um motivo entre 3 e 200 caracteres.');
+      } else if (error instanceof ApiError && error.status === 404) {
+        setErro(MENSAGEM_SEM_CONFIGURACAO);
       } else {
         setErro('Não foi possível pausar o disparo agora. Tente de novo.');
       }
@@ -326,11 +331,13 @@ function ItemRodada({
   indice,
   motivos,
   catalogo,
+  gestor,
 }: {
   rodada: Rodada;
   indice: number;
   motivos: Motivos;
   catalogo: Catalogo;
+  gestor: boolean;
 }) {
   const tom =
     rodada.resultado === 'ok'
@@ -365,7 +372,9 @@ function ItemRodada({
         </div>
       ) : null}
 
-      {permitePrints ? (
+      {!gestor ? (
+        <span className="print-none">Prints só para o gestor</span>
+      ) : permitePrints ? (
         rodada.prints > 0 ? (
           <GaleriaPrints
             key={`${rodada.id}-${rodada.prints}`}
@@ -396,7 +405,9 @@ function RoboDetalheConteudo({ robo }: { robo: NomeRobo }) {
 
   const [recarga, setRecarga] = useState(0);
   const [rapido, setRapido] = useState(false);
-  const [gaveta, setGaveta] = useState<EtapaPedido | null>(null);
+  const [gaveta, setGaveta] = useState<{ etapa: EtapaPedido; abertura: number } | null>(null);
+  const aberturas = useRef(0);
+  const abrirGaveta = (etapa: EtapaPedido) => setGaveta({ etapa, abertura: ++aberturas.current });
   const [painelDisparo, setPainelDisparo] = useState(false);
   const [dialogoPausa, setDialogoPausa] = useState(false);
   const [religando, setReligando] = useState(false);
@@ -412,7 +423,7 @@ function RoboDetalheConteudo({ robo }: { robo: NomeRobo }) {
     () => (signal: AbortSignal, anterior: Visao | null) => lerVisao([robo], signal, anterior),
     [robo],
   );
-  const { dados: visao } = useConsulta(ler, {
+  const { dados: visao, erro: erroLeitura, ciclo } = useConsulta(ler, {
     onUnauthorized,
     recarga,
     intervaloMs: rapido ? REFETCH_DISPARO_MS : REFETCH_ROBOS_MS,
@@ -449,7 +460,11 @@ function RoboDetalheConteudo({ robo }: { robo: NomeRobo }) {
         onUnauthorized();
         return;
       }
-      setErroPausa('Não foi possível voltar a ligar o disparo agora. Tente de novo.');
+      setErroPausa(
+        error instanceof ApiError && error.status === 404
+          ? MENSAGEM_SEM_CONFIGURACAO
+          : 'Não foi possível voltar a ligar o disparo agora. Tente de novo.',
+      );
     } finally {
       setReligando(false);
     }
@@ -489,6 +504,10 @@ function RoboDetalheConteudo({ robo }: { robo: NomeRobo }) {
             <span>Voltar para robôs</span>
           </Link>
 
+          {visao && (erroLeitura || visao.semAtualizacao) ? (
+            <AvisoSemAtualizacao boaEm={visao.boaEm} />
+          ) : null}
+
           {!visao ? (
             <div className="skeleton-stack" role="status" aria-label="Carregando o robô">
               <div className="skeleton-block" style={{ height: 240 }} />
@@ -513,7 +532,7 @@ function RoboDetalheConteudo({ robo }: { robo: NomeRobo }) {
                     gestor={gestor}
                     modo="detalhe"
                     acoesExtras={botaoPausa}
-                    onAbrirEtapa={(_r, etapa) => setGaveta(etapa)}
+                    onAbrirEtapa={(_r, etapa) => abrirGaveta(etapa)}
                     onDisparar={acionarDisparo}
                   />
                 ) : (
@@ -579,6 +598,7 @@ function RoboDetalheConteudo({ robo }: { robo: NomeRobo }) {
                         indice={idx}
                         motivos={motivos}
                         catalogo={catalogo}
+                        gestor={gestor}
                       />
                     ))}
                   </div>
@@ -588,7 +608,7 @@ function RoboDetalheConteudo({ robo }: { robo: NomeRobo }) {
               <FalhasRobo30Dias
                 robo={robo}
                 catalogo={catalogo}
-                recarga={recarga}
+                recarga={ciclo}
                 onUnauthorized={onUnauthorized}
               />
 
@@ -599,8 +619,9 @@ function RoboDetalheConteudo({ robo }: { robo: NomeRobo }) {
 
         {gaveta ? (
           <ListaPedidos
+            key={gaveta.abertura}
             robo={robo}
-            etapa={gaveta}
+            etapa={gaveta.etapa}
             visao={visao}
             catalogo={catalogo}
             onDisparar={() => {
@@ -625,7 +646,7 @@ function RoboDetalheConteudo({ robo }: { robo: NomeRobo }) {
             onRecarregar={recarregar}
             onVerPrevias={() => {
               setPainelDisparo(false);
-              setGaveta('previa');
+              abrirGaveta('previa');
             }}
             onClose={() => setPainelDisparo(false)}
           />

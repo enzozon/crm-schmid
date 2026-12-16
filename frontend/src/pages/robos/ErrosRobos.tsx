@@ -7,13 +7,14 @@ import {
   lerDetalheErro,
   listarErros,
   listarSeletoresPropostos,
+  SEGURADORAS,
   type Catalogo,
   type DetalheErro,
   type ErroRobo,
   type NomeRobo,
   type SeletorProposto,
 } from './api';
-import { Icone, SeloEstado } from './Chips';
+import { AvisoSemAtualizacao, Icone, SeloEstado } from './Chips';
 import {
   abortado,
   contar,
@@ -22,6 +23,14 @@ import {
   quando,
   useFocoDialogo,
 } from './robosUtils';
+
+const chaveFalha = (f: ErroRobo) => `${f.origem}-${f.id}`;
+
+/** `primeiras`, seguidas das de `outras` que ainda não apareceram. */
+function juntarFalhas(primeiras: ErroRobo[], outras: ErroRobo[]): ErroRobo[] {
+  const vistas = new Set(primeiras.map(chaveFalha));
+  return [...primeiras, ...outras.filter((f) => !vistas.has(chaveFalha(f)))];
+}
 
 type FiltroFalhas = 'todas' | 'abertas' | 'resolvidas';
 
@@ -192,26 +201,40 @@ export function FalhasRobo30Dias({
 }: FalhasRobo30DiasProps) {
   const [filtro, setFiltro] = useState<FiltroFalhas>('todas');
   const [tentativa, setTentativa] = useState(0);
-  const chaveCarga = `${robo}|${recarga}|${tentativa}`;
+  // A atualização periódica (`recarga`) não entra na chave: troca a primeira página sem voltar ao esqueleto.
+  const chaveCarga = `${robo}|${tentativa}`;
   const [estadoCarga, setEstadoCarga] = useState<{
     chave: string;
     itens: ErroRobo[];
     proximo: string | null;
     erro: boolean;
+    boaEm: number;
+    /** A última atualização falhou; a lista é de `boaEm`. */
+    desatualizada: boolean;
+    /** Já há páginas além da primeira; a atualização não mexe no cursor. */
+    maisPaginas: boolean;
   } | null>(null);
   const [carregandoMais, setCarregandoMais] = useState(false);
+  const [erroMais, setErroMais] = useState(false);
   const [erroAberto, setErroAberto] = useState<ErroRobo | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
+    const inicio = Date.now();
     listarErros({ robo, dias: 30, todos: true }, controller.signal)
       .then((pagina) => {
         if (controller.signal.aborted) return;
-        setEstadoCarga({
-          chave: chaveCarga,
-          itens: pagina.itens,
-          proximo: pagina.proximo,
-          erro: false,
+        setEstadoCarga((atual) => {
+          const mesma = atual?.chave === chaveCarga && !atual.erro ? atual : null;
+          return {
+            chave: chaveCarga,
+            itens: mesma ? juntarFalhas(pagina.itens, mesma.itens) : pagina.itens,
+            proximo: mesma?.maisPaginas ? mesma.proximo : pagina.proximo,
+            erro: false,
+            boaEm: inicio,
+            desatualizada: false,
+            maisPaginas: mesma?.maisPaginas ?? false,
+          };
         });
       })
       .catch((error: unknown) => {
@@ -220,20 +243,28 @@ export function FalhasRobo30Dias({
           onUnauthorized();
           return;
         }
-        setEstadoCarga({
-          chave: chaveCarga,
-          itens: [],
-          proximo: null,
-          erro: true,
-        });
+        setEstadoCarga((atual) =>
+          atual?.chave === chaveCarga && !atual.erro
+            ? { ...atual, desatualizada: true }
+            : {
+                chave: chaveCarga,
+                itens: [],
+                proximo: null,
+                erro: true,
+                boaEm: inicio,
+                desatualizada: false,
+                maisPaginas: false,
+              },
+        );
       });
     return () => controller.abort();
-  }, [robo, chaveCarga, onUnauthorized]);
+  }, [robo, chaveCarga, recarga, onUnauthorized]);
 
   const carregando = estadoCarga?.chave !== chaveCarga;
   const falhou = !carregando && Boolean(estadoCarga?.erro);
   const itens = !carregando && estadoCarga ? estadoCarga.itens : [];
   const proximo = !carregando && estadoCarga ? estadoCarga.proximo : null;
+  const mais = proximo ? '+' : '';
 
   const totalAbertas = itens.filter((i) => !i.resolvida).length;
   const totalResolvidas = itens.filter((i) => i.resolvida).length;
@@ -246,15 +277,16 @@ export function FalhasRobo30Dias({
   async function carregarMais() {
     if (!proximo || carregandoMais) return;
     setCarregandoMais(true);
+    setErroMais(false);
     try {
       const pagina = await listarErros({ robo, dias: 30, todos: true, cursor: proximo });
       setEstadoCarga((atual) =>
         atual && atual.chave === chaveCarga
           ? {
-              chave: chaveCarga,
-              itens: [...atual.itens, ...pagina.itens],
+              ...atual,
+              itens: juntarFalhas(atual.itens, pagina.itens),
               proximo: pagina.proximo,
-              erro: false,
+              maisPaginas: true,
             }
           : atual,
       );
@@ -263,7 +295,7 @@ export function FalhasRobo30Dias({
         onUnauthorized();
         return;
       }
-      setEstadoCarga((atual) => (atual ? { ...atual, erro: true } : null));
+      setErroMais(true);
     } finally {
       setCarregandoMais(false);
     }
@@ -283,7 +315,7 @@ export function FalhasRobo30Dias({
               aria-pressed={filtro === 'todas'}
               onClick={() => setFiltro('todas')}
             >
-              Todas ({itens.length})
+              Todas ({itens.length}{mais})
             </button>
             <button
               type="button"
@@ -291,7 +323,7 @@ export function FalhasRobo30Dias({
               aria-pressed={filtro === 'abertas'}
               onClick={() => setFiltro('abertas')}
             >
-              Abertas ({totalAbertas})
+              Abertas ({totalAbertas}{mais})
             </button>
             <button
               type="button"
@@ -299,7 +331,7 @@ export function FalhasRobo30Dias({
               aria-pressed={filtro === 'resolvidas'}
               onClick={() => setFiltro('resolvidas')}
             >
-              Resolvidas ({totalResolvidas})
+              Resolvidas ({totalResolvidas}{mais})
             </button>
           </div>
         ) : null}
@@ -321,12 +353,16 @@ export function FalhasRobo30Dias({
             Tentar de novo
           </button>
         </div>
-      ) : itens.length === 0 ? (
-        <p className="robo-bloco robo-vazio">Nenhuma falha registrada nos últimos 30 dias.</p>
-      ) : filtradas.length === 0 ? (
-        <p className="robo-bloco robo-vazio">Nenhuma falha neste filtro.</p>
       ) : (
         <div className="fails-list">
+          {estadoCarga?.desatualizada ? <AvisoSemAtualizacao boaEm={estadoCarga.boaEm} /> : null}
+          {itens.length === 0 ? (
+            <p className="robo-bloco robo-vazio">Nenhuma falha registrada nos últimos 30 dias.</p>
+          ) : filtradas.length === 0 ? (
+            <p className="robo-bloco robo-vazio">
+              {proximo ? 'Nenhuma falha neste filtro nas páginas já carregadas.' : 'Nenhuma falha neste filtro.'}
+            </p>
+          ) : null}
           {filtradas.map((falha) => {
             const guia = orientacaoDoCodigo(falha.codigo, falha.robo, catalogo, falha.titulo);
             const partesPedido = [falha.corretora, falha.protocolo].filter(Boolean);
@@ -372,7 +408,9 @@ export function FalhasRobo30Dias({
                   <div className="fail-cell">
                     <strong>O que fazer:</strong>{' '}
                     {falha.resolvida
-                      ? 'Nada agora. O pedido já avançou depois.'
+                      ? SEGURADORAS.includes(falha.robo)
+                        ? 'Nada agora. O pedido já avançou depois.'
+                        : 'A rotina rodou bem depois.'
                       : guia.oQueFazer}
                   </div>
                 </div>
@@ -382,6 +420,11 @@ export function FalhasRobo30Dias({
 
           {proximo ? (
             <div>
+              {erroMais ? (
+                <div className="alert alert-error" role="alert">
+                  Não foi possível carregar mais falhas. Tente de novo.
+                </div>
+              ) : null}
               <button
                 type="button"
                 className="btn btn-secondary"

@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { podeGerirCarteira } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
@@ -20,7 +20,7 @@ import {
   type Visao,
 } from './api';
 import { CartaoRobo } from './CartaoRobo';
-import { ChipSituacao, SeloEstado } from './Chips';
+import { AvisoSemAtualizacao, ChipSituacao, SeloEstado } from './Chips';
 import { emAndamento, situacaoDe, useDisparo } from './disparo';
 import { ListaPedidos } from './ListaPedidos';
 import { PainelDisparo } from './PainelDisparo';
@@ -72,9 +72,11 @@ function CartaoRotina({
         <h3 className="routine-name">{nome}</h3>
         <ChipSituacao situacao={situacao} estado={cartao.estado} />
       </div>
-      <div>
-        <SeloEstado tom={versao.tom}>{versao.texto}</SeloEstado>
-      </div>
+      {cartao.versao ? (
+        <div>
+          <SeloEstado tom={versao.tom}>{versao.texto}</SeloEstado>
+        </div>
+      ) : null}
       <p className="routine-text">{FUNCAO[cartao.robo]}</p>
       <p className="routine-text">
         <strong>Última:</strong> {textoUltimaRotina(cartao, leitura)}
@@ -103,9 +105,14 @@ function RobosConteudo() {
 
   const [recarga, setRecarga] = useState(0);
   const [rapido, setRapido] = useState(false);
-  const [gaveta, setGaveta] = useState<{ robo: NomeRobo | 'todos'; etapa: EtapaPedido } | null>(
-    null,
-  );
+  const [gaveta, setGaveta] = useState<{
+    robo: NomeRobo | 'todos';
+    etapa: EtapaPedido;
+    abertura: number;
+  } | null>(null);
+  const aberturas = useRef(0);
+  const abrirGaveta = (robo: NomeRobo | 'todos', etapa: EtapaPedido) =>
+    setGaveta({ robo, etapa, abertura: ++aberturas.current });
   const [roboDisparo, setRoboDisparo] = useState<NomeRobo | null>(null);
 
   const recarregar = useCallback(() => setRecarga((n) => n + 1), []);
@@ -114,7 +121,7 @@ function RobosConteudo() {
     navigate('/entrar', { replace: true });
   }, [clearSession, navigate]);
 
-  const { dados: visao } = useConsulta(lerTodos, {
+  const { dados: visao, erro: erroLeitura } = useConsulta(lerTodos, {
     onUnauthorized,
     recarga,
     intervaloMs: rapido ? REFETCH_DISPARO_MS : REFETCH_ROBOS_MS,
@@ -154,6 +161,10 @@ function RobosConteudo() {
             </div>
           </div>
 
+          {visao && (erroLeitura || visao.semAtualizacao) ? (
+            <AvisoSemAtualizacao boaEm={visao.boaEm} />
+          ) : null}
+
           {!visao ? (
             <div className="skeleton-stack" role="status" aria-label="Carregando robôs">
               <div className="skeleton-block" style={{ height: 110 }} />
@@ -172,7 +183,7 @@ function RobosConteudo() {
               <PrecisaDeVoce
                 cartoes={cartoes}
                 catalogo={catalogo}
-                onAbrirEtapa={(robo, etapa) => setGaveta({ robo, etapa })}
+                onAbrirEtapa={abrirGaveta}
               />
 
               <section className="robo-secao" aria-labelledby="sec-seguradoras">
@@ -196,7 +207,7 @@ function RobosConteudo() {
                         envio={envios[cartao.robo]}
                         catalogo={catalogo}
                         gestor={gestor}
-                        onAbrirEtapa={(robo, etapa) => setGaveta({ robo, etapa })}
+                        onAbrirEtapa={abrirGaveta}
                         onDisparar={abrirDisparo}
                       />
                     ))}
@@ -231,6 +242,7 @@ function RobosConteudo() {
 
         {gaveta ? (
           <ListaPedidos
+            key={gaveta.abertura}
             robo={gaveta.robo}
             etapa={gaveta.etapa}
             visao={visao}
@@ -255,7 +267,7 @@ function RobosConteudo() {
             onVerPrevias={() => {
               const alvo = roboDisparo;
               setRoboDisparo(null);
-              setGaveta({ robo: alvo, etapa: 'previa' });
+              abrirGaveta(alvo, 'previa');
             }}
             onClose={() => setRoboDisparo(null)}
           />

@@ -65,7 +65,7 @@ function estadoPedidoNoLote(
   }
 
   if (!atual) {
-    return { tom: 'success', rotulo: 'Concluído', detalhe: null };
+    return { tom: 'neutral', rotulo: 'Saiu da fila', detalhe: null };
   }
   if (atual.etapa === 'previa' || atual.situacao === 'previa_pronta') {
     return { tom: 'success', rotulo: 'Prévia pronta', detalhe: 'Pronta para conferir no pedido.' };
@@ -106,24 +106,27 @@ export function PainelDisparo({
     [fila],
   );
 
-  const [marcados, setMarcados] = useState<ReadonlySet<string>>(
-    () => new Set(disponiveis.slice(0, LIMITE_SELECAO).map((p) => p.par_id)),
-  );
+  // Marca tudo só na primeira fila válida; depois a escolha da pessoa vale, mesmo após falha de carga.
+  const [marcados, setMarcados] = useState<ReadonlySet<string> | null>(null);
+  if (marcados === null && fila !== null) {
+    setMarcados(new Set(disponiveis.slice(0, LIMITE_SELECAO).map((p) => p.par_id)));
+  }
   const [loteEnviado, setLoteEnviado] = useState<PedidoLote[] | null>(null);
 
   const enviando = envio?.fase === 'enviando';
   const wrapRef = useRef<HTMLDivElement | null>(null);
   useFocoDialogo(wrapRef, onClose, enviando);
 
-  const escolhidos = disponiveis.filter((p) => marcados.has(p.par_id));
-  const atingiuLimite = marcados.size >= LIMITE_SELECAO;
+  // Só conta quem ainda está na fila: ids de pedidos que saíram não ocupam vaga.
+  const escolhidos = disponiveis.filter((p) => marcados?.has(p.par_id)).slice(0, LIMITE_SELECAO);
+  const atingiuLimite = escolhidos.length >= LIMITE_SELECAO;
 
   function alternar(parId: string) {
     setMarcados((atual) => {
       const novo = new Set(atual);
       if (novo.has(parId)) {
         novo.delete(parId);
-      } else if (novo.size < LIMITE_SELECAO) {
+      } else if (disponiveis.filter((p) => novo.has(p.par_id)).length < LIMITE_SELECAO) {
         novo.add(parId);
       }
       return novo;
@@ -270,7 +273,7 @@ export function PainelDisparo({
             ) : null}
             <div className="check-list" role="group" aria-label="Pedidos prontos para disparar">
               {disponiveis.map((pedido) => {
-                const marcado = marcados.has(pedido.par_id);
+                const marcado = Boolean(marcados?.has(pedido.par_id));
                 const desabilitado = !marcado && atingiuLimite;
                 const falha = falhaPreparo(pedido, robo, catalogo);
                 return (

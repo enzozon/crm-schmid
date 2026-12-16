@@ -44,7 +44,7 @@ export function cartao(robo: NomeRobo, extra: Partial<Cartao> = {}): Cartao {
     sete_dias: ehSeg ? { preparados: 0, enviados: 0, falhas: 0 } : null,
     envio_real: ehSeg ? false : null,
     pausado_motivo: null,
-    versao: { codigo: 'bb65b70', data: '2026-12-15', atual: true },
+    versao: ehSeg ? { codigo: 'bb65b70', data: '2026-12-15', atual: true } : null,
     ...extra,
   };
 }
@@ -146,6 +146,10 @@ export class ApiDeTeste {
   rodadas: Partial<Record<NomeRobo, Rodada[]>> = {};
   diagnostico: Record<string, unknown> | null = null;
   erros: ErroRobo[] = [ERRO];
+  /** 0: uma página só. Maior que 0 pagina `/robos/erros` com cursor numérico. */
+  tamanhoPaginaErros = 0;
+  /** Faz as páginas seguintes (com cursor) de `/robos/erros` falharem. */
+  falharPaginaErros = false;
   /** Rotas (final ou trecho da URL) que respondem com este status. */
   falhas: Record<string, number> = {};
 
@@ -266,7 +270,14 @@ export class ApiDeTeste {
           if (!todos && !tipoFiltro && e.tipo === 'dado') return false;
           return true;
         });
-        return json({ itens: filtrados, proximo: null });
+        const cursor = query.get('cursor');
+        if (cursor && this.falharPaginaErros) return json({ detail: 'erro' }, 500);
+        const inicio = Number(cursor ?? 0);
+        const fim = this.tamanhoPaginaErros ? inicio + this.tamanhoPaginaErros : filtrados.length;
+        return json({
+          itens: filtrados.slice(inicio, fim),
+          proximo: fim < filtrados.length ? String(fim) : null,
+        });
       }
 
       const print = /\/prints\/(\d+)$/.exec(urlSemQuery);

@@ -80,7 +80,7 @@ describe('Tela /robos v4 (spec 035 — tarefa 4)', () => {
     expect(within(mapfre).getByText('Ajuste o banco do pedido.')).toBeInTheDocument();
 
     const rotina = await encontrarCartao('Teste diário');
-    expect(within(rotina).getByText('Versão não informada')).toBeInTheDocument();
+    expect(within(rotina).queryByText(/^Versão/)).toBeNull();
     expect(within(rotina).getByRole('link', { name: 'Ver robô Teste diário' })).toHaveAttribute(
       'href',
       '/robos/canario',
@@ -436,6 +436,7 @@ describe('Tela /robos v4 (spec 035 — tarefa 4)', () => {
     // MAPFRE está com /fila fora do ar (500) e Bradesco retorna /fila no formato antigo sem `etapa`/`faltas`
     api.falhas['/robos/mapfre/fila'] = 500;
     api.falhas['/robos/suhai/rodadas'] = 500;
+    api.filas.excelsior = [itemFila({ par_id: 'ex-1' })];
     api.filas.bradesco_cadastro = [{ par_id: 'velho', pedido_id: 'p1', protocolo: 'V-1', corretora: 'Antiga' }];
 
     api.montar('gestor');

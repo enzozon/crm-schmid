@@ -84,7 +84,7 @@ export function CartaoRobo({
   const ehSeguradora = SEGURADORAS.includes(cartao.robo);
   const situacao = situacaoDe(cartao, leitura, envio);
   const detalhe = detalheSituacao(situacao, cartao, catalogo, leitura, envio);
-  const impedimento = motivoIndisponivel(cartao, situacao, gestor);
+  const impedimento = motivoIndisponivel(cartao, situacao, gestor, leitura?.fila);
   const versao = formatarVersaoRobo(cartao.versao);
   const idMotivo = useId();
 
@@ -126,7 +126,9 @@ export function CartaoRobo({
               <SeloEstado tom="neutral">Envio real não informado</SeloEstado>
             )
           ) : null}
-          <SeloEstado tom={versao.tom}>{versao.texto}</SeloEstado>
+          {ehSeguradora || cartao.versao ? (
+            <SeloEstado tom={versao.tom}>{versao.texto}</SeloEstado>
+          ) : null}
         </div>
       </div>
 
@@ -188,7 +190,11 @@ export function CartaoRobo({
             </div>
             <div className="robot-info-row">
               <strong>O que fazer:</strong>{' '}
-              {erroResolvido ? 'Nada agora. O pedido já avançou depois.' : guiaErro.oQueFazer}
+              {erroResolvido
+                ? ehSeguradora
+                  ? 'Nada agora. O pedido já avançou depois.'
+                  : 'A rotina rodou bem depois.'
+                : guiaErro.oQueFazer}
             </div>
           </div>
         ) : (

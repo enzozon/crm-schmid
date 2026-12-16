@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { ApiError } from '../../api/client';
 import { ModalDialog } from '../../components/ModalDialog';
 import { Link } from '../../router';
 import {
   ETAPAS_PEDIDO,
   gerarLinkPedido,
-  listarFila,
   SEGURADORAS,
   type Catalogo,
   type EtapaPedido,
@@ -27,10 +26,10 @@ export interface ListaPedidosProps {
   robo: NomeRobo | 'todos';
   etapa: EtapaPedido;
   onFechar: () => void;
-  visao?: Visao | null;
+  visao: Visao | null;
   catalogo?: Catalogo;
   onDisparar?: (robo: NomeRobo) => void;
-  onRecarregar?: () => void;
+  onRecarregar: () => void;
   onUnauthorized?: () => void;
 }
 
@@ -67,10 +66,11 @@ export function ListaPedidos({
   onRecarregar,
   onUnauthorized,
 }: ListaPedidosProps) {
-  const chaveEntrada = `${robo}:${etapa}`;
-  const [abaEscolhida, setAbaEscolhida] = useState<{ chave: string; aba: EtapaPedido } | null>(null);
-  const abaAtiva = abaEscolhida?.chave === chaveEntrada ? abaEscolhida.aba : etapa;
-  const mudarAba = (novaAba: EtapaPedido) => setAbaEscolhida({ chave: chaveEntrada, aba: novaAba });
+  // O pai remonta a lista (key) a cada abertura, então a aba inicial é sempre `etapa`.
+  const [abaAtiva, mudarAba] = useState<EtapaPedido>(etapa);
+  const baseId = useId();
+  const idAba = (chave: EtapaPedido) => `${baseId}-aba-${chave}`;
+  const idPainel = `${baseId}-painel`;
 
   const [confirmandoId, setConfirmandoId] = useState<string | null>(null);
   const [gerandoId, setGerandoId] = useState<string | null>(null);
@@ -78,53 +78,13 @@ export function ListaPedidos({
   const [linksEmMemoria, setLinksEmMemoria] = useState<Record<string, EstadoLinkGerado>>({});
   const [errosLink, setErrosLink] = useState<Record<string, string>>({});
 
-  // Busca autônoma caso ListaPedidos seja montada sem `visao` (ex.: teste isolado).
-  const [recargaLocal, setRecargaLocal] = useState(0);
-  const chaveCarga = `${robo}:${recargaLocal}`;
-  const [cargaLocal, setCargaLocal] = useState<{
-    chave: string;
-    filas: Partial<Record<NomeRobo, ItemFila[] | null>>;
-  } | null>(null);
-
   const wrapRef = useRef<HTMLDivElement | null>(null);
   useFocoDialogo(wrapRef, onFechar);
 
-  useEffect(() => {
-    if (visao !== undefined) return;
-    const controller = new AbortController();
-    const alvos = robo === 'todos' ? SEGURADORAS : [robo];
-    void Promise.all(
-      alvos.map(async (r): Promise<[NomeRobo, ItemFila[] | null]> => {
-        try {
-          const itens = await listarFila(r, controller.signal);
-          return [r, itens];
-        } catch (err: unknown) {
-          if (controller.signal.aborted) return [r, null];
-          if (err instanceof ApiError && err.status === 401) {
-            onUnauthorized?.();
-          }
-          return [r, null];
-        }
-      }),
-    ).then((pares) => {
-      if (controller.signal.aborted) return;
-      const filas: Partial<Record<NomeRobo, ItemFila[] | null>> = {};
-      for (const [r, lista] of pares) filas[r] = lista;
-      setCargaLocal({ chave: chaveCarga, filas });
-    });
-    return () => controller.abort();
-  }, [robo, visao, chaveCarga, onUnauthorized]);
-
   const alvos: readonly NomeRobo[] = robo === 'todos' ? SEGURADORAS : [robo];
-  const filasLocais = cargaLocal?.chave === chaveCarga ? cargaLocal.filas : null;
-  const carregando = visao === undefined ? filasLocais === null : visao === null;
+  const carregando = visao === null;
 
-  const obterFila = (r: NomeRobo): ItemFila[] | null => {
-    if (visao !== undefined) {
-      return visao?.robos[r]?.fila ?? null;
-    }
-    return filasLocais?.[r] ?? null;
-  };
+  const obterFila = (r: NomeRobo): ItemFila[] | null => visao?.robos[r]?.fila ?? null;
 
   const falhouAlguma = !carregando && alvos.some((r) => obterFila(r) === null);
   const todosOsItens: ItemComRobo[] = carregando
@@ -158,9 +118,26 @@ export function ListaPedidos({
       ? 'Erro ao carregar a lista de pedidos'
       : contar(itensDaEtapa.length, 'pedido nesta etapa', 'pedidos nesta etapa');
 
-  function tentarDeNovo() {
-    if (onRecarregar) onRecarregar();
-    else setRecargaLocal((n) => n + 1);
+  // Função estável: o foco vai para a confirmação só quando ela aparece.
+  const focarConfirmacao = useCallback((el: HTMLDivElement | null) => el?.focus(), []);
+
+  function teclaNaAba(event: KeyboardEvent<HTMLButtonElement>, indice: number) {
+    const ultimo = ETAPAS_PEDIDO.length - 1;
+    const destino =
+      event.key === 'ArrowRight'
+        ? (indice + 1) % ETAPAS_PEDIDO.length
+        : event.key === 'ArrowLeft'
+          ? (indice + ultimo) % ETAPAS_PEDIDO.length
+          : event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? ultimo
+              : null;
+    if (destino === null) return;
+    event.preventDefault();
+    const chave = ETAPAS_PEDIDO[destino]!;
+    mudarAba(chave);
+    document.getElementById(idAba(chave))?.focus();
   }
 
   async function confirmarGeracaoLink(pedidoId: string) {
@@ -193,7 +170,9 @@ export function ListaPedidos({
           ? 'Pedido não encontrado.'
           : error instanceof ApiError && error.status === 422
             ? 'Este pedido não tem cadastro aberto para gerar link.'
-            : 'Não foi possível gerar o link agora. Tente de novo.';
+            : error instanceof ApiError && error.status === 503
+              ? 'O portal do corretor ainda não está configurado, então o link não pode ser gerado.'
+              : 'Não foi possível gerar o link agora. Tente de novo.';
       setErrosLink((atual) => ({ ...atual, [pedidoId]: mensagem }));
       setConfirmandoId(null);
     } finally {
@@ -241,16 +220,20 @@ export function ListaPedidos({
     >
       <div ref={wrapRef} className="robo-drawer-conteudo">
         <div className="drawer-tabs" role="tablist" aria-label="Etapas dos pedidos">
-          {ETAPAS_PEDIDO.map((chave) => {
+          {ETAPAS_PEDIDO.map((chave, indice) => {
             const selecionada = abaAtiva === chave;
             return (
               <button
                 key={chave}
+                id={idAba(chave)}
                 type="button"
                 role="tab"
                 aria-selected={selecionada}
+                aria-controls={idPainel}
+                tabIndex={selecionada ? 0 : -1}
                 className={`filter-btn${selecionada ? ' active' : ''}`}
                 onClick={() => mudarAba(chave)}
+                onKeyDown={(event) => teclaNaAba(event, indice)}
               >
                 {ROTULO_ETAPA[chave]} ({contagemPorEtapa[chave]})
               </button>
@@ -258,6 +241,7 @@ export function ListaPedidos({
           })}
         </div>
 
+        <div id={idPainel} role="tabpanel" aria-labelledby={idAba(abaAtiva)}>
         {carregando ? (
           <div className="skeleton-stack" role="status" aria-label="Carregando pedidos">
             <div className="skeleton-block" style={{ height: 84 }} />
@@ -266,7 +250,7 @@ export function ListaPedidos({
         ) : falhouAlguma && todosOsItens.length === 0 ? (
           <div className="alert alert-error" role="alert">
             <span>Não foi possível carregar os pedidos deste robô.</span>
-            <button type="button" className="btn btn-secondary" onClick={tentarDeNovo}>
+            <button type="button" className="btn btn-secondary" onClick={onRecarregar}>
               Tentar de novo
             </button>
           </div>
@@ -275,7 +259,7 @@ export function ListaPedidos({
             {falhouAlguma ? (
               <div className="alert alert-error" role="alert">
                 <span>Alguns pedidos não puderam ser carregados agora.</span>
-                <button type="button" className="btn btn-secondary" onClick={tentarDeNovo}>
+                <button type="button" className="btn btn-secondary" onClick={onRecarregar}>
                   Tentar de novo
                 </button>
               </div>
@@ -312,7 +296,12 @@ export function ListaPedidos({
                           ) : null}
 
                           {confirmando ? (
-                            <div className="robo-link-confirmacao" role="alert">
+                            <div
+                              ref={focarConfirmacao}
+                              tabIndex={-1}
+                              className="robo-link-confirmacao"
+                              role="alert"
+                            >
                               <p>
                                 Gerar um novo link faz o link anterior deixar de valer. O novo link
                                 vale por 7 dias. Deseja gerar agora?
@@ -392,7 +381,10 @@ export function ListaPedidos({
                       {abaAtiva === 'pronto' ? (
                         <>
                           <p className="order-detail">
-                            {item.situacao === 'rodando'
+                            {item.preparo_situacao === 'previa_pronta' &&
+                            (item.situacao === 'rodando' || item.situacao === 'na_fila')
+                              ? 'Envio aprovado em andamento'
+                              : item.situacao === 'rodando'
                               ? 'Preenchendo o site da seguradora agora.'
                               : item.situacao === 'na_fila'
                                 ? 'Na fila do robô para preencher a prévia.'
@@ -415,7 +407,7 @@ export function ListaPedidos({
                       {abaAtiva === 'previa' ? (
                         <>
                           <p className="order-detail">
-                            <strong>Situação:</strong> Prévia pronta desde{' '}
+                            <strong>Situação:</strong> Prévia pronta. Atualizado em{' '}
                             {quando(item.desde).toLowerCase()}. Nada foi enviado para a seguradora.
                           </p>
                           <div className="order-actions">
@@ -433,12 +425,17 @@ export function ListaPedidos({
                       {abaAtiva === 'esperando' ? (
                         <>
                           <p className="order-detail">
-                            {item.motivo === 'envio_sem_reconciliacao' ||
-                            item.preparo_situacao === 'envio_indeterminado' ? (
+                            {item.motivo === 'envio_indeterminado' ? (
+                              <strong>
+                                O robô clicou em enviar, mas não confirmou. Confira no site da
+                                seguradora.
+                              </strong>
+                            ) : item.motivo === 'envio_sem_reconciliacao' ||
+                              item.preparo_situacao === 'envio_indeterminado' ? (
                               <strong>Confirme com a seguradora se o envio chegou.</strong>
                             ) : (
                               <>
-                                Desde {quando(item.desde).toLowerCase()} · Aguardando resposta da
+                                Atualizado em {quando(item.desde).toLowerCase()} · Aguardando resposta da
                                 seguradora.
                               </>
                             )}
@@ -461,6 +458,7 @@ export function ListaPedidos({
             )}
           </>
         )}
+        </div>
       </div>
     </ModalDialog>
   );

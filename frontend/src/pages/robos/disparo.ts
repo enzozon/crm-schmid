@@ -5,6 +5,7 @@ import {
   SEGURADORAS,
   type Cartao,
   type Catalogo,
+  type ItemFila,
   type LeituraRobo,
   type NomeRobo,
   type Recusado,
@@ -153,12 +154,9 @@ export function situacaoDe(cartao: Cartao, leitura?: LeituraRobo, envio?: Envio)
   }
   if (cartao.estado === 'parado' || cartao.estado === 'com_erro') return 'precisa';
   if (cartao.pausado_motivo) return 'pausado';
-  if (envio) {
-    const problema =
-      envio.fase === 'falhou' ||
-      envio.recusados.length > 0 ||
-      rodadaNovaComProblema(cartao.robo, leitura, envio);
-    return problema ? 'precisa' : 'pronto';
+  // Pedido ignorado ou erro de rede aparece como mensagem; o selo só muda por problema do robô.
+  if (envio?.fase === 'aceito') {
+    return rodadaNovaComProblema(cartao.robo, leitura, envio) ? 'precisa' : 'pronto';
   }
   return cartao.estado === 'sem_dados' ? 'sem_dados' : 'em_dia';
 }
@@ -204,16 +202,19 @@ export function detalheSituacao(
 }
 
 /** Por que o botão Disparar está desligado; null quando dá para disparar. */
-export function motivoIndisponivel(cartao: Cartao, situacao: Situacao, gestor: boolean): string | null {
+export function motivoIndisponivel(
+  cartao: Cartao,
+  situacao: Situacao,
+  gestor: boolean,
+  fila: ItemFila[] | null = null,
+): string | null {
   if (SEGURADORAS.includes(cartao.robo)) {
     if (cartao.pausado_motivo) return `Disparo pausado: ${cartao.pausado_motivo}`;
-    if (cartao.bloqueio) return cartao.bloqueio;
-    if (situacao === 'rodando') return 'Robô rodando agora.';
-    if (situacao === 'na_fila') return 'Disparo já está na fila.';
-    if (!ehEtapasValidas(cartao.etapas)) return 'Etapas indisponíveis no momento.';
-    if (cartao.etapas.pronto <= 0) return 'Sem pedido pronto para disparar.';
-    if (!cartao.acionavel) return 'Não pode ser disparado agora.';
-    return null;
+    // Sem a fila, a contagem por etapa do cartão serve de segunda opção.
+    const temPronto = fila
+      ? fila.some((i) => i.etapa === 'pronto' && i.situacao === 'esperando')
+      : ehEtapasValidas(cartao.etapas) && cartao.etapas.pronto > 0;
+    return temPronto ? null : 'Sem pedido pronto para disparar.';
   }
   if (cartao.robo === 'backup') return 'Só roda de madrugada, fora do expediente.';
   if (!gestor) return 'Só o gestor dispara as rotinas.';

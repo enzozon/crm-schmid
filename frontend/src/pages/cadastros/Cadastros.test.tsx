@@ -1083,6 +1083,16 @@ describe('Cadastros — robô Excelsior (spec 017i)', () => {
     expect(await screen.findByText(/não tem aceite com a Ciência da Excelsior/)).toBeInTheDocument();
   });
 
+  it('409 robo_pausado no disparo explica a pausa', async () => {
+    await abrirPedido({
+      papel: 'gestor',
+      detalhe: pronto('gestor'),
+      robo: () => json({ detail: 'robo_pausado' }, 409),
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Disparar (preparar)' }));
+    expect(await screen.findByText(/disparo deste robô está pausado/)).toBeInTheDocument();
+  });
+
   it('comercial não vê o robô nem chama a prévia', async () => {
     const spy = await abrirPedido({ papel: 'comercial', detalhe: pronto('comercial'), previa: () => json(EXECUCAO) });
     expect(screen.queryByText('Robô Excelsior')).toBeNull();
@@ -1142,6 +1152,19 @@ describe('Cadastros — confirmar envio e reconciliar (spec 017j)', () => {
     const dialogo = await screen.findByRole('dialog');
     fireEvent.click(within(dialogo).getByRole('button', { name: 'Confirmar envio' }));
     expect(await within(dialogo).findByText(/envio real da Excelsior está desligado/)).toBeInTheDocument();
+  });
+
+  it('409 robo_pausado na confirmação explica a pausa', async () => {
+    await abrirPedido({
+      papel: 'gestor',
+      detalhe: pronto('gestor'),
+      previa: () => json(EXECUCAO),
+      confirmar: () => json({ detail: 'robo_pausado' }, 409),
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirmar envio' }));
+    const dialogo = await screen.findByRole('dialog');
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Confirmar envio' }));
+    expect(await within(dialogo).findByText(/disparo deste robô está pausado/)).toBeInTheDocument();
   });
 
   it('administrativo não vê "Confirmar envio"', async () => {

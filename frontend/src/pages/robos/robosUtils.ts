@@ -11,7 +11,6 @@ import type {
   ResultadoRodada,
   Rodada,
   SeteDiasRobo,
-  SituacaoFila,
   VersaoRobo,
 } from './api';
 
@@ -93,20 +92,13 @@ export const RESULTADO_RODADA: Record<ResultadoRodada, string> = {
   erro: 'Falhou',
 };
 
-export const SITUACAO_FILA: Record<SituacaoFila, string> = {
-  esperando: 'Esperando disparo',
-  na_fila: 'Na fila',
-  rodando: 'Rodando',
-  previa_pronta: 'Prévia pronta',
-  bloqueado: 'Bloqueado',
-};
-
 const MOTIVO_FILA: Record<string, string> = {
   sem_aceite: 'falta o corretor aceitar o termo da seguradora',
   status_invalido: 'o pedido saiu de pronto para envio',
   robo_indisponivel: 'não há robô para esta seguradora',
   robo_pausado: 'o disparo deste robô está pausado',
   ja_na_fila: 'já estava na fila',
+  previa_pronta: 'a prévia já está pronta',
   par_nao_encontrado: 'o pedido mudou de etapa ou não está mais disponível',
   envio_sem_reconciliacao: 'Confirme com a seguradora se o envio chegou',
 };
@@ -186,7 +178,7 @@ export function orientacaoDoCodigo(
 ): { titulo: string; porque: string; oQueFazer: string } {
   if (codigo) {
     const guia = catalogo[`${robo}.${codigo}`] ?? catalogo[codigo];
-    if (guia) {
+    if (guia && guia.titulo !== codigo) {
       return {
         titulo: guia.titulo,
         porque: guia.o_que_aconteceu,
@@ -203,7 +195,7 @@ export function orientacaoDoCodigo(
     }
   }
   const tituloLimpo =
-    tituloFallback && !pareceCodigoTecnico(tituloFallback)
+    tituloFallback && tituloFallback !== codigo && !pareceCodigoTecnico(tituloFallback)
       ? tituloFallback
       : 'Falha registrada pelo robô';
   return {
@@ -288,6 +280,11 @@ export function diaEmSaoPaulo(quandoData = new Date()): string {
   return DIA.format(quandoData);
 }
 
+/** HH:MM em São Paulo. */
+export function horaEmSaoPaulo(instante: number): string {
+  return HORA.format(new Date(instante));
+}
+
 /** "Hoje, 11:06", "Ontem, 06:00", "Amanhã, 07:30" ou "13/12, 06:00". */
 export function quando(iso: string, agora = new Date()): string {
   const data = new Date(iso);
@@ -297,16 +294,6 @@ export function quando(iso: string, agora = new Date()): string {
   );
   const dia = { [-1]: 'Ontem', 0: 'Hoje', 1: 'Amanhã' }[diferenca] ?? DIA_MES.format(data);
   return `${dia}, ${HORA.format(data)}`;
-}
-
-export function haQuanto(iso: string, agora = Date.now()): string {
-  const instante = new Date(iso).getTime();
-  if (Number.isNaN(instante)) return 'sem horário';
-  const min = Math.max(0, Math.round((agora - instante) / 60000));
-  if (min < 1) return 'há menos de 1 min';
-  if (min < 60) return `há ${min} min`;
-  if (min < 1440) return `há ${Math.floor(min / 60)} h`;
-  return `há ${contar(Math.floor(min / 1440), 'dia', 'dias')}`;
 }
 
 export function formatarDuracao(segundos: number): string {
@@ -352,15 +339,17 @@ export function fraseRodada({ resumo, resultado }: Pick<Rodada, 'resumo' | 'resu
 export function resolverMotivo(rodada: Rodada, motivos: Motivos, catalogo: Catalogo = {}): MotivoInfo | null {
   if (rodada.motivo) {
     const info = rodada.motivo_info ?? motivos[rodada.motivo];
-    if (info) return info;
+    // Título igual ao código é texto técnico: cai no catálogo ou no texto genérico.
+    if (info && info.titulo !== rodada.motivo) return info;
     const guia = catalogo[`${rodada.robo}.${rodada.motivo}`] ?? catalogo[rodada.motivo];
-    if (guia) {
+    if (guia && guia.titulo !== rodada.motivo) {
       return {
         titulo: guia.titulo,
         explicacao: guia.o_que_aconteceu,
         acao: guia.como_corrigir,
       };
     }
+    if (info) return { ...info, titulo: 'Falha registrada pelo robô' };
     return {
       titulo: 'Motivo ainda não catalogado',
       explicacao: 'O robô registrou uma falha ainda sem explicação simples cadastrada.',

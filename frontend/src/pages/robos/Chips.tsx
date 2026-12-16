@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
-import type { ResultadoRodada, SituacaoFila } from './api';
+import type { ResultadoRodada } from './api';
 import type { Situacao } from './disparo';
-import { RESULTADO_RODADA, SITUACAO_FILA } from './robosUtils';
+import { horaEmSaoPaulo, RESULTADO_RODADA } from './robosUtils';
 
 type Forma = 'ok' | 'erro' | 'aviso' | 'fila' | 'rodando' | 'neutro' | 'disparar' | 'seta';
 
@@ -120,22 +120,11 @@ export function ChipResultado({ resultado }: { resultado: ResultadoRodada }) {
   );
 }
 
-const FILA: Record<SituacaoFila, { forma: Forma; tom: TomBadge }> = {
-  esperando: { forma: 'neutro', tom: 'neutral' },
-  na_fila: { forma: 'fila', tom: 'warn' },
-  rodando: { forma: 'rodando', tom: 'warn' },
-  previa_pronta: { forma: 'ok', tom: 'success' },
-  bloqueado: { forma: 'erro', tom: 'error' },
-};
-
-export function ChipFila({ situacao }: { situacao: SituacaoFila | null }) {
-  if (!situacao) {
-    return <SeloEstado tom="neutral">Em acompanhamento</SeloEstado>;
-  }
-  const { forma, tom } = FILA[situacao];
+/** Avisa que a leitura mais recente falhou e a tela mostra dados guardados. */
+export function AvisoSemAtualizacao({ boaEm }: { boaEm: number }) {
   return (
-    <SeloEstado tom={tom} forma={forma}>
-      {SITUACAO_FILA[situacao]}
-    </SeloEstado>
+    <p className="alert alert-warn" role="status">
+      Dados de {horaEmSaoPaulo(boaEm)}, sem atualização.
+    </p>
   );
 }

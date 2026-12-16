@@ -357,6 +357,10 @@ export interface LeituraRobo {
 }
 
 export interface Visao {
+  /** Início da última leitura em que tudo respondeu. */
+  boaEm: number;
+  /** Alguma leitura falhou depois da primeira carga; os dados são da `boaEm`. */
+  semAtualizacao: boolean;
   cartoes: Cartao[] | null;
   robos: Partial<Record<NomeRobo, LeituraRobo>>;
 }
@@ -388,7 +392,13 @@ export async function lerVisao(
       }),
     ),
   ]);
-  const visao: Visao = { cartoes: cartoes ?? anterior?.cartoes ?? null, robos: {} };
+  const falhou = !cartoes || leituras.some(([, fila, rodadas]) => !fila || !rodadas);
+  const visao: Visao = {
+    boaEm: falhou ? (anterior?.boaEm ?? lidaEm) : lidaEm,
+    semAtualizacao: falhou && anterior !== null,
+    cartoes: cartoes ?? anterior?.cartoes ?? null,
+    robos: {},
+  };
   for (const [robo, fila, rodadas] of leituras) {
     const antes = anterior?.robos[robo];
     visao.robos[robo] = {
@@ -408,8 +418,13 @@ export function useConsulta<T>(
     recarga,
     intervaloMs = REFETCH_ROBOS_MS,
   }: { onUnauthorized: () => void; recarga: number; intervaloMs?: number },
-): { dados: T | null; erro: boolean } {
-  const [estado, setEstado] = useState<{ dados: T | null; erro: boolean }>({ dados: null, erro: false });
+): { dados: T | null; erro: boolean; ciclo: number } {
+  // `ciclo` cresce a cada leitura concluída (inclusive a recarga manual): quem depende dela atualiza junto.
+  const [estado, setEstado] = useState<{ dados: T | null; erro: boolean; ciclo: number }>({
+    dados: null,
+    erro: false,
+    ciclo: 0,
+  });
   const ultimo = useRef<T | null>(null);
 
   useEffect(() => {
@@ -422,11 +437,11 @@ export function useConsulta<T>(
         const dados = await ler(controller.signal, ultimo.current);
         if (controller.signal.aborted) return;
         ultimo.current = dados;
-        setEstado({ dados, erro: false });
+        setEstado((antes) => ({ dados, erro: false, ciclo: antes.ciclo + 1 }));
       } catch (error: unknown) {
         if (controller.signal.aborted) return;
         if (error instanceof ApiError && error.status === 401) onUnauthorized();
-        else setEstado({ dados: ultimo.current, erro: true });
+        else setEstado((antes) => ({ dados: ultimo.current, erro: true, ciclo: antes.ciclo + 1 }));
       } finally {
         ocupado = false;
       }
