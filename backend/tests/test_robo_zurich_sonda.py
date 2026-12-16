@@ -9,6 +9,8 @@ import pytest
 from bot_zurich.sonda import sondar_entrada
 from playwright.sync_api import sync_playwright
 
+from tests.test_robo_excelsior import chromium as chromium
+
 PAGINA = """<!doctype html><title>Entrada fictícia</title>
 <button id="btnNewBroker" onclick="formNewCadastro.hidden = false">Novo</button>
 <form id="formNewCadastro" hidden>
@@ -66,7 +68,9 @@ def servidores() -> Iterator[tuple[Falsa, Falsa]]:
         servidor.server_close()
 
 
-def test_sonda_so_deixa_passar_get_do_proprio_site(servidores: tuple[Falsa, Falsa]) -> None:
+def test_sonda_so_deixa_passar_get_do_proprio_site(
+    chromium: None, servidores: tuple[Falsa, Falsa]
+) -> None:
     site, outra = servidores
     with sync_playwright() as pw:
         navegador = pw.chromium.launch(headless=True)
