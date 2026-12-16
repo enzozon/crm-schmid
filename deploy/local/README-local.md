@@ -381,7 +381,7 @@ Para trocar a produção por um backup, siga esta ordem:
 
 ## 14. Robô Zurich (spec 036) — só preparação documental, desabilitado por padrão
 
-- Processo próprio (`app.robos.zurich`), sem navegador. Confere pedido e documentos com a IA e gera prévia documental ou pendências. O envio à Zurich é impossível até a homologação: trava no banco, na API e na tela.
+- Processo próprio (`app.robos.zurich`). O preparo não usa navegador; o canário diário abre só a página pública da Zurich, com `APP_ENV=production`, sem preencher nada. Confere pedido e documentos com a IA e gera prévia documental ou pendências. O envio à Zurich é impossível até a homologação: trava no banco, na API e na tela.
 - O `instalar.sh` **não** instala nem habilita `crm-robo-zurich.service`. Com o serviço parado, o disparo é recusado (`robo_parado`).
 - Segredos em `~/.config/secrets/crm-robo.env` (o mesmo dos outros robôs): `MIGRATION_DATABASE_URL` e `ANTHROPIC_API_KEY`.
 - Antes de ligar: em Cadastros → Configuração → Zurich, preencha `zurich.dados` com `solicitante_nome`, `solicitante_telefone` e `produto`. Só dados da assessoria; dado de corretora ali é ignorado.

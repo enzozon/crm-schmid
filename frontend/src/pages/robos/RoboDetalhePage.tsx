@@ -18,7 +18,6 @@ import {
   useConsulta,
   useMotivos,
   type Catalogo,
-  type EtapaPedido,
   type Motivos,
   type NomeRobo,
   type Rodada,
@@ -28,10 +27,10 @@ import { CartaoRobo } from './CartaoRobo';
 import { AvisoSemAtualizacao, ChipResultado, SeloEstado } from './Chips';
 import { emAndamento, situacaoDe, useDisparo } from './disparo';
 import { FalhasRobo30Dias, SeletoresPropostos } from './ErrosRobos';
-import { ListaPedidos } from './ListaPedidos';
 import { PainelDisparo } from './PainelDisparo';
 import { AcessoRestrito } from './RobosPage';
 import {
+  caminhoPipeline,
   contar,
   ehRobo,
   formatarDuracao,
@@ -405,9 +404,6 @@ function RoboDetalheConteudo({ robo }: { robo: NomeRobo }) {
 
   const [recarga, setRecarga] = useState(0);
   const [rapido, setRapido] = useState(false);
-  const [gaveta, setGaveta] = useState<{ etapa: EtapaPedido; abertura: number } | null>(null);
-  const aberturas = useRef(0);
-  const abrirGaveta = (etapa: EtapaPedido) => setGaveta({ etapa, abertura: ++aberturas.current });
   const [painelDisparo, setPainelDisparo] = useState(false);
   const [dialogoPausa, setDialogoPausa] = useState(false);
   const [religando, setReligando] = useState(false);
@@ -532,7 +528,6 @@ function RoboDetalheConteudo({ robo }: { robo: NomeRobo }) {
                     gestor={gestor}
                     modo="detalhe"
                     acoesExtras={botaoPausa}
-                    onAbrirEtapa={(_r, etapa) => abrirGaveta(etapa)}
                     onDisparar={acionarDisparo}
                   />
                 ) : (
@@ -617,23 +612,6 @@ function RoboDetalheConteudo({ robo }: { robo: NomeRobo }) {
           )}
         </div>
 
-        {gaveta ? (
-          <ListaPedidos
-            key={gaveta.abertura}
-            robo={robo}
-            etapa={gaveta.etapa}
-            visao={visao}
-            catalogo={catalogo}
-            onDisparar={() => {
-              limparEnvio(robo);
-              setPainelDisparo(true);
-            }}
-            onRecarregar={recarregar}
-            onUnauthorized={onUnauthorized}
-            onFechar={() => setGaveta(null)}
-          />
-        ) : null}
-
         {painelDisparo && ehSeguradora && visao ? (
           <PainelDisparo
             key={robo}
@@ -646,7 +624,7 @@ function RoboDetalheConteudo({ robo }: { robo: NomeRobo }) {
             onRecarregar={recarregar}
             onVerPrevias={() => {
               setPainelDisparo(false);
-              abrirGaveta('previa');
+              navigate(caminhoPipeline(robo, 'previa'), { state: { from: `/robos/${robo}` } });
             }}
             onClose={() => setPainelDisparo(false)}
           />
