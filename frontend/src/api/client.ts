@@ -61,7 +61,7 @@ export class ApiError extends Error {
   }
 }
 
-/** Campo do 422: `detail.campo` (rotas de cadastro) ou o último nome em `detail[0].loc`. */
+/** Campo do 422 em `detail.campo` ou `detail[0].loc`, com índice para campos dos sócios. */
 function campoDoErro(parsed: unknown): string | undefined {
   if (typeof parsed !== 'object' || parsed === null || !('detail' in parsed)) {
     return undefined;
@@ -74,6 +74,10 @@ function campoDoErro(parsed: unknown): string | undefined {
   if (Array.isArray(detail) && typeof detail[0] === 'object' && detail[0] !== null) {
     const loc = (detail[0] as { loc?: unknown }).loc;
     if (Array.isArray(loc)) {
+      const [origem, grupo, indice, campo] = loc;
+      if (origem === 'body' && grupo === 'socios' && typeof indice === 'number' && typeof campo === 'string') {
+        return `socios.${indice}.${campo}`;
+      }
       const nomes = loc.filter((parte): parte is string => typeof parte === 'string');
       return nomes.length > 1 ? nomes[nomes.length - 1] : undefined;
     }

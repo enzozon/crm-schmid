@@ -8,6 +8,7 @@ import {
   type NomeRobo,
 } from './api';
 import { SeloEstado } from './Chips';
+import { LinkPipeline } from './NavegacaoRobos';
 import { contar, ehEtapasValidas, NOME, orientacaoDoCodigo } from './robosUtils';
 
 interface AvisoTriagem {
@@ -141,10 +142,9 @@ function montarAvisos(cartoes: readonly Cartao[], catalogo: Catalogo): AvisoTria
 export interface PrecisaDeVoceProps {
   cartoes: readonly Cartao[];
   catalogo: Catalogo;
-  onAbrirEtapa: (robo: NomeRobo | 'todos', etapa: EtapaPedido) => void;
 }
 
-export function PrecisaDeVoce({ cartoes, catalogo, onAbrirEtapa }: PrecisaDeVoceProps) {
+export function PrecisaDeVoce({ cartoes, catalogo }: PrecisaDeVoceProps) {
   const avisos = montarAvisos(cartoes, catalogo);
 
   return (
@@ -184,17 +184,13 @@ export function PrecisaDeVoce({ cartoes, catalogo, onAbrirEtapa }: PrecisaDeVoce
                       {aviso.acao.rotulo}
                     </Link>
                   ) : (
-                    <button
-                      type="button"
+                    <LinkPipeline
+                      robo={aviso.acao.robo}
+                      etapa={aviso.acao.etapa}
                       className={classeBotao}
-                      onClick={() => {
-                        if (aviso.acao.tipo === 'etapa') {
-                          onAbrirEtapa(aviso.acao.robo, aviso.acao.etapa);
-                        }
-                      }}
                     >
                       {aviso.acao.rotulo}
-                    </button>
+                    </LinkPipeline>
                   )}
                 </div>
               </article>

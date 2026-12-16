@@ -68,7 +68,7 @@ const SEGMENTS = [
 
 /** Opções da lista mais os valores já gravados fora dela (não se perdem ao salvar). */
 function opcoesCom(base: string[], gravados: string[]): string[] {
-  return [...base, ...gravados.filter((g) => !base.includes(g))];
+  return [...new Set([...base, ...gravados])];
 }
 
 const mesmaLista = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
@@ -128,7 +128,7 @@ export function EditarPedidoDialog({
   const [foco, setFoco] = useState<string[]>(() => pedido.foco ?? []);
   const [multi, setMulti] = useState<string[]>(() => pedido.multicalculo ?? []);
   const [producao, setProducao] = useState(() =>
-    pedido.producao_ano === null || pedido.producao_ano === undefined ? '' : String(pedido.producao_ano),
+    String(pedido.producao_ano ?? '').replace('.', ','),
   );
   const [mascarados, setMascarados] = useState<Bancarios | null | undefined>(undefined);
   const [trocarBanco, setTrocarBanco] = useState(false);
@@ -223,7 +223,7 @@ export function EditarPedidoDialog({
     const campo = error instanceof ApiError && error.status === 422 ? error.campo : undefined;
     if (campo && ROTULOS[campo]) {
       setErros({ [campo]: `Revise o campo “${ROTULOS[campo]}”.` });
-      document.getElementById(idDe(campo === 'bancario' ? 'banco_codigo' : campo))?.focus();
+      setTimeout(() => document.getElementById(idDe(campo === 'bancario' ? 'banco_codigo' : campo))?.focus(), 0);
     }
     setErro(mensagemErro(error, acao, ROTULOS));
   };
@@ -253,7 +253,7 @@ export function EditarPedidoDialog({
     if (!mesmaLista(multi, original.current.multi)) mudancas.multicalculo = multi;
     if (producao.trim() !== original.current.producao.trim()) {
       const valor = valorBR(producao);
-      if (valor !== null && Number.isNaN(valor)) {
+      if (valor !== null && !Number.isFinite(valor)) {
         setErros({ producao_ano: 'Informe um valor em reais, por exemplo 50.000,00.' });
         setErro(null);
         document.getElementById(idDe('producao_ano'))?.focus();
@@ -448,13 +448,21 @@ export function EditarPedidoDialog({
         <h3 className="form-section-title">Perfil comercial</h3>
         {(
           [
-            ['foco', 'Foco de negócio', SEGMENTS, foco, setFoco],
-            ['multicalculo', 'Multicálculo', MULTI_QUOTES, multi, setMulti],
+            ['foco', 'Foco de negócio', opcoesCom(SEGMENTS, pedido.foco ?? []), foco, setFoco],
+            ['multicalculo', 'Multicálculo', opcoesCom(MULTI_QUOTES, pedido.multicalculo ?? []), multi, setMulti],
           ] as const
-        ).map(([campo, titulo, base, valores, mudar]) => (
-          <fieldset className="form-fieldset" key={campo} disabled={enviando}>
+        ).map(([campo, titulo, opcoes, valores, mudar]) => (
+          <fieldset
+            id={idDe(campo)}
+            className="form-fieldset"
+            key={campo}
+            tabIndex={-1}
+            aria-invalid={erros[campo] ? 'true' : undefined}
+            aria-describedby={erros[campo] ? `${idDe(campo)}-erro` : undefined}
+            disabled={enviando}
+          >
             <legend className="field-label">{titulo}</legend>
-            {opcoesCom(base, valores).map((opcao) => (
+            {opcoes.map((opcao) => (
               <label className="cadastro-checkbox-label" key={opcao}>
                 <input
                   type="checkbox"
@@ -466,6 +474,9 @@ export function EditarPedidoDialog({
                 <span>{opcao}</span>
               </label>
             ))}
+            {erros[campo] ? (
+              <p id={`${idDe(campo)}-erro`} className="field-error">{erros[campo]}</p>
+            ) : null}
           </fieldset>
         ))}
         <div className="field">

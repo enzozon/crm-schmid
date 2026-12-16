@@ -179,7 +179,7 @@ describe('EditarPedidoDialog', () => {
       const onClose = vi.fn();
       render(
         <EditarPedidoDialog
-          pedido={{ ...PEDIDO, foco: ['Segmento antigo'], multicalculo: ['Quiver'] }}
+          pedido={{ ...PEDIDO, foco: ['Segmento antigo'], multicalculo: ['Quiver'], producao_ano: '123.456' }}
           onClose={onClose}
           onRecarregar={vi.fn()}
           onUnauthorized={vi.fn()}
@@ -187,8 +187,14 @@ describe('EditarPedidoDialog', () => {
       );
       return { onClose };
     })();
-    expect(screen.getByRole('checkbox', { name: 'Segmento antigo' })).toBeChecked();
+    expect(screen.getByLabelText('Produção do último ano (R$)')).toHaveValue('123,456');
+    const legado = screen.getByRole('checkbox', { name: 'Segmento antigo' });
+    expect(legado).toBeChecked();
+    fireEvent.click(legado);
+    expect(legado).toBeInTheDocument();
+    expect(legado).not.toBeChecked();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Garantia' }));
+    fireEvent.click(legado);
     fireEvent.click(screen.getByRole('checkbox', { name: 'Quiver' }));
     fireEvent.change(screen.getByLabelText('Produção do último ano (R$)'), {
       target: { value: '1.500.000,50' },
@@ -196,7 +202,7 @@ describe('EditarPedidoDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(chamadas.find((c) => c.method === 'PATCH')?.body).toEqual({
-      foco: ['Segmento antigo', 'Garantia'],
+      foco: ['Garantia', 'Segmento antigo'],
       multicalculo: [],
       producao_ano: 1500000.5,
     });
