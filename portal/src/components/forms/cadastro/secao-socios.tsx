@@ -163,7 +163,9 @@ function SimNao({ nome, legenda, valor, aoMudar }: { nome: string; legenda: stri
 }
 
 /** Spec 026, regras 4 e 5: retenção do INSS e cadastro em outra corretora. */
-export function PerguntasNovas({ perguntas, aoMudar }: { perguntas: PerguntasForm; aoMudar: (p: PerguntasForm) => void }) {
+export function PerguntasNovas({ perguntas, aoMudar, so }: {
+  perguntas: PerguntasForm; aoMudar: (p: PerguntasForm) => void; so?: readonly string[];
+}) {
   const mudar = (parte: Partial<PerguntasForm>) => aoMudar({ ...perguntas, ...parte });
   return (
     <div className="min-w-0 space-y-5 border-t border-linha pt-7">
@@ -204,7 +206,7 @@ export function PerguntasNovas({ perguntas, aoMudar }: { perguntas: PerguntasFor
           ))}
         </div>
       )}
-      <PerguntasDaCorretora perguntas={perguntas} aoMudar={aoMudar} />
+      <PerguntasDaCorretora perguntas={perguntas} aoMudar={aoMudar} so={so} />
     </div>
   );
 }

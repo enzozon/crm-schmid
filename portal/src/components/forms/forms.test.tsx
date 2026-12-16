@@ -551,6 +551,60 @@ describe("CompletarForm — falha de rede/503 permite tentar de novo", () => {
     tela.desmontar();
   });
 
+  it("spec 039: quando faltam sócios, mostra e envia só as perguntas da spec 039 ainda em aberto", async () => {
+    stubBrowser("#tok-ficticio-socios-parcial");
+    vi.spyOn(publico, "lerCompletar")
+      .mockResolvedValueOnce({
+        expira_em: "2026-12-31", documentos: [], socios: 1, faltam_dados: true, socios_susep: [1],
+        perguntas: ["producao_zurich", "patrimonio_liquido"],
+      })
+      .mockResolvedValueOnce({
+        expira_em: "2026-12-31", documentos: [], socios: 1, faltam_dados: false, socios_susep: [1],
+        perguntas: [],
+      });
+    vi.spyOn(publico, "requisitos").mockResolvedValueOnce(catalogoFicticio);
+    const enviarDados = vi.spyOn(publico, "completarDados").mockResolvedValueOnce(undefined);
+
+    const tela = montar(<CompletarForm />);
+    await flush();
+
+    const campos = (nome: string) => tela.buscarTodos((n) => n.type === "input" && n.props.name === nome).length;
+    expect(tela.texto()).toContain("Enviar dados dos sócios");
+    expect([campos("socio_0_cpf"), campos("retem_inss"), campos("producao_zurich"), campos("patrimonio_liquido")]).toEqual([1, 2, 1, 1]);
+    expect([campos("relacao_youse"), campos("dispensa_judicial"), campos("ranking_0_percentual"), campos("sem_ranking")]).toEqual([0, 0, 0, 0]);
+
+    const marcarRadio = (name: string, value: string) => {
+      const radio = tela.buscarTodos((n) => n.type === "input" && n.props.name === name && n.props.value === value)[0];
+      expect(radio).toBeDefined();
+      (radio.props.onChange as () => void)();
+    };
+    marcarRadio("socio_0_tipo", "com_susep");
+    for (const [k, v] of [
+      ["socio_0_nome", "Socio Ficticio"], ["socio_0_cpf", "00145678903"], ["socio_0_nascimento", "1980-05-20"],
+      ["socio_0_rg", "1234567"], ["socio_0_rg_orgao", "SSP"], ["socio_0_rg_uf", "ES"], ["socio_0_rg_emissao", "2000-01-10"],
+      ["socio_0_quota", "5000"], ["socio_0_susep", "SUSEP-PF"], ["socio_0_celular", "(27) 90000-0000"],
+      ["socio_0_email", "socio@exemplo.com"], ["socio_0_cep", "29000-000"], ["socio_0_logradouro", "Rua Ficticia"],
+      ["socio_0_numero", "10"], ["socio_0_bairro", "Centro"], ["socio_0_cidade", "Vitoria"], ["socio_0_uf", "ES"],
+      ["producao_zurich", "0"], ["patrimonio_liquido", "1000"],
+    ]) {
+      preencherInput(tela, k, v);
+    }
+    marcarRadio("retem_inss", "nao");
+    marcarRadio("outra_corretora", "nao");
+
+    const formDados = tela.buscarTodos((n) => n.type === "form")[0];
+    await (formDados.props.onSubmit as (e: { preventDefault: () => void }) => Promise<void>)({ preventDefault: vi.fn() });
+    await flush();
+
+    expect(enviarDados).toHaveBeenCalledTimes(1);
+    const [corpo] = enviarDados.mock.calls[0];
+    expect(corpo).toMatchObject({ token: "tok-ficticio-socios-parcial", producao_zurich: 0, patrimonio_liquido: 1000 });
+    expect(corpo).not.toHaveProperty("relacao_youse");
+    expect(corpo).not.toHaveProperty("dispensa_judicial");
+    expect(corpo).not.toHaveProperty("ranking_seguradoras");
+    tela.desmontar();
+  });
+
   it("em falha de rede (0) mostra volte em instantes e botão tentar de novo que repete as leituras", async () => {
     const { replaceState } = stubBrowser("#tok-ficticio-rede");
     const lerCompletar = vi
