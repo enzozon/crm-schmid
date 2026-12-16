@@ -82,7 +82,7 @@ const hoje = () => new Date().toISOString().slice(0, 10);
 /** Erros por campo do formulário (regras 2 a 5 da spec 026). `capital` null não bloqueia a soma. */
 export function validarComplemento(
   socios: SocioForm[], responsavel: number | null, p: PerguntasForm,
-  contexto: { cnpj?: string; capital?: number | null } = {},
+  contexto: { cnpj?: string; capital?: number | null; so?: readonly string[] } = {},
 ): Record<string, string> {
   const erros: Record<string, string> = {};
   const cpfs = new Set<string>();
@@ -134,12 +134,12 @@ export function validarComplemento(
     });
     if (!lista.length) erros.outras_corretoras_cnpj_0 = "Informe o CNPJ da outra corretora.";
   }
-  return { ...erros, ...validarPerguntas(p) };
+  return { ...erros, ...validarPerguntas(p, contexto.so) };
 }
 
-/** Soma dos percentuais do ranking, com 2 casas; linha sem número conta zero. */
+/** Soma dos percentuais do ranking arredondados a 2 casas (igual à API); linha sem número conta zero. */
 export function somaRanking(itens: ItemRanking[]) {
-  return Math.round(itens.reduce((t, r) => t + (numero(r.percentual) ?? 0), 0) * 100) / 100;
+  return itens.reduce((t, r) => t + Math.round((numero(r.percentual) ?? 0) * 100), 0) / 100;
 }
 
 const nomeRanking = (v: string) =>
@@ -169,7 +169,11 @@ export function validarPerguntas(
       const valor = numero(r.percentual);
       if (!nomes[i]) erros[`ranking_${i}_seguradora`] = "Informe a seguradora.";
       else if (nomes.indexOf(nomes[i]) < i) erros[`ranking_${i}_seguradora`] = "Esta seguradora já está na lista.";
-      if (valor === null || valor < 0.01 || valor > 100) erros[`ranking_${i}_percentual`] = "Informe um percentual entre 0,01 e 100.";
+      if (valor === null || valor < 0.01 || valor > 100) {
+        erros[`ranking_${i}_percentual`] = "Informe um percentual entre 0,01 e 100.";
+      } else if (Math.round(valor * 100) / 100 !== valor) {
+        erros[`ranking_${i}_percentual`] = "Informe no máximo 2 casas decimais.";
+      }
     });
     const soma = somaRanking(p.ranking_seguradoras);
     if (!Object.keys(erros).some(c => c.startsWith("ranking_")) && soma !== 100) {
@@ -207,7 +211,9 @@ export function reais(valor: number) {
 const nulo = (v: string) => (v.trim() ? v.trim() : null);
 
 /** Parte do pedido da spec 026 (sócios e perguntas), nos nomes da API. */
-export function montarComplemento(socios: SocioForm[], responsavel: number | null, p: PerguntasForm) {
+export function montarComplemento(
+  socios: SocioForm[], responsavel: number | null, p: PerguntasForm, so?: readonly string[],
+) {
   const retem = p.retem_inss === "sim";
   const outra = p.outra_corretora === "sim";
   return {
@@ -227,7 +233,7 @@ export function montarComplemento(socios: SocioForm[], responsavel: number | nul
     retem_inss_cnpj: retem ? soDigitos(p.retem_inss_cnpj) || null : null,
     outra_corretora: p.outra_corretora ? outra : null,
     outras_corretoras_cnpj: outra ? p.outras_corretoras_cnpj.map(soDigitos).filter(Boolean) : [],
-    ...montarPerguntas(p),
+    ...montarPerguntas(p, so),
   };
 }
 

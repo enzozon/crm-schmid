@@ -39,8 +39,18 @@ export function sociosDoLink(r: Pick<CompletarLido, "socios" | "socios_susep">):
 }
 
 /** Pedido de antes dos sócios (spec 026, regra 7) ou das perguntas da spec 039: o link pede o que
- * falta uma vez só. `so` = só estas perguntas, sem reabrir os sócios. */
-function CompletarDados({ token, so, aoConcluir }: { token: string; so?: string[]; aoConcluir: () => void }) {
+ * falta uma vez só. `faltamSocios` inclui sócios + INSS/outra corretora; `so` limita as da spec 039. */
+function CompletarDados({
+  token,
+  faltamSocios,
+  so,
+  aoConcluir,
+}: {
+  token: string;
+  faltamSocios: boolean;
+  so: string[];
+  aoConcluir: () => void;
+}) {
   const captcha = useRef<TurnstileHandle>(null);
   const [socios, setSocios] = useState<SocioForm[]>(() => [socioVazio()]);
   const [responsavel, setResponsavel] = useState<number | null>(0);
@@ -53,14 +63,16 @@ function CompletarDados({ token, so, aoConcluir }: { token: string; so?: string[
   async function enviar(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setAviso("");
-    const found = so ? validarPerguntas(perguntas, so) : validarComplemento(socios, responsavel, perguntas);
+    const found = faltamSocios
+      ? validarComplemento(socios, responsavel, perguntas, { so })
+      : validarPerguntas(perguntas, so);
     setErrors(found);
     if (Object.keys(found).length) return setAviso("Confira os campos marcados.");
     if (!verificacao) return setAviso("Faça a verificação de segurança antes de enviar.");
     setEnviando(true);
     try {
-      if (so) await publico.completarPerguntas({ token, ...montarPerguntas(perguntas, so) }, verificacao);
-      else await publico.completarDados({ token, ...montarComplemento(socios, responsavel, perguntas) }, verificacao);
+      if (faltamSocios) await publico.completarDados({ token, ...montarComplemento(socios, responsavel, perguntas, so) }, verificacao);
+      else await publico.completarPerguntas({ token, ...montarPerguntas(perguntas, so) }, verificacao);
       aoConcluir();
     } catch (erro) {
       if (erro instanceof ErroPublico && erro.status === 422 && erro.campo === "ja_preenchido") aoConcluir();
@@ -83,22 +95,22 @@ function CompletarDados({ token, so, aoConcluir }: { token: string; so?: string[
         className="space-y-6 rounded-xs border border-linha bg-superficie/70 p-5 sm:p-8"
       >
         <p className="text-[0.9375rem] leading-7 text-tinta-2">
-          {so
-            ? "Faltam algumas respostas para seguirmos com as seguradoras. Isso é feito uma vez só."
-            : "Seu cadastro é de antes destes campos. Informe os sócios e responda às perguntas abaixo para seguirmos com as seguradoras. Isso é feito uma vez só."}
+          {faltamSocios
+            ? "Seu cadastro é de antes destes campos. Informe os sócios e responda às perguntas abaixo para seguirmos com as seguradoras. Isso é feito uma vez só."
+            : "Faltam algumas respostas para seguirmos com as seguradoras. Isso é feito uma vez só."}
         </p>
-        {so ? (
-          <PerguntasDaCorretora perguntas={perguntas} aoMudar={setPerguntas} so={so} />
-        ) : (
+        {faltamSocios ? (
           <>
             <SecaoSocios socios={socios} responsavel={responsavel} aoMudar={(l, r) => { setSocios(l); setResponsavel(r); }} />
-            <PerguntasNovas perguntas={perguntas} aoMudar={setPerguntas} />
+            <PerguntasNovas perguntas={perguntas} aoMudar={setPerguntas} so={so} />
           </>
+        ) : (
+          <PerguntasDaCorretora perguntas={perguntas} aoMudar={setPerguntas} so={so} />
         )}
         <div className="space-y-4 border-t border-linha pt-6">
           <Turnstile ref={captcha} action="completar" onToken={setVerificacao} />
           <Button type="submit" size="lg" disabled={enviando}>
-            {enviando ? "Enviando…" : so ? "Enviar respostas" : "Enviar dados dos sócios"}
+            {enviando ? "Enviando…" : faltamSocios ? "Enviar dados dos sócios" : "Enviar respostas"}
           </Button>
           <div aria-live="assertive">
             {aviso && <p role="alert" className="rounded-xs border border-perigo/60 bg-perigo/10 px-5 py-4 text-tinta">{aviso}</p>}
@@ -216,7 +228,8 @@ export function CompletarForm() {
     <CompletarDados
       key={faltamDados ? "socios" : "perguntas"}
       token={tokenDocumentos}
-      so={faltamDados ? undefined : emAberto}
+      faltamSocios={faltamDados}
+      so={emAberto}
       aoConcluir={() => void publico.lerCompletar(tokenDocumentos).then(aplicarLido, () => { setFaltamDados(false); setEmAberto([]); })}
     />
   ) : null;

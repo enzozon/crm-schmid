@@ -714,6 +714,7 @@ class DashboardCadastro(BaseModel):
 
 
 TextoEditavel = Annotated[str, StringConstraints(max_length=200)] | None
+OpcaoPerfil = Annotated[str, StringConstraints(max_length=100)]
 
 
 class EditarPedido(BaseModel):
@@ -737,6 +738,10 @@ class EditarPedido(BaseModel):
     inscricao_municipal: TextoEditavel = None
     simples: bool | None = None
     aliquota_iss: Annotated[float, Field(ge=0.01, le=5, allow_inf_nan=False)] | None = None
+    # #357: mesmas regras do portal (PedidoEntrada); lista vazia apaga
+    foco: Annotated[list[OpcaoPerfil], Field(max_length=20)] | None = None
+    multicalculo: Annotated[list[OpcaoPerfil], Field(max_length=20)] | None = None
+    producao_ano: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None = None
 
 
 class SocioEditado(SocioEntrada):

@@ -92,6 +92,8 @@ FUNCOES = (
     "publico_rascunho_descartar(bytea)",
     "publico_funil_evento(integer, text, text, integer)",
     "publico_completar_situacao(bytea)",  # 0053 (spec 026)
+    "publico_completar_perguntas_faltando(bytea)",  # 0063 (spec 039)
+    "publico_completar_perguntas(bytea, jsonb)",
     "publico_completar_dados(bytea, jsonb)",
     "publico_registrar_documento(bytea, text, text, text, bigint, bytea, integer)",
     "cadastro_complemento_texto(jsonb, text, boolean, integer)",
@@ -598,9 +600,9 @@ def test_par_vencedor_finalizado_durante_a_espera_nao_deixa_pedido_orfao(
 
 
 def _migracao_inventario() -> Any:
-    """A última migração que redefine o inventário do crm_publico (0053)."""
-    caminho = BACKEND / "alembic" / "versions" / "0053_socios_dados_cadastro.py"
-    spec = importlib.util.spec_from_file_location("migracao_0053", caminho)
+    """A última migração que redefine o inventário do crm_publico (0063)."""
+    caminho = BACKEND / "alembic" / "versions" / "0063_perguntas_formulario.py"
+    spec = importlib.util.spec_from_file_location("migracao_0063", caminho)
     assert spec is not None and spec.loader is not None
     modulo = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(modulo)
@@ -764,6 +766,8 @@ def test_crm_publico_executa_so_as_publico(owner_engine: Engine, cad: Cad) -> No
         "publico_completar_documentos",  # 0022 (spec 017g)
         "publico_completar_ler",  # 0021 (spec 017f)
         "publico_completar_pedido",
+        "publico_completar_perguntas",  # 0063 (spec 039)
+        "publico_completar_perguntas_faltando",
         "publico_completar_situacao",  # 0053
         "publico_criar_pedido",
         "publico_documento_preparar",  # 0022 (spec 017g)

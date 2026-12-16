@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Pedido } from '../../pages/cadastros/api';
 import { PerguntasDialog } from './PerguntasDialog';
@@ -83,13 +83,42 @@ describe('PerguntasDialog (spec 039)', () => {
     ]);
   });
 
-  it('a recusa do servidor aparece no campo do ranking', async () => {
-    mockApi(new Response(JSON.stringify({ detail: { campo: 'ranking_seguradoras' } }), { status: 422 }));
+  it('a recusa do servidor aparece no campo do ranking e foca depois de reabilitar', async () => {
+    let resolver!: (res: Response) => void;
+    vi.spyOn(globalThis, 'fetch').mockImplementationOnce(
+      () => new Promise((resolve) => { resolver = resolve; }),
+    );
     abrir({ ...PEDIDO, ranking_seguradoras: [{ seguradora: 'Seguradora A', percentual: 60 }] });
+    const campo = screen.getByLabelText('Tem ranking de seguradoras?');
     expect(screen.getByLabelText('Percentual 1 (%)')).toHaveValue('60');
     salvar();
-    const campo = screen.getByLabelText('Tem ranking de seguradoras?');
-    await waitFor(() => expect(campo).toHaveAttribute('aria-invalid', 'true'));
+    await waitFor(() => expect(campo).toBeDisabled());
+
+    resolver(new Response(JSON.stringify({ detail: { campo: 'ranking_seguradoras' } }), { status: 422 }));
+    await waitFor(() => expect(campo).toBeEnabled());
+    expect(campo).toHaveAttribute('aria-invalid', 'true');
     expect(campo).toHaveAccessibleDescription(/exatamente 100%/);
+    expect(campo).toHaveFocus();
+  });
+
+  it('omite "Não respondida" nas perguntas que já têm resposta gravada', () => {
+    abrir({
+      ...PEDIDO,
+      relacao_youse: false,
+      dispensa_judicial: null,
+      ranking_seguradoras: [],
+    });
+
+    const relacao = screen.getByLabelText('Relacionamento com funcionário da Youse ou da CNP?');
+    const dispensa = screen.getByLabelText('Dispensa judicial?');
+    const ranking = screen.getByLabelText('Tem ranking de seguradoras?');
+
+    expect(within(relacao).queryByRole('option', { name: 'Não respondida' })).not.toBeInTheDocument();
+    expect(within(relacao).getAllByRole('option').map((o) => (o as HTMLOptionElement).value)).toEqual(['sim', 'nao']);
+
+    expect(within(dispensa).getByRole('option', { name: 'Não respondida' })).toBeInTheDocument();
+
+    expect(within(ranking).queryByRole('option', { name: 'Não respondida' })).not.toBeInTheDocument();
+    expect(within(ranking).getAllByRole('option').map((o) => (o as HTMLOptionElement).value)).toEqual(['sim', 'nao']);
   });
 });

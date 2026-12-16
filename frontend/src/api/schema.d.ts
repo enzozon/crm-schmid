@@ -4886,6 +4886,12 @@ export interface components {
             simples?: boolean | null;
             /** Aliquota Iss */
             aliquota_iss?: number | null;
+            /** Foco */
+            foco?: string[] | null;
+            /** Multicalculo */
+            multicalculo?: string[] | null;
+            /** Producao Ano */
+            producao_ano?: number | null;
         };
         /** Endereco */
         Endereco: {

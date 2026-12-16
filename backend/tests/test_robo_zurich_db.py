@@ -2,6 +2,7 @@
 
 import json
 import uuid
+from collections.abc import Callable
 from datetime import date
 from typing import Any
 
@@ -18,6 +19,7 @@ from sqlalchemy.exc import DBAPIError
 from app.robos import zurich
 from app.robos.batimento import bater
 from app.robos.canario_zurich import verificar_canario
+from app.settings import get_settings
 from tests.test_cadastro_db import _alembic
 from tests.test_producao_db import Pessoa
 from tests.test_producao_db import equipe as equipe
@@ -149,7 +151,10 @@ def _sem_site_real() -> None:
 
 
 def _rodar_worker(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], dia_util: bool = False
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    dia_util: bool = False,
+    pagina: Callable[[], None] = _sem_site_real,
 ) -> list[str]:
     """`main --uma-vez` de verdade contra o banco, com o cliente da Anthropic falso."""
 
@@ -167,7 +172,7 @@ def _rodar_worker(
             raise AssertionError("sem os três anexos não pode chamar IA")
 
     monkeypatch.setattr("anthropic.Anthropic", ClienteFalso)
-    monkeypatch.setattr("app.robos.canario_zurich.conferir_pagina", _sem_site_real)
+    monkeypatch.setattr("app.robos.canario_zurich.conferir_pagina", pagina)
     monkeypatch.setattr("app.robos.canario.dia_util", lambda _dia: dia_util)
     monkeypatch.setattr("sys.argv", ["zurich", "--uma-vez", "--habilitar-ia"])
     codigo = main()
@@ -250,6 +255,25 @@ def test_canario_diario_roda_no_servico_em_dia_util_e_aparece_na_tela(
     assert preparo() == ("cancelada", "canario_falhou")
 
 
+@pytest.mark.parametrize("ambiente", ["development", "staging", "production"])
+def test_pagina_publica_so_e_aberta_em_producao(
+    ambiente: str,
+    par_zurich: uuid.UUID,
+    owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configuracao = get_settings().model_copy(update={"app_env": ambiente})
+    monkeypatch.setattr("app.settings.get_settings", lambda: configuracao)
+    aberturas: list[str] = []
+    _rodar_worker(monkeypatch, capsys, dia_util=True, pagina=lambda: aberturas.append(ambiente))
+    em_producao = ambiente == "production"
+    assert aberturas == (["production"] if em_producao else [])
+    (verificacao,) = _canarios(owner_engine)
+    assert verificacao.situacao == "ok"
+    assert (verificacao.erro_resumo is None) is em_producao
+
+
 def test_falha_de_regra_no_canario_bloqueia_o_preparo_e_o_teste_verde_libera(
     par_zurich: uuid.UUID,
     tenant: uuid.UUID,
@@ -327,9 +351,24 @@ def test_preparo_longo_bate_o_ponto_a_cada_documento(
 
 
 def test_filtro_de_erros_usa_o_tipo_que_a_tela_mostra(
-    par_zurich: uuid.UUID, equipe: dict[str, Pessoa], owner_engine: Engine, tenant: uuid.UUID
+    par_zurich: uuid.UUID,
+    portal: TestClient,
+    equipe: dict[str, Pessoa],
+    owner_engine: Engine,
+    tenant: uuid.UUID,
 ) -> None:
+    outros = portal.post("/publico/pedidos", json=pedido(CNPJ_B, ("excelsior", "mapfre")))
+    assert outros.status_code == 201, outros.text
     with owner_engine.begin() as conn:
+        # o mesmo código é bloqueio na Excelsior e técnico na MAPFRE
+        conn.execute(
+            text(
+                "INSERT INTO robo_execucoes (tenant_id,par_id,situacao,motivo,concluido_em) "
+                "SELECT tenant_id,id,'revisao_manual','status_mudou',now() FROM pedido_seguradoras "
+                "WHERE tenant_id=:t AND seguradora IN ('excelsior','mapfre')"
+            ),
+            {"t": tenant},
+        )
         for motivo in ("validacao_documental", "extracao_indisponivel"):
             conn.execute(
                 text(
@@ -340,8 +379,8 @@ def test_filtro_de_erros_usa_o_tipo_que_a_tela_mostra(
             )
     gestor = interno(equipe["gestor"])
 
-    def codigos(filtro: str) -> set[str]:
-        itens = gestor.get(f"/robos/erros?robo=zurich{filtro}").json()["itens"]
+    def codigos(filtro: str, robo: str = "zurich") -> set[str]:
+        itens = gestor.get(f"/robos/erros?robo={robo}{filtro}").json()["itens"]
         return {i["codigo"] for i in itens}
 
     assert codigos("&tipo=dado") == {"validacao_documental"}
@@ -349,6 +388,12 @@ def test_filtro_de_erros_usa_o_tipo_que_a_tela_mostra(
     assert codigos("&tipo=bloqueio") == set()
     assert codigos("") == {"extracao_indisponivel"}
     assert codigos("&todos=true") == {"validacao_documental", "extracao_indisponivel"}
+    for robo, tem, nao_tem in (
+        ("excelsior", "bloqueio", "tecnico"),
+        ("mapfre", "tecnico", "bloqueio"),
+    ):
+        assert codigos(f"&tipo={tem}", robo) == {"status_mudou"}
+        assert codigos(f"&tipo={nao_tem}", robo) == set()
 
 
 def test_worker_sem_complemento_registra_revisao_sem_chamar_ia(

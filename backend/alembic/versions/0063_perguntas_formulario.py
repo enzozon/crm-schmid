@@ -11,15 +11,18 @@ migração falha em vez de desfazer o trabalho de outra.
 """
 
 import os
+from pathlib import Path
 
 from sqlalchemy import Connection, text
 
-from alembic import op
+from alembic import op, util
 
 revision = "0063"
 down_revision = "0062"
 branch_labels = None
 depends_on = None
+
+_0053 = util.load_python_file(str(Path(__file__).parent), "0053_socios_dados_cadastro.py")
 
 _VALIDAR = """        -- Perguntas da spec 039: chave nula ou ausente = não mudou
         v_campo := 'relacao_youse';
@@ -150,6 +153,30 @@ TROCAS: list[tuple[str, list[tuple[str, str]]]] = [
                   - CASE WHEN s.seguradora = 'zurich' THEN '{}'::text[] ELSE ARRAY[
                        'producao_zurich', 'dispensa_judicial', 'ranking_seguradoras',
                        'patrimonio_liquido'] END,
+""",
+            )
+        ],
+    ),
+    (  # o link sem sócios não troca resposta já dada (false, 0 e [] são respostas)
+        "publico_completar_dados(bytea,jsonb)",
+        [
+            (
+                "    PERFORM public.cadastro_gravar_complemento("
+                "v_tenant, v_pedido, p_dados, 'completar');\n",
+                """    SELECT p_dados - (
+               CASE WHEN c.relacao_youse IS NOT NULL THEN ARRAY['relacao_youse',
+                    'relacao_youse_tipo', 'relacao_youse_nome', 'relacao_youse_area']
+                    ELSE '{}'::text[] END
+               || CASE WHEN c.producao_zurich IS NOT NULL THEN ARRAY['producao_zurich']
+                    ELSE '{}'::text[] END
+               || CASE WHEN c.dispensa_judicial IS NOT NULL THEN ARRAY['dispensa_judicial']
+                    ELSE '{}'::text[] END
+               || CASE WHEN c.ranking_seguradoras IS NOT NULL THEN ARRAY['ranking_seguradoras']
+                    ELSE '{}'::text[] END
+               || CASE WHEN c.patrimonio_liquido IS NOT NULL THEN ARRAY['patrimonio_liquido']
+                    ELSE '{}'::text[] END) INTO p_dados
+      FROM public.pedidos_cadastro c WHERE c.tenant_id = v_tenant AND c.id = v_pedido;
+    PERFORM public.cadastro_gravar_complemento(v_tenant, v_pedido, p_dados, 'completar');
 """,
             )
         ],
@@ -285,6 +312,12 @@ NOVAS = (
     "publico_completar_perguntas_faltando(bytea)",
     "publico_completar_perguntas(bytea, jsonb)",
 )
+# o inventário do crm_publico passa a listar as duas funções novas (a lista da 0053 + elas)
+_ITEM = "'public.publico_completar_dados(bytea, jsonb)'::regprocedure::text"
+assert _0053.INVENTARIO.count(_ITEM) == 1, "inventário da 0053 mudou: ajuste a 0063"
+INVENTARIO = _0053.INVENTARIO.replace(
+    _ITEM, _ITEM + "".join(f", 'public.{f}'::regprocedure::text" for f in NOVAS)
+)
 COLUNAS = (
     "relacao_youse",
     "relacao_youse_tipo",
@@ -320,6 +353,7 @@ def upgrade() -> None:
     for funcao in NOVAS:
         op.execute(f"REVOKE ALL ON FUNCTION public.{funcao} FROM PUBLIC")
         op.execute(f"GRANT EXECUTE ON FUNCTION public.{funcao} TO crm_publico")
+    op.execute(INVENTARIO)
 
 
 def downgrade() -> None:
@@ -336,6 +370,7 @@ def downgrade() -> None:
         )
     for funcao in NOVAS:
         op.execute(f"DROP FUNCTION public.{funcao}")
+    op.execute(_0053.INVENTARIO)
     _aplicar(conn, descer=True)
     op.execute("ALTER TABLE pedidos_cadastro DROP CONSTRAINT pedidos_cadastro_relacao_youse")
     op.execute("ALTER TABLE pedidos_cadastro " + ", ".join(f"DROP COLUMN {c}" for c in COLUNAS))

@@ -84,9 +84,9 @@ def preparar(
     c = Cadastro(
         tenant_id=tenant_id, par_id=par_id, pedido_id=UUID(pedido["id"]), versao=versao,
         cnpj=pedido["cnpj"], dados=dados,
-        ranking=[
+        ranking=None if pedido.get("ranking_seguradoras") is None else [
             {k: str(r[k]) for k in ("seguradora", "percentual") if r.get(k) is not None}
-            for r in pedido.get("ranking_seguradoras") or []
+            for r in pedido["ranking_seguradoras"]
         ],
         aceite=True,  # a Ciência da Zurich no pedido, conferida acima
     )

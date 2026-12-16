@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { campoDoFormulario, montarPedido } from "./cadastro";
 import {
   campoDoComplemento, cpfValido, documentosDoPedido, montarComplemento, montarPerguntas, PERGUNTAS_INICIAL, socioVazio,
-  sociosParaDocumentos, validarComplemento, validarPerguntas, vagasDeDocumento, type PerguntasForm, type SocioForm,
+  sociosParaDocumentos, somaRanking, validarComplemento, validarPerguntas, vagasDeDocumento, type PerguntasForm, type SocioForm,
 } from "./socios";
 
 // Só dados fictícios (CPF gerado com dígitos válidos, e-mail @exemplo.com).
@@ -96,6 +96,16 @@ describe("sócios (spec 026)", () => {
     expect(ranking(["A", "60"], ["B", "30"])).toEqual({ ranking_seguradoras: "A soma precisa dar 100%. Agora dá 90%." });
     expect(ranking(["Ágil", "50"], ["  agil ", "50"])).toEqual({ ranking_1_seguradora: "Esta seguradora já está na lista." });
     expect(ranking(["A", "100"], ["B", "0"])).toHaveProperty("ranking_1_percentual");
+    expect(somaRanking([
+      { seguradora: "A", percentual: "33,333" },
+      { seguradora: "B", percentual: "33,333" },
+      { seguradora: "C", percentual: "33,334" },
+    ])).toBe(99.99);
+    expect(ranking(["A", "33,333"], ["B", "33,333"], ["C", "33,334"])).toEqual({
+      ranking_0_percentual: "Informe no máximo 2 casas decimais.",
+      ranking_1_percentual: "Informe no máximo 2 casas decimais.",
+      ranking_2_percentual: "Informe no máximo 2 casas decimais.",
+    });
   });
 
   it("spec 039: monta as respostas; sem ranking vai como lista vazia e o link só manda o que pediu", () => {
