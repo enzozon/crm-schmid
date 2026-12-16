@@ -5,7 +5,8 @@
 2. Página: só em produção, abre a entrada pública da Zurich e confere se os campos existem. Não
    preenche, não faz login, não toca em captcha e aborta tudo que não seja GET do próprio site.
 
-Grava em robo_canario_execucoes, como os outros robôs. Nunca envia nada à Zurich.
+Grava em robo_canario_execucoes, como os outros robôs. Regra quebrada cancela a fila e bloqueia o
+preparo; página fora do ar só avisa. Nunca envia nada à Zurich.
 """
 
 import json
@@ -211,18 +212,31 @@ def verificar_canario(engine: Engine, pagina: Callable[[], None] | None) -> bool
             pagina_ok, erro = False, f"entrada da Zurich não confere ({type(falha).__name__})"
     ok = pagina_ok and not falhos
     with Session(engine) as db, db.begin():
-        db.execute(
-            text(
-                "SELECT robo_registrar_canario(tenant_id, seguradora, :sit, :e1, :fx, :falhos, :e)"
-                " FROM seguradora_config WHERE seguradora = 'zurich'"
-            ),
-            {
-                "sit": "ok" if ok else "falha",
-                "e1": pagina_ok,
-                "fx": not falhos,
-                "falhos": falhos,
-                "e": erro,
-            },
-        )
+        if pagina_ok or falhos:
+            db.execute(
+                text(
+                    "SELECT robo_registrar_canario(tenant_id, seguradora, :sit, :e1, :fx,"
+                    " :falhos, :e) FROM seguradora_config WHERE seguradora = 'zurich'"
+                ),
+                {
+                    "sit": "ok" if ok else "falha",
+                    "e1": pagina_ok,
+                    "fx": not falhos,
+                    "falhos": falhos,
+                    "e": erro,
+                },
+            )
+        else:
+            # robo_registrar_canario cancelaria a fila, mas o preparo documental não usa o site:
+            # a falha só da página é gravada direto e serve de aviso.
+            db.execute(
+                text(
+                    "INSERT INTO robo_canario_execucoes"
+                    " (tenant_id, seguradora, situacao, etapa1_ok, fixtures_ok, erro_resumo)"
+                    " SELECT tenant_id, seguradora, 'falha', false, true, CAST(:e AS text)"
+                    " FROM seguradora_config WHERE seguradora = 'zurich'"
+                ),
+                {"e": erro},
+            )
     log.info("robô zurich: canário %s", json.dumps({"ok": ok, "regras": falhos, "erro": erro}))
     return ok

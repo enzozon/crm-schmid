@@ -228,8 +228,17 @@ def test_canario_diario_roda_no_servico_em_dia_util_e_aparece_na_tela(
     def mudou() -> None:
         raise AssertionError("campo sumiu: texto que não pode ir para o banco")
 
+    def preparo() -> Any:
+        with owner_engine.connect() as conn:
+            return conn.execute(
+                text("SELECT situacao, motivo FROM robo_execucoes WHERE par_id=:p"),
+                {"p": par_zurich},
+            ).one()
+
     assert verificar_canario(owner_engine, lambda: None) is True
+    assert gestor.post(f"/cadastros/pares/{par_zurich}/robo").status_code == 201
     assert verificar_canario(owner_engine, mudou) is False
+    assert preparo() == ("pendente", None)  # o site fora do ar só avisa
     falha = _canarios(owner_engine)[-1]
     assert (falha.situacao, falha.etapa1_ok, falha.fixtures_ok) == ("falha", False, True)
     assert falha.erro_resumo == "entrada da Zurich não confere (AssertionError)"
@@ -238,6 +247,7 @@ def test_canario_diario_roda_no_servico_em_dia_util_e_aparece_na_tela(
     monkeypatch.setattr("bot_zurich.validacao.coincide", lambda *_: True)  # regra quebrada
     assert verificar_canario(owner_engine, lambda: None) is False
     assert _canarios(owner_engine)[-1].seletores_falhos == ["cadastro_divergente"]
+    assert preparo() == ("cancelada", "canario_falhou")
 
 
 def test_falha_de_regra_no_canario_bloqueia_o_preparo_e_o_teste_verde_libera(
