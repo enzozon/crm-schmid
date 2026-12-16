@@ -1,0 +1,109 @@
+"""Preparação documental na fila do CRM; nenhum navegador ou efeito na Zurich."""
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import date
+from typing import Any, Protocol
+from uuid import UUID
+
+from .crm import preparar
+from .modelos import Cadastro, Documento, Evidencia, Pendencia
+from .validacao import EVIDENCIAS, OBRIGATORIOS, arquivo_valido, validar
+from .worker import fingerprint
+
+
+@dataclass(frozen=True)
+class Trabalho:
+    id: UUID
+    tenant_id: UUID
+    par_id: UUID
+    dono: UUID
+
+
+class CRM(Protocol):
+    def reivindicar(self) -> Trabalho | None: ...
+    def ler(self, trabalho: Trabalho) -> tuple[dict[str, Any], str]: ...
+    def baixar(self, tenant: UUID, pedido: UUID, documento: UUID) -> bytes: ...
+    def versao(self, trabalho: Trabalho) -> str: ...
+    def concluir(
+        self, trabalho: Trabalho, situacao: str, motivo: str | None,
+        previa: list[dict[str, Any]] | None, hash_: str | None, config_versao: int | None,
+        pendencias: list[Pendencia],
+    ) -> bool: ...
+
+
+Extrair = Callable[[UUID, Documento], dict[str, Evidencia]]
+# Somente evidências documentais com fonte própria; nunca capital_social.
+AUTO = {
+    "contrato_social": {"patrimonio_liquido"},
+    "comprovante_bancario": {
+        "banco", "banco_codigo", "agencia", "agencia_digito", "conta", "digito",
+    },
+    "inscricao_municipal": {"inscricao_municipal", "domicilio_fiscal"},
+}
+MASCARAS_CRM = {"responsavel_cpf": "socio_cpf", "responsavel_rg": "socio_rg"}
+
+
+def montar_previa(c: Cadastro, docs: list[Documento]) -> list[dict[str, Any]]:
+    previa: list[dict[str, Any]] = [
+        {"etapa": "documental", "campo": MASCARAS_CRM.get(k, k), "valor": v}
+        for k, v in sorted(c.dados.items())
+        if k in OBRIGATORIOS | {"complemento", "multicalculo"}
+    ]
+    previa.extend([
+        {"etapa": "documental", "campo": "faixa", "valor": "2"},
+        {"etapa": "documental", "campo": "conflito", "valor": "Não"},
+        {"etapa": "documental", "campo": "fingerprint_zurich", "valor": fingerprint(c, docs)},
+        {"etapa": "documental", "campo": "portal_homologado", "valor": False},
+    ])
+    previa.extend({
+        "etapa": "documentos", "campo": "anexo", "valor": d.sha256,
+        "nome": d.tipo, "mime": d.mime, "tamanho": len(d.conteudo),
+    } for d in docs)
+    return previa
+
+
+def preparar_um(crm: CRM, extrair: Extrair, hoje: date) -> str | None:
+    trabalho = crm.reivindicar()
+    if trabalho is None:
+        return None
+    previa = None
+    hash_ = None
+    config_versao = None
+    pendencias: list[Pendencia] = []
+    situacao = "revisao_manual"
+    motivo: str | None = "dados_invalidos"
+    try:
+        snap, hash_ = crm.ler(trabalho)
+        config = snap["config"]
+        config_versao = int(config["versao"])
+        complemento = config["valores_fixos"]["zurich"]
+        c, docs = preparar(
+            trabalho.tenant_id, trabalho.par_id, snap, hash_, complemento, crm.baixar, {},
+        )
+        tipos = [d.tipo for d in docs]
+        if sorted(tipos) != sorted(EVIDENCIAS) or any(not arquivo_valido(d) for d in docs):
+            raise ValueError("documentos_invalidos")
+        for d in docs:
+            motivo = "extracao_indisponivel"
+            d.evidencias = extrair(trabalho.tenant_id, d)
+            for campo in AUTO[d.tipo]:
+                e = d.evidencias.get(campo)
+                if e and e.confianca >= 0.9 and not c.dados.get(campo, "").strip():
+                    c.dados[campo] = e.valor
+        motivo = "validacao_documental"
+        pendencias = validar(c, docs, hoje)
+        if not pendencias:
+            motivo = "dados_mudaram"
+            if crm.versao(trabalho) == hash_:
+                previa = montar_previa(c, docs)
+                situacao, motivo = "previa_pronta", None
+    except Exception:
+        # Erros do SDK, paths e conteúdo de documentos nunca viram mensagens no CRM.
+        previa = None
+    ok = crm.concluir(
+        trabalho, situacao, motivo, previa,
+        hash_ if previa else None, config_versao if previa else None,
+        pendencias,
+    )
+    return situacao if ok else "lease_perdida"
+

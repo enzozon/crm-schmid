@@ -1,0 +1,21 @@
+# Opcional e desabilitado por padrão. Não instalar via instalar.sh.
+# Apenas preparação documental; finalização bloqueada até homologar o portal real.
+[Unit]
+Description=CRM Schmid preparação documental Zurich
+After=crm-postgres.service
+Wants=crm-postgres.service
+
+[Service]
+Type=simple
+WorkingDirectory=@RAIZ@/current/backend
+Environment=PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=%h/.config/secrets/crm-robo.env
+ExecStart=@RAIZ@/current/backend/.venv/bin/python -m app.robos.zurich --habilitar-ia --intervalo 30
+Restart=on-failure
+RestartSec=30
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target
+

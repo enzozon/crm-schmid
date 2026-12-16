@@ -3329,7 +3329,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich";
             /**
              * Estado
              * @enum {string}
@@ -4582,7 +4582,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich";
             /**
              * Tipo
              * @enum {string}
@@ -4833,7 +4833,7 @@ export interface components {
              * Detail
              * @enum {string}
              */
-            detail: "hash_divergente" | "previa_expirada" | "envio_real_desligado" | "canario_falhou" | "sem_aceite_seguradora" | "execucao_em_andamento" | "transicao_invalida" | "robo_pausado";
+            detail: "hash_divergente" | "previa_expirada" | "envio_real_desligado" | "canario_falhou" | "sem_aceite_seguradora" | "execucao_em_andamento" | "transicao_invalida" | "robo_pausado" | "homologacao_zurich_pendente";
         };
         /**
          * EnvioRobo
@@ -4931,7 +4931,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich";
             /**
              * Tipo
              * @enum {string}
@@ -6299,7 +6299,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich";
             /**
              * Tipo
              * @enum {string}
@@ -7412,7 +7412,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich";
             /**
              * Iniciada Em
              * Format: date-time
@@ -11769,7 +11769,7 @@ export interface operations {
     erros_robos_erros_get: {
         parameters: {
             query?: {
-                robo?: ("excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro") | null;
+                robo?: ("excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich") | null;
                 tipo?: ("tecnico" | "dado" | "bloqueio") | null;
                 todos?: boolean;
                 dias?: number;

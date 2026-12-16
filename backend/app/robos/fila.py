@@ -17,6 +17,7 @@ SEGURADORAS = {
     "mapfre": "mapfre",
     "suhai": "suhai",
     "bradesco_cadastro": "bradesco",
+    "zurich": "zurich",
 }
 
 

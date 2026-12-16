@@ -1118,6 +1118,18 @@ describe('Cadastros — confirmar envio e reconciliar (spec 017j)', () => {
     vi.restoreAllMocks();
   });
 
+  it('Zurich mostra prévia documental sem liberar envio mesmo com canário saudável', async () => {
+    const spy = await abrirPedido({
+      papel: 'gestor',
+      detalhe: () => json({ ...pedido('gestor'), pares: [par(PAR_ANALISE, 'zurich', 'pronto_para_envio')] }),
+      previa: () => json({ ...EXECUCAO, previa: [{ etapa: 'documental', campo: 'portal_homologado', valor: false }] }),
+      canario: { seguradora: 'zurich', saudavel: true, ultima_execucao: null },
+    });
+    expect(await screen.findByText(/preparação documental/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Confirmar envio' })).toBeNull();
+    expect(spy.mock.calls.some(([url, init]) => String(url).endsWith('/robo/confirmar') && init?.method === 'POST')).toBe(false);
+  });
+
   it('gestor confirma o envio preso ao hash da prévia', async () => {
     const spy = await abrirPedido({
       papel: 'gestor',

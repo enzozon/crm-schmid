@@ -4140,7 +4140,8 @@
                     "backup",
                     "mapfre",
                     "suhai",
-                    "bradesco_cadastro"
+                    "bradesco_cadastro",
+                    "zurich"
                   ],
                   "type": "string"
                 },
@@ -12031,7 +12032,8 @@
               "backup",
               "mapfre",
               "suhai",
-              "bradesco_cadastro"
+              "bradesco_cadastro",
+              "zurich"
             ],
             "title": "Robo"
           },
@@ -16330,7 +16332,8 @@
               "backup",
               "mapfre",
               "suhai",
-              "bradesco_cadastro"
+              "bradesco_cadastro",
+              "zurich"
             ],
             "title": "Robo"
           },
@@ -17243,7 +17246,8 @@
               "sem_aceite_seguradora",
               "execucao_em_andamento",
               "transicao_invalida",
-              "robo_pausado"
+              "robo_pausado",
+              "homologacao_zurich_pendente"
             ],
             "title": "Detail"
           }
@@ -17501,7 +17505,8 @@
               "backup",
               "mapfre",
               "suhai",
-              "bradesco_cadastro"
+              "bradesco_cadastro",
+              "zurich"
             ],
             "title": "Robo"
           },
@@ -21703,7 +21708,8 @@
               "backup",
               "mapfre",
               "suhai",
-              "bradesco_cadastro"
+              "bradesco_cadastro",
+              "zurich"
             ],
             "title": "Robo"
           },
@@ -25137,7 +25143,8 @@
               "backup",
               "mapfre",
               "suhai",
-              "bradesco_cadastro"
+              "bradesco_cadastro",
+              "zurich"
             ],
             "title": "Robo"
           },

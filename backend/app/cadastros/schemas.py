@@ -428,6 +428,7 @@ CodigoRecusaEnvio = Literal[
     "execucao_em_andamento",
     "transicao_invalida",
     "robo_pausado",
+    "homologacao_zurich_pendente",
 ]
 
 
