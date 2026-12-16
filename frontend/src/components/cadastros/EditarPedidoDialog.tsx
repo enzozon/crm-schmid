@@ -223,7 +223,7 @@ export function EditarPedidoDialog({
     const campo = error instanceof ApiError && error.status === 422 ? error.campo : undefined;
     if (campo && ROTULOS[campo]) {
       setErros({ [campo]: `Revise o campo “${ROTULOS[campo]}”.` });
-      document.getElementById(idDe(campo === 'bancario' ? 'banco_codigo' : campo))?.focus();
+      setTimeout(() => document.getElementById(idDe(campo === 'bancario' ? 'banco_codigo' : campo))?.focus(), 0);
     }
     setErro(mensagemErro(error, acao, ROTULOS));
   };
@@ -452,7 +452,15 @@ export function EditarPedidoDialog({
             ['multicalculo', 'Multicálculo', MULTI_QUOTES, multi, setMulti],
           ] as const
         ).map(([campo, titulo, base, valores, mudar]) => (
-          <fieldset className="form-fieldset" key={campo} disabled={enviando}>
+          <fieldset
+            id={idDe(campo)}
+            className="form-fieldset"
+            key={campo}
+            tabIndex={-1}
+            aria-invalid={erros[campo] ? 'true' : undefined}
+            aria-describedby={erros[campo] ? `${idDe(campo)}-erro` : undefined}
+            disabled={enviando}
+          >
             <legend className="field-label">{titulo}</legend>
             {opcoesCom(base, valores).map((opcao) => (
               <label className="cadastro-checkbox-label" key={opcao}>
@@ -466,6 +474,9 @@ export function EditarPedidoDialog({
                 <span>{opcao}</span>
               </label>
             ))}
+            {erros[campo] ? (
+              <p id={`${idDe(campo)}-erro`} className="field-error">{erros[campo]}</p>
+            ) : null}
           </fieldset>
         ))}
         <div className="field">
