@@ -289,7 +289,7 @@ dialog.crm-dialog.crm-dialog-drawer {
   justify-content: space-between;
   gap: 4px;
   color: var(--text-primary);
-  cursor: pointer;
+  text-decoration: none;
   min-width: 0;
   transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out);
 }
@@ -512,52 +512,81 @@ dialog.crm-dialog.crm-dialog-drawer {
   color: var(--text-primary);
 }
 
-.robo-orders-lista {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
 .order-card {
+  position: relative;
   background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  padding: 12px 13px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
+  padding: 14px;
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 8px;
   min-width: 0;
+  box-shadow: var(--shadow-sm);
+  transition: border-color 160ms var(--ease-out), box-shadow 160ms var(--ease-out);
+}
+
+.order-card > * {
+  max-width: 100%;
+}
+
+.order-card:hover {
+  border-color: var(--border-subtle);
+  box-shadow: var(--shadow-md);
+}
+
+/* O robô está neste pedido agora: faixa correndo no topo (o texto também diz). */
+.order-card-rodando {
+  overflow: hidden;
+}
+
+.order-card-rodando::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, var(--cor-etapa), transparent);
+  background-size: 50% 100%;
+  background-repeat: no-repeat;
+  animation: pipe-corre 1.6s linear infinite;
+}
+
+@keyframes pipe-corre {
+  from {
+    background-position: -100% 0;
+  }
+  to {
+    background-position: 200% 0;
+  }
 }
 
 .order-top {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: 2px 8px;
   flex-wrap: wrap;
+  align-self: stretch;
 }
 
 .order-name {
-  font-size: 14px;
-  font-weight: 750;
+  font-size: 14.5px;
+  font-weight: 700;
+  line-height: 1.3;
   overflow-wrap: anywhere;
 }
 
 .order-proto {
-  font-family: var(--fonte-mono);
-  font-size: 12px;
-  padding: 2px 7px;
-  border-radius: var(--radius-xs);
-  background: var(--bg-surface-subtle);
-  border: 1px solid var(--border-hairline);
-  color: var(--text-secondary);
-  max-width: 100%;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
   overflow-wrap: anywhere;
 }
 
 .order-detail {
   margin: 0;
-  font-size: 13px;
+  font-size: 13.5px;
   color: var(--text-secondary);
   line-height: 1.45;
   overflow-wrap: anywhere;
@@ -570,9 +599,45 @@ dialog.crm-dialog.crm-dialog-drawer {
 .order-actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.order-actions .btn {
+  white-space: normal;
+}
+
+/* Ação de apoio: texto com seta, para o botão cheio ficar só com a ação da etapa */
+.order-abrir {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  margin-block: -6px -10px;
+  padding-right: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+.order-abrir:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.order-abrir::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+  transition: transform 160ms var(--ease-out);
+}
+
+.order-abrir:hover::after {
+  transform: translateX(3px) rotate(45deg);
 }
 
 .robo-link-confirmacao {
@@ -606,14 +671,7 @@ dialog.crm-dialog.crm-dialog-drawer {
 }
 
 .robo-link-gerado .invite-link-box .input {
-  min-width: 180px;
-}
-
-.robo-link-acoes {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  min-width: 140px;
 }
 
 .notice-box {
@@ -710,7 +768,305 @@ dialog.crm-dialog.crm-dialog-drawer {
   font-variant-numeric: tabular-nums;
 }
 
-/* 5. Página de detalhe do robô (/robos/:robo) */
+/* Cor de cada robô: marca no pipeline e corpo no Estúdio. Nunca é a única informação. */
+.robo-cor-excelsior {
+  --cor-robo: #2f6fe0;
+}
+
+.robo-cor-suhai {
+  --cor-robo: #e8590c;
+}
+
+.robo-cor-bradesco_cadastro {
+  --cor-robo: #c2183f;
+}
+
+.robo-cor-mapfre {
+  --cor-robo: #0f8a7e;
+}
+
+.robo-marca::before {
+  content: '';
+  flex-shrink: 0;
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  background: var(--cor-robo);
+}
+
+.robo-marca {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+/* 5. Pipeline de etapas (/robos/pedidos, spec 037) */
+.pipe {
+  gap: 14px;
+}
+
+.robos-tela .pipe .robo-voltar {
+  margin: -10px 0;
+}
+
+.pipe-cabecalho {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 24px;
+  flex-wrap: wrap;
+}
+
+.pipe-robos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-hairline);
+}
+
+.pipe-robo {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out);
+}
+
+.pipe-robo:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.pipe-robo[aria-pressed='true'] {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--border-subtle);
+}
+
+.pipe-robo-total {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.pipe-falta_dado {
+  --cor-etapa: var(--s-res);
+}
+
+.pipe-pronto {
+  --cor-etapa: var(--s-auto);
+}
+
+.pipe-previa {
+  --cor-etapa: var(--accent);
+}
+
+.pipe-esperando {
+  --cor-etapa: var(--s-dre);
+}
+
+.pipe-quadro {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  min-height: 0;
+}
+
+.pipe-coluna {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 14px;
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-hairline);
+}
+
+/* O foco chega por código e o destaque da etapa já mostra onde ele está. */
+.robos-tela .pipe-coluna:focus-visible {
+  outline: none;
+}
+
+.pipe-coluna[aria-current] {
+  border-color: var(--cor-etapa);
+  box-shadow: 0 0 0 1px var(--cor-etapa), var(--shadow-md);
+}
+
+.pipe-topo {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px 12px;
+  border-radius: 13px 13px 0 0;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--cor-etapa) 13%, transparent),
+    transparent
+  );
+}
+
+.pipe-coluna[aria-current] .pipe-topo {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--cor-etapa) 26%, transparent),
+    transparent
+  );
+}
+
+.pipe-titulo {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+
+.pipe-dica {
+  margin-top: 3px !important;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+
+.pipe-total {
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.pipe-acao {
+  padding: 0 12px 12px;
+}
+
+.pipe-acao .btn {
+  width: 100%;
+}
+
+.pipe-rolagem {
+  flex: 1;
+  min-height: 0;
+  padding: 2px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pipe-rolagem > * {
+  flex-shrink: 0;
+}
+
+.pipe-vazia {
+  padding: 26px 12px;
+  text-align: center;
+  font-size: 13.5px;
+  color: var(--text-muted);
+  border: 1px dashed var(--border-subtle);
+  border-radius: var(--radius-lg);
+}
+
+/* Celular: uma etapa por vez, com as quatro contagens sempre à vista */
+.pipe-abas {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.pipe-aba {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-height: 60px;
+  padding: 6px 2px;
+  border: 1px solid var(--border-hairline);
+  border-bottom: 3px solid color-mix(in srgb, var(--cor-etapa) 45%, transparent);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-subtle);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.pipe-aba strong {
+  font-size: 20px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.pipe-aba[aria-selected='true'] {
+  background: color-mix(in srgb, var(--cor-etapa) 18%, var(--bg-surface));
+  border-color: var(--cor-etapa);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+@media (min-width: 721px) {
+  .pipe-quadro {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .pipe-coluna {
+    height: 440px;
+  }
+
+  .pipe-rolagem {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+}
+
+@media (min-width: 1120px) {
+  /* A página ocupa a tela e só as colunas rolam. 52px: respiro da .page-container-wide. */
+  .pipe {
+    height: calc(100dvh - var(--topbar-h) - var(--statusbar-h) - 52px);
+    min-height: 560px;
+  }
+
+  .pipe-quadro {
+    flex: 1;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .pipe-coluna {
+    height: auto;
+  }
+
+  /* Seta entre as etapas: o pedido anda da esquerda para a direita */
+  .pipe-coluna:not(:last-child)::after {
+    content: '';
+    position: absolute;
+    top: 26px;
+    right: -13px;
+    width: 8px;
+    height: 8px;
+    border: solid var(--border-strong);
+    border-width: 2px 2px 0 0;
+    transform: rotate(45deg);
+  }
+}
+
+/* 6. Página de detalhe do robô (/robos/:robo) */
 .robos-tela .robo-voltar {
   align-self: flex-start;
   min-height: 44px;

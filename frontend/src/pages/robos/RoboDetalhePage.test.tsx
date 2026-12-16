@@ -260,17 +260,9 @@ describe('Página do robô (/robos/:robo — spec 035 tarefa 5)', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
-  it('consome ListaPedidos e PainelDisparo a partir do cartão na página do robô', async () => {
+  it('abre o PainelDisparo e o pipeline a partir do cartão na página do robô', async () => {
     api.montar('gestor', '/robos/excelsior');
     const resumo = await screen.findByRole('article', { name: 'Excelsior' });
-
-    fireEvent.click(within(resumo).getByRole('button', { name: /2\s*Falta dado ou documento/i }));
-    const gaveta = await screen.findByRole('dialog', {
-      name: 'Excelsior · Falta dado ou documento',
-    });
-    expect(within(gaveta).getByText('EX-0002')).toBeInTheDocument();
-    fireEvent.keyDown(window, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
     fireEvent.click(within(resumo).getByRole('button', { name: 'Disparar' }));
     const janela = await screen.findByRole('dialog', { name: 'Disparar Excelsior' });
@@ -278,6 +270,12 @@ describe('Página do robô (/robos/:robo — spec 035 tarefa 5)', () => {
     await waitFor(() =>
       expect(api.disparos()).toEqual([{ robo: 'excelsior', parIds: ['p-1'] }]),
     );
+    fireEvent.click(await within(janela).findByRole('button', { name: 'Fechar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    fireEvent.click(within(resumo).getByRole('link', { name: /2\s*Falta dado ou documento/i }));
+    expect(await screen.findByText('EX-0002')).toBeInTheDocument();
+    expect(window.location.search).toBe('?robo=excelsior&etapa=falta_dado');
   });
 
   it('rotinas mantêm o Disparar sem corpo só para gestor e sem botão de pausa nem consulta à fila', async () => {

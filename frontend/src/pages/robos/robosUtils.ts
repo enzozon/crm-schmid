@@ -86,6 +86,18 @@ export const ROTULO_ETAPA: Record<EtapaPedido, string> = {
   esperando: 'Esperando a seguradora',
 };
 
+/** Para abas e lugares estreitos. */
+export const ROTULO_CURTO: Record<EtapaPedido, string> = {
+  falta_dado: 'Falta dado',
+  pronto: 'Pronto',
+  previa: 'Prévia',
+  esperando: 'Esperando',
+};
+
+export function caminhoPipeline(robo: NomeRobo | 'todos', etapa: EtapaPedido): string {
+  return `/robos/pedidos?robo=${robo}&etapa=${etapa}`;
+}
+
 export const RESULTADO_RODADA: Record<ResultadoRodada, string> = {
   ok: 'Tudo certo',
   parcial: 'Com ressalva',

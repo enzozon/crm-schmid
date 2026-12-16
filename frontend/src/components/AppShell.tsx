@@ -436,7 +436,9 @@ export function AppShell({ sectionTitle, wide = false, children }: AppShellProps
                       <Link
                         to="/robos"
                         className="nav-item"
-                        aria-current={location.pathname.replace(/\/+$/, '') === '/robos' ? 'page' : undefined}
+                        aria-current={
+                          /^\/robos(\/(estudio|pedidos))?\/*$/.test(location.pathname) ? 'page' : undefined
+                        }
                         onClick={() => setMobileMenuOpen(false)}
                       >
                         {IconRobos}

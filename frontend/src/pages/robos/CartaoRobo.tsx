@@ -10,6 +10,7 @@ import {
   type NomeRobo,
 } from './api';
 import { ChipSituacao, SeloEstado } from './Chips';
+import { LinkPipeline } from './NavegacaoRobos';
 import { detalheSituacao, motivoIndisponivel, situacaoDe, type Envio } from './disparo';
 import {
   contar,
@@ -28,7 +29,6 @@ import {
 
 export interface CartaoRoboProps {
   cartao: Cartao;
-  onAbrirEtapa: (robo: NomeRobo, etapa: EtapaPedido) => void;
   onDisparar: (robo: NomeRobo) => void;
   leitura?: LeituraRobo;
   envio?: Envio;
@@ -71,7 +71,6 @@ function resumoUltimaRodada(cartao: Cartao, leitura?: LeituraRobo): string {
 
 export function CartaoRobo({
   cartao,
-  onAbrirEtapa,
   onDisparar,
   leitura,
   envio,
@@ -140,16 +139,16 @@ export function CartaoRobo({
             {ETAPAS_PEDIDO.map((etapa) => {
               const total = etapasValidas[etapa];
               return (
-                <button
+                <LinkPipeline
                   key={etapa}
-                  type="button"
+                  robo={cartao.robo}
+                  etapa={etapa}
                   className={classeBotaoEtapa(etapa, total)}
-                  onClick={() => onAbrirEtapa(cartao.robo, etapa)}
                 >
                   <span className="stage-num">{total}</span>
                   <span className="stage-lbl">{ROTULO_ETAPA[etapa]}</span>
                   <span className="stage-hint">Ver pedidos</span>
-                </button>
+                </LinkPipeline>
               );
             })}
           </div>
