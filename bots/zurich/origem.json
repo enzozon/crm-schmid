@@ -1,13 +1,13 @@
 {
   "repositorio": "lucas-favero027/bot-zurich",
-  "revisao": "89d47668d5dff48db19629621c10507f073a9c2a",
+  "revisao": "4923ddc71ec4dfa3ad13bd70c2d374a5dd240ae7",
   "finalidade": "Preparacao documental; envio real nao homologado",
   "sha256": {
     "pyproject.toml": "d516e35238a734b60bb1a1e65687adf97821ddaec5677c96530688ca3bee8715",
     "src/bot_zurich/py.typed": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
     "src/bot_zurich/__init__.py": "76cb7f4da7e52f3cbfde181738dffbb195261c8ed2b7189e8c4be61369b8d8d9",
     "src/bot_zurich/__main__.py": "b3809ff6a85378be8e8fe19543363c0dadaf60fb0ace8be4d9d94f3650802c12",
-    "src/bot_zurich/crm.py": "9e7d96b7eb352de11fc83496a03991e15855d903a966f830638e75c8fa915e04",
+    "src/bot_zurich/crm.py": "876d0386e21a6e421087f7182d84bc8778176f0a848342faafb15b8c008eb2ad",
     "src/bot_zurich/extracao.py": "95338c6300593fe0bd6b436b8d958efeebea90b823b8c954c084797887f46464",
     "src/bot_zurich/integracao.py": "e29d742cfdb8b3c5b34f9caa17a109c4b743147b868e159c78f098efd2474e72",
     "src/bot_zurich/journal.py": "eb55fd48495e055a9cd5c76800def716787b97784cd18ab734fc5b6d2e81548c",

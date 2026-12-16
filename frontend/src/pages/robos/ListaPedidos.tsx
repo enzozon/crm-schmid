@@ -111,7 +111,8 @@ export function ListaPedidos({
     !cartaoUnico?.pausado_motivo &&
     itensDaEtapa.some((i) => i.situacao !== 'na_fila' && i.situacao !== 'rodando');
 
-  const titulo = `${robo === 'todos' ? 'Todos os robôs' : NOME[robo]} · ${ROTULO_ETAPA[abaAtiva]}`;
+  const rotuloEtapa = (etapa: EtapaPedido) => robo === 'zurich' && etapa === 'previa' ? 'Prévia documental' : ROTULO_ETAPA[etapa];
+  const titulo = `${robo === 'todos' ? 'Todos os robôs' : NOME[robo]} · ${rotuloEtapa(abaAtiva)}`;
   const descricao = carregando
     ? 'Carregando pedidos…'
     : falhouAlguma && todosOsItens.length === 0
@@ -235,7 +236,7 @@ export function ListaPedidos({
                 onClick={() => mudarAba(chave)}
                 onKeyDown={(event) => teclaNaAba(event, indice)}
               >
-                {ROTULO_ETAPA[chave]} ({contagemPorEtapa[chave]})
+                {rotuloEtapa(chave)} ({contagemPorEtapa[chave]})
               </button>
             );
           })}
@@ -385,7 +386,7 @@ export function ListaPedidos({
                             (item.situacao === 'rodando' || item.situacao === 'na_fila')
                               ? 'Envio aprovado em andamento'
                               : item.situacao === 'rodando'
-                              ? 'Preenchendo o site da seguradora agora.'
+                              ? item.robo === 'zurich' ? 'Conferindo os documentos agora.' : 'Preenchendo o site da seguradora agora.'
                               : item.situacao === 'na_fila'
                                 ? 'Na fila do robô para preencher a prévia.'
                                 : falhaAnterior
@@ -416,7 +417,7 @@ export function ListaPedidos({
                               to={`/cadastros/pedidos/${item.pedido_id}`}
                               className="btn btn-primary"
                             >
-                              Abrir o pedido para aprovar
+                              {item.robo === 'zurich' ? 'Conferir prévia documental' : 'Abrir o pedido para aprovar'}
                             </Link>
                           </div>
                         </>

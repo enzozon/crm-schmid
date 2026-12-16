@@ -40,7 +40,12 @@ def preparar(
     bancario = snapshot.get("bancario") or {}
     dados.update({k: str(v) for k, v in bancario.items() if v is not None})
     dados["celular"] = pedido.get("whatsapp") or pedido.get("celular") or ""
-    responsaveis = [s for s in snapshot.get("socios", []) if s["tipo"] == "responsavel_tecnico"]
+    socios = snapshot.get("socios", [])
+    # O CRM marca o responsável por booleano; ele também pode ser sócio com SUSEP.
+    responsaveis = [s for s in socios if s.get("responsavel") is True]
+    if socios and all("responsavel" not in s for s in socios):
+        # Compatibilidade com snapshots anteriores ao campo explícito.
+        responsaveis = [s for s in socios if s["tipo"] == "responsavel_tecnico"]
     if len(responsaveis) == 1:
         for campo in ("nome", "cpf", "rg"):
             valor = responsaveis[0].get(campo)

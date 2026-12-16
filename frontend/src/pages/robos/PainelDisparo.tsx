@@ -71,7 +71,7 @@ function estadoPedidoNoLote(
     return { tom: 'success', rotulo: 'Prévia pronta', detalhe: 'Pronta para conferir no pedido.' };
   }
   if (atual.situacao === 'rodando') {
-    return { tom: 'warn', rotulo: 'Rodando', detalhe: 'Preenchendo o site da seguradora…' };
+    return { tom: 'warn', rotulo: 'Rodando', detalhe: robo === 'zurich' ? 'Conferindo documentos…' : 'Preenchendo o site da seguradora…' };
   }
   if (atual.situacao === 'na_fila') {
     return { tom: 'warn', rotulo: 'Na fila', detalhe: null };
@@ -182,7 +182,7 @@ export function PainelDisparo({
             </span>
             {temPreviaPronta ? (
               <button type="button" className="btn btn-secondary" onClick={onVerPrevias}>
-                Ver prévias para aprovar
+                {robo === 'zurich' ? 'Ver prévias documentais' : 'Ver prévias para aprovar'}
               </button>
             ) : null}
             <button
@@ -220,7 +220,9 @@ export function PainelDisparo({
     >
       <div ref={wrapRef} className="robo-painel-corpo">
         <div className="notice-box">
-          O robô vai preencher o site da seguradora e parar na prévia. Nada é enviado.
+          {robo === 'zurich'
+            ? 'O robô vai conferir os documentos e gerar uma prévia documental. O envio Zurich aguarda homologação.'
+            : 'O robô vai preencher o site da seguradora e parar na prévia. Nada é enviado.'}
         </div>
 
         {fila === null ? (

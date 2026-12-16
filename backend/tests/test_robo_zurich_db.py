@@ -142,6 +142,9 @@ def test_preparo_com_documentos_sinteticos_persiste_previa_e_impede_envio(
         "ranking": [{"seguradora": "Seguradora Fictícia", "percentual": "100"}],
     }
     cadastro, _ = preparar(tenant, par_zurich, snap, hash_, extra, runtime.baixar, {})
+    responsavel = next(s for s in snap["socios"] if s["responsavel"])
+    assert cadastro.dados["responsavel_cpf"] == responsavel["cpf"]
+    assert cadastro.dados["responsavel_rg"] == responsavel["rg"]
     dados = {k: "Fictício" for k in OBRIGATORIOS if not cadastro.dados.get(k)}
     dados.update(
         {k: "1000.00" for k in ("patrimonio_liquido", "producao_mercado", "producao_zurich")}
@@ -183,14 +186,14 @@ def test_preparo_com_documentos_sinteticos_persiste_previa_e_impede_envio(
     assert gestor.post(f"/cadastros/pares/{par_zurich}/robo").status_code == 201
     assert zurich.preparar_um(owner_engine, extrair) == "previa_pronta"
     assert zurich.preparar_um(owner_engine, extrair) is None
-    resposta = gestor.get(f"/cadastros/pares/{par_zurich}/robo")
+    resposta = gestor.get(f"/cadastros/pares/{par_zurich}/previa")
     assert resposta.status_code == 200, resposta.text
     previa = resposta.json()
     campos = {c["campo"]: c["valor"] for c in previa["previa"]}
     assert campos["portal_homologado"] is False
     assert campos["conta"] == cadastro.dados["conta"]
     admin = interno(equipe["administrativo"])
-    mascara = admin.get(f"/cadastros/pares/{par_zurich}/robo").json()
+    mascara = admin.get(f"/cadastros/pares/{par_zurich}/previa").json()
     campos_admin = {c["campo"]: c["valor"] for c in mascara["previa"]}
     assert "whatsapp" not in campos_admin
     for campo in ("celular", "solicitante_telefone", "socio_cpf", "socio_rg", "conta"):
