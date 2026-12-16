@@ -1,29 +1,13 @@
-import { useCallback, useRef, useState } from 'react';
 import { podeGerirCarteira } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
-import { Link, useRouter } from '../../router';
-import {
-  lerVisao,
-  REFETCH_DISPARO_MS,
-  REFETCH_ROBOS_MS,
-  ROBOS,
-  ROTINAS,
-  SEGURADORAS,
-  useCatalogo,
-  useConsulta,
-  type Cartao,
-  type EtapaPedido,
-  type LeituraRobo,
-  type NomeRobo,
-  type Visao,
-} from './api';
+import { Link } from '../../router';
+import { ROTINAS, SEGURADORAS, type Cartao, type LeituraRobo, type NomeRobo } from './api';
 import { CartaoRobo } from './CartaoRobo';
 import { AvisoSemAtualizacao, ChipSituacao, SeloEstado } from './Chips';
-import { emAndamento, situacaoDe, useDisparo } from './disparo';
-import { ListaPedidos } from './ListaPedidos';
-import { PainelDisparo } from './PainelDisparo';
+import { situacaoDe } from './disparo';
+import { AlternadorVisao } from './NavegacaoRobos';
 import { PrecisaDeVoce } from './PrecisaDeVoce';
 import {
   formatarVersaoRobo,
@@ -34,9 +18,8 @@ import {
   quando,
   RESULTADO_RODADA,
 } from './robosUtils';
+import { useTelaRobos } from './useTelaRobos';
 import './robos.css';
-
-const lerTodos = (signal: AbortSignal, anterior: Visao | null) => lerVisao(ROBOS, signal, anterior);
 
 function textoUltimaRotina(cartao: Cartao, leitura?: LeituraRobo): string {
   const rodada = leitura?.rodadas?.[0];
@@ -98,54 +81,23 @@ function CartaoRotina({
 }
 
 function RobosConteudo() {
-  const { user, clearSession } = useAuth();
-  const { navigate } = useRouter();
-  const gestor = user?.papel === 'gestor';
-  const catalogo = useCatalogo();
-
-  const [recarga, setRecarga] = useState(0);
-  const [rapido, setRapido] = useState(false);
-  const [gaveta, setGaveta] = useState<{
-    robo: NomeRobo | 'todos';
-    etapa: EtapaPedido;
-    abertura: number;
-  } | null>(null);
-  const aberturas = useRef(0);
-  const abrirGaveta = (robo: NomeRobo | 'todos', etapa: EtapaPedido) =>
-    setGaveta({ robo, etapa, abertura: ++aberturas.current });
-  const [roboDisparo, setRoboDisparo] = useState<NomeRobo | null>(null);
-
-  const recarregar = useCallback(() => setRecarga((n) => n + 1), []);
-  const onUnauthorized = useCallback(() => {
-    clearSession();
-    navigate('/entrar', { replace: true });
-  }, [clearSession, navigate]);
-
-  const { dados: visao, erro: erroLeitura } = useConsulta(lerTodos, {
-    onUnauthorized,
-    recarga,
-    intervaloMs: rapido ? REFETCH_DISPARO_MS : REFETCH_ROBOS_MS,
-  });
-  const { envios, disparar, limparEnvio } = useDisparo(onUnauthorized, recarregar);
-
-  const cartoes = visao?.cartoes ?? null;
-  const algumCorrendo = (cartoes ?? []).some((cartao) =>
-    emAndamento(situacaoDe(cartao, visao?.robos[cartao.robo], envios[cartao.robo])),
-  );
-  if (rapido !== algumCorrendo) {
-    setRapido(algumCorrendo);
-  }
+  const {
+    gestor,
+    catalogo,
+    visao,
+    cartoes,
+    semAtualizacao,
+    envios,
+    recarregar,
+    abrirDisparo,
+    janelaDisparo,
+  } = useTelaRobos();
 
   const porGrupo = (grupo: readonly NomeRobo[]) =>
     grupo.flatMap((robo) => cartoes?.find((c) => c.robo === robo) ?? []);
 
   const seguradoras = porGrupo(SEGURADORAS);
   const rotinas = porGrupo(ROTINAS);
-
-  function abrirDisparo(robo: NomeRobo) {
-    limparEnvio(robo);
-    setRoboDisparo(robo);
-  }
 
   return (
     <AppShell sectionTitle="Robôs" wide>
@@ -158,9 +110,10 @@ function RobosConteudo() {
                 Os robôs preparam os cadastros e param na prévia. A Zurich faz a conferência documental e aguarda homologação do envio.
               </p>
             </div>
+            <AlternadorVisao />
           </div>
 
-          {visao && (erroLeitura || visao.semAtualizacao) ? (
+          {visao && semAtualizacao ? (
             <AvisoSemAtualizacao boaEm={visao.boaEm} />
           ) : null}
 
@@ -179,11 +132,7 @@ function RobosConteudo() {
             </div>
           ) : (
             <>
-              <PrecisaDeVoce
-                cartoes={cartoes}
-                catalogo={catalogo}
-                onAbrirEtapa={abrirGaveta}
-              />
+              <PrecisaDeVoce cartoes={cartoes} catalogo={catalogo} />
 
               <section className="robo-secao" aria-labelledby="sec-seguradoras">
                 <div className="robo-secao-topo">
@@ -191,7 +140,7 @@ function RobosConteudo() {
                     Robôs por seguradora
                   </h2>
                   <span className="robo-sub">
-                    Clique em qualquer número para abrir a lista de pedidos
+                    Clique em qualquer número para ver os pedidos da etapa
                   </span>
                 </div>
                 {seguradoras.length === 0 ? (
@@ -206,7 +155,6 @@ function RobosConteudo() {
                         envio={envios[cartao.robo]}
                         catalogo={catalogo}
                         gestor={gestor}
-                        onAbrirEtapa={abrirGaveta}
                         onDisparar={abrirDisparo}
                       />
                     ))}
@@ -239,38 +187,7 @@ function RobosConteudo() {
           )}
         </div>
 
-        {gaveta ? (
-          <ListaPedidos
-            key={gaveta.abertura}
-            robo={gaveta.robo}
-            etapa={gaveta.etapa}
-            visao={visao}
-            catalogo={catalogo}
-            onDisparar={abrirDisparo}
-            onRecarregar={recarregar}
-            onUnauthorized={onUnauthorized}
-            onFechar={() => setGaveta(null)}
-          />
-        ) : null}
-
-        {roboDisparo && visao ? (
-          <PainelDisparo
-            key={roboDisparo}
-            robo={roboDisparo}
-            fila={visao.robos[roboDisparo]?.fila ?? null}
-            lidaEm={visao.robos[roboDisparo]?.lidaEm ?? 0}
-            envio={envios[roboDisparo]}
-            catalogo={catalogo}
-            onConfirmar={(parIds) => disparar(roboDisparo, parIds, visao.robos[roboDisparo])}
-            onRecarregar={recarregar}
-            onVerPrevias={() => {
-              const alvo = roboDisparo;
-              setRoboDisparo(null);
-              abrirGaveta(alvo, 'previa');
-            }}
-            onClose={() => setRoboDisparo(null)}
-          />
-        ) : null}
+        {janelaDisparo}
       </div>
     </AppShell>
   );

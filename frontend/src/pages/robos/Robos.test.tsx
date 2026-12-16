@@ -36,7 +36,7 @@ afterEach(() => {
 });
 
 describe('Tela /robos v4 (spec 035 — tarefa 4)', () => {
-  it('mostra carregando, cartões das 4 seguradoras, rotinas menores, versões, 7 dias e última falha sem meta semanal nem sequência', async () => {
+  it('mostra carregando, cartões das 5 seguradoras, rotinas menores, versões, 7 dias e última falha sem meta semanal nem sequência', async () => {
     mudar('excelsior', {
       etapas: { falta_dado: 4, pronto: 2, previa: 1, esperando: 5 },
       sete_dias: { preparados: 9, enviados: 3, falhas: 2 },
@@ -118,12 +118,13 @@ describe('Tela /robos v4 (spec 035 — tarefa 4)', () => {
     expect(cartoesTriagem[1]).toHaveTextContent('2 prévias para aprovar');
     expect(cartoesTriagem[2]).toHaveTextContent('Suhai precisa reiniciar');
 
-    fireEvent.click(within(secao).getByRole('button', { name: 'Ver prévias para aprovar' }));
-    const gaveta = await screen.findByRole('dialog', { name: /Excelsior · Prévia para aprovar/ });
-    expect(within(gaveta).getByText('EX-0099')).toBeInTheDocument();
+    fireEvent.click(within(secao).getByRole('link', { name: 'Ver prévias para aprovar' }));
+    const coluna = await screen.findByRole('region', { name: 'Prévia para aprovar' });
+    expect(await within(coluna).findByText('EX-0099')).toBeInTheDocument();
+    expect(window.location.search).toBe('?robo=excelsior&etapa=previa');
   });
 
-  it('clicar no número abre a lista da etapa, permite trocar de aba e mostra textos da regra 3 e reconciliação', async () => {
+  it('clicar no número abre o pipeline com os textos da regra 3 e da reconciliação', async () => {
     mudar('excelsior', {
       etapas: { falta_dado: 2, pronto: 1, previa: 1, esperando: 1 },
     });
@@ -170,33 +171,31 @@ describe('Tela /robos v4 (spec 035 — tarefa 4)', () => {
 
     api.montar('gestor');
     const exc = await encontrarCartao('Excelsior');
-    fireEvent.click(within(exc).getByRole('button', { name: /2\s*Falta dado ou documento/i }));
+    fireEvent.click(within(exc).getByRole('link', { name: /2\s*Falta dado ou documento/i }));
 
-    const gaveta = await screen.findByRole('dialog', {
-      name: 'Excelsior · Falta dado ou documento',
-    });
+    const coluna = await screen.findByRole('region', { name: 'Falta dado ou documento' });
     expect(
-      within(gaveta).getByText(
+      await within(coluna).findByText(
         'Aceite do termo da seguradora, Cadastro dos sócios, Cartão CNPJ e RG de sócio.',
       ),
     ).toBeInTheDocument();
     expect(
-      within(gaveta).getByText('Está completo. Confira e marque como pronto para envio.'),
+      within(coluna).getByText('Está completo. Confira e marque como pronto para envio.'),
     ).toBeInTheDocument();
     // Nenhum código técnico cru exposto
-    expect(within(gaveta).queryByText(/documento:cartao_cnpj/)).toBeNull();
-    expect(within(gaveta).queryByText(/documento:socio_rg/)).toBeNull();
+    expect(within(coluna).queryByText(/documento:cartao_cnpj/)).toBeNull();
+    expect(within(coluna).queryByText(/documento:socio_rg/)).toBeNull();
 
-    // Aba Prévia para aprovar: apenas link para abrir o pedido, nunca aprova ali
-    fireEvent.click(within(gaveta).getByRole('tab', { name: /Prévia para aprovar \(1\)/ }));
-    const linkPrevia = within(gaveta).getByRole('link', { name: 'Abrir o pedido para aprovar' });
+    // Coluna Prévia para aprovar: apenas link para abrir o pedido, nunca aprova ali
+    const previa = screen.getByRole('region', { name: 'Prévia para aprovar' });
+    const linkPrevia = within(previa).getByRole('link', { name: 'Abrir o pedido para aprovar' });
     expect(linkPrevia).toHaveAttribute('href', '/cadastros/pedidos/ped-13');
-    expect(within(gaveta).queryByRole('button', { name: /Aprovar/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Aprovar/i })).toBeNull();
 
-    // Aba Esperando a seguradora com envio sem reconciliação
-    fireEvent.click(within(gaveta).getByRole('tab', { name: /Esperando a seguradora \(1\)/ }));
+    // Coluna Esperando a seguradora com envio sem reconciliação
+    const esperando = screen.getByRole('region', { name: 'Esperando a seguradora' });
     expect(
-      within(gaveta).getByText('Confirme com a seguradora se o envio chegou.'),
+      within(esperando).getByText('Confirme com a seguradora se o envio chegou.'),
     ).toBeInTheDocument();
   });
 
@@ -228,31 +227,31 @@ describe('Tela /robos v4 (spec 035 — tarefa 4)', () => {
 
     api.montar('administrativo');
     const exc = await encontrarCartao('Excelsior');
-    fireEvent.click(within(exc).getByRole('button', { name: /1\s*Falta dado ou documento/i }));
+    fireEvent.click(within(exc).getByRole('link', { name: /1\s*Falta dado ou documento/i }));
 
-    const gaveta = await screen.findByRole('dialog');
-    fireEvent.click(within(gaveta).getByRole('button', { name: 'Gerar link de completar' }));
+    const coluna = await screen.findByRole('region', { name: 'Falta dado ou documento' });
+    fireEvent.click(await within(coluna).findByRole('button', { name: 'Gerar link de completar' }));
 
     // Ainda NÃO chamou a API antes da confirmação
     expect(api.total('/cadastros/pedidos/ped-77/link', 'POST')).toBe(0);
     expect(
-      within(gaveta).getByText(/Gerar um novo link faz o link anterior deixar de valer/i),
+      within(coluna).getByText(/Gerar um novo link faz o link anterior deixar de valer/i),
     ).toBeInTheDocument();
 
     // Cancelar não gera link
-    fireEvent.click(within(gaveta).getByRole('button', { name: 'Cancelar' }));
+    fireEvent.click(within(coluna).getByRole('button', { name: 'Cancelar' }));
     expect(api.total('/cadastros/pedidos/ped-77/link', 'POST')).toBe(0);
 
     // Confirmar gera o link e mostra campo para cópia manual quando clipboard falha
-    fireEvent.click(within(gaveta).getByRole('button', { name: 'Gerar link de completar' }));
-    fireEvent.click(within(gaveta).getByRole('button', { name: 'Confirmar e gerar link' }));
+    fireEvent.click(within(coluna).getByRole('button', { name: 'Gerar link de completar' }));
+    fireEvent.click(within(coluna).getByRole('button', { name: 'Confirmar e gerar link' }));
 
-    const campo = await within(gaveta).findByRole('textbox', {
+    const campo = await within(coluna).findByRole('textbox', {
       name: /Link de completar para Corretora Link Teste/,
     });
     expect(campo).toHaveValue('https://portal.exemplo.local/completar/ped-77-token-ficticio');
     expect(
-      within(gaveta).getByText(/Não foi possível copiar automaticamente/i),
+      within(coluna).getByText(/Não foi possível copiar automaticamente/i),
     ).toBeInTheDocument();
     expect(api.total('/cadastros/pedidos/ped-77/link', 'POST')).toBe(1);
 
@@ -362,7 +361,7 @@ describe('Tela /robos v4 (spec 035 — tarefa 4)', () => {
     ).toBe(false);
   });
 
-  it('teclado: prende Tab/Shift+Tab dentro do painel, Esc fecha o topo e devolve o foco ao gatilho', async () => {
+  it('teclado: prende Tab/Shift+Tab dentro da janela, Esc fecha e devolve o foco ao gatilho', async () => {
     mudar('excelsior', {
       etapas: { falta_dado: 0, pronto: 1, previa: 0, esperando: 0 },
     });
@@ -372,19 +371,16 @@ describe('Tela /robos v4 (spec 035 — tarefa 4)', () => {
 
     api.montar('gestor');
     const exc = await encontrarCartao('Excelsior');
-    const botaoEtapa = within(exc).getByRole('button', { name: /1\s*Pronto para disparar/i });
-    botaoEtapa.focus();
-    expect(botaoEtapa).toHaveFocus();
+    const gatilhoDisparo = within(exc).getByRole('button', { name: 'Disparar Excelsior' });
+    gatilhoDisparo.focus();
+    fireEvent.click(gatilhoDisparo);
 
-    fireEvent.click(botaoEtapa);
-    const gaveta = await screen.findByRole('dialog', {
-      name: 'Excelsior · Pronto para disparar',
-    });
-    await waitFor(() => expect(gaveta.contains(document.activeElement)).toBe(true));
+    const janela = await screen.findByRole('dialog', { name: 'Disparar Excelsior' });
+    await waitFor(() => expect(janela.contains(document.activeElement)).toBe(true));
 
     // Testa armadilha de Tab no último e primeiro elemento focável
     const focaveis = Array.from(
-      gaveta.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled])'),
+      janela.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled])'),
     );
     expect(focaveis.length).toBeGreaterThan(2);
     const primeiro = focaveis[0]!;
@@ -398,24 +394,9 @@ describe('Tela /robos v4 (spec 035 — tarefa 4)', () => {
     fireEvent.keyDown(window, { key: 'Tab', shiftKey: true });
     expect(ultimo).toHaveFocus();
 
-    // Abre a janela Disparar por cima da gaveta: Esc fecha só o topo e devolve foco ao botão da gaveta
-    const gatilhoDisparo = within(gaveta).getByRole('button', { name: 'Disparar Excelsior' });
-    gatilhoDisparo.focus();
-    fireEvent.click(gatilhoDisparo);
-
-    const janelaDisparo = await screen.findByRole('dialog', { name: 'Disparar Excelsior' });
-    await waitFor(() => expect(janelaDisparo.contains(document.activeElement)).toBe(true));
-
-    fireEvent.keyDown(window, { key: 'Escape' });
-    await waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: 'Disparar Excelsior' })).toBeNull(),
-    );
-    expect(gatilhoDisparo).toHaveFocus();
-
-    // Segundo Esc fecha a gaveta e devolve o foco ao botão do cartão
     fireEvent.keyDown(window, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(botaoEtapa).toHaveFocus();
+    expect(gatilhoDisparo).toHaveFocus();
   });
 
   it('Review Focus 5: API sem campos novos ou consulta fora do ar mostra erro só no bloco afetado e o resto segue', async () => {
@@ -452,22 +433,15 @@ describe('Tela /robos v4 (spec 035 — tarefa 4)', () => {
     const exc = await encontrarCartao('Excelsior');
     expect(within(exc).getByRole('button', { name: 'Disparar Excelsior' })).toBeEnabled();
 
-    // MAPFRE (500 em /fila) mostra erro dentro da gaveta sem derrubar a página
+    // MAPFRE (500 em /fila) e Bradesco (formato antigo) mostram erro no pipeline sem quebrar a tela
     const mapfre = await encontrarCartao('MAPFRE');
-    fireEvent.click(within(mapfre).getByRole('button', { name: /0\s*Falta dado ou documento/i }));
-    const gavetaMapfre = await screen.findByRole('dialog');
+    fireEvent.click(within(mapfre).getByRole('link', { name: /0\s*Falta dado ou documento/i }));
     expect(
-      within(gavetaMapfre).getByText('Não foi possível carregar os pedidos deste robô.'),
+      await screen.findByText('Não foi possível carregar os pedidos de MAPFRE.'),
     ).toBeInTheDocument();
-    fireEvent.keyDown(window, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-
-    // Bradesco (formato antigo em /fila) também mostra erro na gaveta sem quebrar
-    const bradesco = await encontrarCartao('Bradesco');
-    fireEvent.click(within(bradesco).getByRole('button', { name: /0\s*Pronto para disparar/i }));
-    const gavetaBradesco = await screen.findByRole('dialog');
+    fireEvent.click(screen.getByRole('button', { name: /^Bradesco/ }));
     expect(
-      within(gavetaBradesco).getByText('Não foi possível carregar os pedidos deste robô.'),
+      await screen.findByText('Não foi possível carregar os pedidos de Bradesco.'),
     ).toBeInTheDocument();
   });
 

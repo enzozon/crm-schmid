@@ -45,3 +45,16 @@ it('serviço Zurich desligado bloqueia o disparo e diz por quê', async () => {
   expect(within(card).getByRole('button', { name: 'Disparar Zurich' })).toBeDisabled();
   expect(within(card).getByText('Serviço da Zurich desligado')).toBeInTheDocument();
 });
+
+it('pipeline Zurich fala de conferência documental, não de preencher site nem aprovar envio', async () => {
+  const api = new ApiDeTeste();
+  api.filas.zurich = [
+    itemFila({ par_id: 'z-1', etapa: 'pronto', situacao: 'rodando' }),
+    itemFila({ par_id: 'z-2', etapa: 'previa' }),
+  ];
+  api.montar('gestor', '/robos/pedidos?robo=zurich&etapa=previa');
+  const coluna = await screen.findByRole('region', { name: 'Prévia documental' });
+  expect(await within(coluna).findByRole('link', { name: 'Conferir prévia documental' })).toBeInTheDocument();
+  expect(screen.getByText('Conferindo os documentos agora.')).toBeInTheDocument();
+  expect(screen.queryByText(/site da seguradora agora|para aprovar/)).toBeNull();
+});

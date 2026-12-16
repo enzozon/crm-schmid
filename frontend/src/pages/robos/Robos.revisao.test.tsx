@@ -171,7 +171,7 @@ describe('Disparo (revisão)', () => {
   });
 });
 
-describe('Lista de pedidos (revisão)', () => {
+describe('Pipeline de pedidos (revisão)', () => {
   async function abrirFaltaDado() {
     mudar('excelsior', { etapas: { falta_dado: 1, pronto: 0, previa: 0, esperando: 0 } });
     api.filas.excelsior = [
@@ -179,8 +179,9 @@ describe('Lista de pedidos (revisão)', () => {
     ];
     api.montar('gestor');
     const card = await encontrarCartao('Excelsior');
-    fireEvent.click(within(card).getByRole('button', { name: /1\s*Falta dado ou documento/ }));
-    return screen.findByRole('dialog', { name: /Excelsior · Falta dado/ });
+    fireEvent.click(within(card).getByRole('link', { name: /1\s*Falta dado ou documento/ }));
+    await screen.findByRole('button', { name: 'Gerar link de completar' });
+    return screen.getByRole('region', { name: 'Falta dado ou documento' });
   }
 
   it('404 da pausa explica que falta configuração', async () => {
@@ -200,38 +201,17 @@ describe('Lista de pedidos (revisão)', () => {
     [503, /portal do corretor ainda não está configurado/],
   ])('link com status %s mostra mensagem própria', async (status, texto) => {
     api.gerarLink = () => json({ detail: 'x' }, status);
-    const gaveta = await abrirFaltaDado();
-    fireEvent.click(within(gaveta).getByRole('button', { name: 'Gerar link de completar' }));
-    fireEvent.click(await within(gaveta).findByRole('button', { name: 'Confirmar e gerar link' }));
-    expect(await within(gaveta).findByText(texto)).toBeInTheDocument();
+    const coluna = await abrirFaltaDado();
+    fireEvent.click(within(coluna).getByRole('button', { name: 'Gerar link de completar' }));
+    fireEvent.click(await within(coluna).findByRole('button', { name: 'Confirmar e gerar link' }));
+    expect(await within(coluna).findByText(texto)).toBeInTheDocument();
   });
 
   it('ao pedir o link, o foco vai para a confirmação', async () => {
-    const gaveta = await abrirFaltaDado();
-    fireEvent.click(within(gaveta).getByRole('button', { name: 'Gerar link de completar' }));
-    const aviso = await within(gaveta).findByText(/deixar de valer/);
+    const coluna = await abrirFaltaDado();
+    fireEvent.click(within(coluna).getByRole('button', { name: 'Gerar link de completar' }));
+    const aviso = await within(coluna).findByText(/deixar de valer/);
     await waitFor(() => expect(document.activeElement).toBe(aviso.closest('[role="alert"]')));
-  });
-
-  it('abas têm tabpanel e respondem a setas, Home e End', async () => {
-    const gaveta = await abrirFaltaDado();
-    const abas = within(gaveta).getAllByRole('tab');
-    expect(abas[0]).toHaveAttribute('aria-selected', 'true');
-    expect(abas[0]).toHaveAttribute('tabindex', '0');
-    expect(abas[1]).toHaveAttribute('tabindex', '-1');
-    const painel = within(gaveta).getByRole('tabpanel');
-    expect(painel).toHaveAttribute('aria-labelledby', abas[0]!.id);
-    fireEvent.keyDown(abas[0]!, { key: 'ArrowRight' });
-    expect(abas[1]).toHaveAttribute('aria-selected', 'true');
-    expect(document.activeElement).toBe(abas[1]);
-    fireEvent.keyDown(abas[1]!, { key: 'End' });
-    expect(abas[3]).toHaveAttribute('aria-selected', 'true');
-    fireEvent.keyDown(abas[3]!, { key: 'ArrowRight' });
-    expect(abas[0]).toHaveAttribute('aria-selected', 'true');
-    fireEvent.keyDown(abas[0]!, { key: 'ArrowLeft' });
-    expect(abas[3]).toHaveAttribute('aria-selected', 'true');
-    fireEvent.keyDown(abas[3]!, { key: 'Home' });
-    expect(abas[0]).toHaveAttribute('aria-selected', 'true');
   });
 
   it('textos novos: envio indeterminado, envio aprovado em andamento e atualizado em', async () => {
@@ -244,36 +224,28 @@ describe('Lista de pedidos (revisão)', () => {
     ];
     api.montar('gestor');
     const card = await encontrarCartao('Excelsior');
-    fireEvent.click(within(card).getByRole('button', { name: /2\s*Pronto para disparar/ }));
-    const gaveta = await screen.findByRole('dialog', { name: /Excelsior · Pronto/ });
-    expect(within(gaveta).getAllByText('Envio aprovado em andamento')).toHaveLength(2);
-    fireEvent.click(within(gaveta).getByRole('tab', { name: /Prévia para aprovar/ }));
-    expect(within(gaveta).getByText(/Atualizado: /)).toBeInTheDocument();
-    expect(within(gaveta).queryByText(/Prévia pronta desde/)).toBeNull();
-    fireEvent.click(within(gaveta).getByRole('tab', { name: /Esperando a seguradora/ }));
+    fireEvent.click(within(card).getByRole('link', { name: /2\s*Pronto para disparar/ }));
+    expect(await screen.findAllByText('Envio aprovado em andamento')).toHaveLength(2);
+    const previa = screen.getByRole('region', { name: 'Prévia para aprovar' });
+    expect(within(previa).getByText(/Atualizado: /)).toBeInTheDocument();
+    expect(screen.queryByText(/Prévia pronta desde/)).toBeNull();
     expect(
-      within(gaveta).getByText('O robô clicou em enviar, mas não confirmou. Confira no site da seguradora.'),
+      screen.getByText('O robô clicou em enviar, mas não confirmou. Confira no site da seguradora.'),
     ).toBeInTheDocument();
   });
 
-  it('"Ver prévias para aprovar" do painel sempre abre na aba Prévia', async () => {
+  it('"Ver prévias para aprovar" da janela abre o pipeline na etapa Prévia', async () => {
     mudar('excelsior', { etapas: { falta_dado: 0, pronto: 1, previa: 1, esperando: 0 } });
     api.filas.excelsior = [pedido(1), itemFila({ par_id: 'pv', etapa: 'previa', corretora: 'Corretora Prévia' })];
     api.disparar = () => json({ disparados: 1, ignorados: [] }, 202);
     api.montar('gestor');
     const card = await encontrarCartao('Excelsior');
-    fireEvent.click(within(card).getByRole('button', { name: /1\s*Prévia para aprovar/ }));
-    let gaveta = await screen.findByRole('dialog', { name: /Excelsior · Prévia/ });
-    fireEvent.click(within(gaveta).getByRole('tab', { name: /Pronto para disparar/ }));
-    fireEvent.click(within(gaveta).getByRole('button', { name: 'Disparar Excelsior' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Disparar Excelsior' }));
     const janela = await screen.findByRole('dialog', { name: 'Disparar Excelsior' });
     fireEvent.click(within(janela).getByRole('button', { name: 'Confirmar disparo (1)' }));
     fireEvent.click(await within(janela).findByRole('button', { name: 'Ver prévias para aprovar' }));
-    gaveta = await screen.findByRole('dialog', { name: /Excelsior · Prévia/ });
-    expect(within(gaveta).getByRole('tab', { name: /Prévia para aprovar/ })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
+    expect(await screen.findByText('Corretora Prévia')).toBeInTheDocument();
+    expect(window.location.search).toBe('?robo=excelsior&etapa=previa');
   });
 });
 
