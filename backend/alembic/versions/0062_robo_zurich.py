@@ -12,7 +12,7 @@ from sqlalchemy import text
 from alembic import op, util
 
 revision = "0062"
-down_revision = "0061"
+down_revision = "0061c"
 branch_labels = None
 depends_on = None
 

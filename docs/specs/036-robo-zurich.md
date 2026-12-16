@@ -48,7 +48,7 @@ Envio ao portal: bloqueado no banco e ausente na interface Zurich
 Os quatro campos novos foram aprovados para o formulário e nascem em outra branch (migração 0063). O robô já os lê do snapshot. Enquanto não existirem, todo preparo Zurich termina em revisão manual com a lista do que falta, sem chamar a IA. O texto "Simples Nacional" e a equivalência entre `producao_ano` e produção no mercado precisam ser conferidos na homologação do portal.
 
 ## Modelo de dados
-Migração **0062**, após 0061: inclui Zurich em `seguradora_tem_robo` e nas constraints operacionais de batimentos, avisos e rodadas. Nenhuma tabela de cliente nova, nenhum backfill, nenhuma limpeza de dados.
+Migração **0062**, após 0061c: inclui Zurich em `seguradora_tem_robo` e nas constraints operacionais de batimentos, avisos e rodadas. Nenhuma tabela de cliente nova, nenhum backfill, nenhuma limpeza de dados.
 
 Trigger em `robo_execucoes` recusa INSERT/UPDATE de `etapa=finalizar` para Zurich, inclusive por operador, com `homologacao_zurich_pendente`. Outra trigger recusa INSERT de `etapa=preparar` para Zurich sem batimento recente (`robo_parado`). Downgrade restaura registro/constraints anteriores; recusa se houver execuções/telemetria Zurich, para não apagar histórico nem remover a proteção silenciosamente. Rollback de código mantém o banco adiante, conforme deploy existente.
 
