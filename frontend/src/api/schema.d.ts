@@ -3227,6 +3227,17 @@ export interface components {
             /** Chave Manual */
             chave_manual: string;
         };
+        /** CampoComErro */
+        CampoComErro: {
+            /** Campo */
+            campo: string;
+            /** Rotulo */
+            rotulo: string;
+            /** Problema */
+            problema: string;
+            /** Como Corrigir */
+            como_corrigir: string;
+        };
         /** CampoFunil */
         CampoFunil: {
             /** Campo */
@@ -4606,6 +4617,8 @@ export interface components {
             protocolo: string | null;
             /** Corretora */
             corretora: string | null;
+            /** Campos */
+            campos: components["schemas"]["CampoComErro"][];
             /** O Que Aconteceu */
             o_que_aconteceu: string;
             /** Como Corrigir */
@@ -4961,6 +4974,10 @@ export interface components {
             protocolo: string | null;
             /** Corretora */
             corretora: string | null;
+            /** Campos */
+            campos: components["schemas"]["CampoComErro"][];
+            /** O Que Aconteceu */
+            o_que_aconteceu: string;
         };
         /** Erros */
         Erros: {
@@ -7453,6 +7470,10 @@ export interface components {
             detalhe: {
                 [key: string]: unknown;
             };
+            /** Campos */
+            campos: components["schemas"]["CampoComErro"][];
+            /** O Que Aconteceu */
+            o_que_aconteceu: string;
             /** Prints */
             prints: number;
         };

@@ -52,6 +52,7 @@ from app.publico.documentos import EXTENSAO_DO_MIME, caminho_da_chave
 from app.robos import excelsior as base
 from app.robos import finalizar as fin
 from app.robos import historico
+from app.robos.campos import CampoComErro, diagnostico_campos
 from app.robos.catalogo import CATALOGO
 from app.robos.diagnostico import Falha
 from app.robos.mapfre import _gravar_privado, limpar_anexos, pasta_anexos
@@ -238,8 +239,7 @@ class Faltam(base.Parada):
     """faltam_dados_socios com os NOMES dos campos que faltam (nunca valores)."""
 
     def __init__(self, campos: list[str]) -> None:
-        super().__init__("revisao_manual", "faltam_dados_socios")
-        self.campos = campos
+        super().__init__("revisao_manual", "faltam_dados_socios", campos)
 
 
 class Indeterminado(fin.Indeterminado):
@@ -327,7 +327,9 @@ def montar_valores(snap: dict[str, Any]) -> Valores:
     b = snap.get("bancario") or {}
     fixos = snap["config"]["valores_fixos"]
     resp = responsavel(snap) or {}
-    faltam = [f"socio_{k}" for k in ("nome", "cpf", "email") if not resp.get(k)]
+    posicao = next((n for n, socio in enumerate(snap.get("socios") or [], 1) if socio is resp), 0)
+    prefixo = f"socio_{posicao}." if posicao else "socio_"
+    faltam = [f"{prefixo}{k}" for k in ("nome", "cpf", "email") if not resp.get(k)]
     if not resp:
         faltam = ["socio_responsavel"]
     if not p.get("data_fundacao"):
@@ -335,7 +337,7 @@ def montar_valores(snap: dict[str, Any]) -> Valores:
     if p.get("retem_inss") is None:
         faltam.append("retem_inss")
     elif p["retem_inss"] and not (p.get("retem_inss_seguradora") and p.get("retem_inss_cnpj")):
-        faltam.append("retem_inss_seguradora")
+        faltam.extend(k for k in ("retem_inss_seguradora", "retem_inss_cnpj") if not p.get(k))
     outras = [_digitos(c) for c in p.get("outras_corretoras_cnpj") or []]
     if p.get("outra_corretora") is None:
         faltam.append("outra_corretora")
@@ -1020,7 +1022,7 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
                         page,
                         valores,
                         passos,
-                        lambda nome: base.guardar_print(nome, page.screenshot()),
+                        lambda nome: base.fotografar_previa(page, nome),
                     )
                     base._anotar_tempos(passos, None)
                     return previa
@@ -1077,7 +1079,7 @@ def preparar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = N
     inicio = datetime.now(UTC)
     snap, dados_sha256, status = base.snapshot(engine, execucao)
     previa: Previa | None = None
-    detalhe = ""
+    campos_erro: list[CampoComErro] = []
     falhas: list[Falha] = []
     prints: list[str] = []
     tempos: list[dict[str, Any]] = []
@@ -1096,14 +1098,9 @@ def preparar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = N
             raise base.Parada("revisao_manual", "dados_mudaram")
         guardar_anexos(execucao.id, anexos)
         previa, situacao, motivo = campos + [a.item() for a in anexos], "previa_pronta", None
-    except Faltam as faltam:
-        situacao, motivo, detalhe = (
-            faltam.situacao,
-            faltam.motivo,
-            " Faltam: " + ", ".join(faltam.campos),
-        )
     except base.Parada as parada:
         situacao, motivo = parada.situacao, parada.motivo
+        campos_erro = parada.campos_com_erro(SEGURADORA)
     except PlaywrightError as erro:
         log.warning("robô suhai %s: falha na página (%s)", execucao.id, type(erro).__name__)
         situacao, motivo = "revisao_manual", base._motivo_pagina(erro)
@@ -1129,6 +1126,7 @@ def preparar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = N
         snap["config"]["versao"] if previa else None,
         prints,
         tempos,
+        diagnostico=diagnostico_campos(SEGURADORA, motivo, campos_erro),
     )
     historico.registrar_execucao(
         engine,
@@ -1138,6 +1136,7 @@ def preparar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = N
         "prévia",
         situacao if ok else "lease_perdida",
         motivo if ok else None,
+        campos_erro if ok else [],
     )
     if not ok:
         log.warning("robô suhai %s: lease perdida, resultado descartado", execucao.id)
@@ -1145,7 +1144,7 @@ def preparar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = N
     if previa is None:
         shutil.rmtree(pasta_anexos(execucao.id), ignore_errors=True)
         base.diagnosticar_falhas(engine, execucao.id, falhas)  # falha de página: IA, se houver
-        gravar_diagnostico(engine, execucao.id, motivo, detalhe=detalhe)
+        gravar_diagnostico(engine, execucao.id, motivo)
     log.info("robô suhai %s: %s%s", execucao.id, situacao, f" ({motivo})" if motivo else "")
     if tempos:
         log.info("robô suhai %s: tempos %s", execucao.id, json.dumps(tempos))
@@ -1379,7 +1378,7 @@ def enviar_um(
         base._EXECUCAO.reset(marca_execucao)
     if envio.subiu_anexo and not envio.liberada:
         extra["anexos_orfaos"] = True  # já no S3 do Pipefy, sem cartão; não há como apagar
-    historico.registrar_execucao(engine, execucao.tenant_id, SEGURADORA, inicio, "envio", situacao)
+    fin.registrar_rodada_envio(engine, execucao, SEGURADORA, inicio, situacao)
     if situacao not in ("enviado", "lease_perdida"):
         if motivo not in CAUSAS and motivo not in ("valor_divergente", "envio_recusado"):
             base.diagnosticar_falhas(engine, execucao.id, falhas)
@@ -1431,7 +1430,12 @@ def _enviar(
         if marcas["intencao"]:
             motivo = "envio_sem_confirmacao"
             return fin._indeterminado(engine, execucao, motivo), motivo
-        return fin._fim_antes(engine, execucao, dono, "abortada", parada.motivo), parada.motivo
+        return (
+            fin._fim_antes(
+                engine, execucao, dono, "abortada", parada.motivo, robo=SEGURADORA, parada=parada
+            ),
+            parada.motivo,
+        )
     except Exception as erro:  # noqa: BLE001 — depois da intenção nada pode virar "não enviado"
         log.warning("robô suhai %s: falha no envio (%s)", execucao.id, type(erro).__name__)
         if marcas["intencao"]:

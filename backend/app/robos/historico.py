@@ -12,15 +12,17 @@ import logging
 import re
 import shutil
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextvars import ContextVar
 from datetime import UTC, datetime
+from html import escape
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
+from app.robos.campos import CampoComErro, citar_campos
 from app.robos.catalogo import CATALOGO
 from app.robos.previa import raiz_estado
 
@@ -32,7 +34,9 @@ log = logging.getLogger(__name__)
 Resultado = Literal["ok", "parcial", "erro"]
 MAX_PRINTS = 5
 # (quando, PNG) do print final da execução em curso; registrar_execucao consome
-_PRINT_FINAL: ContextVar[tuple[datetime, bytes] | None] = ContextVar("print_final", default=None)
+_PRINT_FINAL: ContextVar[tuple[datetime, bytes | None] | None] = ContextVar(
+    "print_final", default=None
+)
 
 # código -> (título, explicação "por quê", ação sugerida). O catálogo da tela de erros já cobre
 # os códigos de parada dos robôs; aqui entram os que só existem no histórico.
@@ -97,14 +101,17 @@ def pasta_rodada(robo: str, rodada: uuid.UUID) -> Path:
     return raiz_estado() / "robo-historico" / robo / str(rodada)
 
 
-def fotografar_final(page: "Page") -> None:
-    """Único print que a prévia e o envio levam ao histórico, com campos e imagens cobertos.
-    Chame com a página ainda aberta; nunca levanta."""
+def capturar_png(capturar: Callable[[], bytes]) -> bytes | None:
     try:
-        png = page.screenshot(mask=[page.locator("input, textarea, select, img")])
-    except Exception as erro:  # noqa: BLE001 — histórico nunca derruba o robô
-        log.warning("histórico: print final não tirado (%s)", type(erro).__name__)
-        return
+        return capturar() or None
+    except Exception as erro:  # noqa: BLE001 — fotografar nunca altera o resultado
+        log.warning("robô: print não tirado (%s)", type(erro).__name__)
+        return None
+
+
+def fotografar_final(page: "Page") -> None:
+    """Capture a página no ponto da parada, com campos e imagens cobertos."""
+    png = capturar_png(lambda: page.screenshot(mask=[page.locator("input, textarea, select, img")]))
     _PRINT_FINAL.set((datetime.now(UTC), png))
 
 
@@ -182,13 +189,23 @@ def registrar_execucao(
     etapa: Literal["prévia", "envio"],
     situacao: str,
     motivo: str | None = None,
+    campos: Sequence[CampoComErro] = (),
 ) -> None:
-    """Uma execução da fila (prévia ou envio) é uma rodada; o print é o de fotografar_final, se
-    tirado depois de iniciada_em (sobra de uma execução que estourou não entra)."""
+    """Registra a página final ou gera uma imagem com a situação da rodada."""
     sucesso = situacao in ("previa_pronta", "enviado")
     motivo = None if sucesso else motivo or situacao
+    info = motivo_info(robo, motivo)
+    explicacao = (
+        info[1] if info else ("Etapa concluída." if sucesso else "A etapa foi interrompida.")
+    )
     final = _PRINT_FINAL.get()
     _PRINT_FINAL.set(None)
+    abriu_site = final is not None and final[0] >= iniciada_em
+    png = final[1] if final and abriu_site else None
+    if png is None:
+        png = capturar_png(
+            lambda: fotografar_rodada(robo, etapa, sucesso, abriu_site, explicacao, campos)
+        )
     registrar_rodada(
         engine,
         robo,
@@ -196,7 +213,39 @@ def registrar_execucao(
         resultado_de(robo, motivo),
         f"{etapa}: 1 par, {situacao}",
         motivo,
-        {"pares": 1},
-        [final[1]] if final and final[0] >= iniciada_em else [],
+        {
+            "pares": 1,
+            "campos": [campo.model_dump() for campo in campos],
+            "o_que_aconteceu": citar_campos(explicacao, campos),
+        },
+        [png] if png is not None else [],
         tenant=tenant,
+    )
+
+
+def fotografar_rodada(
+    robo: str,
+    etapa: str,
+    sucesso: bool,
+    abriu_site: bool,
+    explicacao: str,
+    campos: Sequence[CampoComErro],
+) -> bytes:
+    from app.robos.mapfre import fotografar_html
+
+    if abriu_site:
+        contexto = "Não foi possível obter uma imagem da página."
+    elif sucesso:
+        contexto = "A etapa foi concluída."
+    else:
+        contexto = "O robô parou antes de abrir o site."
+    itens = "".join(
+        f"<li><strong>{escape(campo.rotulo)}</strong> — {escape(campo.problema)}</li>"
+        for campo in campos
+    )
+    return fotografar_html(
+        '<!doctype html><meta charset="utf-8">'
+        "<style>body{font:20px sans-serif;margin:48px;color:#17243a}li{margin:12px 0}</style>"
+        f"<h1>{escape(robo.replace('_', ' ').title())} · {escape(etapa)}</h1>"
+        f"<p>{escape(contexto)}</p><p>{escape(explicacao)}</p><ul>{itens}</ul>"
     )

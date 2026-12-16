@@ -30,6 +30,7 @@ from sqlalchemy.orm import Session
 
 from app.robos import excelsior as base
 from app.robos import historico
+from app.robos.campos import diagnostico_campos, ler_campos
 from app.robos.diagnostico import Falha
 from app.robos.previa import pode_requisitar, previa_sha256, validar_url
 
@@ -141,18 +142,25 @@ def motivo_recusa(engine: Engine, execucao: Finalizacao) -> str | None:
 
 
 def abortar(
-    engine: Engine, execucao: Finalizacao, dono: uuid.UUID, situacao: str, motivo: str
+    engine: Engine,
+    execucao: Finalizacao,
+    dono: uuid.UUID,
+    situacao: str,
+    motivo: str,
+    *,
+    diagnostico: str | None = None,
 ) -> bool:
     """Fim antes do clique (o par fica como está). False = lease perdida."""
     with Session(engine) as s, s.begin():
         linha = s.execute(
             text(
                 "UPDATE robo_execucoes SET situacao = :s, motivo = :m, trava_dono = NULL,"
-                " trava_ate = NULL, concluido_em = now()"
+                " trava_ate = NULL, concluido_em = now(),"
+                " diagnostico = coalesce(CAST(:diag AS jsonb), diagnostico)"
                 " WHERE id = :id AND trava_dono = :dono AND situacao = 'rodando'"
                 " AND intencao_clique_em IS NULL RETURNING 1"
             ),
-            {"id": execucao.id, "dono": dono, "s": situacao, "m": motivo},
+            {"id": execucao.id, "dono": dono, "s": situacao, "m": motivo, "diag": diagnostico},
         ).first()
     return linha is not None
 
@@ -281,7 +289,7 @@ def processar_um(engine: Engine, finalizar: Finalizar, dono: uuid.UUID | None = 
         situacao = _processar(engine, finalizar, dono, execucao)
     finally:
         base._FALHAS.reset(marca)
-    historico.registrar_execucao(engine, execucao.tenant_id, "excelsior", inicio, "envio", situacao)
+    registrar_rodada_envio(engine, execucao, "excelsior", inicio, situacao)
     if situacao not in ("enviado", "lease_perdida"):
         base.diagnosticar_falhas(engine, execucao.id, falhas)
     return situacao
@@ -310,7 +318,7 @@ def _processar(engine: Engine, finalizar: Finalizar, dono: uuid.UUID, execucao: 
         if clicou:
             return _indeterminado(engine, execucao, parada.motivo)
         situacao = "abortada" if parada.situacao == "bloqueado" else parada.situacao
-        return _fim_antes(engine, execucao, dono, situacao, parada.motivo)
+        return _fim_antes(engine, execucao, dono, situacao, parada.motivo, parada=parada)
     except Indeterminado as erro:
         return _indeterminado(engine, execucao, erro.motivo)
     except Exception as erro:  # noqa: BLE001 — depois do clique nada pode virar "não enviado"
@@ -326,9 +334,17 @@ def _processar(engine: Engine, finalizar: Finalizar, dono: uuid.UUID, execucao: 
 
 
 def _fim_antes(
-    engine: Engine, execucao: Finalizacao, dono: uuid.UUID, situacao: str, motivo: str
+    engine: Engine,
+    execucao: Finalizacao,
+    dono: uuid.UUID,
+    situacao: str,
+    motivo: str,
+    *,
+    robo: str = "excelsior",
+    parada: base.Parada | None = None,
 ) -> str:
-    if not abortar(engine, execucao, dono, situacao, motivo):
+    diagnostico = diagnostico_campos(robo, motivo, parada.campos_com_erro(robo)) if parada else None
+    if not abortar(engine, execucao, dono, situacao, motivo, diagnostico=diagnostico):
         log.warning("robô %s: lease perdida, resultado descartado", execucao.id)
         return "lease_perdida"
     log.info("robô %s: %s (%s), sem clicar", execucao.id, situacao, motivo)
@@ -339,3 +355,29 @@ def _indeterminado(engine: Engine, execucao: Finalizacao, motivo: str) -> str:
     indeterminado(engine, execucao, motivo)
     log.warning("robô %s: envio_indeterminado (%s)", execucao.id, motivo)
     return "envio_indeterminado"
+
+
+def registrar_rodada_envio(
+    engine: Engine,
+    execucao: Finalizacao,
+    robo: str,
+    inicio: datetime,
+    situacao: str,
+) -> None:
+    motivo = None
+    campos = []
+    if situacao not in ("enviado", "lease_perdida"):
+        try:
+            with Session(engine) as db:
+                linha = db.execute(
+                    text("SELECT motivo, diagnostico FROM robo_execucoes WHERE id = :id"),
+                    {"id": execucao.id},
+                ).one_or_none()
+            if linha:
+                motivo = linha.motivo
+                campos = ler_campos(linha.diagnostico)
+        except Exception as erro:  # noqa: BLE001 — histórico não altera o envio
+            log.warning("histórico %s: diagnóstico não lido (%s)", robo, type(erro).__name__)
+    historico.registrar_execucao(
+        engine, execucao.tenant_id, robo, inicio, "envio", situacao, motivo, campos
+    )

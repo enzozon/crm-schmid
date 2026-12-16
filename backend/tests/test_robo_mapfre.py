@@ -395,14 +395,36 @@ def test_socio_responsavel_incompleto(socios: list[dict[str, Any]]) -> None:
     ["DELETE FROM pedido_socios", "UPDATE pedido_socios SET celular = ''"],
 )
 def test_preparo_sem_socio_responsavel_vai_para_revisao(
-    disparado: str, owner_engine: Engine, sql: str
+    disparado: str, owner_engine: Engine, sql: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(robo, "fotografar_html", foto)
     _owner(owner_engine, sql)
     assert robo.preparar_um(owner_engine, foto, converter=converter) == "revisao_manual"
     exe = execucao(owner_engine, "preparar")
     assert exe["motivo"] == "socio_responsavel_incompleto" and exe["previa"] is None
     assert not robo.pasta_anexos(exe["id"]).exists()
     assert "sócio responsável" in exe["diagnostico"]["explicacao_pt"]
+    rotulo = "Celular (sócio 1)" if sql.startswith("UPDATE") else "Sócio responsável"
+    assert [campo["rotulo"] for campo in exe["diagnostico"]["campos"]] == [rotulo]
+    assert _owner(
+        owner_engine, "SELECT prints FROM robo_rodadas WHERE robo='mapfre'"
+    ).scalar_one() == ["1.png"]
+
+
+def test_falha_ao_fotografar_preserva_o_preparo(
+    disparado: str, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def falha(_html: str) -> bytes:
+        raise RuntimeError("falha fictícia do navegador")
+
+    monkeypatch.setattr(robo, "fotografar_html", falha)
+    assert robo.preparar_um(owner_engine, falha, converter=converter) == "previa_pronta"
+    exe = execucao(owner_engine, "preparar")
+    assert exe["previa"] and exe["prints"] is None
+    assert (
+        _owner(owner_engine, "SELECT prints FROM robo_rodadas WHERE robo='mapfre'").scalar_one()
+        == []
+    )
 
 
 @pytest.mark.parametrize(

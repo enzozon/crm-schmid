@@ -28,6 +28,7 @@ import time
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -42,8 +43,9 @@ from app.robos import excelsior as base
 from app.robos import finalizar as fin
 from app.robos import historico
 from app.robos import mapfre_email as me
+from app.robos.campos import CampoComErro, diagnostico_campos
 from app.robos.catalogo import CATALOGO
-from app.robos.previa import caminho_print, pasta_prints, previa_sha256, raiz_estado
+from app.robos.previa import caminho_print, previa_sha256, raiz_estado
 from app.robos.transporte import Transporte, TransporteErro, transporte_do_ambiente
 from app.settings import get_settings
 
@@ -149,11 +151,16 @@ def imagem_para_pdf(conteudo: bytes, mime: str) -> bytes:
 
 
 def guardar_prints(execucao_id: uuid.UUID, pacote: me.Pacote, fotografar: Fotografar) -> list[str]:
-    nomes = []
-    for n, (nome, conteudo) in enumerate(
-        (("email", me.html_email(pacote)), ("ficha", me.html_ficha(pacote))), start=1
-    ):
-        _gravar_privado(caminho_print(execucao_id, n), fotografar(conteudo))
+    nomes: list[str] = []
+    for nome, conteudo in (("email", me.html_email(pacote)), ("ficha", me.html_ficha(pacote))):
+        png = historico.capturar_png(partial(fotografar, conteudo))
+        if png is None:
+            continue
+        try:
+            _gravar_privado(caminho_print(execucao_id, len(nomes) + 1), png)
+        except OSError as erro:
+            log.warning("robô mapfre: print não salvo (%s)", type(erro).__name__)
+            continue
         nomes.append(nome)
     return nomes
 
@@ -184,7 +191,7 @@ def conferir_antes(snap: dict[str, Any], status: str) -> None:
     try:
         me.conferir_fixos((snap.get("config") or {}).get("valores_fixos") or {})
     except me.Recusa as recusa:
-        raise base.Parada("revisao_manual", recusa.motivo) from None
+        raise base.Parada("revisao_manual", recusa.motivo, recusa.campos) from None
 
 
 def ler_documentos(engine: Engine, tenant: uuid.UUID, pedido: uuid.UUID) -> list[me.Documento]:
@@ -259,7 +266,7 @@ def montar(
         ficha = me.gerar_ficha(me.linhas_ficha(snap), modelo_ficha())
         return me.montar_pacote(snap, anexos, ficha)
     except me.Recusa as recusa:
-        raise base.Parada("revisao_manual", recusa.motivo) from None
+        raise base.Parada("revisao_manual", recusa.motivo, recusa.campos) from None
 
 
 def preparar_um(
@@ -279,6 +286,7 @@ def preparar_um(
     snap, dados_sha256, status = base.snapshot(engine, execucao)
     previa: list[dict[str, Any]] | None = None
     prints: list[str] = []
+    campos_erro: list[CampoComErro] = []
     try:
         if base.canario_falhou(engine, execucao.tenant_id, SEGURADORA):
             raise base.Parada("bloqueado", "canario_falhou")
@@ -296,12 +304,11 @@ def preparar_um(
         previa, situacao, motivo = pacote.previa(), "previa_pronta", None
     except base.Parada as parada:
         situacao, motivo = parada.situacao, parada.motivo
+        campos_erro = parada.campos_com_erro(SEGURADORA)
     except Exception as erro:  # noqa: BLE001 — preparar não envia nada; o motivo vai para a tela
         log.warning("robô mapfre %s: falha no preparo (%s)", execucao.id, type(erro).__name__)
         situacao, motivo = "revisao_manual", "tela"
     tempos = [{"tentativa": 1, "motivo": motivo, "passos": passos.tempos_ms(time.monotonic())}]
-    if previa is None:
-        prints = []
     ok = base.concluir(
         engine,
         execucao,
@@ -313,6 +320,7 @@ def preparar_um(
         snap["config"]["versao"] if previa else None,
         prints,
         tempos,
+        diagnostico=diagnostico_campos(SEGURADORA, motivo, campos_erro),
     )
     historico.registrar_execucao(
         engine,
@@ -322,6 +330,7 @@ def preparar_um(
         "prévia",
         situacao if ok else "lease_perdida",
         motivo if ok else None,
+        campos_erro if ok else [],
     )
     if not ok:
         log.warning("robô mapfre %s: lease perdida, resultado descartado", execucao.id)
@@ -329,7 +338,6 @@ def preparar_um(
     if previa is None:
         # só depois de gravado: com a lease perdida, outra tentativa pode estar usando a pasta
         shutil.rmtree(pasta_anexos(execucao.id), ignore_errors=True)
-        shutil.rmtree(pasta_prints(execucao.id), ignore_errors=True)
         gravar_diagnostico(engine, execucao.id, motivo)
     log.info("robô mapfre %s: %s%s", execucao.id, situacao, f" ({motivo})" if motivo else "")
     log.info("robô mapfre %s: tempos %s", execucao.id, json.dumps(tempos))
@@ -358,8 +366,8 @@ def remontar(engine: Engine, execucao: fin.Finalizacao, snap: dict[str, Any]) ->
             {n: guardados[n] for n in me.ANEXOS[1:]},
             guardados[me.FICHA],
         )
-    except me.Recusa:
-        raise base.Parada("abortada", "hash_divergente") from None
+    except me.Recusa as recusa:
+        raise base.Parada("abortada", "hash_divergente", recusa.campos) from None
 
 
 def enviar_um(engine: Engine, transporte: Transporte, dono: uuid.UUID | None = None) -> str | None:
@@ -370,7 +378,7 @@ def enviar_um(engine: Engine, transporte: Transporte, dono: uuid.UUID | None = N
         return None
     inicio = datetime.now(UTC)
     situacao = _enviar(engine, transporte, dono, execucao)
-    historico.registrar_execucao(engine, execucao.tenant_id, SEGURADORA, inicio, "envio", situacao)
+    fin.registrar_rodada_envio(engine, execucao, SEGURADORA, inicio, situacao)
     if situacao not in ("enviado", "lease_perdida"):
         motivo = _motivo(engine, execucao.id)
         gravar_diagnostico(engine, execucao.id, motivo)
@@ -414,7 +422,9 @@ def _enviar(
         situacao = (
             "abortada" if parada.situacao in ("bloqueado", "revisao_manual") else parada.situacao
         )
-        return fin._fim_antes(engine, execucao, dono, situacao, parada.motivo)
+        return fin._fim_antes(
+            engine, execucao, dono, situacao, parada.motivo, robo=SEGURADORA, parada=parada
+        )
     except TransporteErro as erro:
         _apagar(transporte, rascunho)
         return fin._fim_antes(engine, execucao, dono, "abortada", erro.motivo)

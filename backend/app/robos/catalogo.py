@@ -699,8 +699,7 @@ CATALOGO_SUHAI = {
         "dado",
         "Faltam dados do cadastro",
         "O pedido não tem os dados novos do cadastro (sócio responsável com nome, CPF e e-mail, "
-        "data de fundação, retenção de INSS ou outra corretora na Suhai). O diagnóstico lista "
-        "os campos que faltam.",
+        "data de fundação, retenção de INSS ou outra corretora na Suhai).",
         "Complete o pedido no CRM (editar pedido) e prepare de novo.",
     ),
     "suhai.outras_corretoras_demais": _item(
@@ -1063,7 +1062,7 @@ CATALOGO_BRADESCO_CADASTRO = {
         "bradesco_cadastro",
         "dado",
         "Campo fora do formato",
-        "Um campo está fora do padrão do site do Bradesco (o diagnóstico diz qual, nunca o valor).",
+        "O Bradesco exige um formato específico para o campo.",
         "Corrija o campo no pedido e prepare de novo.",
     ),
     "bradesco_cadastro.celular_ausente": _item(
@@ -1105,8 +1104,7 @@ CATALOGO_BRADESCO_CADASTRO = {
         "bradesco_cadastro",
         "dado",
         "Faltam dados",
-        "Faltam sócios ou dados obrigatórios do pedido ou de um sócio. O diagnóstico lista os "
-        "campos.",
+        "Faltam sócios ou dados obrigatórios do pedido ou de um sócio.",
         "Complete o pedido no CRM e prepare de novo.",
     ),
     "bradesco_cadastro.composicao_societaria_invalida": _item(

@@ -11775,6 +11775,34 @@
         ],
         "title": "CadastroOut"
       },
+      "CampoComErro": {
+        "properties": {
+          "campo": {
+            "type": "string",
+            "title": "Campo"
+          },
+          "rotulo": {
+            "type": "string",
+            "title": "Rotulo"
+          },
+          "problema": {
+            "type": "string",
+            "title": "Problema"
+          },
+          "como_corrigir": {
+            "type": "string",
+            "title": "Como Corrigir"
+          }
+        },
+        "type": "object",
+        "required": [
+          "campo",
+          "rotulo",
+          "problema",
+          "como_corrigir"
+        ],
+        "title": "CampoComErro"
+      },
       "CampoFunil": {
         "properties": {
           "campo": {
@@ -16420,6 +16448,13 @@
             ],
             "title": "Corretora"
           },
+          "campos": {
+            "items": {
+              "$ref": "#/components/schemas/CampoComErro"
+            },
+            "type": "array",
+            "title": "Campos"
+          },
           "o_que_aconteceu": {
             "type": "string",
             "title": "O Que Aconteceu"
@@ -16489,6 +16524,7 @@
           "pedido_id",
           "protocolo",
           "corretora",
+          "campos",
           "o_que_aconteceu",
           "como_corrigir",
           "tentativas",
@@ -17636,6 +17672,17 @@
               }
             ],
             "title": "Corretora"
+          },
+          "campos": {
+            "items": {
+              "$ref": "#/components/schemas/CampoComErro"
+            },
+            "type": "array",
+            "title": "Campos"
+          },
+          "o_que_aconteceu": {
+            "type": "string",
+            "title": "O Que Aconteceu"
           }
         },
         "type": "object",
@@ -17651,7 +17698,9 @@
           "par_id",
           "pedido_id",
           "protocolo",
-          "corretora"
+          "corretora",
+          "campos",
+          "o_que_aconteceu"
         ],
         "title": "ErroRobo"
       },
@@ -25270,6 +25319,17 @@
             "type": "object",
             "title": "Detalhe"
           },
+          "campos": {
+            "items": {
+              "$ref": "#/components/schemas/CampoComErro"
+            },
+            "type": "array",
+            "title": "Campos"
+          },
+          "o_que_aconteceu": {
+            "type": "string",
+            "title": "O Que Aconteceu"
+          },
           "prints": {
             "type": "integer",
             "title": "Prints"
@@ -25287,6 +25347,8 @@
           "motivo",
           "motivo_info",
           "detalhe",
+          "campos",
+          "o_que_aconteceu",
           "prints"
         ],
         "title": "Rodada"

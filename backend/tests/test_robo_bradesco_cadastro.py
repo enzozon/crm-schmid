@@ -803,7 +803,30 @@ def test_preparar_para_antes_de_abrir_o_site(
     assert exe["diagnostico"]["explicacao_pt"]
     assert "Socio Ficticio" not in json.dumps(exe["diagnostico"])
     if motivo == "faltam_dados_socios":
-        assert "socios" in exe["diagnostico"]["explicacao_pt"]
+        assert exe["diagnostico"]["campos"][0]["rotulo"] == "Sócios"
+
+
+def test_inscricao_invalida_aparece_na_pendencia_e_no_historico(
+    chromium: None, disparado: str, owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    invalido = "arquivo_ficticio.pdf"
+    pedido_update(owner_engine, inscricao_municipal=invalido)
+    assert robo.preparar_um(owner_engine, nunca) == "revisao_manual"
+    exe = execucao(owner_engine, "preparar")
+    campos = exe["diagnostico"]["campos"]
+    assert [c["rotulo"] for c in campos] == ["Inscrição municipal"]
+    assert "só letras e números" in campos[0]["problema"]
+    assert "Editar dados do pedido" in campos[0]["como_corrigir"]
+    gestor = interno(equipe["gestor"])
+    detalhe = gestor.get(f"/robos/erros/execucao/{exe['id']}").json()
+    pendencias = gestor.get("/robos/erros?robo=bradesco_cadastro&todos=true").json()["itens"]
+    rodada = gestor.get("/robos/bradesco_cadastro/rodadas").json()[0]
+    for item in (detalhe, pendencias[0], rodada):
+        assert item["campos"] == campos
+        assert "Inscrição municipal" in item["o_que_aconteceu"]
+        assert invalido not in json.dumps(item)
+    png = gestor.get(f"/robos/bradesco_cadastro/rodadas/{rodada['id']}/prints/1")
+    assert png.status_code == 200 and png.content.startswith(b"\x89PNG")
 
 
 def test_anexos_planejados(disparado: str, owner_engine: Engine) -> None:
@@ -1282,7 +1305,12 @@ def test_desfechos_do_passo_2(
     assert exe["motivo"] == motivo and exe["previa"] is None
     assert falsa.chamadas.count("consulta-rbrf") == consultas  # tentativas do preparo
     if situacao == "bloqueado":
-        assert exe["prints"] is None  # sem prints parciais (024, regra 3)
+        assert exe["prints"] is None  # os prints da prévia mantêm as permissões da spec 024
+        rodada = _owner(
+            owner_engine, "SELECT id, prints FROM robo_rodadas WHERE robo = 'bradesco_cadastro'"
+        ).one()
+        assert rodada.prints == ["1.png"]
+        assert (historico.pasta_rodada(robo.ROBO, rodada.id) / "1.png").is_file()
     assert "save-file" not in falsa.chamadas
 
 

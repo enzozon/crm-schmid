@@ -45,6 +45,15 @@ def dados_do_formulario(pedido: dict[str, Any]) -> dict[str, str]:
     return dados
 
 
+def socio_responsavel(snapshot: dict[str, Any]) -> tuple[int, dict[str, Any]] | None:
+    socios = snapshot.get("socios", [])
+    responsaveis = [(n, s) for n, s in enumerate(socios, 1) if s.get("responsavel") is True]
+    if socios and all("responsavel" not in s for s in socios):
+        # Compatibilidade com snapshots anteriores ao campo explícito.
+        responsaveis = [(n, s) for n, s in enumerate(socios, 1) if s["tipo"] == "responsavel_tecnico"]
+    return responsaveis[0] if len(responsaveis) == 1 else None
+
+
 def preparar(
     tenant_id: UUID,
     par_id: UUID,
@@ -68,15 +77,10 @@ def preparar(
     dados.update({k: str(v) for k, v in bancario.items() if v is not None})
     dados.update(dados_do_formulario(pedido))
     dados["celular"] = pedido.get("whatsapp") or pedido.get("celular") or ""
-    socios = snapshot.get("socios", [])
-    # O CRM marca o responsável por booleano; ele também pode ser sócio com SUSEP.
-    responsaveis = [s for s in socios if s.get("responsavel") is True]
-    if socios and all("responsavel" not in s for s in socios):
-        # Compatibilidade com snapshots anteriores ao campo explícito.
-        responsaveis = [s for s in socios if s["tipo"] == "responsavel_tecnico"]
-    if len(responsaveis) == 1:
+    responsavel = socio_responsavel(snapshot)
+    if responsavel:
         for campo in ("nome", "cpf", "rg"):
-            valor = responsaveis[0].get(campo)
+            valor = responsavel[1].get(campo)
             if valor:
                 dados[f"responsavel_{campo}"] = str(valor)
     assessoria = complemento.get("dados") or {}

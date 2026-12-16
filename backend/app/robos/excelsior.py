@@ -57,6 +57,7 @@ from sqlalchemy.orm import Session
 
 from app.db import sqlalchemy_url
 from app.robos import historico
+from app.robos.campos import CampoComErro, descrever, diagnostico_campos
 from app.robos.diagnostico import Falha, diagnosticar_execucao, seletor_do_erro
 from app.robos.previa import (
     UrlRecusada,
@@ -168,10 +169,22 @@ CONHECEU = {
 class Parada(Exception):
     """Para a execução sem gravar prévia: situação final e motivo (código curto)."""
 
-    def __init__(self, situacao: str, motivo: str) -> None:
+    def __init__(
+        self,
+        situacao: str,
+        motivo: str,
+        campos: list[str] | None = None,
+        *,
+        regra: str | None = None,
+    ) -> None:
         super().__init__(motivo)
         self.situacao = situacao
         self.motivo = motivo
+        self.campos = campos or []
+        self.regra = regra
+
+    def campos_com_erro(self, robo: str) -> list[CampoComErro]:
+        return descrever(robo, self.motivo, self.campos, self.regra)
 
 
 @dataclass(frozen=True)
@@ -237,6 +250,8 @@ def concluir(
     config_versao: int | None = None,
     prints: list[str] | None = None,
     tempos: list[dict[str, Any]] | None = None,
+    *,
+    diagnostico: str | None = None,
 ) -> bool:
     """Grava o fim só se a lease ainda é deste worker; False = lease perdida (descarta).
 
@@ -251,13 +266,17 @@ def concluir(
                 " trava_ate = NULL, concluido_em = now(), previa = CAST(:previa AS jsonb),"
                 " dados_sha256 = :dh, previa_sha256 = :ph, config_versao = :cv, prints = :pr,"
                 " tempos = CAST(:tempos AS jsonb),"
+                " diagnostico = coalesce(CAST(:diag AS jsonb), diagnostico),"
                 " expira_em = CASE WHEN CAST(:ph AS bytea) IS NULL THEN NULL"
                 f"   ELSE now() + interval '{VALIDADE_PREVIA}' END"
-                " WHERE id = :id AND trava_dono = :dono AND situacao = 'rodando'"
+                " WHERE id = :id AND tenant_id = :tenant AND par_id = :par"
+                " AND trava_dono = :dono AND situacao = 'rodando'"
                 " RETURNING 1"
             ),
             {
                 "id": execucao.id,
+                "tenant": execucao.tenant_id,
+                "par": execucao.par_id,
                 "dono": dono,
                 "s": situacao,
                 "m": motivo,
@@ -267,6 +286,7 @@ def concluir(
                 "cv": config_versao if hash_previa else None,
                 "pr": (prints or None) if com_prints else None,
                 "tempos": json.dumps(tempos) if tempos else None,
+                "diag": diagnostico,
             },
         ).first()
     return linha is not None
@@ -882,6 +902,12 @@ def _anotar_tempos(passos: Cronometro, motivo: str | None) -> None:
         )
 
 
+def fotografar_previa(page: Page, nome: str) -> None:
+    png = historico.capturar_png(page.screenshot)
+    if png is not None:
+        guardar_print(nome, png)
+
+
 def guardar_print(nome: str, png: bytes) -> None:
     """Grava o próximo PNG da execução em curso (pasta 700, arquivo 600: dados da corretora)."""
     execucao, prints = _EXECUCAO.get(), _PRINTS.get()
@@ -1036,7 +1062,7 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
                             snap,
                             passos,
                             # viewport, não full_page: a página do site é longa
-                            lambda nome: guardar_print(nome, page.screenshot()),
+                            lambda nome: fotografar_previa(page, nome),
                             recarregar,
                         )
                     except (Parada, PlaywrightError):
@@ -1075,12 +1101,7 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
 
 def _print_da_falha(page: Page) -> None:
     """Print (viewport) da tela no momento da falha final, junto dos já tirados (spec 024)."""
-    try:
-        png = page.screenshot()
-    except PlaywrightError as erro:
-        log.warning("robô %s: print da falha não salvo (%s)", _EXECUCAO.get(), type(erro).__name__)
-        return
-    guardar_print("falha", png)
+    fotografar_previa(page, "falha")
 
 
 def _print_local(page: Page, nome: str) -> None:
@@ -1121,6 +1142,7 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
     inicio = datetime.now(UTC)
     snap, dados_sha256, status = snapshot(engine, execucao)
     previa: list[dict[str, Any]] | None = None
+    campos_erro: list[CampoComErro] = []
     marca = _EXECUCAO.set(execucao.id)
     falhas: list[Falha] = []
     marca_falhas = _FALHAS.set(falhas)
@@ -1136,6 +1158,7 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
         situacao, motivo = "previa_pronta", None
     except Parada as parada:
         situacao, motivo, previa = parada.situacao, parada.motivo, None
+        campos_erro = parada.campos_com_erro("excelsior")
     except PlaywrightError as erro:
         log.warning("robô %s: falha na página (%s)", execucao.id, type(erro).__name__)
         situacao, motivo, previa = "revisao_manual", _motivo_pagina(erro), None
@@ -1159,6 +1182,7 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
         snap["config"]["versao"] if previa else None,
         prints,
         tempos,
+        diagnostico=diagnostico_campos("excelsior", motivo, campos_erro),
     )
     historico.registrar_execucao(
         engine,
@@ -1168,6 +1192,7 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
         "prévia",
         situacao if ok else "lease_perdida",
         motivo if ok else None,
+        campos_erro if ok else [],
     )
     if not ok:
         log.warning("robô %s: lease perdida, resultado descartado", execucao.id)

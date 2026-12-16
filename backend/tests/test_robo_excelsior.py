@@ -881,10 +881,20 @@ def test_campo_novo_sem_valor_fixo_vai_para_revisao(
     assert linha["motivo"] == codigo and linha["previa"] is None
 
 
-def test_sem_telefone_nem_whatsapp_vai_para_revisao(disparado: str, owner_engine: Engine) -> None:
+def test_sem_telefone_nem_whatsapp_vai_para_revisao(
+    disparado: str, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.robos.mapfre.fotografar_html", lambda _: b"print local")
     _owner(owner_engine, "UPDATE pedidos_cadastro SET telefone = NULL, whatsapp = NULL")
     assert robo.processar_um(owner_engine, falso) == "revisao_manual"
-    assert execucao(owner_engine)["motivo"] == "telefone_ausente"
+    linha = execucao(owner_engine)
+    assert linha["motivo"] == "telefone_ausente"
+    assert [campo["rotulo"] for campo in linha["diagnostico"]["campos"]] == ["Telefone", "WhatsApp"]
+    rodada = _owner(
+        owner_engine, "SELECT id, prints FROM robo_rodadas WHERE robo='excelsior'"
+    ).one()
+    assert rodada.prints == ["1.png"]
+    assert (pasta_rodada("excelsior", rodada.id) / "1.png").is_file()
 
 
 # --- fila, lease e guarda de URL (sem navegador) ---
