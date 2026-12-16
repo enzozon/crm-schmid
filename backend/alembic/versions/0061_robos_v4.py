@@ -82,6 +82,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
         WHEN p.estado='envio_sem_reconciliacao' OR p.etapa='falta_dado' THEN 'bloqueado'
         ELSE p.estado END,
    CASE WHEN p.estado='envio_sem_reconciliacao' THEN p.estado
+        WHEN p.status='envio_indeterminado' THEN 'envio_indeterminado'
         WHEN p.estado IS NOT NULL AND p.etapa='falta_dado' THEN 'sem_aceite' END,
    CASE WHEN p.etapa <> 'falta_dado' THEN '{}'::text[]
         WHEN cardinality(f.codigos)=0 THEN ARRAY['conferencia'] ELSE f.codigos END,

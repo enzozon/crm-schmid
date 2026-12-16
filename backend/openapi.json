@@ -25109,7 +25109,8 @@
               "robo_indisponivel",
               "status_invalido",
               "sem_aceite",
-              "ja_na_fila"
+              "ja_na_fila",
+              "robo_pausado"
             ],
             "title": "Detail"
           }

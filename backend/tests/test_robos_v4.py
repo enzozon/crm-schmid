@@ -53,6 +53,8 @@ def test_etapas_e_isolamento(
         rows = fila("gestor")
         assert [r.etapa for r in rows] == ([etapa] if etapa else [])
         assert all(r.situacao is None for r in rows)
+        esperado = status if status == "envio_indeterminado" else None
+        assert all(r.motivo == esperado for r in rows)
 
 
 def test_funcoes_recusam_comercial(par: str, equipe: dict[str, Pessoa], app_engine: Engine) -> None:
