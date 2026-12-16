@@ -1809,3 +1809,94 @@ describe('Cadastros — anexar documento pelo CRM (spec 032)', () => {
     expect(botao).toHaveFocus();
   });
 });
+
+describe('Cadastros — cartão Perguntas do cadastro (spec 039)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function lerCampoPerguntas(rotulo: string) {
+    const secao = screen.getByRole('region', { name: 'Perguntas do cadastro' });
+    return within(secao).getByText(rotulo).closest('.detail-field')!.querySelector('dd');
+  }
+
+  it('exibe "Não respondida" quando todas as perguntas estão em aberto', async () => {
+    await abrirPedido({
+      papel: 'gestor',
+      detalhe: () =>
+        json({
+          ...pedido('gestor'),
+          relacao_youse: null,
+          relacao_youse_tipo: null,
+          relacao_youse_nome: null,
+          relacao_youse_area: null,
+          producao_zurich: null,
+          dispensa_judicial: null,
+          ranking_seguradoras: null,
+          patrimonio_liquido: null,
+        }),
+    });
+
+    expect(lerCampoPerguntas('Relacionamento com funcionário da Youse ou da CNP')).toHaveTextContent('Não respondida');
+    expect(lerCampoPerguntas('Produção na Zurich')).toHaveTextContent('Não respondida');
+    expect(lerCampoPerguntas('Dispensa judicial')).toHaveTextContent('Não respondida');
+    expect(lerCampoPerguntas('Ranking de seguradoras')).toHaveTextContent('Não respondida');
+    expect(lerCampoPerguntas('Patrimônio líquido')).toHaveTextContent('Não respondida');
+    expect(
+      within(screen.getByRole('region', { name: 'Perguntas do cadastro' })).getByRole('button', {
+        name: 'Responder perguntas',
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('exibe respostas preenchidas e detalha relacionamento e ranking', async () => {
+    await abrirPedido({
+      papel: 'comercial',
+      detalhe: () =>
+        json({
+          ...pedido('comercial'),
+          relacao_youse: true,
+          relacao_youse_tipo: 'Parentesco fictício',
+          relacao_youse_nome: 'Pessoa Fictícia',
+          relacao_youse_area: 'Área Fictícia',
+          producao_zurich: '50000.00',
+          dispensa_judicial: true,
+          ranking_seguradoras: [
+            { seguradora: 'Seguradora A', percentual: 66.67 },
+            { seguradora: 'Seguradora B', percentual: 33.33 },
+          ],
+          patrimonio_liquido: '1234.56',
+        }),
+    });
+
+    expect(lerCampoPerguntas('Relacionamento com funcionário da Youse ou da CNP')).toHaveTextContent(
+      'Sim · Parentesco fictício · Pessoa Fictícia · Área Fictícia',
+    );
+    expect(lerCampoPerguntas('Produção na Zurich')).toHaveTextContent('R$ 50.000,00');
+    expect(lerCampoPerguntas('Dispensa judicial')).toHaveTextContent('Sim');
+    expect(lerCampoPerguntas('Ranking de seguradoras')).toHaveTextContent('Seguradora A 66,67 %, Seguradora B 33,33 %');
+    expect(lerCampoPerguntas('Patrimônio líquido')).toHaveTextContent('R$ 1.234,56');
+    expect(screen.queryByRole('button', { name: 'Responder perguntas' })).not.toBeInTheDocument();
+  });
+
+  it('exibe false, lista vazia e 0 como respostas (não como "Não respondida")', async () => {
+    await abrirPedido({
+      papel: 'administrativo',
+      detalhe: () =>
+        json({
+          ...pedido('administrativo'),
+          relacao_youse: false,
+          producao_zurich: '0.00',
+          dispensa_judicial: false,
+          ranking_seguradoras: [],
+          patrimonio_liquido: '0.00',
+        }),
+    });
+
+    expect(lerCampoPerguntas('Relacionamento com funcionário da Youse ou da CNP')).toHaveTextContent('Não');
+    expect(lerCampoPerguntas('Produção na Zurich')).toHaveTextContent('R$ 0,00');
+    expect(lerCampoPerguntas('Dispensa judicial')).toHaveTextContent('Não');
+    expect(lerCampoPerguntas('Ranking de seguradoras')).toHaveTextContent('Ainda não tem');
+    expect(lerCampoPerguntas('Patrimônio líquido')).toHaveTextContent('R$ 0,00');
+  });
+});
