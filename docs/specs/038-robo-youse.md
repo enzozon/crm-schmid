@@ -1,6 +1,6 @@
 # Spec 038 — Robô de cadastro da Youse
 
-- **Status:** rascunho (espera a aprovação do Enzo)
+- **Status:** aprovada pelo Enzo em 2026-12-16, com as três decisões abaixo
 - **Issue:** #355
 - **Tamanho (/maestro):** crítica (integração externa, dados pessoais, migração)
 - **Autor / data:** orquestrador — 2026-12-16
@@ -26,11 +26,11 @@ Levantado em 2026-12-16 no código público da página, sem preencher nem enviar
 | E-mail comercial | `email` |
 | Endereço fiscal e endereço comercial | endereço do pedido (o mesmo nos dois) |
 | Inscrição municipal | `inscricao_municipal` |
-| Inscrição estadual (obrigatória) | não existe no pedido; **decisão 1** |
-| Perfil administrador: nome, e-mail, telefone | **decisão 2** |
+| Inscrição estadual (obrigatória) | não existe no pedido: "ISENTO" (decisão 1) |
+| Perfil administrador: nome, e-mail, telefone | contato da corretora no pedido: `contato_nome`, `email`, `telefone` (decisão 2) |
 | Responsável legal: nome, e-mail, telefone | sócio marcado como responsável |
 | Banco, agência, conta e dígitos; operação quando o portal pedir | `pedido_dados_bancarios` |
-| Relacionamento com funcionário do grupo (Youse, CNP) | não existe no pedido; **decisão 3** |
+| Relacionamento com funcionário do grupo (Youse, CNP) | pergunta nova no formulário (decisão 3) |
 
 ## Regras
 1. **Preparar** preenche tudo, lê de volta da página, tira os prints e **para antes do botão que cadastra**. Uma trava de rede aborta qualquer `mutation` e qualquer envio de arquivo nessa etapa.
@@ -59,10 +59,10 @@ Mesmas regras dos outros robôs: logs só com id, situação, motivo e passo. Pr
 - Migração sobe, desce e sobe de novo.
 - Um preparo real, sem envio, com pedido completo, conferido pelo Enzo na prévia.
 
-## Decisões pendentes
-1. **Inscrição estadual:** usar "ISENTO" quando o pedido não tiver. Corretora de seguros normalmente não tem inscrição estadual. Proposta: sim.
-2. **Perfil administrador** (quem recebe o acesso ao portal): proposta, o contato da corretora no pedido.
-3. **Relacionamento com funcionário da Youse ou da CNP:** é uma declaração da corretora, então o robô não deve supor. Proposta: pergunta nova no formulário, para todas; nos pedidos já abertos, a equipe confirma na página do pedido.
+## Decisões do Enzo (2026-12-16)
+1. **Inscrição estadual:** "ISENTO" quando o pedido não tiver.
+2. **Perfil administrador** (quem recebe o acesso ao portal): o contato da corretora no pedido.
+3. **Relacionamento com funcionário da Youse ou da CNP:** pergunta nova no formulário, para todas as corretoras; com "sim", pede tipo de relacionamento, nome e área do funcionário. Nos pedidos já abertos, a equipe confirma na página do pedido. Sem resposta, o pedido fica em "Falta dado"; o robô nunca supõe "não".
 
 ## Fora do escopo
 Login automático, transferência entre assessorias, cadastro de funcionários da corretora, envio real ligado.
