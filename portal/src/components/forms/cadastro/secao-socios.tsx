@@ -6,12 +6,16 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   campoSocio,
+  MAX_RANKING,
   MAX_SOCIOS,
   OPCIONAIS_SOCIO,
+  PERGUNTAS_039,
   reais,
   socioVazio,
+  somaRanking,
   TIPOS_SOCIO,
   type CampoSocio,
+  type ItemRanking,
   type PerguntasForm,
   type SocioForm,
 } from "@/lib/socios";
@@ -200,6 +204,103 @@ export function PerguntasNovas({ perguntas, aoMudar }: { perguntas: PerguntasFor
           ))}
         </div>
       )}
+      <PerguntasDaCorretora perguntas={perguntas} aoMudar={aoMudar} />
     </div>
+  );
+}
+
+/** Spec 039: perguntas para todas as corretoras. `so` = só as que o link "completar" pede. */
+export function PerguntasDaCorretora({ perguntas, aoMudar, so = PERGUNTAS_039 }: {
+  perguntas: PerguntasForm; aoMudar: (p: PerguntasForm) => void; so?: readonly string[];
+}) {
+  const errors = useContext(ErrorsContext);
+  const mudar = (parte: Partial<PerguntasForm>) => aoMudar({ ...perguntas, ...parte });
+  const itens = perguntas.ranking_seguradoras;
+  const mudarItem = (i: number, parte: Partial<ItemRanking>) =>
+    mudar({ ranking_seguradoras: itens.map((r, j) => (j === i ? { ...r, ...parte } : r)) });
+  return (
+    <>
+      {so.includes("relacao_youse") && (
+        <SimNao
+          nome="relacao_youse"
+          legenda="Alguém da corretora tem relacionamento com funcionário da Youse ou da CNP?"
+          valor={perguntas.relacao_youse}
+          aoMudar={v => mudar({ relacao_youse: v })}
+        />
+      )}
+      {so.includes("relacao_youse") && perguntas.relacao_youse === "sim" && (
+        <div className="grid gap-5 sm:grid-cols-3">
+          <TextField name="relacao_youse_tipo" label="Tipo de relacionamento" required maxLength={200} value={perguntas.relacao_youse_tipo} onChange={e => mudar({ relacao_youse_tipo: e.target.value })} />
+          <TextField name="relacao_youse_nome" label="Nome do funcionário" required maxLength={200} autoComplete="off" value={perguntas.relacao_youse_nome} onChange={e => mudar({ relacao_youse_nome: e.target.value })} />
+          <TextField name="relacao_youse_area" label="Área do funcionário" required maxLength={200} value={perguntas.relacao_youse_area} onChange={e => mudar({ relacao_youse_area: e.target.value })} />
+        </div>
+      )}
+      {(so.includes("producao_zurich") || so.includes("patrimonio_liquido")) && (
+        <div className="grid gap-5 sm:grid-cols-2">
+          {so.includes("producao_zurich") && (
+            <TextField name="producao_zurich" label="Quanto a corretora produz na Zurich (R$)" hint="Ainda não produz na Zurich? Informe 0." required inputMode="decimal" value={perguntas.producao_zurich} onChange={e => mudar({ producao_zurich: e.target.value })} />
+          )}
+          {so.includes("patrimonio_liquido") && (
+            <TextField name="patrimonio_liquido" label="Patrimônio líquido da corretora (R$)" hint="O valor do último balanço, não o capital social." required inputMode="decimal" value={perguntas.patrimonio_liquido} onChange={e => mudar({ patrimonio_liquido: e.target.value })} />
+          )}
+        </div>
+      )}
+      {so.includes("dispensa_judicial") && (
+        <SimNao
+          nome="dispensa_judicial"
+          legenda="A corretora tem dispensa judicial?"
+          valor={perguntas.dispensa_judicial}
+          aoMudar={v => mudar({ dispensa_judicial: v })}
+        />
+      )}
+      {so.includes("ranking_seguradoras") && (
+        <fieldset
+          id="ranking_seguradoras"
+          className="min-w-0 space-y-4"
+          aria-describedby={describedBy("ranking_seguradoras-hint", errors.ranking_seguradoras && "ranking_seguradoras-erro")}
+        >
+          <legend className="text-[0.9375rem] font-medium text-tinta">Em quais seguradoras a corretora mais produz?</legend>
+          <p id="ranking_seguradoras-hint" className={hintClass}>
+            Informe de 1 a {MAX_RANKING} seguradoras e o percentual de cada uma na sua produção. A soma precisa dar 100%.
+          </p>
+          <label className={optionClass}>
+            <input
+              type="checkbox"
+              name="sem_ranking"
+              checked={perguntas.sem_ranking}
+              onChange={e => mudar({ sem_ranking: e.target.checked })}
+              className={choiceClass}
+            />
+            <span>A corretora ainda não tem produção para informar</span>
+          </label>
+          {!perguntas.sem_ranking && (
+            <>
+              {itens.map((r, i) => (
+                <div key={i} className="grid items-end gap-3 sm:grid-cols-[2fr_1fr_auto]">
+                  <TextField name={`ranking_${i}_seguradora`} label={`Seguradora ${i + 1}`} required maxLength={100} value={r.seguradora} onChange={e => mudarItem(i, { seguradora: e.target.value })} />
+                  <TextField name={`ranking_${i}_percentual`} label="Percentual (%)" aria-label={`Percentual da seguradora ${i + 1}`} required inputMode="decimal" value={r.percentual} onChange={e => mudarItem(i, { percentual: e.target.value })} />
+                  {itens.length > 1 && (
+                    <Button type="button" variant="outline" onClick={() => mudar({ ranking_seguradoras: itens.filter((_, j) => j !== i) })} aria-label={`Remover seguradora ${i + 1} do ranking`}>
+                      <Trash2 aria-hidden="true" className="size-4" />
+                      Remover
+                    </Button>
+                  )}
+                </div>
+              ))}
+              <p className={hintClass} aria-live="polite">
+                Soma: <strong className="font-semibold tabular-nums text-tinta">{somaRanking(itens).toLocaleString("pt-BR")}%</strong>
+              </p>
+              {itens.length < MAX_RANKING && (
+                <Button type="button" variant="outline" onClick={() => mudar({ ranking_seguradoras: [...itens, { seguradora: "", percentual: "" }] })}>
+                  <Plus aria-hidden="true" className="size-4" />
+                  Adicionar seguradora
+                </Button>
+              )}
+            </>
+          )}
+          <FieldError name="ranking_seguradoras" />
+        </fieldset>
+      )}
+    </>
   );
 }

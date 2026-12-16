@@ -533,6 +533,24 @@ describe("CompletarForm — falha de rede/503 permite tentar de novo", () => {
     tela.desmontar();
   });
 
+  it("spec 039: pedido aberto mostra só as perguntas em aberto, sem reabrir os sócios", async () => {
+    stubBrowser("#tok-ficticio-perguntas");
+    vi.spyOn(publico, "lerCompletar").mockResolvedValueOnce({
+      expira_em: "2026-12-31", documentos: [], socios: 1, faltam_dados: false, socios_susep: [1],
+      perguntas: ["producao_zurich", "ranking_seguradoras"],
+    });
+    vi.spyOn(publico, "requisitos").mockResolvedValueOnce(catalogoFicticio);
+
+    const tela = montar(<CompletarForm />);
+    await flush();
+
+    const campos = (nome: string) => tela.buscarTodos((n) => n.type === "input" && n.props.name === nome).length;
+    expect(tela.texto()).toContain("Enviar respostas");
+    expect([campos("producao_zurich"), campos("ranking_0_percentual"), campos("sem_ranking")]).toEqual([1, 1, 1]);
+    expect([campos("socio_0_cpf"), campos("retem_inss"), campos("relacao_youse"), campos("patrimonio_liquido")]).toEqual([0, 0, 0, 0]);
+    tela.desmontar();
+  });
+
   it("em falha de rede (0) mostra volte em instantes e botão tentar de novo que repete as leituras", async () => {
     const { replaceState } = stubBrowser("#tok-ficticio-rede");
     const lerCompletar = vi

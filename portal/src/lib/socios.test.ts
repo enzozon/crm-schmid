@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { campoDoFormulario, montarPedido } from "./cadastro";
 import {
-  campoDoComplemento, cpfValido, documentosDoPedido, montarComplemento, PERGUNTAS_INICIAL, socioVazio,
-  sociosParaDocumentos, validarComplemento, vagasDeDocumento, type PerguntasForm, type SocioForm,
+  campoDoComplemento, cpfValido, documentosDoPedido, montarComplemento, montarPerguntas, PERGUNTAS_INICIAL, socioVazio,
+  sociosParaDocumentos, validarComplemento, validarPerguntas, vagasDeDocumento, type PerguntasForm, type SocioForm,
 } from "./socios";
 
 // Só dados fictícios (CPF gerado com dígitos válidos, e-mail @exemplo.com).
@@ -18,7 +18,10 @@ function socio(n: number, mudar: Partial<SocioForm> = {}): SocioForm {
     bairro: "Centro", cidade: "Cidade Ficticia", uf: "es", ...mudar,
   };
 }
-const RESPONDIDAS: PerguntasForm = { ...PERGUNTAS_INICIAL, retem_inss: "nao", outra_corretora: "nao" };
+const RESPONDIDAS: PerguntasForm = {
+  ...PERGUNTAS_INICIAL, retem_inss: "nao", outra_corretora: "nao", relacao_youse: "nao",
+  producao_zurich: "0", dispensa_judicial: "nao", sem_ranking: true, patrimonio_liquido: "1.234,56",
+};
 
 describe("sócios (spec 026)", () => {
   it("CPF com dígitos verificadores", () => {
@@ -54,6 +57,7 @@ describe("sócios (spec 026)", () => {
 
   it("perguntas: INSS pede seguradora e CNPJ; outra corretora pede CNPJ válido e não repetido", () => {
     const p: PerguntasForm = {
+      ...RESPONDIDAS,
       retem_inss: "sim", retem_inss_seguradora: "", retem_inss_cnpj: "123",
       outra_corretora: "sim", outras_corretoras_cnpj: ["11.222.333/0001-81", "11222333000181", ""],
     };
@@ -77,7 +81,40 @@ describe("sócios (spec 026)", () => {
     expect(pedido.socios).toHaveLength(2);
   });
 
+  it("spec 039: todas são obrigatórias no formulário e o erro aponta o campo", () => {
+    expect(Object.keys(validarPerguntas(PERGUNTAS_INICIAL)).sort()).toEqual([
+      "dispensa_judicial", "patrimonio_liquido", "producao_zurich", "ranking_0_percentual", "ranking_0_seguradora", "relacao_youse",
+    ]);
+    expect(validarPerguntas(PERGUNTAS_INICIAL, ["dispensa_judicial"])).toEqual({ dispensa_judicial: "Escolha uma opção." });
+    expect(Object.keys(validarPerguntas({ ...RESPONDIDAS, relacao_youse: "sim", patrimonio_liquido: "-1" }))).toEqual([
+      "relacao_youse_tipo", "relacao_youse_nome", "relacao_youse_area", "patrimonio_liquido",
+    ]);
+    const ranking = (...itens: [string, string][]) => validarPerguntas({
+      ...RESPONDIDAS, sem_ranking: false, ranking_seguradoras: itens.map(([seguradora, percentual]) => ({ seguradora, percentual })),
+    });
+    expect(ranking(["A", "66,67"], ["B", "33,33"])).toEqual({});
+    expect(ranking(["A", "60"], ["B", "30"])).toEqual({ ranking_seguradoras: "A soma precisa dar 100%. Agora dá 90%." });
+    expect(ranking(["Ágil", "50"], ["  agil ", "50"])).toEqual({ ranking_1_seguradora: "Esta seguradora já está na lista." });
+    expect(ranking(["A", "100"], ["B", "0"])).toHaveProperty("ranking_1_percentual");
+  });
+
+  it("spec 039: monta as respostas; sem ranking vai como lista vazia e o link só manda o que pediu", () => {
+    expect(montarPerguntas(RESPONDIDAS)).toEqual({
+      relacao_youse: false, producao_zurich: 0, dispensa_judicial: false, ranking_seguradoras: [], patrimonio_liquido: 1234.56,
+    });
+    expect(montarPerguntas(PERGUNTAS_INICIAL)).toEqual({
+      relacao_youse: null, producao_zurich: null, dispensa_judicial: null, ranking_seguradoras: null, patrimonio_liquido: null,
+    });
+    const sim: PerguntasForm = { ...RESPONDIDAS, relacao_youse: "sim", relacao_youse_tipo: " Parentesco ", relacao_youse_nome: "Pessoa Ficticia", relacao_youse_area: "Area" };
+    expect(montarPerguntas(sim, ["relacao_youse"])).toEqual({
+      relacao_youse: true, relacao_youse_tipo: "Parentesco", relacao_youse_nome: "Pessoa Ficticia", relacao_youse_area: "Area",
+    });
+    expect(montarComplemento([socio(1)], 0, RESPONDIDAS)).toMatchObject({ producao_zurich: 0, ranking_seguradoras: [] });
+  });
+
   it("422 do servidor vira o campo do formulário", () => {
+    expect(campoDoFormulario("ranking_seguradoras.2.percentual")).toBe("ranking_2_percentual");
+    expect(campoDoFormulario("ranking_seguradoras")).toBe("ranking_seguradoras");
     expect(campoDoComplemento("socios.1.cpf")).toBe("socio_1_cpf");
     expect(campoDoFormulario("socios.0.rg_uf")).toBe("socio_0_rg_uf");
     expect(campoDoFormulario("socios.responsavel")).toBe("socio_responsavel");
