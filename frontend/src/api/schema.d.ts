@@ -3715,8 +3715,6 @@ export interface components {
             relacao_youse_area?: string | null;
             /** Producao Zurich */
             producao_zurich?: number | null;
-            /** Dispensa Judicial */
-            dispensa_judicial?: boolean | null;
             /** Ranking Seguradoras */
             ranking_seguradoras?: components["schemas"]["ItemRanking"][] | null;
             /** Patrimonio Liquido */
@@ -3764,8 +3762,6 @@ export interface components {
             relacao_youse_area?: string | null;
             /** Producao Zurich */
             producao_zurich?: number | null;
-            /** Dispensa Judicial */
-            dispensa_judicial?: boolean | null;
             /** Ranking Seguradoras */
             ranking_seguradoras?: components["schemas"]["ItemRanking"][] | null;
             /** Patrimonio Liquido */
@@ -4822,8 +4818,6 @@ export interface components {
             relacao_youse_area?: string | null;
             /** Producao Zurich */
             producao_zurich?: number | null;
-            /** Dispensa Judicial */
-            dispensa_judicial?: boolean | null;
             /** Ranking Seguradoras */
             ranking_seguradoras?: components["schemas"]["ItemRanking"][] | null;
             /** Patrimonio Liquido */
@@ -6798,8 +6792,6 @@ export interface components {
             relacao_youse_area?: string | null;
             /** Producao Zurich */
             producao_zurich?: string | null;
-            /** Dispensa Judicial */
-            dispensa_judicial?: boolean | null;
             /** Ranking Seguradoras */
             ranking_seguradoras?: components["schemas"]["ItemRanking"][] | null;
             /** Patrimonio Liquido */
@@ -6842,8 +6834,6 @@ export interface components {
             relacao_youse_area?: string | null;
             /** Producao Zurich */
             producao_zurich?: number | null;
-            /** Dispensa Judicial */
-            dispensa_judicial?: boolean | null;
             /** Ranking Seguradoras */
             ranking_seguradoras?: components["schemas"]["ItemRanking"][] | null;
             /** Patrimonio Liquido */

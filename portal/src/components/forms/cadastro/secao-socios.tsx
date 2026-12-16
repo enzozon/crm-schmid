@@ -249,20 +249,12 @@ export function PerguntasDaCorretora({ perguntas, aoMudar, so = PERGUNTAS_039 }:
       {(so.includes("producao_zurich") || so.includes("patrimonio_liquido")) && (
         <div className="grid gap-5 sm:grid-cols-2">
           {so.includes("producao_zurich") && (
-            <TextField name="producao_zurich" label="Quanto a corretora produz na Zurich (R$)" hint="Ainda não produz na Zurich? Informe 0." required inputMode="decimal" value={perguntas.producao_zurich} onChange={e => mudar({ producao_zurich: e.target.value })} />
+            <TextField name="producao_zurich" label="Quanto a corretora produz por ano na Zurich (R$)" hint="Ainda não produz na Zurich? Informe 0." required inputMode="decimal" value={perguntas.producao_zurich} onChange={e => mudar({ producao_zurich: e.target.value })} />
           )}
           {so.includes("patrimonio_liquido") && (
             <TextField name="patrimonio_liquido" label="Patrimônio líquido da corretora (R$)" hint="O valor do último balanço, não o capital social." required inputMode="decimal" value={perguntas.patrimonio_liquido} onChange={e => mudar({ patrimonio_liquido: e.target.value })} />
           )}
         </div>
-      )}
-      {so.includes("dispensa_judicial") && (
-        <SimNao
-          nome="dispensa_judicial"
-          legenda="A corretora tem dispensa judicial?"
-          valor={perguntas.dispensa_judicial}
-          aoMudar={v => mudar({ dispensa_judicial: v })}
-        />
       )}
       {so.includes("ranking_seguradoras") && (
         <ErrorsContext.Provider value={errorsVisiveis}>

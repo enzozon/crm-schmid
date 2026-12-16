@@ -223,7 +223,6 @@ class Pedido(BaseModel):
     relacao_youse_nome: str | None = None
     relacao_youse_area: str | None = None
     producao_zurich: Decimal | None = None
-    dispensa_judicial: bool | None = None
     ranking_seguradoras: list[ItemRanking] | None = None
     patrimonio_liquido: Decimal | None = None
     pares: list[ParDetalhado]

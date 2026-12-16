@@ -430,13 +430,8 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
                       .join(' · ')}`
                   : pedido.relacao_youse === false ? 'Não' : EM_ABERTO}
               </Campo>
-              <Campo rotulo="Produção na Zurich">
+              <Campo rotulo="Produção anual na Zurich">
                 {pedido.producao_zurich ? numero(pedido.producao_zurich, (n) => MOEDA_BR.format(n)) : EM_ABERTO}
-              </Campo>
-              <Campo rotulo="Dispensa judicial">
-                {pedido.dispensa_judicial === null || pedido.dispensa_judicial === undefined
-                  ? EM_ABERTO
-                  : simNao(pedido.dispensa_judicial)}
               </Campo>
               <Campo rotulo="Ranking de seguradoras">{ranking(pedido.ranking_seguradoras)}</Campo>
               <Campo rotulo="Patrimônio líquido">

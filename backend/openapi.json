@@ -13468,17 +13468,6 @@
             ],
             "title": "Producao Zurich"
           },
-          "dispensa_judicial": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Dispensa Judicial"
-          },
           "ranking_seguradoras": {
             "anyOf": [
               {
@@ -13680,17 +13669,6 @@
               }
             ],
             "title": "Producao Zurich"
-          },
-          "dispensa_judicial": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Dispensa Judicial"
           },
           "ranking_seguradoras": {
             "anyOf": [
@@ -17192,17 +17170,6 @@
               }
             ],
             "title": "Producao Zurich"
-          },
-          "dispensa_judicial": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Dispensa Judicial"
           },
           "ranking_seguradoras": {
             "anyOf": [
@@ -23548,17 +23515,6 @@
             ],
             "title": "Producao Zurich"
           },
-          "dispensa_judicial": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Dispensa Judicial"
-          },
           "ranking_seguradoras": {
             "anyOf": [
               {
@@ -23766,17 +23722,6 @@
               }
             ],
             "title": "Producao Zurich"
-          },
-          "dispensa_judicial": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Dispensa Judicial"
           },
           "ranking_seguradoras": {
             "anyOf": [

@@ -42,7 +42,7 @@ FORMULARIO: dict[str, Any] = {
     "bancario": {**CONTA, "agencia_digito": "1"},
 }
 # O que o pedido ainda não pergunta: sempre vira pendência.
-SEM_FONTE = {"producao_zurich", "dispensa_judicial", "ranking"}
+SEM_FONTE = {"producao_zurich", "ranking"}
 
 
 def _criar_par(
@@ -321,7 +321,7 @@ def test_preparo_longo_bate_o_ponto_a_cada_documento(
     _configurar(owner_engine, tenant, {"dados": ASSESSORIA})
     for tipo in EVIDENCIAS:
         documento(owner_engine, str(par_zurich), tipo, pdf())
-    ia = Documentos(monkeypatch, {"producao_zurich": "1000.00", "dispensa_judicial": "Não"})
+    ia = Documentos(monkeypatch, {"producao_zurich": "1000.00"})
     gestor = interno(equipe["gestor"])
     assert gestor.post(f"/cadastros/pares/{par_zurich}/robo").status_code == 201
     idades: list[float] = []
@@ -589,12 +589,13 @@ def test_dado_de_uma_corretora_nunca_chega_na_previa_da_outra(
     # Com as respostas que faltam, cada prévia sai só com os dados do próprio pedido.
     previas = {}
     for par, producao in ((par_zurich, "11"), (par_b, "22")):
-        corpo = preparar_par(par, {"producao_zurich": producao, "dispensa_judicial": "Não"})
+        corpo = preparar_par(par, {"producao_zurich": producao})
         assert corpo["situacao"] == "previa_pronta", corpo
         previas[par] = {c["campo"]: c["valor"] for c in corpo["previa"]}
     a, b = previas[par_zurich], previas[par_b]
     assert (a["producao_mercado"], b["producao_mercado"]) == ("111111.5", "222222.5")
     assert (a["producao_zurich"], b["producao_zurich"]) == ("11", "22")
+    assert a["dispensa_judicial"] == b["dispensa_judicial"] == "Não"
     assert (a["patrimonio_liquido"], b["patrimonio_liquido"]) == (f"{CNPJ}.00", f"{CNPJ_B}.00")
     assert (a["multicalculo"], a["utiliza_multicalculo"]) == ("Quiver, Segfy", "Sim")
     assert "multicalculo" not in b and b["utiliza_multicalculo"] == "Não"
@@ -613,7 +614,7 @@ def test_preparo_com_documentos_sinteticos_persiste_previa_e_impede_envio(
     _configurar(owner_engine, tenant, {"dados": ASSESSORIA})
     for tipo in EVIDENCIAS:
         documento(owner_engine, str(par_zurich), tipo, pdf())
-    extrair = Documentos(monkeypatch, {"producao_zurich": "1000.00", "dispensa_judicial": "Não"})
+    extrair = Documentos(monkeypatch, {"producao_zurich": "1000.00"})
     gestor = interno(equipe["gestor"])
     assert gestor.post(f"/cadastros/pares/{par_zurich}/robo").status_code == 201
     assert zurich.preparar_um(owner_engine, extrair) == "previa_pronta"

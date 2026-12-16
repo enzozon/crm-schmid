@@ -35,7 +35,6 @@ RANKING = [
 ]
 ZURICH: dict[str, Any] = {
     "producao_zurich": 0.0,
-    "dispensa_judicial": False,
     "ranking_seguradoras": RANKING,
     "patrimonio_liquido": 1234.56,
 }
@@ -43,7 +42,6 @@ RESPOSTAS = RELACAO | ZURICH
 ABERTAS = [
     "relacao_youse",
     "producao_zurich",
-    "dispensa_judicial",
     "ranking_seguradoras",
     "patrimonio_liquido",
 ]
@@ -160,7 +158,7 @@ def test_link_responde_so_o_que_esta_em_aberto(
     antes = socios.scalar_one()
 
     parcial = portal.post(PERGUNTAS_URL, json={"token": token} | RELACAO)
-    assert parcial.json() == {"detail": {"campo": "dispensa_judicial"}}
+    assert parcial.json() == {"detail": {"campo": "ranking_seguradoras"}}
     assert gravado(owner_engine)["relacao_youse"] is None  # tudo ou nada
 
     # a produção já respondida (500) não é trocada pelo link
@@ -189,17 +187,16 @@ def test_link_de_pedido_sem_socios_nao_troca_resposta_dada(
     # a equipe já gravou: 0, false e [] contam como resposta
     executar(
         owner_engine,
-        "UPDATE pedidos_cadastro SET producao_zurich = 500, dispensa_judicial = false,"
+        "UPDATE pedidos_cadastro SET producao_zurich = 500,"
         " ranking_seguradoras = '[]', relacao_youse = false",
     )
     corpo = {"token": token} | COMPLEMENTO | RESPOSTAS
     assert portal.post("/publico/completar/dados", json=corpo).status_code == 204
     assert gravado(owner_engine) == dict.fromkeys(RESPOSTAS) | {
         "producao_zurich": 500,
-        "dispensa_judicial": False,
         "ranking_seguradoras": [],
         "relacao_youse": False,
-        # as duas ainda em aberto o link responde
+        # a ainda em aberto o link responde
         "patrimonio_liquido": ZURICH["patrimonio_liquido"],
     }
 
@@ -246,7 +243,7 @@ def test_equipe_responde_sem_ler_os_socios_e_a_auditoria_so_tem_nomes(
     assert set(resposta.json()["campos_alterados"]) == set(RESPOSTAS)
     detalhe = cliente.get(url).json()
     assert detalhe["ranking_seguradoras"] == RANKING
-    assert (detalhe["producao_zurich"], detalhe["dispensa_judicial"]) == ("0.00", False)
+    assert (detalhe["producao_zurich"], detalhe["patrimonio_liquido"]) == ("0.00", "1234.56")
 
     auditoria = executar(
         owner_engine,

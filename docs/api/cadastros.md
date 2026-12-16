@@ -1363,7 +1363,7 @@ Em respostas, “obrigatório” indica um campo definido como sempre presente n
 - `pares` (lista de [`ParDetalhado`](#pardetalhado); obrigatório).
 - `aceite` ([`Aceite-Output`](#aceite-output) ou nulo; obrigatório).
 - `documentos` (lista de [`Documento`](#documento) ou nulo; obrigatório).
-- `relacao_youse` (booleano ou nulo), `relacao_youse_tipo`, `relacao_youse_nome`, `relacao_youse_area` (texto ou nulo), `producao_zurich`, `patrimonio_liquido` (texto ou nulo), `dispensa_judicial` (booleano ou nulo) e `ranking_seguradoras` (lista de `{seguradora, percentual}` ou nulo): perguntas da spec 039. Nulo = não respondida; ranking vazio = ainda não tem.
+- `relacao_youse` (booleano ou nulo), `relacao_youse_tipo`, `relacao_youse_nome`, `relacao_youse_area` (texto ou nulo), `producao_zurich`, `patrimonio_liquido` (texto ou nulo) e `ranking_seguradoras` (lista de `{seguradora, percentual}` ou nulo): perguntas da spec 039. Nulo = não respondida; ranking vazio = ainda não tem.
 
 #### Aceite-Output
 
