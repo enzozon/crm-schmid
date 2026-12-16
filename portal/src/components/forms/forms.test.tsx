@@ -571,7 +571,7 @@ describe("CompletarForm — falha de rede/503 permite tentar de novo", () => {
     const campos = (nome: string) => tela.buscarTodos((n) => n.type === "input" && n.props.name === nome).length;
     expect(tela.texto()).toContain("Enviar dados dos sócios");
     expect([campos("socio_0_cpf"), campos("retem_inss"), campos("producao_zurich"), campos("patrimonio_liquido")]).toEqual([1, 2, 1, 1]);
-    expect([campos("relacao_youse"), campos("dispensa_judicial"), campos("ranking_0_percentual"), campos("sem_ranking")]).toEqual([0, 0, 0, 0]);
+    expect([campos("relacao_youse"), campos("ranking_0_percentual"), campos("sem_ranking")]).toEqual([0, 0, 0]);
 
     const marcarRadio = (name: string, value: string) => {
       const radio = tela.buscarTodos((n) => n.type === "input" && n.props.name === name && n.props.value === value)[0];
@@ -600,7 +600,6 @@ describe("CompletarForm — falha de rede/503 permite tentar de novo", () => {
     const [corpo] = enviarDados.mock.calls[0];
     expect(corpo).toMatchObject({ token: "tok-ficticio-socios-parcial", producao_zurich: 0, patrimonio_liquido: 1000 });
     expect(corpo).not.toHaveProperty("relacao_youse");
-    expect(corpo).not.toHaveProperty("dispensa_judicial");
     expect(corpo).not.toHaveProperty("ranking_seguradoras");
     tela.desmontar();
   });

@@ -1,7 +1,7 @@
-"""Spec 039 / #355: cinco perguntas novas no pedido, para todas as corretoras.
+"""Spec 039 / #355: quatro perguntas novas no pedido, para todas as corretoras.
 
 - relacao_youse (e tipo, nome, área): relacionamento com funcionário da Youse ou da CNP.
-- producao_zurich, dispensa_judicial, ranking_seguradoras e patrimonio_liquido: usadas na Zurich.
+- producao_zurich, ranking_seguradoras e patrimonio_liquido: usadas na Zurich.
 - Coluna nula = não respondida. ranking_seguradoras = [] é resposta: "ainda não tem ranking".
 - Entram só no snapshot da seguradora que usa: as prévias prontas das outras não caem.
 - O link "completar" responde o que está em aberto, sem reabrir os sócios nem trocar resposta dada.
@@ -56,13 +56,6 @@ _VALIDAR = """        -- Perguntas da spec 039: chave nula ou ausente = não mud
                 v_patch := v_patch || jsonb_build_object(v_txt, v_num);
             END IF;
         END LOOP;
-        v_campo := 'dispensa_judicial';
-        IF coalesce(jsonb_typeof(p_dados -> v_campo), 'null') <> 'null' THEN
-            IF jsonb_typeof(p_dados -> v_campo) <> 'boolean' THEN
-                RAISE EXCEPTION 'valor';
-            END IF;
-            v_patch := v_patch || jsonb_build_object(v_campo, p_dados -> v_campo);
-        END IF;
         v_campo := 'ranking_seguradoras';
         IF coalesce(jsonb_typeof(p_dados -> v_campo), 'null') <> 'null' THEN
             DECLARE
@@ -123,8 +116,8 @@ TROCAS: list[tuple[str, list[tuple[str, str]]]] = [
                 "'retem_inss_cnpj', 'outra_corretora', 'outras_corretoras_cnpj'];",
                 "'retem_inss_cnpj', 'outra_corretora', 'outras_corretoras_cnpj',"
                 "\n        'relacao_youse', 'relacao_youse_tipo', 'relacao_youse_nome',"
-                "\n        'relacao_youse_area', 'producao_zurich', 'dispensa_judicial',"
-                "\n        'ranking_seguradoras', 'patrimonio_liquido'];",
+                "\n        'relacao_youse_area', 'producao_zurich', 'ranking_seguradoras',"
+                "\n        'patrimonio_liquido'];",
             ),
             ("        -- Sócios: valida todos antes de gravar\n", _VALIDAR),
             (
@@ -135,7 +128,6 @@ TROCAS: list[tuple[str, list[tuple[str, str]]]] = [
                 "\n                   relacao_youse_nome = v_novo.relacao_youse_nome,"
                 "\n                   relacao_youse_area = v_novo.relacao_youse_area,"
                 "\n                   producao_zurich = v_novo.producao_zurich,"
-                "\n                   dispensa_judicial = v_novo.dispensa_judicial,"
                 "\n                   ranking_seguradoras = v_novo.ranking_seguradoras,"
                 "\n                   patrimonio_liquido = v_novo.patrimonio_liquido\n",
             ),
@@ -151,8 +143,7 @@ TROCAS: list[tuple[str, list[tuple[str, str]]]] = [
                        'relacao_youse', 'relacao_youse_tipo', 'relacao_youse_nome',
                        'relacao_youse_area'] END
                   - CASE WHEN s.seguradora = 'zurich' THEN '{}'::text[] ELSE ARRAY[
-                       'producao_zurich', 'dispensa_judicial', 'ranking_seguradoras',
-                       'patrimonio_liquido'] END,
+                       'producao_zurich', 'ranking_seguradoras', 'patrimonio_liquido'] END,
 """,
             )
         ],
@@ -168,8 +159,6 @@ TROCAS: list[tuple[str, list[tuple[str, str]]]] = [
                     'relacao_youse_tipo', 'relacao_youse_nome', 'relacao_youse_area']
                     ELSE '{}'::text[] END
                || CASE WHEN c.producao_zurich IS NOT NULL THEN ARRAY['producao_zurich']
-                    ELSE '{}'::text[] END
-               || CASE WHEN c.dispensa_judicial IS NOT NULL THEN ARRAY['dispensa_judicial']
                     ELSE '{}'::text[] END
                || CASE WHEN c.ranking_seguradoras IS NOT NULL THEN ARRAY['ranking_seguradoras']
                     ELSE '{}'::text[] END
@@ -206,7 +195,6 @@ ALTER TABLE pedidos_cadastro
     ADD COLUMN relacao_youse_nome text CHECK (length(relacao_youse_nome) <= 200),
     ADD COLUMN relacao_youse_area text CHECK (length(relacao_youse_area) <= 200),
     ADD COLUMN producao_zurich numeric(15,2) CHECK (producao_zurich >= 0),
-    ADD COLUMN dispensa_judicial boolean,
     ADD COLUMN ranking_seguradoras jsonb CHECK (jsonb_typeof(ranking_seguradoras) = 'array'),
     ADD COLUMN patrimonio_liquido numeric(15,2) CHECK (patrimonio_liquido >= 0),
     ADD CONSTRAINT pedidos_cadastro_relacao_youse CHECK (relacao_youse IS TRUE
@@ -214,7 +202,7 @@ ALTER TABLE pedidos_cadastro
 COMMENT ON COLUMN pedidos_cadastro.ranking_seguradoras IS
     'nulo = não respondida; [] = a corretora declarou que ainda não tem ranking';
 GRANT SELECT (relacao_youse, relacao_youse_tipo, relacao_youse_nome, relacao_youse_area,
-    producao_zurich, dispensa_judicial, ranking_seguradoras, patrimonio_liquido)
+    producao_zurich, ranking_seguradoras, patrimonio_liquido)
     ON pedidos_cadastro TO crm_app;
 """
 
@@ -233,7 +221,6 @@ BEGIN
                 ELSE array_remove(ARRAY[
                     CASE WHEN c.relacao_youse IS NULL THEN 'relacao_youse' END,
                     CASE WHEN c.producao_zurich IS NULL THEN 'producao_zurich' END,
-                    CASE WHEN c.dispensa_judicial IS NULL THEN 'dispensa_judicial' END,
                     CASE WHEN c.ranking_seguradoras IS NULL THEN 'ranking_seguradoras' END,
                     CASE WHEN c.patrimonio_liquido IS NULL THEN 'patrimonio_liquido' END], NULL)
            END INTO v_faltam
@@ -324,7 +311,6 @@ COLUNAS = (
     "relacao_youse_nome",
     "relacao_youse_area",
     "producao_zurich",
-    "dispensa_judicial",
     "ranking_seguradoras",
     "patrimonio_liquido",
 )

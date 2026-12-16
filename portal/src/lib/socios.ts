@@ -22,7 +22,7 @@ export type SocioForm = { tipo: TipoSocio | "" } & Record<CampoSocio, string>;
 
 /** Perguntas da spec 039, nos nomes da API (os mesmos que o link "completar" devolve em aberto). */
 export const PERGUNTAS_039 = [
-  "relacao_youse", "producao_zurich", "dispensa_judicial", "ranking_seguradoras", "patrimonio_liquido",
+  "relacao_youse", "producao_zurich", "ranking_seguradoras", "patrimonio_liquido",
 ] as const;
 export type Pergunta039 = (typeof PERGUNTAS_039)[number];
 export const MAX_RANKING = 10;
@@ -40,7 +40,6 @@ export type PerguntasForm = {
   relacao_youse_nome: string;
   relacao_youse_area: string;
   producao_zurich: string;
-  dispensa_judicial: "sim" | "nao" | "";
   ranking_seguradoras: ItemRanking[];
   sem_ranking: boolean;
   patrimonio_liquido: string;
@@ -56,7 +55,7 @@ export const PERGUNTAS_INICIAL: PerguntasForm = {
   retem_inss: "", retem_inss_seguradora: "", retem_inss_cnpj: "",
   outra_corretora: "", outras_corretoras_cnpj: ["", "", ""],
   relacao_youse: "", relacao_youse_tipo: "", relacao_youse_nome: "", relacao_youse_area: "",
-  producao_zurich: "", dispensa_judicial: "",
+  producao_zurich: "",
   ranking_seguradoras: [{ seguradora: "", percentual: "" }], sem_ranking: false,
   patrimonio_liquido: "",
 };
@@ -162,7 +161,6 @@ export function validarPerguntas(
     const valor = numero(p[c]);
     if (so.includes(c) && (valor === null || valor < 0)) erros[c] = "Informe um valor em reais, zero ou maior.";
   }
-  if (so.includes("dispensa_judicial") && !p.dispensa_judicial) erros.dispensa_judicial = "Escolha uma opção.";
   if (so.includes("ranking_seguradoras") && !p.sem_ranking) {
     const nomes = p.ranking_seguradoras.map(r => nomeRanking(r.seguradora));
     p.ranking_seguradoras.forEach((r, i) => {
@@ -189,7 +187,6 @@ export function montarPerguntas(p: PerguntasForm, so: readonly string[] = PERGUN
   const respostas = {
     relacao_youse: p.relacao_youse ? relacao : null,
     producao_zurich: numero(p.producao_zurich),
-    dispensa_judicial: p.dispensa_judicial ? p.dispensa_judicial === "sim" : null,
     // [] = "ainda não tenho ranking": é uma resposta
     ranking_seguradoras: p.sem_ranking ? [] : p.ranking_seguradoras.some(r => r.seguradora.trim())
       ? p.ranking_seguradoras.map(r => ({ seguradora: r.seguradora.trim(), percentual: numero(r.percentual) }))

@@ -19,7 +19,6 @@ const MENSAGEM: Record<string, string> = {
   relacao_youse_nome: 'Informe o nome do funcionário, com até 200 caracteres.',
   relacao_youse_area: 'Informe a área do funcionário, com até 200 caracteres.',
   producao_zurich: VALOR,
-  dispensa_judicial: 'Escolha sim ou não.',
   ranking_seguradoras: 'A soma dos percentuais precisa ser exatamente 100%.',
   patrimonio_liquido: VALOR,
 };
@@ -52,7 +51,6 @@ export function PerguntasDialog({
     patrimonio_liquido: pedido.patrimonio_liquido ?? '',
   });
   const [relacao, setRelacao] = useState(paraSelect(pedido.relacao_youse));
-  const [dispensa, setDispensa] = useState(paraSelect(pedido.dispensa_judicial));
   const ranking = pedido.ranking_seguradoras;
   const [temRanking, setTemRanking] = useState(paraSelect(ranking && ranking.length > 0));
   const [linhas, setLinhas] = useState<Linha[]>(
@@ -100,7 +98,6 @@ export function PerguntasDialog({
       if (Number.isNaN(valor)) invalidos.push(c);
       else if (valor !== null) dados[c] = valor;
     }
-    if (dispensa) dados.dispensa_judicial = dispensa === 'sim';
     if (temRanking === 'nao') dados.ranking_seguradoras = [];
     if (temRanking === 'sim') {
       dados.ranking_seguradoras = linhas.map((l, i) => {
@@ -225,11 +222,8 @@ export function PerguntasDialog({
           </div>
         ) : null}
         <div className="form-grid-3">
-          {texto('producao_zurich', 'Produção na Zurich (R$)', 'Ainda não produz: informe 0.')}
+          {texto('producao_zurich', 'Produção anual na Zurich (R$)', 'Ainda não produz: informe 0.')}
           {texto('patrimonio_liquido', 'Patrimônio líquido (R$)', 'Não é o capital social.')}
-          {escolha('dispensa_judicial', 'Dispensa judicial?', dispensa, setDispensa, {
-            respondida: pedido.dispensa_judicial !== null && pedido.dispensa_judicial !== undefined,
-          })}
         </div>
         <div className="form-grid-3">
           {escolha('ranking_seguradoras', 'Tem ranking de seguradoras?', temRanking, setTemRanking, {

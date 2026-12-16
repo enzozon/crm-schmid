@@ -20,7 +20,7 @@ function socio(n: number, mudar: Partial<SocioForm> = {}): SocioForm {
 }
 const RESPONDIDAS: PerguntasForm = {
   ...PERGUNTAS_INICIAL, retem_inss: "nao", outra_corretora: "nao", relacao_youse: "nao",
-  producao_zurich: "0", dispensa_judicial: "nao", sem_ranking: true, patrimonio_liquido: "1.234,56",
+  producao_zurich: "0", sem_ranking: true, patrimonio_liquido: "1.234,56",
 };
 
 describe("sócios (spec 026)", () => {
@@ -83,9 +83,9 @@ describe("sócios (spec 026)", () => {
 
   it("spec 039: todas são obrigatórias no formulário e o erro aponta o campo", () => {
     expect(Object.keys(validarPerguntas(PERGUNTAS_INICIAL)).sort()).toEqual([
-      "dispensa_judicial", "patrimonio_liquido", "producao_zurich", "ranking_0_percentual", "ranking_0_seguradora", "relacao_youse",
+      "patrimonio_liquido", "producao_zurich", "ranking_0_percentual", "ranking_0_seguradora", "relacao_youse",
     ]);
-    expect(validarPerguntas(PERGUNTAS_INICIAL, ["dispensa_judicial"])).toEqual({ dispensa_judicial: "Escolha uma opção." });
+    expect(validarPerguntas(PERGUNTAS_INICIAL, ["relacao_youse"])).toEqual({ relacao_youse: "Escolha uma opção." });
     expect(Object.keys(validarPerguntas({ ...RESPONDIDAS, relacao_youse: "sim", patrimonio_liquido: "-1" }))).toEqual([
       "relacao_youse_tipo", "relacao_youse_nome", "relacao_youse_area", "patrimonio_liquido",
     ]);
@@ -110,10 +110,10 @@ describe("sócios (spec 026)", () => {
 
   it("spec 039: monta as respostas; sem ranking vai como lista vazia e o link só manda o que pediu", () => {
     expect(montarPerguntas(RESPONDIDAS)).toEqual({
-      relacao_youse: false, producao_zurich: 0, dispensa_judicial: false, ranking_seguradoras: [], patrimonio_liquido: 1234.56,
+      relacao_youse: false, producao_zurich: 0, ranking_seguradoras: [], patrimonio_liquido: 1234.56,
     });
     expect(montarPerguntas(PERGUNTAS_INICIAL)).toEqual({
-      relacao_youse: null, producao_zurich: null, dispensa_judicial: null, ranking_seguradoras: null, patrimonio_liquido: null,
+      relacao_youse: null, producao_zurich: null, ranking_seguradoras: null, patrimonio_liquido: null,
     });
     const sim: PerguntasForm = { ...RESPONDIDAS, relacao_youse: "sim", relacao_youse_tipo: " Parentesco ", relacao_youse_nome: "Pessoa Ficticia", relacao_youse_area: "Area" };
     expect(montarPerguntas(sim, ["relacao_youse"])).toEqual({

@@ -114,7 +114,6 @@ class Perguntas(Fechado):
     relacao_youse_nome: Texto | None = None
     relacao_youse_area: Texto | None = None
     producao_zurich: Reais | None = None
-    dispensa_judicial: bool | None = None
     # [] = a corretora declarou que ainda não tem ranking
     ranking_seguradoras: Annotated[list[ItemRanking], Field(max_length=10)] | None = None
     patrimonio_liquido: Reais | None = None

@@ -235,7 +235,7 @@ Content-Type: application/json
 HTTP/1.1 200
 Content-Type: application/json
 
-{"expira_em": "2026-12-31", "documentos": [], "socios": 1, "faltam_dados": false, "socios_susep": [1], "perguntas": ["dispensa_judicial"]}
+{"expira_em": "2026-12-31", "documentos": [], "socios": 1, "faltam_dados": false, "socios_susep": [1], "perguntas": ["producao_zurich"]}
 ```
 
 ### POST /publico/completar
@@ -313,7 +313,7 @@ Origin: https://hero.tschmid.com.br
 X-Turnstile-Token: <token da verificação>
 Content-Type: application/json
 
-{"token": "exemplo_token_ficticio_00000000000000000000", "relacao_youse": false, "producao_zurich": 0, "dispensa_judicial": false, "ranking_seguradoras": [{"seguradora": "Seguradora Exemplo", "percentual": 100}], "patrimonio_liquido": 10000}
+{"token": "exemplo_token_ficticio_00000000000000000000", "relacao_youse": false, "producao_zurich": 0, "ranking_seguradoras": [{"seguradora": "Seguradora Exemplo", "percentual": 100}], "patrimonio_liquido": 10000}
 ```
 
 **Exemplo fictício de resposta.**
@@ -622,8 +622,7 @@ Em respostas, “obrigatório” indica um campo definido como sempre presente n
 
 - `token` (texto · formato `^[A-Za-z0-9_-]{43}$`; obrigatório).
 - `relacao_youse` (booleano ou nulo; opcional); com `true`, `relacao_youse_tipo`, `relacao_youse_nome` e `relacao_youse_area` (texto · máx. caracteres `200`).
-- `producao_zurich`, `patrimonio_liquido` (número ≥ 0 ou nulo; opcionais).
-- `dispensa_judicial` (booleano ou nulo; opcional).
+- `producao_zurich`, `patrimonio_liquido` (número ≥ 0 ou nulo; opcionais): produção anual na Zurich e patrimônio líquido.
 - `ranking_seguradoras` (lista de até 10 `{seguradora, percentual}` ou nulo; opcional): sem repetir e somando 100; lista vazia = ainda não tem ranking.
 
 O pedido do portal e o complemento aceitam os mesmos campos, sempre opcionais.

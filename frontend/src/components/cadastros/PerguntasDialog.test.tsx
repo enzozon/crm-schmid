@@ -37,12 +37,11 @@ describe('PerguntasDialog (spec 039)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Responda pelo menos uma pergunta');
     expect(corpos).toHaveLength(0);
 
-    digitar('Produção na Zurich (R$)', '0');
-    digitar('Dispensa judicial?', 'nao');
+    digitar('Produção anual na Zurich (R$)', '0');
     digitar('Tem ranking de seguradoras?', 'nao');
     salvar();
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(corpos).toEqual([{ producao_zurich: 0, dispensa_judicial: false, ranking_seguradoras: [] }]);
+    expect(corpos).toEqual([{ producao_zurich: 0, ranking_seguradoras: [] }]);
   });
 
   it('detalha o relacionamento e o ranking, com vírgula no percentual', async () => {
@@ -105,20 +104,15 @@ describe('PerguntasDialog (spec 039)', () => {
     abrir({
       ...PEDIDO,
       relacao_youse: false,
-      dispensa_judicial: null,
-      ranking_seguradoras: [],
+      ranking_seguradoras: null,
     });
 
     const relacao = screen.getByLabelText('Relacionamento com funcionário da Youse ou da CNP?');
-    const dispensa = screen.getByLabelText('Dispensa judicial?');
     const ranking = screen.getByLabelText('Tem ranking de seguradoras?');
 
     expect(within(relacao).queryByRole('option', { name: 'Não respondida' })).not.toBeInTheDocument();
     expect(within(relacao).getAllByRole('option').map((o) => (o as HTMLOptionElement).value)).toEqual(['sim', 'nao']);
 
-    expect(within(dispensa).getByRole('option', { name: 'Não respondida' })).toBeInTheDocument();
-
-    expect(within(ranking).queryByRole('option', { name: 'Não respondida' })).not.toBeInTheDocument();
-    expect(within(ranking).getAllByRole('option').map((o) => (o as HTMLOptionElement).value)).toEqual(['sim', 'nao']);
+    expect(within(ranking).getByRole('option', { name: 'Não respondida' })).toBeInTheDocument();
   });
 });
