@@ -34,6 +34,8 @@ import { ProducaoNaoVinculadosPage } from './pages/producao/ProducaoNaoVinculado
 import { ProducaoRamosInternosPage } from './pages/producao/ProducaoRamosInternosPage';
 import { ProducaoVisaoGeralPage } from './pages/producao/ProducaoVisaoGeralPage';
 import { UsersPage } from './pages/UsersPage';
+import { EstudioPage } from './pages/robos/EstudioPage';
+import { PipelinePage } from './pages/robos/PipelinePage';
 import { RoboDetalhePage } from './pages/robos/RoboDetalhePage';
 import { RobosPage } from './pages/robos/RobosPage';
 import { RouterProvider, useRouter } from './router';
@@ -112,6 +114,8 @@ function AppRoutes() {
   if (alertasPath === '/alertas/limiares') return <AlertasLimiaresPage />;
 
   if (alertasPath === '/robos') return <RobosPage />;
+  if (alertasPath === '/robos/estudio') return <EstudioPage />;
+  if (alertasPath === '/robos/pedidos') return <PipelinePage />;
   const roboDetalheMatch = ROBO_DETALHE_RE.exec(location.pathname);
   if (roboDetalheMatch?.[1]) {
     let decodedRobo = roboDetalheMatch[1];

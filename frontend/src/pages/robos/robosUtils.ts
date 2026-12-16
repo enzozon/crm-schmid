@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useRef, useSyncExternalStore, type RefObject } from 'react';
 import type {
   Cartao,
   Catalogo,
@@ -85,6 +85,18 @@ export const ROTULO_ETAPA: Record<EtapaPedido, string> = {
   previa: 'Prévia para aprovar',
   esperando: 'Esperando a seguradora',
 };
+
+/** Para abas e lugares estreitos. */
+export const ROTULO_CURTO: Record<EtapaPedido, string> = {
+  falta_dado: 'Falta dado',
+  pronto: 'Pronto',
+  previa: 'Prévia',
+  esperando: 'Esperando',
+};
+
+export function caminhoPipeline(robo: NomeRobo | 'todos', etapa: EtapaPedido): string {
+  return `/robos/pedidos?robo=${robo}&etapa=${etapa}`;
+}
 
 export const RESULTADO_RODADA: Record<ResultadoRodada, string> = {
   ok: 'Tudo certo',
@@ -366,6 +378,20 @@ export function resolverMotivo(rodada: Rodada, motivos: Motivos, catalogo: Catal
   return null;
 }
 
+const temMatchMedia = () => typeof window.matchMedia === 'function';
+
+export function useMidia(consulta: string): boolean {
+  return useSyncExternalStore(
+    (avisar) => {
+      if (!temMatchMedia()) return () => undefined;
+      const lista = window.matchMedia(consulta);
+      lista.addEventListener('change', avisar);
+      return () => lista.removeEventListener('change', avisar);
+    },
+    () => temMatchMedia() && window.matchMedia(consulta).matches,
+  );
+}
+
 const SELETOR_FOCAVEL = [
   'a[href]',
   'button:not([disabled])',
@@ -442,4 +468,9 @@ export function useFocoDialogo(
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [conteudoRef]);
+}
+
+/** A partir de seis seguradoras, a grade mantém os cartões legíveis abaixo da cena. */
+export function disposicaoEstudio(n: number): { largura: number; sobreCena: boolean } {
+  return { largura: 0.92 / Math.max(4, n), sobreCena: n <= 5 };
 }
