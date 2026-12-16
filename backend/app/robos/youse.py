@@ -6,8 +6,10 @@ própria do Chrome da vistoria (spec 030), já logado na Youse: nunca digita sen
 captcha e só fecha a aba que abriu.
 
 1. preparar: confere bloqueios, dados e documentos ANTES de abrir a aba; consulta o CNPJ, preenche
-   o formulário, lê de volta e PARA antes de "PRÓXIMO". A rota aborta toda mutation, todo upload e
-   todo PUT. Termo na tela = para (regra 6): o robô nunca marca aceite pela corretora.
+   o formulário, marca e confere as caixas de aceite `term` e `policy` (registrando na prévia),
+   lê de volta e PARA antes de "PRÓXIMO". A rota aborta toda mutation, todo upload e todo PUT.
+   Qualquer outro termo desconhecido na tela para em `termo_na_tela` (regra 6). Captcha nunca é
+   resolvido e o envio real segue bloqueado.
 2. finalizar (aprovação do gestor): refaz o preenchimento e o hash; a barreira fica na rede: compara
    as variáveis de indicateBroker com a prévia, grava a intenção (COMMIT próprio) e só então deixa
    sair, uma única vez. O id da corretora criada é gravado na hora e os três documentos sobem.
@@ -314,6 +316,10 @@ def conferir_leitura(previa: Previa, valores: Valores) -> None:
     """O que a página mostra precisa ser o que o robô quis pôr. Nome da corretora, logradouro e
     bairro podem vir do portal (SUSEP e CEP) com outra grafia: valem os da tela, na prévia."""
     for item in previa:
+        if item["campo"] in TERMOS:
+            if item["valor"] is not True:
+                raise base.Parada("revisao_manual", "formulario_mudou")
+            continue
         campo, lido, previsto = item["campo"], item["valor"], valores[item["campo"]]
         if campo == "susep":
             if _digitos(lido).lstrip("0") != _digitos(previsto).lstrip("0"):
@@ -560,6 +566,27 @@ def _cep(page: Page, campo: Campo, valor: str, cidade: Campo) -> None:
         raise base.Parada("revisao_manual", "cep_invalido") from None
 
 
+def _aceitar_termos(page: Page) -> None:
+    """Regra 6: marca e confere `term` e `policy`; qualquer outro termo para em termo_na_tela."""
+    for caixa in page.locator('input[type="checkbox"], [role="checkbox"]').all():
+        if (caixa.get_attribute("name") or "") not in TERMOS:
+            raise base.Parada("revisao_manual", "termo_na_tela")
+    for nome in TERMOS:
+        caixa = page.locator(f'[name="{nome}"]')
+        if caixa.count() > 1:
+            raise base.Parada("revisao_manual", "formulario_mudou")
+        if caixa.count() == 1:
+            if caixa.evaluate("e => e.tagName !== 'INPUT' || e.type !== 'checkbox'"):
+                raise base.Parada("revisao_manual", "formulario_mudou")
+            if not caixa.is_checked():
+                try:
+                    caixa.check(force=True)
+                except PlaywrightError as erro:
+                    raise base.Parada("revisao_manual", "formulario_mudou") from erro
+            if not caixa.is_checked():
+                raise base.Parada("revisao_manual", "formulario_mudou")
+
+
 def preencher_pagina(
     page: Page,
     valores: Valores,
@@ -585,6 +612,8 @@ def preencher_pagina(
             _cep(page, campo, valor, POR_CAMPO[campo.campo.replace("_cep", "_cidade")])
         else:
             _por(page, campo, valor)
+    passos.append("termo")
+    _aceitar_termos(page)
     passos.append("previa")
     previa = ler_previa(page, valores)
     if fotografar is not None:
@@ -598,10 +627,6 @@ def preencher_pagina(
             _caixa(page, POR_CAMPO[primeiro]).first.scroll_into_view_if_needed()
             fotografar(nome)
     conferir_leitura(previa, valores)
-    passos.append("termo")
-    # regra 6: depois de preencher, para a pessoa ver a tela toda; nada é marcado
-    if page.locator(", ".join(f'[name="{n}"]' for n in TERMOS)).count():
-        raise base.Parada("revisao_manual", "termo_na_tela")
     return previa
 
 
@@ -616,6 +641,10 @@ def ler_previa(page: Page, valores: Valores) -> Previa:
         else:
             lido = _uma_caixa(page, campo).input_value()
         previa.append({"etapa": campo.etapa, "campo": campo.campo, "valor": lido})
+    for nome in TERMOS:
+        caixa = page.locator(f'input[type="checkbox"][name="{nome}"]')
+        if caixa.count() == 1:
+            previa.append({"etapa": "termo", "campo": nome, "valor": caixa.is_checked()})
     return previa
 
 

@@ -454,6 +454,7 @@ def test_preparar_preenche_tudo_e_nao_deixa_sair_mutation_nem_arquivo(
     )
     assert (lida["comercial_numero"], lida["fiscal_complemento"]) == ("100", "Sala 1")
     assert (lida["banco"], lida["operacao"], lida["relacionamento"]) == ("341", "001", "false")
+    assert (lida["term"], lida["policy"]) == (True, True)
     assert [i["campo"] for i in exe["previa"] if i["etapa"] == "anexo"] == list(
         robo.DOCUMENTOS.values()
     )
@@ -507,8 +508,8 @@ def test_cnpj_indisponivel_para_com_o_motivo(
 @pytest.mark.parametrize(
     ("modo", "motivo"),
     [
-        ({"termo": True}, "termo_na_tela"),
-        ({"policy": True}, "termo_na_tela"),
+        ({"outro_termo": True}, "termo_na_tela"),
+        ({"trava_termo": True}, "formulario_mudou"),
         ({"sem_cep": True}, "cep_invalido"),
         ({"cidade": "Outra Cidade"}, "endereco_divergente"),
     ],

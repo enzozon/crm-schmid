@@ -1674,8 +1674,8 @@ ORIENTACOES_YOUSE: tuple[tuple[str, Tipo, str, str, str], ...] = (
     (
         "termo_na_tela",
         "bloqueio",
-        "Há termo para aceitar",
-        "O portal da Youse mostrou um termo. O robô nunca aceita termo em nome da corretora.",
+        "Há termo desconhecido para aceitar",
+        "O portal da Youse mostrou um termo diferente dos homologados (term e policy).",
         "Confira o print e faça o cadastro à mão, com a ciência da corretora.",
     ),
     (

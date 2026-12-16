@@ -84,9 +84,13 @@ async function completo() {
     '<select name="bank.operation"><option value=""></option></select>' +
     endereco("commercialAddress", "commercalAddressState") + endereco("address", "addressState") +
     radio("hasRelationship", ["true", "false"]) + '<div id="relacao"></div>' +
-    (MODOS.policy ? '<label>Política<input type="checkbox" name="policy"></label>' : "") +
-    (MODOS.termo ? '<label>Li e aceito<input type="checkbox" name="term"></label>' : "") +
+    '<label>Política<input type="checkbox" name="policy"></label>' +
+    '<label>Li e aceito<input type="checkbox" name="term"></label>' +
+    (MODOS.outro_termo ? '<label>Outro termo<input type="checkbox" name="other_term"></label>' : "") +
     '<button type="submit">PRÓXIMO</button>';
+  if (MODOS.trava_termo) {
+    $("term").addEventListener("change", (e) => { e.target.checked = false; });
+  }
   for (const [p, uf] of [["commercialAddress", "commercalAddressState"], ["address", "addressState"]]) {
     $(p + "Cep").addEventListener("input", async (e) => {
       const zipcode = soDigitos(e.target.value);
@@ -131,6 +135,7 @@ const enderecoDe = (p, uf) => ({
 });
 
 async function criar() {
+  if (($("term") && !$("term").checked) || ($("policy") && !$("policy").checked)) return;
   const relacao = marcado("hasRelationship") === "true";
   const variables = {
     documentNumber: valor("documentNumber"), name: valor("name"), regulatoryCode: valor("regulatoryCode"),

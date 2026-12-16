@@ -13,6 +13,6 @@ Levantado em 2026-12-01 (sem dados reais neste documento).
 
 ## Cadastro de corretoras
 
-O preparo abre `/corretoras/cadastro` numa aba da sessão da vistoria. O CNPJ consulta a disponibilidade. O robô preenche os campos, lê os valores de volta e guarda as imagens da prévia. A guarda de rede bloqueia mutações e uploads nessa etapa. Uma caixa de aceite (`term` ou `policy`) exige revisão manual com o motivo `termo_na_tela`. A equipe cuida do login e de desafios de captcha.
+O preparo abre `/corretoras/cadastro` numa aba da sessão da vistoria. O CNPJ consulta a disponibilidade. O robô preenche os campos, marca e confere as caixas de aceite do site (`term` e `policy`), lê os valores de volta (registrando os aceites na prévia) e guarda as imagens da prévia. A guarda de rede bloqueia mutações e uploads nessa etapa. Qualquer outro termo desconhecido exige revisão manual com o motivo `termo_na_tela`. A equipe cuida do login e de desafios de captcha. Envio real segue bloqueado.
 
 O botão PRÓXIMO cria o cadastro. O envio real aguarda homologação. Na página simulada, a finalização cria o cadastro uma vez e anexa cartão CNPJ, certificado SUSEP e contrato social. Em caso de falha parcial, o robô guarda o identificador da corretora e os arquivos confirmados. Uma nova tentativa de anexar usa o mesmo cadastro. Um resultado incerto requer consulta ao portal antes da reconciliação.
