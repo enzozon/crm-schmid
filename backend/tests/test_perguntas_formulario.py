@@ -4,6 +4,7 @@ Só dados fictícios. O banco é o real de teste (RLS e funções da migração 
 """
 
 import json
+import os
 import uuid
 from typing import Any
 
@@ -181,6 +182,28 @@ def test_link_de_pedido_sem_socios_aceita_tudo_junto(
     assert gravado(owner_engine) == RESPOSTAS
 
 
+def test_link_de_pedido_sem_socios_nao_troca_resposta_dada(
+    portal: TestClient, tenant: uuid.UUID, owner_engine: Engine
+) -> None:
+    token = criar(portal, socios=None, retem_inss=None, outra_corretora=None)
+    # a equipe já gravou: 0, false e [] contam como resposta
+    executar(
+        owner_engine,
+        "UPDATE pedidos_cadastro SET producao_zurich = 500, dispensa_judicial = false,"
+        " ranking_seguradoras = '[]', relacao_youse = false",
+    )
+    corpo = {"token": token} | COMPLEMENTO | RESPOSTAS
+    assert portal.post("/publico/completar/dados", json=corpo).status_code == 204
+    assert gravado(owner_engine) == dict.fromkeys(RESPOSTAS) | {
+        "producao_zurich": 500,
+        "dispensa_judicial": False,
+        "ranking_seguradoras": [],
+        "relacao_youse": False,
+        # as duas ainda em aberto o link responde
+        "patrimonio_liquido": ZURICH["patrimonio_liquido"],
+    }
+
+
 @pytest.mark.parametrize(
     "sql",
     [
@@ -329,4 +352,29 @@ def test_0063_so_desce_com_dados_quando_autorizado(
     finally:
         sobe = _alembic("upgrade", "head")
         assert sobe.returncode == 0, sobe.stderr
+    assert gravado(owner_engine) == dict.fromkeys(RESPOSTAS)
+
+
+def test_perguntas_token_turnstile_e_limite(
+    portal: TestClient, tenant: uuid.UUID, owner_engine: Engine
+) -> None:
+    from app.main import app
+    from tests.conftest import criar_inquilino
+    from tests.test_cadastro_db import portal_para
+
+    token = criar(portal)
+    corpo = {"token": token} | RESPOSTAS
+    # o portal agora é de outro tenant: o token do pedido não vale lá
+    portal_para(owner_engine, criar_inquilino(owner_engine, "Outra"))
+    assert portal.post(PERGUNTAS_URL, json=corpo).json() == {"detail": {"campo": "token"}}
+    portal_para(owner_engine, tenant)
+    # sem Turnstile
+    sem = TestClient(app, headers={"Origin": os.environ["PORTAL_ORIGIN"]})
+    assert sem.post(PERGUNTAS_URL, json=corpo).status_code == 403
+    assert gravado(owner_engine) == dict.fromkeys(RESPOSTAS)
+    # limite de taxa por IP (5 por minuto)
+    status = [
+        portal.post(PERGUNTAS_URL, json=corpo | {"token": "x" * 43}).status_code for _ in range(8)
+    ]
+    assert 429 in status
     assert gravado(owner_engine) == dict.fromkeys(RESPOSTAS)

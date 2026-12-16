@@ -154,6 +154,30 @@ TROCAS: list[tuple[str, list[tuple[str, str]]]] = [
             )
         ],
     ),
+    (  # o link sem sócios não troca resposta já dada (false, 0 e [] são respostas)
+        "publico_completar_dados(bytea,jsonb)",
+        [
+            (
+                "    PERFORM public.cadastro_gravar_complemento("
+                "v_tenant, v_pedido, p_dados, 'completar');\n",
+                """    SELECT p_dados - (
+               CASE WHEN c.relacao_youse IS NOT NULL THEN ARRAY['relacao_youse',
+                    'relacao_youse_tipo', 'relacao_youse_nome', 'relacao_youse_area']
+                    ELSE '{}'::text[] END
+               || CASE WHEN c.producao_zurich IS NOT NULL THEN ARRAY['producao_zurich']
+                    ELSE '{}'::text[] END
+               || CASE WHEN c.dispensa_judicial IS NOT NULL THEN ARRAY['dispensa_judicial']
+                    ELSE '{}'::text[] END
+               || CASE WHEN c.ranking_seguradoras IS NOT NULL THEN ARRAY['ranking_seguradoras']
+                    ELSE '{}'::text[] END
+               || CASE WHEN c.patrimonio_liquido IS NOT NULL THEN ARRAY['patrimonio_liquido']
+                    ELSE '{}'::text[] END) INTO p_dados
+      FROM public.pedidos_cadastro c WHERE c.tenant_id = v_tenant AND c.id = v_pedido;
+    PERFORM public.cadastro_gravar_complemento(v_tenant, v_pedido, p_dados, 'completar');
+""",
+            )
+        ],
+    ),
     (  # o nome do funcionário é dado pessoal de terceiro: sai com os sócios, e também sem eles
         "cadastro_expurgar_socios(integer,integer)",
         [
