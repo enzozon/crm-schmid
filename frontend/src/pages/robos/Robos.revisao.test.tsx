@@ -72,6 +72,24 @@ describe('Disparo (revisão)', () => {
     expect(within(card).getByText('Este robô está com o disparo pausado.')).toBeInTheDocument();
   });
 
+  it('com todos os prontos na fila, o motivo do botão diz isso; 2º clique de um duplo não fecha a janela', async () => {
+    mudar('suhai', { etapas: { falta_dado: 0, pronto: 1, previa: 0, esperando: 0 } });
+    api.filas.suhai = [pedido(1)];
+    api.montar('gestor');
+    const card = await encontrarCartao('Suhai');
+    fireEvent.click(within(card).getByRole('button', { name: 'Disparar Suhai' }));
+    const janela = await screen.findByRole('dialog', { name: 'Disparar Suhai' });
+    api.filas.suhai = [{ ...pedido(1), situacao: 'na_fila' }];
+    fireEvent.click(within(janela).getByRole('button', { name: 'Confirmar disparo (1)' }));
+    const fechar = await within(janela).findByRole('button', { name: 'Fechar' });
+    await waitFor(() => expect(fechar).toBeEnabled());
+    fireEvent.click(fechar, { detail: 2 });
+    expect(screen.getByRole('dialog', { name: 'Disparar Suhai' })).toBeInTheDocument();
+    fireEvent.click(fechar, { detail: 1 });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await within(card).findByText('Os pedidos prontos já estão na fila do robô.')).toBeInTheDocument();
+  });
+
   it('erro de rede também só mostra a mensagem', () => {
     expect(mensagemFalhaDisparo(new TypeError('rede'))).toBe('Não foi possível disparar. Tente de novo.');
   });

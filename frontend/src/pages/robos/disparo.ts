@@ -214,7 +214,10 @@ export function motivoIndisponivel(
     const temPronto = fila
       ? fila.some((i) => i.etapa === 'pronto' && i.situacao === 'esperando')
       : ehEtapasValidas(cartao.etapas) && cartao.etapas.pronto > 0;
-    return temPronto ? null : 'Sem pedido pronto para disparar.';
+    if (temPronto) return null;
+    return fila?.some((i) => i.etapa === 'pronto')
+      ? 'Os pedidos prontos já estão na fila do robô.'
+      : 'Sem pedido pronto para disparar.';
   }
   if (cartao.robo === 'backup') return 'Só roda de madrugada, fora do expediente.';
   if (!gestor) return 'Só o gestor dispara as rotinas.';

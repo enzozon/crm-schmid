@@ -191,7 +191,10 @@ export function PainelDisparo({
               className="btn btn-primary"
               autoFocus
               disabled={enviando}
-              onClick={onClose}
+              onClick={(e) => {
+                // o 2º clique de um duplo em "Confirmar" cai aqui e fecharia a janela
+                if (e.detail < 2) onClose();
+              }}
             >
               Fechar
             </button>
