@@ -1,7 +1,8 @@
-import type { Object3D, PerspectiveCamera, Scene } from 'three';
+import { Vector3, type Object3D, type PerspectiveCamera, type Scene } from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ROBOS, type NomeRobo } from './api';
-import { criarCena, type OpcoesCena, type Pose } from './cena3d';
+import { criarCena, VISUAL, type OpcoesCena, type Pose } from './cena3d';
+import { disposicaoEstudio } from './robosUtils';
 
 // Cena real do three com renderizador falso: o jsdom não tem WebGL.
 const r = vi.hoisted(() => ({
@@ -11,6 +12,7 @@ const r = vi.hoisted(() => ({
   dispose: vi.fn(),
   perder: vi.fn(),
   mapas: vi.fn(),
+  falharMapa: false,
 }));
 
 vi.mock('three', async (original) => {
@@ -20,7 +22,8 @@ vi.mock('three', async (original) => {
     shadowMap = {};
     setPixelRatio() {}
     setSize() {}
-    render(cena: unknown, camera: unknown) {
+    render(cena: { updateMatrixWorld: () => void }, camera: unknown) {
+      cena.updateMatrixWorld();
       r.desenhos += 1;
       r.cena = cena;
       r.camera = camera;
@@ -30,6 +33,7 @@ vi.mock('three', async (original) => {
   }
   class PMREMGenerator {
     fromScene() {
+      if (r.falharMapa) throw new Error('sem memória');
       return { texture: new THREE.Texture(), dispose: r.mapas };
     }
     dispose() {}
@@ -79,6 +83,7 @@ beforeEach(() => {
   agora = 0;
   oculto = false;
   r.desenhos = 0;
+  r.falharMapa = false;
   vi.clearAllMocks();
   let id = 0;
   vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => {
@@ -194,5 +199,78 @@ describe('cena3d', () => {
     alvo.querySelector('canvas')!.dispatchEvent(new Event('webglcontextlost'));
     expect(aoFalhar).toHaveBeenCalledTimes(1);
     cena.descartar();
+  });
+  describe('quantidade de robôs (#354)', () => {
+    const NOMES = ['excelsior', 'suhai', 'bradesco_cadastro', 'mapfre', 'zurich', 'youse'] as NomeRobo[];
+
+    it.each([4, 5, 6])('com %i seguradoras ninguém fica fora do quadro e a etiqueta cabe', (n) => {
+      const seguradoras = NOMES.slice(0, n);
+      const pontos = new Map<string, number>();
+      const cena = criar({ seguradoras, aoPosicionar: (robo, x) => pontos.set(robo, x) });
+      cena.atualizar(poses());
+      const camera = r.camera as PerspectiveCamera;
+      const { largura, sobreCena } = disposicaoEstudio(n);
+      expect(sobreCena).toBe(n < 6);
+      for (const robo of seguradoras) {
+        const grupo = (r.cena as Scene).getObjectByName(robo)!;
+        for (const lado of [-1.15, 1.15]) {
+          const ponto = grupo.position.clone().add(new Vector3(lado, 0, 0)).project(camera);
+          expect(Math.abs(ponto.x), `${robo} ${lado}`).toBeLessThanOrEqual(1);
+        }
+        if (sobreCena) {
+          const x = pontos.get(robo)!;
+          expect(x - (largura * 1100) / 2, robo).toBeGreaterThanOrEqual(0);
+          expect(x + (largura * 1100) / 2, robo).toBeLessThanOrEqual(1100);
+        }
+      }
+      const xs = seguradoras.map((robo) => pontos.get(robo)!);
+      expect(xs).toEqual([...xs].sort((a, b) => a - b));
+      if (sobreCena) {
+        xs.slice(1).forEach((x, i) => expect(x - xs[i]!).toBeGreaterThan(largura * 1100));
+      }
+      cena.descartar();
+    });
+
+    it('robô sem visual cadastrado usa o padrão; zurich e youse já têm cor própria', () => {
+      const cena = criar({ seguradoras: ['excelsior', 'sem_visual' as NomeRobo] });
+      cena.atualizar(poses());
+      expect((r.cena as Scene).getObjectByName('sem_visual')).toBeDefined();
+      cena.descartar();
+      const cores = ['excelsior', 'suhai', 'bradesco_cadastro', 'mapfre', 'zurich', 'youse'].map((n) => VISUAL[n]?.cor);
+      expect(cores.every(Boolean)).toBe(true);
+      expect(new Set(cores).size).toBe(6);
+    });
+  });
+
+  it('o clique ignora tanto o robô quanto a peça escondida', async () => {
+    const THREE = await import('three');
+    const aoClicar = vi.fn();
+    const cena = criar({ calmo: true, seguradoras: ['excelsior'], aoClicar });
+    cena.focar('canario'); // a fila da frente some
+    const peca = (robo: string) => {
+      let malha: Object3D | undefined;
+      (r.cena as Scene).getObjectByName(robo)!.traverse((o) => (malha ??= (o as { isMesh?: boolean }).isMesh ? o : undefined));
+      return malha as Object3D;
+    };
+    expect((r.cena as Scene).getObjectByName('excelsior')!.visible).toBe(false);
+    // O Raycaster do three ignora `visible`: o robô escondido vem na frente do canário na lista de acertos.
+    vi.spyOn(THREE.Raycaster.prototype, 'intersectObjects').mockReturnValue([
+      { object: peca('excelsior') },
+      { object: peca('canario') },
+    ] as never);
+    alvo.querySelector('canvas')!.dispatchEvent(new MouseEvent('click', { clientX: 10, clientY: 10 }));
+    expect(aoClicar).toHaveBeenLastCalledWith('canario');
+    peca('canario').visible = false;
+    alvo.querySelector('canvas')!.dispatchEvent(new MouseEvent('click', { clientX: 10, clientY: 10 }));
+    expect(aoClicar).toHaveBeenLastCalledWith(null);
+    cena.descartar();
+  });
+
+  it('erro depois de criar o renderizador descarta o contexto', () => {
+    r.falharMapa = true;
+    expect(() => criar()).toThrow('sem memória');
+    expect(r.dispose).toHaveBeenCalledTimes(1);
+    expect(r.perder).toHaveBeenCalledTimes(1);
+    expect(alvo.querySelector('canvas')).toBeNull();
   });
 });

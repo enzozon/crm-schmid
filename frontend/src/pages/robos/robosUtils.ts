@@ -469,3 +469,8 @@ export function useFocoDialogo(
     };
   }, [conteudoRef]);
 }
+
+/** A partir de seis seguradoras, a grade mantém os cartões legíveis abaixo da cena. */
+export function disposicaoEstudio(n: number): { largura: number; sobreCena: boolean } {
+  return { largura: 0.92 / Math.max(4, n), sobreCena: n <= 5 };
+}

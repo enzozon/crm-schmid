@@ -233,6 +233,54 @@ describe('Cena 3D', () => {
     expect(cena.focar).toHaveBeenLastCalledWith(null);
   });
 
+  it('só Esc e o botão Fechar devolvem o foco ao robô; o clique no vazio não', async () => {
+    await com3d();
+    api.montar('gestor', '/robos/estudio');
+    const { opcoes } = await cenaPronta();
+    const abrir = await screen.findByRole('button', { name: 'Abrir ficha de Suhai' });
+    const alternador = screen.getByRole('navigation', { name: 'Visão dos robôs' });
+    const outro = within(alternador).getByRole('link', { name: 'Painel' });
+    act(() => opcoes.aoClicar('suhai'));
+    await screen.findByRole('dialog', { name: 'Suhai' });
+    outro.focus();
+    act(() => opcoes.aoClicar(null));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(abrir).not.toHaveFocus();
+    expect(outro).toHaveFocus();
+
+    fireEvent.click(abrir);
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Suhai' })).getByRole('button', { name: 'Fechar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(abrir).toHaveFocus();
+
+    fireEvent.click(abrir);
+    await screen.findByRole('dialog', { name: 'Suhai' });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(abrir).toHaveFocus();
+  });
+
+  it('uma nova consulta com as mesmas poses não redesenha a cena com movimento reduzido', async () => {
+    await com3d();
+    vi.stubGlobal('matchMedia', (consulta: string) => ({
+      matches: consulta === '(prefers-reduced-motion: reduce)',
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    api.falhas['/robos/suhai/rodadas'] = 500;
+    api.montar('gestor', '/robos/estudio');
+    const { cena, opcoes } = await cenaPronta();
+    expect(opcoes.calmo).toBe(true);
+    await waitFor(() => expect(cena.atualizar).toHaveBeenCalled());
+    const antes = cena.atualizar.mock.calls.length;
+    delete api.falhas['/robos/suhai/rodadas'];
+    mudar('suhai', { etapas: { falta_dado: 1, pronto: 4, previa: 2, esperando: 1 } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Tentar de novo' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(numeros(await robo('Suhai'))).toEqual([1, 4, 2, 1]);
+    expect(cena.atualizar).toHaveBeenCalledTimes(antes);
+  });
+
   it.each(['ao criar', 'no meio do uso'])('erro no 3D %s deixa a lista com a mesma informação', async (quando) => {
     await com3d();
     falharCena = quando === 'ao criar';

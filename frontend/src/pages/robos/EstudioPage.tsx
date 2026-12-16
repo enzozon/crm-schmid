@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { podeGerirCarteira } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
@@ -19,7 +19,7 @@ import { detalheSituacao, situacaoDe, type Envio, type Situacao } from './dispar
 import { FichaRobo } from './FichaRobo';
 import { AlternadorVisao, AvisoFalhaParcial, LinkPipeline } from './NavegacaoRobos';
 import { AcessoRestrito } from './RobosPage';
-import { contar, ehEtapasValidas, NOME, proximaVez, ROTULO_CURTO, ROTULO_ETAPA, useMidia } from './robosUtils';
+import { contar, disposicaoEstudio, ehEtapasValidas, NOME, proximaVez, ROTULO_CURTO, ROTULO_ETAPA, useMidia } from './robosUtils';
 import { useTelaRobos } from './useTelaRobos';
 import './robos.css';
 
@@ -134,24 +134,33 @@ function EstudioConteudo() {
     estilo?.setProperty('--y', `${y}px`);
   }, []);
   const falhar = useCallback(() => setSem3d(true), []);
-  const fechar = useCallback(() => setAberto(null), []);
+  // Só Esc e o botão Fechar devolvem o foco ao robô; o clique no vazio com o mouse, não.
+  const devolverFoco = useRef(false);
+  const fechar = useCallback(() => {
+    devolverFoco.current = true;
+    setAberto(null);
+  }, []);
 
   useEffect(() => {
-    if (aberto === null && abertoAntes.current) {
+    if (aberto === null && abertoAntes.current && devolverFoco.current) {
       itens.current.get(abertoAntes.current)?.querySelector('button')?.focus({ preventScroll: true });
     }
+    if (aberto === null) devolverFoco.current = false;
     abertoAntes.current = aberto;
   }, [aberto]);
 
   const cartaoDe = (robo: NomeRobo) => cartoes?.find((c) => c.robo === robo);
   const situacaoDoRobo = (cartao: Cartao) =>
     situacaoDe(cartao, visao?.robos[cartao.robo], envios[cartao.robo]);
-  const poses = Object.fromEntries(
-    ROBOS.map((robo) => {
-      const cartao = cartaoDe(robo);
-      return [robo, poseDe(cartao ? situacaoDoRobo(cartao) : 'sem_dados', cartao)];
-    }),
-  ) as Record<NomeRobo, Pose>;
+  // Cada consulta traz objetos novos; só uma pose diferente muda a referência e redesenha a cena.
+  const chaveDasPoses = ROBOS.map((robo) => {
+    const cartao = cartaoDe(robo);
+    return poseDe(cartao ? situacaoDoRobo(cartao) : 'sem_dados', cartao);
+  }).join(',');
+  const poses = useMemo(() => {
+    const valores = chaveDasPoses.split(',') as Pose[];
+    return Object.fromEntries(ROBOS.map((robo, indice) => [robo, valores[indice]])) as Record<NomeRobo, Pose>;
+  }, [chaveDasPoses]);
 
   const etapasDe = (robo: NomeRobo) => {
     const etapas = cartaoDe(robo)?.etapas;
@@ -166,7 +175,7 @@ function EstudioConteudo() {
     );
   });
 
-  function itemDoRobo(robo: NomeRobo) {
+  function itemDoRobo(robo: NomeRobo, indice: number, todos: readonly NomeRobo[]) {
     const cartao = cartaoDe(robo);
     if (!cartao) return null;
     const nome = NOME[robo];
@@ -180,6 +189,8 @@ function EstudioConteudo() {
           else itens.current.delete(robo);
         }}
         className={`est-robo robo-cor-${robo}`}
+        // Posição de reserva enquanto o desenho carrega: cada etiqueta no seu lugar, sem empilhar.
+        style={{ '--est-x-inicial': `${((indice + 0.5) / todos.length) * 100}%` } as CSSProperties}
       >
         <div className="est-robo-topo">
           <button
@@ -208,6 +219,7 @@ function EstudioConteudo() {
     );
   }
 
+  const disposicao = disposicaoEstudio(SEGURADORAS.length);
   const cartaoAberto = aberto ? cartaoDe(aberto) : undefined;
 
   return (
@@ -248,7 +260,9 @@ function EstudioConteudo() {
                 </p>
               ) : null}
               <div
-                className={`est-palco${sem3d ? '' : ' est-com-3d'}${cartaoAberto ? ' est-com-ficha' : ''}`}
+                className={`est-palco${sem3d ? '' : disposicao.sobreCena ? ' est-com-3d est-com-etiquetas' : ' est-com-3d est-com-cartoes'}${cartaoAberto ? ' est-com-ficha' : ''}`}
+                data-seguradoras={SEGURADORAS.length}
+                style={{ '--est-etiqueta': `${disposicao.largura * 100}%` } as CSSProperties}
               >
                 {sem3d ? null : (
                   <Cena
@@ -260,9 +274,9 @@ function EstudioConteudo() {
                   />
                 )}
                 <h2 className="est-grupo">Robôs por seguradora</h2>
-                <ul className="est-lista">{SEGURADORAS.map(itemDoRobo)}</ul>
+                <ul className="est-lista">{SEGURADORAS.map((r, i) => itemDoRobo(r, i, SEGURADORAS))}</ul>
                 <h2 className="est-grupo">Rotinas</h2>
-                <ul className="est-lista est-rotinas">{ROTINAS.map(itemDoRobo)}</ul>
+                <ul className="est-lista est-rotinas">{ROTINAS.map((r, i) => itemDoRobo(r, i, ROTINAS))}</ul>
               </div>
               <nav className="est-totais" aria-label="Total de pedidos por etapa">
                 {ETAPAS_PEDIDO.map((etapa) => (

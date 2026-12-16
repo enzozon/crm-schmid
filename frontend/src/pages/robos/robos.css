@@ -756,6 +756,15 @@
   --cor-robo: #0f8a7e;
 }
 
+/* Próximas seguradoras: cores prontas, distintas das atuais. */
+.robo-cor-zurich {
+  --cor-robo: #1b3a8c;
+}
+
+.robo-cor-youse {
+  --cor-robo: #7e3fd0;
+}
+
 .robo-marca::before {
   content: '';
   flex-shrink: 0;
@@ -1280,7 +1289,15 @@
 }
 
 @container (min-width: 1070px) {
-  .est-com-3d {
+  .est-com-cartoes .est-cena {
+    height: 380px;
+  }
+
+  .robos-tela .est-com-cartoes .est-lista {
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  }
+
+  .est-com-etiquetas {
     position: relative;
     height: clamp(590px, calc(100dvh - var(--topbar-h) - var(--statusbar-h) - 204px), 780px);
     border-radius: 16px;
@@ -1288,7 +1305,7 @@
     overflow: clip;
   }
 
-  .est-com-3d .est-cena {
+  .est-com-etiquetas .est-cena {
     position: absolute;
     inset: 0;
     height: auto;
@@ -1296,7 +1313,7 @@
     border-radius: 0;
   }
 
-  .est-com-3d .est-grupo {
+  .est-com-etiquetas .est-grupo {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -1305,35 +1322,52 @@
     clip-path: inset(50%);
   }
 
-  .est-com-3d .est-robo {
+  .est-com-etiquetas .est-robo {
     position: absolute;
-    left: 0;
-    top: 0;
-    width: 23%;
+    /* Sem o desenho pronto, cada etiqueta fica na sua fatia da largura (nunca empilhadas). */
+    left: var(--x, var(--est-x-inicial));
+    top: var(--y, 62%);
+    width: var(--est-etiqueta, 23%);
     padding: 8px 10px 10px;
-    transform: translate(var(--x, 12%), var(--y, 62%)) translateX(-50%);
+    transform: translateX(-50%);
     background: color-mix(in srgb, var(--bg-surface) 88%, transparent);
     box-shadow: var(--shadow-md);
   }
 
-  .est-com-3d .est-rotinas .est-robo {
-    width: 23%;
+  .est-com-etiquetas .est-rotinas .est-robo {
+    top: var(--y, 26%);
     gap: 0;
     padding: 2px 10px 8px;
-    transform: translate(var(--x, 12%), var(--y, 10%)) translate(-50%, -100%);
+    transform: translate(-50%, -100%);
     box-shadow: var(--shadow-sm);
   }
 
-  .est-com-3d .est-rotinas .est-robo-nome {
+  .est-com-etiquetas[data-seguradoras='5'] .est-lista:not(.est-rotinas) .est-robo-topo {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .est-com-etiquetas[data-seguradoras='5'] .est-etapas {
+    grid-template-columns: minmax(0, 1fr) repeat(3, max-content);
+  }
+
+  .est-com-etiquetas[data-seguradoras='5'] .est-etapas a {
+    font-size: 11px;
+    overflow-wrap: anywhere;
+    text-align: center;
+    white-space: normal;
+  }
+
+  .est-com-etiquetas .est-rotinas .est-robo-nome {
     font-size: 14px;
   }
 
   /* A ficha aberta traz tudo do robô; as etiquetas voltam ao fechar. */
-  .est-com-3d.est-com-ficha .est-robo {
+  .est-com-etiquetas.est-com-ficha .est-robo {
     visibility: hidden;
   }
 
-  .est-com-3d .est-agora {
+  .est-com-etiquetas .est-agora {
     display: -webkit-box;
     overflow: hidden;
     -webkit-box-orient: vertical;
