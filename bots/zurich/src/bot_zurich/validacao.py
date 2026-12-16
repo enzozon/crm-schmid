@@ -72,21 +72,25 @@ def validar(c: Cadastro, docs: list[Documento], hoje: date) -> list[Pendencia]:
             erro("campo_ausente", campo)
     if not c.aceite:
         erro("sem_aceite", "aceite")
+    # Campo vazio já saiu como campo_ausente: daqui em diante só o formato do que foi informado.
     for campo in FINANCEIROS:
+        if not c.dados.get(campo, "").strip():
+            continue
         try:
-            decimal(c.dados.get(campo, ""))
+            decimal(c.dados[campo])
         except (InvalidOperation, ValueError):
             erro("financeiro_invalido", campo)
-    if c.dados.get("utiliza_multicalculo") not in {"Sim", "Não"}:
-        erro("opcao_invalida", "utiliza_multicalculo")
-    if c.dados.get("dispensa_judicial") not in {"Sim", "Não"}:
-        erro("opcao_invalida", "dispensa_judicial")
+    for campo in ("utiliza_multicalculo", "dispensa_judicial"):
+        if c.dados.get(campo, "").strip() and c.dados[campo] not in {"Sim", "Não"}:
+            erro("opcao_invalida", campo)
     if c.dados.get("utiliza_multicalculo") == "Sim" and not c.dados.get("multicalculo"):
         erro("campo_ausente", "multicalculo")
+    if not c.ranking:
+        erro("campo_ausente", "ranking")
     try:
         percentuais = [decimal(r["percentual"]) for r in c.ranking]
-        if (
-            not c.ranking or sum(percentuais) != 100
+        if c.ranking and (
+            sum(percentuais) != 100
             or any(p <= 0 for p in percentuais)
             or any(not r["seguradora"].strip() for r in c.ranking)
             or len({texto(r["seguradora"]) for r in c.ranking}) != len(c.ranking)

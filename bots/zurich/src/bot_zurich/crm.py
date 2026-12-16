@@ -4,6 +4,7 @@ O chamador fornece snapshot já autenticado e hash de robo_dados_sha256.
 Não há endpoint de máquina fictício nem leitura arbitrária de caminhos.
 """
 from collections.abc import Callable
+from decimal import Decimal
 from hashlib import sha256
 from typing import Any
 from uuid import UUID
@@ -16,6 +17,26 @@ TIPOS: dict[str, TipoDocumento] = {
     "comprovante_bancario": "comprovante_bancario",
     "inscricao_municipal": "inscricao_municipal",
 }
+# A configuração vale para todas as corretoras do tenant: dela só sai o que é da assessoria.
+# Qualquer outra chave é ignorada; dado da corretora vem do pedido ou vira pendência.
+DADOS_ASSESSORIA = ("solicitante_nome", "solicitante_telefone", "produto")
+
+
+def dados_do_formulario(pedido: dict[str, Any]) -> dict[str, str]:
+    """Respostas do portal que não são texto no snapshot (número, sim/não e lista)."""
+    dados: dict[str, str] = {}
+    if pedido.get("producao_ano") is not None:
+        dados["producao_mercado"] = format(Decimal(str(pedido["producao_ano"])), "f")
+    # simples=false não diz qual é o regime (presumido ou real): fica como pendência.
+    if pedido.get("simples") is True:
+        dados["tributacao"] = "Simples Nacional"
+    respostas = [str(r).strip() for r in pedido.get("multicalculo") or [] if str(r).strip()]
+    nomes = [r for r in respostas if r.casefold() not in {"não", "nao"}]
+    if respostas:
+        dados["utiliza_multicalculo"] = "Sim" if nomes else "Não"
+    if nomes:
+        dados["multicalculo"] = ", ".join(nomes)
+    return dados
 
 
 def preparar(
@@ -39,6 +60,7 @@ def preparar(
     dados = {k: str(v) for k, v in pedido.items() if v is not None and isinstance(v, str)}
     bancario = snapshot.get("bancario") or {}
     dados.update({k: str(v) for k, v in bancario.items() if v is not None})
+    dados.update(dados_do_formulario(pedido))
     dados["celular"] = pedido.get("whatsapp") or pedido.get("celular") or ""
     socios = snapshot.get("socios", [])
     # O CRM marca o responsável por booleano; ele também pode ser sócio com SUSEP.
@@ -51,14 +73,14 @@ def preparar(
             valor = responsaveis[0].get(campo)
             if valor:
                 dados[f"responsavel_{campo}"] = str(valor)
-    for campo, valor in complemento.get("dados", {}).items():
-        if campo in dados and dados[campo] and dados[campo] != valor:
-            raise ValueError("complemento_divergente")
-        dados[campo] = valor
+    assessoria = complemento.get("dados") or {}
+    dados.update({k: str(assessoria[k]) for k in DADOS_ASSESSORIA if assessoria.get(k)})
     c = Cadastro(
         tenant_id=tenant_id, par_id=par_id, pedido_id=UUID(pedido["id"]), versao=versao,
-        cnpj=pedido["cnpj"], dados=dados, ranking=complemento["ranking"],
-        aceite=complemento.get("aceite", False),
+        cnpj=pedido["cnpj"], dados=dados,
+        # O pedido ainda não pergunta o ranking de seguradoras: sai como pendência na validação.
+        ranking=[],
+        aceite=True,  # a Ciência da Zurich no pedido, conferida acima
     )
     docs = []
     for meta in snapshot.get("documentos", []):

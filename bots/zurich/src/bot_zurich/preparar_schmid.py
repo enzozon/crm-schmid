@@ -51,7 +51,7 @@ def main() -> int:
             ultima_batida = float("-inf")
             while True:
                 if time.monotonic() - ultima_batida >= 60:
-                    batimento.bater(engine, "zurich", "ok", etapa="documental")
+                    batimento.bater(engine, "zurich", "ok")
                     ultima_batida = time.monotonic()
                 situacao = preparar_um(runtime, extrair, date.today())
                 if situacao is not None:
