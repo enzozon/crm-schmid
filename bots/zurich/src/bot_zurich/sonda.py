@@ -1,6 +1,7 @@
 """Canário somente de leitura da entrada pública Zurich; nunca envia CNPJ."""
 import argparse
 import json
+import re
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit
@@ -38,6 +39,8 @@ def sondar_entrada(page: Page, url: str = URL) -> dict[str, Any]:
             route.abort()
 
     page.context.route("**/*", proteger)
+    # WebSocket não passa por route(): fecha sem nunca ligar ao servidor.
+    page.context.route_web_socket(re.compile(""), lambda ws: ws.close())
     page.goto(url, wait_until="domcontentloaded", timeout=30_000)
     if urlsplit(page.url).hostname != destino.hostname:
         raise ValueError("redirecionamento_nao_permitido")

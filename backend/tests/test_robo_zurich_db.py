@@ -228,8 +228,17 @@ def test_canario_diario_roda_no_servico_em_dia_util_e_aparece_na_tela(
     def mudou() -> None:
         raise AssertionError("campo sumiu: texto que não pode ir para o banco")
 
+    def preparo() -> Any:
+        with owner_engine.connect() as conn:
+            return conn.execute(
+                text("SELECT situacao, motivo FROM robo_execucoes WHERE par_id=:p"),
+                {"p": par_zurich},
+            ).one()
+
     assert verificar_canario(owner_engine, lambda: None) is True
+    assert gestor.post(f"/cadastros/pares/{par_zurich}/robo").status_code == 201
     assert verificar_canario(owner_engine, mudou) is False
+    assert preparo() == ("pendente", None)  # o site fora do ar só avisa
     falha = _canarios(owner_engine)[-1]
     assert (falha.situacao, falha.etapa1_ok, falha.fixtures_ok) == ("falha", False, True)
     assert falha.erro_resumo == "entrada da Zurich não confere (AssertionError)"
@@ -238,6 +247,43 @@ def test_canario_diario_roda_no_servico_em_dia_util_e_aparece_na_tela(
     monkeypatch.setattr("bot_zurich.validacao.coincide", lambda *_: True)  # regra quebrada
     assert verificar_canario(owner_engine, lambda: None) is False
     assert _canarios(owner_engine)[-1].seletores_falhos == ["cadastro_divergente"]
+    assert preparo() == ("cancelada", "canario_falhou")
+
+
+def test_falha_de_regra_no_canario_bloqueia_o_preparo_e_o_teste_verde_libera(
+    par_zurich: uuid.UUID,
+    tenant: uuid.UUID,
+    equipe: dict[str, Pessoa],
+    owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    gestor = interno(equipe["gestor"])
+
+    def registrar(etapa1: bool, regras: bool) -> None:
+        situacao = "ok" if etapa1 and regras else "falha"
+        with owner_engine.begin() as conn:
+            conn.execute(
+                text("SELECT robo_registrar_canario(:t,'zurich',:s,:e,:r,NULL,NULL)"),
+                {"t": tenant, "s": situacao, "e": etapa1, "r": regras},
+            )
+
+    def disparar() -> None:
+        assert gestor.post(f"/cadastros/pares/{par_zurich}/robo").status_code == 201
+
+    registrar(True, False)
+    disparar()
+    assert _rodar_worker(monkeypatch, capsys) == ["bloqueado"]
+    assert gestor.get(f"/cadastros/pares/{par_zurich}/previa").json()["motivo"] == "canario_falhou"
+    guia = gestor.get("/robos/erros?robo=zurich").json()["itens"][0]
+    assert guia["titulo"] == "Teste diário das regras falhou"
+
+    disparar()  # o teste do dia roda antes da fila e passa
+    assert _rodar_worker(monkeypatch, capsys, dia_util=True) == ["revisao_manual"]
+
+    registrar(False, True)  # só o site caiu: o preparo não usa o site
+    disparar()
+    assert _rodar_worker(monkeypatch, capsys) == ["revisao_manual"]
 
 
 def test_preparo_longo_bate_o_ponto_a_cada_documento(
@@ -323,6 +369,34 @@ def test_worker_sem_complemento_registra_revisao_sem_chamar_ia(
         ).one()
     assert linha.situacao == "revisao_manual"
     assert linha.intencao_clique_em is None
+
+
+def test_anexo_sumido_ou_grande_demais_aparece_no_diagnostico(
+    par_zurich: uuid.UUID,
+    tenant: uuid.UUID,
+    equipe: dict[str, Pessoa],
+    owner_engine: Engine,
+) -> None:
+    caminhos = {t: documento(owner_engine, str(par_zurich), t, pdf()) for t in EVIDENCIAS}
+    caminhos["contrato_social"].unlink()
+    grande = pdf() + b"\n" * 5000
+    caminhos["comprovante_bancario"].write_bytes(grande)  # trocado depois do envio
+    gestor = interno(equipe["gestor"])
+    assert gestor.post(f"/cadastros/pares/{par_zurich}/robo").status_code == 201
+
+    def proibido(*args: Any) -> Any:
+        raise AssertionError("anexo sem integridade não pode chamar IA")
+
+    assert zurich.preparar_um(owner_engine, proibido) == "revisao_manual"
+    with owner_engine.connect() as conn:
+        pendencias = conn.execute(
+            text("SELECT diagnostico->'pendencias' FROM robo_execucoes WHERE par_id=:p"),
+            {"p": par_zurich},
+        ).scalar_one()
+    assert {p["campo"] for p in pendencias if p["codigo"] == "integridade"} == {
+        "contrato_social",
+        "comprovante_bancario",
+    }
 
 
 def test_banco_recusa_finalizar_zurich_mesmo_pelo_operador(

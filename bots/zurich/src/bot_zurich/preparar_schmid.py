@@ -69,14 +69,15 @@ def main() -> int:
                 if time.monotonic() - ultima_batida >= 60:
                     batimento.bater(engine, "zurich", "ok")
                     ultima_batida = time.monotonic()
+                # Antes da fila, como nos outros robôs: depois de uma correção, o teste verde
+                # libera o preparo que a falha anterior bloquearia.
+                if agenda.devido(time.monotonic()) and dia_util(date.today()):
+                    ok = canario.verificar_canario(engine, pagina)
+                    agenda.registrar(ok, time.monotonic(), date.today())
                 situacao = preparar_um(runtime, extrair, date.today())
                 if situacao is not None:
                     print(json.dumps({"situacao": situacao}), flush=True)
                     continue
-                # Com a fila vazia: canário vermelho cancela o que ainda está pendente.
-                if agenda.devido(time.monotonic()) and dia_util(date.today()):
-                    ok = canario.verificar_canario(engine, pagina)
-                    agenda.registrar(ok, time.monotonic(), date.today())
                 if args.uma_vez:
                     return 0
                 time.sleep(args.intervalo)

@@ -21,6 +21,7 @@ class Trabalho:
 
 class CRM(Protocol):
     def reivindicar(self) -> Trabalho | None: ...
+    def canario_falhou(self, trabalho: Trabalho) -> bool: ...
     def ler(self, trabalho: Trabalho) -> tuple[dict[str, Any], str]: ...
     def baixar(self, tenant: UUID, pedido: UUID, documento: UUID) -> bytes: ...
     def versao(self, trabalho: Trabalho) -> str: ...
@@ -68,6 +69,9 @@ def preparar_um(crm: CRM, extrair: Extrair, hoje: date) -> str | None:
     trabalho = crm.reivindicar()
     if trabalho is None:
         return None
+    if crm.canario_falhou(trabalho):
+        ok = crm.concluir(trabalho, "bloqueado", "canario_falhou", None, None, None, [])
+        return "bloqueado" if ok else "lease_perdida"
     previa = None
     hash_ = None
     config_versao = None
