@@ -808,7 +808,7 @@ def test_lease_perdida_no_preparo_nao_apaga_os_anexos(
     exe = execucao(owner_engine, "preparar")
     pasta = robo.pasta_anexos(exe["id"])
     pasta.mkdir(parents=True)
-    monkeypatch.setattr(excelsior, "concluir", lambda *_a: False)
+    monkeypatch.setattr(excelsior, "concluir", lambda *_a, **_kw: False)
     assert robo.preparar_um(owner_engine, foto, converter=converter) == "lease_perdida"
     assert pasta.exists()
 
