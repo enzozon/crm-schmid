@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError } from '../../api/client';
 import { editarComplemento, type EditarComplemento, type Pedido } from '../../pages/cadastros/api';
 import { IconAlert } from '../Icons';
@@ -68,11 +68,19 @@ export function PerguntasDialog({
   const [ocupado, setOcupado] = useState(false);
   const formId = useId();
   const prefixo = useId();
+  const focarCampoRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (ocupado || !focarCampoRef.current) return;
+    const alvo = focarCampoRef.current;
+    focarCampoRef.current = null;
+    document.getElementById(`${prefixo}-${alvo}`)?.focus();
+  }, [ocupado, erros, prefixo]);
 
   const marcar = (campos: string[]) => {
     setErros(Object.fromEntries(campos.map((c) => [c, mensagemDoCampo(c) ?? ''])));
     setErro(campos.length === 1 ? 'Confira o campo marcado.' : 'Confira os campos marcados.');
-    document.getElementById(`${prefixo}-${campos[0]}`)?.focus();
+    focarCampoRef.current = campos[0] ?? null;
   };
 
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {

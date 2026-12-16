@@ -83,13 +83,21 @@ describe('PerguntasDialog (spec 039)', () => {
     ]);
   });
 
-  it('a recusa do servidor aparece no campo do ranking', async () => {
-    mockApi(new Response(JSON.stringify({ detail: { campo: 'ranking_seguradoras' } }), { status: 422 }));
+  it('a recusa do servidor aparece no campo do ranking e foca depois de reabilitar', async () => {
+    let resolver!: (res: Response) => void;
+    vi.spyOn(globalThis, 'fetch').mockImplementationOnce(
+      () => new Promise((resolve) => { resolver = resolve; }),
+    );
     abrir({ ...PEDIDO, ranking_seguradoras: [{ seguradora: 'Seguradora A', percentual: 60 }] });
+    const campo = screen.getByLabelText('Tem ranking de seguradoras?');
     expect(screen.getByLabelText('Percentual 1 (%)')).toHaveValue('60');
     salvar();
-    const campo = screen.getByLabelText('Tem ranking de seguradoras?');
-    await waitFor(() => expect(campo).toHaveAttribute('aria-invalid', 'true'));
+    await waitFor(() => expect(campo).toBeDisabled());
+
+    resolver(new Response(JSON.stringify({ detail: { campo: 'ranking_seguradoras' } }), { status: 422 }));
+    await waitFor(() => expect(campo).toBeEnabled());
+    expect(campo).toHaveAttribute('aria-invalid', 'true');
     expect(campo).toHaveAccessibleDescription(/exatamente 100%/);
+    expect(campo).toHaveFocus();
   });
 });
