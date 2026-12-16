@@ -314,7 +314,9 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
                 etapas=Etapas.model_validate(etapas.get(seguradora, {})) if seguradora else None,
                 sete_dias=totais.get(robo, SeteDias()) if seguradora else None,
                 envio_real=(
-                    bool(config and config.envio_real_ativo and seguradora != "zurich")
+                    bool(
+                        config and config.envio_real_ativo and seguradora not in ("zurich", "youse")
+                    )
                     if seguradora
                     else None
                 ),

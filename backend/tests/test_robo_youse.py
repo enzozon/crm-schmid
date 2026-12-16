@@ -508,6 +508,7 @@ def test_cnpj_indisponivel_para_com_o_motivo(
     ("modo", "motivo"),
     [
         ({"termo": True}, "termo_na_tela"),
+        ({"policy": True}, "termo_na_tela"),
         ({"sem_cep": True}, "cep_invalido"),
         ({"cidade": "Outra Cidade"}, "endereco_divergente"),
     ],
@@ -592,7 +593,15 @@ def test_documento_que_falhou_so_anexa_de_novo(
     pasta = pasta_anexos(execucao(owner_engine, "preparar")["id"])
     for arquivo in pasta.iterdir():
         arquivo.unlink()
-    sql(owner_engine, "UPDATE robo_execucoes SET expira_em = now() WHERE etapa = 'preparar'")
+    with owner_engine.begin() as conn:
+        conn.execute(text("ALTER TABLE robo_execucoes DISABLE TRIGGER robo_previa_imutavel"))
+        conn.execute(
+            text(
+                "UPDATE robo_execucoes SET expira_em = now() - interval '1 minute'"
+                " WHERE etapa = 'preparar'"
+            )
+        )
+        conn.execute(text("ALTER TABLE robo_execucoes ENABLE TRIGGER robo_previa_imutavel"))
     falsa.falha_upload = ""
     falsa.operacoes.clear()
     disparar(equipe["gestor"], aprovado)
@@ -728,7 +737,11 @@ def test_queda_depois_de_criar_vira_faltam_documentos(
     assert execucao(owner_engine, "finalizar")["situacao"] == "faltam_documentos"
     assert status(owner_engine) == "pronto_para_envio"
     (item,) = interno(equipe["gestor"]).get("/robos/youse/fila").json()
-    assert (item["etapa"], item["motivo"]) == ("revisao", "faltam_documentos")
+    assert (item["etapa"], item["motivo"]) == (
+        "esperando",
+        "faltam_documentos",
+    )
+    assert item["situacao"] == "bloqueado"
 
 
 def test_envio_desligado_nao_anexa_nem_cria(

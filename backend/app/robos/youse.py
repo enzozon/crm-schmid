@@ -682,8 +682,8 @@ def ler_anexos(engine: Engine, tenant: uuid.UUID, pedido: Any) -> list[Anexo]:
                 raise base.Parada("revisao_manual", "documento_alterado") from None
             if len(dados) != linha.tamanho or hashlib.sha256(dados).digest() != bytes(linha.sha256):
                 raise base.Parada("revisao_manual", "documento_alterado")
-            extensao = EXTENSAO_DO_MIME.get(linha.mime, ".bin")
-            anexos.append(Anexo(chave, f"{tipo}_{n}{extensao}", linha.mime, dados))
+            extensao = EXTENSAO_DO_MIME.get(linha.mime, "bin")
+            anexos.append(Anexo(chave, f"{tipo}_{n}.{extensao}", linha.mime, dados))
     return anexos
 
 
@@ -1063,6 +1063,8 @@ def enviar_no_navegador(
         def enviar(
             valores: Valores | None, anexos: list[Anexo], corretora: str | None, passos: Passos
         ) -> str:
+            if app_env == "production":
+                raise base.Parada("bloqueado", "envio_real_desligado")
             with abrir_aba() as page:
                 page.set_viewport_size(VIEWPORT)  # type: ignore[arg-type]
                 page.set_default_timeout(base.TIMEOUT_MS)

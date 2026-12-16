@@ -10,9 +10,10 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
+from sqlalchemy.exc import DBAPIError
 
 from tests.test_cadastro_db import _alembic
-from tests.test_producao_db import Pessoa
+from tests.test_producao_db import Pessoa, entrar
 from tests.test_producao_db import equipe as equipe
 from tests.test_publico_documentos import interno
 from tests.test_publico_pedido import COMPLEMENTO, pedido
@@ -143,6 +144,19 @@ def test_servico_parado_recusa_o_preparo(
     assert (recusa.status_code, recusa.json()["detail"]) == (409, "robo_parado")
     servico_no_ar(owner_engine)
     assert cliente.post(f"/cadastros/pares/{par}/robo").status_code == 201
+
+
+def test_ativacao_bloqueada_na_api_e_no_banco(
+    equipe: dict[str, Pessoa],
+    app_engine: Engine,
+) -> None:
+    resposta = interno(equipe["gestor"]).put(
+        "/cadastros/config/youse/robo", json={"envio_real_ativo": True}
+    )
+    assert (resposta.status_code, resposta.json()["detail"]) == (409, "homologacao_youse_pendente")
+    with pytest.raises(DBAPIError, match="homologacao_youse_pendente"), app_engine.begin() as conn:
+        entrar(conn, equipe["gestor"])
+        conn.execute(text("SELECT * FROM robo_alterar_ativacao('youse', true)"))
 
 
 # --- migração ---

@@ -84,6 +84,7 @@ async function completo() {
     '<select name="bank.operation"><option value=""></option></select>' +
     endereco("commercialAddress", "commercalAddressState") + endereco("address", "addressState") +
     radio("hasRelationship", ["true", "false"]) + '<div id="relacao"></div>' +
+    (MODOS.policy ? '<label>Política<input type="checkbox" name="policy"></label>' : "") +
     (MODOS.termo ? '<label>Li e aceito<input type="checkbox" name="term"></label>' : "") +
     '<button type="submit">PRÓXIMO</button>';
   for (const [p, uf] of [["commercialAddress", "commercalAddressState"], ["address", "addressState"]]) {

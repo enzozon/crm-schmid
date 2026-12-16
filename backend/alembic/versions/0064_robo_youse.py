@@ -11,7 +11,7 @@
 - Sem o serviço batendo, o preparo da Youse é recusado (robo_parado), como na Zurich.
 
 As funções são alteradas por troca exata de trechos sobre a definição vigente: se a base mudou, a
-migração falha em vez de desfazer o trabalho de outra. envio_real_ativo não é tocado.
+migração falha em vez de desfazer o trabalho de outra. O envio real da Youse fica desligado.
 """
 
 import os
@@ -33,6 +33,18 @@ TABELAS_ROBO = (
 
 # (função, [(antes, depois)])
 TROCAS: list[tuple[str, list[tuple[str, str]]]] = [
+    (
+        "robo_alterar_ativacao(text,boolean)",
+        [
+            (
+                "    IF p_ativo IS NULL THEN",
+                """    IF p_seguradora = 'youse' AND p_ativo THEN
+        RAISE EXCEPTION 'homologacao_youse_pendente' USING ERRCODE = 'P0001';
+    END IF;
+    IF p_ativo IS NULL THEN""",
+            )
+        ],
+    ),
     (
         "seguradora_tem_robo(text)",
         [("'bradesco', 'zurich')", "'bradesco', 'zurich', 'youse')")],
@@ -184,7 +196,8 @@ INSERT INTO seguradora_config_0064
 SELECT tenant_id, versao, requisitos FROM seguradora_config WHERE seguradora = 'youse';
 -- nomes dos arquivos que a Youse confirmou: a nova tentativa pula estes
 ALTER TABLE robo_execucoes ADD COLUMN documentos_enviados text[];
-UPDATE seguradora_config SET versao = versao + 1, requisitos = jsonb_set(requisitos,
+UPDATE seguradora_config SET envio_real_ativo = false, versao = versao + 1,
+    requisitos = jsonb_set(requisitos,
     '{documentos}', '[{"tipo": "cartao_cnpj", "max": 1}, {"tipo": "comprovante_susep", "max": 1},
                       {"tipo": "contrato_social", "max": 2}]')
  WHERE seguradora = 'youse';

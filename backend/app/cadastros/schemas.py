@@ -541,7 +541,7 @@ class Reconciliar(BaseModel):
 
 
 class AtivacaoRecusada(BaseModel):
-    detail: Literal["homologacao_zurich_pendente"]
+    detail: Literal["homologacao_zurich_pendente", "homologacao_youse_pendente"]
 
 
 class AlterarRobo(BaseModel):
