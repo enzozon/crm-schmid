@@ -1377,7 +1377,7 @@ describe('Cadastros — robô MAPFRE (spec 025)', () => {
   it('mostra o e-mail, a ficha e os anexos da prévia e consulta o canário da MAPFRE', async () => {
     const spy = await abrirPedido({ papel: 'gestor', detalhe: prontoMapfre('gestor'), previa: () => json(PREVIA_MAPFRE) });
     const painel = await screen.findByLabelText('Robô MAPFRE');
-    const email = within(painel).getByLabelText('E-mail para a MAPFRE');
+    const email = await within(painel).findByLabelText('E-mail para a MAPFRE');
     expect(within(email).getByText('cadastro@exemplo.invalid')).toBeInTheDocument();
     expect(within(email).getByText(/Texto fictício do e-mail/)).toBeInTheDocument();
     const anexos = within(painel).getByRole('table', { name: 'Anexos do e-mail' });
