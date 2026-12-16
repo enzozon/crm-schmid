@@ -72,7 +72,7 @@ describe('Disparo (revisão)', () => {
     expect(within(card).getByText('Este robô está com o disparo pausado.')).toBeInTheDocument();
   });
 
-  it('com todos os prontos na fila, o motivo do botão diz isso; 2º clique de um duplo não fecha a janela', async () => {
+  it('com todos os prontos na fila, o motivo do botão diz isso; 2º clique de um duplo no fundo não fecha a janela', async () => {
     mudar('suhai', { etapas: { falta_dado: 0, pronto: 1, previa: 0, esperando: 0 } });
     api.filas.suhai = [pedido(1)];
     api.montar('gestor');
@@ -83,9 +83,9 @@ describe('Disparo (revisão)', () => {
     fireEvent.click(within(janela).getByRole('button', { name: 'Confirmar disparo (1)' }));
     const fechar = await within(janela).findByRole('button', { name: 'Fechar' });
     await waitFor(() => expect(fechar).toBeEnabled());
-    fireEvent.click(fechar, { detail: 2 });
+    fireEvent.click(janela, { detail: 2 });
     expect(screen.getByRole('dialog', { name: 'Disparar Suhai' })).toBeInTheDocument();
-    fireEvent.click(fechar, { detail: 1 });
+    fireEvent.click(janela, { detail: 1 });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(await within(card).findByText('Os pedidos prontos já estão na fila do robô.')).toBeInTheDocument();
   });

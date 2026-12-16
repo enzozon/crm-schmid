@@ -71,7 +71,8 @@ export function ModalDialog({
   }, [onClose]);
 
   const handleBackdropClick = (event: MouseEvent<HTMLDialogElement>) => {
-    if (event.target === dialogRef.current) {
+    // detail > 1: 2º clique de um duplo; a janela encolheu e ele caiu no fundo
+    if (event.target === dialogRef.current && event.detail < 2) {
       onClose();
     }
   };
