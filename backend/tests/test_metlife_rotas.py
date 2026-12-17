@@ -1,3 +1,5 @@
+from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -31,7 +33,7 @@ def test_acoes_externas_bloqueadas_sem_banco(papel: str, status: int, acao: str)
         assert r.json() == {"detail": "homologacao_metlife_pendente"}
 
 
-@pytest.mark.parametrize("sufixo", ["dados", f"acoes/{uuid4()}/arquivo"])
+@pytest.mark.parametrize("sufixo", ["dados", "acoes/00000000-0000-4000-8000-000000000001/arquivo"])
 def test_admin_nao_le_dados_nem_artefato(sufixo: str) -> None:
     app = FastAPI()
     app.include_router(router)
@@ -41,3 +43,41 @@ def test_admin_nao_le_dados_nem_artefato(sufixo: str) -> None:
     app.dependency_overrides[sessao_db] = lambda: object()
     with TestClient(app) as client:
         assert client.get(f"/cadastros/pares/{uuid4()}/metlife/{sufixo}").status_code == 403
+
+
+def test_download_recusa_artefato_de_fonte_antiga(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import hashlib
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from app.robos import metlife_rotas
+
+    par, job = uuid4(), uuid4()
+    dados = b"X-Unsent: 1\r\n\r\nFicticio"
+    (tmp_path / (str(job) + ".eml")).write_bytes(dados)
+
+    class DB:
+        def scalar(self, *args: Any, **kwargs: Any) -> str:
+            return "b" * 64
+
+        def execute(self, *args: Any, **kwargs: Any) -> Any:
+            return SimpleNamespace(
+                one_or_none=lambda: SimpleNamespace(
+                    fonte="a" * 64,
+                    resultado={
+                        "arquivo_tipo": "eml",
+                        "tamanho": len(dados),
+                        "arquivo_sha256": hashlib.sha256(dados).hexdigest(),
+                    },
+                )
+            )
+
+    monkeypatch.setattr(metlife_rotas, "pasta_par", lambda *args: tmp_path)
+    usuario = UsuarioAtual(uuid4(), uuid4(), "Ficticio", "ficticio@exemplo.invalid", "gestor")
+    AnyDB: Any = DB()
+    with pytest.raises(HTTPException) as erro:
+        metlife_rotas.arquivo(par, job, AnyDB, usuario)
+    assert (erro.value.status_code, erro.value.detail) == (409, "hash_divergente")

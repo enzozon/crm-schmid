@@ -130,16 +130,18 @@ def cancelar(par_id: UUID, acao_id: UUID, db: DbDep, _usuario: Gestor) -> Respon
 @router.get("/acoes/{acao_id}/arquivo")
 def arquivo(par_id: UUID, acao_id: UUID, db: DbDep, usuario: Gestor) -> Response:
     with erros():
-        db.execute(text("SELECT metlife_fonte(:p)"), {"p": par_id})
+        fonte_atual = db.scalar(text("SELECT metlife_fonte(:p)"), {"p": par_id})
         row = db.execute(
             text(
-                "SELECT resultado FROM metlife_acoes "
+                "SELECT resultado,fonte FROM metlife_acoes "
                 "WHERE id=:a AND par_id=:p AND situacao='concluida'"
             ),
             {"a": acao_id, "p": par_id},
         ).one_or_none()
         if row is None or not row.resultado:
             raise HTTPException(404, "Artefato indisponível")
+        if row.fonte != fonte_atual:
+            raise HTTPException(409, "hash_divergente")
         meta = row.resultado
         if meta.get("arquivo_tipo") not in {"eml", "pdf"}:
             raise HTTPException(404, "Artefato indisponível")

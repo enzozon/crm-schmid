@@ -19,7 +19,7 @@ Os anexos internos oferecem tipos MetLife, incluindo formulário assinado, ender
 
 A fila de ações locais permite validar documentos, confirmar ou revogar a conferência manual de todos os signatários e criar o rascunho de provisionamento com o e-mail da conta solicitante como remetente. O rascunho nunca é enviado. Assinatura e rascunho exigem formulário original confirmado e snapshot congelado; na instalação atual, um cadastro novo ainda não terá esse original porque a geração real está bloqueada. A interface registra a pendência.
 
-Downloads protegidos de rascunho/PDF são exclusivos do gestor, auditados, sem cache e com conferência de hash/tamanho. A interface nunca recebe caminho de armazenamento. Uma ação ativa por par; alterações do pedido/anexos ficam bloqueadas durante a ação. Cancelar só funciona enquanto pendente. Ações com lease perdida terminam em erro e exigem conferência, sem repetição automática. O worker mantém a linha travada durante o processamento e conclui com o mesmo token.
+Downloads protegidos de rascunho/PDF são exclusivos do gestor, auditados, sem cache e com conferência de hash/tamanho e da versão atual da fonte. Rascunhos antigos após edição precisam ser gerados novamente. A interface nunca recebe caminho de armazenamento. Uma ação ativa por par; alterações do pedido/anexos ficam bloqueadas durante a ação. Cancelar só funciona enquanto pendente. Ações com lease perdida terminam em erro e exigem conferência, sem repetição automática. O worker mantém a linha travada durante o processamento e conclui com o mesmo token.
 
 ## Limites da homologação
 

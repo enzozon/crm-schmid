@@ -30,7 +30,6 @@ import {
 } from './AnexarDocumentoDialog';
 import { ConferenciaIA } from './ConferenciaIA';
 import { MetlifeFluxo } from './MetlifeFluxo';
-import { RoboMetlife } from './RoboMetlife';
 import { RoboExcelsior, type SeguradoraRobo } from './RoboExcelsior';
 
 const ROBOS: ReadonlySet<string> = new Set(['excelsior', 'mapfre', 'suhai', 'bradesco', 'zurich']);
@@ -715,10 +714,6 @@ function ParCard({
       {podeEditar && par.seguradora === 'metlife' ? <>
         <MetlifeFluxo key={`${par.id}:${revisao}`} parId={par.id} documentos={documentos} gestor={gestor} onUnauthorized={onUnauthorized} />
       </> : null}
-
-      {podeEditar && par.seguradora === 'metlife' ? (
-        <RoboMetlife revisao={revisao} pedidoId={par.pedido_id} onUnauthorized={onUnauthorized} />
-      ) : null}
 
       {podeEditar && ROBOS.has(par.seguradora) ? (
         <RoboExcelsior

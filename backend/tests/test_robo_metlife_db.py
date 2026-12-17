@@ -218,6 +218,8 @@ def test_download_metlife_integridade_auditoria_e_tenant(
     from app.robos.metlife_executor import pasta_par
 
     par = criar_metlife(portal, tenant, owner_engine)
+    gestor = interno(equipe["gestor"])
+    fonte = gestor.get(f"/cadastros/pares/{par}/metlife/estado").json()["fonte"]
     job = uuid4()
     conteudo = b"X-Unsent: 1\r\n\r\nRascunho ficticio"
     meta = {
@@ -231,9 +233,16 @@ def test_download_metlife_integridade_auditoria_e_tenant(
             text(
                 "INSERT INTO metlife_acoes(id,tenant_id,par_id,usuario_id,acao,fonte,"
                 "parametros,situacao,resultado) VALUES(:id,:t,:p,:u,'rascunho_provisionamento',"
-                "repeat('0',64),'{}','concluida',CAST(:r AS jsonb))"
+                ":f,'{}','concluida',CAST(:r AS jsonb))"
             ),
-            {"id": job, "t": tenant, "p": par, "u": equipe["gestor"].id, "r": json.dumps(meta)},
+            {
+                "id": job,
+                "t": tenant,
+                "p": par,
+                "u": equipe["gestor"].id,
+                "r": json.dumps(meta),
+                "f": fonte,
+            },
         )
     caminho = pasta_par(tenant, par) / (str(job) + ".eml")
     caminho.write_bytes(conteudo)
@@ -257,6 +266,31 @@ def test_download_metlife_integridade_auditoria_e_tenant(
             )
             == 1
         )
+
+    # A fonte também é conferida, para não baixar rascunho antigo após alteração.
+    caminho.write_bytes(conteudo)
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE pedidos_cadastro SET susep='SUSEP-EDITADA' WHERE id="
+                "(SELECT pedido_id FROM pedido_seguradoras WHERE id=:p)"
+            ),
+            {"p": par},
+        )
+    assert gestor.get(rota).json() == {"detail": "hash_divergente"}
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE pedidos_cadastro SET documentos_expurgados_em=now() WHERE id="
+                "(SELECT pedido_id FROM pedido_seguradoras WHERE id=:p)"
+            ),
+            {"p": par},
+        )
+    assert gestor.get(rota).status_code == 404
+    from app.robos.metlife_retencao import expurgar
+
+    assert expurgar(owner_engine) == 1
+    assert not caminho.parent.exists()
 
 
 def test_worker_metlife_expirado_nao_repete_acao(
