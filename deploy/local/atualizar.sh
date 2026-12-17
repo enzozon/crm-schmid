@@ -26,6 +26,7 @@ prepara_release() {
   # Dependência Python local: precisa acompanhar backend inclusive com o serviço parado.
   # Commits anteriores à integração Zurich continuam válidos para rollback.
   git --git-dir="$REPO" cat-file -e "$sha:bots/zurich" 2>/dev/null && extras+=(bots/zurich)
+  git --git-dir="$REPO" cat-file -e "$sha:bots/metlife" 2>/dev/null && extras+=(bots/metlife)
   git --git-dir="$REPO" archive "$sha" backend frontend "${extras[@]}" | tar -x -C "$dir"
   (cd "$dir/backend" && uv sync --locked --no-dev --quiet)
   (cd "$dir/frontend" && pnpm install --frozen-lockfile --silent && VITE_API_URL=/api pnpm build)

@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "resultado": "nao_executado",
+  "codigo_commit": null,
+  "crm_base_commit": "010082a7ee78eef01dd4a8a282a3080d77971dde",
+  "ambiente": "local",
+  "caso_referencia_privada": null,
+  "perfil_versao": null,
+  "responsavel_id": null,
+  "hashes": {
+    "snapshot": null,
+    "lote": null,
+    "pdf_original": null,
+    "pdf_assinado": null,
+    "recibo": null
+  },
+  "evidencias": {
+    "runtime": null,
+    "suite": null,
+    "ensaio_local": null,
+    "ci": null,
+    "portal_real": null
+  },
+  "validacoes": {
+    "campos_metlife": "pendente",
+    "identidade": "pendente",
+    "requisitos_documentais": "pendente",
+    "assinaturas": "pendente",
+    "recibo_upload": "pendente",
+    "acompanhamento": "pendente",
+    "retomada": "pendente",
+    "integracao_crm": "nao_executada"
+  }
+}
