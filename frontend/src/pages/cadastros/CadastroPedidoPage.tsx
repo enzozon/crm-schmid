@@ -29,6 +29,7 @@ import {
   formatarTamanhoDocumento,
 } from './AnexarDocumentoDialog';
 import { ConferenciaIA } from './ConferenciaIA';
+import { RoboMetlife } from './RoboMetlife';
 import { RoboExcelsior, type SeguradoraRobo } from './RoboExcelsior';
 
 const ROBOS: ReadonlySet<string> = new Set(['excelsior', 'mapfre', 'suhai', 'bradesco', 'zurich']);
@@ -277,6 +278,7 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
             <ParCard
               key={par.id}
               par={par}
+              revisao={reloadKey}
               podeEditar={podeEditar}
               onUnauthorized={handleUnauthorized}
               onStatus={() => setDialogo({ tipo: 'status', parId: par.id })}
@@ -638,6 +640,7 @@ function DocumentosPedido({
 
 function ParCard({
   par,
+  revisao,
   podeEditar,
   onUnauthorized,
   onStatus,
@@ -645,6 +648,7 @@ function ParCard({
   onRecarregar,
 }: {
   par: ParDetalhado;
+  revisao: number;
   podeEditar: boolean;
   onUnauthorized: () => void;
   onStatus: () => void;
@@ -699,6 +703,10 @@ function ParCard({
           Sondagem no Bradesco: <span className="badge badge-neutral">{SONDAGEM[par.sondagem_resultado]}</span>
           {par.sondagem_em ? ` em ${formatarDataHora(par.sondagem_em)}` : ''}
         </p>
+      ) : null}
+
+      {podeEditar && par.seguradora === 'metlife' ? (
+        <RoboMetlife revisao={revisao} pedidoId={par.pedido_id} onUnauthorized={onUnauthorized} />
       ) : null}
 
       {podeEditar && ROBOS.has(par.seguradora) ? (

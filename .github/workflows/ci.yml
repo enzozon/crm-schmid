@@ -38,7 +38,7 @@ jobs:
             tudo=true
           fi
           # pastas fora da parte que os testes dela leem (backend: Caddyfile/backup em deploy/, swaggers do 008)
-          caminhos() { case "$1" in backend) echo "backend/ bots/zurich/ deploy/ docs/specs/008-apis-bradesco/";; *) echo "$1/";; esac; }
+          caminhos() { case "$1" in backend) echo "backend/ bots/zurich/ bots/metlife/ deploy/ docs/specs/008-apis-bradesco/";; *) echo "$1/";; esac; }
           for parte in backend frontend portal; do
             arq=$([ "$parte" = backend ] && echo pyproject.toml || echo package.json)
             if [ ! -f "$parte/$arq" ]; then r=false
@@ -110,6 +110,16 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy .
+      - name: MetLife — pacote e portais simulados, sem homologação real
+        run: |
+          uv sync --project ../bots/metlife --locked
+          uv run --project ../bots/metlife playwright install --with-deps chromium
+          uv run --project ../bots/metlife ruff check ../bots/metlife
+          uv run --project ../bots/metlife ruff format --check ../bots/metlife
+          cd ../bots/metlife
+          uv run pytest -q
+          uv build --wheel
+
       - name: migração 0005 recusa cluster sem o papel crm_auth (spec 009)
         if: hashFiles('backend/alembic.ini') != ''
         run: |

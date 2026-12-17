@@ -25,6 +25,7 @@ from app.publico import documentos as docs
 from app.publico.config import get_publico_settings
 from app.publico.documentos import EXTENSAO_DO_MIME, caminho_da_chave
 from app.publico.pedido import Bancario, campo_complemento, novo_token
+from app.robos.metlife import ConferenciaMetlife, conferir
 from app.robos.previa import fixos_bradesco_validos, previa_para
 
 _interno = exige_papel("gestor", "administrativo", "comercial")
@@ -782,3 +783,25 @@ def _link_do_portal(db: DbDep, id: UUID, consulta: str, pagina: str) -> s.LinkCo
         expira = db.execute(text(consulta), {"id": id, "h": token_hash}).scalar_one()
         db.commit()  # antes de devolver o link
     return s.LinkContinuar(link=f"{origem}/cadastro/{pagina}#{token}", expira_em=expira)
+
+
+@router.get(
+    "/pedidos/{id}/metlife/conferencia", response_model=ConferenciaMetlife, responses={404: {}}
+)
+def conferencia_metlife(
+    id: UUID, db: DbDep, usuario: Annotated[UsuarioAtual, Depends(_edita_par)]
+) -> JSONResponse:
+    """Leitura sob a sessão/RLS existente; não abre navegador nem altera o pedido."""
+
+    pedido = q.detalhe(db, id, pode_ver_aceite=True)
+
+    if pedido is None:
+        raise indisponivel()
+
+    try:
+        resultado = conferir(pedido, usuario.tenant_id)
+
+    except ValueError:
+        raise indisponivel() from None
+
+    return JSONResponse(resultado.model_dump(mode="json"), headers={"Cache-Control": "no-store"})

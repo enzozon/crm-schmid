@@ -36,3 +36,8 @@ O gestor envia `motivo` com 3 a 200 caracteres para pausar ou nulo para retomar.
 ### POST /cadastros/pedidos/{id}/link
 
 Gestor e administrativo podem renovar o link de completar se houver par aberto. A resposta 201 traz `link` e `expira_em`. O link anterior perde a validade. O novo vale sete dias.
+
+
+## Conferência MetLife (spec 040)
+
+`GET /cadastros/pedidos/{id}/metlife/conferencia` exige gestor ou administrativo. Reutiliza a leitura do pedido na sessão atual e RLS. Retorna `homologacao: pendente`, `envio_real_habilitado: false`, `versao_fonte`, `campos_mapeados` (nomes), `pendencias` (campo/código) e `bloqueios`. Sem corpo de entrada e sem valores pessoais; resposta `Cache-Control: no-store`. 401 sem sessão, 403 sem papel, 404 para pedido invisível ou sem par MetLife. Não altera status, não cria prévia aprovada e não chama a seguradora. Worker, fila e etapas operacionais serão conectados em tarefa posterior, antes da homologação.

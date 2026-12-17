@@ -2084,6 +2084,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cadastros/pedidos/{id}/metlife/conferencia": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Conferencia Metlife
+         * @description Leitura sob a sessão/RLS existente; não abre navegador nem altera o pedido.
+         */
+        get: operations["conferencia_metlife_cadastros_pedidos__id__metlife_conferencia_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/metas/configuracao": {
         parameters: {
             query?: never;
@@ -3787,6 +3807,29 @@ export interface components {
             socios_susep: number[];
             /** Perguntas */
             perguntas: string[];
+        };
+        /** ConferenciaMetlife */
+        ConferenciaMetlife: {
+            /**
+             * Homologacao
+             * @default pendente
+             * @constant
+             */
+            homologacao: "pendente";
+            /**
+             * Envio Real Habilitado
+             * @default false
+             * @constant
+             */
+            envio_real_habilitado: false;
+            /** Versao Fonte */
+            versao_fonte: string;
+            /** Campos Mapeados */
+            campos_mapeados: string[];
+            /** Pendencias */
+            pendencias: components["schemas"]["Pendencia"][];
+            /** Bloqueios */
+            bloqueios: string[];
         };
         /** Config */
         Config: {
@@ -6920,6 +6963,13 @@ export interface components {
             membro_id: string;
             /** Competencia */
             competencia: string;
+        };
+        /** Pendencia */
+        Pendencia: {
+            /** Campo */
+            campo: string;
+            /** Codigo */
+            codigo: string;
         };
         /** PendenciaDocumento */
         PendenciaDocumento: {
@@ -14862,6 +14912,58 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    conferencia_metlife_cadastros_pedidos__id__metlife_conferencia_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConferenciaMetlife"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

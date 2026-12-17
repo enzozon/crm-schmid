@@ -4,6 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "bot-zurich==0.1.0",
+    "metlife-bot==0.1.0",
     "alembic>=1.20.1",
     "anthropic>=2.18.0",
     "argon2-cffi>=25.1.0",
@@ -26,6 +27,7 @@ dependencies = [
 ]
 
 [tool.uv.sources]
+metlife-bot = { path = "../bots/metlife", editable = true }
 bot-zurich = { path = "../bots/zurich", editable = true }
 
 [dependency-groups]
@@ -59,3 +61,7 @@ timeout_method = "signal"
 markers = [
     "navegador: usa Chromium (Playwright); sem navegador pula com aviso no CI (spec 017i)",
 ]
+
+[[tool.mypy.overrides]]
+module = ["metlife_bot.*"]
+ignore_missing_imports = true
