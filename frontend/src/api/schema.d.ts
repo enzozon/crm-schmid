@@ -1271,6 +1271,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cadastros/pares/{par_id}/metlife/estado": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Estado */
+        get: operations["estado_cadastros_pares__par_id__metlife_estado_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cadastros/pares/{par_id}/metlife/dados": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ler Dados */
+        get: operations["ler_dados_cadastros_pares__par_id__metlife_dados_get"];
+        /** Salvar Dados */
+        put: operations["salvar_dados_cadastros_pares__par_id__metlife_dados_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cadastros/pares/{par_id}/metlife/acoes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pedir Acao */
+        post: operations["pedir_acao_cadastros_pares__par_id__metlife_acoes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cadastros/pares/{par_id}/metlife/acoes/{acao_id}/cancelar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancelar */
+        post: operations["cancelar_cadastros_pares__par_id__metlife_acoes__acao_id__cancelar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cadastros/pares/{par_id}/metlife/acoes/{acao_id}/arquivo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Arquivo */
+        get: operations["arquivo_cadastros_pares__par_id__metlife_acoes__acao_id__arquivo_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/portal/termo": {
         parameters: {
             query?: never;
@@ -3123,9 +3209,9 @@ export interface components {
         AtivacaoRecusada: {
             /**
              * Detail
-             * @constant
+             * @enum {string}
              */
-            detail: "homologacao_zurich_pendente";
+            detail: "homologacao_zurich_pendente" | "homologacao_metlife_pendente";
         };
         /** Atividade */
         Atividade: {
@@ -3378,7 +3464,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "metlife";
             /**
              * Estado
              * @enum {string}
@@ -3722,6 +3808,17 @@ export interface components {
              * Format: date
              */
             competencia: string;
+        };
+        /** Complemento */
+        Complemento: {
+            /** Dados Pj */
+            dados_pj?: {
+                [key: string]: string | boolean;
+            };
+            /** Controladores */
+            controladores?: components["schemas"]["Controlador"][];
+            /** Optou Contribuicao Sindical */
+            optou_contribuicao_sindical?: boolean | null;
         };
         /** CompletarDados */
         CompletarDados: {
@@ -4140,6 +4237,25 @@ export interface components {
             telefone: string | null;
             /** Whatsapp */
             whatsapp: string | null;
+        };
+        /** Controlador */
+        Controlador: {
+            /** Nome */
+            nome: string;
+            /** Cpf */
+            cpf: string;
+            /**
+             * Qualificacao
+             * @enum {string}
+             */
+            qualificacao: "Controlador" | "Administrador" | "Procurador";
+            /** Pep */
+            pep?: boolean | null;
+            /**
+             * Esclarecimento
+             * @default
+             */
+            esclarecimento: string;
         };
         /** ConviteCorretorIn */
         ConviteCorretorIn: {
@@ -4689,7 +4805,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "metlife";
             /**
              * Tipo
              * @enum {string}
@@ -4961,7 +5077,7 @@ export interface components {
              * Detail
              * @enum {string}
              */
-            detail: "hash_divergente" | "previa_expirada" | "envio_real_desligado" | "canario_falhou" | "sem_aceite_seguradora" | "execucao_em_andamento" | "transicao_invalida" | "robo_pausado" | "homologacao_zurich_pendente";
+            detail: "hash_divergente" | "previa_expirada" | "envio_real_desligado" | "canario_falhou" | "sem_aceite_seguradora" | "execucao_em_andamento" | "transicao_invalida" | "robo_pausado" | "homologacao_zurich_pendente" | "homologacao_metlife_pendente";
         };
         /**
          * EnvioRobo
@@ -5059,7 +5175,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "metlife";
             /**
              * Tipo
              * @enum {string}
@@ -6434,7 +6550,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "metlife";
             /**
              * Tipo
              * @enum {string}
@@ -6846,6 +6962,34 @@ export interface components {
             documentos: components["schemas"]["Documento"][] | null;
             /** Socios */
             socios?: components["schemas"]["SocioResumo"][] | null;
+        };
+        /** PedidoAcao */
+        PedidoAcao: {
+            /**
+             * Acao
+             * @enum {string}
+             */
+            acao: "validar_documentos" | "confirmar_assinaturas" | "revogar_assinatura" | "rascunho_provisionamento" | "gerar" | "enviar_documentos" | "acompanhar";
+            /** Versao Fonte */
+            versao_fonte: string;
+            /** Documentos */
+            documentos?: {
+                [key: string]: "formulario_assinado" | "comprovante_endereco" | "comprovante_bancario" | "contrato_social" | "ultima_alteracao" | "declaracao_sindical" | "declaracao_sindicato" | "comprovante_sindical";
+            };
+            /** Signatarios */
+            signatarios?: number[];
+            /**
+             * Confirmar Conferencia
+             * @default false
+             */
+            confirmar_conferencia: boolean;
+            /** Registro Assinatura */
+            registro_assinatura?: string | null;
+            /**
+             * Titularidade Bancaria Conferida
+             * @default false
+             */
+            titularidade_bancaria_conferida: boolean;
         };
         /**
          * PedidoCriado
@@ -7582,7 +7726,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "metlife";
             /**
              * Iniciada Em
              * Format: date-time
@@ -7611,6 +7755,12 @@ export interface components {
             };
             /** Prints */
             prints: number;
+        };
+        /** SalvarComplemento */
+        SalvarComplemento: {
+            /** Versao */
+            versao: number;
+            dados: components["schemas"]["Complemento"];
         };
         /** SalvarConfig */
         SalvarConfig: {
@@ -11939,7 +12089,7 @@ export interface operations {
     erros_robos_erros_get: {
         parameters: {
             query?: {
-                robo?: ("excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich") | null;
+                robo?: ("excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "metlife") | null;
                 tipo?: ("tecnico" | "dado" | "bloqueio") | null;
                 todos?: boolean;
                 dias?: number;
@@ -12431,6 +12581,208 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    estado_cadastros_pares__par_id__metlife_estado_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                par_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ler_dados_cadastros_pares__par_id__metlife_dados_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                par_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    salvar_dados_cadastros_pares__par_id__metlife_dados_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                par_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SalvarComplemento"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: number;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pedir_acao_cadastros_pares__par_id__metlife_acoes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                par_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PedidoAcao"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancelar_cadastros_pares__par_id__metlife_acoes__acao_id__cancelar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                par_id: string;
+                acao_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    arquivo_cadastros_pares__par_id__metlife_acoes__acao_id__arquivo_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                par_id: string;
+                acao_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
             };
             /** @description Validation Error */
             422: {

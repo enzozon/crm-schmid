@@ -16,7 +16,7 @@ Trazer o bot Python já testado para o monorepo e conectar a conferência dos da
 5. Não cadastrar, gerar PDF no site, enviar documentos ou e-mail, nem consultar o portal nesta etapa.
 
 ## Modelo de dados
-Nenhuma tabela ou migração nova. Leitura de pedidos, pares, aceite e metadados pela consulta existente, com crm_app e RLS. Sem banco operacional SQLite compartilhado no servidor web.
+Continuação autorizada: migração 0064 registra MetLife na fila comum e cria complementos privados e fila das ações locais com RLS, lease e auditoria. Leitura de pedidos, pares, aceite e metadados pela consulta existente, com crm_app e RLS. Sem banco operacional SQLite compartilhado no servidor web.
 
 ## Contrato da API
 GET /cadastros/pedidos/{id}/metlife/conferencia: gestor/administrativo. Resposta estrutural com campos mapeados, pendências, versão da fonte e bloqueio de homologação. 401 sem sessão; 403 sem papel; 404 para pedido invisível ou sem par MetLife. Cache-Control: no-store. Sem valores pessoais na resposta.
@@ -40,9 +40,21 @@ Pedidos do portal já recebidos pelo CRM. Origem do código Python registrada em
 - main intacta; PR aberta para revisão e homologação futura.
 
 ## Fora do escopo
-Worker/fila MetLife, persistência de complementos exclusivos, controles de assinatura na UI, finalização e upload pelo CRM, homologação no site e implantação. O núcleo importado contém essas operações para posterior ligação ao runtime; esta PR não representa automação operacional completa no CRM.
+Homologação no site, liberação de ações externas e implantação. A continuação conecta fila/worker e ações locais; gerar formulário/PDF, enviar documentos e consultar a MetLife permanecem bloqueados em banco, API e worker até futura alteração homologada.
 
 ## Execução e verificação
 1. Importar pacote, testes e docs, registrar origem; instalar dependência e incluir no deploy.
 2. Testar e implementar conferência autenticada e seção na tela.
 3. Executar lint/typecheck/testes locais disponíveis, CI completo (inclui migrações e RLS) e revisão independente; publicar commits e PR sem merge.
+
+## Continuação aprovada — fila e ações
+
+- Worker Python opcional `app.robos.metlife_worker`, sem habilitação automática. Reutiliza reivindicação, lease, conclusão, batimento e histórico da fila comum para preparar; zero navegador no preparo.
+- Complementos exclusivos editáveis pelo gestor com versão otimista; CPF e PEP não são inferidos. Administrativo confere e solicita preparo/validação, sem ler complementos pessoais nem baixar artefatos.
+- Ações locais por par: validar documentos, confirmar/revogar conferência das assinaturas, criar rascunho. Atores vêm da sessão; UUIDs dos anexos são resolvidos exclusivamente no pedido/tenant; integridade, MIME, tamanho e PDF conferidos pelo núcleo Python.
+- Fila de ações possui uma operação ativa por par, lease e token do worker. Job vencido não é repetido silenciosamente: termina em erro para conferência. Cancelamento só antes do início. Resultados são estruturais, sem dados pessoais.
+- Diário SQLite somente no worker, isolado por tenant/par, em pasta privada do CRM. Snapshot original congelado, hash e identidade conferidos antes das etapas posteriores. Nenhuma rota web acessa SQLite ou aceita caminhos/URLs/snapshot do navegador.
+- Rascunho e PDF baixados só pelo gestor sob sessão/RLS, com no-store, hash e tamanho; nome e caminho gerados no servidor. Sem SMTP. Um formulário original confirmado é pré-requisito para assinatura e rascunho; antes de homologar, a UI informa a pendência.
+- Envio real e consulta ao portal indisponíveis inclusive se alguém alterar flags de configuração: gatilhos recusam finalização, ativação e ações externas. O executor oferece conexões ao núcleo para testes injetados sem portal real; o worker instalado não recebe adaptadores externos.
+- Tipos documentais MetLife oferecidos no anexo interno para os pares MetLife; não alterar automaticamente requisitos do site público.
+- Downgrade sem dados é testado; com complementos, ações, execuções ou telemetria MetLife, recusa para preservar evidências. Retenção dos complementos acompanha expurgo do pedido; artefatos privados precisam de expurgo operacional documentado.

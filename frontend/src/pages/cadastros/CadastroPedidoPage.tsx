@@ -29,6 +29,7 @@ import {
   formatarTamanhoDocumento,
 } from './AnexarDocumentoDialog';
 import { ConferenciaIA } from './ConferenciaIA';
+import { MetlifeFluxo } from './MetlifeFluxo';
 import { RoboMetlife } from './RoboMetlife';
 import { RoboExcelsior, type SeguradoraRobo } from './RoboExcelsior';
 
@@ -278,6 +279,8 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
             <ParCard
               key={par.id}
               par={par}
+              documentos={pedido.documentos ?? []}
+              gestor={user?.papel === 'gestor'}
               revisao={reloadKey}
               podeEditar={podeEditar}
               onUnauthorized={handleUnauthorized}
@@ -640,6 +643,8 @@ function DocumentosPedido({
 
 function ParCard({
   par,
+  documentos,
+  gestor,
   revisao,
   podeEditar,
   onUnauthorized,
@@ -648,6 +653,8 @@ function ParCard({
   onRecarregar,
 }: {
   par: ParDetalhado;
+  documentos: Documento[];
+  gestor: boolean;
   revisao: number;
   podeEditar: boolean;
   onUnauthorized: () => void;
@@ -704,6 +711,10 @@ function ParCard({
           {par.sondagem_em ? ` em ${formatarDataHora(par.sondagem_em)}` : ''}
         </p>
       ) : null}
+
+      {podeEditar && par.seguradora === 'metlife' ? <>
+        <MetlifeFluxo key={`${par.id}:${revisao}`} parId={par.id} documentos={documentos} gestor={gestor} onUnauthorized={onUnauthorized} />
+      </> : null}
 
       {podeEditar && par.seguradora === 'metlife' ? (
         <RoboMetlife revisao={revisao} pedidoId={par.pedido_id} onUnauthorized={onUnauthorized} />

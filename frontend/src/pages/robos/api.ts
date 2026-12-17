@@ -9,7 +9,8 @@ export type NomeRobo =
   | 'mapfre'
   | 'suhai'
   | 'bradesco_cadastro'
-  | 'zurich';
+  | 'zurich'
+  | 'metlife';
 
 export type EstadoRobo = 'no_ar' | 'parado' | 'sem_dados' | 'com_erro';
 export type ResultadoRodada = 'ok' | 'parcial' | 'erro';
@@ -180,7 +181,7 @@ export interface Rodada {
 export const REFETCH_ROBOS_MS = 30_000;
 export const REFETCH_DISPARO_MS = 5_000;
 
-export const SEGURADORAS: readonly NomeRobo[] = ['excelsior', 'suhai', 'bradesco_cadastro', 'mapfre', 'zurich'];
+export const SEGURADORAS: readonly NomeRobo[] = ['excelsior', 'suhai', 'bradesco_cadastro', 'mapfre', 'zurich', 'metlife'];
 export const ROTINAS: readonly NomeRobo[] = ['bradesco', 'canario', 'backup'];
 export const ROBOS: readonly NomeRobo[] = [...SEGURADORAS, ...ROTINAS];
 

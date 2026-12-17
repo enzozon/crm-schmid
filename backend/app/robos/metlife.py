@@ -11,6 +11,7 @@ from metlife_bot.validacao import validar
 from pydantic import BaseModel
 
 from app.cadastros.schemas import Pedido
+from app.robos.metlife_fluxo import Complemento
 
 # Campos obrigatórios observados no formulário PJ. Valores e semântica serão homologados.
 REQUISITOS = (
@@ -55,14 +56,20 @@ class ConferenciaMetlife(BaseModel):
     bloqueios: list[str]
 
 
-def conferir(pedido: Pedido, tenant_id: UUID) -> ConferenciaMetlife:
+def montar_snapshot(
+    pedido: Pedido, tenant_id: UUID, complemento: Complemento | None = None
+) -> SnapshotMetlife:
     pares = [p for p in pedido.pares if p.seguradora == "metlife"]
     if len(pares) != 1:
         raise ValueError("par_metlife_ausente")
     par = pares[0]
+    complemento = complemento or Complemento()
     # Uma impressão da fonte, nunca o hash de prévia aprovada do bot.
     bruto = json.dumps(
-        pedido.model_dump(mode="json"), sort_keys=True, ensure_ascii=False, separators=(",", ":")
+        {"pedido": pedido.model_dump(mode="json"), "metlife": complemento.model_dump(mode="json")},
+        sort_keys=True,
+        ensure_ascii=False,
+        separators=(",", ":"),
     )
     versao = hashlib.sha256(bruto.encode()).hexdigest()
     aceite = pedido.aceite is not None and "metlife" in pedido.aceite.seguradoras_ciencia
@@ -73,14 +80,27 @@ def conferir(pedido: Pedido, tenant_id: UUID) -> ConferenciaMetlife:
         par_id=par.id,
         versao=versao,
         aceite_metlife=aceite,
-        dados_pj=mapear_campos_comuns(pedido.model_dump()),
-        controladores=[],  # O resumo dos sócios não informa qualificação/PEP/CPF.
+        dados_pj={**complemento.dados_pj, **mapear_campos_comuns(pedido.model_dump())},
+        controladores=complemento.controladores,
         documentos=[
             Documento(id=str(d.id), sha256=d.sha256, situacao=d.situacao)
             for d in pedido.documentos or []
         ],
-        config={"requisitos": list(REQUISITOS), "homologacao_metlife": False},
+        config={
+            "requisitos": list(REQUISITOS),
+            "homologacao_metlife": False,
+            "optou_contribuicao_sindical": complemento.optou_contribuicao_sindical,
+        },
     )
+    return snapshot
+
+
+def conferir(
+    pedido: Pedido, tenant_id: UUID, complemento: Complemento | None = None
+) -> ConferenciaMetlife:
+    snapshot = montar_snapshot(pedido, tenant_id, complemento)
+    par = next(p for p in pedido.pares if p.seguradora == "metlife")
+    aceite = snapshot.aceite_metlife
     bloqueios = ["homologacao_pendente", "documentacao_e_assinaturas_pendentes"]
     for situacao in ("quarentena", "recusado"):
         if any(d.situacao == situacao for d in pedido.documentos or []):
@@ -92,7 +112,7 @@ def conferir(pedido: Pedido, tenant_id: UUID) -> ConferenciaMetlife:
     if par.status not in {"em_analise", "pronto_para_envio", "documentacao_incompleta"}:
         bloqueios.append("status_crm_invalido")
     return ConferenciaMetlife(
-        versao_fonte=versao,
+        versao_fonte=snapshot.versao,
         campos_mapeados=sorted(snapshot.dados_pj),
         pendencias=validar(snapshot),
         bloqueios=bloqueios,
