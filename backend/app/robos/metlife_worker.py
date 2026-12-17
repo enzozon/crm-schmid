@@ -87,7 +87,7 @@ def preparar_um(engine: Engine) -> str | None:
                 if b not in {"homologacao_pendente", "documentacao_e_assinaturas_pendentes"}
             ]
             if relatorio.pendencias or bloqueios:
-                situacao, motivo = "revisao_manual", "metlife.dados_pendentes"
+                situacao, motivo = "revisao_manual", "dados_pendentes"
                 diagnostico = {
                     "causa": "dado_invalido",
                     "explicacao_pt": "Complete os dados MetLife.",
@@ -109,7 +109,7 @@ def preparar_um(engine: Engine) -> str | None:
             if atual != fonte:
                 situacao, motivo, previa = "bloqueado", "hash_divergente", None
     except (ValueError, TypeError):
-        situacao, motivo = "bloqueado", "metlife.contexto_invalido"
+        situacao, motivo = "bloqueado", "contexto_invalido"
     if diagnostico is not None:
         with engine.begin() as conn:
             conn.execute(

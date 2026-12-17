@@ -168,7 +168,10 @@ def test_acoes_locais_cancelamento_expiracao_e_bloqueio_portal(
             "detail": "homologacao_metlife_pendente"
         }
     cancelar = gestor.post(rota + "/acoes", json=payload).json()["id"]
-    assert gestor.post(rota + f"/acoes/{cancelar}/cancelar").status_code == 204
+    from app.robos.metlife_rotas import router as metlife_router
+
+    cancelar_local = metlife_router.url_path_for("cancelar", par_id=str(par), acao_id=cancelar)
+    assert gestor.post(str(cancelar_local)).status_code == 204
     assert processar_acao(owner_engine) is None
     with owner_engine.begin() as conn:
         with pytest.raises(DBAPIError, match="homologacao_metlife_pendente"), conn.begin_nested():

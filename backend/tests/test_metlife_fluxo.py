@@ -203,3 +203,11 @@ def test_downgrade_remove_o_termo_metlife_sem_deixar_veto_para_upgrade() -> None
     assert "zurich" in anterior and "backup" in anterior
     with pytest.raises(RuntimeError):
         modulo.retirar_metlife("robo <> 'metlife'::text")
+
+
+def test_aviso_metlife_usa_nome_e_catalogo_corretos() -> None:
+    from app.robos.avisos import montar
+
+    texto = montar("metlife", "falha_final", "dados_pendentes")
+    assert texto.startswith("Robô MetLife: falhou.\nDados MetLife pendentes")
+    assert "crm.tschmid.com.br/robos" in texto

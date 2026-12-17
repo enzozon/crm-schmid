@@ -33,6 +33,7 @@ NOMES = {
     "suhai": "Suhai",
     "bradesco_cadastro": "Bradesco (cadastro)",
     "zurich": "Zurich",
+    "metlife": "MetLife",
 }
 MOTIVOS = {
     "falha_final": "falhou",
