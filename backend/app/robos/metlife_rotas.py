@@ -130,6 +130,7 @@ def cancelar(par_id: UUID, acao_id: UUID, db: DbDep, _usuario: Gestor) -> Respon
 @router.get("/acoes/{acao_id}/arquivo")
 def arquivo(par_id: UUID, acao_id: UUID, db: DbDep, usuario: Gestor) -> Response:
     with erros():
+        db.execute(text("SELECT metlife_fonte(:p)"), {"p": par_id})
         row = db.execute(
             text(
                 "SELECT resultado FROM metlife_acoes "

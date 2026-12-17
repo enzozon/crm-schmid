@@ -1,19 +1,40 @@
-# MetLife dentro do CRM
+# MetLife no runtime do CRM
 
-O pacote importado de `lucas-favero027/bot-metlife` está em `bots/metlife`. A origem exata está em `origem.json`; os módulos Python foram preservados. A documentação importada descreve também operações CLI e contratos futuros; prevalece a spec 040 para o que esta integração oferece no CRM.
+Pacote canônico em `bots/metlife`, origem fixada em `origem.json`. A continuação da spec 040 conecta o worker Python `app.robos.metlife_worker`, as rotas autenticadas e os controles da página do pedido. A homologação continua pendente. Nenhum serviço foi instalado ou iniciado por esta PR.
 
-O backend instala a dependência local por `uv sync --locked`. Os scripts de atualização local e staging arquivam o pacote junto ao backend. Antes do primeiro deploy, reinstalar as cópias dos scripts de atualização (local e staging); cópias antigas só transportam Zurich e não incluem a nova dependência. Não há serviço MetLife instalado ou iniciado automaticamente.
+## Antes de executar
 
-Gestor e administrativo encontram **Conferir dados MetLife** no par MetLife da página do pedido. A API usa a sessão e `consultas.detalhe` sob RLS, mapeia campos comuns e chama a validação do bot. Retorna nomes de campos e pendências, sem valores pessoais e sem alterar status. O hash `versao_fonte` identifica o pedido lido; não aprova cadastro ou upload.
+1. Reinstalar as cópias dos scripts de atualização local/staging: elas precisam transportar `bots/metlife` junto ao backend. Fazer backup privado dos dados e artefatos.
+2. Aplicar a migração 0064 com `crm_owner`, e instalar o backend com `uv sync --locked`. A aplicação web continua em `crm_app`, nunca no papel dono. O worker segue o papel operador já usado pelos demais bots; não expor esse papel na API.
+3. O serviço opcional `deploy/local/crm-robo-metlife.service` não entra no instalador por padrão. Copiar com a substituição de `@RAIZ@` usada no deploy, fornecer o ambiente privado do worker e iniciar somente quando a equipe quiser preparar pedidos no CRM.
+4. Testar primeiro com banco isolado, documentos fictícios e sem transporte externo. CLI: no backend, `uv run python -m app.robos.metlife_worker --uma-vez`; contínuo: `--intervalo 30`. O worker não instala ou abre Chromium no fluxo normal desta etapa.
 
-## Limites atuais
+## Operação
 
-Homologação não executada. Ainda faltam coleta/persistência dos complementos MetLife, qualificação e PEP dos controladores, ligação da fila/worker, armazenamento privado e exposição no CRM das etapas de PDF, assinatura, manifesto documental e acompanhamento. O pacote contém esses mecanismos, mas a tela atual só expõe a conferência parcial. Nenhuma chave ou flag da API libera envio real.
+Na página do pedido, gestor e administrativo usam **Preparar MetLife na fila**. O serviço precisa ter batido nos últimos cinco minutos e o par estar pronto para envio. A fila, a lease e a conclusão do preparo reutilizam a implementação comum; o painel dos robôs mostra MetLife e sua fila.
 
-Próxima tarefa: completar o runtime do CRM e o contrato dos campos específicos; depois homologar um caso autorizado seguindo `docs/homologacao.md`, registrando evidências privadas. Não repetir operações indeterminadas. Não mesclar ou implantar esta branch automaticamente.
+O gestor salva dados específicos (com versão otimista), controladores e PEP declarados. Campos comuns e aceite continuam no pedido. O resumo de sócios não é convertido automaticamente em controlador. Complementos pessoais têm leitura auditada e não são expostos ao administrativo.
 
-## Verificar
+Os anexos internos oferecem tipos MetLife, incluindo formulário assinado, endereço, alteração e declarações sindicais. A classificação é conferida com o metadado do próprio anexo. A validação baixa somente PDFs aprovados do mesmo tenant/pedido e confere MIME, tamanho, SHA e estrutura. Titularidade bancária é atestação explícita do gestor; o bot não extrai nem autentica o conteúdo do comprovante.
 
-No backend: `uv sync --locked`, `uv run ruff check .`, `uv run mypy .`, `uv run pytest -q` com PostgreSQL de teste e papéis do CRM. Em Windows usar `-o timeout_method=thread` e `mypy --platform linux` para os módulos POSIX existentes.
+A fila de ações locais permite validar documentos, confirmar ou revogar a conferência manual de todos os signatários e criar o rascunho de provisionamento com o e-mail da conta solicitante como remetente. O rascunho nunca é enviado. Assinatura e rascunho exigem formulário original confirmado e snapshot congelado; na instalação atual, um cadastro novo ainda não terá esse original porque a geração real está bloqueada. A interface registra a pendência.
 
-Nesta pasta: `uv sync --locked`, `uv run playwright install chromium`, `uv run pytest -q`, `uv build --wheel`. Só portais simulados e dados fictícios. O CI obrigatório do CRM executa também essa suíte. Nenhuma homologação real ocorre no CI.
+Downloads protegidos de rascunho/PDF são exclusivos do gestor, auditados, sem cache e com conferência de hash/tamanho. A interface nunca recebe caminho de armazenamento. Uma ação ativa por par; alterações do pedido/anexos ficam bloqueadas durante a ação. Cancelar só funciona enquanto pendente. Ações com lease perdida terminam em erro e exigem conferência, sem repetição automática. O worker mantém a linha travada durante o processamento e conclui com o mesmo token.
+
+## Limites da homologação
+
+Gerar formulário/PDF, enviar documentos e consultar o portal permanecem desabilitados na UI, API, gatilhos e worker, inclusive se uma flag de configuração for adulterada. O executor chama as operações do pacote somente quando recebe adaptadores injetados pelo código de testes; o worker instalado nunca fornece transportes. A suíte usa portal falso e PDF fictício, sem registro na seguradora. Uma liberação futura exige migração e implementação de transporte homologado; alterar uma variável não libera o portal.
+
+O perfil documental continua `homologado=false`; confirmação humana de assinatura não representa validação criptográfica. Campos de emissão, faixas financeiras, contratos de resposta do portal e documentos sindicais ainda precisam de homologação operacional. Não produzir protocolo manualmente nem importar um PDF como se tivesse sido gerado pelo bot.
+
+## Dados privados, expurgo e rollback
+
+`$CRM_RAIZ/metlife/<tenant UUID>/<par UUID>` guarda diário SQLite, snapshot original congelado e artefatos. Pastas privadas 0700 e serviço com UMask 0077; em Windows usar ACL restrita se esse ambiente for usado operacionalmente. Web e worker precisam de armazenamento privado compartilhado somente quando a API oferecer downloads, nunca de pasta pública.
+
+O worker remove complementos e a pasta privada quando o pedido já possui marca de expurgo de documentos ou sócios, sem ação ativa. RLS e as rotas recusam o par expurgado. Metadados de auditoria/ações permanecem sem conteúdo pessoal. Faça backup privado coerente de banco e diretório; nunca copiar os artefatos para Git ou logs.
+
+A descida da 0064 funciona sem dados MetLife. Com complementos, ações, auditoria, execuções ou telemetria, ela recusa para preservar evidências. Para rollback operacional, parar o serviço e usar código compatível com a 0064; não forçar downgrade nem apagar evidências.
+
+## Verificação
+
+CI obrigatório: migrações sobe/desce/sobe, RLS entre tenants, testes do CRM e pacote, lint/types, frontend e gitleaks. No Windows, a suíte local do backend usa `-o timeout_method=thread`, e o mypy usa `--platform linux` pelos módulos POSIX já existentes. Homologação real segue `docs/homologacao.md` em tarefa posterior e com caso autorizado.

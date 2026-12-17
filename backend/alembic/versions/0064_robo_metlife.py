@@ -1,5 +1,6 @@
 """MetLife no runtime CRM: preparo, complementos e ações locais; portal bloqueado."""
 
+import re
 from pathlib import Path
 
 from sqlalchemy import text
@@ -80,7 +81,10 @@ BEGIN
  END IF;
  SELECT * INTO s FROM public.pedido_seguradoras
  WHERE tenant_id=public.app_current_tenant() AND id=p_par AND seguradora='metlife' FOR UPDATE;
- IF NOT FOUND THEN RAISE EXCEPTION 'par nao encontrado' USING ERRCODE='P0002'; END IF;
+ IF NOT FOUND OR EXISTS(SELECT FROM pedidos_cadastro c
+ WHERE c.tenant_id=s.tenant_id AND c.id=s.pedido_id AND
+ (c.documentos_expurgados_em IS NOT NULL OR c.socios_expurgados_em IS NOT NULL)) THEN
+  RAISE EXCEPTION 'par nao encontrado' USING ERRCODE='P0002'; END IF;
  RETURN s;
 END $$;
 CREATE FUNCTION metlife_auditar(p_par uuid,p_acao text) RETURNS void
@@ -96,7 +100,7 @@ BEGIN
  PERFORM public.metlife_auditar(p_par,'ler_complemento');
  SELECT jsonb_build_object('versao',versao,'dados',dados) INTO r FROM metlife_dados
  WHERE tenant_id=s.tenant_id AND par_id=s.id;
- RETURN coalesce(r,'{"versao":0,"dados":{}}'::jsonb);
+ RETURN coalesce(r,jsonb_build_object('versao',0,'dados','{}'::jsonb));
 END $$;
 CREATE FUNCTION metlife_salvar_dados(p_par uuid,p_versao integer,p_dados jsonb) RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
@@ -165,6 +169,11 @@ BEGIN
  ELSE
   IF EXISTS(SELECT FROM pedido_seguradoras WHERE tenant_id=NEW.tenant_id AND id=NEW.par_id
              AND seguradora='metlife') THEN
+   IF EXISTS(SELECT FROM pedidos_cadastro c JOIN pedido_seguradoras s
+     ON (s.tenant_id,s.pedido_id)=(c.tenant_id,c.id) WHERE s.tenant_id=NEW.tenant_id
+     AND s.id=NEW.par_id AND
+     (c.documentos_expurgados_em IS NOT NULL OR c.socios_expurgados_em IS NOT NULL)) THEN
+    RAISE EXCEPTION 'status_invalido' USING ERRCODE='P0001'; END IF;
    IF NEW.etapa='finalizar' THEN
     RAISE EXCEPTION 'homologacao_metlife_pendente' USING ERRCODE='P0001'; END IF;
    IF TG_OP='INSERT' THEN
@@ -204,7 +213,7 @@ BEGIN
  'pendencias',coalesce(diagnostico->'pendencias','[]'::jsonb)) INTO r
  FROM robo_execucoes WHERE tenant_id=s.tenant_id AND par_id=s.id AND etapa='preparar'
  ORDER BY criado_em DESC,id DESC LIMIT 1;
- RETURN coalesce(r,'{"preparo":null,"pendencias":[]}'::jsonb)
+ RETURN coalesce(r,jsonb_build_object('preparo',NULL,'pendencias','[]'::jsonb))
  ||jsonb_build_object('fonte',encode(robo_dados_sha256(s.tenant_id,s.id),'hex'));
 END $$;
 CREATE FUNCTION metlife_registrar_download(p_acao uuid) RETURNS void
@@ -313,6 +322,15 @@ def upgrade() -> None:
     _tipos()
 
 
+def retirar_metlife(expressao: str) -> str:
+    # A 0062 amplia o CHECK com um termo OR. Remover exatamente esse termo restaura
+    # a expressão anterior, sem deixar um veto que impeça o próximo upgrade.
+    anterior, quantidade = re.subn(r"\s+OR\s+\(robo\s*=\s*'metlife'::text\)", "", expressao)
+    if quantidade != 1 or "metlife" in anterior:
+        raise RuntimeError("constraint MetLife mudou; revisar downgrade")
+    return anterior
+
+
 def downgrade() -> None:
     conn = op.get_bind()
     dados = conn.execute(
@@ -353,8 +371,8 @@ def downgrade() -> None:
             ),
             {"t": tabela, "n": nome},
         ).scalar_one()
-        expressao = d[7:-1]
+        expressao = retirar_metlife(d[7:-1])
         op.execute(
             f"ALTER TABLE {tabela} DROP CONSTRAINT {nome}, "
-            f"ADD CONSTRAINT {nome} CHECK (({expressao}) AND robo<>'metlife')"
+            f"ADD CONSTRAINT {nome} CHECK ({expressao})"
         )

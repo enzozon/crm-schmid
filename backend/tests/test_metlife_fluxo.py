@@ -56,6 +56,17 @@ class PortalFalso:
 
 
 def test_executor_pdf_assinatura_rascunho_revogacao_sem_rede(tmp_path: Path) -> None:
+    anterior_bytes = pdf()
+    anterior = Documento(
+        id=uuid4(),
+        tipo="contrato_social",
+        mime="application/pdf",
+        tamanho=len(anterior_bytes),
+        sha256=hashlib.sha256(anterior_bytes).hexdigest(),
+        situacao="ok",
+        excluir_em=None,
+        criado_em=datetime.now(UTC),
+    )
     snap = SnapshotMetlife(
         schema_version=1,
         tenant_id=uuid4(),
@@ -72,7 +83,7 @@ def test_executor_pdf_assinatura_rascunho_revogacao_sem_rede(tmp_path: Path) -> 
                 "pep": False,
             }
         ],
-        documentos=[],
+        documentos=[{"id": str(anterior.id), "sha256": anterior.sha256, "situacao": "ok"}],
     )
     leitor = type("Leitor", (), {"ler": lambda self, doc, limite: pdf(200)})()
     portal = PortalFalso()
@@ -108,7 +119,7 @@ def test_executor_pdf_assinatura_rascunho_revogacao_sem_rede(tmp_path: Path) -> 
         confirmar_conferencia=True,
     )
     registro = executor.executar(
-        a, snap, Complemento(), [doc], revisor, "ficticio@exemplo.invalid", uuid4()
+        a, snap, Complemento(), [anterior, doc], revisor, "ficticio@exemplo.invalid", uuid4()
     )
     assert registro["situacao"] == "assinatura_confirmada"
     draft = uuid4()
@@ -116,7 +127,7 @@ def test_executor_pdf_assinatura_rascunho_revogacao_sem_rede(tmp_path: Path) -> 
         PedidoAcao(acao="rascunho_provisionamento", versao_fonte=snap.versao),
         snap,
         Complemento(),
-        [doc],
+        [anterior, doc],
         revisor,
         "ficticio@exemplo.invalid",
         draft,
@@ -130,7 +141,7 @@ def test_executor_pdf_assinatura_rascunho_revogacao_sem_rede(tmp_path: Path) -> 
     )
     assert (
         executor.executar(
-            rev, snap, Complemento(), [doc], revisor, "ficticio@exemplo.invalid", uuid4()
+            rev, snap, Complemento(), [anterior, doc], revisor, "ficticio@exemplo.invalid", uuid4()
         )["situacao"]
         == "assinatura_revogada"
     )
@@ -149,3 +160,46 @@ def test_executor_instalado_nao_acessa_portal(tmp_path: Path, acao: Any) -> None
             "ficticio@exemplo.invalid",
             uuid4(),
         )
+
+
+def test_retencao_remove_so_a_pasta_uuid_do_par(tmp_path: Path) -> None:
+    from app.robos.metlife_retencao import remover_pasta
+
+    tenant, par, outro = uuid4(), uuid4(), uuid4()
+    alvo = tmp_path / str(tenant) / str(par)
+    preservado = tmp_path / str(tenant) / str(outro)
+    alvo.mkdir(parents=True)
+    preservado.mkdir()
+    (alvo / "artefato.eml").write_bytes(b"ficticio")
+    (preservado / "outro.eml").write_bytes(b"ficticio")
+    remover_pasta(tmp_path, tenant, par)
+    assert not alvo.exists() and preservado.exists()
+
+
+def test_sql_da_migracao_nao_cria_bindparams_por_json() -> None:
+    from sqlalchemy import text
+
+    from alembic import util
+
+    modulo = util.load_python_file(
+        str(Path(__file__).resolve().parents[1] / "alembic/versions"), "0064_robo_metlife.py"
+    )
+    assert text(modulo.DDL).compile().params == {}
+    assert text(modulo.ADICIONAIS).compile().params == {}
+
+
+def test_downgrade_remove_o_termo_metlife_sem_deixar_veto_para_upgrade() -> None:
+    from alembic import util
+
+    modulo = util.load_python_file(
+        str(Path(__file__).resolve().parents[1] / "alembic/versions"), "0064_robo_metlife.py"
+    )
+    expressao = (
+        "((robo = ANY (ARRAY['excelsior'::text, 'backup'::text])) "
+        "OR (robo = 'zurich'::text)) OR (robo = 'metlife'::text)"
+    )
+    anterior = modulo.retirar_metlife(expressao)
+    assert "metlife" not in anterior
+    assert "zurich" in anterior and "backup" in anterior
+    with pytest.raises(RuntimeError):
+        modulo.retirar_metlife("robo <> 'metlife'::text")

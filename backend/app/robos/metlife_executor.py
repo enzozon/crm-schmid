@@ -193,7 +193,7 @@ class Executor:
         for campo in ("dados_pj", "controladores", "aceite_metlife", "config"):
             if getattr(original, campo) != getattr(snapshot, campo):
                 raise ValueError("snapshot_divergente")
-        atuais = {d.id: (d.sha256, d.situacao) for d in metas}
+        atuais = {str(d.id): (d.sha256, d.situacao) for d in metas}
         if any(atuais.get(d.id) != (d.sha256, "ok") for d in original.documentos):
             raise ValueError("snapshot_divergente")
         diario = Diario(self.pasta / "diario.sqlite")

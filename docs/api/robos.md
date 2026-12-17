@@ -40,4 +40,24 @@ Gestor e administrativo podem renovar o link de completar se houver par aberto. 
 
 ## Conferência MetLife (spec 040)
 
-`GET /cadastros/pedidos/{id}/metlife/conferencia` exige gestor ou administrativo. Reutiliza a leitura do pedido na sessão atual e RLS. Retorna `homologacao: pendente`, `envio_real_habilitado: false`, `versao_fonte`, `campos_mapeados` (nomes), `pendencias` (campo/código) e `bloqueios`. Sem corpo de entrada e sem valores pessoais; resposta `Cache-Control: no-store`. 401 sem sessão, 403 sem papel, 404 para pedido invisível ou sem par MetLife. Não altera status, não cria prévia aprovada e não chama a seguradora. Worker, fila e etapas operacionais serão conectados em tarefa posterior, antes da homologação.
+`GET /cadastros/pedidos/{id}/metlife/conferencia` exige gestor ou administrativo. Reutiliza a leitura do pedido na sessão atual e RLS. Retorna `homologacao: pendente`, `envio_real_habilitado: false`, `versao_fonte`, `campos_mapeados` (nomes), `pendencias` (campo/código) e `bloqueios`. Sem corpo de entrada e sem valores pessoais; resposta `Cache-Control: no-store`. 401 sem sessão, 403 sem papel, 404 para pedido invisível ou sem par MetLife. Não altera status, não cria prévia aprovada e não chama a seguradora. A continuação abaixo conecta o runtime local; o acesso ao portal permanece bloqueado.
+
+
+### Fila e ações MetLife (continuação da spec 040)
+
+A rota comum `POST /cadastros/pares/{id}/robo` recebe o preparo MetLife; o worker opcional precisa estar no ar. O painel reconhece `/robos/metlife/fila` e o disparo em lote existente.
+
+Sob `/cadastros/pares/{par_id}/metlife`:
+
+| Método/rota | Papel | Comportamento |
+|---|---|---|
+| GET /estado | gestor, administrativo | Hash da fonte, preparo, pendências e até 30 ações, sem valores pessoais |
+| GET /dados | gestor | Complementos pessoais, leitura auditada, no-store |
+| PUT /dados | gestor | `{versao,dados}`; controle otimista e bloqueio durante execução |
+| POST /acoes | gestor; administrativo só valida documentos | `{acao,versao_fonte,documentos,signatarios,confirmar_conferencia,registro_assinatura,titularidade_bancaria_conferida}`; 202 com id |
+| POST /acoes/{id}/cancelar | gestor | 204 só antes do início |
+| GET /acoes/{id}/arquivo | gestor | Download auditado e sem cache, após conferir SHA/tamanho |
+
+A identidade do tenant, pedido e revisor vem da sessão e do banco. Os anexos são IDs do próprio pedido. Sem caminhos, URLs ou snapshot de entrada. Assinaturas são atestação manual, não criptográfica. Ações externas `gerar`, `enviar_documentos`, `acompanhar`: 409 `homologacao_metlife_pendente`. `PUT /cadastros/config/metlife/robo` também recusa ativação real.
+
+Outras recusas: 401 sem sessão; 403 sem papel; 404 par invisível/expurgado; 409 hash/versão divergente, ação em andamento ou serviço parado. Falhas do banco não devolvem valores de parâmetros. Novo registro e liberação do envio exigem homologação posterior.

@@ -19,6 +19,7 @@ from app.robos.batimento import bater
 from app.robos.metlife import conferir, montar_snapshot
 from app.robos.metlife_executor import Executor, LeitorAnexos, pasta_par
 from app.robos.metlife_fluxo import EXTERNAS, Complemento, PedidoAcao
+from app.robos.metlife_retencao import expurgar
 from app.settings import get_settings
 
 log = logging.getLogger(__name__)
@@ -29,7 +30,10 @@ def contexto(db: Session, tenant: UUID, par: UUID) -> tuple[Any, Complemento, st
         db.execute(
             text(
                 "SELECT pedido_id,status::text FROM pedido_seguradoras "
-                "WHERE tenant_id=:t AND id=:p AND seguradora='metlife'"
+                "WHERE tenant_id=:t AND id=:p AND seguradora='metlife' "
+                "AND EXISTS(SELECT FROM pedidos_cadastro c WHERE c.tenant_id=:t "
+                "AND c.id=pedido_seguradoras.pedido_id AND c.documentos_expurgados_em IS NULL "
+                "AND c.socios_expurgados_em IS NULL)"
             ),
             {"t": tenant, "p": par},
         )
@@ -274,6 +278,7 @@ def main(argv: list[str] | None = None) -> int:
     engine = create_engine(sqlalchemy_url(settings.migration_database_url), hide_parameters=True)
     try:
         while True:
+            expurgar(engine)
             bater(engine, "metlife", "ok")
             preparo = preparar_um(engine)
             acao = processar_acao(engine)

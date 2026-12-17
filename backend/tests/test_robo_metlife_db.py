@@ -191,3 +191,141 @@ def test_acoes_locais_cancelamento_expiracao_e_bloqueio_portal(
         gestor.put("/cadastros/config/metlife/robo", json={"envio_real_ativo": True}).status_code
         == 409
     )
+
+
+def test_migracao_metlife_sobe_desce_sobe(owner_engine: Engine, limpa_auth: None) -> None:
+    from tests.test_cadastro_db import _alembic
+
+    descida = _alembic("downgrade", "0063")
+    assert descida.returncode == 0, descida.stderr
+    subida = _alembic("upgrade", "head")
+    assert subida.returncode == 0, subida.stderr
+    # Reproduz o problema após roundtrip: a constraint não pode continuar vetando MetLife.
+    bater(owner_engine, "metlife", "ok")
+    with owner_engine.connect() as conn:
+        assert conn.scalar(text("SELECT count(*) FROM robo_batimentos WHERE robo='metlife'")) == 1
+
+
+def test_download_metlife_integridade_auditoria_e_tenant(
+    portal: TestClient,
+    tenant: UUID,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+) -> None:
+    import hashlib
+    from uuid import uuid4
+
+    from app.robos.metlife_executor import pasta_par
+
+    par = criar_metlife(portal, tenant, owner_engine)
+    job = uuid4()
+    conteudo = b"X-Unsent: 1\r\n\r\nRascunho ficticio"
+    meta = {
+        "situacao": "rascunho_criado",
+        "arquivo_tipo": "eml",
+        "tamanho": len(conteudo),
+        "arquivo_sha256": hashlib.sha256(conteudo).hexdigest(),
+    }
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO metlife_acoes(id,tenant_id,par_id,usuario_id,acao,fonte,"
+                "parametros,situacao,resultado) VALUES(:id,:t,:p,:u,'rascunho_provisionamento',"
+                "repeat('0',64),'{}','concluida',CAST(:r AS jsonb))"
+            ),
+            {"id": job, "t": tenant, "p": par, "u": equipe["gestor"].id, "r": json.dumps(meta)},
+        )
+    caminho = pasta_par(tenant, par) / (str(job) + ".eml")
+    caminho.write_bytes(conteudo)
+    rota = f"/cadastros/pares/{par}/metlife/acoes/{job}/arquivo"
+    gestor = interno(equipe["gestor"])
+    r = gestor.get(rota)
+    assert r.status_code == 200 and r.content == conteudo
+    assert r.headers["cache-control"] == "no-store"
+    assert interno(equipe["administrativo"]).get(rota).status_code == 403
+    assert interno(equipe["gestor_t2"]).get(rota).status_code == 404
+    caminho.write_bytes(b"alterado")
+    assert gestor.get(rota).status_code == 409
+    with owner_engine.connect() as conn:
+        assert (
+            conn.scalar(
+                text(
+                    "SELECT count(*) FROM metlife_auditoria "
+                    "WHERE tenant_id=:t AND par_id=:p AND acao='baixar_artefato'"
+                ),
+                {"t": tenant, "p": par},
+            )
+            == 1
+        )
+
+
+def test_worker_metlife_expirado_nao_repete_acao(
+    portal: TestClient,
+    tenant: UUID,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+) -> None:
+    par = criar_metlife(portal, tenant, owner_engine)
+    bater(owner_engine, "metlife", "ok")
+    gestor = interno(equipe["gestor"])
+    rota = f"/cadastros/pares/{par}/metlife"
+    fonte = gestor.get(rota + "/estado").json()["fonte"]
+    job = gestor.post(rota + "/acoes", json={"acao": "validar_documentos", "versao_fonte": fonte})
+    assert job.status_code == 202
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE metlife_acoes SET situacao='rodando',dono=gen_random_uuid(),"
+                "trava_ate=now()-interval '1 second' WHERE id=:i"
+            ),
+            {"i": UUID(job.json()["id"])},
+        )
+    assert processar_acao(owner_engine) is None
+    atual = gestor.get(rota + "/estado").json()["acoes"][0]
+    assert (atual["situacao"], atual["motivo"]) == ("erro", "lease_vencida")
+
+
+def test_dois_workers_metlife_reivindicam_uma_vez(
+    portal: TestClient,
+    tenant: UUID,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from typing import Any
+
+    par = criar_metlife(portal, tenant, owner_engine)
+    bater(owner_engine, "metlife", "ok")
+    gestor = interno(equipe["gestor"])
+    rota = f"/cadastros/pares/{par}/metlife"
+    fonte = gestor.get(rota + "/estado").json()["fonte"]
+    assert (
+        gestor.post(
+            rota + "/acoes", json={"acao": "validar_documentos", "versao_fonte": fonte}
+        ).status_code
+        == 202
+    )
+    iniciou, liberar = Event(), Event()
+    chamadas = []
+
+    class Falso:
+        def __init__(self, *args: Any) -> None:
+            pass
+
+        def executar(self, *args: Any) -> dict[str, str]:
+            chamadas.append(1)
+            iniciou.set()
+            assert liberar.wait(15)
+            return {"situacao": "documentacao_pendente"}
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        primeiro = pool.submit(processar_acao, owner_engine, Falso)
+        assert iniciou.wait(15)
+        try:
+            segundo = pool.submit(processar_acao, owner_engine, Falso)
+            assert segundo.result(timeout=10) is None
+        finally:
+            liberar.set()
+        assert primeiro.result(timeout=10) == "concluida"
+    assert chamadas == [1]

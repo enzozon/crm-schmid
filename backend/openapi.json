@@ -24156,7 +24156,9 @@
           },
           "signatarios": {
             "items": {
-              "type": "integer"
+              "type": "integer",
+              "maximum": 4.0,
+              "minimum": 1.0
             },
             "type": "array",
             "maxItems": 4,
