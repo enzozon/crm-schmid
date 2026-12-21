@@ -1168,11 +1168,16 @@ def _clicar_segmento(page: Page, rede: Rede, fixos: dict[str, Any]) -> None:
         try:
             _esperar(page, rede, OPCAO_JS, ESPERA_SUCURSAL_MS // 3, "sucursal_nao_encontrada",
                      ["select#estado", fixos["sucursal_uf"]])  # fmt: skip
-            return
-        except base.Parada:
-            if tentativa == 2 or outro.count() == 0:
+        except base.Parada as erro:
+            # trava de rede, 429 etc. param na hora: só a UF ausente tenta de novo
+            if erro.motivo != "sucursal_nao_encontrada" or tentativa == 2 or outro.count() == 0:
                 raise
             outro.click()
+            continue
+        # a UF tem de ser a do segmento alvo, não a lista que sobrou do outro
+        if not alvo.locator("input").is_checked():
+            raise base.Parada("revisao_manual", "sucursal_nao_encontrada")
+        return
 
 
 def escolher_sucursal(page: Page, rede: Rede, fixos: dict[str, Any]) -> Previa:

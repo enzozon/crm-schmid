@@ -1300,6 +1300,15 @@ def test_segmento_clicado_antes_da_lista_tenta_de_novo(
 
 
 @pytest.mark.navegador
+def test_segmento_sem_lista_para_depois_de_3_tentativas(
+    chromium: None, disparado: str, owner_engine: Engine, falsa: Falsa
+) -> None:
+    falsa.cfg["segmento_sem_lista"] = True
+    assert preparar(owner_engine, falsa) == "revisao_manual"
+    assert execucao(owner_engine, "preparar")["motivo"] == "sucursal_nao_encontrada"
+
+
+@pytest.mark.navegador
 def test_pagina_maliciosa_para_na_trava_de_rede(
     chromium: None, disparado: str, owner_engine: Engine, falsa: Falsa
 ) -> None:
