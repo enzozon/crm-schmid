@@ -1,0 +1,365 @@
+"""Leitura automática dos portais (spec 043, entrega 1): regras de criação, revisão, freio e
+saída. Só dados fictícios."""
+
+import hashlib
+import threading
+import uuid
+from datetime import UTC, date, datetime, timedelta
+from typing import Any, Literal
+
+import pytest
+from sqlalchemy import Engine, text
+
+from app.base_corretores import leitura_portal as lp
+from app.base_corretores.importador import _Carga
+from app.base_corretores.matcher import RegistroFonte
+from app.base_corretores.receita import DadosReceita
+from app.base_corretores.susep import RegistroSusep
+from tests.test_carteira_db import gerar_cnpj, gerar_cpf
+
+DIA = datetime(2026, 12, 1, 10, tzinfo=UTC)
+NOVA = gerar_cnpj("111222330001")
+OUTRA = gerar_cnpj("444555660001")
+CPF = gerar_cpf("123456789")
+
+
+def reg(
+    codigo: str,
+    nome: str,
+    cnpj: str | None = None,
+    status: str | None = "Ativo",
+    cpf: str | None = None,
+) -> RegistroFonte:
+    return RegistroFonte(codigo, nome, cnpj, status, None, cpf=cpf)
+
+
+class Falsas:
+    def __init__(
+        self,
+        receita: dict[str, DadosReceita | None] | None = None,
+        susep: dict[str, RegistroSusep | None | Literal["falha"]] | None = None,
+    ) -> None:
+        self.r, self.s = receita or {}, susep or {}
+        self.chamadas = 0
+
+    def receita(self, cnpj: str) -> DadosReceita | None:
+        self.chamadas += 1
+        return self.r.get(cnpj, DadosReceita("FICTICIA LTDA", None, None, None, None, "ATIVA"))
+
+    def susep(self, documento: str) -> RegistroSusep | None | Literal["falha"]:
+        return self.s.get(documento, RegistroSusep("100200300", documento, "X", "ATIVO", True, ""))
+
+
+def sql(engine: Engine, consulta: str, **p: Any) -> list[Any]:
+    with engine.begin() as conn:
+        resultado = conn.execute(text(consulta), p)
+        return list(resultado.all()) if resultado.returns_rows else []
+
+
+def corretor(
+    engine: Engine,
+    tenant: uuid.UUID,
+    nome: str,
+    documento: str | None,
+    *,
+    anonimizado: bool = False,
+) -> uuid.UUID:
+    with engine.begin() as conn:
+        carga = _Carga(conn, tenant, date.today())
+        hash_ = hashlib.sha256((documento or "").encode()).hexdigest() if anonimizado else None
+        cid: uuid.UUID = conn.execute(
+            text(
+                "INSERT INTO corretores (tenant_id, tipo, nome, documento, documento_hash,"
+                " anonimizado_em, responsavel_id) VALUES (:t, CAST(:tipo AS tipo_pessoa), :n,"
+                " :d, :h, CASE WHEN :a THEN now() END, :r) RETURNING id"
+            ),
+            {
+                "t": tenant,
+                "tipo": "pf" if documento and len(documento) == 11 else "pj",
+                "n": nome,
+                "d": None if anonimizado else documento,
+                "h": hash_ if documento and len(documento) == 14 else None,
+                "a": anonimizado,
+                "r": carga.a_distribuir,
+            },
+        ).scalar_one()
+        return cid
+
+
+def ler(
+    engine: Engine,
+    tenant: uuid.UUID,
+    registros: list[RegistroFonte],
+    seguradora: str = "ezze",
+    consultas: Falsas | None = None,
+    em: datetime = DIA,
+    **kw: Any,
+) -> Any:
+    return lp.aplicar(engine, tenant, seguradora, registros, consultas or Falsas(), em, **kw)
+
+
+def itens(engine: Engine, tipo: str = "novo_no_portal") -> list[Any]:
+    return [
+        r[0]
+        for r in sql(
+            engine,
+            "SELECT payload FROM fila_revisao WHERE tipo = CAST(:t AS tipo_revisao) ORDER BY id",
+            t=tipo,
+        )
+    ]
+
+
+# --- puras ---
+
+
+# Medida do limiar só com nomes fictícios (ajuste 2): mesmos nomes com sufixos genéricos
+# diferentes dão 100; nomes distintos que só dividem palavras genéricas ficam abaixo de 60.
+# O valor padrão (85) fica entre os dois grupos; o orquestrador mede na base real.
+PARECIDOS = [
+    ("Alfa Corretora de Seguros Ltda", "ALFA CORRETAGEM DE SEGUROS ME"),
+    ("Beta Prime Seguros", "Beta Prime Corretora de Seguros Eireli"),
+    ("Gama & Filhos Adm e Corretora", "GAMA E FILHOS ADMINISTRADORA DE SEGUROS"),
+    ("Delta Consultoria em Seguros", "Delta Cons. Seguros Ltda"),
+]
+DISTINTOS = [
+    ("Alfa Corretora de Seguros Ltda", "Omega Corretora de Seguros Ltda"),
+    ("Sigma Seguros", "Kappa Seguros"),
+    ("Lambda Assessoria", "Theta Assessoria e Seguros"),
+    ("Ipsilon Prime Corretora", "Zeta Max Corretora"),
+]
+
+
+def _nota(a: str, b: str) -> float:
+    candidatos = lp.parecidos(a, [(uuid.uuid4(), lp.chave_nome(b))])
+    return candidatos[0].score if candidatos else 0.0
+
+
+def test_limiar_separa_nomes_ficticios() -> None:
+    from rapidfuzz import fuzz
+
+    def bruta(a: str, b: str) -> float:
+        return float(fuzz.token_set_ratio(lp.chave_nome(a), lp.chave_nome(b)))
+
+    assert min(bruta(a, b) for a, b in PARECIDOS) >= 95
+    assert max(bruta(a, b) for a, b in DISTINTOS) < 60
+    assert all(_nota(a, b) >= lp.LIMIAR_NOME for a, b in PARECIDOS)
+    assert all(_nota(a, b) == 0.0 for a, b in DISTINTOS)
+
+
+def test_chave_sem_palavras_genericas() -> None:
+    assert lp.chave_nome("Alfa Corretora de Seguros Ltda") == "ALFA"
+    assert lp.chave_nome("Corretora de Seguros") == "CORRETORA DE SEGUROS"  # nada sobra: tudo
+
+
+def _base(**kw: Any) -> lp.Base:
+    padrao: dict[str, Any] = dict(
+        corretores=[],
+        documentos=frozenset(),
+        hashes=frozenset(),
+        raizes=frozenset(),
+        nomes=[],
+        pf_anonimos=frozenset(),
+        aprovados={},
+        itens=frozenset(),
+    )
+    return lp.Base(**(padrao | kw))
+
+
+def test_triar_zurich_nunca_cria_e_status_e_filial() -> None:
+    assert lp.triar([reg("1", "Omicron", NOVA)], "zurich", _base())[0].motivo == "sem_documento"
+    assert lp.triar([reg("1", "Omicron", None)], "ezze", _base())[0].motivo == "sem_documento"
+    inativo = reg("1", "Omicron", NOVA, status="Inativo")
+    assert lp.triar([inativo], "ezze", _base())[0].motivo == "status"
+    filial = _base(raizes=frozenset({NOVA[:8]}))
+    assert lp.triar([reg("1", "Omicron", NOVA)], "ezze", filial)[0].motivo == "filial"
+    # sem coluna de status (Justos): estar na lista = cadastrado
+    assert lp.triar([reg("1", "Omicron", NOVA, status=None)], "justos", _base())[0].motivo is None
+
+
+def test_frear_acima_de_dez() -> None:
+    avs = [lp.Avaliacao(reg(str(i), "X", None), f"{i:014d}", None) for i in range(11)]
+    freadas, freou = lp.frear(avs)
+    assert freou and {a.motivo for a in freadas} == {"freio"}
+    assert lp.frear(avs[:10]) == (avs[:10], False)
+
+
+# --- banco ---
+
+
+def test_cnpj_novo_ativo_cria_uma_vez(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    c = ler(owner_engine, tenant, [reg("E1", "Omicron Corretora", NOVA)])
+    assert c["novos"] == 1 and c["revisao"] == 0
+    (linha,) = sql(
+        owner_engine,
+        "SELECT c.etapa::text, c.origem::text, u.nome, c.susep, v.status_verificado::text,"
+        " v.fonte::text, v.codigo_na_seguradora FROM corretores c"
+        " JOIN usuarios u ON u.id = c.responsavel_id"
+        " JOIN vinculos_seguradora v ON v.corretor_id = c.id AND v.seguradora = 'ezze'"
+        " WHERE c.documento = :d",
+        d=NOVA,
+    )
+    assert tuple(linha) == (
+        "ativo", "portal", "A distribuir", "100200300", "cadastrado", "portal", "E1",
+    )  # fmt: skip
+    again = ler(owner_engine, tenant, [reg("E1", "Omicron Corretora", NOVA)], em=DIA + timedelta(1))
+    assert again["novos"] == 0 and again["auto"] == 1
+    assert (
+        sql(owner_engine, "SELECT count(*) FROM corretores WHERE documento = :d", d=NOVA)[0][0] == 1
+    )
+
+
+def test_anonimizado_nunca_renasce(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    corretor(owner_engine, tenant, "Anonimizado", NOVA, anonimizado=True)
+    c = ler(owner_engine, tenant, [reg("E1", "Omicron", NOVA)])
+    assert c["novos"] == 0 and c["revisao"] == 0 and itens(owner_engine) == []
+
+
+def test_pf_nova_cria_e_pf_anonimizada_nao(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    codigo = lp.pf_codigo(CPF)
+    c = ler(owner_engine, tenant, [reg(codigo, "Pessoa Ficticia", cpf=CPF)])
+    assert c["novos"] == 1
+    assert sql(owner_engine, "SELECT tipo::text FROM corretores WHERE documento = :d", d=CPF) == [
+        ("pf",)
+    ]
+    outro = gerar_cpf("987654321")
+    anon = corretor(owner_engine, tenant, "Anonimizada", None, anonimizado=True)
+    sql(
+        owner_engine,
+        "INSERT INTO aliases_seguradora (tenant_id, seguradora, codigo, corretor_id,"
+        " status_revisao) VALUES (:t, 'suhai', :c, :a, 'aprovado')",
+        t=tenant,
+        c=lp.pf_codigo(outro),
+        a=anon,
+    )
+    c = ler(owner_engine, tenant, [reg(lp.pf_codigo(outro), "Outra Pessoa", cpf=outro)])
+    assert c["novos"] == 0 and c["revisao"] == 0
+
+
+def test_nome_parecido_vai_a_revisao(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    existente = corretor(owner_engine, tenant, "Omicron Corretora de Seguros Ltda", OUTRA)
+    # o cruzar já pega este (match_nome) e nada é criado
+    c = ler(owner_engine, tenant, [reg("E8", "OMICRON CORRETAGEM DE SEGUROS ME", NOVA)])
+    assert c["novos"] == 0 and c["pendente"] == 1 and itens(owner_engine) == []
+    # sem as palavras genéricas sobra "OMICRON": o cruzar não pega, a regra nova pega
+    outro = gerar_cnpj("777888990001")
+    c = ler(owner_engine, tenant, [reg("E9", "Omicron Servicos e Negocios", outro)])
+    assert c["novos"] == 0 and c["nao_encontrada"] == 1
+    (item,) = itens(owner_engine)
+    assert item["motivo"] == "nome_parecido"
+    assert item["candidatos"][0]["corretor_id"] == str(existente)
+    assert item["documento"] == outro and item["seguradora"] == "Ezze"
+
+
+def test_onze_novos_freiam(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    nomes = "Alfa Beta Gama Delta Epsilon Zeta Eta Theta Iota Kappa Lambda".split()
+    regs = [
+        reg(f"E{i}", f"{n} Ficticia", gerar_cnpj(f"5{i:02d}000000001")) for i, n in enumerate(nomes)
+    ]
+    c = ler(owner_engine, tenant, regs)
+    assert c["freio"] == 1 and c["novos"] == 0 and c["revisao"] == 11
+    assert {i["motivo"] for i in itens(owner_engine)} == {"freio"}
+    # ajuste 7: quem foi à revisão pelo freio nunca é criado depois
+    c = ler(owner_engine, tenant, regs[:1], em=DIA + timedelta(1))
+    assert c["novos"] == 0 and c["revisao"] == 0
+
+
+def test_susep_inativa_e_receita_fora(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    inativa = RegistroSusep("1", NOVA, "X", "CANCELADO", True, "")
+    c = ler(
+        owner_engine, tenant, [reg("E1", "Omicron", NOVA)], consultas=Falsas(susep={NOVA: inativa})
+    )
+    assert c["novos"] == 0 and [i["motivo"] for i in itens(owner_engine)] == ["susep"]
+    c = ler(
+        owner_engine, tenant, [reg("E2", "Ypsilon", OUTRA)], consultas=Falsas(receita={OUTRA: None})
+    )
+    assert (c["novos"], c["revisao"], c["indisponivel"]) == (0, 0, 1)
+
+
+def test_mesma_raiz_vai_a_revisao(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    corretor(owner_engine, tenant, "Matriz Ficticia", gerar_cnpj("111222330002"))
+    c = ler(owner_engine, tenant, [reg("E1", "Omicron", NOVA)])
+    assert c["novos"] == 0 and [i["motivo"] for i in itens(owner_engine)] == ["filial"]
+
+
+def test_item_descartado_nao_reabre(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    sem_status = reg("E1", "Omicron", NOVA, status="Pendente")
+    assert ler(owner_engine, tenant, [sem_status])["revisao"] == 1
+    sql(
+        owner_engine,
+        "UPDATE fila_revisao SET decisao = 'ignorar', resolvido_em = now(),"
+        " resolvido_por = (SELECT id FROM usuarios LIMIT 1)",
+    )
+    c = ler(owner_engine, tenant, [reg("E1", "Omicron Novo Nome", NOVA)], em=DIA + timedelta(1))
+    assert c["novos"] == 0 and c["revisao"] == 0 and len(itens(owner_engine)) == 1
+
+
+def test_mesmo_cnpj_dois_portais_e_dois_codigos(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    c = ler(owner_engine, tenant, [reg("E1", "Omicron", NOVA), reg("E2", "Omicron", NOVA)])
+    assert c["novos"] == 1
+    c = ler(owner_engine, tenant, [reg("S1", "Omicron", NOVA)], seguradora="suhai")
+    assert c["novos"] == 0 and c["auto"] == 1
+    linhas = sql(
+        owner_engine,
+        "SELECT v.seguradora FROM vinculos_seguradora v JOIN corretores c ON c.id = v.corretor_id"
+        " WHERE c.documento = :d ORDER BY 1",
+        d=NOVA,
+    )
+    assert [r[0] for r in linhas] == ["ezze", "suhai"]
+    alias = sql(
+        owner_engine, "SELECT codigo FROM aliases_seguradora WHERE seguradora = 'ezze' ORDER BY 1"
+    )
+    assert [r[0] for r in alias] == ["E1", "E2"]
+
+
+def test_zurich_nunca_cria(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    c = ler(owner_engine, tenant, [reg("Z1", "Omicron", None, status=None)], seguradora="zurich")
+    assert c["novos"] == 0 and [i["motivo"] for i in itens(owner_engine)] == ["sem_documento"]
+
+
+def test_ensaio_nao_grava(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    c = ler(owner_engine, tenant, [reg("E1", "Omicron", NOVA)], dry_run=True)
+    assert c["novos"] == 1
+    assert sql(owner_engine, "SELECT count(*) FROM corretores")[0][0] == 0
+
+
+def test_saida_na_terceira_leitura_em_dias_diferentes(
+    owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    ler(owner_engine, tenant, [reg("E1", "Omicron", NOVA)])
+    outro = [reg("E2", "Ypsilon", OUTRA, status="Inativo")]
+    for dia in (1, 1, 2):  # mesma data conta uma vez
+        assert ler(owner_engine, tenant, outro, em=DIA + timedelta(dia))["saidas"] == 0
+    assert itens(owner_engine, "saiu_do_portal") == []
+    assert ler(owner_engine, tenant, outro, em=DIA + timedelta(3))["saidas"] == 1
+    (item,) = itens(owner_engine, "saiu_do_portal")
+    assert item["codigo"] == "E1" and item["desde"] == "2026-12-04"
+    (v,) = sql(owner_engine, "SELECT status_verificado::text FROM vinculos_seguradora")
+    assert v[0] == "cadastrado"  # o vínculo não muda sozinho
+    # reaparecer zera a contagem
+    ler(owner_engine, tenant, [reg("E1", "Omicron", NOVA)], em=DIA + timedelta(4))
+    assert sql(owner_engine, "SELECT count(*) FROM ausencias_portal")[0][0] == 0
+
+
+def test_duas_leituras_simultaneas_criam_um(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    erros: list[BaseException] = []
+
+    def rodar() -> None:
+        try:
+            ler(owner_engine, tenant, [reg("E1", "Omicron", NOVA)])
+        except BaseException as e:  # noqa: BLE001
+            erros.append(e)
+
+    fios = [threading.Thread(target=rodar) for _ in range(2)]
+    for f in fios:
+        f.start()
+    for f in fios:
+        f.join()
+    assert not erros
+    assert (
+        sql(owner_engine, "SELECT count(*) FROM corretores WHERE documento = :d", d=NOVA)[0][0] == 1
+    )
+
+
+@pytest.mark.parametrize("seguradora", lp.SEGURADORAS)
+def test_seguradoras_existem(owner_engine: Engine, seguradora: str) -> None:
+    assert sql(owner_engine, "SELECT 1 FROM seguradoras WHERE codigo = :s", s=seguradora)

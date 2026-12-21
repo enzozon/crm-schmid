@@ -93,7 +93,7 @@ CREATE TABLE leituras_portal (
     iniciada_em timestamptz NOT NULL DEFAULT now(),
     concluida_em timestamptz,
     situacao text NOT NULL CHECK (situacao IN
-        ('rodando', 'concluida', 'ensaio', 'falha', 'precisa_login', 'freio')),
+        ('rodando', 'concluida', 'falha', 'precisa_login', 'freio')),
     motivo text CHECK (motivo ~ '^[a-z0-9_]{1,60}$'),
     total_portal integer CHECK (total_portal >= 0),
     novos integer NOT NULL DEFAULT 0 CHECK (novos >= 0),

@@ -19,6 +19,7 @@ class RegistroFonte(NamedTuple):
     origem_cnpj: str | None = None  # como o CNPJ foi resolvido pelo nome (Q29)
     cnpj_sugerido: str | None = None  # CNPJ deduzido pela fonte, nunca prova (Q30)
     observacao: str | None = None  # texto da fonte sobre a dedução (Q30)
+    cpf: str | None = None  # spec 043, regra 10: casa por documento; nunca vai a log
 
 
 class CorretorBase(NamedTuple):
@@ -73,8 +74,9 @@ def casar(
     for reg in registros:
         # alias aprovado vale mais que CNPJ inferido do nome
         inferido = reg.origem_cnpj is not None and reg.codigo in aliases_aprovados
-        if reg.cnpj and reg.cnpj in por_cnpj and not inferido:
-            saida.append(ResultadoMatch(reg, "cnpj", por_cnpj[reg.cnpj], "auto", False, []))
+        documento = reg.cnpj or reg.cpf
+        if documento and documento in por_cnpj and not inferido:
+            saida.append(ResultadoMatch(reg, "cnpj", por_cnpj[documento], "auto", False, []))
             continue
         if reg.codigo in aliases_aprovados:
             saida.append(

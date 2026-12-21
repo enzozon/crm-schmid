@@ -333,7 +333,8 @@ def test_justos_total_ver_n_itens_th_na_linha_e_volta_a_pagina_1(navegador) -> N
     assert total == 3
     assert [linha[1] for linha in linhas] == ["Corretora A", "Corretora B", "Pessoa Fictícia"]
     assert [linha[0] for linha in linhas[:2]] == ["11222333000181", "11444777000161"]
-    assert linhas[2][0].startswith("pf-") and linhas[2][2] == ""
+    # spec 043, regra 10: o CPF fica no CSV (casa por documento); o código continua pf-<hash>
+    assert linhas[2][0].startswith("pf-") and len(linhas[2][2]) == 11
 
 
 def test_host_ok_so_https_do_host() -> None:

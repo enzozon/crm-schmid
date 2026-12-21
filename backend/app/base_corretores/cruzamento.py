@@ -48,6 +48,8 @@ def cruzar(
     fonte: str = "portal",
     extras: dict[str, dict[str, Any]] | None = None,
     lista_em: datetime | None = None,
+    *,
+    ausente_na_fonte: bool = True,
 ) -> ResultadoCruzamento:
     """lista_em: data da lista, gravada em verificado_em e comparada com a da marcação manual
     (D5) e com a verificação já gravada (lista mais velha não sobrescreve); None = agora.
@@ -345,6 +347,6 @@ def cruzar(
         contagem["ausentes"] += 1
         if parcial:
             contagem["conferir_no_portal"] += 1
-        else:
+        elif ausente_na_fonte:  # leitura automática (spec 043, ajuste 8): conta a saída à parte
             divergencia(corretor, motivo="ausente_na_fonte", status_planilha=planilha)
     return ResultadoCruzamento(contagem, fora)
