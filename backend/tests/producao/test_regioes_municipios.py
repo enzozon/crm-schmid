@@ -38,3 +38,29 @@ def test_municipios_es_somente_leitura_para_app(app_engine: Engine) -> None:
     with app_engine.connect() as c, pytest.raises(ProgrammingError) as e:
         c.execute(text("INSERT INTO municipios_es DEFAULT VALUES"))
     assert isinstance(e.value.orig, InsufficientPrivilege)
+
+
+@pytest.mark.parametrize(
+    ("nome", "esperado"),
+    [(n, "vitoria") for n in ["Vitória - ES", "Vitória/ES", "VITORIA", " vitória ", "Vitoria-ES"]]
+    + [
+        ("Cachoeiro de Itapemirim", "cachoeiro de itapemirim"),
+        ("São Domingos do Norte", "sao domingos do norte"),
+        ("São   Domingos do Norte com nome longo", "sao domingos do norte com nome longo"),
+    ],
+)
+def test_normalizar_cidade(nome: str, esperado: str) -> None:
+    from app.producao.regioes.municipios import normalizar_cidade
+
+    assert normalizar_cidade(nome) == esperado
+
+
+def test_todo_municipio_casa_consigo(app_engine: Engine) -> None:
+    from sqlalchemy.orm import Session
+
+    from app.producao.regioes.municipios import carregar_municipios, normalizar_cidade
+
+    with Session(app_engine) as db:
+        municipios = carregar_municipios(db)
+    assert len(municipios) == 78
+    assert all(normalizar_cidade(m.nome) == k for k, m in municipios.items())
