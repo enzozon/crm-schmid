@@ -1,6 +1,6 @@
 # Spec 041 — Mapa e ranking da produção Bradesco por região do ES
 
-- **Status:** rascunho
+- **Status:** aprovada pelo Enzo em 21/12 (portão 1)
 - **Issue:** #379
 - **Tamanho (/maestro):** crítica (migração, permissões/RLS, dependência nova de frontend)
 - **Autor / data:** orquestrador (Claude) a partir do brief aprovado pelo Enzo — 2026-12-21
@@ -30,13 +30,14 @@ Uma aba **Regiões** dentro de Produção Bradesco que mostra, por região do Es
 5. **Crescimento:**
    - **Corretor:** `pct_cresc_real` oficial, contra o mesmo período do ano anterior.
    - **Região:** base do ano anterior por `indicadores.base_oficial(realizado, pct)` e `cresc_reg = (Σ realizado / Σ base − 1) × 100`.
-     - Segue a regra de `base_somente_oficial`: se algum corretor da região com realizado não tiver base oficial, o crescimento é `null`.
-     - `Σ base ≤ 0` também dá `null`.
-     - A resposta expõe `cobertura_cresc`, que é o número de corretores com base sobre o total.
+     - Decisão do Enzo (portão 1, 21/12): cálculo **parcial**. Entram só os corretores com base oficial; os sem `pct_cresc_real` ficam fora da conta.
+     - A tela mostra a cobertura junto do número, por exemplo "+8% (12 de 15 corretores)".
+     - Nenhum corretor elegível ou `Σ base ≤ 0` dá `null`.
+     - A resposta expõe `cobertura_cresc` como `{com_base, total}`.
    - **Mês anterior:** só no KPI de total, com os helpers `variacao`/`mes_anterior`. Com `periodo=ano`, compara com o acumulado do ano no mês anterior, que é o mesmo período um mês antes.
    - **`cresc_total`:** na gestão, `pct_cresc_real` do `producao_grupo`; sem ele, a fórmula da região sobre todas as linhas. No comercial, sempre a fórmula.
    - **Referência padrão:** `q.contexto`, a mesma da Visão Geral.
-6. **Alertas:** "em queda" = `pct_cresc_real < 0`; "sem produção" = realizado 0 na referência (linha existente com realizado 0, ou corretor vinculado sem linha na referência). O universo são os corretores com alguma linha de produção Bradesco nos últimos 12 meses até a referência. Isso fica pendente de confirmação do Enzo no portão 1. No comercial, só a própria carteira.
+6. **Alertas:** "em queda" = `pct_cresc_real < 0`; "sem produção" = realizado 0 na referência (linha existente com realizado 0, ou corretor vinculado sem linha na referência). O universo são os corretores com alguma linha de produção Bradesco nos 12 meses anteriores à referência e sem produção no período escolhido. Confirmado pelo Enzo no portão 1, em 21/12. No comercial, só a própria carteira.
 7. **Regionalização:**
    - Duas divisões: 4 Regiões Geográficas Intermediárias do IBGE (2017) e 10 microrregiões de planejamento do ES (Lei 9.768/2011 e alterações; fonte IJSN).
    - A tabela município → microrregião → intermediária vem da fonte oficial, citada no seed com link e versão da lei. A lista informal do pedido original não vale.
