@@ -7,14 +7,16 @@ captcha e só fecha a aba que abriu.
 
 1. preparar: confere bloqueios, dados e documentos ANTES de abrir a aba; consulta o CNPJ, preenche
    o formulário, marca e confere as caixas de aceite `term` e `policy` (registrando na prévia),
-   lê de volta e PARA antes de "PRÓXIMO". A rota aborta toda mutation, todo upload e todo PUT.
+   lê de volta e PARA antes de "PRÓXIMO". A rota só deixa sair consulta GraphQL e a renovação da
+   sessão: toda mutation, todo upload e qualquer outro POST ou PUT são abortados.
    Qualquer outro termo desconhecido na tela para em `termo_na_tela` (regra 6). Captcha nunca é
    resolvido e o envio real segue bloqueado.
 2. finalizar (aprovação do gestor): refaz o preenchimento e o hash; a barreira fica na rede: compara
    as variáveis de indicateBroker com a prévia, grava a intenção (COMMIT próprio) e só então deixa
    sair, uma única vez. O id da corretora criada é gravado na hora e os três documentos sobem.
    Documento que falha = faltam_documentos: a nova tentativa só anexa, nunca cria de novo.
-   Resposta incerta: procura o CNPJ na lista da Youse; não achou = envio_indeterminado.
+   Resposta incerta: consulta o CNPJ e procura na lista inteira da Youse; não achou =
+   envio_indeterminado.
 3. canário (1x por dia útil): abre a página e confere sessão e campos; não digita nem clica.
 
 O log leva só ids, situação, motivo e passo: nunca valores de campo, corpo de requisição, CNPJ,
@@ -37,7 +39,7 @@ from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import (
@@ -302,23 +304,25 @@ def montar_valores(snap: dict[str, Any]) -> Valores:
         for chave in ("logradouro", "numero", "bairro", "cidade", "uf"):
             v[f"{prefixo}{chave}"] = str(p[chave]).strip()
         v[f"{prefixo}cep"] = _digitos(p["cep"])
-        v[f"{prefixo}complemento"] = str(p.get("complemento") or "").strip() or None
+        # sem complemento é "": o CEP pode trazer um, e o que vai precisa estar na prévia
+        v[f"{prefixo}complemento"] = str(p.get("complemento") or "").strip()
     return v
 
 
 def _igual(tipo: str, lido: Any, previsto: Any) -> bool:
     if tipo == "digitos":
         return _digitos(lido) == _digitos(previsto)
-    return str(lido).strip() == str(previsto).strip()
+    return str("" if lido is None else lido).strip() == str(previsto).strip()
 
 
 def conferir_leitura(previa: Previa, valores: Valores) -> None:
     """O que a página mostra precisa ser o que o robô quis pôr. Nome da corretora, logradouro e
     bairro podem vir do portal (SUSEP e CEP) com outra grafia: valem os da tela, na prévia."""
+    aceites = [(i["campo"], i["valor"]) for i in previa if i["campo"] in TERMOS]
+    if aceites != [(nome, True) for nome in TERMOS]:
+        raise base.Parada("revisao_manual", "formulario_mudou")
     for item in previa:
         if item["campo"] in TERMOS:
-            if item["valor"] is not True:
-                raise base.Parada("revisao_manual", "formulario_mudou")
             continue
         campo, lido, previsto = item["campo"], item["valor"], valores[item["campo"]]
         if campo == "susep":
@@ -376,6 +380,60 @@ def divergencias(variaveis: Any, previa: Previa) -> list[str]:
 # --- rede (a barreira) ---
 
 
+# textos (que podem ter "#", chaves e "mutation" dentro) ou comentários do GraphQL
+TEXTO_OU_COMENTARIO = re.compile(r'"""(?:\\"""|[\s\S])*?"""|"(?:\\.|[^"\\\r\n])*"|#[^\r\n]*')
+CAMINHO_SESSAO = re.compile(r"/(?:token|refresh|refresh[-_]token)/?$")
+CHAVES_SESSAO = frozenset({"grant_type", "refresh_token", "client_id", "scope"})
+
+
+def _sem_comentarios(query: str) -> str:
+    return TEXTO_OU_COMENTARIO.sub(lambda m: " " if m[0].startswith("#") else '""', query)
+
+
+def _so_consulta(query: str) -> bool:
+    """True só quando cada definição do documento é query ou fragment. Vale a primeira palavra
+    fora de chaves e parênteses, então diretiva ou comentário não escondem uma mutation."""
+    tipos: list[str] = []
+    fora, nivel = "", 0
+    for c in _sem_comentarios(query):
+        if c in "({[":
+            if c == "{" and nivel == 0:
+                palavra = re.search(r"\w+", fora)
+                tipos.append(palavra[0] if palavra else "query")
+                fora = ""
+            nivel += 1
+        elif c in ")}]":
+            nivel -= 1
+            if nivel < 0:
+                return False
+        elif nivel == 0:
+            fora += c
+    sobra = nivel != 0 or fora.strip(" \t\r\n,")
+    return "query" in tipos and set(tipos) <= {"query", "fragment"} and not sobra
+
+
+def _renova_sessao(request: Request) -> bool:
+    """POST da própria Youse que só troca o token: nenhum dado cabe nele, nem no endereço."""
+    partes = urlsplit(request.url)
+    host = (partes.hostname or "").lower()
+    if not (host in LOCAIS or _do_dominio(host, "youse.com.br")):
+        return False
+    if partes.query or not CAMINHO_SESSAO.search(partes.path):
+        return False
+    texto, corpo = _corpo(request)
+    if not texto:
+        return True  # renovação pelo cookie
+    if corpo is None:
+        campos = dict(parse_qsl(texto, keep_blank_values=True))
+        corpo = campos if len(campos) == texto.count("&") + 1 else None
+    return (
+        isinstance(corpo, dict)
+        and corpo.keys() <= CHAVES_SESSAO
+        and all(isinstance(v, str) for v in corpo.values())
+        and corpo.get("grant_type") == "refresh_token"
+    )
+
+
 def operacao(request: Request) -> str | None:
     """Classe de uma requisição pelo corpo, em qualquer host.
 
@@ -392,26 +450,25 @@ def operacao(request: Request) -> str | None:
         return "arquivo"
     itens = corpo if isinstance(corpo, list) else [corpo]
     consultas = [str(i.get("query") or "") if isinstance(i, dict) else "" for i in itens]
-    if MUTATION.search(texto) or any(MUTATION.search(c) for c in consultas):
+    if MUTATION.search(texto) or any(c and not _so_consulta(c) for c in consultas):
         for nome in (CRIAR, DOCUMENTO, LER_DOCUMENTO):
             # [nome da operação, único campo chamado]
-            chamados = re.findall(r"(\w+)\s*\(", consultas[0])
+            chamados = re.findall(r"(\w+)\s*\(", _sem_comentarios(consultas[0]))
             if len(itens) == 1 and chamados[1:] == [nome]:
                 return nome
         return "mutation"
-    if any(isinstance(i, dict) and {"operationName", "extensions"} & i.keys() for i in itens):
+    if any(consultas):
         return "consulta" if all(consultas) else "mutation"
-    return "consulta" if any(consultas) else "outro"
+    if any(isinstance(i, dict) and {"operationName", "extensions"} & i.keys() for i in itens):
+        return "mutation"
+    return "outro"
 
 
 def _leitura_liberada(request: Request, classe: str | None, app_env: str) -> bool:
-    """O que sai em qualquer etapa: leitura, e POST comum (renovar a sessão) só para a Youse."""
+    """O que sai em qualquer etapa: leitura e a renovação da sessão."""
     if not pode_requisitar(request.url, app_env):
         return False
-    if classe == "outro":
-        host = (urlsplit(request.url).hostname or "").lower()
-        return host in LOCAIS or _do_dominio(host, "youse.com.br")
-    return classe in (None, "consulta")
+    return classe in (None, "consulta") or (classe == "outro" and _renova_sessao(request))
 
 
 def _guarda_de_leitura(app_env: str) -> Callable[[Route], None]:
@@ -502,19 +559,25 @@ def _dados(resposta: Response, campo: str) -> Any:
         return None
 
 
-def _da_operacao(nome: str) -> Callable[[Response], bool]:
+def _da_operacao(nome: str, pagina: int | None = None) -> Callable[[Response], bool]:
     def confere(resposta: Response) -> bool:
         corpo = _corpo(resposta.request)[1] if resposta.request.method == "POST" else None
-        return isinstance(corpo, dict) and corpo.get("operationName") == nome
+        if not isinstance(corpo, dict) or corpo.get("operationName") != nome:
+            return False
+        return pagina is None or (corpo.get("variables") or {}).get("number") == pagina
 
     return confere
 
 
-def consultar_cnpj(page: Page, cnpj: str) -> None:
+def _disponibilidade(page: Page, cnpj: str) -> Any:
     """Digitar o CNPJ só consulta a disponibilidade; não cria rascunho."""
     with page.expect_response(_da_operacao(CONSULTA_CNPJ), timeout=ESPERA_PAGINA_MS) as evento:
         _uma_caixa(page, POR_CAMPO["cnpj"]).fill(cnpj)
-    dados = _dados(evento.value, "partnerDocumentAvailability")
+    return _dados(evento.value, "partnerDocumentAvailability")
+
+
+def consultar_cnpj(page: Page, cnpj: str) -> None:
+    dados = _disponibilidade(page, cnpj)
     if not isinstance(dados, dict):
         raise base.Parada("revisao_manual", "susep_fora")
     if dados.get("available") is not True:
@@ -573,18 +636,17 @@ def _aceitar_termos(page: Page) -> None:
             raise base.Parada("revisao_manual", "termo_na_tela")
     for nome in TERMOS:
         caixa = page.locator(f'[name="{nome}"]')
-        if caixa.count() > 1:
+        if caixa.count() != 1:
             raise base.Parada("revisao_manual", "formulario_mudou")
-        if caixa.count() == 1:
-            if caixa.evaluate("e => e.tagName !== 'INPUT' || e.type !== 'checkbox'"):
-                raise base.Parada("revisao_manual", "formulario_mudou")
-            if not caixa.is_checked():
-                try:
-                    caixa.check(force=True)
-                except PlaywrightError as erro:
-                    raise base.Parada("revisao_manual", "formulario_mudou") from erro
-            if not caixa.is_checked():
-                raise base.Parada("revisao_manual", "formulario_mudou")
+        if caixa.evaluate("e => e.tagName !== 'INPUT' || e.type !== 'checkbox'"):
+            raise base.Parada("revisao_manual", "formulario_mudou")
+        if not caixa.is_checked():
+            try:
+                caixa.check(force=True)
+            except PlaywrightError as erro:
+                raise base.Parada("revisao_manual", "formulario_mudou") from erro
+        if not caixa.is_checked():
+            raise base.Parada("revisao_manual", "formulario_mudou")
 
 
 def preencher_pagina(
@@ -648,13 +710,35 @@ def ler_previa(page: Page, valores: Valores) -> Previa:
     return previa
 
 
-Preencher = Callable[[Valores], Previa]
+def _guardar_retrato(
+    page: Page, snap: dict[str, Any] | None, passo: str, erro: base.Parada | PlaywrightError
+) -> None:
+    """O retrato vai para a IA: nenhum nome de pessoa ou corretora. Sem os sócios no snapshot
+    (ou depois de expurgados) não há o que filtrar, e nenhum texto da página entra."""
+    motivo = base._motivo(erro)
+    if motivo not in ("formulario_mudou", "seletor", "tela"):
+        return
+    snap = snap or {}
+    pedido = snap.get("pedido") or {}
+    # o portal mostra a corretora com a grafia da SUSEP: filtra palavra por palavra, como pessoa
+    nomes = [pedido.get(k) for k in ("razao_social", "nome_fantasia")]
+    base.guardar_retrato(
+        page,
+        {**snap, "nome_corretora": nomes},
+        passo,
+        motivo,
+        erro,
+        com_texto=bool(snap.get("socios")),
+    )
+
+
+Preencher = Callable[[Valores, dict[str, Any]], Previa]  # o snapshot só filtra o retrato da falha
 
 
 def preencher_no_navegador(portal: str, app_env: str, abrir_aba: AbrirAba) -> Preencher:
     validar_url(portal, app_env)
 
-    def tentar(valores: Valores) -> Previa:
+    def tentar(valores: Valores, snap: dict[str, Any]) -> Previa:
         with abrir_aba() as page:
             page.set_viewport_size(VIEWPORT)  # type: ignore[arg-type]
             page.set_default_timeout(base.TIMEOUT_MS)
@@ -674,14 +758,13 @@ def preencher_no_navegador(portal: str, app_env: str, abrir_aba: AbrirAba) -> Pr
                 base._anotar_tempos(passos, motivo)
                 if not isinstance(erro, base.Parada) or erro.situacao == "revisao_manual":
                     base._print_da_falha(page)
-                    if motivo in ("formulario_mudou", "seletor", "tela"):
-                        base.guardar_retrato(page, valores, passos[-1], motivo, erro)
+                    _guardar_retrato(page, snap, passos[-1], erro)
                 raise
             finally:
                 historico.fotografar_final(page)
 
-    return lambda valores: base.com_retentativas(
-        lambda _n: tentar(valores), base.ESPERAS_RETENTATIVA
+    return lambda valores, snap: base.com_retentativas(
+        lambda _n: tentar(valores, snap), base.ESPERAS_RETENTATIVA
     )
 
 
@@ -724,8 +807,7 @@ def _anexos_aprovados(
         return anexos_guardados(execucao.previa_execucao_id, aprovada)
     except base.Parada:
         anexos = ler_anexos(engine, execucao.tenant_id, pedido)
-        previstos = {i["valor"] for i in aprovada if i.get("etapa") == "anexo"}
-        if {a.item()["valor"] for a in anexos} != previstos:
+        if [a.item() for a in anexos] != [i for i in aprovada if i.get("etapa") == "anexo"]:
             raise base.Parada("revisao_manual", "documento_alterado") from None
         return anexos
 
@@ -772,7 +854,7 @@ def preparar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = N
         conferir_antes(snap, status)
         valores = montar_valores(snap)
         anexos = ler_anexos(engine, execucao.tenant_id, snap["pedido"]["id"])
-        campos = preencher(valores)
+        campos = preencher(valores, snap)
         if dados_sha256_atual(engine, execucao) != dados_sha256:
             raise base.Parada("revisao_manual", "dados_mudaram")
         guardar_anexos(execucao.id, anexos)
@@ -868,9 +950,11 @@ class Passos:
     liberar: Callable[[Any], None]  # variáveis de indicateBroker; Parada = não sai
     criado: Callable[[str], None]  # id da corretora na Youse
     enviado: Callable[[str], None]  # nome do arquivo que subiu
+    consultado: Callable[[bool | None], None]  # o CNPJ já consta na Youse? None = sem resposta
 
 
-Enviar = Callable[[Valores | None, list[Anexo], str | None, Passos], str]
+# o snapshot só filtra o retrato da falha
+Enviar = Callable[[Valores | None, list[Anexo], str | None, Passos, dict[str, Any]], str]
 
 
 def _destino_de_arquivo(url: str, app_env: str) -> bool:
@@ -931,7 +1015,7 @@ def _aguardar(page: Page, pronto: Callable[[], bool], teto_ms: int) -> bool:
     return True
 
 
-def _criar(page: Page, portal: str, cnpj: str, envio: Envio) -> str:
+def _criar(page: Page, portal: str, cnpj: str, envio: Envio, passos: Passos) -> str:
     """Clica em "PRÓXIMO" e devolve o id da corretora criada."""
     envio.armado = True
     page.get_by_role("button", name="PRÓXIMO", exact=True).click()
@@ -957,27 +1041,56 @@ def _criar(page: Page, portal: str, cnpj: str, envio: Envio) -> str:
             motivo = "envio_recusado"
         except (PlaywrightError, ValueError, KeyError, TypeError):
             pass
-    # regra 4: resposta incerta; procura na lista da assessoria e nunca reenvia
+    # regra 4: resposta incerta; consulta o CNPJ, procura na lista da assessoria e nunca reenvia
+    passos.consultado(ja_consta(page, portal, cnpj))
     achado = procurar(page, portal, cnpj)
     if achado is None:
         raise Recusado(motivo)
     return achado
 
 
-def procurar(page: Page, portal: str, cnpj: str) -> str | None:
-    """Id da corretora na lista "Corretoras". O CNPJ estava livre antes do envio: se está lá,
-    foi este envio que criou.
-
-    shortcut: só a primeira página da lista, paginar (como a vistoria) se a Youse não mostrar os
-    cadastros novos primeiro."""
+def ja_consta(page: Page, portal: str, cnpj: str) -> bool | None:
+    """O CNPJ consta como cadastrado na Youse? None = a consulta não respondeu com clareza."""
     try:
-        with page.expect_response(_da_operacao("queryBrokers"), timeout=ESPERA_PAGINA_MS) as evento:
-            _ir(page, portal + "/corretoras")
-        dados = _dados(evento.value, "adminBrokers")
-        for item in (dados or {}).get("nodes") or []:
-            if _digitos(item.get("documentNumber")) == cnpj and item.get("id"):
-                return str(item["id"])
-    except (base.Parada, PlaywrightError, AttributeError, TypeError) as erro:
+        abrir(page, portal)
+        dados = _disponibilidade(page, cnpj)
+    except (base.Parada, PlaywrightError) as erro:
+        log.warning("robô youse: CNPJ não conferido (%s)", type(erro).__name__)
+        return None
+    if not isinstance(dados, dict):
+        return None
+    if dados.get("reason") == "document_already_registered":
+        return True
+    return False if dados.get("available") is True else None
+
+
+def procurar(page: Page, portal: str, cnpj: str) -> str | None:
+    """Id da corretora na lista "Corretoras", página a página (como a vistoria, spec 030). O CNPJ
+    estava livre antes do envio: se está lá, foi este envio que criou."""
+    try:
+        numero, paginas = 1, 1
+        while numero <= paginas:
+            with page.expect_response(
+                _da_operacao("queryBrokers", numero), timeout=ESPERA_PAGINA_MS
+            ) as evento:
+                if numero == 1:
+                    _ir(page, portal + "/corretoras")
+                else:
+                    page.locator(f"a:text-is('{numero:02d}')").first.click()
+            dados = _dados(evento.value, "adminBrokers")
+            for item in dados["nodes"]:
+                if _digitos(item.get("documentNumber")) == cnpj and item.get("id"):
+                    return str(item["id"])
+            paginas = int(dados["pageInfo"]["totalPages"])
+            numero += 1
+    except (
+        base.Parada,
+        PlaywrightError,
+        AttributeError,
+        KeyError,
+        TypeError,
+        ValueError,
+    ) as erro:
         log.warning("robô youse: lista não conferida (%s)", type(erro).__name__)
     return None
 
@@ -1090,7 +1203,11 @@ def enviar_no_navegador(
 
     def para(envio: Envio) -> Enviar:
         def enviar(
-            valores: Valores | None, anexos: list[Anexo], corretora: str | None, passos: Passos
+            valores: Valores | None,
+            anexos: list[Anexo],
+            corretora: str | None,
+            passos: Passos,
+            snap: dict[str, Any],
         ) -> str:
             if app_env == "production":
                 raise base.Parada("bloqueado", "envio_real_desligado")
@@ -1107,16 +1224,14 @@ def enviar_no_navegador(
                         abrir(page, portal)
                         passos.conferir(preencher_pagina(page, valores, etapas))
                         etapas.append("enviar")
-                        corretora = _criar(page, portal, str(valores["cnpj"]), envio)
+                        corretora = _criar(page, portal, str(valores["cnpj"]), envio, passos)
                         passos.criado(corretora)
                     etapas.append("anexos")
                     anexar(page, portal, corretora, anexos, envio, passos)
                     return corretora
                 except (base.Parada, PlaywrightError) as erro:
                     envio.armado = False
-                    motivo = base._motivo(erro)
-                    if motivo in ("formulario_mudou", "seletor", "tela"):
-                        base.guardar_retrato(page, valores or {}, etapas[-1], motivo, erro)
+                    _guardar_retrato(page, snap, etapas[-1], erro)
                     raise
                 finally:
                     historico.fotografar_final(page)
@@ -1239,6 +1354,16 @@ def _enviar(engine: Engine, enviar: Enviar, dono: uuid.UUID, execucao: fin.Final
             id=execucao.id,
         )
 
+    def consultado(achado: bool | None) -> None:
+        _gravar(
+            engine,
+            "UPDATE robo_execucoes SET reconciliacao_busca = coalesce(reconciliacao_busca,"
+            " '[]'::jsonb) || jsonb_build_array(jsonb_build_object('em', now(),"
+            " 'achado', CAST(:a AS boolean))) WHERE id = :id",
+            a=achado,
+            id=execucao.id,
+        )
+
     try:
         valores: Valores | None = None
         if so_anexar:
@@ -1248,7 +1373,8 @@ def _enviar(engine: Engine, enviar: Enviar, dono: uuid.UUID, execucao: fin.Final
             conferir_antes(snap, status)
             valores = montar_valores(snap)
             anexos += anexos_guardados(execucao.previa_execucao_id, aprovada)
-        protocolo = enviar(valores, anexos, corretora, Passos(conferir, liberar, criado, enviado))
+        passos = Passos(conferir, liberar, criado, enviado, consultado)
+        protocolo = enviar(valores, anexos, corretora, passos, snap)
     except Recusado as erro:
         return fim("abortada", erro.motivo)
     except base.Parada as parada:

@@ -27,7 +27,7 @@ Devolve o print n (a partir de 1) da prévia do robô Excelsior (spec 024), em `
 
 ### GET /robos/{robo}/fila
 
-Gestor e administrativo consultam os pares abertos da seguradora do tenant. Cada item informa etapa, identificação do pedido, data, situação, motivo, última preparação e os códigos em `faltas`. Na Youse, `relacionamento` indica que falta a declaração sobre funcionários da Youse ou da CNP. O motivo `faltam_documentos` indica que o cadastro existe e requer conferência dos anexos.
+Gestor e administrativo consultam os pares abertos da seguradora do tenant. Cada item informa etapa, identificação do pedido, data, situação, motivo, última preparação e os códigos em `faltas`. Na Youse, `relacionamento` indica que falta a declaração sobre funcionários da Youse ou da CNP. O motivo `faltam_documentos` indica que o cadastro existe e faltam anexos: o disparo do par é aceito e só anexa o que falta.
 
 ### PUT /robos/{robo}/pausa
 

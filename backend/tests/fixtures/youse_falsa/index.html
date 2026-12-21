@@ -33,7 +33,8 @@ const CRIAR = `mutation createBrokerEmployee($documentNumber: String!, $address:
   indicateBroker(
     input: { attributes: { documentNumber: $documentNumber address: $address } }
   ) { success broker { id errors { attribute messages { code description } } } } }`;
-const LISTA = `query queryBrokers { adminBrokers { nodes { id documentNumber } } }`;
+const LISTA = `query queryBrokers($number: Int) {
+  adminBrokers(number: $number) { nodes { id documentNumber } pageInfo { totalCount totalPages } } }`;
 const ABAS = `query GetDocumentTabs($partnerBrokerId: String) {
   partnerActivities(partnerBrokerId: $partnerBrokerId) { id origin data childrenActivities { data } } }`;
 const SUBIR = `mutation brokerDocumentUpload($activityId: String!, $contentType: String!, $metadata: JSON!) {
@@ -85,9 +86,14 @@ async function completo() {
     endereco("commercialAddress", "commercalAddressState") + endereco("address", "addressState") +
     radio("hasRelationship", ["true", "false"]) + '<div id="relacao"></div>' +
     '<label>Política<input type="checkbox" name="policy"></label>' +
-    '<label>Li e aceito<input type="checkbox" name="term"></label>' +
+    (MODOS.sem_termo ? "" : '<label>Li e aceito<input type="checkbox" name="term"></label>') +
+    (MODOS.termo_duplicado ? '<label>Li e aceito<input type="checkbox" name="term"></label>' : "") +
     (MODOS.outro_termo ? '<label>Outro termo<input type="checkbox" name="other_term"></label>' : "") +
     '<button type="submit">PRÓXIMO</button>';
+  if (MODOS.nomes) {  // o portal repete nomes de gente e da corretora na página
+    resto.insertAdjacentHTML("afterbegin", `<h2>${valor("name")}</h2>` +
+      MODOS.nomes.map((n) => `<label>${n}</label><button type="button">${n}</button>`).join(""));
+  }
   if (MODOS.trava_termo) {
     $("term").addEventListener("change", (e) => { e.target.checked = false; });
   }
@@ -97,7 +103,8 @@ async function completo() {
       if (zipcode.length !== 8) return;
       const { zipcodeAddress: r } = await gql("GetZipcodeAddress", CEP, { zipcode });
       if (!r) return;
-      $(p + "Number").value = $(p + "Complement").value = "";
+      $(p + "Number").value = "";
+      $(p + "Complement").value = r.complement || "";
       for (const [campo, v] of [[p + "Street", r.street], [p + "Neighborhood", r.neighborhood],
         [p + "City", r.city], [uf, r.state]]) {
         $(campo).value = v || "";
@@ -124,6 +131,15 @@ async function completo() {
     const dados = new FormData();
     dados.append("arquivo", new Blob(["x"]), "x.pdf");
     fetch("/upload", { method: "POST", body: dados }).catch(() => {});
+    for (const query of ["mutation @live { salvarRascunho(input: 1) { ok } }",
+      "mutation # rascunho\n { salvarRascunho(input: 1) { ok } }"])
+      gql("rascunho", query, {}).catch(() => {});
+    const json = { "content-type": "application/json" };
+    fetch("/v1/rascunho", { method: "POST", headers: json, body: '{"email": "x"}' }).catch(() => {});
+    fetch("/oauth/token", { method: "POST", headers: json,
+      body: '{"grant_type": "refresh_token", "email": "x"}' }).catch(() => {});
+    fetch("/oauth/token", { method: "POST", headers: json,
+      body: '{"grant_type": "refresh_token", "refresh_token": "ficticio"}' }).catch(() => {});
     criar();
   }
 }
@@ -165,11 +181,22 @@ async function criar() {
   documentos(r.broker.id);
 }
 
+async function lista(number) {
+  const { adminBrokers: r } = await gql("queryBrokers", LISTA, { number });
+  raiz.innerHTML = Array.from({ length: r.pageInfo.totalPages }, (_, i) =>
+    `<a href="#">${String(i + 1).padStart(2, "0")}</a>`).join(" ");
+  raiz.querySelectorAll("a").forEach((a, i) => a.addEventListener("click", (e) => {
+    e.preventDefault(); lista(i + 1);
+  }));
+}
+
 async function documentos(id) {
   const { partnerActivities: atividades } = await gql("GetDocumentTabs", ABAS, { partnerBrokerId: id });
   const arquivos = {};
-  raiz.innerHTML = "<p>Para finalizar envie os documentos da corretora.</p>" +
-    atividades.map((a) => `<p>${a.data.fileName}<input type="file" name="file" multiple></p>`).join("") +
+  raiz.innerHTML = (MODOS.nomes || []).map((n) => `<h2>${n}</h2>`).join("") +
+    "<p>Para finalizar envie os documentos da corretora.</p>" +
+    atividades.map((a) => `<p>${a.data.fileName}` +
+      (MODOS.sem_entrada ? "" : '<input type="file" name="file" multiple>') + "</p>").join("") +
     '<button type="button" disabled>Enviar Documentos</button>';
   const botao = raiz.querySelector("button");
   const jaTem = atividades.some((a) => a.childrenActivities.length);
@@ -194,7 +221,7 @@ async function documentos(id) {
 const id = location.pathname.match(/^\/corretoras\/cadastro\/(.+)/)?.[1];
 if (id) documentos(id);
 else if (location.pathname === "/corretoras/cadastro") formulario();
-else if (location.pathname === "/corretoras") gql("queryBrokers", LISTA, {});
+else if (location.pathname === "/corretoras") lista(1);
 else raiz.textContent = "Entrar";
 </script>
 </body>

@@ -6,6 +6,7 @@
 - Situação nova 'faltam_documentos': o cadastro existe na Youse (id em provedor_rascunho_id) e
   algum documento não subiu. Disparar de novo devolve a MESMA execução à fila, que só anexa; o
   par segue pronto_para_envio e robo_confirmar_envio continua recusando um segundo cadastro.
+  Enquanto isso o status não muda à mão: a saída é anexar o que falta ou reconciliar.
 - Documentos exigidos da Youse: só cartão CNPJ, comprovante SUSEP e contrato social. O que valia
   antes fica em seguradora_config_0064 (só o dono lê) e volta na descida.
 - Sem o serviço batendo, o preparo da Youse é recusado (robo_parado), como na Zurich.
@@ -99,6 +100,25 @@ TROCAS: list[tuple[str, list[tuple[str, str]]]] = [
         ],
     ),
     (
+        "cadastro_mudar_status(uuid,status_pedido_seguradora,text,text,text)",
+        [
+            (
+                "    IF NOT v_ok THEN\n",
+                """    -- spec 038: o cadastro existe na Youse; conclui o robô ou a reconciliação
+    IF v_seguradora = 'youse' AND EXISTS (
+        SELECT 1 FROM public.robo_execucoes e
+         WHERE e.tenant_id = v_tenant AND e.par_id = p_par AND e.reconciliada_em IS NULL
+           AND (e.situacao = 'faltam_documentos'
+                OR (e.situacao IN ('pendente', 'rodando') AND e.provedor_rascunho_id IS NOT NULL)))
+    THEN
+        v_ok := false;
+    END IF;
+    IF NOT v_ok THEN
+""",
+            )
+        ],
+    ),
+    (
         "cadastro_reconciliar_envio(uuid,status_pedido_seguradora,text,text)",
         [
             (
@@ -118,7 +138,8 @@ TROCAS: list[tuple[str, list[tuple[str, str]]]] = [
             ("    v_pendentes integer;\n", "    v_pendentes integer;\n    v_criado boolean;\n"),
             (
                 "            OR (v_par.status = 'cancelado' AND v_pendentes > 0)) THEN\n",
-                "            OR (v_par.status = 'pronto_para_envio' AND v_criado)\n"
+                "            OR (v_par.status IN ('pronto_para_envio', 'em_analise')"
+                " AND v_criado)\n"
                 "            OR (v_par.status = 'cancelado' AND v_pendentes > 0)) THEN\n",
             ),
         ],
@@ -140,17 +161,13 @@ TROCAS: list[tuple[str, list[tuple[str, str]]]] = [
                 "SELECT s.*, c.protocolo, c.razao_social, c.socios_expurgados_em,\n"
                 "     s.seguradora='youse' AND c.relacao_youse IS NULL AS sem_relacao,\n",
             ),
-            (
-                "          WHEN EXISTS (SELECT FROM robo_execucoes x WHERE (x.tenant_id,x.par_id)"
-                "=(s.tenant_id,s.id)\n"
-                "                       AND x.intencao_clique_em IS NOT NULL",
-                "          WHEN EXISTS (SELECT FROM robo_execucoes x WHERE (x.tenant_id,x.par_id)"
+            (  # antes do status: o par pode ter ido para em_analise durante o envio
+                "     CASE WHEN s.status <> 'pronto_para_envio' THEN NULL\n",
+                "     CASE WHEN EXISTS (SELECT FROM robo_execucoes x WHERE (x.tenant_id,x.par_id)"
                 "=(s.tenant_id,s.id)\n"
                 "                       AND x.situacao='faltam_documentos' AND x.reconciliada_em "
                 "IS NULL) THEN 'faltam_documentos'\n"
-                "          WHEN EXISTS (SELECT FROM robo_execucoes x WHERE (x.tenant_id,x.par_id)"
-                "=(s.tenant_id,s.id)\n"
-                "                       AND x.intencao_clique_em IS NOT NULL",
+                "          WHEN s.status <> 'pronto_para_envio' THEN NULL\n",
             ),
             (
                 "CASE WHEN estado='envio_sem_reconciliacao' OR status IN",
@@ -287,13 +304,6 @@ def downgrade() -> None:
         raise RuntimeError(
             "há dados do robô Youse; defina CRM_PERMITIR_DOWNGRADE_COM_DADOS=1 para descer"
         )
-    # cadastro criado sem documentos: sem a situação própria, quem confere é gente
-    op.execute(
-        "UPDATE pedido_seguradoras s SET status = 'envio_indeterminado', atualizado_em = now()"
-        " FROM robo_execucoes e WHERE (s.tenant_id, s.id) = (e.tenant_id, e.par_id)"
-        " AND e.situacao = 'faltam_documentos' AND e.reconciliada_em IS NULL"
-        " AND s.status = 'pronto_para_envio'"
-    )
     op.execute(
         "UPDATE robo_execucoes SET situacao = 'envio_indeterminado',"
         " motivo = 'migracao_descida' WHERE situacao = 'faltam_documentos'"
@@ -305,6 +315,13 @@ def downgrade() -> None:
         " FROM pedido_seguradoras s"
         " WHERE (s.tenant_id, s.id) = (e.tenant_id, e.par_id) AND s.seguradora = 'youse'"
         " AND e.situacao IN ('pendente', 'rodando')"
+    )
+    # por último: sem a situação própria, todo envio sem desfecho é conferido por gente
+    op.execute(
+        "UPDATE pedido_seguradoras s SET status = 'envio_indeterminado', atualizado_em = now()"
+        " FROM robo_execucoes e WHERE (s.tenant_id, s.id) = (e.tenant_id, e.par_id)"
+        " AND s.seguradora = 'youse' AND e.situacao = 'envio_indeterminado'"
+        " AND e.reconciliada_em IS NULL AND s.status IN ('pronto_para_envio', 'em_analise')"
     )
     op.execute(_situacoes("'cancelada'::text, 'faltam_documentos'::text", "'cancelada'::text"))
     for tabela in TABELAS_ROBO:

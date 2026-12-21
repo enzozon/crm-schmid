@@ -281,7 +281,8 @@ export function RoboExcelsior({
       {youse && <p className="cad-sub">O envio real à Youse aguarda homologação.</p>}
       {faltamDocumentos ? (
         <p className="cad-sub" role="status">
-          O cadastro já existe na Youse. Confira os documentos no portal antes de reconciliar.
+          O cadastro já existe na Youse. Reenvie só os anexos que faltam ou confira no portal antes de
+          reconciliar.
         </p>
       ) : null}
       {!zurich && canario && !canario.saudavel ? (
@@ -341,6 +342,16 @@ export function RoboExcelsior({
                 : bradesco
                   ? 'Preparar cadastro'
                   : 'Disparar (preparar)'}
+          </button>
+        ) : null}
+        {status === 'pronto_para_envio' && faltamDocumentos && !emAndamento ? (
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            disabled={disparando}
+            onClick={() => void disparar()}
+          >
+            {disparando ? 'Reenviando…' : 'Reenviar anexos que faltam'}
           </button>
         ) : null}
         {podeConfirmar ? (

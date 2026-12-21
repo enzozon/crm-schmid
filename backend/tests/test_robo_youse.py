@@ -29,6 +29,7 @@ from app.robos import youse as robo
 from app.robos.catalogo import CATALOGO
 from app.robos.mapfre import pasta_anexos
 from app.robos.previa import UrlRecusada
+from tests.test_cadastro_db import _alembic
 from tests.test_producao_db import Pessoa
 from tests.test_producao_db import equipe as equipe
 from tests.test_publico_documentos import interno
@@ -63,7 +64,7 @@ class Falsa(ThreadingHTTPServer):
     modos: dict[str, Any]
     logada: bool
     cnpj: dict[str, Any]  # resposta da consulta de disponibilidade
-    criar: str  # ok | recusa | muda | muda_e_cria
+    criar: str  # ok | recusa | muda | muda_e_cria | muda_fora_da_lista
     falha_upload: str  # trecho do nome do arquivo que falha no PUT
 
 
@@ -117,6 +118,13 @@ class Manipulador(BaseHTTPRequestHandler):
 
     def _resolver(self, operacao: str, v: dict[str, Any]) -> Any:
         srv = self.server
+        existe = bool(srv.criados) and srv.criar not in ("recusa", "muda")
+        if operacao == "queryCnpjValidator" and existe:
+            return {
+                "partnerDocumentAvailability": {
+                    "available": False, "reason": "document_already_registered", "data": None,
+                }
+            }  # fmt: skip
         if operacao == "queryCnpjValidator":
             return {
                 "partnerDocumentAvailability": {
@@ -138,8 +146,9 @@ class Manipulador(BaseHTTPRequestHandler):
             cidade = srv.modos.get("cidade", "CIDADE FICTÍCIA")
             return {
                 "zipcodeAddress": {
-                    "street": "Rua do CEP", "complement": "", "neighborhood": None,
+                    "street": "Rua do CEP", "neighborhood": None,
                     "city": cidade, "state": "ES",
+                    "complement": srv.modos.get("complemento_cep", ""),
                 }
             }  # fmt: skip
         if operacao == "createBrokerEmployee":
@@ -151,9 +160,18 @@ class Manipulador(BaseHTTPRequestHandler):
                 return {"indicateBroker": {"success": False, "broker": {"errors": [erro]}}}
             return {"indicateBroker": {"success": True, "broker": {"id": CRIADA, "errors": []}}}
         if operacao == "queryBrokers":
-            existe = srv.criados and srv.criar in ("ok", "muda_e_cria")
-            numero = srv.criados[0]["documentNumber"] if existe else "0" * 14
-            return {"adminBrokers": {"nodes": [{"id": CRIADA, "documentNumber": numero}]}}
+            na_lista = existe and srv.criar != "muda_fora_da_lista"
+            aqui = na_lista and v["number"] == srv.modos.get("paginas", 1)  # sempre na última
+            numero = srv.criados[0]["documentNumber"] if aqui else "0" * 14
+            return {
+                "adminBrokers": {
+                    "nodes": [{"id": CRIADA, "documentNumber": numero}],
+                    "pageInfo": {
+                        "totalCount": srv.modos.get("paginas", 1),
+                        "totalPages": srv.modos.get("paginas", 1),
+                    },
+                }
+            }
         if operacao == "GetDocumentTabs":
             maximo = {"operating_agreement": 2}
             return {
@@ -303,8 +321,36 @@ def status(owner_engine: Engine) -> str:
     return str(sql(owner_engine, "SELECT status::text FROM pedido_seguradoras").scalar_one())
 
 
-def nunca(_valores: robo.Valores) -> robo.Previa:
+def nunca(_valores: robo.Valores, _snap: dict[str, Any]) -> robo.Previa:
     raise AssertionError("o navegador não devia abrir")
+
+
+def nunca_envia(_envio: robo.Envio) -> robo.Enviar:
+    def proibido(*_args: Any) -> str:
+        raise AssertionError("o navegador não devia abrir")
+
+    return proibido
+
+
+def canario_vermelho(owner_engine: Engine) -> None:
+    """Só a linha: robo_registrar_canario já cancelaria a fila, e aqui quem barra é o robô."""
+    sql(
+        owner_engine,
+        "INSERT INTO robo_canario_execucoes (tenant_id, seguradora, situacao, etapa1_ok,"
+        " fixtures_ok) SELECT tenant_id, 'youse', 'falha', false, false FROM pedidos_cadastro",
+    )
+
+
+@pytest.fixture
+def retratos(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """O que iria à IA em cada falha."""
+    vistos: list[str] = []
+    monkeypatch.setattr(
+        base,
+        "diagnosticar_falhas",
+        lambda _e, _id, falhas: vistos.extend(f.retrato for f in falhas),
+    )
+    return vistos
 
 
 # --- regras puras ---
@@ -377,6 +423,30 @@ def test_faltas_listam_so_nomes_de_campo() -> None:
     ]  # fmt: skip
 
 
+def test_sem_complemento_vai_vazio_para_a_previa_e_para_a_barreira() -> None:
+    valores = robo.montar_valores(_snap(complemento=None))
+    assert (valores["comercial_complemento"], valores["fiscal_complemento"]) == ("", "")
+    previa: robo.Previa = [{"etapa": "e", "campo": "fiscal_complemento", "valor": ""}]
+    assert robo.divergencias({"address": {"complement": "Sala do CEP"}}, previa) == [
+        "fiscal_complemento"
+    ]
+    for vazio in ("", None):
+        assert robo.divergencias({"address": {"complement": vazio}}, previa) == []
+
+
+@pytest.mark.parametrize(
+    "aceites",
+    [[], [("term", True)], [("term", True), ("policy", False)], [("term", True), ("term", True)]],
+)
+def test_previa_sem_os_dois_aceites_para(aceites: list[tuple[str, bool]]) -> None:
+    previa = [{"etapa": "termo", "campo": c, "valor": v} for c, v in aceites]
+    with pytest.raises(base.Parada) as parada:
+        robo.conferir_leitura(previa, {})
+    assert parada.value.motivo == "formulario_mudou"
+    completa = [{"etapa": "termo", "campo": c, "valor": True} for c in robo.TERMOS]
+    robo.conferir_leitura(completa, {})
+
+
 def test_sem_declaracao_nunca_supoe_nao() -> None:
     with pytest.raises(base.Parada) as parada:
         robo.conferir_antes(_snap(relacao_youse=None), "pronto_para_envio")
@@ -427,6 +497,12 @@ def test_pedido_antigo_sem_declaracao_nao_gera_previa(disparado: str, owner_engi
     assert execucao(owner_engine, "preparar")["motivo"] == "sem_relacionamento"
 
 
+def test_canario_em_falha_barra_o_preparo(disparado: str, owner_engine: Engine) -> None:
+    canario_vermelho(owner_engine)
+    assert robo.preparar_um(owner_engine, nunca) == "bloqueado"
+    assert execucao(owner_engine, "preparar")["motivo"] == "canario_falhou"
+
+
 # --- preparar na página falsa ---
 
 
@@ -442,7 +518,11 @@ def test_preparar_preenche_tudo_e_nao_deixa_sair_mutation_nem_arquivo(
     caplog.set_level(logging.DEBUG)
     falsa.modos["indiscreta"] = True  # a página tenta cadastrar, gravar rascunho e subir arquivo
     assert preparar(owner_engine, falsa) == "previa_pronta"
-    assert set(falsa.operacoes) == {"queryCnpjValidator", "queryBanks", "GetZipcodeAddress"}
+    assert set(falsa.operacoes) == {
+        "queryCnpjValidator", "queryBanks", "GetZipcodeAddress", "POST /oauth/token",
+    }  # fmt: skip
+    # só a renovação da sessão; a que levava um campo a mais não saiu
+    assert falsa.operacoes.count("POST /oauth/token") == 1
     assert "barrada antes do envio" in caplog.text
     exe = execucao(owner_engine, "preparar")
     lida = {i["campo"]: i["valor"] for i in exe["previa"] if i["etapa"] != "anexo"}
@@ -462,9 +542,30 @@ def test_preparar_preenche_tudo_e_nao_deixa_sair_mutation_nem_arquivo(
     mascarada = interno(equipe["administrativo"]).get(f"/cadastros/pares/{disparado}/previa").text
     for valor in ("contato@exemplo.com", "socio1@exemplo.com", "27900000000", "2733330000"):
         assert valor not in caplog.text and valor not in mascarada
+    # os prints têm dado pessoal: só o gestor
+    url = f"/robos/execucoes/{exe['id']}/prints/1"
+    assert interno(equipe["administrativo"]).get(url).status_code == 403
+    assert interno(equipe["gestor"]).get(url).status_code == 200
     # outro tenant não vê nada
     outro = interno(equipe["gestor_t2"])
     assert outro.get(f"/cadastros/pares/{disparado}/previa").status_code == 404
+    assert outro.get(url).status_code == 404
+
+
+@pytest.mark.navegador
+def test_complemento_que_o_cep_traz_nao_vai_escondido(
+    chromium: None, disparado: str, owner_engine: Engine, falsa: Falsa, equipe: dict[str, Pessoa]
+) -> None:
+    mudar_pedido(owner_engine, complemento=None)
+    falsa.modos["complemento_cep"] = "Sala do CEP"
+    assert preparar(owner_engine, falsa) == "previa_pronta"
+    lida = {i["campo"]: i["valor"] for i in execucao(owner_engine, "preparar")["previa"]}
+    assert (lida["comercial_complemento"], lida["fiscal_complemento"]) == ("", "")
+    aprovar(owner_engine, equipe["gestor"], disparado)
+    assert enviar(owner_engine, falsa) == "enviado"
+    (criado,) = falsa.criados
+    assert criado["address"]["complement"] == criado["basic"]["commercialAddress"]["complement"]
+    assert criado["address"]["complement"] == ""
 
 
 @pytest.mark.navegador
@@ -510,6 +611,8 @@ def test_cnpj_indisponivel_para_com_o_motivo(
     [
         ({"outro_termo": True}, "termo_na_tela"),
         ({"trava_termo": True}, "formulario_mudou"),
+        ({"sem_termo": True}, "formulario_mudou"),
+        ({"termo_duplicado": True}, "formulario_mudou"),
         ({"sem_cep": True}, "cep_invalido"),
         ({"cidade": "Outra Cidade"}, "endereco_divergente"),
     ],
@@ -540,6 +643,31 @@ def test_sem_login_avisa_e_nao_gasta_tentativa(
     assert (exe["motivo"], exe["tentativas"]) == ("sem_login", 0)
     assert CATALOGO["youse.sem_login"].titulo == "Entre no portal da Youse"
     assert falsa.operacoes == []
+
+
+def _nomes(owner_engine: Engine) -> list[str]:
+    """Todo nome do pedido, inclusive o do sócio que não assina."""
+    sql(
+        owner_engine,
+        "UPDATE pedido_socios SET nome = 'Outra Socia Inventada' WHERE NOT responsavel",
+    )
+    mudar_pedido(owner_engine, nome_fantasia="Fantasia Inventada")
+    socios = sql(owner_engine, "SELECT nome FROM pedido_socios").scalars().all()
+    assert len(socios) > 1
+    return [*socios, "Contato Ficticio", "Fantasia Inventada", "CORRETORA FICTICIA LTDA"]
+
+
+@pytest.mark.navegador
+def test_retrato_do_preparo_nao_leva_nome_a_ia(
+    chromium: None, disparado: str, owner_engine: Engine, falsa: Falsa, retratos: list[str]
+) -> None:
+    nomes = _nomes(owner_engine)
+    falsa.modos = {"nomes": nomes, "sem_termo": True}
+    assert preparar(owner_engine, falsa) == "revisao_manual"
+    (retrato,) = retratos
+    assert "PRÓXIMO" in retrato
+    for nome in nomes:
+        assert nome.lower() not in retrato.lower()
 
 
 # --- enviar e anexar ---
@@ -616,6 +744,32 @@ def test_documento_que_falhou_so_anexa_de_novo(
 
 
 @pytest.mark.navegador
+def test_retrato_dos_anexos_nao_leva_nome_a_ia(
+    aprovado: str,
+    owner_engine: Engine,
+    falsa: Falsa,
+    equipe: dict[str, Pessoa],
+    retratos: list[str],
+) -> None:
+    falsa.falha_upload = "contrato_social"
+    assert enviar(owner_engine, falsa) == "faltam_documentos"
+    nomes = _nomes(owner_engine)
+    falsa.modos = {"nomes": nomes, "sem_entrada": True}
+    disparar(equipe["gestor"], aprovado)
+    assert enviar(owner_engine, falsa) == "faltam_documentos"
+    (retrato,) = retratos
+    assert "Enviar Documentos" in retrato
+    for nome in nomes:
+        assert nome.lower() not in retrato.lower()
+    # sócios já expurgados: não há o que filtrar, então nenhum texto da página entra
+    sql(owner_engine, "DELETE FROM pedido_socios")
+    disparar(equipe["gestor"], aprovado)
+    assert enviar(owner_engine, falsa) == "faltam_documentos"
+    assert "<button" in retratos[1] and "Enviar Documentos" not in retratos[1]
+    assert "Inventada" not in retratos[1]
+
+
+@pytest.mark.navegador
 def test_nova_tentativa_sem_login_continua_faltando_documento(
     aprovado: str, owner_engine: Engine, falsa: Falsa, equipe: dict[str, Pessoa]
 ) -> None:
@@ -645,11 +799,13 @@ def test_nova_tentativa_sem_login_continua_faltando_documento(
 
 @pytest.mark.navegador
 @pytest.mark.parametrize(
-    ("resposta", "situacao", "motivo"),
+    ("resposta", "situacao", "motivo", "consta"),
     [
-        ("recusa", "envio_indeterminado", "envio_recusado"),
-        ("muda", "envio_indeterminado", "envio_sem_confirmacao"),
-        ("muda_e_cria", "enviado", None),  # achou o CNPJ na lista e seguiu para os documentos
+        ("recusa", "envio_indeterminado", "envio_recusado", False),
+        ("muda", "envio_indeterminado", "envio_sem_confirmacao", False),
+        ("muda_fora_da_lista", "envio_indeterminado", "envio_sem_confirmacao", True),
+        # achou o CNPJ na última página da lista e seguiu para os documentos
+        ("muda_e_cria", "enviado", None, True),
     ],
 )
 def test_resposta_incerta_consulta_a_lista_e_nunca_reenvia(
@@ -660,13 +816,17 @@ def test_resposta_incerta_consulta_a_lista_e_nunca_reenvia(
     resposta: str,
     situacao: str,
     motivo: str | None,
+    consta: bool,
 ) -> None:
     monkeypatch.setattr(robo, "ESPERA_ENVIO_MS", 1_000)
-    falsa.criar = resposta
+    falsa.criar, falsa.modos["paginas"] = resposta, 3
     assert enviar(owner_engine, falsa) == situacao
     exe = execucao(owner_engine, "finalizar")
     assert (exe["situacao"], exe["motivo"]) == (situacao, motivo)
-    assert "queryBrokers" in falsa.operacoes and len(falsa.criados) == 1
+    assert falsa.operacoes.count("queryBrokers") == 3 and len(falsa.criados) == 1
+    depois = falsa.operacoes[falsa.operacoes.index("createBrokerEmployee") :]
+    assert depois.count("queryCnpjValidator") == 1
+    assert [b["achado"] for b in exe["reconciliacao_busca"]] == [consta]
     assert status(owner_engine) == situacao
     assert enviar(owner_engine, falsa) is None and len(falsa.criados) == 1
 
@@ -709,7 +869,7 @@ def test_pagina_mudou_depois_da_aprovacao_nao_sai(
     assert falsa.criados == []
 
 
-def _stub_previa(valores: robo.Valores) -> robo.Previa:
+def _stub_previa(valores: robo.Valores, _snap: dict[str, Any]) -> robo.Previa:
     return [
         {"etapa": c.etapa, "campo": c.campo, "valor": valores[c.campo]}
         for c in robo.CAMPOS
@@ -717,12 +877,10 @@ def _stub_previa(valores: robo.Valores) -> robo.Previa:
     ]
 
 
-def test_queda_depois_de_criar_vira_faltam_documentos(
-    disparado: str, owner_engine: Engine, equipe: dict[str, Pessoa]
-) -> None:
-    """O serviço cai entre criar e anexar: o recuperador não chama de envio incerto."""
+def _cair_depois_de_criar(owner_engine: Engine, gestor: Pessoa, par_id: str) -> None:
+    """O serviço cai entre criar e anexar."""
     assert robo.preparar_um(owner_engine, _stub_previa) == "previa_pronta"
-    aprovar(owner_engine, equipe["gestor"], disparado)
+    aprovar(owner_engine, gestor, par_id)
     dono = uuid.uuid4()
     final = fin.reivindicar(owner_engine, dono, 1, seguradora="youse")
     assert final is not None
@@ -735,6 +893,13 @@ def test_queda_depois_de_criar_vira_faltam_documentos(
         id=final.id,
     )
     assert fin.recuperar(owner_engine) == 1
+
+
+def test_queda_depois_de_criar_vira_faltam_documentos(
+    disparado: str, owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    """O recuperador não chama de envio incerto."""
+    _cair_depois_de_criar(owner_engine, equipe["gestor"], disparado)
     assert execucao(owner_engine, "finalizar")["situacao"] == "faltam_documentos"
     assert status(owner_engine) == "pronto_para_envio"
     (item,) = interno(equipe["gestor"]).get("/robos/youse/fila").json()
@@ -745,20 +910,135 @@ def test_queda_depois_de_criar_vira_faltam_documentos(
     assert item["situacao"] == "bloqueado"
 
 
+def test_faltam_documentos_prende_o_status_ate_anexar_ou_reconciliar(
+    disparado: str, owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    _cair_depois_de_criar(owner_engine, equipe["gestor"], disparado)
+    cliente = interno(equipe["gestor"])
+
+    def mudar(para: str) -> int:
+        corpo = {"para": para, "observacao": "Teste"}
+        return cliente.post(f"/cadastros/pares/{disparado}/status", json=corpo).status_code
+
+    assert [mudar("em_analise"), mudar("cancelado")] == [409, 409]
+    # o disparo em lote aceita o caso: a mesma execução volta para só anexar
+    exe = execucao(owner_engine, "finalizar")
+    lote = cliente.post("/robos/youse/disparar", json={"par_ids": [disparado]})
+    assert lote.json() == {"disparados": 1, "ignorados": []}, lote.text
+    de_novo = execucao(owner_engine, "finalizar")
+    assert (de_novo["id"], de_novo["situacao"]) == (exe["id"], "pendente")
+    assert mudar("em_analise") == 409  # nem durante a nova tentativa
+    assert status(owner_engine) == "pronto_para_envio"
+
+
+def test_par_movido_durante_o_envio_continua_visivel_e_reconcilia(
+    disparado: str, owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    _cair_depois_de_criar(owner_engine, equipe["gestor"], disparado)
+    # a equipe moveu o par antes de o id da corretora ser gravado
+    sql(owner_engine, "UPDATE pedido_seguradoras SET status = 'em_analise'")
+    cliente = interno(equipe["gestor"])
+    (item,) = cliente.get("/robos/youse/fila").json()
+    assert (item["etapa"], item["situacao"], item["motivo"], item["faltas"]) == (
+        "esperando",
+        "bloqueado",
+        "faltam_documentos",
+        [],
+    )
+    url = f"/cadastros/pares/{disparado}/reconciliar"
+    recusa = cliente.post(url, json={"para": "pronto_para_envio", "observacao": "Conferido"})
+    assert recusa.status_code in (409, 422), recusa.text
+    ok = cliente.post(
+        url, json={"para": "enviado", "observacao": "Conferido", "protocolo_seguradora": CRIADA}
+    )
+    assert ok.status_code == 200, ok.text
+    assert status(owner_engine) == "enviado"
+
+
+def test_descida_com_nova_tentativa_na_fila_deixa_o_par_para_conferir(
+    disparado: str,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _cair_depois_de_criar(owner_engine, equipe["gestor"], disparado)
+    disparar(equipe["gestor"], disparado)
+    monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")
+    try:
+        desce = _alembic("downgrade", "0063")
+        assert desce.returncode == 0, desce.stderr
+        assert execucao(owner_engine, "finalizar")["situacao"] == "envio_indeterminado"
+        assert status(owner_engine) == "envio_indeterminado"
+    finally:
+        sobe = _alembic("upgrade", "head")
+        assert sobe.returncode == 0, sobe.stderr
+
+
+@pytest.mark.parametrize("mudanca", ["tipos_trocados", "contrato_a_mais"])
+def test_anexos_do_storage_precisam_ser_a_lista_aprovada(
+    disparado: str, owner_engine: Engine, equipe: dict[str, Pessoa], mudanca: str
+) -> None:
+    """Os mesmos bytes em outro documento, ou repetidos, não são o que o gestor aprovou."""
+    assert robo.preparar_um(owner_engine, _stub_previa) == "previa_pronta"
+    aprovar(owner_engine, equipe["gestor"], disparado)
+    preparo = execucao(owner_engine, "preparar")
+    for arquivo in pasta_anexos(preparo["id"]).iterdir():
+        arquivo.unlink()
+    final = fin.reivindicar(owner_engine, uuid.uuid4(), 60, seguradora="youse")
+    assert final is not None
+    pedido = sql(owner_engine, "SELECT id FROM pedidos_cadastro").scalar_one()
+    todos = robo._anexos_aprovados(owner_engine, final, pedido, preparo["previa"])
+    assert len(todos) == 3
+    if mudanca == "tipos_trocados":
+        sql(
+            owner_engine,
+            "UPDATE pedido_documentos SET tipo = CASE tipo WHEN 'cartao_cnpj'"
+            " THEN 'comprovante_susep' ELSE 'cartao_cnpj' END"
+            " WHERE tipo IN ('cartao_cnpj', 'comprovante_susep')",
+        )
+    else:
+        documento(owner_engine, "contrato_social", todos[0].dados)
+    with pytest.raises(base.Parada) as parada:
+        robo._anexos_aprovados(owner_engine, final, pedido, preparo["previa"])
+    assert parada.value.motivo == "documento_alterado"
+
+
+def test_so_o_gestor_aprova_o_envio(
+    disparado: str, owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    assert robo.preparar_um(owner_engine, _stub_previa) == "previa_pronta"
+    aprovar(owner_engine, equipe["administrativo"], disparado, esperado=403)
+    assert robo.enviar_um(owner_engine, nunca_envia) is None
+
+
+def test_canario_em_falha_barra_o_envio_e_os_anexos(
+    disparado: str, owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    assert robo.preparar_um(owner_engine, _stub_previa) == "previa_pronta"
+    aprovar(owner_engine, equipe["gestor"], disparado)
+    canario_vermelho(owner_engine)
+    assert robo.enviar_um(owner_engine, nunca_envia) == "abortada"
+    exe = execucao(owner_engine, "finalizar")
+    assert (exe["motivo"], exe["intencao_clique_em"]) == ("canario_falhou", None)
+
+
+def test_canario_em_falha_barra_a_nova_tentativa_de_anexar(
+    disparado: str, owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    _cair_depois_de_criar(owner_engine, equipe["gestor"], disparado)
+    disparar(equipe["gestor"], disparado)
+    canario_vermelho(owner_engine)
+    assert robo.enviar_um(owner_engine, nunca_envia) == "faltam_documentos"
+    assert execucao(owner_engine, "finalizar")["motivo"] == "canario_falhou"
+
+
 def test_envio_desligado_nao_anexa_nem_cria(
     disparado: str, owner_engine: Engine, equipe: dict[str, Pessoa]
 ) -> None:
     assert robo.preparar_um(owner_engine, _stub_previa) == "previa_pronta"
     aprovar(owner_engine, equipe["gestor"], disparado)
     sql(owner_engine, "UPDATE seguradora_config SET envio_real_ativo = false")
-
-    def fabrica(_envio: robo.Envio) -> robo.Enviar:
-        def proibido(*_args: Any) -> str:
-            raise AssertionError("o navegador não devia abrir")
-
-        return proibido
-
-    assert robo.enviar_um(owner_engine, fabrica) == "abortada"
+    assert robo.enviar_um(owner_engine, nunca_envia) == "abortada"
     assert execucao(owner_engine, "finalizar")["motivo"] == "envio_real_desligado"
 
 
@@ -766,8 +1046,15 @@ def test_envio_desligado_nao_anexa_nem_cria(
 
 
 class _Pedido:
-    def __init__(self, corpo: str | None, metodo: str = "POST", tipo: str = "application/json"):
+    def __init__(
+        self,
+        corpo: str | None,
+        metodo: str = "POST",
+        tipo: str = "application/json",
+        url: str = "https://partner-gw-api.youse.com.br/v1/portal/graphql",
+    ):
         self.method, self.post_data, self.headers = metodo, corpo, {"content-type": tipo}
+        self.url = url
 
 
 @pytest.mark.parametrize(
@@ -784,10 +1071,45 @@ class _Pedido:
         (_Pedido('{"query": "mutation x($a: I) { indicateBroker(input: $a) { id } y(z: 1) }"}'),
          "mutation"),
         (_Pedido("grant_type=refresh_token", tipo="application/x-www-form-urlencoded"), "outro"),
+        (_Pedido('{"query": "mutation @live { d }"}'), "mutation"),
+        (_Pedido('{"query": "mutation # nota\\n { d }"}'), "mutation"),
+        (_Pedido('{"query": "# query\\nmutation,x@a(b: 1) { d }"}'), "mutation"),
+        (_Pedido('{"query": "query a { b } mutation @x { d }"}'), "mutation"),
+        (_Pedido('{"query": "subscription { d }"}'), "mutation"),
+        (_Pedido('{"query": "rascunho", "email": "x"}'), "mutation"),  # REST, não GraphQL
+        (_Pedido('[{"query": "query a { b }"}, {"email": "x"}]'), "mutation"),
+        (_Pedido('{"query": "# mutation\\n{ b(c: \\"} mutation\\") }"}'), "consulta"),
+        (_Pedido('{"query": "query a($b: I = {c: 1}) @d { ...F } fragment F on G { h }"}'),
+         "consulta"),
     ],
 )  # fmt: skip
 def test_classe_de_cada_requisicao(pedido: Any, classe: str | None) -> None:
     assert robo.operacao(pedido) == classe
+
+
+FORM = "application/x-www-form-urlencoded"
+SESSAO = "https://parcerias.youse.com.br/oauth/token"
+
+
+@pytest.mark.parametrize(
+    ("pedido", "sai"),
+    [
+        (_Pedido("grant_type=refresh_token&refresh_token=x", tipo=FORM, url=SESSAO), True),
+        (_Pedido('{"grant_type": "refresh_token", "refresh_token": "x"}', url=SESSAO), True),
+        (_Pedido("", url="https://parcerias.youse.com.br/api/session/refresh"), True),
+        (_Pedido("grant_type=refresh_token&email=x", tipo=FORM, url=SESSAO), False),
+        (_Pedido("grant_type=password&client_id=y", tipo=FORM, url=SESSAO), False),
+        (_Pedido('{"grant_type": "refresh_token", "scope": {"email": "x"}}', url=SESSAO), False),
+        (_Pedido("grant_type=refresh_token", tipo=FORM, url=SESSAO + "?email=x"), False),
+        (_Pedido("grant_type=refresh_token", tipo=FORM, url="https://exemplo.com/token"), False),
+        (_Pedido('{"email": "x"}', url="https://parcerias.youse.com.br/v1/rascunho"), False),
+        (_Pedido("", url="https://parcerias.youse.com.br/v1/rascunho"), False),
+        (_Pedido("x", "PUT", url=SESSAO), False),
+        (_Pedido("x", "PATCH", url=SESSAO), False),
+    ],
+)  # fmt: skip
+def test_no_preparo_so_sai_a_renovacao_da_sessao(pedido: Any, sai: bool) -> None:
+    assert robo._leitura_liberada(pedido, robo.operacao(pedido), "production") is sai
 
 
 @pytest.mark.navegador
