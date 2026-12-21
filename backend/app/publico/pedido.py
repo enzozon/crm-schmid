@@ -97,6 +97,7 @@ class SocioEntrada(Fechado):
 
 # --- spec 039: perguntas para todas as corretoras ---
 Reais = Annotated[float, Field(ge=0, lt=1e13, allow_inf_nan=False)]
+RegimeTributario = Literal["Simples Nacional", "Lucro Presumido", "Lucro Real"]
 # as 15 opções do portal da Zurich (#368); o banco confere de novo
 LinhaNegocioZurich = Literal[
     "Afinidades",
@@ -135,6 +136,8 @@ class Perguntas(Fechado):
     linha_negocio_zurich: LinhaNegocioZurich | None = None
     # PEP (#368): a corretora ou algum sócio é pessoa politicamente exposta
     pep: bool | None = None
+    # #368: Simples Nacional => simples=true, os outros => false (gatilho do banco)
+    regime_tributario: RegimeTributario | None = None
     # [] = a corretora declarou que ainda não tem ranking
     ranking_seguradoras: Annotated[list[ItemRanking], Field(max_length=10)] | None = None
     patrimonio_liquido: Reais | None = None

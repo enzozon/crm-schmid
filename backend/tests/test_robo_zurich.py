@@ -102,6 +102,15 @@ def test_pedido_sem_resposta_nao_vira_valor_presumido() -> None:
     }
 
 
+def test_tributacao_vem_do_regime_e_simples_antigo_vale_simples_nacional() -> None:
+    # #368: a resposta manda; pedido antigo (simples=true, sem resposta) é Simples Nacional
+    assert (
+        dados_do_formulario({"regime_tributario": "Lucro Real", "simples": False})["tributacao"]
+        == "Lucro Real"
+    )
+    assert dados_do_formulario({"simples": True})["tributacao"] == "Simples Nacional"
+
+
 def test_snapshot_do_pacote_corresponde_ao_manifesto() -> None:
     pacote = Path(__file__).resolve().parents[2] / "bots/zurich"
     manifesto = json.loads((pacote / "origem.json").read_text(encoding="utf-8"))

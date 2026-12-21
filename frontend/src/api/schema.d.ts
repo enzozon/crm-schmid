@@ -3719,6 +3719,8 @@ export interface components {
             linha_negocio_zurich?: ("Afinidades" | "Associações" | "D&O" | "E&O" | "Engineering Lines" | "Linhas Financeiras" | "Responsabilidade Civil" | "Vida" | "Transporte (Marine)" | "Frota" | "Automóvel" | "Outros" | "Previdência" | "Patrimonial" | "Garantia (Surety)") | null;
             /** Pep */
             pep?: boolean | null;
+            /** Regime Tributario */
+            regime_tributario?: ("Simples Nacional" | "Lucro Presumido" | "Lucro Real") | null;
             /** Ranking Seguradoras */
             ranking_seguradoras?: components["schemas"]["ItemRanking"][] | null;
             /** Patrimonio Liquido */
@@ -3770,6 +3772,8 @@ export interface components {
             linha_negocio_zurich?: ("Afinidades" | "Associações" | "D&O" | "E&O" | "Engineering Lines" | "Linhas Financeiras" | "Responsabilidade Civil" | "Vida" | "Transporte (Marine)" | "Frota" | "Automóvel" | "Outros" | "Previdência" | "Patrimonial" | "Garantia (Surety)") | null;
             /** Pep */
             pep?: boolean | null;
+            /** Regime Tributario */
+            regime_tributario?: ("Simples Nacional" | "Lucro Presumido" | "Lucro Real") | null;
             /** Ranking Seguradoras */
             ranking_seguradoras?: components["schemas"]["ItemRanking"][] | null;
             /** Patrimonio Liquido */
@@ -4830,6 +4834,8 @@ export interface components {
             linha_negocio_zurich?: ("Afinidades" | "Associações" | "D&O" | "E&O" | "Engineering Lines" | "Linhas Financeiras" | "Responsabilidade Civil" | "Vida" | "Transporte (Marine)" | "Frota" | "Automóvel" | "Outros" | "Previdência" | "Patrimonial" | "Garantia (Surety)") | null;
             /** Pep */
             pep?: boolean | null;
+            /** Regime Tributario */
+            regime_tributario?: ("Simples Nacional" | "Lucro Presumido" | "Lucro Real") | null;
             /** Ranking Seguradoras */
             ranking_seguradoras?: components["schemas"]["ItemRanking"][] | null;
             /** Patrimonio Liquido */
@@ -6808,6 +6814,8 @@ export interface components {
             linha_negocio_zurich?: string | null;
             /** Pep */
             pep?: boolean | null;
+            /** Regime Tributario */
+            regime_tributario?: string | null;
             /** Ranking Seguradoras */
             ranking_seguradoras?: components["schemas"]["ItemRanking"][] | null;
             /** Patrimonio Liquido */
@@ -6854,6 +6862,8 @@ export interface components {
             linha_negocio_zurich?: ("Afinidades" | "Associações" | "D&O" | "E&O" | "Engineering Lines" | "Linhas Financeiras" | "Responsabilidade Civil" | "Vida" | "Transporte (Marine)" | "Frota" | "Automóvel" | "Outros" | "Previdência" | "Patrimonial" | "Garantia (Surety)") | null;
             /** Pep */
             pep?: boolean | null;
+            /** Regime Tributario */
+            regime_tributario?: ("Simples Nacional" | "Lucro Presumido" | "Lucro Real") | null;
             /** Ranking Seguradoras */
             ranking_seguradoras?: components["schemas"]["ItemRanking"][] | null;
             /** Patrimonio Liquido */

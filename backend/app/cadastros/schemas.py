@@ -225,6 +225,7 @@ class Pedido(BaseModel):
     producao_zurich: Decimal | None = None
     linha_negocio_zurich: str | None = None
     pep: bool | None = None
+    regime_tributario: str | None = None
     ranking_seguradoras: list[ItemRanking] | None = None
     patrimonio_liquido: Decimal | None = None
     pares: list[ParDetalhado]

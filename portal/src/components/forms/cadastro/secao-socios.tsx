@@ -11,6 +11,7 @@ import {
   MAX_SOCIOS,
   OPCIONAIS_SOCIO,
   LINHAS_NEGOCIO_ZURICH,
+  REGIMES_TRIBUTARIOS,
   PERGUNTAS_039,
   reais,
   socioVazio,
@@ -275,6 +276,25 @@ export function PerguntasDaCorretora({ perguntas, aoMudar, so = PERGUNTAS_039 }:
             {LINHAS_NEGOCIO_ZURICH.map(l => <option key={l} value={l}>{l}</option>)}
           </select>
           <FieldError name="linha_negocio_zurich" />
+        </div>
+      )}
+      {so.includes("regime_tributario") && (
+        <div className="min-w-0 space-y-2">
+          <Label htmlFor="regime_tributario">Regime tributário</Label>
+          <select
+            id="regime_tributario"
+            name="regime_tributario"
+            required
+            value={perguntas.regime_tributario}
+            onChange={e => mudar({ regime_tributario: e.target.value })}
+            aria-invalid={errorsVisiveis.regime_tributario ? true : undefined}
+            aria-describedby={describedBy(errorsVisiveis.regime_tributario && "regime_tributario-erro")}
+            className="h-12 w-full rounded-xs border border-field bg-fundo px-4 text-base text-ink focus-visible:border-ink focus-visible:shadow-[0_0_0_3px_rgba(252,196,0,.45)] focus-visible:outline-none"
+          >
+            <option value="">Selecione uma opção</option>
+            {REGIMES_TRIBUTARIOS.map(r => <option key={r} value={r}>{r}</option>)}
+          </select>
+          <FieldError name="regime_tributario" />
         </div>
       )}
       {so.includes("pep") && (

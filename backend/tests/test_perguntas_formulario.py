@@ -37,6 +37,7 @@ ZURICH: dict[str, Any] = {
     "producao_zurich": 0.0,
     "linha_negocio_zurich": "Garantia (Surety)",
     "pep": False,
+    "regime_tributario": "Lucro Presumido",
     "ranking_seguradoras": RANKING,
     "patrimonio_liquido": 1234.56,
 }
@@ -46,6 +47,7 @@ ABERTAS = [
     "producao_zurich",
     "linha_negocio_zurich",
     "pep",
+    "regime_tributario",
     "ranking_seguradoras",
     "patrimonio_liquido",
 ]
@@ -84,7 +86,8 @@ def url_do_pedido(owner_engine: Engine) -> str:
     ("enviado", "esperado"),
     [
         (RESPOSTAS, RESPOSTAS),
-        ({}, dict.fromkeys(RESPOSTAS)),  # portal antigo: sem resposta não vira "não"
+        # portal antigo: sem resposta não vira "não"
+        ({}, dict.fromkeys(RESPOSTAS)),
         (
             RELACAO | {"relacao_youse": False, "ranking_seguradoras": []},
             dict.fromkeys(RESPOSTAS) | {"relacao_youse": False, "ranking_seguradoras": []},
@@ -114,6 +117,7 @@ INVALIDAS: list[tuple[dict[str, Any], str]] = [
     ({"patrimonio_liquido": -0.01}, "patrimonio_liquido"),
     ({"linha_negocio_zurich": "Seguro Inventado"}, "linha_negocio_zurich"),
     ({"pep": "talvez"}, "pep"),
+    ({"regime_tributario": "MEI"}, "regime_tributario"),
     (_ranking(("A", 60), ("B", 39.99)), "ranking_seguradoras"),
     (_ranking(("Ágil  Fictícia", 50), ("agil ficticia ", 50)), "ranking_seguradoras.1.seguradora"),
     (_ranking(("A", 100), ("B", 0)), "ranking_seguradoras.1.percentual"),
@@ -206,6 +210,7 @@ def test_link_de_pedido_sem_socios_nao_troca_resposta_dada(
         "patrimonio_liquido": ZURICH["patrimonio_liquido"],
         "linha_negocio_zurich": ZURICH["linha_negocio_zurich"],
         "pep": ZURICH["pep"],
+        "regime_tributario": ZURICH["regime_tributario"],
     }
 
 
@@ -383,3 +388,18 @@ def test_perguntas_token_turnstile_e_limite(
     ]
     assert 429 in status
     assert gravado(owner_engine) == dict.fromkeys(RESPOSTAS)
+
+
+def test_regime_tributario_e_simples_andam_juntos(
+    portal: TestClient, tenant: uuid.UUID, owner_engine: Engine
+) -> None:
+    """#368: Simples Nacional liga `simples`, os outros desligam; simples sozinho vale Simples."""
+    criar(portal, regime_tributario="Lucro Real")
+    sql = "SELECT simples, regime_tributario FROM pedidos_cadastro"
+    assert [tuple(r) for r in executar(owner_engine, sql)] == [(False, "Lucro Real")]
+    executar(owner_engine, "UPDATE pedidos_cadastro SET regime_tributario = 'Simples Nacional'")
+    assert [tuple(r) for r in executar(owner_engine, sql)] == [(True, "Simples Nacional")]
+    executar(owner_engine, "UPDATE pedidos_cadastro SET simples = false")
+    assert [tuple(r) for r in executar(owner_engine, sql)] == [(False, None)]
+    executar(owner_engine, "UPDATE pedidos_cadastro SET simples = true")
+    assert [tuple(r) for r in executar(owner_engine, sql)] == [(True, "Simples Nacional")]

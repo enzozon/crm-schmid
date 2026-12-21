@@ -35,9 +35,11 @@ def dados_do_formulario(pedido: dict[str, Any]) -> dict[str, str]:
             dados[campo] = format(Decimal(str(pedido[coluna])), "f")
     # Decisão de produto (#355): dispensa judicial é sempre "Não".
     dados["dispensa_judicial"] = "Não"
-    # simples=false não diz qual é o regime (presumido ou real): fica como pendência.
-    if pedido.get("simples") is True:
-        dados["tributacao"] = "Simples Nacional"
+    # #368: o regime vem da resposta; pedido antigo com simples=true e sem resposta é Simples.
+    # simples=false sozinho não diz qual é o regime (presumido ou real): fica como pendência.
+    regime = pedido.get("regime_tributario") or ("Simples Nacional" if pedido.get("simples") is True else "")
+    if regime:
+        dados["tributacao"] = str(regime)
     respostas = [str(r).strip() for r in pedido.get("multicalculo") or [] if str(r).strip()]
     nomes = [r for r in respostas if r.casefold() not in {"não", "nao"}]
     if respostas:

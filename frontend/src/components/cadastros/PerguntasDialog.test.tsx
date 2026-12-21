@@ -62,6 +62,15 @@ describe('PerguntasDialog (spec 039)', () => {
     expect(corpos).toEqual([{ pep: false }]);
   });
 
+  it('envia o regime tributário', async () => {
+    const corpos = mockApi();
+    const onClose = abrir();
+    digitar('Regime tributário', 'Lucro Presumido');
+    salvar();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(corpos).toEqual([{ regime_tributario: 'Lucro Presumido' }]);
+  });
+
   it('detalha o relacionamento e o ranking, com vírgula no percentual', async () => {
     const corpos = mockApi();
     const onClose = abrir();

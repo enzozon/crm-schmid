@@ -13507,6 +13507,22 @@
             ],
             "title": "Pep"
           },
+          "regime_tributario": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Simples Nacional",
+                  "Lucro Presumido",
+                  "Lucro Real"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Regime Tributario"
+          },
           "ranking_seguradoras": {
             "anyOf": [
               {
@@ -13747,6 +13763,22 @@
               }
             ],
             "title": "Pep"
+          },
+          "regime_tributario": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Simples Nacional",
+                  "Lucro Presumido",
+                  "Lucro Real"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Regime Tributario"
           },
           "ranking_seguradoras": {
             "anyOf": [
@@ -17287,6 +17319,22 @@
               }
             ],
             "title": "Pep"
+          },
+          "regime_tributario": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Simples Nacional",
+                  "Lucro Presumido",
+                  "Lucro Real"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Regime Tributario"
           },
           "ranking_seguradoras": {
             "anyOf": [
@@ -23654,6 +23702,17 @@
             ],
             "title": "Pep"
           },
+          "regime_tributario": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Regime Tributario"
+          },
           "ranking_seguradoras": {
             "anyOf": [
               {
@@ -23900,6 +23959,22 @@
               }
             ],
             "title": "Pep"
+          },
+          "regime_tributario": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Simples Nacional",
+                  "Lucro Presumido",
+                  "Lucro Real"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Regime Tributario"
           },
           "ranking_seguradoras": {
             "anyOf": [

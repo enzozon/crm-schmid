@@ -436,6 +436,7 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
               <Campo rotulo="Principal linha de negócio na Zurich">
                 {pedido.linha_negocio_zurich ?? EM_ABERTO}
               </Campo>
+              <Campo rotulo="Regime tributário">{pedido.regime_tributario ?? EM_ABERTO}</Campo>
               <Campo rotulo="Você ou algum sócio é PEP">
                 {pedido.pep === null || pedido.pep === undefined ? EM_ABERTO : pedido.pep ? 'Sim' : 'Não'}
               </Campo>
