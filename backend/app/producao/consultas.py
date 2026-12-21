@@ -67,6 +67,26 @@ def contexto(
     )
 
 
+def importacoes_da_chave(db: Session, chave: str, corretor: UUID) -> list[Row]:
+    """Importações ativas do Bradesco que o vínculo da chave alcança, com as linhas sem corretor e
+    as de outro. Chave repetida na importação fica de fora: é escolhida por ocorrência."""
+    return linhas(
+        db,
+        """
+        SELECT c.importacao_id, count(*) FILTER (WHERE c.corretor_id IS NULL) AS livres,
+               count(*) FILTER (WHERE c.corretor_id <> :corretor) AS outros
+          FROM producao_corretor c
+          JOIN importacoes_producao i ON (i.tenant_id, i.id) = (c.tenant_id, c.importacao_id)
+         WHERE c.tenant_id = app_current_tenant() AND c.chave_origem = :chave
+           AND i.situacao = 'ativo' AND i.seguradora = 'bradesco'
+         GROUP BY c.importacao_id
+        HAVING count(*) = count(DISTINCT (c.produto, c.periodo))
+        """,
+        chave=chave,
+        corretor=corretor,
+    )
+
+
 def pel(db: Session, ref: date | None, periodo: s.PeriodoProducao) -> list[Row]:
     return linhas(
         db,

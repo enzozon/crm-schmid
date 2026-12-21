@@ -2,6 +2,9 @@
 uv run python -m app.cli anonimizar-corretores  (retenção LGPD da carteira, spec 006).
 uv run python -m app.cli anonimizar-producao  (segurado do prêmio aceito, 5 anos; spec 007).
 uv run python -m app.cli importar-producao <arquivo> --tenant <id>
+uv run python -m app.cli producao-revincular --tenant <id> [--arquivo <tsv>] [--dry-run]
+    (spec 042; só preenche linha sem corretor; tsv: chave_origem, nome, corretor_id, nome do
+    cadastro, com ligações aprovadas)
 uv run python -m app.cli limpar-previas-producao  (prévias expiradas, todos os tenants; spec 007).
 uv run python -m app.cli expurgar-auditoria  (auditorias com mais de 5 anos; spec 012).
 uv run python -m app.cli resetar-2fa --email ... (gestor único sem fator; spec 013).
@@ -83,6 +86,7 @@ from app.metas import coleta
 from app.producao.coletas import travar_fila
 from app.producao.importacoes import MAX_ARQUIVO, gravar_previa, impressao_conteudo, publicar
 from app.producao.importadores import ErroImportacao, LoteNormalizado, ler_arquivo
+from app.producao.revincular import abrir_sessao, fechar_sessao, revincular
 from app.producao.schemas import (
     ConfirmarImportacaoRequest,
     Entrada,
@@ -759,31 +763,13 @@ def importar_producao(
                 if identica := _importacao_identica(session, tenant, dados, lote, referencia):
                     print(json.dumps(identica))
                     return 5
-            # As funções exigem uma sessão válida e atribuem a publicação ao usuário.
-            sessao_hash = secrets.token_bytes(32)
-            usuario = session.execute(
-                text("""
-                    INSERT INTO sessoes (token_hash, tenant_id, usuario_id)
-                    SELECT :hash, tenant_id, id FROM usuarios
-                    WHERE session_user = 'crm_owner' AND tenant_id = :tenant
-                      AND papel IN ('gestor', 'administrativo') AND ativo AND NOT pendente
-                      AND (NOT :automatico OR (papel = 'gestor' AND NOT sistema))
-                    ORDER BY papel, id LIMIT 1
-                    RETURNING usuario_id
-                """),
-                {"hash": sessao_hash, "tenant": tenant, "automatico": automatico},
-            ).scalar_one_or_none()
-            if usuario is None:
+            sessao = abrir_sessao(
+                session, tenant, ("gestor",) if automatico else ("gestor", "administrativo")
+            )
+            if sessao is None:
                 papel = "gestor ativo" if automatico else "gestor ou administrativo ativo"
                 print(f"A importação exige crm_owner e {papel} no tenant.", file=sys.stderr)
                 return 2
-            session.execute(
-                text(
-                    "SELECT set_config('app.tenant', :tenant, true),"
-                    " set_config('app.sessao', :sessao, true)"
-                ),
-                {"tenant": str(tenant), "sessao": sessao_hash.hex()},
-            )
             previa = gravar_previa(session, tenant, arquivo.name, dados, referencia, automatico)
             publicada = not automatico or _publicavel_automaticamente(session, tenant, previa)
             if publicada:
@@ -796,9 +782,7 @@ def importar_producao(
                         vinculos=[],
                     ),
                 )
-            session.execute(
-                text("DELETE FROM sessoes WHERE token_hash = :hash"), {"hash": sessao_hash}
-            )
+            fechar_sessao(session, sessao)
             previa_id = previa.id if publicada and previa.fonte == "bi_xlsx" else None
         if previa_id is not None:
             # Transação própria, depois do commit: o Metas nunca derruba a Produção (spec 021e).
@@ -1525,11 +1509,21 @@ def main(argv: list[str] | None = None) -> int:
     )
     conciliar.add_argument("--tenant", required=True)
     conciliar.add_argument("--dry-run", action="store_true")
+    revinculo = comandos.add_parser(
+        "producao-revincular", help="reaplica o casamento do Bradesco às importações ativas"
+    )
+    revinculo.add_argument("--tenant", required=True, type=UUID)
+    revinculo.add_argument("--arquivo", type=Path)
+    revinculo.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
     if args.comando == "telegram-teste":
         from app.robos.avisos import testar
 
         return testar()
+    if args.comando == "producao-revincular":
+        return revincular(
+            get_settings().migration_database_url, args.tenant, args.arquivo, args.dry_run
+        )
     if args.comando == "catalogo":
         item = CATALOGO[args.codigo]
         print(item.titulo, item.o_que_aconteceu, item.como_corrigir, sep="\n")

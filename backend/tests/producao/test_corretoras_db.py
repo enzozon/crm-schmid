@@ -77,6 +77,65 @@ def previa_pa(
     return importacao
 
 
+def publicar_pa(
+    app_engine: Engine, gestor: Pessoa, linhas: list[dict[str, Any]], competencia: date
+) -> uuid.UUID:
+    with app_engine.begin() as conn:
+        db.entrar(conn, gestor)
+        importacao = previa_pa(conn, linhas, competencia)
+        db.preparar(conn, importacao)
+        db.publicar(conn, importacao)
+    return importacao
+
+
+def publicar_pel(
+    app_engine: Engine,
+    gestor: Pessoa,
+    referencia: str,
+    linhas: list[tuple[str, float | None, float | None]],
+    fonte: str = "bi_xlsx",
+    produtos: tuple[str, ...] = ("total",),
+) -> uuid.UUID:
+    """Snapshot ativo com (nome, realizado do mês, realizado do ano) por corretora."""
+    with app_engine.begin() as conn:
+        db.entrar(conn, gestor)
+        importacao = db.nova_previa(conn, fonte, date.fromisoformat(referencia))
+        for periodo, total in (
+            ("mes", sum(mes or 0 for _, mes, _ in linhas)),
+            ("ano", sum(ano or 0 for _, _, ano in linhas)),
+        ):
+            conn.execute(
+                text(
+                    "INSERT INTO producao_grupo (tenant_id, importacao_id, produto, periodo,"
+                    " realizado) VALUES (app_current_tenant(), :i, 'total',"
+                    " CAST(:p AS periodo_producao), :r)"
+                ),
+                {"i": importacao, "p": periodo, "r": total},
+            )
+        for linha, (nome, mes, ano) in enumerate(linhas):
+            for periodo, valor in (("mes", mes), ("ano", ano)):
+                for produto in produtos:
+                    conn.execute(
+                        text(
+                            "INSERT INTO producao_corretor (tenant_id, importacao_id,"
+                            " linha_origem, nome_origem, produto, periodo, realizado)"
+                            " VALUES (app_current_tenant(), :i, :l, :n,"
+                            " CAST(:prod AS produto_producao), CAST(:p AS periodo_producao), :r)"
+                        ),
+                        {
+                            "i": importacao,
+                            "l": linha,
+                            "n": nome,
+                            "prod": produto,
+                            "p": periodo,
+                            "r": valor,
+                        },
+                    )
+        db.preparar(conn, importacao)
+        db.publicar(conn, importacao)
+    return importacao
+
+
 @pytest.mark.parametrize("fonte", ["bi_xlsx", "mapa_pdf"])
 def test_alias_do_bradesco_liga_e_dois_corretores_ficam_ambiguos(
     fonte: str,

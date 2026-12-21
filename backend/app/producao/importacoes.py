@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from app.auth.deps import DbDep, UsuarioAtual, erros_de_negocio, exige_papel
 from app.corretores.schemas import mascarar_documento
 from app.producao import schemas as s
-from app.producao.consultas import contexto, linhas, pa, pel, principais
+from app.producao.consultas import contexto, importacoes_da_chave, linhas, pa, pel, principais
 from app.producao.importadores import ErroImportacao, LoteNormalizado, ler_arquivo
 
 AdmDep = Annotated[UsuarioAtual, Depends(exige_papel("gestor", "administrativo"))]
@@ -405,7 +405,14 @@ def vinculos(db: DbDep, _usuario: AdmDep) -> list[s.VinculoProducao]:
 
 
 @router.put("/vinculos", responses={403: {}, 404: {}, 409: {}, 422: {}})
-def vincular(dados: s.SalvarVinculoRequest, db: DbDep, _usuario: AdmDep) -> s.SalvarVinculoResponse:
+def vincular(dados: s.SalvarVinculoRequest, db: DbDep, usuario: AdmDep) -> s.SalvarVinculoResponse:
+    alvos = importacoes_da_chave(db, dados.chave_origem, dados.corretor_id)
+    if usuario.papel == "gestor":
+        total = sum(a["livres"] + a["outros"] for a in alvos)
+        if any(a["outros"] for a in alvos) and dados.confirmar_linhas != total:
+            raise HTTPException(409, f"confirmar_transferencia:{total}")
+    else:  # tirar linha de outro corretor é só do gestor
+        alvos = [a for a in alvos if not a["outros"]]
     with erros_producao():
         n = db.execute(
             text(
@@ -415,7 +422,7 @@ def vincular(dados: s.SalvarVinculoRequest, db: DbDep, _usuario: AdmDep) -> s.Sa
             {
                 "chave": dados.chave_origem,
                 "corretor": dados.corretor_id,
-                "importacoes": dados.importacoes,
+                "importacoes": [a["importacao_id"] for a in alvos],
                 "confirmar": dados.confirmar_linhas,
             },
         ).scalar_one()

@@ -490,9 +490,11 @@ class VinculoProducao(BaseModel):
 class SalvarVinculoRequest(Entrada):
     chave_origem: str
     corretor_id: UUID
-    importacoes: list[UUID]
-    # Destino com acesso ao portal: sem confirmar_linhas igual ao impacto atual,
-    # 409 'confirmar_transferencia:<linhas>' (o cliente reenvia com essas linhas).
+    # Aceito e ignorado (spec 042): o vínculo vale para todas as importações ativas.
+    importacoes: list[UUID] = []
+    # Destino com acesso ao portal ou linha de outro corretor: sem confirmar_linhas igual ao
+    # impacto atual (todas as referências), 409 'confirmar_transferencia:<linhas>' (o cliente
+    # reenvia com essas linhas).
     confirmar_linhas: int | None = None
 
 
