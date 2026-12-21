@@ -14,6 +14,7 @@ Robo = Literal[
     "suhai",
     "bradesco_cadastro",
     "zurich",
+    "youse",
 ]
 
 
@@ -1447,5 +1448,371 @@ CATALOGO.update(
     {
         f"zurich.{codigo}": _item("zurich", tipo, titulo, descricao, correcao)
         for codigo, tipo, titulo, descricao, correcao in ORIENTACOES_ZURICH
+    }
+)
+
+# Youse: um formulário único que cria o cadastro, e os documentos depois (spec 038).
+ORIENTACOES_YOUSE: tuple[tuple[str, Tipo, str, str, str], ...] = (
+    (
+        "sem_relacionamento",
+        "dado",
+        "Falta a declaração de relacionamento",
+        "A corretora não respondeu se tem relacionamento com funcionário da Youse ou da CNP. "
+        "O robô nunca supõe a resposta.",
+        'Responda em "Perguntas do cadastro", na página do pedido, ou mande o link para a '
+        "corretora completar.",
+    ),
+    (
+        "faltam_dados",
+        "dado",
+        "Faltam dados no pedido",
+        "O pedido não tem todos os dados que a Youse exige. O diagnóstico lista os campos.",
+        "Complete os campos listados na página do pedido e prepare de novo.",
+    ),
+    (
+        "digito_conta_x",
+        "dado",
+        "Dígito que a Youse não aceita",
+        "O dígito da agência ou da conta não é um número, e a Youse só aceita números.",
+        "Confirme o dígito com a corretora. Se for mesmo letra, faça o cadastro à mão.",
+    ),
+    (
+        "conta_fora_do_formato",
+        "dado",
+        "Agência ou conta fora do formato",
+        "A Youse aceita agência de até 4 números e conta de até 20.",
+        "Corrija agência e conta nos dados bancários do pedido.",
+    ),
+    (
+        "caixa_operacao",
+        "dado",
+        "Conta da Caixa",
+        "A Youse pede a operação da conta da Caixa (corrente ou poupança) e o pedido não "
+        "guarda isso.",
+        "Faça este cadastro à mão ou peça uma conta de outro banco.",
+    ),
+    (
+        "banco_nao_listado",
+        "dado",
+        "Banco fora da lista da Youse",
+        "O banco do pedido não aparece na lista do portal da Youse.",
+        "Confira o código do banco ou peça outra conta à corretora.",
+    ),
+    (
+        "aliquota_fora_da_faixa",
+        "dado",
+        "Alíquota do Simples fora da faixa",
+        "A Youse só aceita alíquota de 2% a 5% para empresa do Simples.",
+        "Confirme a alíquota de ISS com a corretora e corrija o pedido.",
+    ),
+    (
+        "susep_divergente",
+        "dado",
+        "Código SUSEP diferente",
+        "O código SUSEP que a Youse mostra para este CNPJ não é o do pedido.",
+        "Confira o registro da corretora na SUSEP e corrija o pedido.",
+    ),
+    (
+        "cep_invalido",
+        "dado",
+        "CEP não encontrado",
+        "A Youse não achou o endereço do CEP do pedido.",
+        "Confira o CEP e corrija o endereço do pedido.",
+    ),
+    (
+        "endereco_divergente",
+        "dado",
+        "Cidade ou UF diferente do CEP",
+        "O CEP do pedido leva a outra cidade ou a outro estado na Youse.",
+        "Corrija CEP, cidade e UF na página do pedido.",
+    ),
+    (
+        "documento_ausente",
+        "dado",
+        "Falta documento",
+        "A Youse exige cartão CNPJ, certificado SUSEP e contrato social.",
+        "Anexe na página do pedido o documento que falta e prepare de novo.",
+    ),
+    (
+        "documento_alterado",
+        "dado",
+        "Documento diferente do aprovado",
+        "Um dos documentos mudou ou não abriu no armazenamento do CRM.",
+        "Anexe o documento de novo. Se o cadastro já existe na Youse, envie o arquivo pelo "
+        "portal dela.",
+    ),
+    (
+        "ja_cadastrado",
+        "dado",
+        "CNPJ já cadastrado na Youse",
+        "A Youse informou que este CNPJ já tem cadastro.",
+        "Confira na vistoria se está com a nossa assessoria e acerte o status do pedido.",
+    ),
+    (
+        "susep_suspensa",
+        "dado",
+        "Registro suspenso na SUSEP",
+        "A Youse informou que o registro da corretora não está ativo na SUSEP.",
+        "Peça à corretora que regularize o registro antes de tentar de novo.",
+    ),
+    (
+        "susep_nao_encontrada",
+        "dado",
+        "CNPJ não encontrado na SUSEP",
+        "A Youse não achou este CNPJ na base da SUSEP.",
+        "Confira o CNPJ e o registro da corretora na SUSEP.",
+    ),
+    (
+        "cadastro_negado",
+        "dado",
+        "Cadastro negado pela Youse",
+        "A Youse já recusou o cadastro deste CNPJ.",
+        "Fale com a Youse para saber o motivo. O robô não insiste.",
+    ),
+    (
+        "susep_fora",
+        "tecnico",
+        "Consulta da SUSEP fora do ar",
+        "A Youse não conseguiu consultar a SUSEP. Nada foi enviado.",
+        "Prepare de novo mais tarde.",
+    ),
+    (
+        "site_fora",
+        "tecnico",
+        "Portal da Youse fora do ar",
+        "A página de cadastro da Youse respondeu com erro.",
+        "Prepare de novo em alguns minutos.",
+    ),
+    (
+        "navegador_fora",
+        "tecnico",
+        "Navegador da vistoria fechado",
+        "O robô não conseguiu abrir uma aba no navegador da vistoria.",
+        "Abra o navegador da vistoria, entre na Youse e prepare de novo.",
+    ),
+    (
+        "timeout",
+        "tecnico",
+        "Portal da Youse demorou",
+        "A página não respondeu no tempo esperado.",
+        "Prepare de novo. Se repetir, confira o portal.",
+    ),
+    (
+        "formulario_mudou",
+        "tecnico",
+        "Formulário da Youse mudou",
+        "A página não mostrou os campos esperados ou não guardou o que o robô digitou.",
+        "Avise o suporte com o print. O robô precisa de ajuste.",
+    ),
+    (
+        "seletor",
+        "tecnico",
+        "Formulário da Youse mudou",
+        "O robô não achou um campo da página.",
+        "Avise o suporte com o print. O robô precisa de ajuste.",
+    ),
+    (
+        "tela",
+        "tecnico",
+        "Falha na página",
+        "O robô parou por um motivo que não reconheceu.",
+        "Veja o print e prepare de novo. Se repetir, avise o suporte.",
+    ),
+    (
+        "requisicao_inesperada",
+        "tecnico",
+        "Página com requisição fora da trava",
+        "A página da Youse usa um recurso que escapa da trava de rede do robô. Nada foi "
+        "preenchido.",
+        "Avise o suporte. Até lá, faça o cadastro à mão.",
+    ),
+    (
+        "tentativas",
+        "tecnico",
+        "Tentativas esgotadas",
+        "O robô parou três vezes no meio do preparo.",
+        "Verifique o serviço crm-robo-youse antes de preparar de novo.",
+    ),
+    (
+        "lease_vencida",
+        "tecnico",
+        "Robô parou no meio",
+        "O serviço parou durante a execução.",
+        "Verifique o serviço crm-robo-youse e confira a situação do par.",
+    ),
+    (
+        "lease_perdida",
+        "tecnico",
+        "Robô perdeu a vez",
+        "Outro processo assumiu a execução.",
+        "Verifique se há dois serviços da Youse rodando.",
+    ),
+    (
+        "barreira_falhou",
+        "tecnico",
+        "Intenção não registrada",
+        "O banco não registrou a intenção de envio. Nada foi enviado.",
+        "Aprove de novo em alguns minutos.",
+    ),
+    (
+        "valor_divergente",
+        "tecnico",
+        "Envio diferente da prévia",
+        "A página ia enviar um valor diferente do aprovado. Nada foi enviado.",
+        "Avise o suporte; não repita o envio.",
+    ),
+    (
+        "sem_login",
+        "bloqueio",
+        "Entre no portal da Youse",
+        "A sessão da Youse caiu no navegador da vistoria. O robô nunca digita senha.",
+        "Entre no portal da Youse no navegador da vistoria e dispare de novo. Esta tentativa "
+        "não contou.",
+    ),
+    (
+        "termo_na_tela",
+        "bloqueio",
+        "Há termo desconhecido para aceitar",
+        "O portal da Youse mostrou um termo diferente dos homologados (term e policy).",
+        "Confira o print e faça o cadastro à mão, com a ciência da corretora.",
+    ),
+    (
+        "sem_aceite",
+        "bloqueio",
+        "Sem aceite",
+        "O pedido não tem aceite com a Ciência da Youse.",
+        "Solicite o aceite com a Ciência da Youse.",
+    ),
+    (
+        "sem_aceite_seguradora",
+        "bloqueio",
+        "Sem aceite",
+        "O pedido não tem aceite com a Ciência da Youse.",
+        "Solicite o aceite com a Ciência da Youse.",
+    ),
+    (
+        "status_invalido",
+        "bloqueio",
+        'Par fora de "Pronto para envio"',
+        "O par mudou de situação depois do disparo.",
+        "Confira a situação do par.",
+    ),
+    (
+        "transicao_invalida",
+        "bloqueio",
+        'Par fora de "Pronto para envio"',
+        "O par mudou de situação depois da aprovação.",
+        "Confira a situação do par.",
+    ),
+    (
+        "duplicado",
+        "bloqueio",
+        "Pedido duplicado",
+        "Este pedido repete outro da mesma corretora.",
+        "Use o pedido original.",
+    ),
+    (
+        "dados_mudaram",
+        "bloqueio",
+        "Dados alterados durante o preparo",
+        "O pedido mudou enquanto o robô preenchia.",
+        "Prepare uma nova prévia com os dados atuais.",
+    ),
+    (
+        "hash_divergente",
+        "bloqueio",
+        "Prévia diferente da aprovada",
+        "Pedido, documento, configuração ou página mudou depois da prévia. Nada foi enviado.",
+        "Prepare e aprove uma nova prévia.",
+    ),
+    (
+        "previa_expirada",
+        "bloqueio",
+        "Prévia vencida",
+        "A prévia vale 24 horas.",
+        "Prepare e aprove uma nova prévia.",
+    ),
+    (
+        "envio_real_desligado",
+        "bloqueio",
+        "Envio real desligado",
+        "O envio da Youse está desligado na configuração.",
+        "O gestor liga em Cadastros, Configuração, Youse, depois de conferir uma prévia.",
+    ),
+    (
+        "canario_falhou",
+        "bloqueio",
+        "Canário em falha",
+        "O teste diário da página da Youse não passou.",
+        "Espere o próximo teste ou avise o suporte.",
+    ),
+    (
+        "robo_pausado",
+        "bloqueio",
+        "Robô pausado",
+        "O robô da Youse está pausado.",
+        "Retome o robô na tela de robôs.",
+    ),
+    (
+        "execucao_em_andamento",
+        "bloqueio",
+        "Envio em andamento",
+        "Já há um envio em andamento ou sem conferência neste par.",
+        "Espere terminar ou reconcilie.",
+    ),
+    (
+        "envio_sem_confirmacao",
+        "tecnico",
+        "Envio sem confirmação",
+        "O cadastro saiu e a Youse não confirmou. O CNPJ não apareceu na lista dela.",
+        "Confira em Corretoras, no portal da Youse, e reconcilie. O robô nunca reenvia.",
+    ),
+    (
+        "envio_recusado",
+        "tecnico",
+        "Youse não confirmou o cadastro",
+        "A Youse respondeu que não criou o cadastro, e o CNPJ não está na lista dela.",
+        "Confira no portal da Youse e reconcilie. O robô nunca reenvia.",
+    ),
+    (
+        "erro_pos_clique",
+        "tecnico",
+        "Erro depois do envio",
+        "O robô falhou depois de registrar a intenção de envio.",
+        "Confira no portal da Youse e reconcilie. O robô nunca reenvia.",
+    ),
+    (
+        "status_mudou",
+        "tecnico",
+        "Par mudou durante o envio",
+        "O cadastro foi criado, mas o par mudou de situação durante o envio.",
+        "Confira no portal da Youse e reconcilie.",
+    ),
+    (
+        "upload_falhou",
+        "tecnico",
+        "Cadastrada, faltam documentos",
+        "O cadastro existe na Youse, mas algum documento não subiu.",
+        "Dispare de novo: o robô só anexa o que falta e nunca cria outro cadastro.",
+    ),
+    (
+        "faltam_documentos",
+        "tecnico",
+        "Cadastrada, faltam documentos",
+        "O cadastro existe na Youse, mas algum documento não subiu.",
+        "Dispare de novo: o robô só anexa o que falta e nunca cria outro cadastro.",
+    ),
+    (
+        "documento_parcial",
+        "tecnico",
+        "Confira os documentos na Youse",
+        "O cadastro existe e a Youse já tem arquivos que o robô não confirmou.",
+        "Confira e complete os documentos no portal da Youse e depois reconcilie.",
+    ),
+)
+CATALOGO.update(
+    {
+        f"youse.{codigo}": _item("youse", tipo, titulo, descricao, correcao)
+        for codigo, tipo, titulo, descricao, correcao in ORIENTACOES_YOUSE
     }
 )

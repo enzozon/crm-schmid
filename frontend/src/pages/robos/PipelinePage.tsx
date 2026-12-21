@@ -16,7 +16,7 @@ import { CartaoPedido, type PedidoDoRobo } from './CartaoPedido';
 import { AvisoSemAtualizacao } from './Chips';
 import { AvisoFalhaParcial } from './NavegacaoRobos';
 import { AcessoRestrito } from './RobosPage';
-import { caminhoPipeline, contar, NOME, ROTULO_CURTO, ROTULO_ETAPA, useMidia } from './robosUtils';
+import { caminhoPipeline, contar, NOME, ROTULO_CURTO, rotuloEtapa, useMidia } from './robosUtils';
 import { useLinksPedido } from './useLinksPedido';
 import { useTelaRobos } from './useTelaRobos';
 import './robos.css';
@@ -193,11 +193,9 @@ function PipelineConteudo() {
                     <div className="pipe-topo">
                       <div>
                         <h2 id={idTitulo(chave)} className="pipe-titulo">
-                          {robo === 'zurich' && chave === 'previa'
-                            ? 'Prévia documental'
-                            : ROTULO_ETAPA[chave]}
+                          {rotuloEtapa(robo, chave)}
                         </h2>
-                        <p className="pipe-dica">{DICA_ETAPA[chave]}</p>
+                        <p className="pipe-dica">{robo === 'youse' && chave === 'previa' ? 'Confira os dados preenchidos na Youse.' : DICA_ETAPA[chave]}</p>
                       </div>
                       <span className="pipe-total">{visao ? itens.length : '–'}</span>
                     </div>

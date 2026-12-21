@@ -93,7 +93,7 @@ def test_poda_tres_por_robo_e_trinta_dias(
 
 def test_nunca_levanta_e_resultado(owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path) -> None:
     assert (
-        registrar_rodada(owner_engine, "youse", datetime.now(UTC), "ok", "x", tenant=None) is None
+        registrar_rodada(owner_engine, "nenhum", datetime.now(UTC), "ok", "x", tenant=None) is None
     )
     sumido = tmp_path / "nao-existe.png"
     rodada = registrar_rodada(
@@ -164,7 +164,7 @@ def test_rotas_e_permissoes(
     assert gestor.get(f"/robos/mapfre/rodadas/{ok}/prints/1").status_code == 404
     (pasta_rodada("excelsior", falha) / "1.png").unlink()  # type: ignore[arg-type]
     assert gestor.get(f"/robos/excelsior/rodadas/{falha}/prints/1").status_code == 404
-    assert gestor.get("/robos/youse/rodadas").status_code == 404
+    assert gestor.get("/robos/nenhum/rodadas").status_code == 404
     assert gestor.get("/robos/canario/rodadas").json() == []
     motivos = gestor.get("/robos/motivos").json()
     assert motivos["captcha"]["acao"] and motivos["ja_cadastrado"]["titulo"]

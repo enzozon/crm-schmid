@@ -977,7 +977,12 @@ def reiniciar_prints() -> None:
 
 
 def guardar_retrato(
-    page: Page, snap: dict[str, Any], passo: str, motivo: str | None, erro: BaseException
+    page: Page,
+    snap: dict[str, Any],
+    passo: str,
+    motivo: str | None,
+    erro: BaseException,
+    com_texto: bool = True,
 ) -> None:
     """Retrato saneado da página (sem valores, sem dados do par) para diagnosticar depois."""
     falhas = _FALHAS.get()
@@ -987,7 +992,8 @@ def guardar_retrato(
         html = page.content()
     except PlaywrightError:
         html = ""
-    falhas.append(Falha(passo, motivo or "tela", retrato(html, snap), seletor_do_erro(erro, snap)))
+    arvore = retrato(html, snap, com_texto=com_texto)
+    falhas.append(Falha(passo, motivo or "tela", arvore, seletor_do_erro(erro, snap)))
 
 
 def diagnosticar_falhas(engine: Engine, execucao_id: uuid.UUID, falhas: list[Falha]) -> None:

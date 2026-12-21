@@ -1170,6 +1170,57 @@ describe('Cadastros — confirmar envio e reconciliar (spec 017j)', () => {
     expect(spy.mock.calls.some(([url, init]) => String(url).endsWith('/robo/confirmar') && init?.method === 'POST')).toBe(false);
   });
 
+  it('Youse exibe documentos pendentes e só permite reconciliar como enviado', async () => {
+    await abrirPedido({
+      papel: 'gestor',
+      detalhe: () => json({ ...pedido('gestor'), pares: [par(PAR_ANALISE, 'youse', 'pronto_para_envio')] }),
+      previa: () => json(EXECUCAO),
+      finalizacao: () => json({ ...FINALIZACAO, situacao: 'faltam_documentos' }),
+      canario: { seguradora: 'youse', saudavel: true, ultima_execucao: null },
+    });
+    expect(await screen.findByText('Cadastrada, faltam documentos')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Confirmar envio' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Reconciliar' }));
+    const dialogo = await screen.findByRole('dialog');
+    expect(within(dialogo).getAllByRole('radio')).toHaveLength(1);
+    expect(within(dialogo).getByRole('radio', { name: 'Confirmar que foi enviado' })).toBeInTheDocument();
+  });
+
+  it('Youse reenvia só os anexos que faltam pela mesma rota do disparo', async () => {
+    let situacao = 'faltam_documentos';
+    const spy = await abrirPedido({
+      papel: 'gestor',
+      detalhe: () => json({ ...pedido('gestor'), pares: [par(PAR_ANALISE, 'youse', 'pronto_para_envio')] }),
+      previa: () => json(EXECUCAO),
+      finalizacao: () => json({ ...FINALIZACAO, situacao }),
+      canario: { seguradora: 'youse', saudavel: true, ultima_execucao: null },
+      robo: () => {
+        situacao = 'pendente';
+        return json({ execucao_id: FINALIZACAO.id }, 201);
+      },
+    });
+    const botao = await screen.findByRole('button', { name: 'Reenviar anexos que faltam' });
+    expect(screen.queryByRole('button', { name: 'Disparar (preparar)' })).toBeNull();
+    fireEvent.click(botao);
+    expect(await screen.findByText('Envio confirmado — na fila')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reenviar anexos que faltam' })).toBeNull();
+    const disparos = spy.mock.calls.filter(
+      ([url, init]) => String(url).endsWith(`/cadastros/pares/${PAR_ANALISE}/robo`) && init?.method === 'POST',
+    );
+    expect(disparos).toHaveLength(1);
+  });
+
+  it('Youse mantém o envio bloqueado quando a prévia está pronta e o canário está saudável', async () => {
+    await abrirPedido({
+      papel: 'gestor',
+      detalhe: () => json({ ...pedido('gestor'), pares: [par(PAR_ANALISE, 'youse', 'pronto_para_envio')] }),
+      previa: () => json(EXECUCAO),
+      canario: { seguradora: 'youse', saudavel: true, ultima_execucao: null },
+    });
+    expect(await screen.findByText(/parou antes de "PRÓXIMO"/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Confirmar envio' })).toBeNull();
+  });
+
   it('gestor confirma o envio preso ao hash da prévia', async () => {
     const spy = await abrirPedido({
       papel: 'gestor',

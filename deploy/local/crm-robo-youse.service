@@ -1,0 +1,25 @@
+# Worker do robô Youse (spec 038): opcional e desabilitado por padrão (fora do instalar.sh).
+# Preparação em aba própria do navegador da vistoria e canário diário (1x por dia útil, no worker).
+# Envio real bloqueado até homologação; fora de APP_ENV=production só aceita página local (loopback).
+[Unit]
+Description=CRM Schmid robô Youse (preparar e canário)
+After=crm-postgres.service
+Wants=crm-postgres.service
+
+[Service]
+Type=simple
+WorkingDirectory=@RAIZ@/current/backend
+Environment=PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=%h/.config/secrets/crm-robo.env
+# no boot o Postgres pode levar minutos recuperando o WAL e o pg_isready recusa na hora: espera em laço (#217)
+ExecStartPre=/bin/sh -c 'until /usr/lib/postgresql/16/bin/pg_isready -q -h %h/.local/run/postgresql; do sleep 5; done'
+TimeoutStartSec=660
+ExecStart=@RAIZ@/current/backend/.venv/bin/python -m app.robos.youse --intervalo 30
+Restart=on-failure
+RestartSec=30
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target
+

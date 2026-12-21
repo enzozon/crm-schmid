@@ -537,8 +537,10 @@ def alterar_robo(
 ) -> s.RoboAtivacao | JSONResponse:
     """Liga/desliga o envio real; desligar cancela na hora a fila sem intenção de clique."""
     # spec 036: sem homologação não há envio para ligar; desligar continua possível
-    if seguradora == "zurich" and dados.envio_real_ativo:
-        return JSONResponse(status_code=409, content={"detail": "homologacao_zurich_pendente"})
+    if seguradora in ("zurich", "youse") and dados.envio_real_ativo:
+        return JSONResponse(
+            status_code=409, content={"detail": f"homologacao_{seguradora}_pendente"}
+        )
     with erros_cadastro():
         linha = db.execute(
             text("SELECT * FROM robo_alterar_ativacao(:seguradora, :ativo)"),

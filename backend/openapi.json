@@ -4141,7 +4141,8 @@
                     "mapfre",
                     "suhai",
                     "bradesco_cadastro",
-                    "zurich"
+                    "zurich",
+                    "youse"
                   ],
                   "type": "string"
                 },
@@ -7191,7 +7192,8 @@
                     "abortada",
                     "cancelada",
                     "ja_cadastrado",
-                    "revisao_manual"
+                    "revisao_manual",
+                    "faltam_documentos"
                   ],
                   "type": "string"
                 },
@@ -11344,7 +11346,10 @@
         "properties": {
           "detail": {
             "type": "string",
-            "const": "homologacao_zurich_pendente",
+            "enum": [
+              "homologacao_zurich_pendente",
+              "homologacao_youse_pendente"
+            ],
             "title": "Detail"
           }
         },
@@ -12125,7 +12130,8 @@
               "mapfre",
               "suhai",
               "bradesco_cadastro",
-              "zurich"
+              "zurich",
+              "youse"
             ],
             "title": "Robo"
           },
@@ -16631,7 +16637,8 @@
               "mapfre",
               "suhai",
               "bradesco_cadastro",
-              "zurich"
+              "zurich",
+              "youse"
             ],
             "title": "Robo"
           },
@@ -17722,7 +17729,8 @@
               "abortada",
               "cancelada",
               "ja_cadastrado",
-              "revisao_manual"
+              "revisao_manual",
+              "faltam_documentos"
             ],
             "title": "Situacao"
           },
@@ -17960,7 +17968,8 @@
               "mapfre",
               "suhai",
               "bradesco_cadastro",
-              "zurich"
+              "zurich",
+              "youse"
             ],
             "title": "Robo"
           },
@@ -19318,7 +19327,8 @@
               "abortada",
               "cancelada",
               "ja_cadastrado",
-              "revisao_manual"
+              "revisao_manual",
+              "faltam_documentos"
             ],
             "title": "Situacao"
           },
@@ -22207,7 +22217,8 @@
               "mapfre",
               "suhai",
               "bradesco_cadastro",
-              "zurich"
+              "zurich",
+              "youse"
             ],
             "title": "Robo"
           },
@@ -25811,7 +25822,8 @@
               "mapfre",
               "suhai",
               "bradesco_cadastro",
-              "zurich"
+              "zurich",
+              "youse"
             ],
             "title": "Robo"
           },
