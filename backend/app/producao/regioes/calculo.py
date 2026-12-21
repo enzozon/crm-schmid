@@ -259,6 +259,9 @@ def calcular_regioes(
         (regiao(n, ls) for n, ls in por_regiao.items()), key=lambda a: (-a.realizado, a.nome)
     )
     cresc = oficial["pct_cresc_real"] if oficial else None
+    cobertura = None
+    if cresc is None:
+        cresc, cobertura = crescimento(linhas)
     return s.RegioesProducao(
         responsavel_id=f.responsavel_id,
         referencia=ref,
@@ -278,7 +281,8 @@ def calcular_regioes(
                 entrada.valor > 0 and entrada.item.id is not None for entrada in linhas
             ),
             regiao_lider=next((a.nome for a in regioes if a.n_corretores), None),
-            cresc_total=cresc if cresc is not None else crescimento(linhas)[0],
+            cresc_total=cresc,
+            cobertura_cresc=cobertura,
         ),
         regioes=regioes,
         corretores=[entrada.item for entrada in linhas],
@@ -288,7 +292,7 @@ def calcular_regioes(
             sem_localizacao=s.SemLocalizacao(
                 nao_vinculado=float(soma(livres)),
                 sem_municipio=float(soma(sem)),
-                n_corretores=len(sem) + len(livres),
+                n_corretores=len(sem),
                 cidades_nao_reconhecidas=sorted(
                     {entrada.item.municipio for entrada in sem if entrada.item.municipio}
                 ),

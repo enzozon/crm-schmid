@@ -6038,6 +6038,7 @@ export interface components {
             regiao_lider: string | null;
             /** Cresc Total */
             cresc_total: number | null;
+            cobertura_cresc: components["schemas"]["CoberturaCrescimento"] | null;
         };
         /**
          * Lead

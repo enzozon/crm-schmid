@@ -21289,6 +21289,16 @@
               }
             ],
             "title": "Cresc Total"
+          },
+          "cobertura_cresc": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CoberturaCrescimento"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -21297,7 +21307,8 @@
           "variacao_mes_anterior",
           "corretores_ativos",
           "regiao_lider",
-          "cresc_total"
+          "cresc_total",
+          "cobertura_cresc"
         ],
         "title": "KpisRegioes"
       },

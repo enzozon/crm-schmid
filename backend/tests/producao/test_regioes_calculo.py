@@ -134,6 +134,7 @@ def test_invariante_linhas(app_engine: Engine, dados: dict[str, d.Pessoa]) -> No
     assert r.faixas.fora_es.realizado == 10
     assert r.faixas.sem_localizacao.sem_municipio == 20
     assert r.faixas.sem_localizacao.nao_vinculado == 30
+    assert r.faixas.sem_localizacao.n_corretores == 1
 
 
 def test_comercial_ve_so_carteira(app_engine: Engine, dados: dict[str, d.Pessoa]) -> None:

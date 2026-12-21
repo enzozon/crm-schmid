@@ -118,7 +118,6 @@ def test_xlsx_nome_literal(dados: dict[str, Pessoa], owner_engine: Engine) -> No
         assert next(cell for cell in aba["B"] if cell.value == "=1+1").data_type == "s"
 
 
-@pytest.mark.xfail(strict=True, raises=KeyError, reason="Falta cobertura_cresc em KpisRegioes")
 @pytest.mark.parametrize("oficial", [False, True])
 def test_cobertura_kpis(dados: dict[str, Pessoa], owner_engine: Engine, oficial: bool) -> None:
     if oficial:

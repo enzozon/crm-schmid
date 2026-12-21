@@ -46,6 +46,10 @@ function crescimento(valor: number | null) {
   return pct(valor, 1, true);
 }
 
+function cobertura({ com_base, total }: Regiao['cobertura_cresc']) {
+  return `${com_base} de ${total} ${total === 1 ? 'corretor' : 'corretores'}`;
+}
+
 function Indicadores({ kpis }: { kpis: RegioesProducao['kpis'] }) {
   const [progresso, setProgresso] = useState(() =>
     window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches ? 0 : 1,
@@ -67,7 +71,14 @@ function Indicadores({ kpis }: { kpis: RegioesProducao['kpis'] }) {
     ['Realizado total', total?.valor ?? null, moeda, total?.fonte ? FONTE_CURTA[total.fonte] : ''],
     ['Variação mensal', variacao_mes_anterior, crescimento, 'Versus mês anterior'],
     ['Corretores ativos', corretores_ativos, formatarInteiro, 'Realizado positivo'],
-    ['Crescimento', cresc_total, crescimento, 'Versus ano anterior'],
+    [
+      'Crescimento',
+      cresc_total,
+      crescimento,
+      kpis.cobertura_cresc
+        ? `Versus ano anterior · ${cobertura(kpis.cobertura_cresc)}`
+        : 'Versus ano anterior',
+    ],
   ] as const;
   return (
     <section
@@ -159,7 +170,7 @@ function Grafico({ dados }: { dados: RegioesProducao }) {
             stack: 'realizado',
             name: r.nome,
             barMaxWidth: 18,
-            itemStyle: { color: r.cor },
+            itemStyle: { color: r.cor, borderColor: paleta.surface, borderWidth: 1 },
             data: regioes.map(
               (regiao) =>
                 regiao.por_responsavel.find((p) => p.responsavel_id === r.id)?.realizado ?? 0,
@@ -193,11 +204,10 @@ function NomeCorretor({ corretor }: { corretor: Corretor }) {
 
 function LinhaRegiao({ regiao }: { regiao: Regiao }) {
   const [aberta, setAberta] = useState(false);
-  const { com_base, total } = regiao.cobertura_cresc;
   return (
     <>
       <tr>
-        <td>
+        <th scope="row">
           {regiao.top.length ? (
             <button
               className="btn btn-ghost btn-sm"
@@ -210,26 +220,32 @@ function LinhaRegiao({ regiao }: { regiao: Regiao }) {
           ) : (
             regiao.nome
           )}
+        </th>
+        <td className="num-col" data-rotulo="Corretores">
+          {formatarInteiro(regiao.n_corretores)}
         </td>
-        <td className="num-col">{formatarInteiro(regiao.n_corretores)}</td>
-        <td className="num-col">
+        <td className="num-col" data-rotulo="Realizado">
           <strong>{moeda(regiao.realizado)}</strong>
         </td>
-        <td className="num-col">{moeda(regiao.objetivo)}</td>
-        <td className="num-col">
+        <td className="num-col" data-rotulo="Objetivo">
+          {moeda(regiao.objetivo)}
+        </td>
+        <td className="num-col" data-rotulo="Realizado / objetivo">
           {pct(regiao.pct_real_obj)}
-          {regiao.objetivo_cobertura < 1 && (
-            <div className="kpi-sub">
-              Parcial · cobertura de {pct(regiao.objetivo_cobertura * 100)}
-            </div>
+          {regiao.pct_real_obj === null ? (
+            <div className="kpi-sub">Sem objetivo comparável</div>
+          ) : (
+            regiao.objetivo_cobertura < 1 && (
+              <div className="kpi-sub">
+                Parcial · cobertura de {pct(regiao.objetivo_cobertura * 100)}
+              </div>
+            )
           )}
         </td>
-        <td className="num-col">
+        <td className="num-col" data-rotulo="Crescimento anual">
           {crescimento(regiao.cresc)}
-          {total > 0 && (
-            <div className="kpi-sub">
-              ({com_base} de {total} {total === 1 ? 'corretor' : 'corretores'})
-            </div>
+          {regiao.cobertura_cresc.total > 0 && (
+            <div className="kpi-sub">({cobertura(regiao.cobertura_cresc)})</div>
           )}
         </td>
       </tr>
@@ -250,13 +266,21 @@ function LinhaRegiao({ regiao }: { regiao: Regiao }) {
       {aberta &&
         regiao.top.map((c, i) => (
           <tr key={c.id ?? i}>
-            <td colSpan={2}>
+            <td className="regioes-corretor" colSpan={2}>
               <NomeCorretor corretor={c} />
             </td>
-            <td className="num-col">{moeda(c.realizado)}</td>
-            <td className="num-col">{moeda(c.objetivo)}</td>
-            <td className="num-col">{pct(c.pct_real_obj)}</td>
-            <td className="num-col">{crescimento(c.cresc)}</td>
+            <td className="num-col" data-rotulo="Realizado">
+              {moeda(c.realizado)}
+            </td>
+            <td className="num-col" data-rotulo="Objetivo">
+              {moeda(c.objetivo)}
+            </td>
+            <td className="num-col" data-rotulo="Realizado / objetivo">
+              {pct(c.pct_real_obj)}
+            </td>
+            <td className="num-col" data-rotulo="Crescimento anual">
+              {crescimento(c.cresc)}
+            </td>
           </tr>
         ))}
     </>
@@ -272,7 +296,7 @@ function Ranking({ regioes }: { regioes: Regiao[] }) {
       </p>
       <div className="table-wrap">
         <div className="table-scroll" tabIndex={0} role="region" aria-label="Tabela de regiões">
-          <table className="data-table">
+          <table className="data-table regioes-ranking">
             <caption className="sr-only">Produção por região e principais corretores</caption>
             <thead>
               <tr>
@@ -466,7 +490,7 @@ export function ProducaoRegioesPage() {
     return () => controller.abort();
   }, [filtros, clearSession, navigate, referencias]);
 
-  const vazio = !dados?.referencia || !dados.regioes.length;
+  const vazio = !dados?.referencia || (!dados.corretores.length && !dados.kpis.total?.valor);
 
   async function baixar() {
     if (vazio) return;
@@ -525,7 +549,9 @@ export function ProducaoRegioesPage() {
                 key={periodo}
                 className="seg-btn"
                 aria-pressed={periodo === filtros.periodo}
-                onClick={() => filtrar({ periodo })}
+                onClick={() => {
+                  if (periodo !== filtros.periodo) filtrar({ periodo });
+                }}
               >
                 {PERIODO_LABEL[periodo]}
               </button>
@@ -569,7 +595,9 @@ export function ProducaoRegioesPage() {
                 className="seg-btn"
                 style={{ whiteSpace: 'normal' }}
                 aria-pressed={divisao === filtros.divisao}
-                onClick={() => filtrar({ divisao })}
+                onClick={() => {
+                  if (divisao !== filtros.divisao) filtrar({ divisao });
+                }}
               >
                 {divisao === 'micro' ? '10 microrregiões' : '4 Regiões intermediárias'}
               </button>

@@ -623,6 +623,7 @@ class KpisRegioes(BaseModel):
     corretores_ativos: int
     regiao_lider: str | None
     cresc_total: float | None
+    cobertura_cresc: CoberturaCrescimento | None
 
 
 class RegioesProducao(BaseModel):
