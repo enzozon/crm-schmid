@@ -1,6 +1,7 @@
 import re
 from collections.abc import Iterator
 from datetime import date
+from decimal import Decimal
 from io import BytesIO
 from pathlib import PurePath
 
@@ -172,4 +173,32 @@ def _ler_linhas(linhas: Iterator[tuple[object, ...]], *, nome: str) -> LoteNorma
             except ValueError:
                 raise ErroImportacao("Data de corte inválida no nome do arquivo.") from None
     lote.grupo = list(totais.values())
-    return validar_producao(lote)
+    validar_producao(lote)
+    # Depois da conferência: segmento derivado é a própria soma, não um total a conferir.
+    _completar_segmentos(lote)
+    return lote
+
+
+def _completar_segmentos(lote: LoteNormalizado) -> None:
+    """O "layout atual" do BI só traz a linha Total do grupo: o segmento é a soma das corretoras."""
+    oficiais = {(g.periodo, g.produto) for g in lote.grupo if g.realizado is not None}
+    for periodo in PERIODOS:
+        if (periodo, "total") not in oficiais:
+            continue
+        for produto in PRODUTOS.values():
+            if (periodo, produto) in oficiais:
+                continue
+            linhas = [x for x in lote.producao if (x.periodo, x.produto) == (periodo, produto)]
+            realizados = [x.realizado for x in linhas if x.realizado is not None]
+            if not realizados:
+                continue
+            itens = [x.itens for x in linhas if x.itens is not None]
+            lote.grupo = [g for g in lote.grupo if (g.periodo, g.produto) != (periodo, produto)]
+            lote.grupo.append(
+                LinhaGrupo(
+                    produto=produto,
+                    periodo=periodo,
+                    realizado=sum(realizados, Decimal(0)),
+                    itens=sum(itens) if itens else None,
+                )
+            )

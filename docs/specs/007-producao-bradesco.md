@@ -176,7 +176,7 @@ Garantido no banco (RLS, grants e funções) e na API, com testes como `crm_app`
 
 ## Fonte de dados
 - Bradesco, arquivos baixados manualmente pelo gestor: Mapa (PDF, diário/mensal), BI (`.xlsx`, mensal, sai do ar ~dia 30), Prêmio Aceito (`.xls`, mensal, portal limita 3 meses por consulta).
-- BI: aba `Export` com 9 colunas (identificação do grupo, da corretora e do produto, seguidas dos blocos mês e ano de realizado, percentual do objetivo e itens) ou 13 colunas (com quatro percentuais de crescimento). O layout de 9 colunas deixa os crescimentos nulos e, sem data no conteúdo, usa a data completa `AAAA-MM-DD` do nome. Se a referência ficar ausente, é obrigatória na confirmação. Totais duplicados do grupo para o mesmo período e produto invalidam o arquivo.
+- BI: aba `Export` com 9 colunas (identificação do grupo, da corretora e do produto, seguidas dos blocos mês e ano de realizado, percentual do objetivo e itens) ou 13 colunas (com quatro percentuais de crescimento). O layout de 9 colunas deixa os crescimentos nulos e, sem data no conteúdo, usa a data completa `AAAA-MM-DD` do nome. Se a referência ficar ausente, é obrigatória na confirmação. Totais duplicados do grupo para o mesmo período e produto invalidam o arquivo. Quando o arquivo só traz a linha Total do grupo (export do coletor), os segmentos do grupo são a soma das corretoras, sem % do objetivo e fora da conferência (#376).
 - Histórico: importar meses passados é suportado (cada arquivo vira um snapshot da sua referência).
 - API: adapter futuro conforme spike #37.
 - Dependências novas no backend: `pypdf`, `openpyxl`, `xlrd`; no frontend: `echarts`.

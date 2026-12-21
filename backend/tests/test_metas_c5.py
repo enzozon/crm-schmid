@@ -238,8 +238,8 @@ def test_sem_vinculo_gera_pendencia(time_a: Time, owner_engine: Engine) -> None:
     assert leitura(owner_engine, imp) == ("pendente", "sem_vinculo")
 
 
-def bi_xlsx(auto: int, residencial: int, demais: int) -> bytes:
-    """Export do BI com os totais do grupo por segmento e uma corretora fictícia."""
+def bi_xlsx(auto: int, residencial: int, demais: int, *, segmentos_do_grupo: bool = True) -> bytes:
+    """Export do BI com uma corretora fictícia; o "layout atual" só traz o Total do grupo."""
     livro = Workbook()
     aba = livro.create_sheet("Export")
     aba.append(
@@ -260,6 +260,8 @@ def bi_xlsx(auto: int, residencial: int, demais: int) -> bytes:
         for i, (rotulo, valor) in enumerate(
             [("Total", total), ("Auto", auto), ("Residencial", residencial), ("Demais RE", demais)]
         ):
+            if corretor == "Total" and i and not segmentos_do_grupo:
+                continue
             nome = corretor if i == 0 else None
             grupo = "Grupo Ficticio" if i == 0 else None
             produto = None if corretor == "Total" and i == 0 else rotulo
@@ -317,6 +319,31 @@ def test_producao_publica_mesmo_com_falha_no_metas(
     }
     assert cli.main(comando) == 0
     assert len(acumulados(owner_engine, t)) == 1
+
+
+def test_export_so_com_total_do_grupo_aplica_o_acumulado(
+    automatico: Time, owner_engine: Engine, tmp_path: Path
+) -> None:
+    t = automatico
+    arquivo = tmp_path / "bi.xlsx"
+    arquivo.write_bytes(bi_xlsx(100, 50, 25, segmentos_do_grupo=False))
+    comando = ["importar-producao", str(arquivo), "--tenant", str(t.tenant)]
+    assert cli.main([*comando, "--referencia", str(HOJE)]) == 0
+
+    [imp] = sql(owner_engine, "SELECT id FROM importacoes_producao")
+    gravados = sql(
+        owner_engine, "SELECT produto::text, realizado FROM producao_grupo WHERE periodo = 'mes'"
+    )
+    assert {g.produto: g.realizado for g in gravados} == {
+        "total": 175,
+        "auto": 100,
+        "residencial": 50,
+        "demais_re": 25,
+    }
+    assert leitura(owner_engine, imp.id) == ("aplicada", None)
+    assert acumulados(owner_engine, t) == {
+        str(HOJE): {"auto": 10000, "residencial": 5000, "demais re": 2500}
+    }
 
 
 def test_rls_e_isolamento(

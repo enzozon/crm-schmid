@@ -159,7 +159,7 @@ def test_bi_nove_colunas_sem_rodape(nome: str, referencia: date | None) -> None:
     lote = ler_arquivo(nome, xlsx())
     assert lote.referencia == referencia
     assert lote.estrutura_completa
-    assert len(lote.grupo) == 2
+    assert len(lote.grupo) == 8  # total + 3 segmentos somados, mês e ano
     assert {linha.nome_origem for linha in lote.producao} == {NOME}
     assert lote.total_confere == {("mes", "total"): True, ("ano", "total"): False}
     assert all(
@@ -190,7 +190,7 @@ def test_bi_confere_pelo_total_de_abertura_com_total_geral(
     crescimento: bool, realizado_ano: int
 ) -> None:
     lote = ler_arquivo("bi.xlsx", xlsx(crescimento=crescimento, totais_gerais=(realizado_ano,)))
-    assert len(lote.grupo) == 2
+    assert len(lote.grupo) == 8  # total + 3 segmentos somados, mês e ano
     assert lote.total_confere == {("mes", "total"): True, ("ano", "total"): False}
     assert lote.grupo[1].realizado == 100
 
@@ -405,3 +405,59 @@ def test_bi_homonimos_seguidos_sao_corretores_distintos() -> None:
             ]
         lote = _ler_linhas(iter(linhas), nome="bi.xlsx")
         assert len({linha.linha_origem_corretor for linha in lote.producao}) == 2
+
+
+def _bi_nove_colunas(*, segmentos_do_grupo: bool) -> bytes:
+    """Export "com layout atual": nome repetido em cada produto e, no grupo, só a linha Total."""
+    livro = load_workbook(BytesIO(xlsx()))
+    aba = livro["Export"]
+    for faixa in list(aba.merged_cells.ranges):
+        aba.unmerge_cells(str(faixa))
+    aba.delete_rows(2, aba.max_row)
+    aba.append(["Grupo", "Total", None, 175.3, 90, 6, 1753, 80, 60])
+    if segmentos_do_grupo:
+        aba.append([None, "Total", "Auto", 111.1, 91, 7, 1111, 81, 70])
+    for nome, total, auto, residencial, demais in (
+        ("Corretora Ficticia Alfa", 100.1, 60.05, 30.05, 10),
+        ("Corretora Ficticia Beta", 75.2, 80.2, None, -5),
+    ):
+        for rotulo, valor in (
+            ("Total", total),
+            ("Auto", auto),
+            ("Residencial", residencial),
+            ("Demais RE", demais),
+        ):
+            ano = None if valor is None else round(valor * 10, 2)
+            itens = None if valor is None else 1
+            aba.append(["Grupo", nome, rotulo, valor, 50, itens, ano, 50, itens])
+    arquivo = BytesIO()
+    livro.save(arquivo)
+    return arquivo.getvalue()
+
+
+def test_bi_nove_colunas_soma_segmentos_do_grupo_pelas_corretoras() -> None:
+    lote = ler_arquivo("bi_2026-12-02.xlsx", _bi_nove_colunas(segmentos_do_grupo=False))
+
+    grupo = {(g.periodo, g.produto): g for g in lote.grupo}
+    assert len(grupo) == len(lote.grupo) == 8
+    assert {
+        p: grupo["mes", p].realizado for p in ("total", "auto", "residencial", "demais_re")
+    } == {
+        "total": Decimal("175.3"),
+        "auto": Decimal("140.25"),
+        "residencial": Decimal("30.05"),
+        "demais_re": Decimal("5"),
+    }
+    assert grupo["ano", "auto"].realizado == Decimal("1402.5")
+    assert (grupo["mes", "auto"].itens, grupo["mes", "residencial"].itens) == (2, 1)
+    assert grupo["mes", "auto"].pct_real_obj is None
+    # Só o total veio do arquivo: a conferência não ganha "confere" de valor derivado.
+    assert lote.total_confere == {("mes", "total"): True, ("ano", "total"): True}
+
+
+def test_bi_segmento_oficial_do_grupo_prevalece_sobre_a_soma() -> None:
+    lote = ler_arquivo("bi_2026-12-02.xlsx", _bi_nove_colunas(segmentos_do_grupo=True))
+
+    [auto] = [g for g in lote.grupo if (g.periodo, g.produto) == ("mes", "auto")]
+    assert (auto.realizado, auto.pct_real_obj) == (Decimal("111.1"), Decimal(91))
+    assert len(lote.grupo) == 8
