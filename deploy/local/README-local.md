@@ -386,3 +386,17 @@ Para trocar a produção por um backup, siga esta ordem:
 - Segredos em `~/.config/secrets/crm-robo.env` (o mesmo dos outros robôs): `MIGRATION_DATABASE_URL` e `ANTHROPIC_API_KEY`.
 - Antes de ligar: em Cadastros → Configuração → Zurich, preencha `zurich.dados` com `solicitante_nome`, `solicitante_telefone` e `produto`. Só dados da assessoria; dado de corretora ali é ignorado.
 - Rodada única: `uv run python -m app.robos.zurich --uma-vez --habilitar-ia`.
+
+## 15. Robô Youse (spec 038) — desabilitado por padrão
+
+- Processo próprio (`app.robos.youse`), usando uma aba própria no navegador já autenticado da vistoria (spec 030; nunca digita senha, nunca resolve captcha e só fecha a aba que abriu). Abre `/corretoras/cadastro`, consulta a disponibilidade do CNPJ, preenche os campos, lê os valores de volta, tira os prints e **para antes de "PRÓXIMO"** (com trava de rede que aborta qualquer `mutation`, upload e `PUT`). Se aparecer caixa de aceite (`term` ou `policy`), para com `termo_na_tela`. O envio real à Youse fica bloqueado no banco, na API e na tela até a homologação.
+- O `instalar.sh` **não** instala nem habilita `crm-robo-youse.service`. Com o serviço parado, o disparo é recusado (`robo_parado`).
+- Segredos em `~/.config/secrets/crm-robo.env` (o mesmo dos outros robôs): `MIGRATION_DATABASE_URL` (papel `crm_owner`) e, opcionalmente, `YOUSE_URL` (fora de `APP_ENV=production` a URL só pode ser loopback, para a página simulada).
+- Canário: dentro do próprio worker, 1x por dia útil. Abre `/corretoras/cadastro` em modo somente leitura e confere sessão e campos, sem digitar nem clicar; sem login na Youse, avisa sem cancelar a fila.
+- Quando for a hora (com ok do gestor):
+  ```bash
+  sed -e "s|@RAIZ@|${CRM_RAIZ:-$HOME/.local/state/crm}|g" deploy/local/crm-robo-youse.service > ~/.config/systemd/user/crm-robo-youse.service
+  systemctl --user daemon-reload && systemctl --user start crm-robo-youse.service
+  ```
+  Desligar: `systemctl --user stop crm-robo-youse.service`. Log (só ids, situação, motivo e passo): `journalctl --user -u crm-robo-youse`.
+- Rodada única, para testar: `uv run python -m app.robos.youse --uma-vez`.

@@ -18,6 +18,7 @@ SEGURADORAS = {
     "suhai": "suhai",
     "bradesco_cadastro": "bradesco",
     "zurich": "zurich",
+    "youse": "youse",
 }
 
 
@@ -85,7 +86,8 @@ def preparar_lote(db: Session, seguradora: str, par_ids: list[UUID]) -> Disparo:
             motivo = "par_nao_encontrado"
         elif item.situacao in ("na_fila", "rodando"):
             motivo = "ja_na_fila"
-        elif item.situacao != "esperando":
+        elif item.situacao != "esperando" and item.motivo != "faltam_documentos":
+            # spec 038: em faltam_documentos o disparo volta a mesma execução, que só anexa
             motivo = item.motivo or item.situacao or "status_invalido"
         if motivo:
             resultado.ignorados.append(Ignorado(par_id=par_id, motivo=motivo))

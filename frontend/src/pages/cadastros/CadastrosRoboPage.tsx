@@ -167,7 +167,8 @@ export function CadastrosRoboPage() {
               <tbody>
                 {itens.map((item) => {
                   const situacao = SITUACAO_ENVIO[item.situacao];
-                  const pendente = item.situacao === 'envio_indeterminado' && !item.reconciliada_em;
+                  const pendente = !item.reconciliada_em &&
+                    (item.situacao === 'envio_indeterminado' || item.situacao === 'faltam_documentos');
                   return (
                     <tr key={item.id} className={pendente ? 'robo-indeterminado' : undefined}>
                       <td>

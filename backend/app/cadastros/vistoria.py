@@ -73,6 +73,12 @@ def _operacao(resposta: Response, nome: str, pagina: int | None = None) -> bool:
     return isinstance(variaveis, dict) and variaveis.get("number") == pagina
 
 
+def sem_login(url: str) -> bool:
+    """A Youse mandou a página para o login. Também usada pelo robô de cadastro (spec 038)."""
+    partes = urlsplit(url).path.lower().split("/")
+    return any(p in {"login", "signin", "sign-in", "entrar", "authorize", "auth"} for p in partes)
+
+
 class Youse:
     def __init__(self, pagina: Page, runner: asyncio.Runner):
         self.pagina = pagina
@@ -80,11 +86,7 @@ class Youse:
         self.registros: dict[str, CorretoraPortal] = {}
 
     def _conferir_login(self) -> None:
-        caminho = urlsplit(self.pagina.url).path.lower()
-        if any(
-            parte in {"login", "signin", "sign-in", "entrar", "authorize", "auth"}
-            for parte in caminho.split("/")
-        ):
+        if sem_login(self.pagina.url):
             raise FalhaVistoria("navegador_sem_login")
 
     async def _abrir(self, caminho: str) -> None:
