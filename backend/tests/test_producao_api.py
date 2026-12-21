@@ -15,7 +15,7 @@ from app.cli import main as cli
 from app.logs import mascarar
 from app.producao.indicadores import dias_uteis
 from tests.conftest import novo_cliente
-from tests.producao.test_importadores import NOME, pdf, xls, xlsx
+from tests.producao.test_importadores import NOME, bi_nove_colunas, pdf, xls, xlsx
 from tests.test_producao_db import DOC_X, MARCADOR, Pessoa
 from tests.test_producao_db import corretores as corretores
 from tests.test_producao_db import equipe as equipe
@@ -222,6 +222,16 @@ def test_pel_precedencia_filtros_e_base_ausente(
         assert cliente.get(f"{BASE}/comparativo", params={"modo": "ano_cheio"}).status_code == 409
         assert cliente.get(f"{BASE}/comparativo").status_code == 409
         assert cliente.get(f"{BASE}/comparativo.csv").status_code == 409
+
+
+def test_visao_geral_filtrada_usa_segmento_derivado_do_bi(equipe: dict[str, Pessoa]) -> None:
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["administrativo"])
+        previa = carregar(cliente, "bi_2026-12-02.xlsx", bi_nove_colunas(segmentos_do_grupo=False))
+        assert confirmar(cliente, previa) == 200
+        resposta = cliente.get(f"{BASE}/visao-geral", params={"periodo": "mes", "produto": "auto"})
+        assert resposta.status_code == 200, resposta.text
+        assert resposta.json()["kpis"]["realizado"] == {"valor": 140.25, "fonte": "bi_xlsx"}
 
 
 def test_comparativo_proporcional_com_base_parcial(
