@@ -447,7 +447,7 @@ def processar(
     cruzar_arquivo: Callable[[str, Path, UUID], int],
     *,
     pasta: Path = _PASTA,
-    coletor: Callable[[str], Coleta] = coletar,
+    coletor: Callable[[str], Coleta] | None = None,
     ensaio: Callable[[list[Linha]], None] | None = None,
 ) -> int:
     """coletor: quem lê o portal (a Youse vem da vistoria). ensaio: no dry-run, recebe a lista
@@ -472,7 +472,7 @@ def processar(
                 anterior = sum(1 for _ in csv.reader(fonte, delimiter=";")) - 1
         elif marcador.is_file():
             anterior = int(marcador.read_text(encoding="ascii"))
-        linhas, esperado = coletor(seguradora)
+        linhas, esperado = (coletor or coletar)(seguradora)
         print(f"coletadas={len(linhas)} esperadas={esperado} anteriores={anterior}")
         if len(linhas) != esperado:
             raise FalhaLista("total_incompleto")

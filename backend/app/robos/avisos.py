@@ -34,6 +34,7 @@ NOMES = {
     "bradesco_cadastro": "Bradesco (cadastro)",
     "zurich": "Zurich",
     "youse": "Youse",
+    "leitura_portais": "Leitura dos portais",
 }
 MOTIVOS = {
     "falha_final": "falhou",
@@ -44,6 +45,11 @@ MOTIVOS = {
     # spec 028, regra 12: sondagem do pré-credenciamento (só o título do catálogo, nunca o CNPJ)
     "cadastro_encontrado": "cadastro encontrado — confirmar concluído no CRM",
     "cadastro_livre": "o Bradesco não mostra mais um cadastro em andamento",
+    # spec 043, regra 12: só seguradoras e contagens, nunca documento ou nome
+    "leitura_login": "precisa de login no portal",
+    "leitura_falha": "falhou duas vezes hoje",
+    "leitura_freio": "freio: novos demais, todos foram à revisão",
+    "leitura_cadastros": "cadastros novos criados",
 }
 
 RECENTES = text("""
@@ -132,6 +138,8 @@ def titulo(robo: str, codigo: str) -> str | None:
 def montar(robo: str, motivo: str, codigo: str) -> str:
     """Texto do aviso: só robô, motivo, título do catálogo e link (nunca dados do pedido)."""
     linhas = [f"Robô {NOMES.get(robo, robo)}: {MOTIVOS[motivo]}."]
+    if robo == "leitura_portais":  # código = seguradoras e contagens (leitura_portais._avisar)
+        linhas.append(codigo)
     explicacao = titulo(robo, codigo)
     if explicacao:
         linhas.append(explicacao)

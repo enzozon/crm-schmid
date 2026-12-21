@@ -61,7 +61,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.auth.seguranca import EMAIL_PADRAO, canonizar_email, email_historico, gerar_hash_senha
-from app.base_corretores import relatorios
+from app.base_corretores import leitura_portal, relatorios
 from app.base_corretores.adapters import ADAPTERS, FONTES, PARCIAIS
 from app.base_corretores.adapters._portal_csv import ler_coletado
 from app.base_corretores.cruzamento import cruzar
@@ -1506,6 +1506,15 @@ def main(argv: list[str] | None = None) -> int:
     listas_parser.add_argument("--tenant", required=True)
     listas_parser.add_argument("--dry-run", action="store_true")
 
+    leitura = comandos.add_parser(
+        "leitura-portais", help="leitura automática dos portais para a base (spec 043)"
+    )
+    leitura.add_argument("--tenant", required=True)
+    leitura.add_argument(
+        "--seguradora", action="append", choices=leitura_portal.SEGURADORAS, dest="seguradoras"
+    )
+    leitura.add_argument("--dry-run", action="store_true")
+
     vistoria = comandos.add_parser("vistoria", help="confere cadastros pendentes no portal")
     vistoria.add_argument("seguradora", choices=("youse",))
     vistoria.add_argument("--tenant", required=True)
@@ -1583,6 +1592,12 @@ def main(argv: list[str] | None = None) -> int:
             lambda seg, arq, tenant: cruzar_cli(
                 seg, arq, tenant, parcial=False, saida=None, coleta_portal=True
             ),
+        )
+    if args.comando == "leitura-portais":
+        from app.cadastros.leitura_portais import leitura_portais_cli
+
+        return leitura_portais_cli(
+            get_settings().migration_database_url, args.tenant, args.seguradoras, args.dry_run
         )
     if args.comando == "vistoria":
         if (

@@ -461,10 +461,15 @@ def vistoria_cli(
         engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
         with engine.connect() as conn:
             tenant_id = _tenant(conn, tenant)
-        with cliente_youse() as adaptador:
-            resultado = vistoriar(
-                engine, adaptador, tenant_id, dry_run=dry_run, limite=limite, pausa=pausa
-            )
+        from app.cadastros.listas import FalhaLista, trava_chrome  # listas importa este módulo
+
+        try:
+            with trava_chrome(), cliente_youse() as adaptador:
+                resultado = vistoriar(
+                    engine, adaptador, tenant_id, dry_run=dry_run, limite=limite, pausa=pausa
+                )
+        except FalhaLista as falha:  # chrome_ocupado
+            raise FalhaVistoria(str(falha)) from None
     except FalhaVistoria as falha:
         print(str(falha), file=sys.stderr)
         return 2

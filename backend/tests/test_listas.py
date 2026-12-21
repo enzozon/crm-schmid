@@ -377,3 +377,34 @@ window.angular = {element: () => ({injector: () => ({get: () => http})})};
 </script>""")  # noqa: E501
     linhas, total = listas.ler_suhai(pg)
     assert len(linhas) == total == 102
+
+
+# --- spec 043: login só por clique e trava do Chrome ---
+
+
+def test_motivo_login_pelos_textos() -> None:
+    assert listas.motivo_login("Digite o código de verificação") == "login_codigo"
+    assert listas.motivo_login("Marque: não sou um robô") == "login_captcha"
+    assert listas.motivo_login("Sua senha expirou") == "login_senha"
+    assert listas.motivo_login("Bem-vindo") is None
+
+
+def test_entrar_para_sem_preenchimento_e_com_captcha(navegador) -> None:  # type: ignore[no-untyped-def]
+    pg = navegador.new_page()
+    pg.set_default_timeout(3000)
+    pg.set_content('<form>Usuário <input name="u"> Senha <input type="password"></form>')
+    with pytest.raises(listas.FalhaLista, match="login_campo_vazio"):
+        listas.entrar(pg)
+    pg.set_content('<p>Confirme que não sou um robô</p><input type="password">')
+    with pytest.raises(listas.FalhaLista, match="login_captcha"):
+        listas.entrar(pg)
+
+
+def test_trava_chrome_um_por_vez(tmp_path: Path) -> None:
+    arquivo = tmp_path / "trava"
+    with listas.trava_chrome(arquivo=arquivo):
+        with pytest.raises(listas.FalhaLista, match="chrome_ocupado"):
+            with listas.trava_chrome(espera=0, arquivo=arquivo):
+                pass
+    with listas.trava_chrome(espera=0, arquivo=arquivo):
+        pass
