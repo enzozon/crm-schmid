@@ -1235,18 +1235,41 @@ def preencher_cep(
         raise base.Parada("revisao_manual", "cep_divergente")
 
 
+# Abreviações que os Correios e o pedido usam no tipo de logradouro e no bairro.
+PREFIXOS_ENDERECO = {
+    "r": "rua",
+    "av": "avenida",
+    "tv": "travessa",
+    "trav": "travessa",
+    "rod": "rodovia",
+    "al": "alameda",
+    "pc": "praca",
+    "pca": "praca",
+    "est": "estrada",
+    "lgo": "largo",
+    "jd": "jardim",
+    "jard": "jardim",
+    "vl": "vila",
+    "pq": "parque",
+    "res": "residencial",
+}
+
+
+def _endereco(texto: Any) -> str:
+    """Compara logradouro/bairro: sem acento, caixa e pontos; expande a abreviação inicial."""
+    palavras = _chave(str(texto or "").replace(".", " ")).split()
+    if palavras:
+        palavras[0] = PREFIXOS_ENDERECO.get(palavras[0], palavras[0])
+    return " ".join(palavras)
+
+
 def _preencher_campo_endereco(page: Page, seletor: str, esperado: str) -> None:
     caixa = page.locator(seletor)
     if caixa.is_editable():
         _digitar(page, seletor, esperado)
         return
 
-    lido = _chave(caixa.input_value())
-    pedido = _chave(esperado)
-    if seletor in ("#rua", "#ruaS"):
-        lido = re.sub(r"^r\.? ", "rua ", lido)
-        pedido = re.sub(r"^r\.? ", "rua ", pedido)
-    if lido != pedido:
+    if _endereco(caixa.input_value()) != _endereco(esperado):
         raise base.Parada("revisao_manual", "endereco_divergente")
 
 

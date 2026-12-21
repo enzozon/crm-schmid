@@ -1253,6 +1253,26 @@ def test_endereco_preenchido_pelo_cep_na_previa(
     assert {"empresa", "socio_1", "socio_2"}.issubset(exe["prints"])
 
 
+@pytest.mark.parametrize(
+    ("portal", "pedido"),
+    [
+        ("R. FICTÍCIA", "Rua Ficticia"),
+        ("R.FICTÍCIA", "rua ficticia"),
+        ("AV. BEIRA MAR", "Avenida Beira Mar"),
+        ("TV FICTÍCIA", "Travessa Ficticia"),
+        ("JD. DAS FLORES", "Jardim das Flores"),
+        ("PÇA CENTRAL", "Praça Central"),
+    ],
+)
+def test_endereco_abreviado_equivale(portal: str, pedido: str) -> None:
+    assert robo._endereco(portal) == robo._endereco(pedido)
+
+
+def test_endereco_diferente_nao_equivale() -> None:
+    assert robo._endereco("AV. BEIRA MAR") != robo._endereco("Rua Beira Mar")
+    assert robo._endereco("") != robo._endereco("Rua Ficticia")
+
+
 @pytest.mark.navegador
 @pytest.mark.parametrize("cep", ["01001000", "29000000"], ids=["empresa", "socio"])
 @pytest.mark.parametrize("campo", ["logradouro", "bairro"])
