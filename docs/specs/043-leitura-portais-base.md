@@ -59,3 +59,21 @@ RLS por tenant. Documento, nome de pessoa física e contato nunca em log, aviso,
 
 ## Fora do escopo
 - Mudar cadastro nos portais; resolver captcha; planilhas de AXA, Excelsior e Pottencial.
+
+## Ajustes da revisão adversarial (21/12/2026) — prevalecem sobre o texto acima
+1. **SUSEP (R7):** o banco recusa `ativo` sem SUSEP (`corretores_ativo_susep`). Antes de gravar, consultar a SUSEP (`consultar_susep`). Ativa: grava número e situação e cria. Outra resposta: revisão, motivo `susep`.
+2. **Nome parecido (R7):** comparar sem palavras genéricas (corretora, corretagem, seguros, administradora, consultoria, ltda, me, abreviações). Medir o limiar na base antes de fixar e registrar a medida aqui.
+3. **Pessoa física (R7):** `documento_hash` só existe para PJ. Para CPF, checar também `pf-<hash>` em alias ou vínculo de corretor anonimizado; sem prova, revisão.
+4. **Filial (R7):** mesma raiz de 8 dígitos já cadastrada → revisão, motivo `filial`.
+5. **Status (R7):** portal sem coluna de status (Justos): estar na lista = cadastrado.
+6. **Consultas externas:** Receita (`renovar=True`) e SUSEP rodam antes da transação. Dentro dela, rechecar o documento e usar `ON CONFLICT (tenant_id, documento) DO NOTHING` com releitura.
+7. **Freio (R9):** quem tem item `novo_no_portal`, aberto ou decidido, nunca é criado automaticamente depois.
+8. **Saída (R11):** na leitura automática, `cruzar` não gera `ausente_na_fonte`. A contagem usa `status_verificado = 'cadastrado'` e `fonte = 'portal'`, sem Zurich, MAPFRE nem pendentes por nome. Tabela `ausencias_portal` (tenant_id, corretor_id, seguradora, contagem, ultima_leitura), RLS por tenant.
+9. **Item repetido (R8, R11):** antes de inserir, procurar item aberto ou decidido por tipo + seguradora + código + documento. Data fora da chave. "Manter" só reabre depois de reaparecer e sumir de novo.
+10. **CPF (R10):** `RegistroFonte` ganha o documento de PF; o CSV de 30 dias (pasta 0700) também o contém. A API da fila devolve o documento mascarado. Ao decidir, grava `corretor_id` ou apaga o CPF do item.
+11. **Revisão:** criar e ligar por função SECURITY DEFINER com papel de gestor ou administrativo. Atualizar `EFEITOS`, `DESFAZIVEIS`, `revisao_gravar_vinculo`, `revisao_registrar_estado` e rótulos da tela.
+12. **Migração:** o enum é `origem_cadastro`. Valor de `ADD VALUE` não pode ser usado na mesma transação. O downgrade recria tipo, índice `fila_revisao_chave` e funções. Incluir os robôs novos nos CHECKs de `robo_batimentos` e `robo_avisos`.
+13. **Produção pendente:** depois de criar ou ligar, chamar o revínculo da spec 042 para o corretor.
+14. **Chrome (R2, R4):** trava única por Chrome (9224 é o mesmo da vistoria e do Drive). As tentativas de login do Bradesco somam com as do coletor. A leitura do Bradesco termina ou desiste antes das 08:45.
+15. **Papéis:** `leituras_portal` só para gestor e administrativo, como os diagnósticos de robô.
+16. **Testes a mais:** SUSEP inativa; PF nova e PF anonimizada; mesma raiz; item descartado; mesmo CNPJ em dois portais; Receita fora do ar; Zurich nunca cria; duas execuções simultâneas; downgrade com dados.
