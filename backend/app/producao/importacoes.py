@@ -21,7 +21,16 @@ from sqlalchemy.orm import Session
 from app.auth.deps import DbDep, UsuarioAtual, erros_de_negocio, exige_papel
 from app.corretores.schemas import mascarar_documento
 from app.producao import schemas as s
-from app.producao.consultas import contexto, importacoes_da_chave, linhas, pa, pel, principais
+from app.producao.consultas import (
+    SEM_VINCULO,
+    contexto,
+    importacoes_da_chave,
+    linhas,
+    nomes,
+    pa,
+    pel,
+    principais,
+)
 from app.producao.importadores import ErroImportacao, LoteNormalizado, ler_arquivo
 
 AdmDep = Annotated[UsuarioAtual, Depends(exige_papel("gestor", "administrativo"))]
@@ -456,30 +465,34 @@ def nao_vinculados(
     _usuario: AdmDep,
     referencia: date | None = None,
     competencia_pa: date | None = None,
+    busca: Annotated[str | None, Query(max_length=200)] = None,
 ) -> list[s.NaoVinculadoItem]:
     ref, comp, _, _ = contexto(db, referencia, competencia_pa)
+    filtro = nomes(db, ref).filtro(busca) if busca else None
     return [
         s.NaoVinculadoItem(
             chave_origem=r["chave_origem"],
             nome_origem=r["nome_origem"],
+            nome_bradesco=None,  # sem cadastro: o nome de origem já é o do Bradesco
             linha_origem=r["linha_origem"],
             documento=None,
             realizado_ano=r["realizado"],
             premio_pa=None,
         )
         for r in principais(pel(db, ref, "ano"), None)
-        if r["corretor_id"] is None
+        if r["corretor_id"] is None and (not filtro or filtro(r))
     ] + [
         s.NaoVinculadoItem(
             chave_origem=f"pa:{r['linha']}",
-            nome_origem="Corretora não vinculada",
+            nome_origem=SEM_VINCULO,
+            nome_bradesco=None,
             linha_origem=r["linha"],
             documento=mascarar_documento(r["documento_corretor"]),
             realizado_ano=None,
             premio_pa=r["premio"],
         )
         for r in pa(db)
-        if r["corretor_id"] is None and r["competencia"] == comp
+        if r["corretor_id"] is None and r["competencia"] == comp and (not filtro or filtro(r))
     ]
 
 

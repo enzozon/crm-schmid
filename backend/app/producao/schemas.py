@@ -33,7 +33,7 @@ StatusComparativo = Literal["cresceu", "caiu", "nova", "parou", "indisponivel"]
 
 EscopoProducao = Literal["grupo", "carteira"]
 
-StatusLinhaCorretora = Literal["normal", "negativa", "fora_pel", "nao_vinculada"]
+StatusLinhaCorretora = Literal["normal", "negativa", "fora_pel", "sem_mes", "nao_vinculada"]
 
 
 class ReferenciaItem(BaseModel):
@@ -86,6 +86,8 @@ class RankingCorretoraItem(BaseModel):
     total: float
     itens: int | None
     fonte: FonteProducao | None
+    nome_bradesco: str | None
+    premio_aceito_ano: float | None
 
 
 class MixProdutoItem(BaseModel):
@@ -209,6 +211,7 @@ class LinhaCorretora(BaseModel):
     corretor_id: UUID | None
     chave_origem: str
     nome: str
+    nome_bradesco: str | None
     documento_mascarado: str | None
     vinculado: bool
     tem_pel: bool
@@ -221,6 +224,7 @@ class LinhaCorretora(BaseModel):
     pct_obj_grupo_bi: float | None
     fonte_pel: FonteProducao | None
     premio_aceito: float | None
+    premio_aceito_ano: float | None
     sparkline: list[float]
     status: StatusLinhaCorretora
     fontes: dict[str, FonteProducao]
@@ -351,6 +355,7 @@ class LinhaComparativo(BaseModel):
     corretor_id: UUID | None
     chave_origem: str
     nome: str
+    nome_bradesco: str | None
     vinculado: bool
     valor_anterior_cheio: float | None
     valor_base: float | None
@@ -507,6 +512,7 @@ class NaoVinculadoItem(BaseModel):
     chave_origem: str
     linha_origem: int
     nome_origem: str
+    nome_bradesco: str | None
     documento: str | None
     realizado_ano: float | None
     premio_pa: float | None

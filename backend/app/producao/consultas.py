@@ -1,7 +1,8 @@
 """Consultas operacionais. A sessão do chamador aplica RLS a todas as fontes."""
 
+from collections.abc import Callable
 from datetime import date
-from typing import Any
+from typing import Any, NamedTuple
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -10,13 +11,92 @@ from sqlalchemy.orm import Session
 
 from app.corretores.schemas import mascarar_documento
 from app.producao import schemas as s
+from app.producao.importadores.normalizacao import nome_normalizado, normalizar
 
+SEM_VINCULO = "Corretora não vinculada"
 PRODUTOS: tuple[s.ProdutoProducao, ...] = ("auto", "residencial", "demais_re")
 Row = dict[str, Any]
 
 
 def linhas(db: Session, sql: str, **params: Any) -> list[Row]:
     return [dict(row) for row in db.execute(text(sql), params).mappings()]
+
+
+class Nomes(NamedTuple):
+    """Nomes que a sessão pode ver (spec 042): cadastro, BI/Mapa e prêmio aceito."""
+
+    bradesco: dict[UUID, str]  # BI mais recente; sem BI, prêmio aceito
+    todos: list[tuple[UUID | None, str | None, str]]  # corretor, chave de origem, nome
+
+    def no_bradesco(self, id: UUID | None, nome: str) -> str | None:
+        """Só quando difere do nome do cadastro."""
+        outro = self.bradesco.get(id) if id else None
+        if outro is None or nome_normalizado(outro.strip()) == nome_normalizado(nome.strip()):
+            return None
+        return outro
+
+    def achar(self, busca: str | None) -> tuple[set[UUID], set[str]] | None:
+        """Corretores e chaves sem vínculo da busca, sem acento nem caixa; None = sem busca."""
+        termo = normalizar(busca)
+        if not termo:
+            return None
+        achados = [n for n in self.todos if termo in normalizar(n[2])]
+        ids = {id for id, _, _ in achados if id is not None}
+        # a chave do corretor achado também vale na referência em que a linha ficou sem vínculo
+        chaves = {c for _, c, _ in achados if c} | {c for id, c, _ in self.todos if id in ids and c}
+        return ids, chaves
+
+    def filtro(self, busca: str | None) -> Callable[[Row], bool] | None:
+        """Um filtro só para todas as referências: o Comparativo não cria "nova" nem "parou"."""
+        achados = self.achar(busca)
+        if achados is None:
+            return None
+        ids, chaves = achados
+        solta = normalizar(busca) in normalizar(SEM_VINCULO)
+
+        def passa(r: Row) -> bool:
+            if r["corretor_id"] is not None:
+                return r["corretor_id"] in ids
+            return r["chave_origem"] in chaves if "chave_origem" in r else solta
+
+        return passa
+
+
+def nomes(db: Session, *refs: date | None) -> Nomes:
+    # shortcut: nomes de BI/Mapa saem da última importação de cada mês e fonte, mais as referências
+    # da tela; ler todas as diárias se um nome que só existiu no meio do mês fizer falta
+    origem = linhas(
+        db,
+        """
+        WITH usadas AS (
+            (SELECT DISTINCT ON (fonte, date_trunc('month', referencia)) id, fonte, referencia
+               FROM importacoes_producao_ativas WHERE fonte IN ('mapa_pdf', 'bi_xlsx')
+              ORDER BY fonte, date_trunc('month', referencia), referencia DESC)
+            UNION
+            SELECT id, fonte, referencia FROM importacoes_producao_ativas
+             WHERE fonte IN ('mapa_pdf', 'bi_xlsx') AND referencia = ANY(CAST(:refs AS date[]))
+        )
+        SELECT c.corretor_id, c.chave_origem, c.nome_origem,
+               max(u.referencia) FILTER (WHERE u.fonte = 'bi_xlsx') AS bi
+          FROM producao_corretor c JOIN usadas u ON u.id = c.importacao_id
+         GROUP BY c.corretor_id, c.chave_origem, c.nome_origem
+         ORDER BY bi NULLS FIRST, c.nome_origem
+        """,
+        refs=[r for r in refs if r],
+    )
+    premio = linhas(db, "SELECT corretor_id, nome FROM producao_nomes_premio()")
+    cadastro = linhas(
+        db,
+        "SELECT id, nome, nome_fantasia, razao_social_receita, nome_fantasia_receita"
+        " FROM corretores",
+    )
+    return Nomes(
+        bradesco={r["corretor_id"]: r["nome"] for r in premio}
+        | {r["corretor_id"]: r["nome_origem"] for r in origem if r["corretor_id"] and r["bi"]},
+        todos=[(r["corretor_id"], r["chave_origem"], r["nome_origem"]) for r in origem]
+        + [(r["corretor_id"], None, r["nome"]) for r in premio]
+        + [(r["id"], None, n) for r in cadastro for c, n in r.items() if c != "id" and n],
+    )
 
 
 def corretor(db: Session, id: UUID) -> Row:
@@ -239,24 +319,39 @@ def tabela(
     produto: s.ProdutoProducao | None,
     busca: str | None,
     ordem: str,
+    *,
+    so_quem_produziu: bool = True,
+    vistos: Nomes | None = None,
 ) -> s.ListaCorretorasProducao:
+    """Por padrão só quem produziu no ano da referência (spec 042, regra 3)."""
     ref, comp, tem_pel, tem_pa = contexto(db, ref, comp)
-    periodo_rows = agrupar(pel(db, ref, periodo))
-    premios = agrupar(filtrar_pa(pa(db), produto))
+    vistos = vistos or nomes(db, ref)
+    filtro = vistos.filtro(busca)
+    pels = {p: agrupar(pel(db, ref, p)) for p in ("mes", "ano")}
+    periodo_rows, anuais = pels[periodo], pels["ano"]
+    premios = agrupar(pa(db))
+    base = ref or comp
     itens: list[s.LinhaCorretora] = []
-    for chave in dict.fromkeys([*periodo_rows, *premios]):
+    for chave in dict.fromkeys([*periodo_rows, *anuais, *premios]):
         rs = periodo_rows.get(chave, [])
-        ps = premios.get(chave, [])
-        atuais = [r for r in ps if r["competencia"] == comp]
-        if not (rs or atuais):
+        do_ano = [
+            r
+            for r in premios.get(chave, [])
+            if base and comp and r["competencia"].year == base.year and r["competencia"] <= comp
+        ]
+        # o critério é o total do ano, mesmo com filtro de produto
+        if so_quem_produziu and not (
+            soma(principais(anuais.get(chave, []), None), "realizado") or soma(do_ano, "premio")
+        ):
             continue
         met = principais(rs, produto)
-        if produto and not (met or atuais):
+        ps = filtrar_pa(premios.get(chave, []), produto)
+        atuais = [r for r in ps if r["competencia"] == comp]
+        r = (rs or anuais.get(chave) or atuais or premios[chave])[0]
+        if filtro and not filtro(r):
             continue
-        r = (rs or atuais)[0]
-        nome = r["nome"] or "Corretora não vinculada"
-        if busca and busca.strip().casefold() not in nome.casefold():
-            continue
+        nome = r["nome"] or SEM_VINCULO
+        no_pel = any(chave in grupos for grupos in pels.values())
         total = soma(met, "realizado")
         valores: dict[str, float] = {}
         for premio in ps:
@@ -284,6 +379,7 @@ def tabela(
                 {
                     "corretor_id": r["corretor_id"],
                     "nome": nome,
+                    "nome_bradesco": vistos.no_bradesco(r["corretor_id"], nome),
                     "chave_origem": r.get("chave_origem", "pa:" + str(r.get("linha", ""))),
                     "documento_mascarado": mascarar_documento(r["documento"])
                     if r["documento"]
@@ -300,14 +396,17 @@ def tabela(
                     "fonte_pel": fontes.get("realizado"),
                     "fontes": fontes,
                     "premio_aceito": soma(atuais, "premio"),
+                    "premio_aceito_ano": soma(filtrar_pa(do_ano, produto), "premio"),
                     "sparkline": [valores[k] for k in sorted(valores)[-12:]],
                     "status": (
                         "nao_vinculada"
                         if r["corretor_id"] is None
                         else "fora_pel"
-                        if total is None
+                        if not no_pel
+                        else "sem_mes"
+                        if total is None and periodo == "mes"
                         else "negativa"
-                        if total < 0
+                        if (total or 0) < 0
                         else "normal"
                     ),
                 }
@@ -329,6 +428,7 @@ def tabela(
         "pct_real_obj",
         "pct_obj_grupo_bi",
         "premio_aceito",
+        "premio_aceito_ano",
         "status",
     } or sentido not in {"asc", "desc"}:
         raise HTTPException(422, "Ordenação inválida")

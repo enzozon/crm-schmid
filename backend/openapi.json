@@ -2583,6 +2583,23 @@
               ],
               "title": "Competencia Pa"
             }
+          },
+          {
+            "name": "busca",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Busca"
+            }
           }
         ],
         "responses": {
@@ -21433,6 +21450,17 @@
             "type": "string",
             "title": "Nome"
           },
+          "nome_bradesco": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nome Bradesco"
+          },
           "vinculado": {
             "type": "boolean",
             "title": "Vinculado"
@@ -21528,6 +21556,7 @@
           "corretor_id",
           "chave_origem",
           "nome",
+          "nome_bradesco",
           "vinculado",
           "valor_anterior_cheio",
           "valor_base",
@@ -21562,6 +21591,17 @@
           "nome": {
             "type": "string",
             "title": "Nome"
+          },
+          "nome_bradesco": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nome Bradesco"
           },
           "documento_mascarado": {
             "anyOf": [
@@ -21687,6 +21727,17 @@
             ],
             "title": "Premio Aceito"
           },
+          "premio_aceito_ano": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Premio Aceito Ano"
+          },
           "sparkline": {
             "items": {
               "type": "number"
@@ -21700,6 +21751,7 @@
               "normal",
               "negativa",
               "fora_pel",
+              "sem_mes",
               "nao_vinculada"
             ],
             "title": "Status"
@@ -21723,6 +21775,7 @@
           "corretor_id",
           "chave_origem",
           "nome",
+          "nome_bradesco",
           "documento_mascarado",
           "vinculado",
           "tem_pel",
@@ -21735,6 +21788,7 @@
           "pct_obj_grupo_bi",
           "fonte_pel",
           "premio_aceito",
+          "premio_aceito_ano",
           "sparkline",
           "status",
           "fontes"
@@ -22286,6 +22340,17 @@
             "type": "string",
             "title": "Nome Origem"
           },
+          "nome_bradesco": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nome Bradesco"
+          },
           "documento": {
             "anyOf": [
               {
@@ -22325,6 +22390,7 @@
           "chave_origem",
           "linha_origem",
           "nome_origem",
+          "nome_bradesco",
           "documento",
           "realizado_ano",
           "premio_pa"
@@ -24950,6 +25016,28 @@
               }
             ],
             "title": "Fonte"
+          },
+          "nome_bradesco": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nome Bradesco"
+          },
+          "premio_aceito_ano": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Premio Aceito Ano"
           }
         },
         "type": "object",
@@ -24963,7 +25051,9 @@
           "demais_re",
           "total",
           "itens",
-          "fonte"
+          "fonte",
+          "nome_bradesco",
+          "premio_aceito_ano"
         ],
         "title": "RankingCorretoraItem"
       },
@@ -26227,7 +26317,8 @@
               "format": "uuid"
             },
             "type": "array",
-            "title": "Importacoes"
+            "title": "Importacoes",
+            "default": []
           },
           "confirmar_linhas": {
             "anyOf": [
@@ -26245,8 +26336,7 @@
         "type": "object",
         "required": [
           "chave_origem",
-          "corretor_id",
-          "importacoes"
+          "corretor_id"
         ],
         "title": "SalvarVinculoRequest"
       },
