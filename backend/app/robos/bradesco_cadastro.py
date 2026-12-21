@@ -1161,8 +1161,9 @@ def clicar_avancar(page: Page, rede: Rede) -> None:
     avancar(page, rede, "#/lista-sucursal", botao)
 
 
-OPCAO_JS = """([s, t]) => [...(document.querySelector(s)?.options || [])]
-    .some(o => o.text.trim() === t)"""
+# o select pode trazer a lista velha ainda desabilitado enquanto recarrega (#373)
+OPCAO_JS = """([s, t]) => !document.querySelector(s)?.disabled
+    && [...(document.querySelector(s)?.options || [])].some(o => o.text.trim() === t)"""
 
 
 OPCOES_JS = (

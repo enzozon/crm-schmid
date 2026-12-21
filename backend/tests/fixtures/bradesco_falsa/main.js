@@ -180,7 +180,13 @@
       r.addEventListener('change', () => {
         segmento = r.value;
         // #373: segmento clicado antes da lista chegar não refiltra (UF fica vazia)
-        if (estado.cfg.segmento_antes_da_lista) { estado.cfg.segmento_antes_da_lista = false; return; }
+        // e o select fica com a lista velha (já com a UF), mas desabilitado
+        if (estado.cfg.segmento_antes_da_lista) {
+          estado.cfg.segmento_antes_da_lista = false;
+          $('#estado').innerHTML = '<option value="0">Selecione o Estado</option>' +
+            [...new Set(lista.map((x) => x.enderecoUf))].map((u, i) => `<option value="${i}: ${u}">${u}</option>`).join('');
+          return;
+        }
         if (estado.cfg.segmento_sem_lista) return;
         const ufs = [...new Set(doSegmento().map((s) => s.enderecoUf))];
         $('#estado').innerHTML = '<option value="0">Selecione o Estado</option>' +
