@@ -170,8 +170,14 @@ BEGIN
             NEW.regime_tributario := NULL;
         END IF;
     END IF;
-    -- a alíquota de ISS só existe no Simples (D7)
-    IF NEW.simples IS NOT TRUE THEN
+    IF NEW.simples IS TRUE AND NEW.regime_tributario IS NULL THEN
+        NEW.regime_tributario := 'Simples Nacional';
+    END IF;
+    -- Atualizações sem mudança fiscal preservam a alíquota legada.
+    IF NEW.simples IS NOT TRUE AND (
+        TG_OP = 'INSERT' OR NEW.simples IS DISTINCT FROM OLD.simples
+        OR NEW.regime_tributario IS DISTINCT FROM OLD.regime_tributario
+    ) THEN
         NEW.aliquota_iss := NULL;
     END IF;
     RETURN NEW;

@@ -743,6 +743,32 @@ describe("CompletarForm — falha de rede/503 permite tentar de novo", () => {
 });
 
 describe("CadastroForm — assistente de 5 etapas (navegação, foco, acessibilidade e rascunho)", () => {
+  it.each([
+    ["sim", "Lucro Real", "Se é optante pelo Simples, o regime é Simples Nacional.", "Simples Nacional"],
+    ["nao", "Simples Nacional", "Se não é optante pelo Simples, escolha outro regime tributário.", "Lucro Real"],
+  ])("valida o regime quando a opção pelo Simples é %s", async (simples, regime, mensagem, corrigido) => {
+    stubWindow();
+    vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);
+    const tela = montar(<CadastroForm />);
+    await flush();
+    await irAteEtapaDados(tela);
+    const opcao = tela.buscarTodos((n) => n.type === "input" && n.props.name === "simples" && n.props.value === simples)[0];
+    (opcao.props.onChange as () => void)();
+    const escolherRegime = (value: string) => {
+      const campo = tela.buscarTodos((n) => n.type === "select" && n.props.name === "regime_tributario")[0];
+      (campo.props.onChange as (e: { target: { value: string } }) => void)({ target: { value } });
+    };
+    escolherRegime(regime);
+    clicarBotao(tela, /^Continuar$/);
+    expect(tela.texto()).toContain(mensagem);
+    expect(tela.buscarTodos((n) => n.type === "select" && n.props.name === "regime_tributario")[0].props["aria-invalid"]).toBe(true);
+
+    escolherRegime(corrigido);
+    clicarBotao(tela, /^Continuar$/);
+    expect(tela.texto()).not.toContain(mensagem);
+    tela.desmontar();
+  });
+
   it("exibe aviso de preparo e bloqueia Continuar na etapa 1 sem CNPJ válido", async () => {
     stubWindow();
     vi.spyOn(publico, "requisitos").mockResolvedValue(catalogoFicticio);

@@ -60,7 +60,8 @@ def executar(owner_engine: Engine, sql: str, **params: Any) -> Any:
 
 
 def criar(portal: TestClient, **mudar: Any) -> str:
-    resposta = portal.post("/publico/pedidos", json=pedido(**mudar))
+    dados = {"simples": None, "aliquota_iss": None} | mudar
+    resposta = portal.post("/publico/pedidos", json=pedido(**dados))
     assert resposta.status_code == 201, resposta.text
     return str(resposta.json()["token"])
 
@@ -403,3 +404,57 @@ def test_regime_tributario_e_simples_andam_juntos(
     assert [tuple(r) for r in executar(owner_engine, sql)] == [(False, None)]
     executar(owner_engine, "UPDATE pedidos_cadastro SET simples = true")
     assert [tuple(r) for r in executar(owner_engine, sql)] == [(True, "Simples Nacional")]
+
+
+@pytest.mark.parametrize(("simples", "regime"), [(True, "Lucro Real"), (False, "Simples Nacional")])
+def test_criacao_recusa_regime_incompativel(
+    portal: TestClient, tenant: uuid.UUID, simples: bool, regime: str
+) -> None:
+    resposta = portal.post(
+        "/publico/pedidos",
+        json=pedido(simples=simples, regime_tributario=regime, aliquota_iss=None),
+    )
+    assert (resposta.status_code, resposta.json()) == (
+        422,
+        {"detail": {"campo": "regime_tributario"}},
+    )
+
+
+@pytest.mark.parametrize("rota", [PERGUNTAS_URL, "/publico/completar/dados"])
+def test_complemento_recusa_regime_incompativel(
+    portal: TestClient, tenant: uuid.UUID, owner_engine: Engine, rota: str
+) -> None:
+    token = criar(portal, socios=None, retem_inss=None, outra_corretora=None)
+    corpo = {"token": token, "simples": True} | RESPOSTAS
+    if rota.endswith("/dados"):
+        corpo |= COMPLEMENTO
+    resposta = portal.post(rota, json=corpo)
+    assert (resposta.status_code, resposta.json()) == (
+        422,
+        {"detail": {"campo": "regime_tributario"}},
+    )
+    assert gravado(owner_engine)["regime_tributario"] is None
+
+
+def test_criacao_com_simples_infere_regime_e_troca_para_lucro_limpa_iss(
+    portal: TestClient, tenant: uuid.UUID, owner_engine: Engine
+) -> None:
+    criar(portal, simples=True, aliquota_iss=2)
+    sql = "SELECT simples, regime_tributario, aliquota_iss FROM pedidos_cadastro"
+    assert executar(owner_engine, sql).one() == (True, "Simples Nacional", 2)
+    executar(owner_engine, "UPDATE pedidos_cadastro SET regime_tributario = 'Lucro Presumido'")
+    assert executar(owner_engine, sql).one() == (False, "Lucro Presumido", None)
+
+
+def test_revogar_token_preserva_iss_legado(
+    portal: TestClient, tenant: uuid.UUID, owner_engine: Engine
+) -> None:
+    criar(portal)
+    # Simula o estado legado anterior ao gatilho.
+    with owner_engine.begin() as conn:
+        conn.execute(text("ALTER TABLE pedidos_cadastro DISABLE TRIGGER pedidos_cadastro_regime"))
+        conn.execute(text("UPDATE pedidos_cadastro SET aliquota_iss = 2"))
+        conn.execute(text("ALTER TABLE pedidos_cadastro ENABLE TRIGGER pedidos_cadastro_regime"))
+    executar(owner_engine, "UPDATE pedidos_cadastro SET token_revogado_em = now()")
+    linha = executar(owner_engine, "SELECT simples, aliquota_iss FROM pedidos_cadastro")
+    assert linha.one() == (None, 2)

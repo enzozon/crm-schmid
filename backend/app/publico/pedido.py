@@ -143,6 +143,12 @@ class Perguntas(Fechado):
     patrimonio_liquido: Reais | None = None
 
 
+def campo_regime_tributario(simples: bool | None, regime: RegimeTributario | None) -> str | None:
+    if simples is not None and regime is not None and simples != (regime == "Simples Nacional"):
+        return "regime_tributario"
+    return None
+
+
 def campo_perguntas(p: Perguntas) -> str | None:
     """Primeiro campo inválido das perguntas da spec 039 (só o nome); None = ok."""
     for nome in ("relacao_youse_tipo", "relacao_youse_nome", "relacao_youse_area"):
@@ -310,10 +316,12 @@ class CompletarValido(BaseModel):
 
 class CompletarDados(Complemento):
     token: TokenCompletar
+    simples: bool | None = None
 
 
 class CompletarPerguntas(Perguntas):
     token: TokenCompletar
+    simples: bool | None = None
 
 
 # campos da matriz `requisitos.campos` que o formulário conhece; nome fora daqui é ignorado
@@ -356,7 +364,9 @@ def _vazio(valor: object) -> bool:
 
 
 def campo_invalido(pedido: PedidoEntrada, campos: Iterable[str]) -> str | None:
-    """Primeiro campo exigido e vazio (regra 6) ou ISS sem Simples (D7); None = ok."""
+    """Valida a situação tributária e os campos exigidos; None = ok."""
+    if campo := campo_regime_tributario(pedido.simples, pedido.regime_tributario):
+        return campo
     if pedido.aliquota_iss is not None and pedido.simples is not True:
         return "aliquota_iss"
     for campo in sorted(campos):
