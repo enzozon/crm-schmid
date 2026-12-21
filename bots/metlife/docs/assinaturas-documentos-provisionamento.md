@@ -74,10 +74,10 @@ Saída JSON: documentacao_pronta ou documentacao_pendente e códigos por tipo do
 Pode ser criado após o protocolo confirmado, mesmo antes das assinaturas e dos demais documentos. Usa razão social, CNPJ, SUSEP quando informada e número do formulário. Não inclui CPF dos representantes, dados bancários nem anexos.
 
 ```powershell
-uv run python -m metlife_bot.cli rascunho-provisionamento snapshot.json --diario privado/diario.sqlite --remetente operacao@example.invalid --saida-eml privado/provisionamento.eml
+uv run python -m metlife_bot.cli rascunho-provisionamento snapshot.json --diario privado/diario.sqlite --remetente operacao@example.invalid --destinatario provisionamento@exemplo.invalid --saida-eml privado/provisionamento.eml
 ```
 
-O remetente é fornecido explicitamente; o destinatário é tiago.d.batista@metlife.com, conforme instrução recebida. O arquivo tem X-Unsent: 1 e Message-ID estável para snapshot/protocolo/remetente. Cabeçalhos com múltiplos destinatários ou caracteres de controle são recusados.
+O remetente é fornecido explicitamente; o destinatário também. No CRM ele vem de `seguradora_config.valores_fixos.destinatario_provisionamento` da `metlife`; sem valor válido, a ação para com `destinatario_provisionamento_pendente` e nenhum arquivo é criado. O contato real nunca entra no repositório. O arquivo tem X-Unsent: 1 e Message-ID estável para snapshot/protocolo/remetente/destinatário. Cabeçalhos com múltiplos destinatários ou caracteres de controle são recusados.
 
 Criar o arquivo não significa enviar o e-mail nem concluir o provisionamento. Não há SMTP/IMAP/Graph, login ou chamadas de rede neste módulo. O operador revisa o .eml no cliente corporativo e realiza o envio pelo processo aprovado.
 

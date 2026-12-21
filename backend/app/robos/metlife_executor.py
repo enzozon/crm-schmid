@@ -134,6 +134,7 @@ class Executor:
         revisor: UUID,
         remetente: str,
         trabalho: UUID,
+        destinatario: str | None = None,
     ) -> dict[str, Any]:
         if entrada.acao in EXTERNAS and self.portais_locais is None:
             raise ValueError("homologacao_metlife_pendente")
@@ -207,7 +208,7 @@ class Executor:
                 "classificacao": consulta.classificacao,
             }
         if entrada.acao == "rascunho_provisionamento":
-            dados = criar_rascunho(original, diario, remetente)
+            dados = criar_rascunho(original, diario, remetente, destinatario)
             salvar_rascunho(self.pasta / (str(trabalho) + ".eml"), dados)
             return {
                 "situacao": "rascunho_criado",

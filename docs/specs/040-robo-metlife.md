@@ -25,13 +25,13 @@ GET /cadastros/pedidos/{id}/metlife/conferencia: gestor/administrativo. Resposta
 Página do pedido: seção MetLife com ação Conferir dados. Exibe carregamento, falha recuperável e pendências em linguagem operacional. Sem botão de envio real.
 
 ## Casos de borda
-Sem ciência MetLife, duplicado, status cancelado/enviado ou documentos em quarentena: bloqueios explícitos. Sócio do CRM não vira controlador automaticamente. Troca de tenant é resolvida pela sessão, nunca por parâmetro.
+Sem ciência MetLife, duplicado, status cancelado/enviado ou documentos em quarentena: bloqueios explícitos. Sócio do CRM não vira controlador automaticamente. Ação pendente há mais de 24 h, ou rodando com lease vencida, é encerrada como erro na primeira edição ou expurgo do pedido: não trava o expurgo diário. Troca de tenant é resolvida pela sessão, nunca por parâmetro.
 
 ## Permissões e dados pessoais
 Reutilizar os papéis e a consulta RLS existentes. Nenhum CPF, contato, banco ou documento em resposta operacional, logs ou fixtures reais. Não ler conteúdo dos anexos neste diagnóstico.
 
 ## Fonte de dados
-Pedidos do portal já recebidos pelo CRM. Origem do código Python registrada em bots/metlife/origem.json, incluindo SHA da PR #12 do bot-metlife, ainda não mesclada.
+Pedidos do portal já recebidos pelo CRM. Origem do código Python registrada em bots/metlife/origem.json (SHA do commit importado).
 
 ## Critérios de aceite
 - Pacote instalado por uv sync --locked no backend, disponível no artefato de deploy local/staging.
@@ -58,3 +58,22 @@ Homologação no site, liberação de ações externas e implantação. A contin
 - Envio real e consulta ao portal indisponíveis inclusive se alguém alterar flags de configuração: gatilhos recusam finalização, ativação e ações externas. O executor oferece conexões ao núcleo para testes injetados sem portal real; o worker instalado não recebe adaptadores externos.
 - Tipos documentais MetLife oferecidos no anexo interno para os pares MetLife; não alterar automaticamente requisitos do site público.
 - Downgrade sem dados é testado; com complementos, ações, execuções ou telemetria MetLife, recusa para preservar evidências. Retenção dos complementos acompanha expurgo do pedido; artefatos privados precisam de expurgo operacional documentado.
+
+## Configuração
+
+`seguradora_config.valores_fixos` da `metlife` (editada pelo gestor na tela de configuração):
+
+| Chave | Uso |
+|---|---|
+| `destinatario_provisionamento` | Um único e-mail, destinatário do rascunho de provisionamento. Exemplo: `provisionamento@exemplo.invalid`. Vazio ou inválido: a ação termina bloqueada com `destinatario_provisionamento_pendente`. O contato real fica só na configuração, nunca no repositório. |
+
+## Decisões do projeto do bot
+
+Resumo do desenho original (16/12/2026), que veio com o pacote importado.
+
+- **Escopo:** só PJ. PF fica fora da primeira versão.
+- **Portal:** formulário público com três páginas: cadastro (gera o número do formulário e a impressão), envio de documentos e acompanhamento. Os endpoints vistos no JavaScript não são API garantida; revalidar seletores e respostas na homologação e nunca consultar protocolo de terceiros.
+- **Dados:** não deduzir faturamento de produção anual, patrimônio de capital social, PEP "não" por ausência de resposta, nem titular bancário pelo nome do contato. Mais de quatro controladores exige revisão, nunca truncar. Faixas são escolhidas pelo texto, porque há opções com `value` vazio.
+- **Efeito externo:** intenção gravada antes da ação; tempo esgotado depois dela vira resultado indeterminado, sem repetição automática. Com protocolo confirmado e falha no PDF, recuperar a impressão pelo mesmo número, sem recadastrar.
+- **Fases separadas:** preparo, cadastro, assinatura, provisionamento, documentação e acompanhamento. Provisionamento e assinatura podem correr em paralelo. Formulário gerado não é documentação enviada nem cadastro aprovado.
+- **Em aberto para a homologação:** significado dos campos de emissão PJ, requisitos sindicais e modelo da declaração, tipos e teto dos anexos (a página indica 40 MB) e política de retenção. O prazo de 5 a 7 dias úteis é referência recebida, não SLA verificado.

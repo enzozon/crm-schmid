@@ -33,7 +33,9 @@ def test_ciclo_local_completo_sem_duplicacao(dados, portal_geracao, portal_docs,
     portal, geracao = portal_geracao
     assert gerar(snapshot, previa.hash, diario, portal, tmp_path / "pdf").pdf_disponivel
     op = diario.consultar(snapshot.tenant_id, snapshot.par_id)
-    eml = criar_rascunho(snapshot, diario, "operacao@example.invalid")
+    eml = criar_rascunho(
+        snapshot, diario, "operacao@example.invalid", "provisionamento@exemplo.invalid"
+    )
     salvar_rascunho(tmp_path / "provisionamento.eml", eml)
     assert BytesParser(policy=policy.default).parsebytes(eml)["X-Unsent"] == "1"
 

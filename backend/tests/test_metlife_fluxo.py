@@ -131,9 +131,21 @@ def test_executor_pdf_assinatura_rascunho_revogacao_sem_rede(tmp_path: Path) -> 
         revisor,
         "ficticio@exemplo.invalid",
         draft,
+        "provisionamento@exemplo.invalid",
     )
     assert r["situacao"] == "rascunho_criado"
     assert b"X-Unsent: 1" in (tmp_path / (str(draft) + ".eml")).read_bytes()
+    assert b"To: provisionamento@exemplo.invalid" in (tmp_path / (str(draft) + ".eml")).read_bytes()
+    with pytest.raises(ValueError, match="destinatario_provisionamento_pendente"):
+        executor.executar(
+            PedidoAcao(acao="rascunho_provisionamento", versao_fonte=snap.versao),
+            snap,
+            Complemento(),
+            [anterior, doc],
+            revisor,
+            "ficticio@exemplo.invalid",
+            uuid4(),
+        )
     rev = PedidoAcao(
         acao="revogar_assinatura",
         versao_fonte=snap.versao,

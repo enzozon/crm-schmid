@@ -66,4 +66,4 @@ uv run ruff format --check .
 uv run pytest -q
 ```
 
-Planejamento: docs/superpowers/plans/2026-12-16-metlife.md.
+Especificação e decisões de projeto: `docs/specs/040-robo-metlife.md`, na raiz do CRM.

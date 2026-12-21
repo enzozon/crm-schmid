@@ -32,6 +32,7 @@ def adicionar_argumentos(parser):
     parser.add_argument("--confirmar-conferencia", action="store_true")
     parser.add_argument("--registro-assinatura")
     parser.add_argument("--remetente")
+    parser.add_argument("--destinatario")
     parser.add_argument("--saida-eml", type=Path)
 
 
@@ -40,9 +41,9 @@ def executar_documental(args, snapshot):
         raise ValueError("diario_ausente")
     diario = Diario(args.diario)
     if args.acao == "rascunho-provisionamento":
-        if not args.remetente or not args.saida_eml:
+        if not args.remetente or not args.destinatario or not args.saida_eml:
             raise ValueError("configuracao_incompleta")
-        conteudo = criar_rascunho(snapshot, diario, args.remetente)
+        conteudo = criar_rascunho(snapshot, diario, args.remetente, args.destinatario)
         salvar_rascunho(args.saida_eml, conteudo)
         return {"situacao": "rascunho_criado", "sha256": hashlib.sha256(conteudo).hexdigest()}, 0
     controle = ControleAssinaturas(diario)

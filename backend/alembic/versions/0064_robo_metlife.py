@@ -169,12 +169,14 @@ BEGIN
  ELSE
   IF EXISTS(SELECT FROM pedido_seguradoras WHERE tenant_id=NEW.tenant_id AND id=NEW.par_id
              AND seguradora='metlife') THEN
-   IF EXISTS(SELECT FROM pedidos_cadastro c JOIN pedido_seguradoras s
+   -- Só a entrada na fila: o worker precisa encerrar a execução de um par já expurgado.
+   IF TG_OP='INSERT' AND EXISTS(SELECT FROM pedidos_cadastro c JOIN pedido_seguradoras s
      ON (s.tenant_id,s.pedido_id)=(c.tenant_id,c.id) WHERE s.tenant_id=NEW.tenant_id
      AND s.id=NEW.par_id AND
      (c.documentos_expurgados_em IS NOT NULL OR c.socios_expurgados_em IS NOT NULL)) THEN
     RAISE EXCEPTION 'status_invalido' USING ERRCODE='P0001'; END IF;
-   IF NEW.etapa='finalizar' THEN
+   -- UPDATE terminal passa: a lease vencida precisa virar envio_indeterminado/abortada.
+   IF NEW.etapa='finalizar' AND (TG_OP='INSERT' OR NEW.situacao IN ('pendente','rodando')) THEN
     RAISE EXCEPTION 'homologacao_metlife_pendente' USING ERRCODE='P0001'; END IF;
    IF TG_OP='INSERT' THEN
     IF EXISTS(SELECT FROM metlife_acoes WHERE tenant_id=NEW.tenant_id AND par_id=NEW.par_id
@@ -223,7 +225,8 @@ BEGIN
  SELECT par_id INTO p FROM metlife_acoes WHERE tenant_id=app_current_tenant() AND id=p_acao;
  s:=metlife_par(p,true); PERFORM metlife_auditar(p,'baixar_artefato');
 END $$;
-CREATE FUNCTION metlife_congelar_edicao() RETURNS trigger LANGUAGE plpgsql
+-- SECURITY DEFINER: quem edita (comercial, portal) não enxerga metlife_acoes pela RLS.
+CREATE FUNCTION metlife_congelar_edicao() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
 SET search_path=pg_catalog,public,pg_temp AS $$
 DECLARE t uuid; pedido uuid;
 BEGIN
@@ -233,6 +236,14 @@ BEGIN
  ELSE coalesce(to_jsonb(NEW)->>'pedido_id',to_jsonb(OLD)->>'pedido_id')::uuid END;
  PERFORM 1 FROM pedido_seguradoras WHERE tenant_id=t AND pedido_id=pedido
  AND seguradora='metlife' ORDER BY id FOR UPDATE;
+ -- Ação órfã (worker parado) não pode travar a edição nem o expurgo diário de todos os tenants.
+ UPDATE metlife_acoes a SET situacao='erro',
+  motivo=CASE a.situacao WHEN 'rodando' THEN 'lease_vencida' ELSE 'acao_expirada' END,
+  concluido_em=now(),dono=NULL,trava_ate=NULL
+ FROM pedido_seguradoras s
+ WHERE (s.tenant_id,s.id)=(a.tenant_id,a.par_id) AND s.tenant_id=t AND s.pedido_id=pedido
+ AND ((a.situacao='pendente' AND a.criado_em<now()-interval '24 hours')
+  OR (a.situacao='rodando' AND a.trava_ate<now()));
  IF EXISTS(SELECT FROM metlife_acoes a JOIN pedido_seguradoras s
  ON (s.tenant_id,s.id)=(a.tenant_id,a.par_id)
  WHERE s.tenant_id=t AND s.pedido_id=pedido AND a.situacao IN ('pendente','rodando')) THEN
@@ -279,6 +290,18 @@ def _snapshot(descer: bool = False) -> None:
     op.execute(definicao.replace(alvo, novo, 1))
 
 
+def _tem_robo(descer: bool = False) -> None:
+    # Só acrescenta/retira 'metlife': a lista vigente pode ter robôs de outras migrações.
+    d = op.get_bind().scalar(
+        text("SELECT pg_get_functiondef('seguradora_tem_robo(text)'::regprocedure)")
+    )
+    com, sem = "p_seguradora IN ('metlife', ", "p_seguradora IN ("
+    alvo, novo = (com, sem) if descer else (sem, com)
+    if d.count(alvo) != 1 or ("'metlife'" in d) != descer:
+        raise RuntimeError("contrato seguradora_tem_robo mudou; revisar MetLife")
+    op.execute(d.replace(alvo, novo, 1))
+
+
 TIPOS_EXTRA = """          UNION ALL
           SELECT m.tipo,1 FROM unnest(ARRAY['metlife_formulario_assinado',
            'metlife_comprovante_endereco','metlife_ultima_alteracao','metlife_declaracao_sindical',
@@ -312,9 +335,7 @@ def upgrade() -> None:
         op.execute(f"REVOKE ALL ON FUNCTION {assinatura} FROM PUBLIC")
     for assinatura in APP:
         op.execute(f"GRANT EXECUTE ON FUNCTION {assinatura} TO crm_app")
-    op.execute("""CREATE OR REPLACE FUNCTION seguradora_tem_robo(p_seguradora text)
-      RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$
-      SELECT p_seguradora IN ('excelsior','mapfre','suhai','bradesco','zurich','metlife') $$""")
+    _tem_robo()
     # Usa a mesma ampliação conservadora das constraints da integração Zurich.
     inicio = m62.SQL.index("DO $constraints$")
     op.execute(m62.SQL[inicio:].replace("zurich", "metlife"))
@@ -358,9 +379,7 @@ def downgrade() -> None:
     for assinatura in (*APP, *INTERNAS):
         op.execute(f"DROP FUNCTION {assinatura}")
     op.execute("DROP TABLE metlife_acoes,metlife_dados,metlife_auditoria")
-    op.execute("""CREATE OR REPLACE FUNCTION seguradora_tem_robo(p_seguradora text)
-      RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$
-      SELECT p_seguradora IN ('excelsior','mapfre','suhai','bradesco','zurich') $$""")
+    _tem_robo(descer=True)
     # Excluir apenas o nome novo, preservando as regras dos outros robôs.
     for tabela in ("robo_batimentos", "robo_avisos", "robo_rodadas"):
         nome = tabela + "_robo_check"

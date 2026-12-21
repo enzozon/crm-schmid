@@ -34,6 +34,8 @@ const MOTIVOS: Record<string,string> = {
   ja_na_fila: 'Já há uma ação em andamento neste pedido.', versao_divergente: 'Os complementos mudaram. Abra os dados novamente.',
   sem_aceite: 'Obtenha a ciência da MetLife no pedido.', lease_vencida: 'Execução interrompida. Confira antes de solicitar novamente.',
   cadastro_pendente: 'Complete e confira os dados específicos antes desta etapa.',
+  destinatario_provisionamento_pendente: 'Falta o destinatário do provisionamento. O gestor preenche destinatario_provisionamento nos valores fixos da MetLife.',
+  acao_expirada: 'A ação ficou mais de 24 horas na fila e expirou. Solicite novamente.',
   sem_permissao: 'A permissão de quem solicitou a ação mudou.',
 };
 const TIPOS = new Set(['formulario_assinado','comprovante_endereco','comprovante_bancario','contrato_social','ultima_alteracao','declaracao_sindical','declaracao_sindicato','comprovante_sindical']);

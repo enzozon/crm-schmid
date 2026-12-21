@@ -207,6 +207,13 @@ def processar_acao(engine: Engine, fabrica: Any = Executor) -> str | None:
             )
             if entrada.titularidade_bancaria_conferida and usuario["papel"] != "gestor":
                 raise ValueError("sem_permissao")
+            destinatario = db.scalar(
+                text(
+                    "SELECT valores_fixos->>'destinatario_provisionamento' "
+                    "FROM seguradora_config WHERE tenant_id=:t AND seguradora='metlife'"
+                ),
+                {"t": job["tenant_id"]},
+            )
             pasta = pasta_par(job["tenant_id"], job["par_id"])
             executor = fabrica(pasta, LeitorAnexos(db, job["tenant_id"], pedido.id))
             resultado = executor.executar(
@@ -217,6 +224,7 @@ def processar_acao(engine: Engine, fabrica: Any = Executor) -> str | None:
                 job["usuario_id"],
                 usuario["email"],
                 job["id"],
+                destinatario,
             )
             # Mesma transação e mesmo token do lock acima; nem TTL nem outro worker
             # podem abrir uma janela entre a gravação privada e o resultado publicado.
@@ -240,6 +248,7 @@ def processar_acao(engine: Engine, fabrica: Any = Executor) -> str | None:
             "documento_nao_autorizado",
             "signatarios_incompletos",
             "cadastro_pendente",
+            "destinatario_provisionamento_pendente",
         }
         motivo = str(exc) if str(exc) in codigos else "metlife.acao_invalida"
         situacao = "bloqueada"

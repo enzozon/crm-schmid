@@ -1,6 +1,8 @@
 """Conferência MetLife com sessão real e RLS; apenas dados sintéticos."""
 
 import json
+from pathlib import Path
+from typing import Any
 from uuid import UUID
 
 import pytest
@@ -11,7 +13,7 @@ from sqlalchemy.exc import DBAPIError
 from app.publico.aceite import sha256_aceite
 from app.robos.batimento import bater
 from app.robos.metlife_worker import preparar_um, processar_acao
-from tests.test_producao_db import Pessoa
+from tests.test_producao_db import Pessoa, entrar
 from tests.test_producao_db import equipe as equipe
 from tests.test_publico_documentos import interno
 from tests.test_publico_pedido import pedido
@@ -330,7 +332,6 @@ def test_dois_workers_metlife_reivindicam_uma_vez(
 ) -> None:
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
-    from typing import Any
 
     par = criar_metlife(portal, tenant, owner_engine)
     bater(owner_engine, "metlife", "ok")
@@ -366,3 +367,262 @@ def test_dois_workers_metlife_reivindicam_uma_vez(
             liberar.set()
         assert primeiro.result(timeout=10) == "concluida"
     assert chamadas == [1]
+
+
+def _acao(
+    engine: Engine, tenant: UUID, par: UUID, usuario: UUID, colunas: str, valores: str
+) -> UUID:
+    with engine.begin() as conn:
+        return UUID(
+            str(
+                conn.execute(
+                    text(
+                        "INSERT INTO metlife_acoes(tenant_id,par_id,usuario_id,acao,fonte,"
+                        f"parametros,{colunas}) VALUES(:t,:p,:u,'validar_documentos',:f,'{{}}',"
+                        f"{valores}) RETURNING id"
+                    ),
+                    {"t": tenant, "p": par, "u": usuario, "f": "0" * 64},
+                ).scalar_one()
+            )
+        )
+
+
+@pytest.mark.parametrize(
+    ("colunas", "valores", "motivo"),
+    [
+        ("criado_em", "now()-interval '25 hours'", "acao_expirada"),
+        (
+            "situacao,dono,trava_ate",
+            "'rodando',gen_random_uuid(),now()-interval '1 minute'",
+            "lease_vencida",
+        ),
+    ],
+)
+def test_acao_orfa_nao_trava_o_expurgo_diario(
+    portal: TestClient,
+    tenant: UUID,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    colunas: str,
+    valores: str,
+    motivo: str,
+) -> None:
+    from app.cadastros.expurgo import expurgar_tudo
+
+    monkeypatch.setenv("CRM_RAIZ", str(tmp_path))
+    par = criar_metlife(portal, tenant, owner_engine)
+    with owner_engine.begin() as conn:
+        pedido_id = conn.scalar(
+            text("SELECT pedido_id FROM pedido_seguradoras WHERE id=:p"), {"p": par}
+        )
+        # Encerrado há mais de 12 meses: sai por cadastro_expurgar_socios; o documento
+        # vencido sai por cadastro_expurgar_documentos.
+        conn.execute(
+            text(
+                "UPDATE pedido_seguradoras SET status='cancelado',"
+                "atualizado_em=now()-interval '13 months' WHERE id=:p"
+            ),
+            {"p": par},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO pedido_documentos(tenant_id,pedido_id,tipo,storage_chave,sha256,"
+                "tamanho,mime,situacao,excluir_em) VALUES(:t,:c,'contrato_social',:k,"
+                "sha256('ficticio'),8,'application/pdf','ok',now()-interval '1 day')"
+            ),
+            {"t": tenant, "c": pedido_id, "k": f"{tenant}/{pedido_id}"},
+        )
+        assert conn.scalar(
+            text("SELECT count(*) FROM pedido_socios WHERE pedido_id=:c"), {"c": pedido_id}
+        )
+    acao = _acao(owner_engine, tenant, par, equipe["gestor"].id, colunas, valores)
+
+    assert expurgar_tudo(owner_engine)[0] == 1
+
+    with owner_engine.connect() as conn:
+        assert conn.execute(
+            text("SELECT situacao,motivo FROM metlife_acoes WHERE id=:a"), {"a": acao}
+        ).one() == ("erro", motivo)
+        assert conn.scalar(
+            text("SELECT socios_expurgados_em IS NOT NULL FROM pedidos_cadastro WHERE id=:c"),
+            {"c": pedido_id},
+        )
+
+
+def test_congelamento_vale_para_o_papel_comercial(
+    portal: TestClient,
+    tenant: UUID,
+    owner_engine: Engine,
+    app_engine: Engine,
+    equipe: dict[str, Pessoa],
+) -> None:
+    par = criar_metlife(portal, tenant, owner_engine)
+    _acao(owner_engine, tenant, par, equipe["gestor"].id, "situacao", "'pendente'")
+    # crm_app não tem DML direto nas tabelas congeladas; uma tabela descartável com o mesmo
+    # gatilho mostra o que a função enxerga na sessão do comercial.
+    with owner_engine.begin() as conn:
+        pedido_id = conn.scalar(
+            text("SELECT pedido_id FROM pedido_seguradoras WHERE id=:p"), {"p": par}
+        )
+        conn.execute(text("CREATE TABLE teste_congelar(tenant_id uuid,pedido_id uuid)"))
+        conn.execute(text("GRANT INSERT ON teste_congelar TO crm_app"))
+        conn.execute(
+            text(
+                "CREATE TRIGGER t BEFORE INSERT ON teste_congelar "
+                "FOR EACH ROW EXECUTE FUNCTION metlife_congelar_edicao()"
+            )
+        )
+    try:
+        with app_engine.connect() as conn, conn.begin():
+            entrar(conn, equipe["comercial"])
+            with pytest.raises(DBAPIError, match="robo_em_andamento"):
+                conn.execute(
+                    text("INSERT INTO teste_congelar VALUES(:t,:c)"), {"t": tenant, "c": pedido_id}
+                )
+    finally:
+        with owner_engine.begin() as conn:
+            conn.execute(text("DROP TABLE teste_congelar"))
+
+
+def test_lease_vencida_encerra_execucao_metlife(
+    portal: TestClient, tenant: UUID, owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    from app.robos.finalizar import recuperar
+
+    par = criar_metlife(portal, tenant, owner_engine)
+    bater(owner_engine, "metlife", "ok")
+    inserir = text(
+        "INSERT INTO robo_execucoes(tenant_id,par_id,etapa,situacao,trava_dono,trava_ate,"
+        "intencao_clique_em,previa_execucao_id,aprovada_por,aprovada_em,aprovada_hash) "
+        "VALUES(:t,:p,'finalizar','rodando',gen_random_uuid(),now()-interval '1 minute',"
+        "now()-interval '2 minutes',:previa,:u,now(),sha256('ficticio')) RETURNING id"
+    )
+    with owner_engine.begin() as conn:
+        previa = conn.scalar(
+            text(
+                "INSERT INTO robo_execucoes(tenant_id,par_id,situacao) "
+                "VALUES(:t,:p,'erro') RETURNING id"
+            ),
+            {"t": tenant, "p": par},
+        )
+        valores = {"t": tenant, "p": par, "previa": previa, "u": equipe["gestor"].id}
+        with pytest.raises(DBAPIError, match="homologacao_metlife_pendente"), conn.begin_nested():
+            conn.execute(inserir, valores)
+        # Só a entrada é impossível hoje; o encerramento tem de funcionar.
+        conn.execute(text("ALTER TABLE robo_execucoes DISABLE TRIGGER metlife_finalizar_bloqueado"))
+        execucao = conn.scalar(inserir, valores)
+        conn.execute(text("ALTER TABLE robo_execucoes ENABLE TRIGGER metlife_finalizar_bloqueado"))
+        with pytest.raises(DBAPIError, match="homologacao_metlife_pendente"), conn.begin_nested():
+            conn.execute(
+                text("UPDATE robo_execucoes SET trava_ate=now()+interval '1 hour' WHERE id=:e"),
+                {"e": execucao},
+            )
+        conn.execute(
+            text(
+                "UPDATE pedidos_cadastro SET documentos_expurgados_em=now() WHERE id="
+                "(SELECT pedido_id FROM pedido_seguradoras WHERE id=:p)"
+            ),
+            {"p": par},
+        )
+
+    assert recuperar(owner_engine) == 1
+
+    with owner_engine.connect() as conn:
+        assert conn.execute(
+            text("SELECT situacao,motivo FROM robo_execucoes WHERE id=:e"), {"e": execucao}
+        ).one() == ("envio_indeterminado", "lease_vencida")
+
+
+def test_preparo_de_par_expurgado_termina_bloqueado(
+    portal: TestClient, tenant: UUID, owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    par = criar_metlife(portal, tenant, owner_engine)
+    bater(owner_engine, "metlife", "ok")
+    assert interno(equipe["gestor"]).post(f"/cadastros/pares/{par}/robo").status_code == 201
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE pedidos_cadastro SET documentos_expurgados_em=now() WHERE id="
+                "(SELECT pedido_id FROM pedido_seguradoras WHERE id=:p)"
+            ),
+            {"p": par},
+        )
+    assert preparar_um(owner_engine) == "bloqueado"
+
+
+def test_seguradora_tem_robo_preserva_robos_de_outras_migracoes(
+    owner_engine: Engine, limpa_auth: None
+) -> None:
+    from tests.test_cadastro_db import _alembic
+
+    def corpo() -> str:
+        with owner_engine.connect() as conn:
+            return str(
+                conn.scalar(
+                    text("SELECT pg_get_functiondef('seguradora_tem_robo(text)'::regprocedure)")
+                )
+            )
+
+    com_metlife = corpo()
+    assert _alembic("downgrade", "0063").returncode == 0
+    original = corpo()
+    outro = original.replace("'zurich')", "'zurich', 'ficticia')")
+    assert outro != original and "metlife" not in original
+    try:
+        with owner_engine.begin() as conn:
+            conn.exec_driver_sql(outro)
+        subida = _alembic("upgrade", "head")
+        assert subida.returncode == 0, subida.stderr
+        assert "'ficticia'" in corpo() and "'metlife'" in corpo()
+        descida = _alembic("downgrade", "0063")
+        assert descida.returncode == 0, descida.stderr
+        assert corpo() == outro
+    finally:
+        with owner_engine.begin() as conn:
+            conn.exec_driver_sql(original)
+        assert _alembic("upgrade", "head").returncode == 0
+    assert corpo() == com_metlife
+
+
+@pytest.mark.parametrize("destino", [None, "provisionamento@exemplo.invalid"])
+def test_destinatario_do_provisionamento_vem_da_config(
+    portal: TestClient,
+    tenant: UUID,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    destino: str | None,
+) -> None:
+    par = criar_metlife(portal, tenant, owner_engine)
+    bater(owner_engine, "metlife", "ok")
+    if destino:
+        with owner_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "UPDATE seguradora_config SET valores_fixos=CAST(:v AS jsonb) "
+                    "WHERE tenant_id=:t AND seguradora='metlife'"
+                ),
+                {"t": tenant, "v": json.dumps({"destinatario_provisionamento": destino})},
+            )
+    gestor = interno(equipe["gestor"])
+    rota = f"/cadastros/pares/{par}/metlife"
+    fonte = gestor.get(rota + "/estado").json()["fonte"]
+    pedir = {"acao": "rascunho_provisionamento", "versao_fonte": fonte}
+    assert gestor.post(rota + "/acoes", json=pedir).status_code == 202
+    recebidos = []
+
+    class Falso:
+        def __init__(self, *args: Any) -> None:
+            pass
+
+        def executar(self, *args: Any) -> dict[str, str]:
+            recebidos.append(args[-1])
+            if args[-1] is None:
+                raise ValueError("destinatario_provisionamento_pendente")
+            return {"situacao": "rascunho_criado"}
+
+    assert processar_acao(owner_engine, Falso) == ("concluida" if destino else "bloqueada")
+    assert recebidos == [destino]
+    motivo = gestor.get(rota + "/estado").json()["acoes"][0]["motivo"]
+    assert motivo == (None if destino else "destinatario_provisionamento_pendente")

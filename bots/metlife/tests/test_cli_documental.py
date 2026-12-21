@@ -73,6 +73,8 @@ def test_cli_grava_rascunho_privado_sem_sobrescrever(pacote, tmp_path, capsys):
         pacote[-1].path,
         "--remetente",
         "a@example.invalid",
+        "--destinatario",
+        "provisionamento@exemplo.invalid",
         "--saida-eml",
         str(saida),
     ]
