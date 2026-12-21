@@ -33,9 +33,10 @@ ANTES = """
         END;
         $$
         """
+assert "e.situacao = 'revisao_manual'" in ANTES
 DEPOIS = ANTES.replace(
     "e.situacao = 'revisao_manual'",
-    "e.situacao IN ('revisao_manual', 'bloqueado', 'erro')",
+    "e.situacao IN ('revisao_manual', 'bloqueado', 'erro', 'ja_cadastrado')",
 )
 
 

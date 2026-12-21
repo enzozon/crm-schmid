@@ -770,8 +770,13 @@ def test_catalogo_cobre_os_motivos_do_robo() -> None:
     ],
 )
 def test_preparar_para_antes_de_abrir_o_site(
-    disparado: str, owner_engine: Engine, acao: str, motivo: str
+    disparado: str,
+    owner_engine: Engine,
+    acao: str,
+    motivo: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(historico, "fotografar_rodada", lambda *_: b"\x89PNG\r\n\x1a\nfalso")
     if acao == "config":
         config(owner_engine, sucursal_nome=None)
     elif acao == "sem_socios":

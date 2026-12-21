@@ -490,8 +490,13 @@ def test_documentos_juntados_convertidos_e_recusados() -> None:
     ],
 )
 def test_config_incompleta_para_antes_dos_arquivos(
-    disparado: str, owner_engine: Engine, mudar: dict[str, Any], motivo: str
+    disparado: str,
+    owner_engine: Engine,
+    mudar: dict[str, Any],
+    motivo: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr("app.robos.historico.fotografar_rodada", lambda *_: PNG_FALSO)
     config(owner_engine, **mudar)
     assert robo.preparar_um(owner_engine, foto, converter=converter) == "revisao_manual"
     exe = execucao(owner_engine, "preparar")

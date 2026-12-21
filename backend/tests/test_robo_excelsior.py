@@ -1284,7 +1284,7 @@ def test_lease_perdida_durante_foto_da_parada(
     assert not pasta_prints(item.id).exists()
 
 
-@pytest.mark.parametrize("situacao", ["revisao_manual", "bloqueado", "erro"])
+@pytest.mark.parametrize("situacao", ["revisao_manual", "bloqueado", "erro", "ja_cadastrado"])
 def test_falha_guarda_os_prints_por_24h_so_para_o_gestor(
     disparado: str, owner_engine: Engine, equipe: dict[str, Pessoa], situacao: str
 ) -> None:
