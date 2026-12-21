@@ -174,16 +174,19 @@ def _ler_linhas(linhas: Iterator[tuple[object, ...]], *, nome: str) -> LoteNorma
                 raise ErroImportacao("Data de corte inválida no nome do arquivo.") from None
     lote.grupo = list(totais.values())
     validar_producao(lote)
-    # Depois da conferência: segmento derivado é a própria soma, não um total a conferir.
-    _completar_segmentos(lote)
+    if not com_crescimento:
+        _completar_segmentos(lote)
     return lote
 
 
 def _completar_segmentos(lote: LoteNormalizado) -> None:
-    """O "layout atual" do BI só traz a linha Total do grupo: o segmento é a soma das corretoras."""
+    """Completa segmentos ausentes com a soma das corretoras após conferir o total."""
+    total_confere = lote.total_confere
+    if total_confere == "nao_aplicavel":
+        return
     oficiais = {(g.periodo, g.produto) for g in lote.grupo if g.realizado is not None}
     for periodo in PERIODOS:
-        if (periodo, "total") not in oficiais:
+        if total_confere.get((periodo, "total")) is not True:
             continue
         for produto in PRODUTOS.values():
             if (periodo, produto) in oficiais:

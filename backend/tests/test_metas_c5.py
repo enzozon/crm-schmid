@@ -238,7 +238,14 @@ def test_sem_vinculo_gera_pendencia(time_a: Time, owner_engine: Engine) -> None:
     assert leitura(owner_engine, imp) == ("pendente", "sem_vinculo")
 
 
-def bi_xlsx(auto: int, residencial: int, demais: int, *, segmentos_do_grupo: bool = True) -> bytes:
+def bi_xlsx(
+    auto: int,
+    residencial: int,
+    demais: int,
+    *,
+    segmentos_do_grupo: bool = True,
+    ajuste_total_grupo: Decimal = Decimal(0),
+) -> bytes:
     """Export do BI com uma corretora fictícia; o "layout atual" só traz o Total do grupo."""
     livro = Workbook()
     aba = livro.create_sheet("Export")
@@ -265,7 +272,8 @@ def bi_xlsx(auto: int, residencial: int, demais: int, *, segmentos_do_grupo: boo
             nome = corretor if i == 0 else None
             grupo = "Grupo Ficticio" if i == 0 else None
             produto = None if corretor == "Total" and i == 0 else rotulo
-            aba.append([grupo, nome, produto, valor, 90, 1, valor, 80, 1])
+            realizado = valor + ajuste_total_grupo if produto is None else valor
+            aba.append([grupo, nome, produto, realizado, 90, 1, realizado, 80, 1])
     saida = BytesIO()
     livro.save(saida)
     return saida.getvalue()
@@ -344,6 +352,38 @@ def test_export_so_com_total_do_grupo_aplica_o_acumulado(
     assert acumulados(owner_engine, t) == {
         str(HOJE): {"auto": 10000, "residencial": 5000, "demais re": 2500}
     }
+
+
+def test_export_total_diverge_um_centavo_dos_segmentos_derivados(
+    automatico: Time, owner_engine: Engine, tmp_path: Path
+) -> None:
+    t = automatico
+    anterior = publicar(owner_engine, t, str(HOJE))
+    assert sinc(owner_engine, t, anterior, str(HOJE)) == "aplicada"
+    antes = acumulados(owner_engine, t)
+
+    arquivo = tmp_path / "bi.xlsx"
+    arquivo.write_bytes(
+        bi_xlsx(110, 50, 25, segmentos_do_grupo=False, ajuste_total_grupo=Decimal("0.01"))
+    )
+    assert (
+        cli.main(
+            [
+                "importar-producao",
+                str(arquivo),
+                "--tenant",
+                str(t.tenant),
+                "--referencia",
+                str(HOJE),
+            ]
+        )
+        == 0
+    )
+
+    [imp] = sql(owner_engine, "SELECT id FROM importacoes_producao WHERE situacao='ativo'")
+    assert imp.id != anterior
+    assert leitura(owner_engine, imp.id) == ("pendente", "total_divergente")
+    assert acumulados(owner_engine, t) == antes
 
 
 def test_rls_e_isolamento(
