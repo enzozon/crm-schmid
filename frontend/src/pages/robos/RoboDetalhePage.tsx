@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ApiError } from '../../api/client';
-import { podeGerirCarteira } from '../../api/types';
+import { isPapelInterno, podeGerirCarteira } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
 import { IconArrowLeft } from '../../components/Icons';
@@ -10,6 +10,7 @@ import { Link, useRouter } from '../../router';
 import {
   lerPrintRodada,
   lerVisao,
+  listarRodadas,
   pausarRobo,
   REFETCH_DISPARO_MS,
   REFETCH_ROBOS_MS,
@@ -341,13 +342,11 @@ function ItemRodada({
   indice,
   motivos,
   catalogo,
-  gestor,
 }: {
   rodada: Rodada;
   indice: number;
   motivos: Motivos;
   catalogo: Catalogo;
-  gestor: boolean;
 }) {
   const tom =
     rodada.resultado === 'ok'
@@ -404,9 +403,7 @@ function ItemRodada({
         </div>
       ) : null}
 
-      {!gestor ? (
-        <span className="print-none">Prints só para o gestor</span>
-      ) : permitePrints ? (
+      {permitePrints ? (
         rodada.prints > 0 ? (
           <GaleriaPrints
             key={`${rodada.id}-${rodada.prints}`}
@@ -422,6 +419,98 @@ function ItemRodada({
         <span className="print-none">Print guardado somente nas 3 últimas rodadas.</span>
       )}
     </article>
+  );
+}
+
+function HistoricoRodadas({
+  rodadas,
+  motivos,
+  catalogo,
+  onRecarregar,
+}: {
+  rodadas: Rodada[] | null;
+  motivos: Motivos;
+  catalogo: Catalogo;
+  onRecarregar: () => void;
+}) {
+  return (
+    <section className="robo-secao" aria-labelledby="det-rodadas">
+      <div className="robo-secao-topo">
+        <h2 id="det-rodadas" className="robo-titulo-secao">
+          Histórico das rodadas
+        </h2>
+        <span className="robo-sub">
+          Prints disponíveis apenas nas 3 últimas rodadas (clique para ampliar). Cada abertura fica
+          registrada.
+        </span>
+      </div>
+
+      {rodadas === null ? (
+        <div className="alert alert-error" role="alert">
+          <span>Não foi possível carregar as rodadas.</span>
+          <button type="button" className="btn btn-secondary" onClick={onRecarregar}>
+            Tentar de novo
+          </button>
+        </div>
+      ) : rodadas.length === 0 ? (
+        <p className="robo-bloco robo-vazio">
+          Ainda sem rodadas. Quando este robô rodar, o histórico aparece aqui.
+        </p>
+      ) : (
+        <div className="runs-list">
+          {rodadas.map((rod, idx) => (
+            <ItemRodada
+              key={rod.id}
+              rodada={rod}
+              indice={idx}
+              motivos={motivos}
+              catalogo={catalogo}
+            />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Comercial (#370): só o histórico com os prints, sem estado, fila nem disparo. */
+function RoboSoHistorico({ robo }: { robo: NomeRobo }) {
+  useDocumentTitle(`${NOME[robo]} · Robôs`);
+  const { clearSession } = useAuth();
+  const { navigate } = useRouter();
+  const motivos = useMotivos();
+  const catalogo = useCatalogo();
+  const [recarga, setRecarga] = useState(0);
+  const onUnauthorized = useCallback(() => {
+    clearSession();
+    navigate('/entrar', { replace: true });
+  }, [clearSession, navigate]);
+  const ler = useCallback((signal: AbortSignal) => listarRodadas(robo, signal), [robo]);
+  const { dados: rodadas, erro } = useConsulta(ler, { onUnauthorized, recarga });
+
+  return (
+    <AppShell sectionTitle={NOME[robo]} wide>
+      <div className="robos-tela">
+        <div className="robos-conteudo">
+          <Link to="/robos" className="back-link robo-voltar">
+            {IconArrowLeft}
+            <span>Voltar para robôs</span>
+          </Link>
+          {rodadas === null && !erro ? (
+            <div className="skeleton-stack" role="status" aria-label="Carregando o robô">
+              <div className="skeleton-block" style={{ height: 160 }} />
+            </div>
+          ) : (
+            <HistoricoRodadas
+              rodadas={rodadas}
+              motivos={motivos}
+              catalogo={catalogo}
+              onRecarregar={() => setRecarga((n) => n + 1)}
+            />
+          )}
+        </div>
+      </div>
+    </AppShell>
   );
 }
 
@@ -597,42 +686,12 @@ function RoboDetalheConteudo({ robo }: { robo: NomeRobo }) {
                 </section>
               </div>
 
-              <section className="robo-secao" aria-labelledby="det-rodadas">
-                <div className="robo-secao-topo">
-                  <h2 id="det-rodadas" className="robo-titulo-secao">
-                    Histórico das rodadas
-                  </h2>
-                  <span className="robo-sub">
-                    Prints disponíveis apenas nas 3 últimas rodadas (clique para ampliar)
-                  </span>
-                </div>
-
-                {rodadas === null ? (
-                  <div className="alert alert-error" role="alert">
-                    <span>Não foi possível carregar as rodadas.</span>
-                    <button type="button" className="btn btn-secondary" onClick={recarregar}>
-                      Tentar de novo
-                    </button>
-                  </div>
-                ) : rodadas.length === 0 ? (
-                  <p className="robo-bloco robo-vazio">
-                    Ainda sem rodadas. Quando este robô rodar, o histórico aparece aqui.
-                  </p>
-                ) : (
-                  <div className="runs-list">
-                    {rodadas.map((rod, idx) => (
-                      <ItemRodada
-                        key={rod.id}
-                        rodada={rod}
-                        indice={idx}
-                        motivos={motivos}
-                        catalogo={catalogo}
-                        gestor={gestor}
-                      />
-                    ))}
-                  </div>
-                )}
-              </section>
+              <HistoricoRodadas
+                rodadas={rodadas}
+                motivos={motivos}
+                catalogo={catalogo}
+                onRecarregar={recarregar}
+              />
 
               <FalhasRobo30Dias
                 robo={robo}
@@ -697,6 +756,11 @@ function RoboNaoEncontrado() {
 export function RoboDetalhePage({ robo }: { robo: string }) {
   useDocumentTitle('Robôs');
   const { user } = useAuth();
-  if (!podeGerirCarteira(user?.papel)) return <AcessoRestrito />;
-  return ehRobo(robo) ? <RoboDetalheConteudo robo={robo} /> : <RoboNaoEncontrado />;
+  if (!isPapelInterno(user?.papel)) return <AcessoRestrito />;
+  if (!ehRobo(robo)) return <RoboNaoEncontrado />;
+  return podeGerirCarteira(user?.papel) ? (
+    <RoboDetalheConteudo robo={robo} />
+  ) : (
+    <RoboSoHistorico robo={robo} />
+  );
 }

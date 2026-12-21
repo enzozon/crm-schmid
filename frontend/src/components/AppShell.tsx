@@ -431,7 +431,7 @@ export function AppShell({ sectionTitle, wide = false, children }: AppShellProps
                       </li>
                     </>
                   ) : null}
-                  {canViewApis ? (
+                  {hasCarteira ? (
                     <li>
                       <Link
                         to="/robos"

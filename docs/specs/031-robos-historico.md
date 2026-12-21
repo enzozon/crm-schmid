@@ -11,10 +11,20 @@ Na tela `/robos`, o gestor abre cada robô e vê as 3 últimas rodadas, com suce
 ## Regras de negócio
 1. **Rodada** é um ciclo do robô que fez algo: processou ao menos 1 par, coletou, fez backup ou falhou. Um ciclo vazio ("nada a fazer") não vira rodada, para não apagar o histórico útil.
 2. Guardamos só as **3 últimas rodadas por robô e por tenant**. Ao registrar a 4ª, a mais antiga e os prints dela são apagados. Teto de 30 dias: rodada mais velha que isso some, mesmo que o robô tenha parado.
-3. Cada rodada tem de 0 a 5 prints. Prévia e envio com página aberta guardam só 1 print final **mascarado** (`input, textarea, select, img` cobertos), no sucesso e na falha; os prints da prévia nunca vão ao histórico (ficam 24 h para o gestor). Mapfre não tem página de portal: sem print. A coleta Bradesco guarda os prints dela (campos mascarados). Robô sem tela (backup, canario) registra rodada sem print.
+3. Cada rodada tem de 0 a 21 prints, sem máscara: os da prévia mais o print final, no sucesso e na falha (seção "Prints sem máscara"). A coleta Bradesco guarda os prints dela. Robô sem tela (backup, canario) registra rodada sem print.
 4. `resumo` é texto técnico curto (até 300 caracteres) **sem dado pessoal**: contagens e passos, nunca nome, CPF/CNPJ, e-mail ou telefone.
 5. `motivo` é um código estável (`captcha`, `sessao_meia`, `mapa_500`, …). Um dicionário no backend traduz cada código para título, explicação ("por quê") e ação sugerida. Código desconhecido mostra o código cru e "sem explicação cadastrada".
 6. O estado da tela se atualiza sozinho a cada 30 s, sem recarregar a página.
+
+## Prints sem máscara (#370, aprovado em 21/12/2026)
+Esta seção vale sobre qualquer trecho anterior desta spec e das specs 024, 025, 027, 028 e 034 que fale de máscara ou de "só o gestor".
+- Os prints saem **sem máscara**, com os dados preenchidos. A captura é da página inteira, em todos os robôs que abrem página e na coleta Bradesco.
+- Os prints da prévia (ou da falha) também entram na rodada, seguidos do print final. O limite por rodada passa de 5 para 21 (até 20 da prévia e um final).
+- Leitura: gestor, administrativo e comercial do próprio tenant. O papel corretor e o portal nunca leem: a API devolve 403 e o banco recusa. O comercial abre em `/robos` só o histórico, sem estado, fila nem disparo.
+- Cada print entregue grava em `auditoria_cadastro` quem abriu, quando e qual (`ver_print_previa` ou `ver_print_rodada`; `print_de` = execução ou rodada, `print_n` = número). Sem o registro, a imagem não sai. A galeria carrega as miniaturas ao abrir a página, e isso já conta como abertura.
+- A retenção não muda: 3 rodadas e 30 dias no histórico, 24 h na prévia.
+- O retrato enviado à IA de diagnóstico continua saneado, sem dado pessoal, e nenhum print vai para a IA.
+- Migração 0066: colunas e ações novas na auditoria, funções `cadastro_ver_print` e `robo_ver_print_rodada`, leitura de `robo_rodadas` pelo comercial. O downgrade recusa se já houver print aberto registrado.
 
 ## Modelo de dados
 | Tabela | Campo | Tipo | Nulo? | Observação |
@@ -27,9 +37,9 @@ Na tela `/robos`, o gestor abre cada robô e vê as 3 últimas rodadas, com suce
 | | resumo | text | não | ≤ 300 caracteres, sem dado pessoal |
 | | motivo | text | sim | código; nulo quando `ok` |
 | | detalhe | jsonb | não | contagens (`{"pares": 3, "erros": 1}`), default `{}` |
-| | prints | text[] | não | nomes `1.png`…`5.png`, CHECK de 0 a 5 itens |
+| | prints | text[] | não | nomes `1.png`…`21.png`, CHECK de 0 a 21 itens |
 
-Índice `(robo, tenant_id, terminada_em desc)`. RLS: o `crm_app` só lê (SELECT), só gestor ou administrativo, e só as rodadas do próprio tenant e as globais; a escrita passa por função `SECURITY DEFINER` `robo_registrar_rodada(...)`. Ela insere, apaga o excedente (>3 por robô e tenant ou >30 dias) e devolve os ids apagados, para o chamador apagar as pastas.
+Índice `(robo, tenant_id, terminada_em desc)`. RLS: o `crm_app` só lê (SELECT), só papéis internos, e só as rodadas do próprio tenant e as globais; a escrita passa por função `SECURITY DEFINER` `robo_registrar_rodada(...)`. Ela insere, apaga o excedente (>3 por robô e tenant ou >30 dias) e devolve os ids apagados, para o chamador apagar as pastas.
 Prints em disco: `$CRM_RAIZ/robo-historico/<robo>/<id>/<n>.png` (padrão `~/.local/state/crm`), fora do repositório e do banco.
 `robo_rodadas_resumo(robo, tenant_id, primeira_em, ultima_falha_em)`, única por `(robo, tenant_id)`, com a mesma RLS, atualizada pela mesma função; `dias_sem_falha = hoje - coalesce(ultima_falha_em, primeira_em)` (`parcial` não é falha).
 Migração 0058: reversível (o downgrade apaga as tabelas e a função; pastas com mais de 30 dias saem em `limpar_prints()`, órfãs no expurgo).
@@ -38,11 +48,11 @@ Migração 0058: reversível (o downgrade apaga as tabelas e a função; pastas 
 | Método | Rota | Permissão | Response | Erros |
 |---|---|---|---|---|
 | GET | `/robos` | gestor, administrativo | igual hoje + `dias_sem_falha: int \| null` e `ultima_rodada: {resultado, terminada_em} \| null` por cartão | |
-| GET | `/robos/{robo}/rodadas` | gestor, administrativo | `Rodada[]` (≤ 3, a mais nova primeiro) | 404 robô desconhecido |
-| GET | `/robos/{robo}/rodadas/{id}/prints/{n}` | **só gestor** | PNG, `Cache-Control: no-store` | 403, 404 (inclui rodada de outro tenant) |
-| GET | `/robos/motivos` | gestor, administrativo | `{codigo: {titulo, explicacao, acao}}` | |
+| GET | `/robos/{robo}/rodadas` | gestor, administrativo, comercial | `Rodada[]` (≤ 3, a mais nova primeiro) | 404 robô desconhecido |
+| GET | `/robos/{robo}/rodadas/{id}/prints/{n}` | gestor, administrativo, comercial (registrado) | PNG, `Cache-Control: no-store` | 403, 404 (inclui rodada de outro tenant) |
+| GET | `/robos/motivos` | gestor, administrativo, comercial | `{codigo: {titulo, explicacao, acao}}` | |
 
-`Rodada = {id, robo, iniciada_em, terminada_em, duracao_s, resultado, resumo, motivo, motivo_info: {titulo, explicacao, acao} | null, detalhe, prints: int}`. `prints` é a quantidade; o administrativo recebe `prints: 0`.
+`Rodada = {id, robo, iniciada_em, terminada_em, duracao_s, resultado, resumo, motivo, motivo_info: {titulo, explicacao, acao} | null, detalhe, prints: int}`. `prints` é a quantidade.
 
 ## Gravação pelos robôs
 Helper único `app/robos/historico.py`: `registrar_rodada(robo, iniciada_em, resultado, resumo, motivo=None, detalhe=None, prints=[Path | bytes], *, tenant)`; a fila passa o tenant da execução, e `tenant=None` é rodada global, sem print. Ele copia os PNGs para a pasta da rodada, chama a função do banco e apaga as pastas excedentes. Nunca derruba o robô: um erro aqui só vira log sem dado pessoal. CLI `robo-rodada` para o coletor Bradesco (`deploy/local/bradesco.sh`) (com `--tenant`) e para o backup (sem), no mesmo modelo de `robo-bater`.
@@ -60,10 +70,10 @@ Helper único `app/robos/historico.py`: `registrar_rodada(robo, iniciada_em, res
 - Falha ao gravar o print → rodada registrada sem print.
 
 ## Permissões
-- Ver estado, rodadas e motivos: gestor e administrativo. Ver prints: só gestor, como os prints de prévia (`GET /robos/execucoes/{id}/prints/{n}`).
+- Ver estado: gestor e administrativo. Ver rodadas, motivos e prints (inclusive `GET /robos/execucoes/{id}/prints/{n}`): todos os papéis internos.
 
 ## Dados pessoais envolvidos
-- Os prints podem mostrar dados de corretoras e sócios (nome, CNPJ/CPF, e-mail). Finalidade: diagnosticar o robô. Acesso: só gestor do mesmo tenant. Retenção: 3 rodadas por robô e tenant, no máximo 30 dias. A coleta Bradesco já mascara os `input`; os outros robôs guardam só o print final mascarado (texto fora de campo continua visível).
+- Os prints podem mostrar dados de corretoras e sócios (nome, CNPJ/CPF, e-mail). Finalidade: diagnosticar o robô. Acesso: papéis internos do mesmo tenant, com registro de quem abriu. Retenção: 3 rodadas por robô e tenant, no máximo 30 dias.
 - Testes com dados e imagens fictícios. Nada de print real em repositório, issue ou PR.
 
 ## Fora do escopo

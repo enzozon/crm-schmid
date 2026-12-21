@@ -1203,7 +1203,7 @@ export interface paths {
         /**
          * Print Da Previa
          * @description Spec 024: o n-ésimo print (1 = primeira etapa) da prévia ou da revisão manual (o último
-         *     é a tela da falha); só o gestor, no tenant dele, por 24 h.
+         *     é a tela da falha); papéis internos do tenant, por 24 h, com registro de quem abriu (#370).
          */
         get: operations["print_da_previa_robos_execucoes__id__prints__n__get"];
         put?: never;
@@ -1240,7 +1240,7 @@ export interface paths {
         };
         /**
          * Rodadas
-         * @description Spec 031: as 3 últimas rodadas, a mais nova primeiro; o administrativo não vê prints.
+         * @description Spec 031: as 3 últimas rodadas, a mais nova primeiro.
          */
         get: operations["rodadas_robos__robo__rodadas_get"];
         put?: never;
@@ -1260,7 +1260,7 @@ export interface paths {
         };
         /**
          * Print Da Rodada
-         * @description Spec 031: o n-ésimo print da rodada; só o gestor, no tenant dele.
+         * @description Spec 031: o n-ésimo print da rodada; papéis internos do tenant, com registro (#370).
          */
         get: operations["print_da_rodada_robos__robo__rodadas__id__prints__n__get"];
         put?: never;
@@ -1789,7 +1789,8 @@ export interface paths {
         };
         /**
          * Previa Robo
-         * @description Leitura auditada; o administrativo vê dados bancários e contato mascarados.
+         * @description Leitura auditada; o administrativo vê os campos bancários e de contato mascarados na lista
+         *     (os prints vão sem máscara, #370).
          */
         get: operations["previa_robo_cadastros_pares__id__previa_get"];
         put?: never;
@@ -5264,7 +5265,7 @@ export interface components {
             campos?: components["schemas"]["CampoComErro"][];
             /**
              * Prints
-             * @description Etapas fotografadas (spec 024), só para o gestor, da prévia ou da revisão manual (o último, 'falha', é a tela no momento da falha); o print n (1..) sai em GET /robos/execucoes/{id}/prints/{n}
+             * @description Etapas fotografadas (spec 024) da prévia ou da revisão manual (o último, 'falha', é a tela no momento da falha); o print n (1..) sai em GET /robos/execucoes/{id}/prints/{n}
              */
             prints?: string[] | null;
             /** @description Explicação da IA para a revisão manual (spec 022), se houver */

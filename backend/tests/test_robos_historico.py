@@ -75,7 +75,7 @@ def test_poda_tres_por_robo_e_trinta_dias(
         )  # fmt: skip
     ids = [
         registrar_rodada(
-            owner_engine, "suhai", agora, "ok", f"rodada {n}", prints=[png] * 6, tenant=tenant
+            owner_engine, "suhai", agora, "ok", f"rodada {n}", prints=[png] * 22, tenant=tenant
         )
         for n in range(4)
     ]
@@ -83,9 +83,9 @@ def test_poda_tres_por_robo_e_trinta_dias(
     restantes = _rodadas(owner_engine, "suhai")
     assert len(restantes) == 3 and ids[0] not in restantes
     assert not pasta_rodada("suhai", ids[0]).exists()  # type: ignore[arg-type]
-    assert sorted(p.name for p in pasta_rodada("suhai", ids[3]).iterdir()) == [  # type: ignore[arg-type]
-        f"{n}.png" for n in range(1, 6)
-    ]
+    assert {p.name for p in pasta_rodada("suhai", ids[3]).iterdir()} == {  # type: ignore[arg-type]
+        f"{n}.png" for n in range(1, 22)
+    }
     # a rodada de outro robô com mais de 30 dias saiu na mesma poda
     assert _rodadas(owner_engine, "mapfre") == []
     assert not pasta_rodada("mapfre", velha).exists()
@@ -173,20 +173,36 @@ def test_rotas_e_permissoes(
     assert cartoes["canario"]["ultima_rodada"] is None
 
     adm = interno(equipe["administrativo"])
-    assert [r["prints"] for r in adm.get("/robos/excelsior/rodadas").json()] == [0, 0]
-    assert adm.get(f"/robos/excelsior/rodadas/{ok}/prints/1").status_code == 403
-    assert adm.get("/robos/motivos").status_code == 200
-
     comercial = interno(equipe["comercial"])
-    for caminho in (
-        "/robos/excelsior/rodadas",
-        "/robos/motivos",
-        f"/robos/excelsior/rodadas/{ok}/prints/1",
-    ):
-        assert comercial.get(caminho).status_code == 403
+    for pessoa in (adm, comercial):
+        assert [r["prints"] for r in pessoa.get("/robos/excelsior/rodadas").json()] == [2, 1]
+        assert pessoa.get(f"/robos/excelsior/rodadas/{ok}/prints/1").status_code == 200
+        assert pessoa.get("/robos/motivos").status_code == 200
+    assert comercial.get("/robos").status_code == 403
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE robo_rodadas SET iniciada_em = now() - interval '31 days',"
+                " terminada_em = now() - interval '31 days' WHERE id = :id"
+            ),
+            {"id": ok},
+        )
+    assert comercial.get(f"/robos/excelsior/rodadas/{ok}/prints/1").status_code == 404
+    # quem abriu cada print; o que deu 404 não entra
+    with owner_engine.connect() as conn:
+        lidos = conn.execute(
+            text(
+                "SELECT usuario_id, seguradora, print_de, print_n FROM auditoria_cadastro"
+                " WHERE acao = 'ver_print_rodada' ORDER BY id"
+            )
+        ).all()
+    assert [tuple(r) for r in lidos] == [
+        (equipe[papel].id, "excelsior", ok, n)
+        for papel, n in (("gestor", 2), ("administrativo", 1), ("comercial", 1))
+    ]
     with app_engine.begin() as conn:
         entrar(conn, equipe["comercial"])
-        assert conn.execute(text("SELECT count(*) FROM robo_rodadas")).scalar_one() == 0
+        assert conn.execute(text("SELECT count(*) FROM robo_rodadas")).scalar_one() == 2
         assert not conn.execute(
             text(
                 "SELECT has_function_privilege('robo_registrar_rodada(uuid,uuid,text,"
@@ -308,14 +324,11 @@ def test_expurgo_apaga_rodada_de_robo_parado(owner_engine: Engine) -> None:
 
 
 class PaginaFalsa:
-    mascara: object = None
+    opcoes: dict[str, object]
 
-    def locator(self, seletor: str) -> str:
-        return seletor
-
-    def screenshot(self, mask: list[str]) -> bytes:
-        self.mascara = mask
-        return PNG + b"-mascarado"
+    def screenshot(self, **opcoes: object) -> bytes:
+        self.opcoes = opcoes
+        return PNG + b"-pagina"
 
 
 def test_print_final(
@@ -326,7 +339,9 @@ def test_print_final(
     inicio = datetime.now(UTC)
     fotografar_final(pagina)  # type: ignore[arg-type]
     registrar_execucao(owner_engine, tenant, "suhai", inicio, "prévia", "previa_pronta")
-    assert pagina.mascara == ["input, textarea, select, img"]
+    assert pagina.opcoes == {"full_page": True}  # tela inteira, sem máscara (#370)
+    [suhai] = _rodadas(owner_engine, "suhai")
+    assert (pasta_rodada("suhai", suhai) / "1.png").read_bytes() == PNG + b"-pagina"
     fotografar_final(pagina)  # type: ignore[arg-type]
     # sobra de uma execução anterior (tirado antes de iniciada_em) não entra
     registrar_execucao(owner_engine, tenant, "mapfre", datetime.now(UTC), "envio", "enviado")
