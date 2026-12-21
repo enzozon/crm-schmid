@@ -3103,9 +3103,9 @@ export interface components {
         AtivacaoRecusada: {
             /**
              * Detail
-             * @constant
+             * @enum {string}
              */
-            detail: "homologacao_zurich_pendente";
+            detail: "homologacao_zurich_pendente" | "homologacao_youse_pendente";
         };
         /** Atividade */
         Atividade: {
@@ -3358,7 +3358,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "youse";
             /**
              * Estado
              * @enum {string}
@@ -4650,7 +4650,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "youse";
             /**
              * Tipo
              * @enum {string}
@@ -4940,7 +4940,7 @@ export interface components {
              * Situacao
              * @enum {string}
              */
-            situacao: "pendente" | "rodando" | "enviado" | "envio_indeterminado" | "abortada" | "cancelada" | "ja_cadastrado" | "revisao_manual";
+            situacao: "pendente" | "rodando" | "enviado" | "envio_indeterminado" | "abortada" | "cancelada" | "ja_cadastrado" | "revisao_manual" | "faltam_documentos";
             /** Motivo */
             motivo: string | null;
             /**
@@ -5022,7 +5022,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "youse";
             /**
              * Tipo
              * @enum {string}
@@ -5471,7 +5471,7 @@ export interface components {
              * Situacao
              * @enum {string}
              */
-            situacao: "pendente" | "rodando" | "enviado" | "envio_indeterminado" | "abortada" | "cancelada" | "ja_cadastrado" | "revisao_manual";
+            situacao: "pendente" | "rodando" | "enviado" | "envio_indeterminado" | "abortada" | "cancelada" | "ja_cadastrado" | "revisao_manual" | "faltam_documentos";
             /** Motivo */
             motivo: string | null;
             /**
@@ -6397,7 +6397,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "youse";
             /**
              * Tipo
              * @enum {string}
@@ -7542,7 +7542,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "youse";
             /**
              * Iniciada Em
              * Format: date-time
@@ -11899,7 +11899,7 @@ export interface operations {
     erros_robos_erros_get: {
         parameters: {
             query?: {
-                robo?: ("excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich") | null;
+                robo?: ("excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "youse") | null;
                 tipo?: ("tecnico" | "dado" | "bloqueio") | null;
                 todos?: boolean;
                 dias?: number;
@@ -14279,7 +14279,7 @@ export interface operations {
     envios_robo_cadastros_robo_envios_get: {
         parameters: {
             query?: {
-                situacao?: ("pendente" | "rodando" | "enviado" | "envio_indeterminado" | "abortada" | "cancelada" | "ja_cadastrado" | "revisao_manual") | null;
+                situacao?: ("pendente" | "rodando" | "enviado" | "envio_indeterminado" | "abortada" | "cancelada" | "ja_cadastrado" | "revisao_manual" | "faltam_documentos") | null;
                 de?: string | null;
                 ate?: string | null;
                 cursor?: string | null;
