@@ -181,7 +181,7 @@ def _ler(db: Session, editor: bool, codigo: str | None) -> Configuracao:
                 " coalesce(m.editor_metas_ponto, false) AS editor_metas_ponto"
                 " FROM usuarios u LEFT JOIN metas_usuarios m"
                 "   ON m.tenant_id = u.tenant_id AND m.usuario_id = u.id"
-                " WHERE u.ativo AND NOT u.sistema AND u.papel <> 'corretor' ORDER BY u.nome, u.id"
+                " WHERE NOT u.sistema AND u.papel <> 'corretor' ORDER BY u.nome, u.id"
             )
         ],
         seguradoras=[

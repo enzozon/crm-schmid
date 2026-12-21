@@ -418,7 +418,7 @@ def test_configuracao_pessoas_ativas_e_mensagens_vigencia(
     cfg = editor.get("/metas/configuracao")
     assert cfg.status_code == 200
     pessoas_ids = {p["id"] for p in cfg.json()["pessoas"]}
-    assert str(inativo_sistema) not in pessoas_ids
+    assert str(inativo_sistema) in pessoas_ids  # continua listado: vigências antigas mantêm o nome
     assert {str(time_a.ids["davi"]), str(sem_comercial)} <= pessoas_ids
 
     # Comercial ativo + Bradesco acumulado: grava com sucesso
