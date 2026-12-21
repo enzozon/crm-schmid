@@ -20,12 +20,29 @@ export const OPCIONAIS_SOCIO = new Set<CampoSocio>(["telefone_fixo", "complement
 
 export type SocioForm = { tipo: TipoSocio | "" } & Record<CampoSocio, string>;
 
+/** Perguntas da spec 039, nos nomes da API (os mesmos que o link "completar" devolve em aberto). */
+export const PERGUNTAS_039 = [
+  "relacao_youse", "producao_zurich", "ranking_seguradoras", "patrimonio_liquido",
+] as const;
+export type Pergunta039 = (typeof PERGUNTAS_039)[number];
+export const MAX_RANKING = 10;
+
+export type ItemRanking = { seguradora: string; percentual: string };
+
 export type PerguntasForm = {
   retem_inss: "sim" | "nao" | "";
   retem_inss_seguradora: string;
   retem_inss_cnpj: string;
   outra_corretora: "sim" | "nao" | "";
   outras_corretoras_cnpj: [string, string, string];
+  relacao_youse: "sim" | "nao" | "";
+  relacao_youse_tipo: string;
+  relacao_youse_nome: string;
+  relacao_youse_area: string;
+  producao_zurich: string;
+  ranking_seguradoras: ItemRanking[];
+  sem_ranking: boolean;
+  patrimonio_liquido: string;
 };
 
 export const MAX_SOCIOS = 10;
@@ -37,6 +54,10 @@ export function socioVazio(): SocioForm {
 export const PERGUNTAS_INICIAL: PerguntasForm = {
   retem_inss: "", retem_inss_seguradora: "", retem_inss_cnpj: "",
   outra_corretora: "", outras_corretoras_cnpj: ["", "", ""],
+  relacao_youse: "", relacao_youse_tipo: "", relacao_youse_nome: "", relacao_youse_area: "",
+  producao_zurich: "",
+  ranking_seguradoras: [{ seguradora: "", percentual: "" }], sem_ranking: false,
+  patrimonio_liquido: "",
 };
 
 export function cpfValido(valor: string) {
@@ -60,7 +81,7 @@ const hoje = () => new Date().toISOString().slice(0, 10);
 /** Erros por campo do formulário (regras 2 a 5 da spec 026). `capital` null não bloqueia a soma. */
 export function validarComplemento(
   socios: SocioForm[], responsavel: number | null, p: PerguntasForm,
-  contexto: { cnpj?: string; capital?: number | null } = {},
+  contexto: { cnpj?: string; capital?: number | null; so?: readonly string[] } = {},
 ): Record<string, string> {
   const erros: Record<string, string> = {};
   const cpfs = new Set<string>();
@@ -112,7 +133,72 @@ export function validarComplemento(
     });
     if (!lista.length) erros.outras_corretoras_cnpj_0 = "Informe o CNPJ da outra corretora.";
   }
+  return { ...erros, ...validarPerguntas(p, contexto.so) };
+}
+
+/** Soma dos percentuais do ranking arredondados a 2 casas (igual à API); linha sem número conta zero. */
+export function somaRanking(itens: ItemRanking[]) {
+  return itens.reduce((t, r) => t + Math.round((numero(r.percentual) ?? 0) * 100), 0) / 100;
+}
+
+const nomeRanking = (v: string) =>
+  v.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().replace(/\s+/g, " ");
+
+/** Erros das perguntas da spec 039; `so` limita às que o link "completar" deixou em aberto. */
+export function validarPerguntas(
+  p: PerguntasForm, so: readonly string[] = PERGUNTAS_039,
+): Record<string, string> {
+  const erros: Record<string, string> = {};
+  if (so.includes("relacao_youse")) {
+    if (!p.relacao_youse) erros.relacao_youse = "Escolha uma opção.";
+    if (p.relacao_youse === "sim") {
+      for (const c of ["relacao_youse_tipo", "relacao_youse_nome", "relacao_youse_area"] as const) {
+        if (!p[c].trim()) erros[c] = "Preencha este campo.";
+      }
+    }
+  }
+  for (const c of ["producao_zurich", "patrimonio_liquido"] as const) {
+    const valor = numero(p[c]);
+    if (so.includes(c) && (valor === null || valor < 0)) erros[c] = "Informe um valor em reais, zero ou maior.";
+  }
+  if (so.includes("ranking_seguradoras") && !p.sem_ranking) {
+    const nomes = p.ranking_seguradoras.map(r => nomeRanking(r.seguradora));
+    p.ranking_seguradoras.forEach((r, i) => {
+      const valor = numero(r.percentual);
+      if (!nomes[i]) erros[`ranking_${i}_seguradora`] = "Informe a seguradora.";
+      else if (nomes.indexOf(nomes[i]) < i) erros[`ranking_${i}_seguradora`] = "Esta seguradora já está na lista.";
+      if (valor === null || valor < 0.01 || valor > 100) {
+        erros[`ranking_${i}_percentual`] = "Informe um percentual entre 0,01 e 100.";
+      } else if (Math.round(valor * 100) / 100 !== valor) {
+        erros[`ranking_${i}_percentual`] = "Informe no máximo 2 casas decimais.";
+      }
+    });
+    const soma = somaRanking(p.ranking_seguradoras);
+    if (!Object.keys(erros).some(c => c.startsWith("ranking_")) && soma !== 100) {
+      erros.ranking_seguradoras = `A soma precisa dar 100%. Agora dá ${soma.toLocaleString("pt-BR")}%.`;
+    }
+  }
   return erros;
+}
+
+/** Respostas da spec 039 nos nomes da API; `so` como em validarPerguntas. Vazio vai nulo. */
+export function montarPerguntas(p: PerguntasForm, so: readonly string[] = PERGUNTAS_039) {
+  const relacao = p.relacao_youse === "sim";
+  const respostas = {
+    relacao_youse: p.relacao_youse ? relacao : null,
+    producao_zurich: numero(p.producao_zurich),
+    // [] = "ainda não tenho ranking": é uma resposta
+    ranking_seguradoras: p.sem_ranking ? [] : p.ranking_seguradoras.some(r => r.seguradora.trim())
+      ? p.ranking_seguradoras.map(r => ({ seguradora: r.seguradora.trim(), percentual: numero(r.percentual) }))
+      : null,
+    patrimonio_liquido: numero(p.patrimonio_liquido),
+  };
+  return {
+    ...Object.fromEntries(Object.entries(respostas).filter(([c]) => so.includes(c))),
+    ...(relacao && so.includes("relacao_youse")
+      ? { relacao_youse_tipo: nulo(p.relacao_youse_tipo), relacao_youse_nome: nulo(p.relacao_youse_nome), relacao_youse_area: nulo(p.relacao_youse_area) }
+      : {}),
+  };
 }
 
 export function reais(valor: number) {
@@ -122,7 +208,9 @@ export function reais(valor: number) {
 const nulo = (v: string) => (v.trim() ? v.trim() : null);
 
 /** Parte do pedido da spec 026 (sócios e perguntas), nos nomes da API. */
-export function montarComplemento(socios: SocioForm[], responsavel: number | null, p: PerguntasForm) {
+export function montarComplemento(
+  socios: SocioForm[], responsavel: number | null, p: PerguntasForm, so?: readonly string[],
+) {
   const retem = p.retem_inss === "sim";
   const outra = p.outra_corretora === "sim";
   return {
@@ -142,13 +230,16 @@ export function montarComplemento(socios: SocioForm[], responsavel: number | nul
     retem_inss_cnpj: retem ? soDigitos(p.retem_inss_cnpj) || null : null,
     outra_corretora: p.outra_corretora ? outra : null,
     outras_corretoras_cnpj: outra ? p.outras_corretoras_cnpj.map(soDigitos).filter(Boolean) : [],
+    ...montarPerguntas(p, so),
   };
 }
 
-/** Campo do 422 da spec 026 -> campo do formulário; null = não é da spec 026. */
+/** Campo do 422 das specs 026 e 039 -> campo do formulário; null = o nome é o mesmo. */
 export function campoDoComplemento(campo: string): string | null {
   const m = /^socios\.(\d+)\.(\w+)$/.exec(campo);
   if (m) return campoSocio(Number(m[1]), m[2]);
+  const r = /^ranking_seguradoras\.(\d+)\.(\w+)$/.exec(campo);
+  if (r) return `ranking_${r[1]}_${r[2]}`;
   if (campo === "socios.responsavel") return "socio_responsavel";
   if (campo === "socios" || campo === "socios.quota") return "socios";
   if (campo === "outras_corretoras_cnpj") return "outras_corretoras_cnpj_0";

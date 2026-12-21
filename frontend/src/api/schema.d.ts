@@ -2706,6 +2706,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/publico/completar/perguntas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Completar Perguntas
+         * @description Spec 039: só as perguntas em aberto, sem reabrir os sócios. Todas de uma vez; resposta já
+         *     dada não é trocada pelo link (422 ja_preenchido quando nada falta).
+         */
+        post: operations["completar_perguntas_publico_completar_perguntas_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/publico/documentos": {
         parameters: {
             query?: never;
@@ -3695,6 +3716,20 @@ export interface components {
         };
         /** CompletarDados */
         CompletarDados: {
+            /** Relacao Youse */
+            relacao_youse?: boolean | null;
+            /** Relacao Youse Tipo */
+            relacao_youse_tipo?: string | null;
+            /** Relacao Youse Nome */
+            relacao_youse_nome?: string | null;
+            /** Relacao Youse Area */
+            relacao_youse_area?: string | null;
+            /** Producao Zurich */
+            producao_zurich?: number | null;
+            /** Ranking Seguradoras */
+            ranking_seguradoras?: components["schemas"]["ItemRanking"][] | null;
+            /** Patrimonio Liquido */
+            patrimonio_liquido?: number | null;
             /** Socios */
             socios: components["schemas"]["SocioEntrada"][];
             /** Retem Inss */
@@ -3726,6 +3761,25 @@ export interface components {
             /** Token */
             token: string;
         };
+        /** CompletarPerguntas */
+        CompletarPerguntas: {
+            /** Relacao Youse */
+            relacao_youse?: boolean | null;
+            /** Relacao Youse Tipo */
+            relacao_youse_tipo?: string | null;
+            /** Relacao Youse Nome */
+            relacao_youse_nome?: string | null;
+            /** Relacao Youse Area */
+            relacao_youse_area?: string | null;
+            /** Producao Zurich */
+            producao_zurich?: number | null;
+            /** Ranking Seguradoras */
+            ranking_seguradoras?: components["schemas"]["ItemRanking"][] | null;
+            /** Patrimonio Liquido */
+            patrimonio_liquido?: number | null;
+            /** Token */
+            token: string;
+        };
         /**
          * CompletarValido
          * @description Validade do link e documentos exigidos pelo pedido (regra 5). Dos sócios, só a
@@ -3742,6 +3796,8 @@ export interface components {
             faltam_dados: boolean;
             /** Socios Susep */
             socios_susep: number[];
+            /** Perguntas */
+            perguntas: string[];
         };
         /** Config */
         Config: {
@@ -4762,18 +4818,33 @@ export interface components {
         /**
          * EditarComplemento
          * @description Spec 026: a equipe substitui sócios e perguntas e corrige os dados da Receita.
+         *     Spec 039: sem sócios, `retem_inss` e `outra_corretora`, só as perguntas novas mudam.
          */
         EditarComplemento: {
+            /** Relacao Youse */
+            relacao_youse?: boolean | null;
+            /** Relacao Youse Tipo */
+            relacao_youse_tipo?: string | null;
+            /** Relacao Youse Nome */
+            relacao_youse_nome?: string | null;
+            /** Relacao Youse Area */
+            relacao_youse_area?: string | null;
+            /** Producao Zurich */
+            producao_zurich?: number | null;
+            /** Ranking Seguradoras */
+            ranking_seguradoras?: components["schemas"]["ItemRanking"][] | null;
+            /** Patrimonio Liquido */
+            patrimonio_liquido?: number | null;
             /** Socios */
-            socios: components["schemas"]["SocioEditado"][];
+            socios?: components["schemas"]["SocioEditado"][] | null;
             /** Retem Inss */
-            retem_inss: boolean;
+            retem_inss?: boolean | null;
             /** Retem Inss Seguradora */
             retem_inss_seguradora?: string | null;
             /** Retem Inss Cnpj */
             retem_inss_cnpj?: string | null;
             /** Outra Corretora */
-            outra_corretora: boolean;
+            outra_corretora?: boolean | null;
             /**
              * Outras Corretoras Cnpj
              * @default []
@@ -5789,6 +5860,13 @@ export interface components {
             /** Duplicado */
             duplicado: boolean;
         };
+        /** ItemRanking */
+        ItemRanking: {
+            /** Seguradora */
+            seguradora: string;
+            /** Percentual */
+            percentual: number;
+        };
         /** ItemRevisao */
         ItemRevisao: {
             /** Id */
@@ -6725,6 +6803,20 @@ export interface components {
              * @default []
              */
             outras_corretoras_cnpj: string[];
+            /** Relacao Youse */
+            relacao_youse?: boolean | null;
+            /** Relacao Youse Tipo */
+            relacao_youse_tipo?: string | null;
+            /** Relacao Youse Nome */
+            relacao_youse_nome?: string | null;
+            /** Relacao Youse Area */
+            relacao_youse_area?: string | null;
+            /** Producao Zurich */
+            producao_zurich?: string | null;
+            /** Ranking Seguradoras */
+            ranking_seguradoras?: components["schemas"]["ItemRanking"][] | null;
+            /** Patrimonio Liquido */
+            patrimonio_liquido?: string | null;
             /** Pares */
             pares: components["schemas"]["ParDetalhado"][];
             aceite: components["schemas"]["Aceite-Output"] | null;
@@ -6753,6 +6845,20 @@ export interface components {
         };
         /** PedidoEntrada */
         PedidoEntrada: {
+            /** Relacao Youse */
+            relacao_youse?: boolean | null;
+            /** Relacao Youse Tipo */
+            relacao_youse_tipo?: string | null;
+            /** Relacao Youse Nome */
+            relacao_youse_nome?: string | null;
+            /** Relacao Youse Area */
+            relacao_youse_area?: string | null;
+            /** Producao Zurich */
+            producao_zurich?: number | null;
+            /** Ranking Seguradoras */
+            ranking_seguradoras?: components["schemas"]["ItemRanking"][] | null;
+            /** Patrimonio Liquido */
+            patrimonio_liquido?: number | null;
             /** Socios */
             socios?: components["schemas"]["SocioEntrada"][] | null;
             /** Retem Inss */
@@ -16844,6 +16950,63 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CompletarDados"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    completar_perguntas_publico_completar_perguntas_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompletarPerguntas"];
             };
         };
         responses: {

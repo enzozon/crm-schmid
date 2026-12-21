@@ -10,14 +10,16 @@ import { EnvioDocumentos } from "@/components/forms/envio-documentos";
 import { partnerLogos } from "@/data/partners";
 import { resolverSeguradoraId } from "@/data/seguradoras-ramos";
 import { ErrorsContext, type Errors } from "@/components/forms/cadastro/comum";
-import { PerguntasNovas, SecaoSocios } from "@/components/forms/cadastro/secao-socios";
+import { PerguntasDaCorretora, PerguntasNovas, SecaoSocios } from "@/components/forms/cadastro/secao-socios";
 import { campoDoFormulario, ITENS_ACEITE, montarAceite, textoCiencia, type Documento } from "@/lib/cadastro";
 import { ErroPublico, publico, type CompletarLido, type SeguradoraPublica } from "@/lib/publico";
 import {
   montarComplemento,
+  montarPerguntas,
   PERGUNTAS_INICIAL,
   socioVazio,
   validarComplemento,
+  validarPerguntas,
   type PerguntasForm,
   type SocioDoc,
   type SocioForm,
@@ -36,8 +38,19 @@ export function sociosDoLink(r: Pick<CompletarLido, "socios" | "socios_susep">):
   return Array.from({ length: r.socios }, (_, i) => ({ ordem: i + 1, nome: `Sócio ${i + 1}`, comSusep: r.socios_susep.includes(i + 1) }));
 }
 
-/** Spec 026, regra 7: pedido de antes dos sócios; o link pede os dados novos uma vez só. */
-function CompletarSocios({ token, aoConcluir }: { token: string; aoConcluir: () => void }) {
+/** Pedido de antes dos sócios (spec 026, regra 7) ou das perguntas da spec 039: o link pede o que
+ * falta uma vez só. `faltamSocios` inclui sócios + INSS/outra corretora; `so` limita as da spec 039. */
+function CompletarDados({
+  token,
+  faltamSocios,
+  so,
+  aoConcluir,
+}: {
+  token: string;
+  faltamSocios: boolean;
+  so: string[];
+  aoConcluir: () => void;
+}) {
   const captcha = useRef<TurnstileHandle>(null);
   const [socios, setSocios] = useState<SocioForm[]>(() => [socioVazio()]);
   const [responsavel, setResponsavel] = useState<number | null>(0);
@@ -50,13 +63,16 @@ function CompletarSocios({ token, aoConcluir }: { token: string; aoConcluir: () 
   async function enviar(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setAviso("");
-    const found = validarComplemento(socios, responsavel, perguntas);
+    const found = faltamSocios
+      ? validarComplemento(socios, responsavel, perguntas, { so })
+      : validarPerguntas(perguntas, so);
     setErrors(found);
     if (Object.keys(found).length) return setAviso("Confira os campos marcados.");
     if (!verificacao) return setAviso("Faça a verificação de segurança antes de enviar.");
     setEnviando(true);
     try {
-      await publico.completarDados({ token, ...montarComplemento(socios, responsavel, perguntas) }, verificacao);
+      if (faltamSocios) await publico.completarDados({ token, ...montarComplemento(socios, responsavel, perguntas, so) }, verificacao);
+      else await publico.completarPerguntas({ token, ...montarPerguntas(perguntas, so) }, verificacao);
       aoConcluir();
     } catch (erro) {
       if (erro instanceof ErroPublico && erro.status === 422 && erro.campo === "ja_preenchido") aoConcluir();
@@ -79,14 +95,22 @@ function CompletarSocios({ token, aoConcluir }: { token: string; aoConcluir: () 
         className="space-y-6 rounded-xs border border-linha bg-superficie/70 p-5 sm:p-8"
       >
         <p className="text-[0.9375rem] leading-7 text-tinta-2">
-          Seu cadastro é de antes destes campos. Informe os sócios e responda às perguntas abaixo para seguirmos com as seguradoras. Isso é feito uma vez só.
+          {faltamSocios
+            ? "Seu cadastro é de antes destes campos. Informe os sócios e responda às perguntas abaixo para seguirmos com as seguradoras. Isso é feito uma vez só."
+            : "Faltam algumas respostas para seguirmos com as seguradoras. Isso é feito uma vez só."}
         </p>
-        <SecaoSocios socios={socios} responsavel={responsavel} aoMudar={(l, r) => { setSocios(l); setResponsavel(r); }} />
-        <PerguntasNovas perguntas={perguntas} aoMudar={setPerguntas} />
+        {faltamSocios ? (
+          <>
+            <SecaoSocios socios={socios} responsavel={responsavel} aoMudar={(l, r) => { setSocios(l); setResponsavel(r); }} />
+            <PerguntasNovas perguntas={perguntas} aoMudar={setPerguntas} so={so} />
+          </>
+        ) : (
+          <PerguntasDaCorretora perguntas={perguntas} aoMudar={setPerguntas} so={so} />
+        )}
         <div className="space-y-4 border-t border-linha pt-6">
           <Turnstile ref={captcha} action="completar" onToken={setVerificacao} />
           <Button type="submit" size="lg" disabled={enviando}>
-            {enviando ? "Enviando…" : "Enviar dados dos sócios"}
+            {enviando ? "Enviando…" : faltamSocios ? "Enviar dados dos sócios" : "Enviar respostas"}
           </Button>
           <div aria-live="assertive">
             {aviso && <p role="alert" className="rounded-xs border border-perigo/60 bg-perigo/10 px-5 py-4 text-tinta">{aviso}</p>}
@@ -97,7 +121,7 @@ function CompletarSocios({ token, aoConcluir }: { token: string; aoConcluir: () 
   );
 }
 
-/** Link "completar" (regra 5): token só do fragmento, enviado no corpo; só adiciona seguradoras. */
+/** Link "completar" (regra 5): token só do fragmento, enviado no corpo; adiciona seguradoras e pede o que falta. */
 export function CompletarForm() {
   const token = useRef<string | null>(null);
   const captcha = useRef<TurnstileHandle>(null);
@@ -113,10 +137,12 @@ export function CompletarForm() {
   const [documentos, setDocumentos] = useState<Documento[]>([]);
   const [socios, setSocios] = useState<SocioDoc[]>([]);
   const [faltamDados, setFaltamDados] = useState(false);
+  const [emAberto, setEmAberto] = useState<string[]>([]);
   function aplicarLido(r: CompletarLido) {
     setDocumentos(r.documentos);
     setSocios(sociosDoLink(r));
     setFaltamDados(r.faltam_dados);
+    setEmAberto(r.perguntas ?? []);
   }
   const [tokenDocumentos, setTokenDocumentos] = useState<string | null>(null);
 
@@ -198,10 +224,13 @@ export function CompletarForm() {
     </p>
   );
   const envio = tokenDocumentos ? <EnvioDocumentos token={tokenDocumentos} documentos={documentos} socios={socios} /> : null;
-  const dadosNovos = faltamDados && tokenDocumentos ? (
-    <CompletarSocios
+  const dadosNovos = (faltamDados || emAberto.length > 0) && tokenDocumentos ? (
+    <CompletarDados
+      key={faltamDados ? "socios" : "perguntas"}
       token={tokenDocumentos}
-      aoConcluir={() => void publico.lerCompletar(tokenDocumentos).then(aplicarLido, () => setFaltamDados(false))}
+      faltamSocios={faltamDados}
+      so={emAberto}
+      aoConcluir={() => void publico.lerCompletar(tokenDocumentos).then(aplicarLido, () => { setFaltamDados(false); setEmAberto([]); })}
     />
   ) : null;
   if (estado === "enviado") return (
@@ -229,7 +258,7 @@ export function CompletarForm() {
       >
         {avisoSemJs}
         <p className="text-[0.9375rem] leading-7 text-tinta-2">
-          Link válido até <strong className="font-semibold tabular-nums text-tinta">{expira}</strong>. Por aqui você só adiciona seguradoras: os dados já enviados não aparecem nem mudam.
+          Link válido até <strong className="font-semibold tabular-nums text-tinta">{expira}</strong>. Por aqui você adiciona seguradoras: os dados já enviados não aparecem nem mudam.
         </p>
 
         <fieldset className="space-y-3">

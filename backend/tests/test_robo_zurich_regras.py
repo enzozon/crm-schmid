@@ -125,7 +125,6 @@ def test_pendencia_certa_termina_antes_da_ia_com_a_lista_completa() -> None:
     pedido = pedido_ficticio()
     for campo in (
         "producao_zurich",
-        "dispensa_judicial",
         "ranking_seguradoras",
         "patrimonio_liquido",
     ):
@@ -134,7 +133,6 @@ def test_pendencia_certa_termina_antes_da_ia_com_a_lista_completa() -> None:
     crm = CRMFicticio(pedido, leitura_ficticia(), {COMPROVANTE: pdf_ficticio()})
     # patrimônio fica fora: o contrato social ainda pode responder
     assert set(crm.preparar()) == {
-        ("campo_ausente", "dispensa_judicial"),
         ("campo_ausente", "producao_zurich"),
         ("campo_ausente", "produto"),
         ("campo_ausente", "ranking"),
@@ -166,16 +164,18 @@ def test_patrimonio_do_pedido_vale_e_contrato_diferente_diverge() -> None:
     assert {"etapa": "documental", "campo": "patrimonio_liquido", "valor": "7000.00"} in crm.previa
 
 
-@pytest.mark.parametrize("resposta", [False, "Não"])
-def test_respostas_novas_do_formulario_sao_lidas_do_pedido(resposta: Any) -> None:
+def test_respostas_novas_do_formulario_sao_lidas_do_pedido() -> None:
     pedido = pedido_ficticio()
-    pedido["pedido"]["dispensa_judicial"] = resposta
     crm = CRMFicticio(pedido, leitura_ficticia())
     assert crm.preparar() == [] and crm.previa is not None
     previa = {c["campo"]: c["valor"] for c in crm.previa}
     assert (previa["producao_zurich"], previa["dispensa_judicial"]) == ("100", "Não")
 
-    pedido["pedido"]["ranking_seguradoras"][0]["percentual"] = 70
+    pedido["pedido"]["ranking_seguradoras"] = []  # respondeu que ainda não tem
+    assert CRMFicticio(pedido, leitura_ficticia()).preparar() == []
+    pedido["pedido"]["ranking_seguradoras"] = [
+        {"seguradora": "Seguradora Fictícia", "percentual": 70}
+    ]
     assert CRMFicticio(pedido, leitura_ficticia()).preparar() == [("ranking_invalido", "ranking")]
 
 

@@ -1284,15 +1284,16 @@ def test_lease_perdida_durante_foto_da_parada(
     assert not pasta_prints(item.id).exists()
 
 
-def test_revisao_manual_guarda_os_prints_por_24h_so_para_o_gestor(
-    disparado: str, owner_engine: Engine, equipe: dict[str, Pessoa]
+@pytest.mark.parametrize("situacao", ["revisao_manual", "bloqueado", "erro"])
+def test_falha_guarda_os_prints_por_24h_so_para_o_gestor(
+    disparado: str, owner_engine: Engine, equipe: dict[str, Pessoa], situacao: str
 ) -> None:
     def para_no_meio(snap: dict[str, Any]) -> list[dict[str, Any]]:
         robo.guardar_print("documento", PNG_MAGICO + b"etapa-1-ficticia")
         robo.guardar_print("falha", PNG_MAGICO + b"falha-ficticia")
-        raise robo.Parada("revisao_manual", "segunda_etapa_incompleta")
+        raise robo.Parada(situacao, "segunda_etapa_incompleta")
 
-    assert robo.processar_um(owner_engine, para_no_meio) == "revisao_manual"
+    assert robo.processar_um(owner_engine, para_no_meio) == situacao
     linha = execucao(owner_engine)
     assert linha["prints"] == ["documento", "falha"] and linha["expira_em"] is None
     assert _ler(equipe["gestor"], disparado)["prints"] == ["documento", "falha"]

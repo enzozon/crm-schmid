@@ -43,9 +43,10 @@ Envio ao portal: bloqueado no banco e ausente na interface Zurich
 | patrimônio líquido | pedido, `patrimonio_liquido` (migração 0063); sem resposta, contrato social (IA), nunca o capital social |
 | domicílio fiscal | inscrição municipal (IA) |
 | solicitante (nome e telefone), produto | configuração do tenant (assessoria) |
-| produção na Zurich, dispensa judicial, ranking de seguradoras | pedido, `producao_zurich`, `dispensa_judicial` e `ranking_seguradoras` (lista de `seguradora` e `percentual`); colunas da migração 0063, fora desta PR |
+| produção anual na Zurich, ranking de seguradoras | pedido, `producao_zurich` e `ranking_seguradoras` (lista de `seguradora` e `percentual`); colunas da migração 0063. Lista vazia é a resposta "ainda não tem ranking" e não gera pendência; só a falta de resposta gera |
+| dispensa judicial | valor fixo `"Não"` (decisão de produto #355: não é perguntada à corretora nem à equipe e não gera pendência) |
 
-Os quatro campos novos foram aprovados para o formulário e nascem em outra branch (migração 0063). O robô já os lê do snapshot. Enquanto não existirem, todo preparo Zurich termina em revisão manual com a lista do que falta, sem chamar a IA. O texto "Simples Nacional" e a equivalência entre `producao_ano` e produção no mercado precisam ser conferidos na homologação do portal.
+Os três campos novos vêm das perguntas do formulário (spec 039, migração 0063) e o robô os lê do snapshot. Enquanto o pedido não tiver essas respostas, o preparo Zurich termina em revisão manual com a lista do que falta, sem chamar a IA. O texto "Simples Nacional" e a equivalência entre `producao_ano` e produção no mercado precisam ser conferidos na homologação do portal.
 
 ## Modelo de dados
 Migração **0062**, após 0061c: inclui Zurich em `seguradora_tem_robo` e nas constraints operacionais de batimentos, avisos e rodadas. Nenhuma tabela de cliente nova, nenhum backfill, nenhuma limpeza de dados.

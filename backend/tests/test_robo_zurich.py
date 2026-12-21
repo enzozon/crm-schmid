@@ -93,10 +93,12 @@ def test_extracao_pede_json_estruturado_e_ignora_blocos_sem_texto() -> None:
 
 def test_pedido_sem_resposta_nao_vira_valor_presumido() -> None:
     vazio: dict[str, Any] = {"producao_ano": None, "simples": None, "multicalculo": []}
-    assert dados_do_formulario(vazio) == {}
+    # dispensa judicial não é pergunta: é sempre "Não" (#355)
+    assert dados_do_formulario(vazio) == {"dispensa_judicial": "Não"}
     # "não optante" não diz o regime; "Não" no multicálculo é resposta
     assert dados_do_formulario({"simples": False, "multicalculo": ["Não"]}) == {
-        "utiliza_multicalculo": "Não"
+        "utiliza_multicalculo": "Não",
+        "dispensa_judicial": "Não",
     }
 
 

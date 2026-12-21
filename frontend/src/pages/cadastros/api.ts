@@ -343,7 +343,8 @@ export async function editarPedido(id: string, dados: EditarPedido): Promise<str
 // Spec 026: sócios (leitura completa auditada) e edição de sócios, perguntas e dados da Receita.
 export type SocioResumo = Schemas['SocioResumo'];
 export type Socio = Schemas['SocioCompleto'];
-export type EditarComplemento = Schemas['EditarComplemento'];
+/** Chave ausente não muda o que está gravado. */
+export type EditarComplemento = Partial<Schemas['EditarComplemento']>;
 
 export async function lerSocios(id: string): Promise<Socio[]> {
   const response = await apiFetch(`/cadastros/pedidos/${encodeURIComponent(id)}/socios`);
