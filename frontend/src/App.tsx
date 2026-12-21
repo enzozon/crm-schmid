@@ -27,6 +27,7 @@ import { PontoPage } from './pages/ponto/PontoPage';
 import { PortalApp } from './pages/portal/PortalApp';
 import { ProducaoComparativoPage } from './pages/producao/ProducaoComparativoPage';
 import { ProducaoCorretorasPage } from './pages/producao/ProducaoCorretorasPage';
+import { ProducaoRegioesPage } from './pages/producao/ProducaoRegioesPage';
 import { ProducaoFichaPage } from './pages/producao/ProducaoFichaPage';
 import { ProducaoHistoricoPage } from './pages/producao/ProducaoHistoricoPage';
 import { ProducaoImportarPage } from './pages/producao/ProducaoImportarPage';
@@ -233,6 +234,10 @@ function AppRoutes() {
     location.pathname === '/producao/corretoras/'
   ) {
     return <ProducaoCorretorasPage />;
+  }
+
+  if (location.pathname === '/producao/regioes' || location.pathname === '/producao/regioes/') {
+    return <ProducaoRegioesPage />;
   }
 
   const producaoFichaMatch = PRODUCAO_FICHA_RE.exec(location.pathname);
