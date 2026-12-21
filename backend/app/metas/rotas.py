@@ -32,6 +32,13 @@ _ERROS_SQL = {
     "23505": (409, "AliasMetas já cadastrado"),
     "42501": (403, "Operação não permitida"),
 }
+_ERROS_NEGOCIO = {
+    ("CR422", "pessoa não pode ter esta vigência"): (
+        422,
+        "Essa pessoa não está como comercial ativa nas metas",
+    ),
+    ("CR409", "vigência sobreposta"): (409, "Já existe vigência nesse período"),
+}
 
 Tipo = Literal["ponto", "acumulado", "produto"]
 ChaveData = Literal["inicio_programa", "inicio_ponto", "referencia_recorrencia"]
@@ -143,7 +150,10 @@ def _erros_metas() -> Iterator[None]:
         try:
             yield
         except DBAPIError as erro:
-            traducao = _ERROS_SQL.get(getattr(erro.orig, "sqlstate", None) or "")
+            sqlstate = getattr(erro.orig, "sqlstate", None) or ""
+            diag = getattr(erro.orig, "diag", None)
+            mensagem = getattr(diag, "message_primary", None) or ""
+            traducao = _ERROS_NEGOCIO.get((sqlstate, mensagem)) or _ERROS_SQL.get(sqlstate)
             if traducao is None:
                 raise
             raise HTTPException(*traducao) from None
@@ -171,7 +181,7 @@ def _ler(db: Session, editor: bool, codigo: str | None) -> Configuracao:
                 " coalesce(m.editor_metas_ponto, false) AS editor_metas_ponto"
                 " FROM usuarios u LEFT JOIN metas_usuarios m"
                 "   ON m.tenant_id = u.tenant_id AND m.usuario_id = u.id"
-                " WHERE NOT u.sistema AND u.papel <> 'corretor' ORDER BY u.nome, u.id"
+                " WHERE u.ativo AND NOT u.sistema AND u.papel <> 'corretor' ORDER BY u.nome, u.id"
             )
         ],
         seguradoras=[
