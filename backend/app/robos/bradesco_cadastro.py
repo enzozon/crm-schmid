@@ -1165,13 +1165,28 @@ OPCAO_JS = """([s, t]) => [...(document.querySelector(s)?.options || [])]
     .some(o => o.text.trim() === t)"""
 
 
+OPCOES_JS = (
+    "(s) => [...(document.querySelector(s)?.options || [])].map(o => o.text.trim()).join('|')"
+)
+
+
 def _clicar_segmento(page: Page, rede: Rede, fixos: dict[str, Any]) -> None:
     """Se a lista de sucursais chega depois do clique, o site não refiltra e a UF some (#373):
     alterna o segmento e clica de novo, até 3 vezes."""
     alvo = page.locator(f'{SEGMENTO}[value="{fixos["sucursal_segmento"]}"]')
     outro = page.locator(f'{SEGMENTO}:not([value="{fixos["sucursal_segmento"]}"])').first
     for tentativa in range(3):
+        antes = page.evaluate(OPCOES_JS, "select#estado")
         alvo.click()
+        if tentativa:
+            # a lista de UF do outro segmento ainda está no select: espera o site trocá-la, senão
+            # a UF é escolhida na lista velha e se perde quando o Angular redesenha (#373)
+            try:
+                _esperar(page, rede, "([s, a]) => (" + OPCOES_JS + ")(s) !== a", 5_000,
+                         "sucursal_nao_encontrada", ["select#estado", antes])  # fmt: skip
+            except base.Parada as erro:
+                if erro.motivo != "sucursal_nao_encontrada":
+                    raise
         try:
             _esperar(page, rede, OPCAO_JS, ESPERA_SUCURSAL_MS // 3, "sucursal_nao_encontrada",
                      ["select#estado", fixos["sucursal_uf"]])  # fmt: skip
