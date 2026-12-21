@@ -13634,6 +13634,17 @@
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{43}$",
             "title": "Token"
+          },
+          "simples": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Simples"
           }
         },
         "additionalProperties": false,
@@ -13840,6 +13851,17 @@
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{43}$",
             "title": "Token"
+          },
+          "simples": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Simples"
           }
         },
         "additionalProperties": false,

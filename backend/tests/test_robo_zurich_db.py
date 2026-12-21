@@ -677,8 +677,10 @@ def test_downgrade_recusa_dados_zurich_sem_apagar_execucao(
     par_zurich: uuid.UUID,
     equipe: dict[str, Pessoa],
     owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     assert interno(equipe["gestor"]).post(f"/cadastros/pares/{par_zurich}/robo").status_code == 201
+    monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")
     resultado = _alembic("downgrade", "0061")
     assert resultado.returncode != 0 and "preserve-os" in resultado.stderr
     with owner_engine.connect() as conn:
