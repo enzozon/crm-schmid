@@ -1158,10 +1158,27 @@ OPCAO_JS = """([s, t]) => [...(document.querySelector(s)?.options || [])]
     .some(o => o.text.trim() === t)"""
 
 
+def _clicar_segmento(page: Page, rede: Rede, fixos: dict[str, Any]) -> None:
+    """Se a lista de sucursais chega depois do clique, o site não refiltra e a UF some (#373):
+    alterna o segmento e clica de novo, até 3 vezes."""
+    alvo = page.locator(f'{SEGMENTO}[value="{fixos["sucursal_segmento"]}"]')
+    outro = page.locator(f'{SEGMENTO}:not([value="{fixos["sucursal_segmento"]}"])').first
+    for tentativa in range(3):
+        alvo.click()
+        try:
+            _esperar(page, rede, OPCAO_JS, ESPERA_SUCURSAL_MS // 3, "sucursal_nao_encontrada",
+                     ["select#estado", fixos["sucursal_uf"]])  # fmt: skip
+            return
+        except base.Parada:
+            if tentativa == 2 or outro.count() == 0:
+                raise
+            outro.click()
+
+
 def escolher_sucursal(page: Page, rede: Rede, fixos: dict[str, Any]) -> Previa:
     """Passo 4: "Não" para agências, UF, cidade e o único item com o nome da sucursal. UF e
     cidade pelo texto da opção: o value da UF é do Angular ([ngValue] -> "1: ES")."""
-    page.locator(f'{SEGMENTO}[value="{fixos["sucursal_segmento"]}"]').click()
+    _clicar_segmento(page, rede, fixos)
     for select, valor in (("select#estado", "sucursal_uf"), ("select#cidade", "sucursal_cidade")):
         # a UF só aparece no select se o segmento tiver sucursal nela
         _esperar(page, rede, OPCAO_JS, ESPERA_SUCURSAL_MS, "sucursal_nao_encontrada",

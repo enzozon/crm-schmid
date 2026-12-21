@@ -1292,6 +1292,14 @@ def test_endereco_travado_divergente_pede_revisao(
 
 
 @pytest.mark.navegador
+def test_segmento_clicado_antes_da_lista_tenta_de_novo(
+    chromium: None, disparado: str, owner_engine: Engine, falsa: Falsa
+) -> None:
+    falsa.cfg["segmento_antes_da_lista"] = True  # #373: 1º clique não gera a lista de UF
+    assert preparar(owner_engine, falsa) == "previa_pronta"
+
+
+@pytest.mark.navegador
 def test_pagina_maliciosa_para_na_trava_de_rede(
     chromium: None, disparado: str, owner_engine: Engine, falsa: Falsa
 ) -> None:
