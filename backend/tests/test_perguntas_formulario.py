@@ -35,6 +35,7 @@ RANKING = [
 ]
 ZURICH: dict[str, Any] = {
     "producao_zurich": 0.0,
+    "linha_negocio_zurich": "Garantia (Surety)",
     "ranking_seguradoras": RANKING,
     "patrimonio_liquido": 1234.56,
 }
@@ -42,6 +43,7 @@ RESPOSTAS = RELACAO | ZURICH
 ABERTAS = [
     "relacao_youse",
     "producao_zurich",
+    "linha_negocio_zurich",
     "ranking_seguradoras",
     "patrimonio_liquido",
 ]
@@ -108,6 +110,7 @@ INVALIDAS: list[tuple[dict[str, Any], str]] = [
     (RELACAO | {"relacao_youse_area": ""}, "relacao_youse_area"),
     ({"producao_zurich": -1}, "producao_zurich"),
     ({"patrimonio_liquido": -0.01}, "patrimonio_liquido"),
+    ({"linha_negocio_zurich": "Seguro Inventado"}, "linha_negocio_zurich"),
     (_ranking(("A", 60), ("B", 39.99)), "ranking_seguradoras"),
     (_ranking(("Ágil  Fictícia", 50), ("agil ficticia ", 50)), "ranking_seguradoras.1.seguradora"),
     (_ranking(("A", 100), ("B", 0)), "ranking_seguradoras.1.percentual"),
@@ -158,7 +161,7 @@ def test_link_responde_so_o_que_esta_em_aberto(
     antes = socios.scalar_one()
 
     parcial = portal.post(PERGUNTAS_URL, json={"token": token} | RELACAO)
-    assert parcial.json() == {"detail": {"campo": "ranking_seguradoras"}}
+    assert parcial.json() == {"detail": {"campo": "linha_negocio_zurich"}}
     assert gravado(owner_engine)["relacao_youse"] is None  # tudo ou nada
 
     # a produção já respondida (500) não é trocada pelo link
@@ -198,6 +201,7 @@ def test_link_de_pedido_sem_socios_nao_troca_resposta_dada(
         "relacao_youse": False,
         # a ainda em aberto o link responde
         "patrimonio_liquido": ZURICH["patrimonio_liquido"],
+        "linha_negocio_zurich": ZURICH["linha_negocio_zurich"],
     }
 
 

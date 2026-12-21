@@ -13462,6 +13462,34 @@
             ],
             "title": "Producao Zurich"
           },
+          "linha_negocio_zurich": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Afinidades",
+                  "Associa\u00e7\u00f5es",
+                  "D&O",
+                  "E&O",
+                  "Engineering Lines",
+                  "Linhas Financeiras",
+                  "Responsabilidade Civil",
+                  "Vida",
+                  "Transporte (Marine)",
+                  "Frota",
+                  "Autom\u00f3vel",
+                  "Outros",
+                  "Previd\u00eancia",
+                  "Patrimonial",
+                  "Garantia (Surety)"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linha Negocio Zurich"
+          },
           "ranking_seguradoras": {
             "anyOf": [
               {
@@ -13663,6 +13691,34 @@
               }
             ],
             "title": "Producao Zurich"
+          },
+          "linha_negocio_zurich": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Afinidades",
+                  "Associa\u00e7\u00f5es",
+                  "D&O",
+                  "E&O",
+                  "Engineering Lines",
+                  "Linhas Financeiras",
+                  "Responsabilidade Civil",
+                  "Vida",
+                  "Transporte (Marine)",
+                  "Frota",
+                  "Autom\u00f3vel",
+                  "Outros",
+                  "Previd\u00eancia",
+                  "Patrimonial",
+                  "Garantia (Surety)"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linha Negocio Zurich"
           },
           "ranking_seguradoras": {
             "anyOf": [
@@ -17163,6 +17219,34 @@
               }
             ],
             "title": "Producao Zurich"
+          },
+          "linha_negocio_zurich": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Afinidades",
+                  "Associa\u00e7\u00f5es",
+                  "D&O",
+                  "E&O",
+                  "Engineering Lines",
+                  "Linhas Financeiras",
+                  "Responsabilidade Civil",
+                  "Vida",
+                  "Transporte (Marine)",
+                  "Frota",
+                  "Autom\u00f3vel",
+                  "Outros",
+                  "Previd\u00eancia",
+                  "Patrimonial",
+                  "Garantia (Surety)"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linha Negocio Zurich"
           },
           "ranking_seguradoras": {
             "anyOf": [
@@ -23504,6 +23588,17 @@
             ],
             "title": "Producao Zurich"
           },
+          "linha_negocio_zurich": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linha Negocio Zurich"
+          },
           "ranking_seguradoras": {
             "anyOf": [
               {
@@ -23711,6 +23806,34 @@
               }
             ],
             "title": "Producao Zurich"
+          },
+          "linha_negocio_zurich": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Afinidades",
+                  "Associa\u00e7\u00f5es",
+                  "D&O",
+                  "E&O",
+                  "Engineering Lines",
+                  "Linhas Financeiras",
+                  "Responsabilidade Civil",
+                  "Vida",
+                  "Transporte (Marine)",
+                  "Frota",
+                  "Autom\u00f3vel",
+                  "Outros",
+                  "Previd\u00eancia",
+                  "Patrimonial",
+                  "Garantia (Surety)"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linha Negocio Zurich"
           },
           "ranking_seguradoras": {
             "anyOf": [

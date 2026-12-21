@@ -125,6 +125,7 @@ def test_pendencia_certa_termina_antes_da_ia_com_a_lista_completa() -> None:
     pedido = pedido_ficticio()
     for campo in (
         "producao_zurich",
+        "linha_negocio_zurich",
         "ranking_seguradoras",
         "patrimonio_liquido",
     ):

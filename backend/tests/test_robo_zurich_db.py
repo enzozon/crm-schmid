@@ -42,7 +42,7 @@ FORMULARIO: dict[str, Any] = {
     "bancario": {**CONTA, "agencia_digito": "1"},
 }
 # O que o pedido ainda não pergunta: sempre vira pendência.
-SEM_FONTE = {"producao_zurich", "ranking"}
+SEM_FONTE = {"producao_zurich", "ranking", "produto"}
 
 
 def _criar_par(
@@ -77,7 +77,6 @@ def _configurar(owner_engine: Engine, tenant: uuid.UUID, zurich_fixos: dict[str,
 ASSESSORIA = {
     "solicitante_nome": "Assessoria Fictícia",
     "solicitante_telefone": "2733330000",
-    "produto": "Produto Fictício",
 }
 
 
@@ -105,7 +104,7 @@ class Documentos:
         def espiar(*args: Any) -> tuple[Cadastro, list[Documento]]:
             cadastro, docs = preparar(*args)
             if completar:  # como se o pedido já perguntasse os campos de SEM_FONTE
-                cadastro.dados.update(completar)
+                cadastro.dados.update({"produto": "Automóvel", **completar})
                 cadastro.ranking = [{"seguradora": "Seguradora Fictícia", "percentual": "100"}]
             self.cadastros.append(cadastro)
             return cadastro, docs

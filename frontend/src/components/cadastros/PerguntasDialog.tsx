@@ -12,6 +12,25 @@ type Linha = { seguradora: string; percentual: string };
 const paraSelect = (v: boolean | null | undefined): SimNao =>
   v === null || v === undefined ? '' : v ? 'sim' : 'nao';
 
+// as 15 opções do portal da Zurich (#368)
+const LINHAS_NEGOCIO = [
+  'Afinidades',
+  'Associações',
+  'D&O',
+  'E&O',
+  'Engineering Lines',
+  'Linhas Financeiras',
+  'Responsabilidade Civil',
+  'Vida',
+  'Transporte (Marine)',
+  'Frota',
+  'Automóvel',
+  'Outros',
+  'Previdência',
+  'Patrimonial',
+  'Garantia (Surety)',
+] as const;
+
 const VALOR = 'Informe um valor em reais, zero ou maior, como 50.000,00.';
 const MENSAGEM: Record<string, string> = {
   relacao_youse: 'Escolha sim ou não.',
@@ -19,6 +38,7 @@ const MENSAGEM: Record<string, string> = {
   relacao_youse_nome: 'Informe o nome do funcionário, com até 200 caracteres.',
   relacao_youse_area: 'Informe a área do funcionário, com até 200 caracteres.',
   producao_zurich: VALOR,
+  linha_negocio_zurich: 'Escolha uma das opções da lista.',
   ranking_seguradoras: 'A soma dos percentuais precisa ser exatamente 100%.',
   patrimonio_liquido: VALOR,
 };
@@ -51,6 +71,7 @@ export function PerguntasDialog({
     patrimonio_liquido: pedido.patrimonio_liquido ?? '',
   });
   const [relacao, setRelacao] = useState(paraSelect(pedido.relacao_youse));
+  const [linha, setLinha] = useState<string>(pedido.linha_negocio_zurich ?? '');
   const ranking = pedido.ranking_seguradoras;
   const [temRanking, setTemRanking] = useState(paraSelect(ranking && ranking.length > 0));
   const [linhas, setLinhas] = useState<Linha[]>(
@@ -98,6 +119,7 @@ export function PerguntasDialog({
       if (Number.isNaN(valor)) invalidos.push(c);
       else if (valor !== null) dados[c] = valor;
     }
+    if (linha) dados.linha_negocio_zurich = linha as (typeof LINHAS_NEGOCIO)[number];
     if (temRanking === 'nao') dados.ranking_seguradoras = [];
     if (temRanking === 'sim') {
       dados.ranking_seguradoras = linhas.map((l, i) => {
@@ -224,6 +246,14 @@ export function PerguntasDialog({
         <div className="form-grid-3">
           {texto('producao_zurich', 'Produção anual na Zurich (R$)', 'Ainda não produz: informe 0.')}
           {texto('patrimonio_liquido', 'Patrimônio líquido (R$)', 'Não é o capital social.')}
+          {campo('linha_negocio_zurich', 'Principal linha de negócio na Zurich', (props) => (
+            <select {...props} value={linha} onChange={(e) => setLinha(e.target.value)}>
+              {pedido.linha_negocio_zurich ? null : <option value="">Não respondida</option>}
+              {LINHAS_NEGOCIO.map((l) => (
+                <option key={l} value={l}>{l}</option>
+              ))}
+            </select>
+          ))}
         </div>
         <div className="form-grid-3">
           {escolha('ranking_seguradoras', 'Tem ranking de seguradoras?', temRanking, setTemRanking, {

@@ -97,6 +97,24 @@ class SocioEntrada(Fechado):
 
 # --- spec 039: perguntas para todas as corretoras ---
 Reais = Annotated[float, Field(ge=0, lt=1e13, allow_inf_nan=False)]
+# as 15 opções do portal da Zurich (#368); o banco confere de novo
+LinhaNegocioZurich = Literal[
+    "Afinidades",
+    "Associações",
+    "D&O",
+    "E&O",
+    "Engineering Lines",
+    "Linhas Financeiras",
+    "Responsabilidade Civil",
+    "Vida",
+    "Transporte (Marine)",
+    "Frota",
+    "Automóvel",
+    "Outros",
+    "Previdência",
+    "Patrimonial",
+    "Garantia (Surety)",
+]
 
 
 class ItemRanking(Fechado):
@@ -114,6 +132,7 @@ class Perguntas(Fechado):
     relacao_youse_nome: Texto | None = None
     relacao_youse_area: Texto | None = None
     producao_zurich: Reais | None = None
+    linha_negocio_zurich: LinhaNegocioZurich | None = None
     # [] = a corretora declarou que ainda não tem ranking
     ranking_seguradoras: Annotated[list[ItemRanking], Field(max_length=10)] | None = None
     patrimonio_liquido: Reais | None = None

@@ -13,7 +13,8 @@ Os robôs da Youse (spec 038) e da Zurich (spec 036) precisam de respostas que o
    - relacionamento com funcionário da Youse ou da CNP; com "sim", tipo, nome e área do funcionário;
    - produção anual na Zurich, em reais (0 = ainda não produz) — rótulo "Quanto a corretora produz por ano na Zurich (R$)" no portal e "Produção anual na Zurich" no CRM; a coluna segue `producao_zurich`;
    - ranking de seguradoras: de 1 a 10 linhas com seguradora e percentual, sem repetir (caixa, acento e espaço não diferenciam), somando 100%; ou a declaração de que ainda não tem produção para informar;
-   - patrimônio líquido, em reais, zero ou maior (a validação da Zurich recusa valor negativo).
+   - patrimônio líquido, em reais, zero ou maior (a validação da Zurich recusa valor negativo);
+   - principal linha de negócio na Zurich (#368): lista fixa das 15 opções do portal da Zurich, coluna `linha_negocio_zurich` (migração 0064). Vira o `produto` do robô da Zurich; sem resposta, `campo_ausente` produto.
    - *(Decisão do produto: dispensa judicial é sempre "Não", não é perguntada no portal nem no CRM e não tem coluna no banco; o robô da Zurich preenche `"Não"` fixo.)*
 2. Na API são opcionais, porque portal e API sobem separados. Sem resposta é "não respondida", nunca "não". "Ainda não tem ranking" é uma resposta e é gravada como lista vazia.
 3. Nos pedidos abertos, a equipe responde na página do pedido, em parte ou tudo, sem abrir os dados dos sócios.

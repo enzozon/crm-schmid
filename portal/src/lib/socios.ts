@@ -22,7 +22,25 @@ export type SocioForm = { tipo: TipoSocio | "" } & Record<CampoSocio, string>;
 
 /** Perguntas da spec 039, nos nomes da API (os mesmos que o link "completar" devolve em aberto). */
 export const PERGUNTAS_039 = [
-  "relacao_youse", "producao_zurich", "ranking_seguradoras", "patrimonio_liquido",
+  "relacao_youse", "producao_zurich", "linha_negocio_zurich", "ranking_seguradoras", "patrimonio_liquido",
+] as const;
+/** As 15 opções do portal da Zurich (#368), iguais às da API. */
+export const LINHAS_NEGOCIO_ZURICH = [
+  "Afinidades",
+  "Associações",
+  "D&O",
+  "E&O",
+  "Engineering Lines",
+  "Linhas Financeiras",
+  "Responsabilidade Civil",
+  "Vida",
+  "Transporte (Marine)",
+  "Frota",
+  "Automóvel",
+  "Outros",
+  "Previdência",
+  "Patrimonial",
+  "Garantia (Surety)",
 ] as const;
 export type Pergunta039 = (typeof PERGUNTAS_039)[number];
 export const MAX_RANKING = 10;
@@ -40,6 +58,7 @@ export type PerguntasForm = {
   relacao_youse_nome: string;
   relacao_youse_area: string;
   producao_zurich: string;
+  linha_negocio_zurich: string;
   ranking_seguradoras: ItemRanking[];
   sem_ranking: boolean;
   patrimonio_liquido: string;
@@ -55,7 +74,7 @@ export const PERGUNTAS_INICIAL: PerguntasForm = {
   retem_inss: "", retem_inss_seguradora: "", retem_inss_cnpj: "",
   outra_corretora: "", outras_corretoras_cnpj: ["", "", ""],
   relacao_youse: "", relacao_youse_tipo: "", relacao_youse_nome: "", relacao_youse_area: "",
-  producao_zurich: "",
+  producao_zurich: "", linha_negocio_zurich: "",
   ranking_seguradoras: [{ seguradora: "", percentual: "" }], sem_ranking: false,
   patrimonio_liquido: "",
 };
@@ -161,6 +180,7 @@ export function validarPerguntas(
     const valor = numero(p[c]);
     if (so.includes(c) && (valor === null || valor < 0)) erros[c] = "Informe um valor em reais, zero ou maior.";
   }
+  if (so.includes("linha_negocio_zurich") && !p.linha_negocio_zurich) erros.linha_negocio_zurich = "Escolha uma opção.";
   if (so.includes("ranking_seguradoras") && !p.sem_ranking) {
     const nomes = p.ranking_seguradoras.map(r => nomeRanking(r.seguradora));
     p.ranking_seguradoras.forEach((r, i) => {
@@ -187,6 +207,7 @@ export function montarPerguntas(p: PerguntasForm, so: readonly string[] = PERGUN
   const respostas = {
     relacao_youse: p.relacao_youse ? relacao : null,
     producao_zurich: numero(p.producao_zurich),
+    linha_negocio_zurich: p.linha_negocio_zurich || null,
     // [] = "ainda não tenho ranking": é uma resposta
     ranking_seguradoras: p.sem_ranking ? [] : p.ranking_seguradoras.some(r => r.seguradora.trim())
       ? p.ranking_seguradoras.map(r => ({ seguradora: r.seguradora.trim(), percentual: numero(r.percentual) }))

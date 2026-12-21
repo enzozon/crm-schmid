@@ -19,7 +19,7 @@ TIPOS: dict[str, TipoDocumento] = {
 }
 # A configuração vale para todas as corretoras do tenant: dela só sai o que é da assessoria.
 # Qualquer outra chave é ignorada; dado da corretora vem do pedido ou vira pendência.
-DADOS_ASSESSORIA = ("solicitante_nome", "solicitante_telefone", "produto")
+DADOS_ASSESSORIA = ("solicitante_nome", "solicitante_telefone")
 
 
 def dados_do_formulario(pedido: dict[str, Any]) -> dict[str, str]:
@@ -67,6 +67,9 @@ def preparar(
     bancario = snapshot.get("bancario") or {}
     dados.update({k: str(v) for k, v in bancario.items() if v is not None})
     dados.update(dados_do_formulario(pedido))
+    # #368: o produto é a linha de negócio que a corretora escolheu no formulário
+    if pedido.get("linha_negocio_zurich"):
+        dados["produto"] = str(pedido["linha_negocio_zurich"])
     dados["celular"] = pedido.get("whatsapp") or pedido.get("celular") or ""
     socios = snapshot.get("socios", [])
     # O CRM marca o responsável por booleano; ele também pode ser sócio com SUSEP.

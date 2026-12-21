@@ -1,0 +1,157 @@
+"""#368: "principal linha de negócio na Zurich" no pedido de cadastro.
+
+- pedidos_cadastro.linha_negocio_zurich: uma das 15 opções do portal da Zurich; nulo = sem resposta.
+- Mesmo caminho de producao_zurich (0063): gravação, snapshot só da Zurich, link "completar" e
+  lista de perguntas em aberto. O robô da Zurich passa a usar a resposta como produto.
+
+As funções são alteradas por troca exata de trechos sobre a definição vigente: se a base mudou, a
+migração falha em vez de desfazer o trabalho de outra.
+"""
+
+import os
+
+from sqlalchemy import Connection, text
+
+from alembic import op
+
+revision = "0064"
+down_revision = "0063"
+branch_labels = None
+depends_on = None
+
+LINHAS = (
+    "Afinidades",
+    "Associações",
+    "D&O",
+    "E&O",
+    "Engineering Lines",
+    "Linhas Financeiras",
+    "Responsabilidade Civil",
+    "Vida",
+    "Transporte (Marine)",
+    "Frota",
+    "Automóvel",
+    "Outros",
+    "Previdência",
+    "Patrimonial",
+    "Garantia (Surety)",
+)
+
+_VALIDAR = (
+    """        v_campo := 'linha_negocio_zurich';
+        IF coalesce(jsonb_typeof(p_dados -> v_campo), 'null') <> 'null' THEN
+            IF jsonb_typeof(p_dados -> v_campo) <> 'string'
+               OR NOT (p_dados ->> v_campo) = ANY (ARRAY["""
+    + ", ".join(f"'{linha}'" for linha in LINHAS)
+    + """]) THEN
+                RAISE EXCEPTION 'valor';
+            END IF;
+            v_patch := v_patch || jsonb_build_object(v_campo, p_dados ->> v_campo);
+        END IF;
+"""
+)
+_ANCORA_RANKING = (
+    "        v_campo := 'ranking_seguradoras';\n"
+    "        IF coalesce(jsonb_typeof(p_dados -> v_campo), 'null') <> 'null' THEN\n"
+)
+
+# (função, [(antes, depois)])
+TROCAS: list[tuple[str, list[tuple[str, str]]]] = [
+    (
+        "cadastro_gravar_complemento(uuid,uuid,jsonb,text)",
+        [
+            (
+                "'producao_zurich', 'ranking_seguradoras',",
+                "'producao_zurich', 'linha_negocio_zurich',\n        'ranking_seguradoras',",
+            ),
+            (_ANCORA_RANKING, _VALIDAR + _ANCORA_RANKING),
+            (
+                "                   producao_zurich = v_novo.producao_zurich,\n",
+                "                   producao_zurich = v_novo.producao_zurich,\n"
+                "                   linha_negocio_zurich = v_novo.linha_negocio_zurich,\n",
+            ),
+        ],
+    ),
+    (
+        "robo_snapshot(uuid,uuid)",
+        [
+            (
+                "'producao_zurich', 'ranking_seguradoras', 'patrimonio_liquido'] END,",
+                "'producao_zurich', 'linha_negocio_zurich', 'ranking_seguradoras',\n"
+                "                       'patrimonio_liquido'] END,",
+            )
+        ],
+    ),
+    (
+        "publico_completar_dados(bytea,jsonb)",
+        [
+            (
+                "               || CASE WHEN c.ranking_seguradoras IS NOT NULL "
+                "THEN ARRAY['ranking_seguradoras']\n",
+                "               || CASE WHEN c.linha_negocio_zurich IS NOT NULL\n"
+                "                    THEN ARRAY['linha_negocio_zurich'] ELSE '{}'::text[] END\n"
+                "               || CASE WHEN c.ranking_seguradoras IS NOT NULL "
+                "THEN ARRAY['ranking_seguradoras']\n",
+            )
+        ],
+    ),
+    (
+        "publico_completar_perguntas_faltando(bytea)",
+        [
+            (
+                "                    CASE WHEN c.ranking_seguradoras IS NULL "
+                "THEN 'ranking_seguradoras' END,",
+                "                    CASE WHEN c.linha_negocio_zurich IS NULL "
+                "THEN 'linha_negocio_zurich' END,\n"
+                "                    CASE WHEN c.ranking_seguradoras IS NULL "
+                "THEN 'ranking_seguradoras' END,",
+            )
+        ],
+    ),
+]
+
+DDL = f"""
+ALTER TABLE pedidos_cadastro ADD COLUMN linha_negocio_zurich text
+    CONSTRAINT pedidos_cadastro_linha_negocio_zurich
+    CHECK (linha_negocio_zurich IN ({", ".join("'" + linha + "'" for linha in LINHAS)}));
+GRANT SELECT (linha_negocio_zurich) ON pedidos_cadastro TO crm_app;
+"""
+
+
+def _aplicar(conn: Connection, *, descer: bool) -> None:
+    for funcao, trocas in TROCAS:
+        corpo = str(
+            conn.execute(
+                text("SELECT pg_get_functiondef(to_regprocedure('public.' || :f))"), {"f": funcao}
+            ).scalar_one()
+        )
+        for antes, depois in reversed(trocas) if descer else trocas:
+            de, para = (depois, antes) if descer else (antes, depois)
+            if corpo.count(de) != 1:
+                raise RuntimeError(f"{funcao} mudou; revisar a migração 0064")
+            corpo = corpo.replace(de, para)
+        op.execute(corpo)
+
+
+def upgrade() -> None:
+    op.execute(DDL)
+    _aplicar(op.get_bind(), descer=False)
+
+
+def downgrade() -> None:
+    conn = op.get_bind()
+    if (
+        conn.execute(
+            text(
+                "SELECT EXISTS (SELECT 1 FROM pedidos_cadastro"
+                " WHERE linha_negocio_zurich IS NOT NULL)"
+            )
+        ).scalar_one()
+        and os.environ.get("CRM_PERMITIR_DOWNGRADE_COM_DADOS") != "1"
+    ):
+        raise RuntimeError(
+            "há linhas de negócio respondidas; "
+            "defina CRM_PERMITIR_DOWNGRADE_COM_DADOS=1 para descer"
+        )
+    _aplicar(conn, descer=True)
+    op.execute("ALTER TABLE pedidos_cadastro DROP COLUMN linha_negocio_zurich")
