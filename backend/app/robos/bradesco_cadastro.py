@@ -60,6 +60,7 @@ from app.publico.documentos import EXTENSAO_DO_MIME, caminho_da_chave
 from app.robos import excelsior as base
 from app.robos import finalizar as fin
 from app.robos import historico
+from app.robos.campos import CampoComErro, diagnostico_campos
 from app.robos.catalogo import CATALOGO
 from app.robos.diagnostico import Falha
 from app.robos.mapfre import _gravar_privado, imagem_para_pdf, limpar_anexos, pasta_anexos
@@ -69,7 +70,6 @@ from app.robos.previa import (
     UrlRecusada,
     _do_dominio,
     limpar_prints,
-    pasta_prints,
     pode_requisitar,
     previa_sha256,
     rastreador,
@@ -289,9 +289,15 @@ Previa = list[dict[str, Any]]
 class Motivo(base.Parada):
     """Parada com os NOMES dos campos envolvidos (nunca valores), para o diagnóstico."""
 
-    def __init__(self, motivo: str, campos: list[str], situacao: str = "revisao_manual") -> None:
-        super().__init__(situacao, motivo)
-        self.campos = campos
+    def __init__(
+        self,
+        motivo: str,
+        campos: list[str],
+        situacao: str = "revisao_manual",
+        *,
+        regra: str | None = None,
+    ) -> None:
+        super().__init__(situacao, motivo, campos, regra=regra)
 
 
 class Indeterminado(fin.Indeterminado):
@@ -380,8 +386,10 @@ def _mascara(valor: Any, padrao: str, campo: str) -> str:
 
 def _limite(valor: Any, maximo: int, campo: str, padrao: str | None = None) -> str:
     texto = " ".join(str(valor or "").split())
-    if len(texto) > maximo or (padrao and texto and not re.fullmatch(padrao, texto)):
-        raise Motivo("formato_invalido", [campo])
+    if len(texto) > maximo:
+        raise Motivo("formato_invalido", [campo], regra=f"Use até {maximo} caracteres.")
+    if padrao and texto and not re.fullmatch(padrao, texto):
+        raise Motivo("formato_invalido", [campo], regra="Use apenas letras, números e espaços.")
     return texto
 
 
@@ -397,9 +405,9 @@ def _data(valor: Any, campo: str, passado: bool = True) -> str:
     try:
         dia = date.fromisoformat(str(valor)[:10])
     except ValueError:
-        raise Motivo("formato_invalido", [campo]) from None
+        raise Motivo("formato_invalido", [campo], regra="Informe uma data válida.") from None
     if passado and dia > date.today():
-        raise Motivo("formato_invalido", [campo])
+        raise Motivo("formato_invalido", [campo], regra="A data não pode estar no futuro.")
     return dia.isoformat()  # input[type=date]: yyyy-mm-dd
 
 
@@ -775,13 +783,12 @@ def ler_anexos(
             planos.append((ANEXOS_SOCIO[2], n, por.get(("socio_susep", sid))))
     anexos = []
     for tipo, posicao, arquivos in planos:
+        campo = f"socio_{posicao}.{tipo.crm.removeprefix('socio_')}" if posicao else tipo.crm
         if not arquivos:
-            raise Motivo(
-                "documento_ausente", [tipo.crm + (f" (sócio {posicao})" if posicao else "")]
-            )
+            raise Motivo("documento_ausente", [campo])
         mime, dados = _um_arquivo(arquivos, converter)
         if len(dados) > tipo.limite:
-            raise Motivo("anexo_grande", [tipo.crm + (f" (sócio {posicao})" if posicao else "")])
+            raise Motivo("anexo_grande", [campo])
         extensao = EXTENSAO_DO_MIME.get(mime, ".bin").lstrip(".")
         nome = f"{tipo.crm}{f'_socio_{posicao}' if posicao else ''}.{extensao}"
         anexos.append(Anexo(tipo, posicao, nome, mime, dados))
@@ -1154,14 +1161,52 @@ def clicar_avancar(page: Page, rede: Rede) -> None:
     avancar(page, rede, "#/lista-sucursal", botao)
 
 
-OPCAO_JS = """([s, t]) => [...(document.querySelector(s)?.options || [])]
-    .some(o => o.text.trim() === t)"""
+# o select pode trazer a lista velha ainda desabilitado enquanto recarrega (#373)
+OPCAO_JS = """([s, t]) => !document.querySelector(s)?.disabled
+    && [...(document.querySelector(s)?.options || [])].some(o => o.text.trim() === t)"""
+
+
+OPCOES_JS = (
+    "(s) => [...(document.querySelector(s)?.options || [])].map(o => o.text.trim()).join('|')"
+)
+
+
+def _clicar_segmento(page: Page, rede: Rede, fixos: dict[str, Any]) -> None:
+    """Se a lista de sucursais chega depois do clique, o site não refiltra e a UF some (#373):
+    alterna o segmento e clica de novo, até 3 vezes."""
+    alvo = page.locator(f'{SEGMENTO}[value="{fixos["sucursal_segmento"]}"]')
+    outro = page.locator(f'{SEGMENTO}:not([value="{fixos["sucursal_segmento"]}"])').first
+    for tentativa in range(3):
+        antes = page.evaluate(OPCOES_JS, "select#estado")
+        alvo.click()
+        if tentativa:
+            # a lista de UF do outro segmento ainda está no select: espera o site trocá-la, senão
+            # a UF é escolhida na lista velha e se perde quando o Angular redesenha (#373)
+            try:
+                _esperar(page, rede, "([s, a]) => (" + OPCOES_JS + ")(s) !== a", 5_000,
+                         "sucursal_nao_encontrada", ["select#estado", antes])  # fmt: skip
+            except base.Parada as erro:
+                if erro.motivo != "sucursal_nao_encontrada":
+                    raise
+        try:
+            _esperar(page, rede, OPCAO_JS, ESPERA_SUCURSAL_MS // 3, "sucursal_nao_encontrada",
+                     ["select#estado", fixos["sucursal_uf"]])  # fmt: skip
+        except base.Parada as erro:
+            # trava de rede, 429 etc. param na hora: só a UF ausente tenta de novo
+            if erro.motivo != "sucursal_nao_encontrada" or tentativa == 2 or outro.count() == 0:
+                raise
+            outro.click()
+            continue
+        # a UF tem de ser a do segmento alvo, não a lista que sobrou do outro
+        if not alvo.locator("input").is_checked():
+            raise base.Parada("revisao_manual", "sucursal_nao_encontrada")
+        return
 
 
 def escolher_sucursal(page: Page, rede: Rede, fixos: dict[str, Any]) -> Previa:
     """Passo 4: "Não" para agências, UF, cidade e o único item com o nome da sucursal. UF e
     cidade pelo texto da opção: o value da UF é do Angular ([ngValue] -> "1: ES")."""
-    page.locator(f'{SEGMENTO}[value="{fixos["sucursal_segmento"]}"]').click()
+    _clicar_segmento(page, rede, fixos)
     for select, valor in (("select#estado", "sucursal_uf"), ("select#cidade", "sucursal_cidade")):
         # a UF só aparece no select se o segmento tiver sucursal nela
         _esperar(page, rede, OPCAO_JS, ESPERA_SUCURSAL_MS, "sucursal_nao_encontrada",
@@ -1188,7 +1233,7 @@ def escolher_sucursal(page: Page, rede: Rede, fixos: dict[str, Any]) -> Previa:
         {"etapa": "sucursal", "campo": "sucursal", "valor": " ".join(item.inner_text().split())},
     ]
     item.scroll_into_view_if_needed()
-    base.guardar_print("sucursal", page.screenshot())
+    base.fotografar_previa(page, "sucursal")
     avancar(page, rede, "#/pessoa-juridica", item.locator(CONTINUAR_SUCURSAL))
     visivel = "() => (document.querySelector('#nome')?.getClientRects().length || 0) > 0"
     _esperar(page, rede, visivel, ESPERA_PAGINA_MS, "seletor")
@@ -1235,6 +1280,44 @@ def preencher_cep(
         raise base.Parada("revisao_manual", "cep_divergente")
 
 
+# Abreviações que os Correios e o pedido usam no tipo de logradouro e no bairro.
+PREFIXOS_ENDERECO = {
+    "r": "rua",
+    "av": "avenida",
+    "tv": "travessa",
+    "trav": "travessa",
+    "rod": "rodovia",
+    "al": "alameda",
+    "pc": "praca",
+    "pca": "praca",
+    "est": "estrada",
+    "lgo": "largo",
+    "jd": "jardim",
+    "jard": "jardim",
+    "vl": "vila",
+    "pq": "parque",
+    "res": "residencial",
+}
+
+
+def _endereco(texto: Any) -> str:
+    """Compara logradouro/bairro: sem acento, caixa e pontos; expande a abreviação inicial."""
+    palavras = _chave(str(texto or "").replace(".", " ")).split()
+    if palavras:
+        palavras[0] = PREFIXOS_ENDERECO.get(palavras[0], palavras[0])
+    return " ".join(palavras)
+
+
+def _preencher_campo_endereco(page: Page, seletor: str, esperado: str) -> None:
+    caixa = page.locator(seletor)
+    if caixa.is_editable():
+        _digitar(page, seletor, esperado)
+        return
+
+    if _endereco(caixa.input_value()) != _endereco(esperado):
+        raise base.Parada("revisao_manual", "endereco_divergente")
+
+
 def _conferir_dinheiro(page: Page, seletor: str, centavos_esperados: str, campo: str) -> None:
     if _digitos(page.input_value(seletor)).lstrip("0") != centavos_esperados.lstrip("0"):
         raise Motivo("formato_invalido", [campo])
@@ -1262,11 +1345,11 @@ def preencher_empresa(page: Page, rede: Rede, v: Valores) -> None:
     _digitar(page, "#email", v["email"])
     sel = {"cep": "#cep", "rua": "#rua", "cidade": "#cidade", "uf": "select#estado"}
     preencher_cep(page, rede, v["cep"], sel, v["cidade"], v["uf"])
-    _digitar(page, "#rua", v["logradouro"])
+    _preencher_campo_endereco(page, "#rua", v["logradouro"])
     _digitar(page, "#numeroCasa", v["numero"])
     if v["complemento"]:
         _digitar(page, "#numeroCasa2", v["complemento"])
-    _digitar(page, "#bairro", v["bairro"])
+    _preencher_campo_endereco(page, "#bairro", v["bairro"])
     if not _ler(page, "mat-checkbox[formcontrolname=mesmoEndereco]", "marcado"):
         _marcar(page, "mat-checkbox[formcontrolname=mesmoEndereco]")
 
@@ -1335,6 +1418,22 @@ SOCIO_PRONTO_JS = """([tipo, antes]) => {
 }"""
 
 
+def _e_receita(resposta: Any) -> bool:
+    return resposta.request.method == "POST" and "consulta-rbrf" in urlparse(resposta.url).path
+
+
+def _receita_nao_localizou(resposta: Any) -> bool:
+    """A Receita responde 200:
+    {"codigo": "RBRF…", "mensagem": "CPF/CNPJ NAO LOCALIZADO NA SRF"}
+    quando não acha o documento."""
+    try:
+        corpo = resposta.json()
+    except (PlaywrightError, ValueError):
+        return False
+    mensagem = _chave(str(corpo.get("mensagem") or "")) if isinstance(corpo, dict) else ""
+    return "nao localizado" in mensagem
+
+
 def preencher_socio(page: Page, rede: Rede, s: dict[str, Any], n: int) -> Previa:
     """Passo 8 (um sócio): abre o painel, preenche e devolve o que a página mostra."""
     page.locator(ABRIR_PAINEL).filter(has_text="Inclua um Sócio").click()
@@ -1342,7 +1441,14 @@ def preencher_socio(page: Page, rede: Rede, s: dict[str, Any], n: int) -> Previa
     _radio(page, f"{PAINEL} mat-radio-group#tipoPessoa", "f")
     _radio(page, f"{PAINEL} mat-radio-group#tipoSocio", s["tipo"])
     antes = _contagem(page, {"susep inválida": "susep_invalida"})[0]
-    _digitar(page, "#cpfCnpjS", s["cpf"], tab=True)
+    try:
+        with page.expect_response(_e_receita, timeout=ESPERA_SOCIO_MS) as receita:
+            _digitar(page, "#cpfCnpjS", s["cpf"], tab=True)
+        if _receita_nao_localizou(receita.value):
+            # o site não mostra nada e deixa o sócio travado: pararia em timeout (#382)
+            raise Motivo("socio_cpf_nao_localizado", [f"socio_{n}.cpf"])
+    except PlaywrightTimeout:
+        pass  # sem consulta à Receita: o desfecho vem da página, abaixo
     desfecho = _esperar(page, rede, SOCIO_PRONTO_JS, ESPERA_SOCIO_MS, arg=[s["tipo"], antes])
     if desfecho != "ok":
         raise base.Parada("revisao_manual", desfecho)
@@ -1364,11 +1470,11 @@ def preencher_socio(page: Page, rede: Rede, s: dict[str, Any], n: int) -> Previa
     _digitar(page, "#emailS", s["email"])
     sel = {"cep": "#cepS", "rua": "#ruaS", "cidade": "#cidadeS", "uf": "select#estadoS"}
     preencher_cep(page, rede, s["cep"], sel, s["cidade"], s["uf"])
-    _digitar(page, "#ruaS", s["logradouro"])
+    _preencher_campo_endereco(page, "#ruaS", s["logradouro"])
     _digitar(page, "#numeroS", s["numero"])
     if s["complemento"]:
         _digitar(page, "#numero2S", s["complemento"])
-    _digitar(page, "#bairroS", s["bairro"])
+    _preencher_campo_endereco(page, "#bairroS", s["bairro"])
     return ler_socio(page, n)
 
 
@@ -1387,19 +1493,19 @@ def preencher_formulario(
     renovar()
     if fotografar:
         page.locator("#nome").scroll_into_view_if_needed()
-        base.guardar_print("empresa", page.screenshot())
+        base.fotografar_previa(page, "empresa")
     preencher_banco_atuacao(page, rede, v)
     renovar()
     if fotografar:
         page.locator("select#banco").scroll_into_view_if_needed()
-        base.guardar_print("banco_atuacao", page.screenshot())
+        base.fotografar_previa(page, "banco_atuacao")
     lidos: Previa = []
     for n, s in enumerate(v["socios"] if socios else [], start=1):
         renovar()
         lidos += preencher_socio(page, rede, s, n)
         if fotografar:
             page.locator(PAINEL).scroll_into_view_if_needed()
-            base.guardar_print(f"socio_{n}", page.screenshot())
+            base.fotografar_previa(page, f"socio_{n}")
         _botao_painel(page, rede, "Cancelar")  # local: a inclusão só acontece no finalizar
     _marcar(page, "#declaracao1")
     botao = page.locator(BOTAO_FORM)
@@ -1407,7 +1513,7 @@ def preencher_formulario(
     if botao.inner_text().strip() != "Validar":
         raise base.Parada("revisao_manual", "botao_inesperado")
     if fotografar:
-        base.guardar_print("final", page.screenshot())
+        base.fotografar_previa(page, "final")
     empresa = ler_empresa(page)
     return empresa[:-1] + lidos + empresa[-1:]
 
@@ -1420,7 +1526,7 @@ def ir_ao_formulario(page: Page, rede: Rede, url: str, v: Valores) -> Previa:
         {"etapa": "documento", "campo": "tipo_pessoa", "valor": "Jurídica"},
         {"etapa": "documento", "campo": "cnpj", "valor": page.input_value(CNPJ)},
     ]
-    base.guardar_print("documento", page.screenshot())
+    base.fotografar_previa(page, "documento")
     clicar_avancar(page, rede)
     return previa + escolher_sucursal(page, rede, v["fixos"])
 
@@ -1516,11 +1622,6 @@ def dados_sha256_atual(engine: Engine, execucao: base.Execucao) -> bytes:
         )
 
 
-def _detalhe(parada: base.Parada) -> str:
-    campos = getattr(parada, "campos", None)
-    return f" Campos: {', '.join(campos)}." if campos else ""
-
-
 def preparar_um(
     engine: Engine,
     preencher: Preencher,
@@ -1535,7 +1636,7 @@ def preparar_um(
     inicio = datetime.now(UTC)
     snap, dados_sha256, status = base.snapshot(engine, execucao)
     previa: Previa | None = None
-    detalhe = ""
+    campos_erro: list[CampoComErro] = []
     falhas: list[Falha] = []
     prints: list[str] = []
     tempos: list[dict[str, Any]] = []
@@ -1556,7 +1657,8 @@ def preparar_um(
         guardar_anexos(execucao.id, anexos)
         previa, situacao, motivo = campos + [a.item() for a in anexos], "previa_pronta", None
     except base.Parada as parada:
-        situacao, motivo, detalhe = parada.situacao, parada.motivo, _detalhe(parada)
+        situacao, motivo = parada.situacao, parada.motivo
+        campos_erro = parada.campos_com_erro(ROBO)
     except PlaywrightError as erro:
         log.warning("robô bradesco_cadastro %s: falha na página (%s)", execucao.id,
                     type(erro).__name__)  # fmt: skip
@@ -1571,9 +1673,6 @@ def preparar_um(
         base._FALHAS.reset(marca_falhas)
         base._PRINTS.reset(marca_prints)
         base._TEMPOS.reset(marca_tempos)
-    if previa is None and situacao != "revisao_manual":
-        prints.clear()  # bloqueio (já cadastrado, em andamento): sem prints parciais
-        shutil.rmtree(pasta_prints(execucao.id), ignore_errors=True)
     ok = base.concluir(
         engine,
         execucao,
@@ -1585,6 +1684,7 @@ def preparar_um(
         snap["config"]["versao"] if previa else None,
         prints,
         tempos,
+        diagnostico=diagnostico_campos(ROBO, motivo, campos_erro),
     )
     historico.registrar_execucao(
         engine,
@@ -1594,6 +1694,8 @@ def preparar_um(
         "prévia",
         situacao if ok else "lease_perdida",
         motivo if ok else None,
+        campos_erro if ok else [],
+        par_id=execucao.par_id,
     )
     if not ok:
         log.warning("robô bradesco_cadastro %s: lease perdida, resultado descartado", execucao.id)
@@ -1601,7 +1703,7 @@ def preparar_um(
     if previa is None:
         shutil.rmtree(pasta_anexos(execucao.id), ignore_errors=True)
         base.diagnosticar_falhas(engine, execucao.id, falhas)
-        gravar_diagnostico(engine, execucao.id, motivo, detalhe=detalhe)
+        gravar_diagnostico(engine, execucao.id, motivo)
     log.info("robô bradesco_cadastro %s: %s%s", execucao.id, situacao,
              f" ({motivo})" if motivo else "")  # fmt: skip
     if tempos:
@@ -1820,7 +1922,7 @@ def enviar_um(engine: Engine, enviar: Enviar, dono: uuid.UUID | None = None) -> 
         base._FALHAS.reset(marca)
         base._EXECUCAO.reset(marca_execucao)
         _RENOVAR.reset(marca_renovar)
-    historico.registrar_execucao(engine, execucao.tenant_id, ROBO, inicio, "envio", situacao)
+    fin.registrar_rodada_envio(engine, execucao, ROBO, inicio, situacao)
     if situacao not in ("enviado", "lease_perdida"):
         extra: dict[str, Any] = {}
         if envio.subiu_anexo and not envio.intencao:
@@ -1885,7 +1987,12 @@ def _enviar(
             return fin._indeterminado(engine, execucao, "envio_sem_confirmacao"), (
                 "envio_sem_confirmacao"
             )
-        return fin._fim_antes(engine, execucao, dono, "abortada", parada.motivo), parada.motivo
+        return (
+            fin._fim_antes(
+                engine, execucao, dono, "abortada", parada.motivo, robo=ROBO, parada=parada
+            ),
+            parada.motivo,
+        )
     except Exception as erro:  # noqa: BLE001 — depois da intenção nada pode virar "não enviado"
         log.warning("robô bradesco_cadastro %s: falha no envio (%s)", execucao.id,
                     type(erro).__name__)  # fmt: skip

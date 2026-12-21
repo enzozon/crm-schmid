@@ -98,6 +98,27 @@ afterEach(() => {
 });
 
 describe('Página do robô (/robos/:robo — spec 035 tarefa 5)', () => {
+  it('rodada com campos lista cada um e leva ao pedido (#362)', async () => {
+    api.rodadas.excelsior = [
+      rodada({
+        id: 'r-1',
+        resultado: 'erro',
+        motivo: 'formato_invalido',
+        prints: 1,
+        detalhe: { pedido_id: 'ped-1' },
+        campos: [
+          { campo: 'inscricao', rotulo: 'Inscrição municipal', problema: 'só letras e números', como_corrigir: 'Corrija em Editar dados.' },
+          { campo: 'email', rotulo: 'E-mail', problema: 'endereço incompleto', como_corrigir: 'Corrija em Editar dados.' },
+        ],
+      }),
+    ];
+    api.montar('gestor', '/robos/excelsior');
+    expect(await screen.findByText('Inscrição municipal: só letras e números')).toBeInTheDocument();
+    expect(screen.getByText('E-mail: endereço incompleto')).toBeInTheDocument();
+    expect(screen.getAllByText(/Corrija em Editar dados\./)).toHaveLength(1);
+    expect(screen.getByRole('link', { name: 'Abrir pedido' })).toHaveAttribute('href', '/cadastros/pedidos/ped-1');
+  });
+
   it.each([
     [
       'atual',

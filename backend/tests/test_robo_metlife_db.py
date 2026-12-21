@@ -152,7 +152,7 @@ def test_acoes_locais_cancelamento_expiracao_e_bloqueio_portal(
     assert job.status_code == 202, job.text
     assert gestor.post(rota + "/acoes", json=payload).status_code == 409
     with owner_engine.begin() as conn:
-        with pytest.raises(DBAPIError, match="robo_em_andamento"), conn.begin_nested():
+        with pytest.raises(DBAPIError, match="robo_em_execucao"), conn.begin_nested():
             conn.execute(
                 text(
                     "UPDATE pedidos_cadastro SET contato_nome='Ficticio' WHERE id="
@@ -201,7 +201,7 @@ def test_acoes_locais_cancelamento_expiracao_e_bloqueio_portal(
 def test_migracao_metlife_sobe_desce_sobe(owner_engine: Engine, limpa_auth: None) -> None:
     from tests.test_cadastro_db import _alembic
 
-    descida = _alembic("downgrade", "0063")
+    descida = _alembic("downgrade", "0065")
     assert descida.returncode == 0, descida.stderr
     subida = _alembic("upgrade", "head")
     assert subida.returncode == 0, subida.stderr
@@ -477,7 +477,7 @@ def test_congelamento_vale_para_o_papel_comercial(
     try:
         with app_engine.connect() as conn, conn.begin():
             entrar(conn, equipe["comercial"])
-            with pytest.raises(DBAPIError, match="robo_em_andamento"):
+            with pytest.raises(DBAPIError, match="robo_em_execucao"):
                 conn.execute(
                     text("INSERT INTO teste_congelar VALUES(:t,:c)"), {"t": tenant, "c": pedido_id}
                 )
@@ -566,9 +566,9 @@ def test_seguradora_tem_robo_preserva_robos_de_outras_migracoes(
             )
 
     com_metlife = corpo()
-    assert _alembic("downgrade", "0063").returncode == 0
+    assert _alembic("downgrade", "0065").returncode == 0
     original = corpo()
-    outro = original.replace("'zurich')", "'zurich', 'ficticia')")
+    outro = original.replace("'youse')", "'youse', 'ficticia')")
     assert outro != original and "metlife" not in original
     try:
         with owner_engine.begin() as conn:
@@ -576,7 +576,7 @@ def test_seguradora_tem_robo_preserva_robos_de_outras_migracoes(
         subida = _alembic("upgrade", "head")
         assert subida.returncode == 0, subida.stderr
         assert "'ficticia'" in corpo() and "'metlife'" in corpo()
-        descida = _alembic("downgrade", "0063")
+        descida = _alembic("downgrade", "0065")
         assert descida.returncode == 0, descida.stderr
         assert corpo() == outro
     finally:
@@ -626,3 +626,55 @@ def test_destinatario_do_provisionamento_vem_da_config(
     assert recebidos == [destino]
     motivo = gestor.get(rota + "/estado").json()["acoes"][0]["motivo"]
     assert motivo == (None if destino else "destinatario_provisionamento_pendente")
+
+
+def test_conferencia_usa_complemento_salvo(
+    portal: TestClient,
+    tenant: UUID,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+) -> None:
+    par = criar_metlife(portal, tenant, owner_engine)
+    with owner_engine.connect() as conn:
+        pedido_id = conn.execute(
+            text("SELECT pedido_id FROM pedido_seguradoras WHERE id=:p"), {"p": par}
+        ).scalar_one()
+    gestor = interno(equipe["gestor"])
+    bater(owner_engine, "metlife", "ok")
+    conf = f"/cadastros/pedidos/{pedido_id}/metlife/conferencia"
+    antes = gestor.get(conf).json()
+    dados = {"versao": 0, "dados": {"dados_pj": {"PJ_banco": "Banco Fictício"}}}
+    assert gestor.put(f"/cadastros/pares/{par}/metlife/dados", json=dados).status_code == 200
+    depois = gestor.get(conf).json()
+    assert depois["versao_fonte"] != antes["versao_fonte"]
+    assert "PJ_banco" in depois["campos_mapeados"]
+    assert not any("PJ_banco" in str(p) for p in depois["pendencias"])
+
+
+def test_edicao_com_acao_metlife_pendente_da_409(
+    portal: TestClient,
+    tenant: UUID,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+) -> None:
+    par = criar_metlife(portal, tenant, owner_engine)
+    with owner_engine.begin() as conn:
+        pedido_id = conn.execute(
+            text("SELECT pedido_id FROM pedido_seguradoras WHERE id=:p"), {"p": par}
+        ).scalar_one()
+        fonte = conn.execute(
+            text("SELECT encode(robo_dados_sha256(:t,:p),'hex')"), {"t": tenant, "p": par}
+        ).scalar_one()
+        conn.execute(
+            text(
+                "INSERT INTO metlife_acoes(tenant_id,par_id,usuario_id,acao,fonte,parametros)"
+                " VALUES(:t,:p,:u,'validar_documentos',:f,'{}')"
+            ),
+            {"t": tenant, "p": par, "u": equipe["gestor"].id, "f": fonte},
+        )
+    gestor = interno(equipe["gestor"])
+    r = gestor.patch(f"/cadastros/pedidos/{pedido_id}", json={"contato_nome": "Ficticio"})
+    assert (r.status_code, r.json()) == (409, {"detail": "robo_em_execucao"})
+    banco = {"banco_codigo": "001", "agencia": "1234", "conta": "12345", "digito": "6"}
+    r = gestor.put(f"/cadastros/pedidos/{pedido_id}/bancarios", json=banco)
+    assert (r.status_code, r.json()) == (409, {"detail": "robo_em_execucao"})

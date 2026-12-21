@@ -38,7 +38,7 @@ Levantado em 2026-12-16 no código público da página, sem preencher nem enviar
 3. Cadastro criado e documento que falhou: situação própria, "Cadastrada, faltam documentos". O robô nunca cria de novo; a nova tentativa só anexa.
 4. Resposta incerta: `envio_indeterminado`. O robô consulta a disponibilidade do CNPJ e a lista; nunca reenvia sozinho.
 5. CNPJ já cadastrado, suspenso ou inexistente na SUSEP: para com o motivo na tela, sem prévia.
-6. O robô nunca aceita termo em nome da corretora. Se o portal mostrar um termo, para e avisa.
+6. O robô marca e confere as caixas de aceite do site (`term` e `policy`), registrando na prévia (a corretora já deu a Ciência da Youse no pedido). Qualquer outro termo desconhecido continua parando em `termo_na_tela`. Captcha nunca é resolvido e envio real segue bloqueado até homologação.
 7. Sem login na Youse: avisa "Entre no portal da Youse" e não gasta tentativa. O robô nunca digita senha nem lida com captcha.
 8. **Canário** diário, como nos outros: abre a página, confere campos e sessão; não digita nem clica.
 9. **Pendências:** os pares abertos da Youse entram na tela assim que o robô existir. O que tem dado faltando cai em "Falta dado", com a lista do que falta e o link para a corretora completar. Nenhum disparo é automático.

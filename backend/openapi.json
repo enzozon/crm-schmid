@@ -4142,7 +4142,8 @@
                     "suhai",
                     "bradesco_cadastro",
                     "zurich",
-                    "metlife"
+                    "metlife",
+                    "youse"
                   ],
                   "type": "string"
                 },
@@ -7492,7 +7493,8 @@
                     "abortada",
                     "cancelada",
                     "ja_cadastrado",
-                    "revisao_manual"
+                    "revisao_manual",
+                    "faltam_documentos"
                   ],
                   "type": "string"
                 },
@@ -11700,7 +11702,8 @@
             "type": "string",
             "enum": [
               "homologacao_zurich_pendente",
-              "homologacao_metlife_pendente"
+              "homologacao_metlife_pendente",
+              "homologacao_youse_pendente"
             ],
             "title": "Detail"
           }
@@ -12172,6 +12175,34 @@
         ],
         "title": "CadastroOut"
       },
+      "CampoComErro": {
+        "properties": {
+          "campo": {
+            "type": "string",
+            "title": "Campo"
+          },
+          "rotulo": {
+            "type": "string",
+            "title": "Rotulo"
+          },
+          "problema": {
+            "type": "string",
+            "title": "Problema"
+          },
+          "como_corrigir": {
+            "type": "string",
+            "title": "Como Corrigir"
+          }
+        },
+        "type": "object",
+        "required": [
+          "campo",
+          "rotulo",
+          "problema",
+          "como_corrigir"
+        ],
+        "title": "CampoComErro"
+      },
       "CampoFunil": {
         "properties": {
           "campo": {
@@ -12455,7 +12486,8 @@
               "suhai",
               "bradesco_cadastro",
               "zurich",
-              "metlife"
+              "metlife",
+              "youse"
             ],
             "title": "Robo"
           },
@@ -17067,6 +17099,13 @@
             "format": "date-time",
             "title": "Em"
           },
+          "campos": {
+            "items": {
+              "$ref": "#/components/schemas/CampoComErro"
+            },
+            "type": "array",
+            "title": "Campos"
+          },
           "origem": {
             "type": "string",
             "enum": [
@@ -17092,7 +17131,8 @@
               "suhai",
               "bradesco_cadastro",
               "zurich",
-              "metlife"
+              "metlife",
+              "youse"
             ],
             "title": "Robo"
           },
@@ -17215,6 +17255,7 @@
           "resolvida",
           "codigo",
           "em",
+          "campos",
           "origem",
           "id",
           "robo",
@@ -18183,7 +18224,8 @@
               "abortada",
               "cancelada",
               "ja_cadastrado",
-              "revisao_manual"
+              "revisao_manual",
+              "faltam_documentos"
             ],
             "title": "Situacao"
           },
@@ -18390,6 +18432,13 @@
             "format": "date-time",
             "title": "Em"
           },
+          "campos": {
+            "items": {
+              "$ref": "#/components/schemas/CampoComErro"
+            },
+            "type": "array",
+            "title": "Campos"
+          },
           "origem": {
             "type": "string",
             "enum": [
@@ -18415,7 +18464,8 @@
               "suhai",
               "bradesco_cadastro",
               "zurich",
-              "metlife"
+              "metlife",
+              "youse"
             ],
             "title": "Robo"
           },
@@ -18477,6 +18527,10 @@
               }
             ],
             "title": "Corretora"
+          },
+          "o_que_aconteceu": {
+            "type": "string",
+            "title": "O Que Aconteceu"
           }
         },
         "type": "object",
@@ -18484,6 +18538,7 @@
           "resolvida",
           "codigo",
           "em",
+          "campos",
           "origem",
           "id",
           "robo",
@@ -18492,7 +18547,8 @@
           "par_id",
           "pedido_id",
           "protocolo",
-          "corretora"
+          "corretora",
+          "o_que_aconteceu"
         ],
         "title": "ErroRobo"
       },
@@ -19009,6 +19065,13 @@
               }
             ],
             "title": "Concluido Em"
+          },
+          "campos": {
+            "items": {
+              "$ref": "#/components/schemas/CampoComErro"
+            },
+            "type": "array",
+            "title": "Campos"
           },
           "prints": {
             "anyOf": [
@@ -19760,7 +19823,8 @@
               "abortada",
               "cancelada",
               "ja_cadastrado",
-              "revisao_manual"
+              "revisao_manual",
+              "faltam_documentos"
             ],
             "title": "Situacao"
           },
@@ -20678,6 +20742,13 @@
               }
             ],
             "title": "Preparo Motivo"
+          },
+          "campos": {
+            "items": {
+              "$ref": "#/components/schemas/CampoComErro"
+            },
+            "type": "array",
+            "title": "Campos"
           }
         },
         "type": "object",
@@ -20692,7 +20763,8 @@
           "situacao",
           "motivo",
           "preparo_situacao",
-          "preparo_motivo"
+          "preparo_motivo",
+          "campos"
         ],
         "title": "ItemFila"
       },
@@ -22642,7 +22714,8 @@
               "suhai",
               "bradesco_cadastro",
               "zurich",
-              "metlife"
+              "metlife",
+              "youse"
             ],
             "title": "Robo"
           },
@@ -26348,7 +26421,8 @@
               "suhai",
               "bradesco_cadastro",
               "zurich",
-              "metlife"
+              "metlife",
+              "youse"
             ],
             "title": "Robo"
           },
@@ -26405,6 +26479,17 @@
             "type": "object",
             "title": "Detalhe"
           },
+          "campos": {
+            "items": {
+              "$ref": "#/components/schemas/CampoComErro"
+            },
+            "type": "array",
+            "title": "Campos"
+          },
+          "o_que_aconteceu": {
+            "type": "string",
+            "title": "O Que Aconteceu"
+          },
           "prints": {
             "type": "integer",
             "title": "Prints"
@@ -26422,6 +26507,8 @@
           "motivo",
           "motivo_info",
           "detalhe",
+          "campos",
+          "o_que_aconteceu",
           "prints"
         ],
         "title": "Rodada"
@@ -27980,13 +28067,21 @@
             "type": "string",
             "format": "date-time",
             "title": "Em"
+          },
+          "campos": {
+            "items": {
+              "$ref": "#/components/schemas/CampoComErro"
+            },
+            "type": "array",
+            "title": "Campos"
           }
         },
         "type": "object",
         "required": [
           "resolvida",
           "codigo",
-          "em"
+          "em",
+          "campos"
         ],
         "title": "UltimoErro"
       },

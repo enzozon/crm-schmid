@@ -32,7 +32,7 @@ import { ConferenciaIA } from './ConferenciaIA';
 import { MetlifeFluxo } from './MetlifeFluxo';
 import { RoboExcelsior, type SeguradoraRobo } from './RoboExcelsior';
 
-const ROBOS: ReadonlySet<string> = new Set(['excelsior', 'mapfre', 'suhai', 'bradesco', 'zurich']);
+const ROBOS: ReadonlySet<string> = new Set(['excelsior', 'mapfre', 'suhai', 'bradesco', 'zurich', 'youse']);
 const SEM_SOCIOS: SocioResumo[] = [];
 // spec 028, regra 12: o que a sondagem diária viu no "Seja um corretor" (na fase assistida, só o selo)
 const SONDAGEM: Record<'em_andamento' | 'ja_cadastrado' | 'livre' | 'falhou', string> = {

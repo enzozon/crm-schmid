@@ -253,6 +253,8 @@ export async function revisarExtracao(id: string): Promise<ExtracaoIA> {
 }
 
 // Spec 017i: robô Excelsior até a prévia (o "Finalizar" é da F4b).
+export type CampoComErro = Schemas['CampoComErro'];
+
 export type ExecucaoRobo = Schemas['ExecucaoRobo'];
 export type CampoPrevia = Schemas['CampoPrevia'];
 export type RecusaRobo = Schemas['RoboRecusado']['detail'];

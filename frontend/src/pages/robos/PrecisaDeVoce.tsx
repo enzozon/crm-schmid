@@ -34,9 +34,12 @@ function montarAvisos(cartoes: readonly Cartao[], catalogo: Catalogo): AvisoTria
     if (cartao.estado !== 'parado' && cartao.estado !== 'com_erro') continue;
     const nome = NOME[cartao.robo];
     const parado = cartao.estado === 'parado';
+    const camposErro = cartao.ultimo_erro?.campos;
     const porque = parado
       ? 'Parou de enviar sinal de funcionamento ao sistema.'
-      : orientacaoDoCodigo(cartao.ultimo_erro?.codigo, cartao.robo, catalogo).porque;
+      : camposErro && camposErro.length > 0
+        ? camposErro.map((c) => `${c.rotulo}: ${c.problema}`).join('; ')
+        : orientacaoDoCodigo(cartao.ultimo_erro?.codigo, cartao.robo, catalogo).porque;
     avisos.push({
       id: `estado-${cartao.robo}`,
       tom: 'erro',
@@ -54,7 +57,7 @@ function montarAvisos(cartoes: readonly Cartao[], catalogo: Catalogo): AvisoTria
   }
 
   // 2. Prévias para aprovar
-  const comPrevia = seguradoras.filter((c) => c.robo !== 'zurich' && ehEtapasValidas(c.etapas) && c.etapas.previa > 0);
+  const comPrevia = seguradoras.filter((c) => c.robo !== 'zurich' && c.robo !== 'youse' && ehEtapasValidas(c.etapas) && c.etapas.previa > 0);
   const totalPrevias = comPrevia.reduce((s, c) => s + (c.etapas?.previa ?? 0), 0);
   if (totalPrevias > 0) {
     const resumo = comPrevia.map((c) => `${NOME[c.robo]} (${c.etapas?.previa ?? 0})`).join(', ');

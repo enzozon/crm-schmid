@@ -11,6 +11,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.cadastros.disparo import recusa_robo
+from app.robos.campos import CampoComErro, ler_campos
 
 SEGURADORAS = {
     "excelsior": "excelsior",
@@ -19,6 +20,7 @@ SEGURADORAS = {
     "bradesco_cadastro": "bradesco",
     "zurich": "zurich",
     "metlife": "metlife",
+    "youse": "youse",
 }
 
 
@@ -35,6 +37,7 @@ class ItemFila(BaseModel):
     # desfecho da última preparação do par; null se ele nunca foi preparado
     preparo_situacao: str | None
     preparo_motivo: str | None
+    campos: list[CampoComErro]
 
 
 class Ignorado(BaseModel):
@@ -52,10 +55,29 @@ class Selecao(BaseModel):
 
 
 def itens(db: Session, seguradora: str) -> list[ItemFila]:
+    # Os eventos ligam o diagnóstico ao par. Exclui as execuções da etapa de envio.
     rows = db.execute(
-        text("SELECT * FROM robos_pedidos(:s) ORDER BY desde, par_id"), {"s": seguradora}
+        text("""
+            WITH fila AS MATERIALIZED (SELECT * FROM robos_pedidos(:s)),
+            envios AS MATERIALIZED (SELECT id::text FROM cadastro_envios_robo()),
+            eventos AS (
+                SELECT DISTINCT ON (e.par_id) e.par_id, e.origem, e.id, e.codigo
+                FROM robos_eventos() e
+                JOIN fila f ON f.par_id = e.par_id
+                WHERE e.origem = 'execucao' AND NOT EXISTS (SELECT FROM envios WHERE id = e.id)
+                ORDER BY e.par_id, e.em DESC, e.id DESC
+            )
+            SELECT f.*, d.diagnostico FROM fila f
+            LEFT JOIN eventos e ON e.par_id = f.par_id AND e.codigo = f.preparo_motivo
+            LEFT JOIN robos_diagnosticos() d ON (d.origem, d.id) = (e.origem, e.id)
+            ORDER BY f.desde, f.par_id
+        """),
+        {"s": seguradora},
     ).mappings()
-    return [ItemFila.model_validate(row) for row in rows]
+    return [
+        ItemFila.model_validate(dict(row) | {"campos": ler_campos(row["diagnostico"])})
+        for row in rows
+    ]
 
 
 def preparar_lote(db: Session, seguradora: str, par_ids: list[UUID]) -> Disparo:
@@ -86,7 +108,8 @@ def preparar_lote(db: Session, seguradora: str, par_ids: list[UUID]) -> Disparo:
             motivo = "par_nao_encontrado"
         elif item.situacao in ("na_fila", "rodando"):
             motivo = "ja_na_fila"
-        elif item.situacao != "esperando":
+        elif item.situacao != "esperando" and item.motivo != "faltam_documentos":
+            # spec 038: em faltam_documentos o disparo volta a mesma execução, que só anexa
             motivo = item.motivo or item.situacao or "status_invalido"
         if motivo:
             resultado.ignorados.append(Ignorado(par_id=par_id, motivo=motivo))

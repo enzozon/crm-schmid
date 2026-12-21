@@ -881,10 +881,20 @@ def test_campo_novo_sem_valor_fixo_vai_para_revisao(
     assert linha["motivo"] == codigo and linha["previa"] is None
 
 
-def test_sem_telefone_nem_whatsapp_vai_para_revisao(disparado: str, owner_engine: Engine) -> None:
+def test_sem_telefone_nem_whatsapp_vai_para_revisao(
+    disparado: str, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.robos.mapfre.fotografar_html", lambda _: b"print local")
     _owner(owner_engine, "UPDATE pedidos_cadastro SET telefone = NULL, whatsapp = NULL")
     assert robo.processar_um(owner_engine, falso) == "revisao_manual"
-    assert execucao(owner_engine)["motivo"] == "telefone_ausente"
+    linha = execucao(owner_engine)
+    assert linha["motivo"] == "telefone_ausente"
+    assert [campo["rotulo"] for campo in linha["diagnostico"]["campos"]] == ["Telefone", "WhatsApp"]
+    rodada = _owner(
+        owner_engine, "SELECT id, prints FROM robo_rodadas WHERE robo='excelsior'"
+    ).one()
+    assert rodada.prints == ["1.png"]
+    assert (pasta_rodada("excelsior", rodada.id) / "1.png").is_file()
 
 
 # --- fila, lease e guarda de URL (sem navegador) ---
@@ -1244,25 +1254,46 @@ def test_prints_somem_com_a_previa_expirada_ou_substituida(
     assert gestor.get(url).status_code == 404
 
 
-def test_ja_cadastrado_os_prints_parciais_saem(disparado: str, owner_engine: Engine) -> None:
+def test_bloqueado_mantem_os_prints_parciais(disparado: str, owner_engine: Engine) -> None:
     def para_no_meio(snap: dict[str, Any]) -> list[dict[str, Any]]:
         robo.guardar_print("documento", PNG_MAGICO)
-        raise robo.Parada("ja_cadastrado", "ja_cadastrado")
+        raise robo.Parada("bloqueado", "status_invalido")
 
-    assert robo.processar_um(owner_engine, para_no_meio) == "ja_cadastrado"
+    assert robo.processar_um(owner_engine, para_no_meio) == "bloqueado"
     linha = execucao(owner_engine)
-    assert linha["prints"] is None and not pasta_prints(linha["id"]).exists()
+    assert linha["prints"] == ["documento"]
+    assert (pasta_prints(linha["id"]) / "1.png").read_bytes() == PNG_MAGICO
 
 
-def test_revisao_manual_guarda_os_prints_por_24h_so_para_o_gestor(
-    disparado: str, owner_engine: Engine, equipe: dict[str, Pessoa]
+def test_lease_perdida_durante_foto_da_parada(
+    disparado: str, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dono = uuid.uuid4()
+    item = robo.reivindicar(owner_engine, dono)
+    assert item is not None
+
+    def fotografar(*_args: Any) -> bytes:
+        _owner(owner_engine, "UPDATE robo_execucoes SET trava_ate = now() - interval '1 second'")
+        assert robo.reivindicar(owner_engine, uuid.uuid4()) == item
+        return PNG_MAGICO
+
+    monkeypatch.setattr("app.robos.historico.fotografar_rodada", fotografar)
+    assert not robo.concluir(owner_engine, item, dono, "bloqueado", "status_invalido")
+    linha = execucao(owner_engine)
+    assert linha["situacao"] == "rodando" and linha["prints"] is None
+    assert not pasta_prints(item.id).exists()
+
+
+@pytest.mark.parametrize("situacao", ["revisao_manual", "bloqueado", "erro", "ja_cadastrado"])
+def test_falha_guarda_os_prints_por_24h_so_para_o_gestor(
+    disparado: str, owner_engine: Engine, equipe: dict[str, Pessoa], situacao: str
 ) -> None:
     def para_no_meio(snap: dict[str, Any]) -> list[dict[str, Any]]:
         robo.guardar_print("documento", PNG_MAGICO + b"etapa-1-ficticia")
         robo.guardar_print("falha", PNG_MAGICO + b"falha-ficticia")
-        raise robo.Parada("revisao_manual", "segunda_etapa_incompleta")
+        raise robo.Parada(situacao, "segunda_etapa_incompleta")
 
-    assert robo.processar_um(owner_engine, para_no_meio) == "revisao_manual"
+    assert robo.processar_um(owner_engine, para_no_meio) == situacao
     linha = execucao(owner_engine)
     assert linha["prints"] == ["documento", "falha"] and linha["expira_em"] is None
     assert _ler(equipe["gestor"], disparado)["prints"] == ["documento", "falha"]

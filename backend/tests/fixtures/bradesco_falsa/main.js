@@ -179,6 +179,15 @@
     document.querySelectorAll('mat-radio-button[name=flagFiltraSegmento] input').forEach((r) => {
       r.addEventListener('change', () => {
         segmento = r.value;
+        // #373: segmento clicado antes da lista chegar não refiltra (UF fica vazia)
+        // e o select fica com a lista velha (já com a UF), mas desabilitado
+        if (estado.cfg.segmento_antes_da_lista) {
+          estado.cfg.segmento_antes_da_lista = false;
+          $('#estado').innerHTML = '<option value="0">Selecione o Estado</option>' +
+            [...new Set(lista.map((x) => x.enderecoUf))].map((u, i) => `<option value="${i}: ${u}">${u}</option>`).join('');
+          return;
+        }
+        if (estado.cfg.segmento_sem_lista) return;
         const ufs = [...new Set(doSegmento().map((s) => s.enderecoUf))];
         $('#estado').innerHTML = '<option value="0">Selecione o Estado</option>' +
           ufs.map((u, i) => `<option value="${i}: ${u}">${u}</option>`).join('');
@@ -289,7 +298,14 @@
       const r = await fetch(BFF + 'consulta_cep/' + d);
       if (!r.ok) { $(erro).textContent = 'CEP inválido'; return; }
       const j = await r.json();
-      $(rua).value = j.logradouro; $(bairro).value = j.bairro; $(cidade).value = j.cidade;
+      const endereco = estado.cfg.enderecosCep?.[d];
+      $(rua).value = endereco?.logradouro ?? j.logradouro;
+      $(bairro).value = endereco?.bairro ?? j.bairro;
+      $(cidade).value = j.cidade;
+      for (const seletor of [rua, bairro]) {
+        $(seletor).disabled = endereco?.trava === 'disabled';
+        $(seletor).readOnly = endereco?.trava === 'readonly';
+      }
       $(uf).value = j.uf; $(pais).value = 'BRASIL';
     });
   }
@@ -361,7 +377,8 @@
       const cpf = digitos($('#cpfCnpjS').value);
       const tipo = (document.querySelector('#tipoSocio input:checked') || {}).value;
       if (cpf.length !== 11 || !tipo) return;
-      await post('consulta-rbrf', { documento: cpf });
+      const rf = await post('consulta-rbrf', { documento: cpf });
+      if (rf.json && rf.json.codigo) return;  // #382: CPF não localizado, o site não libera o sócio
       if (tipo !== '1') {
         const s = await post('consulta-susep', { documento: cpf });
         if (!s.json || s.json.erro) { snackbar('Susep Inválida.'); return; }

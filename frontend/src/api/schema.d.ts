@@ -3211,7 +3211,7 @@ export interface components {
              * Detail
              * @enum {string}
              */
-            detail: "homologacao_zurich_pendente" | "homologacao_metlife_pendente";
+            detail: "homologacao_zurich_pendente" | "homologacao_metlife_pendente" | "homologacao_youse_pendente";
         };
         /** Atividade */
         Atividade: {
@@ -3354,6 +3354,17 @@ export interface components {
             /** Chave Manual */
             chave_manual: string;
         };
+        /** CampoComErro */
+        CampoComErro: {
+            /** Campo */
+            campo: string;
+            /** Rotulo */
+            rotulo: string;
+            /** Problema */
+            problema: string;
+            /** Como Corrigir */
+            como_corrigir: string;
+        };
         /** CampoFunil */
         CampoFunil: {
             /** Campo */
@@ -3464,7 +3475,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "metlife";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "metlife" | "youse";
             /**
              * Estado
              * @enum {string}
@@ -4794,6 +4805,8 @@ export interface components {
              * Format: date-time
              */
             em: string;
+            /** Campos */
+            campos: components["schemas"]["CampoComErro"][];
             /**
              * Origem
              * @enum {string}
@@ -4805,7 +4818,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "metlife";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "metlife" | "youse";
             /**
              * Tipo
              * @enum {string}
@@ -5093,7 +5106,7 @@ export interface components {
              * Situacao
              * @enum {string}
              */
-            situacao: "pendente" | "rodando" | "enviado" | "envio_indeterminado" | "abortada" | "cancelada" | "ja_cadastrado" | "revisao_manual";
+            situacao: "pendente" | "rodando" | "enviado" | "envio_indeterminado" | "abortada" | "cancelada" | "ja_cadastrado" | "revisao_manual" | "faltam_documentos";
             /** Motivo */
             motivo: string | null;
             /**
@@ -5164,6 +5177,8 @@ export interface components {
              * Format: date-time
              */
             em: string;
+            /** Campos */
+            campos: components["schemas"]["CampoComErro"][];
             /**
              * Origem
              * @enum {string}
@@ -5175,7 +5190,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "metlife";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "metlife" | "youse";
             /**
              * Tipo
              * @enum {string}
@@ -5191,6 +5206,8 @@ export interface components {
             protocolo: string | null;
             /** Corretora */
             corretora: string | null;
+            /** O Que Aconteceu */
+            o_que_aconteceu: string;
         };
         /** Erros */
         Erros: {
@@ -5402,6 +5419,8 @@ export interface components {
             criado_em: string;
             /** Concluido Em */
             concluido_em: string | null;
+            /** Campos */
+            campos?: components["schemas"]["CampoComErro"][];
             /**
              * Prints
              * @description Etapas fotografadas (spec 024), só para o gestor, da prévia ou da revisão manual (o último, 'falha', é a tela no momento da falha); o print n (1..) sai em GET /robos/execucoes/{id}/prints/{n}
@@ -5624,7 +5643,7 @@ export interface components {
              * Situacao
              * @enum {string}
              */
-            situacao: "pendente" | "rodando" | "enviado" | "envio_indeterminado" | "abortada" | "cancelada" | "ja_cadastrado" | "revisao_manual";
+            situacao: "pendente" | "rodando" | "enviado" | "envio_indeterminado" | "abortada" | "cancelada" | "ja_cadastrado" | "revisao_manual" | "faltam_documentos";
             /** Motivo */
             motivo: string | null;
             /**
@@ -5920,6 +5939,8 @@ export interface components {
             preparo_situacao: string | null;
             /** Preparo Motivo */
             preparo_motivo: string | null;
+            /** Campos */
+            campos: components["schemas"]["CampoComErro"][];
         };
         /** ItemLead */
         ItemLead: {
@@ -6550,7 +6571,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "metlife";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "metlife" | "youse";
             /**
              * Tipo
              * @enum {string}
@@ -7726,7 +7747,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "metlife";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "metlife" | "youse";
             /**
              * Iniciada Em
              * Format: date-time
@@ -7753,6 +7774,10 @@ export interface components {
             detalhe: {
                 [key: string]: unknown;
             };
+            /** Campos */
+            campos: components["schemas"]["CampoComErro"][];
+            /** O Que Aconteceu */
+            o_que_aconteceu: string;
             /** Prints */
             prints: number;
         };
@@ -8346,6 +8371,8 @@ export interface components {
              * Format: date-time
              */
             em: string;
+            /** Campos */
+            campos: components["schemas"]["CampoComErro"][];
         };
         /** UsuarioOut */
         UsuarioOut: {
@@ -12089,7 +12116,7 @@ export interface operations {
     erros_robos_erros_get: {
         parameters: {
             query?: {
-                robo?: ("excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "metlife") | null;
+                robo?: ("excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "metlife" | "youse") | null;
                 tipo?: ("tecnico" | "dado" | "bloqueio") | null;
                 todos?: boolean;
                 dias?: number;
@@ -14671,7 +14698,7 @@ export interface operations {
     envios_robo_cadastros_robo_envios_get: {
         parameters: {
             query?: {
-                situacao?: ("pendente" | "rodando" | "enviado" | "envio_indeterminado" | "abortada" | "cancelada" | "ja_cadastrado" | "revisao_manual") | null;
+                situacao?: ("pendente" | "rodando" | "enviado" | "envio_indeterminado" | "abortada" | "cancelada" | "ja_cadastrado" | "revisao_manual" | "faltam_documentos") | null;
                 de?: string | null;
                 ate?: string | null;
                 cursor?: string | null;

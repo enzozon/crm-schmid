@@ -46,6 +46,8 @@ export const SITUACAO_ENVIO: Record<Finalizacao['situacao'], { label: string; cl
   cancelada: { label: 'Envio cancelado', cls: 'badge badge-neutral' },
   ja_cadastrado: { label: 'Já cadastrado — conferir', cls: 'badge badge-warn' },
   revisao_manual: { label: 'Revisão manual', cls: 'badge badge-warn' },
+  // spec 038: o cadastro existe na Youse; disparar de novo só anexa o que falta
+  faltam_documentos: { label: 'Cadastrada, faltam documentos', cls: 'badge badge-warn' },
 };
 
 // texto do catálogo da API + código cru, para facilitar o suporte; `robo` lê antes a entrada
@@ -58,8 +60,9 @@ export const motivoTexto = (catalogo: Catalogo, codigo: string, robo?: string) =
   return guia ? `${guia.titulo} (${codigo})` : codigo;
 };
 
-export type SeguradoraRobo = 'excelsior' | 'mapfre' | 'suhai' | 'bradesco' | 'zurich';
+export type SeguradoraRobo = 'excelsior' | 'mapfre' | 'suhai' | 'bradesco' | 'zurich' | 'youse';
 const NOME_ROBO: Record<SeguradoraRobo, string> = {
+  youse: 'Youse',
   zurich: 'Zurich',
   excelsior: 'Excelsior',
   mapfre: 'MAPFRE',
@@ -155,6 +158,7 @@ export function RoboExcelsior({
   const suhai = seguradora === 'suhai';
   const bradesco = seguradora === 'bradesco';
   const zurich = seguradora === 'zurich';
+  const youse = seguradora === 'youse';
   const [execucao, setExecucao] = useState<ExecucaoRobo | null | undefined>(undefined);
   const [envio, setEnvio] = useState<Finalizacao | null>(null);
   const [canario, setCanario] = useState<Canario | null>(null);
@@ -241,14 +245,24 @@ export function RoboExcelsior({
   }, [emAndamento, onRecarregar]);
 
   // A reconciliação depende da execução, não do status do par (que pode ter sido mudado à mão).
+  // Youse (spec 038): o cadastro já existe e falta documento; disparar de novo só anexa
+  const faltamDocumentos = envio?.situacao === 'faltam_documentos' && !envio.reconciliada_em;
   const podeReconciliar =
     gestor &&
     (status === 'envio_indeterminado' ||
-      (envio?.situacao === 'envio_indeterminado' && !envio.reconciliada_em));
+      (envio?.situacao === 'envio_indeterminado' && !envio.reconciliada_em) ||
+      faltamDocumentos);
   const previaValida =
     execucao?.situacao === 'previa_pronta' && !execucao.invalidada && !execucao.expirada;
   const podeConfirmar =
-    !zurich && gestor && status === 'pronto_para_envio' && previaValida && !enviando && canario?.saudavel === true;
+    !zurich &&
+    !youse &&
+    !faltamDocumentos &&
+    gestor &&
+    status === 'pronto_para_envio' &&
+    previaValida &&
+    !enviando &&
+    canario?.saudavel === true;
   return (
     <div className="cad-robo" aria-label={`Robô ${nome}`}>
       <p>
@@ -263,6 +277,13 @@ export function RoboExcelsior({
       {zurich ? (
         <p className="cad-sub" role="status">
           Preparação documental. O envio ao portal aguarda a homologação com uma corretora autorizada.
+        </p>
+      ) : null}
+      {youse && <p className="cad-sub">O envio real à Youse aguarda homologação.</p>}
+      {faltamDocumentos ? (
+        <p className="cad-sub" role="status">
+          O cadastro já existe na Youse. Reenvie só os anexos que faltam ou confira no portal antes de
+          reconciliar.
         </p>
       ) : null}
       {!zurich && canario && !canario.saudavel ? (
@@ -291,7 +312,7 @@ export function RoboExcelsior({
       ) : null}
       {envio?.reconciliacao_busca?.length ? (
         <p className="cad-sub" role="status">
-          {bradesco ? 'Sondagens do CNPJ no Bradesco' : 'Buscas do e-mail em Enviados'}:{' '}
+          {bradesco ? 'Sondagens do CNPJ no Bradesco' : youse ? 'Consultas do CNPJ na Youse' : 'Buscas do e-mail em Enviados'}:{' '}
           {envio.reconciliacao_busca
             .map((b) => `${(bradesco ? SONDAGEM : BUSCA)[String(b.achado)]} às ${formatarDataHora(b.em)}`)
             .join(' · ')}
@@ -308,7 +329,7 @@ export function RoboExcelsior({
         </p>
       ) : null}
       <div className="cad-acoes-form">
-        {status === 'pronto_para_envio' && !ativo && !enviando ? (
+        {status === 'pronto_para_envio' && !faltamDocumentos && !ativo && !enviando ? (
           <button
             type="button"
             className="btn btn-secondary btn-sm"
@@ -322,6 +343,16 @@ export function RoboExcelsior({
                 : bradesco
                   ? 'Preparar cadastro'
                   : 'Disparar (preparar)'}
+          </button>
+        ) : null}
+        {status === 'pronto_para_envio' && faltamDocumentos && !emAndamento ? (
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            disabled={disparando}
+            onClick={() => void disparar()}
+          >
+            {disparando ? 'Reenviando…' : 'Reenviar anexos que faltam'}
           </button>
         ) : null}
         {podeConfirmar ? (
@@ -344,9 +375,22 @@ export function RoboExcelsior({
           com uma observação.
         </p>
       ) : null}
-      {execucao?.situacao === 'revisao_manual' ? (
+      {execucao &&
+      (execucao.situacao === 'revisao_manual' ||
+        execucao.situacao === 'bloqueado' ||
+        execucao.situacao === 'erro') ? (
         <section className="cad-robo-falha" aria-label="Por que o robô parou">
-          <p>{motivoFalha(catalogo, execucao.motivo, seguradora)}</p>
+          {execucao.campos?.length ? (
+            <ul>
+              {execucao.campos.map((c) => (
+                <li key={`${c.campo}-${c.rotulo}`}>
+                  <strong>{c.rotulo}:</strong> {c.problema} {c.como_corrigir}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>{motivoFalha(catalogo, execucao.motivo, seguradora)}</p>
+          )}
           {execucao.diagnostico ? (
             <p className="cad-sub">Análise automática: {execucao.diagnostico.explicacao_pt}</p>
           ) : null}
@@ -355,11 +399,29 @@ export function RoboExcelsior({
               key={execucao.id}
               execucaoId={execucao.id}
               prints={execucao.prints}
-              titulo={`Prints do site da ${nome} até a falha (clique para ampliar)`}
+              titulo={`Prints da execução do robô ${nome} (clique para ampliar)`}
               rotuloSecao="Prints da falha"
+              roboNome={nome}
+              situacao="bloqueio"
             />
           ) : null}
         </section>
+      ) : null}
+      {execucao &&
+      execucao.situacao !== 'revisao_manual' &&
+      execucao.situacao !== 'bloqueado' &&
+      execucao.situacao !== 'erro' &&
+      !(execucao.situacao === 'previa_pronta' && execucao.previa) &&
+      execucao.prints?.length ? (
+        <PrintsPrevia
+          key={execucao.id}
+          execucaoId={execucao.id}
+          prints={execucao.prints}
+          titulo={`Prints do site da ${nome} (clique para ampliar)`}
+          rotuloSecao="Prints da execução"
+          roboNome={nome}
+          situacao={execucao.situacao}
+        />
       ) : null}
       {execucao?.situacao === 'previa_pronta' && execucao.previa ? (
         <>
@@ -380,11 +442,19 @@ export function RoboExcelsior({
                   ? 'parou antes de "Enviar Cadastro", sem anexar nada'
                   : bradesco
                     ? 'parou antes de "Validar", sem anexar nada'
-                    : 'parou antes de "Finalizar"'}
+                    : youse
+                      ? 'parou antes de "PRÓXIMO", sem cadastrar nem anexar nada'
+                      : 'parou antes de "Finalizar"'}
             </p>
           )}
           {execucao.prints?.length ? (
-            <PrintsPrevia key={execucao.id} execucaoId={execucao.id} prints={execucao.prints} />
+            <PrintsPrevia
+              key={execucao.id}
+              execucaoId={execucao.id}
+              prints={execucao.prints}
+              roboNome={nome}
+              situacao="prévia pronta"
+            />
           ) : null}
           {mapfre ? (
             <PreviaMapfre previa={execucao.previa} />
@@ -393,7 +463,7 @@ export function RoboExcelsior({
           ) : (
             <div className="table-scroll">
               <table className="data-table">
-                <caption className="sr-only">Prévia do envio à Excelsior</caption>
+                <caption className="sr-only">Prévia do envio à {nome}</caption>
                 <thead>
                   <tr>
                     <th scope="col">Etapa</th>
@@ -433,6 +503,7 @@ export function RoboExcelsior({
         <ReconciliarDialog
           seguradora={seguradora}
           parId={parId}
+          jaCriado={faltamDocumentos}
           onClose={() => setDialogo(null)}
           onFeito={() => {
             void carregar();
@@ -534,7 +605,14 @@ function ConfirmarDialog({
   );
 }
 
-function ReconciliarDialog({ seguradora, parId, onClose, onFeito, onUnauthorized }: DialogoRoboProps) {
+function ReconciliarDialog({
+  seguradora,
+  parId,
+  jaCriado = false,
+  onClose,
+  onFeito,
+  onUnauthorized,
+}: DialogoRoboProps & { jaCriado?: boolean }) {
   const nome = NOME_ROBO[seguradora];
   const [para, setPara] = useState<'enviado' | 'pronto_para_envio' | ''>('');
   const [observacao, setObservacao] = useState('');
@@ -579,9 +657,13 @@ function ReconciliarDialog({ seguradora, parId, onClose, onFeito, onUnauthorized
   return (
     <ModalDialog
       open
-      title="Reconciliar envio indeterminado"
+      title={jaCriado ? 'Concluir cadastro com documentos conferidos' : 'Reconciliar envio indeterminado'}
       description={
-        seguradora === 'mapfre'
+        jaCriado
+          ? 'O cadastro já existe na Youse. Confira no portal se os três documentos estão lá antes de marcar como enviado. Ele não volta para "não enviado".'
+          : seguradora === 'youse'
+            ? 'O robô pediu o cadastro sem confirmação. Procure o CNPJ na lista de corretoras da Youse antes de decidir.'
+            : seguradora === 'mapfre'
           ? 'O robô pediu o envio do e-mail sem confirmação. Confira a pasta Enviados da caixa antes de decidir.'
           : seguradora === 'suhai'
             ? 'O robô enviou o cadastro sem confirmação do formulário. Confirme com a Suhai antes de decidir.'
@@ -613,15 +695,17 @@ function ReconciliarDialog({ seguradora, parId, onClose, onFeito, onUnauthorized
             <input type="radio" name="para" checked={para === 'enviado'} onChange={() => setPara('enviado')} />
             <span>Confirmar que foi enviado</span>
           </label>
-          <label className="cad-opcao">
-            <input
-              type="radio"
-              name="para"
-              checked={para === 'pronto_para_envio'}
-              onChange={() => setPara('pronto_para_envio')}
-            />
-            <span>Não foi enviado — voltar para pronto para envio</span>
-          </label>
+          {jaCriado ? null : (
+            <label className="cad-opcao">
+              <input
+                type="radio"
+                name="para"
+                checked={para === 'pronto_para_envio'}
+                onChange={() => setPara('pronto_para_envio')}
+              />
+              <span>Não foi enviado — voltar para pronto para envio</span>
+            </label>
+          )}
         </fieldset>
         <div className="field">
           <label htmlFor={obsId} className="field-label">

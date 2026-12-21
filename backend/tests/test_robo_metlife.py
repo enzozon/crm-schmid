@@ -1,6 +1,7 @@
 """Conferência conectada MetLife; dados inteiramente fictícios."""
 
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -88,7 +89,7 @@ def test_rota_reaproveita_autenticacao_e_consulta_rls(
     app = FastAPI()
     app.include_router(router)
     app.dependency_overrides[usuario_atual] = lambda: usuario
-    app.dependency_overrides[sessao_db] = lambda: object()
+    app.dependency_overrides[sessao_db] = lambda: SimpleNamespace(scalar=lambda *_: None)
     chamadas: list[tuple[UUID, bool]] = []
 
     def detalhe(db: Any, id: UUID, *, pode_ver_aceite: bool) -> schemas.Pedido:

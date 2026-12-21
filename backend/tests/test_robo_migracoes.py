@@ -62,11 +62,12 @@ def test_downgrade_ate_0028_devolve_funcoes_e_auditoria(
 LER_PRINTS = "SELECT pg_get_functiondef(to_regprocedure('cadastro_ler_prints(uuid)'))"
 
 
-def test_0051_prints_da_revisao_manual_sobe_e_desce(owner_engine: Engine) -> None:
-    def corpo() -> str:
-        with owner_engine.connect() as conn:
-            return str(conn.execute(text(LER_PRINTS)).scalar_one())
+def _corpo_ler_prints(owner_engine: Engine) -> str:
+    with owner_engine.connect() as conn:
+        return str(conn.execute(text(LER_PRINTS)).scalar_one())
 
+
+def test_0051_prints_da_revisao_manual_sobe_e_desce(owner_engine: Engine) -> None:
     def tem_tempos() -> bool:
         with owner_engine.connect() as conn:
             return bool(
@@ -78,20 +79,36 @@ def test_0051_prints_da_revisao_manual_sobe_e_desce(owner_engine: Engine) -> Non
                 ).scalar_one()
             )
 
-    head = corpo()
+    head = _corpo_ler_prints(owner_engine)
     assert "revisao_manual" in head and "24 hours" in head and tem_tempos()
     try:
         assert _alembic("downgrade", "0050").returncode == 0
-        desceu = corpo()
+        desceu = _corpo_ler_prints(owner_engine)
         assert "revisao_manual" not in desceu and not tem_tempos()
         # a 0050 recriada do zero define a mesma função que a descida da 0051 devolve
         assert _alembic("downgrade", "0049").returncode == 0
         assert _alembic("upgrade", "0050").returncode == 0
-        assert corpo() == desceu
+        assert _corpo_ler_prints(owner_engine) == desceu
     finally:
         sobe = _alembic("upgrade", "head")
         assert sobe.returncode == 0, sobe.stderr
-    assert corpo() == head and tem_tempos()
+    assert _corpo_ler_prints(owner_engine) == head and tem_tempos()
+
+
+def test_0065_prints_de_parada_sobe_e_desce(owner_engine: Engine) -> None:
+    head = _corpo_ler_prints(owner_engine)
+    situacoes = "e.situacao IN ('revisao_manual', 'bloqueado', 'erro', 'ja_cadastrado')"
+    assert situacoes in head
+    assert "24 hours" in head
+    try:
+        desce = _alembic("downgrade", "0064")
+        assert desce.returncode == 0, desce.stderr
+        anterior = _corpo_ler_prints(owner_engine)
+        assert anterior == head.replace(situacoes, "e.situacao = 'revisao_manual'")
+    finally:
+        sobe = _alembic("upgrade", "head")
+        assert sobe.returncode == 0, sobe.stderr
+    assert _corpo_ler_prints(owner_engine) == head
 
 
 # 0052 (robô MAPFRE, spec 025): a descida devolve as funções e restrições da 0051 sem mudança

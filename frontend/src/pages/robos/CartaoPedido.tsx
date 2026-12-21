@@ -19,7 +19,7 @@ function AbrirPedido({ item }: { item: PedidoDoRobo }) {
         ? 'Abrir pedido'
         : item.robo === 'zurich'
           ? 'Conferir prévia documental'
-          : 'Abrir o pedido para aprovar'}
+          : item.robo === 'youse' ? 'Conferir prévia' : 'Abrir o pedido para aprovar'}
     </Link>
   );
 }
@@ -125,6 +125,10 @@ function textoPronto(item: PedidoDoRobo, catalogo: Catalogo): string {
       : 'Preenchendo o site da seguradora agora.';
   }
   if (item.situacao === 'na_fila') return 'Na fila do robô para preencher a prévia.';
+  if (item.campos && item.campos.length > 0) {
+    const resumo = item.campos.map((c) => `${c.rotulo}: ${c.problema}`).join('; ');
+    return `Última tentativa: ${resumo}. Pronto para tentar de novo.`;
+  }
   const falha = falhaPreparo(item, item.robo, catalogo);
   return falha
     ? `Última tentativa: ${falha}. Pronto para tentar de novo.`
@@ -132,6 +136,7 @@ function textoPronto(item: PedidoDoRobo, catalogo: Catalogo): string {
 }
 
 function textoEsperando(item: ItemFila): ReactNode {
+  if (item.motivo === 'faltam_documentos') return <strong>Cadastrada, faltam documentos.</strong>;
   if (item.motivo === 'envio_indeterminado') {
     return (
       <strong>

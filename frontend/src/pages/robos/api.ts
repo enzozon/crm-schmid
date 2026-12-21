@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, apiFetch } from '../../api/client';
+import type { CampoComErro } from '../cadastros/api';
 
 export type NomeRobo =
   | 'excelsior'
@@ -10,7 +11,8 @@ export type NomeRobo =
   | 'suhai'
   | 'bradesco_cadastro'
   | 'zurich'
-  | 'metlife';
+  | 'metlife'
+  | 'youse';
 
 export type EstadoRobo = 'no_ar' | 'parado' | 'sem_dados' | 'com_erro';
 export type ResultadoRodada = 'ok' | 'parcial' | 'erro';
@@ -44,6 +46,7 @@ export interface UltimoErro {
   codigo: string;
   em: string;
   resolvida: boolean;
+  campos?: CampoComErro[];
 }
 
 export interface UltimaRodadaResumo {
@@ -84,6 +87,7 @@ export interface ItemFila {
   /** Desfecho da última preparação do par; null se nunca foi preparado. */
   preparo_situacao: string | null;
   preparo_motivo: string | null;
+  campos?: CampoComErro[];
 }
 
 export interface Recusado {
@@ -124,6 +128,7 @@ export interface ErroRobo {
   pedido_id: string | null;
   protocolo: string | null;
   corretora: string | null;
+  campos?: CampoComErro[];
 }
 
 export interface PaginaErros {
@@ -176,12 +181,13 @@ export interface Rodada {
   motivo_info: MotivoInfo | null;
   detalhe: Record<string, unknown>;
   prints: number;
+  campos?: CampoComErro[];
 }
 
 export const REFETCH_ROBOS_MS = 30_000;
 export const REFETCH_DISPARO_MS = 5_000;
 
-export const SEGURADORAS: readonly NomeRobo[] = ['excelsior', 'suhai', 'bradesco_cadastro', 'mapfre', 'zurich', 'metlife'];
+export const SEGURADORAS: readonly NomeRobo[] = ['excelsior', 'suhai', 'bradesco_cadastro', 'mapfre', 'zurich', 'metlife', 'youse'];
 export const ROTINAS: readonly NomeRobo[] = ['bradesco', 'canario', 'backup'];
 export const ROBOS: readonly NomeRobo[] = [...SEGURADORAS, ...ROTINAS];
 

@@ -7,8 +7,8 @@ from sqlalchemy import text
 
 from alembic import op, util
 
-revision = "0064"
-down_revision = "0063"
+revision = "0067"
+down_revision = "0065"
 branch_labels = None
 depends_on = None
 m62 = util.load_python_file(str(Path(__file__).parent), "0062_robo_zurich.py")
@@ -87,6 +87,13 @@ BEGIN
   RAISE EXCEPTION 'par nao encontrado' USING ERRCODE='P0002'; END IF;
  RETURN s;
 END $$;
+-- A conferência (gestor e administrativo) usa o complemento sem devolver os valores.
+CREATE FUNCTION metlife_dados_conferencia(p_par uuid) RETURNS jsonb LANGUAGE sql STABLE
+SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+ SELECT dados FROM public.metlife_dados
+ WHERE tenant_id=public.app_current_tenant() AND par_id=p_par
+ AND public.app_current_papel() IN ('gestor','administrativo')
+$$;
 CREATE FUNCTION metlife_auditar(p_par uuid,p_acao text) RETURNS void
 LANGUAGE sql SET search_path=pg_catalog,public,pg_temp AS $$
  INSERT INTO metlife_auditoria(tenant_id,par_id,usuario_id,acao)
@@ -247,7 +254,7 @@ BEGIN
  IF EXISTS(SELECT FROM metlife_acoes a JOIN pedido_seguradoras s
  ON (s.tenant_id,s.id)=(a.tenant_id,a.par_id)
  WHERE s.tenant_id=t AND s.pedido_id=pedido AND a.situacao IN ('pendente','rodando')) THEN
-  RAISE EXCEPTION 'robo_em_andamento' USING ERRCODE='P0001'; END IF;
+  RAISE EXCEPTION 'robo_em_execucao' USING ERRCODE='P0001'; END IF;
  IF TG_OP='DELETE' THEN RETURN OLD; END IF;
  RETURN NEW;
 END $$;
@@ -263,6 +270,7 @@ CONGELADAS = (
 
 APP = (
     "metlife_ler_dados(uuid)",
+    "metlife_dados_conferencia(uuid)",
     "metlife_salvar_dados(uuid,integer,jsonb)",
     "metlife_pedir_acao(uuid,text,text,jsonb)",
     "metlife_cancelar_acao(uuid)",
@@ -323,6 +331,36 @@ def _tipos(descer: bool = False) -> None:
     op.execute(d.replace(alvo, "" if descer else TIPOS_EXTRA + alvo, 1))
 
 
+# As funções de edição engolem erro de gatilho como pedido_invalido; o 409 tem de sair antes.
+ANCORA_TRAVA = "    RETURN v_tenant;"
+TRAVA_METLIFE = """    IF EXISTS (SELECT 1 FROM public.metlife_acoes a
+                 JOIN public.pedido_seguradoras s
+                   ON s.tenant_id = a.tenant_id AND s.id = a.par_id
+                WHERE s.tenant_id = v_tenant AND s.pedido_id = p_pedido
+                  AND ((a.situacao = 'pendente' AND a.criado_em >= now() - interval '24 hours')
+                    OR (a.situacao = 'rodando' AND a.trava_ate >= now()))) THEN
+        RAISE EXCEPTION 'robo_em_execucao' USING ERRCODE = 'P0001';
+    END IF;
+"""
+
+
+def _travar_edicao(descer: bool = False) -> None:
+    corpo = str(
+        op.get_bind().scalar(
+            text(
+                "SELECT pg_get_functiondef("
+                "'public.cadastro_travar_pedido(uuid,uuid)'::regprocedure)"
+            )
+        )
+    )
+    de, para = ANCORA_TRAVA, TRAVA_METLIFE + ANCORA_TRAVA
+    if descer:
+        de, para = para, de
+    if corpo.count(de) != 1:
+        raise RuntimeError("cadastro_travar_pedido mudou; revisar a migração 0067")
+    op.execute(corpo.replace(de, para))
+
+
 def upgrade() -> None:
     op.execute(DDL)
     op.execute(ADICIONAIS)
@@ -336,6 +374,7 @@ def upgrade() -> None:
     for assinatura in APP:
         op.execute(f"GRANT EXECUTE ON FUNCTION {assinatura} TO crm_app")
     _tem_robo()
+    _travar_edicao()
     # Usa a mesma ampliação conservadora das constraints da integração Zurich.
     inicio = m62.SQL.index("DO $constraints$")
     op.execute(m62.SQL[inicio:].replace("zurich", "metlife"))
@@ -380,6 +419,7 @@ def downgrade() -> None:
         op.execute(f"DROP FUNCTION {assinatura}")
     op.execute("DROP TABLE metlife_acoes,metlife_dados,metlife_auditoria")
     _tem_robo(descer=True)
+    _travar_edicao(descer=True)
     # Excluir apenas o nome novo, preservando as regras dos outros robôs.
     for tabela in ("robo_batimentos", "robo_avisos", "robo_rodadas"):
         nome = tabela + "_robo_check"
