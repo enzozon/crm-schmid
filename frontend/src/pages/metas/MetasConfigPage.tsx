@@ -76,19 +76,20 @@ export function MetasConfigPage() {
     return () => c.abort();
   }, [reload, sair]);
 
-  const salvar = async (patch: Partial<ConfiguracaoPatch>, texto: string): Promise<boolean> => {
+  const salvar = async (patch: Partial<ConfiguracaoPatch>, texto: string): Promise<ResultadoSalvar> => {
     setAviso(null);
     try {
       setCfg(await alterarConfiguracao(patch));
       setAviso({ tipo: 'ok', texto });
-      return true;
+      return { ok: true };
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
         sair();
-        return false;
+        return { ok: false };
       }
-      setAviso({ tipo: 'erro', texto: mensagem(e) });
-      return false;
+      const erroTexto = mensagem(e);
+      setAviso({ tipo: 'erro', texto: erroTexto });
+      return { ok: false, erro: erroTexto };
     }
   };
 
@@ -148,7 +149,8 @@ export function MetasConfigPage() {
   );
 }
 
-type Salvar = (patch: Partial<ConfiguracaoPatch>, texto: string) => Promise<boolean>;
+type ResultadoSalvar = { ok: true } | { ok: false; erro?: string };
+type Salvar = (patch: Partial<ConfiguracaoPatch>, texto: string) => Promise<ResultadoSalvar>;
 
 function DatasPrograma({ cfg, onSalvar }: { cfg: Configuracao; onSalvar: Salvar }) {
   const vigentes = datasVigentes(cfg);
@@ -223,6 +225,7 @@ function Vigencias({ cfg, onSalvar }: { cfg: Configuracao; onSalvar: Salvar }) {
   const nome = (id: string) => cfg.pessoas.find((p) => p.id === id)?.nome ?? '—';
   const seguradora = (codigo: string | null) =>
     codigo ? (cfg.seguradoras.find((s) => s.codigo === codigo)?.nome ?? codigo) : '—';
+  const pessoasForm = nova.tipo === 'ponto' ? cfg.pessoas : cfg.pessoas.filter((p) => p.comercial_ativo);
 
   const adicionar = async (e: FormEvent) => {
     e.preventDefault();
@@ -239,7 +242,9 @@ function Vigencias({ cfg, onSalvar }: { cfg: Configuracao; onSalvar: Salvar }) {
       active_until: nova.active_until || null,
     };
     setEnviando(true);
-    if (await onSalvar({ vigencias_novas: [corpo] }, 'Vigência incluída.')) setNova(NOVA_VAZIA);
+    const res = await onSalvar({ vigencias_novas: [corpo] }, 'Vigência incluída.');
+    if (res.ok) setNova(NOVA_VAZIA);
+    else if (res.erro) setErro(res.erro);
     setEnviando(false);
   };
 
@@ -335,7 +340,7 @@ function Vigencias({ cfg, onSalvar }: { cfg: Configuracao; onSalvar: Salvar }) {
               onChange={(e) => setNova((n) => ({ ...n, usuario_id: e.target.value }))}
             >
               <option value="">Escolha…</option>
-              {cfg.pessoas.map((p) => (
+              {pessoasForm.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.nome}
                   {p.codigo_comercial ? ` (${p.codigo_comercial})` : ''}
@@ -348,7 +353,14 @@ function Vigencias({ cfg, onSalvar }: { cfg: Configuracao; onSalvar: Salvar }) {
             <select
               className="select"
               value={nova.tipo}
-              onChange={(e) => setNova((n) => ({ ...n, tipo: e.target.value as Vigencia['tipo'] }))}
+              onChange={(e) => {
+                const tipo = e.target.value as Vigencia['tipo'];
+                setNova((n) => {
+                  const mantem =
+                    tipo === 'ponto' || cfg.pessoas.some((p) => p.id === n.usuario_id && p.comercial_ativo);
+                  return { ...n, tipo, usuario_id: mantem ? n.usuario_id : '' };
+                });
+              }}
             >
               {(Object.keys(TIPO_LABEL) as Vigencia['tipo'][]).map((t) => (
                 <option key={t} value={t}>

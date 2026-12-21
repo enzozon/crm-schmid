@@ -403,6 +403,82 @@ def test_configuracao_valida_entradas(owner_engine: Engine, time_a: Time, time_b
     assert len(um(owner_engine, "SELECT 1 FROM metas_vigencias")) == 0
 
 
+def test_configuracao_pessoas_ativas_e_mensagens_vigencia(
+    owner_engine: Engine, time_a: Time
+) -> None:
+    inativo_sistema = criar_usuario(
+        owner_engine, time_a.tenant, "desligado@exemplo.test", "comercial", ativo=False
+    )
+    sem_comercial = criar_usuario(
+        owner_engine, time_a.tenant, "ivo@exemplo.test", "comercial", codigo_comercial=None
+    )
+    assert vincular("ivo@exemplo.test", "--codigo", "ivo") == 0  # comercial_ativo=False
+
+    editor = time_a.cliente("editor")
+    cfg = editor.get("/metas/configuracao")
+    assert cfg.status_code == 200
+    pessoas_ids = {p["id"] for p in cfg.json()["pessoas"]}
+    assert str(inativo_sistema) in pessoas_ids  # continua listado: vigências antigas mantêm o nome
+    assert {str(time_a.ids["davi"]), str(sem_comercial)} <= pessoas_ids
+
+    # Comercial ativo + Bradesco acumulado: grava com sucesso
+    ok = editor.patch(
+        "/metas/configuracao",
+        json={
+            "vigencias_novas": [
+                {
+                    "tipo": "acumulado",
+                    "usuario_id": str(time_a.ids["davi"]),
+                    "seguradora_codigo": "bradesco",
+                    "active_from": "2026-12-01",
+                }
+            ]
+        },
+    )
+    assert ok.status_code in (200, 201), ok.text
+    assert any(
+        v["tipo"] == "acumulado"
+        and v["usuario_id"] == str(time_a.ids["davi"])
+        and v["seguradora_codigo"] == "bradesco"
+        for v in ok.json()["vigencias"]
+    )
+
+    # Sem comercial ativo (CR422): mensagem clara
+    for uid in (sem_comercial, inativo_sistema):
+        erro_422 = editor.patch(
+            "/metas/configuracao",
+            json={
+                "vigencias_novas": [
+                    {
+                        "tipo": "acumulado",
+                        "usuario_id": str(uid),
+                        "seguradora_codigo": "bradesco",
+                        "active_from": "2026-12-01",
+                    }
+                ]
+            },
+        )
+        assert erro_422.status_code == 422
+        assert erro_422.json()["detail"] == "Essa pessoa não está como comercial ativa nas metas"
+
+    # Vigência sobreposta (CR409): mensagem clara
+    erro_409 = editor.patch(
+        "/metas/configuracao",
+        json={
+            "vigencias_novas": [
+                {
+                    "tipo": "acumulado",
+                    "usuario_id": str(time_a.ids["davi"]),
+                    "seguradora_codigo": "bradesco",
+                    "active_from": "2026-12-15",
+                }
+            ]
+        },
+    )
+    assert erro_409.status_code == 409
+    assert erro_409.json()["detail"] == "Já existe vigência nesse período"
+
+
 def test_leitura_por_perfil(time_a: Time) -> None:
     assert time_a.cliente("gestor").get("/metas/configuracao").status_code == 403
     for nome, editor in (("lia", False), ("davi", False), ("editor", True)):

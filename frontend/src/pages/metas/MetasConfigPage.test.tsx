@@ -94,4 +94,56 @@ describe('Configuração de metas e ponto (spec 021a)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Encerrar' }));
     await waitFor(() => expect(patchDe(spy)).toEqual({ vigencias_encerrar: [{ id: VIG_ID, active_until: '2026-12-31' }] }));
   });
+
+  it('filtra pessoas com comercial_ativo em Acumulado/Produto e exibe erro do servidor no formulário', async () => {
+    window.history.replaceState(null, '', '/metas/configuracao');
+    let respostaPatch = json({ detail: 'Essa pessoa não está como comercial ativa nas metas' }, 422);
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) return json(EU);
+      if (url.endsWith('/metas/configuracao')) {
+        if (init?.method === 'PATCH') return respostaPatch;
+        return json(config);
+      }
+      return json([]);
+    });
+
+    render(<App />);
+    const selectPessoa = (await screen.findByLabelText('Pessoa')) as HTMLSelectElement;
+    expect(within(selectPessoa).getByRole('option', { name: 'Editora Teste' })).toBeInTheDocument();
+    expect(within(selectPessoa).getByRole('option', { name: 'Comercial Teste (C01)' })).toBeInTheDocument();
+
+    fireEvent.change(selectPessoa, { target: { value: 'u-1' } });
+    expect(selectPessoa.value).toBe('u-1');
+
+    fireEvent.change(screen.getByLabelText('Tipo'), { target: { value: 'acumulado' } });
+    expect(within(selectPessoa).queryByRole('option', { name: 'Editora Teste' })).not.toBeInTheDocument();
+    expect(selectPessoa.value).toBe('');
+
+    fireEvent.change(screen.getByLabelText('Tipo'), { target: { value: 'produto' } });
+    expect(within(selectPessoa).queryByRole('option', { name: 'Editora Teste' })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Tipo'), { target: { value: 'acumulado' } });
+    fireEvent.change(selectPessoa, { target: { value: 'u-2' } });
+    fireEvent.change(screen.getByLabelText('Seguradora'), { target: { value: 'excelsior' } });
+    fireEvent.change(screen.getByLabelText('De'), { target: { value: '2026-12-01' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Incluir' }));
+
+    const form = selectPessoa.closest('form');
+    expect(form).not.toBeNull();
+    await waitFor(() => {
+      expect(within(form!).getByRole('alert')).toHaveTextContent(
+        'Essa pessoa não está como comercial ativa nas metas',
+      );
+    });
+    expect(screen.getAllByRole('alert')).toHaveLength(2);
+    expect(selectPessoa.value).toBe('u-2');
+
+    respostaPatch = json({ detail: 'Já existe vigência nesse período' }, 409);
+    fireEvent.click(screen.getByRole('button', { name: 'Incluir' }));
+    await waitFor(() => {
+      expect(within(form!).getByRole('alert')).toHaveTextContent('Já existe vigência nesse período');
+    });
+    expect(screen.getAllByRole('alert')).toHaveLength(2);
+  });
 });
