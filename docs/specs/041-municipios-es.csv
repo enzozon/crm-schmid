@@ -1,79 +1,79 @@
-codigo_ibge,nome,microrregiao,intermediaria
-3200102,Afonso Cláudio,Sudoeste Serrana,Vitória
-3200201,Alegre,Caparaó,Cachoeiro de Itapemirim
-3200300,Alfredo Chaves,Litoral Sul,Vitória
-3200359,Alto Rio Novo,Centro-Oeste,Colatina
-3200409,Anchieta,Litoral Sul,Vitória
-3200508,Apiacá,Central Sul,Cachoeiro de Itapemirim
-3200607,Aracruz,Rio Doce,São Mateus
-3200706,Atílio Vivácqua,Central Sul,Cachoeiro de Itapemirim
-3200805,Baixo Guandu,Centro-Oeste,Colatina
-3200904,Barra de São Francisco,Noroeste,Colatina
-3201001,Boa Esperança,Nordeste,São Mateus
-3201100,Bom Jesus do Norte,Caparaó,Cachoeiro de Itapemirim
-3201159,Brejetuba,Sudoeste Serrana,Vitória
-3201209,Cachoeiro de Itapemirim,Central Sul,Cachoeiro de Itapemirim
-3201308,Cariacica,Metropolitana,Vitória
-3201407,Castelo,Central Sul,Cachoeiro de Itapemirim
-3201506,Colatina,Centro-Oeste,Colatina
-3201605,Conceição da Barra,Nordeste,São Mateus
-3201704,Conceição do Castelo,Sudoeste Serrana,Vitória
-3201803,Divino de São Lourenço,Caparaó,Cachoeiro de Itapemirim
-3201902,Domingos Martins,Sudoeste Serrana,Vitória
-3202009,Dores do Rio Preto,Caparaó,Cachoeiro de Itapemirim
-3202108,Ecoporanga,Noroeste,Colatina
-3202207,Fundão,Metropolitana,Vitória
-3202256,Governador Lindenberg,Centro-Oeste,Colatina
-3202405,Guarapari,Metropolitana,Vitória
-3202306,Guaçuí,Caparaó,Cachoeiro de Itapemirim
-3202454,Ibatiba,Caparaó,Cachoeiro de Itapemirim
-3202504,Ibiraçu,Rio Doce,São Mateus
-3202553,Ibitirama,Caparaó,Cachoeiro de Itapemirim
-3202603,Iconha,Litoral Sul,Cachoeiro de Itapemirim
-3202652,Irupi,Caparaó,Cachoeiro de Itapemirim
-3202702,Itaguaçu,Central Serrana,Colatina
-3202801,Itapemirim,Litoral Sul,Cachoeiro de Itapemirim
-3202900,Itarana,Central Serrana,Vitória
-3203007,Iúna,Caparaó,Cachoeiro de Itapemirim
-3203056,Jaguaré,Nordeste,São Mateus
-3203106,Jerônimo Monteiro,Caparaó,Cachoeiro de Itapemirim
-3203130,João Neiva,Rio Doce,São Mateus
-3203163,Laranja da Terra,Sudoeste Serrana,Vitória
-3203205,Linhares,Rio Doce,São Mateus
-3203304,Mantenópolis,Noroeste,Colatina
-3203320,Marataízes,Litoral Sul,Cachoeiro de Itapemirim
-3203346,Marechal Floriano,Sudoeste Serrana,Vitória
-3203353,Marilândia,Centro-Oeste,Colatina
-3203403,Mimoso do Sul,Central Sul,Cachoeiro de Itapemirim
-3203502,Montanha,Nordeste,São Mateus
-3203601,Mucurici,Nordeste,São Mateus
-3203700,Muniz Freire,Caparaó,Cachoeiro de Itapemirim
-3203809,Muqui,Central Sul,Cachoeiro de Itapemirim
-3203908,Nova Venécia,Noroeste,Colatina
-3204005,Pancas,Centro-Oeste,Colatina
-3204054,Pedro Canário,Nordeste,São Mateus
-3204104,Pinheiros,Nordeste,São Mateus
-3204203,Piúma,Litoral Sul,Vitória
-3204252,Ponto Belo,Nordeste,São Mateus
-3204302,Presidente Kennedy,Litoral Sul,Cachoeiro de Itapemirim
-3204351,Rio Bananal,Rio Doce,São Mateus
-3204401,Rio Novo do Sul,Litoral Sul,Cachoeiro de Itapemirim
-3204500,Santa Leopoldina,Central Serrana,Vitória
-3204559,Santa Maria de Jetibá,Central Serrana,Vitória
-3204609,Santa Teresa,Central Serrana,Vitória
-3205002,Serra,Metropolitana,Vitória
-3205010,Sooretama,Rio Doce,São Mateus
-3204658,São Domingos do Norte,Centro-Oeste,Colatina
-3204708,São Gabriel da Palha,Centro-Oeste,Colatina
-3204807,São José do Calçado,Caparaó,Cachoeiro de Itapemirim
-3204906,São Mateus,Nordeste,São Mateus
-3204955,São Roque do Canaã,Centro-Oeste,Colatina
-3205036,Vargem Alta,Central Sul,Cachoeiro de Itapemirim
-3205069,Venda Nova do Imigrante,Sudoeste Serrana,Vitória
-3205101,Viana,Metropolitana,Vitória
-3205150,Vila Pavão,Noroeste,Colatina
-3205176,Vila Valério,Centro-Oeste,Colatina
-3205200,Vila Velha,Metropolitana,Vitória
-3205309,Vitória,Metropolitana,Vitória
-3200169,Água Doce do Norte,Noroeste,Colatina
-3200136,Águia Branca,Noroeste,Colatina
+codigo_ibge,nome,microrregiao,intermediaria,lat,lng
+3200102,Afonso Cláudio,Sudoeste Serrana,Vitória,-20.089423,-41.126504
+3200201,Alegre,Caparaó,Cachoeiro de Itapemirim,-20.719506,-41.514937
+3200300,Alfredo Chaves,Litoral Sul,Vitória,-20.563902,-40.827062
+3200359,Alto Rio Novo,Centro-Oeste,Colatina,-19.022115,-40.987204
+3200409,Anchieta,Litoral Sul,Vitória,-20.718664,-40.686269
+3200508,Apiacá,Central Sul,Cachoeiro de Itapemirim,-21.072133,-41.554141
+3200607,Aracruz,Rio Doce,São Mateus,-19.765627,-40.176150
+3200706,Atílio Vivácqua,Central Sul,Cachoeiro de Itapemirim,-20.962207,-41.183982
+3200805,Baixo Guandu,Centro-Oeste,Colatina,-19.572391,-40.983784
+3200904,Barra de São Francisco,Noroeste,Colatina,-18.666087,-40.831175
+3201001,Boa Esperança,Nordeste,São Mateus,-18.484751,-40.329140
+3201100,Bom Jesus do Norte,Caparaó,Cachoeiro de Itapemirim,-21.084472,-41.633867
+3201159,Brejetuba,Sudoeste Serrana,Vitória,-20.125386,-41.296950
+3201209,Cachoeiro de Itapemirim,Central Sul,Cachoeiro de Itapemirim,-20.766114,-41.191000
+3201308,Cariacica,Metropolitana,Vitória,-20.290685,-40.442054
+3201407,Castelo,Central Sul,Cachoeiro de Itapemirim,-20.551724,-41.203990
+3201506,Colatina,Centro-Oeste,Colatina,-19.488201,-40.656784
+3201605,Conceição da Barra,Nordeste,São Mateus,-18.445133,-39.833374
+3201704,Conceição do Castelo,Sudoeste Serrana,Vitória,-20.370875,-41.265896
+3201803,Divino de São Lourenço,Caparaó,Cachoeiro de Itapemirim,-20.586783,-41.724457
+3201902,Domingos Martins,Sudoeste Serrana,Vitória,-20.307781,-40.848974
+3202009,Dores do Rio Preto,Caparaó,Cachoeiro de Itapemirim,-20.635017,-41.812109
+3202108,Ecoporanga,Noroeste,Colatina,-18.265582,-40.807696
+3202207,Fundão,Metropolitana,Vitória,-19.968301,-40.356796
+3202256,Governador Lindenberg,Centro-Oeste,Colatina,-19.205350,-40.500012
+3202405,Guarapari,Metropolitana,Vitória,-20.585074,-40.546175
+3202306,Guaçuí,Caparaó,Cachoeiro de Itapemirim,-20.763393,-41.705192
+3202454,Ibatiba,Caparaó,Cachoeiro de Itapemirim,-20.250726,-41.550180
+3202504,Ibiraçu,Rio Doce,São Mateus,-19.834817,-40.417871
+3202553,Ibitirama,Caparaó,Cachoeiro de Itapemirim,-20.485946,-41.692631
+3202603,Iconha,Litoral Sul,Cachoeiro de Itapemirim,-20.754926,-40.857460
+3202652,Irupi,Caparaó,Cachoeiro de Itapemirim,-20.331154,-41.636850
+3202702,Itaguaçu,Central Serrana,Colatina,-19.728555,-40.864622
+3202801,Itapemirim,Litoral Sul,Cachoeiro de Itapemirim,-20.965781,-40.944667
+3202900,Itarana,Central Serrana,Vitória,-19.949973,-40.888946
+3203007,Iúna,Caparaó,Cachoeiro de Itapemirim,-20.348479,-41.656459
+3203056,Jaguaré,Nordeste,São Mateus,-18.949661,-40.004082
+3203106,Jerônimo Monteiro,Caparaó,Cachoeiro de Itapemirim,-20.804598,-41.392209
+3203130,João Neiva,Rio Doce,São Mateus,-19.715388,-40.436875
+3203163,Laranja da Terra,Sudoeste Serrana,Vitória,-19.872577,-41.057735
+3203205,Linhares,Rio Doce,São Mateus,-19.382678,-40.029380
+3203304,Mantenópolis,Noroeste,Colatina,-18.876436,-41.071682
+3203320,Marataízes,Litoral Sul,Cachoeiro de Itapemirim,-21.100062,-40.893611
+3203346,Marechal Floriano,Sudoeste Serrana,Vitória,-20.431263,-40.773874
+3203353,Marilândia,Centro-Oeste,Colatina,-19.429719,-40.520698
+3203403,Mimoso do Sul,Central Sul,Cachoeiro de Itapemirim,-21.088611,-41.376773
+3203502,Montanha,Nordeste,São Mateus,-18.138881,-40.275141
+3203601,Mucurici,Nordeste,São Mateus,-18.014798,-40.512534
+3203700,Muniz Freire,Caparaó,Cachoeiro de Itapemirim,-20.426783,-41.434969
+3203809,Muqui,Central Sul,Cachoeiro de Itapemirim,-20.938312,-41.343933
+3203908,Nova Venécia,Noroeste,Colatina,-18.698422,-40.522437
+3204005,Pancas,Centro-Oeste,Colatina,-19.146823,-40.817779
+3204054,Pedro Canário,Nordeste,São Mateus,-18.182399,-40.037128
+3204104,Pinheiros,Nordeste,São Mateus,-18.369891,-40.198201
+3204203,Piúma,Litoral Sul,Vitória,-20.837754,-40.772439
+3204252,Ponto Belo,Nordeste,São Mateus,-18.250795,-40.514261
+3204302,Presidente Kennedy,Litoral Sul,Cachoeiro de Itapemirim,-21.140728,-41.072086
+3204351,Rio Bananal,Rio Doce,São Mateus,-19.230497,-40.308227
+3204401,Rio Novo do Sul,Litoral Sul,Cachoeiro de Itapemirim,-20.818070,-40.918712
+3204500,Santa Leopoldina,Central Serrana,Vitória,-20.123149,-40.539252
+3204559,Santa Maria de Jetibá,Central Serrana,Vitória,-20.085100,-40.806394
+3204609,Santa Teresa,Central Serrana,Vitória,-19.879203,-40.634852
+3205002,Serra,Metropolitana,Vitória,-20.128120,-40.301608
+3205010,Sooretama,Rio Doce,São Mateus,-19.072639,-40.146633
+3204658,São Domingos do Norte,Centro-Oeste,Colatina,-19.122436,-40.566698
+3204708,São Gabriel da Palha,Centro-Oeste,Colatina,-18.952703,-40.508449
+3204807,São José do Calçado,Caparaó,Cachoeiro de Itapemirim,-20.982798,-41.655645
+3204906,São Mateus,Nordeste,São Mateus,-18.749579,-40.020311
+3204955,São Roque do Canaã,Centro-Oeste,Colatina,-19.719707,-40.679482
+3205036,Vargem Alta,Central Sul,Cachoeiro de Itapemirim,-20.647125,-41.004944
+3205069,Venda Nova do Imigrante,Sudoeste Serrana,Vitória,-20.370409,-41.140213
+3205101,Viana,Metropolitana,Vitória,-20.401049,-40.512750
+3205150,Vila Pavão,Noroeste,Colatina,-18.614245,-40.627155
+3205176,Vila Valério,Centro-Oeste,Colatina,-18.966591,-40.329489
+3205200,Vila Velha,Metropolitana,Vitória,-20.434130,-40.378374
+3205309,Vitória,Metropolitana,Vitória,-20.278718,-40.297431
+3200169,Água Doce do Norte,Noroeste,Colatina,-18.516631,-40.996761
+3200136,Águia Branca,Noroeste,Colatina,-18.970321,-40.749511
