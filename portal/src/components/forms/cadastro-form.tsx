@@ -705,6 +705,12 @@ export function CadastroForm({ continuar = false }: { continuar?: boolean } = {}
         found[nome] ??= msg;
       }
     }
+    const regime = perguntas.regime_tributario;
+    if (simples !== null && regime && (simples === "sim") !== (regime === "Simples Nacional")) {
+      found.regime_tributario = simples === "sim"
+        ? "Se é optante pelo Simples, o regime é Simples Nacional."
+        : "Se não é optante pelo Simples, escolha outro regime tributário.";
+    }
     if (!receitaCompleta && !enderecoCep && !modoManualEndereco && cepObrigatorio && !found.cep) {
       found.cep = cepDigitado.trim()
         ? "Busque o CEP para preencher o endereço."

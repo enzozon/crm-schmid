@@ -97,6 +97,25 @@ class SocioEntrada(Fechado):
 
 # --- spec 039: perguntas para todas as corretoras ---
 Reais = Annotated[float, Field(ge=0, lt=1e13, allow_inf_nan=False)]
+RegimeTributario = Literal["Simples Nacional", "Lucro Presumido", "Lucro Real"]
+# as 15 opções do portal da Zurich (#368); o banco confere de novo
+LinhaNegocioZurich = Literal[
+    "Afinidades",
+    "Associações",
+    "D&O",
+    "E&O",
+    "Engineering Lines",
+    "Linhas Financeiras",
+    "Responsabilidade Civil",
+    "Vida",
+    "Transporte (Marine)",
+    "Frota",
+    "Automóvel",
+    "Outros",
+    "Previdência",
+    "Patrimonial",
+    "Garantia (Surety)",
+]
 
 
 class ItemRanking(Fechado):
@@ -114,9 +133,20 @@ class Perguntas(Fechado):
     relacao_youse_nome: Texto | None = None
     relacao_youse_area: Texto | None = None
     producao_zurich: Reais | None = None
+    linha_negocio_zurich: LinhaNegocioZurich | None = None
+    # PEP (#368): a corretora ou algum sócio é pessoa politicamente exposta
+    pep: bool | None = None
+    # #368: Simples Nacional => simples=true, os outros => false (gatilho do banco)
+    regime_tributario: RegimeTributario | None = None
     # [] = a corretora declarou que ainda não tem ranking
     ranking_seguradoras: Annotated[list[ItemRanking], Field(max_length=10)] | None = None
     patrimonio_liquido: Reais | None = None
+
+
+def campo_regime_tributario(simples: bool | None, regime: RegimeTributario | None) -> str | None:
+    if simples is not None and regime is not None and simples != (regime == "Simples Nacional"):
+        return "regime_tributario"
+    return None
 
 
 def campo_perguntas(p: Perguntas) -> str | None:
@@ -286,10 +316,12 @@ class CompletarValido(BaseModel):
 
 class CompletarDados(Complemento):
     token: TokenCompletar
+    simples: bool | None = None
 
 
 class CompletarPerguntas(Perguntas):
     token: TokenCompletar
+    simples: bool | None = None
 
 
 # campos da matriz `requisitos.campos` que o formulário conhece; nome fora daqui é ignorado
@@ -332,7 +364,9 @@ def _vazio(valor: object) -> bool:
 
 
 def campo_invalido(pedido: PedidoEntrada, campos: Iterable[str]) -> str | None:
-    """Primeiro campo exigido e vazio (regra 6) ou ISS sem Simples (D7); None = ok."""
+    """Valida a situação tributária e os campos exigidos; None = ok."""
+    if campo := campo_regime_tributario(pedido.simples, pedido.regime_tributario):
+        return campo
     if pedido.aliquota_iss is not None and pedido.simples is not True:
         return "aliquota_iss"
     for campo in sorted(campos):

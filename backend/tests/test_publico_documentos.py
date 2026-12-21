@@ -757,7 +757,11 @@ def test_preflight_libera_o_cabecalho_do_token() -> None:
 
 
 def test_migracao_anexo_preserva_cota_link_e_documentos(
-    portal: TestClient, equipe: dict[str, Pessoa], owner_engine: Engine, raiz: Path
+    portal: TestClient,
+    equipe: dict[str, Pessoa],
+    owner_engine: Engine,
+    raiz: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from tests.test_cadastro_db import _alembic
 
@@ -768,6 +772,7 @@ def test_migracao_anexo_preserva_cota_link_e_documentos(
     url = f"/cadastros/pedidos/{pedido_id}/documentos"
     anexo = crm.post(url, params={"tipo": "comprovante_bancario", "extensao": "pdf"}, content=PDF)
     assert anexo.status_code == 201
+    monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")
     for comando, revisao, tipo in (
         ("downgrade", "0058", "contrato_social"),
         ("upgrade", "head", "declaracao_simples"),

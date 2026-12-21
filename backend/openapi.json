@@ -13496,6 +13496,61 @@
             ],
             "title": "Producao Zurich"
           },
+          "linha_negocio_zurich": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Afinidades",
+                  "Associa\u00e7\u00f5es",
+                  "D&O",
+                  "E&O",
+                  "Engineering Lines",
+                  "Linhas Financeiras",
+                  "Responsabilidade Civil",
+                  "Vida",
+                  "Transporte (Marine)",
+                  "Frota",
+                  "Autom\u00f3vel",
+                  "Outros",
+                  "Previd\u00eancia",
+                  "Patrimonial",
+                  "Garantia (Surety)"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linha Negocio Zurich"
+          },
+          "pep": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pep"
+          },
+          "regime_tributario": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Simples Nacional",
+                  "Lucro Presumido",
+                  "Lucro Real"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Regime Tributario"
+          },
           "ranking_seguradoras": {
             "anyOf": [
               {
@@ -13579,6 +13634,17 @@
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{43}$",
             "title": "Token"
+          },
+          "simples": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Simples"
           }
         },
         "additionalProperties": false,
@@ -13698,6 +13764,61 @@
             ],
             "title": "Producao Zurich"
           },
+          "linha_negocio_zurich": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Afinidades",
+                  "Associa\u00e7\u00f5es",
+                  "D&O",
+                  "E&O",
+                  "Engineering Lines",
+                  "Linhas Financeiras",
+                  "Responsabilidade Civil",
+                  "Vida",
+                  "Transporte (Marine)",
+                  "Frota",
+                  "Autom\u00f3vel",
+                  "Outros",
+                  "Previd\u00eancia",
+                  "Patrimonial",
+                  "Garantia (Surety)"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linha Negocio Zurich"
+          },
+          "pep": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pep"
+          },
+          "regime_tributario": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Simples Nacional",
+                  "Lucro Presumido",
+                  "Lucro Real"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Regime Tributario"
+          },
           "ranking_seguradoras": {
             "anyOf": [
               {
@@ -13730,6 +13851,17 @@
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{43}$",
             "title": "Token"
+          },
+          "simples": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Simples"
           }
         },
         "additionalProperties": false,
@@ -17206,6 +17338,61 @@
               }
             ],
             "title": "Producao Zurich"
+          },
+          "linha_negocio_zurich": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Afinidades",
+                  "Associa\u00e7\u00f5es",
+                  "D&O",
+                  "E&O",
+                  "Engineering Lines",
+                  "Linhas Financeiras",
+                  "Responsabilidade Civil",
+                  "Vida",
+                  "Transporte (Marine)",
+                  "Frota",
+                  "Autom\u00f3vel",
+                  "Outros",
+                  "Previd\u00eancia",
+                  "Patrimonial",
+                  "Garantia (Surety)"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linha Negocio Zurich"
+          },
+          "pep": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pep"
+          },
+          "regime_tributario": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Simples Nacional",
+                  "Lucro Presumido",
+                  "Lucro Real"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Regime Tributario"
           },
           "ranking_seguradoras": {
             "anyOf": [
@@ -23579,6 +23766,39 @@
             ],
             "title": "Producao Zurich"
           },
+          "linha_negocio_zurich": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linha Negocio Zurich"
+          },
+          "pep": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pep"
+          },
+          "regime_tributario": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Regime Tributario"
+          },
           "ranking_seguradoras": {
             "anyOf": [
               {
@@ -23786,6 +24006,61 @@
               }
             ],
             "title": "Producao Zurich"
+          },
+          "linha_negocio_zurich": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Afinidades",
+                  "Associa\u00e7\u00f5es",
+                  "D&O",
+                  "E&O",
+                  "Engineering Lines",
+                  "Linhas Financeiras",
+                  "Responsabilidade Civil",
+                  "Vida",
+                  "Transporte (Marine)",
+                  "Frota",
+                  "Autom\u00f3vel",
+                  "Outros",
+                  "Previd\u00eancia",
+                  "Patrimonial",
+                  "Garantia (Surety)"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linha Negocio Zurich"
+          },
+          "pep": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pep"
+          },
+          "regime_tributario": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Simples Nacional",
+                  "Lucro Presumido",
+                  "Lucro Real"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Regime Tributario"
           },
           "ranking_seguradoras": {
             "anyOf": [
