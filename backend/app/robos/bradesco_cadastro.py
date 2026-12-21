@@ -1235,6 +1235,21 @@ def preencher_cep(
         raise base.Parada("revisao_manual", "cep_divergente")
 
 
+def _preencher_campo_endereco(page: Page, seletor: str, esperado: str) -> None:
+    caixa = page.locator(seletor)
+    if caixa.is_editable():
+        _digitar(page, seletor, esperado)
+        return
+
+    lido = _chave(caixa.input_value())
+    pedido = _chave(esperado)
+    if seletor in ("#rua", "#ruaS"):
+        lido = re.sub(r"^r\.? ", "rua ", lido)
+        pedido = re.sub(r"^r\.? ", "rua ", pedido)
+    if lido != pedido:
+        raise base.Parada("revisao_manual", "endereco_divergente")
+
+
 def _conferir_dinheiro(page: Page, seletor: str, centavos_esperados: str, campo: str) -> None:
     if _digitos(page.input_value(seletor)).lstrip("0") != centavos_esperados.lstrip("0"):
         raise Motivo("formato_invalido", [campo])
@@ -1262,11 +1277,11 @@ def preencher_empresa(page: Page, rede: Rede, v: Valores) -> None:
     _digitar(page, "#email", v["email"])
     sel = {"cep": "#cep", "rua": "#rua", "cidade": "#cidade", "uf": "select#estado"}
     preencher_cep(page, rede, v["cep"], sel, v["cidade"], v["uf"])
-    _digitar(page, "#rua", v["logradouro"])
+    _preencher_campo_endereco(page, "#rua", v["logradouro"])
     _digitar(page, "#numeroCasa", v["numero"])
     if v["complemento"]:
         _digitar(page, "#numeroCasa2", v["complemento"])
-    _digitar(page, "#bairro", v["bairro"])
+    _preencher_campo_endereco(page, "#bairro", v["bairro"])
     if not _ler(page, "mat-checkbox[formcontrolname=mesmoEndereco]", "marcado"):
         _marcar(page, "mat-checkbox[formcontrolname=mesmoEndereco]")
 
@@ -1364,11 +1379,11 @@ def preencher_socio(page: Page, rede: Rede, s: dict[str, Any], n: int) -> Previa
     _digitar(page, "#emailS", s["email"])
     sel = {"cep": "#cepS", "rua": "#ruaS", "cidade": "#cidadeS", "uf": "select#estadoS"}
     preencher_cep(page, rede, s["cep"], sel, s["cidade"], s["uf"])
-    _digitar(page, "#ruaS", s["logradouro"])
+    _preencher_campo_endereco(page, "#ruaS", s["logradouro"])
     _digitar(page, "#numeroS", s["numero"])
     if s["complemento"]:
         _digitar(page, "#numero2S", s["complemento"])
-    _digitar(page, "#bairroS", s["bairro"])
+    _preencher_campo_endereco(page, "#bairroS", s["bairro"])
     return ler_socio(page, n)
 
 

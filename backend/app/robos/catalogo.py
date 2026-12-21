@@ -1088,6 +1088,13 @@ CATALOGO_BRADESCO_CADASTRO = {
         "A cidade ou a UF que o site trouxe pelo CEP é diferente da do pedido.",
         "Confira o CEP, a cidade e a UF e prepare de novo.",
     ),
+    "bradesco_cadastro.endereco_divergente": _item(
+        "bradesco_cadastro",
+        "dado",
+        "Endereço divergente",
+        "O logradouro ou o bairro preenchido pelo CEP no site difere do endereço do pedido.",
+        "Confira o CEP, o logradouro e o bairro da empresa ou do sócio e prepare de novo.",
+    ),
     "bradesco_cadastro.capital_ausente": _item(
         "bradesco_cadastro",
         "dado",
