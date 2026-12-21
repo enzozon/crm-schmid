@@ -27,7 +27,7 @@ class FiltrosRegioes(BaseModel):
 
 
 ZERO = Decimal(0)
-CORES = ("#1565C0", "#00836A", "#AA5313", "#8545B3", "#B52F55", "#007D94", "#596720", "#584EC7")
+CORES = ("#3479CE", "#008B70", "#BD6618", "#995CC7", "#CF476A", "#00859E", "#788626", "#7262DC")
 DOCUMENTO = re.compile(r"\d{3}\.?\d{3}\.?\d{3}-?\d{2}|\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}")
 
 
@@ -46,11 +46,14 @@ def carteira(db: Session, ref: date | None, f: FiltrosRegioes) -> dict[UUID, q.R
     rows = q.linhas(
         db,
         """
- WITH visiveis AS (
+ WITH internos AS (
+ SELECT tenant_id,id,nome,row_number() OVER (PARTITION BY tenant_id ORDER BY id) AS ordem
+ FROM usuarios WHERE papel <> 'corretor'
+ ), visiveis AS (
  SELECT c.id,c.nome,c.anonimizado_em,c.responsavel_id,u.nome AS responsavel,
  c.cidade,c.uf,c.municipio_receita,c.uf_receita,
- dense_rank() OVER (ORDER BY c.responsavel_id) AS ordem
- FROM corretores c JOIN usuarios u ON (u.tenant_id,u.id)=(c.tenant_id,c.responsavel_id)
+ u.ordem
+ FROM corretores c JOIN internos u ON (u.tenant_id,u.id)=(c.tenant_id,c.responsavel_id)
  WHERE app_current_papel() IN ('gestor','administrativo')
  OR c.responsavel_id=app_current_usuario()
  )
@@ -89,7 +92,7 @@ def percentual(valor: Decimal, objetivo: Decimal | None) -> float | None:
 
 def linha(c: q.Row | None, rows: list[q.Row], municipios: dict[str, Municipio]) -> Linha:
     valor = somar(rows, "realizado") or ZERO
-    objetivo = somar(rows, "objetivo")
+    objetivo = somar(rows, "objetivo") if len(rows) == 1 else None
     pct = rows[0]["pct_cresc_real"] if len(rows) == 1 else None
     cidade, uf = endereco(c) if c else ("", "")
     m = municipios.get(normalizar_cidade(cidade)) if uf == "ES" else None
@@ -214,7 +217,7 @@ def calcular_regioes(
     linhas.sort(key=lambda entrada: (-entrada.valor, entrada.item.nome))
     oficial = q.grupo(db, ref, f.periodo, f.produto) if grupo else None
     bruto = soma(linhas)
-    total = oficial["realizado"] if oficial else bruto
+    total = oficial["realizado"] if oficial else (bruto if atuais else None)
     fonte = q.fonte([oficial] if oficial else [r for rs in atuais for r in rs], "realizado")
     anterior = None
     if ref and ref.year > 1:

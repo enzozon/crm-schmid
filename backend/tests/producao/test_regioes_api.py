@@ -4,7 +4,7 @@ from uuid import UUID
 
 import pytest
 from openpyxl import load_workbook
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
 
 from app.cli import main
 from tests.conftest import novo_cliente
@@ -99,3 +99,41 @@ def test_totais_http(dados: dict[str, Pessoa]) -> None:
                     soma + faixas["diferenca_nao_discriminada"]
                     == resposta["kpis"]["total"]["valor"]
                 )
+
+
+def test_total_sem_linhas(dados: dict[str, Pessoa]) -> None:
+    with novo_cliente() as c:
+        entrar(c, dados["gestor_t2"])
+        visao = c.get("/producao/visao-geral")
+        regioes = c.get(URL)
+        assert regioes.json()["kpis"]["total"] == visao.json()["kpis"]["realizado"] is None
+
+
+def test_xlsx_nome_literal(dados: dict[str, Pessoa], owner_engine: Engine) -> None:
+    with owner_engine.begin() as db:
+        db.execute(text("UPDATE corretores SET nome='=1+1' WHERE nome='Gama'"))
+    with novo_cliente() as c:
+        entrar(c, dados["gestor"])
+        aba = load_workbook(BytesIO(c.get(URL + ".xlsx").content))["Corretores"]
+        assert next(cell for cell in aba["B"] if cell.value == "=1+1").data_type == "s"
+
+
+@pytest.mark.xfail(strict=True, raises=KeyError, reason="Falta cobertura_cresc em KpisRegioes")
+@pytest.mark.parametrize("oficial", [False, True])
+def test_cobertura_kpis(dados: dict[str, Pessoa], owner_engine: Engine, oficial: bool) -> None:
+    if oficial:
+        with owner_engine.begin() as db:
+            db.execute(
+                text("UPDATE producao_grupo SET pct_cresc_real=5 WHERE tenant_id=:t"),
+                {"t": dados["gestor"].tenant},
+            )
+    with novo_cliente() as c:
+        entrar(c, dados["gestor"])
+        resposta = c.get(URL, params={"produto": "auto"})
+        assert resposta.status_code == 200
+        kpis = resposta.json()["kpis"]
+        if oficial:
+            assert kpis["cresc_total"] == 5
+            assert kpis["cobertura_cresc"] is None
+        else:
+            assert kpis["cobertura_cresc"] == {"com_base": 3, "total": 7}

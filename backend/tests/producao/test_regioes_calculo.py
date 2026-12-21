@@ -208,3 +208,44 @@ def test_jitter_deterministico(app_engine: Engine, dados: dict[str, d.Pessoa]) -
         and abs(a.lat + 20.278718) < 0.02
         and abs(a.lng + 40.297431) < 0.02
     )
+
+
+def test_total_sem_objetivo_parcial() -> None:
+    from app.producao.regioes.calculo import linha, regiao
+
+    entrada = linha(
+        None,
+        [
+            dict(produto="auto", realizado=100, objetivo=80),
+            dict(produto="residencial", realizado=50, objetivo=None),
+        ],
+        {},
+    )
+    assert entrada.item.realizado == 150
+    assert entrada.item.objetivo is entrada.item.pct_real_obj is None
+    area = regiao("Teste", [entrada])
+    assert area.objetivo is area.pct_real_obj is None
+    assert area.objetivo_cobertura == 0
+
+
+def test_cor_independe_do_papel(app_engine: Engine, dados: dict[str, d.Pessoa]) -> None:
+    gestor = calc(app_engine, dados)
+    for papel in ("comercial", "comercial_b"):
+        comercial = calc(app_engine, dados, papel)
+        esperado = next(r for r in gestor.responsaveis if r.id == dados[papel].id)
+        assert comercial.responsaveis == [esperado]
+
+
+def test_contraste_paleta() -> None:
+    from app.producao.regioes.calculo import CORES
+
+    def luminancia(cor: str) -> float:
+        canais = [int(cor[n : n + 2], 16) / 255 for n in (1, 3, 5)]
+        r, g, b = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in canais]
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    assert len(set(CORES)) == 8
+    for cor in CORES:
+        for fundo in ("#232933", "#FFFFFF"):
+            a, b = sorted([luminancia(cor), luminancia(fundo)])
+            assert (b + 0.05) / (a + 0.05) >= 3, cor
