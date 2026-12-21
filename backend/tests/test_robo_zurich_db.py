@@ -399,7 +399,9 @@ def test_worker_sem_complemento_registra_revisao_sem_chamar_ia(
     par_zurich: uuid.UUID,
     equipe: dict[str, Pessoa],
     owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr("app.robos.mapfre.fotografar_html", lambda _: b"print local")
     assert interno(equipe["gestor"]).post(f"/cadastros/pares/{par_zurich}/robo").status_code == 201
 
     def proibido(*args: Any) -> Any:
@@ -408,11 +410,18 @@ def test_worker_sem_complemento_registra_revisao_sem_chamar_ia(
     assert zurich.preparar_um(owner_engine, proibido) == "revisao_manual"
     with owner_engine.connect() as conn:
         linha = conn.execute(
-            text("SELECT situacao,intencao_clique_em FROM robo_execucoes WHERE par_id=:p"),
+            text(
+                "SELECT situacao,intencao_clique_em,diagnostico FROM robo_execucoes WHERE par_id=:p"
+            ),
             {"p": par_zurich},
         ).one()
     assert linha.situacao == "revisao_manual"
     assert linha.intencao_clique_em is None
+    campos = linha.diagnostico["campos"]
+    assert any(c["campo"] == "produto" and c["rotulo"] == "Produto" for c in campos)
+    gestor = interno(equipe["gestor"])
+    rodada = gestor.get("/robos/zurich/rodadas").json()[0]
+    assert rodada["prints"] == 1 and rodada["campos"] == campos
 
 
 def test_anexo_sumido_ou_grande_demais_aparece_no_diagnostico(

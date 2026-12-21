@@ -1,11 +1,11 @@
 """Preparação documental na fila do CRM; nenhum navegador ou efeito na Zurich."""
 from collections.abc import Callable
-from dataclasses import dataclass
-from datetime import date
+from dataclasses import dataclass, field, replace
+from datetime import UTC, date, datetime
 from typing import Any, Protocol
 from uuid import UUID
 
-from .crm import preparar
+from .crm import preparar, socio_responsavel
 from .modelos import Cadastro, Documento, Evidencia, Pendencia
 from .validacao import OBRIGATORIOS, separar_evidencias, validar, validar_antes_da_ia
 from .worker import fingerprint
@@ -17,6 +17,8 @@ class Trabalho:
     tenant_id: UUID
     par_id: UUID
     dono: UUID
+    inicio: datetime = field(default_factory=lambda: datetime.now(UTC), compare=False)
+    socio_responsavel: int | None = None
 
 
 class CRM(Protocol):
@@ -80,6 +82,9 @@ def preparar_um(crm: CRM, extrair: Extrair, hoje: date) -> str | None:
     motivo: str | None = "dados_invalidos"
     try:
         snap, hash_ = crm.ler(trabalho)
+        responsavel = socio_responsavel(snap)
+        if responsavel:
+            trabalho = replace(trabalho, socio_responsavel=responsavel[0])
         config = snap["config"]
         config_versao = int(config["versao"])
         complemento = (config["valores_fixos"] or {}).get("zurich") or {}

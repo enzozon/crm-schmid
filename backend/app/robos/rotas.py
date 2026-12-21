@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.auth.deps import DbDep, UsuarioAtual, exige_papel
 from app.producao.coletas import GestorDep, pedir_coleta
 from app.robos import batimento
+from app.robos.campos import CampoComErro, citar_campos, ler_campos
 from app.robos.canario import ETAPA1, ETAPAS_2_3
 from app.robos.catalogo import CATALOGO, Orientacao, Robo, Tipo
 from app.robos.diagnostico import CONFIANCA_SELETOR, Diagnostico
@@ -47,6 +48,7 @@ class UltimoErro(BaseModel):
     resolvida: bool
     codigo: str
     em: datetime
+    campos: list[CampoComErro]
 
 
 class UltimaRodada(BaseModel):
@@ -71,6 +73,8 @@ class Rodada(BaseModel):
     motivo: str | None
     motivo_info: MotivoInfo | None
     detalhe: dict[str, Any]
+    campos: list[CampoComErro]
+    o_que_aconteceu: str
     prints: int
 
 
@@ -141,10 +145,10 @@ class ErroRobo(UltimoErro):
     pedido_id: UUID | None
     protocolo: str | None
     corretora: str | None
+    o_que_aconteceu: str
 
 
 class DetalheErro(ErroRobo):
-    o_que_aconteceu: str
     como_corrigir: str
     tentativas: int | None
     seletores_falhos: list[str] | None
@@ -213,11 +217,18 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
         )
     }
     falhas = {
-        r.robo: UltimoErro(codigo=r.codigo, em=r.em, resolvida=r.resolvida)
+        r.robo: UltimoErro(
+            codigo=r.codigo, em=r.em, resolvida=r.resolvida, campos=ler_campos(r.diagnostico)
+        )
         for r in db.execute(
             text("""
-        SELECT DISTINCT ON (robo) robo,em,codigo,resolvida FROM robos_erros(30)
-        ORDER BY robo,em DESC,id DESC
+        WITH ultimos AS (
+            SELECT DISTINCT ON (robo) robo, em, codigo, resolvida, origem, id
+            FROM robos_erros(30)
+            ORDER BY robo, em DESC, id DESC
+        )
+        SELECT u.*, d.diagnostico FROM ultimos u
+        LEFT JOIN robos_diagnosticos() d ON (d.origem, d.id) = (u.origem, u.id)
     """)
         )
     }
@@ -375,9 +386,12 @@ def erros(
     rows = (
         db.execute(
             text(
-                "SELECT * FROM robos_erros(:dias) WHERE "
+                "WITH erros AS (SELECT * FROM robos_erros(:dias) WHERE "
                 + " AND ".join(filtros)
-                + " ORDER BY em DESC,origem DESC,id DESC LIMIT 51"
+                + " ORDER BY em DESC,origem DESC,id DESC LIMIT 51)"
+                " SELECT e.*, d.diagnostico FROM erros e"
+                " LEFT JOIN robos_diagnosticos() d ON d.origem=e.origem AND d.id=e.id"
+                " ORDER BY e.em DESC,e.origem DESC,e.id DESC"
             ),
             params,
         )
@@ -387,7 +401,18 @@ def erros(
     itens = []
     for row in rows[:50]:
         guia = orientacao(row["codigo"], row["robo"])
-        itens.append(ErroRobo.model_validate({**row, "tipo": guia.tipo, "titulo": guia.titulo}))
+        campos = ler_campos(row["diagnostico"])
+        itens.append(
+            ErroRobo.model_validate(
+                {
+                    **row,
+                    "tipo": guia.tipo,
+                    "titulo": guia.titulo,
+                    "campos": campos,
+                    "o_que_aconteceu": citar_campos(guia.o_que_aconteceu, campos),
+                }
+            )
+        )
     proximo = None
     if len(rows) > 50:
         ultimo = itens[-1]
@@ -414,10 +439,13 @@ def detalhe(origem: Origem, id: str, db: DbDep, _usuario: Leitor) -> DetalheErro
         text("SELECT passo, diagnostico FROM robos_diagnosticos() WHERE origem=:origem AND id=:id"),
         {"origem": origem, "id": id},
     ).one_or_none()
+    campos = ler_campos(ia.diagnostico if ia else None)
     return DetalheErro.model_validate(
         {
             **row,
             **guia.model_dump(),
+            "campos": campos,
+            "o_que_aconteceu": citar_campos(guia.o_que_aconteceu, campos),
             "seletores_falhos": [s for s in seletores if s in ETAPA1 + ETAPAS_2_3]
             if seletores is not None
             else None,
@@ -577,6 +605,8 @@ def rodadas(robo: str, db: DbDep, usuario: Leitor) -> list[Rodada]:
                 if info
                 else None,
                 detalhe=r.detalhe,
+                campos=ler_campos(r.detalhe),
+                o_que_aconteceu=r.detalhe.get("o_que_aconteceu") or (info[1] if info else r.resumo),
                 prints=r.prints if usuario.papel == "gestor" else 0,
             )
         )

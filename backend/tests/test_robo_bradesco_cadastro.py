@@ -732,7 +732,7 @@ MOTIVOS = (
     "susep_invalida", "susep_indisponivel", "susep_consulta_lenta", "susep_divergente",
     "ramo_susep_vazio", "limite_consultas", "servico_indisponivel", "sucursal_nao_encontrada",
     "razao_social_longa", "formato_invalido", "celular_ausente", "cep_invalido", "cep_divergente",
-    "capital_ausente", "capital_diferente_das_quotas", "faltam_dados_socios",
+    "endereco_divergente", "capital_ausente", "capital_diferente_das_quotas", "faltam_dados_socios",
     "composicao_societaria_invalida", "socio_susep_ausente", "socio_susep_divergente",
     "socios_demais", "proposta_vazia", "banco_ambiguo", "agencia_digito_ausente",
     "aliquota_iss_sem_codigo", "documento_ausente", "documento_alterado", "documento_ilegivel",
@@ -770,8 +770,13 @@ def test_catalogo_cobre_os_motivos_do_robo() -> None:
     ],
 )
 def test_preparar_para_antes_de_abrir_o_site(
-    disparado: str, owner_engine: Engine, acao: str, motivo: str
+    disparado: str,
+    owner_engine: Engine,
+    acao: str,
+    motivo: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(historico, "fotografar_rodada", lambda *_: b"\x89PNG\r\n\x1a\nfalso")
     if acao == "config":
         config(owner_engine, sucursal_nome=None)
     elif acao == "sem_socios":
@@ -799,11 +804,45 @@ def test_preparar_para_antes_de_abrir_o_site(
         documento(owner_engine, "cartao_cnpj", pdf(1) + b"\n%" + b"0" * (2 * 1024 * 1024))
     assert robo.preparar_um(owner_engine, nunca) in ("revisao_manual", "bloqueado")
     exe = execucao(owner_engine, "preparar")
-    assert exe["motivo"] == motivo and exe["previa"] is None and exe["prints"] is None
+    assert exe["motivo"] == motivo and exe["previa"] is None and exe["prints"] == ["parada"]
     assert exe["diagnostico"]["explicacao_pt"]
     assert "Socio Ficticio" not in json.dumps(exe["diagnostico"])
     if motivo == "faltam_dados_socios":
-        assert "socios" in exe["diagnostico"]["explicacao_pt"]
+        assert exe["diagnostico"]["campos"][0]["rotulo"] == "Sócios"
+
+
+def test_inscricao_invalida_aparece_na_pendencia_e_no_historico(
+    chromium: None, disparado: str, owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    invalido = "arquivo_ficticio.pdf"
+    pedido_update(owner_engine, inscricao_municipal=invalido)
+    assert robo.preparar_um(owner_engine, nunca) == "revisao_manual"
+    exe = execucao(owner_engine, "preparar")
+    campos = exe["diagnostico"]["campos"]
+    assert [c["rotulo"] for c in campos] == ["Inscrição municipal"]
+    assert "só letras e números" in campos[0]["problema"]
+    assert "Editar dados do pedido" in campos[0]["como_corrigir"]
+    gestor = interno(equipe["gestor"])
+    detalhe = gestor.get(f"/robos/erros/execucao/{exe['id']}").json()
+    pendencias = gestor.get("/robos/erros?robo=bradesco_cadastro&todos=true").json()["itens"]
+    rodada = gestor.get("/robos/bradesco_cadastro/rodadas").json()[0]
+    previa = gestor.get(f"/cadastros/pares/{disparado}/previa").json()
+    assert previa["campos"] == campos and previa["prints"] == ["parada"]
+    assert invalido not in json.dumps(previa)
+    fila = gestor.get("/robos/bradesco_cadastro/fila").json()
+    [item] = [item for item in fila if item["par_id"] == disparado]
+    assert item["campos"] == campos
+    [cartao] = [cartao for cartao in gestor.get("/robos").json() if cartao["robo"] == robo.ROBO]
+    assert cartao["ultimo_erro"]["campos"] == campos
+    assert rodada["detalhe"]["pedido_id"] == item["pedido_id"]
+    for item in (detalhe, pendencias[0], rodada):
+        assert item["campos"] == campos
+        assert "Inscrição municipal" in item["o_que_aconteceu"]
+        assert invalido not in json.dumps(item)
+    png = gestor.get(f"/robos/bradesco_cadastro/rodadas/{rodada['id']}/prints/1")
+    assert png.status_code == 200 and png.content.startswith(b"\x89PNG")
+    png_previa = gestor.get(f"/robos/execucoes/{exe['id']}/prints/1")
+    assert png_previa.status_code == 200 and png_previa.content == png.content
 
 
 def test_anexos_planejados(disparado: str, owner_engine: Engine) -> None:
@@ -1232,6 +1271,66 @@ def test_preparar_feliz_preenche_tudo_e_nao_anexa_nem_envia(
 
 
 @pytest.mark.navegador
+@pytest.mark.parametrize("trava", [None, "disabled", "readonly"])
+def test_endereco_preenchido_pelo_cep_na_previa(
+    chromium: None, disparado: str, owner_engine: Engine, falsa: Falsa, trava: str | None
+) -> None:
+    falsa.cfg["enderecosCep"] = {
+        "01001000": {"trava": trava, "logradouro": "R. FICTÍCIA", "bairro": "BAIRRO FICTÍCIO"},
+        "29000000": {"trava": trava, "logradouro": "R FICTÍCIA", "bairro": "CENTRO"},
+    }
+    assert preparar(owner_engine, falsa) == "previa_pronta"
+    exe = execucao(owner_engine, "preparar")
+    lido = {(i["etapa"], i["campo"]): i["valor"] for i in exe["previa"]}
+    assert (lido["endereco", "logradouro"], lido["endereco", "bairro"]) == (
+        ("R. FICTÍCIA", "BAIRRO FICTÍCIO") if trava else ("Rua Ficticia", "Bairro Ficticio")
+    )
+    for etapa in ("socio_1", "socio_2"):
+        assert (lido[etapa, "socio_logradouro"], lido[etapa, "socio_bairro"]) == (
+            ("R FICTÍCIA", "CENTRO") if trava else ("Rua Ficticia", "Centro")
+        )
+    assert {"empresa", "socio_1", "socio_2"}.issubset(exe["prints"])
+
+
+@pytest.mark.parametrize(
+    ("portal", "pedido"),
+    [
+        ("R. FICTÍCIA", "Rua Ficticia"),
+        ("R.FICTÍCIA", "rua ficticia"),
+        ("AV. BEIRA MAR", "Avenida Beira Mar"),
+        ("TV FICTÍCIA", "Travessa Ficticia"),
+        ("JD. DAS FLORES", "Jardim das Flores"),
+        ("PÇA CENTRAL", "Praça Central"),
+    ],
+)
+def test_endereco_abreviado_equivale(portal: str, pedido: str) -> None:
+    assert robo._endereco(portal) == robo._endereco(pedido)
+
+
+def test_endereco_diferente_nao_equivale() -> None:
+    assert robo._endereco("AV. BEIRA MAR") != robo._endereco("Rua Beira Mar")
+    assert robo._endereco("") != robo._endereco("Rua Ficticia")
+
+
+@pytest.mark.navegador
+@pytest.mark.parametrize("cep", ["01001000", "29000000"], ids=["empresa", "socio"])
+@pytest.mark.parametrize("campo", ["logradouro", "bairro"])
+def test_endereco_travado_divergente_pede_revisao(
+    chromium: None, disparado: str, owner_engine: Engine, falsa: Falsa, cep: str, campo: str
+) -> None:
+    endereco = {
+        "trava": "disabled",
+        "logradouro": "R FICTÍCIA",
+        "bairro": "BAIRRO FICTÍCIO" if cep == "01001000" else "CENTRO",
+    }
+    endereco[campo] = "DIVERGENTE"
+    falsa.cfg["enderecosCep"] = {cep: endereco}
+    assert preparar(owner_engine, falsa) == "revisao_manual"
+    exe = execucao(owner_engine, "preparar")
+    assert exe["motivo"] == "endereco_divergente" and exe["previa"] is None
+
+
+@pytest.mark.navegador
 def test_pagina_maliciosa_para_na_trava_de_rede(
     chromium: None, disparado: str, owner_engine: Engine, falsa: Falsa
 ) -> None:
@@ -1282,7 +1381,12 @@ def test_desfechos_do_passo_2(
     assert exe["motivo"] == motivo and exe["previa"] is None
     assert falsa.chamadas.count("consulta-rbrf") == consultas  # tentativas do preparo
     if situacao == "bloqueado":
-        assert exe["prints"] is None  # sem prints parciais (024, regra 3)
+        assert exe["prints"]  # mantém a imagem já capturada ou gera a parada
+        rodada = _owner(
+            owner_engine, "SELECT id, prints FROM robo_rodadas WHERE robo = 'bradesco_cadastro'"
+        ).one()
+        assert rodada.prints == ["1.png"]
+        assert (historico.pasta_rodada(robo.ROBO, rodada.id) / "1.png").is_file()
     assert "save-file" not in falsa.chamadas
 
 

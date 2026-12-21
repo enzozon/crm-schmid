@@ -374,9 +374,22 @@ export function RoboExcelsior({
           com uma observação.
         </p>
       ) : null}
-      {execucao?.situacao === 'revisao_manual' ? (
+      {execucao &&
+      (execucao.situacao === 'revisao_manual' ||
+        execucao.situacao === 'bloqueado' ||
+        execucao.situacao === 'erro') ? (
         <section className="cad-robo-falha" aria-label="Por que o robô parou">
-          <p>{motivoFalha(catalogo, execucao.motivo, seguradora)}</p>
+          {execucao.campos?.length ? (
+            <ul>
+              {execucao.campos.map((c) => (
+                <li key={`${c.campo}-${c.rotulo}`}>
+                  <strong>{c.rotulo}:</strong> {c.problema} {c.como_corrigir}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>{motivoFalha(catalogo, execucao.motivo, seguradora)}</p>
+          )}
           {execucao.diagnostico ? (
             <p className="cad-sub">Análise automática: {execucao.diagnostico.explicacao_pt}</p>
           ) : null}
@@ -385,11 +398,29 @@ export function RoboExcelsior({
               key={execucao.id}
               execucaoId={execucao.id}
               prints={execucao.prints}
-              titulo={`Prints do site da ${nome} até a falha (clique para ampliar)`}
+              titulo={`Prints da execução do robô ${nome} (clique para ampliar)`}
               rotuloSecao="Prints da falha"
+              roboNome={nome}
+              situacao="bloqueio"
             />
           ) : null}
         </section>
+      ) : null}
+      {execucao &&
+      execucao.situacao !== 'revisao_manual' &&
+      execucao.situacao !== 'bloqueado' &&
+      execucao.situacao !== 'erro' &&
+      !(execucao.situacao === 'previa_pronta' && execucao.previa) &&
+      execucao.prints?.length ? (
+        <PrintsPrevia
+          key={execucao.id}
+          execucaoId={execucao.id}
+          prints={execucao.prints}
+          titulo={`Prints do site da ${nome} (clique para ampliar)`}
+          rotuloSecao="Prints da execução"
+          roboNome={nome}
+          situacao={execucao.situacao}
+        />
       ) : null}
       {execucao?.situacao === 'previa_pronta' && execucao.previa ? (
         <>
@@ -416,7 +447,13 @@ export function RoboExcelsior({
             </p>
           )}
           {execucao.prints?.length ? (
-            <PrintsPrevia key={execucao.id} execucaoId={execucao.id} prints={execucao.prints} />
+            <PrintsPrevia
+              key={execucao.id}
+              execucaoId={execucao.id}
+              prints={execucao.prints}
+              roboNome={nome}
+              situacao="prévia pronta"
+            />
           ) : null}
           {mapfre ? (
             <PreviaMapfre previa={execucao.previa} />

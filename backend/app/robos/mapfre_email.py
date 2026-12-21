@@ -86,9 +86,10 @@ EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 class Recusa(Exception):
     """Para o preparo com um motivo do catálogo (mapfre.<motivo>)."""
 
-    def __init__(self, motivo: str) -> None:
+    def __init__(self, motivo: str, campos: list[str] | None = None) -> None:
         super().__init__(motivo)
         self.motivo = motivo
+        self.campos = campos or []
 
 
 @dataclass(frozen=True)
@@ -262,7 +263,7 @@ def linhas_ficha(snap: Mapping[str, Any]) -> tuple[tuple[str, str, str], ...]:
     for campo, rotulo in COLUNAS:
         valor = "" if valores[campo] is None else str(valores[campo]).strip()
         if not valor and campo not in OPCIONAIS:
-            raise Recusa("ficha_campo_ausente")
+            raise Recusa("ficha_campo_ausente", [campo])
         linhas.append((campo, rotulo, valor))
     return tuple(linhas)
 
@@ -305,15 +306,28 @@ def gerar_ficha(linhas: Iterable[tuple[str, str, str]], modelo: bytes | None = N
 
 def _acesso(snap: Mapping[str, Any]) -> tuple[tuple[str, str, str], ...]:
     """Bloco de acesso: sempre o sócio responsável do pedido, nunca outro."""
-    socios = snap.get("socios") or []
-    socio: Mapping[str, Any] = next((s for s in socios if s.get("responsavel")), {})
+    socios: list[Mapping[str, Any]] = snap.get("socios") or []
+    posicao, socio = next(
+        ((n, s) for n, s in enumerate(socios, 1) if s.get("responsavel")), (0, {})
+    )
+    if not posicao:
+        raise Recusa("socio_responsavel_incompleto", ["socio_responsavel"])
     nome, cpf, email, celular = (
         str(socio.get(c) or "").strip() for c in ("nome", "cpf", "email", "celular")
     )
-    if any(not v or len(v.splitlines()) != 1 for v in (nome, cpf, email, celular)):
-        raise Recusa("socio_responsavel_incompleto")
-    if not cpf_valido(_digitos(cpf)) or not EMAIL.match(email) or len(_digitos(celular)) < 10:
-        raise Recusa("socio_responsavel_incompleto")
+    candidatos = (
+        ("nome", nome, True),
+        ("cpf", cpf, cpf_valido(_digitos(cpf))),
+        ("email", email, EMAIL.fullmatch(email) is not None),
+        ("celular", celular, len(_digitos(celular)) >= 10),
+    )
+    invalidos = [
+        f"socio_{posicao}.{campo}"
+        for campo, valor, valido in candidatos
+        if not valido or not valor or len(valor.splitlines()) != 1
+    ]
+    if invalidos:
+        raise Recusa("socio_responsavel_incompleto", invalidos)
     return (
         ("acesso_nome", "NOME", nome),
         ("acesso_cpf", "CPF", formatar_cpf(_digitos(cpf))),
@@ -334,9 +348,9 @@ def montar_pacote(
         ("susep", "SUSEP", str(pedido.get("susep") or "")),
     )
     acesso = _acesso(snap)
-    for _, _, valor in corretora:
+    for campo, _, valor in corretora:
         if not valor.strip() or len(valor.splitlines()) != 1:
-            raise Recusa("ficha_campo_ausente")
+            raise Recusa("ficha_campo_ausente", [campo])
     titulo = str(fixos.get("titulo_acesso") or TITULO_ACESSO).strip()
     corpo = "\n".join(
         [

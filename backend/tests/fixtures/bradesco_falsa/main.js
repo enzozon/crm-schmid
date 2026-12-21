@@ -289,7 +289,14 @@
       const r = await fetch(BFF + 'consulta_cep/' + d);
       if (!r.ok) { $(erro).textContent = 'CEP inválido'; return; }
       const j = await r.json();
-      $(rua).value = j.logradouro; $(bairro).value = j.bairro; $(cidade).value = j.cidade;
+      const endereco = estado.cfg.enderecosCep?.[d];
+      $(rua).value = endereco?.logradouro ?? j.logradouro;
+      $(bairro).value = endereco?.bairro ?? j.bairro;
+      $(cidade).value = j.cidade;
+      for (const seletor of [rua, bairro]) {
+        $(seletor).disabled = endereco?.trava === 'disabled';
+        $(seletor).readOnly = endereco?.trava === 'readonly';
+      }
       $(uf).value = j.uf; $(pais).value = 'BRASIL';
     });
   }
