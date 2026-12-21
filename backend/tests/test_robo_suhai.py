@@ -681,8 +681,14 @@ def test_catalogo_cobre_os_motivos_do_robo() -> None:
     ],
 )
 def test_preparar_para_antes_de_abrir_o_site(
-    disparado: str, owner_engine: Engine, falsa: Falsa, acao: str, motivo: str
+    disparado: str,
+    owner_engine: Engine,
+    falsa: Falsa,
+    acao: str,
+    motivo: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr("app.robos.mapfre.fotografar_html", lambda _: b"print local")
     if acao == "config":
         config(owner_engine, como_conheceu="LinkedIn")
     elif acao == "socios":
@@ -711,7 +717,12 @@ def test_preparar_para_antes_de_abrir_o_site(
     assert falsa.chamadas == []  # a página falsa não recebeu nada
     assert exe["diagnostico"]["explicacao_pt"]
     if motivo == "faltam_dados_socios":
-        assert "socio_responsavel" in exe["diagnostico"]["explicacao_pt"]
+        assert exe["diagnostico"]["campos"][0]["rotulo"] == "Sócio responsável"
+    if motivo == "numero_nao_numerico":
+        assert exe["diagnostico"]["campos"][0]["rotulo"] == "Número"
+        assert _owner(
+            owner_engine, "SELECT prints FROM robo_rodadas WHERE robo='suhai'"
+        ).scalar_one() == ["1.png"]
 
 
 def test_rg_sozinho_vai_nos_dois_campos(disparado: str, owner_engine: Engine) -> None:

@@ -770,8 +770,13 @@ def test_catalogo_cobre_os_motivos_do_robo() -> None:
     ],
 )
 def test_preparar_para_antes_de_abrir_o_site(
-    disparado: str, owner_engine: Engine, acao: str, motivo: str
+    disparado: str,
+    owner_engine: Engine,
+    acao: str,
+    motivo: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(historico, "fotografar_rodada", lambda *_: b"\x89PNG\r\n\x1a\nfalso")
     if acao == "config":
         config(owner_engine, sucursal_nome=None)
     elif acao == "sem_socios":
@@ -799,11 +804,45 @@ def test_preparar_para_antes_de_abrir_o_site(
         documento(owner_engine, "cartao_cnpj", pdf(1) + b"\n%" + b"0" * (2 * 1024 * 1024))
     assert robo.preparar_um(owner_engine, nunca) in ("revisao_manual", "bloqueado")
     exe = execucao(owner_engine, "preparar")
-    assert exe["motivo"] == motivo and exe["previa"] is None and exe["prints"] is None
+    assert exe["motivo"] == motivo and exe["previa"] is None and exe["prints"] == ["parada"]
     assert exe["diagnostico"]["explicacao_pt"]
     assert "Socio Ficticio" not in json.dumps(exe["diagnostico"])
     if motivo == "faltam_dados_socios":
-        assert "socios" in exe["diagnostico"]["explicacao_pt"]
+        assert exe["diagnostico"]["campos"][0]["rotulo"] == "Sócios"
+
+
+def test_inscricao_invalida_aparece_na_pendencia_e_no_historico(
+    chromium: None, disparado: str, owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    invalido = "arquivo_ficticio.pdf"
+    pedido_update(owner_engine, inscricao_municipal=invalido)
+    assert robo.preparar_um(owner_engine, nunca) == "revisao_manual"
+    exe = execucao(owner_engine, "preparar")
+    campos = exe["diagnostico"]["campos"]
+    assert [c["rotulo"] for c in campos] == ["Inscrição municipal"]
+    assert "só letras e números" in campos[0]["problema"]
+    assert "Editar dados do pedido" in campos[0]["como_corrigir"]
+    gestor = interno(equipe["gestor"])
+    detalhe = gestor.get(f"/robos/erros/execucao/{exe['id']}").json()
+    pendencias = gestor.get("/robos/erros?robo=bradesco_cadastro&todos=true").json()["itens"]
+    rodada = gestor.get("/robos/bradesco_cadastro/rodadas").json()[0]
+    previa = gestor.get(f"/cadastros/pares/{disparado}/previa").json()
+    assert previa["campos"] == campos and previa["prints"] == ["parada"]
+    assert invalido not in json.dumps(previa)
+    fila = gestor.get("/robos/bradesco_cadastro/fila").json()
+    [item] = [item for item in fila if item["par_id"] == disparado]
+    assert item["campos"] == campos
+    [cartao] = [cartao for cartao in gestor.get("/robos").json() if cartao["robo"] == robo.ROBO]
+    assert cartao["ultimo_erro"]["campos"] == campos
+    assert rodada["detalhe"]["pedido_id"] == item["pedido_id"]
+    for item in (detalhe, pendencias[0], rodada):
+        assert item["campos"] == campos
+        assert "Inscrição municipal" in item["o_que_aconteceu"]
+        assert invalido not in json.dumps(item)
+    png = gestor.get(f"/robos/bradesco_cadastro/rodadas/{rodada['id']}/prints/1")
+    assert png.status_code == 200 and png.content.startswith(b"\x89PNG")
+    png_previa = gestor.get(f"/robos/execucoes/{exe['id']}/prints/1")
+    assert png_previa.status_code == 200 and png_previa.content == png.content
 
 
 def test_anexos_planejados(disparado: str, owner_engine: Engine) -> None:
@@ -1342,7 +1381,12 @@ def test_desfechos_do_passo_2(
     assert exe["motivo"] == motivo and exe["previa"] is None
     assert falsa.chamadas.count("consulta-rbrf") == consultas  # tentativas do preparo
     if situacao == "bloqueado":
-        assert exe["prints"] is None  # sem prints parciais (024, regra 3)
+        assert exe["prints"]  # mantém a imagem já capturada ou gera a parada
+        rodada = _owner(
+            owner_engine, "SELECT id, prints FROM robo_rodadas WHERE robo = 'bradesco_cadastro'"
+        ).one()
+        assert rodada.prints == ["1.png"]
+        assert (historico.pasta_rodada(robo.ROBO, rodada.id) / "1.png").is_file()
     assert "save-file" not in falsa.chamadas
 
 

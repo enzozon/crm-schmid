@@ -3248,6 +3248,17 @@ export interface components {
             /** Chave Manual */
             chave_manual: string;
         };
+        /** CampoComErro */
+        CampoComErro: {
+            /** Campo */
+            campo: string;
+            /** Rotulo */
+            rotulo: string;
+            /** Problema */
+            problema: string;
+            /** Como Corrigir */
+            como_corrigir: string;
+        };
         /** CampoFunil */
         CampoFunil: {
             /** Campo */
@@ -4635,6 +4646,8 @@ export interface components {
              * Format: date-time
              */
             em: string;
+            /** Campos */
+            campos: components["schemas"]["CampoComErro"][];
             /**
              * Origem
              * @enum {string}
@@ -5005,6 +5018,8 @@ export interface components {
              * Format: date-time
              */
             em: string;
+            /** Campos */
+            campos: components["schemas"]["CampoComErro"][];
             /**
              * Origem
              * @enum {string}
@@ -5032,6 +5047,8 @@ export interface components {
             protocolo: string | null;
             /** Corretora */
             corretora: string | null;
+            /** O Que Aconteceu */
+            o_que_aconteceu: string;
         };
         /** Erros */
         Erros: {
@@ -5243,6 +5260,8 @@ export interface components {
             criado_em: string;
             /** Concluido Em */
             concluido_em: string | null;
+            /** Campos */
+            campos?: components["schemas"]["CampoComErro"][];
             /**
              * Prints
              * @description Etapas fotografadas (spec 024), só para o gestor, da prévia ou da revisão manual (o último, 'falha', é a tela no momento da falha); o print n (1..) sai em GET /robos/execucoes/{id}/prints/{n}
@@ -5761,6 +5780,8 @@ export interface components {
             preparo_situacao: string | null;
             /** Preparo Motivo */
             preparo_motivo: string | null;
+            /** Campos */
+            campos: components["schemas"]["CampoComErro"][];
         };
         /** ItemLead */
         ItemLead: {
@@ -7559,6 +7580,10 @@ export interface components {
             detalhe: {
                 [key: string]: unknown;
             };
+            /** Campos */
+            campos: components["schemas"]["CampoComErro"][];
+            /** O Que Aconteceu */
+            o_que_aconteceu: string;
             /** Prints */
             prints: number;
         };
@@ -8146,6 +8171,8 @@ export interface components {
              * Format: date-time
              */
             em: string;
+            /** Campos */
+            campos: components["schemas"]["CampoComErro"][];
         };
         /** UsuarioOut */
         UsuarioOut: {

@@ -88,26 +88,28 @@ class RuntimeSchmid:
         previa: list[dict[str, Any]] | None, hash_: str | None, config_versao: int | None,
         pendencias: list[Pendencia],
     ) -> bool:
-        diagnostico = {
-            "causa": "dado_invalido",
-            "explicacao_pt": explicar(pendencias),
-            "seletor_sugerido": None, "confianca": 1,
-            "pendencias": [p.model_dump() for p in pendencias],
-        } if pendencias else None
-        # Persistir antes da conclusão: se o banco falhar, a execução continua recuperável.
-        with self.engine.begin() as conn:
-            gravado = conn.execute(text(
-                "UPDATE robo_execucoes SET diagnostico=CAST(:diag AS jsonb) "
-                "WHERE id=:id AND tenant_id=:t AND par_id=:p AND trava_dono=:d "
-                "AND situacao='rodando' RETURNING id"
-            ), {"diag": json.dumps(diagnostico) if diagnostico else None,
-                "id": trabalho.id, "t": trabalho.tenant_id,
-                "p": trabalho.par_id, "d": trabalho.dono}).first()
-        if gravado is None:
-            return False
+        campos_api = import_module("app.robos.campos")
+        historico = import_module("app.robos.historico")
+        campos = []
+        for pendencia in sorted(pendencias, key=lambda p: p.codigo != "documento_divergente"):
+            campo = pendencia.campo
+            if trabalho.socio_responsavel and campo.startswith("responsavel_"):
+                campo = f"socio_{trabalho.socio_responsavel}.{campo.removeprefix('responsavel_')}"
+            campos.extend(campos_api.descrever("zurich", pendencia.codigo, [campo]))
+        diagnostico = campos_api.diagnostico_campos("zurich", motivo, campos)
+        if diagnostico:
+            diagnostico = json.dumps({
+                **json.loads(diagnostico),
+                "pendencias": [p.model_dump() for p in pendencias],
+            })
         item = self.base.Execucao(trabalho.id, trabalho.tenant_id, trabalho.par_id)
-        return bool(self.base.concluir(
+        ok = bool(self.base.concluir(
             self.engine, item, trabalho.dono, situacao, motivo, previa,
-            bytes.fromhex(hash_) if hash_ else None, config_versao,
+            bytes.fromhex(hash_) if hash_ else None, config_versao, diagnostico=diagnostico,
         ))
-
+        historico.registrar_execucao(
+            self.engine, trabalho.tenant_id, "zurich", trabalho.inicio, "prévia",
+            situacao if ok else "lease_perdida", motivo if ok else None, campos if ok else [],
+            par_id=trabalho.par_id,
+        )
+        return ok

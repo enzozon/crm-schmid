@@ -11820,6 +11820,34 @@
         ],
         "title": "CadastroOut"
       },
+      "CampoComErro": {
+        "properties": {
+          "campo": {
+            "type": "string",
+            "title": "Campo"
+          },
+          "rotulo": {
+            "type": "string",
+            "title": "Rotulo"
+          },
+          "problema": {
+            "type": "string",
+            "title": "Problema"
+          },
+          "como_corrigir": {
+            "type": "string",
+            "title": "Como Corrigir"
+          }
+        },
+        "type": "object",
+        "required": [
+          "campo",
+          "rotulo",
+          "problema",
+          "como_corrigir"
+        ],
+        "title": "CampoComErro"
+      },
       "CampoFunil": {
         "properties": {
           "campo": {
@@ -16578,6 +16606,13 @@
             "format": "date-time",
             "title": "Em"
           },
+          "campos": {
+            "items": {
+              "$ref": "#/components/schemas/CampoComErro"
+            },
+            "type": "array",
+            "title": "Campos"
+          },
           "origem": {
             "type": "string",
             "enum": [
@@ -16726,6 +16761,7 @@
           "resolvida",
           "codigo",
           "em",
+          "campos",
           "origem",
           "id",
           "robo",
@@ -17901,6 +17937,13 @@
             "format": "date-time",
             "title": "Em"
           },
+          "campos": {
+            "items": {
+              "$ref": "#/components/schemas/CampoComErro"
+            },
+            "type": "array",
+            "title": "Campos"
+          },
           "origem": {
             "type": "string",
             "enum": [
@@ -17988,6 +18031,10 @@
               }
             ],
             "title": "Corretora"
+          },
+          "o_que_aconteceu": {
+            "type": "string",
+            "title": "O Que Aconteceu"
           }
         },
         "type": "object",
@@ -17995,6 +18042,7 @@
           "resolvida",
           "codigo",
           "em",
+          "campos",
           "origem",
           "id",
           "robo",
@@ -18003,7 +18051,8 @@
           "par_id",
           "pedido_id",
           "protocolo",
-          "corretora"
+          "corretora",
+          "o_que_aconteceu"
         ],
         "title": "ErroRobo"
       },
@@ -18520,6 +18569,13 @@
               }
             ],
             "title": "Concluido Em"
+          },
+          "campos": {
+            "items": {
+              "$ref": "#/components/schemas/CampoComErro"
+            },
+            "type": "array",
+            "title": "Campos"
           },
           "prints": {
             "anyOf": [
@@ -20190,6 +20246,13 @@
               }
             ],
             "title": "Preparo Motivo"
+          },
+          "campos": {
+            "items": {
+              "$ref": "#/components/schemas/CampoComErro"
+            },
+            "type": "array",
+            "title": "Campos"
           }
         },
         "type": "object",
@@ -20204,7 +20267,8 @@
           "situacao",
           "motivo",
           "preparo_situacao",
-          "preparo_motivo"
+          "preparo_motivo",
+          "campos"
         ],
         "title": "ItemFila"
       },
@@ -25816,6 +25880,17 @@
             "type": "object",
             "title": "Detalhe"
           },
+          "campos": {
+            "items": {
+              "$ref": "#/components/schemas/CampoComErro"
+            },
+            "type": "array",
+            "title": "Campos"
+          },
+          "o_que_aconteceu": {
+            "type": "string",
+            "title": "O Que Aconteceu"
+          },
           "prints": {
             "type": "integer",
             "title": "Prints"
@@ -25833,6 +25908,8 @@
           "motivo",
           "motivo_info",
           "detalhe",
+          "campos",
+          "o_que_aconteceu",
           "prints"
         ],
         "title": "Rodada"
@@ -27372,13 +27449,21 @@
             "type": "string",
             "format": "date-time",
             "title": "Em"
+          },
+          "campos": {
+            "items": {
+              "$ref": "#/components/schemas/CampoComErro"
+            },
+            "type": "array",
+            "title": "Campos"
           }
         },
         "type": "object",
         "required": [
           "resolvida",
           "codigo",
-          "em"
+          "em",
+          "campos"
         ],
         "title": "UltimoErro"
       },
