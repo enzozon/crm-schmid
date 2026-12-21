@@ -24,7 +24,7 @@ Esta seção vale sobre qualquer trecho anterior desta spec e das specs 024, 025
 - Cada print entregue grava em `auditoria_cadastro` quem abriu, quando e qual (`ver_print_previa` ou `ver_print_rodada`; `print_de` = execução ou rodada, `print_n` = número). Sem o registro, a imagem não sai. A galeria carrega as miniaturas ao abrir a página, e isso já conta como abertura.
 - A retenção não muda: 3 rodadas e 30 dias no histórico, 24 h na prévia.
 - O retrato enviado à IA de diagnóstico continua saneado, sem dado pessoal, e nenhum print vai para a IA.
-- Migração 0066: colunas e ações novas na auditoria, funções `cadastro_ver_print` e `robo_ver_print_rodada`, leitura de `robo_rodadas` pelo comercial. O downgrade recusa se já houver print aberto registrado.
+- Migração 0067: colunas e ações novas na auditoria, funções `cadastro_ver_print` e `robo_ver_print_rodada`, leitura de `robo_rodadas` pelo comercial. O downgrade recusa se já houver print aberto registrado.
 
 ## Modelo de dados
 | Tabela | Campo | Tipo | Nulo? | Observação |

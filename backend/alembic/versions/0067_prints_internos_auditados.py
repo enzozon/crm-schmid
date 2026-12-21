@@ -17,8 +17,8 @@ from sqlalchemy import text
 
 from alembic import op, util
 
-revision = "0066"
-down_revision = "0065"
+revision = "0067"
+down_revision = "0066"
 branch_labels = None
 depends_on = None
 
@@ -110,7 +110,7 @@ def downgrade() -> None:
     )
     if com_dados and os.environ.get("CRM_PERMITIR_DOWNGRADE_COM_DADOS") != "1":
         raise RuntimeError(
-            "Downgrade da 0066 recusado: apagaria o registro de quem abriu os prints "
+            "Downgrade da 0067 recusado: apagaria o registro de quem abriu os prints "
             "(CRM_PERMITIR_DOWNGRADE_COM_DADOS=1 para confirmar)"
         )
     for assinatura in FUNCOES:

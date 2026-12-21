@@ -101,7 +101,7 @@ def test_0065_prints_de_parada_sobe_e_desce(owner_engine: Engine) -> None:
     papeis = "(public.app_current_papel() IN ('gestor', 'administrativo', 'comercial')) IS NOT TRUE"
     so_gestor = "public.app_current_papel() IS DISTINCT FROM 'gestor'"
     head = _corpo_ler_prints(owner_engine)
-    assert papeis in head  # 0066 (#370)
+    assert papeis in head  # 0067 (#370)
     situacoes = "e.situacao IN ('revisao_manual', 'bloqueado', 'erro', 'ja_cadastrado')"
     assert situacoes in head
     assert "24 hours" in head
@@ -118,7 +118,7 @@ def test_0065_prints_de_parada_sobe_e_desce(owner_engine: Engine) -> None:
     assert _corpo_ler_prints(owner_engine) == head
 
 
-def test_0066_recusa_descer_com_registro_e_corta_prints(
+def test_0067_recusa_descer_com_registro_e_corta_prints(
     owner_engine: Engine, equipe: dict[str, Pessoa], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     tenant = equipe["gestor"].tenant
@@ -138,11 +138,11 @@ def test_0066_recusa_descer_com_registro_e_corta_prints(
             {"t": tenant},
         )
     monkeypatch.delenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", raising=False)
-    desce = _alembic("downgrade", "0065")
-    assert desce.returncode != 0 and "0066 recusado" in desce.stdout + desce.stderr
+    desce = _alembic("downgrade", "0066")
+    assert desce.returncode != 0 and "0067 recusado" in desce.stdout + desce.stderr
     monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")
     try:
-        desce = _alembic("downgrade", "0065")
+        desce = _alembic("downgrade", "0066")
         assert desce.returncode == 0, desce.stderr
         with owner_engine.connect() as conn:
             prints = conn.execute(text("SELECT prints FROM robo_rodadas")).scalar_one()

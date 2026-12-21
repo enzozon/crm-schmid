@@ -130,6 +130,7 @@ class Falsa(ThreadingHTTPServer):
     doc: str  # LIVRE | ANDAMENTO | CADASTRADO
     doc_status: int
     receita: str  # ok | falha
+    receita_cpf: str  # ok | nao_localizado (CPF do sócio)
     susep_erro: str | None  # invalida | indisponivel
     susep_atraso: float  # só na consulta do formulário
     ceps: dict[str, tuple[str, str] | None]
@@ -214,6 +215,9 @@ class Manipulador(BaseHTTPRequestHandler):
         if op == "auth-fed":
             self._json({"token": "ficticio"})
         elif op == "consulta-rbrf":
+            if len(str(corpo.get("documento") or "")) == 11 and servidor.receita_cpf != "ok":
+                self._json({"codigo": "RBRF0001", "mensagem": "CPF/CNPJ NAO LOCALIZADO NA SRF"})
+                return
             self._json({"erro": "falha"} if servidor.receita == "falha" else {"situacao": "ATIVA"})
         elif op == "consulta-susep":
             documento = str(corpo.get("documento") or "")
@@ -250,6 +254,7 @@ def falsa() -> Iterator[Falsa]:
     servidor = Falsa(("127.0.0.1", 0), Manipulador)
     servidor.chamadas, servidor.uploads, servidor.envios = [], [], []
     servidor.doc, servidor.doc_status, servidor.receita = "LIVRE", 200, "ok"
+    servidor.receita_cpf = "ok"
     servidor.susep_erro, servidor.susep_atraso, servidor.ceps, servidor.cfg = None, 0.0, {}, {}
     servidor.upload_falha, servidor.resposta_pj, servidor.bundle_sem = False, "ok", None
     servidor.sucursais = list(SUCURSAIS)
@@ -1337,6 +1342,16 @@ def test_segmento_clicado_antes_da_lista_tenta_de_novo(
 ) -> None:
     falsa.cfg["segmento_antes_da_lista"] = True  # #373: 1º clique não gera a lista de UF
     assert preparar(owner_engine, falsa) == "previa_pronta"
+
+
+@pytest.mark.navegador
+def test_cpf_do_socio_nao_localizado_para_com_motivo(
+    chromium: None, disparado: str, owner_engine: Engine, falsa: Falsa
+) -> None:
+    falsa.receita_cpf = "nao_localizado"  # #382: a Receita não acha o CPF e o site trava o sócio
+    assert preparar(owner_engine, falsa) == "revisao_manual"
+    exe = execucao(owner_engine, "preparar")
+    assert exe["motivo"] == "socio_cpf_nao_localizado" and exe["previa"] is None
 
 
 @pytest.mark.navegador

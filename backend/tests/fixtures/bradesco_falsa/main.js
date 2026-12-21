@@ -377,7 +377,8 @@
       const cpf = digitos($('#cpfCnpjS').value);
       const tipo = (document.querySelector('#tipoSocio input:checked') || {}).value;
       if (cpf.length !== 11 || !tipo) return;
-      await post('consulta-rbrf', { documento: cpf });
+      const rf = await post('consulta-rbrf', { documento: cpf });
+      if (rf.json && rf.json.codigo) return;  // #382: CPF não localizado, o site não libera o sócio
       if (tipo !== '1') {
         const s = await post('consulta-susep', { documento: cpf });
         if (!s.json || s.json.erro) { snackbar('Susep Inválida.'); return; }

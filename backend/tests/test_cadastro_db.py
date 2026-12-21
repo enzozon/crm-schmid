@@ -80,7 +80,7 @@ FUNCOES = (
     "cadastro_canario(text)",
     "cadastro_envios_robo()",  # 0041 (#109)
     "cadastro_ler_prints(uuid)",  # 0048 (spec 024)
-    "cadastro_ver_print(uuid, integer)",  # 0066 (#370)
+    "cadastro_ver_print(uuid, integer)",  # 0067 (#370)
     "cadastro_editar_pedido(uuid, jsonb)",  # 0033 (spec 017m)
     "cadastro_editar_bancarios(uuid, jsonb)",
     "cadastro_bancarios_mascarados(uuid)",

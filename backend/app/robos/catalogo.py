@@ -994,6 +994,14 @@ CATALOGO_BRADESCO_CADASTRO = {
         "em 2 tentativas.",
         "Confira o CNPJ e a situação na Receita e prepare de novo.",
     ),
+    "bradesco_cadastro.socio_cpf_nao_localizado": _item(
+        "bradesco_cadastro",
+        "dado",
+        "Receita não localizou o CPF do sócio",
+        'O site do Bradesco consultou o CPF do sócio na Receita e recebeu "CPF/CNPJ não '
+        'localizado na SRF"; sem isso o site não libera o resto do sócio.',
+        "Confira o CPF do sócio no pedido (dígito trocado é o mais comum) e prepare de novo.",
+    ),
     "bradesco_cadastro.susep_invalida": _item(
         "bradesco_cadastro",
         "dado",
