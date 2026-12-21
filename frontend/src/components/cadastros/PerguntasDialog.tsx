@@ -39,6 +39,7 @@ const MENSAGEM: Record<string, string> = {
   relacao_youse_area: 'Informe a área do funcionário, com até 200 caracteres.',
   producao_zurich: VALOR,
   linha_negocio_zurich: 'Escolha uma das opções da lista.',
+  pep: 'Escolha sim ou não.',
   ranking_seguradoras: 'A soma dos percentuais precisa ser exatamente 100%.',
   patrimonio_liquido: VALOR,
 };
@@ -72,6 +73,7 @@ export function PerguntasDialog({
   });
   const [relacao, setRelacao] = useState(paraSelect(pedido.relacao_youse));
   const [linha, setLinha] = useState<string>(pedido.linha_negocio_zurich ?? '');
+  const [pep, setPep] = useState(paraSelect(pedido.pep));
   const ranking = pedido.ranking_seguradoras;
   const [temRanking, setTemRanking] = useState(paraSelect(ranking && ranking.length > 0));
   const [linhas, setLinhas] = useState<Linha[]>(
@@ -119,6 +121,7 @@ export function PerguntasDialog({
       if (Number.isNaN(valor)) invalidos.push(c);
       else if (valor !== null) dados[c] = valor;
     }
+    if (pep) dados.pep = pep === 'sim';
     if (linha) dados.linha_negocio_zurich = linha as (typeof LINHAS_NEGOCIO)[number];
     if (temRanking === 'nao') dados.ranking_seguradoras = [];
     if (temRanking === 'sim') {
@@ -256,6 +259,9 @@ export function PerguntasDialog({
           ))}
         </div>
         <div className="form-grid-3">
+          {escolha('pep', 'Você ou algum sócio se enquadra como PEP (pessoa politicamente exposta)?', pep, setPep, {
+            respondida: pedido.pep !== null && pedido.pep !== undefined,
+          })}
           {escolha('ranking_seguradoras', 'Tem ranking de seguradoras?', temRanking, setTemRanking, {
             nao: 'Ainda não tem',
             respondida: ranking !== null && ranking !== undefined,

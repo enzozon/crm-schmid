@@ -3717,6 +3717,8 @@ export interface components {
             producao_zurich?: number | null;
             /** Linha Negocio Zurich */
             linha_negocio_zurich?: ("Afinidades" | "Associações" | "D&O" | "E&O" | "Engineering Lines" | "Linhas Financeiras" | "Responsabilidade Civil" | "Vida" | "Transporte (Marine)" | "Frota" | "Automóvel" | "Outros" | "Previdência" | "Patrimonial" | "Garantia (Surety)") | null;
+            /** Pep */
+            pep?: boolean | null;
             /** Ranking Seguradoras */
             ranking_seguradoras?: components["schemas"]["ItemRanking"][] | null;
             /** Patrimonio Liquido */
@@ -3766,6 +3768,8 @@ export interface components {
             producao_zurich?: number | null;
             /** Linha Negocio Zurich */
             linha_negocio_zurich?: ("Afinidades" | "Associações" | "D&O" | "E&O" | "Engineering Lines" | "Linhas Financeiras" | "Responsabilidade Civil" | "Vida" | "Transporte (Marine)" | "Frota" | "Automóvel" | "Outros" | "Previdência" | "Patrimonial" | "Garantia (Surety)") | null;
+            /** Pep */
+            pep?: boolean | null;
             /** Ranking Seguradoras */
             ranking_seguradoras?: components["schemas"]["ItemRanking"][] | null;
             /** Patrimonio Liquido */
@@ -4824,6 +4828,8 @@ export interface components {
             producao_zurich?: number | null;
             /** Linha Negocio Zurich */
             linha_negocio_zurich?: ("Afinidades" | "Associações" | "D&O" | "E&O" | "Engineering Lines" | "Linhas Financeiras" | "Responsabilidade Civil" | "Vida" | "Transporte (Marine)" | "Frota" | "Automóvel" | "Outros" | "Previdência" | "Patrimonial" | "Garantia (Surety)") | null;
+            /** Pep */
+            pep?: boolean | null;
             /** Ranking Seguradoras */
             ranking_seguradoras?: components["schemas"]["ItemRanking"][] | null;
             /** Patrimonio Liquido */
@@ -6800,6 +6806,8 @@ export interface components {
             producao_zurich?: string | null;
             /** Linha Negocio Zurich */
             linha_negocio_zurich?: string | null;
+            /** Pep */
+            pep?: boolean | null;
             /** Ranking Seguradoras */
             ranking_seguradoras?: components["schemas"]["ItemRanking"][] | null;
             /** Patrimonio Liquido */
@@ -6844,6 +6852,8 @@ export interface components {
             producao_zurich?: number | null;
             /** Linha Negocio Zurich */
             linha_negocio_zurich?: ("Afinidades" | "Associações" | "D&O" | "E&O" | "Engineering Lines" | "Linhas Financeiras" | "Responsabilidade Civil" | "Vida" | "Transporte (Marine)" | "Frota" | "Automóvel" | "Outros" | "Previdência" | "Patrimonial" | "Garantia (Surety)") | null;
+            /** Pep */
+            pep?: boolean | null;
             /** Ranking Seguradoras */
             ranking_seguradoras?: components["schemas"]["ItemRanking"][] | null;
             /** Patrimonio Liquido */

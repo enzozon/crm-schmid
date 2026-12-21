@@ -36,6 +36,7 @@ RANKING = [
 ZURICH: dict[str, Any] = {
     "producao_zurich": 0.0,
     "linha_negocio_zurich": "Garantia (Surety)",
+    "pep": False,
     "ranking_seguradoras": RANKING,
     "patrimonio_liquido": 1234.56,
 }
@@ -44,6 +45,7 @@ ABERTAS = [
     "relacao_youse",
     "producao_zurich",
     "linha_negocio_zurich",
+    "pep",
     "ranking_seguradoras",
     "patrimonio_liquido",
 ]
@@ -111,6 +113,7 @@ INVALIDAS: list[tuple[dict[str, Any], str]] = [
     ({"producao_zurich": -1}, "producao_zurich"),
     ({"patrimonio_liquido": -0.01}, "patrimonio_liquido"),
     ({"linha_negocio_zurich": "Seguro Inventado"}, "linha_negocio_zurich"),
+    ({"pep": "talvez"}, "pep"),
     (_ranking(("A", 60), ("B", 39.99)), "ranking_seguradoras"),
     (_ranking(("Ágil  Fictícia", 50), ("agil ficticia ", 50)), "ranking_seguradoras.1.seguradora"),
     (_ranking(("A", 100), ("B", 0)), "ranking_seguradoras.1.percentual"),
@@ -202,6 +205,7 @@ def test_link_de_pedido_sem_socios_nao_troca_resposta_dada(
         # a ainda em aberto o link responde
         "patrimonio_liquido": ZURICH["patrimonio_liquido"],
         "linha_negocio_zurich": ZURICH["linha_negocio_zurich"],
+        "pep": ZURICH["pep"],
     }
 
 

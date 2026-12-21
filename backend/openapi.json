@@ -13496,6 +13496,17 @@
             ],
             "title": "Linha Negocio Zurich"
           },
+          "pep": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pep"
+          },
           "ranking_seguradoras": {
             "anyOf": [
               {
@@ -13725,6 +13736,17 @@
               }
             ],
             "title": "Linha Negocio Zurich"
+          },
+          "pep": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pep"
           },
           "ranking_seguradoras": {
             "anyOf": [
@@ -17254,6 +17276,17 @@
               }
             ],
             "title": "Linha Negocio Zurich"
+          },
+          "pep": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pep"
           },
           "ranking_seguradoras": {
             "anyOf": [
@@ -23610,6 +23643,17 @@
             ],
             "title": "Linha Negocio Zurich"
           },
+          "pep": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pep"
+          },
           "ranking_seguradoras": {
             "anyOf": [
               {
@@ -23845,6 +23889,17 @@
               }
             ],
             "title": "Linha Negocio Zurich"
+          },
+          "pep": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pep"
           },
           "ranking_seguradoras": {
             "anyOf": [

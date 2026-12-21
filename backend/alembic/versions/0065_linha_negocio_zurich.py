@@ -1,6 +1,7 @@
-"""#368: "principal linha de negócio na Zurich" no pedido de cadastro.
+"""#368: "principal linha de negócio na Zurich" e "PEP" no pedido de cadastro.
 
 - pedidos_cadastro.linha_negocio_zurich: uma das 15 opções do portal da Zurich; nulo = sem resposta.
+- pedidos_cadastro.pep: "você ou algum sócio é pessoa politicamente exposta?"; nulo = sem resposta.
 - Mesmo caminho de producao_zurich (0063): gravação, snapshot só da Zurich, link "completar" e
   lista de perguntas em aberto. O robô da Zurich passa a usar a resposta como produto.
 
@@ -14,8 +15,8 @@ from sqlalchemy import Connection, text
 
 from alembic import op
 
-revision = "0064"
-down_revision = "0063"
+revision = "0065"
+down_revision = "0064"
 branch_labels = None
 depends_on = None
 
@@ -50,6 +51,14 @@ _VALIDAR = (
         END IF;
 """
 )
+_VALIDAR_PEP = """        v_campo := 'pep';
+        IF coalesce(jsonb_typeof(p_dados -> v_campo), 'null') <> 'null' THEN
+            IF jsonb_typeof(p_dados -> v_campo) <> 'boolean' THEN
+                RAISE EXCEPTION 'valor';
+            END IF;
+            v_patch := v_patch || jsonb_build_object(v_campo, (p_dados ->> v_campo)::boolean);
+        END IF;
+"""
 _ANCORA_RANKING = (
     "        v_campo := 'ranking_seguradoras';\n"
     "        IF coalesce(jsonb_typeof(p_dados -> v_campo), 'null') <> 'null' THEN\n"
@@ -62,13 +71,14 @@ TROCAS: list[tuple[str, list[tuple[str, str]]]] = [
         [
             (
                 "'producao_zurich', 'ranking_seguradoras',",
-                "'producao_zurich', 'linha_negocio_zurich',\n        'ranking_seguradoras',",
+                "'producao_zurich', 'linha_negocio_zurich', 'pep',\n        'ranking_seguradoras',",
             ),
-            (_ANCORA_RANKING, _VALIDAR + _ANCORA_RANKING),
+            (_ANCORA_RANKING, _VALIDAR + _VALIDAR_PEP + _ANCORA_RANKING),
             (
                 "                   producao_zurich = v_novo.producao_zurich,\n",
                 "                   producao_zurich = v_novo.producao_zurich,\n"
-                "                   linha_negocio_zurich = v_novo.linha_negocio_zurich,\n",
+                "                   linha_negocio_zurich = v_novo.linha_negocio_zurich,\n"
+                "                   pep = v_novo.pep,\n",
             ),
         ],
     ),
@@ -77,7 +87,7 @@ TROCAS: list[tuple[str, list[tuple[str, str]]]] = [
         [
             (
                 "'producao_zurich', 'ranking_seguradoras', 'patrimonio_liquido'] END,",
-                "'producao_zurich', 'linha_negocio_zurich', 'ranking_seguradoras',\n"
+                "'producao_zurich', 'linha_negocio_zurich', 'pep', 'ranking_seguradoras',\n"
                 "                       'patrimonio_liquido'] END,",
             )
         ],
@@ -90,6 +100,8 @@ TROCAS: list[tuple[str, list[tuple[str, str]]]] = [
                 "THEN ARRAY['ranking_seguradoras']\n",
                 "               || CASE WHEN c.linha_negocio_zurich IS NOT NULL\n"
                 "                    THEN ARRAY['linha_negocio_zurich'] ELSE '{}'::text[] END\n"
+                "               || CASE WHEN c.pep IS NOT NULL\n"
+                "                    THEN ARRAY['pep'] ELSE '{}'::text[] END\n"
                 "               || CASE WHEN c.ranking_seguradoras IS NOT NULL "
                 "THEN ARRAY['ranking_seguradoras']\n",
             )
@@ -103,6 +115,7 @@ TROCAS: list[tuple[str, list[tuple[str, str]]]] = [
                 "THEN 'ranking_seguradoras' END,",
                 "                    CASE WHEN c.linha_negocio_zurich IS NULL "
                 "THEN 'linha_negocio_zurich' END,\n"
+                "                    CASE WHEN c.pep IS NULL THEN 'pep' END,\n"
                 "                    CASE WHEN c.ranking_seguradoras IS NULL "
                 "THEN 'ranking_seguradoras' END,",
             )
@@ -113,8 +126,9 @@ TROCAS: list[tuple[str, list[tuple[str, str]]]] = [
 DDL = f"""
 ALTER TABLE pedidos_cadastro ADD COLUMN linha_negocio_zurich text
     CONSTRAINT pedidos_cadastro_linha_negocio_zurich
-    CHECK (linha_negocio_zurich IN ({", ".join("'" + linha + "'" for linha in LINHAS)}));
-GRANT SELECT (linha_negocio_zurich) ON pedidos_cadastro TO crm_app;
+    CHECK (linha_negocio_zurich IN ({", ".join("'" + linha + "'" for linha in LINHAS)})),
+    ADD COLUMN pep boolean;
+GRANT SELECT (linha_negocio_zurich, pep) ON pedidos_cadastro TO crm_app;
 """
 
 
@@ -128,7 +142,7 @@ def _aplicar(conn: Connection, *, descer: bool) -> None:
         for antes, depois in reversed(trocas) if descer else trocas:
             de, para = (depois, antes) if descer else (antes, depois)
             if corpo.count(de) != 1:
-                raise RuntimeError(f"{funcao} mudou; revisar a migração 0064")
+                raise RuntimeError(f"{funcao} mudou; revisar a migração 0065")
             corpo = corpo.replace(de, para)
         op.execute(corpo)
 
@@ -144,14 +158,14 @@ def downgrade() -> None:
         conn.execute(
             text(
                 "SELECT EXISTS (SELECT 1 FROM pedidos_cadastro"
-                " WHERE linha_negocio_zurich IS NOT NULL)"
+                " WHERE linha_negocio_zurich IS NOT NULL OR pep IS NOT NULL)"
             )
         ).scalar_one()
         and os.environ.get("CRM_PERMITIR_DOWNGRADE_COM_DADOS") != "1"
     ):
         raise RuntimeError(
-            "há linhas de negócio respondidas; "
+            "há respostas de linha de negócio ou PEP; "
             "defina CRM_PERMITIR_DOWNGRADE_COM_DADOS=1 para descer"
         )
     _aplicar(conn, descer=True)
-    op.execute("ALTER TABLE pedidos_cadastro DROP COLUMN linha_negocio_zurich")
+    op.execute("ALTER TABLE pedidos_cadastro DROP COLUMN linha_negocio_zurich, DROP COLUMN pep")

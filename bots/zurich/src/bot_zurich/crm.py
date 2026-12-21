@@ -19,6 +19,8 @@ TIPOS: dict[str, TipoDocumento] = {
 }
 # A configuração vale para todas as corretoras do tenant: dela só sai o que é da assessoria.
 # Qualquer outra chave é ignorada; dado da corretora vem do pedido ou vira pendência.
+# Código da Natureza da prestação de serviços (Lei 116/2003): igual para todas as corretoras.
+CODIGO_NATUREZA_SERVICO = "10.01"
 DADOS_ASSESSORIA = ("solicitante_nome", "solicitante_telefone")
 
 
@@ -70,6 +72,11 @@ def preparar(
     # #368: o produto é a linha de negócio que a corretora escolheu no formulário
     if pedido.get("linha_negocio_zurich"):
         dados["produto"] = str(pedido["linha_negocio_zurich"])
+    # #368: natureza do serviço fixa (Lei 116/2003); PEP vem da resposta do formulário.
+    # No portal da Zurich os dois só habilitam depois do pré-cadastro aprovado: ficam prontos aqui.
+    dados["codigo_natureza_servico"] = CODIGO_NATUREZA_SERVICO
+    if pedido.get("pep") is not None:
+        dados["pep"] = "Sim" if pedido["pep"] else "Não"
     dados["celular"] = pedido.get("whatsapp") or pedido.get("celular") or ""
     socios = snapshot.get("socios", [])
     # O CRM marca o responsável por booleano; ele também pode ser sócio com SUSEP.

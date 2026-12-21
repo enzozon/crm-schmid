@@ -277,6 +277,14 @@ export function PerguntasDaCorretora({ perguntas, aoMudar, so = PERGUNTAS_039 }:
           <FieldError name="linha_negocio_zurich" />
         </div>
       )}
+      {so.includes("pep") && (
+        <SimNao
+          nome="pep"
+          legenda="Você ou algum sócio se enquadra como PEP (pessoa politicamente exposta)?"
+          valor={perguntas.pep}
+          aoMudar={v => mudar({ pep: v })}
+        />
+      )}
       {so.includes("ranking_seguradoras") && (
         <ErrorsContext.Provider value={errorsVisiveis}>
           <fieldset

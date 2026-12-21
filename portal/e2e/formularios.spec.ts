@@ -154,6 +154,7 @@ async function preencherSocios(page: Page) {
   await page.locator('input[name="relacao_youse"][value="nao"]').check();
   await page.locator('input[name="producao_zurich"]').fill("0");
   await page.locator('select[name="linha_negocio_zurich"]').selectOption("Automóvel");
+  await page.locator('input[name="pep"][value="nao"]').check();
   await page.locator('input[name="patrimonio_liquido"]').fill("10000");
   await page.locator('input[name="ranking_0_seguradora"]').fill("Seguradora Ficticia");
   await page.locator('input[name="ranking_0_percentual"]').fill("100");

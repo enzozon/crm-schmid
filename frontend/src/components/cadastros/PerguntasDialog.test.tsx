@@ -53,6 +53,15 @@ describe('PerguntasDialog (spec 039)', () => {
     expect(corpos).toEqual([{ linha_negocio_zurich: 'Transporte (Marine)' }]);
   });
 
+  it('envia a resposta de PEP', async () => {
+    const corpos = mockApi();
+    const onClose = abrir();
+    digitar('Você ou algum sócio se enquadra como PEP (pessoa politicamente exposta)?', 'nao');
+    salvar();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(corpos).toEqual([{ pep: false }]);
+  });
+
   it('detalha o relacionamento e o ranking, com vírgula no percentual', async () => {
     const corpos = mockApi();
     const onClose = abrir();

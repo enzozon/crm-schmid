@@ -50,7 +50,7 @@ def montar_previa(c: Cadastro, docs: list[Documento]) -> list[dict[str, Any]]:
     previa: list[dict[str, Any]] = [
         {"etapa": "documental", "campo": MASCARAS_CRM.get(k, k), "valor": v}
         for k, v in sorted(c.dados.items())
-        if k in OBRIGATORIOS | {"complemento", "multicalculo"}
+        if k in OBRIGATORIOS | {"complemento", "multicalculo", "pep", "codigo_natureza_servico"}
     ]
     previa.extend([
         {"etapa": "documental", "campo": "faixa", "valor": "2"},

@@ -133,6 +133,8 @@ class Perguntas(Fechado):
     relacao_youse_area: Texto | None = None
     producao_zurich: Reais | None = None
     linha_negocio_zurich: LinhaNegocioZurich | None = None
+    # PEP (#368): a corretora ou algum sócio é pessoa politicamente exposta
+    pep: bool | None = None
     # [] = a corretora declarou que ainda não tem ranking
     ranking_seguradoras: Annotated[list[ItemRanking], Field(max_length=10)] | None = None
     patrimonio_liquido: Reais | None = None

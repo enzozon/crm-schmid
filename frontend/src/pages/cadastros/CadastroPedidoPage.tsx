@@ -436,6 +436,9 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
               <Campo rotulo="Principal linha de negócio na Zurich">
                 {pedido.linha_negocio_zurich ?? EM_ABERTO}
               </Campo>
+              <Campo rotulo="Você ou algum sócio é PEP">
+                {pedido.pep === null || pedido.pep === undefined ? EM_ABERTO : pedido.pep ? 'Sim' : 'Não'}
+              </Campo>
               <Campo rotulo="Ranking de seguradoras">{ranking(pedido.ranking_seguradoras)}</Campo>
               <Campo rotulo="Patrimônio líquido">
                 {pedido.patrimonio_liquido ? numero(pedido.patrimonio_liquido, (n) => MOEDA_BR.format(n)) : EM_ABERTO}

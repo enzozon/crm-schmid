@@ -55,6 +55,7 @@ def pedido_ficticio() -> dict[str, Any]:
             "producao_ano": 1000,
             "producao_zurich": 100,
             "linha_negocio_zurich": "Automóvel",
+            "pep": False,
             "patrimonio_liquido": 5000,
             "ranking_seguradoras": [
                 {"seguradora": "Seguradora Fictícia A", "percentual": 60},

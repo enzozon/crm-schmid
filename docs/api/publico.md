@@ -624,6 +624,7 @@ Em respostas, “obrigatório” indica um campo definido como sempre presente n
 - `relacao_youse` (booleano ou nulo; opcional); com `true`, `relacao_youse_tipo`, `relacao_youse_nome` e `relacao_youse_area` (texto · máx. caracteres `200`).
 - `producao_zurich`, `patrimonio_liquido` (número ≥ 0 ou nulo; opcionais): produção anual na Zurich e patrimônio líquido.
 - `linha_negocio_zurich` (uma das 15 linhas de negócio do portal da Zurich ou nulo; opcional): Afinidades, Associações, D&O, E&O, Engineering Lines, Linhas Financeiras, Responsabilidade Civil, Vida, Transporte (Marine), Frota, Automóvel, Outros, Previdência, Patrimonial, Garantia (Surety). Outro valor é recusado.
+- `pep` (booleano ou nulo; opcional): "você ou algum sócio se enquadra como PEP (pessoa politicamente exposta)?". Nulo = não respondida.
 - `ranking_seguradoras` (lista de até 10 `{seguradora, percentual}` ou nulo; opcional): sem repetir e somando 100; lista vazia = ainda não tem ranking.
 
 O pedido do portal e o complemento aceitam os mesmos campos, sempre opcionais.
