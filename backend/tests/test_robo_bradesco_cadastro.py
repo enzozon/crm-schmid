@@ -732,7 +732,7 @@ MOTIVOS = (
     "susep_invalida", "susep_indisponivel", "susep_consulta_lenta", "susep_divergente",
     "ramo_susep_vazio", "limite_consultas", "servico_indisponivel", "sucursal_nao_encontrada",
     "razao_social_longa", "formato_invalido", "celular_ausente", "cep_invalido", "cep_divergente",
-    "capital_ausente", "capital_diferente_das_quotas", "faltam_dados_socios",
+    "endereco_divergente", "capital_ausente", "capital_diferente_das_quotas", "faltam_dados_socios",
     "composicao_societaria_invalida", "socio_susep_ausente", "socio_susep_divergente",
     "socios_demais", "proposta_vazia", "banco_ambiguo", "agencia_digito_ausente",
     "aliquota_iss_sem_codigo", "documento_ausente", "documento_alterado", "documento_ilegivel",
@@ -1229,6 +1229,66 @@ def test_preparar_feliz_preenche_tudo_e_nao_anexa_nem_envia(
     assert falsa.chamadas.count("consulta-doc") == 2
     adm = previa_de(equipe["administrativo"], disparado)
     assert adm["prints"] is None and "socio1@exemplo.com" not in json.dumps(adm["previa"])
+
+
+@pytest.mark.navegador
+@pytest.mark.parametrize("trava", [None, "disabled", "readonly"])
+def test_endereco_preenchido_pelo_cep_na_previa(
+    chromium: None, disparado: str, owner_engine: Engine, falsa: Falsa, trava: str | None
+) -> None:
+    falsa.cfg["enderecosCep"] = {
+        "01001000": {"trava": trava, "logradouro": "R. FICTÍCIA", "bairro": "BAIRRO FICTÍCIO"},
+        "29000000": {"trava": trava, "logradouro": "R FICTÍCIA", "bairro": "CENTRO"},
+    }
+    assert preparar(owner_engine, falsa) == "previa_pronta"
+    exe = execucao(owner_engine, "preparar")
+    lido = {(i["etapa"], i["campo"]): i["valor"] for i in exe["previa"]}
+    assert (lido["endereco", "logradouro"], lido["endereco", "bairro"]) == (
+        ("R. FICTÍCIA", "BAIRRO FICTÍCIO") if trava else ("Rua Ficticia", "Bairro Ficticio")
+    )
+    for etapa in ("socio_1", "socio_2"):
+        assert (lido[etapa, "socio_logradouro"], lido[etapa, "socio_bairro"]) == (
+            ("R FICTÍCIA", "CENTRO") if trava else ("Rua Ficticia", "Centro")
+        )
+    assert {"empresa", "socio_1", "socio_2"}.issubset(exe["prints"])
+
+
+@pytest.mark.parametrize(
+    ("portal", "pedido"),
+    [
+        ("R. FICTÍCIA", "Rua Ficticia"),
+        ("R.FICTÍCIA", "rua ficticia"),
+        ("AV. BEIRA MAR", "Avenida Beira Mar"),
+        ("TV FICTÍCIA", "Travessa Ficticia"),
+        ("JD. DAS FLORES", "Jardim das Flores"),
+        ("PÇA CENTRAL", "Praça Central"),
+    ],
+)
+def test_endereco_abreviado_equivale(portal: str, pedido: str) -> None:
+    assert robo._endereco(portal) == robo._endereco(pedido)
+
+
+def test_endereco_diferente_nao_equivale() -> None:
+    assert robo._endereco("AV. BEIRA MAR") != robo._endereco("Rua Beira Mar")
+    assert robo._endereco("") != robo._endereco("Rua Ficticia")
+
+
+@pytest.mark.navegador
+@pytest.mark.parametrize("cep", ["01001000", "29000000"], ids=["empresa", "socio"])
+@pytest.mark.parametrize("campo", ["logradouro", "bairro"])
+def test_endereco_travado_divergente_pede_revisao(
+    chromium: None, disparado: str, owner_engine: Engine, falsa: Falsa, cep: str, campo: str
+) -> None:
+    endereco = {
+        "trava": "disabled",
+        "logradouro": "R FICTÍCIA",
+        "bairro": "BAIRRO FICTÍCIO" if cep == "01001000" else "CENTRO",
+    }
+    endereco[campo] = "DIVERGENTE"
+    falsa.cfg["enderecosCep"] = {cep: endereco}
+    assert preparar(owner_engine, falsa) == "revisao_manual"
+    exe = execucao(owner_engine, "preparar")
+    assert exe["motivo"] == "endereco_divergente" and exe["previa"] is None
 
 
 @pytest.mark.navegador
