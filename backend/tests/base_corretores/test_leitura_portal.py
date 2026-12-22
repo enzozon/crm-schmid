@@ -158,7 +158,6 @@ def _base(**kw: Any) -> lp.Base:
         hashes=frozenset(),
         raizes=frozenset(),
         nomes=[],
-        pf_anonimos=frozenset(),
         aprovados={},
         itens=frozenset(),
     )
@@ -231,7 +230,14 @@ def test_pf_nova_cria_e_pf_anonimizada_nao(owner_engine: Engine, tenant: uuid.UU
         c=lp.pf_codigo(outro),
         a=anon,
     )
-    c = ler(owner_engine, tenant, [reg(lp.pf_codigo(outro), "Outra Pessoa", cpf=outro)])
+    c = ler(
+        owner_engine,
+        tenant,
+        [
+            reg(codigo, "Pessoa Ficticia", cpf=CPF),
+            reg(lp.pf_codigo(outro), "Outra Pessoa", cpf=outro),
+        ],
+    )
     assert c["novos"] == 0 and c["revisao"] == 0
 
 
@@ -326,17 +332,30 @@ def test_saida_na_terceira_leitura_em_dias_diferentes(
     owner_engine: Engine, tenant: uuid.UUID
 ) -> None:
     ler(owner_engine, tenant, [reg("E1", "Omicron", NOVA)])
-    outro = [reg("E2", "Ypsilon", OUTRA, status="Inativo")]
-    for dia in (1, 1, 2):  # mesma data conta uma vez
+    presentes = [
+        reg(str(i), nome, gerar_cnpj(f"4445550{i}0001"))
+        for i, nome in enumerate(("Alfa", "Beta", "Gama"))
+    ]
+    ler(owner_engine, tenant, [reg("E1", "Omicron", NOVA), *presentes])
+    outro = presentes
+    for dia in (0.65, 0.68, 1):  # mesma data conta uma vez
         assert ler(owner_engine, tenant, outro, em=DIA + timedelta(dia))["saidas"] == 0
     assert itens(owner_engine, "saiu_do_portal") == []
-    assert ler(owner_engine, tenant, outro, em=DIA + timedelta(3))["saidas"] == 1
+    assert ler(owner_engine, tenant, outro, em=DIA + timedelta(2))["saidas"] == 1
     (item,) = itens(owner_engine, "saiu_do_portal")
-    assert item["codigo"] == "E1" and item["desde"] == "2026-12-04"
-    (v,) = sql(owner_engine, "SELECT status_verificado::text FROM vinculos_seguradora")
+    assert item["codigo"] == "E1" and item["desde"] == "2026-12-03"
+    (v,) = sql(
+        owner_engine,
+        "SELECT status_verificado::text FROM vinculos_seguradora WHERE codigo_na_seguradora = 'E1'",
+    )
     assert v[0] == "cadastrado"  # o vínculo não muda sozinho
     # reaparecer zera a contagem
-    ler(owner_engine, tenant, [reg("E1", "Omicron", NOVA)], em=DIA + timedelta(4))
+    ler(owner_engine, tenant, [reg("E1", "Omicron", NOVA), *presentes], em=DIA + timedelta(1.5))
+    assert sql(owner_engine, "SELECT contagem FROM ausencias_portal") == [(3,)]
+    ler(owner_engine, tenant, [reg("E1", "Omicron", NOVA), *presentes], em=DIA + timedelta(4))
+    assert sql(owner_engine, "SELECT acao FROM auditoria_revisao WHERE tipo='saiu_do_portal'") == [
+        ("lote",)
+    ]
     assert sql(owner_engine, "SELECT count(*) FROM ausencias_portal")[0][0] == 0
 
 
@@ -363,3 +382,117 @@ def test_duas_leituras_simultaneas_criam_um(owner_engine: Engine, tenant: uuid.U
 @pytest.mark.parametrize("seguradora", lp.SEGURADORAS)
 def test_seguradoras_existem(owner_engine: Engine, seguradora: str) -> None:
     assert sql(owner_engine, "SELECT 1 FROM seguradoras WHERE codigo = :s", s=seguradora)
+
+
+@pytest.mark.parametrize("conflito", ["codigo", "raiz", "zurich_codigo"])
+def test_duas_identidades_no_lote(owner_engine: Engine, tenant: uuid.UUID, conflito: str) -> None:
+    if conflito == "zurich_codigo":
+        c = ler(
+            owner_engine,
+            tenant,
+            [reg("Z1", "Alfa", None, status=None), reg("Z1", "Omega", None, status=None)],
+            seguradora="zurich",
+        )
+    else:
+        doc = OUTRA if conflito == "codigo" else gerar_cnpj("111222330002")
+        codigo = "A" if conflito == "codigo" else "B"
+        c = ler(owner_engine, tenant, [reg("A", "X", NOVA), reg(codigo, "W", doc)])
+    assert (c["novos"], c["revisao"]) == (0, 2)
+    assert sql(owner_engine, "SELECT count(*) FROM corretores") == [(0,)]
+    assert (
+        sql(owner_engine, "SELECT codigo FROM aliases_seguradora WHERE corretor_id IS NOT NULL")
+        == []
+    )
+    if conflito != "raiz":
+        assert sql(owner_engine, "SELECT codigo FROM aliases_seguradora") == []
+
+
+def test_alias_com_documento_diferente(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    ler(owner_engine, tenant, [reg("E1", "X", NOVA)])
+    sql(owner_engine, "UPDATE aliases_seguradora SET status_revisao='aprovado'")
+    c = ler(owner_engine, tenant, [reg("E1", "W", OUTRA, status="Inativo")], em=DIA + timedelta(1))
+    assert (c["auto"], c["revisao"]) == (0, 1)
+    assert sql(owner_engine, "SELECT verificado_em FROM vinculos_seguradora") == [(DIA,)]
+    assert [i["motivo"] for i in itens(owner_engine)] == ["documento_diverge"]
+
+
+def test_troca_de_conta_pausa(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    ler(owner_engine, tenant, [reg("E1", "X", NOVA)])
+    # vínculos sem_cadastro/outra_assessoria/planilha não derrubam a composição dos ativos
+    for i, (fonte, sv) in enumerate(
+        [("planilha", None), ("portal", "outra_assessoria"), ("portal", "sem_cadastro")]
+    ):
+        cid = corretor(owner_engine, tenant, f"Fora {i}", gerar_cnpj(f"8887770{i}0001"))
+        sql(
+            owner_engine,
+            "INSERT INTO vinculos_seguradora (tenant_id, corretor_id, seguradora, status_planilha,"
+            " status_verificado, fonte) VALUES (:t, :c, 'ezze', 'sem_cadastro',"
+            " CAST(:sv AS status_vinculo), CAST(:f AS fonte_vinculo))",
+            t=tenant,
+            c=cid,
+            sv=sv,
+            f=fonte,
+        )
+    assert ler(owner_engine, tenant, [reg("E1", "X", NOVA)], em=DIA + timedelta(0.5))["auto"] == 1
+    with pytest.raises(ValueError, match="conta_ou_lista_diferente"):
+        ler(owner_engine, tenant, [reg("E2", "W", OUTRA)], em=DIA + timedelta(1))
+    assert sql(owner_engine, "SELECT documento FROM corretores WHERE origem = 'portal'") == [
+        (NOVA,)
+    ]
+    assert not sql(owner_engine, "SELECT 1 FROM ausencias_portal")
+
+
+def test_pf_anonima_sem_marcador(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    corretor(owner_engine, tenant, "Anonimizada", CPF, anonimizado=True)
+    novo = gerar_cpf("987654321")
+    susep_chamadas = 0
+
+    class SemSusep(Falsas):
+        def susep(self, documento: str) -> RegistroSusep | None | Literal["falha"]:
+            nonlocal susep_chamadas
+            susep_chamadas += 1
+            return super().susep(documento)
+
+    c = ler(
+        owner_engine,
+        tenant,
+        [reg(lp.pf_codigo(novo), "W", cpf=novo)],
+        consultas=SemSusep(),
+    )
+    assert (c["novos"], c["revisao"], susep_chamadas) == (0, 1, 0)
+    assert [i["motivo"] for i in itens(owner_engine)] == ["pf_sem_prova"]
+
+
+def test_leitura_antiga_nao_rebaixa_data_status_nem_ausencia(
+    owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    novo_em = DIA + timedelta(2)
+    ler(owner_engine, tenant, [reg("E1", "Omicron", NOVA), reg("E2", "Ypsilon", OUTRA)], em=novo_em)
+    antiga = ler(
+        owner_engine,
+        tenant,
+        [reg("E1", "Omicron", NOVA, status="Inativo")],
+        em=DIA + timedelta(1),
+    )
+    assert antiga == {"lista_mais_antiga": 1}
+    assert not sql(owner_engine, "SELECT 1 FROM ausencias_portal")
+    assert sql(
+        owner_engine,
+        "SELECT status_verificado::text, verificado_em FROM vinculos_seguradora"
+        " WHERE codigo_na_seguradora = 'E1'",
+    ) == [("cadastrado", novo_em)]
+    # _criar direto com lista_em anterior também preserva vínculo mais novo
+    with owner_engine.begin() as conn:
+        carga = _Carga(conn, tenant, date.today())
+        av = lp.Avaliacao(
+            reg("E0", "Omicron", NOVA),
+            NOVA,
+            None,
+            susep=RegistroSusep("100200300", NOVA, "X", "ATIVO", True, ""),
+        )
+        assert not lp._criar(conn, carga, "ezze", [av], DIA)
+    assert sql(
+        owner_engine,
+        "SELECT codigo_na_seguradora, verificado_em FROM vinculos_seguradora"
+        " WHERE codigo_na_seguradora = 'E1'",
+    ) == [("E1", novo_em)]

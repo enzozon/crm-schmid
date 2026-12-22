@@ -109,13 +109,13 @@ def _buscar(
 
 def consultar_susep(
     cnpj: str,
-    cache_dir: Path,
+    cache_dir: Path | None,
     cliente: httpx.Client,
     dormir: Callable[[float], None] = time.sleep,
     renovar: bool = False,
 ) -> RegistroSusep | None | Literal["falha"]:
-    arquivo = cache_dir / f"{cnpj}.json"
-    if not renovar and arquivo.exists():
+    arquivo = cache_dir / f"{cnpj}.json" if cache_dir is not None else None
+    if arquivo is not None and not renovar and arquivo.exists():
         try:
             em_cache = json.loads(arquivo.read_text(encoding="utf-8"))
         except (ValueError, OSError):
@@ -129,7 +129,7 @@ def consultar_susep(
     if dados is None:
         return "falha"
     resultado = _interpretar(dados, cnpj)
-    if resultado != "falha":
+    if arquivo is not None and resultado != "falha":
         _gravar_cache(arquivo, dados | {"numero": resultado.numero if resultado else None})
     return resultado
 
@@ -137,7 +137,7 @@ def consultar_susep(
 def cruzar_susep(
     engine: Engine,
     tenant: UUID,
-    cache_dir: Path,
+    cache_dir: Path | None,
     cliente: httpx.Client,
     dormir: Callable[[float], None] = time.sleep,
     renovar: bool = False,

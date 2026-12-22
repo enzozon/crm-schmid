@@ -150,12 +150,83 @@ def test_leituras_portal_rota_e_isolamento(
     ]
     assert interno(equipe["administrativo"]).get("/robos/leituras-portal").status_code == 200
     assert interno(equipe["comercial"]).get("/robos/leituras-portal").status_code == 403
+    from tests.base_corretores.test_leitura_portal import corretor, sql
+
+    for pessoa, seg in ((a, "suhai"), (b, "justos")):
+        cid = corretor(owner_engine, pessoa.tenant, "Ficticia", NOVA)
+        sql(
+            owner_engine,
+            "INSERT INTO ausencias_portal VALUES (:t,:c,:s,1,current_date)",
+            t=pessoa.tenant,
+            c=cid,
+            s=seg,
+        )
     for pessoa, esperado in ((a, {"ezze", "suhai"}), (b, {"justos"})):
         with app_engine.begin() as conn:  # a RLS isola sozinha
             entrar(conn, pessoa)
             vistas = set(conn.execute(text("SELECT seguradora FROM leituras_portal")).scalars())
-            assert conn.execute(text("SELECT count(*) FROM ausencias_portal")).scalar_one() == 0
+            assert conn.execute(text("SELECT tenant_id FROM ausencias_portal")).scalars().all() == [
+                pessoa.tenant
+            ]
         assert vistas == esperado
+    with app_engine.begin() as conn:
+        entrar(conn, equipe["administrativo"])
+        assert conn.execute(text("SELECT tenant_id FROM ausencias_portal")).scalars().all() == [
+            a.tenant
+        ]
     with app_engine.begin() as conn:  # comercial não lê nem pela RLS
         entrar(conn, equipe["comercial"])
         assert conn.execute(text("SELECT count(*) FROM leituras_portal")).scalar_one() == 0
+        assert conn.execute(text("SELECT count(*) FROM ausencias_portal")).scalar_one() == 0
+
+
+def test_robo_nao_grava_cache_susep(tmp_path: Path) -> None:
+    import httpx
+
+    from tests.base_corretores.test_leitura_portal import CPF
+
+    with httpx.Client(
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(200, json={"retorno": {"totalRegistros": 0, "registros": []}})
+        )
+    ) as http:
+        assert lt.Consultas(http, tmp_path).susep(CPF) is None
+    assert not list(tmp_path.rglob("*.json"))
+
+
+def test_reserva_login_uma_vez_inclusive_dry_run_e_recupera_abandono(
+    owner_engine: Engine, tenant: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.cadastros import listas
+
+    assert lt._iniciar(owner_engine, tenant, "ezze") is not None
+    lt._interromper_abandonadas(owner_engine, tenant)
+    assert lt._historico(owner_engine, tenant, "ezze") == [("falha", "interrompida")]
+
+    def processar_com_login(
+        seguradora: str,
+        _t: uuid.UUID,
+        _dry: bool,
+        _cruzar: Any,
+        *,
+        coletor: Callable[[str], Any],
+        ensaio: Any,
+    ) -> int:
+        coletor(seguradora)
+        return 0
+
+    def simular_recusa(_seg: str, *, reservar_login: Callable[[], None] | None = None) -> Any:
+        assert reservar_login is not None
+        reservar_login()
+        raise FalhaLista("login_recusado")
+
+    monkeypatch.setattr(listas, "coletar", simular_recusa)
+    sit1, mot1, _, _ = lt.ler_uma(
+        owner_engine, tenant, "ezze", Falsas(), True, processar=processar_com_login
+    )
+    sit2, mot2, _, _ = lt.ler_uma(
+        owner_engine, tenant, "ezze", Falsas(), True, processar=processar_com_login
+    )
+    assert (sit1, mot1) == ("precisa_login", "login_recusado")
+    assert (sit2, mot2) == ("precisa_login", "login_bloqueado")
+    assert lt.pular([("precisa_login", "login_recusado")]) == "login_bloqueado"

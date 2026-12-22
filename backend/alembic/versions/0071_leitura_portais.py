@@ -10,8 +10,8 @@
 - robo_batimentos e robo_avisos aceitam o robô 'leitura_portais'.
 - Revisão: revisao_gravar_vinculo liga o item novo_no_portal (como match_nome, fonte 'portal') e
   aplica saiu_do_portal (motivo ausente_na_fonte = sem_cadastro). saiu_do_portal é desfazível
-  (revisao_estado e revisao_registrar_estado). revisao_portal_aplicar (SECURITY DEFINER, gestor
-  ou administrativo) cria o cadastro da decisão "nova", grava o corretor no item e apaga o CPF
+  (revisao_estado e revisao_registrar_estado). revisao_portal_aplicar (SECURITY DEFINER, só
+  gestor) cria o cadastro da decisão "nova", grava o corretor no item e apaga o CPF
   do item descartado.
 
 As funções são alteradas por troca exata de trechos sobre a definição vigente: se a base mudou, a
@@ -37,6 +37,15 @@ ANCORA_ROBO = " OR (robo = 'youse'::text)"
 NOVOS_TIPOS = ("novo_no_portal", "saiu_do_portal")
 
 TROCAS: list[tuple[str, list[tuple[str, str]]]] = [
+    (
+        "fila_revisao_auditar()",
+        [
+            (
+                "'fechado_regra_q31') THEN v_decisao",
+                "'fechado_regra_q31', 'retornou_ao_portal') THEN v_decisao",
+            )
+        ],
+    ),
     (
         "revisao_gravar_vinculo(bigint,uuid)",
         [
@@ -86,6 +95,62 @@ TROCAS: list[tuple[str, list[tuple[str, str]]]] = [
 ]
 
 DDL = """
+CREATE TABLE controle_leitura_portal (
+    tenant_id uuid NOT NULL REFERENCES inquilinos(id),
+    seguradora text NOT NULL REFERENCES seguradoras(codigo),
+    aplicada_em timestamptz,
+    dia_login date,
+    PRIMARY KEY (tenant_id, seguradora)
+);
+ALTER TABLE controle_leitura_portal ENABLE ROW LEVEL SECURITY;
+ALTER TABLE controle_leitura_portal FORCE ROW LEVEL SECURITY;
+CREATE POLICY controle_owner ON controle_leitura_portal TO crm_owner USING (true);
+REVOKE ALL ON controle_leitura_portal FROM crm_app;
+
+-- Um marcador diferente identifica outra pessoa. PF legada sem marcador é inconclusiva.
+CREATE FUNCTION portal_impedimento_pf(p_tenant uuid, p_doc text) RETURNS text
+LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+    WITH anonimos AS (
+        SELECT id, tipo FROM public.corretores
+        WHERE tenant_id = p_tenant AND anonimizado_em IS NOT NULL
+    ), marcadores AS (
+        SELECT corretor_id, codigo FROM public.aliases_seguradora
+        WHERE tenant_id = p_tenant AND codigo ~ '^pf-[0-9a-f]{12}$'
+        UNION ALL
+        SELECT corretor_id, codigo_na_seguradora FROM public.vinculos_seguradora
+        WHERE tenant_id = p_tenant AND codigo_na_seguradora ~ '^pf-[0-9a-f]{12}$'
+    )
+    SELECT CASE WHEN bool_or(m.codigo = 'pf-' || left(encode(sha256(convert_to(p_doc, 'UTF8')),
+                      'hex'), 12)) THEN 'anonimizada'
+                WHEN bool_or(a.tipo = 'pf' AND m.codigo IS NULL) THEN 'pf_sem_prova'
+           END FROM anonimos a LEFT JOIN marcadores m ON a.id = m.corretor_id
+$$;
+REVOKE ALL ON FUNCTION portal_impedimento_pf(uuid,text) FROM PUBLIC;
+
+CREATE FUNCTION portal_validar_saida() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+    PERFORM 1 FROM public.ausencias_portal a
+      JOIN public.seguradoras s ON s.codigo = a.seguradora
+      JOIN public.vinculos_seguradora v USING (tenant_id, corretor_id, seguradora)
+     WHERE a.tenant_id = OLD.tenant_id AND a.corretor_id = OLD.corretor_id
+       AND s.nome = OLD.payload->>'seguradora' AND a.contagem >= 3
+       AND a.ultima_leitura >= (OLD.payload->>'desde')::date
+       AND v.status_verificado = 'cadastrado' AND v.fonte = 'portal'
+       AND (v.verificado_em AT TIME ZONE 'America/Sao_Paulo')::date < a.ultima_leitura
+       FOR UPDATE OF a, v;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'ausência superada' USING ERRCODE = 'CR409';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION portal_validar_saida() FROM PUBLIC;
+CREATE TRIGGER portal_validar_saida BEFORE UPDATE OF resolvido_em ON fila_revisao
+    FOR EACH ROW WHEN (OLD.tipo = 'saiu_do_portal' AND OLD.resolvido_em IS NULL
+        AND NEW.resolvido_em IS NOT NULL AND NEW.decisao IN ('aprovar','ignorar'))
+    EXECUTE FUNCTION portal_validar_saida();
+
 CREATE TABLE leituras_portal (
     tenant_id uuid NOT NULL REFERENCES inquilinos(id),
     id bigint GENERATED ALWAYS AS IDENTITY,
@@ -148,7 +213,7 @@ DECLARE
     v_valido boolean;
 BEGIN
     IF v_usuario IS NULL
-       OR NOT coalesce(public.app_current_papel() IN ('gestor', 'administrativo'), false) THEN
+       OR public.app_current_papel() IS DISTINCT FROM 'gestor' THEN
         RAISE EXCEPTION 'sem permissão' USING ERRCODE = '42501';
     END IF;
     SELECT * INTO f FROM public.fila_revisao x
@@ -161,6 +226,7 @@ BEGIN
     v_doc := f.payload->>'documento';
     v_id := f.corretor_id;
     IF f.decisao = 'nova' THEN
+        PERFORM pg_advisory_xact_lock(hashtext('leitura_portal:' || v_tenant::text));
         v_valido := CASE length(v_doc) WHEN 11 THEN public.cpf_valido(v_doc)
                                        WHEN 14 THEN public.cnpj_valido(v_doc) ELSE false END;
         IF NOT coalesce(v_valido, false) THEN
@@ -175,12 +241,7 @@ BEGIN
         IF EXISTS (SELECT 1 FROM public.corretores c
                     WHERE c.tenant_id = v_tenant AND (c.documento = v_doc
                        OR c.documento_hash = encode(sha256(convert_to(v_doc, 'UTF8')), 'hex')))
-           OR (length(v_doc) = 11 AND EXISTS (
-                SELECT 1 FROM public.aliases_seguradora a
-                  JOIN public.corretores c ON c.tenant_id = a.tenant_id AND c.id = a.corretor_id
-                 WHERE a.tenant_id = v_tenant AND c.anonimizado_em IS NOT NULL
-                   AND a.codigo = 'pf-' || left(encode(sha256(convert_to(v_doc, 'UTF8')),
-                                                       'hex'), 12)))
+           OR (length(v_doc) = 11 AND public.portal_impedimento_pf(v_tenant,v_doc) IS NOT NULL)
         THEN
             RAISE EXCEPTION 'documento na base' USING ERRCODE = 'CR409';
         END IF;
@@ -324,6 +385,9 @@ def downgrade() -> None:
         text(
             "SELECT EXISTS (SELECT 1 FROM leituras_portal)"
             " OR EXISTS (SELECT 1 FROM ausencias_portal)"
+            " OR EXISTS (SELECT 1 FROM controle_leitura_portal)"
+            " OR EXISTS (SELECT 1 FROM robo_batimentos WHERE robo='leitura_portais')"
+            " OR EXISTS (SELECT 1 FROM robo_avisos WHERE robo='leitura_portais')"
             " OR EXISTS (SELECT 1 FROM corretores WHERE origem::text = 'portal')"
             f" OR EXISTS (SELECT 1 FROM fila_revisao WHERE tipo::text IN {tipos})"
             f" OR EXISTS (SELECT 1 FROM auditoria_revisao WHERE tipo::text IN {tipos})"
@@ -339,6 +403,10 @@ def downgrade() -> None:
     for tabela in TABELAS_ROBO:
         op.execute(f"DELETE FROM {tabela} WHERE robo = '{ROBO}'")
         _trocar_check(conn, tabela, f"{ANCORA_ROBO} OR (robo = '{ROBO}'::text)", ANCORA_ROBO)
+    op.execute("DROP TRIGGER portal_validar_saida ON fila_revisao")
+    op.execute("DROP FUNCTION portal_validar_saida()")
+    op.execute("DROP FUNCTION portal_impedimento_pf(uuid,text)")
+    op.execute("DROP TABLE controle_leitura_portal")
     op.execute("DROP TABLE ausencias_portal")
     op.execute("DROP TABLE leituras_portal")
     op.execute(f"DELETE FROM auditoria_revisao WHERE tipo::text IN {tipos}")

@@ -18,6 +18,7 @@ from collections import Counter, defaultdict
 from datetime import UTC, date, datetime
 from typing import Any, Literal, NamedTuple, Protocol
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from rapidfuzz import fuzz
 from sqlalchemy import Connection, Engine, text
@@ -48,6 +49,10 @@ GENERICAS = frozenset(
 )  # fmt: skip
 
 
+class ListaDiferente(ValueError):
+    pass
+
+
 class Consultas(Protocol):
     def receita(self, cnpj: str) -> DadosReceita | None: ...
 
@@ -60,7 +65,6 @@ class Base(NamedTuple):
     hashes: frozenset[str]  # documento_hash dos anonimizados (só PJ)
     raizes: frozenset[str]  # raiz de 8 dígitos dos CNPJ vivos
     nomes: list[tuple[UUID, str]]  # (id, nome sem palavras genéricas) dos vivos
-    pf_anonimos: frozenset[str]  # pf-<hash> em alias ou vínculo de anonimizado
     aprovados: dict[str, UUID]  # alias aprovado desta seguradora
     itens: frozenset[tuple[str, str | None]]  # (código, documento) de novo_no_portal
 
@@ -133,18 +137,6 @@ def carregar_base(conn: Connection, tenant: UUID, seguradora: str) -> Base:
         ),
         {"t": tenant, "n": nome_seg},
     ).all()
-    pf_anonimos = conn.execute(
-        text(
-            "SELECT a.codigo FROM aliases_seguradora a JOIN corretores c"
-            " ON c.tenant_id = a.tenant_id AND c.id = a.corretor_id"
-            " WHERE a.tenant_id = :t AND c.anonimizado_em IS NOT NULL AND a.codigo LIKE 'pf-%'"
-            " UNION SELECT v.codigo_na_seguradora FROM vinculos_seguradora v JOIN corretores c"
-            " ON c.tenant_id = v.tenant_id AND c.id = v.corretor_id"
-            " WHERE v.tenant_id = :t AND c.anonimizado_em IS NOT NULL"
-            " AND v.codigo_na_seguradora LIKE 'pf-%'"
-        ),
-        p,
-    ).scalars()
     aprovados: dict[str, UUID] = dict(
         conn.execute(
             text(
@@ -162,7 +154,6 @@ def carregar_base(conn: Connection, tenant: UUID, seguradora: str) -> Base:
         hashes=frozenset(r[3] for r in linhas if r[3]),
         raizes=frozenset(r[2][:8] for r in vivos if r[1] == "pj"),
         nomes=[(r[0], chave_nome(n)) for r in vivos for n in (r[4], r[5]) if n],
-        pf_anonimos=frozenset(pf_anonimos),
         aprovados=aprovados,
         itens=frozenset((c, d) for c, d in itens),
     )
@@ -173,10 +164,18 @@ def _tem_item(itens: frozenset[tuple[str, str | None]], codigo: str, doc: str | 
     return (codigo, doc) in itens or (codigo.startswith("pf-") and (codigo, None) in itens)
 
 
-def triar(registros: list[RegistroFonte], seguradora: str, base: Base) -> list[Avaliacao]:
+def triar(
+    registros: list[RegistroFonte],
+    seguradora: str,
+    base: Base,
+    *,
+    outros_cnpjs: set[str] | None = None,
+) -> list[Avaliacao]:
     """Registros sem par: apta (motivo None) ou motivo da revisão. Quem casa, é anonimizado ou
     já tem item novo_no_portal (aberto ou decidido) fica de fora."""
     saida: list[Avaliacao] = []
+    documentos_lote = {r.cnpj for r in registros if r.cnpj} | (outros_cnpjs or set())
+    raizes_lote = Counter(d[:8] for d in documentos_lote)
     for r in casar(registros, base.corretores, base.aprovados):
         reg = r.registro
         doc = reg.cnpj or reg.cpf
@@ -184,8 +183,6 @@ def triar(registros: list[RegistroFonte], seguradora: str, base: Base) -> list[A
             continue  # casou ou virou match_nome no cruzar
         if doc and (doc in base.documentos or _hash(doc) in base.hashes):
             continue  # anonimizado nunca renasce nem volta à fila
-        if reg.cpf and reg.codigo in base.pf_anonimos:
-            continue
         if _tem_item(base.itens, reg.codigo, doc):
             continue
         if seguradora in SEM_DOCUMENTO or not doc:
@@ -197,7 +194,7 @@ def triar(registros: list[RegistroFonte], seguradora: str, base: Base) -> list[A
         if _status(reg)[1] != "cadastrado":
             saida.append(Avaliacao(reg, doc, "status"))
             continue
-        if reg.cnpj and reg.cnpj[:8] in base.raizes:
+        if reg.cnpj and (reg.cnpj[:8] in base.raizes or raizes_lote[reg.cnpj[:8]] > 1):
             saida.append(Avaliacao(reg, doc, "filial"))
             continue
         saida.append(Avaliacao(reg, doc, None))
@@ -276,8 +273,17 @@ def _revisar(conn: Connection, tenant: UUID, nome_seg: str, av: Avaliacao) -> bo
             " AND payload->>'seguradora' = :n AND payload->>'codigo' = :cod"
             " AND (payload->>'documento' IS NOT DISTINCT FROM CAST(:doc AS text)"
             " OR (payload->>'documento' IS NULL AND :cod LIKE 'pf-%'))"
+            " AND (CAST(:doc AS text) IS NOT NULL OR CAST(:motivo AS text) <> 'codigo_ambiguo'"
+            " OR payload->>'nome_na_seguradora' = :nome)"
         ),
-        {"t": tenant, "n": nome_seg, "cod": av.reg.codigo, "doc": av.documento},
+        {
+            "t": tenant,
+            "n": nome_seg,
+            "cod": av.reg.codigo,
+            "doc": av.documento,
+            "motivo": av.motivo or "",
+            "nome": av.reg.nome,
+        },
     ).first()
     if existe:
         return False
@@ -345,6 +351,8 @@ def _criar(
             " codigo_na_seguradora = EXCLUDED.codigo_na_seguradora, fonte = EXCLUDED.fonte,"
             " verificado_em = EXCLUDED.verificado_em, verificado_por = EXCLUDED.verificado_por"
             " WHERE vinculos_seguradora.fonte <> 'manual'"
+            " AND (vinculos_seguradora.verificado_em IS NULL"
+            " OR vinculos_seguradora.verificado_em <= EXCLUDED.verificado_em)"
         ),
         p
         | {
@@ -372,18 +380,34 @@ def _criar(
 
 
 def _saidas(
-    conn: Connection, tenant: UUID, seguradora: str, nome_seg: str, lista_em: datetime
+    conn: Connection,
+    tenant: UUID,
+    seguradora: str,
+    nome_seg: str,
+    lista_em: datetime,
+    autor: UUID,
+    presentes: set[UUID],
 ) -> int:
     """Regra 11 / ajuste 8: só vínculo cadastrado pelo portal, sem candidatos por nome em aberto."""
-    hoje = lista_em.date()
-    p = {"t": tenant, "s": seguradora, "n": nome_seg, "em": lista_em, "hoje": hoje}
+    hoje = lista_em.astimezone(ZoneInfo("America/Sao_Paulo")).date()
+    p: dict[str, Any] = {"t": tenant, "s": seguradora, "n": nome_seg, "em": lista_em, "hoje": hoje}
+    p["presentes"] = list(presentes)
+    conn.execute(
+        text(
+            "UPDATE fila_revisao SET decisao='retornou_ao_portal', resolvido_por=:u,"
+            " resolvido_em=now() WHERE tenant_id=:t AND tipo='saiu_do_portal'"
+            " AND resolvido_em IS NULL"
+            " AND payload->>'seguradora'=:n AND corretor_id=ANY(CAST(:presentes AS uuid[]))"
+        ),
+        p | {"u": autor},
+    )
     ausentes = conn.execute(
         text(
             "SELECT v.corretor_id, v.codigo_na_seguradora FROM vinculos_seguradora v"
             " JOIN corretores c ON c.tenant_id = v.tenant_id AND c.id = v.corretor_id"
             " WHERE v.tenant_id = :t AND v.seguradora = :s AND c.anonimizado_em IS NULL"
             " AND v.status_verificado = 'cadastrado' AND v.fonte = 'portal'"
-            " AND v.verificado_em < :em"
+            " AND v.verificado_em < :em AND NOT (v.corretor_id=ANY(CAST(:presentes AS uuid[])))"
             " AND NOT EXISTS (SELECT 1 FROM fila_revisao f,"
             " jsonb_array_elements(CASE WHEN jsonb_typeof(f.payload->'candidatos') = 'array'"
             " THEN f.payload->'candidatos' ELSE '[]' END) e"
@@ -438,6 +462,68 @@ def _saidas(
     return novos
 
 
+def _separar_conflitos(
+    registros: list[RegistroFonte],
+    base: Base,
+) -> tuple[list[RegistroFonte], list[Avaliacao]]:
+    por_codigo: dict[str, set[str]] = defaultdict(set)
+    for reg in registros:
+        por_codigo[reg.codigo].add(reg.cnpj or reg.cpf or normalizar_nome(reg.nome))
+    por_doc = {c.documento: c.id for c in base.corretores}
+    livres, conflitos = [], []
+    for reg in registros:
+        doc = reg.cnpj or reg.cpf
+        aprovado = base.aprovados.get(reg.codigo)
+        if len(por_codigo[reg.codigo]) > 1:
+            conflitos.append(Avaliacao(reg, doc, "codigo_ambiguo"))
+        elif doc and aprovado and por_doc.get(doc) != aprovado:
+            conflitos.append(Avaliacao(reg, doc, "documento_diverge"))
+        else:
+            livres.append(reg)
+    return livres, conflitos
+
+
+def _conferir_composicao(
+    conn: Connection, tenant: UUID, seguradora: str, registros: list[RegistroFonte]
+) -> None:
+    conhecidos = conn.execute(
+        text("""
+        SELECT v.corretor_id, c.documento, v.codigo_na_seguradora, a.codigo
+        FROM vinculos_seguradora v JOIN corretores c
+          ON c.tenant_id=v.tenant_id AND c.id=v.corretor_id
+        LEFT JOIN aliases_seguradora a ON a.tenant_id=v.tenant_id AND a.seguradora=v.seguradora
+          AND a.corretor_id=v.corretor_id AND a.status_revisao IN ('aprovado','auto')
+        WHERE v.tenant_id=:t AND v.seguradora=:s AND c.anonimizado_em IS NULL
+          AND v.status_verificado IN ('cadastrado','filial','produtor','em_processo')
+    """),
+        {"t": tenant, "s": seguradora},
+    ).all()
+    docs = {r.cnpj or r.cpf for r in registros} - {None}
+    codigos = {r.codigo for r in registros}
+    presentes = {c for c, d, v, a in conhecidos if d in docs or v in codigos or a in codigos}
+    if 10 * len(presentes) < 7 * len({r[0] for r in conhecidos}):
+        raise ListaDiferente("conta_ou_lista_diferente")
+
+
+def _filtrar_pf(conn: Connection, tenant: UUID, avaliacoes: list[Avaliacao]) -> list[Avaliacao]:
+    saida: list[Avaliacao] = []
+    cache: dict[str, str | None] = {}
+    for av in avaliacoes:
+        if av.reg.cpf:
+            if av.reg.cpf not in cache:
+                cache[av.reg.cpf] = conn.execute(
+                    text("SELECT portal_impedimento_pf(:t, :d)"),
+                    {"t": tenant, "d": av.reg.cpf},
+                ).scalar_one()
+            impedimento = cache[av.reg.cpf]
+            if impedimento == "anonimizada":
+                continue
+            if impedimento:
+                av = av._replace(motivo=impedimento)
+        saida.append(av)
+    return saida
+
+
 def aplicar(
     engine: Engine,
     tenant: UUID,
@@ -451,36 +537,89 @@ def aplicar(
     """Cruza, cria, manda à revisão e conta as saídas numa transação. Chaves: as do cruzar,
     novos, revisao, saidas, freio (0/1), indisponivel, e revisao:<motivo> (ensaio)."""
     lista_em = lista_em or datetime.now(UTC)
+    params = {"t": tenant, "s": seguradora, "em": lista_em}
     with engine.begin() as conn:
+        if conn.execute(
+            text(
+                "SELECT 1 FROM controle_leitura_portal WHERE tenant_id=:t AND seguradora=:s"
+                " AND aplicada_em > :em"
+            ),
+            params,
+        ).first():
+            return Counter(lista_mais_antiga=1)
         base = carregar_base(conn, tenant, seguradora)
-    avaliacoes, indisponivel = consultar(triar(registros, seguradora, base), consultas)
-    avaliacoes, freou = frear(avaliacoes)
-    contagem: Counter[str] = Counter(freio=int(freou), indisponivel=indisponivel)
-    aptas: dict[str, list[Avaliacao]] = defaultdict(list)
-    revisar: list[Avaliacao] = []
-    for av in avaliacoes:
-        if av.motivo is None:
-            assert av.documento is not None
-            aptas[av.documento].append(av)
-        else:
-            revisar.append(av)
-    if dry_run:
-        contagem["novos"] = len(aptas)
-        contagem["revisao"] = len(revisar)
-        contagem.update(f"revisao:{av.motivo}" for av in revisar)
-        return contagem
+        _conferir_composicao(conn, tenant, seguradora, registros)
+        livres, conflitos = _separar_conflitos(registros, base)
+        cnpjs_conflito = {av.reg.cnpj for av in conflitos if av.reg.cnpj}
+        previa = _filtrar_pf(
+            conn, tenant, triar(livres, seguradora, base, outros_cnpjs=cnpjs_conflito)
+        )
+    consultadas, _ = consultar(previa, consultas)
+    por_reg = {av.reg: av for av in consultadas}
     with engine.begin() as conn:
         _fixar(conn, tenant)
-        # duas leituras da mesma seguradora nunca gravam juntas
         conn.execute(
-            text("SELECT pg_advisory_xact_lock(hashtext('leitura_portal:' || :t || :s))"),
-            {"t": str(tenant), "s": seguradora},
+            text("SELECT pg_advisory_xact_lock(hashtext('leitura_portal:' || :t))"),
+            {"t": str(tenant)},
         )
+        superada = conn.execute(
+            text(
+                "SELECT 1 FROM controle_leitura_portal WHERE tenant_id=:t AND seguradora=:s"
+                " AND aplicada_em > :em"
+            ),
+            params,
+        ).first()
+        if superada:
+            return Counter(lista_mais_antiga=1)
+        _conferir_composicao(conn, tenant, seguradora, registros)
+        base = carregar_base(conn, tenant, seguradora)
+        livres, conflitos = _separar_conflitos(registros, base)
+        cnpjs_conflito = {av.reg.cnpj for av in conflitos if av.reg.cnpj}
+        avaliadas = list(conflitos)
+        contagem: Counter[str] = Counter()
+        for av in _filtrar_pf(
+            conn, tenant, triar(livres, seguradora, base, outros_cnpjs=cnpjs_conflito)
+        ):
+            if av.motivo is None:
+                consulta = por_reg.get(av.reg)
+                if consulta is None:
+                    contagem["indisponivel"] += 1
+                    continue
+                av = consulta
+            avaliadas.append(av)
+        avaliadas, freou = frear(avaliadas)
+        contagem["freio"] = int(freou)
+        aptas: dict[str, list[Avaliacao]] = defaultdict(list)
+        revisar: list[Avaliacao] = []
+        for av in avaliadas:
+            if av.motivo is None:
+                assert av.documento is not None
+                aptas[av.documento].append(av)
+            else:
+                revisar.append(av)
+        if dry_run:
+            contagem.update(novos=len(aptas), revisao=len(revisar))
+            contagem.update(f"revisao:{av.motivo}" for av in revisar)
+            return contagem
+        conn.execute(
+            text(
+                "INSERT INTO controle_leitura_portal (tenant_id,seguradora,aplicada_em)"
+                " VALUES (:t,:s,:em) ON CONFLICT (tenant_id,seguradora) DO UPDATE"
+                " SET aplicada_em=GREATEST(controle_leitura_portal.aplicada_em,"
+                " EXCLUDED.aplicada_em)"
+            ),
+            params,
+        )
+        confirmados = {
+            r.corretor_id
+            for r in casar(livres, base.corretores, base.aprovados)
+            if r.status == "auto" and r.corretor_id is not None
+        }
         resultado = cruzar(
             conn,
             tenant,
             seguradora,
-            registros,
+            livres,
             seguradora in PARCIAIS,
             FONTES.get(seguradora, "portal"),
             None,
@@ -490,15 +629,14 @@ def aplicar(
         contagem.update(resultado.contagem)
         carga = _Carga(conn, tenant, date.today())
         nome_seg = _nome_seguradora(conn, seguradora)
-        itens = carregar_base(conn, tenant, seguradora).itens  # releitura na transação
-        for doc, grupo in aptas.items():
-            if any(_tem_item(itens, av.reg.codigo, doc) for av in grupo):
-                continue  # ajuste 7: quem tem item novo_no_portal nunca é criado sozinho
+        for grupo in aptas.values():
             contagem["novos"] += _criar(conn, carga, seguradora, grupo, lista_em)
         for av in revisar:
             contagem["revisao"] += _revisar(conn, tenant, nome_seg, av)
         if seguradora not in SEM_DOCUMENTO:
-            contagem["saidas"] = _saidas(conn, tenant, seguradora, nome_seg, lista_em)
+            contagem["saidas"] = _saidas(
+                conn, tenant, seguradora, nome_seg, lista_em, carga.importacao, confirmados
+            )
     return contagem
 
 

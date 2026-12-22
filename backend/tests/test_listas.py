@@ -408,3 +408,46 @@ def test_trava_chrome_um_por_vez(tmp_path: Path) -> None:
                 pass
     with listas.trava_chrome(espera=0, arquivo=arquivo):
         pass
+
+
+def test_piso_nao_cai_com_duas_leituras(tmp_path: Path, coletar: MagicMock) -> None:
+    for n in (100, 85):
+        coletar.return_value = (_linhas(n), n)
+        listas.processar("ezze", _TENANT, False, MagicMock(return_value=0), pasta=tmp_path)
+    coletar.return_value = (_linhas(70), 70)
+    with pytest.raises(listas.FalhaLista, match="total_abaixo"):
+        listas.processar("ezze", _TENANT, True, MagicMock(), pasta=tmp_path)
+
+
+def test_entrar_confere_autofill_dos_dois_campos_sem_ler_valor() -> None:
+    pg = MagicMock(spec=Page)
+    form, usuario, senha, submit, vazio, corpo = (MagicMock() for _ in range(6))
+    vazio.count.return_value = 0
+    corpo.inner_text.return_value = "Entrar"
+    form.count.return_value = 1
+    usuario.count.return_value = 1
+    senha.count.return_value = 1
+    # senha com autofill, mas usuário vazio: deve parar antes do Enter sem ler input_value
+    usuario.evaluate.return_value = False
+    senha.evaluate.return_value = True
+
+    def pg_loc(sel: str) -> MagicMock:
+        if "body" in sel:
+            return corpo
+        if "form:visible" in sel:
+            return form
+        return vazio
+
+    def form_loc(sel: str) -> MagicMock:
+        if sel.startswith(":scope:has"):
+            return submit
+        return senha if 'type="password"' in sel else usuario
+
+    pg.locator.side_effect = pg_loc
+    form.locator.side_effect = form_loc
+    with pytest.raises(listas.FalhaLista, match="login_campo_vazio"):
+        listas.entrar(pg)
+    submit.press.assert_not_called()
+    senha.press.assert_not_called()
+    usuario.input_value.assert_not_called()
+    senha.input_value.assert_not_called()

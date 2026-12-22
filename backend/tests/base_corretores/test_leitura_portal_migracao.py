@@ -9,6 +9,7 @@ from sqlalchemy import Engine, text
 from tests.test_cadastro_db import _alembic
 
 FUNCOES = (
+    "fila_revisao_auditar()",
     "revisao_gravar_vinculo(bigint,uuid)",
     "revisao_estado(bigint)",
     "revisao_registrar_estado(bigint)",
@@ -18,6 +19,9 @@ SELECT
   (SELECT array_agg(md5(pg_get_functiondef(CAST(f AS regprocedure))) ORDER BY f)
      FROM unnest(CAST(:f AS text[])) f) AS funcoes,
   to_regprocedure('revisao_portal_aplicar(bigint)') IS NOT NULL AS aplicar,
+  to_regprocedure('portal_impedimento_pf(uuid,text)') IS NOT NULL AS impedimento_pf,
+  to_regprocedure('portal_validar_saida()') IS NOT NULL AS validar_saida,
+  to_regclass('controle_leitura_portal') IS NOT NULL AS controle,
   to_regclass('leituras_portal') IS NOT NULL AS leituras,
   to_regclass('ausencias_portal') IS NOT NULL AS ausencias,
   (SELECT array_agg(e.enumlabel::text ORDER BY e.enumsortorder) FROM pg_enum e
@@ -59,7 +63,14 @@ def test_downgrade_recusa_com_dado_e_volta_igual(
         desce = _alembic("downgrade", "0066")
         assert desce.returncode == 0, desce.stderr
         antes = _estado(owner_engine)
-        assert not (antes["aplicar"] or antes["leituras"] or antes["ausencias"])
+        assert not (
+            antes["aplicar"]
+            or antes["impedimento_pf"]
+            or antes["validar_saida"]
+            or antes["controle"]
+            or antes["leituras"]
+            or antes["ausencias"]
+        )
         assert not {"novo_no_portal", "saiu_do_portal"} & set(antes["tipos"])
         assert "portal" not in antes["origens"]
         assert "leitura_portais" not in str(antes["checks"])
@@ -70,3 +81,21 @@ def test_downgrade_recusa_com_dado_e_volta_igual(
         assert _estado(owner_engine) == no_topo
     finally:
         assert _alembic("upgrade", "head").returncode == 0
+
+
+@pytest.mark.parametrize("tabela", ["robo_avisos", "robo_batimentos"])
+def test_downgrade_so_com_aviso_ou_batimento(
+    owner_engine: Engine, tenant: uuid.UUID, tabela: str
+) -> None:
+    with owner_engine.begin() as conn:
+        if tabela == "robo_avisos":
+            conn.execute(
+                text(
+                    "INSERT INTO robo_avisos (robo,tenant_id,motivo)"
+                    " VALUES ('leitura_portais',:t,'teste')"
+                ),
+                {"t": tenant},
+            )
+        else:
+            conn.execute(text("INSERT INTO robo_batimentos (robo) VALUES ('leitura_portais')"))
+    assert _alembic("downgrade", "0066").returncode != 0

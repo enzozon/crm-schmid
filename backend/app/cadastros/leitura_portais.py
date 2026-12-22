@@ -42,7 +42,8 @@ LEITURAS_DIA = 2
 _CACHE = Path.home() / ".local/state/crm/leitura-portais"
 # login que não se resolve sozinho: só volta a tentar no dia seguinte
 _BLOQUEIA_DIA = {
-    "login_captcha", "login_codigo", "login_senha", "login_campo_vazio", "captcha_no_portal",
+    "login_recusado", "login_bloqueado", "login_captcha", "login_codigo",
+    "login_senha", "login_campo_vazio", "captcha_no_portal",
 }  # fmt: skip
 _SEM_STATUS = {"zurich", "justos"}
 
@@ -61,10 +62,10 @@ def coletar_youse(_: str) -> listas.Coleta:
     return linhas, len(linhas)
 
 
-def coletor(seguradora: str) -> Callable[[str], listas.Coleta]:
+def coletor(seguradora: str, reservar_login: Callable[[], None]) -> Callable[[str], listas.Coleta]:
     if seguradora == "youse":
         return coletar_youse
-    return lambda s: listas.coletar(s, login=True)
+    return lambda s: listas.coletar(s, reservar_login=reservar_login)
 
 
 def registros_de(seguradora: str, linhas: list[listas.Linha]) -> list[RegistroFonte]:
@@ -84,15 +85,14 @@ class Consultas:
     def __init__(self, http: httpx.Client, cache: Path = _CACHE) -> None:
         self.http = http
         self.receita_dir = cache / "receita"
-        self.susep_dir = cache / "susep"
-        for pasta in (cache, self.receita_dir, self.susep_dir):
+        for pasta in (cache, self.receita_dir):
             pasta.mkdir(parents=True, mode=0o700, exist_ok=True)
 
     def receita(self, cnpj: str) -> DadosReceita | None:
         return consultar_receita(cnpj, self.receita_dir, self.http, renovar=True)
 
     def susep(self, documento: str) -> RegistroSusep | None | Literal["falha"]:
-        return consultar_susep(documento, self.susep_dir, self.http, renovar=True)
+        return consultar_susep(documento, None, self.http, renovar=True)
 
 
 def pular(historico: list[tuple[str, str | None]]) -> str | None:
@@ -122,18 +122,36 @@ def _historico(engine: Engine, tenant: UUID, seguradora: str) -> list[tuple[str,
         ]
 
 
-def _iniciar(engine: Engine, tenant: UUID, seguradora: str) -> int | None:
-    """None: já há uma leitura desta seguradora rodando (outro processo)."""
+def _reservar_login(engine: Engine, tenant: UUID, seguradora: str) -> None:
     with engine.begin() as conn:
-        # leitura que morreu no meio não prende a seguinte
+        reservado = conn.execute(
+            text("""
+            INSERT INTO controle_leitura_portal (tenant_id, seguradora, dia_login)
+            VALUES (:t, :s, (now() AT TIME ZONE 'America/Sao_Paulo')::date)
+            ON CONFLICT (tenant_id, seguradora) DO UPDATE SET dia_login = EXCLUDED.dia_login
+            WHERE controle_leitura_portal.dia_login IS DISTINCT FROM EXCLUDED.dia_login
+            RETURNING dia_login
+        """),
+            {"t": tenant, "s": seguradora},
+        ).first()
+        if reservado is None:
+            raise listas.FalhaLista("login_bloqueado")
+
+
+def _interromper_abandonadas(engine: Engine, tenant: UUID) -> None:
+    """O chamador já detém a trava exclusiva do Chrome."""
+    with engine.begin() as conn:
         conn.execute(
             text(
-                "UPDATE leituras_portal SET situacao = 'falha', motivo = 'interrompida',"
-                " concluida_em = now() WHERE tenant_id = :t AND seguradora = :s"
-                " AND situacao = 'rodando' AND iniciada_em < now() - interval '2 hours'"
+                "UPDATE leituras_portal SET situacao='falha', motivo='interrompida',"
+                " concluida_em=now() WHERE tenant_id=:t AND situacao='rodando'"
             ),
-            {"t": tenant, "s": seguradora},
+            {"t": tenant},
         )
+
+
+def _iniciar(engine: Engine, tenant: UUID, seguradora: str) -> int | None:
+    with engine.begin() as conn:
         id_: int | None = conn.execute(
             text(
                 "INSERT INTO leituras_portal (tenant_id, seguradora, situacao)"
@@ -209,10 +227,10 @@ def ler_uma(
             tenant,
             dry_run,
             cruzar_arquivo,
-            coletor=coletor(seguradora),
+            coletor=coletor(seguradora, lambda: _reservar_login(engine, tenant, seguradora)),
             ensaio=lambda linhas: aplicar(registros_de(seguradora, linhas), None, True),
         )
-    except (listas.FalhaLista, FalhaVistoria) as falha:
+    except (listas.FalhaLista, FalhaVistoria, lp.ListaDiferente) as falha:
         motivo = str(falha)
         return situacao_da_falha(motivo), motivo, None, contagem
     except (PlaywrightError, OSError, ValueError, KeyError, TypeError, csv.Error):
@@ -265,6 +283,7 @@ def leitura_portais_cli(
         with engine.begin() as conn:
             tenant_id = _tenant(conn, tenant)
         with listas.trava_chrome(), httpx.Client(timeout=30) as http:
+            _interromper_abandonadas(engine, tenant_id)
             consultas = Consultas(http)
             for seguradora in alvos:
                 if not dry_run and (motivo := pular(_historico(engine, tenant_id, seguradora))):

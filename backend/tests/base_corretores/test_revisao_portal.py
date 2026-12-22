@@ -125,12 +125,82 @@ def test_saiu_do_portal_marca_sem_cadastro_ou_mantem(
         )
         for desde in ("2026-12-01", "2026-12-02")
     )
-    assert _decidir(clientes["gestor"], fica, acao="ignorar") == 200
+    assert _decidir(clientes["gestor"], fica, acao="ignorar") == 409
     status = "SELECT status_verificado::text AS s FROM vinculos_seguradora"
     status += " WHERE corretor_id = :c AND seguradora = 'mapfre'"
     assert consultar(owner_engine, status, c=alfa.id)[0].s == "cadastrado"
+    assert _decidir(clientes["gestor"], sai, acao="aprovar") == 409
+    from tests.base_corretores.test_leitura_portal import sql
+
+    sql(
+        owner_engine,
+        "INSERT INTO ausencias_portal VALUES (:t,:c,'mapfre',3,current_date)",
+        t=tenant,
+        c=alfa.id,
+    )
+    sql(
+        owner_engine,
+        "UPDATE vinculos_seguradora SET fonte='portal', verificado_em='2026-11-30'"
+        " WHERE corretor_id=:c AND seguradora='mapfre'",
+        c=alfa.id,
+    )
+    assert _decidir(clientes["gestor"], fica, acao="ignorar") == 200
     assert _decidir(clientes["gestor"], sai, acao="aprovar") == 200
     assert consultar(owner_engine, status, c=alfa.id)[0].s == "sem_cadastro"
     # desfazível: volta ao estado de antes
     assert clientes["gestor"].post(f"{ROTA}/{sai}/desfazer").status_code in (200, 204)
     assert consultar(owner_engine, status, c=alfa.id)[0].s == "cadastrado"
+    # re-verificação no mesmo dia invalida a ausência pendente sob lock
+    sql(
+        owner_engine,
+        "UPDATE vinculos_seguradora SET verificado_em=now()"
+        " WHERE corretor_id=:c AND seguradora='mapfre'",
+        c=alfa.id,
+    )
+    assert _decidir(clientes["gestor"], sai, acao="aprovar") == 409
+
+
+def test_pf_anonima_no_vinculo_e_decisao_so_gestor_na_funcao_e_rls(
+    clientes: dict[str, TestClient],
+    owner_engine: Engine,
+    app_engine: Engine,
+    tenant: uuid.UUID,
+) -> None:
+    import pytest
+    from sqlalchemy import text
+    from sqlalchemy.exc import DBAPIError
+
+    from app.base_corretores import leitura_portal as lp
+    from tests.base_corretores.test_leitura_portal import corretor as criar_corretor
+    from tests.base_corretores.test_leitura_portal import sql
+    from tests.test_producao_db import Pessoa, entrar
+
+    anon = criar_corretor(owner_engine, tenant, "Anon PF", None, anonimizado=True)
+    sql(
+        owner_engine,
+        "INSERT INTO vinculos_seguradora (tenant_id, corretor_id, seguradora, status_verificado,"
+        " codigo_na_seguradora, fonte) VALUES (:t, :c, 'ezze', 'sem_cadastro', :cod, 'portal')",
+        t=tenant,
+        c=anon,
+        cod=lp.pf_codigo(CPF),
+    )
+    fila = _novo(owner_engine, tenant, CPF, codigo=lp.pf_codigo(CPF))
+    assert _decidir(clientes["gestor"], fila, acao="nova") == 409
+
+    for papel in ("administrativo", "comercial"):
+        pessoa = Pessoa(owner_engine, tenant, f"rls_{papel}@exemplo.test", papel)
+        with pytest.raises(DBAPIError) as erro, app_engine.begin() as conn:
+            entrar(conn, pessoa)
+            conn.execute(text("SELECT revisao_portal_aplicar(:f)"), {"f": fila})
+        assert getattr(erro.value.orig, "sqlstate", None) == "42501"
+        assert "sem permissão" in str(erro.value.orig)
+        with pytest.raises(DBAPIError) as erro_rls, app_engine.begin() as conn:
+            entrar(conn, pessoa)
+            conn.execute(
+                text(
+                    "UPDATE fila_revisao SET decisao='ignorar', resolvido_por=:u,"
+                    " resolvido_em=now() WHERE id=:f"
+                ),
+                {"u": pessoa.id, "f": fila},
+            )
+        assert getattr(erro_rls.value.orig, "sqlstate", None) == "42501"

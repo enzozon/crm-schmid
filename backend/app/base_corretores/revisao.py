@@ -448,6 +448,8 @@ def _fixar(conn: Connection, tenant: UUID) -> None:
 def _aplicar_linha(a: _Aplicacao, fila: int, tipo: str, d: Decisao) -> str:
     """Numa transação aberta: resolve o item e aplica o efeito; devolve o resultado."""
     _fixar(a.conn, a.tenant)
+    if tipo in {"novo_no_portal", "saiu_do_portal"}:
+        a.sql("SELECT pg_advisory_xact_lock(hashtext('leitura_portal:' || CAST(:t AS text)))")
     decisao = d.acao if d.arg is None else f"{d.acao}:{d.arg}"
     r = a.sql(
         "UPDATE fila_revisao SET decisao = :d, resolvido_por = :u, resolvido_em = now()"

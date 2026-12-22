@@ -84,21 +84,32 @@ def motivo_login(texto: str) -> str | None:
 def entrar(pagina: Page) -> None:
     """Login só por clique (spec 043, regra 4): envia o que o Chrome preencheu; a senha nunca é
     lida, digitada nem guardada. Captcha, código, senha vencida ou campo vazio param na hora."""
-    captcha = pagina.locator('iframe[title*="challenge" i]:visible, iframe[src*="/bframe"]:visible')
+    captcha = pagina.locator(
+        'iframe[title*="challenge" i]:visible, iframe[src*="/bframe"]:visible,'
+        ' input[name*="captcha" i]:visible'
+    )
     if captcha.count():
         raise FalhaLista("login_captcha")
     if motivo := motivo_login(pagina.locator("body").inner_text()):
         raise FalhaLista(motivo)
-    senha = pagina.locator('input[type="password"]:visible').first
-    # pseudo-classe do preenchimento automático: o valor nunca é lido
-    if not senha.count() or not senha.evaluate("e => e.matches(':-webkit-autofill')"):
+    formulario = pagina.locator('form:visible:has(input[type="password"]:visible)')
+    usuario = formulario.locator(
+        'input:is([type="email"],[type="text"],[type="tel"],:not([type])):visible'
+    )
+    senha = formulario.locator('input[type="password"]:visible')
+    if formulario.count() != 1 or usuario.count() != 1 or senha.count() != 1:
         raise FalhaLista("login_campo_vazio")
-    usuario = pagina.locator('input:visible:not([type="hidden"]):not([type="password"])')
-    if usuario.count():
-        usuario.first.click()  # clique real libera o valor preenchido pelo Chrome
+    usuario.click()
     senha.click()
     pagina.wait_for_timeout(1000)
-    senha.press("Enter")
+    preenchido = "e => e.matches(':-webkit-autofill')"
+    if not usuario.evaluate(preenchido) or not senha.evaluate(preenchido):
+        raise FalhaLista("login_campo_vazio")
+    # Se a SPA trocar o formulário, o seletor do Enter também exige os dois preenchidos.
+    formulario.locator(
+        ':scope:has(input:is([type="email"],[type="text"],[type="tel"],:not([type]))'
+        ':visible:-webkit-autofill) input[type="password"]:visible:-webkit-autofill'
+    ).press("Enter")
     pagina.wait_for_timeout(10000)
     if motivo := motivo_login(pagina.locator("body").inner_text()):
         raise FalhaLista(motivo)
@@ -393,7 +404,7 @@ def _ativar_aba(host: str) -> None:
         return
 
 
-def coletar(seguradora: str, *, login: bool = False) -> Coleta:
+def coletar(seguradora: str, *, reservar_login: Callable[[], None] | None = None) -> Coleta:
     """login: com a sessão caída, tenta uma vez o login pelo preenchimento do Chrome."""
     host = _HOSTS[seguradora]
     _ativar_aba(host)
@@ -410,12 +421,13 @@ def coletar(seguradora: str, *, login: bool = False) -> Coleta:
                     pagina.set_default_timeout(15000)
                     try:
                         pagina.wait_for_function("document.readyState !== 'loading'")
-                        if login:
+                        if reservar_login is not None:
                             try:
                                 _sessao(pagina)
                             except FalhaLista as falha:
                                 if str(falha) != "navegador_sem_login":
                                     raise FalhaLista("login_captcha") from None
+                                reservar_login()
                                 entrar(pagina)
                         return LEITORES[seguradora](pagina)
                     except PlaywrightError:
@@ -466,11 +478,14 @@ def processar(
         marcador = pasta / f"{prefixo}total"
         anteriores = [arq for arq in arquivos if arq.name.startswith(prefixo)]
         anterior = 0
-        if anteriores:
-            ultimo = max(anteriores, key=lambda arq: arq.stat().st_mtime)
-            with ultimo.open(encoding="utf-8", newline="") as fonte:
-                anterior = sum(1 for _ in csv.reader(fonte, delimiter=";")) - 1
-        elif marcador.is_file():
+        for arquivo in anteriores:
+            with arquivo.open(encoding="utf-8", newline="") as fonte:
+                anterior = max(anterior, sum(1 for _ in csv.reader(fonte, delimiter=";")) - 1)
+        if (
+            not anteriores
+            and marcador.is_file()
+            and marcador.stat().st_mtime >= (agora - timedelta(days=30)).timestamp()
+        ):
             anterior = int(marcador.read_text(encoding="ascii"))
         linhas, esperado = (coletor or coletar)(seguradora)
         print(f"coletadas={len(linhas)} esperadas={esperado} anteriores={anterior}")

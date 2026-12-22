@@ -85,8 +85,8 @@ def cruzar(
             anonimos.add(codigo)
     cnpjs: dict[str, set[str]] = defaultdict(set)
     for reg in registros:
-        if reg.cnpj:
-            cnpjs[reg.codigo].add(reg.cnpj)
+        if doc := (reg.cnpj or reg.cpf):
+            cnpjs[reg.codigo].add(doc)
     ambiguos = {codigo for codigo, docs in cnpjs.items() if len(docs) > 1}
     contagem: Counter[str] = Counter(registros=len(registros))
     lista_em = lista_em or datetime.now(UTC)
@@ -210,7 +210,11 @@ def cruzar(
             alias_pendente(reg, r.candidatos[0].score if r.candidatos else None, soltar=False)
             nova = "cnpj_resolvido" in (extras or {}).get(reg.codigo, {})  # possível nova
             if r.status == "pendente" or reg.codigo in anonimos or nova:
-                motivo = "alias_anonimizado" if reg.codigo in anonimos else None
+                motivo = (
+                    "documento_diverge"
+                    if r.metodo == "alias"
+                    else ("alias_anonimizado" if reg.codigo in anonimos else None)
+                )
                 revisar_match(reg, r.pre_aprovar, r.candidatos, motivo)
             continue
         assert r.corretor_id is not None
