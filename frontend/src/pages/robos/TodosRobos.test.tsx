@@ -59,6 +59,16 @@ describe('execução curta', () => {
     expect(result.current.size).toBe(0);
   });
 
+  it('mostra o término de uma fonte que já rodava quando a tela abriu', () => {
+    vi.useFakeTimers();
+    const { result, rerender } = renderHook(({ v }) => useRecemRodou(v), {
+      initialProps: { v: visao(iso(90), [fonte('leitura_youse', { situacao: 'rodando', ultima_em: iso(1) })]) },
+    });
+    rerender({ v: visao(iso(90), [fonte('leitura_youse', { ultima_em: iso(0) })]) });
+    act(() => void vi.advanceTimersByTime(1));
+    expect([...result.current]).toEqual(['leitura_youse']);
+  });
+
   it('muda o selo sem esconder fila nem rodada em curso', () => {
     expect(situacaoDe(cartao('excelsior'), undefined, undefined, true)).toBe('rodou');
     expect(situacaoDe(cartao('canario', { pedido_pendente: true }), undefined, undefined, true)).toBe('na_fila');

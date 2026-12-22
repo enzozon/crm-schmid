@@ -35,7 +35,11 @@ export function useRecemRodou(visao: Visao | null): ReadonlySet<string> {
     if (!visao) return;
     const novos: string[] = [];
     for (const [id, marca] of marcas(visao)) {
-      if (marca === null) continue;
+      if (marca === null) {
+        // vista rodando desde a abertura da tela: o próximo término é novo
+        if (!vistas.current.has(id)) vistas.current.set(id, 0);
+        continue;
+      }
       const antes = vistas.current.get(id);
       if (antes !== undefined && marca > antes && Date.now() - marca < JANELA_MS) novos.push(id);
       vistas.current.set(id, Math.max(marca, antes ?? 0));
