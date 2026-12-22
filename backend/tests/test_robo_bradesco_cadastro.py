@@ -1381,6 +1381,19 @@ def test_lista_que_chega_depois_do_clique_nao_apaga_a_uf(
 
 
 @pytest.mark.navegador
+def test_segmento_so_e_clicado_depois_do_segundo_pedido_da_lista(
+    chromium: None,
+    disparado: str,
+    owner_engine: Engine,
+    falsa: Falsa,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(robo, "ESPERA_SUCURSAL_MS", 9_000)
+    falsa.cfg["lista_pedida_de_novo"] = True  # #440
+    assert preparar(owner_engine, falsa) == "previa_pronta"
+
+
+@pytest.mark.navegador
 def test_cpf_do_socio_nao_localizado_para_com_motivo(
     chromium: None, disparado: str, owner_engine: Engine, falsa: Falsa
 ) -> None:

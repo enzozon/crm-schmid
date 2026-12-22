@@ -176,6 +176,16 @@
     let segmento = null;
     const doSegmento = () => lista.filter((s) => CANAIS[segmento].includes(s.descricaoCanalVenda));
     const uf = () => $('#estado').selectedOptions[0].text.trim();
+    // #440: o site pede a lista de novo logo depois da 1ª. Segmento clicado com esse pedido no ar:
+    // a resposta desabilita a UF e, mesmo alternando, os itens ficam nos do outro segmento
+    let presos = false;
+    if (estado.cfg.lista_pedida_de_novo) {
+      setTimeout(() => getJson(dados('listaSucursais.json') + '&atraso=1').then(() => {
+        if (!segmento) return;
+        presos = true;
+        $('#estado').disabled = true;
+      }), 30);
+    }
     document.querySelectorAll('mat-radio-button[name=flagFiltraSegmento] input').forEach((r) => {
       r.addEventListener('change', () => {
         segmento = r.value;
@@ -213,7 +223,8 @@
       $('#cidade').disabled = false;
     });
     $('#cidade').addEventListener('change', () => {
-      const itens = doSegmento().filter((s) => s.enderecoUf === uf() && s.enderecoCidade === $('#cidade').value);
+      const itens = presos ? lista.filter((s) => s.descricaoCanalVenda === 'REDE') :
+        doSegmento().filter((s) => s.enderecoUf === uf() && s.enderecoCidade === $('#cidade').value);
       const linha = (s, i) =>
         `<div class="bs-media__item"><h4 class="bs-media__title">${s.nomeSucursal} (${s.codigoSucursal})</h4>` +
         `<p>${s.logradouro}, Nº ${s.enderecoNumero}</p>` +
