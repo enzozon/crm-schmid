@@ -42,7 +42,7 @@ set -eu
 case "$2" in
   list-units)
     echo 'crm-robo-excelsior.service loaded active running Excelsior'
-    echo 'crm-robo-mapfre.service loaded active running MAPFRE'
+    [[ "$CENARIO" == sobra ]] || echo 'crm-robo-mapfre.service loaded activating auto-restart MAPFRE'
     echo 'crm-robo-canario.service loaded active running Canário'
     ;;
   stop|start|restart)
@@ -82,6 +82,7 @@ class Banco:
                 eventos.write("trava\n")
 
     def scalar(self, sql):
+        assert "trava_ate > now()" in sql  # lease vencida não segura a atualização
         if os.environ["CENARIO"] == "ocupado":
             time.sleep = lambda _: None
             time.monotonic = lambda: float("inf")
@@ -104,13 +105,14 @@ class OperationalError(Exception):
 FAKE
 export PYTHONPATH="$tmp"
 
-for cenario in migracao saude ocupado navegador sucesso; do
+for cenario in migracao saude ocupado navegador sobra sucesso; do
   export CENARIO=$cenario CRM_RAIZ="$tmp/$cenario" EVENTOS="$tmp/$cenario.eventos"
   novo="$CRM_RAIZ/releases/$SHA"
   antigo="$CRM_RAIZ/releases/antigo"
   mkdir -p "$novo/backend/.venv/bin" "$antigo" "$CRM_RAIZ"/{repo.git,backup}
   cp "$tmp/python" "$novo/backend/.venv/bin/python"
   touch "$novo/.pronto"
+  [[ "$cenario" != sobra ]] || echo crm-robo-mapfre.service > "$CRM_RAIZ/.robos-parados"
   ln -s "$antigo" "$CRM_RAIZ/current"
 
   status=0
@@ -126,7 +128,11 @@ for cenario in migracao saude ocupado navegador sucesso; do
         ;;
       *)
         echo trava
-        echo 'stop crm-robo-excelsior.service crm-robo-mapfre.service'
+        if [[ "$cenario" == sobra ]]; then
+          echo 'stop crm-robo-mapfre.service crm-robo-excelsior.service'
+        else
+          echo 'stop crm-robo-excelsior.service crm-robo-mapfre.service'
+        fi
         echo migracao
         if [[ "$cenario" != migracao ]]; then
           echo 'restart crm-api.service'
@@ -139,7 +145,10 @@ for cenario in migracao saude ocupado navegador sucesso; do
         fi
         ;;
     esac
-    if [[ "$cenario" != navegador ]]; then
+    if [[ "$cenario" == sobra ]]; then
+      echo 'start crm-robo-mapfre.service'
+      echo 'start crm-robo-excelsior.service'
+    elif [[ "$cenario" != navegador ]]; then
       echo 'start crm-robo-excelsior.service'
       echo 'start crm-robo-mapfre.service'
     fi
@@ -147,7 +156,8 @@ for cenario in migracao saude ocupado navegador sucesso; do
 
   diff -u "$tmp/esperados" "$EVENTOS"
   [[ "$(readlink "$CRM_RAIZ/current")" == "$esperado" ]]
-  if [[ "$cenario" == sucesso ]]; then
+  [[ ! -e "$CRM_RAIZ/.robos-parados" ]]
+  if [[ "$cenario" == sucesso || "$cenario" == sobra ]]; then
     [[ "$status" -eq 0 ]]
   else
     [[ "$status" -eq 1 ]]

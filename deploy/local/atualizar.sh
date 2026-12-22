@@ -75,7 +75,8 @@ try:
                 banco.execute(text("SET LOCAL statement_timeout = '5s'"))
                 banco.execute(text("LOCK TABLE robo_execucoes, robo_pedidos IN SHARE MODE NOWAIT"))
                 ocupado = banco.scalar(text("""
-                    SELECT EXISTS (SELECT FROM robo_execucoes WHERE situacao = 'rodando')
+                    SELECT EXISTS (SELECT FROM robo_execucoes
+                            WHERE situacao = 'rodando' AND trava_ate > now())
                         OR EXISTS (SELECT FROM robo_pedidos WHERE situacao = 'rodando')
                 """))
                 if not ocupado:
@@ -99,8 +100,11 @@ religa_robos() {
     if ! systemctl --user start "$unit"; then
       info "não consegui religar $unit"
       status=1
+      continue
     fi
+    sed -i "/^$unit\$/d" "$PARADOS"
   done
+  [[ -s "$PARADOS" ]] || rm -f "$PARADOS"
   exit "$status"
 }
 
@@ -139,13 +143,18 @@ info "pg_dump cifrado em $copia"
 
 units=$(systemctl --user list-units --type=service --state=active,activating,reloading,deactivating \
   --plain --no-legend --no-pager 'crm-robo-*.service') || falha "não consegui consultar os robôs"
-robos=()
+# Sobra de uma atualização morta com SIGKILL, em que o trap não rodou: religa junto.
+PARADOS="$RAIZ/.robos-parados"
+touch "$PARADOS"
+mapfile -t robos < "$PARADOS"
 while read -r unit _ atividade _; do
   [[ "$unit" == crm-robo-*.service && "$unit" != crm-robo-canario.service ]] || continue
-  [[ "$atividade" == active || "$atividade" == reloading ]] || falha "$unit está em transição"
-  robos+=("$unit")
+  # "activating" é o robô que cai e reinicia sem parar: a versão nova pode ser o conserto dele.
+  [[ "$atividade" != deactivating ]] || falha "$unit está parando"
+  [[ " ${robos[*]} " == *" $unit "* ]] || robos+=("$unit")
 done <<< "$units"
 if (( ${#robos[@]} )); then
+  printf '%s\n' "${robos[@]}" > "$PARADOS"
   trap religa_robos EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
