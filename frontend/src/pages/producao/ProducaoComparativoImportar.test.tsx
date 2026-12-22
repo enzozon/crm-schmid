@@ -48,7 +48,7 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
     });
 
     render(<App />);
-    const botao = await screen.findByRole('button', { name: '2025 ano cheio' }, { timeout: 3000 });
+    const botao = await screen.findByRole('button', { name: '2025 ano cheio' });
     await waitFor(() => expect(botao).toBeEnabled());
     fireEvent.click(botao);
     expect(
@@ -75,7 +75,6 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
       await screen.findByRole(
         'heading',
         { name: 'Comparativo 2025 × 2026' },
-        { timeout: 3000 },
       ),
     ).toBeInTheDocument();
     expect(screen.getByText('*')).toBeInTheDocument();
@@ -106,7 +105,6 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
       await screen.findByRole(
         'heading',
         { name: 'Falta a base do ano anterior' },
-        { timeout: 3000 },
       ),
     ).toBeInTheDocument();
     // Comercial não vê botão Importar
@@ -171,7 +169,7 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
     });
 
     render(<App />);
-    await screen.findByRole('heading', { name: 'Comparativo 2025 × 2026' }, { timeout: 3000 });
+    await screen.findByRole('heading', { name: 'Comparativo 2025 × 2026' });
     expect(screen.getByText(/Total do grupo: R\$\s*11\.719\.951/)).toBeInTheDocument();
     expect(screen.getByText(/\+27,7% contra o mesmo período/)).toBeInTheDocument();
     expect(screen.queryByText('Estimativa')).not.toBeInTheDocument();
@@ -217,7 +215,7 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
     });
 
     render(<App />);
-    expect(await screen.findByText('Estimativa', {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(await screen.findByText('Estimativa')).toBeInTheDocument();
     expect(
       screen.getAllByText(/Estimada: última % oficial \(24\/11\/2026\) \+ dias úteis de 2025/)
         .length,
@@ -372,7 +370,6 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
       await screen.findByRole(
         'heading',
         { name: 'Importar arquivos de produção' },
-        { timeout: 3000 },
       ),
     ).toBeInTheDocument();
 
@@ -480,7 +477,6 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
       await screen.findByRole(
         'heading',
         { name: 'Importar arquivos de produção' },
-        { timeout: 3000 },
       ),
     ).toBeInTheDocument();
 
@@ -556,7 +552,7 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
     });
 
     render(<App />);
-    await screen.findByRole('heading', { name: 'Comparativo 2025 × 2026' }, { timeout: 3000 });
+    await screen.findByRole('heading', { name: 'Comparativo 2025 × 2026' });
 
     const variacaoEl = screen.getByRole('img', { name: 'Maiores altas e quedas em reais' });
     const chart = echarts.getInstanceByDom(variacaoEl)!;

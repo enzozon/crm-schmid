@@ -43,7 +43,6 @@ describe('ProducaoVisaoGeralPage (/producao)', () => {
       await screen.findByRole(
         'heading',
         { name: 'Nenhuma produção importada' },
-        { timeout: 3000 },
       ),
     ).toBeInTheDocument();
     expect(
@@ -70,7 +69,6 @@ describe('ProducaoVisaoGeralPage (/producao)', () => {
       await screen.findByRole(
         'heading',
         { name: 'Nenhuma produção importada' },
-        { timeout: 3000 },
       ),
     ).toBeInTheDocument();
     expect(await screen.findByRole('link', { name: 'Importar arquivos' })).toHaveAttribute(
@@ -100,8 +98,6 @@ describe('ProducaoVisaoGeralPage (/producao)', () => {
     expect(
       await screen.findByText(
         /Evolução e parcelas de prêmio aceito seguem disponíveis/i,
-        {},
-        { timeout: 3000 },
       ),
     ).toBeInTheDocument();
     expect(
@@ -151,7 +147,7 @@ describe('ProducaoVisaoGeralPage (/producao)', () => {
     render(<App />);
 
     expect(
-      await screen.findByRole('heading', { name: 'Visão geral da produção' }, { timeout: 3000 }),
+      await screen.findByRole('heading', { name: 'Visão geral da produção' }),
     ).toBeInTheDocument();
     // % Real/Obj publicado (115,4%) sem recálculo
     expect(screen.getByText('115,4%')).toBeInTheDocument();
@@ -213,7 +209,7 @@ describe('ProducaoVisaoGeralPage (/producao)', () => {
     const visoes = () => urls.filter((u) => u.pathname.endsWith('/producao/visao-geral'));
 
     render(<App />);
-    await screen.findByRole('heading', { name: 'Visão geral da produção' }, { timeout: 3000 });
+    await screen.findByRole('heading', { name: 'Visão geral da produção' });
     expect(screen.getByRole('combobox', { name: 'Competência do prêmio aceito' })).toHaveValue(
       '2026-10-01',
     );
@@ -260,7 +256,7 @@ describe('ProducaoVisaoGeralPage (/producao)', () => {
     });
 
     const { container } = render(<App />);
-    await screen.findByRole('heading', { name: 'Visão geral da produção' }, { timeout: 3000 });
+    await screen.findByRole('heading', { name: 'Visão geral da produção' });
 
     const paretoEl = screen.getByRole('img', { name: 'Gráfico de Pareto da concentração da produção' });
     const heatmapEl = screen.getByRole('img', { name: 'Mapa de calor de corretoras por produto' });

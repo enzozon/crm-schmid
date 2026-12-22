@@ -65,7 +65,7 @@ describe('ProducaoCorretorasPage e ProducaoFichaPage', () => {
     render(<App />);
 
     expect(
-      await screen.findByText('Alpha Corretora Fictícia Ltda', {}, { timeout: 3000 }),
+      await screen.findByText('Alpha Corretora Fictícia Ltda'),
     ).toBeInTheDocument();
     const linhaAlpha = screen.getByText('Alpha Corretora Fictícia Ltda').closest('tr');
     expect(linhaAlpha).not.toBeNull();
@@ -139,7 +139,7 @@ describe('ProducaoCorretorasPage e ProducaoFichaPage', () => {
     render(<App />);
 
     expect(
-      await screen.findByRole('heading', { name: 'Alpha Corretora Fictícia Ltda' }, { timeout: 3000 }),
+      await screen.findByRole('heading', { name: 'Alpha Corretora Fictícia Ltda' }),
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Abrir na Carteira' })).toHaveAttribute(
       'href',
