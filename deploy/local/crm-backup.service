@@ -2,9 +2,15 @@
 [Unit]
 Description=CRM Schmid backup cifrado de crm_producao
 After=crm-postgres.service
+# Até três partidas, incluindo a inicial. A janela cobre as tentativas com timeout.
+StartLimitIntervalSec=3h
+StartLimitBurst=3
 
 [Service]
 Environment="CRM_RAIZ=@RAIZ@"
 Type=oneshot
 Environment=MISE=@MISE@
 ExecStart=@RAIZ@/deploy/backup.sh
+Restart=on-failure
+RestartSec=15min
+TimeoutStartSec=30min

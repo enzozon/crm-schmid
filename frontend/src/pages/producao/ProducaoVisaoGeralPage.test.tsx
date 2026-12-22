@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import * as echarts from 'echarts/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
 import {
@@ -42,7 +43,6 @@ describe('ProducaoVisaoGeralPage (/producao)', () => {
       await screen.findByRole(
         'heading',
         { name: 'Nenhuma produção importada' },
-        { timeout: 3000 },
       ),
     ).toBeInTheDocument();
     expect(
@@ -69,7 +69,6 @@ describe('ProducaoVisaoGeralPage (/producao)', () => {
       await screen.findByRole(
         'heading',
         { name: 'Nenhuma produção importada' },
-        { timeout: 3000 },
       ),
     ).toBeInTheDocument();
     expect(await screen.findByRole('link', { name: 'Importar arquivos' })).toHaveAttribute(
@@ -99,8 +98,6 @@ describe('ProducaoVisaoGeralPage (/producao)', () => {
     expect(
       await screen.findByText(
         /Evolução e parcelas de prêmio aceito seguem disponíveis/i,
-        {},
-        { timeout: 3000 },
       ),
     ).toBeInTheDocument();
     expect(
@@ -150,7 +147,7 @@ describe('ProducaoVisaoGeralPage (/producao)', () => {
     render(<App />);
 
     expect(
-      await screen.findByRole('heading', { name: 'Visão geral da produção' }, { timeout: 3000 }),
+      await screen.findByRole('heading', { name: 'Visão geral da produção' }),
     ).toBeInTheDocument();
     // % Real/Obj publicado (115,4%) sem recálculo
     expect(screen.getByText('115,4%')).toBeInTheDocument();
@@ -212,7 +209,7 @@ describe('ProducaoVisaoGeralPage (/producao)', () => {
     const visoes = () => urls.filter((u) => u.pathname.endsWith('/producao/visao-geral'));
 
     render(<App />);
-    await screen.findByRole('heading', { name: 'Visão geral da produção' }, { timeout: 3000 });
+    await screen.findByRole('heading', { name: 'Visão geral da produção' });
     expect(screen.getByRole('combobox', { name: 'Competência do prêmio aceito' })).toHaveValue(
       '2026-10-01',
     );
@@ -225,5 +222,71 @@ describe('ProducaoVisaoGeralPage (/producao)', () => {
     await waitFor(() => {
       expect(visoes().some((u) => u.searchParams.get('referencia') === '2025-12-30')).toBe(true);
     });
+  });
+
+  it('escapa nome de corretora com HTML nos tooltips de Pareto, Mapa de calor e Treemap', async () => {
+    const nomeMalicioso = 'Corretora <img src=x onerror="window.__xss=1">';
+    window.history.replaceState(null, '', '/producao');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);
+      if (url.endsWith('/producao/referencias')) return jsonResponse(REFERENCIAS_ATIVAS);
+      if (url.includes('/producao/visao-geral')) {
+        return jsonResponse({
+          ...VISAO_GERAL_FIXTURE,
+          pareto: {
+            n80: 1,
+            total_positivas: 1,
+            pontos: [{ ordem: 1, corretor_id: 'corr-xss', nome: nomeMalicioso, acumulado_pct: 100 }],
+          },
+          heatmap: [
+            { corretor_id: 'corr-xss', nome: nomeMalicioso, auto: 100000, residencial: 0, demais_re: 0 },
+          ],
+          treemap: [
+            {
+              produto: 'auto',
+              total: 100000,
+              itens: [{ corretor_id: 'corr-xss', nome: nomeMalicioso, valor: 100000 }],
+            },
+          ],
+        });
+      }
+      if (url.includes('/producao/evolucao')) return jsonResponse(EVOLUCAO_FIXTURE);
+      return new Response(null, { status: 404 });
+    });
+
+    const { container } = render(<App />);
+    await screen.findByRole('heading', { name: 'Visão geral da produção' });
+
+    const paretoEl = screen.getByRole('img', { name: 'Gráfico de Pareto da concentração da produção' });
+    const heatmapEl = screen.getByRole('img', { name: 'Mapa de calor de corretoras por produto' });
+    const treemapEl = screen.getByRole('img', { name: 'Treemap de composição por produto e corretora' });
+
+    const paretoChart = echarts.getInstanceByDom(paretoEl)!;
+    const heatmapChart = echarts.getInstanceByDom(heatmapEl)!;
+    const treemapChart = echarts.getInstanceByDom(treemapEl)!;
+
+    const paretoFmt = (paretoChart.getOption().tooltip as Array<{ formatter: (p: unknown) => string }>)[0]!.formatter;
+    const heatmapFmt = (heatmapChart.getOption().tooltip as Array<{ formatter: (p: unknown) => string }>)[0]!.formatter;
+    const treemapFmt = (treemapChart.getOption().tooltip as Array<{ formatter: (p: unknown) => string }>)[0]!.formatter;
+
+    const host = document.createElement('div');
+    host.innerHTML = [
+      paretoFmt([{ dataIndex: 0 }]),
+      heatmapFmt({ value: [0, 0, 100000] }),
+      treemapFmt({
+        name: nomeMalicioso,
+        value: 100000,
+        treePathInfo: [{ name: 'Auto' }, { name: nomeMalicioso }],
+      }),
+      treemapFmt({
+        name: nomeMalicioso,
+        value: 100000,
+      }),
+    ].join('');
+
+    expect(host.querySelector('img')).toBeNull();
+    expect(container.querySelector('img[src="x"]')).toBeNull();
+    expect(host.innerHTML).toContain('&lt;img');
   });
 });

@@ -866,3 +866,34 @@ def test_pausa_recusa_confirmacao(
     assert not _owner(
         owner_engine, "SELECT count(*) FROM robo_execucoes WHERE etapa='finalizar'"
     ).scalar_one()
+
+
+def test_canario_agendado_retenta_ate_quatro_vezes(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    engine = Mock()
+    rodar = Mock(return_value={uuid.uuid4(): "falha"})
+    dormir = Mock()
+    monkeypatch.setattr(
+        canario,
+        "get_settings",
+        lambda: SimpleNamespace(
+            migration_database_url="postgresql://crm_owner@localhost/teste", app_env="test"
+        ),
+    )
+    monkeypatch.setattr(canario, "verificar_no_navegador", Mock())
+    monkeypatch.setattr(canario, "dia_util", lambda _: True)
+    monkeypatch.setattr(canario, "create_engine", Mock(return_value=engine))
+    monkeypatch.setattr(canario, "rodar_todos", rodar)
+    monkeypatch.setattr(canario, "registrar", Mock())
+    monkeypatch.setattr(canario, "bater", Mock())
+    monkeypatch.setattr(canario, "proxima_do_timer", Mock(return_value=None))
+    import time
+
+    monkeypatch.setattr(time, "monotonic", lambda: 0.0)
+    monkeypatch.setattr(time, "sleep", dormir)
+
+    assert canario.main() == 1
+    assert rodar.call_count == 4
+    assert [c.args for c in dormir.call_args_list] == [(900,), (900,), (900,)]

@@ -9,6 +9,7 @@ import {
   TooltipComponent,
   VisualMapComponent,
 } from 'echarts/components';
+import { LegacyGridContainLabel } from 'echarts/features';
 import { SVGRenderer } from 'echarts/renderers';
 import type { ECElementEvent, EChartsCoreOption } from 'echarts/core';
 
@@ -23,6 +24,7 @@ echarts.use([
   TitleComponent,
   VisualMapComponent,
   MarkLineComponent,
+  LegacyGridContainLabel,
   SVGRenderer,
 ]);
 

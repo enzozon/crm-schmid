@@ -1,5 +1,5 @@
 name: deploy
-# Só manual: o CI não roda mais no push da main, e a produção atual é publicada pelo atualizar.sh local.
+# O deploy de staging é manual. A produção atual é publicada pelo atualizar.sh local.
 # Quando o staging existir, dispare com: gh workflow run deploy -f sha=<sha da main>
 on:
   workflow_dispatch:
@@ -30,7 +30,7 @@ jobs:
         run: |
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ steps.revision.outputs.sha }}
           fetch-depth: 0
@@ -39,10 +39,10 @@ jobs:
         env:
           SHA: ${{ steps.revision.outputs.sha }}
         run: git merge-base --is-ancestor "$SHA" origin/main
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           package_json_file: frontend/package.json
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: lts/*
           cache: pnpm
@@ -59,7 +59,7 @@ jobs:
         run: |
           tar -czf "www-$SHA.tar.gz" -C frontend/dist .
           sha256sum "www-$SHA.tar.gz" > "www-$SHA.tar.gz.sha256"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: www-${{ steps.revision.outputs.sha }}
           path: www-${{ steps.revision.outputs.sha }}.tar.gz*
@@ -75,7 +75,7 @@ jobs:
       name: staging
       url: ${{ vars.STAGING_URL }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: www-${{ needs.build.outputs.sha }}
       - name: Enviar artefato e executar deploy

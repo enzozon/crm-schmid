@@ -1,8 +1,8 @@
 """Spec 017i (F4a): robô Excelsior até a prévia.
 
 Só a página FALSA local (tests/fixtures/excelsior_falsa), servida aqui em 127.0.0.1. Nunca o
-site real. Só dados fictícios. Os testes com navegador levam o marcador `navegador`: sem
-Chromium, pulam com aviso no CI e falham fora dele (rode `uv run playwright install chromium`).
+site real. Só dados fictícios. Os testes marcados com `navegador` exigem Chromium
+(rode `uv run playwright install chromium`).
 """
 
 import json
@@ -10,7 +10,6 @@ import os
 import threading
 import time
 import uuid
-import warnings
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -199,14 +198,8 @@ def sem_espera(monkeypatch: pytest.MonkeyPatch) -> Path:
 def chromium() -> None:
     from playwright.sync_api import sync_playwright
 
-    try:
-        with sync_playwright() as pw:
-            pw.chromium.launch(headless=True).close()
-    except Exception as erro:
-        if os.environ.get("CI"):
-            warnings.warn(f"Chromium indisponível no CI: robô pulado ({erro})", stacklevel=2)
-            pytest.skip("Chromium indisponível no CI")
-        raise
+    with sync_playwright() as pw:
+        pw.chromium.launch(headless=True).close()
 
 
 def url_da(falsa: Falsa) -> str:
@@ -878,6 +871,14 @@ def test_campo_novo_sem_valor_fixo_vai_para_revisao(
     assert robo.processar_um(owner_engine, falso) == "revisao_manual"
     linha = execucao(owner_engine)
     assert linha["motivo"] == codigo and linha["previa"] is None
+    if codigo in {
+        "especialidades_ausente",
+        "outras_seguradoras_ausente",
+        "seguradoras_site_ausente",
+    }:
+        assert [c["campo"] for c in linha["diagnostico"]["campos"]] == [
+            codigo.removesuffix("_ausente")
+        ]
 
 
 def test_sem_telefone_nem_whatsapp_vai_para_revisao(
@@ -1456,3 +1457,16 @@ def test_historico_da_previa_guarda_as_etapas_e_a_tela_final(
     for n in range(1, 5):
         assert (pasta / f"{n}.png").read_bytes() == (previa / f"{n}.png").read_bytes()
     assert (pasta / "5.png").read_bytes().startswith(PNG_MAGICO)
+
+
+def test_erro_inesperado_conclui_preparo(
+    disparado: str, owner_engine: Engine, caplog: pytest.LogCaptureFixture
+) -> None:
+    def quebra(_: dict[str, Any]) -> list[dict[str, Any]]:
+        raise RuntimeError("mensagem fictícia reservada")
+
+    assert robo.processar_um(owner_engine, quebra) == "revisao_manual"
+    linha = execucao(owner_engine)
+    assert (linha["motivo"], linha["trava_dono"]) == ("tela", None)
+    assert "RuntimeError" in caplog.text
+    assert "mensagem fictícia reservada" not in caplog.text

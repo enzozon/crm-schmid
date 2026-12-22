@@ -14,7 +14,6 @@ from app.auth.deps import DbDep, UsuarioAtual, exige_papel
 from app.producao.coletas import GestorDep, pedir_coleta
 from app.robos import batimento
 from app.robos.campos import CampoComErro, citar_campos, ler_campos
-from app.robos.canario import ETAPA1, ETAPAS_2_3
 from app.robos.catalogo import CATALOGO, Orientacao, Robo, Tipo
 from app.robos.diagnostico import CONFIANCA_SELETOR, Diagnostico
 from app.robos.fila import (
@@ -431,6 +430,17 @@ def erros(
     return Erros(itens=itens, proximo=proximo)
 
 
+# Os canários gravam identificadores, seletores ou caminhos. Os quatro textos com
+# espaços são os rótulos estáticos que o canário do Bradesco procura no bundle.
+CAMPO_CANARIO = re.compile(r'(?=[^ ]*[^\W\d_])[\w#.\[\]="()/%:-]{1,120}')
+ROTULOS_CANARIO_BRADESCO = {
+    "PROTOCOLO - ",
+    "cadastro em andamento",
+    "localizado cadastro na CIA",
+    "Inclua um Sócio",
+}
+
+
 @router.get("/erros/{origem}/{id}", responses={404: {}})
 def detalhe(origem: Origem, id: str, db: DbDep, _usuario: Leitor) -> DetalheErro:
     db.execute(text("SELECT robo_expirar()"))
@@ -457,7 +467,12 @@ def detalhe(origem: Origem, id: str, db: DbDep, _usuario: Leitor) -> DetalheErro
             **guia.model_dump(),
             "campos": campos,
             "o_que_aconteceu": citar_campos(guia.o_que_aconteceu, campos),
-            "seletores_falhos": [s for s in seletores if s in ETAPA1 + ETAPAS_2_3]
+            "seletores_falhos": [
+                s
+                for s in seletores
+                if isinstance(s, str)
+                and (CAMPO_CANARIO.fullmatch(s) or s in ROTULOS_CANARIO_BRADESCO)
+            ]
             if seletores is not None
             else None,
             "passo": ia.passo if ia else None,
@@ -491,7 +506,7 @@ def seletores_propostos(db: DbDep) -> list[SeletorProposto]:
     ]
 
 
-BLOQUEIO_BACKUP = "Só roda de madrugada, fora do expediente"
+BLOQUEIO_BACKUP = "Roda todos os dias às 12h30"
 
 
 @router.put("/{robo}/pausa", status_code=204, responses={404: {}})
