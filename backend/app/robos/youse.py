@@ -511,7 +511,7 @@ def aba_logada() -> Iterator[Page]:
 
 
 def _conferir_login(page: Page) -> None:
-    if sem_login(page.url):
+    if sem_login(page.url) or page.locator('input[type="password"]:visible').count() > 0:
         raise base.Parada("bloqueado", "sem_login")
 
 
