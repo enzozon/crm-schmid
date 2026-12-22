@@ -3649,6 +3649,11 @@ export interface components {
             /** Taxa 30D */
             taxa_30d: number | null;
             ultimo_erro: components["schemas"]["UltimoErro"] | null;
+            /**
+             * Canario Falhas
+             * @default []
+             */
+            canario_falhas: ("excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "metlife" | "youse")[];
             etapas: components["schemas"]["Etapas"] | null;
             sete_dias: components["schemas"]["SeteDias"] | null;
             /** Envio Real */
@@ -5069,6 +5074,8 @@ export interface components {
             protocolo: string | null;
             /** Corretora */
             corretora: string | null;
+            /** Seguradora */
+            seguradora?: ("excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "metlife" | "youse") | null;
             /** O Que Aconteceu */
             o_que_aconteceu: string;
             /** Como Corrigir */
@@ -5459,6 +5466,8 @@ export interface components {
             protocolo: string | null;
             /** Corretora */
             corretora: string | null;
+            /** Seguradora */
+            seguradora?: ("excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "metlife" | "youse") | null;
             /** O Que Aconteceu */
             o_que_aconteceu: string;
         };

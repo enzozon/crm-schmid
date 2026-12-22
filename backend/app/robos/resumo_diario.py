@@ -66,7 +66,7 @@ def _meta(db: Session, hoje: date) -> str:
 
 
 def _robos(db: Session) -> str:
-    estados, _, _ = quadro_saude(db)
+    estados = quadro_saude(db).estados
     ativos = {robo: estado for robo, estado in estados.items() if robo != "backup"}
     if all(estado == "sem_dados" for estado in ativos.values()):
         return "sem dado"

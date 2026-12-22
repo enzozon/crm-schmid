@@ -1,7 +1,8 @@
 import re
+from collections.abc import Sequence
 from datetime import date, datetime, timedelta
 from pathlib import Path as Caminho
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, NamedTuple
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
@@ -17,6 +18,7 @@ from app.robos.campos import CampoComErro, citar_campos, ler_campos
 from app.robos.catalogo import CATALOGO, Orientacao, Robo, Tipo
 from app.robos.diagnostico import CONFIANCA_SELETOR, Diagnostico
 from app.robos.fila import (
+    _POR_SEGURADORA,
     SEGURADORAS,
     Disparo,
     ItemFila,
@@ -127,6 +129,7 @@ class Cartao(BaseModel):
     taxa_7d: float | None
     taxa_30d: float | None
     ultimo_erro: UltimoErro | None
+    canario_falhas: list[Robo] = []
     etapas: Etapas | None
     sete_dias: SeteDias | None
     envio_real: bool | None
@@ -148,6 +151,7 @@ class ErroRobo(UltimoErro):
     pedido_id: UUID | None
     protocolo: str | None
     corretora: str | None
+    seguradora: Robo | None = None
     o_que_aconteceu: str
 
 
@@ -213,9 +217,15 @@ def taxas(db: Session, dias: int) -> dict[str, float]:
     return {robo: 100 * ok / total for robo, (ok, total) in contagens.items()}
 
 
-def quadro_saude(
-    db: Session,
-) -> tuple[dict[Robo, Estado], dict[str, Row[Any]], dict[str, Row[Any]]]:
+class Quadro(NamedTuple):
+    estados: dict[Robo, Estado]
+    batidas: dict[str, Row[Any]]
+    ultimas: dict[str, Row[Any]]
+    erros: Sequence[Row[Any]]  # o mais recente de cada robô
+    canario_falhas: list[Robo]
+
+
+def quadro_saude(db: Session) -> Quadro:
     agora = db.execute(text("SELECT now()")).scalar_one()
     batidas = {r.robo: r for r in db.execute(text("SELECT * FROM robos_saude()"))}
     ultimas = {
@@ -227,6 +237,23 @@ def quadro_saude(
     """)
         )
     }
+    linhas_erro = db.execute(
+        text("""
+        WITH erros AS MATERIALIZED (SELECT * FROM robos_erros(30)), ultimos AS (
+            SELECT DISTINCT ON (robo) robo, em, codigo, resolvida, origem, id
+            FROM erros
+            -- o canário é um cartão só: a falha aberta de uma seguradora vence a resolvida de outra
+            ORDER BY robo, (robo = 'canario' AND resolvida), em DESC, id DESC
+        )
+        SELECT u.*, d.diagnostico, CASE WHEN u.robo = 'canario' THEN ARRAY(
+                   SELECT DISTINCT seguradora FROM erros
+                    WHERE origem = 'canario' AND NOT resolvida ORDER BY 1) END AS seguradoras
+        FROM ultimos u LEFT JOIN robos_diagnosticos() d ON (d.origem, d.id) = (u.origem, u.id)
+    """)
+    ).all()
+    canario_falhas = [
+        _POR_SEGURADORA[s] for r in linhas_erro for s in r.seguradoras or () if s in _POR_SEGURADORA
+    ]
     estados: dict[Robo, Estado] = {}
     for robo, limite in LIMITES.items():
         b = batidas.get(robo)
@@ -238,35 +265,27 @@ def quadro_saude(
                 prazo = b.proxima_em + timedelta(minutes=10)
             if agora >= prazo:
                 estado = "parado"
-            elif (robo in ("backup", "excelsior") and b.resultado == "erro") or (
-                ultima and ultima.codigo and orientacao(ultima.codigo, robo).tipo == "tecnico"
+            elif (
+                (robo in ("backup", "excelsior") and b.resultado == "erro")
+                or (robo == "canario" and canario_falhas)
+                or (ultima and ultima.codigo and orientacao(ultima.codigo, robo).tipo == "tecnico")
             ):
                 estado = "com_erro"
             else:
                 estado = "no_ar"
         estados[robo] = estado
-    return estados, batidas, ultimas
+    return Quadro(estados, batidas, ultimas, linhas_erro, canario_falhas)
 
 
 @router.get("")
 def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
     db.execute(text("SELECT robo_expirar()"))
-    estados, batidas, ultimas = quadro_saude(db)
+    estados, batidas, ultimas, linhas_erro, canario_falhas = quadro_saude(db)
     falhas = {
         r.robo: UltimoErro(
             codigo=r.codigo, em=r.em, resolvida=r.resolvida, campos=ler_campos(r.diagnostico)
         )
-        for r in db.execute(
-            text("""
-        WITH ultimos AS (
-            SELECT DISTINCT ON (robo) robo, em, codigo, resolvida, origem, id
-            FROM robos_erros(30)
-            ORDER BY robo, em DESC, id DESC
-        )
-        SELECT u.*, d.diagnostico FROM ultimos u
-        LEFT JOIN robos_diagnosticos() d ON (d.origem, d.id) = (u.origem, u.id)
-    """)
-        )
+        for r in linhas_erro
     }
     pendentes = set(
         db.execute(
@@ -344,6 +363,7 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
                 taxa_7d=sete.get(robo),
                 taxa_30d=trinta.get(robo),
                 ultimo_erro=falhas.get(robo),
+                canario_falhas=canario_falhas if robo == "canario" else [],
                 acionavel=robo in SEGURADORAS
                 or (usuario.papel == "gestor" and robo in ("canario", "bradesco")),
                 bloqueio=bloqueio,
@@ -433,6 +453,7 @@ def erros(
             ErroRobo.model_validate(
                 {
                     **row,
+                    "seguradora": _POR_SEGURADORA.get(row["seguradora"]),
                     "tipo": guia.tipo,
                     "titulo": guia.titulo,
                     "campos": campos,
@@ -482,6 +503,7 @@ def detalhe(origem: Origem, id: str, db: DbDep, _usuario: Leitor) -> DetalheErro
         {
             **row,
             **guia.model_dump(),
+            "seguradora": _POR_SEGURADORA.get(row["seguradora"]),
             "campos": campos,
             "o_que_aconteceu": citar_campos(guia.o_que_aconteceu, campos),
             "seletores_falhos": [

@@ -1288,8 +1288,10 @@ def enviar_um(
     finally:
         base._FALHAS.reset(marca)
         base._EXECUCAO.reset(marca_execucao)
+    if situacao == "pendente":
+        return situacao  # robô pausado: voltou à fila
     historico.registrar_execucao(engine, execucao.tenant_id, SEGURADORA, inicio, "envio", situacao)
-    if situacao not in ("enviado", "lease_perdida"):
+    if situacao not in fin.SEM_FALHA:
         base.diagnosticar_falhas(engine, execucao.id, falhas)
     return situacao
 
@@ -1308,7 +1310,7 @@ def _enviar(engine: Engine, enviar: Enviar, dono: uuid.UUID, execucao: fin.Final
     intencao = so_anexar
 
     def fim(situacao_antes: str, motivo: str) -> str:
-        if not (intencao or criou):
+        if motivo == "robo_pausado" or not (intencao or criou):
             return fin._fim_antes(engine, execucao, dono, situacao_antes, motivo)
         # no banco: com o id da corretora guardado, vira faltam_documentos
         situacao = fin._indeterminado(engine, execucao, motivo)

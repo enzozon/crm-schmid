@@ -4,7 +4,8 @@ Para cada execução 'finalizar' (criada por "Confirmar envio" do gestor):
 1. recuperador: lease vencida com intenção gravada vira envio_indeterminado (nunca reenvia);
    sem intenção, 'abortada' e o par fica em pronto_para_envio;
 2. reivindica a pendente (uma tentativa só: finalizar nunca é refeita sozinha);
-3. recheca no banco, ANTES de abrir o navegador: status, envio real, canário, prazo e hash;
+3. recheca no banco, ANTES de abrir o navegador: status, envio real, canário, prazo, hash e
+   pausa (pausado: volta à fila com a mesma confirmação, nunca vira falha);
 4. refaz as 3 etapas (rotina da F4a, que confere o modo "cadastro novo");
 5. barreira: recalcula o hash com a prévia lida da página e grava a intenção de clique em
    COMMIT próprio (robo_registrar_intencao_clique); recusa = não clica;
@@ -40,6 +41,9 @@ PROTOCOLO_MS = 30_000
 # D-F4b-4 (provisória): o site ainda não foi visto depois do clique; a regex vem de
 # valores_fixos.protocolo_regex e o grupo 1 é o protocolo
 PROTOCOLO_PADRAO = r"[Pp]rotocolo:?\s*([A-Za-z0-9./-]{4,60})"
+
+# "pendente": o robô foi pausado antes do clique e a execução voltou à fila
+SEM_FALHA = ("enviado", "lease_perdida", "pendente")
 
 
 class Indeterminado(Exception):
@@ -86,6 +90,7 @@ _REIVINDICAR = """
                    JOIN pedido_seguradoras s ON (s.tenant_id, s.id) = (e.tenant_id, e.par_id)
                   WHERE e.etapa = 'finalizar' AND e.situacao = 'pendente'
                     AND s.seguradora = :seguradora
+                    AND NOT robo_em_pausa(s.tenant_id, s.seguradora)
                   ORDER BY e.criado_em, e.id
                   LIMIT 1
                     FOR UPDATE OF e SKIP LOCKED)
@@ -161,6 +166,26 @@ def abortar(
                 " AND intencao_clique_em IS NULL RETURNING 1"
             ),
             {"id": execucao.id, "dono": dono, "s": situacao, "m": motivo, "diag": diagnostico},
+        ).first()
+    return linha is not None
+
+
+def devolver_a_fila(engine: Engine, execucao: Finalizacao, dono: uuid.UUID) -> bool:
+    """Robô pausado antes do clique: a confirmação volta a esperar. False = lease perdida.
+
+    Só a Youse passa com a intenção já gravada: o cadastro existe lá e falta anexar.
+    """
+    with Session(engine) as s, s.begin():
+        linha = s.execute(
+            text(
+                "UPDATE robo_execucoes SET situacao = 'pendente', motivo = NULL,"
+                " trava_dono = NULL, trava_ate = NULL, iniciado_em = NULL,"
+                " tentativas = greatest(tentativas - 1, 0)"
+                " WHERE id = :id AND trava_dono = :dono AND situacao = 'rodando'"
+                " AND (intencao_clique_em IS NULL OR provedor_rascunho_id IS NOT NULL)"
+                " RETURNING 1"
+            ),
+            {"id": execucao.id, "dono": dono},
         ).first()
     return linha is not None
 
@@ -291,7 +316,7 @@ def processar_um(engine: Engine, finalizar: Finalizar, dono: uuid.UUID | None = 
     finally:
         base._FALHAS.reset(marca)
     registrar_rodada_envio(engine, execucao, "excelsior", inicio, situacao)
-    if situacao not in ("enviado", "lease_perdida"):
+    if situacao not in SEM_FALHA:
         base.diagnosticar_falhas(engine, execucao.id, falhas)
     return situacao
 
@@ -344,6 +369,12 @@ def _fim_antes(
     robo: str = "excelsior",
     parada: base.Parada | None = None,
 ) -> str:
+    if motivo == "robo_pausado":
+        if not devolver_a_fila(engine, execucao, dono):
+            log.warning("robô %s: lease perdida, resultado descartado", execucao.id)
+            return "lease_perdida"
+        log.info("robô %s: pausado, de volta à fila sem clicar", execucao.id)
+        return "pendente"
     diagnostico = diagnostico_campos(robo, motivo, parada.campos_com_erro(robo)) if parada else None
     if not abortar(engine, execucao, dono, situacao, motivo, diagnostico=diagnostico):
         log.warning("robô %s: lease perdida, resultado descartado", execucao.id)
@@ -365,9 +396,11 @@ def registrar_rodada_envio(
     inicio: datetime,
     situacao: str,
 ) -> None:
+    if situacao == "pendente":
+        return  # robô pausado: nada aconteceu, a execução voltou à fila
     motivo = None
     campos = []
-    if situacao not in ("enviado", "lease_perdida"):
+    if situacao not in SEM_FALHA:
         try:
             with Session(engine) as db:
                 linha = db.execute(

@@ -190,6 +190,11 @@ export function CartaoRobo({
               Última falha: {quando(ultimoErro.em)}
               {erroResolvido ? ' (resolvida)' : ''}
             </div>
+            {cartao.canario_falhas?.length ? (
+              <div className="robot-info-row">
+                <strong>Falhou em:</strong> {cartao.canario_falhas.map((r) => NOME[r]).join(', ')}
+              </div>
+            ) : null}
             <div className="robot-info-row">
               <strong>Por quê:</strong> {guiaErro.porque}
             </div>

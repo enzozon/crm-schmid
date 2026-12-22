@@ -1,7 +1,8 @@
 """Aviso no celular pelo Telegram (spec 022, regra 7).
 
 Motivos: falha final de robô, canário falhando, precisa_login há mais de 15 min e envio
-indeterminado. No máximo 1 aviso por (tenant, robô, motivo) a cada 60 min (robo_avisos).
+indeterminado. No máximo 1 aviso por (tenant, robô, motivo, chave) a cada 60 min (robo_avisos);
+a chave do canário é a seguradora.
 Bradesco: 1 aviso por queda (até a próxima coleta concluída) e 1 aviso "voltou" quando ela vier.
 O texto leva só o robô, o motivo, o título do catálogo e o link do CRM: nunca dados pessoais.
 Sem TELEGRAM_BOT_TOKEN ou TELEGRAM_CHAT_ID no ambiente, não faz nada.
@@ -52,7 +53,7 @@ RECENTES = text("""
            CASE s.seguradora WHEN 'bradesco' THEN 'bradesco_cadastro' ELSE s.seguradora END AS robo,
            CASE WHEN e.situacao = 'envio_indeterminado' THEN 'envio_indeterminado'
                 ELSE 'falha_final' END AS motivo,
-           coalesce(e.motivo, 'tela') AS codigo
+           coalesce(e.motivo, 'tela') AS codigo, '' AS chave
       FROM robo_execucoes e
       JOIN pedido_seguradoras s ON (s.tenant_id, s.id) = (e.tenant_id, e.par_id)
      WHERE e.situacao IN ('revisao_manual', 'erro', 'abortada', 'envio_indeterminado',
@@ -60,18 +61,18 @@ RECENTES = text("""
        AND e.concluido_em > now() - interval '30 minutes'
     UNION ALL
     SELECT tenant_id, 'canario', 'canario_falhando',
-           CASE WHEN NOT etapa1_ok THEN 'canario_etapa1' ELSE 'canario_fixtures' END
+           CASE WHEN NOT etapa1_ok THEN 'canario_etapa1' ELSE 'canario_fixtures' END, seguradora
       FROM robo_canario_execucoes
      WHERE situacao = 'falha' AND executado_em > now() - interval '30 minutes'
     UNION ALL
-    SELECT tenant_id, 'bradesco', 'falha_final', coalesce(resumo->>'codigo', 'coletor')
+    SELECT tenant_id, 'bradesco', 'falha_final', coalesce(resumo->>'codigo', 'coletor'), ''
       FROM coletas_bradesco b
      WHERE situacao = 'erro' AND concluido_em > now() - interval '30 minutes'
        AND NOT EXISTS (SELECT 1 FROM coletas_bradesco n
                         WHERE n.tenant_id = b.tenant_id AND n.concluido_em > b.concluido_em
                           AND n.situacao = 'concluida')
     UNION ALL
-    SELECT b.tenant_id, 'bradesco', 'precisa_login', 'login'
+    SELECT b.tenant_id, 'bradesco', 'precisa_login', 'login', ''
       FROM coletas_bradesco b
      WHERE b.situacao = 'precisa_login'
        AND b.concluido_em < now() - interval '15 minutes'
@@ -80,7 +81,7 @@ RECENTES = text("""
                         WHERE n.tenant_id = b.tenant_id AND n.concluido_em > b.concluido_em
                           AND n.situacao = 'concluida')
     UNION ALL
-    SELECT a.tenant_id, 'bradesco', 'voltou', 'voltou'
+    SELECT a.tenant_id, 'bradesco', 'voltou', 'voltou', ''
       FROM robo_avisos a
      WHERE a.robo = 'bradesco' AND a.enviado_em > now() - interval '7 days'
      GROUP BY a.tenant_id
@@ -92,10 +93,11 @@ RECENTES = text("""
 """)
 
 REGISTRAR = text("""
-    INSERT INTO robo_avisos (tenant_id, robo, motivo)
-    SELECT :tenant, :robo, :motivo
+    INSERT INTO robo_avisos (tenant_id, robo, motivo, chave)
+    SELECT :tenant, :robo, :motivo, :chave
      WHERE NOT EXISTS (SELECT 1 FROM robo_avisos
                         WHERE tenant_id = :tenant AND robo = :robo AND motivo = :motivo
+                          AND chave = :chave
                           AND enviado_em > now() - interval '60 minutes')
     RETURNING id
 """)
@@ -130,9 +132,10 @@ def titulo(robo: str, codigo: str) -> str | None:
     return guia.titulo if guia else None
 
 
-def montar(robo: str, motivo: str, codigo: str) -> str:
+def montar(robo: str, motivo: str, codigo: str, chave: str = "") -> str:
     """Texto do aviso: só robô, motivo, título do catálogo e link (nunca dados do pedido)."""
-    linhas = [f"Robô {NOMES.get(robo, robo)}: {MOTIVOS[motivo]}."]
+    seguradora = f" ({NOMES.get(chave, chave)})" if robo == "canario" and chave else ""
+    linhas = [f"Robô {NOMES.get(robo, robo)}{seguradora}: {MOTIVOS[motivo]}."]
     explicacao = titulo(robo, codigo)
     if explicacao:
         linhas.append(explicacao)
@@ -172,6 +175,8 @@ def avisar(
     motivo: str,
     codigo: str,
     cliente: httpx.Client | None = None,
+    *,
+    chave: str = "",
 ) -> bool:
     """Envia e registra; False se não configurado, se já houve aviso igual na última hora (no
     Bradesco: na mesma queda) ou se o envio falhou (aí nada fica registrado e o próximo
@@ -182,8 +187,10 @@ def avisar(
         # a trava vale até o COMMIT: outro processo espera e então vê o aviso já registrado
         db.execute(text("SELECT pg_advisory_xact_lock(hashtext('robo_avisos'))"))
         sql = REGISTRAR_BRADESCO if robo == "bradesco" else REGISTRAR
-        novo = db.execute(sql, {"tenant": tenant, "robo": robo, "motivo": motivo}).first()
-        enviado = novo is not None and enviar(montar(robo, motivo, codigo), cliente)
+        novo = db.execute(
+            sql, {"tenant": tenant, "robo": robo, "motivo": motivo, "chave": chave}
+        ).first()
+        enviado = novo is not None and enviar(montar(robo, motivo, codigo, chave), cliente)
         if enviado:
             db.commit()  # sem commit, o Session fecha com ROLLBACK e o aviso não suprime nada
     return enviado
@@ -196,17 +203,17 @@ def verificar(engine: Engine, cliente: httpx.Client | None = None) -> int:
     try:
         with Session(engine) as db:
             linhas = db.execute(RECENTES).all()
-        vistos: set[tuple[uuid.UUID, str, str]] = set()
+        vistos: set[tuple[uuid.UUID, str, str, str]] = set()
         enviados = 0
-        for tenant, robo, motivo, codigo in linhas:
-            if (tenant, robo, motivo) in vistos:
+        for tenant, robo, motivo, codigo, chave in linhas:
+            if (tenant, robo, motivo, chave) in vistos:
                 continue
             if motivo == "falha_final":
                 guia = CATALOGO.get(f"{robo}.{codigo}") or CATALOGO.get(codigo)
                 if guia is not None and guia.tipo != "tecnico":
                     continue  # dado ou bloqueio: aparece na tela, não acorda ninguém
-            vistos.add((tenant, robo, motivo))
-            enviados += avisar(engine, tenant, robo, motivo, codigo, cliente)
+            vistos.add((tenant, robo, motivo, chave))
+            enviados += avisar(engine, tenant, robo, motivo, codigo, cliente, chave=chave)
         return enviados
     except Exception as erro:  # noqa: BLE001 — o aviso nunca derruba o robô
         log.warning("aviso Telegram: verificação falhou (%s)", type(erro).__name__)
