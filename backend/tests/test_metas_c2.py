@@ -476,6 +476,16 @@ def test_meta_diaria_herdada_divide_pelos_dias_uteis_do_mes_exibido(
         "/metas/minhas", params={"competencia": "2026-09-01", "periodo": "dia"}
     ).json()
     assert set_herdada["linhas"][0]["seguradoras"][0]["alvo"] == 1000
+    # Mudar só o mensal em out/2026 (21 dias úteis) não copia o divisor de agosto.
+    dia[0] = date(2026, 10, 13)
+    revisada = editor.patch(
+        f"/metas/metas/{criada.json()['id']}",
+        json={"competencia": "2026-10-01", "mensal": 21000},
+    )
+    assert revisada.status_code == 200
+    out = lia.get("/metas/minhas", params={"competencia": "2026-10-01", "periodo": "dia"}).json()
+    assert out["linhas"][0]["seguradoras"][0]["alvo"] == 1000
+    dia[0] = date(2026, 9, 10)
     # Divisor gravado explicitamente para set/2026 volta a valer.
     assert (
         editor.patch(
