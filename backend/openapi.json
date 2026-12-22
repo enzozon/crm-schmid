@@ -9115,6 +9115,7 @@
           "renda-justos"
         ],
         "summary": "Consultar",
+        "description": "Posi\u00e7\u00e3o vigente e compet\u00eancias oficiais do titular. A comiss\u00e3o da assessoria s\u00f3 sai\npara o editor de Metas.",
         "operationId": "consultar_justos_renda_get",
         "parameters": [
           {
@@ -9141,15 +9142,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/PosicaoJustos"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "title": "Response Consultar Justos Renda Get"
+                  "$ref": "#/components/schemas/ConsultaJustos"
                 }
               }
             }
@@ -9193,6 +9186,9 @@
               }
             }
           },
+          "413": {
+            "description": "Request Entity Too Large"
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -9212,7 +9208,52 @@
           "renda-justos"
         ],
         "summary": "Publicar",
+        "description": "Torna oficiais s\u00f3 as compet\u00eancias abertas da posi\u00e7\u00e3o; as fechadas ficam como est\u00e3o.",
         "operationId": "publicar_justos_renda__ident__publicar_post",
+        "parameters": [
+          {
+            "name": "ident",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Ident"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosicaoJustos"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/justos/renda/{ident}/despublicar": {
+      "post": {
+        "tags": [
+          "renda-justos"
+        ],
+        "summary": "Despublicar",
+        "description": "Tira a posi\u00e7\u00e3o das compet\u00eancias abertas (auditado); as fechadas ficam como est\u00e3o.",
+        "operationId": "despublicar_justos_renda__ident__despublicar_post",
         "parameters": [
           {
             "name": "ident",
@@ -14967,6 +15008,41 @@
         ],
         "title": "CompetenciaItem"
       },
+      "CompetenciaOficial": {
+        "properties": {
+          "importacao_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Importacao Id"
+          },
+          "publicado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Publicado Em"
+          },
+          "corte": {
+            "type": "string",
+            "format": "date",
+            "title": "Corte"
+          },
+          "aberta": {
+            "type": "boolean",
+            "title": "Aberta"
+          },
+          "mes": {
+            "$ref": "#/components/schemas/MesJustos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "importacao_id",
+          "publicado_em",
+          "corte",
+          "aberta",
+          "mes"
+        ],
+        "title": "CompetenciaOficial"
+      },
       "CompetenciaPortal": {
         "properties": {
           "competencia": {
@@ -16046,6 +16122,38 @@
           "codigo"
         ],
         "title": "ConfirmarIn"
+      },
+      "ConsultaJustos": {
+        "properties": {
+          "comissao_visivel": {
+            "type": "boolean",
+            "title": "Comissao Visivel"
+          },
+          "vigente": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PosicaoJustos"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "oficial": {
+            "items": {
+              "$ref": "#/components/schemas/CompetenciaOficial"
+            },
+            "type": "array",
+            "title": "Oficial"
+          }
+        },
+        "type": "object",
+        "required": [
+          "comissao_visivel",
+          "vigente",
+          "oficial"
+        ],
+        "title": "ConsultaJustos"
       },
       "ConsultaParcelasPortalIn": {
         "properties": {
@@ -19205,14 +19313,14 @@
           },
           "premium_cents": {
             "type": "integer",
-            "maximum": 9007199254740991.0,
-            "minimum": -9007199254740991.0,
+            "maximum": 10000000000.0,
+            "minimum": 0.0,
             "title": "Premium Cents"
           },
           "adjustment_cents": {
             "type": "integer",
-            "maximum": 9007199254740991.0,
-            "minimum": -9007199254740991.0,
+            "maximum": 10000000000.0,
+            "minimum": -10000000000.0,
             "title": "Adjustment Cents"
           },
           "documents": {
@@ -25193,14 +25301,14 @@
           },
           "premium_cents": {
             "type": "integer",
-            "maximum": 9007199254740991.0,
-            "minimum": -9007199254740991.0,
+            "maximum": 10000000000.0,
+            "minimum": 0.0,
             "title": "Premium Cents"
           },
           "adjustment_cents": {
             "type": "integer",
-            "maximum": 9007199254740991.0,
-            "minimum": -9007199254740991.0,
+            "maximum": 10000000000.0,
+            "minimum": -10000000000.0,
             "title": "Adjustment Cents"
           },
           "documents": {
@@ -25211,8 +25319,8 @@
           },
           "movement_cents": {
             "type": "integer",
-            "maximum": 9007199254740991.0,
-            "minimum": -9007199254740991.0,
+            "maximum": 10000000000.0,
+            "minimum": -10000000000.0,
             "title": "Movement Cents"
           },
           "movement_rows": {
@@ -25225,8 +25333,8 @@
             "anyOf": [
               {
                 "type": "integer",
-                "maximum": 9007199254740991.0,
-                "minimum": -9007199254740991.0
+                "maximum": 10000000000.0,
+                "minimum": -10000000000.0
               },
               {
                 "type": "null"
@@ -25238,8 +25346,8 @@
             "anyOf": [
               {
                 "type": "integer",
-                "maximum": 9007199254740991.0,
-                "minimum": -9007199254740991.0
+                "maximum": 10000000000.0,
+                "minimum": -10000000000.0
               },
               {
                 "type": "null"
@@ -25682,6 +25790,11 @@
             "const": "premio_liquido_por_emissao",
             "title": "Concept"
           },
+          "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generated At"
+          },
           "start": {
             "type": "string",
             "format": "date",
@@ -25746,6 +25859,7 @@
           "insurer",
           "unit",
           "concept",
+          "generated_at",
           "start",
           "end",
           "manifest_sha256",
@@ -28108,9 +28222,29 @@
             "type": "boolean",
             "title": "Ativa"
           },
-          "publicada": {
-            "type": "boolean",
-            "title": "Publicada"
+          "competencias_publicadas": {
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "type": "array",
+            "title": "Competencias Publicadas"
+          },
+          "competencias_pendentes": {
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "type": "array",
+            "title": "Competencias Pendentes"
+          },
+          "competencias_fora": {
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "type": "array",
+            "title": "Competencias Fora"
           },
           "pacote": {
             "$ref": "#/components/schemas/PacoteJustos"
@@ -28122,7 +28256,9 @@
           "usuario_id",
           "importado_em",
           "ativa",
-          "publicada",
+          "competencias_publicadas",
+          "competencias_pendentes",
+          "competencias_fora",
           "pacote"
         ],
         "title": "PosicaoJustos"

@@ -13,6 +13,7 @@ def pacote() -> dict[str, Any]:
         "insurer": "justos",
         "unit": "BRL_cent",
         "concept": "premio_liquido_por_emissao",
+        "generated_at": "2026-02-01T12:00:00Z",
         "start": "2026-01-01",
         "end": "2026-01-31",
         "manifest_sha256": "a" * 64,
@@ -52,7 +53,7 @@ def test_separate_emission_movement_and_missing_commission() -> None:
     assert p.ready is False
 
 
-@pytest.mark.parametrize("value", [100.0, "100", True, 9007199254740992])
+@pytest.mark.parametrize("value", [100.0, "100", True, -1, 100_000_000_01])
 def test_only_exact_integer_cents(value: object) -> None:
     p = pacote()
     p["days"][0]["premium_cents"] = value
@@ -89,3 +90,28 @@ def test_homologation_cannot_hide_pending_documents() -> None:
         PacoteJustos.model_validate(p)
     p["blockers"]["documents"] = 0
     assert PacoteJustos.model_validate(p).ready is True
+
+
+@pytest.mark.parametrize(
+    ("campo", "valor"),
+    [
+        ("start", 1767225600),
+        ("end", "2026-01-31T00:00:00"),
+        ("generated_at", 1767225600),
+        ("generated_at", "1767225600"),
+        ("generated_at", "2026-02-01T12:00:00"),
+        ("generated_at", None),
+    ],
+)
+def test_datas_so_no_formato_do_contrato(campo: str, valor: object) -> None:
+    with pytest.raises(ValidationError):
+        PacoteJustos.model_validate(pacote() | {campo: valor})
+
+
+def test_ajuste_negativo_vale_dentro_do_teto() -> None:
+    p = pacote()
+    p["days"][0]["adjustment_cents"] = p["months"][0]["adjustment_cents"] = -500
+    assert PacoteJustos.model_validate(p).days[0].adjustment_cents == -500
+    p["days"][0]["adjustment_cents"] = p["months"][0]["adjustment_cents"] = -100_000_000_01
+    with pytest.raises(ValidationError):
+        PacoteJustos.model_validate(p)

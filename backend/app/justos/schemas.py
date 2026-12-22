@@ -1,12 +1,41 @@
 """Contrato agregado do bot Justos; moedas nunca passam por float."""
 
+import re
 from datetime import date, datetime
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    model_validator,
+)
 
-Centavos = Annotated[int, Field(strict=True, ge=-9007199254740991, le=9007199254740991)]
+TETO = 100_000_000_00  # R$ 100 milhões por dia ou mês: acima disso é erro de digitação
+
+
+def _so_data(valor: Any) -> Any:
+    """O Pydantic converteria número e data com hora; o contrato só aceita AAAA-MM-DD."""
+    if type(valor) is date or (
+        isinstance(valor, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", valor)
+    ):
+        return valor
+    raise ValueError("Use AAAA-MM-DD")
+
+
+def _so_texto(valor: Any) -> Any:
+    if isinstance(valor, datetime) or (isinstance(valor, str) and "T" in valor):
+        return valor
+    raise ValueError("Use data e hora ISO 8601 com fuso")
+
+
+Data = Annotated[date, BeforeValidator(_so_data)]
+Instante = Annotated[AwareDatetime, BeforeValidator(_so_texto)]
+Centavos = Annotated[int, Field(strict=True, ge=-TETO, le=TETO)]
+Premio = Annotated[int, Field(strict=True, ge=0, le=TETO)]
 Contagem = Annotated[int, Field(strict=True, ge=0, le=10000000)]
 Hash = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 
@@ -27,15 +56,15 @@ class BloqueiosJustos(Estrito):
 
 
 class DiaJustos(Estrito):
-    date: date
-    premium_cents: Centavos
+    date: Data
+    premium_cents: Premio
     adjustment_cents: Centavos
     documents: Contagem
 
 
 class MesJustos(Estrito):
-    month: date
-    premium_cents: Centavos
+    month: Data
+    premium_cents: Premio
     adjustment_cents: Centavos
     documents: Contagem
     movement_cents: Centavos
@@ -50,8 +79,9 @@ class PacoteJustos(Estrito):
     insurer: Literal["justos"]
     unit: Literal["BRL_cent"]
     concept: Literal["premio_liquido_por_emissao"]
-    start: date
-    end: date
+    generated_at: Instante
+    start: Data
+    end: Data
     manifest_sha256: Hash
     financial_snapshot_sha256: Hash
     state: Literal["conferencia", "homologado"]
@@ -107,8 +137,24 @@ class PosicaoJustos(BaseModel):
     usuario_id: UUID
     importado_em: datetime
     ativa: bool
-    publicada: bool
+    competencias_publicadas: list[date]
+    competencias_pendentes: list[date]  # abertas, ainda sem esta posição
+    competencias_fora: list[date]  # fechadas nas Metas: esta posição nunca as altera
     pacote: PacoteJustos
+
+
+class CompetenciaOficial(BaseModel):
+    importacao_id: UUID
+    publicado_em: datetime
+    corte: date
+    aberta: bool
+    mes: MesJustos
+
+
+class ConsultaJustos(BaseModel):
+    comissao_visivel: bool
+    vigente: PosicaoJustos | None
+    oficial: list[CompetenciaOficial]
 
 
 class ConferenciaJustos(BaseModel):
