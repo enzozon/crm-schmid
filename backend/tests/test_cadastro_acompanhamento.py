@@ -45,19 +45,19 @@ def test_matriz_agrupa_pares_filtra_e_isola(
             "dias_no_status": 0,
             "robo": None,
         }
-        assert {"seguradora": "axa", "status": "concluido", "total": 1} in dados[
+        assert {"seguradora": "bradesco", "status": "concluido", "total": 1} in dados[
             "totais_por_seguradora"
         ]
 
         for filtro in (
             {"q": "duplicada"},
-            {"status": "concluido", "seguradora": "axa"},
+            {"status": "concluido", "seguradora": "bradesco"},
             {"dias_parado": 30},
             {"comercial": str(equipe["comercial"].id)},
         ):
             itens = cliente.get(URL, params=filtro).json()["itens"]
             assert len(itens) == 1
-            assert set(itens[0]["pares"]) == {"axa", "excelsior", "pottencial"}
+            assert set(itens[0]["pares"]) == {"bradesco", "excelsior", "pottencial"}
             assert itens[0]["pares"]["pottencial"]["dias_no_status"] == 31
             assert itens[0]["comercial"]
 
@@ -85,7 +85,7 @@ def test_matriz_agrupa_pares_filtra_e_isola(
         assert [x["razao_social"] for x in outro["itens"]] == ["Outro tenant fictício"]
         assert outro["itens"][0]["sem_producao"] is True
         assert outro["totais_por_seguradora"] == [
-            {"seguradora": "axa", "status": "concluido", "total": 1}
+            {"seguradora": "bradesco", "status": "concluido", "total": 1}
         ]
 
 
@@ -102,7 +102,7 @@ def test_paginacao_conta_pedidos_e_preserva_totais(
             )
             INSERT INTO pedido_seguradoras (tenant_id, pedido_id, seguradora, cnpj)
             SELECT tenant_id, id, seg, cnpj FROM novos
-                CROSS JOIN (VALUES ('axa'), ('excelsior')) s(seg)
+                CROSS JOIN (VALUES ('bradesco'), ('excelsior')) s(seg)
             """),
             [
                 {
@@ -127,7 +127,7 @@ def test_paginacao_conta_pedidos_e_preserva_totais(
         primeira["totais_por_seguradora"]
         == vazia["totais_por_seguradora"]
         == [
-            {"seguradora": "axa", "status": "pendente", "total": 50},
+            {"seguradora": "bradesco", "status": "pendente", "total": 50},
             {"seguradora": "excelsior", "status": "pendente", "total": 51},
         ]
     )
@@ -296,7 +296,7 @@ def test_ja_cadastrados_no_acompanhamento_e_isolamento(
         conn.execute(
             text("""
                 INSERT INTO pedido_seguradoras (tenant_id, pedido_id, seguradora, cnpj, status)
-                VALUES (:t, :p2, 'axa', :cnpj, 'pendente')
+                VALUES (:t, :p2, 'bradesco', :cnpj, 'pendente')
             """),
             {"t": t, "p2": p2, "cnpj": cnpj_ficticio("555666770001")},
         )

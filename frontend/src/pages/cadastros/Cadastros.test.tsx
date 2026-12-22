@@ -1572,7 +1572,7 @@ describe('Cadastros — acompanhamento', () => {
     expect(within(tabela).getByText('11.444.777/0001-61')).toBeInTheDocument();
     expect(within(tabela).getByText('0/13', { selector: '.acomp-progresso-fracao' })).toBeInTheDocument();
     expect(within(tabela).getByText('31d')).toBeInTheDocument();
-    expect(within(tabela).getByText('0 prod.')).toHaveAttribute('title', 'Sem produção há 30 dias');
+    expect(within(tabela).getByText('0 prod.')).toHaveAttribute('title', 'Sem produção no Bradesco há 30 dias');
     const lista = screen.getByLabelText('Lista de corretoras e status por seguradora');
     for (const visao of [lista, tabela]) {
       expect(within(visao).getByTitle('Robô · Revisão manual · timeout')).toBeInTheDocument();
