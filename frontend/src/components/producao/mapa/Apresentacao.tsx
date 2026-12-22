@@ -79,6 +79,12 @@ function Tour({ dados, mapa, sair }: Props & { sair: () => void }) {
         escolher(proxima);
         break;
       case ' ':
+        if (
+          e.target instanceof Element &&
+          e.target.closest('button, a[href], input, select, textarea, [contenteditable], [role="button"]')
+        ) {
+          return;
+        }
         if (!e.repeat) alternar();
         break;
       default:
