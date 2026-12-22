@@ -1428,3 +1428,16 @@ def test_historico_da_previa_guarda_so_o_print_mascarado(
     guardado = (pasta_rodada("excelsior", rodada) / "1.png").read_bytes()
     originais = list(raiz_prints().glob("*/*.png"))
     assert originais and guardado not in [p.read_bytes() for p in originais]
+
+
+def test_erro_inesperado_conclui_preparo(
+    disparado: str, owner_engine: Engine, caplog: pytest.LogCaptureFixture
+) -> None:
+    def quebra(_: dict[str, Any]) -> list[dict[str, Any]]:
+        raise RuntimeError("mensagem fictícia reservada")
+
+    assert robo.processar_um(owner_engine, quebra) == "revisao_manual"
+    linha = execucao(owner_engine)
+    assert (linha["motivo"], linha["trava_dono"]) == ("tela", None)
+    assert "RuntimeError" in caplog.text
+    assert "mensagem fictícia reservada" not in caplog.text
