@@ -1,0 +1,21 @@
+{
+  "repositorio": "lucas-favero027/bot-youse-renda",
+  "revisao": "314c9547c48862b057d9294d15ceb9d2098ffab1",
+  "finalidade": "Coleta somente leitura dos relatorios do portal de parcerias da Youse",
+  "sha256": {
+    "README.md": "fffae4d21e72cfb6a95a214a37abdc97581e78577fe57386d9ee9aee982eda49",
+    "pyproject.toml": "61ee8c4e3859f1cecee9c404e0f6cb2463ac7e30fc45ddd861d39496107ad8b6",
+    "src/bot_youse_renda/__init__.py": "669884ae7d5fc49b5c70d23a711822887b146a109f9932f9cec9b83cc158f3b5",
+    "src/bot_youse_renda/__main__.py": "51e27460a27062651211b2235e5c77ffb5805e2dd6be9ed6ff66be77967d9e97",
+    "src/bot_youse_renda/conferencia.py": "4b402e0c9da4fbdd8188bcf3fd0f570d5a6965548c4439e10cd040b3cd8a4ea2",
+    "src/bot_youse_renda/config.py": "bbad6d7d2b4c85933ba8150e79ac6d284c5d3960f7b490674ad1e217b70abf1d",
+    "src/bot_youse_renda/contrato_crm.py": "ff8690c550cb0cf21159f4767a12a78b5aded55f39e7fb0c7de03789c7ff9d87",
+    "src/bot_youse_renda/csvs.py": "3f40da1bf7a63fabd707b38b8449de055594a3e2a5f00a8079522a08820cd073",
+    "src/bot_youse_renda/navegador.py": "5c0b1f5cc4dedafdc4079bc0cfee12f233104fe2dcc574e519710a0cd5144a8a",
+    "src/bot_youse_renda/pacote.py": "239a07922225af42a3ceb57af781c4ed49a1333e762d461bd70917f6e74bc2af",
+    "src/bot_youse_renda/py.typed": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "src/bot_youse_renda/relatorios.py": "e1a211e4e2c81c107a0f5ba134f6de1551783f56b01b449ce20f2a5f51e9f30a",
+    "src/bot_youse_renda/rodada.py": "a4726cf0ac26ff6bacf1650302222cbcadb0d8b567a5efa23a3167e26e632496",
+    "src/bot_youse_renda/sessao.py": "2b33650c419d918c1623ad96a3b254e926f8595e7f9f18f6160cf3ed8080b2bd"
+  }
+}
