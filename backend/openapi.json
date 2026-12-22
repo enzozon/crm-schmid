@@ -9348,7 +9348,7 @@
           "renda-justos"
         ],
         "summary": "Excluir Manual",
-        "description": "Apaga venda ou acumulado manual Justos de qualquer comercial, s\u00f3 em m\u00eas aberto (auditado).",
+        "description": "Apaga venda ou acumulado manual Justos de qualquer comercial, s\u00f3 em m\u00eas aberto (auditado).\n`data` e `valor_centavos` s\u00e3o os que o editor viu na lista: se mudaram, 409.",
         "operationId": "excluir_manual_justos_renda_manuais__tipo___ident__delete",
         "parameters": [
           {
@@ -9372,6 +9372,25 @@
               "type": "string",
               "format": "uuid",
               "title": "Ident"
+            }
+          },
+          {
+            "name": "data",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Data"
+            }
+          },
+          {
+            "name": "valor_centavos",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Valor Centavos"
             }
           }
         ],

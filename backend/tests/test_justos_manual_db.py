@@ -46,7 +46,8 @@ DEFINICOES = """SELECT pg_get_functiondef(oid) FROM pg_proc
 def virada(owner_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Dia 1 do mês corrente: ANTERIOR ainda está em fechamento, então há dois meses abertos."""
     originais = [d for (d,) in sql(owner_engine, DEFINICOES) if RELOGIO in d]
-    assert len(originais) == 3  # publicar, despublicar e excluir
+    # publicar, despublicar e excluir; menos que isso é sobra de um teste morto no meio
+    assert len(originais) == 3, "desça à 0081 e suba de novo para restaurar as funções"
     with owner_engine.begin() as conn:
         for d in originais:
             conn.execute(text(d.replace(RELOGIO, f"'{ABERTA}'::date")))
@@ -68,8 +69,9 @@ def acumular(engine: Engine, time: Time, titular: str, dia: Any) -> None:
     )
 
 
-def excluir(cliente: Any, tipo: str, ident: Any) -> Any:
-    return cliente.delete(f"{MANUAIS}/{tipo}/{ident}")
+def excluir(cliente: Any, tipo: str, ident: Any, dia: Any = ABERTA, valor: int = 1000) -> Any:
+    visto = {"data": str(dia), "valor_centavos": valor}
+    return cliente.delete(f"{MANUAIS}/{tipo}/{ident}", params=visto)
 
 
 def venda_id(engine: Engine, ident: str = "ficticia") -> UUID:
@@ -100,8 +102,9 @@ def test_lista_exclui_audita_e_libera_a_publicacao(time_a: Time, owner_engine: E
     pos = importar(editor, time_a, montar({ABERTA: 10000})).json()
     for x in lista:
         assert editor.post(f"/justos/renda/{pos['id']}/publicar").status_code == 409
-        assert excluir(editor, x["tipo"], x["id"]).status_code == 204
-        assert excluir(editor, x["tipo"], x["id"]).status_code == 404
+        visto = (x["tipo"], x["id"], x["data"], x["valor_centavos"])
+        assert excluir(editor, *visto).status_code == 204
+        assert excluir(editor, *visto).status_code == 404
     assert editor.get(MANUAIS).json() == []
     r = editor.post(f"/justos/renda/{pos['id']}/publicar")
     assert r.status_code == 200 and r.json()["competencias_puladas"] == []
@@ -118,6 +121,28 @@ def test_lista_exclui_audita_e_libera_a_publicacao(time_a: Time, owner_engine: E
     assert (antes["valor"], antes["id_venda"], antes["data"]) == (1000, "vênda-1", str(ABERTA))
     alvo, antes = por_tipo["acumulado"]
     assert alvo == time_a.ids["lia"] and antes["produtos"] == {"auto": 1500, "vida": 500}
+
+
+@pytest.mark.parametrize("tipo", ["venda", "acumulado"])
+@pytest.mark.parametrize("mudou", ["valor", "data"])
+def test_nao_exclui_se_mudou_depois_de_visto(
+    time_a: Time, owner_engine: Engine, tipo: str, mudou: str
+) -> None:
+    editor = time_a.cliente("editor")
+    if tipo == "venda":
+        vender(owner_engine, time_a, "davi", ABERTA)
+        tabela, valor = "metas_vendas", "valor=1001"
+    else:
+        acumular(owner_engine, time_a, "davi", ABERTA)
+        tabela, valor = "metas_acumulados", 'produtos=\'{"auto": 1500, "vida": 501}\''
+    [x] = editor.get(MANUAIS).json()
+    troca = valor if mudou == "valor" else "data=data+1"
+    sql(owner_engine, f"UPDATE {tabela} SET {troca}")
+    r = excluir(editor, tipo, x["id"], x["data"], x["valor_centavos"])
+    assert r.status_code == 409 and r.json()["detail"] == "O lançamento mudou; confira de novo"
+    assert len(sql(owner_engine, f"SELECT 1 FROM {tabela}")) == 1
+    [x] = editor.get(MANUAIS).json()
+    assert excluir(editor, tipo, x["id"], x["data"], x["valor_centavos"]).status_code == 204
 
 
 def test_nao_exclui_mes_fechado_nem_outra_seguradora(time_a: Time, owner_engine: Engine) -> None:
@@ -158,8 +183,8 @@ def test_permissao_e_isolamento_entre_tenants(
     assert excluir(outro, "venda", ident).status_code == 404
     # direto no banco: a função repete as regras e o crm_app não ganhou DELETE
     casos = [
-        (time_a, "davi", "SELECT justos_manual_excluir('venda',:i)", "CR403"),
-        (time_b, "editor", "SELECT justos_manual_excluir('venda',:i)", "CR404"),
+        (time_a, "davi", "SELECT justos_manual_excluir('venda',:i,CURRENT_DATE,1000)", "CR403"),
+        (time_b, "editor", "SELECT justos_manual_excluir('venda',:i,CURRENT_DATE,1000)", "CR404"),
         (time_a, "editor", "DELETE FROM metas_vendas WHERE id=:i", "42501"),
         (time_a, "editor", "DELETE FROM metas_acumulados WHERE id=:i", "42501"),
     ]
@@ -196,9 +221,16 @@ def test_publica_o_mes_livre_e_pula_o_que_tem_manual(
     assert depois["puladas"] == {str(manual): "lancamento_manual"}
     assert linha(editor, time_a, mes=FECHADA)["realizado"] == 0
     # excluído o manual, publicar de novo completa
-    assert excluir(editor, "venda", venda_id(owner_engine)).status_code == 204
+    assert excluir(editor, "venda", venda_id(owner_engine), manual).status_code == 204
     r = editor.post(f"/justos/renda/{pos['id']}/publicar").json()
     assert r["competencias_puladas"] == [] and r["competencias_pendentes"] == []
+    # a auditoria desta chamada só traz o mês gravado nela
+    ultima = sql(
+        owner_engine,
+        "SELECT antes,depois->'justos_publicada'->'competencias' FROM auditoria_metas"
+        " WHERE depois ? 'justos_publicada' ORDER BY id DESC LIMIT 1",
+    )
+    assert [tuple(x) for x in ultima] == [(None, [str(manual)])]
 
 
 def test_pula_mes_de_outro_titular_e_409_se_nada_serve(
@@ -218,7 +250,11 @@ def test_pula_mes_de_outro_titular_e_409_se_nada_serve(
     assert editor.post(f"/justos/renda/{pos['id']}/despublicar").status_code == 200
     vender(owner_engine, time_a, "lia", ANTERIOR)
     r = editor.post(f"/justos/renda/{pos['id']}/publicar")
-    assert r.status_code == 409 and "outro titular" in r.json()["detail"]
+    assert r.status_code == 409
+    assert r.json()["detail"] == (
+        f"Nenhum mês pode ser publicado: {str(ANTERIOR)[:7]} (tem lançamento manual), "
+        f"{str(ABERTA)[:7]} (publicado para outro titular; despublique antes)"
+    )
     assert [
         str(i) for (i,) in sql(owner_engine, "SELECT importacao_id FROM justos_renda_competencias")
     ] == [do_davi]
@@ -261,7 +297,9 @@ def test_publicar_espera_a_exclusao_e_passa(
     with ThreadPoolExecutor(1) as pool:
         with app_engine.begin() as conn:
             contexto(conn, time_a.tenant, token)
-            conn.execute(text("SELECT justos_manual_excluir('venda',:i)"), {"i": ident})
+            conn.execute(
+                text("SELECT justos_manual_excluir('venda',:i,:d,1000)"), {"i": ident, "d": ABERTA}
+            )
             futuro = pool.submit(editor.post, f"/justos/renda/{pos}/publicar")
             _espera(futuro)
         assert futuro.result(timeout=20).status_code == 200
@@ -281,7 +319,7 @@ def test_excluir_publicar_e_lancar_ao_mesmo_tempo(time_a: Time, owner_engine: En
         ident = venda_id(owner_engine, "manual-1")
         previa = previa_csv(lia).json()["id"]
         with ThreadPoolExecutor(3) as pool:
-            exclusao = pool.submit(excluir, editor, "venda", ident)
+            exclusao = pool.submit(excluir, editor, "venda", ident, HOJE)
             publicacao = pool.submit(outro.post, f"/justos/renda/{pos}/publicar")
             lancamento = pool.submit(lia.post, f"/metas/importacoes/{previa}/confirmar")
             assert exclusao.result(timeout=30).status_code == 204

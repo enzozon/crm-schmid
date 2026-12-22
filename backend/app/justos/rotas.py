@@ -257,8 +257,11 @@ def manuais(ctx: Ctx) -> list[LancamentoManualJustos]:
 
 
 @router.delete("/manuais/{tipo}/{ident}", status_code=204)
-def excluir_manual(tipo: TipoManual, ident: UUID, ctx: Ctx) -> None:
-    """Apaga venda ou acumulado manual Justos de qualquer comercial, só em mês aberto (auditado)."""
+def excluir_manual(
+    tipo: TipoManual, ident: UUID, data: date, valor_centavos: int, ctx: Ctx
+) -> None:
+    """Apaga venda ou acumulado manual Justos de qualquer comercial, só em mês aberto (auditado).
+    `data` e `valor_centavos` são os que o editor viu na lista: se mudaram, 409."""
     ctx.exige_editor()
     tabela = "metas_vendas" if tipo == "venda" else "metas_acumulados"
     filtro = "WHERE id=:i AND seguradora_codigo='justos'"
@@ -271,7 +274,13 @@ def excluir_manual(tipo: TipoManual, ident: UUID, ctx: Ctx) -> None:
         if alvo:
             mes = str(alvo.data.replace(day=1))
             travar(ctx, "competencia", {("justos", mes)}, alvo.usuario_id)
-        ctx.sql("SELECT justos_manual_excluir(:t,:i)", t=tipo, i=ident)
+        ctx.sql(
+            "SELECT justos_manual_excluir(:t,:i,:d,:v)",
+            t=tipo,
+            i=ident,
+            d=data,
+            v=valor_centavos,
+        )
 
 
 def eventos_publicados(
