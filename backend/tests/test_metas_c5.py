@@ -695,6 +695,32 @@ def test_completar_segmentos_completa_sincroniza_e_idempotente(
     }
 
 
+def test_completar_segmentos_retoma_leitura_que_falhou(
+    automatico: Time,
+    owner_engine: Engine,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    t = automatico
+    corretoras = [
+        ("Corretora Ficticia Alfa", Decimal("60.00"), Decimal("30.00"), Decimal("10.00"), 2)
+    ]
+    imp = _publicar_bi_sem_segmentos(owner_engine, t, HOJE, Decimal("100.00"), corretoras)
+    assert sinc(owner_engine, t, imp, str(HOJE)) == "pendente"
+    comando = ["producao-completar-segmentos", "--tenant", str(t.tenant)]
+    with monkeypatch.context() as m:
+        m.setattr("app.metas.coleta.sincronizar", lambda *_: "falha")
+        assert cli.main(comando) == 1
+    sql(
+        owner_engine,
+        "UPDATE metas_leituras_coleta SET motivo = 'falha'"
+        " WHERE importacao_producao_id = :i RETURNING 1",
+        i=imp,
+    )
+    assert cli.main(comando) == 0
+    assert leitura(owner_engine, imp) == ("aplicada", None)
+
+
 def test_completar_segmentos_dry_run_nao_grava_e_pula_divergente(
     automatico: Time, owner_engine: Engine, capsys: pytest.CaptureFixture[str]
 ) -> None:

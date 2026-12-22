@@ -366,7 +366,7 @@ def producao_completar_segmentos(tenant: UUID | None, dry_run: bool) -> int:
                         ON (i.tenant_id, i.id) = (l.tenant_id, l.importacao_producao_id)
                      WHERE (CAST(:tenant AS uuid) IS NULL OR l.tenant_id = CAST(:tenant AS uuid))
                        AND l.situacao = 'pendente'
-                       AND l.motivo = 'segmentos_incompletos'
+                       AND l.motivo IN ('segmentos_incompletos', 'falha')
                        AND i.situacao = 'ativo'
                      ORDER BY i.referencia, i.confirmado_em, l.importacao_producao_id
                 """),
@@ -398,7 +398,7 @@ def producao_completar_segmentos(tenant: UUID | None, dry_run: bool) -> int:
             sort_keys=True,
         )
     )
-    return 0
+    return 1 if resultados_sinc.get("falha") else 0
 
 
 def metas_vinculo_bradesco(tenant: UUID, email: str, automatico: bool | None) -> int:
