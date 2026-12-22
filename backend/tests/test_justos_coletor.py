@@ -25,7 +25,7 @@ def linha(
     premio: str,
     quando: str,
     parcela: tuple[int, int] | None = None,
-    comissao: str = "1.00",
+    comissao: str | None = "1.00",
 ) -> dict[str, Any]:
     return {
         "tipo": "annual" if parcela else "monthly",
@@ -44,7 +44,7 @@ def bruto(mes: str, linhas: list[dict[str, Any]], /, **resumo: Any) -> dict[str,
         "resumo": {
             "mes": mes,
             "premio": str(sum(Decimal(li["premio"]) for li in linhas)),
-            "comissao": str(sum(Decimal(li["comissao"]) for li in linhas)),
+            "comissao": str(sum(Decimal(li["comissao"] or 0) for li in linhas)),
             "provisorio": mes == "2026-06",
         }
         | resumo,
@@ -205,6 +205,37 @@ def test_divergencia_acima_de_1_centavo_por_linha(campo: str, motivo: str) -> No
     apurar([extrato(abril, bruto("2025-04", linhas, **{campo: "30.03"}))], abril)
     with pytest.raises(FalhaLista, match=f"^{motivo} 2025-04$"):
         apurar([extrato(abril, bruto("2025-04", linhas, **{campo: "30.04"}))], abril)
+
+
+def test_mes_provisorio_vem_sem_comissao_por_linha() -> None:
+    linhas = [linha("m", "50.00", "2026-06-05", comissao=None)]
+    e = extrato(date(2026, 6, 1), bruto("2026-06", linhas, comissao="7.50"))
+    anteriores = [extrato(m, bruto(f"{m:%Y-%m}", [])) for m in meses_ate(HOJE)[:-1]]
+    a = apurar([*anteriores, e], HOJE)
+    assert (a.meses[-1].commission_panel_cents, a.meses[-1].commission_provisional) == (750, True)
+    assert metas(a) == {"2026-06-05": 5000}
+
+
+@pytest.mark.parametrize(
+    ("mes", "comissoes"), [("2026-05", [None, None]), ("2026-06", [None, "1.00"])]
+)
+def test_comissao_vazia_em_mes_fechado_ou_em_parte_das_linhas_recusa(
+    mes: str, comissoes: list[str | None]
+) -> None:
+    linhas = [linha(f"m{i}", "50.00", f"{mes}-05", comissao=c) for i, c in enumerate(comissoes)]
+    with pytest.raises(FalhaLista, match=f"comissao_vazia {mes}"):
+        calcular({mes: linhas})
+
+
+def test_data_da_emissao_repetida_nas_parcelas_seguintes_nao_e_alerta() -> None:
+    a = calcular(
+        {
+            "2026-01": [linha("a", "10.00", "2026-01-10", (1, 10))],
+            "2026-02": [linha("a", "10.00", "2026-01-10", (2, 10))],
+            "2026-03": [linha("m", "10.00", "2026-02-10")],
+        }
+    )
+    assert a.dia_fora_do_extrato == 1
 
 
 def test_total_de_linhas_e_mes_faltando() -> None:

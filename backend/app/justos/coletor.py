@@ -84,7 +84,7 @@ class Linha:
     tipo: Literal["annual", "monthly"]
     apolice: str = field(repr=False)  # só na memória da coleta
     premio: Decimal
-    comissao: Decimal
+    comissao: Decimal | None  # vazia enquanto o mês é provisório
     dia: date  # moved_at no fuso de São Paulo
     movido_em: datetime
     parcela: tuple[int, int] | None  # (atual, total); None na mensal
@@ -106,7 +106,7 @@ class Apuracao:
     meses: list[MesJustos]
     anuais_sem_parcela_1: int  # regra 7
     mensais_sem_cobranca: int  # primeiro mês só com estorno: não há prêmio para as Metas
-    dia_fora_do_extrato: int  # moved_at em São Paulo cai em mês diferente do extrato
+    dia_fora_do_extrato: int  # mensal ou parcela 1 datada, em São Paulo, fora do mês do extrato
 
 
 def _numero(valor: Any, campo: str) -> Decimal:
@@ -143,7 +143,7 @@ def _linha(bruta: dict[str, Any]) -> Linha:
         tipo=tipo,
         apolice=apolice,
         premio=_numero(bruta["premio"], "premio"),
-        comissao=_numero(bruta["comissao"], "comissao"),
+        comissao=None if bruta["comissao"] is None else _numero(bruta["comissao"], "comissao"),
         dia=movido_em.astimezone(FUSO).date(),
         movido_em=movido_em,
         parcela=parcela,
@@ -191,7 +191,12 @@ def _conferir(e: Extrato) -> None:
     folga = _CENTAVO * len(e.linhas)
     if abs(sum((li.premio for li in e.linhas), Decimal(0)) - e.premio) > folga:
         raise FalhaLista(f"premio_diverge_do_resumo {e.mes:%Y-%m}")
-    if abs(sum((li.comissao for li in e.linhas), Decimal(0)) - e.comissao) > folga:
+    comissoes = [li.comissao for li in e.linhas if li.comissao is not None]
+    if e.provisorio and not comissoes:
+        return  # o portal só preenche a comissão por linha quando fecha o mês
+    if len(comissoes) != len(e.linhas):
+        raise FalhaLista(f"comissao_vazia {e.mes:%Y-%m}")
+    if abs(sum(comissoes, Decimal(0)) - e.comissao) > folga:
         raise FalhaLista(f"comissao_diverge_do_resumo {e.mes:%Y-%m}")
 
 
@@ -263,8 +268,12 @@ def apurar(extratos: list[Extrato], hoje: date) -> Apuracao:
         meses=meses,
         anuais_sem_parcela_1=sem_parcela_1,
         mensais_sem_cobranca=sem_cobranca,
+        # Da parcela 2 em diante o moved_at repete a data da emissão, então não serve de alerta.
         dia_fora_do_extrato=sum(
-            li.dia.replace(day=1) != e.mes for e in extratos for li in e.linhas
+            li.dia.replace(day=1) != e.mes
+            for e in extratos
+            for li in e.linhas
+            if li.parcela is None or li.parcela[0] == 1
         ),
     )
 
