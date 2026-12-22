@@ -97,6 +97,7 @@ ESPERA_PAGINA_MS = 60_000
 ESPERA_DOCUMENTO_MS = 90_000  # Receita + SUSEP do passo 2
 ESPERA_CONSULTA_DOC_MS = 60_000
 ESPERA_SUCURSAL_MS = 30_000
+LISTA_QUIETA_MS = 1_000
 ESPERA_SUSEP_MS = 60_000  # uma vez, e mais uma depois de recarregar a consulta
 ESPERA_CEP_MS = 30_000
 ESPERA_SOCIO_MS = 90_000
@@ -1244,14 +1245,18 @@ OPCOES_JS = (
 
 
 def _esperar_lista(page: Page, rede: Rede) -> None:
-    """A lista que chega depois redesenha o select e apaga a UF já mostrada (#440): só olha
-    o select sem pedido de lista no ar, e depois de o site ter pintado a resposta."""
-    fim = time.monotonic() + ESPERA_SUCURSAL_MS / 1000
-    while rede.listas:
+    """A lista que chega depois redesenha o select e apaga a UF já mostrada (#440): só clica e
+    só olha o select depois de LISTA_QUIETA_MS sem pedido de lista no ar (o site pede a lista
+    de novo ~30 ms depois da 1ª resposta), e depois de o site ter pintado a resposta."""
+    quieta_desde = time.monotonic()
+    fim = quieta_desde + ESPERA_SUCURSAL_MS / 1000
+    while time.monotonic() - quieta_desde < LISTA_QUIETA_MS / 1000:
         rede.conferir()
         if time.monotonic() >= fim:
             raise base.Parada("revisao_manual", "sucursal_nao_encontrada")
         page.wait_for_timeout(200)
+        if rede.listas:
+            quieta_desde = time.monotonic()
     page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
 
 
@@ -1260,6 +1265,7 @@ def _clicar_segmento(page: Page, rede: Rede, fixos: dict[str, Any]) -> None:
     alterna o segmento e clica de novo, até 3 vezes."""
     alvo = page.locator(f'{SEGMENTO}[value="{fixos["sucursal_segmento"]}"]')
     outro = page.locator(f'{SEGMENTO}:not([value="{fixos["sucursal_segmento"]}"])').first
+    _esperar_lista(page, rede)
     for tentativa in range(3):
         antes = page.evaluate(OPCOES_JS, "select#estado")
         alvo.click()
