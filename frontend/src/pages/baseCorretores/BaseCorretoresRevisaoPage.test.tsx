@@ -556,6 +556,60 @@ describe('BaseCorretoresRevisaoPage (/base-corretores/revisao)', () => {
     });
   });
 
+  it('mostra ações próprias para Nova no portal e Saiu do portal (spec 043)', async () => {
+    window.history.replaceState(null, '', '/base-corretores/revisao');
+    const fila = {
+      abas: { novo_no_portal: 1, saiu_do_portal: 1 },
+      itens: [
+        {
+          id: 301,
+          tipo: 'novo_no_portal',
+          corretor_id: null,
+          corretor_nome: null,
+          resumo: 'seguradora: Ezze; codigo: E9; documento: **.***.***/****-55',
+          candidato: null,
+          pre_aprovado: false,
+        },
+        {
+          id: 302,
+          tipo: 'saiu_do_portal',
+          corretor_id: '55555555-5555-4555-8555-555555555555',
+          corretor_nome: 'OMICRON FICTICIA',
+          resumo: 'seguradora: Suhai; codigo: S1; desde: 2026-12-01',
+          candidato: null,
+          pre_aprovado: false,
+        },
+      ],
+      total: 2,
+    };
+    const corpos: unknown[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({ id: 'u', nome: 'Ana', email: 'ana@exemplo.test', papel: 'gestor' });
+      }
+      if (url.includes('/revisao/301/decisao')) {
+        corpos.push(JSON.parse(String(init?.body)));
+        return jsonResponse({ id: 301, decisao: 'nova' });
+      }
+      if (url.includes('/base-corretores/revisao')) return jsonResponse(fila);
+      return jsonResponse([]);
+    });
+    render(<App />);
+    const nova = (await screen.findAllByText('Nova no portal')).at(-1)!.closest('tr')!;
+    const saiu = screen.getAllByText('Saiu do portal').at(-1)!.closest('tr')!;
+    for (const nome of ['Criar cadastro', 'Ligar a existente', 'Descartar']) {
+      expect(within(nova).getByRole('button', { name: nome })).toBeInTheDocument();
+    }
+    expect(within(nova).queryByRole('button', { name: 'Aprovar' })).toBeNull();
+    for (const nome of ['Marcar sem cadastro', 'Manter']) {
+      expect(within(saiu).getByRole('button', { name: nome })).toBeInTheDocument();
+    }
+    expect(within(saiu).queryByRole('button', { name: 'Nova' })).toBeNull();
+    fireEvent.click(within(nova).getByRole('button', { name: 'Criar cadastro' }));
+    await waitFor(() => expect(corpos).toEqual([{ acao: 'nova' }]));
+  });
+
   it('envia o candidato exibido explicitamente ao aprovar match_nome sem pré-aprovação', async () => {
     window.history.replaceState(null, '', '/base-corretores/revisao');
 
