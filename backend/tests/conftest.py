@@ -294,7 +294,7 @@ TABELAS_AUTH = (
     " cadastro_importacao_itens, cadastro_importacoes, pedido_documentos_legados, "
     "cadastro_lead_historico, cadastro_leads, funil_etapas_dia, "
     "orcamento_ia, extracoes_documento, auditoria_cadastro, eventos_portal, pedido_documentos,"
-    " pedido_socios, pedido_historico,"
+    " pedido_socios, pedido_divergencias_conferidas, pedido_historico,"
     " pedido_seguradoras, pedido_dados_bancarios, pedido_aceites, pedidos_cadastro,"
     " seguradora_config_versoes, seguradora_config, portal_inquilino, "
     "auditoria_revisao, procedencia_campos, solicitacoes_inativacao, fila_revisao,"

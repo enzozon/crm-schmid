@@ -38,6 +38,7 @@ NOVAS = (
     "eventos_portal",
     "auditoria_cadastro",
     "pedido_socios",  # 0053 (spec 026)
+    "pedido_divergencias_conferidas",  # 0073 (spec 044)
 )
 # D4: o que o crm_app lê sob RLS (o resto só por função ou só o crm_owner)
 LEITURA_TODOS = (
@@ -106,6 +107,11 @@ FUNCOES = (
     "cadastro_preparar_anexo(uuid, text, uuid, bigint)",
     "cadastro_anexar_documento(uuid, text, text, text, bigint, bytea, uuid)",
     "cadastro_pedido_gerar_link(uuid, bytea)",  # 0061 (spec 035)
+    "cadastro_criar_pedido_equipe(jsonb)",  # 0073 (spec 044)
+    "cadastro_registrar_leitura(uuid, text[])",
+    "cadastro_conferir_divergencia(uuid, text, bytea)",
+    "publico_completar_equipe(bytea)",
+    "publico_completar_apontar(bytea, text)",
 )
 PROTOCOLO = re.compile(r"^[0-9A-F]{10}$")
 # regra 14: códigos dos itens obrigatórios do aceite (spec 017a)
@@ -762,8 +768,10 @@ def test_crm_publico_executa_so_as_publico(owner_engine: Engine, cad: Cad) -> No
         publico = list(conn.execute(text(sql), {"r": "crm_publico"}).scalars())
         app = set(conn.execute(text(sql), {"r": "crm_app"}).scalars())
     esperadas = [
+        "publico_completar_apontar",  # 0073 (spec 044)
         "publico_completar_dados",  # 0053 (spec 026)
         "publico_completar_documentos",  # 0022 (spec 017g)
+        "publico_completar_equipe",  # 0073 (spec 044)
         "publico_completar_ler",  # 0021 (spec 017f)
         "publico_completar_pedido",
         "publico_completar_perguntas",  # 0063 (spec 039)
