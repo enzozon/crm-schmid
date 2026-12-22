@@ -439,6 +439,43 @@ def test_mes_oficial_de_outro_titular_nao_fica_em_conferencia(time_a: Time) -> N
         assert linha(leitor, time_a, "davi")["justos_conferencia"] is None
 
 
+def test_so_o_corte_mudou_nao_volta_a_conferencia(time_a: Time) -> None:
+    ontem = HOJE - timedelta(days=1)
+    mes = ontem.replace(day=1)
+    editor, lia = time_a.cliente("editor"), time_a.cliente("lia")
+    publicada(editor, time_a, montar({mes: 10000}, fim=ontem))
+    nova = importar(editor, time_a, montar({mes: 10000}, idade=30)).json()
+    assert nova["competencias_publicadas"] == []  # versão nova, não publicada
+    for leitor in (editor, lia):
+        vista = linha(leitor, time_a, mes=mes)
+        assert vista["realizado"] == 10000 and vista["justos_conferencia"] is None
+    dono = {"usuario_id": str(time_a.ids["lia"])}
+    r = editor.get("/justos/renda", params=dono).json()
+    assert r["vigente"]["pacote"]["end"] == str(HOJE)
+    assert r["oficial"][0]["corte"] == str(ontem)
+    # valor diferente continua em conferência
+    importar(editor, time_a, montar({mes: 12000}, idade=20))
+    vista = linha(lia, time_a, mes=mes)
+    assert vista["realizado"] == 10000
+    assert vista["justos_conferencia"]["valor_centavos"] == 12000
+
+
+def test_hash_financeiro_so_para_editor(time_a: Time) -> None:
+    editor = time_a.cliente("editor")
+    p = montar({ABERTA: 10000})
+    publicada(editor, time_a, p)
+    dono = {"usuario_id": str(time_a.ids["lia"])}
+    do_editor = editor.get("/justos/renda", params=dono).json()["vigente"]["pacote"]
+    assert do_editor["financial_snapshot_sha256"] == p["financial_snapshot_sha256"]
+    r = time_a.cliente("lia").get("/justos/renda")
+    assert r.json()["vigente"]["pacote"]["financial_snapshot_sha256"] is None
+    assert p["financial_snapshot_sha256"] not in r.text
+    # o arquivo v1 continua exigindo o campo
+    sem_hash = {k: v for k, v in p.items() if k != "financial_snapshot_sha256"}
+    assert importar(editor, time_a, sem_hash).status_code == 422
+    assert importar(editor, time_a, p | {"financial_snapshot_sha256": None}).status_code == 422
+
+
 def test_privilegios_e_funcoes(owner_engine: Engine) -> None:
     grants = sql(
         owner_engine,
@@ -474,6 +511,7 @@ def test_privilegios_e_funcoes(owner_engine: Engine) -> None:
         "justos_renda_despublicar",
         "justos_renda_eventos",
         "justos_manual_excluir",
+        "justos_coleta_configurar",
     }
     assert set(funcoes) == chamadas | {"justos_renda_sem_mistura"}
     for nome, f in funcoes.items():

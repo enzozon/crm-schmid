@@ -9115,7 +9115,7 @@
           "renda-justos"
         ],
         "summary": "Titulares",
-        "description": "Comerciais ativos e quem j\u00e1 saiu, mas ainda tem posi\u00e7\u00e3o a consultar ou despublicar.",
+        "description": "Comerciais ativos e quem j\u00e1 saiu, mas ainda tem posi\u00e7\u00e3o a consultar ou despublicar, ou \u00e9 o\ntitular da coleta autom\u00e1tica.",
         "operationId": "titulares_justos_renda_titulares_get",
         "responses": {
           "200": {
@@ -9190,6 +9190,7 @@
           "renda-justos"
         ],
         "summary": "Importar",
+        "description": "Importa o arquivo do bot. Com a coleta autom\u00e1tica ligada, 409.",
         "operationId": "importar_justos_renda_post",
         "requestBody": {
           "required": true,
@@ -9397,6 +9398,68 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/justos/coleta": {
+      "get": {
+        "tags": [
+          "renda-justos"
+        ],
+        "summary": "Ler",
+        "description": "Configura\u00e7\u00e3o, \u00faltima coleta e pend\u00eancias (s\u00f3 contagens). Sem configura\u00e7\u00e3o, desligada.",
+        "operationId": "ler_justos_coleta_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ColetaJustos"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "renda-justos"
+        ],
+        "summary": "Configurar",
+        "description": "Escolhe o titular e liga ou desliga a coleta (auditado). N\u00e3o publica nada.",
+        "operationId": "configurar_justos_coleta_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigurarColetaJustos"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ColetaJustos"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -14485,6 +14548,74 @@
         ],
         "title": "ColetaBradesco"
       },
+      "ColetaJustos": {
+        "properties": {
+          "titular_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Titular Id"
+          },
+          "ligada": {
+            "type": "boolean",
+            "title": "Ligada",
+            "default": false
+          },
+          "ultima_coleta_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ultima Coleta Em"
+          },
+          "ultima_tentativa_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ultima Tentativa Em"
+          },
+          "falha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Falha"
+          },
+          "pendencias": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PendenciasJustos"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ColetaJustos"
+      },
       "ComercialAcompanhamento": {
         "properties": {
           "id": {
@@ -16176,6 +16307,26 @@
         "type": "object",
         "title": "ConfiguracaoPatch",
         "description": "extra=forbid: editor_metas_ponto/codigo_comercial no corpo d\u00e3o 422."
+      },
+      "ConfigurarColetaJustos": {
+        "properties": {
+          "titular_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Titular Id"
+          },
+          "ligada": {
+            "type": "boolean",
+            "title": "Ligada"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "titular_id",
+          "ligada"
+        ],
+        "title": "ConfigurarColetaJustos"
       },
       "ConfirmarEnvio": {
         "properties": {
@@ -26055,6 +26206,118 @@
         ],
         "title": "PacoteJustos"
       },
+      "PacoteLido": {
+        "properties": {
+          "schema_version": {
+            "type": "integer",
+            "const": 1,
+            "title": "Schema Version"
+          },
+          "insurer": {
+            "type": "string",
+            "const": "justos",
+            "title": "Insurer"
+          },
+          "unit": {
+            "type": "string",
+            "const": "BRL_cent",
+            "title": "Unit"
+          },
+          "concept": {
+            "type": "string",
+            "const": "premio_liquido_por_emissao",
+            "title": "Concept"
+          },
+          "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generated At"
+          },
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "title": "End"
+          },
+          "manifest_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Manifest Sha256"
+          },
+          "financial_snapshot_sha256": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Financial Snapshot Sha256"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "conferencia",
+              "homologado"
+            ],
+            "title": "State"
+          },
+          "coverage": {
+            "type": "string",
+            "enum": [
+              "nao_homologada",
+              "homologada"
+            ],
+            "title": "Coverage"
+          },
+          "blockers": {
+            "$ref": "#/components/schemas/BloqueiosJustos"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/DiaJustos"
+            },
+            "type": "array",
+            "maxItems": 2000,
+            "title": "Days"
+          },
+          "months": {
+            "items": {
+              "$ref": "#/components/schemas/MesJustos"
+            },
+            "type": "array",
+            "maxItems": 60,
+            "minItems": 1,
+            "title": "Months"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "insurer",
+          "unit",
+          "concept",
+          "generated_at",
+          "start",
+          "end",
+          "manifest_sha256",
+          "financial_snapshot_sha256",
+          "state",
+          "coverage",
+          "blockers",
+          "days",
+          "months"
+        ],
+        "title": "PacoteLido",
+        "description": "O pacote na resposta da API. O hash financeiro deriva da comiss\u00e3o: s\u00f3 o editor recebe."
+      },
       "PaginaAuditoria": {
         "properties": {
           "itens": {
@@ -28310,6 +28573,40 @@
         ],
         "title": "PendenciaDocumento"
       },
+      "PendenciasJustos": {
+        "properties": {
+          "anuais_sem_parcela_1": {
+            "type": "integer",
+            "title": "Anuais Sem Parcela 1"
+          },
+          "mensais_sem_cobranca": {
+            "type": "integer",
+            "title": "Mensais Sem Cobranca"
+          },
+          "mensais_com_duas_cobrancas": {
+            "type": "integer",
+            "title": "Mensais Com Duas Cobrancas"
+          },
+          "dia_fora_do_extrato": {
+            "type": "integer",
+            "title": "Dia Fora Do Extrato"
+          },
+          "provisorios_antigos": {
+            "type": "integer",
+            "title": "Provisorios Antigos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "anuais_sem_parcela_1",
+          "mensais_sem_cobranca",
+          "mensais_com_duas_cobrancas",
+          "dia_fora_do_extrato",
+          "provisorios_antigos"
+        ],
+        "title": "PendenciasJustos",
+        "description": "S\u00f3 contagens: n\u00e3o bloqueiam a publica\u00e7\u00e3o (spec 046, regra 7)."
+      },
       "PessoaMetas": {
         "properties": {
           "id": {
@@ -28396,6 +28693,14 @@
             "format": "uuid",
             "title": "Usuario Id"
           },
+          "origem": {
+            "type": "string",
+            "enum": [
+              "arquivo",
+              "portal"
+            ],
+            "title": "Origem"
+          },
           "importado_em": {
             "type": "string",
             "format": "date-time",
@@ -28430,13 +28735,14 @@
             "title": "Competencias Fora"
           },
           "pacote": {
-            "$ref": "#/components/schemas/PacoteJustos"
+            "$ref": "#/components/schemas/PacoteLido"
           }
         },
         "type": "object",
         "required": [
           "id",
           "usuario_id",
+          "origem",
           "importado_em",
           "ativa",
           "competencias_publicadas",
@@ -28756,6 +29062,14 @@
             "format": "uuid",
             "title": "Usuario Id"
           },
+          "origem": {
+            "type": "string",
+            "enum": [
+              "arquivo",
+              "portal"
+            ],
+            "title": "Origem"
+          },
           "importado_em": {
             "type": "string",
             "format": "date-time",
@@ -28790,7 +29104,7 @@
             "title": "Competencias Fora"
           },
           "pacote": {
-            "$ref": "#/components/schemas/PacoteJustos"
+            "$ref": "#/components/schemas/PacoteLido"
           },
           "competencias_puladas": {
             "items": {
@@ -28804,6 +29118,7 @@
         "required": [
           "id",
           "usuario_id",
+          "origem",
           "importado_em",
           "ativa",
           "competencias_publicadas",

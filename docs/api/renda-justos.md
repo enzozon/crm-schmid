@@ -4,7 +4,7 @@ Implementação da [spec 045](../specs/045-renda-justos.md), [Issue #393](https:
 
 ## Fluxo operacional após aprovação e deploy da PR
 
-1. Aplicar as migrações 0082 e 0083 pelo fluxo normal de deploy, com `crm_owner`. O servidor HTTP continua `crm_app`, sem dono/superusuário. Esta implementação não executa migração na produção.
+1. Aplicar as migrações 0082, 0083 e 0084 pelo fluxo normal de deploy, com `crm_owner`. O servidor HTTP continua `crm_app`, sem dono/superusuário. Esta implementação não executa migração na produção.
 2. Concluir coleta/recuperação e snapshot financeiro completo no ambiente privado do bot. Executar a conciliação e o exportador:
 
 ```powershell
@@ -18,19 +18,37 @@ python -m justos.crm --run NOME-DA-EXECUCAO --output data/crm/justos.json
 6. Para futura publicação: obter documentação, homologar cobertura/valores e gerar pacote homologado por processo de revisão. O exportador atual conserva `state=conferencia`, não contém opção de forçar homologação e recusa ajustes documentais ainda não suportados por sua versão. A API só aceita publicar pacote `homologado`, cobertura `homologada`, bloqueios zerados. Meses abertos com venda/acumulado manual Justos, de qualquer comercial, ou publicados para outro titular são pulados; os demais são publicados. Para liberar um mês, excluir os lançamentos listados na tela e publicar de novo.
 7. Publicação no titular errado: **Despublicar das Metas** e importar o mesmo arquivo no titular certo. Só competências abertas são afetadas.
 
+## Coleta automática
+
+[Spec 046](../specs/046-justos-coleta-automatica.md), entrega 2: grava uma posição por coleta e **não publica**. A atualização automática dos meses publicados é a entrega 3; `publicar_automatico` nasce falso e nada o usa.
+
+- **Quando roda:** no fim do comando `leitura-portais` (spec 043), com a mesma trava do Chrome, só no tenant com `ligada`. Não depende de `CRM_LEITURA_PORTAIS`. `--dry-run` não coleta; para conferir sem gravar, `python -m app.justos.coletor --conferir`. Com `--seguradora`, só roda se `justos` estiver na lista; se a lista de corretoras da Justos estiver desligada em `CRM_LEITURA_PORTAIS`, roda só a renda.
+- **Limites:** uma coleta concluída por dia, até duas tentativas, e um login por dia dividido com a lista de corretoras da Justos. Captcha, código ou senha recusada param até o dia seguinte. Pular por esses limites depois de uma falha mantém o batimento em falha e o comando termina com 1; pular porque já coletou no dia é sucesso.
+- **O que grava:** pacote v1 montado no servidor, `origem=portal`, `homologado` (a conferência da regra 6 já passou) e com `blockers` zerados. Conteúdo igual à posição vigente do titular, sem contar `generated_at`, não cria versão. O corte faz parte do conteúdo: um dia novo gera versão nova, que precisa ser publicada para o corte oficial avançar. Mês com os mesmos valores por dia da posição publicada não aparece em conferência nas Metas. A posição do portal substitui a vigente de qualquer titular anterior; o que já estava publicado continua valendo até despublicar.
+- **Falha:** nenhuma posição é gravada, a anterior fica como está, a leitura das outras seguradoras continua e sai aviso no Telegram só com o motivo. O comando termina com 1. A aba do portal volta à tela em que estava, salvo captcha ou código, que uma pessoa resolve ali.
+- **Uma fonte por vez:** com a coleta ligada, `POST /justos/renda` responde 409.
+
+### GET /justos/coleta
+
+Editor. `{titular_id, ligada, ultima_coleta_em, ultima_tentativa_em, falha, pendencias}`. Sem configuração, `ligada` é falso e o resto é nulo. `falha` é o motivo da última tentativa, em português. `pendencias` são contagens da última coleta e não impedem publicar: `anuais_sem_parcela_1`, `mensais_sem_cobranca`, `mensais_com_duas_cobrancas`, `dia_fora_do_extrato` e `provisorios_antigos` (meses anteriores ao mês passado com comissão ainda provisória; também avisa no Telegram).
+
+### PUT /justos/coleta
+
+Editor. Recebe `{titular_id, ligada}` e devolve o mesmo corpo do GET. 422 se o titular não for comercial ativo do tenant; desligar com o mesmo titular vale mesmo inativo. Trocar o titular zera o resultado guardado, para o novo ser coletado na próxima leitura. Cada mudança fica em `auditoria_metas`.
+
 ## Contrato v1
 
 ### GET /justos/renda/titulares
 
-Editor. Comerciais ativos e titulares inativos que ainda têm posição importada, com `ativo`.
+Editor. Comerciais ativos e titulares inativos que ainda têm posição importada ou são o titular da coleta automática, com `ativo`.
 
 ### GET /justos/renda
 
-Titular (o próprio) ou editor, com `usuario_id` opcional. O editor também consulta titular inativo que tenha posição. Devolve `{comissao_visivel, vigente, oficial}`.
+Titular (o próprio) ou editor, com `usuario_id` opcional. O editor também consulta titular inativo que esteja em `titulares`. Devolve `{comissao_visivel, vigente, oficial}`.
 
 ### POST /justos/renda
 
-Editor. Importa `{usuario_id, pacote}`, até 2 MiB, e devolve a posição.
+Editor. Importa `{usuario_id, pacote}`, até 2 MiB, e devolve a posição, com `origem` (`arquivo` ou `portal`). Com a coleta automática ligada, 409.
 
 ### POST /justos/renda/{ident}/publicar
 
@@ -50,7 +68,7 @@ Editor. Exclui uma venda (`tipo=venda`) ou um corte acumulado (`tipo=acumulado`)
 
 ### Respostas
 
-`vigente` é a última posição importada, com `competencias_publicadas`, `competencias_pendentes` (abertas, ainda sem esta posição) e `competencias_fora` (fechadas nas Metas, que ela nunca altera). `oficial` lista cada competência publicada com a posição de origem. Para quem não edita Metas, `comissao_visivel` é falso e os campos `commission_*` vêm vazios.
+`vigente` é a última posição importada, com `competencias_publicadas`, `competencias_pendentes` (abertas, ainda sem esta posição) e `competencias_fora` (fechadas nas Metas, que ela nunca altera). `oficial` lista cada competência publicada com a posição de origem. Para quem não edita Metas, `comissao_visivel` é falso, e os campos `commission_*` e o `financial_snapshot_sha256` do pacote, que deriva da comissão, vêm vazios. No arquivo importado o hash continua obrigatório.
 
 Conflitos respondem 409 com o motivo: coleta mais antiga, cobertura reduzida, posição substituída, homologação pendente, todos os meses abertos com lançamento manual ou publicados para outro titular, todas as competências fechadas ou nada a despublicar. Em Metas, a prévia e a confirmação de CSV ou acumulado Justos respondem 409 quando o mês tem coleta publicada.
 
@@ -68,12 +86,13 @@ Competência fechada em Metas nunca muda: publicar e despublicar só alcançam a
 
 A coleta técnica foi validada, mas não há homologação econômica completa. Permanecem 23 documentos substituídos, seis endossos e 13 contratos presentes na Produção sem vínculo no inventário atual. Quatro ausências são históricas de apólices canceladas em 2025. A comissão de mês aberto permanece provisória. Identificadores e dados reais ficam no ambiente privado do bot; não entram nesta documentação.
 
-Agendamento, sessão/OTP do portal e configuração da máquina coletora permanecem no bot. Esta PR oferece importação do artefato, não promete um serviço agendado ou sessão autenticada permanente. Nenhum dado real foi carregado no banco nesta execução.
+Na importação por arquivo, agendamento, sessão/OTP do portal e configuração da máquina coletora permanecem no bot. Na coleta automática, valem a sessão e o login do Chrome dos robôs. Nenhum dado real foi carregado no banco nesta execução.
 
 ## Rollback
 
 Segue o [rollback do deploy](../../deploy/README.md#rollback).
 
+- **Entrega da coleta (0084→0083):** desligar a coleta na tela antes. O código anterior funciona com o banco na 0084, mas aceita arquivo mesmo com a coleta ligada. A descida apaga a configuração e a coluna `origem`; recusa se a coleta estiver ligada ou se houver posição do portal, salvo `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`.
 - **Só o código (caso normal):** voltar ao release anterior com o banco na 0083. O código da 0082 funciona, mas publica mês a mês sem dizer quais meses pulou, e a tela dele não exclui lançamento manual.
 - **Também o banco (0083→0082):** descer primeiro, com o release **novo** ainda instalado (só ele conhece a 0083), e trocar o código logo depois. Entre os dois passos, não publicar nem excluir pela tela: o código novo espera as funções da 0083. A descida tira a exclusão e devolve a publicação tudo ou nada, sem apagar dados.
 

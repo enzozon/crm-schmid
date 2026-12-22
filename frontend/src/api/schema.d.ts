@@ -2450,7 +2450,8 @@ export interface paths {
         };
         /**
          * Titulares
-         * @description Comerciais ativos e quem já saiu, mas ainda tem posição a consultar ou despublicar.
+         * @description Comerciais ativos e quem já saiu, mas ainda tem posição a consultar ou despublicar, ou é o
+         *     titular da coleta automática.
          */
         get: operations["titulares_justos_renda_titulares_get"];
         put?: never;
@@ -2475,7 +2476,10 @@ export interface paths {
          */
         get: operations["consultar_justos_renda_get"];
         put?: never;
-        /** Importar */
+        /**
+         * Importar
+         * @description Importa o arquivo do bot. Com a coleta automática ligada, 409.
+         */
         post: operations["importar_justos_renda_post"];
         delete?: never;
         options?: never;
@@ -2561,6 +2565,30 @@ export interface paths {
          *     `data` e `valor_centavos` são os que o editor viu na lista: se mudaram, 409.
          */
         delete: operations["excluir_manual_justos_renda_manuais__tipo___ident__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/justos/coleta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ler
+         * @description Configuração, última coleta e pendências (só contagens). Sem configuração, desligada.
+         */
+        get: operations["ler_justos_coleta_get"];
+        /**
+         * Configurar
+         * @description Escolhe o titular e liga ou desliga a coleta (auditado). Não publica nada.
+         */
+        put: operations["configurar_justos_coleta_put"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -4081,6 +4109,23 @@ export interface components {
                 [key: string]: components["schemas"]["ResumoFonteColeta"] | components["schemas"]["ResumoFonteColeta"][] | ("sem_dados" | "erro");
             } | null;
         };
+        /** ColetaJustos */
+        ColetaJustos: {
+            /** Titular Id */
+            titular_id?: string | null;
+            /**
+             * Ligada
+             * @default false
+             */
+            ligada: boolean;
+            /** Ultima Coleta Em */
+            ultima_coleta_em?: string | null;
+            /** Ultima Tentativa Em */
+            ultima_tentativa_em?: string | null;
+            /** Falha */
+            falha?: string | null;
+            pendencias?: components["schemas"]["PendenciasJustos"] | null;
+        };
         /** ComercialAcompanhamento */
         ComercialAcompanhamento: {
             /**
@@ -4594,6 +4639,16 @@ export interface components {
             datas: {
                 [key: string]: string;
             };
+        };
+        /** ConfigurarColetaJustos */
+        ConfigurarColetaJustos: {
+            /**
+             * Titular Id
+             * Format: uuid
+             */
+            titular_id: string;
+            /** Ligada */
+            ligada: boolean;
         };
         /** ConfirmarEnvio */
         ConfirmarEnvio: {
@@ -7640,6 +7695,66 @@ export interface components {
             /** Months */
             months: components["schemas"]["MesJustos"][];
         };
+        /**
+         * PacoteLido
+         * @description O pacote na resposta da API. O hash financeiro deriva da comissão: só o editor recebe.
+         */
+        PacoteLido: {
+            /**
+             * Schema Version
+             * @constant
+             */
+            schema_version: 1;
+            /**
+             * Insurer
+             * @constant
+             */
+            insurer: "justos";
+            /**
+             * Unit
+             * @constant
+             */
+            unit: "BRL_cent";
+            /**
+             * Concept
+             * @constant
+             */
+            concept: "premio_liquido_por_emissao";
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /** Manifest Sha256 */
+            manifest_sha256: string;
+            /** Financial Snapshot Sha256 */
+            financial_snapshot_sha256: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "conferencia" | "homologado";
+            /**
+             * Coverage
+             * @enum {string}
+             */
+            coverage: "nao_homologada" | "homologada";
+            blockers: components["schemas"]["BloqueiosJustos"];
+            /** Days */
+            days: components["schemas"]["DiaJustos"][];
+            /** Months */
+            months: components["schemas"]["MesJustos"][];
+        };
         /** PaginaAuditoria */
         PaginaAuditoria: {
             /** Itens */
@@ -8265,6 +8380,22 @@ export interface components {
             /** Docs Quarentena */
             docs_quarentena: number;
         };
+        /**
+         * PendenciasJustos
+         * @description Só contagens: não bloqueiam a publicação (spec 046, regra 7).
+         */
+        PendenciasJustos: {
+            /** Anuais Sem Parcela 1 */
+            anuais_sem_parcela_1: number;
+            /** Mensais Sem Cobranca */
+            mensais_sem_cobranca: number;
+            /** Mensais Com Duas Cobrancas */
+            mensais_com_duas_cobrancas: number;
+            /** Dia Fora Do Extrato */
+            dia_fora_do_extrato: number;
+            /** Provisorios Antigos */
+            provisorios_antigos: number;
+        };
         /** PessoaMetas */
         PessoaMetas: {
             /**
@@ -8304,6 +8435,11 @@ export interface components {
              */
             usuario_id: string;
             /**
+             * Origem
+             * @enum {string}
+             */
+            origem: "arquivo" | "portal";
+            /**
              * Importado Em
              * Format: date-time
              */
@@ -8316,7 +8452,7 @@ export interface components {
             competencias_pendentes: string[];
             /** Competencias Fora */
             competencias_fora: string[];
-            pacote: components["schemas"]["PacoteJustos"];
+            pacote: components["schemas"]["PacoteLido"];
         };
         /** Presenca */
         Presenca: {
@@ -8454,6 +8590,11 @@ export interface components {
              */
             usuario_id: string;
             /**
+             * Origem
+             * @enum {string}
+             */
+            origem: "arquivo" | "portal";
+            /**
              * Importado Em
              * Format: date-time
              */
@@ -8466,7 +8607,7 @@ export interface components {
             competencias_pendentes: string[];
             /** Competencias Fora */
             competencias_fora: string[];
-            pacote: components["schemas"]["PacoteJustos"];
+            pacote: components["schemas"]["PacoteLido"];
             /** Competencias Puladas */
             competencias_puladas: components["schemas"]["CompetenciaPulada"][];
         };
@@ -17637,6 +17778,59 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ler_justos_coleta_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ColetaJustos"];
+                };
+            };
+        };
+    };
+    configurar_justos_coleta_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfigurarColetaJustos"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ColetaJustos"];
+                };
             };
             /** @description Validation Error */
             422: {
