@@ -129,8 +129,9 @@ def usuario_atual(request: Request, db: DbDep) -> UsuarioAtual:
     usuário. As políticas de RLS (0003) resolvem identidade só por app.sessao (hash hex do token).
 
     Ordem de locks (ver migração 0002): advisory de gestores -> usuarios -> sessoes. O toque da
-    sessão (auth_sessao trava a linha em sessoes) confirma numa transação própria, então o resto
-    da requisição não segura sessão enquanto uma função de gestor pede o advisory ou o usuário.
+    sessão (auth_sessao trava a linha em sessoes, no máximo 1x por minuto) confirma numa
+    transação própria, então o resto da requisição não segura sessão enquanto uma função de
+    gestor pede o advisory ou o usuário.
     """
     token = token_do_cookie(request)
     if token is None:
