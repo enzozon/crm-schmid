@@ -353,7 +353,7 @@ def test_app_nao_executa_a_publicacao_interna(
 def test_migracao_desce_e_sobe(
     time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")  # a 0087 tem detalhe gravado
+    monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")  # a 0088 tem detalhe gravado
 
     def alembic(*args: str) -> None:
         raiz = Path(__file__).resolve().parents[1]

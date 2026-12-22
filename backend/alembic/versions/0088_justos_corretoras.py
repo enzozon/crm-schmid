@@ -1,7 +1,7 @@
 """Justos: produção por corretora e mês (spec 051, #455)
 
-Revision ID: 0087
-Revises: 0085
+Revision ID: 0088
+Revises: 0087
 Create Date: 2026-12-22
 
 - justos_corretoras_meses: um registro por mês com detalhe gravado, e por que a comissão por
@@ -24,8 +24,8 @@ from sqlalchemy import text
 
 from alembic import op
 
-revision = "0087"
-down_revision = "0085"  # a 0086 está na PR #459: trocar quando ela entrar
+revision = "0088"
+down_revision = "0087"
 branch_labels = None
 depends_on = None
 
@@ -34,7 +34,7 @@ PAPEL = "(SELECT app_current_papel())"
 
 
 def _configurar_anterior() -> str:
-    """justos_coleta_configurar como a 0085 a deixou, lida do arquivo dela."""
+    """justos_coleta_configurar como a 0087 a deixou, lida do arquivo dela."""
     caminho = Path(__file__).with_name("0085_justos_automatica.py")
     spec = importlib.util.spec_from_file_location("migracao_0085", caminho)
     assert spec and spec.loader
@@ -101,7 +101,7 @@ def downgrade() -> None:
     com_dados = op.get_bind().scalar(text("SELECT EXISTS (SELECT 1 FROM justos_corretoras_meses)"))
     if com_dados and os.environ.get("CRM_PERMITIR_DOWNGRADE_COM_DADOS") != "1":
         raise RuntimeError(
-            "Downgrade da 0087 recusado: há produção da Justos por corretora gravada "
+            "Downgrade da 0088 recusado: há produção da Justos por corretora gravada "
             "(CRM_PERMITIR_DOWNGRADE_COM_DADOS=1 para confirmar)"
         )
     op.execute(

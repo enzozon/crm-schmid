@@ -420,12 +420,12 @@ def test_migracao_desce_e_sobe(
     configurar(time_a)
     coletar(owner_engine, time_a, portal, {ABERTA: [emissao(A, "10.00")]})
     monkeypatch.delenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", raising=False)
-    alembic("downgrade", "0085", recusa="0087 recusado")
+    alembic("downgrade", "0087", recusa="0088 recusado")
     assert guardado(owner_engine, time_a, ABERTA) == {A: (1000, 1, None)}
     nova = configurar_sql()
     monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")
     try:
-        alembic("downgrade", "0085")
+        alembic("downgrade", "0087")
         assert configurar_sql() == nova.replace(", corretoras_falha = NULL", "") != nova
         assert sql(owner_engine, "SELECT to_regclass('justos_corretoras')")[0][0] is None
         assert len(posicoes(owner_engine, time_a.tenant)) == 1

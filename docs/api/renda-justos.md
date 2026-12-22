@@ -4,7 +4,7 @@ Implementação da [spec 045](../specs/045-renda-justos.md), [Issue #393](https:
 
 ## Fluxo operacional após aprovação e deploy da PR
 
-1. Aplicar as migrações 0082 a 0087 pelo fluxo normal de deploy, com `crm_owner`. O servidor HTTP continua `crm_app`, sem dono/superusuário. Esta implementação não executa migração na produção.
+1. Aplicar as migrações 0082 a 0088 pelo fluxo normal de deploy, com `crm_owner`. O servidor HTTP continua `crm_app`, sem dono/superusuário. Esta implementação não executa migração na produção.
 2. Concluir coleta/recuperação e snapshot financeiro completo no ambiente privado do bot. Executar a conciliação e o exportador:
 
 ```powershell
@@ -109,7 +109,7 @@ Na importação por arquivo, agendamento, sessão/OTP do portal e configuração
 
 Segue o [rollback do deploy](../../deploy/README.md#rollback).
 
-- **Por corretora (0087→0085):** o código anterior funciona com o banco na 0087. A descida apaga a divisão por corretora e recusa se houver alguma gravada, salvo `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`: a de mês fechado pode não ser refeita. O código novo não funciona com o banco abaixo da 0087.
+- **Por corretora (0088→0087):** o código anterior funciona com o banco na 0088. A descida apaga a divisão por corretora e recusa se houver alguma gravada, salvo `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`: a de mês fechado pode não ser refeita. O código novo não funciona com o banco abaixo da 0087.
 - **Atualização automática (0085→0084):** o código anterior funciona com o banco na 0085 e não publica sozinho. A descida devolve as funções anteriores e zera `publicar_automatico`; o que já foi publicado fica. Depois de subir de novo, o editor precisa publicar para reativar.
 - **Entrega da coleta (0084→0083):** desligar a coleta na tela antes de descer a 0085: a tela nova não funciona com o banco na 0084. O código anterior funciona com o banco na 0084, mas aceita arquivo mesmo com a coleta ligada. A descida apaga a configuração e a coluna `origem`; recusa se a coleta estiver ligada ou se houver posição do portal, salvo `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`.
 - **Só o código (caso normal):** voltar ao release anterior com o banco na 0083. O código da 0082 funciona, mas publica mês a mês sem dizer quais meses pulou, e a tela dele não exclui lançamento manual.

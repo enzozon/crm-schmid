@@ -31,7 +31,7 @@ Mostrar quanto cada corretora produziu na Justos por mês e por ano, ligada à n
 | | comissao_centavos | bigint | sim | nula quando `comissao_vazia` |
 | justos_coleta_config | corretoras_falha | text | sim | código do motivo da última coleta sem detalhe, com os meses; trocar o titular limpa |
 
-Guarda só o detalhe atual de cada mês, sem uma cópia por versão da coleta. Migração 0087, reversível; com detalhe gravado a descida recusa, salvo `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`, porque o de um mês fechado pode não ser refeito.
+Guarda só o detalhe atual de cada mês, sem uma cópia por versão da coleta. Migração 0088, reversível; com detalhe gravado a descida recusa, salvo `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`, porque o de um mês fechado pode não ser refeito.
 
 ## Contrato da API
 | Método | Rota | Permissão | Request | Response | Erros |
