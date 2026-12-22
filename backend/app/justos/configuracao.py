@@ -47,16 +47,18 @@ FALHAS = {
     "interrompida": "A última tentativa ainda está em andamento ou foi interrompida.",
     "corretora_sem_documento": "O portal não identificou a corretora de uma linha",
     "corretoras_divergem": "A soma das corretoras não bate com o total conferido",
+    "corretoras_fora_do_oficial": "A soma das corretoras não bate com o total oficial do mês "
+    "fechado",
     "falha_no_detalhe": "A divisão por corretora falhou por um motivo não previsto.",
     "falha_banco": "O banco de dados não respondeu.",
 }
 
 
 def texto_falha(codigo: str) -> str:
-    """O código traz, no máximo, o mês (AAAA-MM) ou o campo que mudou: nunca dado da apólice."""
+    """O código traz, no máximo, os meses (AAAA-MM) ou o campo que mudou: nunca dado da apólice."""
     motivo, _, detalhe = codigo.partition(" ")
     texto = FALHAS.get(motivo, "A coleta falhou por um motivo não previsto.")
-    return texto if texto.endswith(".") else f"{texto} em {detalhe}."
+    return texto if texto.endswith(".") else f"{texto} em {detalhe.replace(' ', ', ')}."
 
 
 def pulados(meses: dict[str, str] | None) -> list[CompetenciaPulada]:

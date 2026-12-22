@@ -78,7 +78,8 @@ def test_comissao_dentro_da_tolerancia_fica_vazia_com_premio() -> None:
     assert {p.comissao for p in d.corretoras.values()} == {None}
 
 
-def test_mes_provisorio_fica_sem_comissao() -> None:
-    linhas = [linha("a", "10.00", "2026-06-10", (1, 1), comissao=None)]
+@pytest.mark.parametrize("comissao", [None, "1.00"])  # o portal pode já ter preenchido as linhas
+def test_mes_provisorio_fica_sem_comissao(comissao: str | None) -> None:
+    linhas = [linha("a", "10.00", "2026-06-10", (1, 1), comissao=comissao)]
     d = dividir({"2026-06": linhas})[date(2026, 6, 1)]
     assert d.comissao_vazia == "provisoria" and d.corretoras == {CNPJ: Producao(1000, 1, None)}

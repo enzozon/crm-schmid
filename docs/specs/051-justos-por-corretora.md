@@ -10,9 +10,9 @@ Mostrar quanto cada corretora produziu na Justos por mês e por ano, ligada à n
 
 ## Regras de negócio
 1. **Mesma produção das Metas** (specs 045 e 046): prêmio cheio na emissão, uma vez por apólice. Quantidade = emissões que entraram nas Metas. O valor vai para a corretora da linha de emissão.
-2. **Comissão** = soma da comissão das linhas da corretora no extrato do mês, com todas as parcelas e estornos. Nunca por percentual. No mês provisório o portal deixa a comissão vazia por linha: fica nula por corretora, com o motivo.
+2. **Comissão** = soma da comissão das linhas da corretora no extrato do mês, com todas as parcelas e estornos. Nunca por percentual. Enquanto o portal marca o mês como provisório, ou se alguma linha vier sem comissão, ela fica nula por corretora, com o motivo.
 3. **Conferência em centavos inteiros:** em cada mês, prêmio e quantidade das corretoras somam exatamente o total conferido. Qualquer divergência, ou linha de 2026 em diante com documento nulo ou fora do formato: **nada por corretora é gravado, em mês nenhum**, o motivo é registrado sem nome nem valor e a coleta total segue como hoje. Se só a comissão não somar exato, dentro da tolerância que a spec 046 já aceita, prêmio e quantidade são gravados e a comissão do mês fica vazia, com o motivo.
-4. **Mês fechado não muda.** O detalhe por corretora de um mês fechado, uma vez gravado, é imutável. Se ainda não houver, é gravado uma única vez, se somar o total oficial do mês (ou o conferido, se nunca foi publicado). A comissão que faltava entra depois, uma vez, se a produção for a mesma e ela somar a oficial. Sobra de quando o mês estava aberto, que não some o oficial, é descartada.
+4. **Mês fechado não muda.** O detalhe por corretora de um mês fechado, uma vez gravado, é imutável. Se ainda não houver, é gravado uma única vez, se somar o total oficial do mês (ou o conferido, se nunca foi publicado). Sem total oficial, o que foi gravado com o mês ainda aberto não vale como fechado: a primeira coleta com o mês fechado o substitui. A comissão que faltava entra depois, uma vez, se a produção for a mesma e ela somar a oficial; se o portal a fechou e ela não bate, o motivo passa de `provisoria` para `diverge`. Comissão já gravada diferente da oficial é trocada pela que bate ou esvaziada com `diverge`. Mês que não soma o oficial fica sem detalhe (a sobra de quando estava aberto é descartada), os outros meses são gravados, `corretoras_falha` guarda o código e os meses, e sai um aviso só por conjunto de meses.
 5. **Ligação pelo CNPJ** exato, 14 dígitos, com `corretores.documento` do mesmo tenant, sem anonimizados. Nunca por nome. Sem par, vai para não vinculados.
 6. **Religação:** a ligação é calculada na leitura, pelo CNPJ gravado. Cadastro novo ou corrigido vale na consulta seguinte. A função do Bradesco (`producao_revincular_documento`) só atualiza as tabelas do prêmio aceito e depende de um clique; não serve aqui.
 7. **Corretora pessoa física:** o CPF não é gravado. O valor entra em uma linha única "pessoa física", nos não vinculados.
@@ -24,13 +24,14 @@ Mostrar quanto cada corretora produziu na Justos por mês e por ano, ligada à n
 | justos_corretoras_meses | tenant_id, competencia | uuid, date | não | chave; um registro por mês com detalhe |
 | | atualizado_em | timestamptz | não | coleta que gravou o mês |
 | | comissao_vazia | text | sim | `provisoria` ou `diverge` |
+| | fechado | boolean | não | se o mês já estava fechado quando foi gravado |
 | justos_corretoras | tenant_id, competencia | uuid, date | não | FK para o mês, apaga junto |
 | | documento | text | sim | CNPJ com 14 dígitos; nulo só na linha de pessoa física; único no mês |
 | | premio_centavos, quantidade | bigint, integer | não | |
 | | comissao_centavos | bigint | sim | nula quando `comissao_vazia` |
-| justos_coleta_config | corretoras_falha | text | sim | código do motivo da última coleta sem detalhe |
+| justos_coleta_config | corretoras_falha | text | sim | código do motivo da última coleta sem detalhe, com os meses; trocar o titular limpa |
 
-Guarda só o detalhe atual de cada mês, sem uma cópia por versão da coleta. Migração 0087, reversível; a descida apaga o detalhe, que a coleta seguinte refaz.
+Guarda só o detalhe atual de cada mês, sem uma cópia por versão da coleta. Migração 0087, reversível; com detalhe gravado a descida recusa, salvo `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`, porque o de um mês fechado pode não ser refeito.
 
 ## Contrato da API
 | Método | Rota | Permissão | Request | Response | Erros |
@@ -62,6 +63,7 @@ A mesma consulta da spec 046. Cada linha traz `partner.cpf_cnpj`, texto só com 
 - **Dado** um mês em que as corretoras somam o total **quando** a coleta termina **então** cada uma fica gravada.
 - **Dado** 1 centavo de diferença em um mês **então** nada por corretora é gravado, o motivo aparece e o total é gravado como hoje.
 - **Dado** um mês fechado já detalhado **quando** a coleta traz outro valor **então** ele não muda.
+- **Dado** um mês fechado que não soma o oficial **quando** a coleta termina **então** ele fica sem detalhe, o motivo aparece com o mês e o aviso sai uma vez.
 - **Dado** um CNPJ sem cadastro **então** aparece em não vinculadas; depois do cadastro, sai de lá e entra no ranking.
 - **Dado** um comercial **então** a resposta não tem comissão nem sinal de corretora alheia.
 - **Dado** dois tenants **então** um não vê o outro.

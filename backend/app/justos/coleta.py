@@ -23,7 +23,7 @@ from app.cadastros.leitura_portais import ROBO, pular, situacao_da_falha
 from app.cadastros.listas import FalhaLista, _reservar_login
 from app.justos.coletor import FUSO, METAS_DESDE, Apuracao, Extrato, apurar, ler_extratos
 from app.justos.configuracao import texto_falha
-from app.justos.corretoras import Detalhe, detalhar, gravar_detalhes
+from app.justos.corretoras import FORA_DO_OFICIAL, Detalhe, detalhar, gravar_detalhes
 from app.justos.rotas import CONFIGURACAO_MUDOU, gravar
 from app.justos.schemas import PacoteJustos, PendenciasJustos
 from app.metas.contexto import Contexto
@@ -162,7 +162,8 @@ def _gravar(
     contagens: PendenciasJustos, detalhes: list[Detalhe] | str,
 ) -> tuple[int, str | None]:  # fmt: skip
     """Grava e, com a automática ativa, publica: tudo ou nada. O detalhe por corretora é à parte:
-    se falhar, fica só o motivo. Devolve quantos meses pulou e a falha do detalhe."""
+    se falhar, ou se um mês fechado não somar o oficial, fica o motivo. Devolve
+    quantos meses pulou e a falha do detalhe."""
     with Session(engine) as db, db.begin():
         try:
             ident = gravar(
@@ -182,7 +183,9 @@ def _gravar(
         if not isinstance(detalhes, str):
             try:
                 with db.begin_nested():
-                    gravar_detalhes(db, tenant, detalhes, janela_venda(pacote.end).replace(day=1))
+                    falha_detalhe = gravar_detalhes(
+                        db, tenant, detalhes, janela_venda(pacote.end).replace(day=1)
+                    )
             except SQLAlchemyError:
                 falha_detalhe = "falha_banco"
             except Exception:  # noqa: BLE001 — o detalhe nunca derruba a coleta total
@@ -248,7 +251,15 @@ def rodar(engine: Engine, tenant: UUID) -> bool:
                 print(f"justos_renda: meses pulados na publicação {pulados}")
             if sem_detalhe:
                 print(f"justos_renda: por corretora falha {sem_detalhe}")
-                avisar(engine, tenant, ROBO, "justos_corretoras", texto_falha(sem_detalhe))
+                texto = texto_falha(sem_detalhe)
+                if sem_detalhe.startswith(FORA_DO_OFICIAL):
+                    # Mês fechado não volta a bater sozinho: um aviso só por conjunto de meses.
+                    avisar(
+                        engine, tenant, ROBO, "justos_corretoras", texto,
+                        chave=sem_detalhe, desde=datetime.min.replace(tzinfo=UTC),
+                    )  # fmt: skip
+                else:
+                    avisar(engine, tenant, ROBO, "justos_corretoras", texto)
             if n := contagens.provisorios_antigos:
                 avisar(engine, tenant, ROBO, "justos_provisorio", f"Meses: {n}")
             return True

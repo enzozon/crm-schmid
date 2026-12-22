@@ -72,7 +72,7 @@ def portal(monkeypatch: pytest.MonkeyPatch) -> Callable[[Any], None]:
 
         monkeypatch.setattr(listas, "ler_na_aba", ler)
 
-    def avisar(_e: Any, _t: Any, _r: str, motivo: str, codigo: str) -> bool:
+    def avisar(_e: Any, _t: Any, _r: str, motivo: str, codigo: str, **_: Any) -> bool:
         avisos.append((motivo, codigo))
         return True
 

@@ -17,6 +17,7 @@ from app.cadastros.listas import FalhaLista
 from app.justos.coletor import PESSOA_FISICA, Apuracao, Extrato, _centavos
 
 ZERO = Decimal(0)
+FORA_DO_OFICIAL = "corretoras_fora_do_oficial"
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,7 @@ class Detalhe:
     mes: date
     comissao_vazia: Literal["provisoria", "diverge"] | None
     corretoras: dict[str | None, Producao] = field(repr=False)
+    fechado: bool = False  # se o mês já estava fechado quando foi gravado
 
     @property
     def total(self) -> tuple[int, int]:
@@ -46,8 +48,10 @@ class Detalhe:
         return sum(p.comissao or 0 for p in self.corretoras.values())
 
     def sem_comissao(self, motivo: Literal["provisoria", "diverge"]) -> "Detalhe":
-        return Detalhe(
-            self.mes, motivo, {d: replace(p, comissao=None) for d, p in self.corretoras.items()}
+        return replace(
+            self,
+            comissao_vazia=motivo,
+            corretoras={d: replace(p, comissao=None) for d, p in self.corretoras.items()},
         )
 
 
@@ -68,7 +72,7 @@ def detalhar(extratos: list[Extrato], apuracao: Apuracao) -> list[Detalhe]:
             if dia.replace(day=1) == m.month:
                 emitido[_chave(documento, m.month)].append(centavos)
         linhas = [(_chave(li.corretora, m.month), li.comissao) for li in extrato.linhas]
-        provisoria = any(comissao is None for _, comissao in linhas)
+        provisoria = extrato.provisorio or any(comissao is None for _, comissao in linhas)
         detalhe = Detalhe(
             m.month,
             None,
@@ -91,12 +95,24 @@ def detalhar(extratos: list[Extrato], apuracao: Apuracao) -> list[Detalhe]:
     return detalhes
 
 
-def gravar_detalhes(db: Session, tenant: UUID, detalhes: list[Detalhe], abertura: date) -> None:
-    """Mês aberto recebe a última coleta. Mês fechado grava uma vez, se somar o total oficial."""
+def gravar_detalhes(
+    db: Session, tenant: UUID, detalhes: list[Detalhe], abertura: date
+) -> str | None:
+    """Mês aberto recebe a última coleta. Mês fechado grava uma vez, se somar o total oficial.
+    Devolve o motivo com os meses que ficaram sem detalhe por não somarem o oficial."""
     for detalhe in detalhes:
-        novo = _para_mes_fechado(db, tenant, detalhe) if detalhe.mes < abertura else detalhe
+        lido = replace(detalhe, fechado=detalhe.mes < abertura)
+        novo = _para_mes_fechado(db, tenant, lido) if lido.fechado else lido
         if novo:
             _trocar(db, tenant, novo)
+    gravados = set(
+        db.scalars(
+            text("SELECT competencia FROM justos_corretoras_meses WHERE tenant_id=:t"),
+            {"t": tenant},
+        )
+    )
+    faltam = [f"{d.mes:%Y-%m}" for d in detalhes if d.mes not in gravados]
+    return " ".join([FORA_DO_OFICIAL, *faltam]) if faltam else None
 
 
 def _para_mes_fechado(db: Session, tenant: UUID, novo: Detalhe) -> Detalhe | None:
@@ -118,10 +134,20 @@ def _para_mes_fechado(db: Session, tenant: UUID, novo: Detalhe) -> Detalhe | Non
     if oficial and novo.comissao is not None and novo.comissao != oficial.comissao:
         novo = novo.sem_comissao("diverge")
     atual = _ler(db, tenant, novo.mes)
-    if atual and (oficial is None or atual.total == (oficial.premio, oficial.quantidade)):
-        # Já fechado e certo: só falta a comissão que o portal ainda não tinha preenchido.
-        completa = atual.comissao is None and novo.comissao is not None
-        return novo if completa and _emissoes(atual) == _emissoes(novo) else None
+    # Sem oficial, só vale o que foi gravado já com o mês fechado.
+    if atual and (
+        atual.fechado if oficial is None else atual.total == (oficial.premio, oficial.quantidade)
+    ):
+        # A produção não muda mais: só a comissão que falta ou que não é a oficial.
+        if atual.comissao is not None and (oficial is None or atual.comissao == oficial.comissao):
+            return None
+        if novo.comissao is not None and _emissoes(atual) == _emissoes(novo):
+            return novo
+        if atual.comissao is None and (
+            atual.comissao_vazia == "diverge" or novo.comissao_vazia == "provisoria"
+        ):
+            return None
+        return atual.sem_comissao("diverge")
     if oficial is None or novo.total == (oficial.premio, oficial.quantidade):
         return novo
     if atual:  # sobra de quando o mês estava aberto: não soma o total que vale
@@ -140,7 +166,7 @@ def _ler(db: Session, tenant: UUID, mes: date) -> Detalhe | None:
     chave = {"t": tenant, "m": mes}
     cabeca = db.execute(
         text(
-            "SELECT comissao_vazia FROM justos_corretoras_meses"
+            "SELECT comissao_vazia,fechado FROM justos_corretoras_meses"
             " WHERE tenant_id=:t AND competencia=:m"
         ),
         chave,
@@ -158,6 +184,7 @@ def _ler(db: Session, tenant: UUID, mes: date) -> Detalhe | None:
         mes,
         cabeca.comissao_vazia,
         {r.documento: Producao(*r[1:]) for r in linhas},
+        cabeca.fechado,
     )
 
 
@@ -168,10 +195,10 @@ def _trocar(db: Session, tenant: UUID, detalhe: Detalhe) -> None:
     )
     db.execute(
         text(
-            "INSERT INTO justos_corretoras_meses(tenant_id,competencia,comissao_vazia)"
-            " VALUES(:t,:m,:v)"
+            "INSERT INTO justos_corretoras_meses(tenant_id,competencia,comissao_vazia,fechado)"
+            " VALUES(:t,:m,:v,:f)"
         ),
-        chave | {"v": detalhe.comissao_vazia},
+        chave | {"v": detalhe.comissao_vazia, "f": detalhe.fechado},
     )
     if detalhe.corretoras:
         db.execute(

@@ -18,6 +18,7 @@ if not os.environ.get("MIGRATION_DATABASE_URL"):
 
 from app.justos import coleta
 from app.justos.coletor import FUSO, apurar, extrato, meses_ate
+from app.robos import avisos
 from tests.conftest import criar_sessao
 from tests.test_carteira_db import contexto, gerar_cnpj, inserir_corretor
 from tests.test_justos_coleta_db import (
@@ -281,13 +282,105 @@ def test_mes_fechado_sem_oficial_grava_uma_vez(
         assert guardado(owner_engine, time_a, FECHADA) == {A: (1000, 1, esperado)}
 
 
-def test_mes_fechado_segue_o_total_oficial(time_a: Time, owner_engine: Engine, portal: Any) -> None:
-    editor = time_a.cliente("editor")
-    pacote = montar({FECHADA: 5000, ABERTA: 100})
-    pacote["months"][0]["commission_panel_cents"] = 250
-    ident = publicada(editor, time_a, pacote)
-    oficializar(owner_engine, time_a, ident, FECHADA)
+def test_mes_fechado_sem_oficial_troca_o_gravado_ainda_aberto(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
     configurar(time_a)
+    with monkeypatch.context() as antes:
+        antes.setattr(coleta, "janela_venda", lambda _: FECHADA)  # o mês ainda estava aberto
+        coletar(owner_engine, time_a, portal, {FECHADA: [emissao(A, "10.00", "1.00", FECHADA)]})
+    assert guardado(owner_engine, time_a, FECHADA) == {A: (1000, 1, 100)}
+    for premio in ("30.00", "99.00"):  # a primeira com o mês fechado vale; a segunda não muda
+        coletar(owner_engine, time_a, portal, {FECHADA: [emissao(B, premio, "3.00", FECHADA)]})
+        assert guardado(owner_engine, time_a, FECHADA) == {B: (3000, 1, 300)}
+
+
+def oficial_fechada(engine: Engine, time: Time, comissao: int = 250) -> None:
+    """FECHADA oficial com prêmio 50,00 e a comissão dada; coleta configurada."""
+    pacote = montar({FECHADA: 5000, ABERTA: 100})
+    pacote["months"][0]["commission_panel_cents"] = comissao
+    ident = publicada(time.cliente("editor"), time, pacote)
+    oficializar(engine, time, ident, FECHADA)
+    configurar(time)
+
+
+def motivo_comissao(time: Time) -> list[str]:
+    r = ler(time, "editor", mes=FECHADA).json()
+    return [c["motivo"] for c in r["comissao_vazia"]]
+
+
+def test_comissao_que_fecha_diferente_da_oficial_vira_diverge(
+    time_a: Time, owner_engine: Engine, portal: Any
+) -> None:
+    oficial_fechada(owner_engine, time_a)
+    for comissao, provisorios, motivos, gravada in (
+        (None, (FECHADA, ABERTA), ["provisoria"], None),
+        ("3.00", PROVISORIO, ["diverge"], None),
+        (None, (FECHADA, ABERTA), ["diverge"], None),
+        ("2.50", PROVISORIO, [], 250),
+    ):
+        linhas = {FECHADA: [emissao(A, "50.00", comissao, FECHADA)]}
+        coletar(owner_engine, time_a, portal, linhas, provisorios)
+        assert motivo_comissao(time_a) == motivos
+        assert guardado(owner_engine, time_a, FECHADA) == {A: (5000, 1, gravada)}
+
+
+@pytest.mark.parametrize(("nova", "gravada"), [("2.50", 250), ("3.00", None)])
+def test_comissao_gravada_diferente_da_oficial_sai(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch,
+    nova: str, gravada: int | None,
+) -> None:  # fmt: skip
+    oficial_fechada(owner_engine, time_a)
+    with monkeypatch.context() as antes:
+        antes.setattr(coleta, "janela_venda", lambda _: FECHADA)
+        coletar(owner_engine, time_a, portal, {FECHADA: [emissao(A, "50.00", "1.00", FECHADA)]})
+    assert guardado(owner_engine, time_a, FECHADA) == {A: (5000, 1, 100)}
+    coletar(owner_engine, time_a, portal, {FECHADA: [emissao(A, "50.00", nova, FECHADA)]})
+    assert guardado(owner_engine, time_a, FECHADA) == {A: (5000, 1, gravada)}
+    assert motivo_comissao(time_a) == ([] if gravada else ["diverge"])
+
+
+def test_mes_que_nao_soma_o_oficial_fica_registrado_e_avisa_uma_vez(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    oficial_fechada(owner_engine, time_a)
+    enviados: list[str] = []
+    monkeypatch.setattr(coleta, "avisar", avisos.avisar)
+    monkeypatch.setattr(avisos, "configuracao", lambda: ("ficticio", "ficticio"))
+
+    def enviar(texto: str, _: Any = None) -> bool:
+        enviados.append(texto)
+        return True
+
+    monkeypatch.setattr(avisos, "enviar", enviar)
+    texto = f"A soma das corretoras não bate com o total oficial do mês fechado em {FECHADA:%Y-%m}."
+    for _ in range(2):
+        coletar(owner_engine, time_a, portal, {FECHADA: [emissao(A, "60.00", "3.00", FECHADA)]})
+        assert guardado(owner_engine, time_a, FECHADA) == {}
+        estado = time_a.cliente("editor").get("/justos/coleta").json()
+        assert estado["corretoras_falha"] == texto and estado["falha"] is None
+        sql(owner_engine, "UPDATE robo_avisos SET enviado_em=enviado_em-interval '2 days'")
+    assert len(enviados) == 1 and texto in enviados[0]
+    # outro titular começa sem o motivo do anterior
+    assert configurar(time_a, "davi").json()["corretoras_falha"] is None
+
+
+def test_mais_de_um_mes_fora_do_oficial_cabe_no_motivo(time_a: Time, owner_engine: Engine) -> None:
+    configurar(time_a)
+    sql(
+        owner_engine,
+        "UPDATE justos_coleta_config SET corretoras_falha=:f",
+        f=" ".join(["corretoras_fora_do_oficial", *(f"2026-{m:02}" for m in range(1, 12))]),
+    )
+    estado = time_a.cliente("editor").get("/justos/coleta").json()
+    assert estado["corretoras_falha"].endswith(
+        "em 2026-01, 2026-02, 2026-03, 2026-04, 2026-05,"
+        " 2026-06, 2026-07, 2026-08, 2026-09, 2026-10, 2026-11."
+    )
+
+
+def test_mes_fechado_segue_o_total_oficial(time_a: Time, owner_engine: Engine, portal: Any) -> None:
+    oficial_fechada(owner_engine, time_a)
     # sobra de quando estava aberto, que não soma o oficial
     sql(
         owner_engine,
@@ -310,16 +403,28 @@ def test_mes_fechado_segue_o_total_oficial(time_a: Time, owner_engine: Engine, p
     assert fechado("60.00", "3.00") == {A: (5000, 1, 250)}
 
 
-def test_migracao_desce_e_sobe(time_a: Time, owner_engine: Engine, portal: Any) -> None:
-    def alembic(*args: str) -> None:
+def test_migracao_desce_e_sobe(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def alembic(*args: str, recusa: str = "") -> None:
         raiz = Path(__file__).resolve().parents[1]
         r = subprocess.run(["alembic", *args], cwd=raiz, capture_output=True, text=True)
-        assert r.returncode == 0, r.stderr
+        assert (r.returncode != 0) is bool(recusa) and recusa in r.stderr, r.stderr
+
+    def configurar_sql() -> str:
+        consulta = "SELECT prosrc FROM pg_proc WHERE proname='justos_coleta_configurar'"
+        return str(sql(owner_engine, consulta)[0][0])
 
     configurar(time_a)
     coletar(owner_engine, time_a, portal, {ABERTA: [emissao(A, "10.00")]})
+    monkeypatch.delenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", raising=False)
+    alembic("downgrade", "0085", recusa="0087 recusado")
+    assert guardado(owner_engine, time_a, ABERTA) == {A: (1000, 1, None)}
+    nova = configurar_sql()
+    monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")
     try:
         alembic("downgrade", "0085")
+        assert configurar_sql() == nova.replace(", corretoras_falha = NULL", "") != nova
         assert sql(owner_engine, "SELECT to_regclass('justos_corretoras')")[0][0] is None
         assert len(posicoes(owner_engine, time_a.tenant)) == 1
     finally:
