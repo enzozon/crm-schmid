@@ -53,3 +53,21 @@ Comercial e corretor não criam nem leem. Trechos lidos não vão para log. Os d
 
 ## Fora do escopo
 Envio do link por WhatsApp ou e-mail automático; leitura de foto por OCR; envio real às seguradoras.
+
+## Ajustes na implementação
+Onde a spec deixava margem, valeu o lado mais restritivo. Itens com **(dono)** podem ser afrouxados se o dono quiser.
+
+- **Trava em um lugar só.** `cadastro_trava_equipe` responde `sem_aceite`, `enviado_por_fora` ou `divergencia_bloqueia`. O `robo_snapshot` a usa para a ciência que todos os robôs e o disparo exigem, um gatilho recusa `pronto_para_envio`, e a vistoria da Youse pula o par. Pedido `importado` e `portal` seguem a regra de antes.
+- **Aceite parcial em duas vezes.** O snapshot olhava só o último aceite; para `equipe` ele procura o aceite que cobre a seguradora. O mesmo limite continua nos pedidos do portal (não mudou aqui).
+- **IA.** A extração escolhia qualquer origem diferente de `importado`. Para `equipe` exige aceite com `ia_anthropic`, na consulta e em um gatilho.
+- **Link.** `/publico/completar/ler` ganha `equipe` (nulo nas outras origens) com dados mascarados e as seguradoras que aguardam aceite. Textos mostram só a primeira letra de cada palavra; a UF sai inteira. O link não lista nem apaga documento anexado pela equipe, e não informa os pares enviados por fora. `erro_apontado` (até 1.000 caracteres) vai para o histórico de cada par aberto.
+- **Enviado por fora.** Data em `pedido_seguradoras.enviado_por_fora_em`, protocolo no campo que já existia. Só esses pares vão de `em_analise` direto para `concluido`. Enquanto estiver em análise, o par conta como pedido em aberto do CNPJ.
+- **Seguradora já cadastrada.** O servidor exige o código em `confirmar`; sem isso, 422.
+- **Divergência que bloqueia.** O documento guarda só os códigos `cnpj` e `situacao`, nunca o valor lido. Antes de liberar o par ou disparar o robô, a API lê os documentos que ninguém abriu. Documento ilegível ou sem texto não bloqueia: a conferência é manual. CNPJ e situação não podem ser marcados como conferidos **(dono)**.
+- **Conferida** vale para os valores vistos: se um deles mudar, a divergência reabre.
+- **Leitura do PDF.** `pypdf` (já era dependência) em processo separado, até 40 páginas, 300 mil caracteres, 512 MB e 15 s. Qualquer PDF cifrado é recusado, mesmo com senha vazia. No contrato social, valor que aparece com mais de uma versão não é proposto. Códigos 422 além de `sem_texto`: `documento_ilegivel` e `tipo_nao_lido`.
+- **Receita.** As divergências usam o que já está gravado na ficha; nenhuma consulta externa é feita.
+- **Comercial** não lê pedido `equipe` nem no banco (políticas RESTRICTIVE), inclusive o responsável pela ficha **(dono)**.
+- **Aviso de 30 dias** sai pelo Telegram dos robôs, sem dado do pedido no texto.
+- **Tipo de conta** não existe no modelo do pedido nesta branch, então não entra nas perguntas em aberto. INSS e outra corretora entram: a equipe pode salvar os sócios sem respondê-las.
+- **Fora desta entrega:** incluir seguradora em pedido da equipe já criado (não há rota).
