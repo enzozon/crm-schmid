@@ -2191,7 +2191,7 @@ dialog.crm-dialog:not([open]) {
   align-items: center;
   padding: 1px 6px;
   border-radius: var(--radius-pill);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.03em;
   border: 1px solid var(--info-border);
@@ -3579,7 +3579,7 @@ dialog.crm-dialog:not([open]) {
 
 .base-susep-badge {
   padding: 1px 7px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   background: var(--error-solid-bg);
   border-color: var(--error-solid-bg);
@@ -4627,7 +4627,7 @@ dialog.crm-dialog:not([open]) {
 /* Contador de alertas no menu (spec 018). */
 .nav-contador {
   margin-left: auto;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   padding: 1px 7px;
   border-radius: 999px;
