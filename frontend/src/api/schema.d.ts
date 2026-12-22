@@ -955,6 +955,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/producao/regioes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Regioes */
+        get: operations["regioes_producao_regioes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/producao/regioes.xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Regioes Xlsx */
+        get: operations["regioes_xlsx_producao_regioes_xlsx_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/alertas": {
         parameters: {
             query?: never;
@@ -3485,6 +3519,13 @@ export interface components {
             /** Susep Situacao */
             susep_situacao?: string | null;
         };
+        /** CoberturaCrescimento */
+        CoberturaCrescimento: {
+            /** Com Base */
+            com_base: number;
+            /** Total */
+            total: number;
+        };
         /** CodigosOut */
         CodigosOut: {
             /** Codigos Recuperacao */
@@ -4397,6 +4438,41 @@ export interface components {
         CorretorPortal: {
             /** Nome */
             nome: string;
+        };
+        /** CorretorRegiao */
+        CorretorRegiao: {
+            /** Id */
+            id: string | null;
+            /** Nome */
+            nome: string;
+            /** Municipio */
+            municipio: string | null;
+            /** Codigo Ibge */
+            codigo_ibge: number | null;
+            /** Microrregiao */
+            microrregiao: string | null;
+            /** Intermediaria */
+            intermediaria: string | null;
+            /** Lat */
+            lat: number | null;
+            /** Lng */
+            lng: number | null;
+            /** Responsavel Id */
+            responsavel_id: string | null;
+            /** Responsavel Nome */
+            responsavel_nome: string | null;
+            /** Cor */
+            cor: string | null;
+            /** Realizado */
+            realizado: number;
+            /** Objetivo */
+            objetivo: number | null;
+            /** Pct Real Obj */
+            pct_real_obj: number | null;
+            /** Cresc */
+            cresc: number | null;
+            /** Alerta */
+            alerta: ("queda" | "sem_producao") | null;
         };
         /** CorretorResumo */
         CorretorResumo: {
@@ -5333,6 +5409,13 @@ export interface components {
              */
             criado_em: string;
         };
+        /** FaixasRegioes */
+        FaixasRegioes: {
+            fora_es: components["schemas"]["ForaES"];
+            sem_localizacao: components["schemas"]["SemLocalizacao"];
+            /** Diferenca Nao Discriminada */
+            diferenca_nao_discriminada: number | null;
+        };
         /** Fechamento */
         Fechamento: {
             /**
@@ -5535,6 +5618,13 @@ export interface components {
              * @description MAPFRE: cada busca do Message-ID em Enviados (achado null = inconclusiva)
              */
             reconciliacao_busca?: components["schemas"]["BuscaEnviados"][] | null;
+        };
+        /** ForaES */
+        ForaES: {
+            /** Realizado */
+            realizado: number;
+            /** N Corretores */
+            n_corretores: number;
         };
         /** FunilDia */
         FunilDia: {
@@ -5959,6 +6049,19 @@ export interface components {
             pct_real_obj: string | null;
             /** Itens */
             itens: number | null;
+        };
+        /** KpisRegioes */
+        KpisRegioes: {
+            total: components["schemas"]["ValorComFonte"] | null;
+            /** Variacao Mes Anterior */
+            variacao_mes_anterior: number | null;
+            /** Corretores Ativos */
+            corretores_ativos: number;
+            /** Regiao Lider */
+            regiao_lider: string | null;
+            /** Cresc Total */
+            cresc_total: number | null;
+            cobertura_cresc: components["schemas"]["CoberturaCrescimento"] | null;
         };
         /**
          * Lead
@@ -6689,6 +6792,20 @@ export interface components {
             /** Segurado */
             segurado: string | null;
         };
+        /** ParcelaResponsavel */
+        ParcelaResponsavel: {
+            /**
+             * Responsavel Id
+             * Format: uuid
+             */
+            responsavel_id: string;
+            /** Nome */
+            nome: string;
+            /** Cor */
+            cor: string;
+            /** Realizado */
+            realizado: number;
+        };
         /** ParetoDados */
         ParetoDados: {
             /** N80 */
@@ -7330,6 +7447,60 @@ export interface components {
             premio: components["schemas"]["CompetenciaItem"][];
             atual: components["schemas"]["ReferenciaItem"] | null;
         };
+        /** RegiaoProducao */
+        RegiaoProducao: {
+            /** Codigo */
+            codigo: string;
+            /** Nome */
+            nome: string;
+            /** Realizado */
+            realizado: number;
+            /** Objetivo */
+            objetivo: number | null;
+            /** Pct Real Obj */
+            pct_real_obj: number | null;
+            /** Objetivo Cobertura */
+            objetivo_cobertura: number;
+            /** Cresc */
+            cresc: number | null;
+            cobertura_cresc: components["schemas"]["CoberturaCrescimento"];
+            /** N Corretores */
+            n_corretores: number;
+            /** Por Responsavel */
+            por_responsavel: components["schemas"]["ParcelaResponsavel"][];
+            /** Top */
+            top: components["schemas"]["CorretorRegiao"][];
+        };
+        /** RegioesProducao */
+        RegioesProducao: {
+            /** Referencia */
+            referencia: string | null;
+            /**
+             * Periodo
+             * @enum {string}
+             */
+            periodo: "mes" | "ano";
+            /** Produto */
+            produto: ("auto" | "residencial" | "demais_re") | null;
+            /**
+             * Divisao
+             * @enum {string}
+             */
+            divisao: "micro" | "intermediaria";
+            /**
+             * Escopo
+             * @enum {string}
+             */
+            escopo: "grupo" | "carteira";
+            kpis: components["schemas"]["KpisRegioes"];
+            /** Regioes */
+            regioes: components["schemas"]["RegiaoProducao"][];
+            /** Corretores */
+            corretores: components["schemas"]["CorretorRegiao"][];
+            /** Responsaveis */
+            responsaveis: components["schemas"]["ResponsavelRegiao"][];
+            faixas: components["schemas"]["FaixasRegioes"];
+        };
         /** RegistrarAviso */
         RegistrarAviso: {
             /**
@@ -7426,6 +7597,22 @@ export interface components {
             id: string;
             /** Nome */
             nome: string;
+        };
+        /** ResponsavelRegiao */
+        ResponsavelRegiao: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Nome */
+            nome: string;
+            /** Cor */
+            cor: string;
+            /** Realizado */
+            realizado: number;
+            /** N Corretores */
+            n_corretores: number;
         };
         /** ResultadoCalculo */
         ResultadoCalculo: {
@@ -7703,6 +7890,17 @@ export interface components {
             confianca: number;
             /** Explicacao Pt */
             explicacao_pt: string;
+        };
+        /** SemLocalizacao */
+        SemLocalizacao: {
+            /** Nao Vinculado */
+            nao_vinculado: number;
+            /** Sem Municipio */
+            sem_municipio: number;
+            /** N Corretores */
+            n_corretores: number;
+            /** Cidades Nao Reconhecidas */
+            cidades_nao_reconhecidas: string[];
         };
         /** Semana */
         Semana: {
@@ -11574,6 +11772,104 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    regioes_producao_regioes_get: {
+        parameters: {
+            query?: {
+                referencia?: string | null;
+                periodo?: "mes" | "ano";
+                produto?: ("auto" | "residencial" | "demais_re") | null;
+                responsavel_id?: string | null;
+                divisao?: "micro" | "intermediaria";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegioesProducao"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    regioes_xlsx_producao_regioes_xlsx_get: {
+        parameters: {
+            query?: {
+                referencia?: string | null;
+                periodo?: "mes" | "ano";
+                produto?: ("auto" | "residencial" | "demais_re") | null;
+                responsavel_id?: string | null;
+                divisao?: "micro" | "intermediaria";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": unknown;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

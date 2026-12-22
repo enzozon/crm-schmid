@@ -7,6 +7,7 @@ import {
   IconHistory,
   IconLink,
   IconTag,
+  IconTarget,
   IconTrendingUp,
   IconUpload,
   IconUsers,
@@ -28,6 +29,7 @@ export function ProducaoSubnav({ atualizadoAte }: ProducaoSubnavProps) {
     path === '/producao/corretoras' ||
     path === '/producao/corretoras/' ||
     path.startsWith('/producao/corretoras/');
+  const isRegioes = path === '/producao/regioes' || path === '/producao/regioes/';
   const isComparativo = path === '/producao/comparativo' || path === '/producao/comparativo/';
   const isImportar = path === '/producao/importar' || path === '/producao/importar/';
   const isHistorico = path === '/producao/historico' || path === '/producao/historico/';
@@ -55,6 +57,16 @@ export function ProducaoSubnav({ atualizadoAte }: ProducaoSubnavProps) {
           {IconUsers}
           <span>Corretoras</span>
         </Link>
+        {user && user.papel !== 'corretor' ? (
+          <Link
+            to="/producao/regioes"
+            className="producao-subnav-link"
+            aria-current={isRegioes ? 'page' : undefined}
+          >
+            {IconTarget}
+            <span>Regiões</span>
+          </Link>
+        ) : null}
         <Link
           to="/producao/comparativo"
           className="producao-subnav-link"
