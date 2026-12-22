@@ -47,7 +47,7 @@ function formatarConteudoResumo(item: ImportacaoItem): string {
 }
 
 export function ProducaoHistoricoPage() {
-  useDocumentTitle('Produção · Histórico');
+  useDocumentTitle('Produção · Bradesco · Histórico');
 
   const { user, clearSession } = useAuth();
   const { navigate } = useRouter();
@@ -117,7 +117,7 @@ export function ProducaoHistoricoPage() {
 
   if (!canImport) {
     return (
-      <AppShell sectionTitle="Produção">
+      <AppShell sectionTitle="Bradesco" sectionParent={{ to: '/producao', label: 'Produção' }}>
         <ProducaoSubnav />
         <ProducaoAcessoRestrito />
       </AppShell>
@@ -127,7 +127,7 @@ export function ProducaoHistoricoPage() {
   const totalPaginas = Math.max(1, Math.ceil(total / porPagina));
 
   return (
-    <AppShell sectionTitle="Produção">
+    <AppShell sectionTitle="Bradesco" sectionParent={{ to: '/producao', label: 'Produção' }}>
       <ProducaoSubnav />
 
       <div className="page-header">
@@ -138,7 +138,7 @@ export function ProducaoHistoricoPage() {
           </p>
         </div>
 
-        <Link to="/producao/importar" className="btn btn-primary btn-sm">
+        <Link to="/producao/bradesco/importar" className="btn btn-primary btn-sm">
           {IconUpload}
           <span>Importar arquivos</span>
         </Link>

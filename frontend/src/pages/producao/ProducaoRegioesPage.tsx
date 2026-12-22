@@ -203,7 +203,7 @@ function NomeCorretor({ corretor }: { corretor: Corretor }) {
       {corretor.id ? (
         <Link
           className="corretor-link"
-          to={`/producao/corretoras/${encodeURIComponent(corretor.id)}`}
+          to={`/producao/bradesco/corretoras/${encodeURIComponent(corretor.id)}`}
         >
           {corretor.nome}
         </Link>
@@ -456,7 +456,7 @@ function Faixas({ faixas, gestao }: { faixas: RegioesProducao['faixas']; gestao:
         {gestao && (
           <>
             <div className="kpi-sub">Sem município · {moeda(sem.sem_municipio)}</div>
-            <Link className="corretor-link" to="/producao/nao-vinculados">
+            <Link className="corretor-link" to="/producao/bradesco/nao-vinculados">
               Não vinculados · {moeda(sem.nao_vinculado)}
             </Link>
           </>
@@ -479,7 +479,7 @@ function Faixas({ faixas, gestao }: { faixas: RegioesProducao['faixas']; gestao:
 }
 
 export function ProducaoRegioesPage() {
-  useDocumentTitle('Produção · Regiões');
+  useDocumentTitle('Produção · Bradesco · Regiões');
   const { user, clearSession } = useAuth();
   const { navigate } = useRouter();
   const gestao = podeImportarProducao(user?.papel);
@@ -576,7 +576,7 @@ export function ProducaoRegioesPage() {
   }
 
   return (
-    <AppShell sectionTitle="Produção">
+    <AppShell sectionTitle="Bradesco" sectionParent={{ to: '/producao', label: 'Produção' }}>
       <ProducaoSubnav atualizadoAte={refs[0]} />
       <div className="page-header">
         <div>

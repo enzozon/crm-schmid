@@ -102,7 +102,9 @@ export function ProducaoFichaPage({ corretorId }: ProducaoFichaPageProps) {
       : null;
 
   useDocumentTitle(
-    ficha ? `${formatarNomeCorretora(ficha.nome, nomeBradesco)} · Produção` : 'Ficha da corretora',
+    ficha
+      ? `${formatarNomeCorretora(ficha.nome, nomeBradesco)} · Bradesco · Produção`
+      : 'Ficha da corretora · Bradesco',
   );
 
   const handleUnauthorized = useCallback(() => {
@@ -395,10 +397,10 @@ export function ProducaoFichaPage({ corretorId }: ProducaoFichaPageProps) {
     : 1;
 
   return (
-    <AppShell sectionTitle="Produção">
+    <AppShell sectionTitle="Bradesco" sectionParent={{ to: '/producao', label: 'Produção' }}>
       <ProducaoSubnav atualizadoAte={ficha?.referencia ?? referencias?.atual?.referencia ?? null} />
 
-      <Link to="/producao/corretoras" className="back-link">
+      <Link to="/producao/bradesco/corretoras" className="back-link">
         {IconArrowLeft}
         <span>Voltar para corretoras</span>
       </Link>
@@ -413,7 +415,7 @@ export function ProducaoFichaPage({ corretorId }: ProducaoFichaPageProps) {
           <p className="empty-desc">
             Esta corretora não existe na produção ou não pertence à sua carteira.
           </p>
-          <Link to="/producao/corretoras" className="btn btn-secondary">
+          <Link to="/producao/bradesco/corretoras" className="btn btn-secondary">
             Voltar para corretoras
           </Link>
         </section>
