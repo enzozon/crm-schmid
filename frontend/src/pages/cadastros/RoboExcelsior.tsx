@@ -102,10 +102,12 @@ function motivoFalha(catalogo: Catalogo, codigo: string | null, robo: Seguradora
   return proprio ?? guiaDe(catalogo, codigo, roboDoCatalogo(robo))?.o_que_aconteceu ?? `O robô parou (${codigo}).`;
 }
 
-const RECUSA: Record<RecusaRobo, string> = {
+const RECUSA: Record<RecusaRobo | 'enviado_por_fora' | 'divergencia_bloqueia', string> = {
   robo_indisponivel: 'Não há robô para esta seguradora.',
   status_invalido: 'O par precisa estar em "Pronto para envio".',
   sem_aceite: 'Bloqueado: o pedido não tem aceite com a Ciência da Excelsior.',
+  enviado_por_fora: 'Este par foi enviado por fora do CRM e não entra na fila do robô.',
+  divergencia_bloqueia: 'Bloqueado: há divergência de CNPJ ou situação na Receita que impede o preparo.',
   ja_na_fila: 'O robô já está com este par na fila.',
   robo_pausado: 'O disparo deste robô está pausado. Um gestor pode voltar a ligar na página do robô.',
   robo_parado: 'O serviço deste robô está desligado. Nada entrou na fila.',
@@ -140,12 +142,14 @@ export function RoboExcelsior({
   seguradora = 'excelsior',
   parId,
   status,
+  origem,
   onUnauthorized,
   onRecarregar,
 }: {
   seguradora?: SeguradoraRobo;
   parId: string;
   status: StatusPar;
+  origem?: 'portal' | 'importado' | 'equipe';
   onUnauthorized: () => void;
   onRecarregar?: () => void;
 }) {
@@ -201,10 +205,14 @@ export function RoboExcelsior({
         onUnauthorized();
         return;
       }
-      const codigo = error instanceof ApiError ? (error.detail as RecusaRobo | undefined) : undefined;
-      setErro(
-        codigo && codigo in RECUSA ? RECUSA[codigo].replace('Excelsior', nome) : 'Não foi possível disparar o robô.',
-      );
+      const codigo = error instanceof ApiError ? (error.detail as keyof typeof RECUSA | undefined) : undefined;
+      const textoBase =
+        codigo === 'sem_aceite' && origem === 'equipe'
+          ? 'Bloqueado: o pedido ainda não tem aceite da corretora para a Excelsior.'
+          : codigo && codigo in RECUSA
+            ? RECUSA[codigo]
+            : null;
+      setErro(textoBase ? textoBase.replace('Excelsior', nome) : 'Não foi possível disparar o robô.');
     } finally {
       setDisparando(false);
     }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { ApiError } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
-import { IconAlert, IconArrowLeft, IconShield } from '../../components/Icons';
+import { IconAlert, IconArrowLeft, IconCopy, IconLink, IconShield, IconWarning } from '../../components/Icons';
 import { SeguradoraLogoBox } from '../../components/baseCorretores/SeguradoraHeader';
 import '../../components/cadastros/cadastros.css';
 import {
@@ -10,7 +10,12 @@ import {
   BancariosDialog,
   MudarStatusDialog,
 } from '../../components/cadastros/dialogos';
+import { DivergenciasCard } from '../../components/cadastros/DivergenciasCard';
 import { EditarPedidoDialog } from '../../components/cadastros/EditarPedidoDialog';
+import {
+  LeituraDocumentoDialog,
+  TIPOS_PDF_LEGIVEIS,
+} from '../../components/cadastros/LeituraDocumentoDialog';
 import { PerguntasDialog } from '../../components/cadastros/PerguntasDialog';
 import { SociosDialog, TIPO_SOCIO } from '../../components/cadastros/SociosDialog';
 import {
@@ -23,6 +28,7 @@ import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { Link, useRouter } from '../../router';
 import { formatarCep, formatarCnpj, formatarData, formatarDataHora } from '../../utils/documentos';
 import { obterMarcaSeguradora } from '../../utils/seguradoras';
+import { useLinksPedido } from '../robos/useLinksPedido';
 import {
   AnexarDocumentoDialog,
   NOME_DOC,
@@ -58,6 +64,12 @@ const ORIGEM_HIST: Record<string, string> = {
   portal: 'portal',
   robo: 'robô',
   importacao: 'importação',
+};
+
+const ORIGEM_PEDIDO: Record<Pedido['origem'], string> = {
+  portal: 'Portal',
+  importado: 'Importação',
+  equipe: 'Equipe',
 };
 
 const SITUACAO_DOC: Record<Documento['situacao'], { label: string; cls: string }> = {
@@ -123,6 +135,8 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
     clearSession();
     navigate('/entrar', { replace: true });
   }, [clearSession, navigate]);
+
+  const linksPedido = useLinksPedido(handleUnauthorized);
 
   const recarregar = useCallback(() => {
     setEstado('carregando');
@@ -264,7 +278,7 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
             </div>
             <div className="detail-meta-item">
               <span className="detail-meta-label">Origem:</span>
-              <span>{pedido.origem === 'portal' ? 'Portal' : 'Importação'}</span>
+              <span>{ORIGEM_PEDIDO[pedido.origem]}</span>
             </div>
           </div>
         </div>
@@ -277,6 +291,7 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
             <ParCard
               key={par.id}
               par={par}
+              origem={pedido.origem}
               podeEditar={podeEditar}
               onUnauthorized={handleUnauthorized}
               onStatus={() => setDialogo({ tipo: 'status', parId: par.id })}
@@ -301,7 +316,23 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
                 ) : (
                   <p className="surface-card-desc">Sem aceite registrado.</p>
                 )}
+                {pedido.origem === 'equipe' ? (
+                  <BlocoLinkEquipe
+                    pedido={pedido}
+                    linkGerado={linksPedido.links[pedido.id]}
+                    erro={linksPedido.erros[pedido.id] ?? null}
+                    gerando={linksPedido.gerandoId === pedido.id}
+                    onGerar={() => void linksPedido.gerar(pedido.id)}
+                    onCopiar={() => void linksPedido.copiar(pedido.id)}
+                  />
+                ) : null}
               </section>
+              <DivergenciasCard
+                pedidoId={pedido.id}
+                reloadKey={reloadKey}
+                onRecarregar={recarregar}
+                onUnauthorized={handleUnauthorized}
+              />
               <section className="surface-card" aria-labelledby="sec-socios">
                 <h2 id="sec-socios" className="surface-card-title">Sócios</h2>
                 {pedido.socios && pedido.socios.length > 0 ? (
@@ -337,10 +368,11 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
               </section>
               <DocumentosPedido
                 key={pedido.id}
-                pedidoId={pedido.id}
+                pedido={pedido}
                 podeEditar={podeEditar}
                 documentos={pedido.documentos ?? []}
                 socios={pedido.socios ?? SEM_SOCIOS}
+                onAbrirSocios={() => setDialogo({ tipo: 'socios' })}
                 onRecarregar={recarregar}
                 onUnauthorized={handleUnauthorized}
               />
@@ -513,28 +545,114 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
   );
 }
 
+function BlocoLinkEquipe({
+  pedido,
+  linkGerado,
+  erro,
+  gerando,
+  onGerar,
+  onCopiar,
+}: {
+  pedido: Pedido;
+  linkGerado?: { link: string; expira_em: string; copiado: boolean };
+  erro: string | null;
+  gerando: boolean;
+  onGerar: () => void;
+  onCopiar: () => void;
+}) {
+  const temAguardandoAceite = pedido.pares.some((p) => p.trava === 'sem_aceite');
+  const temAberto = pedido.pares.some(
+    (p) => !['concluido', 'recusado', 'cancelado'].includes(p.status),
+  );
+  if (!temAberto) return null;
+
+  return (
+    <div className="cad-link-equipe">
+      <div className="cad-link-topo">
+        <div>
+          <p className="field-label">Link para aceite da corretora</p>
+          <p className="cad-sub">
+            {temAguardandoAceite
+              ? 'Há seguradoras aguardando o aceite da corretora pelo link.'
+              : 'Gere um link se precisar que a corretora responda perguntas ou assine novas seguradoras.'}
+          </p>
+        </div>
+        <button
+          type="button"
+          className="btn btn-primary btn-sm"
+          disabled={gerando}
+          aria-busy={gerando}
+          onClick={onGerar}
+        >
+          {IconLink}
+          <span>{gerando ? 'Gerando link…' : linkGerado ? 'Gerar novo link' : 'Gerar link para aceite'}</span>
+        </button>
+      </div>
+
+      {erro ? (
+        <div className="alert alert-error" role="alert">
+          {IconAlert}
+          <span>{erro}</span>
+        </div>
+      ) : null}
+
+      {linkGerado ? (
+        <div className="cad-link-gerado" role="status">
+          <p className="cad-sub">
+            Copie e envie para a corretora. Válido até {formatarDataHora(linkGerado.expira_em)}.
+          </p>
+          <div className="cad-link-linha">
+            <input
+              type="text"
+              readOnly
+              className="input mono"
+              aria-label="Link para aceite da corretora"
+              value={linkGerado.link}
+              onFocus={(e) => e.currentTarget.select()}
+            />
+            <button type="button" className="btn btn-secondary btn-sm" onClick={onCopiar}>
+              {IconCopy}
+              <span>{linkGerado.copiado ? 'Copiado' : 'Copiar link'}</span>
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function DocumentosPedido({
-  pedidoId,
+  pedido,
   podeEditar,
   documentos,
   socios,
+  onAbrirSocios,
   onRecarregar,
   onUnauthorized,
 }: {
-  pedidoId: string;
+  pedido: Pedido;
   podeEditar: boolean;
   documentos: Documento[];
   socios: SocioResumo[];
+  onAbrirSocios: () => void;
   onRecarregar: () => void;
   onUnauthorized: () => void;
 }) {
   const nomeSocio = new Map(socios.map((s) => [s.id, s.nome]));
   const [baixandoId, setBaixandoId] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
-  const [anexando, setAnexando] = useState(false);
+  const [anexarPreset, setAnexarPreset] = useState<{ tipo?: string; socioId?: string } | null>(
+    null,
+  );
+  const [lendoDoc, setLendoDoc] = useState<Documento | null>(null);
   const [anuncio, setAnuncio] = useState('');
   const anexarBtnRef = useRef<HTMLButtonElement | null>(null);
   const estavaAnexandoRef = useRef(false);
+  const anexando = anexarPreset !== null;
+  const temDocumentoSocios =
+    podeEditar &&
+    pedido.origem === 'importado' &&
+    documentos.some((d) => d.tipo === 'documento_socios');
 
   useLayoutEffect(() => {
     if (estavaAnexandoRef.current && !anexando && anexarBtnRef.current?.isConnected) {
@@ -585,7 +703,7 @@ function DocumentosPedido({
               className="btn btn-secondary btn-sm"
               onClick={() => {
                 setAnuncio('');
-                setAnexando(true);
+                setAnexarPreset({});
               }}
             >
               Anexar documento
@@ -597,45 +715,142 @@ function DocumentosPedido({
         {anuncio}
       </p>
       {erro ? <p className="alert alert-error" role="alert">{erro}</p> : null}
+      {temDocumentoSocios ? (
+        <div className="alert alert-warn cad-aviso-socios" role="note">
+          {IconWarning}
+          <div className="cad-aviso-socios-corpo">
+            <p>
+              Este pedido importado trouxe o arquivo único dos sócios (documento_socios). Suhai e
+              Bradesco exigem RG e CPF anexados individualmente e ligados a cada sócio.
+            </p>
+            {socios.length > 0 ? (
+              <ul className="cad-atalhos-socios" aria-label="Atalhos para anexar RG e CPF por sócio">
+                {socios.map((s) => {
+                  const temRg = documentos.some(
+                    (d) => d.tipo === 'socio_rg' && d.socio_id === s.id,
+                  );
+                  const temCpf = documentos.some(
+                    (d) => d.tipo === 'socio_cpf' && d.socio_id === s.id,
+                  );
+                  return (
+                    <li key={s.id} className="cad-atalho-socio">
+                      <span className="cad-atalho-nome">{s.nome}</span>
+                      <div className="cad-atalho-acoes">
+                        {temRg ? (
+                          <span className="badge badge-success">RG anexado</span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => {
+                              setAnuncio('');
+                              setAnexarPreset({ tipo: 'socio_rg', socioId: s.id });
+                            }}
+                          >
+                            Anexar RG — {s.nome}
+                          </button>
+                        )}
+                        {temCpf ? (
+                          <span className="badge badge-success">CPF anexado</span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => {
+                              setAnuncio('');
+                              setAnexarPreset({ tipo: 'socio_cpf', socioId: s.id });
+                            }}
+                          >
+                            Anexar CPF — {s.nome}
+                          </button>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <div>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={onAbrirSocios}
+                >
+                  Cadastrar sócios para anexar RG e CPF
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : null}
       {documentos.length > 0 ? (
         <ul className="cad-docs" aria-label="Documentos enviados">
-          {documentos.map((doc) => (
-            <li key={doc.id}>
-              <span>
-                {NOME_DOC[doc.tipo] ?? doc.tipo}
-                {doc.socio_id ? ` de ${nomeSocio.get(doc.socio_id) ?? 'sócio'}` : ''}
-                <span className="cad-sub">
-                  {' '}
-                  · {formatarTamanhoDocumento(doc.tamanho)} · {formatarData(doc.criado_em)}
+          {documentos.map((doc) => {
+            const podeLer =
+              podeEditar &&
+              doc.situacao === 'ok' &&
+              doc.mime === 'application/pdf' &&
+              TIPOS_PDF_LEGIVEIS.has(doc.tipo);
+            return (
+              <li key={doc.id}>
+                <span>
+                  {NOME_DOC[doc.tipo] ?? doc.tipo}
+                  {doc.socio_id ? ` de ${nomeSocio.get(doc.socio_id) ?? 'sócio'}` : ''}
+                  <span className="cad-sub">
+                    {' '}
+                    · {formatarTamanhoDocumento(doc.tamanho)} · {formatarData(doc.criado_em)}
+                  </span>
                 </span>
-              </span>
-              <span className={SITUACAO_DOC[doc.situacao].cls}>
-                {SITUACAO_DOC[doc.situacao].label}
-              </span>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                disabled={doc.situacao !== 'ok' || baixandoId !== null}
-                onClick={() => void baixar(doc)}
-              >
-                {baixandoId === doc.id ? 'Baixando…' : 'Baixar'}
-              </button>
-            </li>
-          ))}
+                <div className="cad-doc-acoes">
+                  <span className={SITUACAO_DOC[doc.situacao].cls}>
+                    {SITUACAO_DOC[doc.situacao].label}
+                  </span>
+                  {podeLer ? (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => setLendoDoc(doc)}
+                    >
+                      Ler documento
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={doc.situacao !== 'ok' || baixandoId !== null}
+                    onClick={() => void baixar(doc)}
+                  >
+                    {baixandoId === doc.id ? 'Baixando…' : 'Baixar'}
+                  </button>
+                </div>
+              </li>
+            );
+          })}
         </ul>
       ) : (
         <p className="surface-card-desc">Nenhum documento enviado.</p>
       )}
-      {anexando ? (
+      {anexarPreset ? (
         <AnexarDocumentoDialog
-          pedidoId={pedidoId}
+          pedidoId={pedido.id}
           socios={socios}
-          onClose={() => setAnexando(false)}
+          tipoInicial={anexarPreset.tipo}
+          socioInicialId={anexarPreset.socioId}
+          onClose={() => setAnexarPreset(null)}
           onConcluido={(rotuloTipo) => {
-            setAnexando(false);
+            setAnexarPreset(null);
             setAnuncio(`Documento ${rotuloTipo} anexado.`);
             onRecarregar();
           }}
+          onUnauthorized={onUnauthorized}
+        />
+      ) : null}
+      {lendoDoc ? (
+        <LeituraDocumentoDialog
+          pedido={pedido}
+          documento={lendoDoc}
+          onClose={() => setLendoDoc(null)}
+          onRecarregar={onRecarregar}
           onUnauthorized={onUnauthorized}
         />
       ) : null}
@@ -645,6 +860,7 @@ function DocumentosPedido({
 
 function ParCard({
   par,
+  origem,
   podeEditar,
   onUnauthorized,
   onStatus,
@@ -652,6 +868,7 @@ function ParCard({
   onRecarregar,
 }: {
   par: ParDetalhado;
+  origem: Pedido['origem'];
   podeEditar: boolean;
   onUnauthorized: () => void;
   onStatus: () => void;
@@ -660,6 +877,7 @@ function ParCard({
 }) {
   const marca = obterMarcaSeguradora(par.seguradora);
   const tituloId = `par-${par.id}`;
+  const enviadoPorFora = Boolean(par.enviado_por_fora_em || par.trava === 'enviado_por_fora');
   // Mais recente primeiro; no mesmo instante, o id maior (inserido depois) vem antes.
   const historico = [...par.historico].sort(
     (a, b) => Date.parse(b.criado_em) - Date.parse(a.criado_em) || b.id - a.id,
@@ -689,6 +907,30 @@ function ParCard({
         ) : null}
       </div>
 
+      {par.trava === 'sem_aceite' ? (
+        <div className="alert alert-warn" role="status">
+          {IconWarning}
+          <span>Aguardando aceite da corretora</span>
+        </div>
+      ) : par.trava === 'divergencia_bloqueia' ? (
+        <div className="alert alert-error" role="status">
+          {IconAlert}
+          <span>Divergência bloqueia o preparo (confira CNPJ e situação na Receita).</span>
+        </div>
+      ) : null}
+
+      {enviadoPorFora ? (
+        <div className="alert alert-warn" role="note">
+          {IconWarning}
+          <span>
+            Enviado por fora do CRM
+            {par.enviado_por_fora_em ? ` em ${formatarData(par.enviado_por_fora_em)}` : ''}
+            {par.protocolo_seguradora ? ` · protocolo ${par.protocolo_seguradora}` : ''} — não entra
+            na fila do robô.
+          </span>
+        </div>
+      ) : null}
+
       <dl className="detail-grid">
         <Campo rotulo="Corretor avisado em">
           {par.corretor_avisado_em ? formatarDataHora(par.corretor_avisado_em) : 'Ainda não'}
@@ -696,6 +938,9 @@ function ParCard({
         <Campo rotulo="Protocolo na seguradora">
           <span className="mono">{texto(par.protocolo_seguradora)}</span>
         </Campo>
+        {par.enviado_por_fora_em ? (
+          <Campo rotulo="Enviado por fora em">{formatarData(par.enviado_por_fora_em)}</Campo>
+        ) : null}
         {par.corretor_avisado_obs ? (
           <Campo rotulo="Observação do aviso">{par.corretor_avisado_obs}</Campo>
         ) : null}
@@ -708,11 +953,12 @@ function ParCard({
         </p>
       ) : null}
 
-      {podeEditar && ROBOS.has(par.seguradora) ? (
+      {podeEditar && ROBOS.has(par.seguradora) && !enviadoPorFora ? (
         <RoboExcelsior
           seguradora={par.seguradora as SeguradoraRobo}
           parId={par.id}
           status={par.status}
+          origem={origem}
           onUnauthorized={onUnauthorized}
           onRecarregar={onRecarregar}
         />

@@ -95,4 +95,14 @@ describe('api/client', () => {
     );
     await expect(apiFetch('/teste', { method: 'PUT' })).rejects.toMatchObject({ campo: 'socios.1.cpf' });
   });
+
+  it('lê codigo no topo do JSON quando não há detail (ex.: 409 de transição/trava)', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      jsonResponse({ codigo: 'sem_aceite' }, 409),
+    );
+    await expect(apiFetch('/teste', { method: 'POST' })).rejects.toMatchObject({
+      status: 409,
+      detail: 'sem_aceite',
+    });
+  });
 });
