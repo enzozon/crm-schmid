@@ -215,8 +215,10 @@ def fila(
 @router.post("/revisao/{fila_id}/decisao", responses={404: {}, 409: {}, 422: {}})
 def decidir(fila_id: int, corpo: s.DecisaoEntrada, gestor: GestorDep, db: DbDep) -> s.DecisaoSaida:
     with erros_fila():
+        q.travar_decisao(db, fila_id, corpo)
         decisao = q.decidir(db, gestor.tenant_id, gestor.id, fila_id, corpo)
-    return s.DecisaoSaida(id=fila_id, decisao=decisao)
+    pedidos = q.concluir_pedidos(db)
+    return s.DecisaoSaida(id=fila_id, decisao=decisao, **pedidos.model_dump())
 
 
 @router.post("/revisao/{fila_id}/desfazer", responses={404: {}, 409: {}})
@@ -229,6 +231,7 @@ def desfazer(fila_id: int, _gestor: GestorDep, db: DbDep) -> None:
 
 @router.post("/revisao/pre-aprovados/aprovar")
 def aprovar_pre_aprovados(gestor: GestorDep, db: DbDep) -> s.LoteSaida:
+    # não conclui pedidos: o casamento é por nome e concluído não tem volta (spec 033, regra 5)
     aplicados, erros = q.aprovar_pre_aprovados(db, gestor.tenant_id, gestor.id)
     return s.LoteSaida(aplicados=aplicados, erros=[s.ErroLote(id=i, codigo=c) for i, c in erros])
 
@@ -350,7 +353,6 @@ def editar_contato(
 
 @router.put(
     "/{corretor_id}/vinculos/{seguradora}",
-    status_code=204,
     responses={404: {}, 409: {}, 422: {}},
 )
 def gravar_vinculo(
@@ -359,13 +361,14 @@ def gravar_vinculo(
     corpo: s.VinculoEditar,
     _usuario: InternoDep,
     db: DbDep,
-) -> None:
+) -> s.PedidosConcluidos:
     """vinculo_gravar_manual (0008a) aplica a Q22: comercial só nos seus. Inexistente, alheio e
     sem permissão dão o mesmo 404 (não revela existência)."""
     if not db.execute(
         text("SELECT 1 FROM seguradoras WHERE codigo = :seguradora"), {"seguradora": seguradora}
     ).scalar():
         raise HTTPException(404, detail="seguradora_inexistente")
+    q.travar_corretor(db, corretor_id)
     try:
         db.execute(
             text("SELECT public.vinculo_gravar_manual(:corretor, :seguradora, :status)"),
@@ -384,3 +387,4 @@ def gravar_vinculo(
         if resposta is None:
             raise
         raise HTTPException(*resposta) from None
+    return q.concluir_pedidos(db)

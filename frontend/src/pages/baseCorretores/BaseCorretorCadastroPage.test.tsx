@@ -123,7 +123,7 @@ describe('BaseCorretorCadastroPage (/base-corretores/nova e /:id/editar)', () =>
         );
       }
       if (url.endsWith(`/base-corretores/${createdId}/vinculos/bradesco`) && method === 'PUT') {
-        return new Response(null, { status: 204 });
+        return jsonResponse({ pedidos_concluidos: 1, pedidos_com_robo: 0 });
       }
       if (url.endsWith(`/corretores/${createdId}`) && method === 'GET') {
         return jsonResponse(createdCorretor);
@@ -245,6 +245,7 @@ describe('BaseCorretorCadastroPage (/base-corretores/nova e /:id/editar)', () =>
         }),
       ]),
     );
+    expect(await screen.findByText('1 pedido de cadastro concluído.')).toBeInTheDocument();
   }, 20_000); // fluxo longo (Receita + contato + vínculo): 5 s padrão estoura com a máquina carregada
 
   it('nunca sobrescreve campos já preenchidos sem confirmação e trata erros 404/422/503 da Receita', async () => {
@@ -393,6 +394,50 @@ describe('BaseCorretorCadastroPage (/base-corretores/nova e /:id/editar)', () =>
       `/corretores/${createdId}`,
     );
   });
+
+  it.each([
+    [409, /situação não foi gravada: a corretora está anonimizada/i],
+    [500, /Não foi possível salvar a corretora agora/i],
+  ])(
+    'se a segunda situação falha com %i, mostra também o pedido que a primeira concluiu',
+    async (status, erro) => {
+      window.history.replaceState(null, '', '/base-corretores/nova');
+      const createdId = '77777777-7777-4777-8777-777777777777';
+
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        const method = (init?.method ?? 'GET').toUpperCase();
+        if (url.endsWith('/auth/me')) return jsonResponse(COMERCIAL_ME);
+        if (url.endsWith('/base-corretores/seguradoras')) return jsonResponse(SEGURADORAS);
+        if (url.endsWith('/corretores') && method === 'POST') {
+          return jsonResponse(makeCorretor({ id: createdId }), 201);
+        }
+        if (url.endsWith('/vinculos/bradesco') && method === 'PUT') {
+          return jsonResponse({ pedidos_concluidos: 1, pedidos_com_robo: 0 });
+        }
+        if (url.endsWith('/vinculos/mapfre') && method === 'PUT') {
+          return jsonResponse({}, status);
+        }
+        return new Response(null, { status: 404 });
+      });
+
+      render(<App />);
+      await screen.findByLabelText('Situação na Mapfre');
+      fireEvent.change(screen.getByLabelText('CNPJ *'), { target: { value: '11444777000161' } });
+      fireEvent.change(screen.getByLabelText('Razão social *'), {
+        target: { value: 'DELTA CORRETORA LTDA' },
+      });
+      for (const seguradora of ['Bradesco', 'Mapfre']) {
+        fireEvent.change(screen.getByLabelText(`Situação na ${seguradora}`), {
+          target: { value: 'cadastrado' },
+        });
+      }
+      fireEvent.click(screen.getByRole('button', { name: 'Salvar corretora' }));
+
+      expect(await screen.findByText(erro)).toBeInTheDocument();
+      expect(screen.getByText(/1 pedido de cadastro concluído\./)).toBeInTheDocument();
+    },
+  );
 
   it('edição em /base-corretores/:id/editar atualiza contato via PATCH, marca menu e bloqueia comercial de outra carteira', async () => {
     const cid = '11111111-1111-4111-8111-111111111111';

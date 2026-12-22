@@ -719,6 +719,12 @@ export function CorretorPage({ corretorId }: CorretorPageProps) {
         {statusMessage}
       </div>
 
+      {location.state?.aviso ? (
+        <div className="alert alert-success" role="status" style={{ marginBottom: '16px' }}>
+          <span>{location.state.aviso}</span>
+        </div>
+      ) : null}
+
       {isAnonimizado && corretor.anonimizado_em ? (
         <div className="alert alert-warn" role="status" style={{ marginBottom: '16px' }}>
           {IconWarning}
