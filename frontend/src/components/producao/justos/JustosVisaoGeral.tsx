@@ -145,7 +145,11 @@ function GraficoMensal({ serie, analise }: { serie: Serie; analise: Analise }) {
       <div className="chart-card-head">
         <div>
           <h2 className="chart-card-title">Produção mês a mês</h2>
-          <p className="chart-card-sub">Prêmio emitido, já com os ajustes</p>
+          <p className="chart-card-sub">
+            {meses.some((m) => m.adjustment_cents !== 0)
+              ? 'Prêmio emitido, já com os ajustes'
+              : 'Prêmio emitido · cancelamentos ainda não são descontados'}
+          </p>
         </div>
         {emAndamento ? (
           <div className="chart-legend">
@@ -201,17 +205,22 @@ function TabelaMeses({ consulta, serie }: { consulta: Consulta; serie: Serie }) 
     }
     return vigente?.competencias_pendentes.includes(mes) ? 'Em conferência' : 'Fora das Metas';
   };
+  const temAjustes = meses.some((m) => m.adjustment_cents !== 0);
   return (
     <details className="surface-card just-recolhida">
       <summary>
         <span className="chart-card-title">Tabela dos meses</span>
-        <span className="chart-card-sub">Produção, ajustes e o que está nas Metas</span>
+        <span className="chart-card-sub">
+          {temAjustes ? 'Produção, ajustes e o que está nas Metas' : 'Produção e o que está nas Metas'}
+        </span>
         <span className="just-seta" aria-hidden="true">{IconChevronDown}</span>
       </summary>
       <div className="just-recolhida-corpo">
         <p className="chart-note">
-          <strong>Nas Metas</strong> é o valor que conta para a meta. <strong>Produção</strong> é o que a
-          última leitura trouxe, já com os ajustes.
+          <strong>Nas Metas</strong> é o valor que conta para a meta. <strong>Produção</strong> é o{' '}
+          {temAjustes
+            ? 'que a última leitura trouxe, já com os ajustes.'
+            : 'prêmio emitido na última leitura; cancelamentos ainda não são descontados.'}
           {vigente && vigente.competencias_fora.length > 0
             ? ` Meses fechados que esta leitura não altera: ${listaMeses(vigente.competencias_fora)}.`
             : ''}
@@ -236,7 +245,7 @@ function TabelaMeses({ consulta, serie }: { consulta: Consulta; serie: Serie }) 
                 <th scope="col" className="num-col">Nas Metas</th>
                 <th scope="col" className="num-col">Produção</th>
                 <th scope="col" className="num-col">Prêmio emitido</th>
-                <th scope="col" className="num-col">Ajustes</th>
+                {temAjustes ? <th scope="col" className="num-col">Ajustes</th> : null}
                 <th scope="col" className="num-col">Movimentação</th>
                 {comissao ? <th scope="col" className="num-col">Comissão</th> : null}
               </tr>
@@ -251,7 +260,7 @@ function TabelaMeses({ consulta, serie }: { consulta: Consulta; serie: Serie }) 
                     <td className="num-col"><strong>{o ? reais(producaoDe(o.mes)) : '—'}</strong></td>
                     <td className="num-col">{reais(producaoDe(m))}</td>
                     <td className="num-col">{reais(m.premium_cents)}</td>
-                    <td className="num-col">{reais(m.adjustment_cents)}</td>
+                    {temAjustes ? <td className="num-col">{reais(m.adjustment_cents)}</td> : null}
                     <td className="num-col">{reais(m.movement_cents)}</td>
                     {comissao ? (
                       <td className="num-col">
@@ -274,7 +283,7 @@ function TabelaMeses({ consulta, serie }: { consulta: Consulta; serie: Serie }) 
                 </td>
                 <td className="num-col">{reais(total.producao)}</td>
                 <td className="num-col">{reais(total.premio)}</td>
-                <td className="num-col">{reais(total.ajustes)}</td>
+                {temAjustes ? <td className="num-col">{reais(total.ajustes)}</td> : null}
                 <td className="num-col">{reais(meses.reduce((s, m) => s + m.movement_cents, 0))}</td>
                 {comissao ? (
                   <td className="num-col">
