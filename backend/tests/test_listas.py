@@ -141,6 +141,23 @@ def test_sessao_vencida_no_meio_da_leitura_entra_uma_vez_e_le(
     entrar.assert_called_once_with(pagina)
 
 
+def test_sessao_vencida_com_a_tela_de_dentro_vai_ao_login(
+    pagina: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tela_login = "https://portal.exemplo.test/login"
+    pagina.goto.side_effect = lambda url, **_: setattr(pagina, "url", url)
+    entrar = MagicMock(
+        side_effect=lambda pg: setattr(pg, "url", "https://portal.exemplo.test/lista")
+    )
+    monkeypatch.setattr(listas, "entrar", entrar)
+    leitor = MagicMock(side_effect=[listas.FalhaLista("navegador_sem_login"), ([], 7)])
+    reservar = MagicMock()
+    assert listas._ler(pagina, leitor, reservar, tela_login) == ([], 7)
+    pagina.goto.assert_called_once_with(tela_login, wait_until="domcontentloaded")
+    reservar.assert_called_once_with()
+    entrar.assert_called_once_with(pagina)
+
+
 def test_sessao_que_nao_volta_para_sem_insistir(
     pagina: MagicMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -343,6 +360,34 @@ def test_zurich_volta_a_pagina_1_antes_de_ler(navegador) -> None:  # type: ignor
     linhas, total = listas.ler_zurich(pg)
     assert len(linhas) == total == 51
     assert linhas[0][:2] == ("0", "Corretora 0")
+
+
+# depois do login a tela só tem a escolha do usuário; a lista entra quando ele é escolhido
+_ZURICH_USUARIO = """<select id="u"><option value="">Selecione...</option>%s</select>
+<div id="lista"></div><template id="t">%s</template><script>
+document.getElementById('u').onchange = () => {
+  const lista = document.getElementById('lista');
+  lista.innerHTML = document.getElementById('t').innerHTML;
+  const s = document.createElement('script');
+  s.textContent = lista.querySelector('script').textContent;
+  lista.append(s);
+};
+</script>"""
+
+
+def test_zurich_escolhe_o_unico_usuario_depois_do_login(navegador) -> None:  # type: ignore[no-untyped-def]
+    pg = navegador.new_page()
+    pg.set_default_timeout(3000)
+    pg.set_content(_ZURICH_USUARIO % ("<option value=''>Usuária Fictícia</option>", _ZURICH))
+    assert listas.ler_zurich(pg)[1] == 51
+
+
+def test_zurich_com_mais_de_um_usuario_nao_escolhe(navegador) -> None:  # type: ignore[no-untyped-def]
+    pg = navegador.new_page()
+    pg.set_default_timeout(3000)
+    pg.set_content(_ZURICH_USUARIO % ("<option>Fictícia A</option><option>Fictícia B</option>", ""))
+    with pytest.raises(listas.FalhaLista, match="escolha_de_usuario"):
+        listas.ler_zurich(pg)
 
 
 _JUSTOS = """<p aria-live="polite">Ver 3 itens</p>
