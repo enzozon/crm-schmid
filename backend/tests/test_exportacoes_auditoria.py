@@ -97,3 +97,20 @@ def test_funcao_recusa_quem_nao_e_interno(
             )
         conn.execute(text("SELECT exportacao_auditar('base', '{}', 1)"))
     assert getattr(erro.value.orig, "sqlstate", None) == "42501"
+
+
+def test_sem_registro_o_arquivo_nao_sai(
+    clientes: dict[str, TestClient], owner_engine: Engine
+) -> None:
+    funcao = "exportacao_auditar(text, jsonb, integer)"
+    with owner_engine.begin() as conn:
+        conn.execute(text(f"REVOKE EXECUTE ON FUNCTION {funcao} FROM crm_app"))
+    try:
+        for url in ("/base-corretores/exportar.xlsx", "/producao/corretoras.csv"):
+            r = clientes["ana"].get(url)
+            assert r.is_error, url
+            assert "content-disposition" not in r.headers
+            assert r.headers["content-type"] == "application/json"
+    finally:
+        with owner_engine.begin() as conn:
+            conn.execute(text(f"GRANT EXECUTE ON FUNCTION {funcao} TO crm_app"))
