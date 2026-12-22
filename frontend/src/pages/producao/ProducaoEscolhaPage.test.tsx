@@ -133,7 +133,7 @@ describe('ProducaoEscolhaPage (/producao)', () => {
     render(<App />);
 
     expect(await screen.findByRole('heading', { name: 'Produção' })).toBeInTheDocument();
-    expect(document.title).toBe('Produção · CRM Schmid');
+    await waitFor(() => expect(document.title).toBe('Produção · CRM Schmid'));
     expect(screen.getByRole('link', { name: 'Produção' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('note')).toHaveTextContent(/nunca são somados/i);
 
@@ -159,6 +159,7 @@ describe('ProducaoEscolhaPage (/producao)', () => {
     );
     expect(await within(justosCard).findByText('R$ 140.000,00')).toBeInTheDocument();
     expect(within(justosCard).getByText('R$ 270.000,00')).toBeInTheDocument();
+    expect(within(justosCard).getByText('Publicada em parte')).toBeInTheDocument();
     expect(
       within(justosCard).getByText(/Prêmio cheio na emissão das apólices/i),
     ).toBeInTheDocument();
@@ -171,6 +172,33 @@ describe('ProducaoEscolhaPage (/producao)', () => {
     const texto = document.body.textContent ?? '';
     expect(texto).not.toContain('620.000');
     expect(texto).not.toContain('19.670.000');
+  });
+
+  it.each([
+    { publicadas: [], pendentes: ['2026-12-01'], selo: 'Em conferência' },
+    { publicadas: ['2026-12-01'], pendentes: [], selo: 'Publicada' },
+  ])('mostra o selo $selo da Justos', async ({ publicadas, pendentes, selo }) => {
+    window.history.replaceState(null, '', '/producao');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = new URL(String(input), window.location.origin);
+      if (url.pathname.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);
+      if (url.pathname.endsWith('/metas/configuracao')) return jsonResponse({ editor: true });
+      if (url.pathname.endsWith('/justos/renda/titulares')) return jsonResponse([{ id: 'u-com-1' }]);
+      if (url.pathname.endsWith('/justos/renda')) {
+        return jsonResponse({
+          ...JUSTOS_CONSULTA_FIXTURE,
+          vigente: {
+            ...JUSTOS_CONSULTA_FIXTURE.vigente,
+            competencias_publicadas: publicadas,
+            competencias_pendentes: pendentes,
+          },
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+    render(<App />);
+    const card = await screen.findByRole('article', { name: 'Justos' });
+    expect(await within(card).findByText(selo)).toBeInTheDocument();
   });
 
   it('falha e tenta novamente em um cartão de cada vez sem derrubar o outro', async () => {

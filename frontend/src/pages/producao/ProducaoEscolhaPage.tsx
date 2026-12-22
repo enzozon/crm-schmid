@@ -96,16 +96,15 @@ function resumirJustos(consulta: ConsultaJustos | null): JustosCardData | null {
     const mesItem = serieAno.find((m) => m.month.startsWith(mesRef)) ?? serieAno[serieAno.length - 1] ?? null;
     const mesCents = mesItem ? mesItem.premium_cents + mesItem.adjustment_cents : null;
 
-    const publicadaTotal =
-      consulta.vigente.competencias_publicadas.length > 0 &&
-      consulta.vigente.competencias_pendentes.length === 0;
+    const { competencias_publicadas: publicadas, competencias_pendentes: pendentes } =
+      consulta.vigente;
+    const publicadaTotal = publicadas.length > 0 && pendentes.length === 0;
     const badgeText = publicadaTotal
       ? 'Publicada'
-      : p.state === 'homologado'
-        ? 'Atualizado'
+      : publicadas.length > 0
+        ? 'Publicada em parte'
         : 'Em conferência';
-    const badgeClass =
-      publicadaTotal || p.state === 'homologado' ? 'badge badge-success' : 'badge badge-warn';
+    const badgeClass = publicadaTotal ? 'badge badge-success' : 'badge badge-warn';
 
     return {
       mesCents,
