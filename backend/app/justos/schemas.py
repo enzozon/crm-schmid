@@ -1,0 +1,171 @@
+"""Contrato agregado do bot Justos; moedas nunca passam por float."""
+
+import re
+from datetime import date, datetime
+from typing import Annotated, Any, Literal, Self
+from uuid import UUID
+
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    model_validator,
+)
+
+TETO = 100_000_000_00  # R$ 100 milhões por dia ou mês: acima disso é erro de digitação
+
+
+def _so_data(valor: Any) -> Any:
+    """O Pydantic converteria número e data com hora; o contrato só aceita AAAA-MM-DD."""
+    if type(valor) is date or (
+        isinstance(valor, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", valor)
+    ):
+        return valor
+    raise ValueError("Use AAAA-MM-DD")
+
+
+def _so_texto(valor: Any) -> Any:
+    if isinstance(valor, datetime) or (isinstance(valor, str) and "T" in valor):
+        return valor
+    raise ValueError("Use data e hora ISO 8601 com fuso")
+
+
+Data = Annotated[date, BeforeValidator(_so_data)]
+Instante = Annotated[AwareDatetime, BeforeValidator(_so_texto)]
+Centavos = Annotated[int, Field(strict=True, ge=-TETO, le=TETO)]
+Premio = Annotated[int, Field(strict=True, ge=0, le=TETO)]
+Contagem = Annotated[int, Field(strict=True, ge=0, le=10000000)]
+Hash = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+
+
+class Estrito(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class BloqueiosJustos(Estrito):
+    documents: Contagem
+    unlinked_movements: Contagem
+    source_absences: Contagem
+    technical_errors: Contagem
+
+    @property
+    def total(self) -> int:
+        return sum(self.model_dump().values())
+
+
+class DiaJustos(Estrito):
+    date: Data
+    premium_cents: Premio
+    adjustment_cents: Centavos
+    documents: Contagem
+
+
+class MesJustos(Estrito):
+    month: Data
+    premium_cents: Premio
+    adjustment_cents: Centavos
+    documents: Contagem
+    movement_cents: Centavos
+    movement_rows: Contagem
+    commission_csv_cents: Centavos | None
+    commission_panel_cents: Centavos | None
+    commission_provisional: bool = Field(strict=True)
+
+
+class PacoteJustos(Estrito):
+    schema_version: Literal[1]
+    insurer: Literal["justos"]
+    unit: Literal["BRL_cent"]
+    concept: Literal["premio_liquido_por_emissao"]
+    generated_at: Instante
+    start: Data
+    end: Data
+    manifest_sha256: Hash
+    financial_snapshot_sha256: Hash
+    state: Literal["conferencia", "homologado"]
+    coverage: Literal["nao_homologada", "homologada"]
+    blockers: BloqueiosJustos
+    days: list[DiaJustos] = Field(max_length=2000)
+    months: list[MesJustos] = Field(min_length=1, max_length=60)
+
+    @property
+    def ready(self) -> bool:
+        return (
+            self.state == "homologado"
+            and self.coverage == "homologada"
+            and self.blockers.total == 0
+        )
+
+    @model_validator(mode="after")
+    def conferir(self) -> Self:
+        if self.start < date(2026, 1, 1) or self.end < self.start:
+            raise ValueError("Intervalo Justos inválido")
+        expected = []
+        current = self.start.replace(day=1)
+        while current <= self.end:
+            expected.append(current)
+            if len(expected) > 60:
+                raise ValueError("Intervalo Justos excessivo")
+            current = date(current.year + (current.month == 12), current.month % 12 + 1, 1)
+        if sorted(m.month for m in self.months) != expected:
+            raise ValueError("Competências incompletas ou repetidas")
+        if len({d.date for d in self.days}) != len(self.days):
+            raise ValueError("Data de emissão repetida")
+        if any(not self.start <= d.date <= self.end for d in self.days):
+            raise ValueError("Emissão fora do corte")
+        for month in self.months:
+            days = [d for d in self.days if d.date.replace(day=1) == month.month]
+            if any(
+                sum(getattr(d, key) for d in days) != getattr(month, key)
+                for key in ("premium_cents", "adjustment_cents", "documents")
+            ):
+                raise ValueError("Soma diária diverge da competência")
+        if self.state == "homologado" and not self.ready:
+            raise ValueError("Homologação com bloqueios ou cobertura incompleta")
+        return self
+
+
+class ImportarJustos(Estrito):
+    usuario_id: UUID
+    pacote: PacoteJustos
+
+
+class PosicaoJustos(BaseModel):
+    id: UUID
+    usuario_id: UUID
+    importado_em: datetime
+    ativa: bool
+    competencias_publicadas: list[date]
+    competencias_pendentes: list[date]  # abertas, ainda sem esta posição
+    competencias_fora: list[date]  # fechadas nas Metas: esta posição nunca as altera
+    pacote: PacoteJustos
+
+
+class CompetenciaOficial(BaseModel):
+    importacao_id: UUID
+    publicado_em: datetime
+    corte: date
+    aberta: bool
+    mes: MesJustos
+
+
+class TitularJustos(BaseModel):
+    id: UUID
+    nome: str
+    codigo_comercial: str | None
+    ativo: bool
+
+
+class ConsultaJustos(BaseModel):
+    comissao_visivel: bool
+    vigente: PosicaoJustos | None
+    oficial: list[CompetenciaOficial]
+
+
+class ConferenciaJustos(BaseModel):
+    importacao_id: UUID
+    corte: date
+    valor_centavos: int
+    bloqueios: int

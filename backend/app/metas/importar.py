@@ -7,6 +7,7 @@ from fastapi import Form, HTTPException, Response, UploadFile
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from sqlalchemy import text
 
+from app.auth.deps import erros_de_negocio
 from app.metas.arquivos import MIB, MODELO, ler_arquivo
 from app.metas.contexto import Contexto, Ctx, escrita, router
 from app.metas.motor import centavos, chave, janela_venda
@@ -53,6 +54,16 @@ def _seguradora(catalogo: dict[str, str], nome: str) -> str:
 def _janela(ctx: Contexto, dia: date) -> None:
     if not janela_venda(ctx.hoje) <= dia <= ctx.hoje:
         raise HTTPException(409, "Data fora da janela de vendas")
+
+
+def _sem_coleta_justos(ctx: Contexto, seg: str, mes: date) -> None:
+    """Spec 045: lançamento manual e coleta publicada não convivem no mês, no tenant inteiro.
+    O gatilho da 0082 repete a regra; aqui ela já aparece na prévia."""
+    if (
+        seg == "justos"
+        and ctx.sql("SELECT 1 FROM justos_renda_competencias WHERE competencia=:m", m=mes).first()
+    ):
+        raise HTTPException(409, "Competência Justos com coleta publicada")
 
 
 def _travar(ctx: Contexto, grupo: str, chaves: set[tuple[str, str]]) -> None:
@@ -149,6 +160,7 @@ def _vendas(ctx: Contexto, lote: list[dict[str, Any]], gravar: bool) -> Contagen
     if gravar:
         _travar(ctx, "competencia", grupos)
     for seg, mes in grupos:
+        _sem_coleta_justos(ctx, seg, date.fromisoformat(mes))
         if ctx.sql(
             """SELECT 1 FROM metas_acumulados WHERE usuario_id=app_current_usuario()
         AND seguradora_codigo=:s AND date_trunc('month',data)=CAST(:m AS date) LIMIT 1""",
@@ -237,6 +249,7 @@ def _corte(ctx: Contexto, r: dict[str, Any], gravar: bool) -> Contagens:
         m=dia.replace(day=1),
     ).first():
         raise HTTPException(409, "Competência com vendas individuais")
+    _sem_coleta_justos(ctx, seg, dia.replace(day=1))
     anterior = ctx.sql(
         """SELECT produtos FROM metas_acumulados WHERE usuario_id=app_current_usuario()
         AND seguradora_codigo=:s AND data=:d""",
@@ -282,7 +295,7 @@ def acumulado(ctx: Ctx, corte: Corte) -> Previa:
 @router.post("/importacoes/{id}/confirmar")
 def confirmar(id: UUID, ctx: Ctx) -> Contagens:
     ctx.comercial()
-    with escrita():
+    with escrita(), erros_de_negocio():
         previa = ctx.sql(
             """DELETE FROM metas_importacoes_previas WHERE id=:id AND expira_em>now()
             RETURNING tipo,payload""",

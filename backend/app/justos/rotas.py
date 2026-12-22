@@ -1,0 +1,262 @@
+"""Importação e consulta de posições do bot externo, sem acessar o portal da seguradora."""
+
+import hashlib
+import json
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException
+
+from app.auth.deps import erros_de_negocio, exige_papel
+from app.justos.schemas import (
+    CompetenciaOficial,
+    ConferenciaJustos,
+    ConsultaJustos,
+    ImportarJustos,
+    MesJustos,
+    PacoteJustos,
+    PosicaoJustos,
+    TitularJustos,
+)
+from app.metas.contexto import Contexto, Ctx
+from app.metas.motor import janela_venda
+
+router = APIRouter(
+    prefix="/justos/renda",
+    tags=["renda-justos"],
+    dependencies=[Depends(exige_papel("gestor", "administrativo", "comercial"))],
+)
+CAMPOS = "id,usuario_id,importado_em,ativa,payload AS pacote"
+TOLERANCIA_RELOGIO = timedelta(minutes=5)
+
+
+def _abertura(ctx: Contexto) -> date:
+    """Primeira competência não fechada em Metas (mesma regra da 0082)."""
+    return janela_venda(ctx.hoje).replace(day=1)
+
+
+def _posicao(ctx: Contexto, ident: UUID) -> PosicaoJustos:
+    r = (
+        ctx.sql(f"SELECT {CAMPOS} FROM justos_renda_importacoes WHERE id=:i", i=ident)
+        .mappings()
+        .first()
+    )
+    if r is None:
+        raise HTTPException(404, "Posição não encontrada")
+    pacote = PacoteJustos.model_validate(r["pacote"])
+    publicadas = list(
+        ctx.sql(
+            "SELECT competencia FROM justos_renda_competencias WHERE importacao_id=:i ORDER BY 1",
+            i=ident,
+        ).scalars()
+    )
+    restantes = sorted(m.month for m in pacote.months if m.month not in publicadas)
+    abertura = _abertura(ctx)
+    return PosicaoJustos.model_validate(
+        dict(r)
+        | {
+            "pacote": pacote,
+            "competencias_publicadas": publicadas,
+            "competencias_pendentes": [m for m in restantes if m >= abertura],
+            "competencias_fora": [m for m in restantes if m < abertura],
+        }
+    )
+
+
+def _sem_comissao(mes: MesJustos) -> MesJustos:
+    return mes.model_copy(
+        update={
+            "commission_csv_cents": None,
+            "commission_panel_cents": None,
+            "commission_provisional": False,
+        }
+    )
+
+
+@router.get("/titulares")
+def titulares(ctx: Ctx) -> list[TitularJustos]:
+    """Comerciais ativos e quem já saiu, mas ainda tem posição a consultar ou despublicar."""
+    ctx.exige_editor()
+    return [
+        TitularJustos.model_validate(dict(r))
+        for r in ctx.sql(
+            """SELECT u.id,u.nome,m.codigo_comercial,m.comercial_ativo AS ativo
+            FROM metas_usuarios m
+            JOIN usuarios u ON u.tenant_id=m.tenant_id AND u.id=m.usuario_id
+            WHERE m.comercial_ativo OR EXISTS(
+                SELECT 1 FROM justos_renda_importacoes i WHERE i.usuario_id=u.id)
+            ORDER BY u.nome,u.id"""
+        ).mappings()
+    ]
+
+
+@router.get("")
+def consultar(ctx: Ctx, usuario_id: UUID | None = None) -> ConsultaJustos:
+    """Posição vigente e competências oficiais do titular. A comissão da assessoria só sai
+    para o editor de Metas."""
+    usuario = usuario_id or ctx.usuario
+    # O editor também consulta o titular desativado que deixou posição, para despublicar.
+    if not (
+        ctx.editor
+        and ctx.sql(
+            "SELECT 1 FROM justos_renda_importacoes WHERE usuario_id=:u LIMIT 1", u=usuario
+        ).first()
+    ):
+        ctx.titular(usuario)
+    ident = ctx.sql(
+        "SELECT id FROM justos_renda_importacoes WHERE usuario_id=:u AND ativa", u=usuario
+    ).scalar_one_or_none()
+    vigente = _posicao(ctx, ident) if ident else None
+    abertura = _abertura(ctx)
+    oficial = [
+        CompetenciaOficial(
+            importacao_id=r.importacao_id,
+            publicado_em=r.publicado_em,
+            corte=r.fim,
+            aberta=r.competencia >= abertura,
+            mes=MesJustos.model_validate(r.mes),
+        )
+        for r in ctx.sql(
+            """SELECT c.competencia,c.importacao_id,c.publicado_em,i.fim,m.mes
+            FROM justos_renda_competencias c
+            JOIN justos_renda_importacoes i ON i.id=c.importacao_id
+            CROSS JOIN LATERAL jsonb_array_elements(i.payload->'months') AS m(mes)
+            WHERE i.usuario_id=:u AND CAST(m.mes->>'month' AS date)=c.competencia
+            ORDER BY c.competencia""",
+            u=usuario,
+        )
+    ]
+    if not ctx.editor:
+        for o in oficial:
+            o.mes = _sem_comissao(o.mes)
+        if vigente:
+            vigente.pacote.months = [_sem_comissao(m) for m in vigente.pacote.months]
+    return ConsultaJustos(comissao_visivel=ctx.editor, vigente=vigente, oficial=oficial)
+
+
+@router.post("", max_body_size=2 * 1024 * 1024, responses={413: {}})
+def importar(entrada: ImportarJustos, ctx: Ctx) -> PosicaoJustos:
+    ctx.exige_editor()
+    ctx.titular(entrada.usuario_id)
+    p = entrada.pacote
+    if p.end > ctx.hoje:
+        raise HTTPException(422, "Corte posterior à data atual")
+    if p.generated_at > datetime.now(UTC) + TOLERANCIA_RELOGIO:
+        raise HTTPException(422, "Coleta com data futura")
+    body = json.dumps(p.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    sha = hashlib.sha256(body.encode()).hexdigest()
+    with erros_de_negocio():
+        ctx.sql(
+            "SELECT pg_advisory_xact_lock(hashtextextended(:k,0))",
+            k=f"justos:{ctx.tenant}",
+        )
+        repetida = ctx.sql(
+            "SELECT id,ativa FROM justos_renda_importacoes "
+            "WHERE usuario_id=:u AND arquivo_sha256=:s",
+            u=entrada.usuario_id,
+            s=sha,
+        ).first()
+        # O pacote é da conta inteira: a coleta mais recente vale entre todos os titulares.
+        vigentes = ctx.sql(
+            "SELECT id,usuario_id,arquivo_sha256,inicio,fim,gerado_em "
+            "FROM justos_renda_importacoes WHERE ativa"
+        ).all()
+        anterior = next((v for v in vigentes if v.usuario_id == entrada.usuario_id), None)
+        if repetida and (repetida.ativa or anterior):
+            return _posicao(ctx, repetida.id)
+        if any(v.gerado_em > p.generated_at for v in vigentes):
+            raise HTTPException(409, "Coleta mais antiga que a posição vigente")
+        if anterior and (p.start > anterior.inicio or p.end < anterior.fim):
+            raise HTTPException(409, "Posição anterior ou cobertura reduzida")
+        # Titular errado: o mesmo arquivo passa ao titular certo depois de despublicado.
+        outra = next((v for v in vigentes if v.arquivo_sha256 == sha), None)
+        if (
+            outra
+            and ctx.sql(
+                "SELECT 1 FROM justos_renda_competencias "
+                "WHERE importacao_id=:i AND competencia>=:a LIMIT 1",
+                i=outra.id,
+                a=_abertura(ctx),
+            ).first()
+        ):
+            raise HTTPException(409, "Arquivo publicado para outro titular; despublique antes")
+        ctx.sql(
+            "UPDATE justos_renda_importacoes SET ativa=false "
+            "WHERE ativa AND (usuario_id=:u OR arquivo_sha256=:s)",
+            u=entrada.usuario_id,
+            s=sha,
+        )
+        if repetida:
+            ctx.sql("UPDATE justos_renda_importacoes SET ativa=true WHERE id=:i", i=repetida.id)
+            return _posicao(ctx, repetida.id)
+        ident = ctx.sql(
+            """INSERT INTO justos_renda_importacoes
+        (usuario_id,arquivo_sha256,gerado_em,inicio,fim,payload)
+        VALUES(:u,:s,:g,:a,:b,CAST(:p AS jsonb)) RETURNING id""",
+            u=entrada.usuario_id,
+            s=sha,
+            g=p.generated_at,
+            a=p.start,
+            b=p.end,
+            p=body,
+        ).scalar_one()
+    return _posicao(ctx, ident)
+
+
+@router.post("/{ident}/publicar")
+def publicar(ident: UUID, ctx: Ctx) -> PosicaoJustos:
+    """Torna oficiais só as competências abertas da posição; as fechadas ficam como estão."""
+    ctx.exige_editor()
+    with erros_de_negocio():
+        ctx.sql("SELECT justos_renda_publicar(:i)", i=ident)
+    return _posicao(ctx, ident)
+
+
+@router.post("/{ident}/despublicar")
+def despublicar(ident: UUID, ctx: Ctx) -> PosicaoJustos:
+    """Tira a posição das competências abertas (auditado); as fechadas ficam como estão."""
+    ctx.exige_editor()
+    with erros_de_negocio():
+        ctx.sql("SELECT justos_renda_despublicar(:i)", i=ident)
+    return _posicao(ctx, ident)
+
+
+def eventos_publicados(
+    ctx: Contexto, usuario: UUID, inicio: date, fim: date
+) -> list[tuple[Any, ...]]:
+    return [
+        (r.data, "justos", "auto", r.valor, False)
+        for r in ctx.sql("SELECT * FROM justos_renda_eventos(:u,:a,:b)", u=usuario, a=inicio, b=fim)
+    ]
+
+
+def conferencia(
+    ctx: Contexto, usuario: UUID, mes: date, dia: date, periodo: str
+) -> ConferenciaJustos | None:
+    # Competência fechada nunca vira oficial: não há conferência a mostrar.
+    if mes < _abertura(ctx):
+        return None
+    # Mês oficial de outro titular também não está em conferência. O comercial vê a competência,
+    # mas a RLS esconde a posição alheia: por isso "não é minha" em vez de comparar o titular.
+    row = ctx.sql(
+        """SELECT id,payload FROM justos_renda_importacoes i WHERE usuario_id=:u AND ativa
+        AND NOT EXISTS(SELECT 1 FROM justos_renda_competencias c WHERE c.competencia=:m
+            AND (c.importacao_id=i.id OR NOT EXISTS(SELECT 1 FROM justos_renda_importacoes p
+                WHERE p.id=c.importacao_id AND p.usuario_id=:u)))""",
+        u=usuario,
+        m=mes,
+    ).first()
+    if not row:
+        return None
+    p = PacoteJustos.model_validate(row.payload)
+    if not any(m.month == mes for m in p.months):
+        return None
+    value = sum(
+        d.premium_cents + d.adjustment_cents
+        for d in p.days
+        if mes <= d.date <= dia and (periodo != "dia" or d.date == dia)
+    )
+    return ConferenciaJustos(
+        importacao_id=row.id, corte=p.end, valor_centavos=value, bloqueios=p.blockers.total
+    )

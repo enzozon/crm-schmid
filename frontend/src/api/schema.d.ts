@@ -2441,6 +2441,88 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/justos/renda/titulares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Titulares
+         * @description Comerciais ativos e quem já saiu, mas ainda tem posição a consultar ou despublicar.
+         */
+        get: operations["titulares_justos_renda_titulares_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/justos/renda": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consultar
+         * @description Posição vigente e competências oficiais do titular. A comissão da assessoria só sai
+         *     para o editor de Metas.
+         */
+        get: operations["consultar_justos_renda_get"];
+        put?: never;
+        /** Importar */
+        post: operations["importar_justos_renda_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/justos/renda/{ident}/publicar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Publicar
+         * @description Torna oficiais só as competências abertas da posição; as fechadas ficam como estão.
+         */
+        post: operations["publicar_justos_renda__ident__publicar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/justos/renda/{ident}/despublicar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Despublicar
+         * @description Tira a posição das competências abertas (auditado); as fechadas ficam como estão.
+         */
+        post: operations["despublicar_justos_renda__ident__despublicar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/metas/configuracao": {
         parameters: {
             query?: never;
@@ -3612,6 +3694,17 @@ export interface components {
             /** Sem Batida */
             sem_batida: components["schemas"]["DiaSemBatida"][];
         };
+        /** BloqueiosJustos */
+        BloqueiosJustos: {
+            /** Documents */
+            documents: number;
+            /** Unlinked Movements */
+            unlinked_movements: number;
+            /** Source Absences */
+            source_absences: number;
+            /** Technical Errors */
+            technical_errors: number;
+        };
         /** Body_carregar_producao_importacoes_post */
         Body_carregar_producao_importacoes_post: {
             /** Arquivo */
@@ -4137,6 +4230,27 @@ export interface components {
              */
             importado_em: string;
         };
+        /** CompetenciaOficial */
+        CompetenciaOficial: {
+            /**
+             * Importacao Id
+             * Format: uuid
+             */
+            importacao_id: string;
+            /**
+             * Publicado Em
+             * Format: date-time
+             */
+            publicado_em: string;
+            /**
+             * Corte
+             * Format: date
+             */
+            corte: string;
+            /** Aberta */
+            aberta: boolean;
+            mes: components["schemas"]["MesJustos"];
+        };
         /** CompetenciaPortal */
         CompetenciaPortal: {
             /**
@@ -4288,6 +4402,23 @@ export interface components {
             perguntas: string[];
             equipe?: components["schemas"]["CompletarEquipe"] | null;
         };
+        /** ConferenciaJustos */
+        ConferenciaJustos: {
+            /**
+             * Importacao Id
+             * Format: uuid
+             */
+            importacao_id: string;
+            /**
+             * Corte
+             * Format: date
+             */
+            corte: string;
+            /** Valor Centavos */
+            valor_centavos: number;
+            /** Bloqueios */
+            bloqueios: number;
+        };
         /** ConferenciaMetlife */
         ConferenciaMetlife: {
             /**
@@ -4433,6 +4564,14 @@ export interface components {
         ConfirmarIn: {
             /** Codigo */
             codigo: string;
+        };
+        /** ConsultaJustos */
+        ConsultaJustos: {
+            /** Comissao Visivel */
+            comissao_visivel: boolean;
+            vigente: components["schemas"]["PosicaoJustos"] | null;
+            /** Oficial */
+            oficial: components["schemas"]["CompetenciaOficial"][];
         };
         /** ConsultaParcelasPortalIn */
         ConsultaParcelasPortalIn: {
@@ -5339,6 +5478,20 @@ export interface components {
             vigente: boolean;
             /** Segundos */
             segundos: number;
+        };
+        /** DiaJustos */
+        DiaJustos: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Premium Cents */
+            premium_cents: number;
+            /** Adjustment Cents */
+            adjustment_cents: number;
+            /** Documents */
+            documents: number;
         };
         /** DiaSemBatida */
         DiaSemBatida: {
@@ -6464,6 +6617,15 @@ export interface components {
             /** Automatico */
             automatico?: boolean | null;
         };
+        /** ImportarJustos */
+        ImportarJustos: {
+            /**
+             * Usuario Id
+             * Format: uuid
+             */
+            usuario_id: string;
+            pacote: components["schemas"]["PacoteJustos"];
+        };
         /** InativacaoDecisao */
         InativacaoDecisao: {
             /**
@@ -6959,6 +7121,7 @@ export interface components {
             };
             /** Recorrencias */
             recorrencias: components["schemas"]["Recorrencia"][];
+            justos_conferencia?: components["schemas"]["ConferenciaJustos"] | null;
         };
         /** LinhaAcompanhamento */
         LinhaAcompanhamento: {
@@ -7200,6 +7363,30 @@ export interface components {
              */
             mfa_dispensado: boolean;
         };
+        /** MesJustos */
+        MesJustos: {
+            /**
+             * Month
+             * Format: date
+             */
+            month: string;
+            /** Premium Cents */
+            premium_cents: number;
+            /** Adjustment Cents */
+            adjustment_cents: number;
+            /** Documents */
+            documents: number;
+            /** Movement Cents */
+            movement_cents: number;
+            /** Movement Rows */
+            movement_rows: number;
+            /** Commission Csv Cents */
+            commission_csv_cents: number | null;
+            /** Commission Panel Cents */
+            commission_panel_cents: number | null;
+            /** Commission Provisional */
+            commission_provisional: boolean;
+        };
         /** Meta */
         Meta: {
             /**
@@ -7317,6 +7504,63 @@ export interface components {
             o_que_aconteceu: string;
             /** Como Corrigir */
             como_corrigir: string;
+        };
+        /** PacoteJustos */
+        PacoteJustos: {
+            /**
+             * Schema Version
+             * @constant
+             */
+            schema_version: 1;
+            /**
+             * Insurer
+             * @constant
+             */
+            insurer: "justos";
+            /**
+             * Unit
+             * @constant
+             */
+            unit: "BRL_cent";
+            /**
+             * Concept
+             * @constant
+             */
+            concept: "premio_liquido_por_emissao";
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /** Manifest Sha256 */
+            manifest_sha256: string;
+            /** Financial Snapshot Sha256 */
+            financial_snapshot_sha256: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "conferencia" | "homologado";
+            /**
+             * Coverage
+             * @enum {string}
+             */
+            coverage: "nao_homologada" | "homologada";
+            blockers: components["schemas"]["BloqueiosJustos"];
+            /** Days */
+            days: components["schemas"]["DiaJustos"][];
+            /** Months */
+            months: components["schemas"]["MesJustos"][];
         };
         /** PaginaAuditoria */
         PaginaAuditoria: {
@@ -7968,6 +8212,33 @@ export interface components {
             situacao: "pendente" | "rodando" | "previa_pronta" | "revisao_manual" | "erro" | "enviado";
             /** Motivo */
             motivo: string | null;
+        };
+        /** PosicaoJustos */
+        PosicaoJustos: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Usuario Id
+             * Format: uuid
+             */
+            usuario_id: string;
+            /**
+             * Importado Em
+             * Format: date-time
+             */
+            importado_em: string;
+            /** Ativa */
+            ativa: boolean;
+            /** Competencias Publicadas */
+            competencias_publicadas: string[];
+            /** Competencias Pendentes */
+            competencias_pendentes: string[];
+            /** Competencias Fora */
+            competencias_fora: string[];
+            pacote: components["schemas"]["PacoteJustos"];
         };
         /** Presenca */
         Presenca: {
@@ -9185,6 +9456,20 @@ export interface components {
             max: number;
             /** Usados */
             usados: number;
+        };
+        /** TitularJustos */
+        TitularJustos: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Nome */
+            nome: string;
+            /** Codigo Comercial */
+            codigo_comercial: string | null;
+            /** Ativo */
+            ativo: boolean;
         };
         /** TotaisFunil */
         TotaisFunil: {
@@ -17039,6 +17324,159 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    titulares_justos_renda_titulares_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TitularJustos"][];
+                };
+            };
+        };
+    };
+    consultar_justos_renda_get: {
+        parameters: {
+            query?: {
+                usuario_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsultaJustos"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    importar_justos_renda_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportarJustos"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PosicaoJustos"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    publicar_justos_renda__ident__publicar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ident: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PosicaoJustos"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    despublicar_justos_renda__ident__despublicar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ident: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PosicaoJustos"];
+                };
             };
             /** @description Validation Error */
             422: {
