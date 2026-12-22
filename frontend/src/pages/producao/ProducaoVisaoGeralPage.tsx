@@ -54,7 +54,7 @@ const INSIGHT_ICONE: Record<string, ReactNode> = {
 };
 
 export function ProducaoVisaoGeralPage() {
-  useDocumentTitle('Produção · Visão geral');
+  useDocumentTitle('Produção · Bradesco · Visão geral');
 
   const { user, clearSession } = useAuth();
   const { navigate } = useRouter();
@@ -217,7 +217,7 @@ export function ProducaoVisaoGeralPage() {
   const openFicha = useCallback(
     (corretorId: string | null) => {
       if (!corretorId) return;
-      navigate(`/producao/corretoras/${encodeURIComponent(corretorId)}`);
+      navigate(`/producao/bradesco/corretoras/${encodeURIComponent(corretorId)}`);
     },
     [navigate],
   );
@@ -700,7 +700,7 @@ export function ProducaoVisaoGeralPage() {
   );
 
   return (
-    <AppShell sectionTitle="Produção">
+    <AppShell sectionTitle="Bradesco" sectionParent={{ to: '/producao', label: 'Produção' }}>
       <ProducaoSubnav atualizadoAte={refsLoaded ? atualizadoAte : undefined} />
 
       {refsError ? (

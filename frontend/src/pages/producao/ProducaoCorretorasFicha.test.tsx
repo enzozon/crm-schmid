@@ -24,7 +24,7 @@ describe('ProducaoCorretorasPage e ProducaoFichaPage', () => {
   });
 
   it('ordena tabela com aria-sort, renderiza sparklines e exporta CSV com mesmos filtros e sem segurado', async () => {
-    window.history.replaceState(null, '', '/producao/corretoras');
+    window.history.replaceState(null, '', '/producao/bradesco/corretoras');
     const requestedUrls: string[] = [];
     let csvBaixado = '';
 
@@ -111,7 +111,7 @@ describe('ProducaoCorretorasPage e ProducaoFichaPage', () => {
   });
 
   it('Ficha exibe segurado somente aqui, envia busca no corpo POST (nunca na URL), envia competencia_pa e rotula fonte/nulo por produto', async () => {
-    window.history.replaceState(null, '', '/producao/corretoras/corr-alpha');
+    window.history.replaceState(null, '', '/producao/bradesco/corretoras/corr-alpha');
     const parcelasRequests: Array<{ url: string; method: string; body: string | null }> = [];
     const fichaUrls: string[] = [];
 
@@ -181,7 +181,7 @@ describe('ProducaoCorretorasPage e ProducaoFichaPage', () => {
   });
 
   it('abre em Ano com periodo na URL, exibe nome no Bradesco, Prêmio aceito no ano e selos distintos', async () => {
-    window.history.replaceState(null, '', '/producao/corretoras');
+    window.history.replaceState(null, '', '/producao/bradesco/corretoras');
     const urls: URL[] = [];
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -250,7 +250,7 @@ describe('ProducaoCorretorasPage e ProducaoFichaPage', () => {
     await waitFor(() => {
       expect(window.location.search).toBe('?periodo=mes');
     });
-    window.history.replaceState(null, '', '/producao/corretoras?periodo=ano');
+    window.history.replaceState(null, '', '/producao/bradesco/corretoras?periodo=ano');
     fireEvent(window, new PopStateEvent('popstate'));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Acumulado do ano' })).toHaveAttribute(
@@ -261,7 +261,7 @@ describe('ProducaoCorretorasPage e ProducaoFichaPage', () => {
   });
 
   it('Ficha respeita nome_bradesco se a API devolver', async () => {
-    window.history.replaceState(null, '', '/producao/corretoras/corr-alpha');
+    window.history.replaceState(null, '', '/producao/bradesco/corretoras/corr-alpha');
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);

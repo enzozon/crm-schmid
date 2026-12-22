@@ -84,6 +84,9 @@ const ProducaoComparativoPage = lazyPage(() =>
 const ProducaoCorretorasPage = lazyPage(() =>
   import('./pages/producao/ProducaoCorretorasPage').then((m) => m.ProducaoCorretorasPage),
 );
+const ProducaoEscolhaPage = lazyPage(() =>
+  import('./pages/producao/ProducaoEscolhaPage').then((m) => m.ProducaoEscolhaPage),
+);
 const ProducaoFichaPage = lazyPage(() =>
   import('./pages/producao/ProducaoFichaPage').then((m) => m.ProducaoFichaPage),
 );
@@ -118,8 +121,13 @@ const UsersPage = lazyPage(() => import('./pages/UsersPage').then((m) => m.Users
 const CORRETOR_DETALHE_RE = /^\/corretores\/([^/]+)\/?$/;
 const BASE_CORRETOR_EDITAR_RE = /^\/base-corretores\/([^/]+)\/editar\/?$/;
 const CADASTRO_PEDIDO_RE = /^\/cadastros\/pedidos\/([^/]+)\/?$/;
-const PRODUCAO_FICHA_RE = /^\/producao\/corretoras\/([^/]+)\/?$/;
+const PRODUCAO_FICHA_RE = /^\/producao\/bradesco\/corretoras\/([^/]+)\/?$/;
+const PRODUCAO_FICHA_ANTIGA_RE = /^\/producao\/corretoras\/([^/]+)\/?$/;
 const ROBO_DETALHE_RE = /^\/robos\/([^/]+)\/?$/;
+
+function comBuscaEHash(destino: string, search: string, hash: string): string {
+  return `${destino}${search}${hash}`;
+}
 
 function Redirect({ to, from }: { to: string; from?: string }) {
   const { navigate } = useRouter();
@@ -305,18 +313,50 @@ function AppRoutes() {
   }
 
   if (location.pathname === '/producao' || location.pathname === '/producao/') {
+    if (new URLSearchParams(location.search).size > 0) {
+      return (
+        <Redirect to={comBuscaEHash('/producao/bradesco', location.search, location.hash)} />
+      );
+    }
+    return <ProducaoEscolhaPage />;
+  }
+
+  if (
+    location.pathname === '/producao/bradesco' ||
+    location.pathname === '/producao/bradesco/'
+  ) {
     return <ProducaoVisaoGeralPage />;
+  }
+
+  if (
+    location.pathname === '/producao/bradesco/corretoras' ||
+    location.pathname === '/producao/bradesco/corretoras/'
+  ) {
+    return <ProducaoCorretorasPage />;
   }
 
   if (
     location.pathname === '/producao/corretoras' ||
     location.pathname === '/producao/corretoras/'
   ) {
-    return <ProducaoCorretorasPage />;
+    return (
+      <Redirect
+        to={comBuscaEHash('/producao/bradesco/corretoras', location.search, location.hash)}
+      />
+    );
+  }
+
+  if (
+    location.pathname === '/producao/bradesco/regioes' ||
+    location.pathname === '/producao/bradesco/regioes/'
+  ) {
+    return <ProducaoRegioesPage />;
   }
 
   if (location.pathname === '/producao/regioes' || location.pathname === '/producao/regioes/') {
-    return <ProducaoRegioesPage />;
+    return (
+      <Redirect to={comBuscaEHash('/producao/bradesco/regioes', location.search, location.hash)} />
+    );
   }
 
   const producaoFichaMatch = PRODUCAO_FICHA_RE.exec(location.pathname);
@@ -330,44 +370,108 @@ function AppRoutes() {
     return <ProducaoFichaPage key={decodedId} corretorId={decodedId} />;
   }
 
+  const producaoFichaAntigaMatch = PRODUCAO_FICHA_ANTIGA_RE.exec(location.pathname);
+  if (producaoFichaAntigaMatch?.[1]) {
+    return (
+      <Redirect
+        to={comBuscaEHash(
+          `/producao/bradesco/corretoras/${producaoFichaAntigaMatch[1]}`,
+          location.search,
+          location.hash,
+        )}
+      />
+    );
+  }
+
   if (
-    location.pathname === '/producao/comparativo' ||
-    location.pathname === '/producao/comparativo/'
+    location.pathname === '/producao/bradesco/comparativo' ||
+    location.pathname === '/producao/bradesco/comparativo/'
   ) {
     return <ProducaoComparativoPage />;
   }
 
-  if (location.pathname === '/producao/importar' || location.pathname === '/producao/importar/') {
+  if (
+    location.pathname === '/producao/comparativo' ||
+    location.pathname === '/producao/comparativo/'
+  ) {
+    return (
+      <Redirect
+        to={comBuscaEHash('/producao/bradesco/comparativo', location.search, location.hash)}
+      />
+    );
+  }
+
+  if (
+    location.pathname === '/producao/bradesco/importar' ||
+    location.pathname === '/producao/bradesco/importar/'
+  ) {
     return <ProducaoImportarPage />;
+  }
+
+  if (location.pathname === '/producao/importar' || location.pathname === '/producao/importar/') {
+    return (
+      <Redirect
+        to={comBuscaEHash('/producao/bradesco/importar', location.search, location.hash)}
+      />
+    );
+  }
+
+  if (
+    location.pathname === '/producao/bradesco/historico' ||
+    location.pathname === '/producao/bradesco/historico/'
+  ) {
+    return <ProducaoHistoricoPage />;
   }
 
   if (
     location.pathname === '/producao/historico' ||
     location.pathname === '/producao/historico/'
   ) {
-    return <ProducaoHistoricoPage />;
+    return (
+      <Redirect
+        to={comBuscaEHash('/producao/bradesco/historico', location.search, location.hash)}
+      />
+    );
   }
 
   if (
-    location.pathname === '/producao/nao-vinculados' ||
-    location.pathname === '/producao/nao-vinculados/'
+    location.pathname === '/producao/bradesco/nao-vinculados' ||
+    location.pathname === '/producao/bradesco/nao-vinculados/'
   ) {
     return <ProducaoNaoVinculadosPage />;
   }
 
-  if (location.pathname === '/nao-vinculados' || location.pathname === '/nao-vinculados/') {
-    return <Redirect to="/producao/nao-vinculados" />;
+  if (
+    location.pathname === '/producao/nao-vinculados' ||
+    location.pathname === '/producao/nao-vinculados/' ||
+    location.pathname === '/nao-vinculados' ||
+    location.pathname === '/nao-vinculados/'
+  ) {
+    return (
+      <Redirect
+        to={comBuscaEHash('/producao/bradesco/nao-vinculados', location.search, location.hash)}
+      />
+    );
   }
 
   if (
-    location.pathname === '/producao/ramos-internos' ||
-    location.pathname === '/producao/ramos-internos/'
+    location.pathname === '/producao/bradesco/ramos-internos' ||
+    location.pathname === '/producao/bradesco/ramos-internos/'
   ) {
     return <ProducaoRamosInternosPage />;
   }
 
-  if (location.pathname === '/ramos-internos' || location.pathname === '/ramos-internos/') {
-    return <Redirect to="/producao/ramos-internos" />;
+  if (
+    location.pathname === '/producao/ramos-internos' ||
+    location.pathname === '/producao/ramos-internos/' ||
+    location.pathname === '/ramos-internos' ||
+    location.pathname === '/ramos-internos/'
+  ) {
+    return (
+      <Redirect
+        to={comBuscaEHash('/producao/bradesco/ramos-internos', location.search, location.hash)}
+      />
+    );
   }
 
   return <HomePage />;

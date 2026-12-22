@@ -63,7 +63,7 @@ function statusBadge(linha: LinhaCorretora) {
 }
 
 export function ProducaoCorretorasPage() {
-  useDocumentTitle('Produção · Corretoras');
+  useDocumentTitle('Produção · Bradesco · Corretoras');
 
   const { user, clearSession } = useAuth();
   const { navigate } = useRouter();
@@ -267,7 +267,7 @@ export function ProducaoCorretorasPage() {
     : 'Aceito';
 
   return (
-    <AppShell sectionTitle="Produção">
+    <AppShell sectionTitle="Bradesco" sectionParent={{ to: '/producao', label: 'Produção' }}>
       <ProducaoSubnav atualizadoAte={refsLoaded ? atualizadoAte : undefined} />
 
       <div className="page-header">
@@ -605,7 +605,7 @@ export function ProducaoCorretorasPage() {
                           onClick={() => {
                             if (linha.corretor_id) {
                               navigate(
-                                `/producao/corretoras/${encodeURIComponent(linha.corretor_id)}`,
+                                `/producao/bradesco/corretoras/${encodeURIComponent(linha.corretor_id)}`,
                               );
                             }
                           }}
@@ -615,7 +615,7 @@ export function ProducaoCorretorasPage() {
                             <div className="corretor-cell-meta">
                               {linha.corretor_id ? (
                                 <Link
-                                  to={`/producao/corretoras/${encodeURIComponent(linha.corretor_id)}`}
+                                  to={`/producao/bradesco/corretoras/${encodeURIComponent(linha.corretor_id)}`}
                                   className="corretor-link"
                                   onClick={(e) => e.stopPropagation()}
                                 >

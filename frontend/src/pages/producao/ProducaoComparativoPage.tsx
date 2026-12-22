@@ -108,7 +108,7 @@ function rotuloFonteProduto(itens: ComparativoProducao['por_produto']): string {
 }
 
 export function ProducaoComparativoPage() {
-  useDocumentTitle('Produção · Comparativo 2025×2026');
+  useDocumentTitle('Produção · Bradesco · Comparativo 2025×2026');
 
   const { user, clearSession } = useAuth();
   const { navigate } = useRouter();
@@ -413,7 +413,7 @@ export function ProducaoComparativoPage() {
       if (typeof idx === 'number') {
         const id = altasQuedas[idx]?.corretor_id;
         if (id) {
-          navigate(`/producao/corretoras/${encodeURIComponent(id)}`);
+          navigate(`/producao/bradesco/corretoras/${encodeURIComponent(id)}`);
         }
       }
     },
@@ -453,7 +453,7 @@ export function ProducaoComparativoPage() {
   );
 
   return (
-    <AppShell sectionTitle="Produção">
+    <AppShell sectionTitle="Bradesco" sectionParent={{ to: '/producao', label: 'Produção' }}>
       <ProducaoSubnav atualizadoAte={refsLoaded ? atualizadoAte : undefined} />
 
       {pageError ? (
@@ -983,7 +983,7 @@ export function ProducaoComparativoPage() {
                         onClick={() => {
                           if (linha.corretor_id) {
                             navigate(
-                              `/producao/corretoras/${encodeURIComponent(linha.corretor_id)}`,
+                              `/producao/bradesco/corretoras/${encodeURIComponent(linha.corretor_id)}`,
                             );
                           }
                         }}
@@ -991,7 +991,7 @@ export function ProducaoComparativoPage() {
                         <td className="corretor-col">
                           {linha.corretor_id ? (
                             <Link
-                              to={`/producao/corretoras/${encodeURIComponent(linha.corretor_id)}`}
+                              to={`/producao/bradesco/corretoras/${encodeURIComponent(linha.corretor_id)}`}
                               className="corretor-link"
                               onClick={(e) => e.stopPropagation()}
                             >
