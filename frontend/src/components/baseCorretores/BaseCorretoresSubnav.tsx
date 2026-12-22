@@ -1,5 +1,6 @@
 import { Link, useRouter } from '../../router';
 import { IconBriefcase, IconCheck, IconList } from '../Icons';
+import { SubnavLinks } from '../SubnavLinks';
 
 export function BaseCorretoresSubnav() {
   const { location } = useRouter();
@@ -12,7 +13,7 @@ export function BaseCorretoresSubnav() {
 
   return (
     <div className="producao-subnav">
-      <nav className="producao-subnav-links" aria-label="Navegação da Base de Corretores">
+      <SubnavLinks ariaLabel="Navegação da Base de Corretores">
         <Link
           to="/base-corretores"
           className="producao-subnav-link"
@@ -37,7 +38,7 @@ export function BaseCorretoresSubnav() {
           {IconBriefcase}
           <span>Inativações</span>
         </Link>
-      </nav>
+      </SubnavLinks>
     </div>
   );
 }
