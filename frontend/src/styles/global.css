@@ -5403,3 +5403,57 @@ dialog.crm-dialog:not([open]) {
     font-size: 16px;
   }
 }
+
+.regioes-ranking th[scope='row'] {
+  padding: 11px 14px;
+  font-size: 13.5px;
+  text-align: left;
+}
+
+.regioes-ranking td.regioes-corretor {
+  padding-left: 42px;
+}
+
+@media (max-width: 800px) {
+  .regioes-ranking,
+  .regioes-ranking tbody,
+  .regioes-ranking tr {
+    display: block;
+    min-width: 0;
+  }
+
+  .regioes-ranking thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .regioes-ranking tbody tr {
+    padding-block: 8px;
+  }
+
+  .regioes-ranking th[scope='row'],
+  .regioes-ranking td {
+    display: block;
+    padding-block: 4px;
+    overflow-wrap: anywhere;
+  }
+
+  .regioes-ranking td.num-col {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    column-gap: 10px;
+  }
+
+  .regioes-ranking td.num-col::before {
+    content: attr(data-rotulo);
+    text-align: left;
+    color: var(--text-secondary);
+  }
+
+  .regioes-ranking .kpi-sub {
+    grid-column: 1 / -1;
+  }
+}

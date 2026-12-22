@@ -955,6 +955,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/producao/regioes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Regioes */
+        get: operations["regioes_producao_regioes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/producao/regioes.xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Regioes Xlsx */
+        get: operations["regioes_xlsx_producao_regioes_xlsx_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/alertas": {
         parameters: {
             query?: never;
@@ -1283,6 +1317,92 @@ export interface paths {
          * @description Spec 031: o n-ésimo print da rodada; papéis internos do tenant, com registro (#370).
          */
         get: operations["print_da_rodada_robos__robo__rodadas__id__prints__n__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cadastros/pares/{par_id}/metlife/estado": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Estado */
+        get: operations["estado_cadastros_pares__par_id__metlife_estado_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cadastros/pares/{par_id}/metlife/dados": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ler Dados */
+        get: operations["ler_dados_cadastros_pares__par_id__metlife_dados_get"];
+        /** Salvar Dados */
+        put: operations["salvar_dados_cadastros_pares__par_id__metlife_dados_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cadastros/pares/{par_id}/metlife/acoes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pedir Acao */
+        post: operations["pedir_acao_cadastros_pares__par_id__metlife_acoes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cadastros/pares/{par_id}/metlife/acoes/{acao_id}/cancelar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancelar */
+        post: operations["cancelar_cadastros_pares__par_id__metlife_acoes__acao_id__cancelar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cadastros/pares/{par_id}/metlife/acoes/{acao_id}/arquivo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Arquivo */
+        get: operations["arquivo_cadastros_pares__par_id__metlife_acoes__acao_id__arquivo_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2119,6 +2239,26 @@ export interface paths {
          * @description Troca o token do pedido (o anterior deixa de valer); o link sai só nesta resposta.
          */
         post: operations["gerar_link_pedido_cadastros_pedidos__id__link_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cadastros/pedidos/{id}/metlife/conferencia": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Conferencia Metlife
+         * @description Leitura sob a sessão/RLS existente; não abre navegador nem altera o pedido.
+         */
+        get: operations["conferencia_metlife_cadastros_pedidos__id__metlife_conferencia_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3146,7 +3286,7 @@ export interface components {
              * Detail
              * @enum {string}
              */
-            detail: "homologacao_zurich_pendente" | "homologacao_youse_pendente";
+            detail: "homologacao_zurich_pendente" | "homologacao_metlife_pendente" | "homologacao_youse_pendente";
         };
         /** Atividade */
         Atividade: {
@@ -3410,7 +3550,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "youse";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "metlife" | "youse";
             /**
              * Estado
              * @enum {string}
@@ -3524,6 +3664,13 @@ export interface components {
             susep_codigo?: string | null;
             /** Susep Situacao */
             susep_situacao?: string | null;
+        };
+        /** CoberturaCrescimento */
+        CoberturaCrescimento: {
+            /** Com Base */
+            com_base: number;
+            /** Total */
+            total: number;
         };
         /** CodigosOut */
         CodigosOut: {
@@ -3755,6 +3902,17 @@ export interface components {
              */
             competencia: string;
         };
+        /** Complemento */
+        Complemento: {
+            /** Dados Pj */
+            dados_pj?: {
+                [key: string]: string | boolean;
+            };
+            /** Controladores */
+            controladores?: components["schemas"]["Controlador"][];
+            /** Optou Contribuicao Sindical */
+            optou_contribuicao_sindical?: boolean | null;
+        };
         /** CompletarDados */
         CompletarDados: {
             /** Relacao Youse */
@@ -3855,6 +4013,29 @@ export interface components {
             socios_susep: number[];
             /** Perguntas */
             perguntas: string[];
+        };
+        /** ConferenciaMetlife */
+        ConferenciaMetlife: {
+            /**
+             * Homologacao
+             * @default pendente
+             * @constant
+             */
+            homologacao: "pendente";
+            /**
+             * Envio Real Habilitado
+             * @default false
+             * @constant
+             */
+            envio_real_habilitado: false;
+            /** Versao Fonte */
+            versao_fonte: string;
+            /** Campos Mapeados */
+            campos_mapeados: string[];
+            /** Pendencias */
+            pendencias: components["schemas"]["Pendencia"][];
+            /** Bloqueios */
+            bloqueios: string[];
         };
         /** Config */
         Config: {
@@ -4166,6 +4347,25 @@ export interface components {
             /** Whatsapp */
             whatsapp: string | null;
         };
+        /** Controlador */
+        Controlador: {
+            /** Nome */
+            nome: string;
+            /** Cpf */
+            cpf: string;
+            /**
+             * Qualificacao
+             * @enum {string}
+             */
+            qualificacao: "Controlador" | "Administrador" | "Procurador";
+            /** Pep */
+            pep?: boolean | null;
+            /**
+             * Esclarecimento
+             * @default
+             */
+            esclarecimento: string;
+        };
         /** ConviteCorretorIn */
         ConviteCorretorIn: {
             /** Email */
@@ -4437,6 +4637,41 @@ export interface components {
         CorretorPortal: {
             /** Nome */
             nome: string;
+        };
+        /** CorretorRegiao */
+        CorretorRegiao: {
+            /** Id */
+            id: string | null;
+            /** Nome */
+            nome: string;
+            /** Municipio */
+            municipio: string | null;
+            /** Codigo Ibge */
+            codigo_ibge: number | null;
+            /** Microrregiao */
+            microrregiao: string | null;
+            /** Intermediaria */
+            intermediaria: string | null;
+            /** Lat */
+            lat: number | null;
+            /** Lng */
+            lng: number | null;
+            /** Responsavel Id */
+            responsavel_id: string | null;
+            /** Responsavel Nome */
+            responsavel_nome: string | null;
+            /** Cor */
+            cor: string | null;
+            /** Realizado */
+            realizado: number;
+            /** Objetivo */
+            objetivo: number | null;
+            /** Pct Real Obj */
+            pct_real_obj: number | null;
+            /** Cresc */
+            cresc: number | null;
+            /** Alerta */
+            alerta: ("queda" | "sem_producao") | null;
         };
         /** CorretorResumo */
         CorretorResumo: {
@@ -4716,7 +4951,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "youse";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "metlife" | "youse";
             /**
              * Tipo
              * @enum {string}
@@ -4994,7 +5229,7 @@ export interface components {
              * Detail
              * @enum {string}
              */
-            detail: "hash_divergente" | "previa_expirada" | "envio_real_desligado" | "canario_falhou" | "sem_aceite_seguradora" | "execucao_em_andamento" | "transicao_invalida" | "robo_pausado" | "homologacao_zurich_pendente";
+            detail: "hash_divergente" | "previa_expirada" | "envio_real_desligado" | "canario_falhou" | "sem_aceite_seguradora" | "execucao_em_andamento" | "transicao_invalida" | "robo_pausado" | "homologacao_zurich_pendente" | "homologacao_metlife_pendente";
         };
         /**
          * EnvioRobo
@@ -5094,7 +5329,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "youse";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "metlife" | "youse";
             /**
              * Tipo
              * @enum {string}
@@ -5373,6 +5608,13 @@ export interface components {
              */
             criado_em: string;
         };
+        /** FaixasRegioes */
+        FaixasRegioes: {
+            fora_es: components["schemas"]["ForaES"];
+            sem_localizacao: components["schemas"]["SemLocalizacao"];
+            /** Diferenca Nao Discriminada */
+            diferenca_nao_discriminada: number | null;
+        };
         /** Fechamento */
         Fechamento: {
             /**
@@ -5575,6 +5817,13 @@ export interface components {
              * @description MAPFRE: cada busca do Message-ID em Enviados (achado null = inconclusiva)
              */
             reconciliacao_busca?: components["schemas"]["BuscaEnviados"][] | null;
+        };
+        /** ForaES */
+        ForaES: {
+            /** Realizado */
+            realizado: number;
+            /** N Corretores */
+            n_corretores: number;
         };
         /** FunilDia */
         FunilDia: {
@@ -5999,6 +6248,19 @@ export interface components {
             pct_real_obj: string | null;
             /** Itens */
             itens: number | null;
+        };
+        /** KpisRegioes */
+        KpisRegioes: {
+            total: components["schemas"]["ValorComFonte"] | null;
+            /** Variacao Mes Anterior */
+            variacao_mes_anterior: number | null;
+            /** Corretores Ativos */
+            corretores_ativos: number;
+            /** Regiao Lider */
+            regiao_lider: string | null;
+            /** Cresc Total */
+            cresc_total: number | null;
+            cobertura_cresc: components["schemas"]["CoberturaCrescimento"] | null;
         };
         /**
          * Lead
@@ -6475,7 +6737,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "youse";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "metlife" | "youse";
             /**
              * Tipo
              * @enum {string}
@@ -6729,6 +6991,20 @@ export interface components {
             /** Segurado */
             segurado: string | null;
         };
+        /** ParcelaResponsavel */
+        ParcelaResponsavel: {
+            /**
+             * Responsavel Id
+             * Format: uuid
+             */
+            responsavel_id: string;
+            /** Nome */
+            nome: string;
+            /** Cor */
+            cor: string;
+            /** Realizado */
+            realizado: number;
+        };
         /** ParetoDados */
         ParetoDados: {
             /** N80 */
@@ -6894,6 +7170,34 @@ export interface components {
             /** Socios */
             socios?: components["schemas"]["SocioResumo"][] | null;
         };
+        /** PedidoAcao */
+        PedidoAcao: {
+            /**
+             * Acao
+             * @enum {string}
+             */
+            acao: "validar_documentos" | "confirmar_assinaturas" | "revogar_assinatura" | "rascunho_provisionamento" | "gerar" | "enviar_documentos" | "acompanhar";
+            /** Versao Fonte */
+            versao_fonte: string;
+            /** Documentos */
+            documentos?: {
+                [key: string]: "formulario_assinado" | "comprovante_endereco" | "comprovante_bancario" | "contrato_social" | "ultima_alteracao" | "declaracao_sindical" | "declaracao_sindicato" | "comprovante_sindical";
+            };
+            /** Signatarios */
+            signatarios?: number[];
+            /**
+             * Confirmar Conferencia
+             * @default false
+             */
+            confirmar_conferencia: boolean;
+            /** Registro Assinatura */
+            registro_assinatura?: string | null;
+            /**
+             * Titularidade Bancaria Conferida
+             * @default false
+             */
+            titularidade_bancaria_conferida: boolean;
+        };
         /**
          * PedidoCriado
          * @description Sempre o mesmo formato, com ou sem duplicado (regra 4). O token só sai aqui (D8).
@@ -7016,6 +7320,13 @@ export interface components {
             membro_id: string;
             /** Competencia */
             competencia: string;
+        };
+        /** Pendencia */
+        Pendencia: {
+            /** Campo */
+            campo: string;
+            /** Codigo */
+            codigo: string;
         };
         /** PendenciaDocumento */
         PendenciaDocumento: {
@@ -7370,6 +7681,60 @@ export interface components {
             premio: components["schemas"]["CompetenciaItem"][];
             atual: components["schemas"]["ReferenciaItem"] | null;
         };
+        /** RegiaoProducao */
+        RegiaoProducao: {
+            /** Codigo */
+            codigo: string;
+            /** Nome */
+            nome: string;
+            /** Realizado */
+            realizado: number;
+            /** Objetivo */
+            objetivo: number | null;
+            /** Pct Real Obj */
+            pct_real_obj: number | null;
+            /** Objetivo Cobertura */
+            objetivo_cobertura: number;
+            /** Cresc */
+            cresc: number | null;
+            cobertura_cresc: components["schemas"]["CoberturaCrescimento"];
+            /** N Corretores */
+            n_corretores: number;
+            /** Por Responsavel */
+            por_responsavel: components["schemas"]["ParcelaResponsavel"][];
+            /** Top */
+            top: components["schemas"]["CorretorRegiao"][];
+        };
+        /** RegioesProducao */
+        RegioesProducao: {
+            /** Referencia */
+            referencia: string | null;
+            /**
+             * Periodo
+             * @enum {string}
+             */
+            periodo: "mes" | "ano";
+            /** Produto */
+            produto: ("auto" | "residencial" | "demais_re") | null;
+            /**
+             * Divisao
+             * @enum {string}
+             */
+            divisao: "micro" | "intermediaria";
+            /**
+             * Escopo
+             * @enum {string}
+             */
+            escopo: "grupo" | "carteira";
+            kpis: components["schemas"]["KpisRegioes"];
+            /** Regioes */
+            regioes: components["schemas"]["RegiaoProducao"][];
+            /** Corretores */
+            corretores: components["schemas"]["CorretorRegiao"][];
+            /** Responsaveis */
+            responsaveis: components["schemas"]["ResponsavelRegiao"][];
+            faixas: components["schemas"]["FaixasRegioes"];
+        };
         /** RegistrarAviso */
         RegistrarAviso: {
             /**
@@ -7466,6 +7831,22 @@ export interface components {
             id: string;
             /** Nome */
             nome: string;
+        };
+        /** ResponsavelRegiao */
+        ResponsavelRegiao: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Nome */
+            nome: string;
+            /** Cor */
+            cor: string;
+            /** Realizado */
+            realizado: number;
+            /** N Corretores */
+            n_corretores: number;
         };
         /** ResultadoCalculo */
         ResultadoCalculo: {
@@ -7666,7 +8047,7 @@ export interface components {
              * Robo
              * @enum {string}
              */
-            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "youse";
+            robo: "excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "metlife" | "youse";
             /**
              * Iniciada Em
              * Format: date-time
@@ -7699,6 +8080,12 @@ export interface components {
             o_que_aconteceu: string;
             /** Prints */
             prints: number;
+        };
+        /** SalvarComplemento */
+        SalvarComplemento: {
+            /** Versao */
+            versao: number;
+            dados: components["schemas"]["Complemento"];
         };
         /** SalvarConfig */
         SalvarConfig: {
@@ -7781,6 +8168,17 @@ export interface components {
             confianca: number;
             /** Explicacao Pt */
             explicacao_pt: string;
+        };
+        /** SemLocalizacao */
+        SemLocalizacao: {
+            /** Nao Vinculado */
+            nao_vinculado: number;
+            /** Sem Municipio */
+            sem_municipio: number;
+            /** N Corretores */
+            n_corretores: number;
+            /** Cidades Nao Reconhecidas */
+            cidades_nao_reconhecidas: string[];
         };
         /** Semana */
         Semana: {
@@ -11684,6 +12082,104 @@ export interface operations {
             };
         };
     };
+    regioes_producao_regioes_get: {
+        parameters: {
+            query?: {
+                referencia?: string | null;
+                periodo?: "mes" | "ano";
+                produto?: ("auto" | "residencial" | "demais_re") | null;
+                responsavel_id?: string | null;
+                divisao?: "micro" | "intermediaria";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegioesProducao"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    regioes_xlsx_producao_regioes_xlsx_get: {
+        parameters: {
+            query?: {
+                referencia?: string | null;
+                periodo?: "mes" | "ano";
+                produto?: ("auto" | "residencial" | "demais_re") | null;
+                responsavel_id?: string | null;
+                divisao?: "micro" | "intermediaria";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": unknown;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     listar_alertas_get: {
         parameters: {
             query?: {
@@ -12045,7 +12541,7 @@ export interface operations {
     erros_robos_erros_get: {
         parameters: {
             query?: {
-                robo?: ("excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "youse") | null;
+                robo?: ("excelsior" | "canario" | "bradesco" | "backup" | "mapfre" | "suhai" | "bradesco_cadastro" | "zurich" | "metlife" | "youse") | null;
                 tipo?: ("tecnico" | "dado" | "bloqueio") | null;
                 todos?: boolean;
                 dias?: number;
@@ -12571,6 +13067,208 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    estado_cadastros_pares__par_id__metlife_estado_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                par_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ler_dados_cadastros_pares__par_id__metlife_dados_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                par_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    salvar_dados_cadastros_pares__par_id__metlife_dados_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                par_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SalvarComplemento"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: number;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pedir_acao_cadastros_pares__par_id__metlife_acoes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                par_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PedidoAcao"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancelar_cadastros_pares__par_id__metlife_acoes__acao_id__cancelar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                par_id: string;
+                acao_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    arquivo_cadastros_pares__par_id__metlife_acoes__acao_id__arquivo_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                par_id: string;
+                acao_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
             };
             /** @description Validation Error */
             422: {
@@ -15104,6 +15802,58 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    conferencia_metlife_cadastros_pedidos__id__metlife_conferencia_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConferenciaMetlife"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

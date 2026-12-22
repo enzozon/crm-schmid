@@ -35,6 +35,12 @@ export const NOME_DOC: Record<string, string> = {
 
 const ROTULO_DOC_COMPLEMENTAR: Record<string, string> = {
   contrato_social: 'Contrato social',
+  metlife_formulario_assinado: 'Formulário MetLife assinado',
+  metlife_comprovante_endereco: 'Comprovante de endereço MetLife',
+  metlife_ultima_alteracao: 'Última alteração contratual MetLife',
+  metlife_declaracao_sindical: 'Declaração sindical MetLife',
+  metlife_declaracao_sindicato: 'Declaração do sindicato MetLife',
+  metlife_comprovante_sindical: 'Comprovante sindical MetLife',
   cartao_cnpj: 'Cartão CNPJ',
   comprovante_susep: 'Comprovante SUSEP',
   comprovante_bancario: 'Comprovante de dados bancários',

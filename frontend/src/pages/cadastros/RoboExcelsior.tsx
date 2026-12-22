@@ -113,6 +113,7 @@ const RECUSA: Record<RecusaRobo, string> = {
 };
 
 const RECUSA_ENVIO: Record<RecusaEnvio, string> = {
+  homologacao_metlife_pendente: 'O envio MetLife aguarda homologação.',
   homologacao_zurich_pendente: 'O envio Zurich aguarda homologação com uma corretora autorizada.',
   hash_divergente: 'Os dados mudaram depois da prévia. Dispare o preparo de novo.',
   previa_expirada: 'A prévia expirou (24 h). Dispare o preparo de novo.',

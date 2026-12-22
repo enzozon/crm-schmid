@@ -11,6 +11,8 @@ Operador (crm_owner, MIGRATION_DATABASE_URL). Idempotente:
 2. apaga os arquivos dessas linhas;
 3. reconcilia o disco: arquivo sem linha e resto da quarentena com mais de 1 hora saem.
 4. apaga os prints da prévia do robô com mais de 24 h (spec 024), mesmo com o worker parado.
+5. apaga o complemento e a pasta privada da MetLife pelo prazo do próprio par (6 meses
+   abandonado, 12 encerrado) ou do pedido expurgado (spec 040), mesmo com o worker desligado.
 Rodar de novo depois de restaurar um backup (a exclusão é refeita).
 """
 
@@ -24,6 +26,7 @@ from sqlalchemy.orm import Session
 
 from app.db import sqlalchemy_url
 from app.publico.documentos import QUARENTENA, caminho_da_chave, raiz_uploads
+from app.robos import metlife_retencao
 from app.robos.previa import limpar_prints, raiz_estado
 from app.settings import get_settings
 
@@ -67,6 +70,7 @@ def expurgar_tudo(engine: Engine, agora: float | None = None) -> tuple[int, int,
     for arquivo in raiz.glob(f"*/{QUARENTENA}/*") if raiz.is_dir() else []:
         orfaos += _remover_velho(arquivo, corte)
     limpar_prints(agora)
+    metlife_retencao.expurgar(engine, MESES_ABANDONO, MESES_RETENCAO)
     # histórico dos robôs (spec 031): pasta sem linha no banco; a idade protege a rodada que
     # está sendo gravada (copia antes de inserir)
     with Session(engine) as session, session.begin():

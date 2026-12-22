@@ -21,6 +21,7 @@ SEGURADORAS: dict[Robo, str] = {
     "suhai": "suhai",
     "bradesco_cadastro": "bradesco",
     "zurich": "zurich",
+    "metlife": "metlife",
     "youse": "youse",
 }
 _POR_SEGURADORA: dict[str, Robo] = {seg: robo for robo, seg in SEGURADORAS.items()}

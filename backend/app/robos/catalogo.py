@@ -14,6 +14,7 @@ Robo = Literal[
     "suhai",
     "bradesco_cadastro",
     "zurich",
+    "metlife",
     "youse",
 ]
 
@@ -1463,6 +1464,40 @@ CATALOGO.update(
     {
         f"zurich.{codigo}": _item("zurich", tipo, titulo, descricao, correcao)
         for codigo, tipo, titulo, descricao, correcao in ORIENTACOES_ZURICH
+    }
+)
+
+
+CATALOGO.update(
+    {
+        "metlife.dados_pendentes": _item(
+            "metlife",
+            "dado",
+            "Dados MetLife pendentes",
+            "O preparo encontrou campos específicos em aberto.",
+            "Abra os dados MetLife do pedido e complete as declarações sem presumir respostas.",
+        ),
+        "metlife.contexto_invalido": _item(
+            "metlife",
+            "bloqueio",
+            "Contexto alterado",
+            "O pedido não permite o preparo MetLife.",
+            "Confira aceite, duplicidade e status do pedido.",
+        ),
+        "metlife.falha_tecnica": _item(
+            "metlife",
+            "tecnico",
+            "Ação MetLife interrompida",
+            "O worker não concluiu uma ação local.",
+            "Confira a fila e os arquivos antes de solicitar novamente.",
+        ),
+        "homologacao_metlife_pendente": _item(
+            "metlife",
+            "bloqueio",
+            "Homologação pendente",
+            "A geração, envio e consulta no portal não foram homologados.",
+            "Conclua a homologação autorizada antes de liberar o acesso à seguradora.",
+        ),
     }
 )
 

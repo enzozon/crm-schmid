@@ -450,6 +450,7 @@ CodigoRecusaEnvio = Literal[
     "transicao_invalida",
     "robo_pausado",
     "homologacao_zurich_pendente",
+    "homologacao_metlife_pendente",
 ]
 
 
@@ -548,7 +549,11 @@ class Reconciliar(BaseModel):
 
 
 class AtivacaoRecusada(BaseModel):
-    detail: Literal["homologacao_zurich_pendente", "homologacao_youse_pendente"]
+    detail: Literal[
+        "homologacao_zurich_pendente",
+        "homologacao_metlife_pendente",
+        "homologacao_youse_pendente",
+    ]
 
 
 class AlterarRobo(BaseModel):
