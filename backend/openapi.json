@@ -2902,6 +2902,176 @@
         }
       }
     },
+    "/producao/youse": {
+      "get": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Consultar",
+        "description": "Meses ativos, acumulado por ano e os meses que n\u00e3o conferiram depois do ativo.",
+        "operationId": "consultar_producao_youse_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProducaoYouse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/producao/youse/coletas": {
+      "get": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Coletas",
+        "description": "Cat\u00e1logo: toda coleta importada, da mais nova para a mais antiga.",
+        "operationId": "coletas_producao_youse_coletas_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ColetaYouse"
+                  },
+                  "type": "array",
+                  "title": "Response Coletas Producao Youse Coletas Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Importar",
+        "operationId": "importar_producao_youse_coletas_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_importar_producao_youse_coletas_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportacaoYouse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "413": {
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/producao/youse/meses/{ident}/{tipo}.csv": {
+      "get": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Relatorio",
+        "description": "O CSV original do portal, byte a byte.",
+        "operationId": "relatorio_producao_youse_meses__ident___tipo__csv_get",
+        "parameters": [
+          {
+            "name": "ident",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Ident"
+            }
+          },
+          {
+            "name": "tipo",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "vendas",
+                "cancelamentos"
+              ],
+              "type": "string",
+              "title": "Tipo"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/producao/referencias": {
       "get": {
         "tags": [
@@ -12827,6 +12997,69 @@
         ],
         "title": "AnexoCriado"
       },
+      "AnoProducaoYouse": {
+        "properties": {
+          "vendas_novas": {
+            "type": "number",
+            "title": "Vendas Novas"
+          },
+          "premio_emitido": {
+            "type": "number",
+            "title": "Premio Emitido"
+          },
+          "premio_liquido": {
+            "type": "number",
+            "title": "Premio Liquido"
+          },
+          "apolices_ativas": {
+            "type": "integer",
+            "title": "Apolices Ativas"
+          },
+          "vendas_realizadas": {
+            "type": "integer",
+            "title": "Vendas Realizadas"
+          },
+          "cotacoes_realizadas": {
+            "type": "integer",
+            "title": "Cotacoes Realizadas"
+          },
+          "renovacoes": {
+            "type": "integer",
+            "title": "Renovacoes"
+          },
+          "cancelamento_valor": {
+            "type": "number",
+            "title": "Cancelamento Valor"
+          },
+          "cancelamentos_qtd": {
+            "type": "integer",
+            "title": "Cancelamentos Qtd"
+          },
+          "ano": {
+            "type": "integer",
+            "title": "Ano"
+          },
+          "meses": {
+            "type": "integer",
+            "title": "Meses"
+          }
+        },
+        "type": "object",
+        "required": [
+          "vendas_novas",
+          "premio_emitido",
+          "premio_liquido",
+          "apolices_ativas",
+          "vendas_realizadas",
+          "cotacoes_realizadas",
+          "renovacoes",
+          "cancelamento_valor",
+          "cancelamentos_qtd",
+          "ano",
+          "meses"
+        ],
+        "title": "AnoProducaoYouse"
+      },
       "AtivacaoRecusada": {
         "properties": {
           "detail": {
@@ -13311,6 +13544,20 @@
           "arquivo"
         ],
         "title": "Body_importar_metas_importacoes_post"
+      },
+      "Body_importar_producao_youse_coletas_post": {
+        "properties": {
+          "arquivo": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "Arquivo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "arquivo"
+        ],
+        "title": "Body_importar_producao_youse_coletas_post"
       },
       "BuscaEnviados": {
         "properties": {
@@ -14389,6 +14636,45 @@
           "resumo"
         ],
         "title": "ColetaBradesco"
+      },
+      "ColetaYouse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "coletado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Coletado Em"
+          },
+          "importado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Importado Em"
+          },
+          "importado_por": {
+            "type": "string",
+            "title": "Importado Por"
+          },
+          "meses": {
+            "items": {
+              "$ref": "#/components/schemas/MesColetaYouse"
+            },
+            "type": "array",
+            "title": "Meses"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "coletado_em",
+          "importado_em",
+          "importado_por",
+          "meses"
+        ],
+        "title": "ColetaYouse"
       },
       "ComercialAcompanhamento": {
         "properties": {
@@ -23088,6 +23374,33 @@
         "type": "object",
         "title": "ImportacaoResumo"
       },
+      "ImportacaoYouse": {
+        "properties": {
+          "repetida": {
+            "type": "boolean",
+            "title": "Repetida"
+          },
+          "coletado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Coletado Em"
+          },
+          "meses": {
+            "items": {
+              "$ref": "#/components/schemas/MesColetaYouse"
+            },
+            "type": "array",
+            "title": "Meses"
+          }
+        },
+        "type": "object",
+        "required": [
+          "repetida",
+          "coletado_em",
+          "meses"
+        ],
+        "title": "ImportacaoYouse"
+      },
       "ImportarJustos": {
         "properties": {
           "usuario_id": {
@@ -25318,6 +25631,44 @@
         ],
         "title": "MeOut"
       },
+      "MesColetaYouse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "competencia": {
+            "type": "string",
+            "format": "date",
+            "title": "Competencia"
+          },
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "previa",
+              "ativo",
+              "substituido"
+            ],
+            "title": "Situacao"
+          },
+          "regras_falhas": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Regras Falhas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "competencia",
+          "situacao",
+          "regras_falhas"
+        ],
+        "title": "MesColetaYouse"
+      },
       "MesJustos": {
         "properties": {
           "month": {
@@ -25400,6 +25751,96 @@
           "commission_provisional"
         ],
         "title": "MesJustos"
+      },
+      "MesProducaoYouse": {
+        "properties": {
+          "vendas_novas": {
+            "type": "number",
+            "title": "Vendas Novas"
+          },
+          "premio_emitido": {
+            "type": "number",
+            "title": "Premio Emitido"
+          },
+          "premio_liquido": {
+            "type": "number",
+            "title": "Premio Liquido"
+          },
+          "apolices_ativas": {
+            "type": "integer",
+            "title": "Apolices Ativas"
+          },
+          "vendas_realizadas": {
+            "type": "integer",
+            "title": "Vendas Realizadas"
+          },
+          "cotacoes_realizadas": {
+            "type": "integer",
+            "title": "Cotacoes Realizadas"
+          },
+          "renovacoes": {
+            "type": "integer",
+            "title": "Renovacoes"
+          },
+          "cancelamento_valor": {
+            "type": "number",
+            "title": "Cancelamento Valor"
+          },
+          "cancelamentos_qtd": {
+            "type": "integer",
+            "title": "Cancelamentos Qtd"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "competencia": {
+            "type": "string",
+            "format": "date",
+            "title": "Competencia"
+          },
+          "periodo_fim": {
+            "type": "string",
+            "format": "date",
+            "title": "Periodo Fim"
+          },
+          "fechado": {
+            "type": "boolean",
+            "title": "Fechado"
+          },
+          "coletado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Coletado Em"
+          },
+          "avisos": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Avisos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "vendas_novas",
+          "premio_emitido",
+          "premio_liquido",
+          "apolices_ativas",
+          "vendas_realizadas",
+          "cotacoes_realizadas",
+          "renovacoes",
+          "cancelamento_valor",
+          "cancelamentos_qtd",
+          "id",
+          "competencia",
+          "periodo_fim",
+          "fechado",
+          "coletado_em",
+          "avisos"
+        ],
+        "title": "MesProducaoYouse"
       },
       "Meta": {
         "properties": {
@@ -28492,6 +28933,46 @@
         ],
         "title": "PreviaImportacaoContagens"
       },
+      "PreviaYouse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "competencia": {
+            "type": "string",
+            "format": "date",
+            "title": "Competencia"
+          },
+          "periodo_fim": {
+            "type": "string",
+            "format": "date",
+            "title": "Periodo Fim"
+          },
+          "coletado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Coletado Em"
+          },
+          "regras_falhas": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Regras Falhas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "competencia",
+          "periodo_fim",
+          "coletado_em",
+          "regras_falhas"
+        ],
+        "title": "PreviaYouse"
+      },
       "ProducaoPortal": {
         "properties": {
           "seguradora": {
@@ -28545,6 +29026,51 @@
           "kpis"
         ],
         "title": "ProducaoPortal"
+      },
+      "ProducaoYouse": {
+        "properties": {
+          "coletado_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coletado Em"
+          },
+          "meses": {
+            "items": {
+              "$ref": "#/components/schemas/MesProducaoYouse"
+            },
+            "type": "array",
+            "title": "Meses"
+          },
+          "anos": {
+            "items": {
+              "$ref": "#/components/schemas/AnoProducaoYouse"
+            },
+            "type": "array",
+            "title": "Anos"
+          },
+          "previas": {
+            "items": {
+              "$ref": "#/components/schemas/PreviaYouse"
+            },
+            "type": "array",
+            "title": "Previas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "coletado_em",
+          "meses",
+          "anos",
+          "previas"
+        ],
+        "title": "ProducaoYouse"
       },
       "Progresso": {
         "properties": {

@@ -65,6 +65,9 @@ const InvitePage = lazyPage(() => import('./pages/InvitePage').then((m) => m.Inv
 const JustosPage = lazyPage(() =>
   import('./pages/producao/JustosPage').then((m) => m.JustosPage),
 );
+const YousePage = lazyPage(() =>
+  import('./pages/producao/YousePage').then((m) => m.YousePage),
+);
 const LoginPage = lazyPage(() => import('./pages/LoginPage').then((m) => m.LoginPage));
 const MetasConfigPage = lazyPage(() =>
   import('./pages/metas/MetasConfigPage').then((m) => m.MetasConfigPage),
@@ -203,6 +206,7 @@ function AppRoutes() {
   }
   if (alertasPath === '/ponto') return <PontoPage />;
   if (alertasPath === '/producao/justos') return <JustosPage />;
+  if (alertasPath === '/producao/youse') return <YousePage />;
   if (alertasPath === '/metas/configuracao') return <MetasConfigPage />;
   if (alertasPath === '/metas') return <MetasPage key="minhas" visao="minhas" />;
   if (alertasPath === '/metas/equipe') return <MetasPage key="equipe" visao="equipe" />;

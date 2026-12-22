@@ -52,7 +52,7 @@ O workflow envia o front no stdin: `ssh deploy@HOST "deploy <sha> <sha256>" < ww
 (o tar.gz tem o conteúdo de `frontend/dist` na raiz). A chave só roda `crm-deploy`, que:
 
 1. aceita só SHA `^[0-9a-f]{40}$` e sha256 de 64 hex; busca a `main` e recusa SHA que não seja ancestral de `origin/main`;
-2. monta `/srv/crm/releases/<sha>` (`git archive` do backend e de `bots/zurich`, dependência local dele, `uv sync --locked --no-dev`, front após conferir o sha256); reaproveita o release se já existir;
+2. monta `/srv/crm/releases/<sha>` (`git archive` do backend e de `bots/zurich`, `bots/metlife` e `bots/youse`, dependências locais dele, `uv sync --locked --no-dev`, front após conferir o sha256); reaproveita o release se já existir;
 3. grava a revisão alembic atual em `.alembic_antes` (lida de `alembic_version`) e roda `sudo -u crm-migra crm-migrar <sha>` (`alembic upgrade head`); se falhar, para e o `current` antigo segue no ar. Se o banco estiver numa revisão que o release não conhece (volta para um SHA anterior), a migração é pulada com aviso na saída e só o código muda;
 4. troca `/srv/crm/current` de forma atômica (`ln -sfn` + `mv -T`) e reinicia `crm-api`;
 5. confere `https://crm-staging.tschmid.com.br/api/health` pelo Caddy local por até 30 s; se falhar, volta o symlink, reinicia e o job falha (o banco não desce: expand/contract);
