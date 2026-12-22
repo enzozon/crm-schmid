@@ -1,3 +1,4 @@
+import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -66,6 +67,25 @@ def contexto(db: DbDep) -> Contexto:
 
 
 Ctx = Annotated[Contexto, Depends(contexto)]
+
+
+def travar(
+    ctx: Contexto, grupo: str, chaves: set[tuple[str, str]], titular: UUID | None = None
+) -> None:
+    """Primeiro estabiliza os IDs de venda, depois trava as competências antigas e novas.
+    O namespace das vendas é por seguradora no tenant, mesmo entre titulares diferentes; o das
+    competências é do titular (quem chama, salvo quando o editor age sobre outro).
+    """
+    prefixo = [grupo, str(ctx.tenant)]
+    if grupo == "competencia":
+        prefixo.append(str(titular or ctx.usuario))
+    ordenadas = [json.dumps([*prefixo, a, b]) for a, b in sorted(chaves)]
+    ctx.sql(
+        """SELECT pg_advisory_xact_lock(hashtextextended(chave,0))
+        FROM unnest(CAST(:chaves AS text[])) WITH ORDINALITY AS lote(chave,posicao)
+        ORDER BY posicao""",
+        chaves=ordenadas,
+    ).all()
 
 
 @contextmanager
