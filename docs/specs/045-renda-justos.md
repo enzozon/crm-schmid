@@ -1,33 +1,41 @@
 # Spec 045 — Renda Justos
 
-- Status: implementação em branch para revisão; homologação econômica pendente.
-- Issue: #393. Autor/data: Codex, 21/12/2026.
+- Status: implementação em branch; homologação econômica pendente.
+- Issue: #393. Autor/data: Codex, 21/12/2026. Regras de publicação decididas pelo dono em 22/12/2026.
 
 ## Objetivo
 
-Receber o artefato agregado do bot externo, mostrar prêmio integral por emissão nas Metas e disponibilizar mês/ano, movimentação e comissão em painel próprio. O padrão Bradesco não pode transformar parcelas Justos em vendas novas.
+Receber o artefato agregado do bot externo, mostrar o prêmio integral por emissão nas Metas e dar mês/ano, movimentação e comissão em painel próprio. O padrão Bradesco não pode transformar parcelas Justos em vendas novas.
 
-## Regras e desenho aprovado na conversa
+## Regras
 
-1. Histórico desde janeiro/2026; titular escolhido explicitamente pelo editor (Hevelyn na operação, sem presumir UUID ou conceder permissões).
-2. Contrato JSON v1 estrito, só agregados diários/mensais em centavos inteiros e hashes. Sem PDFs, nomes/CPFs de segurados, credenciais ou sessão.
-3. Artefato idêntico é idempotente. Nova posição substitui a conferência anterior e preserva a última publicada. Recortes menores/antigos não substituem posições mais completas.
-4. Endossos/substituições sem prova ficam pendentes. Conferência aparece separada nas Metas e não altera realizado/comissão oficiais. Mês financeiro aberto preserva provisoriedade.
-5. Publicação exige pacote homologado sem bloqueios e ação explícita do editor. Recusar mistura com vendas/acumulados manuais Justos na mesma competência, nos dois sentidos. Bradesco inalterado.
-6. Nenhuma migração, importação ou ativação em produção nesta execução; PR sem merge.
+1. Histórico desde janeiro/2026; titular escolhido explicitamente pelo editor, sem presumir usuário nem conceder permissões. O pacote é da conta inteira da assessoria.
+2. Contrato JSON v1 estrito: só agregados diários/mensais em centavos inteiros e hashes. Sem PDFs, nomes/CPFs de segurados, credenciais ou sessão. Prêmio entre zero e R$ 100 milhões por dia ou mês; ajustes, movimentação e comissão dentro do mesmo teto, com sinal. Datas só em `AAAA-MM-DD`.
+3. `generated_at` (data e hora da coleta, com fuso) é obrigatório. Coleta mais antiga que qualquer posição vigente do tenant é recusada, assim como data futura e cobertura reduzida. Artefato idêntico é idempotente.
+4. Endossos/substituições sem prova ficam pendentes. A conferência aparece separada nas Metas e não altera realizado/comissão oficiais.
+5. Publicação exige pacote homologado, sem bloqueios, e ação explícita do editor.
+6. **Uma publicação por tenant e competência**, seja qual for o titular. A mesma trava por tenant vale para importar, publicar, despublicar e lançar manual Justos. Mês já publicado para outro titular exige despublicar antes; o mesmo titular troca a versão direto.
+7. **Competência fechada nunca muda.** Vale o conceito de Metas: aberta é a competência corrente e, no dia 1, também a anterior ("Em fechamento"). Publicar e despublicar só mexem nas abertas; realizado, comissão e desafios de mês fechado ficam como estavam, inclusive se o mês nunca foi publicado. O pacote continua consultável e a tela diz quais meses ficaram de fora.
+8. **Manual e publicação não convivem** na mesma competência em todo o tenant, nos dois sentidos: venda ou acumulado manual Justos de qualquer comercial impede publicar, e o mês publicado recusa lançamento manual de qualquer comercial, já na prévia e com 409 ao confirmar.
+9. **A comissão da assessoria só aparece para quem edita Metas.** O comercial titular recebe o resto sem ela, na API e na tela.
+10. Despublicar é só do editor, auditado, e permite publicar de novo o mesmo arquivo ou passá-lo a outro titular.
+11. A tela mostra a posição oficial (por competência) e a vigente em conferência.
 
 ## Dados e API
 
-Migração 0082 reversível: `justos_renda_importacoes`, append de versões, hashes, flags de conferência/publicação e payload agregado. FORCE RLS por tenant, leitor titular ou editor; escrita de conferência só editor. Publicação por função restrita e auditada com ator/data. Uma versão de conferência e uma publicada por tenant/titular.
+Migração 0082, reversível:
 
-GET/POST `/justos/renda`: consultar posição/importar pacote. POST `/justos/renda/{id}/publicar`: promover posição homologada. GET aceita titular explícito; leitor comum só o próprio, editor pode consultar a equipe. Autenticação/CSRF do CRM.
+- `justos_renda_importacoes`: versões, hash, `gerado_em`, titular e payload agregado; uma vigente por titular. Leitura do titular ou editor; escrita só do editor.
+- `justos_renda_competencias`: a posição oficial de cada competência, chave (tenant, competência). O app só lê; gravam as funções `justos_renda_publicar` e `justos_renda_despublicar`, que registram em `auditoria_metas`.
+- Gatilho em `metas_vendas` e `metas_acumulados` para a regra 8.
+- A descida recusa se houver posição importada, salvo `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`.
 
-Produção → Justos: upload JSON pelo editor, escolha do titular, corte/estado, meses e soma anual; prêmio integral e ajustes discriminados de movimentos/comissão. Metas: valor conhecido em conferência e link ao painel; eventos diários publicados alimentam o motor existente sem substituir objetivos/divisor/week4.
+Rotas em [docs/api/renda-justos.md](../api/renda-justos.md).
 
 ## Aceite e validação
 
-Contrato recusa floats, valores como texto/bool, centavos inseguros para JS, meses/dias repetidos, datas fora do corte e totais diários/mensais divergentes. API/SQL comprovam isolamento de dois tenants, titular/sem permissão, reupload sem dupla soma, troca de posição e preservação de publicado. Publicação com pendências ou conflito manual falha. Tests só fictícios; UI verifica separação emissão/financeiro e rótulo de conferência. Rodar lint, typecheck, testes, migrações sobe/desce e CI.
+Contrato recusa floats, texto/bool, prêmio negativo ou acima do teto, meses/dias repetidos, datas fora do corte e totais divergentes. API/SQL comprovam cada regra acima, isolamento de dois tenants, concorrência entre publicações e com lançamento manual, limite de 2 MiB e descida com dados. Só dados fictícios.
 
 ## Limites
 
-23 substituídos + seis endossos e 13 contratos ausentes do inventário ainda dependem de documentação. Não declarar a base economicamente homologada. Agendamento/OTP, cadastro de usuários e rollout de produção não fazem parte desta PR. Bot permanece no repositório externo, com exportador/contrato e referência desta integração catalogados lá.
+Documentos substituídos, endossos e contratos ausentes do inventário ainda dependem de documentação: não declarar a base economicamente homologada. Agendamento/OTP, cadastro de usuários e rollout de produção ficam fora. O bot permanece em repositório externo e precisa passar a enviar `generated_at`.

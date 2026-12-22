@@ -12,24 +12,45 @@ python -m justos.reconciliation --run NOME-DA-EXECUCAO
 python -m justos.crm --run NOME-DA-EXECUCAO --output data/crm/justos.json
 ```
 
-3. No CRM, um editor de Metas abre **Produção → Justos**, escolhe explicitamente o usuário comercial da Hevelyn e importa o JSON agregado. Não criar usuário, código comercial, permissões ou objetivo automaticamente. Vínculos continuam sob o processo existente de configuração das Metas.
-4. Conferir corte, meses/ano, prêmio integral, ajustes, movimentação e comissão. Reimportar o mesmo pacote devolve o mesmo registro. Uma posição anterior/reduzida não substitui a vigente; reupload de posição já substituída não a reativa.
+3. No CRM, um editor de Metas abre **Produção → Justos**, escolhe explicitamente o titular comercial e importa o JSON agregado. Não criar usuário, código comercial, permissões ou objetivo automaticamente. Vínculos continuam sob o processo existente de configuração das Metas.
+4. Conferir corte, meses/ano, prêmio integral, ajustes, movimentação e comissão. Reimportar o mesmo pacote devolve o mesmo registro. Uma coleta mais antiga (`generated_at`) ou com cobertura reduzida não substitui a vigente; reupload de posição já substituída não a reativa.
 5. Enquanto houver pendências, o painel e as Metas mostram **Em conferência**, fora do realizado e da comissão oficiais. Nenhuma soma entre parcela financeira e prêmio integral.
-6. Para futura publicação: obter documentação, homologar cobertura/valores e gerar pacote homologado por processo de revisão. O exportador atual conserva `state=conferencia`, não contém opção de forçar homologação e recusa ajustes documentais ainda não suportados por sua versão. A API só aceita publicar pacote `homologado`, cobertura `homologada`, bloqueios zerados e sem vendas/acumulados manuais Justos conflitantes.
+6. Para futura publicação: obter documentação, homologar cobertura/valores e gerar pacote homologado por processo de revisão. O exportador atual conserva `state=conferencia`, não contém opção de forçar homologação e recusa ajustes documentais ainda não suportados por sua versão. A API só aceita publicar pacote `homologado`, cobertura `homologada`, bloqueios zerados e sem vendas/acumulados manuais Justos, de qualquer comercial, nas competências abertas.
+7. Publicação no titular errado: **Despublicar das Metas** e importar o mesmo arquivo no titular certo. Só competências abertas são afetadas.
 
 ## Contrato v1
 
-`POST /justos/renda` recebe `{usuario_id, pacote}`. GET na mesma rota recebe titular opcional; titular comum só lê o próprio, editor consulta a equipe. `POST /justos/renda/{id}/publicar` é exclusivo do editor e verifica condições novamente no PostgreSQL.
+### GET /justos/renda
 
-O pacote possui `schema_version=1`, `insurer=justos`, `unit=BRL_cent`, `concept=premio_liquido_por_emissao`, intervalo, dois hashes de origem, estado/cobertura, bloqueios e listas `days`/`months`. Tipos exatos em OpenAPI (`PacoteJustos`); exemplo fictício em `backend/tests/test_justos_contract.py`. Ausência de comissão é `null`, nunca preenchida por percentual. Comissão do painel e detalhamento CSV têm campos separados. As competências financeiras são completas; o intervalo de emissão segue o corte do documento.
+Titular (o próprio) ou editor, com `usuario_id` opcional. Devolve `{comissao_visivel, vigente, oficial}`.
 
-Os valores de prêmio são inteiros em centavos. Os dias precisam ser únicos, estar no intervalo e somar exatamente os meses, inclusive quantidade de documentos e ajustes. As competências devem cobrir todo o intervalo, sem repetição. Campos pessoais/extra são recusados. O arquivo é agregado: nenhum PDF, CPF, número de apólice, URL assinada, e-mail ou sessão do portal precisa entrar no CRM para esses indicadores.
+### POST /justos/renda
+
+Editor. Importa `{usuario_id, pacote}`, até 2 MiB, e devolve a posição.
+
+### POST /justos/renda/{ident}/publicar
+
+Editor. Torna oficiais as competências abertas da posição.
+
+### POST /justos/renda/{ident}/despublicar
+
+Editor. Retira a posição das competências abertas; auditado.
+
+### Respostas
+
+`vigente` é a última posição importada, com `competencias_publicadas`, `competencias_pendentes` (abertas, ainda sem esta posição) e `competencias_fora` (fechadas nas Metas, que ela nunca altera). `oficial` lista cada competência publicada com a posição de origem. Para quem não edita Metas, `comissao_visivel` é falso e os campos `commission_*` vêm vazios.
+
+Conflitos respondem 409 com o motivo: coleta mais antiga, cobertura reduzida, posição substituída, homologação pendente, competência publicada para outro titular, lançamento manual no mês, todas as competências fechadas ou nada a despublicar. Em Metas, a prévia e a confirmação de CSV ou acumulado Justos respondem 409 quando o mês tem coleta publicada.
+
+O pacote possui `schema_version=1`, `insurer=justos`, `unit=BRL_cent`, `concept=premio_liquido_por_emissao`, intervalo, `generated_at` (data e hora da coleta, ISO 8601 com fuso), dois hashes de origem, estado/cobertura, bloqueios e listas `days`/`months`. Tipos exatos em OpenAPI (`PacoteJustos`); exemplo fictício em `backend/tests/test_justos_contract.py`. Ausência de comissão é `null`, nunca preenchida por percentual. Comissão do painel e detalhamento CSV têm campos separados. As competências financeiras são completas; o intervalo de emissão segue o corte do documento.
+
+Os valores são inteiros em centavos; o prêmio vai de zero a R$ 100 milhões por dia ou mês. Os dias precisam ser únicos, estar no intervalo e somar exatamente os meses, inclusive quantidade de documentos e ajustes. As competências devem cobrir todo o intervalo, sem repetição. Campos pessoais/extra são recusados. O arquivo é agregado: nenhum PDF, CPF, número de apólice, URL assinada, e-mail ou sessão do portal precisa entrar no CRM para esses indicadores.
 
 ## Versões, Metas e isolamento
 
-`justos_renda_importacoes` mantém versões, hash semântico, titular e ator/data de importação/publicação. Uma versão de conferência e uma publicada por tenant/titular. Nova conferência não remove a última oficial. A função de eventos para Metas devolve somente data/valor publicados, isolados por tenant; não expõe comissão da assessoria na visão de equipe. Consultas de pacote completo permanecem restritas ao titular/editor.
+`justos_renda_importacoes` mantém versões, hash semântico, titular e ator/data de importação. `justos_renda_competencias` diz qual posição vale em cada competência: uma por tenant, seja qual for o titular. Nova conferência não remove a oficial. A função de eventos para Metas devolve somente data/valor publicados, isolados por tenant. O pacote completo fica restrito ao titular/editor.
 
-O motor de Metas usa eventos diários publicados, com ajustes assinados, preservando objetivo, divisor, week4 e desafios existentes. O total anual do painel soma competências; não anualiza parcelas nem mensalidades. Para evitar dupla soma, a publicação e os gatilhos de lançamentos manuais bloqueiam coexistência na mesma competência Justos e usam o mesmo lock. Bradesco e suas fontes não são alterados.
+Competência fechada em Metas nunca muda: publicar e despublicar só alcançam as abertas (a corrente e, no dia 1, a anterior). O motor usa eventos diários publicados, com ajustes assinados, preservando objetivo, divisor, week4 e desafios existentes. Bradesco e suas fontes não são alterados.
 
 ## Pendências e ativação
 
@@ -39,4 +60,4 @@ Agendamento, sessão/OTP do portal e configuração da máquina coletora permane
 
 ## Rollback
 
-Retirar o frontend novo antes de reverter o backend; pausar importações. Downgrade 0082→0081 remove funções/gatilhos e a tabela Justos (inclusive versões importadas); fazer backup autorizado antes de downgrade em ambiente com dados. Migração não altera tabelas de dados do Bradesco e não remove objetivos/metas manuais existentes. Não executar downgrade de produção como teste.
+Retirar o frontend novo antes de reverter o backend; pausar importações. Downgrade 0082→0081 remove funções, gatilhos e as tabelas Justos; recusa se houver posição importada, salvo `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`, com backup autorizado antes. Migração não altera tabelas de dados do Bradesco e não remove objetivos/metas manuais existentes. Não executar downgrade de produção como teste.
