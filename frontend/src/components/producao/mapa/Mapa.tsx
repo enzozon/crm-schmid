@@ -166,6 +166,7 @@ function useMapa(
     try {
       m = new MapaGL({
         container: elemento,
+        canvasContextAttributes: { antialias: true },
         style: estilo(),
         ...estado(elemento),
         minZoom: 5,
