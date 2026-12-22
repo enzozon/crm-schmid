@@ -143,6 +143,8 @@ const MOTIVO_FILA: Record<string, string> = {
   previa_pronta: 'a prévia já está pronta',
   par_nao_encontrado: 'o pedido mudou de etapa ou não está mais disponível',
   envio_sem_reconciliacao: 'Confirme com a seguradora se o envio chegou',
+  falta_dado: 'falta completar ou conferir dados do pedido',
+  conferencia_indisponivel: 'não foi possível conferir o pedido agora; tente de novo',
 };
 
 const NOME_DOCUMENTO_FALTA: Record<string, string> = {
@@ -220,6 +222,18 @@ export function motivoFila(motivo: string, robo: NomeRobo, catalogo: Catalogo): 
     return 'motivo ainda não catalogado; confira o pedido';
   }
   return motivo;
+}
+
+/** Motivo de um pedido ignorado no lote; com `falta_dado`, diz o que falta. */
+export function motivoRecusado(
+  { motivo, faltas }: { motivo: string; faltas?: { rotulo: string }[] | null },
+  robo: NomeRobo,
+  catalogo: Catalogo,
+): string {
+  if (motivo === 'falta_dado' && faltas?.length) {
+    return `falta: ${[...new Set(faltas.map((f) => f.rotulo))].join(', ')}`;
+  }
+  return motivoFila(motivo, robo, catalogo);
 }
 
 /** Orientação amigável do catálogo para um código de falha, sem expor código técnico. */

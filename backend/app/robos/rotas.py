@@ -573,7 +573,12 @@ def fila(robo: str, db: DbDep, _usuario: Leitor) -> list[ItemFila]:
     return itens(db, seguradora) if seguradora else []
 
 
-@router.post("/{robo}/disparar", status_code=202, responses={404: {}, 409: {}, 423: {}})
+@router.post(
+    "/{robo}/disparar",
+    status_code=202,
+    responses={404: {}, 409: {}, 423: {}},
+    response_model_exclude_none=True,
+)
 def disparar(
     robo: str, db: DbDep, usuario: Leitor, response: Response, selecao: Selecao | None = None
 ) -> Disparo:

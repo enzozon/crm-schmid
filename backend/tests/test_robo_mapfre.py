@@ -31,7 +31,7 @@ from app.robos import mapfre_email as me
 from app.robos.previa import caminho_print
 from app.robos.transporte import TransporteDesligado, TransporteFalso
 from tests.test_cadastro_db import _alembic
-from tests.test_producao_db import Pessoa
+from tests.test_producao_db import Pessoa, entrar
 from tests.test_producao_db import equipe as equipe
 from tests.test_publico_documentos import interno
 from tests.test_publico_pedido import pedido
@@ -857,8 +857,12 @@ def test_crm_app_nao_executa_funcoes_do_operador(app_engine: Engine, sql: str) -
 
 
 def test_descida_da_0052_com_dados(
-    disparado: str, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+    par: str, owner_engine: Engine, equipe: dict[str, Pessoa], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # A execução é o dado que esta migração precisa preservar ou cancelar.
+    with owner_engine.begin() as db:
+        entrar(db, equipe["gestor"])
+        db.execute(text("SELECT cadastro_disparar_robo(:p)"), {"p": par})
     monkeypatch.delenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", raising=False)
     recusa = _alembic("downgrade", "0051")
     assert recusa.returncode != 0 and "CRM_PERMITIR_DOWNGRADE_COM_DADOS" in recusa.stderr

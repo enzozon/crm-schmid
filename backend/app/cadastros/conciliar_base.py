@@ -74,12 +74,7 @@ CANDIDATOS = text("""
                     (SELECT max(pc.gravado_em) FROM procedencia_campos pc
                       WHERE pc.tenant_id = s.tenant_id AND pc.corretor_id = c.id
                         AND pc.fonte = 'planilha')) AS informado_em,
-           -- mesmo critério de robo_confirmar_envio: inclui clique de envio sem reconciliação
-           EXISTS (SELECT 1 FROM robo_execucoes e
-                    WHERE e.tenant_id = s.tenant_id AND e.par_id = s.id
-                      AND (e.situacao IN ('pendente', 'rodando')
-                           OR (e.intencao_clique_em IS NOT NULL AND e.reconciliada_em IS NULL
-                               AND e.situacao <> 'enviado'))) AS robo
+           cadastro_par_com_robo(s.tenant_id, s.id) AS robo
       FROM pedido_seguradoras s
       JOIN pedidos_cadastro p ON p.tenant_id = s.tenant_id AND p.id = s.pedido_id
       LEFT JOIN corretores c ON c.tenant_id = s.tenant_id AND c.documento = p.cnpj

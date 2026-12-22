@@ -11,6 +11,7 @@ import {
 import {
   TROCA_POR_CORRETOR_TIPOS,
   aprovarPreAprovadosRevisao,
+  avisoPedidos,
   decidirItemRevisao,
   desfazerItemRevisao,
   formatarErroFila,
@@ -616,8 +617,11 @@ export function BaseCorretoresRevisaoPage() {
       setTrocarItem((prev) => (prev?.id === item.id ? null : prev));
       showFeedback({
         kind: 'success',
-        text: `Item #${item.id}: ${DECISAO_BADGE[acao].label.toLowerCase()} com sucesso.`,
-        hint: 'Você pode desfazer em até 90 dias.',
+        text: `Item #${item.id}: ${DECISAO_BADGE[acao].label.toLowerCase()} com sucesso. ${avisoPedidos(res)}`.trim(),
+        hint:
+          res.pedidos_concluidos > 0
+            ? 'Você pode desfazer em até 90 dias, mas isso não reabre pedido concluído.'
+            : 'Você pode desfazer em até 90 dias.',
         undoItemId: item.id,
       });
     } catch (error: unknown) {

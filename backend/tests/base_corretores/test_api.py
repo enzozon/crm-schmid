@@ -23,6 +23,7 @@ from tests.test_carteira_db import gerar_cnpj
 
 ALFA_MAPFRE = RegistroFonte("100", "ALFA NA SEGURADORA", ALFA, None, None)
 PAPEIS = {"gestor": "gestor", "adm": "administrativo", "ana": "comercial"}
+SEM_PEDIDOS = {"pedidos_concluidos": 0, "pedidos_com_robo": 0}
 
 
 @pytest.fixture
@@ -188,7 +189,11 @@ def test_fila_e_decisao_reaproveitam_revisao(
     r = g.post(f"{rota}/decisao", json={"acao": "trocar", "valor": "123"})
     assert r.status_code == 422  # match_nome troca por corretor, não por número
     r = g.post(f"{rota}/decisao", json={"acao": "aprovar"})
-    assert r.status_code == 200 and r.json() == {"id": it["id"], "decisao": "aprovar"}
+    assert r.status_code == 200 and r.json() == {
+        "id": it["id"],
+        "decisao": "aprovar",
+        **SEM_PEDIDOS,
+    }
     v = consultar(
         owner_engine,
         "SELECT * FROM vinculos_seguradora WHERE corretor_id = :c AND seguradora = 'mapfre'",
@@ -206,7 +211,7 @@ def test_fila_e_decisao_reaproveitam_revisao(
     # alterado depois da decisão: não desfaz
     assert g.post(f"{rota}/decisao", json={"acao": "aprovar"}).status_code == 200
     r = g.put(f"/base-corretores/{gama.id}/vinculos/mapfre", json={"situacao": "filial"})
-    assert r.status_code == 204
+    assert r.status_code == 200
     r = g.post(f"{rota}/desfazer")
     assert r.status_code == 409 and r.json()["detail"] == "alterado_depois"
     assert g.post("/base-corretores/revisao/999999/desfazer").status_code == 404

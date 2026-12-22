@@ -536,8 +536,7 @@ def _ler[T](
                 try:
                     pagina.locator('input[type="password"]:visible').first.wait_for()
                 except PlaywrightError:
-                    _sessao(pagina)
-                    raise FalhaLista("navegador_sem_login") from None
+                    _sessao(pagina)  # sem tela de login, o portal renovou a sessão: lê de novo
             pagina.wait_for_timeout(3000)
     raise AssertionError("inalcançável")
 
